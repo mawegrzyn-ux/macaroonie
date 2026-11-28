@@ -104,9 +104,12 @@ export function activeFlowOf(flows, activeId) {
  */
 export async function flowPlace(tx, tenantId, venueId, stations) {
   const [streams, devices] = await Promise.all([
-    tx`SELECT id, name FROM pos_revenue_streams WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
+    // Ordered, so two with one name always match the same way (device rows
+    // move in a scan whenever a device calls in).
+    tx`SELECT id, name FROM pos_revenue_streams WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY name, id`,
     tx`SELECT id, name FROM pos_devices
-        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND kind IN ('terminal', 'kiosk') AND revoked_at IS NULL`,
+        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND kind IN ('terminal', 'kiosk') AND revoked_at IS NULL
+        ORDER BY name, id`,
   ])
   return { stations, streams, devices }
 }
