@@ -10,8 +10,9 @@
 // So a printer with arrows from Orders in and from the pass prints the dish
 // when it is sent and again when the pass bumps it. Ways that have come by the
 // same run print the dish once on that run's ticket. A dish voided after
-// printing on any way prints one VOID ticket. One ticket per order, printer
-// and kind, by course, drawn with the venue's kitchen ticket design
+// printing on any way prints one VOID ticket (a meal deal's with the parts
+// that printed there). One ticket per order, printer and kind, by course,
+// drawn with the venue's kitchen ticket design
 // (cfg.ticket_layout, shared/pos/ticketLayout.js). Nobody bumps a printer:
 // the kitchen counts a dish as done there once every way has reached it (the
 // join in flowTimes(), kitchen.js, unchanged: a box after a printer, the
@@ -40,7 +41,7 @@
 // o.allergy_printed = { [stationId]: allergy text ('' for none) }.
 
 import { kitchenTicket } from './tickets.js'
-import { isFired, flowTimes, START } from './kitchen.js'
+import { isFired, flowTimes, START, isBumpKind, resolveBalances, routeOrder } from './kitchen.js'
 
 const SOURCE_NAMES = { online: 'ONLINE', gloriafood: 'GLORIAFOOD' }
 
@@ -87,6 +88,19 @@ function partsTo(item, sid, ways = null) {
     const preds = p.route?.[sid]
     return !!preds && (!ways || preds.some(w => ways.includes(w)))
   })
+}
+
+/**
+ * The ways a dish has printed on at printer `sid`: the ways in printed_via,
+ * and Orders in once its HOLD printed. null = every way (a dish printed
+ * before printed_via was kept).
+ */
+function printedWays(item, sid) {
+  const via = item.printed_via?.[sid]
+  if (item.printed?.[sid] && !via) return null
+  const ways = Object.keys(via || {})
+  if (item.hold_printed?.[sid] && !ways.includes(START)) ways.push(START)
+  return ways
 }
 
 /** One dish as a ticket line; with `parts`, only the meal parts going to this printer. */
@@ -149,7 +163,9 @@ export function kitchenPrintJobs(orders, cfg, at) {
       for (const sid of stations) {
         if (item.voided_at) {
           if ((item.printed?.[sid] || item.hold_printed?.[sid]) && !item.void_printed?.[sid]) {
-            add(sid, 'void', { item, line: ticketLine(item, partsTo(item, sid)) })
+            // A meal deal's VOID lists the parts that printed here: a part
+            // still to come along its way never printed, so it isn't voided.
+            add(sid, 'void', { item, line: ticketLine(item, partsTo(item, sid, printedWays(item, sid))) })
             mark(item, 'void_printed', sid)
             changed.add(o.id)
           }
@@ -230,4 +246,77 @@ export function kitchenPrintJobs(orders, cfg, at) {
 export function printsDue(orders, cfg, at) {
   if (!hasPrinters(cfg)) return false
   return kitchenPrintJobs(structuredClone(orders || {}), cfg, at).jobs.length > 0
+}
+
+/**
+ * When printer `sid` prints a dish whose way is `route` (itemRoute()'s, with
+ * its Splitters not decided yet): the rule kitchenPrintJobs() follows, worked
+ * out from the flow alone, for the designer's Check a dish. A dish prints once
+ * for each way in, as it comes along it, and ways that come at the same moment
+ * print once: Orders in comes when the dish is fired, a kitchen screen when it
+ * bumps, a Sleeper when it wakes, and a box nobody bumps (a Setter, another
+ * printer) when the dish reached it, so a way through a Setter comes with the
+ * way into the Setter. A Splitter's stations are one or the other: the kitchen
+ * keeps the one it picks (balanceTicket()), so they are worked out one pick
+ * at a time.
+ *   kindOf(id)  a node's station kind
+ * -> [{ if: { [splitterId]: [stationId] } | null, prints: [[[id]]] }], one
+ *    entry per way the Splitters can send the dish that prints differently
+ *    here (if: null when they make no difference). prints: the tickets in
+ *    order, each the moments it waits for (more than one: it prints once the
+ *    last of them comes), each moment [START] or the stations whose bump or
+ *    wake it is (more than one: whichever a Splitter picks). No prints: the
+ *    dish doesn't reach the printer that way.
+ */
+export function printerPrints(route, sid, kindOf) {
+  route = route || {}
+  const nodes = Object.keys(route)
+  const cfg = { stations: Object.fromEntries(nodes.map(id => [id, { kind: kindOf(id) }])) }
+  const outsOf = Object.fromEntries(nodes.filter(id => kindOf(id) === 'balance')
+    .map(b => [b, nodes.filter(n => route[n].includes(b))]))
+  // Every way the Splitters can pick (a few at most in a real flow).
+  let combos = [{}]
+  for (const [b, outs] of Object.entries(outsOf)) {
+    combos = combos.flatMap(c => (outs.length ? outs : [null]).map(o => ({ ...c, [b]: o }))).slice(0, 64)
+  }
+  const groups = new Map()
+  for (const combo of combos) {
+    const asked = {}
+    const r = resolveBalances(route, cfg, b => (asked[b] = combo[b] ?? null))
+    const pickOf = Object.fromEntries(Object.entries(asked).filter(([, s]) => s).map(([b, s]) => [s, b]))
+    const order = routeOrder(r)
+    const depth = id => order.indexOf(id)
+    // What a way into the printer waits for: Orders in, bumps, wakes.
+    const waits = (w, n = 0) => {
+      if (w === START) return [START]
+      const kind = kindOf(w)
+      if (isBumpKind(kind) || kind === 'sleeper') return [w]
+      if (n > 60) return []
+      return [...new Set((r[w] || []).flatMap(p => waits(p, n + 1)))]
+    }
+    const prints = new Map()
+    for (const w of r[sid] || []) {
+      let at = waits(w)
+      // Every bump comes after the dish is fired.
+      if (at.length > 1) at = at.filter(x => x !== START)
+      at.sort((a, b) => depth(a) - depth(b))
+      // A Splitter's station stands for whichever one it picks.
+      const key = at.map(x => (pickOf[x] ? 'pick:' + pickOf[x] : x)).join('+')
+      if (key && !prints.has(key)) prints.set(key, at)
+    }
+    const list = [...prints.entries()].sort(([, a], [, b]) => Math.max(...a.map(depth)) - Math.max(...b.map(depth)))
+    const sig = list.map(([k]) => k).join('|')
+    const g = groups.get(sig) || { picks: {}, prints: list.map(([, at]) => at.map(() => [])) }
+    list.forEach(([, at], i) => at.forEach((x, j) => { if (!g.prints[i][j].includes(x)) g.prints[i][j].push(x) }))
+    for (const [b, s] of Object.entries(asked)) {
+      if (!g.picks[b]) g.picks[b] = []
+      if (s && !g.picks[b].includes(s)) g.picks[b].push(s)
+    }
+    groups.set(sig, g)
+  }
+  return [...groups.values()].map(({ picks, prints }) => {
+    // Name only the Splitters whose pick makes a difference here.
+    const when = Object.entries(picks).filter(([b, ss]) => ss.length && ss.length < outsOf[b].length)
+    return { if: groups.size > 1 && when.length ? Object.fromEntries(when) : null, prints }
+  })
 }

@@ -59,6 +59,7 @@ import {
 import {
   normaliseTimers, timerProblems, timerLabel, canEndTimer, newTimerId, MAX_TIMERS, DEFAULT_TIMER_TARGET,
 } from '@shared/pos/kitchenTimers.js'
+import { printerPrints } from '@shared/pos/kitchenPrint.js'
 import { Section, Btn, ErrorNote, ConfirmDelete, inputCls, Modal, Field, SortableRows, Segmented, Toggle, NumberBox } from './shared'
 
 const NODE_W = 196
@@ -1463,8 +1464,9 @@ function NodePanel({ id, venueId, station, box, boxes, setup, links, nameOf, lk,
         <p className="text-xs text-muted-foreground" data-testid="flow-printer-note">
           Prints a dish each time an arrow brings it here ({(setup.printers || []).find(p => p.id === s.printer_id)?.name || 'no printer picked yet: Edit station'}):
           from Orders in when the dish is sent, held courses as HOLD then FIRE when the course is fired; from a kitchen screen when that screen bumps it; from a Sleeper when its wait is over.
-          With two arrows in, the dish prints twice, once at each. It can go on to a kitchen screen, which gets the dish once every arrow in has brought it.
-          Arrows count for dishes sent after the flow is saved.
+          With arrows from Orders in and from the pass it prints the dish when it is sent and again when the pass bumps it.
+          Arrows that bring the dish at the same moment print it once (an arrow through a Setter comes with the arrow into the Setter), and arrows from a Splitter&apos;s stations print it once, from the station it picks. Check a dish says when it prints.
+          It can go on to a kitchen screen, which gets the dish once every arrow in has brought it. Arrows count for dishes sent after the flow is saved.
         </p>
       )}
       {station?.kind === 'runner' && (
@@ -1514,18 +1516,22 @@ function NodePanel({ id, venueId, station, box, boxes, setup, links, nameOf, lk,
 }
 
 /**
- * When a printer prints a dish, one phrase per arrow into it: a printer
- * prints a dish once for each way in (shared/pos/kitchenPrint.js).
+ * When printer `id` prints the dish, in words, from printerPrints()
+ * (shared/pos/kitchenPrint.js): one phrase per ticket, so arrows that bring
+ * the dish at the same moment (one through a Setter) are one print, and a
+ * Splitter's stations are one or the other.
  */
-function printWays(ways, nameOf, kindOf) {
-  const when = w => {
-    if (w === START) return 'when it is sent'
-    const kind = kindOf(w)
-    if (kind === 'prep' || kind === 'expo' || kind === 'runner') return 'when ' + nameOf(w) + ' bumps it'
-    if (kind === 'sleeper') return 'when ' + nameOf(w) + ' sends it on'
-    return 'when it passes ' + nameOf(w)
-  }
-  return [...ways].sort((a, b) => (b === START) - (a === START)).map(when).join(', and again ')
+function printWays(route, id, nameOf, kindOf) {
+  const names = ids => ids.map(nameOf).join(' or ')
+  const moment = ids => (ids[0] === START ? 'it is sent' : names(ids) + (kindOf(ids[0]) === 'sleeper' ? ' sends it on' : ' bumps it'))
+  const ticket = at => (at.length === 1 ? 'when ' + moment(at[0]) : 'once ' + at.map(names).join(' and ') + ' are done with it')
+  const outcomes = printerPrints(route, id, kindOf)
+  if (!outcomes.some(o => o.prints.length)) return nameOf(id) + ' doesn\'t print it.'
+  return nameOf(id) + ' prints it ' + outcomes.map(o => {
+    const when = o.prints.length ? o.prints.map(ticket).join(', and again ') : 'not at all'
+    const pick = o.if && Object.entries(o.if).map(([box, ids]) => nameOf(box) + ' sends it to ' + names(ids)).join(' and ')
+    return when + (pick ? ' if ' + pick : '')
+  }).join('; ') + '.'
 }
 
 function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, kindOf, settingsOf, onClose }) {
@@ -1605,7 +1611,7 @@ function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, kindOf,
           ))}
           {[...new Set(steps.flat())].filter(id => kindOf(id) === 'printer').map(id => (
             <p key={id} className="text-xs text-muted-foreground mt-1" data-testid="flow-check-print">
-              {nameOf(id)} prints it {printWays(route[id] || [], nameOf, kindOf)}.
+              {printWays(route, id, nameOf, kindOf)}
             </p>
           ))}
         </div>

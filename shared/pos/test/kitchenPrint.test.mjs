@@ -3,7 +3,8 @@
 // printer after a screen printing when the screen bumps, voids, meal deal
 // parts split between printers), orders for later printing when their time
 // comes (kitchen.print_due through the sequencer), the venue's ticket design,
-// and the flow checks for printer boxes.
+// the flow checks for printer boxes, a print per way in (28 Nov 2026), and
+// printerPrints() (Check a dish's words) against what the kitchen prints.
 // Run: node --test shared/pos/test/
 
 import test from 'node:test'
@@ -11,8 +12,8 @@ import assert from 'node:assert/strict'
 import { ulid } from '../ids.js'
 import { applyEvent } from '../checks.js'
 import { createSequencer } from '../sequencer.js'
-import { kitchenForCheckEvent, applyKitchenEvent, flowProblems, onlineOrderId, nodeState, itemRoute } from '../kitchen.js'
-import { kitchenPrintJobs, printsDue, hasPrinters } from '../kitchenPrint.js'
+import { kitchenForCheckEvent, applyKitchenEvent, flowProblems, onlineOrderId, nodeState, itemRoute, START } from '../kitchen.js'
+import { kitchenPrintJobs, printsDue, hasPrinters, printerPrints } from '../kitchenPrint.js'
 import { toText } from '../tickets.js'
 import { defaultLayout } from '../ticketLayout.js'
 
@@ -488,4 +489,139 @@ test('a meal deal\'s parts print on the way they come by', () => {
   assert.deepEqual(kinds(grill), [['pK', 'kitchen']])
   assert.match(textOf(grill, 'pK'), /> Burger/)
   assert.doesNotMatch(textOf(grill, 'pK'), /> Cola/)
+})
+
+test('a meal deal\'s VOID lists only the parts that printed at that printer', () => {
+  // The drink part comes straight from Orders in; the burger part only once
+  // the grill bumps it.
+  const kcfg = {
+    ...cfg,
+    stations: byId([stations.GRILL, stations.KP]),
+    flow: [link(null, GRILL, ['section', FOOD]), link(GRILL, KP), link(null, KP, ['section', DRINKS])],
+  }
+  const meal = extra => lineOf('Burger meal', MEAL, FOOD, { ...extra, combo: [
+    { step: 'Main', item_id: BURGER, section_id: FOOD, name: 'Burger', modifiers: [], upcharge: 0 },
+    { step: 'Drink', item_id: COLA, section_id: DRINKS, name: 'Cola', modifiers: [], upcharge: 0 },
+  ] })
+  const voidIt = (t, c, m) => t.send(ev('line.voided', { line_id: m.id, reason: 'Changed mind' }, { check_id: c }))
+
+  // Voided before the grill bumps: only the drink printed here.
+  const t = till(kcfg)
+  const c = openTable(t)
+  const m = meal()
+  addAndSend(t, c, [m])
+  const voided = voidIt(t, c, m)
+  assert.deepEqual(kinds(voided), [['pK', 'void']])
+  assert.match(textOf(voided, 'pK', 'void'), /> Cola/)
+  assert.doesNotMatch(textOf(voided, 'pK', 'void'), /> Burger/, 'the burger never printed here')
+  assert.equal(printsDue(t.orders, kcfg, at()), false)
+
+  // Voided after the grill bumped: both parts printed, both voided.
+  const t2 = till(kcfg)
+  const c2 = openTable(t2)
+  const m2 = meal()
+  addAndSend(t2, c2, [m2])
+  bump(t2, c2, GRILL)
+  const voided2 = voidIt(t2, c2, m2)
+  assert.deepEqual(kinds(voided2), [['pK', 'void']])
+  assert.match(textOf(voided2, 'pK', 'void'), /> Burger/)
+  assert.match(textOf(voided2, 'pK', 'void'), /> Cola/)
+
+  // A held course: HOLD lists the drink (the Orders in way); voided before
+  // it is fired, the VOID lists the drink only.
+  const t3 = till(kcfg)
+  const c3 = openTable(t3)
+  const m3 = meal({ course_id: MAINS })
+  const held = addAndSend(t3, c3, [m3], [MAINS])
+  assert.match(textOf(held, 'pK'), /MAINS {2}- HOLD/)
+  assert.match(textOf(held, 'pK'), /> Cola/)
+  assert.doesNotMatch(textOf(held, 'pK'), /> Burger/)
+  const voided3 = voidIt(t3, c3, m3)
+  assert.deepEqual(kinds(voided3), [['pK', 'void']])
+  assert.match(textOf(voided3, 'pK', 'void'), /> Cola/)
+  assert.doesNotMatch(textOf(voided3, 'pK', 'void'), /> Burger/)
+
+  // Printed before printed_via was kept (one print, with every part): the
+  // VOID lists every part.
+  const t4 = till(kcfg)
+  const c4 = openTable(t4)
+  const m4 = meal()
+  addAndSend(t4, c4, [m4])
+  delete t4.orders[c4].items[0].printed_via
+  const voided4 = voidIt(t4, c4, m4)
+  assert.match(textOf(voided4, 'pK', 'void'), /> Burger/)
+  assert.match(textOf(voided4, 'pK', 'void'), /> Cola/)
+})
+
+// Check a dish's words come from printerPrints(): these say what it gives
+// for a flow and that the kitchen prints just that.
+const kindIn = kcfg => id => kcfg.stations[id]?.kind
+const WINGS_TARGET = { item_id: WINGS, section_id: FOOD }
+
+test('printerPrints(): a print per moment, so a way through a Setter prints with the Orders in way', () => {
+  const owner = ownerCfg()
+  assert.deepEqual(printerPrints(itemRoute(WINGS_TARGET, owner), KITCHEN, kindIn(owner)), [{ if: null, prints: [[[START]], [[PILOT]]] }],
+    'the owner\'s flow: when sent, and again when Pilot bumps (two tickets, the test above)')
+  const SET = uuid()
+  const kcfg = ownerCfg({ more: [{ id: SET, name: 'Got it', kind: 'setter', settings: {} }], flow: [link(null, SET), link(SET, KITCHEN)] })
+  const route = itemRoute(WINGS_TARGET, kcfg)
+  assert.deepEqual([...route[KITCHEN]].sort(), [START, PILOT, SET].sort(), 'three ways in')
+  assert.deepEqual(printerPrints(route, KITCHEN, kindIn(kcfg)), [{ if: null, prints: [[[START]], [[PILOT]]] }], 'but two prints')
+  const t = till(kcfg)
+  const c = openTable(t)
+  assert.equal(addAndSend(t, c, [wings()]).length, 1)
+  bump(t, c, WING)
+  assert.equal(bump(t, c, PILOT).length, 1)
+  assert.equal(t.printed.length, 2, 'two tickets, as printerPrints() says')
+  // A printer after a printer comes when the first is done (all its ways).
+  const K2 = uuid()
+  const after = ownerCfg({ more: [{ id: K2, name: 'K2', kind: 'printer', settings: { printer_id: 'pK2' } }], flow: [link(KITCHEN, K2)] })
+  assert.deepEqual(printerPrints(itemRoute(WINGS_TARGET, after), K2, kindIn(after)), [{ if: null, prints: [[[PILOT]]] }])
+})
+
+test('printerPrints(): a Splitter\'s stations are one or the other, as the kitchen keeps only the one it picks', () => {
+  const SPLIT = uuid(), WING2 = uuid(), PASS2 = uuid()
+  const more = [
+    { id: SPLIT, name: 'Split', kind: 'balance', settings: {} },
+    { id: WING2, name: 'Wingman 2', kind: 'prep', settings: {} },
+    { id: PASS2, name: 'Pass 2', kind: 'expo', settings: {} },
+  ]
+  // The Splitter picks the station after the one it picked last.
+  const splitCfg = (flow, last) => ({ ...cfg, stations: byId([...ownerStations, ...more]), flow, balance: { last: { [SPLIT]: last } } })
+  const both = [link(null, SPLIT), link(SPLIT, WING), link(SPLIT, WING2), always(link(WING, KITCHEN)), always(link(WING2, KITCHEN))]
+  const kcfg = splitCfg(both, WING2)
+  const route = itemRoute(WINGS_TARGET, kcfg)
+  assert.deepEqual([...route[KITCHEN]].sort(), [WING, WING2].sort(), 'the designer\'s way has both')
+  assert.deepEqual(flowProblems(Object.values(kcfg.stations), both), [])
+  assert.deepEqual(printerPrints(route, KITCHEN, kindIn(kcfg)), [{ if: null, prints: [[[WING, WING2]]] }], 'one print, at either')
+  for (const [pick, last] of [[WING, WING2], [WING2, WING]]) {
+    const t = till(splitCfg(both, last))
+    const c = openTable(t)
+    assert.deepEqual(addAndSend(t, c, [wings()]), [])
+    assert.deepEqual(t.orders[c].items[0].route[KITCHEN], [pick], 'the kitchen keeps one way in')
+    assert.deepEqual(kinds(bump(t, c, pick)), [['pKitchen', 'kitchen']])
+    assert.equal(t.printed.length, 1)
+    assert.equal(printsDue(t.orders, splitCfg(both, last), new Date(clock + 60 * 60_000).toISOString()), false)
+  }
+
+  // The two stations going on different ways: a print for each pick.
+  const apart = [link(null, SPLIT), link(SPLIT, WING), link(SPLIT, WING2), always(link(WING, KITCHEN)), link(WING2, PASS2), always(link(PASS2, KITCHEN))]
+  const said = printerPrints(itemRoute(WINGS_TARGET, splitCfg(apart, WING2)), KITCHEN, kindIn(kcfg))
+  assert.deepEqual(said, [
+    { if: { [SPLIT]: [WING] }, prints: [[[WING]]] },
+    { if: { [SPLIT]: [WING2] }, prints: [[[PASS2]]] },
+  ])
+  const t = till(splitCfg(apart, WING))
+  const c = openTable(t)
+  addAndSend(t, c, [wings()])
+  assert.deepEqual(bump(t, c, WING2), [], 'Wingman 2 picked: nothing at its bump')
+  assert.deepEqual(kinds(bump(t, c, PASS2)), [['pKitchen', 'kitchen']])
+  assert.equal(t.printed.length, 1)
+
+  // Only one of them goes to the printer: the other pick doesn't print.
+  const one = [link(null, SPLIT), link(SPLIT, WING), link(SPLIT, WING2), always(link(WING, KITCHEN))]
+  assert.deepEqual(printerPrints(itemRoute(WINGS_TARGET, splitCfg(one, WING2)), KITCHEN, kindIn(kcfg)), [
+    { if: { [SPLIT]: [WING] }, prints: [[[WING]]] },
+    { if: { [SPLIT]: [WING2] }, prints: [] },
+  ])
 })
