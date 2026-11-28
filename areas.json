@@ -26,6 +26,8 @@
   "docs/claude/backup/**",
   "scripts/check-areas.mjs",
   "docs/claude/estimates.md",
+  "scripts/session-timings.mjs",
+  ".claude/skills/**",
   "api/src/forms/files.js"
  ],
  "areas": {

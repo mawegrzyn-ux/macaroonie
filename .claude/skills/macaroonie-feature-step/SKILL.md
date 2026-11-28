@@ -1,0 +1,91 @@
+---
+name: macaroonie-feature-step
+description: Build one Macaroonie feature step end to end, from the area notes to a branch ready to commit or open a pull request (code, migration, tests, fixtures, Help, Docs, notes, changelog, estimate row, checks). Use when asked to build, add or change a feature, a backlog item, a phase of a design document in docs/, or a follow-up from docs/claude/outstanding/.
+---
+
+# Build one feature step
+
+CLAUDE.md holds the rules; this is the order to do them in, so none is missed. Each step
+names the note that has the detail. Don't copy rules here: link to them.
+
+## 1. Before any code
+
+1. Orient (CLAUDE.md, SOS checklist): `git log --oneline -5`, `git status`, `git branch -a`.
+   Branch from the latest `main` (`git fetch origin main`) unless the session names a branch.
+2. Find the area or areas. Use the table in CLAUDE.md, or look up where a file belongs with
+   `grep -n '"<path prefix>' areas.json`. One area per task (rule 29).
+3. Read `docs/claude/areas/<area>.md` in full for every area you will change. Read
+   `docs/claude/outstanding/<area>.md` when the task is a follow-up, and the design document in
+   `docs/` when there is one (`INVENTORY.md`, `REPORTS.md`, `POS.md`...).
+4. Write the estimate row in `docs/claude/estimates.md` before starting (the scale is in that
+   file) and note the start time: `date -u +%FT%TZ`.
+5. Search before writing a rule. Each figure has one implementation (rule 12): grep `shared/`
+   and `docs/claude/areas` for the function, the table and the route.
+
+## 2. While building: what each kind of change needs
+
+| Change | Needs | Notes |
+|---|---|---|
+| Migration | The next number: `ls migrations \| sort \| tail -2`, named `NNN_<area>_<slug>.sql`. No `BEGIN`/`COMMIT`. A tenant table enables and forces RLS with the policy. Seeds are idempotent. No pg_cron. | rules 3, 8; `core.md` |
+| Route | An `async` guard, `requirePermission(module, level)`. Every id in the URL, query or body checked as the tenant's. `withTenant()`, with the reply sent **after** it returns. A Zod body. Stored secrets sealed. | rules 1-7, 10; `general.md` (reply after the transaction) |
+| Admin page | A route in `admin/src/routes/<area>.jsx`, a record in `shared/nav/<area>.js`, a migration that adds the menu link. Its own scroll container. `usePermission()` plus `ReadOnlyNotice`. | rules 20-24; CLAUDE.md Standard Design Rules |
+| Shared rule | `shared/<name>.js` with tests in `shared/test/<name>.test.mjs`, claimed in `areas.json`. | rules 12, 31 |
+| Pepper tool, report subject or starter, registry, form, job | The area's own file, never a central list. | rule 29; `pepper.md`, `reports.md` |
+| New table or id route | A row made through the API in `api/test/support/fixtures/<area>.mjs`, with its id kind in `kinds`. Put back any shared row the fixture changes (the menu draft). | rule 28; `recipes.md` (restore the menu draft) |
+| Tests | `api/test/<area>-<thing>.test.mjs`. Anything that reads the clock pins its date or time. | macaroonie-ci-lessons |
+
+Device apps (`pos/`), the player (`screen/`), the hub (`hub/`) and the phone apps have their own
+notes in `till.md`, `kitchen.md`, `kiosk.md`, `screens.md`, `hub.md` and `shell.md`.
+
+## 3. Docs, in the same commit (CLAUDE.md, EOS protocol)
+
+- **Help, always:** `admin/src/pages/help/<id>.jsx`, in the operator's words. An `<H3>` is plain
+  text.
+- **Docs, always:** `admin/src/pages/docs/<id>.jsx`: routes, tables, services and jobs.
+- `docs/claude/areas/<area>.md`: key files, and new mistakes to avoid (append only).
+- `docs/claude/history/<area>.md`: a few lines on what shipped, the migration and the date.
+- `docs/claude/outstanding/<area>.md`: limits and follow-ups. A new item takes the next number
+  across every file:
+  `grep -ho '^\*\*[0-9]\+\.' docs/claude/outstanding/*.md | tr -dc '0-9\n' | sort -n | tail -1`.
+- `changes/YYYY-MM-DD-<area>-<slug>.md` (`changes/README.md`).
+- Fill in the estimate row's actuals. The detail comes from `node scripts/session-timings.mjs
+  --log <session.jsonl> --from <ISO> --to <ISO> --commits <a>..<b>`.
+
+## 4. Checks before the commit
+
+Run every check (the test database and the commands are in macaroonie-test-db):
+
+1. `node scripts/check-areas.mjs` (no unclaimed files) and `node scripts/check-areas.mjs imports`
+   (not above the baseline).
+2. `node --test shared/test/*.test.mjs shared/pos/test/*.test.mjs` from the repo root.
+3. The API test files the change touches, one at a time, then `test/tenant-sweep.test.mjs`.
+4. `npx vite build` in `admin/`, and check the main bundle is under 6 MiB:
+   `ls -l dist/assets/index-*.js`. Then `rm -rf dist`. Also build `pos/` when a device app
+   changed.
+5. A browser check of every screen changed, at 1280 and 1015 px (390 for the phone pages):
+   macaroonie-browser-check.
+6. The edited files hold no typographic quotes used as delimiters and no invisible characters
+   (rule 25):
+   `git diff --name-only origin/main | xargs -r env LC_ALL=C.UTF-8 grep -nP '[\x{2018}\x{2019}\x{201C}\x{201D}\x{FEFF}\x{00A0}]' --`
+   (it needs a UTF-8 locale, or grep refuses the code points).
+   A match inside prose is fine; one used as a string delimiter is not.
+7. The pre-push list in macaroonie-ci-lessons.
+
+## 5. Review, for a step over about an hour
+
+Have three independent reviewers read the diff:
+- **correctness:** logic, edge cases, dates and the trading day;
+- **rules:** tenant scope, permissions, one implementation, whole-tree saves;
+- **people:** design rules, words, touch.
+
+Then put each finding to a skeptic who tries to refute it. Fix the findings that survive, and put
+the confirmed and fixed counts in the pull request.
+
+## 6. Commit and hand off
+
+- Write the subject as `<Feature>: <what> (<area>; <shared files touched>)`, for example
+  `Stock: returns to suppliers (purchasing; shared/stock.js, areas.json)`. End the message with
+  the session's attribution lines. Keep the model id out of commits, PR text and code.
+- If the user did not ask for a pull request, hand off as in the EOS protocol: say "ready to
+  commit", list the files and suggest a subject line. Print no git commands for them to run.
+- If they asked for a PR or a merge, follow macaroonie-pr-merge.

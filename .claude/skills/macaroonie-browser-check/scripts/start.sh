@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Browser check harness: seed a database of its own, then run the API with the
+# test auth stub and the admin's Vite dev server signed in by a stand-in Auth0.
+#
+#   HARNESS_DIR=$SCRATCH/h1 .claude/skills/macaroonie-browser-check/scripts/start.sh [seed.mjs]
+#
+# Environment (all optional but HARNESS_DIR):
+#   HARNESS_DIR    where the harness keeps its files, logs and pids (the scratchpad)
+#   HARNESS_REPO   the checkout to serve (default: the repo this script is in)
+#   HARNESS_DB     the test-env name of its database (default harness): never the
+#                  API tests' own, since the seed empties it
+#   API_PORT       default 3049     ADMIN_PORT   default 5219
+# The seed (default seed-basic.mjs beside this script) prints one JSON line of
+# ids last; it is kept in $HARNESS_DIR/seed.json for the check to read.
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+: "${HARNESS_DIR:?set HARNESS_DIR to a folder in the scratchpad}"
+REPO="${HARNESS_REPO:-$(cd "$here/../../../.." && pwd)}"
+DB="${HARNESS_DB:-harness}"
+API_PORT="${API_PORT:-3049}"
+ADMIN_PORT="${ADMIN_PORT:-5219}"
+SEED="${1:-$here/seed-basic.mjs}"
+mkdir -p "$HARNESS_DIR"
+H="$(cd "$HARNESS_DIR" && pwd)"
+
+pg_isready -q || service postgresql start >/dev/null
+redis-cli ping >/dev/null 2>&1 || redis-server --daemonize yes >/dev/null
+
+# The database and its environment, saved so later commands can source it.
+"$REPO/scripts/test-env.sh" "$DB" > "$H/env.sh" || { echo "test-env failed"; exit 1; }
+. "$H/env.sh"
+export HARNESS_REPO="$REPO"
+
+# The stand-in and a Vite config that merges the admin's own. A config outside
+# admin/ finds vite through a node_modules link to admin's.
+cp "$here/auth0-stand-in.jsx" "$H/auth0-stand-in.jsx"
+ln -sfn "$REPO/admin/node_modules" "$H/node_modules"
+cat > "$H/vite.harness.config.mjs" <<EOF
+import { mergeConfig } from 'vite'
+import base from '$REPO/admin/vite.config.js'
+const API = 'http://localhost:$API_PORT'
+const merged = mergeConfig(base, {
+  resolve: { alias: { '@auth0/auth0-react': '$H/auth0-stand-in.jsx' } },
+  server: { fs: { strict: false } },
+})
+merged.server.proxy = { '/api': API, '/webhooks': API, '/reservations': API, '/widget-api': API, '/order-api': API, '/uploads': API }
+export default merged
+EOF
+
+cd "$REPO/api" || exit 1
+node --import ./test/support/register.mjs "$SEED" > "$H/seed.log" 2>&1 || { echo "seed failed"; tail -20 "$H/seed.log"; exit 1; }
+grep '^{' "$H/seed.log" | tail -1 > "$H/seed.json"
+
+PORT=$API_PORT LOG_LEVEL=warn nohup node --import ./test/support/register.mjs src/server.js > "$H/api.log" 2>&1 &
+echo $! > "$H/api.pid"
+cd "$REPO/admin" || exit 1
+# vite itself, not npx: the pid saved must be the server, for stop.sh.
+nohup ./node_modules/.bin/vite --config "$H/vite.harness.config.mjs" --port "$ADMIN_PORT" --strictPort > "$H/vite.log" 2>&1 &
+echo $! > "$H/vite.pid"
+
+for i in $(seq 1 60); do curl -s -o /dev/null "localhost:$API_PORT/api/health" && break; sleep 0.5; done
+curl -s -o /dev/null -w "api %{http_code}\n" "localhost:$API_PORT/api/health"
+for i in $(seq 1 60); do curl -s -o /dev/null "localhost:$ADMIN_PORT/" && break; sleep 0.5; done
+curl -s -o /dev/null -w "admin %{http_code}\n" "localhost:$ADMIN_PORT/"
+echo "seed: $(cat "$H/seed.json")"
