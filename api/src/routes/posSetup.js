@@ -393,6 +393,10 @@ const StationSettings = z.object({
   delay_mins: z.number().int().min(1).max(SLEEP_MINS_MAX).default(5),
   // A kitchen printer box (migration 191): the printer its dishes print on.
   printer_id: UUID.nullable().optional(),
+  // A kitchen printer box's own ticket design (28 Nov 2026): one of the
+  // company's kitchen designs (print_designs); null = the venue's kitchen
+  // ticket design. checkStationDesign() refuses any other id.
+  design_id: UUID.nullable().optional(),
   // The pass and runners: ticking off every dish bumps the ticket (off: the
   // packing check, it waits for READY / DONE). kitchen.item_checked.
   bump_when_checked: z.boolean().default(false),
@@ -695,6 +699,14 @@ async function checkStationPrinter(tx, tenantId, venueId, settings) {
      WHERE p.id = ${settings.printer_id} AND p.tenant_id = ${tenantId} AND p.venue_id = ${venueId}`
   if (!p) throw httpError(422, 'Printer not found')
   if (p.device_kind === 'kiosk') throw httpError(422, 'A printer plugged into a kiosk prints that kiosk\'s receipts only')
+}
+
+/** A kitchen printer box's own ticket design is one of the company's kitchen designs (print designs are company wide). */
+async function checkStationDesign(tx, tenantId, settings) {
+  if (!settings.design_id) return
+  const [d] = await tx`SELECT kind FROM print_designs WHERE id = ${settings.design_id} AND tenant_id = ${tenantId}`
+  if (!d) throw httpError(422, 'Ticket design not found')
+  if (d.kind !== 'kitchen') throw httpError(422, 'Pick a kitchen ticket design: a receipt design can\'t print kitchen tickets')
 }
 
 /**
@@ -1547,6 +1559,7 @@ export default async function posSetupRoutes(app) {
       await checkPieces(tx, req.tenantId, body.settings)
       await checkSplitterRule(tx, req.tenantId, venueId, body)
       await checkStationPrinter(tx, req.tenantId, venueId, body.settings)
+      await checkStationDesign(tx, req.tenantId, body.settings)
       await checkSetterName(tx, req.tenantId, venueId, body)
       const [{ n }] = await tx`SELECT COALESCE(MAX(sort_order), -1)::int + 1 AS n FROM kds_stations WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
       const [s] = await tx`
@@ -1567,6 +1580,7 @@ export default async function posSetupRoutes(app) {
       await checkPieces(tx, req.tenantId, body.settings)
       await checkSplitterRule(tx, req.tenantId, was.venue_id, body, id)
       await checkStationPrinter(tx, req.tenantId, was.venue_id, body.settings)
+      await checkStationDesign(tx, req.tenantId, body.settings)
       await checkSetterName(tx, req.tenantId, was.venue_id, body, id)
       const [s] = await tx`
         UPDATE kds_stations

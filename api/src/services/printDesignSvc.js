@@ -5,6 +5,10 @@
 // with that location's words and hidden blocks applied. tillConfig(),
 // kioskConfig() and the sequencer's printConfig() carry the result so tills,
 // kiosks and the venue hub draw tickets with shared/pos/tickets.js.
+// designLayouts() is the one place a design's layout is loaded by id with a
+// location's changes: printLayouts() and the kitchen printer boxes' own
+// designs (kds_stations settings.design_id, loadKitchenConfig() in
+// kitchenSvc.js, 28 Nov 2026) both go through it.
 
 import { normaliseLayout, normaliseVariation, applyVariation, USE_KEYS } from '../../../shared/pos/ticketLayout.js'
 
@@ -39,6 +43,33 @@ export function resolveUses(uses, venueId) {
   return ids
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Designs by id as location `venueId` prints them: { [id]: layout }, each
+ * tidied (normaliseLayout()) with the location's words and hidden blocks
+ * applied. Only the tenant's designs, of `kind` when given: an id that isn't
+ * one (another company's, a receipt design asked for as kitchen, deleted) is
+ * left out, so the caller falls back.
+ */
+export async function designLayouts(tx, tenantId, venueId, ids, { kind = null } = {}) {
+  const want = [...new Set((ids || []).filter(id => typeof id === 'string' && UUID_RE.test(id)))]
+  if (!want.length) return {}
+  const [designs, variations] = await Promise.all([
+    kind
+      ? tx`SELECT id, kind, layout FROM print_designs WHERE tenant_id = ${tenantId} AND id = ANY(${want}) AND kind = ${kind}`
+      : tx`SELECT id, kind, layout FROM print_designs WHERE tenant_id = ${tenantId} AND id = ANY(${want})`,
+    tx`SELECT design_id, texts, hidden FROM print_design_variations WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND design_id = ANY(${want})`,
+  ])
+  const out = {}
+  for (const d of designs) {
+    const layout = normaliseLayout(d.kind, d.layout)
+    const v = variations.find(x => x.design_id === d.id)
+    out[d.id] = applyVariation(layout, v ? normaliseVariation(layout, v) : null)
+  }
+  return out
+}
+
 /**
  * The layouts a location prints: { kitchen, receipt, kiosk_receipt }, each a
  * layout with the location's words and hidden blocks applied, or null for
@@ -46,19 +77,6 @@ export function resolveUses(uses, venueId) {
  */
 export async function printLayouts(tx, tenantId, venueId) {
   const ids = resolveUses(await loadUses(tx, tenantId, venueId), venueId)
-  const want = [...new Set(Object.values(ids).filter(Boolean))]
-  const out = Object.fromEntries(USE_KEYS.map(u => [u, null]))
-  if (!want.length) return out
-  const [designs, variations] = await Promise.all([
-    tx`SELECT id, kind, layout FROM print_designs WHERE tenant_id = ${tenantId} AND id = ANY(${want})`,
-    tx`SELECT design_id, texts, hidden FROM print_design_variations WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND design_id = ANY(${want})`,
-  ])
-  for (const use of USE_KEYS) {
-    const d = designs.find(x => x.id === ids[use])
-    if (!d) continue
-    const layout = normaliseLayout(d.kind, d.layout)
-    const v = variations.find(x => x.design_id === d.id)
-    out[use] = applyVariation(layout, v ? normaliseVariation(layout, v) : null)
-  }
-  return out
+  const layouts = await designLayouts(tx, tenantId, venueId, Object.values(ids))
+  return Object.fromEntries(USE_KEYS.map(u => [u, (ids[u] && layouts[ids[u]]) || null]))
 }

@@ -1,16 +1,18 @@
 // Print designs (shared/pos/ticketLayout.js) and the tickets drawn from them
 // (shared/pos/tickets.js): the built-in layouts, each block's options, a
 // location's words and hidden parts, kiosks printing their own receipt
-// design, and the designer's column-exact preview.
+// design, the designer's column-exact preview, and a kitchen design's
+// print_as (one ticket per order, or slips: kitchenSlips()).
 // Run: node --test shared/pos/test/
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { kitchenTicket, receipt, toText } from '../tickets.js'
+import { kitchenTicket, kitchenSlips, receipt, toText } from '../tickets.js'
 import { jobsForEvent } from '../printing.js'
 import { previewHtml } from '../ticketHtml.js'
 import {
   defaultLayout, normaliseLayout, normaliseVariation, applyVariation, sampleTicket, canRemove, blockSummary,
+  PRINT_AS, printAsOf, printsSlips,
 } from '../ticketLayout.js'
 
 const AT = new Date('2026-10-19T12:30:00')
@@ -148,4 +150,73 @@ test('the preview lays a ticket out in the printer\'s columns', () => {
   assert.doesNotMatch(previewHtml([{ t: 'text', text: '<b>x</b>' }]), /<b>/, 'text is escaped')
   // 32 columns: a double-width 'ORDER 57' (16 columns) is centred with 8 spaces.
   assert.match(previewHtml([{ t: 'text', text: 'ORDER 57', align: 'center', wide: true, tall: true }], 32), /margin-left:8ch/)
+})
+
+// A kitchen design's print_as (28 Nov 2026): one ticket per order, a slip for
+// each dish, or a slip for each portion (kitchenSlips()).
+test('print_as is tidied on kitchen layouts only, and a location\'s changes keep it', () => {
+  assert.equal(defaultLayout('kitchen').print_as, 'order')
+  assert.equal(printAsOf(null), 'order', 'no design: one ticket per order')
+  assert.equal(normaliseLayout('kitchen', { print_as: 'dish', blocks: [] }).print_as, 'dish')
+  assert.equal(normaliseLayout('kitchen', { print_as: 'each' }).print_as, 'each', 'no blocks: the built-in layout, printing slips')
+  assert.equal(normaliseLayout('kitchen', { print_as: 'every', blocks: [] }).print_as, 'order', 'an unknown choice is one ticket')
+  assert.equal(normaliseLayout('kitchen', { blocks: [] }).print_as, 'order')
+  assert.equal('print_as' in normaliseLayout('receipt', { print_as: 'dish', blocks: [] }), false, 'receipts never print slips')
+  assert.equal(printsSlips(normaliseLayout('kitchen', { print_as: 'each', blocks: [] })), true)
+  assert.equal(printsSlips(defaultLayout('kitchen')), false)
+  assert.deepEqual(PRINT_AS.map(p => p.key), ['order', 'dish', 'each'])
+  const l = normaliseLayout('kitchen', { print_as: 'dish', blocks: [{ id: 'tx', type: 'text', opts: { text: 'Hi' } }, { id: 'it', type: 'items', opts: {} }] })
+  const at = applyVariation(l, normaliseVariation(l, { texts: { tx: { text: 'Ware' } }, hidden: [] }))
+  assert.equal(at.print_as, 'dish', 'a location\'s words leave print_as as the design has it')
+  assert.equal(at.blocks[0].opts.text, 'Ware')
+})
+
+test('kitchenSlips: one ticket, a slip per dish line, a slip per portion; each with the header and SLIP n OF m', () => {
+  const order = defaultLayout('kitchen')
+  assert.deepEqual(kitchenSlips(counter, order), [counter], 'one ticket per order: the send as it is')
+  assert.deepEqual(kitchenSlips(counter, null), [counter])
+  // The counter sample: 2 x Smash burger and 1 x Burger meal (with its parts).
+  const dish = { ...order, print_as: 'dish' }
+  const bySlip = kitchenSlips(counter, dish)
+  assert.equal(bySlip.length, 2)
+  assert.deepEqual(bySlip.map(s => s.slip), [{ n: 1, of: 2 }, { n: 2, of: 2 }])
+  assert.equal(bySlip[0].courses[0].lines[0].qty, 2, 'a dish line keeps its quantity')
+  const first = lines(kitchenTicket(bySlip[0], dish))
+  assert.equal(first[0], 'GRILL')
+  assert.equal(first[1], 'O R D E R   5 7', 'every slip has the order title')
+  assert.ok(first.includes('TAKE OUT  TENT 12'), 'and the details')
+  assert.ok(first.includes('SLIP 1 OF 2'))
+  assert.ok(first.includes('2 x Smash burger'))
+  assert.ok(!first.some(l => l.includes('Burger meal')))
+  const second = lines(kitchenTicket(bySlip[1], dish))
+  assert.ok(second.includes('SLIP 2 OF 2'))
+  assert.ok(second.includes('1 x Burger meal'))
+  assert.ok(second.includes('> Cheeseburger'), 'a meal deal keeps its parts on its slip')
+  assert.ok(second.includes('> Fries'))
+
+  const each = { ...order, print_as: 'each' }
+  const byOne = kitchenSlips(counter, each)
+  assert.equal(byOne.length, 3, 'two burgers and a meal: three slips')
+  assert.deepEqual(byOne.map(s => s.courses[0].lines[0].name + ' x' + s.courses[0].lines[0].qty), ['Smash burger x1', 'Smash burger x1', 'Burger meal x1'])
+  assert.ok(lines(kitchenTicket(byOne[1], each)).includes('SLIP 2 OF 3'))
+  assert.ok(lines(kitchenTicket(byOne[0], each)).includes('- No onion'), 'each portion keeps the dish\'s options')
+
+  // The table sample: Starters, and Mains held. Each slip keeps its dish's course heading.
+  const t = kitchenSlips(table, dish)
+  assert.equal(t.length, 4)
+  assert.ok(lines(kitchenTicket(t[0], dish)).includes('STARTERS'))
+  assert.ok(lines(kitchenTicket(t[2], dish)).includes('MAINS  - HOLD'))
+  assert.ok(lines(kitchenTicket(t[3], dish)).includes('ALLERGY: PEANUTS'))
+  // An ALLERGY UPDATE stays one ticket; an order's allergy flag prints on every slip.
+  const update = { ...table, allergyUpdate: true, courses: [] }
+  assert.deepEqual(kitchenSlips(update, dish), [update])
+  const flagged = kitchenSlips({ ...table, allergy: 'Milk' }, dish)
+  assert.ok(flagged.every(s => lines(kitchenTicket(s, dish)).includes('ALLERGY: MILK')))
+  // A VOID slip keeps its banner.
+  const v = kitchenSlips(sampleTicket('kitchen', 'void', {}, AT), each)
+  assert.equal(v.length, 1)
+  assert.ok(lines(kitchenTicket(v[0], each)).includes('V O I D'))
+  assert.ok(lines(kitchenTicket(v[0], each)).includes('SLIP 1 OF 1'))
+  // One ticket per order never has a slip line.
+  assert.ok(!lines(kitchenTicket(table, order)).some(l => /^SLIP /.test(l)))
 })

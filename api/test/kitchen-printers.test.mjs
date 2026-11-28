@@ -4,7 +4,8 @@
 // printer plugged into a till or kitchen screen by that device; the hub
 // reports its printers; a ticket collected and never reported on is
 // collected again; a failed one can be printed again; orders for later print
-// when their time comes (the minute sweep); refusals.
+// when their time comes (the minute sweep); refusals; a printer box's own
+// ticket design printing slips (28 Nov 2026).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -12,11 +13,13 @@ import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { linkDevice } from './support/devices.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
+import { withTenant } from '../src/config/db.js'
 import { sequencer } from '../src/services/posSvc.js'
-import { kitchenPrintsDue } from '../src/services/kitchenSvc.js'
+import { kitchenPrintsDue, loadKitchenConfig } from '../src/services/kitchenSvc.js'
 import { ulid } from '../../shared/pos/ids.js'
+import { toText } from '../../shared/pos/tickets.js'
 
-let ids, owner, V, dish, flow, wok, net, plugged, box, plugBox, hub, till, screen, kiosk
+let ids, owner, V, dish, dish2, flow, wok, net, plugged, box, plugBox, hub, till, screen, kiosk
 
 async function device(d, method, url, body) {
   const app = await getApp()
@@ -58,6 +61,7 @@ before(async () => {
   V = filled.ids.venue
   const menu = await ok(owner.get('/api/menus/' + filled.ids.menu))
   dish = { ...menu.sections[0].items[1], section_id: menu.sections[0].id }
+  dish2 = { ...menu.sections[0].items[0], section_id: menu.sections[0].id }
   hub = await linkDevice(owner, V, { kind: 'hub', name: 'Back office hub' })
   till = await linkDevice(owner, V, { kind: 'terminal', name: 'Bar till' })
   screen = await linkDevice(owner, V, { kind: 'kds', name: 'Grill screen' })
@@ -215,4 +219,104 @@ test('a printer that goes is taken off its printer box and the device using it f
   const [d] = await sql`SELECT settings FROM pos_devices WHERE id = ${till.id}`
   assert.equal(d.settings.receipt_printer_id, undefined)
   assert.equal(d.settings.mode, 'counter')
+})
+
+test('a printer box\'s own ticket design: only the company\'s kitchen designs; slips from a till\'s send; Print again on one slip; gone, the venue\'s', async () => {
+  const b = as(B.owner, ids.b)
+  const body = designId => ({ name: 'Grill tickets', kind: 'printer', settings: { printer_id: net.id, design_id: designId } })
+  // Refused: a receipt design, another company's kitchen design, an id that is nothing.
+  const receiptDesign = await ok(owner.post('/api/pos/print-designs', { kind: 'receipt', name: 'Zqa Till receipt' }))
+  const theirs = await ok(b.post('/api/pos/print-designs', { kind: 'kitchen', name: 'Wvb Kitchen' }))
+  let r = await owner.patch(`/api/pos/kds-stations/${box.id}`, body(receiptDesign.id))
+  assert.equal(r.status, 422)
+  assert.match(r.json.error, /kitchen ticket design/)
+  r = await owner.patch(`/api/pos/kds-stations/${box.id}`, body(theirs.id))
+  assert.equal(r.status, 422, 'another company\'s design')
+  assert.match(r.json.error, /not found/)
+  assert.equal((await owner.post(`/api/pos/venues/${V}/kds-stations`, { name: 'Theirs', kind: 'printer', settings: { design_id: theirs.id } })).status, 422)
+  assert.equal((await owner.patch(`/api/pos/kds-stations/${box.id}`, body(crypto.randomUUID()))).status, 422)
+  assert.equal((await b.patch(`/api/pos/kds-stations/${box.id}`, body(theirs.id))).status, 404, 'nor may they change this box')
+
+  // A kitchen design printing a slip for each one, with this venue's own words.
+  const slips = await ok(owner.post('/api/pos/print-designs', { kind: 'kitchen', name: 'Zqa Grill slips', layout: { print_as: 'each', blocks: [
+    { id: 'st', type: 'station', opts: {} }, { id: 'tt', type: 'title', opts: {} }, { id: 'tx', type: 'text', opts: { text: 'Every venue' } }, { id: 'it', type: 'items', opts: {} },
+  ] } }))
+  assert.equal(slips.layout.print_as, 'each')
+  await ok(owner.put(`/api/pos/print-designs/${slips.id}/variations/${V}`, { texts: { tx: { text: 'Zqa Ware slip' } } }))
+  const saved = await ok(owner.patch(`/api/pos/kds-stations/${box.id}`, body(slips.id)))
+  assert.equal(saved.settings.design_id, slips.id)
+  // The sequencer's kitchen config (the venue hub decides with the same) carries the box's layout with the venue's words.
+  const kcfg = await withTenant(ids.a, tx => loadKitchenConfig(tx, ids.a, V))
+  assert.equal(kcfg.stations[box.id].ticket_layout.print_as, 'each')
+  assert.equal(kcfg.stations[box.id].ticket_layout.blocks.find(x => x.id === 'tx').opts.text, 'Zqa Ware slip')
+  assert.equal(kcfg.stations[plugBox.id].ticket_layout, undefined, 'the bar box prints the venue\'s design')
+  const used = await ok(owner.get('/api/pos/print-designs/' + slips.id))
+  assert.deepEqual(used.used_at, [{ venue_id: V, use: 'station', station_id: box.id, station_name: 'Grill tickets' }])
+  const list = await ok(owner.get('/api/pos/print-designs?venue_id=' + V))
+  assert.deepEqual(list.used_at[slips.id], used.used_at)
+  assert.ok('kitchen' in list.resolved, 'what the venue prints each use in')
+
+  // A till sends 2 x one dish and 1 x another: three slips at the grill printer.
+  const [staff] = await sql`SELECT id FROM cash_staff WHERE tenant_id = ${ids.a} AND venue_id = ${V} AND is_active ORDER BY created_at LIMIT 1`
+  const role = await ok(owner.post('/api/pos/roles', { name: 'Zqa Slips server', permissions: {} }))
+  await ok(owner.put(`/api/pos/venues/${V}/staff/${staff.id}/pos`, { pos_role_id: role.id, pin: '7391' }))
+  const ev = (type, payload, extra = {}) => ({ id: ulid(), type, payload, client_at: new Date().toISOString(), staff_id: staff.id, ...extra })
+  const line = (d, qty) => ({ id: ulid(), item_id: d.id, section_id: d.section_id, name: d.name, qty, unit_price: 1000, modifiers: [], vat_rate: 20 })
+  const check = ulid()
+  const two = line(dish, 2)
+  const one = line(dish2, 1)
+  const sent = await device(till, 'POST', '/pos-api/events', { events: [
+    ev('check.opened', { mode: 'tab', tab_name: 'Zqa Slips', number: 903 }, { check_id: check }),
+    ev('line.added', { line: two }, { check_id: check }),
+    ev('line.added', { line: one }, { check_id: check }),
+    ev('lines.sent', { send_id: ulid(), line_ids: [two.id, one.id], held_course_ids: [] }, { check_id: check }),
+  ] })
+  assert.equal(sent.status, 200, sent.body)
+  assert.ok(sent.json.results.every(x => x.ok), JSON.stringify(sent.json.results))
+  const jobs = await sql`
+    SELECT id, title, kind, status, ops, station_id FROM pos_print_jobs
+     WHERE tenant_id = ${ids.a} AND venue_id = ${V} AND check_id = ${check} AND printer_id = ${net.id} ORDER BY title`
+  assert.equal(jobs.length, 3, 'a slip for each one: 2 + 1')
+  const where = jobs[0].title.split(' · ')[0]
+  assert.deepEqual(jobs.map(j => j.title), [1, 2, 3].map(n => where + ' · slip ' + n + ' of 3'))
+  assert.ok(jobs.every(j => j.kind === 'kitchen' && j.station_id === box.id))
+  const texts = jobs.map(j => toText(j.ops))
+  assert.ok(texts.every(t => /G R I L L {3}T I C K E T S|GRILL TICKETS/.test(t) && /Zqa Ware slip/.test(t)), 'the box\'s design with the venue\'s words on every slip')
+  assert.deepEqual(texts.map(t => (t.match(/SLIP \d OF 3/) || [])[0]), ['SLIP 1 OF 3', 'SLIP 2 OF 3', 'SLIP 3 OF 3'])
+  assert.equal(texts.filter(t => t.includes('1 x ' + dish.name)).length, 2, 'two slips of 1 x the first dish')
+  assert.equal(texts.filter(t => t.includes('1 x ' + dish2.name)).length, 1)
+  assert.ok(texts.every(t => !/2 x /.test(t)))
+
+  // Saved in slip order, so a printer collects slip 1 first.
+  const inOrder = await sql`SELECT id FROM pos_print_jobs WHERE id = ANY(${jobs.map(j => j.id)}) ORDER BY created_at`
+  assert.deepEqual(inOrder.map(j => j.id), jobs.map(j => j.id))
+  // The hub collects them, in that order; slip 2 doesn't print; Print again queues that slip only.
+  const got = await device(hub, 'POST', '/pos-api/print-jobs/claim', { limit: 20 })
+  assert.deepEqual(got.json.map(x => x.id).filter(id => jobs.some(j => j.id === id)), jobs.map(j => j.id))
+  for (const [i, j] of jobs.entries()) {
+    const status = i === 1 ? { status: 'failed', error: 'Out of paper' } : { status: 'printed' }
+    assert.equal((await device(hub, 'POST', `/pos-api/print-jobs/${j.id}/status`, status)).status, 200)
+  }
+  const tickets = (await ok(owner.get(`/api/pos/venues/${V}/print-jobs`))).filter(j => jobs.some(x => x.id === j.id))
+  assert.deepEqual(tickets.map(j => [j.title, j.status]).sort(), [[where + ' · slip 1 of 3', 'printed'], [where + ' · slip 2 of 3', 'failed'], [where + ' · slip 3 of 3', 'printed']])
+  assert.equal((await ok(owner.post(`/api/pos/print-jobs/${jobs[1].id}/again`, {}))).status, 'queued')
+  assert.equal((await owner.post(`/api/pos/print-jobs/${jobs[0].id}/again`, {})).status, 422, 'a slip that printed isn\'t queued again')
+  const statuses = await sql`SELECT id, status FROM pos_print_jobs WHERE id = ANY(${jobs.map(j => j.id)}) ORDER BY title`
+  assert.deepEqual(statuses.map(j => j.status), ['printed', 'queued', 'printed'])
+  assert.deepEqual((await device(hub, 'POST', '/pos-api/print-jobs/claim', {})).json.map(j => j.id).filter(id => jobs.some(x => x.id === id)), [jobs[1].id])
+
+  // The design deleted: the box goes back to the venue's kitchen design.
+  await ok(owner.delete('/api/pos/print-designs/' + slips.id))
+  const [st] = await sql`SELECT settings FROM kds_stations WHERE id = ${box.id}`
+  assert.equal(st.settings.design_id, undefined)
+  assert.equal(st.settings.printer_id, net.id)
+  assert.equal((await withTenant(ids.a, tx => loadKitchenConfig(tx, ids.a, V))).stations[box.id].ticket_layout, undefined)
+  // An id that isn't one of the company's kitchen designs, left on the row: ignored when loaded.
+  for (const other of [theirs.id, receiptDesign.id]) {
+    await sql`UPDATE kds_stations SET settings = settings || jsonb_build_object('design_id', ${other}::text) WHERE id = ${box.id}`
+    const k = await withTenant(ids.a, tx => loadKitchenConfig(tx, ids.a, V))
+    assert.equal(k.stations[box.id].ticket_layout, undefined)
+    assert.equal(k.stations[box.id].settings.design_id, null)
+  }
+  await sql`UPDATE kds_stations SET settings = settings - 'design_id' WHERE id = ${box.id}`
 })
