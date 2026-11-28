@@ -2,15 +2,17 @@
 //
 // Pieces the Screens page and the board designer share (migration 166):
 // the board renderer's styles and fonts, a scaled board preview, the menu
-// data boards read, and small form helpers. The renderer itself is
-// shared/screenLayout.js, the same file the screens' player runs.
+// data boards read, a venue's kit for Store status blocks
+// (usePreviewTech(), 28 Nov 2026), and small form helpers. The renderer
+// itself is shared/screenLayout.js, the same file the screens' player runs.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ColourPicker } from '@/components/ColourPicker'
-import { SCREEN_LAYOUT_CSS, boardContext, renderBoardHtml, screenFontsUrl, boardFonts } from '@shared/screenLayout.js'
+import { SCREEN_LAYOUT_CSS, boardContext, renderBoardHtml, screenFontsUrl, boardFonts, blockTech } from '@shared/screenLayout.js'
+import { nextTileChange } from '@shared/techBoard.js'
 
 export const errorText = e => e?.body?.error || e?.message || 'Something went wrong'
 
@@ -64,8 +66,63 @@ export function useScreenData({ version = 'live', venueId = '' } = {}) {
   })
 }
 
-/** A board drawn small (the same HTML the screen shows), `width` px wide. */
-export function BoardPreview({ design, data, width = 240, className }) {
+/** The location picked on the Menu screens and Screen walls pages ('' = every location), remembered per browser. */
+export const SCREENS_PLACE_KEY = 'maca_screens_venue'
+export function rememberedPlace() {
+  try { return localStorage.getItem(SCREENS_PLACE_KEY) || '' } catch { return '' }
+}
+
+/** Does any of these layouts have a Store status block? */
+export const hasTechBlock = (...layouts) => layouts.some(l => (l?.blocks || []).some(b => b?.type === 'tech_status'))
+
+/**
+ * A venue's kit for the Store status blocks of a preview (28 Nov 2026): the
+ * Tech board's own read (GET /api/tech-board/venues/:venueId, the query
+ * Store tech > Tech board makes, so they share one cached read per venue)
+ * and the platform's light, through blockTech(), the same as GET
+ * /screen-api/tech gives that venue's screens. Worked out again every 30
+ * seconds and when a tile's state runs out, as the Tech board is. The route
+ * sends the tills and other kit only with Store tech view (kit false: the
+ * block shows marked example kit rather than part of the real kit). While
+ * loading { pending: true } ("Checking the kit"); with no venue, or when the
+ * read fails, the marked example: { example: why } or null (the renderer's
+ * own words).
+ */
+const PENDING = { pending: true }
+export function usePreviewTech(venueId, { example = null } = {}) {
+  const api = useApi()
+  const board = useQuery({
+    queryKey: ['tech-board', venueId], queryFn: () => api.get('/tech-board/venues/' + venueId),
+    enabled: !!venueId, staleTime: 30_000, refetchInterval: 60_000,
+  })
+  const light = useQuery({
+    queryKey: ['status-light'], queryFn: () => api.get('/status/light'), enabled: !!venueId, staleTime: 30_000, refetchInterval: 60_000,
+  })
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(t)
+  }, [])
+  // The same object until something changes, so a preview isn't drawn again for nothing.
+  const asExample = useMemo(() => (example ? { example } : null), [example])
+  const live = useMemo(() => (board.data ? blockTech(board.data, { light: light.data, now }) : null), [board.data, light.data, now])
+  const tech = !venueId || board.isError ? asExample : live || PENDING
+  // Again at the moment a tile's state runs out (a till turning Offline), as the player does.
+  const wakeAt = tech?.tiles ? nextTileChange(tech.tiles, now) : null
+  useEffect(() => {
+    if (!wakeAt) return undefined
+    const t = setTimeout(() => setNow(Date.now()), Math.max(0, wakeAt - Date.now()) + 250)
+    return () => clearTimeout(t)
+  }, [wakeAt])
+  return tech
+}
+
+/**
+ * A board drawn small (the same HTML the screen shows), `width` px wide.
+ * tech: its Store status blocks' kit (usePreviewTech()); without it they
+ * draw example kit, marked as an example on the block.
+ */
+export function BoardPreview({ design, data, tech = null, width = 240, className }) {
   useScreenCss()
   useBoardFonts(useMemo(() => [design?.layout || {}], [design]))
   const W = design?.width || 1920
@@ -75,10 +132,10 @@ export function BoardPreview({ design, data, width = 240, className }) {
     if (!design) return ''
     try {
       // still: thumbnails show a frame of each video and nothing moves.
-      const ctx = boardContext(design.layout || {}, { ...(data || {}), width: W, height: H, still: true })
+      const ctx = boardContext(design.layout || {}, { ...(data || {}), width: W, height: H, still: true, tech })
       return renderBoardHtml(ctx)
     } catch { return '' }
-  }, [design, data, W, H])
+  }, [design, data, tech, W, H])
   return (
     <div className={cn('relative overflow-hidden rounded-md border bg-black shrink-0', className)} style={{ width, height: Math.round(H * s) }} aria-hidden>
       <div style={{ transform: `scale(${s})`, transformOrigin: '0 0', width: W, height: H, pointerEvents: 'none' }}

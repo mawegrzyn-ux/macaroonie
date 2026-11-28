@@ -23,7 +23,7 @@ import {
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ago } from './shared'
-import { techTiles, techModel, PLATFORM_LIGHT } from '@shared/techBoard.js'
+import { techTiles, techModel, nextTileChange, PLATFORM_LIGHT } from '@shared/techBoard.js'
 
 const HexBoard = lazy(() => import('./TechHoneycomb'))
 const FullBoard = lazy(() => import('./TechHoneycomb').then(m => ({ default: m.FullBoard })))
@@ -69,13 +69,20 @@ function useDeviceDark() {
   return dark
 }
 
-// The time the board's "4 min ago" words are worked out from.
-function useNow(every) {
+// The time the board's "4 min ago" words are worked out from: every `every`
+// ms, and at wakeAt (ms), the moment a tile's state runs out (techTiles()
+// until), so a till turns Offline here when a menu screen's block turns it.
+function useNow(every, wakeAt = null) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), every)
     return () => clearInterval(t)
   }, [every])
+  useEffect(() => {
+    if (!wakeAt) return undefined
+    const t = setTimeout(() => setNow(Date.now()), Math.max(0, wakeAt - Date.now()) + 250)
+    return () => clearTimeout(t)
+  }, [wakeAt])
   return now
 }
 
@@ -169,11 +176,13 @@ export function TechBoardSection({ venueId, setup }) {
     enabled: !!venueId, refetchInterval: every,
   })
   const light = useQuery({ queryKey: ['status-light'], queryFn: () => api.get('/status/light'), refetchInterval: every })
-  const now = useNow(full ? 15_000 : 30_000)
+  const [wakeAt, setWakeAt] = useState(null)
+  const now = useNow(full ? 15_000 : 30_000, wakeAt)
   const b = board.data
 
   // The one tile model (shared/techBoard.js): tiles, groups, health, what needs someone.
   const model = useMemo(() => (b ? techModel(techTiles(b, { setup, now }), { light: light.data }) : null), [b, setup, light.data, now])
+  useEffect(() => { setWakeAt(model ? nextTileChange(model.tiles, now) : null) }, [model, now])
   const platform = PLATFORM_LIGHT[light.data?.state] || null
   const refresh = useCallback(() => { board.refetch(); light.refetch() }, [board, light])
   // TileSheet gives the focus back to the hexagon that opened it, in its own

@@ -83,8 +83,8 @@ tests on a test-env name of their own can run beside it.
   seed.
 - **The menu screen player** (`screen/`): the API serves it only on the `screens.` host of
   `PUBLIC_ROOT_DOMAIN` (macaroonie.com by default).
-  1. Pass `HARNESS_CHROME_ARGS='--host-resolver-rules=MAP screens.macaroonie.com 127.0.0.1 --no-proxy-server'`
-     to the check. Without `--no-proxy-server` the player's WebSocket goes through the session's
+  1. Pass `HARNESS_CHROME_ARGS='--host-resolver-rules=MAP screens.macaroonie.com 127.0.0.1 --proxy-server=direct:// --proxy-bypass-list=*'`
+     to the check. `--no-proxy-server` is not enough: with it the player's WebSocket still goes through the session's
      proxy and fails.
   2. Pair a screen through the API.
   3. Open `http://screens.macaroonie.com:<API_PORT>/` with its code.

@@ -93,7 +93,8 @@ function pack(clusters, rowW) {
  */
 export function honeycomb(model, { aspect = 16 / 9, maxWidth = null, health = true, labels = true } = {}) {
   const clusters = []
-  if (health) clusters.push(cluster('health', ['health'], HEALTH_SCALE, false))
+  // The health hexagon has a name above it only when it sums up some of the kit (health.scope).
+  if (health) clusters.push(cluster('health', ['health'], HEALTH_SCALE, labels && !!model?.health?.scope))
   for (const g of model?.groups || []) clusters.push(cluster(g.key, g.tiles.map(t => t.key), 1, labels))
   if (!clusters.length) return { width: 0, height: 0, cells: [], labels: [] }
   let best
@@ -232,8 +233,13 @@ export function honeycombParts(model, layout, { size = 60, now = Date.now(), nam
     style: { '--hx-s': px(s), width: px(layout.width * s), height: px(layout.height * s) },
     labels: [], tiles: [],
   }
+  const scope = model?.health?.scope || null
   for (const l of layout.labels) {
     const g = groups[l.group]
+    if (l.group === 'health' && scope) {
+      out.labels.push({ key: 'health', style: { left: px(l.x * s), top: px(l.y * s), width: px(l.w * s) }, html: '<span class="hx-gname">' + esc(scope) + '</span>' })
+      continue
+    }
     if (!g) continue
     out.labels.push({
       key: g.key, style: { left: px(l.x * s), top: px(l.y * s), width: px(l.w * s) },
@@ -247,7 +253,7 @@ export function honeycombParts(model, layout, { size = 60, now = Date.now(), nam
       const hl = model.health
       out.tiles.push({
         key: 'health', cls: 'hx-tile hx-health' + (on ? ' is-on' : ''), tone: hl.tone, kind: null, style, selected: on, health: true,
-        label: 'Overall: ' + hl.title + '. ' + hl.words + (hl.platform ? '. ' + hl.platform.text : ''),
+        label: (scope ? scope + ': ' : 'Overall: ') + hl.title + '. ' + hl.words + (hl.platform ? '. ' + hl.platform.text : ''),
         html: shapeSvg(null, { health: true }) + '<span class="hx-in" style="font-size:' + px(s * c.scale) + '">' + iconSvg('health') +
           '<span class="hx-title">' + markSvg(hl.tone) + esc(hl.title) + '</span><span class="hx-counts">' + esc(hl.words) + '</span>' +
           (hl.platform ? '<span class="hx-plat" data-tone="' + hl.platform.tone + '">' + iconSvg('platform', 'hx-picon') + 'Macaroonie ' + esc(hl.platform.word.toLowerCase()) + '</span>' : '') +

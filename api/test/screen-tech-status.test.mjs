@@ -3,6 +3,8 @@
 // the block draws (shared/techBoard.js screenTiles()), only when one of its
 // boards has the block; never another venue's kit, never ids, addresses,
 // serials, errors or secrets. The Tech board's own route is unchanged.
+// Each tile matches the Tech board's for the same venue at the same moment,
+// also a minute later with nothing read again (28 Nov 2026).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -10,7 +12,8 @@ import { resetAndSeed, A } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { linkDevice } from './support/devices.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
-import { techModel } from '../../shared/techBoard.js'
+import { techModel, techTiles, ageTiles } from '../../shared/techBoard.js'
+import { blockTech } from '../../shared/screenLayout.js'
 
 let ids, owner, V, V2, techBoard, plainBoard, scr, scr2, plain
 
@@ -70,7 +73,7 @@ test('a paired screen with the block gets its own venue\'s kit, as the words the
   assert.ok(!names.includes('Zqt Other till'), 'never another venue\'s kit')
   assert.ok(r.json.tiles.some(t => t.kind === 'printer') && r.json.tiles.some(t => t.kind === 'screen' && t.name.startsWith('Zqt Office screen')))
   for (const t of r.json.tiles) {
-    assert.deepEqual(Object.keys(t).sort(), ['count', 'kind', 'linked', 'name', 'ring', 'seen_at', 'tone', 'word'])
+    assert.deepEqual(Object.keys(t).sort(), ['count', 'kind', 'linked', 'name', 'ring', 'seen_at', 'then', 'tone', 'until', 'word'])
     assert.ok(['ok', 'warn', 'bad', 'muted'].includes(t.tone))
   }
   // The other venue's screen: that venue's kit only.
@@ -163,4 +166,39 @@ test('the Tech board route answers as before, with the venue\'s name and time zo
   assert.equal(b.timezone, 'Europe/London')
   const hub = b.devices.find(d => d.kind === 'hub')
   if (hub) assert.ok('copy_on' in hub && 'copy_at' in hub, 'a hub says how current its copy for trading offline is')
+})
+
+test('the block says what the Tech board says, tile by tile, now and a minute later with nothing read again', async () => {
+  // A venue with a hub, a printer plugged into it and a till about to drop off.
+  const V3 = (await ok(owner.post('/api/venues', { name: 'Zqt Third', slug: 'zqt-third', timezone: 'Europe/London' }))).id
+  const hub = await linkDevice(owner, V3, { kind: 'hub', name: 'Zqt Hub' })
+  const till = await linkDevice(owner, V3, { kind: 'terminal', name: 'Zqt Till' })
+  const printer = await ok(owner.post(`/api/pos/venues/${V3}/printers`, { name: 'Zqt Pass', connection: 'device', device_id: hub.id, local_id: 'usb-1' }))
+  await sql`UPDATE pos_printers SET status = ${sql.json({ online: true })}, status_at = now() WHERE id = ${printer.id}`
+  await sql`UPDATE pos_devices SET last_seen_at = now() - interval '4 minutes 50 seconds' WHERE id = ${hub.id}`
+  await sql`UPDATE pos_devices SET last_seen_at = now() - interval '4 minutes 30 seconds' WHERE id = ${till.id}`
+  // Store tech opens: its setup has the hub as it was then. Then the hub calls in.
+  const setup = await ok(owner.get(`/api/pos/venues/${V3}/setup`))
+  await sql`UPDATE pos_devices SET last_seen_at = now() WHERE id = ${hub.id}`
+  const s3 = await pairScreen('Zqt Third office', V3, techBoard.id)
+
+  const r = await tech(s3)
+  assert.equal(r.status, 200, r.body)
+  assert.deepEqual(Object.keys(r.json).sort(), ['checked_at', 'kit', 'light', 'server_time', 'tiles'])
+  const page = await ok(owner.get('/api/tech-board/venues/' + V3))
+  // The payload is blockTech() of the Tech board's own data: one way to work it out.
+  assert.deepEqual({ tiles: r.json.tiles, light: r.json.light, kit: r.json.kit }, blockTech(page, { light: r.json.light }))
+  const words = tiles => tiles.map(t => [t.kind, t.name, t.tone, t.word].join(' / ')).sort()
+  // The page works its tiles out at its own clock with its own setup; the screen ages what it read.
+  for (const later of [0, 60_000]) {
+    const at = Date.now() + later
+    assert.deepEqual(words(ageTiles(r.json.tiles, at)), words(techTiles(page, { setup, now: at })), '+' + later / 1000 + ' s')
+  }
+  const inAMinute = Object.fromEntries(ageTiles(r.json.tiles, Date.now() + 60_000).map(t => [t.name, t]))
+  assert.deepEqual([inAMinute['Zqt Till'].tone, inAMinute['Zqt Till'].word], ['bad', 'Offline'], 'its 5 minutes are up on both')
+  assert.deepEqual([inAMinute['Zqt Pass'].tone, inAMinute['Zqt Pass'].word], ['ok', 'Ready'], 'its hub called in after the page opened: Ready on both')
+  // Five minutes on, with the hub quiet since: Hub down on both.
+  const later = Date.now() + 5 * 60_000 + 5000
+  const pass = t => t.find(x => x.name === 'Zqt Pass')
+  assert.deepEqual([pass(ageTiles(r.json.tiles, later)).word, pass(techTiles(page, { setup, now: later })).word], ['Hub down', 'Hub down'])
 })

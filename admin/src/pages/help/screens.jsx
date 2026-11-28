@@ -133,12 +133,33 @@ export function Section() {
         attention</strong> lists what is down or needs a look, worst first, with when it was last seen, and the
         key says what the rings, fills and the venue hub&apos;s inner ring mean. The screen shows its own
         venue&apos;s kit and checks about every 45 seconds (moved to another venue, it shows Checking the kit
-        until that venue&apos;s answer comes); the designer shows example kit. Something down glows on the
-        screen, not in the designer.
+        until that venue&apos;s answer comes). Something down glows on the screen, not in the designer.
+      </P>
+      <P>
+        It says what Store tech → Tech board says about the same venue, at the same moment: the same hexagons,
+        the same words. A till that stops calling in turns <strong>Offline</strong> on the screen when it does
+        on the Tech board (five minutes after it was last heard from), even between the screen&apos;s checks,
+        and a printer on a venue hub that goes down says <strong>Hub down</strong> on both. If the screen
+        can&apos;t check (the venue&apos;s internet is down), it keeps judging what it last had by the clock, so
+        kit still turns Offline, and after two missed checks it says <strong>Not updated since</strong> and
+        the time of its last answer.
+      </P>
+      <P>
+        <strong>In the previews</strong> (the board pictures in Board designer, a playlist&apos;s and a
+        wall&apos;s preview, the designer) the block shows a venue&apos;s real kit, as its screens do: a
+        wall&apos;s own venue; for a playlist, the venue whose screens show it (with an <strong>As at</strong>{' '}
+        pick when screens at several venues show it); in the designer, the venue picked in{' '}
+        <strong>As at</strong> at the top (it starts on your only venue, or on the one whose screens show the
+        board); in Board designer, your only venue or the location picked on Menu screens. Where there is no
+        venue to show, or your role can&apos;t see the tills and other kit, it shows{' '}
+        <strong>example kit</strong> (Counter 1, Drive thru...) with a yellow <strong>Example kit</strong> tag
+        and a large EXAMPLE across it, so it never passes for the real thing. The Order status block&apos;s
+        example numbers are marked the same way. A screen never shows either.
       </P>
       <P>
         In the block&apos;s panel: <strong>Which kit</strong> (tap kinds to show only those; none picked shows
-        all of it), names on the hexagons, the venue&apos;s health first, what needs attention, the key,{' '}
+        all of it; with only some picked, the big hexagon is named for them, Tills and printers only, as it
+        counts only those), names on the hexagons, the venue&apos;s health first, what needs attention, the key,{' '}
         <strong>Large</strong> or <strong>Compact</strong> hexagons (they always fit the block), the size of
         the words under it and the colour of the group names. The words take the board&apos;s fonts and text
         colour; on a dark board the block takes the dark look.
@@ -152,14 +173,15 @@ export function Section() {
       <P>
         The tills, kitchen screens, kiosks, printers, card machines and venue hub show only when the block was
         placed (or the board last saved) by someone with Store tech access, who can see them on the Tech board.
-        Placed by someone with Screens access only, the block shows the menu screens alone, and its panel says
-        so; it shows the rest once someone with Store tech access saves the board. Editing a board doesn&apos;t
-        take that away from a block already on it.
+        Placed by someone with Screens access only, the block shows the menu screens alone, and says so on the
+        block itself (Tills and other kit hidden: someone with Store tech access must save this board) and in
+        its panel; it shows the rest once someone with Store tech access saves the board. Editing a board
+        doesn&apos;t take that away from a block already on it.
       </P>
       <P>
         The designer shows the live prices. <strong>Draft prices</strong> shows the menus as saved
-        but not yet published, and <strong>Sold out at</strong> shows a venue&apos;s sold out
-        dishes, so you can check how the board will look. A menu that has never been published
+        but not yet published, and <strong>As at</strong> shows a venue&apos;s sold out dishes and its
+        kit in Store status blocks, so you can check how the board will look there. A menu that has never been published
         shows nothing on a board until you publish it. Sections set to <strong>Hide
         everywhere</strong> never show.
       </P>
