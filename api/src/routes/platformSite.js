@@ -8,8 +8,8 @@
 //   GET /             the platform page with the register-interest form
 //                     (views/platform/landing.eta)
 //   GET the site's    /features, /features/<group>, /architecture,
-//   other pages       /screenshots, /try, /try/<sandbox>, /terms, /privacy:
-//                     one record each in
+//   other pages       /screenshots, /try, /try/<sandbox>, /terms, /privacy,
+//                     /delete-account: one record each in
 //                     services/platformSite/pages.js, views in
 //                     views/platform/site/
 //   GET /site/<file>  the site's CSS, JS and screenshots (api/platform-site/)

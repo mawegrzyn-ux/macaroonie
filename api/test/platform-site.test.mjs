@@ -8,7 +8,10 @@
 // company's details, and what they say about the code holds: the browser
 // storage the demo and the till keep, the venue hub's plain connection, the
 // shared feature request board, the providers that work for us, the
-// regulator's name.
+// regulator's name. The delete-account page (the address Google Play asks
+// for) names the app and the company, shows the two ways to ask with the
+// company's email, links the Privacy policy's sections, is in every footer
+// and the sitemap, and quotes the office's and the loyalty card's own words.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { getApp, closeApp, sql } from './support/app.mjs'
@@ -237,8 +240,10 @@ test('the shared rules are served from an allowlist only', async () => {
 })
 
 test('the legal pages: dated, a contents list that matches their headings, clauses numbered in order', async () => {
-  const legal = PAGES.filter(p => p.foot)
+  const legal = PAGES.filter(p => p.legal)
   assert.deepEqual(legal.map(p => p.path).sort(), ['/privacy', '/terms'], 'both legal pages are page records')
+  assert.deepEqual(PAGES.filter(p => p.foot).map(p => p.path).sort(), ['/delete-account', '/privacy', '/terms'], 'the footer\'s legal links: the two documents and Delete your account')
+  assert.ok(legal.every(p => p.foot), 'a legal document is in the footer')
   const idsOf = {}
   for (const p of legal) {
     assert.ok(!p.nav && !p.soon, p.path + ' is a real page, not in the header')
@@ -366,8 +371,192 @@ test('the legal pages say what the code does', async () => {
   assert.ok(ours >= 5, 'the providers that work for us were found')
 })
 
+test('the delete-account page: the app and the company, the two ways to ask, what is kept, no form', async () => {
+  const page = PAGES.find(p => p.path === '/delete-account')
+  assert.ok(page && page.foot && !page.legal && !page.nav && !page.soon && page.cta === false, 'a footer page, not a legal document, no register-interest band')
+  assert.match(page.updated, /^\d{1,2} [A-Z][a-z]+ \d{4}$/, 'it has a date')
+  const r = await get('/delete-account')
+  assert.equal(r.statusCode, 200)
+  const html = unescape(r.body)
+  assert.ok(html.includes('<title>Delete your Macaroonie account | Macaroonie</title>'), 'its title')
+  assert.ok(html.includes('<h1>Delete your Macaroonie account</h1>'), 'its heading')
+  assert.ok(html.includes('<p class="updated">Last updated ' + page.updated + '</p>'), 'its date')
+
+  // Near the top: the app as its store listing names it, and the company behind it.
+  const heroAt = html.indexOf('<section class="page-hero')
+  const hero = html.slice(heroAt, html.indexOf('</section>', heroAt))
+  for (const bit of ['Macaroonie Office', 'Android', COMPANY.name, 'trading as ' + COMPANY.tradingName]) assert.ok(hero.includes(bit), 'the top names ' + bit)
+
+  // The steps: a numbered list before what is kept, the employer first, then
+  // an email to the company's address from the address the person signs in with.
+  const article = html.slice(html.indexOf('<article class="legal-doc'), html.indexOf('</article>'))
+  const steps = /<ol class="ask-steps">([\s\S]*?)<\/ol>/.exec(article)
+  assert.ok(steps, 'numbered steps')
+  assert.ok(article.indexOf('<ol class="ask-steps">') < article.indexOf('<h2 id="what-happens">'), 'the steps come first')
+  const items = steps[1].split('<li>').slice(1)
+  assert.equal(items.length, 2, 'two ways to ask')
+  for (const words of ['Ask your employer', 'Owner role', '<strong>Team</strong>', '<strong>Delete permanently</strong>', '<strong>Delete</strong>', '<strong>Deactivate</strong> is not the same']) {
+    assert.ok(items[0].includes(words), 'step 1: ' + words)
+  }
+  const mailto = 'mailto:' + COMPANY.email + '?subject=Delete%20my%20Macaroonie%20account&body='
+  assert.ok(items[1].includes('href="' + mailto) && items[1].includes('>' + COMPANY.email + '</a>'), 'step 2 mails the company with a subject')
+  for (const words of ['from the email address you sign in with', 'prove who you are', 'within one month', 'up to two more months']) assert.ok(items[1].includes(words), 'step 2: ' + words)
+  assert.ok(article.includes('<a class="btn btn-primary" href="' + mailto), 'and a button for it')
+  const privacy = unescape((await get('/privacy')).body)
+  assert.ok(privacy.includes('We may ask you to prove who you are. We will reply within one month.'), 'the Privacy policy promises the same')
+
+  // What is deleted and what is kept: the Privacy policy's own periods.
+  const table = article.slice(article.indexOf('<h2 id="what-happens">'), article.indexOf('<h2 id="guests">'))
+  const retention = privacy.slice(privacy.indexOf('<h2 id="retention">'), privacy.indexOf('<h2 id="security">'))
+  for (const words of ['until you ask us to delete it', 'for the time its service sets', '30, 90, 180 or 365 days', '30 days after they are opened or dismissed', 'deleted when that backup is replaced', '90 days', '365 days', '400 days']) {
+    assert.ok(table.includes(words) && retention.includes(words), 'the page and Privacy section 9 both say ' + words)
+  }
+  for (const words of ['Your account:', 'Auth0', 'Notifications', 'Pepper', 'pass your request to your employer', 'as long as the law requires']) assert.ok(table.includes(words), 'what is kept: ' + words)
+  for (const id of ['customers', 'retention', 'your-rights', 'guests']) assert.ok(article.includes('href="/privacy#' + id + '"'), 'links Privacy #' + id)
+  // Every row says what happens: a period, what it lasts until, or who
+  // decides (Google Play asks what is kept and for how long).
+  const rows = [...table.matchAll(/<tr><td data-label="Data">([\s\S]*?)<\/td><td data-label="What happens">([\s\S]*?)<\/td><\/tr>/g)]
+  assert.ok(rows.length >= 10, 'the rows were found')
+  for (const [, data, outcome] of rows) {
+    assert.match(outcome, /\d+ days|\buntil\b|\bwhen\b|\bdecides\b|as long as/, 'the row for "' + data.slice(0, 50) + '" says what happens and for how long')
+  }
+  // What Delete permanently leaves (rows kept by the person's sub) is said
+  // as kept until the person emails us, not left out.
+  const row = start => {
+    const r = rows.find(x => x[1].startsWith(start))
+    assert.ok(r, 'the table has a row for ' + start)
+    return r
+  }
+  assert.ok(row('Notifications')[2].startsWith('Not deleted with your account') && row('Notifications')[2].includes('until you remove it or ask us by email'), 'push codes outlive the account until removed or asked')
+  for (const words of ['<strong>Turn off here</strong>', 'the bin (<strong>Remove this device</strong>)', 'then <strong>Yes, remove</strong>']) assert.ok(row('Notifications')[2].includes(words), 'removing a code: ' + words)
+  assert.ok(row('Your settings in the office')[2].startsWith('Not deleted with your account'), 'settings outlive the account')
+  assert.ok(row('Pepper:')[2].includes('one never opened stays until you ask us by email'), 'a capture never opened stays')
+  assert.ok(row('The record of Pepper')[2].includes('is not deleted with your account'), 'who asked stays on Pepper\'s actions')
+  assert.ok(row('Reports:')[2].includes('are not deleted with your account'), 'reports made outlive the account')
+  // Step 2 points to what an emailed request deletes, and that list names
+  // each thing the table keeps until the person asks.
+  const byEmail = /<p id="by-email">([\s\S]*?)<\/p>/.exec(article)
+  assert.ok(byEmail && items[1].includes('href="#by-email"'), 'step 2 links what an emailed request deletes')
+  for (const words of ['the pages you opened and your searches', 'your notification codes', 'your settings in the office', 'Pepper chats, files and captures', 'the counts of your AI use', 'the record of the reports you ran', 'off the record of Pepper\'s actions', 'reports, schedules and data links you made', 'ask your employer']) {
+    assert.ok(byEmail[1].includes(words), 'an emailed request: ' + words)
+  }
+
+  // Guests and loyalty members are sent to the loyalty app (its Settings tab)
+  // or the restaurant.
+  const guests = article.slice(article.indexOf('<h2 id="guests">'))
+  for (const words of ['loyalty.macaroonie.com/', '<strong>Settings</strong>', 'Leave and delete my account', 'Delete my account', 'Ask the restaurant', 'pass your request to the restaurant']) assert.ok(guests.includes(words), 'guests: ' + words)
+
+  // No form, nothing new collected, no register-interest band.
+  assert.ok(!html.includes('<form') && !html.includes('<input') && !html.includes('class="cta-band"'), 'no form and no band')
+  const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1])
+  assert.equal(new Set(ids).size, ids.length, 'ids are unique')
+  for (const m of html.matchAll(/href="#([^"]+)"/g)) assert.ok(ids.includes(m[1]), '#' + m[1] + ' has a target')
+
+  // The Privacy policy links it where it talks about deleting your data.
+  const rights = privacy.slice(privacy.indexOf('<h2 id="your-rights">'), privacy.indexOf('<h2 id="complaints">'))
+  assert.ok(retention.includes('href="/delete-account"') && rights.includes('href="/delete-account"'), 'Privacy sections 9 and 12 link it')
+  assert.ok((await get('/sitemap.xml')).body.includes('<loc>https://macaroonie.com/delete-account</loc>'), 'in the sitemap')
+})
+
+test('the delete-account page quotes what the screens say', async () => {
+  // The words the page tells people to tap are the screens' own: a renamed
+  // button fails here, so change the page with it.
+  const repo = new URL('../../', import.meta.url)
+  const read = rel => fs.readFileSync(new URL(rel, repo), 'utf8')
+  const team = read('admin/src/pages/Team.jsx')
+  for (const words of ['title="Delete permanently"', 'title="Deactivate"', 'Reactivate', 'This cannot be undone.']) assert.ok(team.includes(words), 'the Team page has ' + words)
+  assert.match(team, />\s*Delete\s*<\/button>/, 'the confirm button is Delete')
+  assert.ok(read('api/src/routes/team.js').includes('app.delete(\'/:userId/permanent\''), 'Delete permanently deletes the account')
+  const notices = read('admin/src/components/notices/NoticeSettings.jsx')
+  for (const words of ['Turn off here', 'Your devices']) assert.ok(notices.includes(words), 'Notices has ' + words)
+  // Remove this device is the bin's label (no words on screen), then Yes, remove.
+  assert.ok(notices.includes('<ConfirmDelete label="Remove this device" confirmLabel="Yes, remove"'), 'Notices has the bin Remove this device, then Yes, remove')
+  const card = read('api/src/assets/loyaltyApp.js')
+  for (const words of ['Your card and your data', 'Leave and delete my account', 'Type DELETE', '>Delete my account<', '[\'me\', \'Settings\']']) assert.ok(card.includes(words), 'the loyalty card has ' + words)
+  // Your card and your data is on the Settings tab only (settingsHtml()).
+  const settingsTab = card.slice(card.indexOf('function settingsHtml('), card.indexOf('function render('))
+  assert.ok(settingsTab.includes('Your card and your data') && settingsTab.includes('Leave and delete my account'), 'Your card and your data is on the Settings tab')
+  // The loyalty app on loyalty.<domain>/<slug> mounts the card with every
+  // part, so its Settings tab is always there (a website's card block can
+  // hide it: show_settings).
+  const app = read('api/src/views/site/loyalty.eta')
+  const mount = /mountLoyalty\(([^\n]*)\)/.exec(app)
+  assert.ok(mount && !mount[1].includes('parts'), 'the loyalty app shows every part, Settings included')
+  assert.ok(read('api/src/routes/loyaltySite.js').includes('serveLoyaltyApp('), 'loyalty.<domain>/<slug> is the loyalty app')
+  // The page and Privacy section 9 say the Auth0 sign-in account stays until
+  // the person asks us: true while the API never deletes an Auth0 user.
+  const mgmt = read('api/src/services/auth0MgmtSvc.js')
+  const calls = [...mgmt.matchAll(/\/api\/v2\/users\//g)].map(m => mgmt.slice(m.index, m.index + 300))
+  assert.ok(calls.length >= 1, 'the Auth0 user calls were found')
+  for (const call of calls) assert.ok(!/method:\s*'DELETE'/.test(call), 'no Auth0 user is deleted by the API: ' + call.split('\n')[0])
+})
+
+test('the delete-account page and the emailed-request steps cover every table that keeps a person\'s sub', async () => {
+  // Delete permanently (routes/team.js) deletes only the users row, so every
+  // table that keeps a person's Auth0 sub outlives it. Each one is on the
+  // page (what happens to it), and the steps for an emailed request
+  // (docs/claude/outstanding/shell.md item 86) delete or clear it, or hand
+  // it to the employer. A new table with a *_sub column fails here until
+  // both say what happens to it.
+  const MINE = 'the record of the reports you ran'
+  const EMPLOYER = 'what you did in its Macaroonie'
+  const COVERED = {
+    usage_events: 'The office pages you opened and your menu searches',
+    push_devices: 'the code for each browser or phone you turned notices on',
+    user_notify: 'your notice settings',
+    home_pins: 'pinned pages',
+    home_suggestion_hides: 'hidden suggestions',
+    form_drafts: 'unsent form drafts',
+    local_info_feedback: 'flags on Local info',
+    report_stars: 'starred reports',
+    ai_conversations: 'what you asked Pepper',
+    ai_attachments: 'the files you attached',
+    ai_captures: 'Captures',
+    ai_actions: 'the details of each action it took',
+    ai_usage_people: 'counts of your AI use',
+    reports: 'the reports, schedules and data links you made',
+    report_schedules: 'the reports, schedules and data links you made',
+    report_data_links: 'the reports, schedules and data links you made',
+    report_runs: MINE,
+    report_print_links: MINE + ', with their print links',
+    report_files: MINE + ', with their print links and files',
+    // Who did something in the employer's Macaroonie: the employer's records.
+    ops_task_log: EMPLOYER,
+    team_suggestions: EMPLOYER,
+    pepper_rules: EMPLOYER,
+  }
+  const repo = new URL('../../', import.meta.url)
+  const found = new Set()
+  for (const f of fs.readdirSync(new URL('migrations/', repo)).filter(f => f.endsWith('.sql')).sort()) {
+    const s = fs.readFileSync(new URL('migrations/' + f, repo), 'utf8').replace(/--.*$/gm, '')
+    for (const m of s.matchAll(/CREATE TABLE (?:IF NOT EXISTS )?(\w+)\s*\(([\s\S]*?)\n\);/g)) if (/\b\w+_sub\s+text\b/.test(m[2])) found.add(m[1])
+    for (const m of s.matchAll(/ALTER TABLE (?:IF EXISTS )?(?:ONLY )?(\w+)([^;]*);/g)) if (/ADD COLUMN (?:IF NOT EXISTS )?\w+_sub\s+text\b/.test(m[2])) found.add(m[1])
+    for (const m of s.matchAll(/DROP TABLE (?:IF EXISTS )?(\w+)/g)) found.delete(m[1])
+  }
+  assert.ok(found.size >= 20 && found.has('push_devices') && found.has('ai_actions'), 'the tables were found: ' + [...found].join(', '))
+  assert.deepEqual([...found].filter(t => !COVERED[t]), [], 'a table keeps a person\'s sub: say on the page what happens to it, add it to the emailed-request steps, then to COVERED here')
+
+  const page = unescape((await get('/delete-account')).body)
+  const table = page.slice(page.indexOf('<h2 id="what-happens">'), page.indexOf('<h2 id="guests">'))
+  for (const t of found) assert.ok(table.includes(COVERED[t]), t + ': the page says "' + COVERED[t] + '"')
+
+  // The steps: the sub is written down before anything that removes it, the
+  // rows kept by it go before the account, and the Auth0 user goes last.
+  const notes = fs.readFileSync(new URL('docs/claude/outstanding/shell.md', repo), 'utf8')
+  const at = notes.indexOf('**An emailed request is done by hand')
+  assert.ok(at > 0, 'the emailed-request steps were found (moved? point this test at them)')
+  const end = notes.indexOf('\n  - **', at)
+  const steps = notes.slice(at, end < 0 ? undefined : end)
+  for (const t of found) if (COVERED[t] !== EMPLOYER) assert.ok(steps.includes('`' + t + '`'), 'the emailed-request steps deal with ' + t)
+  const order = ['Find the sub first', 'Delete the rows kept by the sub', 'Delete the account', 'Delete the Auth0 user last']
+  const places = order.map(w => steps.indexOf(w))
+  assert.ok(places.every(p => p >= 0), 'the steps name ' + order.filter((w, i) => places[i] < 0).join(', '))
+  assert.deepEqual([...places].sort((a, b) => a - b), places, 'the sub first, then the rows, then the account, then the Auth0 user')
+})
+
 test('every page: the footer links the legal pages and gives the company details; the form links the privacy policy', async () => {
   assert.ok(LEGAL_LINKS.some(l => l.path === '/privacy#cookies'), 'the footer links the cookies part')
+  assert.deepEqual(LEGAL_LINKS.map(l => l.path), ['/terms', '/privacy', '/privacy#cookies', '/delete-account'], 'Cookies follows the Privacy policy, then Delete your account')
   for (const path of PAGES.map(p => p.path)) {
     const html = unescape((await get(path)).body)
     const foot = html.slice(html.indexOf('<footer class="site-foot">'))
@@ -377,7 +566,7 @@ test('every page: the footer links the legal pages and gives the company details
     assert.ok(foot.includes('<a href="mailto:' + COMPANY.email + '">' + COMPANY.email + '</a>'), path + ' contact email')
     assert.match(foot, new RegExp('<p class="copy">&copy; \\d{4} ' + COMPANY.name + '</p>'), path + ' copyright names the company')
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
-    assert.ok(!header.includes('href="/terms"') && !header.includes('href="/privacy"'), path + ' legal pages are not in the header')
+    assert.ok(!header.includes('href="/terms"') && !header.includes('href="/privacy"') && !header.includes('href="/delete-account"'), path + ' legal pages are not in the header')
   }
   const home = (await get('/')).body
   const form = home.slice(home.indexOf('id="interest-form"'), home.indexOf('</form>'))
@@ -400,7 +589,7 @@ test('sitemap and robots', async () => {
 })
 
 test('any other GET on the apex still goes to office; unknown site pages are 404', async () => {
-  for (const path of ['/timeline', '/pos/kitchen-flow', '/reports/abc?x=1', '/featuresx']) {
+  for (const path of ['/timeline', '/pos/kitchen-flow', '/reports/abc?x=1', '/featuresx', '/delete-accounts', '/delete-account/x']) {
     const r = await get(path)
     assert.equal(r.statusCode, 301, path)
     assert.equal(r.headers.location, 'https://office.macaroonie.com' + path, path)
@@ -425,9 +614,9 @@ test('the register-interest form still works', async () => {
 
 test('tenant sites and office are left alone', async () => {
   for (const host of ['harbour.macaroonie.com', 'office.macaroonie.com']) {
-    for (const path of ['/features', '/architecture', '/site/site.css', '/sitemap.xml']) {
+    for (const path of ['/features', '/architecture', '/site/site.css', '/sitemap.xml', '/delete-account']) {
       const r = await get(path, host)
-      assert.ok(!r.body.includes('What Macaroonie does') && !r.body.includes('How it works</h1>') && !r.body.includes('.tile-title'), host + path + ' is not the platform site')
+      assert.ok(!r.body.includes('What Macaroonie does') && !r.body.includes('How it works</h1>') && !r.body.includes('.tile-title') && !r.body.includes('Delete your Macaroonie account</h1>'), host + path + ' is not the platform site')
     }
   }
 })
