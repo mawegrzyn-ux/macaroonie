@@ -65,6 +65,17 @@ should:
 see. Look at each one (Read the PNG) before calling the page done: a check that passes on an
 empty or broken page proves nothing.
 
+### Ready-made checks
+
+- **Menu screen previews and the Store status block:** start the harness with
+  `scripts/seed-screen-previews.mjs`, then run `scripts/check-screen-previews.mjs [part]` (add
+  `HARNESS_SHOTS=<folder>` for the screenshots). It compares every place the block is drawn
+  with Store tech > Tech board for the same venue: Board designer's cards, a playlist's and a
+  wall's preview, the designer for an owner and for a Screens-only role, the save that stamps a
+  block, and the player, a board coming on in a playlist included. It also checks that the Order
+  status block's Example tag covers neither column title. Its `stamp` and `prepared` parts
+  change data: run `start.sh` again before running either a second time.
+
 ## 3. Stop it
 
 ```bash

@@ -5,4 +5,9 @@
 - On a screen, a till that stops calling in turns Offline at the same moment as on the Tech board, even between the screen's checks or with the venue's internet down; after two missed checks the block says Not updated since and the time.
 - The Tech board left open no longer shows a working venue hub's printers as Hub down after five minutes.
 - A Store status block that can't show the tills (placed by someone without Store tech access) says so on the block, and one showing only some kinds of kit names them over its health hexagon (Tills and printers only).
+- Someone with Store tech access opening a board whose Store status block was placed by someone without it sees the kit the block will show once saved, a note that its screens show the menu screens only until then, and Save ready to press.
+- The words in the designer's panel and under the previews say what the block actually draws: a Screens-only person's own block shows the venue's real menu screens, and a block they can't see the kit of shows marked example kit. If a venue's kit can't be read, the example says so; a check that fails after one that worked keeps the kit already shown.
+- The designer's As at pick shows at the top from 1015 px wide.
+- The Order status block's Example tag sits above the Preparing and Ready titles instead of covering them.
+- On a menu screen showing a playlist, the next board comes on with the kit as it is then, even when something changed in the seconds before it came on.
 - No migration.

@@ -149,12 +149,15 @@ export function Section() {
         wall&apos;s preview, the designer) the block shows a venue&apos;s real kit, as its screens do: a
         wall&apos;s own venue; for a playlist, the venue whose screens show it (with an <strong>As at</strong>{' '}
         pick when screens at several venues show it); in the designer, the venue picked in{' '}
-        <strong>As at</strong> at the top (it starts on your only venue, or on the one whose screens show the
-        board); in Board designer, your only venue or the location picked on Menu screens. Where there is no
-        venue to show, or your role can&apos;t see the tills and other kit, it shows{' '}
+        <strong>As at</strong> (at the top, or under Preview in the board&apos;s panel; it starts on your only
+        venue, or on the one whose screens show the board); in Board designer, your only venue or the location
+        picked on Menu screens. Where there is no venue to show (or its kit couldn&apos;t be read just then), or
+        the block shows the tills and other kit and your role can&apos;t see them, it shows{' '}
         <strong>example kit</strong> (Counter 1, Drive thru...) with a yellow <strong>Example kit</strong> tag
-        and a large EXAMPLE across it, so it never passes for the real thing. The Order status block&apos;s
-        example numbers are marked the same way. A screen never shows either.
+        and a large EXAMPLE across it, so it never passes for the real thing; a block that shows only the menu
+        screens shows the venue&apos;s real ones. The words under a preview, and the block&apos;s panel in the
+        designer, say which it is. The Order status block&apos;s example numbers are marked the same way, the
+        tag above the Preparing and Ready titles. A screen never shows either.
       </P>
       <P>
         In the block&apos;s panel: <strong>Which kit</strong> (tap kinds to show only those; none picked shows
@@ -176,7 +179,10 @@ export function Section() {
         Placed by someone with Screens access only, the block shows the menu screens alone, and says so on the
         block itself (Tills and other kit hidden: someone with Store tech access must save this board) and in
         its panel; it shows the rest once someone with Store tech access saves the board. Editing a board
-        doesn&apos;t take that away from a block already on it.
+        doesn&apos;t take that away from a block already on it. When someone with Store tech access opens such
+        a board, the designer draws the block as it will be once saved (all the kit), a yellow line under the
+        top bar says its screens show the menu screens only until then, and <strong>Save</strong> is ready to
+        press, with nothing else to change.
       </P>
       <P>
         The designer shows the live prices. <strong>Draft prices</strong> shows the menus as saved

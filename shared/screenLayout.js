@@ -646,6 +646,27 @@ export function wallBoardSize(screenW, screenH, cols, rows, gap = 0) {
 }
 
 /**
+ * The venues whose screens show a board or a playlist, by name: the
+ * admin's previews draw a board as at one of them (its sold out dishes, its
+ * kit in Store status blocks). match: { playlistId } or { designId }
+ * (directly, or as an item of a playlist a screen or wall shows). A screen
+ * in a wall shows the wall's board, never its own (screenConfig()), so its
+ * own board and playlist don't count; the wall's venue does. screens: GET
+ * /api/screens/screens' rows (venue_id, design_id, playlist_id, wall),
+ * walls and playlists: GET /api/screens/walls and /playlists, venues:
+ * [{ id, name }] (a venue not in it is left out).
+ */
+export function venuesShowing(match, { screens = [], walls = [], playlists = [], venues = [] } = {}) {
+  const designId = match?.designId || null
+  const playlistId = match?.playlistId || null
+  const inPlaylist = id => !!id && (playlistId ? id === playlistId
+    : !!designId && playlists.some(p => p.id === id && (p.items || []).some(i => i.design_id === designId)))
+  const shows = x => (!!designId && x.design_id === designId) || inPlaylist(x.playlist_id)
+  const ids = new Set([...screens.filter(x => !x.wall && !x.wall_id && shows(x)).map(x => x.venue_id), ...walls.filter(shows).map(w => w.venue_id)])
+  return venues.filter(v => ids.has(v.id)).sort((a, b) => String(a.name).localeCompare(String(b.name)))
+}
+
+/**
  * Web Animations keyframes for a playlist moving to the next board, in the
  * board's own pixels (a wall's screens each show part of the same moving
  * board, so a slide crosses the whole wall). { in, out } (out may be null:
@@ -1180,9 +1201,14 @@ function orderStatusHtml(o, ctx, block) {
     (anim !== 'none' ? ' sl-och-' + anim : '')
   const prep = show !== 'ready' ? column(o.preparing_title ?? 'Preparing', preparing, 'is-prep', 'prep') : ''
   const rdy = show !== 'preparing' ? column(o.ready_title ?? 'Ready', ready, 'is-ready', 'ready') : ''
-  // Example numbers say so on the block (a screen always has its own, even none).
-  const mark = ctx.orders ? '' : sampleMarkHtml(block, 'Example numbers: each screen shows its own venue\'s orders', Math.max(14, Math.min(block?.w || 0, block?.h || 0) * 0.035))
-  return '<div class="' + cls + '" data-show="' + show + '" style="' + vars + '">' + (readyFirst ? rdy + prep : prep + rdy) + mark + '</div>'
+  const html = '<div class="' + cls + '" data-show="' + show + '" style="' + vars + '">' + (readyFirst ? rdy + prep : prep + rdy) + '</div>'
+  if (ctx.orders) return html
+  // Example numbers say so on the block (a screen always has its own, even
+  // none): the tag in a row of its own above the columns, so it never covers
+  // their titles, the watermark over them both.
+  const tagPx = Math.max(14, Math.min(block?.w || 0, block?.h || 0) * 0.035)
+  const [tag, mark] = sampleMarkHtml(block, 'Example numbers: each screen shows its own venue\'s orders', tagPx, true)
+  return '<div class="sl-osample" style="gap:' + Math.round(tagPx * 0.5) + 'px">' + tag + html + mark + '</div>'
 }
 
 /**
@@ -1193,12 +1219,14 @@ function orderStatusHtml(o, ctx, block) {
  * readable on a board's thumbnail. Their colours are fixed, to read on
  * light and dark boards. A real screen never gets here: the player always
  * passes orders and tech. tagPx: the tag's size; the block places the tag
- * (.sl-sample-tag), the watermark covers it (.sl-sample-mark).
+ * (.sl-sample-tag) in its flow, the watermark covers it (.sl-sample-mark).
+ * apart: the two as [tag, mark] for a block that places them apart.
  */
-function sampleMarkHtml(block, words, tagPx) {
+function sampleMarkHtml(block, words, tagPx, apart = false) {
   const big = Math.round(Math.max(20, Math.min(block?.w || 0, block?.h || 0) * 0.18))
-  return '<div class="sl-sample-tag" data-sample="tag" style="font-size:' + Math.round(tagPx) + 'px">' + esc(words) + '</div>' +
-    '<div class="sl-sample-mark" data-sample="mark" aria-hidden="true" style="font-size:' + big + 'px"><span>Example</span></div>'
+  const tag = '<div class="sl-sample-tag" data-sample="tag" style="font-size:' + Math.round(tagPx) + 'px">' + esc(words) + '</div>'
+  const mark = '<div class="sl-sample-mark" data-sample="mark" aria-hidden="true" style="font-size:' + big + 'px"><span>Example</span></div>'
+  return apart ? [tag, mark] : tag + mark
 }
 
 // ── Store status block (28 Nov 2026) ───────────────────────
@@ -1268,6 +1296,32 @@ function linesFor(texts, extraEm, font, w) {
 }
 
 /**
+ * What a Store status block draws with this kit (ctx.tech): the one rule
+ * techStatusHtml() draws by and the designer's words follow, so they never
+ * disagree. wanted: the kinds its groups ask for (all when none); shows: the
+ * ones it may show, the menu screens only unless o.kit is true (stamped on
+ * save: someone with Store tech access placed or saved it; not stamped is
+ * the same as not allowed, as GET /screen-api/tech has it); hidden: whether
+ * that leaves some out. example: null when it draws the venue's own kit,
+ * else why it draws marked example kit, never a part of the real kit:
+ * 'none' (no venue's kit: none picked, the read failed; tech.example says
+ * why) or 'kit' (a preview whose viewer may not see the kit this block
+ * shows on its screens). why: the words on its Example tag.
+ */
+export function techBlockShows(o, tech) {
+  const picked = (Array.isArray(o?.groups) ? o.groups : []).filter(k => TECH_KIND[k])
+  const wanted = picked.length ? TECH_KINDS.map(k => k.key).filter(k => picked.includes(k)) : TECH_KINDS.map(k => k.key)
+  const kitOk = o?.kit === true
+  const shows = kitOk ? wanted : wanted.filter(k => k === 'screen')
+  const hidden = !kitOk && shows.length < wanted.length
+  const has = !!tech && Array.isArray(tech.tiles)
+  const example = !has ? 'none' : tech.kit === false && shows.some(k => k !== 'screen') ? 'kit' : null
+  const why = example === 'none' ? (typeof tech?.example === 'string' && tech.example ? tech.example : 'each screen shows its own venue\'s')
+    : example === 'kit' ? 'Store tech access shows the real kit' : null
+  return { wanted, shows, hidden, example, why }
+}
+
+/**
  * The Store status block: the venue's kit as the Tech board's honeycomb
  * (shared/techBoard.js techModel(), drawn by shared/techHex.js), with what
  * needs attention and the key under it. ctx.tech is the screen's own venue
@@ -1298,19 +1352,7 @@ function techStatusHtml(block, ctx) {
   })
   const base = 'sl-tech' + (dark ? ' is-dark' : '')
   if (live?.pending) return '<div class="' + base + ' is-wait" style="' + vars + '"><span>Checking the kit...</span></div>'
-  const picked = (Array.isArray(o.groups) ? o.groups : []).filter(k => TECH_KIND[k])
-  const wanted = picked.length ? TECH_KINDS.map(k => k.key).filter(k => picked.includes(k)) : TECH_KINDS.map(k => k.key)
-  // The tills and other kit only when someone with Store tech access placed
-  // or saved the block; not stamped is the same as not allowed, as GET
-  // /screen-api/tech has it.
-  const kitOk = o.kit === true
-  const shows = kitOk ? wanted : wanted.filter(k => k === 'screen')
-  const hidden = !kitOk && shows.length < wanted.length
-  // No venue's kit, or a preview whose viewer may not see the kit this block
-  // shows on its screens: example kit, never a part of the real kit.
-  const has = live && Array.isArray(live.tiles)
-  const why = !has ? (typeof live?.example === 'string' && live.example ? live.example : 'each screen shows its own venue\'s')
-    : live.kit === false && shows.some(k => k !== 'screen') ? 'Store tech access shows the real kit' : null
+  const { wanted, shows, hidden, why } = techBlockShows(o, live)
   const all = why ? sampleTechTiles(now) : ageTiles(live.tiles, now)
   const scope = shows.length < TECH_KINDS.length ? kindsText(shows) + ' only' : null
   const model = techModel(all.filter(t => shows.includes(t?.kind)), { light: why ? 'up' : live.light, scope })
@@ -1319,7 +1361,7 @@ function techStatusHtml(block, ctx) {
   const notes = []
   const left = wanted.filter(k => k !== 'screen')
   if (hidden) notes.push((left.length > 2 ? 'Tills and other kit' : kindsText(left)) + ' hidden: someone with Store tech access must save this board')
-  const checked = has && !why && live.checked_at ? Date.parse(live.checked_at) : NaN
+  const checked = !why && live.checked_at ? Date.parse(live.checked_at) : NaN
   if (Number.isFinite(checked) && now - checked > TECH_STALE_MS) notes.push('Not updated since ' + sinceText(checked, now, ctx.tz))
   const noteHtml = notes.length ? '<div class="sl-tech-note">' + notes.map(n => '<span>' + esc(n) + '</span>').join('') + '</div>' : ''
   if (!model.tiles.length) {
@@ -1631,11 +1673,13 @@ export const SCREEN_LAYOUT_CSS = `
 .sl-tech-note { flex: none; display: flex; flex-direction: column; align-items: center; gap: 0.2em; text-align: center; color: var(--sl-muted); font-weight: 600; line-height: 1.3; }
 /* Example kit or numbers (sampleMarkHtml()): words on the block and a
    watermark, in colours of their own so they read on any board. */
-.sl-tech.is-sample, .sl-orders.is-sample { position: relative; }
+.sl-tech.is-sample, .sl-osample { position: relative; }
+/* The Order status block's example: the tag in a row above the columns. */
+.sl-osample { width: 100%; height: 100%; display: flex; flex-direction: column; }
+.sl-osample > .sl-orders { flex: 1 1 0; min-height: 0; height: auto; }
 .sl-sample-tag { flex: none; align-self: flex-start; max-width: 100%; z-index: 3; padding: 0.2em 0.6em; border: 1px solid #1c1917; border-radius: 0.4em;
   background: #fde68a; color: #1c1917; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-weight: 700; font-style: normal;
   line-height: 1.3; letter-spacing: 0; text-transform: none; text-align: left; white-space: normal; }
-.sl-orders > .sl-sample-tag { position: absolute; left: 0; top: 0; }
 .sl-sample-mark { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; overflow: hidden; pointer-events: none; }
 .sl-sample-mark > span { transform: rotate(-20deg); font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-weight: 900; font-style: normal;
   line-height: 1; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; color: rgba(120, 120, 120, 0.3);

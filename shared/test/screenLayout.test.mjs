@@ -8,7 +8,7 @@ import {
   normalizeBoard, boardMenuIds, boardContext, renderBoardHtml, renderBlockInner, boardOnAt, itemsOnAt,
   formatPrice, dishPriceText, dishOptionLabels, localParts, clockText, boardFonts, screenFontsUrl, withAlpha,
   orderChanges, keepOrderChanges, orderBoardData, ORDER_CHANGE_KEEP_MS, orderShow, orderFilter, SCREEN_LAYOUT_CSS, stampTechBlocks,
-  blockTech, TECH_STALE_MS, TECH_EVERY_MS,
+  blockTech, TECH_STALE_MS, TECH_EVERY_MS, techBlockShows, venuesShowing,
 } from '../screenLayout.js'
 import { techTiles, screenTiles } from '../techBoard.js'
 
@@ -543,7 +543,7 @@ test('store status: a real screen never shows example kit or numbers; a preview 
   // The watermark is sized from the block, so it still reads on a thumbnail.
   assert.match(sample, /data-sample="mark" aria-hidden="true" style="font-size:126px"/, 'the kit block: 700 x 0.18')
   // The reason the caller gives (the designer: no venue picked).
-  assert.ok(draw({ orders, tech: { example: 'pick a venue above to see its own' } }).includes('Example kit: pick a venue above to see its own'))
+  assert.ok(draw({ orders, tech: { example: 'pick a venue in As at to see its own' } }).includes('Example kit: pick a venue in As at to see its own'))
   // A viewer who may not see the kit (no Store tech view) gets the example,
   // never only the menu screens of a block that shows the tills on its screens.
   const noKit = draw({ orders, tech: { tiles: [{ kind: 'screen', name: 'Menu', tone: 'ok', word: 'Online' }], light: 'up', kit: false } })
@@ -553,8 +553,87 @@ test('store status: a real screen never shows example kit or numbers; a preview 
   const mine = renderBoardHtml(boardContext(screensBoard, { now, tech: { tiles: [{ kind: 'screen', name: 'Menu', tone: 'ok', word: 'Online' }], light: 'up', kit: false } }))
   assert.ok(mine.includes('>Menu<') && !mine.includes('data-sample'))
   // The look: fixed colours, a positioned block.
-  assert.ok(SCREEN_LAYOUT_CSS.includes('.sl-tech.is-sample, .sl-orders.is-sample { position: relative; }'))
+  assert.ok(SCREEN_LAYOUT_CSS.includes('.sl-tech.is-sample, .sl-osample { position: relative; }'))
   assert.match(SCREEN_LAYOUT_CSS, /\.sl-sample-tag \{[^}]*background: #fde68a; color: #1c1917;/)
+})
+
+test('order status example: the tag sits in a row above the columns, never over their titles', () => {
+  const lay = normalizeBoard({ blocks: [{ id: 'o', type: 'order_status', x: 0, y: 0, w: 1152, h: 864, opts: {} }] })
+  const html = renderBlockInner(lay.blocks[0], boardContext(lay, {}))
+  // sl-osample > tag, then the columns (sl-orders), then the watermark over both (864 x 0.18).
+  const m = /^<div class="sl-osample" style="gap:\d+px"><div class="sl-sample-tag"[^>]*>[^<]*<\/div><div class="sl-orders is-sample[^"]*"/.exec(html)
+  assert.ok(m, html.slice(0, 300))
+  assert.ok(html.endsWith('<div class="sl-sample-mark" data-sample="mark" aria-hidden="true" style="font-size:156px"><span>Example</span></div></div>'))
+  assert.ok(html.indexOf('Preparing') > html.indexOf('data-sample="tag"'), 'the titles come after the tag')
+  // Nothing places the tag over the block (it was absolute at the top left, over the titles).
+  assert.ok(!/\.sl-orders > \.sl-sample-tag/.test(SCREEN_LAYOUT_CSS))
+  assert.ok(SCREEN_LAYOUT_CSS.includes('.sl-osample > .sl-orders { flex: 1 1 0; min-height: 0; height: auto; }'))
+  // A screen's own orders: no wrapper, no tag.
+  const real = renderBlockInner(lay.blocks[0], boardContext(lay, { orders: { preparing: [{ id: 'a', number: '12' }], ready: [] } }))
+  assert.ok(real.startsWith('<div class="sl-orders') && !real.includes('sl-osample') && !real.includes('data-sample'))
+})
+
+test('store status: techBlockShows() is the rule the block draws by and the designer words follow', () => {
+  const tiles = [{ kind: 'till', name: 'Till 1', tone: 'ok', word: 'Online' }, { kind: 'screen', name: 'Menu', tone: 'ok', word: 'Online' }]
+  // Placed with Store tech access, the viewer may see the kit: the venue's own.
+  let v = techBlockShows({ kit: true }, { tiles, light: 'up', kit: true })
+  assert.equal(v.example, null)
+  assert.equal(v.why, null)
+  assert.equal(v.hidden, false)
+  assert.deepEqual(v.shows, v.wanted)
+  // Placed without it: the menu screens only, real (not an example) even for a viewer without Store tech.
+  for (const kit of [false, undefined]) {
+    v = techBlockShows({ kit }, { tiles: [tiles[1]], light: 'up', kit: false })
+    assert.deepEqual(v.shows, ['screen'])
+    assert.equal(v.hidden, true)
+    assert.equal(v.example, null, 'the venue\'s real menu screens')
+  }
+  // Placed with it, a viewer without it: example kit, never a part of the real kit.
+  v = techBlockShows({ kit: true }, { tiles: [tiles[1]], light: 'up', kit: false })
+  assert.equal(v.example, 'kit')
+  assert.equal(v.why, 'Store tech access shows the real kit')
+  // Only the menu screens picked: a viewer without Store tech sees them as they are.
+  assert.equal(techBlockShows({ kit: true, groups: ['screen'] }, { tiles: [tiles[1]], kit: false }).example, null)
+  // No venue's kit: the caller's reason, or the renderer's own words.
+  v = techBlockShows({ kit: true }, { example: 'pick a venue in As at to see its own' })
+  assert.equal(v.example, 'none')
+  assert.equal(v.why, 'pick a venue in As at to see its own')
+  assert.equal(techBlockShows({ kit: true }, null).why, 'each screen shows its own venue\'s')
+  // Groups keep the board's order and drop unknown kinds.
+  assert.deepEqual(techBlockShows({ kit: true, groups: ['printer', 'nope', 'till'] }, { tiles }).wanted, ['till', 'printer'])
+  // The block's tag says the same words.
+  const lay = normalizeBoard({ blocks: [{ id: 't', type: 'tech_status', x: 0, y: 0, w: 1200, h: 700, opts: { kit: true } }] })
+  const html = renderBlockInner(lay.blocks[0], boardContext(lay, { tech: { tiles: [tiles[1]], light: 'up', kit: false } }))
+  assert.ok(html.includes('Example kit: ' + techBlockShows(lay.blocks[0].opts, { tiles, kit: false }).why))
+})
+
+test('venuesShowing(): the venues whose screens show a board or playlist, a wall\'s screens by the wall', () => {
+  const venues = [{ id: 'v1', name: 'Soho' }, { id: 'v2', name: 'Camden' }, { id: 'v3', name: 'Bath' }]
+  const playlists = [{ id: 'p1', items: [{ design_id: 'd1' }, { design_id: 'd2' }] }, { id: 'p2', items: [{ design_id: 'd3' }] }]
+  const names = list => list.map(v => v.name)
+  // A board on a screen, and in a playlist another venue's screen shows: both, by name.
+  const screens = [
+    { venue_id: 'v1', design_id: 'd1', playlist_id: null, wall: null },
+    { venue_id: 'v2', design_id: null, playlist_id: 'p1', wall: null },
+  ]
+  assert.deepEqual(names(venuesShowing({ designId: 'd1' }, { screens, playlists, venues })), ['Camden', 'Soho'])
+  assert.deepEqual(names(venuesShowing({ designId: 'd2' }, { screens, playlists, venues })), ['Camden'], 'only in the playlist')
+  // The playlists not loaded yet: a board shown only through one isn't found (the designer waits for them).
+  assert.deepEqual(names(venuesShowing({ designId: 'd2' }, { screens, venues })), [])
+  // A playlist: the screens and walls showing it.
+  const walls = [{ venue_id: 'v3', design_id: null, playlist_id: 'p1' }]
+  assert.deepEqual(names(venuesShowing({ playlistId: 'p1' }, { screens, walls, venues })), ['Bath', 'Camden'])
+  // A screen in a wall shows the wall's board, never its own: only the wall's venue counts.
+  const inWall = [{ venue_id: 'v1', design_id: 'd3', playlist_id: 'p2', wall: { id: 'w1' } }]
+  assert.deepEqual(names(venuesShowing({ designId: 'd3' }, { screens: inWall, playlists, venues })), [])
+  assert.deepEqual(names(venuesShowing({ playlistId: 'p2' }, { screens: inWall, venues })), [])
+  assert.deepEqual(names(venuesShowing({ designId: 'd3' }, { screens: inWall, walls: [{ venue_id: 'v2', design_id: 'd3' }], playlists, venues })), ['Camden'])
+  // A wall showing a playlist the board is in.
+  assert.deepEqual(names(venuesShowing({ designId: 'd2' }, { walls, playlists, venues })), ['Bath'])
+  // Venues not in the list are left out; one venue showing it twice is named once; nothing matched, none.
+  assert.deepEqual(names(venuesShowing({ designId: 'd1' }, { screens: [...screens, { venue_id: 'v9', design_id: 'd1' }, { venue_id: 'v1', design_id: 'd1' }], playlists, venues })), ['Camden', 'Soho'])
+  assert.deepEqual(venuesShowing({ designId: 'zz' }, { screens, walls, playlists, venues }), [])
+  assert.deepEqual(venuesShowing({}, { screens, walls, playlists, venues }), [])
 })
 
 test('store status: tiles are judged on the screen\'s clock, and an old answer says since when', () => {

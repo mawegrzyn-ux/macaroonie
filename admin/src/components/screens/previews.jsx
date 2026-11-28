@@ -10,8 +10,8 @@
 // Both draw with shared/screenLayout.js, the renderer the screens run, as at
 // a venue (28 Nov 2026): its sold out dishes and, for Store status blocks,
 // its kit as the Tech board reads it (usePreviewTech()); a wall's own venue,
-// a playlist's the venue whose screens show it (venuesShowing(), a pick
-// when there are several).
+// a playlist's the venue whose screens show it (venuesShowing() in
+// shared/screenLayout.js; a pick when there are several).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils'
 import {
   boardContext, renderBoardHtml, transitionFrames, startBoardMotion, wallRegion, TRANSITIONS, DEFAULT_TRANSITION_MS,
 } from '@shared/screenLayout.js'
-import { useScreenCss, useBoardFonts, useScreenData, BoardPreview, usePreviewTech, hasTechBlock, rememberedPlace } from './shared'
+import { useScreenCss, useBoardFonts, useScreenData, BoardPreview, usePreviewTech, hasTechBlock, rememberedPlace, previewTechWords } from './shared'
 
 const PREVIEW_SECS = 5
 
@@ -35,19 +35,6 @@ export function useFullDesigns(ids) {
     enabled: list.length > 0,
     staleTime: 15_000,
   })
-}
-
-/**
- * The venues whose screens show a board or a playlist (on their own or on a
- * wall), by name. match: { playlistId } or { designId } (directly or in a
- * playlist); screens: GET /screens/screens' rows, walls: GET /screens/walls.
- */
-export function venuesShowing(match, { screens = [], walls = [], playlists = [], venues = [] }) {
-  const inPlaylist = id => !!id && (match.playlistId ? id === match.playlistId
-    : playlists.some(p => p.id === id && (p.items || []).some(i => i.design_id === match.designId)))
-  const shows = x => (!!match.designId && x.design_id === match.designId) || inPlaylist(x.playlist_id)
-  const ids = new Set([...screens.filter(x => !x.wall && shows(x)).map(x => x.venue_id), ...walls.filter(shows).map(w => w.venue_id)])
-  return venues.filter(v => ids.has(v.id)).sort((a, b) => String(a.name).localeCompare(String(b.name)))
 }
 
 /**
@@ -71,6 +58,7 @@ export function PlaylistPreview({ items, shownAt = [], onlyVenue = null, width =
   const boxRef = useRef(null)
   const lastStep = useRef(null)
   const lastHtml = useRef('')
+  const lastBox = useRef('')
   const stepStart = useRef(0)
   const [playing, setPlaying] = useState(false)
   const [step, setStep] = useState(0)
@@ -94,9 +82,13 @@ export function PlaylistPreview({ items, shownAt = [], onlyVenue = null, width =
     try {
       html = renderBoardHtml(boardContext(d.layout || {}, { ...(data || {}), width: W, height: H, tech }))
     } catch { return }
-    // The same board with new data (the kit read again) that looks the same: leave it.
-    if (!moved && html === lastHtml.current && box.children.length) return
+    // The same board with new data (the kit read again) that looks the same,
+    // in a box of the same size: leave it. A box of another size (another
+    // board first in the list) places and scales the board again.
+    const boxKey = boxW + 'x' + boxH
+    if (!moved && html === lastHtml.current && boxKey === lastBox.current && box.children.length) return
     lastHtml.current = html
+    lastBox.current = boxKey
     const layer = document.createElement('div')
     layer.style.cssText = `position:absolute;left:${(boxW - W * s) / 2}px;top:${(boxH - H * s) / 2}px;width:${W}px;height:${H}px;` +
       `transform:scale(${s});transform-origin:0 0;pointer-events:none`
@@ -164,7 +156,7 @@ export function PlaylistPreview({ items, shownAt = [], onlyVenue = null, width =
       </p>
       <p className="text-xs text-muted-foreground" data-testid="playlist-preview-venue-note">
         {venueName
-          ? (choices.length > 1 ? 'Shown as at the location picked: ' : 'Shown as at ' + venueName + ': ') + 'its sold out dishes' + (withTech ? ' and its kit in Store status blocks' : '') + '.'
+          ? (choices.length > 1 ? 'Shown as at the location picked: ' : 'Shown as at ' + venueName + ': ') + 'its sold out dishes' + (withTech ? ' and, ' + previewTechWords(tech) : '') + '.'
           : 'Not on a screen yet' + (withTech ? ': Store status blocks show example kit, marked as such.' : '.')}
       </p>
     </div>

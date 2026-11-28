@@ -84,11 +84,14 @@ export const hasTechBlock = (...layouts) => layouts.some(l => (l?.blocks || []).
  * seconds and when a tile's state runs out, as the Tech board is. The route
  * sends the tills and other kit only with Store tech view (kit false: the
  * block shows marked example kit rather than part of the real kit). While
- * loading { pending: true } ("Checking the kit"); with no venue, or when the
- * read fails, the marked example: { example: why } or null (the renderer's
- * own words).
+ * loading { pending: true } ("Checking the kit"); with no venue, the marked
+ * example: { example: why } or null (the renderer's own words); when the
+ * first read fails, the marked example saying so (FAILED). A later read
+ * that fails keeps the kit already read, as the Tech board page does (it
+ * draws the same cached query).
  */
 const PENDING = { pending: true }
+export const FAILED = { example: 'this venue\'s kit couldn\'t be read just now', failed: true }
 export function usePreviewTech(venueId, { example = null } = {}) {
   const api = useApi()
   const board = useQuery({
@@ -106,7 +109,7 @@ export function usePreviewTech(venueId, { example = null } = {}) {
   // The same object until something changes, so a preview isn't drawn again for nothing.
   const asExample = useMemo(() => (example ? { example } : null), [example])
   const live = useMemo(() => (board.data ? blockTech(board.data, { light: light.data, now }) : null), [board.data, light.data, now])
-  const tech = !venueId || board.isError ? asExample : live || PENDING
+  const tech = !venueId ? asExample : live || (board.isError ? FAILED : PENDING)
   // Again at the moment a tile's state runs out (a till turning Offline), as the player does.
   const wakeAt = tech?.tiles ? nextTileChange(tech.tiles, now) : null
   useEffect(() => {
@@ -115,6 +118,22 @@ export function usePreviewTech(venueId, { example = null } = {}) {
     return () => clearTimeout(t)
   }, [wakeAt])
   return tech
+}
+
+/**
+ * What a preview's Store status blocks draw as at a venue, in words for the
+ * line under it ("...its sold out dishes and, <these words>."), from what
+ * usePreviewTech() gave them, as techBlockShows() draws each block: the
+ * venue's kit; for a viewer without Store tech view (kit false) the menu
+ * screens, and marked example kit in a block that shows the tills and other
+ * kit on its screens; the marked example when the read failed.
+ */
+export function previewTechWords(tech) {
+  if (tech?.failed) return 'in Store status blocks, example kit, marked as such: its kit couldn\'t be read just now'
+  if (tech?.kit === false) {
+    return 'in Store status blocks, its menu screens; your role can\'t see the tills and other kit (Store tech), so a block that shows them on its screens draws example kit here, marked as such'
+  }
+  return 'in Store status blocks, its kit as Store tech > Tech board shows it'
 }
 
 /**

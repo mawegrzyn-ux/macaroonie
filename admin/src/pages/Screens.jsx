@@ -34,12 +34,12 @@ import { PageHeader, Modal, ConfirmDelete, SortableRows, Segmented } from '@/com
 import { ScheduleEditor } from '@/components/orders/ScheduleEditor'
 import {
   BoardPreview, useScreenData, relTime, useTick, ROTATIONS, FITS, PxBox, errorText,
-  usePreviewTech, hasTechBlock, rememberedPlace, SCREENS_PLACE_KEY,
+  usePreviewTech, hasTechBlock, rememberedPlace, SCREENS_PLACE_KEY, previewTechWords,
 } from '@/components/screens/shared'
 import {
-  BOARD_SIZES, TRANSITIONS, DEFAULT_TRANSITION_MS, itemsOnAt, localParts, wallBoardSize,
+  BOARD_SIZES, TRANSITIONS, DEFAULT_TRANSITION_MS, itemsOnAt, localParts, wallBoardSize, venuesShowing,
 } from '@shared/screenLayout.js'
-import { PlaylistPreview, WallPreview, venuesShowing } from '@/components/screens/previews'
+import { PlaylistPreview, WallPreview } from '@/components/screens/previews'
 import { isScheduled } from '@shared/menuSchedule.js'
 
 // The key is the page (admin/src/routes/screens.jsx passes it as `page`) and the old ?tab= value.
@@ -559,7 +559,7 @@ function BoardsTab({ canManage }) {
       {list.length > 0 && (asAt || withTech) && (
         <p className="text-xs text-muted-foreground" data-testid="boards-as-at">
           {asAt
-            ? 'The pictures show the boards as at ' + asAt.name + ': its sold out dishes' + (withTech ? ' and, in Store status blocks, its kit as Store tech > Tech board shows it.' : '.')
+            ? 'The pictures show the boards as at ' + asAt.name + ': its sold out dishes' + (withTech ? ' and, ' + previewTechWords(tech) + '.' : '.')
             : 'Store status blocks show example kit here, marked as such: pick a location on Menu screens to see its kit, or open a board and pick a venue.'}
         </p>
       )}

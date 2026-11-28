@@ -478,7 +478,7 @@ let slotTimer = null      // the next board
 let prepTimer = null      // drawing the next board early
 let replayTimer = null    // playing the block animations again
 let current = null        // { key, list, index, item, startMs, endMs, design_id, html, layer, board }
-let prepared = null       // the next board, drawn hidden: { key, index, startMs, layer, html, board }
+let prepared = null       // the next board, drawn hidden: { key, index, item, startMs, layer, html, board }
 let lastKey = null
 
 function fontsFor(designs) {
@@ -685,6 +685,19 @@ function dropPrepared() {
   prepared = null
 }
 
+// The next board drawn again in its hidden layer (its pictures are loaded
+// already); when it can't be, it is dropped, and show() draws it afresh.
+function redrawPrepared() {
+  if (!prepared) return
+  if (!prepared.layer?.isConnected || !config.designs[prepared.item?.design_id]) { dropPrepared(); return }
+  let built
+  try { built = buildLayer(prepared.item, { hidden: true }) } catch { dropPrepared(); return }
+  if (built.html === prepared.html) return
+  prepared.layer.replaceWith(built.layer)
+  fit(built.layer)
+  prepared = { ...prepared, ...built }
+}
+
 // The next board, drawn hidden a few seconds early: its images and videos
 // load while the current one shows, so the change happens on the second.
 function prepareNext(list, key, pos) {
@@ -696,7 +709,7 @@ function prepareNext(list, key, pos) {
     const built = buildLayer(list[next.index], { hidden: true })
     stage.appendChild(built.layer)
     fit(built.layer)
-    prepared = { ...built, key, index: next.index, startMs: next.startMs }
+    prepared = { ...built, key, index: next.index, item: list[next.index], startMs: next.startMs }
   } catch (e) {
     lastError = 'Next board: ' + e.message
   }
@@ -757,12 +770,16 @@ async function show(list, key, pos, animate) {
   }
 }
 
-// Draws the board on screen again (sold out, a changed board), in place,
-// with no transition; nothing happens when it would look the same.
+// Draws the board on screen again (sold out, a changed board, the kit read
+// again or a tile's time up), in place, with no transition; nothing happens
+// when it would look the same. The next board, when it is already drawn
+// (PREP_MS early), is drawn again too, so it comes on as things are then,
+// not as they were when it was drawn.
 function redraw() {
   if (!config) return
   if (!current?.layer?.isConnected) { schedule(); return }
   if (!config.designs[current.item.design_id]) { schedule(); return }
+  redrawPrepared()
   let built
   try { built = buildLayer(current.item) } catch (e) { lastError = e.message; return }
   if (built.html === current.html) return
