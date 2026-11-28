@@ -36,7 +36,7 @@ export function Section() {
         Station kinds (<Mono>STATION_KINDS</Mono>): <Mono>prep</Mono> makes dishes, <Mono>expo</Mono>{' '}
         checks whole orders, <Mono>runner</Mono> takes them out, <Mono>board</Mono> is an order ready board
         (nothing to bump, never on a kitchen screen), <Mono>balance</Mono> a Splitter (called Balance box before migration 200), <Mono>sleeper</Mono> a Sleeper (migration 200) and <Mono>printer</Mono> a
-        kitchen printer (migration 191: prints the dishes that reach it, see Till (POS) → Printing; nothing to bump,
+        kitchen printer (migration 191: prints a dish once for each way into it, see Kitchen printers below and Till (POS) → Printing; nothing to bump,
         never on a kitchen screen, links out allowed; a venue with only printer boxes still has a kitchen,{' '}
         <Mono>KITCHEN_KINDS</Mono> in <Mono>services/kitchenSvc.js</Mono>). The flow is links{' '}
         <Mono>{'{ from: stationId | null (Orders in), to, targets: [{ kind, id }], exclude }'}</Mono>; targets are
@@ -142,6 +142,37 @@ export function Section() {
         printed within a minute). Order status only changes on events, so a dish whose way ends at a Sleeper
         (no station after it) makes no difference to when an order is ready. A shared flow&apos;s Sleeper box
         takes each location&apos;s own station of that name and its own minutes.
+      </P>
+      <P>
+        Kitchen printers print per way in (28 Nov 2026, no migration): <Mono>kitchenPrintJobs()</Mono> in{' '}
+        <Mono>shared/pos/kitchenPrint.js</Mono> prints a dish once for each of its ways into a printer box
+        (<Mono>item.route[sid]</Mono>, one per arrow), as the dish comes along it:{' '}
+        <Mono>flowTimes().arrivedVia(sid, way)</Mono>, <Mono>START</Mono> = fired (<Mono>liveSince()</Mono>),
+        another node = <Mono>done()</Mono> there (a bump, a Sleeper&apos;s wake, a pass-through box when reached).
+        Ways that have come by the same run share that run&apos;s ticket (one per order, printer and kind, as
+        before). Each way printed is kept in <Mono>{'item.printed_via = { [stationId]: { [way]: at } }'}</Mono>;{' '}
+        <Mono>item.printed[sid]</Mono> stays the first print, which VOID reads (one VOID per printer when it printed
+        on any way; a meal deal&apos;s VOID lists the parts on the ways that printed there, <Mono>printedWays()</Mono>:{' '}
+        <Mono>printed_via[sid]</Mono>, plus <Mono>START</Mono> once its HOLD printed, every part for a record from
+        before <Mono>printed_via</Mono>). HOLD and FIRE are only on the <Mono>START</Mono> way (<Mono>item.hold_printed</Mono>); a later
+        way prints a plain ticket. A meal deal&apos;s parts print on the way they came by (<Mono>partsTo()</Mono>:
+        the parts whose <Mono>p.route[sid]</Mono> holds a way printing now). An item with{' '}
+        <Mono>printed[sid]</Mono> and no <Mono>printed_via[sid]</Mono> (printed before this change) counts every
+        way as printed, so the minute sweep doesn&apos;t print open orders again. Only printing reads ways one by
+        one: the printer&apos;s own <Mono>done()</Mono> is still the join (<Mono>arrived()</Mono> waits for every
+        way), so a box after a printer, <Mono>orderStatus()</Mono>, <Mono>nodeState()</Mono> and the boards are
+        unchanged. A remade dish doesn&apos;t print again on a way it already printed on. The designer&apos;s Check a
+        dish says when each printer on the way prints (<Mono>printWays()</Mono> in <Mono>KitchenFlow.jsx</Mono>,{' '}
+        <Mono>flow-check-print</Mono>) from <Mono>printerPrints(route, sid, kindOf)</Mono> in{' '}
+        <Mono>kitchenPrint.js</Mono>, the same rule worked out from the flow: each Splitter on the designer&apos;s
+        way is decided every way it can be (<Mono>resolveBalances()</Mono>, as <Mono>balanceTicket()</Mono> keeps
+        only the station it picks), each way in waits for Orders in, a bump or a Sleeper&apos;s wake (a box nobody
+        bumps passes on what it waited for, so a way through a Setter comes with the way into it), and ways that
+        wait for the same moments are one print. It returns{' '}
+        <Mono>{'[{ if: { [splitterId]: [stationId] } | null, prints: [[[id]]] }]'}</Mono>; tests in{' '}
+        <Mono>kitchenPrint.test.mjs</Mono> check it against the tickets <Mono>kitchenPrintJobs()</Mono> prints. It
+        can&apos;t know the order of bumps: a pass bump that also finishes an earlier station&apos;s dish brings both
+        of their ways at once, one print where Check a dish says two.
       </P>
       <P>
         <strong>Splitters</strong> (migration 183; the kind stays <Mono>balance</Mono>, and the code keeps the balance names: <Mono>balanceTicket()</Mono>, <Mono>kds_balance_turns</Mono>): a station of kind <Mono>balance</Mono> shares work

@@ -127,9 +127,12 @@ First event types: `check.opened`, `check.covers_set`, `check.table_moved`,
   in their config (`print_layouts` / `layouts`); the admin designer previews them in the printer's
   columns (`previewHtml()` in `shared/pos/ticketHtml.js`).
 - **Routing** (migration 191, 19 Oct 2026): kitchen tickets go where the kitchen flow sends
-  dishes: a station of kind `printer` in the flow prints each dish once when it reaches it
-  (`shared/pos/kitchenPrint.js`, run by the sequencer; held courses as HOLD then FIRE, VOID
-  after a void; orders for later through `kitchen.print_due` from the minute sweep). The
+  dishes: a station of kind `printer` in the flow prints a dish once for each way into it, as
+  the dish comes along that way (since 28 Nov 2026: from Orders in when it is fired, from another
+  box when that box is done with it; ways that come at the same moment print once; kept in
+  `item.printed_via`), in `shared/pos/kitchenPrint.js`, run by the sequencer; held courses as
+  HOLD then FIRE on the Orders in way, one VOID per printer after a void; orders for later
+  through `kitchen.print_due` from the minute sweep. The
   old routing list (`pos_print_routes`: dish → section → revenue stream → default) is gone.
   Bills and receipts go to the device's receipt printer; a backup printer per printer.
 - **Who prints** (migration 191): a printer is `hub` (network, printed by the venue hub,

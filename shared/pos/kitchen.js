@@ -1098,6 +1098,11 @@ export function liveSince(item) {
  *                that late (null before, and with no `at`)
  *   wakes(id)    a Sleeper: when the dish leaves it (arrived + delay), even
  *                if that is still to come; null elsewhere or not reached
+ *   arrivedVia(id, way)  when the dish came to `id` along one way into it
+ *                (`way`: one of item.route[id], START = when it was fired,
+ *                another node = when it was done there), else null. Only a
+ *                kitchen printer reads its ways one by one (it prints on each,
+ *                kitchenPrint.js); arrived() is still the join of them all.
  */
 export function flowTimes(item, cfg, at) {
   const route = item.route || {}
@@ -1129,10 +1134,16 @@ export function flowTimes(item, cfg, at) {
     if (gone(id) || noBump(cfg?.stations?.[id]?.kind)) return arrived(id, n)
     return null
   }
+  const arrivedVia = (id, way) => {
+    if (!(route[id] || []).includes(way)) return null
+    const t = way === START ? fired : done(way, 1)
+    return t ? later(t, item.reset?.[id] || null) : null
+  }
   return {
     arrived: id => arrived(id),
     done: id => done(id),
     wakes: id => (isSleeper(cfg, id) && !gone(id) ? wakes(id) : null),
+    arrivedVia: (id, way) => arrivedVia(id, way),
   }
 }
 

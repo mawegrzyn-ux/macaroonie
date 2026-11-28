@@ -19,6 +19,11 @@ then add a line here.
 - [ ] **Preflight:** list the replies in the routes the branch changed or added,
   `{ git diff --name-only --diff-filter=d "$(git merge-base origin/main HEAD)" -- api/src/routes; git ls-files --others --exclude-standard -- api/src/routes; } | sort -u | xargs -r -d '\n' grep -n '\.send('`.
   Check that none sits inside a `withTenant(` callback.
+- [ ] **A list that is hashed or compared between calls has an ORDER BY ending on a unique
+  column** (`ORDER BY name, id`). Unordered rows come back in another order once an UPDATE
+  moves them, under CI's load only: the till config's version changed between two calls
+  because `pos_devices` is written on every device call. `general.md`, "A list that goes into
+  a hash".
 
 **Fixtures and the cross-tenant sweep**
 - [ ] **A fixture that changes a shared row puts it back.** Shared rows are the fixtures' menu

@@ -351,16 +351,20 @@ export async function tillConfig(tx, tenantId, venueId) {
         ORDER BY sort_order, label`,
     tx`SELECT id, name, permissions, sort_order FROM pos_roles WHERE tenant_id = ${tenantId} ORDER BY sort_order, name`,
     tx`SELECT id, name, kind, connection, device_id, host, port, columns, backup_printer_id, sort_order FROM pos_printers
-        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active ORDER BY sort_order, name`,
+        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active ORDER BY sort_order, name, id`,
     tx`SELECT g.id, COALESCE(g.display_name, g.name) AS name, g.price_mode, g.min_select, g.max_select, g.pos_prefixes, g.allow_repeat, g.on_request,
               COALESCE(json_agg(json_build_object('id', o.id, 'label', o.label, 'price_pence', o.price_pence, 'child_group_id', o.child_group_id)
                 ORDER BY o.sort_order, o.label) FILTER (WHERE o.id IS NOT NULL), '[]') AS options
          FROM menu_variant_groups g
          LEFT JOIN menu_variant_options o ON o.group_id = g.id AND o.tenant_id = g.tenant_id
         WHERE g.tenant_id = ${tenantId}
-        GROUP BY g.id`,
+        GROUP BY g.id ORDER BY g.id`,
+    // Ordered: every device call writes last_seen_at, an updated row can come
+    // back from a scan in another place, and the config's version is a hash of
+    // it (unordered rows changed the version and tills downloaded it again).
     tx`SELECT id, name, kind, short_code, settings FROM pos_devices
-        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND revoked_at IS NULL`,
+        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND revoked_at IS NULL
+        ORDER BY name, id`,
   ])
   const staff = await loadTillStaff(tx, tenantId, venueId, { signIn: true })
   // Bookings' table combinations (Tables > Combinations), as one-tap choices
