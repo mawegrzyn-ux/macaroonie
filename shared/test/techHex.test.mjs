@@ -187,3 +187,21 @@ test('the key explains the hub\'s inner ring when a hub has one', () => {
   const noHub = techModel(sampleTechTiles(now).filter(t => t.kind !== 'hub'), { light: 'up' })
   assert.ok(!legendHtml(noHub).includes(words))
 })
+
+test('a health hexagon that sums up only some kinds of kit has their name over it', () => {
+  const tiles = sampleTechTiles(now).filter(t => t.kind === 'till' || t.kind === 'printer')
+  const plain = techModel(tiles, { light: 'up' })
+  const scoped = techModel(tiles, { light: 'up', scope: 'Tills and printers only' })
+  assert.equal(plain.health.scope, null)
+  assert.equal(scoped.health.scope, 'Tills and printers only')
+  const a = honeycomb(plain, { aspect: 16 / 9 })
+  const b = honeycomb(scoped, { aspect: 16 / 9 })
+  assert.ok(!a.labels.some(l => l.group === 'health'), 'the whole venue: no name')
+  assert.ok(b.labels.some(l => l.group === 'health'), 'room for the name over it')
+  const html = honeycombHtml(scoped, b, { size: 60, now })
+  assert.match(html, /class="hx-label" data-group="health"[^>]*><span class="hx-gname">Tills and printers only<\/span>/)
+  assert.match(html, /aria-label="Tills and printers only: 1 down\./)
+  // Every hexagon still in its own place.
+  const parts = honeycombParts(scoped, b, { size: 60, now })
+  assert.equal(parts.tiles.length, tiles.length + 1)
+})

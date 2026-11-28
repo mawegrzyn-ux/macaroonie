@@ -13,7 +13,7 @@ export function Section() {
       <H2>Platform site</H2>
       <P>
         The platform&apos;s own public pages on the apex (macaroonie.com): what Macaroonie does, how it is built,
-        screenshots, the register-interest form, and the Terms and conditions and Privacy policy. They are served by the API, not the admin: the apex hook in{' '}
+        screenshots, the register-interest form, the Terms and conditions and Privacy policy, and Delete your account. They are served by the API, not the admin: the apex hook in{' '}
         <Mono>api/src/routes/platformSite.js</Mono> renders them from Eta views, and every other GET on the apex
         still goes to office. (301). No database tables; the content is in code.
       </P>
@@ -32,6 +32,7 @@ export function Section() {
           ['/site/demo/kiosk-designer/<file>, /site/demo/kiosk-app/<file>', 'The demo\'s two builds, admin/dist-demo and pos/dist-demo (made by npm run build from each app\'s vite.demo.config.js), served by demoBuilds.js from a list of the files each build made: hashed files under assets/ for a year, pages checked every time, anything else 404. pictures-sw.js is sent with Service-Worker-Allowed: /site/demo/.'],
           ['/terms', 'Terms and conditions (view terms.eta): website use, the terms for business customers (27 clauses, numbered by hand) and the data processing schedule (UK GDPR Article 28(3)). Linked from every footer, not the header; no register-interest band (cta: false).'],
           ['/privacy', 'Privacy policy (view privacy.eta): UK GDPR Articles 13 and 14 for visitors, people who register interest, customers and their staff, and restaurant guests (Macaroonie as processor), with the cookies part at /privacy#cookies (the footer\'s Cookies link; there is no /cookies page). The register-interest form links /privacy#register-interest.'],
+          ['/delete-account', 'Delete your Macaroonie account (view delete-account.eta): the web address Google Play\'s Data safety form asks for, for the staff of our customers (the office, the phone pages, the Macaroonie Office app). The app and the company near the top; two numbered ways to ask (an owner deletes the account on the Team page with Delete permanently, or an email to the company\'s address from the sign-in address, a mailto with the subject Delete my Macaroonie account); what is deleted and what is kept, in the Privacy policy\'s words and periods (sections 5, 9 and 12), each row with its period or what it lasts until, including what Delete permanently leaves (kept until the person emails us), and what an emailed request deletes early (#by-email); and where guests and loyalty members go (the loyalty app\'s Settings tab). No form. Linked from every footer and from Privacy sections 9 and 12; no register-interest band (cta: false).'],
           ['/sitemap.xml, /robots.txt', 'Every page that is not a placeholder; robots names the sitemap.'],
           ['/site/<file>', 'The pages\' CSS, script and screenshots from api/platform-site/. Linked with ?v=<hash of the file> and then cached for a year; without it, an hour.'],
           ['/site/shared/<version>/<file>', 'The shared rules the sandboxes run in the browser, as they are in shared/ (plain ESM). Only the files the entries import are served (an allowlist made from their import lines); <version> is a hash of them all, so they are cached for a year and an old version answers 404. Gzipped when the browser takes it.'],
@@ -41,7 +42,7 @@ export function Section() {
       <DataTable
         head={['File', 'What it holds']}
         rows={[
-          ['api/src/services/platformSite/pages.js', 'PAGES: one record per page (path, view, title, description, nav label, soon, shot for the Open Graph image; foot, the footer label of a legal page; updated, its Last updated date; cta: false for no register-interest band). sitePage(), NAV, LEGAL_LINKS (the footer\'s legal links), TRY_PAGES, sitemapXml().'],
+          ['api/src/services/platformSite/pages.js', 'PAGES: one record per page (path, view, title, description, nav label, soon, shot for the Open Graph image; foot, the label in the footer\'s legal links; legal: true for the two legal documents, which the test holds to their contents list and numbering; updated, the Last updated date; cta: false for no register-interest band). sitePage(), NAV, LEGAL_LINKS (the footer\'s legal links), TRY_PAGES, sitemapXml().'],
           ['api/src/services/platformSite/company.js', 'COMPANY: the registered name, trading name, company number, where it is registered, the registered office and the contact email. The footer of every page and both legal pages read it from here.'],
           ['api/src/services/platformSite/features.js', 'FEATURE_GROUPS: the six groups, their points, parts, screenshot and place in the picture.'],
           ['api/src/services/platformSite/architecture.js', 'ARCH_LAYERS: the layers of the picture and each part\'s text and why it matters.'],
@@ -59,7 +60,8 @@ export function Section() {
         company rules ask for: Macaroonie is a trading name of the registered company, where it is registered, its
         number and registered office, the contact email (a mailto link), and a copyright line in the company&apos;s
         name, all from <Mono>company.js</Mono>. Below the site&apos;s links it lists <Mono>LEGAL_LINKS</Mono>: the Terms and
-        conditions, the Privacy policy and Cookies (<Mono>/privacy#cookies</Mono>).
+        conditions, the Privacy policy, Cookies (<Mono>/privacy#cookies</Mono>, right after the policy) and Delete your
+        account (<Mono>/delete-account</Mono>): every page with a <Mono>foot</Mono> label, in page order.
       </P>
       <P>
         The words of both documents are in their views, <Mono>views/platform/site/terms.eta</Mono> and{' '}
@@ -71,12 +73,33 @@ export function Section() {
         link into either page and the footer on every page.
       </P>
       <P>
-        The office links the Privacy policy (<Mono>/privacy#customers</Mono>, in a new tab) under the person at the foot
-        of the sidebar, and the phone app from its three-dot menu (<Mono>shell-privacy-link</Mono>,{' '}
-        <Mono>mobile-menu-privacy</Mono>). The address comes from <Mono>privacyHref()</Mono> in{' '}
-        <Mono>admin/src/lib/hosts.js</Mono>: <Mono>siteHref(path)</Mono> is the apex of the host the office is on
-        (office., ops. or installer. taken off), else macaroonie.com. The Macaroonie Office app opens it in the
-        phone&apos;s browser, like any address that isn&apos;t office. or ops.
+        The office links the Privacy policy (<Mono>/privacy#customers</Mono>, in a new tab) and Delete your account
+        (<Mono>/delete-account</Mono>) under the person at the foot of the sidebar, and the phone app from its three-dot
+        menu (<Mono>shell-privacy-link</Mono>, <Mono>shell-delete-account-link</Mono>, <Mono>mobile-menu-privacy</Mono>,{' '}
+        <Mono>mobile-menu-delete-account</Mono>). The addresses come from <Mono>privacyHref()</Mono> and{' '}
+        <Mono>deleteAccountHref()</Mono> in <Mono>admin/src/lib/hosts.js</Mono>: <Mono>siteHref(path)</Mono> is the apex
+        of the host the office is on (office., ops. or installer. taken off), else macaroonie.com. The Macaroonie Office
+        app opens them in the phone&apos;s browser, like any address that isn&apos;t office. or ops.
+      </P>
+      <P>
+        The delete-account page (<Mono>views/platform/site/delete-account.eta</Mono>) uses the legal styles without a
+        contents list: the two ways to ask are an <Mono>ol.ask-steps</Mono> in the pink box at the top, with the email as a
+        button, and what happens to each kind of data is a <Mono>.legal-table</Mono>. It puts Privacy sections 5, 9 and
+        12 in short and adds what deleting an account leaves and what an emailed request deletes early (outstanding item
+        86): change them together. Delete permanently (<Mono>routes/team.js</Mono>) deletes only the{' '}
+        <Mono>users</Mono> row, so every table that keeps a person&apos;s Auth0 sub outlives it, and the page says what
+        happens to each: its period, or kept until the person emails us (<Mono>#by-email</Mono>, the paragraph under the
+        table, lists what an emailed request deletes then). An emailed request is done by hand, in an order that keeps
+        the key: the person&apos;s sub is read from <Mono>users.auth0_user_id</Mono> first, the rows kept by it are
+        deleted (or, on <Mono>ai_actions</Mono>, the person is cleared off), the reports they own go to the employer to
+        decide, then the account goes through the Team page as a platform admin, and the Auth0 user last, in the Auth0
+        dashboard. The steps are in <Mono>docs/claude/outstanding/shell.md</Mono> item 86. Tests: &quot;the
+        delete-account page quotes what the screens say&quot; reads the Team page, the notice settings (the bin labelled
+        Remove this device, then Yes, remove), the loyalty app (Settings, always shown at{' '}
+        <Mono>loyalty.&lt;domain&gt;/&lt;slug&gt;</Mono>) and <Mono>auth0MgmtSvc.js</Mono> for an Auth0 user deletion,
+        which would make the page&apos;s &quot;stays until you ask us&quot; untrue; &quot;... cover every table that keeps
+        a person&apos;s sub&quot; gathers every table with a <Mono>*_sub</Mono> column from the migrations and fails on one
+        the page and the emailed-request steps don&apos;t deal with.
       </P>
       <P>
         A second test, &quot;the legal pages say what the code does&quot;, reads the code the pages describe: every
@@ -134,7 +157,8 @@ export function Section() {
       <H3>Adding a page</H3>
       <P>
         Add a record to <Mono>PAGES</Mono> (a <Mono>nav</Mono> label puts it in the header and footer; a{' '}
-        <Mono>foot</Mono> label puts it in the footer&apos;s legal links only) and a view in{' '}
+        <Mono>foot</Mono> label puts it in the footer&apos;s legal links only, and <Mono>legal: true</Mono> makes the test
+        treat it as a legal document) and a view in{' '}
         <Mono>views/platform/site/</Mono> that starts with <Mono>{"<%~ include('./_head', it) %>"}</Mono> and ends with{' '}
         <Mono>{"<%~ include('./_foot', it) %>"}</Mono>. Styles go in <Mono>site.css</Mono>, behaviour in{' '}
         <Mono>site.js</Mono> or a file of its own under <Mono>api/platform-site/</Mono>. A sandbox under{' '}

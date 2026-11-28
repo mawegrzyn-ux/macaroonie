@@ -172,7 +172,7 @@ const co = it.company
           <tbody>
             <tr><td data-label="Data">Server logs</td><td data-label="How long">Up to 14 days</td></tr>
             <tr><td data-label="Data">Register-interest details</td><td data-label="How long">While we are in touch; deleted within 24 months of our last contact if you don't become a customer</td></tr>
-            <tr><td data-label="Data">Staff accounts</td><td data-label="How long">While your employer keeps your account. Your employer can close it (it is kept but can't be used) or delete it. Either way, your sign-in account with Auth0 (your email address, and your password or sign-in identity) is not deleted with it: it stays with Auth0 until you ask us to delete it. Auth0 keeps its record of your sign-ins for the time its service sets.</td></tr>
+            <tr><td data-label="Data">Staff accounts</td><td data-label="How long">While your employer keeps your account. Your employer can close it (it is kept but can't be used) or delete it. Either way, your sign-in account with Auth0 (your email address, and your password or sign-in identity) is not deleted with it: it stays with Auth0 until you ask us to delete it (see <a href="/delete-account">Delete your Macaroonie account</a>). Auth0 keeps its record of your sign-ins for the time its service sets.</td></tr>
             <tr><td data-label="Data">Office pages opened and menu searches, and till tap counts</td><td data-label="How long">90 days</td></tr>
             <tr><td data-label="Data">Notices sent to staff</td><td data-label="How long">30 days</td></tr>
             <tr><td data-label="Data">Pepper chats</td><td data-label="How long">Deleted after the time the business chooses: 30, 90, 180 or 365 days after the last message (90 days unless it changes it)</td></tr>
@@ -218,6 +218,7 @@ const co = it.company
         <li><strong>withdraw consent</strong> at any time, where we rely on consent. This doesn't affect what we did before you withdrew it.</li>
       </ul>
       <p>To use any of these, email <a href="mailto:<%= co.email %>"><%= co.email %></a> or write to us at our registered office. We may ask you to prove who you are. We will reply within one month. If your request is complex, or you have made several, we can take up to two more months, and we will tell you so within the first month. The time limit pauses while we wait for information we reasonably need from you, such as proof of identity. There is normally no fee.</p>
+      <p>If you are a member of staff and want your Macaroonie account deleted, <a href="/delete-account">Delete your Macaroonie account</a> gives the steps and what is deleted and what is kept.</p>
       <p>Some rights have limits, for example where the law requires us to keep data. If we can't do what you ask, we will explain why.</p>
       <p>Where we hold the data for one of our customers (<a href="#customers">section 5</a> and <a href="#guests">section 6</a>), the customer decides. We will pass your request to them without delay and help them answer it.</p>
 

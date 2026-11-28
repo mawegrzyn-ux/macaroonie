@@ -8,7 +8,9 @@ import {
   normalizeBoard, boardMenuIds, boardContext, renderBoardHtml, renderBlockInner, boardOnAt, itemsOnAt,
   formatPrice, dishPriceText, dishOptionLabels, localParts, clockText, boardFonts, screenFontsUrl, withAlpha,
   orderChanges, keepOrderChanges, orderBoardData, ORDER_CHANGE_KEEP_MS, orderShow, orderFilter, SCREEN_LAYOUT_CSS, stampTechBlocks,
+  blockTech, TECH_STALE_MS, TECH_EVERY_MS, techBlockShows, venuesShowing,
 } from '../screenLayout.js'
+import { techTiles, screenTiles } from '../techBoard.js'
 
 const MENU = {
   id: '11111111-1111-4111-8111-111111111111', name: 'Lunch',
@@ -453,7 +455,7 @@ test('store status: the screen\'s kit as hexagons, only the kinds picked, names 
     { kind: 'printer', name: 'Pass "printer"', tone: 'warn', word: '2 failed', seen_at: seen(1), count: 2, ring: null },
     { kind: 'screen', name: 'Menu', tone: 'ok', word: 'Online', seen_at: seen(0), count: 0, ring: null },
   ]
-  const layout = normalizeBoard({ background: '#101010', blocks: [{ id: 't', type: 'tech_status', x: 0, y: 0, w: 1600, h: 900, opts: {} }] })
+  const layout = normalizeBoard({ background: '#101010', blocks: [{ id: 't', type: 'tech_status', x: 0, y: 0, w: 1600, h: 900, opts: { kit: true } }] })
   const live = renderBlockInner(layout.blocks[0], boardContext(layout, { tech: { tiles, light: 'up' }, now }))
   assert.ok(!live.includes('<script'), 'a device\'s name is text')
   assert.ok(live.includes('&lt;script&gt;alert(1)&lt;/script&gt; Till'))
@@ -464,16 +466,20 @@ test('store status: the screen\'s kit as hexagons, only the kinds picked, names 
   assert.ok(live.includes('Needs attention') && live.includes('hx-legend'), 'the strip and the key')
   assert.ok(live.includes('sl-tech is-dark'), 'a dark board takes the dark look')
   assert.ok(!live.includes('<button'), 'plain tiles on a screen')
+  assert.ok(!live.includes('is-sample') && !live.includes('data-sample') && !live.includes('Example'), 'the real kit is never marked an example')
+  assert.ok(!live.includes('data-group="health"'), 'every kind shown: the health hexagon has no name over it')
   // Only the tills; no names, strip, key or health hexagon.
-  const o = { groups: ['till'], show_names: false, show_attention: false, show_legend: false, show_health: false }
+  const o = { kit: true, groups: ['till'], show_names: false, show_attention: false, show_legend: false, show_health: false }
   const tillsOnly = normalizeBoard({ background: '#ffffff', blocks: [{ id: 't', type: 'tech_status', x: 0, y: 0, w: 800, h: 400, opts: o }] })
   const t = renderBlockInner(tillsOnly.blocks[0], boardContext(tillsOnly, { tech: { tiles, light: 'up' }, now }))
   assert.equal((t.match(/data-tile="till:/g) || []).length, 2)
   assert.ok(!/data-tile="(printer|screen|health)/.test(t) && !t.includes('hx-name') && !t.includes('hx-attn') && !t.includes('hx-legend'))
   assert.ok(!t.includes('is-dark'), 'a light board, the light look')
-  // The designer shows example kit; a screen waiting for its first answer says so; the live view leaves it out.
+  // Without a venue's kit: example kit, marked; a screen waiting for its first answer says so; the live view leaves it out.
   const sample = renderBlockInner(layout.blocks[0], boardContext(layout, { now }))
   assert.ok(sample.includes('is-sample') && (sample.match(/data-tile="/g) || []).length > 10)
+  assert.ok(sample.includes('data-sample="tag"') && sample.includes('Example kit: each screen shows its own venue&#39;s'), 'the example says so on the block')
+  assert.ok(sample.includes('data-sample="mark"'), 'with a watermark')
   assert.match(renderBlockInner(layout.blocks[0], boardContext(layout, { tech: { pending: true }, now })), /Checking the kit/)
   assert.equal(renderBlockInner(layout.blocks[0], boardContext(layout, { tech: { hidden: true }, now })), '')
   // A whole board draws it too, and the hexagons fit the block.
@@ -482,22 +488,206 @@ test('store status: the screen\'s kit as hexagons, only the kinds picked, names 
   assert.ok(size <= 1600 + 0.5, 'not wider than the block')
 })
 
-test('store status: a block placed without Store tech access shows the menu screens only', () => {
+test('store status: a block placed without Store tech access shows the menu screens only, and says so', () => {
   const now = new Date('2026-11-28T12:00:00Z')
   const block = opts => normalizeBoard({ blocks: [{ id: 't', type: 'tech_status', x: 0, y: 0, w: 1600, h: 900, opts }] })
-  // The designer's example kit follows the stamp the API puts on the block.
-  const lay = block({ kit: false })
-  const sample = renderBlockInner(lay.blocks[0], boardContext(lay, { now }))
-  assert.ok(/data-kind="screen"/.test(sample))
-  assert.ok(!/data-kind="(till|kitchen|kiosk|printer|card|hub)"/.test(sample), 'no example tills or other kit')
-  // Tills picked but not allowed: nothing to show, not the screens instead.
-  const tills = block({ kit: false, groups: ['till'] })
-  assert.match(renderBlockInner(tills.blocks[0], boardContext(tills, { now })), /No kit to show yet/)
-  // Allowed, or not stamped yet (a block not saved): every kind.
-  for (const o of [{ kit: true }, {}]) {
-    const l = block(o)
-    assert.ok(/data-kind="till"/.test(renderBlockInner(l.blocks[0], boardContext(l, { now }))))
+  const tiles = [
+    { kind: 'till', name: 'Till 1', tone: 'ok', word: 'Online', seen_at: null, count: 0, ring: null },
+    { kind: 'screen', name: 'Menu', tone: 'bad', word: 'Offline', seen_at: null, count: 0, ring: null },
+  ]
+  // Not stamped (saved before the stamp) is the same as not allowed, as GET /screen-api/tech has it.
+  for (const o of [{ kit: false }, {}]) {
+    const lay = block(o)
+    const real = renderBlockInner(lay.blocks[0], boardContext(lay, { tech: { tiles, light: 'up' }, now }))
+    assert.ok(/data-kind="screen"/.test(real) && !/data-kind="till"/.test(real), 'the menu screens only')
+    assert.ok(real.includes('Tills and other kit hidden: someone with Store tech access must save this board'), 'the block says what it leaves out')
+    assert.ok(real.includes('data-group="health"') && real.includes('Menu screens only'), 'the health hexagon says what it sums up')
+    // The example kit follows the stamp too.
+    const sample = renderBlockInner(lay.blocks[0], boardContext(lay, { now }))
+    assert.ok(/data-kind="screen"/.test(sample))
+    assert.ok(!/data-kind="(till|kitchen|kiosk|printer|card|hub)"/.test(sample), 'no example tills or other kit')
   }
+  // Tills picked but not allowed: says so, not the screens instead.
+  const tills = block({ kit: false, groups: ['till'] })
+  const none = renderBlockInner(tills.blocks[0], boardContext(tills, { tech: { tiles, light: 'up' }, now }))
+  assert.ok(none.includes('Tills hidden: someone with Store tech access must save this board') && !none.includes('data-tile'))
+  // Allowed: every kind, nothing hidden.
+  const l = block({ kit: true })
+  const all = renderBlockInner(l.blocks[0], boardContext(l, { tech: { tiles, light: 'up' }, now }))
+  assert.ok(/data-kind="till"/.test(all) && !all.includes('hidden:'))
+  // Only the menu screens picked: nothing is left out, so nothing to say.
+  const screensOnly = block({ kit: false, groups: ['screen'] })
+  assert.ok(!renderBlockInner(screensOnly.blocks[0], boardContext(screensOnly, { tech: { tiles, light: 'up' }, now })).includes('hidden:'))
+})
+
+test('store status: a real screen never shows example kit or numbers; a preview without the venue\'s marks them', () => {
+  const now = new Date('2026-11-28T12:00:00Z')
+  const tiles = [{ kind: 'till', name: 'Front till', tone: 'ok', word: 'Online', seen_at: null, count: 0, ring: null }]
+  const board = normalizeBoard({ background: '#ffffff', blocks: [
+    { id: 't', type: 'tech_status', x: 0, y: 0, w: 1200, h: 700, opts: { kit: true } },
+    { id: 'o', type: 'order_status', x: 0, y: 700, w: 1200, h: 380, opts: {} },
+  ] })
+  const draw = data => renderBoardHtml(boardContext(board, { width: 1920, height: 1080, now, ...data }))
+  const orders = { preparing: [{ id: 'a', number: '12' }], ready: [] }
+  // What the player passes: never marked.
+  for (const tech of [{ pending: true }, { tiles, light: 'up' }, { tiles: [], light: null }]) {
+    const html = draw({ orders, tech })
+    assert.ok(!html.includes('data-sample') && !html.includes('is-sample'), JSON.stringify(tech))
+  }
+  assert.ok(!draw({ orders: { preparing: [], ready: [] }, tech: { tiles, light: 'up' } }).includes('data-sample'), 'no orders yet is still the real board')
+  // A preview with nothing to go on: both blocks marked, each in its own words.
+  const sample = draw({})
+  assert.ok(sample.includes('Example kit: each screen shows its own venue&#39;s'))
+  assert.ok(sample.includes('Example numbers: each screen shows its own venue&#39;s orders'))
+  assert.equal((sample.match(/data-sample="mark"/g) || []).length, 2, 'a watermark on each')
+  // The watermark is sized from the block, so it still reads on a thumbnail.
+  assert.match(sample, /data-sample="mark" aria-hidden="true" style="font-size:126px"/, 'the kit block: 700 x 0.18')
+  // The reason the caller gives (the designer: no venue picked).
+  assert.ok(draw({ orders, tech: { example: 'pick a venue in As at to see its own' } }).includes('Example kit: pick a venue in As at to see its own'))
+  // A viewer who may not see the kit (no Store tech view) gets the example,
+  // never only the menu screens of a block that shows the tills on its screens.
+  const noKit = draw({ orders, tech: { tiles: [{ kind: 'screen', name: 'Menu', tone: 'ok', word: 'Online' }], light: 'up', kit: false } })
+  assert.ok(noKit.includes('Example kit: Store tech access shows the real kit') && !noKit.includes('>Menu<'))
+  // A block that shows the menu screens only anyway: their real ones.
+  const screensBoard = normalizeBoard({ blocks: [{ id: 't', type: 'tech_status', x: 0, y: 0, w: 1200, h: 700, opts: { kit: true, groups: ['screen'] } }] })
+  const mine = renderBoardHtml(boardContext(screensBoard, { now, tech: { tiles: [{ kind: 'screen', name: 'Menu', tone: 'ok', word: 'Online' }], light: 'up', kit: false } }))
+  assert.ok(mine.includes('>Menu<') && !mine.includes('data-sample'))
+  // The look: fixed colours, a positioned block.
+  assert.ok(SCREEN_LAYOUT_CSS.includes('.sl-tech.is-sample, .sl-osample { position: relative; }'))
+  assert.match(SCREEN_LAYOUT_CSS, /\.sl-sample-tag \{[^}]*background: #fde68a; color: #1c1917;/)
+})
+
+test('order status example: the tag sits in a row above the columns, never over their titles', () => {
+  const lay = normalizeBoard({ blocks: [{ id: 'o', type: 'order_status', x: 0, y: 0, w: 1152, h: 864, opts: {} }] })
+  const html = renderBlockInner(lay.blocks[0], boardContext(lay, {}))
+  // sl-osample > tag, then the columns (sl-orders), then the watermark over both (864 x 0.18).
+  const m = /^<div class="sl-osample" style="gap:\d+px"><div class="sl-sample-tag"[^>]*>[^<]*<\/div><div class="sl-orders is-sample[^"]*"/.exec(html)
+  assert.ok(m, html.slice(0, 300))
+  assert.ok(html.endsWith('<div class="sl-sample-mark" data-sample="mark" aria-hidden="true" style="font-size:156px"><span>Example</span></div></div>'))
+  assert.ok(html.indexOf('Preparing') > html.indexOf('data-sample="tag"'), 'the titles come after the tag')
+  // Nothing places the tag over the block (it was absolute at the top left, over the titles).
+  assert.ok(!/\.sl-orders > \.sl-sample-tag/.test(SCREEN_LAYOUT_CSS))
+  assert.ok(SCREEN_LAYOUT_CSS.includes('.sl-osample > .sl-orders { flex: 1 1 0; min-height: 0; height: auto; }'))
+  // A screen's own orders: no wrapper, no tag.
+  const real = renderBlockInner(lay.blocks[0], boardContext(lay, { orders: { preparing: [{ id: 'a', number: '12' }], ready: [] } }))
+  assert.ok(real.startsWith('<div class="sl-orders') && !real.includes('sl-osample') && !real.includes('data-sample'))
+})
+
+test('store status: techBlockShows() is the rule the block draws by and the designer words follow', () => {
+  const tiles = [{ kind: 'till', name: 'Till 1', tone: 'ok', word: 'Online' }, { kind: 'screen', name: 'Menu', tone: 'ok', word: 'Online' }]
+  // Placed with Store tech access, the viewer may see the kit: the venue's own.
+  let v = techBlockShows({ kit: true }, { tiles, light: 'up', kit: true })
+  assert.equal(v.example, null)
+  assert.equal(v.why, null)
+  assert.equal(v.hidden, false)
+  assert.deepEqual(v.shows, v.wanted)
+  // Placed without it: the menu screens only, real (not an example) even for a viewer without Store tech.
+  for (const kit of [false, undefined]) {
+    v = techBlockShows({ kit }, { tiles: [tiles[1]], light: 'up', kit: false })
+    assert.deepEqual(v.shows, ['screen'])
+    assert.equal(v.hidden, true)
+    assert.equal(v.example, null, 'the venue\'s real menu screens')
+  }
+  // Placed with it, a viewer without it: example kit, never a part of the real kit.
+  v = techBlockShows({ kit: true }, { tiles: [tiles[1]], light: 'up', kit: false })
+  assert.equal(v.example, 'kit')
+  assert.equal(v.why, 'Store tech access shows the real kit')
+  // Only the menu screens picked: a viewer without Store tech sees them as they are.
+  assert.equal(techBlockShows({ kit: true, groups: ['screen'] }, { tiles: [tiles[1]], kit: false }).example, null)
+  // No venue's kit: the caller's reason, or the renderer's own words.
+  v = techBlockShows({ kit: true }, { example: 'pick a venue in As at to see its own' })
+  assert.equal(v.example, 'none')
+  assert.equal(v.why, 'pick a venue in As at to see its own')
+  assert.equal(techBlockShows({ kit: true }, null).why, 'each screen shows its own venue\'s')
+  // Groups keep the board's order and drop unknown kinds.
+  assert.deepEqual(techBlockShows({ kit: true, groups: ['printer', 'nope', 'till'] }, { tiles }).wanted, ['till', 'printer'])
+  // The block's tag says the same words.
+  const lay = normalizeBoard({ blocks: [{ id: 't', type: 'tech_status', x: 0, y: 0, w: 1200, h: 700, opts: { kit: true } }] })
+  const html = renderBlockInner(lay.blocks[0], boardContext(lay, { tech: { tiles: [tiles[1]], light: 'up', kit: false } }))
+  assert.ok(html.includes('Example kit: ' + techBlockShows(lay.blocks[0].opts, { tiles, kit: false }).why))
+})
+
+test('venuesShowing(): the venues whose screens show a board or playlist, a wall\'s screens by the wall', () => {
+  const venues = [{ id: 'v1', name: 'Soho' }, { id: 'v2', name: 'Camden' }, { id: 'v3', name: 'Bath' }]
+  const playlists = [{ id: 'p1', items: [{ design_id: 'd1' }, { design_id: 'd2' }] }, { id: 'p2', items: [{ design_id: 'd3' }] }]
+  const names = list => list.map(v => v.name)
+  // A board on a screen, and in a playlist another venue's screen shows: both, by name.
+  const screens = [
+    { venue_id: 'v1', design_id: 'd1', playlist_id: null, wall: null },
+    { venue_id: 'v2', design_id: null, playlist_id: 'p1', wall: null },
+  ]
+  assert.deepEqual(names(venuesShowing({ designId: 'd1' }, { screens, playlists, venues })), ['Camden', 'Soho'])
+  assert.deepEqual(names(venuesShowing({ designId: 'd2' }, { screens, playlists, venues })), ['Camden'], 'only in the playlist')
+  // The playlists not loaded yet: a board shown only through one isn't found (the designer waits for them).
+  assert.deepEqual(names(venuesShowing({ designId: 'd2' }, { screens, venues })), [])
+  // A playlist: the screens and walls showing it.
+  const walls = [{ venue_id: 'v3', design_id: null, playlist_id: 'p1' }]
+  assert.deepEqual(names(venuesShowing({ playlistId: 'p1' }, { screens, walls, venues })), ['Bath', 'Camden'])
+  // A screen in a wall shows the wall's board, never its own: only the wall's venue counts.
+  const inWall = [{ venue_id: 'v1', design_id: 'd3', playlist_id: 'p2', wall: { id: 'w1' } }]
+  assert.deepEqual(names(venuesShowing({ designId: 'd3' }, { screens: inWall, playlists, venues })), [])
+  assert.deepEqual(names(venuesShowing({ playlistId: 'p2' }, { screens: inWall, venues })), [])
+  assert.deepEqual(names(venuesShowing({ designId: 'd3' }, { screens: inWall, walls: [{ venue_id: 'v2', design_id: 'd3' }], playlists, venues })), ['Camden'])
+  // A wall showing a playlist the board is in.
+  assert.deepEqual(names(venuesShowing({ designId: 'd2' }, { walls, playlists, venues })), ['Bath'])
+  // Venues not in the list are left out; one venue showing it twice is named once; nothing matched, none.
+  assert.deepEqual(names(venuesShowing({ designId: 'd1' }, { screens: [...screens, { venue_id: 'v9', design_id: 'd1' }, { venue_id: 'v1', design_id: 'd1' }], playlists, venues })), ['Camden', 'Soho'])
+  assert.deepEqual(venuesShowing({ designId: 'zz' }, { screens, walls, playlists, venues }), [])
+  assert.deepEqual(venuesShowing({}, { screens, walls, playlists, venues }), [])
+})
+
+test('store status: tiles are judged on the screen\'s clock, and an old answer says since when', () => {
+  const read = Date.parse('2026-11-28T12:00:00Z')
+  const iso = ms => new Date(ms).toISOString()
+  const tiles = [
+    { kind: 'till', name: 'Till 1', tone: 'ok', word: 'Online', seen_at: iso(read - 270_000), count: 0, ring: null, until: iso(read + 30_000), then: { tone: 'bad', word: 'Offline' } },
+    { kind: 'printer', name: 'Pass', tone: 'ok', word: 'Ready', seen_at: null, count: 0, ring: null, until: iso(read + 30_000), then: { tone: 'warn', word: 'Hub down' } },
+  ]
+  const layout = normalizeBoard({ blocks: [{ id: 't', type: 'tech_status', x: 0, y: 0, w: 1600, h: 900, opts: { kit: true } }] })
+  const draw = (at, checked = read) => renderBlockInner(layout.blocks[0], boardContext(layout, { now: new Date(at), tech: { tiles, light: 'up', checked_at: iso(checked) } }))
+  const word = (html, kind) => new RegExp('data-tile="' + kind + ':\\d+" data-tone="(\\w+)"[^>]*>.*?hx-word">.*?<span>([^<]+)</span>').exec(html).slice(1)
+  assert.deepEqual(word(draw(read + 10_000), 'till'), ['ok', 'Online'])
+  // Its 5 minutes are up: Offline, with when it was last seen, though nothing was read since.
+  const later = draw(read + 40_000)
+  assert.deepEqual(word(later, 'till'), ['bad', 'Offline'])
+  assert.deepEqual(word(later, 'printer'), ['warn', 'Hub down'])
+  assert.ok(later.includes('seen 5 min ago'))
+  assert.ok(!later.includes('Not updated since'), 'one read late is not old yet')
+  // Two reads missed: since when (the venue's time).
+  assert.ok(TECH_STALE_MS > 2 * TECH_EVERY_MS)
+  assert.ok(draw(read + TECH_STALE_MS + 1000).includes('Not updated since 12:00'))
+  assert.ok(draw(Date.parse('2026-11-29T09:00:00Z')).includes('Not updated since 28 Nov, 12:00'), 'another day: with the day')
+  const summer = renderBlockInner(layout.blocks[0], boardContext(layout, { now: new Date('2026-07-01T12:05:00Z'), tz: 'Europe/London', tech: { tiles, light: 'up', checked_at: '2026-07-01T12:00:00Z' } }))
+  assert.ok(summer.includes('Not updated since 13:00'), 'in the venue\'s own time')
+})
+
+test('store status: the health hexagon names the kinds it sums up when the block shows only some', () => {
+  const now = new Date('2026-11-28T12:00:00Z')
+  const tiles = ['till', 'printer', 'screen', 'card'].map(kind => ({ kind, name: kind, tone: kind === 'screen' ? 'bad' : 'ok', word: 'x', seen_at: null, count: 0, ring: null }))
+  const draw = opts => {
+    const l = normalizeBoard({ blocks: [{ id: 't', type: 'tech_status', x: 0, y: 0, w: 1600, h: 900, opts: { kit: true, ...opts } }] })
+    return renderBlockInner(l.blocks[0], boardContext(l, { now, tech: { tiles, light: 'up' } }))
+  }
+  const some = draw({ groups: ['printer', 'till'] })
+  assert.match(some, /data-group="health"[^>]*><span class="hx-gname">Tills and printers only<\/span>/)
+  assert.ok(some.includes('aria-label="Tills and printers only: All working.'), 'a screen reader hears it too')
+  const three = draw({ groups: ['card', 'till', 'printer'] })
+  assert.ok(three.includes('Tills, printers and card machines only'))
+  assert.ok(!draw({}).includes('data-group="health"'), 'all of it: no name')
+})
+
+test('store status: blockTech() is the block\'s data from the Tech board\'s, worked out once', () => {
+  const now = Date.parse('2026-11-28T12:00:00Z')
+  const board = {
+    can: { kit: true, screens: true },
+    devices: [{ id: 'd1', kind: 'terminal', name: 'Till', paired: true, last_seen_at: new Date(now - 60_000).toISOString(), app_version: '9.9' }],
+    printers: [], card_readers: [], screens: [{ id: 's1', name: 'Menu', paired: true, last_seen_at: new Date(now - 10_000).toISOString() }],
+  }
+  assert.deepEqual(blockTech(board, { light: { state: 'up' }, now }), { tiles: screenTiles(techTiles(board, { now })), light: 'up', kit: true })
+  assert.equal(blockTech(board, { light: 'degraded', now }).light, 'degraded')
+  assert.equal(blockTech(board, { now }).light, null)
+  assert.equal(blockTech({ ...board, can: { kit: false, screens: true } }, { now }).kit, false, 'read without Store tech view')
+  assert.ok(!JSON.stringify(blockTech(board, { now })).includes('9.9') && !JSON.stringify(blockTech(board, { now })).includes('d1'), 'only what a screen may know')
 })
 
 test('store status: the kit stamp comes from who saves the board, never from the browser', () => {

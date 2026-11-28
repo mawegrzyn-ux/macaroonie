@@ -77,8 +77,11 @@ export function Section() {
       <P>
         Under your name at the foot of the menu, <strong>Privacy policy</strong> opens macaroonie.com&apos;s Privacy
         policy in a new tab: what Macaroonie keeps about you as a member of staff, why, for how long, and your rights.
-        Signing out doesn&apos;t clear your choices on that browser (the restaurant and venue you picked, your view
-        settings); clear the browser&apos;s data for the site to remove them.
+        Under it, <strong>Delete your account</strong> opens macaroonie.com/delete-account: how to have your account
+        deleted (an owner deletes it on the Team page with Delete permanently, or you email Macaroonie from the address
+        you sign in with) and what is deleted and what is kept. Signing out doesn&apos;t clear your choices on that
+        browser (the restaurant and venue you picked, your view settings); clear the browser&apos;s data for the site
+        to remove them.
       </P>
 
       <H3>Menu on tablets</H3>

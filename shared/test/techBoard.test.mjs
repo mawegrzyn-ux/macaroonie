@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   DEVICE_ONLINE_MS, SCREEN_ONLINE_MS, seenState, deviceOnline, agoText, printerState, deviceState,
   techTiles, techModel, techHealth, screenTiles, seenText, TECH_KINDS, TONES, TONE_MARKS, TONE_LABELS, hubCopy, mutedWords,
+  ageTiles, nextTileChange, copyFresh, screenState,
 } from '../techBoard.js'
 
 const now = Date.parse('2026-11-22T12:00:00Z')
@@ -189,7 +190,7 @@ test('a menu screen gets the words to draw and nothing else', () => {
   const tiles = techTiles(board(), { now })
   const pub = screenTiles(tiles)
   assert.equal(pub.length, tiles.length)
-  for (const p of pub) assert.deepEqual(Object.keys(p).sort(), ['count', 'kind', 'linked', 'name', 'ring', 'seen_at', 'tone', 'word'])
+  for (const p of pub) assert.deepEqual(Object.keys(p).sort(), ['count', 'kind', 'linked', 'name', 'ring', 'seen_at', 'then', 'tone', 'until', 'word'])
   const text = JSON.stringify(pub)
   for (const secret of ['10.0.0', 'SER-1', 'S700', 'ECONNREFUSED', 'Paper jam', '1.5.0', 'h1', 't1', 'p1', 'c1', 's1']) {
     assert.ok(!text.includes(secret), 'no ' + secret)
@@ -203,4 +204,99 @@ test('a menu screen gets the words to draw and nothing else', () => {
   assert.equal(seenText(m.tiles.find(t => t.name === 'Till 2'), now), '', 'only offline tiles say when')
   // On the hexagon itself the short form (the long one ran past its sides).
   assert.equal(seenText(m.tiles.find(t => t.name === 'Bar'), now, { short: true }), '4 min ago')
+})
+
+// 28 Nov 2026: the Store status block matching the Tech board. A menu screen
+// reads the kit every 45 s (and keeps the last answer offline); the page works
+// the tiles out again every 30 s. Each tile says when its state runs out.
+function liveBoard() {
+  return {
+    devices: [
+      { id: 'h1', kind: 'hub', name: 'Hub', paired: true, last_seen_at: ago(4 * 60_000), copy_on: true, copy_at: ago(5 * 60_000) },
+      { id: 't1', kind: 'terminal', name: 'Till 1', paired: true, last_seen_at: ago(4 * 60_000 + 30_000) },
+      { id: 't2', kind: 'terminal', name: 'Till 2', paired: true, last_seen_at: ago(20 * 60_000) },
+      { id: 't3', kind: 'terminal', name: 'Till 3', paired: false, last_seen_at: null },
+      { id: 'k1', kind: 'kds', name: 'Grill', paired: true, last_seen_at: null },
+    ],
+    printers: [
+      { id: 'p1', name: 'Pass', is_active: true, connection: 'device', device_id: 'h1', local_id: 'usb-1', status: { online: true }, status_at: ago(60_000), jobs: { waiting: 0, failed: 0 } },
+      { id: 'p2', name: 'Kitchen', is_active: true, connection: 'device', device_id: 'h1', local_id: 'usb-2', status: { online: true }, status_at: ago(60_000), jobs: { waiting: 0, failed: 2 } },
+      { id: 'p3', name: 'Receipts', is_active: true, connection: 'device', device_id: 't2', status: null, jobs: {} },
+      { id: 'p4', name: 'Bar', is_active: true, connection: 'hub', host: '10.0.0.8', status: { online: true }, status_at: ago(30_000), jobs: {} },
+    ],
+    card_readers: [{ id: 'c1', name: 'Card', last_payment: { at: ago(60_000), kind: 'payment', status: 'approved', amount: 500 } }],
+    screens: [
+      { id: 's1', name: 'Menu', paired: true, state: 'online', last_seen_at: ago(2 * 60_000) },
+      { id: 's2', name: 'Board', paired: true, state: 'online', last_seen_at: ago(10_000), error: 'Video failed' },
+    ],
+  }
+}
+const words = tiles => tiles.map(t => [t.kind, t.name, t.tone, t.word].join('/'))
+
+test('each tile says when its state runs out and what it becomes', () => {
+  const t = Object.fromEntries(techTiles(liveBoard(), { now }).map(x => [x.key, x]))
+  // An online till goes offline 5 minutes after it last called in.
+  assert.deepEqual([t['till:t1'].tone, t['till:t1'].until, t['till:t1'].then], ['ok', new Date(now + 30_000).toISOString(), { tone: 'bad', word: 'Offline' }])
+  // Already offline, never heard from or not linked: nothing runs out.
+  for (const k of ['till:t2', 'till:t3', 'kitchen:k1', 'card:c1']) assert.deepEqual([t[k].until, t[k].then], [null, null], k)
+  // A printer on the hub says Hub down when the hub does, failed tickets or not.
+  assert.deepEqual([t['printer:p1'].until, t['printer:p1'].then], [new Date(now + 60_000).toISOString(), { tone: 'warn', word: 'Hub down' }])
+  assert.deepEqual([t['printer:p2'].word, t['printer:p2'].then], ['2 failed', { tone: 'warn', word: 'Hub down' }])
+  // Plugged into a till, or on the network: the hub's word, nothing timed.
+  assert.equal(t['printer:p3'].until, null)
+  assert.equal(t['printer:p4'].until, null)
+  // Menu screens have the shorter cut-off; one with a problem goes offline too.
+  assert.deepEqual([t['screen:s1'].until, t['screen:s1'].then], [new Date(now + 30_000).toISOString(), { tone: 'bad', word: 'Offline' }])
+  assert.deepEqual([t['screen:s2'].word, t['screen:s2'].then.word], ['Problem', 'Offline'])
+  assert.equal(nextTileChange(screenTiles(Object.values(t)), now), now + 30_000)
+  assert.equal(nextTileChange(screenTiles(Object.values(t)), now + 30_000), now + 60_000, 'the next one after')
+  assert.equal(nextTileChange([], now), null)
+})
+
+test('a menu screen ageing what it read says what the Tech board says at the same moment', () => {
+  const b = liveBoard()
+  const read = screenTiles(techTiles(b, { now }))
+  // Every 15 s for 10 minutes after the read, with nothing new heard.
+  for (let at = now; at <= now + 10 * 60_000; at += 15_000) {
+    assert.deepEqual(words(ageTiles(read, at)), words(techTiles(b, { now: at })), 'at +' + (at - now) / 1000 + ' s')
+  }
+  // Read late, a tile already past its moment is drawn as it is now.
+  const late = ageTiles(read, now + 5 * 60_000)
+  const till = late.find(x => x.name === 'Till 1')
+  assert.deepEqual([till.tone, till.word, till.until, till.then], ['bad', 'Offline', null, null])
+  assert.equal(seenText(till, now + 5 * 60_000), 'seen 10 min ago', 'when it was last heard, from the screen\'s clock')
+  // The hub's inner ring empties as its copy gets older.
+  const ring = at => ageTiles(read, at).find(x => x.kind === 'hub').ring.fresh
+  assert.deepEqual([ring(now), ring(now + 5 * 60_000), ring(now + 10 * 60_000)], [copyFresh(ago(5 * 60_000), now), 0.33, 0])
+  assert.equal(ring(now), techTiles(b, { now }).find(x => x.kind === 'hub').ring.fresh)
+  // Example tiles (no until, a ring without a time) are left as they are.
+  const sample = [{ kind: 'hub', name: 'Hub', tone: 'ok', word: 'Online', ring: { fresh: 0.9 } }]
+  assert.deepEqual(ageTiles(sample, now + 3600_000), sample)
+  // A then with a tone that doesn't exist is ignored.
+  assert.equal(ageTiles([{ kind: 'till', name: 'X', tone: 'ok', word: 'Online', until: ago(1), then: { tone: 'nope', word: 'Gone' } }], now)[0].tone, 'ok')
+})
+
+test('the page\'s setup, read once, never makes a working hub look down', () => {
+  // Store tech reads its setup when it opens; the board every minute. The
+  // hub was last seen 10 min ago in the setup, 20 s ago on the board.
+  const hub = { id: 'h1', kind: 'hub', name: 'Hub', paired: true, last_seen_at: ago(20_000) }
+  const stale = { ...hub, last_seen_at: ago(10 * 60_000) }
+  const removed = { id: 'h0', kind: 'hub', name: 'Old hub', paired: true, revoked_at: ago(86400_000), last_seen_at: ago(86400_000) }
+  const printer = (id, device) => ({ id, name: id, is_active: true, connection: 'device', device_id: device, local_id: 'usb', status: { online: true }, status_at: ago(30_000), jobs: {} })
+  const board = { devices: [hub], printers: [printer('Pass', 'h1'), printer('Back', 'h0')] }
+  const setup = { devices: [stale, removed] }
+  const t = Object.fromEntries(techTiles(board, { now, setup }).map(x => [x.name, x]))
+  assert.deepEqual([t.Pass.tone, t.Pass.word], ['ok', 'Ready'], 'judged by the board\'s hub')
+  // The setup still says what the board leaves out: a printer on a removed hub.
+  assert.deepEqual([t.Back.word, t.Back.status], ['Set up', 'Old hub was removed: pick another hub'])
+  // The menu screen (no setup) draws the same words.
+  assert.deepEqual(words(screenTiles(techTiles(board, { now }))), words(Object.values(t)))
+})
+
+test('a menu screen\'s state is judged at the moment asked, not when the board was read', () => {
+  const s = { paired: true, state: 'online', last_seen_at: ago(3 * 60_000) }
+  assert.deepEqual(screenState(s, now).slice(1), ['bad', 'Offline'], 'its heartbeat is 3 min old: offline, whatever the board said')
+  assert.deepEqual(screenState({ paired: true, last_seen_at: ago(60_000), error: 'x' }, now).slice(1), ['warn', 'Problem'])
+  assert.deepEqual(screenState({ paired: true, last_seen_at: null }, now).slice(1), ['muted', 'Not seen'])
+  assert.deepEqual(screenState({ paired: false, last_seen_at: ago(1000) }, now).slice(1), ['muted', 'Not linked'])
 })

@@ -7,7 +7,11 @@
 //                    screen (startBoardMotion()); each board for up to five
 //                    seconds, so a long playlist can be seen quickly
 //   WallPreview      a wall's board with the part each screen shows marked
-// Both draw with shared/screenLayout.js, the renderer the screens run.
+// Both draw with shared/screenLayout.js, the renderer the screens run, as at
+// a venue (28 Nov 2026): its sold out dishes and, for Store status blocks,
+// its kit as the Tech board reads it (usePreviewTech()); a wall's own venue,
+// a playlist's the venue whose screens show it (venuesShowing() in
+// shared/screenLayout.js; a pick when there are several).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -17,7 +21,7 @@ import { cn } from '@/lib/utils'
 import {
   boardContext, renderBoardHtml, transitionFrames, startBoardMotion, wallRegion, TRANSITIONS, DEFAULT_TRANSITION_MS,
 } from '@shared/screenLayout.js'
-import { useScreenCss, useBoardFonts, useScreenData, BoardPreview } from './shared'
+import { useScreenCss, useBoardFonts, useScreenData, BoardPreview, usePreviewTech, hasTechBlock, rememberedPlace, previewTechWords } from './shared'
 
 const PREVIEW_SECS = 5
 
@@ -33,14 +37,29 @@ export function useFullDesigns(ids) {
   })
 }
 
-export function PlaylistPreview({ items, width = 360 }) {
+/**
+ * shownAt: the venues whose screens show this playlist (venuesShowing());
+ * onlyVenue: the company's one venue, for a playlist on no screen yet. The
+ * preview shows the boards as at one of them (picked when several).
+ */
+export function PlaylistPreview({ items, shownAt = [], onlyVenue = null, width = 360 }) {
   useScreenCss()
   const { data: designs, isLoading } = useFullDesigns(items.map(i => i.design_id))
-  const { data } = useScreenData()
+  const choices = shownAt.length ? shownAt : onlyVenue ? [onlyVenue] : []
+  const [picked, setPicked] = useState('')
+  const venueId = choices.some(v => v.id === picked) ? picked
+    : (choices.find(v => v.id === rememberedPlace()) || choices[0])?.id || ''
+  const venueName = choices.find(v => v.id === venueId)?.name
+  const withTech = hasTechBlock(...(designs || []).filter(Boolean).map(d => d.layout))
+  const tech = usePreviewTech(withTech ? venueId : '')
+  const { data } = useScreenData({ venueId })
   const byId = useMemo(() => Object.fromEntries((designs || []).filter(Boolean).map(d => [d.id, d])), [designs])
   useBoardFonts(useMemo(() => (designs || []).filter(Boolean).map(d => d.layout || {}), [designs]))
   const boxRef = useRef(null)
   const lastStep = useRef(null)
+  const lastHtml = useRef('')
+  const lastBox = useRef('')
+  const stepStart = useRef(0)
   const [playing, setPlaying] = useState(false)
   const [step, setStep] = useState(0)
   const index = items.length ? step % items.length : 0
@@ -54,21 +73,33 @@ export function PlaylistPreview({ items, width = 360 }) {
     const box = boxRef.current
     const d = item && byId[item.design_id]
     if (!box || !d) return
-    const animate = lastStep.current !== null && lastStep.current !== step
+    const moved = lastStep.current !== step
+    const animate = lastStep.current !== null && moved
     lastStep.current = step
     const W = d.width, H = d.height
     const s = Math.min(boxW / W, boxH / H)
+    let html
+    try {
+      html = renderBoardHtml(boardContext(d.layout || {}, { ...(data || {}), width: W, height: H, tech }))
+    } catch { return }
+    // The same board with new data (the kit read again) that looks the same,
+    // in a box of the same size: leave it. A box of another size (another
+    // board first in the list) places and scales the board again.
+    const boxKey = boxW + 'x' + boxH
+    if (!moved && html === lastHtml.current && boxKey === lastBox.current && box.children.length) return
+    lastHtml.current = html
+    lastBox.current = boxKey
     const layer = document.createElement('div')
     layer.style.cssText = `position:absolute;left:${(boxW - W * s) / 2}px;top:${(boxH - H * s) / 2}px;width:${W}px;height:${H}px;` +
       `transform:scale(${s});transform-origin:0 0;pointer-events:none`
-    try {
-      layer.innerHTML = renderBoardHtml(boardContext(d.layout || {}, { ...(data || {}), width: W, height: H }))
-    } catch { return }
+    layer.innerHTML = html
     const olds = [...box.children]
     box.appendChild(layer)
     const board = layer.querySelector('.sl-board')
     const t = Date.now()
-    startBoardMotion(board, { startMs: t, nowMs: t })
+    // Drawn again for new data: its animations carry on from when the board came on.
+    if (moved) stepStart.current = t
+    startBoardMotion(board, { startMs: stepStart.current || t, nowMs: t })
     const frames = animate ? transitionFrames(item.transition || 'fade', W, H) : null
     const ms = Number(item.transition_ms ?? DEFAULT_TRANSITION_MS)
     if (frames && ms > 0 && board?.animate) {
@@ -80,7 +111,7 @@ export function PlaylistPreview({ items, width = 360 }) {
     } else {
       olds.forEach(o => o.remove())
     }
-  }, [step, item, byId, data, boxW, boxH])
+  }, [step, item, byId, data, tech, boxW, boxH])
 
   useEffect(() => {
     if (!playing || items.length < 2) return
@@ -103,6 +134,15 @@ export function PlaylistPreview({ items, width = 360 }) {
           className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border text-sm hover:bg-muted touch-manipulation disabled:opacity-50">
           <SkipForward className="w-4 h-4" /> Next
         </button>
+        {choices.length > 1 && (
+          <label className="inline-flex items-center gap-1.5 text-sm">
+            <span className="text-muted-foreground">As at</span>
+            <select value={venueId} onChange={e => setPicked(e.target.value)} data-testid="playlist-preview-venue" aria-label="Show the preview as at"
+              className="h-12 rounded-lg border bg-background px-2 text-sm touch-manipulation max-w-[180px]">
+              {choices.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select>
+          </label>
+        )}
       </div>
       <div className="flex justify-center">
         <div ref={boxRef} className="relative overflow-hidden rounded-md bg-black" style={{ width: boxW, height: boxH }} aria-hidden>
@@ -114,19 +154,28 @@ export function PlaylistPreview({ items, width = 360 }) {
         {step > 0 && transitionLabel ? ` · came on with ${transitionLabel.toLowerCase()}` : ''}.
         {' '}The preview shows each board for up to {PREVIEW_SECS} seconds; screens use the times you set.
       </p>
+      <p className="text-xs text-muted-foreground" data-testid="playlist-preview-venue-note">
+        {venueName
+          ? (choices.length > 1 ? 'Shown as at the location picked: ' : 'Shown as at ' + venueName + ': ') + 'its sold out dishes' + (withTech ? ' and, ' + previewTechWords(tech) : '') + '.'
+          : 'Not on a screen yet' + (withTech ? ': Store status blocks show example kit, marked as such.' : '.')}
+      </p>
     </div>
   )
 }
 
-/** A wall's board with each screen's part marked. labels: { 'col:row': 'S1 Counter left' }. */
-export function WallPreview({ design, cols, rows, gap, labels = {}, width = 520 }) {
-  const { data } = useScreenData()
+/**
+ * A wall's board with each screen's part marked, as at the wall's venue (its
+ * sold out dishes and kit). labels: { 'col:row': 'S1 Counter left' }.
+ */
+export function WallPreview({ design, venueId = '', cols, rows, gap, labels = {}, width = 520 }) {
+  const { data } = useScreenData({ venueId })
+  const tech = usePreviewTech(hasTechBlock(design?.layout) ? venueId : '')
   if (!design) return null
   const W = design.width, H = design.height
   const s = width / W
   return (
     <div className="relative shrink-0" style={{ width, height: Math.round(H * s) }} data-testid="wall-preview">
-      <BoardPreview design={design} data={data} width={width} />
+      <BoardPreview design={design} data={data} tech={tech} width={width} />
       {Array.from({ length: rows }).flatMap((_, row) => Array.from({ length: cols }).map((__, col) => {
         const r = wallRegion(W, H, { cols, rows, col, row, gap })
         const label = labels[col + ':' + row]

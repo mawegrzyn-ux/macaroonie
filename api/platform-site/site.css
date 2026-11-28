@@ -313,6 +313,13 @@ dl.defs dd { margin: 2px 0 0; }
   .legal-table td + td::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 }
 .legal-end { margin-top: 40px; color: var(--muted); }
+/* Delete your account (views/platform/site/delete-account.eta): the legal styles, with its steps numbered in the box at the top and the email as a button. */
+.legal-doc ol.ask-steps { margin: 0 0 14px; padding-left: 1.6em; }
+.legal-doc ol.ask-steps > li { margin: 0 0 12px; padding-left: 0.2em; }
+.legal-doc ol.ask-steps > li::marker { font-family: Fraunces, Georgia, serif; font-weight: 700; color: var(--maroon); }
+.legal-doc .ctas { margin: 4px 0 14px; }
+.legal-doc a.btn { text-decoration: none; }
+.legal-doc a.btn-primary { color: var(--white); }
 
 @media print {
   header.top, .skip, .cta-band, .site-foot nav, .legal-toc { display: none !important; }

@@ -17,6 +17,15 @@
 // the board (Store tech's honeycomb and list, the full screen view, the menu
 // screen Store status block through shared/techHex.js) takes this model:
 // nothing works a status out a second time.
+//
+// A tile read now can go out of date with nothing new heard (28 Nov 2026,
+// the Store status block matching the Tech board): an online till goes
+// offline 5 minutes after it last called in, a printer on a venue hub says
+// Hub down once its hub does. techTiles() works each tile out at its own
+// moment and puts on it when that runs out and what it becomes (until,
+// then); a menu screen, which reads the kit every 45 seconds and keeps the
+// last answer when its internet is down, judges the tiles on its own clock
+// with ageTiles(), so it flips when the Tech board does.
 
 /** A till, kitchen screen, kiosk or venue hub is online when it called this recently. */
 export const DEVICE_ONLINE_MS = 5 * 60_000
@@ -168,21 +177,71 @@ export function lastAction(d, now = Date.now()) {
  */
 export function hubCopy(d, now = Date.now()) {
   if (!d.copy_on) return null
-  const age = ageOf(d.copy_at, now)
-  const fresh = Number.isFinite(age) ? Math.max(0, Math.min(1, 1 - age / HUB_COPY_FRESH_MS)) : 0
   const text = d.copy_at ? 'Copy for trading offline: up to date as of ' + agoText(d.copy_at, now) : 'No copy for trading offline yet'
-  return { fresh: Math.round(fresh * 100) / 100, text }
+  return { fresh: copyFresh(d.copy_at, now), at: d.copy_at || null, text }
+}
+
+/** How current a copy that last followed the cloud at `at` is, 0 to 1 in hundredths (0 with none). */
+export function copyFresh(at, now = Date.now()) {
+  const age = ageOf(at, now)
+  const fresh = Number.isFinite(age) ? Math.max(0, Math.min(1, 1 - age / HUB_COPY_FRESH_MS)) : 0
+  return Math.round(fresh * 100) / 100
 }
 
 const fact = (label, value) => (value == null || value === '' ? null : { label, value: String(value) })
+
+/** A menu screen: [text, tone, word], judged at `now` from when its heartbeat last came. */
+export function screenState(s, now = Date.now()) {
+  const state = seenState(s.last_seen_at, SCREEN_ONLINE_MS, { linked: !!s.paired, now })
+  const tone = state === 'online' ? (s.error ? 'warn' : 'ok') : state === 'offline' ? 'bad' : 'muted'
+  const status = state === 'online' ? 'Online' + (s.app_version ? ' · ' + s.app_version : '')
+    : state === 'offline' ? 'Offline · last seen ' + agoText(s.last_seen_at, now)
+      : s.paired ? 'Linked, not heard from yet' : 'Not linked yet'
+  const word = tone === 'warn' ? 'Problem' : tone === 'ok' ? 'Online' : tone === 'bad' ? 'Offline' : s.paired ? 'Not seen' : 'Not linked'
+  return [status, tone, word]
+}
+
+/**
+ * A printer's tile: [text, tone, word], printerState() with the day's failed
+ * tickets. Failed tickets make a printer that seemed fine need looking at,
+ * with the number; a printer with a problem of its own keeps its word (Hub
+ * down, Set up, Paper low: the fix), the number in its state.
+ */
+function printerTileState(p, setup, now) {
+  let [status, tone, word] = printerState(p, setup, now)
+  const failed = p.jobs?.failed || 0
+  if (failed) {
+    status += ' · ' + failed + ' failed today'
+    if (tone === 'ok' || tone === 'muted') { tone = 'warn'; word = failed + ' failed' }
+  }
+  return [status, tone, word]
+}
+
+/**
+ * When a tile's tone and word, as read at `now`, run out with nothing new
+ * heard, and what they become: { until (ISO), then: { tone, word } }, or
+ * nothing when time alone doesn't change them. at: the moment (ms) a
+ * cut-off passes; stateAt(ms) the tile's [text, tone, word] then. Each tile
+ * changes by time alone at most once (online to offline; a hub's printer to
+ * Hub down), so then holds from until on.
+ */
+function runsOut(at, now, stateAt, tone, word) {
+  if (!Number.isFinite(at) || at <= now) return {}
+  const [, t2, w2] = stateAt(at)
+  return t2 === tone && w2 === word ? {} : { until: new Date(at).toISOString(), then: { tone: t2, word: w2 } }
+}
+const timeOf = iso => (iso ? new Date(iso).getTime() : NaN)
 
 /**
  * The board's tiles: board = GET /api/tech-board/venues/:venueId. Each
  * { key, id, kind, name, tone, word, status, detail, seen_at, facts: [{ label,
  * value }], count (printers: failed tickets today), ring (hub: hubCopy()),
  * linked (false: not linked yet, so a muted tile counts as not linked rather
- * than not checked), link, icon }. setup: Store tech's setup (its devices),
- * else the board's.
+ * than not checked), until / then (runsOut(): when the tone and word run out
+ * and what they become), link, icon }. setup: Store tech's setup, only for
+ * the devices the board leaves out (removed ones, which printers may still
+ * point at): every device the board has is judged from the board, which is
+ * read every minute, while the page's setup is read once when it opens.
  */
 export function techTiles(board, { now = Date.now(), setup = null } = {}) {
   if (!board) return []
@@ -190,7 +249,7 @@ export function techTiles(board, { now = Date.now(), setup = null } = {}) {
   const add = (kind, id, name, t) => {
     const k = TECH_KIND[kind]
     out.push({
-      key: kind + ':' + id, id, kind, name: String(name ?? ''), count: 0, ring: null, seen_at: null, linked: true,
+      key: kind + ':' + id, id, kind, name: String(name ?? ''), count: 0, ring: null, seen_at: null, linked: true, until: null, then: null,
       link: k.link, icon: k.icon, ...t, facts: (t.facts || []).filter(Boolean),
     })
   }
@@ -202,6 +261,7 @@ export function techTiles(board, { now = Date.now(), setup = null } = {}) {
     const ring = kind === 'hub' ? hubCopy(d, now) : null
     add(kind, d.id, d.name, {
       tone, word, status, detail: did, seen_at: d.last_seen_at || null, ring, linked: !!d.paired,
+      ...runsOut(timeOf(d.last_seen_at) + DEVICE_ONLINE_MS, now, at => deviceState(d, at), tone, word),
       facts: [
         fact('State', status), d.paired ? fact('Last seen', agoText(d.last_seen_at, now)) : null,
         fact(kind === 'hub' ? 'Last report' : 'Last activity', did), fact('App version', d.app_version),
@@ -209,24 +269,21 @@ export function techTiles(board, { now = Date.now(), setup = null } = {}) {
       ],
     })
   }
-  const setupOf = setup || { devices: board.devices || [] }
+  const fresh = board.devices || []
+  const setupOf = { devices: [...fresh, ...(setup?.devices || []).filter(d => !fresh.some(x => x.id === d.id))] }
   for (const p of (board.printers || []).filter(x => x.is_active)) {
-    let [status, tone, word] = printerState(p, setupOf, now)
+    const [status, tone, word] = printerTileState(p, setupOf, now)
     const jobs = p.jobs || {}
     const parts = []
     if (jobs.waiting) parts.push(jobs.waiting + ' waiting')
-    // Failed tickets today make a printer that seemed fine need looking at,
-    // with the number; a printer with a problem of its own keeps its word
-    // (Hub down, Set up, Paper low: the fix), the number in its state.
-    if (jobs.failed) {
-      status += ' · ' + jobs.failed + ' failed today'
-      if (tone === 'ok' || tone === 'muted') { tone = 'warn'; word = jobs.failed + ' failed' }
-    }
+    // A printer on a venue hub says Hub down once the hub stops calling in.
+    const hub = onHub(p, setupOf) ? setupOf.devices.find(d => d.id === p.device_id) : null
+    const change = hub ? runsOut(timeOf(hub.last_seen_at) + DEVICE_ONLINE_MS, now, at => printerTileState(p, setupOf, at), tone, word) : {}
     const last = p.last_job
     const lastText = last ? (last.status === 'failed' ? 'last ticket failed ' + agoText(last.at, now) + (last.error ? ': ' + last.error : '') : 'last ticket ' + agoText(last.at, now)) : null
     if (lastText) parts.push(lastText)
     add('printer', p.id, p.name, {
-      tone, word, status, detail: parts.join(' · ') || 'No tickets this week', seen_at: p.status_at || null, count: jobs.failed || 0,
+      tone, word, status, detail: parts.join(' · ') || 'No tickets this week', seen_at: p.status_at || null, count: jobs.failed || 0, ...change,
       facts: [
         fact('State', status), fact('Tickets waiting', jobs.waiting || 0), fact('Failed today', jobs.failed || 0),
         fact('Last ticket', lastText ? cap(lastText) : 'None this week'),
@@ -244,15 +301,14 @@ export function techTiles(board, { now = Date.now(), setup = null } = {}) {
       facts: [fact('Last payment', paid || 'None in 30 days'), fact('Model', r.model), fact('Serial', r.serial)],
     })
   }
+  // Judged at `now` from the last heartbeat, as the devices are (not the
+  // state the server worked out when it read the board).
   for (const s of board.screens || []) {
-    const tone = s.state === 'online' ? (s.error ? 'warn' : 'ok') : s.state === 'offline' ? 'bad' : 'muted'
-    const status = s.state === 'online' ? 'Online' + (s.app_version ? ' · ' + s.app_version : '')
-      : s.state === 'offline' ? 'Offline · last seen ' + agoText(s.last_seen_at, now)
-        : s.paired ? 'Linked, not heard from yet' : 'Not linked yet'
+    const [status, tone, word] = screenState(s, now)
     add('screen', s.id, s.name + (s.short_code ? ' (' + s.short_code + ')' : ''), {
-      tone, word: tone === 'warn' ? 'Problem' : tone === 'ok' ? 'Online' : tone === 'bad' ? 'Offline' : s.paired ? 'Not seen' : 'Not linked',
-      status, detail: [s.showing ? 'Showing ' + s.showing : null, s.error ? 'Problem: ' + s.error : null].filter(Boolean).join(' · ') || null,
+      tone, word, status, detail: [s.showing ? 'Showing ' + s.showing : null, s.error ? 'Problem: ' + s.error : null].filter(Boolean).join(' · ') || null,
       seen_at: s.last_seen_at || null, linked: !!s.paired,
+      ...runsOut(timeOf(s.last_seen_at) + SCREEN_ONLINE_MS, now, at => screenState(s, at), tone, word),
       facts: [
         fact('State', status), s.paired ? fact('Last seen', agoText(s.last_seen_at, now)) : null, fact('App version', s.app_version),
         fact('Showing', s.showing), fact('Problem', s.error),
@@ -316,9 +372,12 @@ export function techHealth(tiles = [], light = null) {
  * per kind of kit that has any, in TECH_KINDS order, its tiles worst first
  * (the honeycomb puts the first in the middle), with counts and a badge
  * ("3 of 4 up"); attention: what is down or needs a look, worst first.
- * Tiles without a key (a menu screen's payload) get one by place.
+ * Tiles without a key (a menu screen's payload) get one by place. scope:
+ * the kinds the tiles are, in words, when they are only some of the kit (a
+ * menu screen block showing tills and printers): health.scope, which the
+ * health hexagon names so it doesn't read as the whole venue's.
  */
-export function techModel(tiles = [], { light = null } = {}) {
+export function techModel(tiles = [], { light = null, scope = null } = {}) {
   const list = tiles.filter(t => t && TECH_KIND[t.kind] && RANK[t.tone] != null)
     .map((t, i) => (t.key ? t : { ...t, key: t.kind + ':' + i }))
   const groups = []
@@ -333,7 +392,7 @@ export function techModel(tiles = [], { light = null } = {}) {
     })
   }
   return {
-    tiles: list, groups, health: techHealth(list, light),
+    tiles: list, groups, health: { ...techHealth(list, light), scope: scope || null },
     attention: list.filter(t => t.tone === 'bad' || t.tone === 'warn').sort(byWorst),
   }
 }
@@ -350,12 +409,42 @@ export function seenText(tile, now = Date.now(), { short = false } = {}) {
 
 /**
  * What a menu screen may know about the kit (GET /screen-api/tech): the
- * words the Store status block draws, nothing else (no ids, addresses,
- * serials, errors or versions).
+ * words the Store status block draws and when they run out, nothing else
+ * (no ids, addresses, serials, errors or versions).
  */
 export function screenTiles(tiles = []) {
   return tiles.map(t => ({
     kind: t.kind, name: t.name, tone: t.tone, word: t.word, seen_at: t.seen_at || null,
-    count: t.count || 0, ring: t.ring ? { fresh: t.ring.fresh } : null, linked: t.linked !== false,
+    count: t.count || 0, ring: t.ring ? { fresh: t.ring.fresh, at: t.ring.at || null } : null, linked: t.linked !== false,
+    until: t.until || null, then: t.then ? { tone: t.then.tone, word: t.then.word } : null,
   }))
+}
+
+/**
+ * Tiles read earlier, judged at `now` (a menu screen's clock): a tile past
+ * its until takes its then (an online till Offline, a hub's printer Hub
+ * down), and the hub's inner ring empties as its copy gets older. What the
+ * Tech board, working the tiles out again at `now`, says about the same kit.
+ */
+export function ageTiles(tiles = [], now = Date.now()) {
+  return (tiles || []).map(t => {
+    if (!t) return t
+    let out = t
+    const at = timeOf(t.until)
+    if (t.then && RANK[t.then.tone] != null && Number.isFinite(at) && now >= at) {
+      out = { ...out, tone: t.then.tone, word: String(t.then.word ?? ''), until: null, then: null }
+    }
+    if (t.ring && 'at' in t.ring) out = { ...out, ring: { ...t.ring, fresh: copyFresh(t.ring.at, now) } }
+    return out
+  })
+}
+
+/** The next moment (ms) after `now` that a tile's state runs out (to draw it again then), or null. */
+export function nextTileChange(tiles = [], now = Date.now()) {
+  let next = null
+  for (const t of tiles || []) {
+    const at = timeOf(t?.until)
+    if (t?.then && Number.isFinite(at) && at > now && (next == null || at < next)) next = at
+  }
+  return next
 }
