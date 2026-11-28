@@ -23,9 +23,14 @@
 //   cta          the heading of the register-interest band at the foot;
 //                false: no band (the legal pages)
 //   foot         the label in the footer's legal links (LEGAL_LINKS): the
-//                Terms and conditions and the Privacy policy, never in the
-//                header's navigation
-//   updated      the "Last updated" date a legal page shows
+//                Terms and conditions, the Privacy policy and Delete your
+//                account, never in the header's navigation
+//   legal        true: a legal document (the Terms and the Privacy policy):
+//                dated, a contents list over numbered sections and the
+//                company's details in the text, which platform-site.test.mjs
+//                holds it to. A page with a foot label and no legal flag
+//                (/delete-account) is a plain page linked from the footer.
+//   updated      the "Last updated" date a page with a foot label shows
 
 import { FEATURE_GROUPS } from './features.js'
 
@@ -93,17 +98,27 @@ export const PAGES = [
   {
     // The legal pages: linked from every page's footer, not the header.
     // Their words are in the views; the company details in company.js.
-    path: '/terms', view: 'platform/site/terms.eta', foot: 'Terms and conditions',
+    path: '/terms', view: 'platform/site/terms.eta', foot: 'Terms and conditions', legal: true,
     title: 'Terms and conditions | ' + BASE,
     description: 'The terms for using macaroonie.com and the Macaroonie platform, with the data processing schedule for business customers.',
     updated: '27 November 2026',
     cta: false,
   },
   {
-    path: '/privacy', view: 'platform/site/privacy.eta', foot: 'Privacy policy',
+    path: '/privacy', view: 'platform/site/privacy.eta', foot: 'Privacy policy', legal: true,
     title: 'Privacy policy | ' + BASE,
     description: 'How Macaroonie uses personal data: visitors to this site, people who register interest, our customers and their staff, and guests of restaurants that use Macaroonie. Cookies included.',
-    updated: '27 November 2026',
+    updated: '28 November 2026',
+    cta: false,
+  },
+  {
+    // Where staff ask for their account to be deleted: the address Google
+    // Play's Data safety form asks for (the Macaroonie Office app). The
+    // Privacy policy's sections 5, 9 and 12 in short; it changes with them.
+    path: '/delete-account', view: 'platform/site/delete-account.eta', foot: 'Delete your account',
+    title: 'Delete your Macaroonie account | ' + BASE,
+    description: 'How to have your Macaroonie staff account deleted, including the one you use in the Macaroonie Office app: ask your employer or email us, and what is deleted and what is kept.',
+    updated: '28 November 2026',
     cta: false,
   },
 ]
@@ -119,9 +134,9 @@ export function sitePage(path) {
 /** The header's navigation: [{ path, label }] in page order. */
 export const NAV = PAGES.filter(p => p.nav).map(p => ({ path: p.path, label: p.nav }))
 
-/** The footer's legal links: the pages with a foot label, then the Privacy policy's cookies part. */
-export const LEGAL_LINKS = PAGES.filter(p => p.foot).map(p => ({ path: p.path, label: p.foot }))
-  .concat([{ path: '/privacy#cookies', label: 'Cookies' }])
+/** The footer's legal links: the pages with a foot label, the Privacy policy followed by its cookies part. */
+export const LEGAL_LINKS = PAGES.filter(p => p.foot).flatMap(p => [{ path: p.path, label: p.foot }]
+  .concat(p.path === '/privacy' ? [{ path: '/privacy#cookies', label: 'Cookies' }] : []))
 
 /** The sandboxes under /try, for the Try it page. */
 export const TRY_PAGES = PAGES.filter(p => p.path.startsWith('/try/'))

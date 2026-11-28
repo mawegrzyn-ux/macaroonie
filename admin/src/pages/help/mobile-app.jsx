@@ -49,6 +49,9 @@ export function Section() {
         <li><strong>Notices</strong>: notices for tasks due and late (below).</li>
         <li><strong>Privacy policy</strong>: what Macaroonie keeps about you and why, on macaroonie.com (in the Macaroonie
           Office app it opens in the phone&apos;s browser).</li>
+        <li><strong>Delete your account</strong>: how to have your Macaroonie account deleted (ask an owner to delete
+          it on the office&apos;s Team page, or email Macaroonie from the address you sign in with) and what is deleted
+          and what is kept, on macaroonie.com/delete-account, in the phone&apos;s browser the same way.</li>
         <li><strong>Sign out</strong>.</li>
       </ul>
       <H3>Notices for tasks due and late</H3>
@@ -75,7 +78,9 @@ export function Section() {
         and adds what a web page can&apos;t do well: notices that always arrive, Pepper listening through the
         phone&apos;s own speech recognition, and a barcode scanner (the <strong>Scan</strong> button in a
         supplier order&apos;s Add an item). Turn notices on in its Notices page as above. It is a different
-        app from Macaroonie Player, the app on tills, kitchen screens, kiosks and menu screens.
+        app from Macaroonie Player, the app on tills, kitchen screens, kiosks and menu screens. Uninstalling the app
+        doesn&apos;t delete your account: <strong>Delete your account</strong> in the three-dot menu (or
+        macaroonie.com/delete-account in any browser) says how, without the app.
       </P>
       <P>
         The home screen and Today have a <strong>Capture</strong> button (a photo, a picture from the phone, a

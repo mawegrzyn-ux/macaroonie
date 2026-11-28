@@ -151,15 +151,19 @@ kept and 15 for what the app stores on the phone):
 - **Security**: all data is encrypted in transit (HTTPS).
 - **Deletion**: accounts are made by the employer, not in the app; a person
   can ask their employer, or info@macaroonie.com, to delete their account
-  and data. Play also asks for a web address where people can ask for their
-  account to be deleted, and that page must name the app (or Macaroonie) and
-  show the steps prominently. The Privacy policy is long and has no section
-  that does this, so it probably won't pass. Make a short page first (for
-  example macaroonie.com/delete-account) that says: ask your employer to
-  delete your account, or email info@macaroonie.com from the address you
-  sign in with; what is deleted (the account, and the sign-in with Auth0
-  when you ask); and what the business may keep and for how long (the
-  Privacy policy's section 9). Then give that page's address.
+  and data. For the web address where people can ask for their account to
+  be deleted (the Delete account URL), give
+  https://macaroonie.com/delete-account. It names Macaroonie Office and the
+  company (GOMONO LONDON LIMITED, trading as Macaroonie), shows the two ways
+  to ask as numbered steps at the top (an owner deletes the account on the
+  office's Team page with Delete permanently, or the person emails
+  info@macaroonie.com from the address they sign in with, with a reply
+  within one month), and what is deleted and what is kept and for how long
+  (the Privacy policy's sections 5, 9 and 12). It works without the app.
+  An emailed request is carried out by hand: the steps are in
+  `docs/claude/outstanding/shell.md` item 86. If the form asks whether
+  people can ask for some of their data to be deleted without deleting
+  their account, they can, by email (the Privacy policy's section 12).
 - **Ads and tracking**: none; nothing is used for advertising.
 
 ### Content rating

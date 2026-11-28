@@ -1,0 +1,5 @@
+# macaroonie.com: a page on how to have your account deleted
+
+- New page: Delete your Macaroonie account (macaroonie.com/delete-account), for staff who use the office, the phone pages and the Macaroonie Office app. It gives the two ways to ask: an owner deletes your account on the Team page (Delete permanently), or you email info@macaroonie.com from the address you sign in with and we reply within one month. It shows what is deleted and what is kept, and for how long, and where guests and loyalty members go instead. It is the address Google Play asks for in the Office app's Data safety form.
+- Every page's footer links it, after Cookies, and the Privacy policy links it where it talks about deleting your data (how long we keep data, and your rights). The Privacy policy's date is now 28 November 2026.
+- The office (at the foot of the menu, under Privacy policy) and the phone pages' three-dot menu have a Delete your account link, which opens the page in a new tab (in the Macaroonie Office app, in the phone's browser). On a phone the office's links at the foot of the menu now sit above the Mobile view button instead of under it.

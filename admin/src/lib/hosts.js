@@ -9,7 +9,8 @@
 //                    linking tills, kitchen screens, kiosks and menu screens
 //                    (pages/installer, migration 184); served by the API
 // Anywhere else (localhost, a preview host) both work in one origin, as before.
-// The platform's own site (the Privacy policy, the Terms) is on the apex,
+// The platform's own site (the Privacy policy, the Terms, Delete your
+// account) is on the apex,
 // <domain> itself: siteHref().
 
 const hostname = typeof window !== 'undefined' ? window.location.hostname : ''
@@ -53,3 +54,6 @@ export function siteHref(path = '/') {
 
 /** The Privacy policy's part for customers' staff (macaroonie.com/privacy#customers), linked from the office's and the phone app's menus. */
 export const privacyHref = () => siteHref('/privacy#customers')
+
+/** How a member of staff has their account deleted (macaroonie.com/delete-account), linked after the Privacy policy in the same menus. */
+export const deleteAccountHref = () => siteHref('/delete-account')

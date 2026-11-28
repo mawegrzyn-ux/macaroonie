@@ -46,7 +46,7 @@ function MacaroonIcon({ className = 'w-5 h-5' }) {
 import { cn } from '@/lib/utils'
 import { useApi, setSelectedTenant } from '@/lib/api'
 import { usePageUse } from '@/lib/usage'
-import { privacyHref } from '@/lib/hosts'
+import { privacyHref, deleteAccountHref } from '@/lib/hosts'
 import TenantSwitcherModal from '@/components/TenantSwitcherModal'
 import MobileSuggestModal from '@/components/MobileSuggestModal'
 import MobileViewToggle from '@/components/MobileViewToggle'
@@ -613,7 +613,9 @@ export default function AppShell() {
             </button>
           </div>
         )}
-        <div className="shrink-0 p-2 border-t">
+        {/* On a touch phone the floating Mobile view button (MobileViewToggle,
+            bottom-left) would cover the foot's links: keep them above it. */}
+        <div className="shrink-0 p-2 border-t touch:max-[700px]:pb-[4.5rem]">
           {open ? (
             <>
             <div className="flex items-center gap-2 px-1 py-1">
@@ -638,16 +640,29 @@ export default function AppShell() {
                 <LogOut className="w-4 h-4" />
               </button>
             </div>
-            {/* The Privacy policy for staff (Article 13): opens macaroonie.com in a new tab. */}
-            <a
-              href={privacyHref()}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center min-h-[48px] px-1 text-xs text-muted-foreground hover:text-foreground hover:underline touch-manipulation"
-              data-testid="shell-privacy-link"
-            >
-              Privacy policy
-            </a>
+            {/* The Privacy policy for staff (Article 13) and how to have the
+                account deleted, one under the other (both don't fit on one
+                line in the open sidebar): each opens macaroonie.com in a new tab. */}
+            <div>
+              <a
+                href={privacyHref()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center min-h-[48px] px-1 text-xs text-muted-foreground hover:text-foreground hover:underline touch-manipulation"
+                data-testid="shell-privacy-link"
+              >
+                Privacy policy
+              </a>
+              <a
+                href={deleteAccountHref()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center min-h-[48px] px-1 text-xs text-muted-foreground hover:text-foreground hover:underline touch-manipulation"
+                data-testid="shell-delete-account-link"
+              >
+                Delete your account
+              </a>
+            </div>
             </>
           ) : (
             <button
