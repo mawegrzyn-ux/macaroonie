@@ -294,3 +294,198 @@ test('an Always link takes every dish it matches beside the most specific links;
   const probs = flowProblems(Object.values(st2), [link(null, SPLIT), { ...link(SPLIT, CURRY), always: true }, link(SPLIT, GRILL)])
   assert.ok(probs.some(p => /can't be set to Always/.test(p)), probs.join('; '))
 })
+
+// A printer prints a dish once for each way into it (28 Nov 2026). The
+// owner's Main flow: Orders in -> Wingman (prep) -> Pilot (the pass) -> ORB
+// (the board); the KITCHEN printer has an Always arrow from Orders in and
+// another from Pilot.
+const WING = uuid(), PILOT = uuid(), ORB = uuid(), KITCHEN = uuid(), WINGS = uuid()
+const ownerStations = [
+  { id: WING, name: 'Wingman', kind: 'prep', settings: {} },
+  { id: PILOT, name: 'Pilot', kind: 'expo', settings: {} },
+  { id: ORB, name: 'ORB', kind: 'board', settings: {} },
+  { id: KITCHEN, name: 'KITCHEN', kind: 'printer', settings: { printer_id: 'pKitchen' } },
+]
+const always = l => ({ ...l, always: true })
+function ownerCfg({ plain = false, more = [], flow = [] } = {}) {
+  const a = plain ? l => l : always
+  return {
+    ...cfg,
+    stations: byId([...ownerStations, ...more]),
+    flow: [link(null, WING), link(WING, PILOT), link(PILOT, ORB), a(link(null, KITCHEN)), a(link(PILOT, KITCHEN)), ...flow],
+  }
+}
+const wings = (extra = {}) => lineOf('Wings', WINGS, FOOD, extra)
+const kinds = jobs => jobs.map(j => [j.printer_id, j.kind])
+const bump = (t, c, station) => t.kitchen(kev('kitchen.bumped', { order_id: c, station_id: station }))
+
+test('the owner\'s flow: the KITCHEN printer prints at order in and again when Pilot bumps, nothing else', () => {
+  const kcfg = ownerCfg()
+  const t = till(kcfg)
+  const c = openTable(t)
+  const sent = addAndSend(t, c, [wings()])
+  const item = t.orders[c].items[0]
+  assert.deepEqual([...item.route[KITCHEN]].sort(), ['start', PILOT].sort(), 'two ways into the printer')
+  assert.deepEqual(kinds(sent), [['pKitchen', 'kitchen']], 'one ticket when the order is sent')
+  assert.match(textOf(sent, 'pKitchen'), /1 x Wings/)
+  assert.deepEqual(bump(t, c, WING), [], 'Wingman\'s bump prints nothing')
+  const atPilot = bump(t, c, PILOT)
+  assert.deepEqual(kinds(atPilot), [['pKitchen', 'kitchen']], 'one ticket when Pilot bumps')
+  assert.match(textOf(atPilot, 'pKitchen'), /1 x Wings/)
+  assert.doesNotMatch(textOf(atPilot, 'pKitchen'), /HOLD|FIRE|V O I D/)
+  const done = t.orders[c].items[0]
+  assert.deepEqual(Object.keys(done.printed_via[KITCHEN]).sort(), ['start', PILOT].sort())
+  assert.ok(done.printed[KITCHEN] < done.printed_via[KITCHEN][PILOT], 'printed keeps the first print')
+  // Nothing more, now or later.
+  assert.deepEqual(kitchenPrintJobs(t.orders, kcfg, at()).jobs, [])
+  assert.equal(printsDue(t.orders, kcfg, new Date(clock + 60 * 60_000).toISOString()), false)
+  assert.equal(t.printed.filter(j => j.printer_id === 'pKitchen').length, 2)
+})
+
+test('the same flow with plain (not Always) arrows routes and prints the same way', () => {
+  const kcfg = ownerCfg({ plain: true })
+  assert.deepEqual([...itemRoute({ item_id: WINGS, section_id: FOOD }, kcfg)[KITCHEN]].sort(), ['start', PILOT].sort(),
+    'a printer is ranked only against printers, so plain arrows take every dish too')
+  const t = till(kcfg)
+  const c = openTable(t)
+  assert.deepEqual(kinds(addAndSend(t, c, [wings()])), [['pKitchen', 'kitchen']])
+  assert.deepEqual(bump(t, c, WING), [])
+  assert.deepEqual(kinds(bump(t, c, PILOT)), [['pKitchen', 'kitchen']])
+  assert.equal(printsDue(t.orders, kcfg, at()), false)
+})
+
+test('a held course: HOLD at send, FIRE when fired (the Orders in arrow), then a plain ticket when Pilot bumps', () => {
+  const kcfg = ownerCfg()
+  const t = till(kcfg)
+  const c = openTable(t)
+  const sent = addAndSend(t, c, [wings({ course_id: MAINS })], [MAINS])
+  assert.deepEqual(kinds(sent), [['pKitchen', 'kitchen']])
+  assert.match(textOf(sent, 'pKitchen'), /MAINS {2}- HOLD/)
+  const fired = t.send(ev('course.fired', { course_id: MAINS }, { check_id: c }))
+  assert.deepEqual(kinds(fired), [['pKitchen', 'fire']])
+  assert.match(textOf(fired, 'pKitchen', 'fire'), /FIRE MAINS/)
+  assert.deepEqual(bump(t, c, WING), [])
+  const atPilot = bump(t, c, PILOT)
+  assert.deepEqual(kinds(atPilot), [['pKitchen', 'kitchen']], 'not FIRE again: that is only the Orders in arrow')
+  assert.match(textOf(atPilot, 'pKitchen'), /1 x Wings/)
+  assert.doesNotMatch(textOf(atPilot, 'pKitchen'), /HOLD|FIRE/)
+  assert.equal(printsDue(t.orders, kcfg, at()), false)
+})
+
+test('a void prints one VOID ticket at the printer, after both prints or after only the first', () => {
+  const kcfg = ownerCfg()
+  const t = till(kcfg)
+  const c = openTable(t)
+  const line = wings()
+  addAndSend(t, c, [line, lineOf('Fries', uuid(), FOOD)])
+  bump(t, c, WING)
+  bump(t, c, PILOT)
+  const voided = t.send(ev('line.voided', { line_id: line.id, reason: 'Dropped' }, { check_id: c }))
+  assert.deepEqual(kinds(voided), [['pKitchen', 'void']])
+  assert.match(textOf(voided, 'pKitchen', 'void'), /V O I D/)
+  assert.equal((textOf(voided, 'pKitchen', 'void').match(/Wings/g) || []).length, 1)
+  assert.deepEqual(kitchenPrintJobs(t.orders, kcfg, at()).jobs, [])
+
+  const t2 = till(kcfg)
+  const c2 = openTable(t2)
+  const line2 = wings()
+  addAndSend(t2, c2, [line2, lineOf('Fries', uuid(), FOOD)])
+  const voided2 = t2.send(ev('line.voided', { line_id: line2.id, reason: 'Changed mind' }, { check_id: c2 }))
+  assert.deepEqual(kinds(voided2), [['pKitchen', 'void']], 'printed only at order in: one VOID too')
+  bump(t2, c2, WING)
+  const atPilot = bump(t2, c2, PILOT)
+  assert.doesNotMatch(atPilot.map(j => toText(j.ops)).join('\n'), /Wings/, 'a voided dish never prints on the Pilot arrow')
+  assert.equal(printsDue(t2.orders, kcfg, at()), false)
+})
+
+test('a dish printed before printed_via was kept counts as printed on every way (no reprint after the change)', () => {
+  const kcfg = ownerCfg()
+  const t = till(kcfg)
+  const c = openTable(t)
+  addAndSend(t, c, [wings()])
+  // The old record: printed[sid] only.
+  const item = t.orders[c].items[0]
+  delete item.printed_via
+  assert.ok(item.printed[KITCHEN])
+  assert.deepEqual(bump(t, c, WING), [])
+  assert.deepEqual(bump(t, c, PILOT), [], 'Pilot\'s bump prints nothing on an old record')
+  assert.equal(printsDue(t.orders, kcfg, new Date(clock + 60 * 60_000).toISOString()), false)
+})
+
+test('two ways that both come by one run print the dish once on that run\'s ticket', () => {
+  // Orders in -> Setter -> KITCHEN beside Orders in -> KITCHEN: a Setter
+  // passes the dish straight through, so both ways come at send.
+  const SET = uuid()
+  const kcfg = ownerCfg({
+    more: [{ id: SET, name: 'Got it', kind: 'setter', settings: {} }],
+    flow: [link(null, SET), link(SET, KITCHEN)],
+  })
+  const t = till(kcfg)
+  const c = openTable(t)
+  const sent = addAndSend(t, c, [wings()])
+  assert.deepEqual(kinds(sent), [['pKitchen', 'kitchen']])
+  assert.equal((textOf(sent, 'pKitchen').match(/Wings/g) || []).length, 1, 'the dish is on the ticket once')
+  assert.deepEqual(Object.keys(t.orders[c].items[0].printed_via[KITCHEN]).sort(), ['start', SET].sort(), 'both ways marked')
+  assert.deepEqual(bump(t, c, WING), [])
+  assert.deepEqual(kinds(bump(t, c, PILOT)), [['pKitchen', 'kitchen']], 'Pilot\'s way is still to print')
+})
+
+test('a Sleeper as one way in: the printer prints at send and again when the Sleeper wakes (the minute sweep)', () => {
+  const SLEEP = uuid()
+  const kcfg = {
+    ...cfg,
+    stations: byId([...Object.values(stations), { id: SLEEP, name: 'Hold 5', kind: 'sleeper', settings: { delay_mins: 5 } }]),
+    flow: [link(null, SLEEP, ['section', FOOD]), link(SLEEP, KP), always(link(null, KP))],
+  }
+  const t = till(kcfg)
+  const c = openTable(t)
+  const sent = addAndSend(t, c, [lineOf('Salad', SALAD, FOOD)])
+  assert.deepEqual(kinds(sent), [['pK', 'kitchen']], 'the Orders in way prints at once')
+  assert.equal(printsDue(t.orders, kcfg, at()), false, 'the Sleeper still holds the other way')
+  const wake = new Date(clock + 5 * 60_000 + 1000).toISOString()
+  assert.equal(printsDue(t.orders, kcfg, wake), true)
+  const due = kitchenPrintJobs(t.orders, kcfg, wake)
+  assert.deepEqual(kinds(due.jobs), [['pK', 'kitchen']])
+  assert.deepEqual(due.changed, [c])
+  assert.equal(printsDue(t.orders, kcfg, new Date(Date.parse(wake) + 60_000).toISOString()), false)
+})
+
+test('a box after a printer still waits for every way into the printer', () => {
+  const RUN = uuid()
+  const kcfg = ownerCfg({ more: [{ id: RUN, name: 'Runner', kind: 'runner', settings: {} }], flow: [link(KITCHEN, RUN)] })
+  const t = till(kcfg)
+  const c = openTable(t)
+  assert.equal(addAndSend(t, c, [wings()]).length, 1, 'printed on the Orders in way')
+  const item = () => t.orders[c].items[0]
+  assert.equal(nodeState(item(), KITCHEN, kcfg, at()), 'upcoming', 'the printer is not done until Pilot\'s way comes')
+  assert.equal(nodeState(item(), RUN, kcfg, at()), 'upcoming')
+  bump(t, c, WING)
+  assert.equal(nodeState(item(), RUN, kcfg, at()), 'upcoming')
+  bump(t, c, PILOT)
+  assert.equal(nodeState(item(), KITCHEN, kcfg, at()), 'done')
+  assert.equal(nodeState(item(), RUN, kcfg, at()), 'active', 'the runner gets it once every way has come')
+})
+
+test('a meal deal\'s parts print on the way they come by', () => {
+  // The drink part goes straight to the printer; the burger part goes there
+  // after the grill bumps it.
+  const kcfg = {
+    ...cfg,
+    stations: byId([stations.GRILL, stations.KP]),
+    flow: [link(null, GRILL, ['section', FOOD]), link(GRILL, KP), link(null, KP, ['section', DRINKS])],
+  }
+  const t = till(kcfg)
+  const c = openTable(t)
+  const meal = lineOf('Burger meal', MEAL, FOOD, { combo: [
+    { step: 'Main', item_id: BURGER, section_id: FOOD, name: 'Burger', modifiers: [], upcharge: 0 },
+    { step: 'Drink', item_id: COLA, section_id: DRINKS, name: 'Cola', modifiers: [], upcharge: 0 },
+  ] })
+  const sent = addAndSend(t, c, [meal])
+  assert.deepEqual(kinds(sent), [['pK', 'kitchen']])
+  assert.match(textOf(sent, 'pK'), /> Cola/)
+  assert.doesNotMatch(textOf(sent, 'pK'), /> Burger/)
+  const grill = bump(t, c, GRILL)
+  assert.deepEqual(kinds(grill), [['pK', 'kitchen']])
+  assert.match(textOf(grill, 'pK'), /> Burger/)
+  assert.doesNotMatch(textOf(grill, 'pK'), /> Cola/)
+})

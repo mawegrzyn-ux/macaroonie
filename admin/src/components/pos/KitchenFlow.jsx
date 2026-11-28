@@ -1461,8 +1461,10 @@ function NodePanel({ id, venueId, station, box, boxes, setup, links, nameOf, lk,
       )}
       {station?.kind === 'printer' && (
         <p className="text-xs text-muted-foreground" data-testid="flow-printer-note">
-          Prints a ticket of the dishes that reach it, once ({(setup.printers || []).find(p => p.id === s.printer_id)?.name || 'no printer picked yet: Edit station'}).
-          Straight after the till and online orders it prints them when they are sent, held courses as HOLD then FIRE; after a kitchen screen, when that screen bumps them. It can go on to a kitchen screen.
+          Prints a dish each time an arrow brings it here ({(setup.printers || []).find(p => p.id === s.printer_id)?.name || 'no printer picked yet: Edit station'}):
+          from Orders in when the dish is sent, held courses as HOLD then FIRE when the course is fired; from a kitchen screen when that screen bumps it; from a Sleeper when its wait is over.
+          With two arrows in, the dish prints twice, once at each. It can go on to a kitchen screen, which gets the dish once every arrow in has brought it.
+          Arrows count for dishes sent after the flow is saved.
         </p>
       )}
       {station?.kind === 'runner' && (
@@ -1509,6 +1511,21 @@ function NodePanel({ id, venueId, station, box, boxes, setup, links, nameOf, lk,
       )}
     </PanelBox>
   )
+}
+
+/**
+ * When a printer prints a dish, one phrase per arrow into it: a printer
+ * prints a dish once for each way in (shared/pos/kitchenPrint.js).
+ */
+function printWays(ways, nameOf, kindOf) {
+  const when = w => {
+    if (w === START) return 'when it is sent'
+    const kind = kindOf(w)
+    if (kind === 'prep' || kind === 'expo' || kind === 'runner') return 'when ' + nameOf(w) + ' bumps it'
+    if (kind === 'sleeper') return 'when ' + nameOf(w) + ' sends it on'
+    return 'when it passes ' + nameOf(w)
+  }
+  return [...ways].sort((a, b) => (b === START) - (a === START)).map(when).join(', and again ')
 }
 
 function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, kindOf, settingsOf, onClose }) {
@@ -1584,6 +1601,11 @@ function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, kindOf,
           {[...new Set(steps.flat())].filter(id => kindOf(id) === 'balance').map(id => (
             <p key={id} className="text-xs text-muted-foreground mt-1" data-testid="flow-check-split">
               At {nameOf(id)} {balanceRule(settingsOf(id))}.{busyRule(settingsOf(id), setup) && ' ' + busyRule(settingsOf(id), setup)}
+            </p>
+          ))}
+          {[...new Set(steps.flat())].filter(id => kindOf(id) === 'printer').map(id => (
+            <p key={id} className="text-xs text-muted-foreground mt-1" data-testid="flow-check-print">
+              {nameOf(id)} prints it {printWays(route[id] || [], nameOf, kindOf)}.
             </p>
           ))}
         </div>
