@@ -56,7 +56,8 @@ Run it with `HARNESS_DIR=<scratchpad>/h1 node <scratchpad>/h1/check.mjs [part]`.
 should:
 - run at **1280 and 1015 px**, and at **390 px with touch** for the phone pages (`/mobile`);
 - assert what the user would see, the figures from the API's own answer, and no side scroll;
-- report every console or API error (the template prints them);
+- report every console error and every failed request (the template prints them; Google
+  Fonts and the favicon are left out);
 - for a page that changes data, check that the change landed (reload, or ask the API), with a
   reseed before each run (`start.sh` again, which restarts this harness).
 
@@ -70,8 +71,9 @@ empty or broken page proves nothing.
 HARNESS_DIR=<scratchpad>/h1 .claude/skills/macaroonie-browser-check/scripts/stop.sh
 ```
 
-Stop it before running API tests on the same computer: its background jobs write to the
-database while the cross-tenant sweep compares checksums.
+Stop it before running API tests on the harness's own database (the same `HARNESS_DB`
+name): its background jobs write there while the cross-tenant sweep compares checksums. API
+tests on a test-env name of their own can run beside it.
 
 ## Other apps
 

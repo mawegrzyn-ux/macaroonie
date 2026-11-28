@@ -67,7 +67,8 @@ const merged = mergeConfig(base, {
   resolve: { alias: { '@auth0/auth0-react': '$H/auth0-stand-in.jsx' } },
   server: { fs: { strict: false } },
 })
-merged.server.proxy = { '/api': API, '/webhooks': API, '/reservations': API, '/widget-api': API, '/order-api': API, '/uploads': API }
+// The API's own paths, as nginx sends them (CLAUDE.md rule 21).
+merged.server.proxy = { '/api': API, '/webhooks': API, '/manage': API, '/reservations': API, '/widget-api': API, '/order-api': API, '/uploads': API, '/template-assets': API }
 export default merged
 EOF
 

@@ -56,11 +56,13 @@ async function page(width, { height = 900, sub = 'a-owner', scale = 1, mobile = 
   await ctx.addInitScript(s => { localStorage.setItem('harness_sub', s) }, sub)
   const p = await ctx.newPage()
   p.on('pageerror', e => errors.push(width + ' PAGEERROR ' + e.message))
+  // A failed request is reported with its URL by the response handler, so the console's
+  // own "Failed to load resource" line (which has no URL) is left out here.
   p.on('console', m => {
-    if (m.type() === 'error' && !/favicon|Failed to load resource.*(fonts|404)|ResizeObserver/.test(m.text())) errors.push(width + ' CONSOLE ' + m.text())
+    if (m.type() === 'error' && !/Failed to load resource|ResizeObserver/.test(m.text())) errors.push(width + ' CONSOLE ' + m.text())
   })
   p.on('response', r => {
-    if (r.status() >= 400 && r.url().includes('/api/')) errors.push(width + ' HTTP ' + r.status() + ' ' + r.request().method() + ' ' + r.url().replace(BASE, ''))
+    if (r.status() >= 400 && !/fonts\.(googleapis|gstatic)\.com|favicon/.test(r.url())) errors.push(width + ' HTTP ' + r.status() + ' ' + r.request().method() + ' ' + r.url().replace(BASE, ''))
   })
   return p
 }

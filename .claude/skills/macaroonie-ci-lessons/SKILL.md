@@ -17,7 +17,7 @@ then add a line here.
   client can ask for the row before the commit and get a 404, under CI's load only.
   `general.md`, "Send a reply after the transaction".
 - [ ] **Preflight:** list the replies in the routes the branch changed or added,
-  `{ git diff --name-only --diff-filter=d "$(git merge-base origin/main HEAD)" -- api/src/routes; git ls-files --others --exclude-standard -- api/src/routes; } | sort -u | xargs -r grep -n '\.send('`.
+  `{ git diff --name-only --diff-filter=d "$(git merge-base origin/main HEAD)" -- api/src/routes; git ls-files --others --exclude-standard -- api/src/routes; } | sort -u | xargs -r -d '\n' grep -n '\.send('`.
   Check that none sits inside a `withTenant(` callback.
 
 **Fixtures and the cross-tenant sweep**
@@ -39,14 +39,17 @@ then add a line here.
 - [ ] **A report test gives its period as explicit dates around the trading today**
   (`{ from: addDays(today, -60), to: addDays(today, 14) }`), never `last_n_days`, which ends
   yesterday. `stock.md`.
-- [ ] **Smoke-test a clock-dependent file at the awkward hours:**
-  - If `faketime` is installed, run it at `faketime '2026-11-30 00:05:00' node ...` (a Monday,
-    just after midnight UTC).
-  - Run it again at `'2026-11-30 01:40:00'`, a trading day still before its 04:00 start.
-  - If `faketime` isn't installed, read the test for these: "now minus a bit" landing on
-    yesterday; "yesterday" landing in last week (on a Monday); midnight-to-04:00 assumptions;
-    and weekend assumptions.
-  - `infra.md`, "must hold at midnight UTC and on a Monday".
+- [ ] **Check a clock-dependent test against the awkward hours.** Read it for these cases:
+  - "now minus a bit" landing on yesterday;
+  - "yesterday" landing in last week, on a Monday;
+  - the trading day before its 04:00 start;
+  - weekend assumptions.
+
+  For an API test, pin the moment through the route's own parameters (`&date=`, `&time=`, as
+  `home-suggestions.test.mjs` does). `faketime` fakes only the Node process: Postgres keeps
+  the real clock, so a faked API run tests a mix CI never sees. Use it, where it is installed,
+  only for `shared/` unit tests that touch no database. `infra.md`, "must hold at midnight UTC
+  and on a Monday".
 
 **Reports and Pepper's lists**
 - [ ] **Every starter runs for a role with only its subject's module.** Never group, break down
@@ -55,7 +58,10 @@ then add a line here.
 - [ ] **A starter's key starts with its file's area word** (`till_*` in `starters/till.js`).
   `reports.md`.
 - [ ] **A new table needs a report decision**: a subject that reads it, or a line in the
-  `decisions` export of its area's catalogue file (`api/src/reports/catalogue/<area>.js`).
+  `decisions` export of the catalogue file that covers its area.
+  - The files are in `api/src/reports/catalogue/` and `files.js` lists them. They are not all
+    named for their area: `safety.js` covers hs, `staff.js` rota, `online.js` ordering,
+    `kiosks.js` kiosk and `local.js` local-info.
   - Never add it to `decisions.js`, which only gathers them.
   - A new derived subject goes in the `cover.derived` list in `reports-catalogue.test.mjs`.
   - Run `reports-catalogue.test.mjs`. `reports.md`, "A report builder table or column needs a
@@ -67,9 +73,12 @@ then add a line here.
   `reports-plan` and `reports-smart`.
 
 **Migrations**
-- [ ] **The number is one more than the highest on `main` now**: `git fetch origin main` and
-  `git ls-tree --name-only origin/main migrations/ | sort | tail -2`. Another branch may have
-  taken the number you planned.
+- [ ] **The number was one more than the highest on `main` when the branch started** (rule 8;
+  `docs/PARALLEL_WORK.md`).
+  - A file with the same number merged since is fine: the runner tracks names, and both
+    apply. Don't renumber at push time; a renamed file applies a second time on a database
+    that has the old name.
+  - Check instead that the migration doesn't depend on one in another open branch.
 - [ ] **It applies to an empty database, twice, without pg_cron** (rule 8):
   1. `scripts/test-env.sh <name> --fresh > /dev/null`
   2. `scripts/test-env.sh <name> 2>&1 >/dev/null | grep 'up to date'`. The second run migrates

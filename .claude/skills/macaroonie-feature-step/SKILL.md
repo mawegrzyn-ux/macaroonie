@@ -33,11 +33,12 @@ names the note that has the detail. Don't copy rules here: link to them.
 | Admin page | A route in `admin/src/routes/<area>.jsx`, a record in `shared/nav/<area>.js`, a migration that adds the menu link. Its own scroll container. `usePermission()` plus `ReadOnlyNotice`. | rules 20-24; CLAUDE.md Standard Design Rules |
 | Shared rule | `shared/<name>.js` with tests in `shared/test/<name>.test.mjs`, claimed in `areas.json`. | rules 12, 31 |
 | Pepper tool, report subject or starter, registry, form, job | The area's own file, never a central list. | rule 29; `pepper.md`, `reports.md` |
-| New table or id route | A row made through the API in `api/test/support/fixtures/<area>.mjs`, with its id kind in `kinds`. Put back any shared row the fixture changes (the menu draft). A new table also gets its report decision: a subject that reads it, or a line in the `decisions` export of `api/src/reports/catalogue/<area>.js` (never `decisions.js`). Then run `test/reports-catalogue.test.mjs`. | rule 28; `recipes.md` (restore the menu draft); `reports.md` (a table needs a decision); `infra.md` |
+| New table or id route | A row made through the API in `api/test/support/fixtures/<area>.mjs`, with its id kind in `kinds`. Put back any shared row the fixture changes (the menu draft). A new table also gets its report decision: a subject that reads it, or a line in the `decisions` export of the area's file in `api/src/reports/catalogue/` (`files.js` lists them; `safety.js` covers hs, `staff.js` rota, `online.js` ordering, `kiosks.js` kiosk, `local.js` local-info). Never put it in `decisions.js`. Then run `test/reports-catalogue.test.mjs`. | rule 28; `recipes.md` (restore the menu draft); `reports.md` (a table needs a decision); `infra.md` |
 | Tests | `api/test/<area>-<thing>.test.mjs`. Anything that reads the clock pins its date or time. | macaroonie-ci-lessons |
 
-The next migration number, from `main` as it is now (another branch may have taken yours):
-`git fetch origin main && git ls-tree --name-only origin/main migrations/ | sort | tail -2`.
+The next migration number is one more than the highest on `main` when the branch starts
+(rule 8): `git fetch origin main && git ls-tree --name-only origin/main migrations/ | sort | tail -2`.
+Keep it even if another branch merges the same number later: the runner tracks names.
 
 Device apps (`pos/`), the player (`screen/`), the hub (`hub/`) and the phone apps have their own
 notes in `till.md`, `kitchen.md`, `kiosk.md`, `screens.md`, `hub.md` and `shell.md`.
@@ -78,7 +79,7 @@ Run every check (the test database and the commands are in macaroonie-test-db):
    macaroonie-browser-check.
 6. The edited files hold no typographic quotes used as delimiters and no invisible characters
    (rule 25):
-   `{ git diff --name-only --diff-filter=d "$(git merge-base origin/main HEAD)"; git ls-files --others --exclude-standard; } | sort -u | xargs -r env LC_ALL=C.UTF-8 grep -nP '[\x{2018}\x{2019}\x{201C}\x{201D}\x{FEFF}\x{00A0}]' --`
+   `{ git diff --name-only --diff-filter=d "$(git merge-base origin/main HEAD)"; git ls-files --others --exclude-standard; } | sort -u | xargs -r -d '\n' env LC_ALL=C.UTF-8 grep -nP '[\x{2018}\x{2019}\x{201C}\x{201D}\x{FEFF}\x{00A0}]' --`
    It covers the files changed since the branch left `main`, and new files not yet added. It
    needs a UTF-8 locale, or grep refuses the code points.
    A match inside prose is fine; one used as a string delimiter is not.
