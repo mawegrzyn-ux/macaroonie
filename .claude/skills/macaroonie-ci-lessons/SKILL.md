@@ -16,9 +16,9 @@ then add a line here.
   it: `const row = await withTenant(...); return reply.code(201).send(row)`. Sent inside, the
   client can ask for the row before the commit and get a 404, under CI's load only.
   `general.md`, "Send a reply after the transaction".
-- [ ] **Preflight:** list the replies in the changed routes,
-  `git diff origin/main --name-only -- api/src/routes | xargs -r grep -n '\.send('`. Check that
-  none sits inside a `withTenant(` callback.
+- [ ] **Preflight:** list the replies in the routes the branch changed or added,
+  `{ git diff --name-only --diff-filter=d "$(git merge-base origin/main HEAD)" -- api/src/routes; git ls-files --others --exclude-standard -- api/src/routes; } | sort -u | xargs -r grep -n '\.send('`.
+  Check that none sits inside a `withTenant(` callback.
 
 **Fixtures and the cross-tenant sweep**
 - [ ] **A fixture that changes a shared row puts it back.** Shared rows are the fixtures' menu
@@ -39,9 +39,14 @@ then add a line here.
 - [ ] **A report test gives its period as explicit dates around the trading today**
   (`{ from: addDays(today, -60), to: addDays(today, 14) }`), never `last_n_days`, which ends
   yesterday. `stock.md`.
-- [ ] **Smoke-test a clock-dependent file at an awkward hour:**
-  `faketime '2026-11-28 01:40:00' node ...` if `faketime` is installed. If not, read the test
-  for midnight-to-04:00 and Saturday or Sunday assumptions.
+- [ ] **Smoke-test a clock-dependent file at the awkward hours:**
+  - If `faketime` is installed, run it at `faketime '2026-11-30 00:05:00' node ...` (a Monday,
+    just after midnight UTC).
+  - Run it again at `'2026-11-30 01:40:00'`, a trading day still before its 04:00 start.
+  - If `faketime` isn't installed, read the test for these: "now minus a bit" landing on
+    yesterday; "yesterday" landing in last week (on a Monday); midnight-to-04:00 assumptions;
+    and weekend assumptions.
+  - `infra.md`, "must hold at midnight UTC and on a Monday".
 
 **Reports and Pepper's lists**
 - [ ] **Every starter runs for a role with only its subject's module.** Never group, break down
@@ -49,10 +54,15 @@ then add a line here.
   reports are offered by their subject's module alone" and "drill-down levels".
 - [ ] **A starter's key starts with its file's area word** (`till_*` in `starters/till.js`).
   `reports.md`.
-- [ ] **A new subject or table updates the catalogue's decisions** (the counts in
-  `reports-catalogue.test.mjs`). It also changes Pepper's near-subject ranking: run
-  `reports-pepper.test.mjs` and `reports-smart.test.mjs`. `nearSubjects()` matches whole words.
-  `reports.md`, "Near subjects match whole words".
+- [ ] **A new table needs a report decision**: a subject that reads it, or a line in the
+  `decisions` export of its area's catalogue file (`api/src/reports/catalogue/<area>.js`).
+  - Never add it to `decisions.js`, which only gathers them.
+  - A new derived subject goes in the `cover.derived` list in `reports-catalogue.test.mjs`.
+  - Run `reports-catalogue.test.mjs`. `reports.md`, "A report builder table or column needs a
+    decision".
+- [ ] **A new subject changes Pepper's near-subject ranking:** run `reports-pepper.test.mjs`
+  and `reports-smart.test.mjs`. `nearSubjects()` matches whole words. `reports.md`, "Near
+  subjects match whole words".
 - [ ] **Run for any reports change:** `reports-areas`, `reports-catalogue`, `reports-pepper`,
   `reports-plan` and `reports-smart`.
 
@@ -60,22 +70,35 @@ then add a line here.
 - [ ] **The number is one more than the highest on `main` now**: `git fetch origin main` and
   `git ls-tree --name-only origin/main migrations/ | sort | tail -2`. Another branch may have
   taken the number you planned.
-- [ ] **It applies to an empty database, twice, without pg_cron:**
-  `scripts/test-env.sh <name> --fresh`, then `node scripts/migrate.js` again (rule 8). There is
-  no `BEGIN`/`COMMIT`, and a tenant table has RLS forced.
+- [ ] **It applies to an empty database, twice, without pg_cron** (rule 8):
+  1. `scripts/test-env.sh <name> --fresh > /dev/null`
+  2. `scripts/test-env.sh <name> 2>&1 >/dev/null | grep 'up to date'`. The second run migrates
+     again and must find nothing to do, as CI's "Migrate again" step checks.
+
+  There is no `BEGIN`/`COMMIT`, and a tenant table has RLS forced.
+- [ ] **A migration that drops or renames a column:** run `grep -rn '<column>' api/test` first,
+  and run every test that names it. `tech-board`, `nav-default` and `home-pins` replay old
+  migrations, which can name a column that is gone. `infra.md`, "A step that drops a column
+  searches the tests for it first".
 
 **The area map, the bundle and the build**
 - [ ] `node scripts/check-areas.mjs`: no new unclaimed files.
-- [ ] `node scripts/check-areas.mjs imports`: not above the baseline. When you remove an
-  import, lower `areas-baseline.json`.
-- [ ] `cd admin && npx vite build`: the main bundle stays under 6 MiB
-  (`ls -l dist/assets/index-*.js`). Load a big page lazily. Also build `pos/` when a device app
-  changed.
+- [ ] `node scripts/check-areas.mjs imports`: no crossing that isn't listed in
+  `areas-baseline.json`. When one is gone, delete its line by hand and name
+  `areas-baseline.json` in the PR title. Never use `--write-baseline`, which would add your new
+  crossings.
+- [ ] `cd admin && env -u NODE_ENV npx vite build`: the main bundle stays under 6 MiB
+  (`ls -l dist/assets/index-*.js`).
+  - Never build with the test env sourced: `NODE_ENV=test` makes an 8 MB development bundle
+    (`infra.md`).
+  - Load a big page lazily.
+  - Also build `pos/` when a device app changed.
 - [ ] **No typographic quotes as delimiters and no invisible characters** in the changed files
   (rule 25).
 
 **Tests to run before pushing, at the least**
-- The shared tests: `node --test shared/test/*.test.mjs shared/pos/test/*.test.mjs`.
+- The shared tests: `node --test shared/test/*.test.mjs shared/pos/test/*.test.mjs`, then
+  `node --test hub/test/*.test.mjs`. They are the same CI check; the hub imports `shared/pos/`.
 - Every API test file in the area, plus `tenant-sweep`.
 - For a change to `shared/` or `api/src/config/`, also the other areas' files that import it:
   `grep -l '<module name>' api/test/*.test.mjs`.

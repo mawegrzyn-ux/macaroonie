@@ -2,26 +2,49 @@
 # Browser check harness: seed a database of its own, then run the API with the
 # test auth stub and the admin's Vite dev server signed in by a stand-in Auth0.
 #
-#   HARNESS_DIR=$SCRATCH/h1 .claude/skills/macaroonie-browser-check/scripts/start.sh [seed.mjs]
+#   HARNESS_DIR=<scratchpad>/h1 .claude/skills/macaroonie-browser-check/scripts/start.sh [seed.mjs]
 #
 # Environment (all optional but HARNESS_DIR):
 #   HARNESS_DIR    where the harness keeps its files, logs and pids (the scratchpad)
-#   HARNESS_REPO   the checkout to serve (default: the repo this script is in)
+#   HARNESS_REPO   the checkout to serve (default: the repo this script is in); a
+#                  worktree needs its api/ and admin/ node_modules linked first
 #   HARNESS_DB     the test-env name of its database (default harness): never the
 #                  API tests' own, since the seed empties it
-#   API_PORT       default 3049     ADMIN_PORT   default 5219
+#   API_PORT       default 3049     ADMIN_PORT   default 5219 (kept in ports.env for
+#                  stop.sh and the check)
+#   ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY   pass both for Pepper with a stand-in model
+# Running it again stops this harness's API and Vite first, so it reseeds and
+# loads api/src edits. A port another process holds is refused, and a server
+# that exits on start fails the script.
 # The seed (default seed-basic.mjs beside this script) prints one JSON line of
 # ids last; it is kept in $HARNESS_DIR/seed.json for the check to read.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 : "${HARNESS_DIR:?set HARNESS_DIR to a folder in the scratchpad}"
-REPO="${HARNESS_REPO:-$(cd "$here/../../../.." && pwd)}"
+REPO="${HARNESS_REPO:-$here/../../../..}"
+REPO="$(cd "$REPO" 2>/dev/null && pwd)" || { echo "no such checkout: ${HARNESS_REPO:-}"; exit 1; }
 DB="${HARNESS_DB:-harness}"
 API_PORT="${API_PORT:-3049}"
 ADMIN_PORT="${ADMIN_PORT:-5219}"
 SEED="${1:-$here/seed-basic.mjs}"
+[ -f "$SEED" ] || { echo "no such seed: $SEED"; exit 1; }
+SEED="$(cd "$(dirname "$SEED")" && pwd)/$(basename "$SEED")"
 mkdir -p "$HARNESS_DIR"
 H="$(cd "$HARNESS_DIR" && pwd)"
+for d in api admin; do
+  [ -e "$REPO/$d/node_modules" ] || { echo "$REPO/$d/node_modules is missing: link the main checkout's (macaroonie-test-db)"; exit 1; }
+done
+
+# This harness's own servers from an earlier run go first; anything else on the
+# ports is another check's, so refuse rather than test against it.
+HARNESS_DIR="$H" "$here/stop.sh" >/dev/null 2>&1
+for port in "$API_PORT" "$ADMIN_PORT"; do
+  if lsof -t -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "port $port is in use by another process: stop that harness or set API_PORT / ADMIN_PORT"
+    exit 1
+  fi
+done
+printf 'API_PORT=%s\nADMIN_PORT=%s\n' "$API_PORT" "$ADMIN_PORT" > "$H/ports.env"
 
 pg_isready -q || service postgresql start >/dev/null
 redis-cli ping >/dev/null 2>&1 || redis-server --daemonize yes >/dev/null
@@ -32,7 +55,8 @@ redis-cli ping >/dev/null 2>&1 || redis-server --daemonize yes >/dev/null
 export HARNESS_REPO="$REPO"
 
 # The stand-in and a Vite config that merges the admin's own. A config outside
-# admin/ finds vite through a node_modules link to admin's.
+# admin/ finds vite through a node_modules link to admin's. /ws is not proxied:
+# live updates need a real sign-in token (see the SKILL's traps).
 cp "$here/auth0-stand-in.jsx" "$H/auth0-stand-in.jsx"
 ln -sfn "$REPO/admin/node_modules" "$H/node_modules"
 cat > "$H/vite.harness.config.mjs" <<EOF
@@ -59,7 +83,11 @@ nohup ./node_modules/.bin/vite --config "$H/vite.harness.config.mjs" --port "$AD
 echo $! > "$H/vite.pid"
 
 for i in $(seq 1 60); do curl -s -o /dev/null "localhost:$API_PORT/api/health" && break; sleep 0.5; done
-curl -s -o /dev/null -w "api %{http_code}\n" "localhost:$API_PORT/api/health"
 for i in $(seq 1 60); do curl -s -o /dev/null "localhost:$ADMIN_PORT/" && break; sleep 0.5; done
+# Both must be the processes started here, still running.
+for f in api vite; do
+  kill -0 "$(cat "$H/$f.pid")" 2>/dev/null || { echo "$f exited on start:"; tail -20 "$H/$f.log"; exit 1; }
+done
+curl -s -o /dev/null -w "api %{http_code}\n" "localhost:$API_PORT/api/health"
 curl -s -o /dev/null -w "admin %{http_code}\n" "localhost:$ADMIN_PORT/"
 echo "seed: $(cat "$H/seed.json")"

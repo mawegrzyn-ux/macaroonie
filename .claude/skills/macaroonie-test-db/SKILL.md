@@ -24,6 +24,16 @@ cd /path/to/checkout                      # a worktree has its own scripts/ and 
 eval "$(scripts/test-env.sh <name>)"      # e.g. ci7a; a-z, 0-9, _ only
 ```
 
+A new git worktree has no `node_modules`, so `test-env.sh` (which runs the migrations), the
+tests and the browser harness fail there. Link the main checkout's packages first; never copy
+them (`infra.md`, "Measure the admin bundle"):
+
+```bash
+ln -s <main checkout>/api/node_modules <worktree>/api/node_modules
+ln -s <main checkout>/admin/node_modules <worktree>/admin/node_modules   # admin builds, the harness
+ln -s <main checkout>/pos/node_modules <worktree>/pos/node_modules       # a device app build
+```
+
 What `test-env.sh` does:
 - It makes `macaroonie_test_<name>`, owned by `maca_app`, a role that isn't a superuser
   (superusers skip RLS).
@@ -36,7 +46,9 @@ What `test-env.sh` does:
 
 The exports live only in that shell. Each Bash call is a new shell, so put the `eval` in the
 same command as the test run, or source a saved copy:
-`scripts/test-env.sh <name> > "$SCRATCH/env.sh"` once, then `. "$SCRATCH/env.sh"` each time.
+`scripts/test-env.sh <name> > <scratchpad>/env.sh` once, then `. <scratchpad>/env.sh` each time.
+Never source it in a shell that then builds the admin: its `NODE_ENV=test` makes a development
+bundle of about 8 MB, a false over-limit (`infra.md`).
 
 Use a different `<name>` for each parallel run, and for a browser harness, whose seed empties
 the database: for example `inv9b` for the tests and `inv9bui` for the harness.

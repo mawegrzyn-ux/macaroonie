@@ -1,9 +1,10 @@
 // Browser check template. Copy to the scratchpad (never into the repo), fill
 // in the checks, and run with node while the harness from start.sh is up:
 //
-//   HARNESS_DIR=$SCRATCH/h1 node $SCRATCH/h1/check.mjs [part]
+//   HARNESS_DIR=<scratchpad>/h1 node <scratchpad>/h1/check.mjs [part]
 //
-// It prints PASS/FAIL lines, any console error, page error or failed /api/
+// HARNESS_DIR goes on the same line: each Bash call is a new shell. The
+// admin's port comes from the ports.env start.sh wrote. It prints PASS/FAIL lines, any console error, page error or failed /api/
 // call, and saves screenshots to $HARNESS_DIR/shots. Exit code 1 on a FAIL.
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
@@ -14,7 +15,13 @@ try { playwright = require('playwright') } catch { playwright = require('/opt/no
 const { chromium } = playwright
 
 const H = process.env.HARNESS_DIR
-const BASE = 'http://localhost:' + (process.env.ADMIN_PORT || 5219)
+if (!H || !fs.existsSync(H + '/seed.json')) {
+  console.error('Set HARNESS_DIR to the folder start.sh used (no seed.json in ' + H + ')')
+  process.exit(1)
+}
+const portsFile = H + '/ports.env'
+const ports = fs.existsSync(portsFile) ? Object.fromEntries(fs.readFileSync(portsFile, 'utf8').split('\n').filter(Boolean).map(l => l.split('='))) : {}
+const BASE = 'http://localhost:' + (ports.ADMIN_PORT || process.env.ADMIN_PORT || 5219)
 const SHOTS = H + '/shots'
 fs.mkdirSync(SHOTS, { recursive: true })
 const seed = JSON.parse(fs.readFileSync(H + '/seed.json', 'utf8'))
@@ -27,16 +34,24 @@ const ok = (what, pass, extra = '') => {
   if (!pass) process.exitCode = 1
 }
 
-// Chromium as the container provides it; HARNESS_CHROME to use another binary.
-const browser = await chromium.launch(process.env.HARNESS_CHROME ? { executablePath: process.env.HARNESS_CHROME, args: ['--no-sandbox'] } : {})
+// Chromium as the container provides it; HARNESS_CHROME to use another binary,
+// HARNESS_CHROME_ARGS for more flags (the menu screen player needs
+// '--host-resolver-rules=MAP screens.macaroonie.com 127.0.0.1' and '--no-proxy-server';
+// separate flags with ' --').
+const extraArgs = (process.env.HARNESS_CHROME_ARGS || '').split(/ (?=--)/).filter(Boolean)
+const browser = await chromium.launch({
+  ...(process.env.HARNESS_CHROME ? { executablePath: process.env.HARNESS_CHROME } : {}),
+  args: [...(process.env.HARNESS_CHROME ? ['--no-sandbox'] : []), ...extraArgs],
+})
 
 // A page signed in as `sub` (the seed's users: a-owner, a-admin, a-operator,
 // a-viewer, b-owner, or one the seed made). Each load gets its own
 // x-forwarded-for on /api/ only, so the API's 200 a minute limit isn't hit
 // (infra.md); Google Fonts refuses the header, so never on every request.
 let ip = 10
-async function page(width, { height = 900, sub = 'a-owner', scale = 1 } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale })
+// mobile: a phone (touch, the mobile viewport) for the /mobile pages at 390 px.
+async function page(width, { height = 900, sub = 'a-owner', scale = 1, mobile = false } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, ...(mobile ? { isMobile: true, hasTouch: true } : {}) })
   await ctx.route('**/api/**', route => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': '10.0.9.' + (ip++ % 250) } }))
   await ctx.addInitScript(s => { localStorage.setItem('harness_sub', s) }, sub)
   const p = await ctx.newPage()
@@ -81,15 +96,17 @@ for (const width of [1280, 1015]) {
   }
 }
 
-// The phone pages (/mobile) at 390 px with touch.
+// The phone pages (/mobile) at 390 px with touch, through page() so errors are caught.
 if (only === 'all' || only === 'phone') {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
-  await ctx.addInitScript(() => { localStorage.setItem('harness_sub', 'a-owner') })
-  const p = await ctx.newPage()
-  await p.goto(BASE + '/mobile')
+  const p = await page(390, { height: 844, mobile: true })
+  await p.goto(BASE + '/mobile')   // the phone page under check
+  const title = p.locator('header h1').first()
+  await title.waitFor({ timeout: 30000 })
   await settle(p)
-  ok('the phone hub opens', await p.locator('body').isVisible())
-  await ctx.close()
+  ok('the phone page opens with a title', (await text(title)).trim().length > 0, await text(title))
+  ok('no side scroll at 390', await noSideScroll(p))
+  await shot(p, 'phone-390')
+  await p.context().close()
 }
 
 void seed

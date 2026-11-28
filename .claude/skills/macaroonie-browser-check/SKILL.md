@@ -5,15 +5,18 @@ description: Check a Macaroonie admin, phone or device page in a real browser - 
 
 # Browser check
 
-There is no harness in the repo's app code. It is built from the test support files, and the
-scripts beside this file do that. The traps are in `docs/claude/areas/infra.md` (search for
-"Browser checks"); read them once per session.
+The harness is the scripts beside this file, built on the API's test support files. The traps
+are in `docs/claude/areas/infra.md` (search for "Browser checks"); read them once per session.
+
+Each Bash call is a new shell, so put `HARNESS_DIR` on every command, as below. The ports
+`start.sh` used are saved in `$HARNESS_DIR/ports.env`, and `stop.sh` and the check read them
+from there.
 
 ## 1. Start the harness
 
 ```bash
-export HARNESS_DIR=<scratchpad>/h1                   # a folder of its own per check
-HARNESS_DB=h1ui .claude/skills/macaroonie-browser-check/scripts/start.sh [seed.mjs]
+HARNESS_DIR=<scratchpad>/h1 HARNESS_DB=h1ui \
+  .claude/skills/macaroonie-browser-check/scripts/start.sh [seed.mjs]
 ```
 
 What `start.sh` does:
@@ -26,10 +29,14 @@ What `start.sh` does:
 - It runs the seed. The default, `seed-basic.mjs`, gives tenants A and B and fills A with
   every area's fixtures. The seed's last JSON line is kept in `$HARNESS_DIR/seed.json`.
 - It starts the API with the test sign-in on `API_PORT` (3049) and Vite on `ADMIN_PORT` (5219).
+- Run again, it first stops this harness's own API and Vite. So running it again reseeds, and
+  loads `api/src` edits (the API has no watch mode).
+- It refuses a port another process holds, and fails if its API or Vite exits on start. When
+  another check is running, set other ports: `API_PORT=3061 ADMIN_PORT=5261`.
 
-Set `HARNESS_REPO=<worktree>` to serve a worktree rather than this checkout. Set other ports
-when another check is running: `--strictPort` makes a clash fail loudly rather than serve
-someone else's build.
+Set `HARNESS_REPO=<worktree>` (an absolute path) to serve a worktree rather than this checkout.
+Link the worktree's `api/` and `admin/` `node_modules` first, as in macaroonie-test-db; the
+script stops if they are missing.
 
 For data of the check's own, copy `seed-basic.mjs` to the scratchpad. Make the rows through
 the API, as the pages would (`as(A.owner, ids.a).post(...)`), and print the ids the check needs
@@ -38,18 +45,20 @@ row.
 
 ## 2. Write and run the check
 
-Copy `scripts/check-template.mjs` to `$HARNESS_DIR/check.mjs` and fill it in. It gives:
-- `page(width, { sub, height, scale })`: signed in, with a fresh `x-forwarded-for` on `/api/`
-  calls, and it records console errors, page errors and failed API calls;
+Copy `scripts/check-template.mjs` to `<scratchpad>/h1/check.mjs` and fill it in. It gives:
+- `page(width, { sub, height, scale, mobile })`: signed in, with a fresh `x-forwarded-for` on
+  `/api/` calls, and it records console errors, page errors and failed API calls. `mobile`
+  gives a phone, with touch, for the `/mobile` pages;
 - `noSideScroll(p)` (design rule 8) and `smallTargets(p)` (rule 1, 48 px);
 - `shot(p, name)`, `text(locator)` and `settle(p)`.
 
-Run it with `node "$HARNESS_DIR/check.mjs" [part]`. Every check should:
+Run it with `HARNESS_DIR=<scratchpad>/h1 node <scratchpad>/h1/check.mjs [part]`. Every check
+should:
 - run at **1280 and 1015 px**, and at **390 px with touch** for the phone pages (`/mobile`);
 - assert what the user would see, the figures from the API's own answer, and no side scroll;
 - report every console or API error (the template prints them);
 - for a page that changes data, check that the change landed (reload, or ask the API), with a
-  reseed before each run (`start.sh` again).
+  reseed before each run (`start.sh` again, which restarts this harness).
 
 **Screenshots:** use `scale: 1` for your own look, and `scale: 2` for screenshots a person will
 see. Look at each one (Read the PNG) before calling the page done: a check that passes on an
@@ -70,11 +79,22 @@ database while the cross-tenant sweep compares checksums.
   merged the same way, behind the same API. A device signs in by pairing:
   `linkDevice(client, venueId, { kind })` in `api/test/support/devices.mjs` pairs one in a
   seed.
-- **The menu screen player** (`screen/`): plain files served by the API. Pair a screen through
-  the API, then open the player's address with its code.
-- **Pepper:** start a stand-in model that answers `/v1/messages` with `streamEvents()` from
-  `api/test/support/fake-claude.mjs`, and run the API with `ANTHROPIC_BASE_URL` pointing at it.
-  Never call a real model from a check.
+- **The menu screen player** (`screen/`): the API serves it only on the `screens.` host of
+  `PUBLIC_ROOT_DOMAIN` (macaroonie.com by default).
+  1. Pass `HARNESS_CHROME_ARGS='--host-resolver-rules=MAP screens.macaroonie.com 127.0.0.1 --no-proxy-server'`
+     to the check. Without `--no-proxy-server` the player's WebSocket goes through the session's
+     proxy and fails.
+  2. Pair a screen through the API.
+  3. Open `http://screens.macaroonie.com:<API_PORT>/` with its code.
+  4. Leave only "The Cross-Origin-Opener-Policy header has been ignored" out of the console
+     errors (`screens.md`).
+- **Pepper:**
+  1. Start a stand-in model that answers `/v1/messages` with `streamEvents()` from
+     `api/test/support/fake-claude.mjs`.
+  2. Run `start.sh` with both `ANTHROPIC_BASE_URL=http://127.0.0.1:<port>` and
+     `ANTHROPIC_API_KEY=sk-ant-test`. The seed empties `platform_secrets` and `test-env.sh` sets
+     no key, so without one Pepper answers 503.
+  3. Never call a real model from a check.
 
 ## Traps that cost time before (detail in `infra.md`)
 
@@ -90,3 +110,6 @@ database while the cross-tenant sweep compares checksums.
 - After midnight the trading day is still yesterday until `day_starts_at` (04:00), so ask the
   API for its `today`.
 - Never edit a source file while a mutation runner is working on it.
+- Live updates (`/ws`) don't reach the admin in the harness. Vite doesn't proxy `/ws`, and its
+  sign-in (`verifyWsToken()` in `api/src/server.js`) needs a real token, not `test:<sub>`. Check
+  a live page's changes by reloading, or by asking the API.

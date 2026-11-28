@@ -11,10 +11,12 @@ session was given.
 
 ## 1. Before opening
 
-1. Do every check in macaroonie-ci-lessons.
-2. Bring the branch up to date: `git fetch origin main`, then `git merge origin/main` (rule 30).
+1. If the branch changes another area's files, or a shared rule another area owns and needs,
+   open that change first as its own small pull request and merge it before this one (rule 30).
+2. Do every check in macaroonie-ci-lessons.
+3. Bring the branch up to date: `git fetch origin main`, then `git merge origin/main` (rule 30).
    Run the checks again if the merge brought anything in.
-3. Push: `git push -u origin <branch>`, retrying a network error up to 4 times with a wait.
+4. Push: `git push -u origin <branch>`, retrying a network error up to 4 times with a wait.
    Never force-push someone else's history.
 
 ## 2. Open it
@@ -34,8 +36,9 @@ in a comment too.
   numbers), and anything left for a task of its own.
 - End with the attribution lines the session gives for pull requests.
 
-Write only what the commits contain. Read `git log -1 --format=%B` and the changelog file
-rather than writing from memory.
+Write only what the commits contain. Read every commit on the branch,
+`git log --no-merges origin/main..HEAD --format='%h %s%n%n%b'`, and the changelog file, rather
+than writing from memory. Check each claim about a review or a test against its output.
 
 ## 3. Wait for CI
 
@@ -45,14 +48,23 @@ CI is `.github/workflows/ci.yml`. It has 8 checks:
 - the area map;
 - the API tests in 4 parts, plus the cross-tenant sweep.
 
+Path-filtered workflows add checks when the PR touches their paths:
+- `office-app.yml` for `office-app/**`;
+- `android-app.yml` for `android-app/**`;
+- `hub-windows.yml`, 2 checks, for `hub/**` or `api/src/services/hubRelease.js`.
+
+Count them in. A merge that touches only `office-app/` or `android-app/` deploys nothing
+(`deploy.yml` ignores those paths).
+
 A run takes about 12 to 16 minutes.
 
 - **In a cloud session:** subscribe to the pull request's activity. CI results arrive as
   events, so end the turn and let them wake you. Never sleep-poll. For a one-off look, use the
   GitHub tool's check runs for the pull request.
-- **Locally, with `gh`:** `scripts/wait-ci.sh <sha>` beside this file waits for every check
-  on that commit and exits 0 when all are green, or 1 on the first failure. Run it in the
-  background.
+- **Locally, with `gh`:** `.claude/skills/macaroonie-pr-merge/scripts/wait-ci.sh <sha> [checks]`
+  waits for every check on that commit. Pass the total with the path-filtered ones; the
+  default is 8. It exits 0 when all are green, 1 on the first failure, and 3 when `gh` itself
+  fails. Run it in the background.
 
 **When a check fails:**
 1. Read its job log.
