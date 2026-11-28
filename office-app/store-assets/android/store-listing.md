@@ -158,10 +158,15 @@ kept and 15 for what the app stores on the phone):
   to ask as numbered steps at the top (an owner deletes the account on the
   office's Team page with Delete permanently, or the person emails
   info@macaroonie.com from the address they sign in with, with a reply
-  within one month), and what is deleted and what is kept and for how long
-  (the Privacy policy's sections 5, 9 and 12). It works without the app.
-  An emailed request is carried out by hand: the steps are in
-  `docs/claude/outstanding/shell.md` item 86. If the form asks whether
+  within one month), and what is deleted and what is kept (the Privacy
+  policy's sections 5, 9 and 12): each row says whether that data goes
+  with the account, after how long, or what it is kept until. Some of it is
+  not deleted when the employer deletes the account and stays until the
+  person asks by email (the push code, their settings in the office,
+  captures never opened, their name on the record of Pepper's actions, the
+  reports they made), and the page says so and lists what an emailed
+  request deletes. It works without the app. An emailed request is carried
+  out by hand: the steps are in `docs/claude/outstanding/shell.md` item 86. If the form asks whether
   people can ask for some of their data to be deleted without deleting
   their account, they can, by email (the Privacy policy's section 12).
 - **Ads and tracking**: none; nothing is used for advertising.

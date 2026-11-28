@@ -32,7 +32,7 @@ export function Section() {
           ['/site/demo/kiosk-designer/<file>, /site/demo/kiosk-app/<file>', 'The demo\'s two builds, admin/dist-demo and pos/dist-demo (made by npm run build from each app\'s vite.demo.config.js), served by demoBuilds.js from a list of the files each build made: hashed files under assets/ for a year, pages checked every time, anything else 404. pictures-sw.js is sent with Service-Worker-Allowed: /site/demo/.'],
           ['/terms', 'Terms and conditions (view terms.eta): website use, the terms for business customers (27 clauses, numbered by hand) and the data processing schedule (UK GDPR Article 28(3)). Linked from every footer, not the header; no register-interest band (cta: false).'],
           ['/privacy', 'Privacy policy (view privacy.eta): UK GDPR Articles 13 and 14 for visitors, people who register interest, customers and their staff, and restaurant guests (Macaroonie as processor), with the cookies part at /privacy#cookies (the footer\'s Cookies link; there is no /cookies page). The register-interest form links /privacy#register-interest.'],
-          ['/delete-account', 'Delete your Macaroonie account (view delete-account.eta): the web address Google Play\'s Data safety form asks for, for the staff of our customers (the office, the phone pages, the Macaroonie Office app). The app and the company near the top; two numbered ways to ask (an owner deletes the account on the Team page with Delete permanently, or an email to the company\'s address from the sign-in address, a mailto with the subject Delete my Macaroonie account); what is deleted and what is kept, in the Privacy policy\'s words and periods (sections 5, 9 and 12); and where guests and loyalty members go. No form. Linked from every footer and from Privacy sections 9 and 12; no register-interest band (cta: false).'],
+          ['/delete-account', 'Delete your Macaroonie account (view delete-account.eta): the web address Google Play\'s Data safety form asks for, for the staff of our customers (the office, the phone pages, the Macaroonie Office app). The app and the company near the top; two numbered ways to ask (an owner deletes the account on the Team page with Delete permanently, or an email to the company\'s address from the sign-in address, a mailto with the subject Delete my Macaroonie account); what is deleted and what is kept, in the Privacy policy\'s words and periods (sections 5, 9 and 12), each row with its period or what it lasts until, including what Delete permanently leaves (kept until the person emails us), and what an emailed request deletes early (#by-email); and where guests and loyalty members go (the loyalty app\'s Settings tab). No form. Linked from every footer and from Privacy sections 9 and 12; no register-interest band (cta: false).'],
           ['/sitemap.xml, /robots.txt', 'Every page that is not a placeholder; robots names the sitemap.'],
           ['/site/<file>', 'The pages\' CSS, script and screenshots from api/platform-site/. Linked with ?v=<hash of the file> and then cached for a year; without it, an hour.'],
           ['/site/shared/<version>/<file>', 'The shared rules the sandboxes run in the browser, as they are in shared/ (plain ESM). Only the files the entries import are served (an allowlist made from their import lines); <version> is a hash of them all, so they are cached for a year and an old version answers 404. Gzipped when the browser takes it.'],
@@ -84,13 +84,22 @@ export function Section() {
       <P>
         The delete-account page (<Mono>views/platform/site/delete-account.eta</Mono>) uses the legal styles without a
         contents list: the two ways to ask are an <Mono>ol.ask-steps</Mono> in the pink box at the top, with the email as a
-        button, and what happens to each kind of data is a <Mono>.legal-table</Mono>. It says no more than the Privacy
-        policy: change both together. An emailed request is done by hand (the account through the Team page as a
-        platform admin, the Auth0 user in the Auth0 dashboard, the rest by the person&apos;s Auth0 sub), and the steps are
-        in <Mono>docs/claude/outstanding/shell.md</Mono> item 86. A test (&quot;the delete-account page quotes what the
-        screens say&quot;) reads the Team page, the notice settings and the loyalty card for the words the page tells
-        people to tap, and <Mono>auth0MgmtSvc.js</Mono> for an Auth0 user deletion, which would make the page&apos;s
-        &quot;stays until you ask us&quot; untrue.
+        button, and what happens to each kind of data is a <Mono>.legal-table</Mono>. It puts Privacy sections 5, 9 and
+        12 in short and adds what deleting an account leaves and what an emailed request deletes early (outstanding item
+        86): change them together. Delete permanently (<Mono>routes/team.js</Mono>) deletes only the{' '}
+        <Mono>users</Mono> row, so every table that keeps a person&apos;s Auth0 sub outlives it, and the page says what
+        happens to each: its period, or kept until the person emails us (<Mono>#by-email</Mono>, the paragraph under the
+        table, lists what an emailed request deletes then). An emailed request is done by hand, in an order that keeps
+        the key: the person&apos;s sub is read from <Mono>users.auth0_user_id</Mono> first, the rows kept by it are
+        deleted (or, on <Mono>ai_actions</Mono>, the person is cleared off), the reports they own go to the employer to
+        decide, then the account goes through the Team page as a platform admin, and the Auth0 user last, in the Auth0
+        dashboard. The steps are in <Mono>docs/claude/outstanding/shell.md</Mono> item 86. Tests: &quot;the
+        delete-account page quotes what the screens say&quot; reads the Team page, the notice settings (the bin labelled
+        Remove this device, then Yes, remove), the loyalty app (Settings, always shown at{' '}
+        <Mono>loyalty.&lt;domain&gt;/&lt;slug&gt;</Mono>) and <Mono>auth0MgmtSvc.js</Mono> for an Auth0 user deletion,
+        which would make the page&apos;s &quot;stays until you ask us&quot; untrue; &quot;... cover every table that keeps
+        a person&apos;s sub&quot; gathers every table with a <Mono>*_sub</Mono> column from the migrations and fails on one
+        the page and the emailed-request steps don&apos;t deal with.
       </P>
       <P>
         A second test, &quot;the legal pages say what the code does&quot;, reads the code the pages describe: every
