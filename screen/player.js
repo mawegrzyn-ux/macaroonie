@@ -41,8 +41,9 @@
 import {
   boardContext, renderBoardHtml, SCREEN_LAYOUT_CSS, boardFontsUrl, boardImageUrls, boardVideoUrls, itemsOnAt, localParts,
   clockText, playlistPosition, replayStart, wallRegion, transitionFrames, startBoardMotion, DEFAULT_TRANSITION_MS,
-  orderChanges, keepOrderChanges, ORDER_CHANGE_KEEP_MS,
+  orderChanges, keepOrderChanges, ORDER_CHANGE_KEEP_MS, TECH_EVERY_MS, TECH_STALE_MS,
 } from '/lib/screenLayout.js'
+import { nextTileChange } from '/lib/techBoard.js'
 import { qrSvg } from '/lib/qr.js'
 
 const APP_VERSION = '1.5.0'
@@ -297,12 +298,16 @@ let pullKey = null
 let wsDelay = 2000
 let wsOpenedBefore = false
 // The venue's kit for Store status blocks (config.needs_tech, 28 Nov 2026):
-// fetched on start and every TECH_EVERY_MS; drawn again each time, so an
-// offline tile's "seen 4 min ago" moves on.
-const TECH_EVERY_MS = 45_000
+// fetched on start and every TECH_EVERY_MS (shared/screenLayout.js); drawn
+// again after each try, whether it got through or not, and at the moment a
+// tile's state runs out (its until: a till offline 5 minutes after it last
+// called in), so the block judges the kit on this screen's clock as the
+// Tech board does, says "Not updated since" when the answers stop coming
+// (TECH_STALE_MS), and an offline tile's "seen 4 min ago" moves on.
 let tech = null
 let techVenue = null    // the venue the kit is from: moved to another, it is read again
 let techTimer = null
+let techAgeTimer = null
 
 function startPaired() {
   if (config) applyConfig()
@@ -353,7 +358,7 @@ function setPullTimers(force) {
 
 function stopPaired() {
   clearInterval(pollTimer); clearInterval(beatTimer); clearInterval(tickTimer); clearInterval(clockTimer); clearInterval(videoTimer)
-  clearInterval(ordersTimer); clearTimeout(ordersSoon); clearInterval(techTimer)
+  clearInterval(ordersTimer); clearTimeout(ordersSoon); clearInterval(techTimer); clearTimeout(techAgeTimer)
   clearTimeout(slotTimer); clearTimeout(prepTimer); clearTimeout(replayTimer); clearTimeout(wsTimer)
   if (ws) { ws.onclose = null; try { ws.close() } catch { /* closed */ } ws = null }
 }
@@ -473,7 +478,7 @@ let slotTimer = null      // the next board
 let prepTimer = null      // drawing the next board early
 let replayTimer = null    // playing the block animations again
 let current = null        // { key, list, index, item, startMs, endMs, design_id, html, layer, board }
-let prepared = null       // the next board, drawn hidden: { key, index, startMs, layer, html, board }
+let prepared = null       // the next board, drawn hidden: { key, index, item, startMs, layer, html, board }
 let lastKey = null
 
 function fontsFor(designs) {
@@ -565,10 +570,23 @@ async function fetchTech() {
     setServerTime(r.server_time)
     // The screen moved (or was paired again) while this was on its way: not its kit.
     if (!config || (config.venue?.id || null) !== venue) return
-    tech = { tiles: Array.isArray(r.tiles) ? r.tiles : [], light: r.light || null }
+    // Only what the block draws: a screen's own answer is always its venue's real kit.
+    tech = { tiles: Array.isArray(r.tiles) ? r.tiles : [], light: r.light || null, checked_at: r.checked_at || null }
     techVenue = venue
-    redraw()
-  } catch { /* offline: keep the last */ }
+  } catch { /* offline: keep the last, and let the block judge it on this clock */ }
+  if (tech) redrawTech()
+}
+
+// Draws the kit again now and once more when the next tile's state runs out
+// (or the last answer gets too old), with no read in between.
+function redrawTech() {
+  clearTimeout(techAgeTimer)
+  if (!tech || !config) return
+  redraw()
+  const t = nowMs()
+  const stale = tech.checked_at ? Date.parse(tech.checked_at) + TECH_STALE_MS : NaN
+  const next = [nextTileChange(tech.tiles, t), Number.isFinite(stale) && stale > t ? stale : null].filter(x => x != null)
+  if (next.length) techAgeTimer = setTimeout(redrawTech, Math.max(1000, Math.min(...next) - t + 250))
 }
 
 function applyConfig() {
@@ -667,6 +685,19 @@ function dropPrepared() {
   prepared = null
 }
 
+// The next board drawn again in its hidden layer (its pictures are loaded
+// already); when it can't be, it is dropped, and show() draws it afresh.
+function redrawPrepared() {
+  if (!prepared) return
+  if (!prepared.layer?.isConnected || !config.designs[prepared.item?.design_id]) { dropPrepared(); return }
+  let built
+  try { built = buildLayer(prepared.item, { hidden: true }) } catch { dropPrepared(); return }
+  if (built.html === prepared.html) return
+  prepared.layer.replaceWith(built.layer)
+  fit(built.layer)
+  prepared = { ...prepared, ...built }
+}
+
 // The next board, drawn hidden a few seconds early: its images and videos
 // load while the current one shows, so the change happens on the second.
 function prepareNext(list, key, pos) {
@@ -678,7 +709,7 @@ function prepareNext(list, key, pos) {
     const built = buildLayer(list[next.index], { hidden: true })
     stage.appendChild(built.layer)
     fit(built.layer)
-    prepared = { ...built, key, index: next.index, startMs: next.startMs }
+    prepared = { ...built, key, index: next.index, item: list[next.index], startMs: next.startMs }
   } catch (e) {
     lastError = 'Next board: ' + e.message
   }
@@ -739,12 +770,16 @@ async function show(list, key, pos, animate) {
   }
 }
 
-// Draws the board on screen again (sold out, a changed board), in place,
-// with no transition; nothing happens when it would look the same.
+// Draws the board on screen again (sold out, a changed board, the kit read
+// again or a tile's time up), in place, with no transition; nothing happens
+// when it would look the same. The next board, when it is already drawn
+// (PREP_MS early), is drawn again too, so it comes on as things are then,
+// not as they were when it was drawn.
 function redraw() {
   if (!config) return
   if (!current?.layer?.isConnected) { schedule(); return }
   if (!config.designs[current.item.design_id]) { schedule(); return }
+  redrawPrepared()
   let built
   try { built = buildLayer(current.item) } catch (e) { lastError = e.message; return }
   if (built.html === current.html) return

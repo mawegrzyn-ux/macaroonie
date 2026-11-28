@@ -69,11 +69,15 @@ export function Section() {
         office: the venue&apos;s name, the time, whether Macaroonie is up, the honeycomb as big as it fits and
         what needs attention. It checks every 30 seconds by itself. Press Escape or <strong>Close</strong> to
         leave (you are back on the Full screen button). To keep the board on a screen all day, put the menu
-        screen <strong>Store status</strong> block on a board (see Menu Screens).
+        screen <strong>Store status</strong> block on a board (see Menu Screens): it shows the same hexagons
+        and words as this page for its venue, turning a till Offline at the same moment.
       </P>
       <P>
-        The board checks again every minute, or press <strong>Check now</strong>. A till or kiosk counts as
-        online when it was heard from in the last five minutes, a menu screen in the last two and a half. Card
+        The board checks again every minute, or press <strong>Check now</strong>; in between it still turns a
+        till Offline the moment its five minutes are up. A till or kiosk counts as online when it was heard
+        from in the last five minutes, a menu screen in the last two and a half. A printer on a venue hub is
+        judged by the hub as last checked, so leaving the page open never makes a working hub&apos;s printers
+        say Hub down. Card
         machines don&apos;t say whether they&apos;re on, so their last payment is shown instead.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">

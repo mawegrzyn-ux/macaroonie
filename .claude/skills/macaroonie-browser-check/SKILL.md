@@ -65,6 +65,17 @@ should:
 see. Look at each one (Read the PNG) before calling the page done: a check that passes on an
 empty or broken page proves nothing.
 
+### Ready-made checks
+
+- **Menu screen previews and the Store status block:** start the harness with
+  `scripts/seed-screen-previews.mjs`, then run `scripts/check-screen-previews.mjs [part]` (add
+  `HARNESS_SHOTS=<folder>` for the screenshots). It compares every place the block is drawn
+  with Store tech > Tech board for the same venue: Board designer's cards, a playlist's and a
+  wall's preview, the designer for an owner and for a Screens-only role, the save that stamps a
+  block, and the player, a board coming on in a playlist included. It also checks that the Order
+  status block's Example tag covers neither column title. Its `stamp` and `prepared` parts
+  change data: run `start.sh` again before running either a second time.
+
 ## 3. Stop it
 
 ```bash
@@ -83,8 +94,8 @@ tests on a test-env name of their own can run beside it.
   seed.
 - **The menu screen player** (`screen/`): the API serves it only on the `screens.` host of
   `PUBLIC_ROOT_DOMAIN` (macaroonie.com by default).
-  1. Pass `HARNESS_CHROME_ARGS='--host-resolver-rules=MAP screens.macaroonie.com 127.0.0.1 --no-proxy-server'`
-     to the check. Without `--no-proxy-server` the player's WebSocket goes through the session's
+  1. Pass `HARNESS_CHROME_ARGS='--host-resolver-rules=MAP screens.macaroonie.com 127.0.0.1 --proxy-server=direct:// --proxy-bypass-list=*'`
+     to the check. `--no-proxy-server` is not enough: with it the player's WebSocket still goes through the session's
      proxy and fails.
   2. Pair a screen through the API.
   3. Open `http://screens.macaroonie.com:<API_PORT>/` with its code.

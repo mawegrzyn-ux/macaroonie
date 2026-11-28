@@ -62,6 +62,24 @@ export function Section() {
         <Mono>linked</Mono>). <Mono>boardSummary()</Mono> is gone.
       </P>
       <P>
+        The same at any moment (28 Nov 2026, the menu screen block matching the board): every device the board
+        has is judged from the board, which is read every minute; Store tech&apos;s <Mono>setup</Mono>, read once
+        when the page opens, only adds the devices the board leaves out (removed ones, for &ldquo;X was
+        removed&rdquo;), so a hub that called in after the page opened never makes its printers say Hub down. Menu
+        screens are judged at <Mono>now</Mono> from <Mono>last_seen_at</Mono> (<Mono>screenState()</Mono>), as devices
+        are, not by the <Mono>state</Mono> the server worked out when it read the board. Each tile carries{' '}
+        <Mono>until</Mono> and <Mono>then</Mono> (<Mono>runsOut()</Mono>): when its tone and word run out with
+        nothing new heard and what they become (an online device Offline at last seen + <Mono>DEVICE_ONLINE_MS</Mono>,
+        a menu screen at + <Mono>SCREEN_ONLINE_MS</Mono>, a printer on a hub Hub down at the hub&apos;s; at most one
+        change by time per tile). <Mono>ageTiles(tiles, now)</Mono> applies them (and empties the hub&apos;s ring
+        from <Mono>ring.at</Mono> with <Mono>copyFresh()</Mono>), <Mono>nextTileChange()</Mono> says when to draw
+        again; the page wakes then too (<Mono>useNow(every, wakeAt)</Mono> in <Mono>TechBoardSection.jsx</Mono>), so
+        the page and a menu screen flip a till at the same moment. <Mono>techModel(tiles, {'{ light, scope }'})</Mono>:{' '}
+        <Mono>health.scope</Mono> names the kinds when the tiles are only some of them (the menu screen block&apos;s
+        Which kit), drawn as a label over the health hexagon by <Mono>honeycomb()</Mono> /{' '}
+        <Mono>honeycombParts()</Mono>.
+      </P>
+      <P>
         The drawing is <Mono>shared/techHex.js</Mono> (till, public): <Mono>hexSpiral(n)</Mono> (axial coordinates,
         flat-topped hexagons, centre then ring by ring), <Mono>honeycomb(model, {'{ aspect | maxWidth, health }'})</Mono>{' '}
         (one compact spiral per group, the first and worst tile in the middle, the clusters in rows that fit a

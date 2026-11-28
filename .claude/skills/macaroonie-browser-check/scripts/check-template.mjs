@@ -36,7 +36,8 @@ const ok = (what, pass, extra = '') => {
 
 // Chromium as the container provides it; HARNESS_CHROME to use another binary,
 // HARNESS_CHROME_ARGS for more flags (the menu screen player needs
-// '--host-resolver-rules=MAP screens.macaroonie.com 127.0.0.1' and '--no-proxy-server';
+// '--host-resolver-rules=MAP screens.macaroonie.com 127.0.0.1', '--proxy-server=direct://' and
+// '--proxy-bypass-list=*' (--no-proxy-server still sent its WebSocket through the session's proxy);
 // separate flags with ' --').
 const extraArgs = (process.env.HARNESS_CHROME_ARGS || '').split(/ (?=--)/).filter(Boolean)
 const browser = await chromium.launch({

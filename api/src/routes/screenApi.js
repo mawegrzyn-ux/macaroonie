@@ -21,9 +21,12 @@
 //   GET  /orders                order numbers for the Order status block (kitchen
 //                               screens: services/kitchenSvc.js boardFor())
 //   GET  /tech                  the venue's kit for the Store status block (28 Nov
-//                               2026): the words its hexagons show (shared/techBoard.js
-//                               screenTiles(): kind, name, tone, word, last seen) and
-//                               the platform's light; only for a screen one of whose
+//                               2026): shared/screenLayout.js blockTech(), the words its
+//                               hexagons show (shared/techBoard.js screenTiles(): kind,
+//                               name, tone, word, last seen, and until / then: when a
+//                               tile's state runs out, so the screen ages it on its own
+//                               clock) and the platform's light, with checked_at (the
+//                               block says when an answer is old); only for a screen one of whose
 //                               boards has the block (404 no_block otherwise); the
 //                               tills and other kit only when a block's kit stamp
 //                               says its placer has Store tech view, else the
@@ -56,7 +59,7 @@ import {
 import { screenConfig, liveScreenConfig, liveBoardConfig, screenBlocks } from '../services/screenSvc.js'
 import { loadTechBoard } from '../services/techBoardSvc.js'
 import { lightStatus } from '../services/platformStatus.js'
-import { techTiles, screenTiles } from '../../../shared/techBoard.js'
+import { blockTech } from '../../../shared/screenLayout.js'
 import { hubFor } from '../services/hubFirstSvc.js'
 import { linkCodeTaken, linkUrl } from '../services/linkCodes.js'
 import { boardFor, readKitchenLiveToken } from '../services/kitchenSvc.js'
@@ -201,7 +204,8 @@ export default async function screenApiRoutes(app) {
       })
       if (!board) throw httpError(404, 'None of this screen\'s boards has a Store status block', { code: 'no_block' })
       const light = await lightStatus().catch(() => null)
-      return { tiles: screenTiles(techTiles(board)), light: light?.state || null, checked_at: board.checked_at, server_time: new Date().toISOString() }
+      // The admin's previews draw the same (blockTech()), from the Tech board's own route.
+      return { ...blockTech(board, { light }), checked_at: board.checked_at, server_time: new Date().toISOString() }
     })
 
     scoped.post('/heartbeat', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async req => {
