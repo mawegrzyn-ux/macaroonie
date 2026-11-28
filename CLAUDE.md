@@ -51,6 +51,7 @@ lives in that area's file, which is read only when a task touches the area.
 | `areas.json` | Which files belong to which area; checked by `scripts/check-areas.mjs` (see Working in parallel). |
 | `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`. |
 | `docs/claude/backup/` | The whole CLAUDE.md as it was on 21 Nov 2026, before it was split. Never loaded; searches skip it (the root `.ignore`). |
+| `.claude/skills/<name>/SKILL.md` | How-tos Claude Code loads when a task matches: `macaroonie-feature-step` (building a step end to end), `macaroonie-test-db`, `macaroonie-browser-check` (with the harness scripts), `macaroonie-ci-lessons` (before every push), `macaroonie-pr-merge`. They point to the notes, never copy them. |
 
 The areas:
 

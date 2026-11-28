@@ -1,0 +1,122 @@
+---
+name: macaroonie-ci-lessons
+description: The checks to run before pushing a Macaroonie branch, built from the CI failures that cost a round trip before (reply sent inside withTenant, fixtures leaving shared rows changed, trading-day windows, clock-dependent tests, report starters and Pepper's lists, migrations, the area map, the bundle size). Use before every push or pull request, and when CI fails on something that passed locally.
+---
+
+# Before you push: what CI has failed on before
+
+Each failure below passed locally, then failed in CI and cost a round trip. Each points to its
+note in `docs/claude/areas/`. When CI finds a new one, add the mistake to the right area file,
+then add a line here.
+
+## The list
+
+**Routes and transactions**
+- [ ] **No `reply.send()` inside `withTenant()`.** Return the row from the callback, then send
+  it: `const row = await withTenant(...); return reply.code(201).send(row)`. Sent inside, the
+  client can ask for the row before the commit and get a 404, under CI's load only.
+  `general.md`, "Send a reply after the transaction".
+- [ ] **Preflight:** list the replies in the routes the branch changed or added,
+  `{ git diff --name-only --diff-filter=d "$(git merge-base origin/main HEAD)" -- api/src/routes; git ls-files --others --exclude-standard -- api/src/routes; } | sort -u | xargs -r -d '\n' grep -n '\.send('`.
+  Check that none sits inside a `withTenant(` callback.
+
+**Fixtures and the cross-tenant sweep**
+- [ ] **A fixture that changes a shared row puts it back.** Shared rows are the fixtures' menu
+  draft, a venue's settings and the tenant's settings. After pushing prices to a menu, restore
+  the live release:
+  `POST /api/menus/:id/releases/:releaseId/restore`. `recipes.md`, "A fixture that writes a
+  menu's draft puts it back".
+- [ ] **New id parameters are in the fixture file's `kinds`**, and a row is made for each new
+  table. Run `test/tenant-sweep.test.mjs`. `infra.md`.
+
+**Dates and the clock**
+- [ ] **Trading-day windows run from `day_starts_at` to `day_starts_at`**, never midnight to
+  midnight: `(date + day_starts_at::time)::timestamp AT TIME ZONE tz`. Before 04:00 it is
+  still yesterday's trading day. `stock.md`, "A window over trading days".
+- [ ] **A test that reads the clock pins it.** Pin a weekday (the `lastWednesday()` helper in
+  `home-suggestions.test.mjs`) and a time (`&time=06:00`). Take "today" from the API's answer,
+  not from `new Date()` in the test.
+- [ ] **A report test gives its period as explicit dates around the trading today**
+  (`{ from: addDays(today, -60), to: addDays(today, 14) }`), never `last_n_days`, which ends
+  yesterday. `stock.md`.
+- [ ] **Check a clock-dependent test against the awkward hours.** Read it for these cases:
+  - "now minus a bit" landing on yesterday;
+  - "yesterday" landing in last week, on a Monday;
+  - the trading day before its 04:00 start;
+  - weekend assumptions.
+
+  For an API test, pin the moment through the route's own parameters (`&date=`, `&time=`, as
+  `home-suggestions.test.mjs` does). `faketime` fakes only the Node process: Postgres keeps
+  the real clock, so a faked API run tests a mix CI never sees. Use it, where it is installed,
+  only for `shared/` unit tests that touch no database. `infra.md`, "must hold at midnight UTC
+  and on a Monday".
+
+**Reports and Pepper's lists**
+- [ ] **Every starter runs for a role with only its subject's module.** Never group, break down
+  or drill by a field behind another module (supplier money, wages). `reports.md`, "Starter
+  reports are offered by their subject's module alone" and "drill-down levels".
+- [ ] **A starter's key starts with its file's area word** (`till_*` in `starters/till.js`).
+  `reports.md`.
+- [ ] **A new table needs a report decision**: a subject that reads it, or a line in the
+  `decisions` export of the catalogue file that covers its area.
+  - The files are in `api/src/reports/catalogue/` and `files.js` lists them. They are not all
+    named for their area: `safety.js` covers hs, `staff.js` rota, `online.js` ordering,
+    `kiosks.js` kiosk and `local.js` local-info.
+  - Never add it to `decisions.js`, which only gathers them.
+  - A new derived subject goes in the `cover.derived` list in `reports-catalogue.test.mjs`.
+  - Run `reports-catalogue.test.mjs`. `reports.md`, "A report builder table or column needs a
+    decision".
+- [ ] **A new subject changes Pepper's near-subject ranking:** run `reports-pepper.test.mjs`
+  and `reports-smart.test.mjs`. `nearSubjects()` matches whole words. `reports.md`, "Near
+  subjects match whole words".
+- [ ] **Run for any reports change:** `reports-areas`, `reports-catalogue`, `reports-pepper`,
+  `reports-plan` and `reports-smart`.
+
+**Migrations**
+- [ ] **The number was one more than the highest on `main` when the branch started** (rule 8;
+  `docs/PARALLEL_WORK.md`).
+  - A file with the same number merged since is fine: the runner tracks names, and both
+    apply. Don't renumber at push time; a renamed file applies a second time on a database
+    that has the old name.
+  - Check instead that the migration doesn't depend on one in another open branch.
+- [ ] **It applies to an empty database, twice, without pg_cron** (rule 8):
+  1. `scripts/test-env.sh <name> --fresh > /dev/null`
+  2. `scripts/test-env.sh <name> 2>&1 >/dev/null | grep 'up to date'`. The second run migrates
+     again and must find nothing to do, as CI's "Migrate again" step checks.
+
+  There is no `BEGIN`/`COMMIT`, and a tenant table has RLS forced.
+- [ ] **A migration that drops or renames a column:** run `grep -rn '<column>' api/test` first,
+  and run every test that names it. `tech-board`, `nav-default` and `home-pins` replay old
+  migrations, which can name a column that is gone. `infra.md`, "A step that drops a column
+  searches the tests for it first".
+
+**The area map, the bundle and the build**
+- [ ] `node scripts/check-areas.mjs`: no new unclaimed files.
+- [ ] `node scripts/check-areas.mjs imports`: no crossing that isn't listed in
+  `areas-baseline.json`. When one is gone, delete its line by hand and name
+  `areas-baseline.json` in the PR title. Never use `--write-baseline`, which would add your new
+  crossings.
+- [ ] `cd admin && env -u NODE_ENV npx vite build`: the main bundle stays under 6 MiB
+  (`ls -l dist/assets/index-*.js`).
+  - Never build with the test env sourced: `NODE_ENV=test` makes an 8 MB development bundle
+    (`infra.md`).
+  - Load a big page lazily.
+  - Also build `pos/` when a device app changed.
+- [ ] **No typographic quotes as delimiters and no invisible characters** in the changed files
+  (rule 25).
+
+**Tests to run before pushing, at the least**
+- The shared tests: `node --test shared/test/*.test.mjs shared/pos/test/*.test.mjs`, then
+  `node --test hub/test/*.test.mjs`. They are the same CI check; the hub imports `shared/pos/`.
+- Every API test file in the area, plus `tenant-sweep`.
+- For a change to `shared/` or `api/src/config/`, also the other areas' files that import it:
+  `grep -l '<module name>' api/test/*.test.mjs`.
+
+## When CI fails anyway
+
+1. Read the failing job's log. The spec reporter lists every failure at the end.
+2. Run that file locally on a fresh database. If it passes, suspect the clock, a race, or data
+   another test file left behind (CI runs files in shards, in another order).
+3. Fix the cause, never the test's expectation alone. Never skip or quarantine a test to get
+   green.
+4. Add the lesson: the mistake to the area file, the line to this list.

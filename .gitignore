@@ -68,7 +68,9 @@ test-results/
 *.key
 backups/
 releases/
-.claude/
+# Claude Code's local files; the project skills are kept (.claude/skills).
+.claude/*
+!.claude/skills/
 
 # Redis snapshots from local runs
 dump.rdb
