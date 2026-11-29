@@ -385,6 +385,7 @@ const ADDS_UP = {
   count: 'A count of rows.',
   count_distinct: 'How many different ones: the total row counts each once, so it can be less than its groups added up.',
   avg: 'An average: each group\'s from its own rows, and the total row\'s from every row (not an average of the groups).',
+  median: 'A median, the middle value (half the rows below it, half above): each group\'s from its own rows, and the total row\'s from every row (not the median of the groups\' medians). It never adds up.',
   min: 'The smallest value.',
   max: 'The largest value.',
 }

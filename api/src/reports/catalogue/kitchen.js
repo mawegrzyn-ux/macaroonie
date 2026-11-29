@@ -1,8 +1,10 @@
 // src/reports/catalogue/kitchen.js
 //
 // Kitchen screens in the report catalogue: the stations, every ticket a
-// station bumped and how long it took, every remake and why, and the
-// kitchen's copy of each order.
+// station bumped and how long it took, every remake and why, the kitchen's
+// copy of each order, and how long each dish took at each station (kitchen
+// dish times, migration 322: rows written by the one rule in
+// shared/pos/kitchenTimes.js, never worked out again here).
 //
 // The rules are the Kitchen report's (Till reports, Kitchen tab): a ticket
 // is a bump that wasn't brought back (recalled); its time is from the order
@@ -10,8 +12,9 @@
 // minutes (8 unless set), late is over its late minutes (12 unless set).
 // A station deleted since keeps the name it had in the log.
 
-import { subject, text, number, yesno, choice, moment, duration, sum, avg, max, count, countDistinct, ratio, one, many } from './define.js'
+import { subject, text, number, yesno, choice, moment, duration, sum, avg, max, median, count, countDistinct, ratio, one, many } from './define.js'
 import { KITCHEN_DEVICE_EVENTS } from '../../../../shared/pos/kitchen.js'
+import { OWN_TIME_HOWS, ELSEWHERE_HOWS } from '../../../../shared/pos/kitchenTimes.js'
 
 const DONE = '{t}.recalled_at IS NULL'
 const TARGET = "(COALESCE(({station}.settings->>'target_mins')::int, 8) * 60)"
@@ -24,6 +27,22 @@ const STATION_KINDS = {
 }
 const SOURCES = { till: 'Till or kiosk', online: 'Online ordering', gloriafood: 'GloriaFood' }
 const DAY = { sql: '({t}.at AT TIME ZONE {tz})::date', bound: '{t}.at', label: 'Day' }
+
+// Kitchen dish times: how a dish was finished at a station (DISH_TIME_HOWS,
+// shared/pos/kitchenTimes.js). Tapped and Alone are the dish's own time
+// (OWN_TIME_HOWS); a later station or the office finishing it isn't time the
+// station took (ELSEWHERE_HOWS): the times leave those rows out.
+const HOW = {
+  tapped: 'Marked done on its own', alone: 'Bumped alone', with_ticket: 'Bumped with its ticket',
+  later_station: 'Finished by a later station', order_ready: 'Order set ready', printed: 'Printed',
+}
+const sqlList = list => list.map(h => "'" + h + "'").join(', ')
+const LIVE = 'NOT {t}.voided'
+const AT_STATION = LIVE + ' AND {t}.how NOT IN (' + sqlList(ELSEWHERE_HOWS) + ')'
+const OWN = '{t}.how IN (' + sqlList(OWN_TIME_HOWS) + ')'
+const DISH_ON_TIME = '({t}.seconds_at_station <= ' + TARGET + ')'
+const DISH_LATE = '({t}.seconds_at_station > ' + LATE_AFTER + ')'
+const DISH_ROWS = ['date', 'reached_at', 'venue.name', 'station_name', 'order_number', 'dish', 'time_at_station', 'how', 'on_time']
 
 // The kitchen screen a log row's tap came from (its till event's device, 44.8).
 const UUID_RE = "'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
@@ -79,6 +98,7 @@ export const subjects = [
     measures: { stations: count({ label: 'Stations', where: '{t}.is_active', about: 'Stations in use.' }) },
     links: {
       tickets: many('kitchen.tickets', 'station_id', { label: 'Tickets' }),
+      dish_times: many('kitchen.dish_times', 'station_id', { label: 'Dish times' }),
     },
     list: ['name', 'venue.name', 'kind', 'target_mins', 'late_mins', 'active'],
     sort: [{ by: 'name', dir: 'asc' }],
@@ -236,10 +256,99 @@ export const subjects = [
       online_order: one('online.orders', 'order_id', { label: 'Online order', needs: 'web_orders' }),
       tickets: many('kitchen.tickets', 'kitchen_order_id', { label: 'Tickets' }),
       remakes: many('kitchen.remakes', 'kitchen_order_id', { label: 'Remakes' }),
+      dish_times: many('kitchen.dish_times', 'kitchen_order_id', { label: 'Dish times' }),
     },
     list: ['date', 'came_in_at', 'venue.name', 'number', 'source', 'order_type', 'status', 'to_ready'],
     sort: [{ by: 'came_in_at', dir: 'desc' }],
-    // The order as the kitchen works it (read above for its number, type and stream).
-    skip: ['last_seq', 'updated_at'],
+    // The order as the kitchen works it (read above for its number, type and
+    // stream); which version of the dish times rule its rows were written with.
+    skip: ['last_seq', 'updated_at', 'dish_times_v'],
+  }),
+
+  // How long each dish took at each station (kitchen dish times, migration 322).
+  subject({
+    key: 'kitchen.dish_times',
+    label: 'Kitchen dish times',
+    one: 'dish at a station',
+    area: 'kitchen',
+    module: 'pos_reports',
+    about: 'How long each dish took at each kitchen station it passed through, from reaching the station to being done there (a kitchen printer: to printing it), and how it was finished: on its own, bumped alone or with its ticket, or finished elsewhere (by a later station, or the order set ready from the office). A meal deal whose parts are made at different stations has a row for each part there. Rows sit on the trading day the dish reached the station. The times leave out dishes finished elsewhere and dishes voided afterwards.',
+    from: 'kds_dish_times',
+    name: 'dish',
+    venue: 'venue_id',
+    date: { sql: '{t}.trading_day', label: 'Trading day', about: 'The trading day the dish reached the station on.' },
+    fields: {
+      dish: text('item_name', { label: 'Dish' }),
+      meal_deal: text('meal_name', { label: 'Meal deal', about: 'For a part of a meal deal: the meal deal it is part of.' }),
+      meal_part: yesno({ sql: '({t}.part_index IS NOT NULL)' }, { label: 'Part of a meal deal' }),
+      quantity: number('qty', { label: 'Quantity', adds: true, decimals: 0 }),
+      station_name: text({ sql: 'COALESCE({station}.name, {t}.station_name)' }, { label: 'Station' }),
+      station_kind: choice({ sql: 'COALESCE({station}.kind, {t}.station_kind)' }, STATION_KINDS, { label: 'Kind of station' }),
+      order_number: text('order_number', { label: 'Order number' }),
+      order_source: choice('order_source', SOURCES, { label: 'Order from' }),
+      hour: number('hour', { label: 'Hour it reached the station', decimals: 0, about: 'The hour of the day (0 to 23, on the venue\'s clock) the dish reached the station.' }),
+      fired_at: moment('fired_at', { label: 'Sent to the kitchen at', about: 'When the dish went live in the kitchen (sent, or its course fired).' }),
+      reached_at: moment('reached_at', { label: 'Reached the station at' }),
+      done_at: moment('done_at', { label: 'Done at the station at', about: 'Bumped or marked done there; a kitchen printer: printed.' }),
+      time_at_station: duration('seconds_at_station', { label: 'Time at station', about: 'From reaching the station to being done there.' }),
+      since_sent: duration({ sql: 'EXTRACT(EPOCH FROM ({t}.done_at - {t}.fired_at))' }, { label: 'Time since sent', about: 'From the dish being sent to the kitchen to being done at this station.' }),
+      held_by_sleeper: duration('asleep_seconds', { label: 'Held by a Sleeper', about: 'How long a Sleeper before this station held the dish back.' }),
+      how: choice('how', HOW, { label: 'How it was finished' }),
+      own_time: yesno({ sql: '(' + OWN + ')' }, { label: 'Timed on its own', about: 'Marked done on its own, or bumped alone on its ticket: the time is the dish\'s own.' }),
+      finished_here: yesno({ sql: '({t}.how NOT IN (' + sqlList(ELSEWHERE_HOWS) + '))' }, { label: 'Finished at the station', about: 'Done by the station itself, not by a later station or from the office.' }),
+      on_time: yesno({ sql: DISH_ON_TIME }, { label: 'On time' }),
+      late: yesno({ sql: DISH_LATE }, { label: 'Late' }),
+      remade: number('remade', { label: 'Remakes asked for here', adds: true, decimals: 0, about: 'A meal deal\'s parts made here: on its first part\'s row.' }),
+      recalled: number('recalled', { label: 'Times brought back', adds: true, decimals: 0, about: 'A meal deal\'s parts made here: on its first part\'s row.' }),
+      prints: number('prints', { label: 'Times printed', adds: true, decimals: 0 }),
+      voided: yesno('voided', { label: 'Voided afterwards' }),
+      voided_at: moment('voided_at', { label: 'Voided at' }),
+    },
+    measures: {
+      // A row is one line of an order at a station (3 x Fries is one, a meal
+      // deal's part made here is one): Kitchen tickets' Dishes adds up quantities.
+      lines: count({
+        label: 'Lines timed', where: AT_STATION,
+        about: 'Order lines the station finished itself, each timed once whatever its quantity (3 x Fries on one line is one; a meal deal part made here is one of its own; a dish that passes three stations counts at each). Voided ones, and dishes finished elsewhere, are left out. Kitchen tickets\' Dishes adds up quantities instead.',
+      }),
+      average_time: avg('seconds_at_station', {
+        type: 'duration', label: 'Average time at station', where: AT_STATION,
+        about: 'From a dish reaching the station to the station finishing it, on average (a dish bumped with its ticket takes the ticket\'s time).',
+      }),
+      median_time: median('seconds_at_station', {
+        type: 'duration', label: 'Median time at station', where: AT_STATION,
+        about: 'The middle time at the station: half the dishes it finished took less, half took longer.',
+      }),
+      longest_time: max('seconds_at_station', { type: 'duration', label: 'Longest time at station', where: AT_STATION, about: 'The longest a dish the station finished took there.' }),
+      own_dishes: count({ label: 'Timed on their own', where: LIVE + ' AND ' + OWN, about: 'Dishes marked done on their own or bumped alone: their time is the dish\'s own, not their ticket\'s.' }),
+      own_median: median('seconds_at_station', {
+        type: 'duration', label: 'Median own time', where: LIVE + ' AND ' + OWN,
+        about: 'The median time of the dishes timed on their own: how long the dish itself takes at the station.',
+        synonyms: ['prep time', 'cook time', 'cooking time'],
+      }),
+      on_time_count: count({ label: 'On time', where: AT_STATION + ' AND ' + DISH_ON_TIME, about: 'Dishes the station finished within its target minutes.' }),
+      late_count: count({ label: 'Late', where: AT_STATION + ' AND ' + DISH_LATE, about: 'Dishes the station finished after its late minutes.' }),
+      on_time_rate: ratio('on_time_count', 'lines', { type: 'percent', label: 'On time rate', about: 'Dishes on time out of every dish the station finished.' }),
+      finished_elsewhere: count({
+        label: 'Finished elsewhere', where: LIVE + ' AND {t}.how IN (' + sqlList(ELSEWHERE_HOWS) + ')',
+        about: 'Dishes the station didn\'t finish itself: the pass or a runner took them through first, or the order was set ready or collected from the office. Their time isn\'t the station\'s, so the times leave them out.',
+      }),
+      remakes: sum('remade', { label: 'Remakes asked for', about: 'Remakes asked for at the station (a meal deal\'s once, however many of its parts are made there).' }),
+      brought_back: sum('recalled', { label: 'Brought back', about: 'Bumps that finished a dish and were brought back to the screen (a meal deal\'s once).' }),
+      voided_dishes: count({ label: 'Voided afterwards', where: '{t}.voided', about: 'Dishes voided after the station did them.' }),
+    },
+    links: {
+      station: one('kitchen.stations', 'station_id', { label: 'Station' }),
+      kitchen_order: one('kitchen.orders', 'kitchen_order_id', { label: 'Kitchen order' }),
+      item: one('menu.dishes', 'item_id', { label: 'Menu dish' }),
+      meal: one('menu.dishes', 'meal_item_id', { label: 'Meal deal on the menu' }),
+      section: one('menu.sections', 'section_id', { label: 'Section' }),
+      order_type: one('till.order_types', 'order_type_id', { label: 'Order type' }),
+      stream: one('till.streams', 'revenue_stream_id', { label: 'Revenue stream' }),
+    },
+    list: DISH_ROWS,
+    sort: [{ by: 'reached_at', dir: 'desc' }],
+    // The dish's line on its order (a meal deal's parts share it).
+    skip: ['item_key'],
   }),
 ]

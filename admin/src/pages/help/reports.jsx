@@ -201,7 +201,12 @@ export function Section() {
       <P>
         Kitchen tickets are the Kitchen report's: a ticket is a bump that wasn't brought back,
         timed from the order reaching the station, on time within the station's own target
-        minutes and late after its late minutes (8 and 12 unless set in Store tech). Kiosk visits
+        minutes and late after its late minutes (8 and 12 unless set in Store tech). Kitchen dish
+        times are each dish at each station, from reaching it to being done there, on the trading
+        day it reached the station; their times leave out dishes another station or the office
+        finished (Finished elsewhere), their Lines timed counts lines rather than portions, and
+        their Median own time reads only dishes marked done on their own or bumped alone (Help,
+        Kitchen screens). Kiosk visits
         are Kiosk analytics' own: a visit ordered when it ended with an order, one that didn't
         gave up on the screen it ended on, and what was left in baskets is what those orders
         held. Loyalty points are each member's history added up, as the member's own page shows
@@ -450,7 +455,7 @@ export function Section() {
           ['Bookings', 'Guests by day and time; Bookings by source; No-shows and cancellations; How far ahead people book; Party sizes; Deposits taken and refunded; New and returning guests; Emails sent and failed.'],
           ['Cash reconciliation', 'Cash variance by day; Cash variance by week; Cash variance by venue; Days the cash was short; Income against takings; Takings by payment channel; Expenses by category; Wages by week.'],
           ['Staff and rota', 'Hours and pay by person; Rota pay by week; Hours on the rota by day; Time off by person; Tips by person and pot; Tip pots by week; Rota pay against the wage list; Labour against sales by week.'],
-          ['Kitchen', 'Ticket times by station; Ticket times by hour; Remakes and why; Kitchen screens: taps by screen.'],
+          ['Kitchen', 'Ticket times by station; Dish times by station; Ticket times by hour; Remakes and why; Kitchen screens: taps by screen.'],
           ['Self-order kiosks', 'Kiosk visits and orders by day; Where kiosk guests gave up.'],
           ['Loyalty', 'Members joined by week; Points given and spent; Rewards used; Stamp cards: stamps and cards filled.'],
           ['Purchasing', 'Spend by supplier; Spend by month; Spend by category; Delivery problems by supplier; Orders sent late; Invoices above the price ordered; Price changes; Products out of stock.'],

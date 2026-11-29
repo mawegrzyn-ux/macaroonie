@@ -1,19 +1,36 @@
 // Kitchen screens: a screen linked from the installer, boxes (a station, the
 // printer from hub.mjs with a slip ticket design of its own, a Splitter, a
 // Sleeper), kitchen flows (the till from
-// till.mjs as a "sent from" filter, one shared by every location), and the
+// till.mjs as a "sent from" filter, one shared by every location), an order
+// the station bumped (its kitchen dish times, migration 322), and the
 // GloriaFood orders on the screens (the link: cash.mjs).
-import { ok } from '../app.mjs'
+import { ok, getApp } from '../app.mjs'
+import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../../../src/middleware/auth.js'
+import { submitServerEvent } from '../../../src/services/kitchenSvc.js'
+import { ulid } from '../../../../shared/pos/ids.js'
+
+/** A call as a linked device (Device <id>.<secret>), as the kitchen screen makes it. */
+async function asDevice(d, method, url, body) {
+  const app = await getApp()
+  const res = await app.inject({
+    method, url,
+    headers: { authorization: `Device ${d.id}.${d.secret}`, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET, 'content-type': 'application/json' },
+    payload: JSON.stringify(body),
+  })
+  if (res.statusCode !== 200) throw new Error(method + ' ' + url + ': ' + res.statusCode + ' ' + res.body)
+  return res.json()
+}
 
 export const order = 160
 
 export async function fill(ctx) {
-  const { V, mark, ids, made, c, step, post, put, patch, get } = ctx
+  const { V, mark, ids, made, c, step, post, put, patch, get, tenantId } = ctx
   const { dish, printer, tillDevice, orderType } = made
-  await step('linked kitchen screen', async () => {
+  const screen = await step('linked kitchen screen', async () => {
     const shown = await ok(c.post('/pos-api/pairings', { app: 'kds', device: { width: 1280, height: 800 } }), 'device code')
     await ok(c.post('/api/installer/lookup', { code: shown.code }), 'installer lookup')
-    return post(`/api/pos/venues/${V}/link`, { code: shown.code, name: mark + ' Pass screen' })
+    const linked = await post(`/api/pos/venues/${V}/link`, { code: shown.code, name: mark + ' Pass screen' })
+    return { id: linked.device.id, secret: shown.secret }
   })
   const station = await step('kitchen station', () => post(`/api/pos/venues/${V}/kds-stations`, { name: mark + ' Wok', kind: 'prep' }))
   // A kitchen printer in the flow (migration 191), with a ticket design of
@@ -36,6 +53,28 @@ export async function fill(ctx) {
   const tillSetup = station ? await step('till setup', () => get(`/api/pos/venues/${V}/setup`)) : null
   const mainFlow = tillSetup?.kds_flows?.[0]
   if (station && mainFlow) {
+    // An order the station bumped (kitchen dish times, migration 322), sent
+    // while the flow has the station alone, so no kitchen printer prints it
+    // (tests that collect print jobs would get its ticket). It comes in as an
+    // online order does (submitServerEvent()); the bump is the kitchen
+    // screen's own, through POST /pos-api/events, which writes its rows.
+    await step('kitchen flow, the station alone', () => put(`/api/pos/kds-flows/${mainFlow.id}`, {
+      links: [{ from: null, to: station.id, targets: [] }],
+      layout: { start: { x: 28, y: 28 }, [station.id]: { x: 378, y: 28 } },
+    }))
+    if (screen) {
+      await step('kitchen order bumped', async () => {
+        const orderId = crypto.randomUUID()
+        const kitchenId = 'web-' + orderId
+        const item = { id: 'fx-' + orderId.slice(0, 8), item_id: dish?.id || null, section_id: made.menuSection?.id || null, name: dish?.name || mark + ' Pad thai', qty: 1 }
+        const sent = await submitServerEvent(tenantId, V, 'kitchen.order_in', { order: { id: kitchenId, order_id: orderId, number: 'K1', items: [item] } })
+        if (!sent.ok) throw new Error('kitchen order: ' + sent.error)
+        const out = await asDevice(screen, 'POST', '/pos-api/events', { events: [{ id: ulid(), type: 'kitchen.bumped', client_at: new Date().toISOString(), payload: { order_id: kitchenId, station_id: station.id } }] })
+        if (!out.results?.[0]?.ok) throw new Error('bump: ' + out.results?.[0]?.error)
+        ids.kitchenOrder = kitchenId
+        return out
+      })
+    }
     await step('kitchen flow', () => put(`/api/pos/kds-flows/${mainFlow.id}`, {
       links: [{ from: null, to: station.id, targets: [] }, ...(printerBox ? [{ from: null, to: printerBox.id, targets: [] }] : [])],
       layout: { start: { x: 28, y: 28 }, [station.id]: { x: 378, y: 28 } },

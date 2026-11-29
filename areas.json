@@ -548,12 +548,14 @@
     "admin/src/components/pos/KitchenSection.jsx",
     "admin/src/pages/docs/kds.jsx",
     "admin/src/pages/help/kitchen.jsx",
+    "api/src/jobs/kitchen-dish-times.js",
     "api/src/services/kitchenSvc.js",
     "api/src/services/orderSvc.js",
     "api/src/services/previewLinks.js",
     "api/src/services/storeSetup.js",
     "api/test/gloriafood-kitchen.test.mjs",
     "api/test/kitchen-colours.test.mjs",
+    "api/test/kitchen-dish-times.test.mjs",
     "api/test/kitchen-flows.test.mjs",
     "api/test/kitchen-live.test.mjs",
     "api/test/kitchen-parts.test.mjs",
@@ -571,12 +573,14 @@
     "shared/pos/kitchenColours.js",
     "shared/pos/kitchenPrint.js",
     "shared/pos/kitchenTimers.js",
+    "shared/pos/kitchenTimes.js",
     "shared/pos/test/kitchen.test.mjs",
     "shared/pos/test/kitchenColours.test.mjs",
     "shared/pos/test/kitchenParts.test.mjs",
     "shared/pos/test/kitchenPrint.test.mjs",
     "shared/pos/test/kitchenShared.test.mjs",
-    "shared/pos/test/kitchenTimers.test.mjs"
+    "shared/pos/test/kitchenTimers.test.mjs",
+    "shared/pos/test/kitchenTimes.test.mjs"
    ],
    "public": [
     "api/src/services/kitchenSvc.js",
@@ -589,7 +593,8 @@
     "shared/pos/kitchenBench.js",
     "shared/pos/kitchenColours.js",
     "shared/pos/kitchenPrint.js",
-    "shared/pos/kitchenTimers.js"
+    "shared/pos/kitchenTimers.js",
+    "shared/pos/kitchenTimes.js"
    ]
   },
   "local-info": {

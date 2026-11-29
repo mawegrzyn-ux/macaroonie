@@ -71,6 +71,9 @@ then add a line here.
   - A new derived subject goes in the `cover.derived` list in `reports-catalogue.test.mjs`.
   - Run `reports-catalogue.test.mjs`. `reports.md`, "A report builder table or column needs a
     decision".
+- [ ] **A new report subject belongs to an object in `shared/registry/<area>.js`** (its
+  `subjects`), or sits in that file's `notObjects` with a reason. Run
+  `pepper-registry.test.mjs`; the subject `kitchen.dish_times` failed it in CI on PR #549.
 - [ ] **A new subject changes Pepper's near-subject ranking:** run `reports-pepper.test.mjs`
   and `reports-smart.test.mjs`. `nearSubjects()` matches whole words. `reports.md`, "Near
   subjects match whole words".
