@@ -24,6 +24,12 @@ then add a line here.
   moves them, under CI's load only: the till config's version changed between two calls
   because `pos_devices` is written on every device call. `general.md`, "A list that goes into
   a hash".
+- [ ] **A test that finds a row again by a value that isn't unique (an order number) uses a
+  value no other test in the file sends, and asserts one row.** `const [row]` from an unordered
+  query takes whichever row the plan meets first, and the plan changes once autovacuum
+  analyses the table during the run: the Always link test read another test's order 801 in
+  `kitchen-flows.test.mjs`. Check it with `ANALYZE <table>` just before the read.
+  `general.md`, "A test that finds a row again".
 
 **Fixtures and the cross-tenant sweep**
 - [ ] **A fixture that changes a shared row puts it back.** Shared rows are the fixtures' menu
