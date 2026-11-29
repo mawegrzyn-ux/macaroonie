@@ -25,3 +25,13 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Dishes in the kitchen when this ships that had not printed yet at a printer with more than one way in (waiting for the last way, under the old rule) print their Orders in ticket on the next run or minute sweep, late. Pre-production, so left; only orders under 16 hours old and still active or ready are swept.
 - A printer's own done time is still the join of every way, so a box after a printer with an arrow from the pass waits for the pass. That is the rule as decided; a flow that wants a box straight after the printer at order in needs its own arrow from Orders in.
 - Check a dish (`printerPrints()`) works from the flow, so it can't know the order of bumps: when the pass bumps a dish an earlier station with its own arrow to the printer hadn't bumped, both ways come at once and the dish prints once where Check a dish says "and again". It also lists every way a Splitter can pick separately only up to 64 picks, and doesn't say HOLD / FIRE.
+
+**88. Kitchen dish times: what is left (28 Nov 2026, migration 322)**
+- Learned prep times and a Sleeper that holds quick dishes so an order's dishes finish together: the next step, built on these rows. Its query (the median of `seconds_at_station` per venue, station and dish over some weeks, `how IN ('tapped', 'alone') AND NOT voided`) is in Docs → Kitchen screens → Kitchen dish times and served by `kds_dish_times_own`; nothing reads it yet.
+- A meal deal's parts ticked one by one at a station keep their tick times only until the last part (`item.part_ticks` is dropped then), so parts made together at one station all get the meal's done time and read `with_ticket`.
+- A tap undone on a dish no bump held leaves no trace (`recalled` counts only bumps brought back).
+- A dish moved or joined onto another check after a station bumped it reads `with_ticket` there: its bump stays with the order it came from.
+- The backfill and every later save use today's kitchen config: a station deleted or switched off since gives no rows, and a Sleeper's hold for a dish it let go by itself is worked out from its delay as set now.
+- No by-dish table on Till reports → Kitchen and nothing new in Pepper's `kitchen_report`: Pepper reaches the subject through its report tools (`run_report`, `ask_data`). A per-station dish table there would be a small follow-up (till and pepper area files).
+- Kitchen printers' rows time only the first print (from the dish reaching the printer); a dish printed on several arrows shows how many in `prints`.
+

@@ -39,7 +39,7 @@ import { pullTimes } from '../../../shared/pos/pullTimes.js'
 import { kioskStaff } from '../../../shared/kiosk.js'
 import { venueNow } from '../../../shared/promotions.js'
 import { soldOutRows } from './soldOut.js'
-import { loadKitchenConfig, activeFlowSetting } from './kitchenSvc.js'
+import { loadKitchenConfig, activeFlowSetting, saveDishTimes, DISH_TIMES_V } from './kitchenSvc.js'
 import { ensureTaxDefaults, loadTaxRates, loadOrderTypes, loadStreams, taxForVenue } from './taxSvc.js'
 import { printLayouts } from './printDesignSvc.js'
 import { venueTillLayouts } from './tillLayoutSvc.js'
@@ -858,14 +858,24 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
     async saveKitchenOrders(changed, e) {
       for (const o of Object.values(changed)) {
         await tx`
-          INSERT INTO kds_orders (id, tenant_id, venue_id, source, check_id, order_id, status, created_at, ready_at, collected_at, state, last_seq, updated_at)
+          INSERT INTO kds_orders (id, tenant_id, venue_id, source, check_id, order_id, status, created_at, ready_at, collected_at, state, last_seq, updated_at, dish_times_v)
           VALUES (${o.id}, ${tenantId}, ${venueId}, ${o.source}, ${o.check_id}, ${o.order_id}, ${o.status},
-                  ${o.created_at}, ${o.ready_at}, ${o.collected_at}, ${tx.json(o)}, ${e.seq}, now())
+                  ${o.created_at}, ${o.ready_at}, ${o.collected_at}, ${tx.json(o)}, ${e.seq}, now(), ${DISH_TIMES_V})
           ON CONFLICT (id) DO UPDATE SET
             status = EXCLUDED.status, ready_at = EXCLUDED.ready_at, collected_at = EXCLUDED.collected_at,
-            state = EXCLUDED.state, last_seq = EXCLUDED.last_seq, updated_at = now()
+            state = EXCLUDED.state, last_seq = EXCLUDED.last_seq, updated_at = now(), dish_times_v = EXCLUDED.dish_times_v
           WHERE kds_orders.tenant_id = ${tenantId}`
       }
+      // Kitchen dish times (migration 322): each order's rows replaced in this
+      // transaction, from the kitchen config the sequencer used for the event.
+      const ctx = ctxCache || await store.context()
+      await saveDishTimes(tx, tenantId, venueId, changed, {
+        cfg: ctx.kitchen,
+        timeZone: ctx.timezone,
+        // The trading day as the sequencer gives it (businessDate(), shared/pos/reports.js).
+        dayStartsAt: ctx.settings?.day_starts_at,
+        at: e.received_at || new Date().toISOString(),
+      })
     },
     // Splitters (migration 183): what each station still has to cook, and
     // the box's last pick for a tie.

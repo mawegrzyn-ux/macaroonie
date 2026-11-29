@@ -699,6 +699,8 @@ const OUTER = {
   avg: a => '(AVG(' + a + '))::float8',
   min: a => '(MIN(' + a + '))::float8',
   max: a => '(MAX(' + a + '))::float8',
+  // A catalogue measure only (define.js median()): the middle of the rows, as Postgres's percentile_cont.
+  median: a => '(percentile_cont(0.5) WITHIN GROUP (ORDER BY ' + a + '))::float8',
 }
 
 /** A plain measure of the catalogue as a figure. */

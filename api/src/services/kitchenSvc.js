@@ -42,10 +42,16 @@
 //                           the live kitchen view's signed link and what it
 //                           works from (pos/src/kitchen/Live.jsx): the venue's
 //                           real kitchen screens, with kitchenSync() for orders
+//   saveDishTimes()         kitchen dish times (migration 322): an order's rows in
+//                           kds_dish_times replaced from dishTimes()
+//                           (shared/pos/kitchenTimes.js), called by the Postgres
+//                           store's saveKitchenOrders() in the sequencer's transaction
+//   backfillDishTimes()     the same for orders kept before (dish_times_v below
+//                           DISH_TIMES_V), run by the kitchen-dish-times job
 //
 // Every query filters tenant_id itself.
 
-import { withTenant, systemSql } from '../config/db.js'
+import { withTenant, systemSql, withSystem } from '../config/db.js'
 import { itemType, showsInKitchen } from '../../../shared/catalogue.js'
 import { broadcast } from '../config/ws.js'
 import { httpError } from '../middleware/error.js'
@@ -59,6 +65,7 @@ import { hasPrinters, printsDue } from '../../../shared/pos/kitchenPrint.js'
 import { normaliseKitchenColours, sectionColoursById } from '../../../shared/pos/kitchenColours.js'
 import { resolveTimers, timerResults, timerLabel } from '../../../shared/pos/kitchenTimers.js'
 import { pullTimes } from '../../../shared/pos/pullTimes.js'
+import { dishTimes } from '../../../shared/pos/kitchenTimes.js'
 import { orderBoardScreens } from './screenSvc.js'
 import { screensOrigin } from './platformHost.js'
 
@@ -269,6 +276,106 @@ export async function kitchenTimers(tx, tenantId, venueId, { tz, from, to }) {
     }
   }
   return { timers: out, capped }
+}
+
+// ── Kitchen dish times (migration 322) ──────────────────────────
+
+/**
+ * The version of the dish times rule an order's rows are written with
+ * (kds_orders.dish_times_v). Raise it when dishTimes() changes what it
+ * writes: the backfill then rewrites every order kept before.
+ */
+export const DISH_TIMES_V = 1
+
+const DISH_TIME_COLUMNS = [
+  'tenant_id', 'venue_id', 'kitchen_order_id', 'order_number', 'order_source', 'order_type_id', 'revenue_stream_id',
+  'item_key', 'part_index', 'item_id', 'item_name', 'meal_item_id', 'meal_name', 'qty', 'section_id',
+  'station_id', 'station_name', 'station_kind', 'trading_day', 'hour', 'fired_at', 'reached_at', 'done_at',
+  'seconds_at_station', 'asleep_seconds', 'how', 'prints', 'remade', 'recalled', 'voided', 'voided_at',
+]
+
+/**
+ * Replace kitchen orders' dish times (kds_dish_times) with what dishTimes()
+ * makes of them now. Inside the caller's transaction: the sequencer's (the
+ * Postgres store's saveKitchenOrders(), straight after the orders are
+ * saved) or the backfill's. The orders must be saved already.
+ *   orders  { [id]: kitchen order }
+ *   cfg     the sequencer's kitchen config (stations with kinds, names, Sleepers' delays)
+ *   timeZone, dayStartsAt  the venue's clock and when its trading day starts
+ *   at      the time now (the event's)
+ * Returns how many rows were written.
+ */
+export async function saveDishTimes(tx, tenantId, venueId, orders, { cfg, timeZone, dayStartsAt, at }) {
+  const list = Object.values(orders || {}).filter(o => o?.id)
+  if (!list.length) return 0
+  const rows = []
+  for (const o of list) {
+    for (const r of dishTimes(o, cfg, at, { timeZone, dayStartsAt })) {
+      const row = { ...r, tenant_id: tenantId, venue_id: venueId }
+      rows.push(Object.fromEntries(DISH_TIME_COLUMNS.map(c => [c, row[c] ?? null])))
+    }
+  }
+  await tx`DELETE FROM kds_dish_times WHERE tenant_id = ${tenantId} AND kitchen_order_id = ANY(${list.map(o => o.id)}::text[])`
+  // A few hundred rows a statement keeps each well under the parameter limit.
+  for (let i = 0; i < rows.length; i += 400) {
+    await tx`INSERT INTO kds_dish_times ${tx(rows.slice(i, i + 400), ...DISH_TIME_COLUMNS)}`
+  }
+  return rows.length
+}
+
+/** A venue's clock for its dish times: { timeZone, dayStartsAt } (the till's trading day, pos_settings). */
+export async function dishTimesClock(tx, tenantId, venueId) {
+  const [v] = await tx`
+    SELECT v.timezone, s.day_starts_at FROM venues v
+      LEFT JOIN pos_settings s ON s.venue_id = v.id AND s.tenant_id = v.tenant_id
+     WHERE v.id = ${venueId} AND v.tenant_id = ${tenantId}`
+  return { timeZone: v?.timezone || 'Europe/London', dayStartsAt: v?.day_starts_at || '04:00' }
+}
+
+/**
+ * Kitchen orders kept before their dish times were (dish_times_v below
+ * DISH_TIMES_V) get them here, once: run by the kitchen-dish-times job when
+ * the API starts. System mode: a venue at a time under its sequencer's lock
+ * (so no event rewrites an order half way), a batch per transaction, one
+ * process at a time; every query filtered by the tenant found. The venue's
+ * kitchen config is today's (a station deleted since gives no rows, a
+ * Sleeper's delay is the one set now). Idempotent. Returns how many orders.
+ */
+export async function backfillDishTimes(log, { batch = 200, max = 1e9 } = {}) {
+  let done = 0
+  for (;;) {
+    const n = await withSystem(async tx => {
+      const [lock] = await tx`SELECT pg_try_advisory_xact_lock(hashtext('kds:dish-times')) AS ok`
+      if (!lock.ok) return -1
+      const [v] = await tx`SELECT tenant_id, venue_id FROM kds_orders WHERE dish_times_v < ${DISH_TIMES_V} LIMIT 1`
+      if (!v) return 0
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + v.venue_id}))`
+      const rows = await tx`
+        SELECT id, state FROM kds_orders
+         WHERE tenant_id = ${v.tenant_id} AND venue_id = ${v.venue_id} AND dish_times_v < ${DISH_TIMES_V}
+         ORDER BY id LIMIT ${batch}`
+      const cfg = await loadKitchenConfig(tx, v.tenant_id, v.venue_id)
+      const clock = await dishTimesClock(tx, v.tenant_id, v.venue_id)
+      const at = new Date().toISOString()
+      for (const r of rows) {
+        try {
+          await tx.savepoint(sp => saveDishTimes(sp, v.tenant_id, v.venue_id, { [r.id]: r.state }, { cfg, ...clock, at }))
+        } catch (err) {
+          // An order that can't be read is left without rows and not tried again.
+          log?.warn({ err, kitchen_order_id: r.id }, 'Kitchen dish times: an order was skipped')
+        }
+      }
+      await tx`
+        UPDATE kds_orders SET dish_times_v = ${DISH_TIMES_V}
+         WHERE tenant_id = ${v.tenant_id} AND id = ANY(${rows.map(r => r.id)}::text[])`
+      return rows.length
+    })
+    if (n <= 0) break
+    done += n
+    if (done >= max) break
+  }
+  if (done) log?.info({ orders: done }, 'Kitchen dish times filled in for orders kept before')
+  return done
 }
 
 /** pos_settings.kds_active_flow_id now (one row): has the flow been switched since a config was read? */

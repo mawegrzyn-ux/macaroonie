@@ -130,6 +130,8 @@ export const sum = (src, opts) => measure('sum', src, opts)
 export const avg = (src, opts) => measure('avg', src, opts)
 export const min = (src, opts) => measure('min', src, opts)
 export const max = (src, opts) => measure('max', src, opts)
+/** The middle value (half the rows below it): only a measure of the subject's own rows, never through a list of rows. */
+export const median = (src, opts) => measure('median', src, opts)
 /** How many rows (that `where` holds for). */
 export const count = opts => measure('count', null, { ...opts, type: 'number' })
 /** How many different values. */

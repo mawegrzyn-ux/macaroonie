@@ -1836,6 +1836,8 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
       delete item.checked
       item.remakes = (item.remakes || 0) + 1
       item.remade_at = at
+      // Where each remake was asked for (kitchenTimes.js: a dish's remakes at each station).
+      item.remade = { ...(item.remade || {}), [station.id]: ((item.remade || {})[station.id] || 0) + 1 }
       o.changed_at = at
       refreshStatus(o, cfg, at, e.id)
       log.push({ kind: 'remake', station, at, item_name: item.name, reason: String(p.reason || '').trim() || null })
