@@ -355,6 +355,29 @@ test('a kept ticket names its logo instead of carrying the dots, and gets them b
   assert.deepEqual(logoDesigns([{ t: 'image', logo: { design: 'not-an-id', block: 'l' } }]), [], 'only design ids')
 })
 
+test('a kept ticket printed after its design changed prints the logo as the design has it now: its dots, alignment and shading together', () => {
+  const DESIGN = 'd0000000-0000-4000-8000-000000000002'
+  const layout = { ...layoutWith(), design_id: DESIGN }
+  const kept = storedOps(receipt(sampleTicket('receipt', 'receipt'), layout))
+  // Since queued: the logo moved to the left, Shading as dots off, its dots made again.
+  const NEW = drawn(Array.from({ length: 4 }, () => '#'.repeat(24)))
+  const edited = { ...layout, blocks: layout.blocks.map(b => (b.id === 'l' ? { ...b, opts: { ...b.opts, align: 'left', dither: false, bitmap: NEW } } : b)) }
+  const filled = fillLogos(kept, { [DESIGN]: edited }).find(o => o.t === 'image')
+  const fresh = receipt(sampleTicket('receipt', 'receipt'), edited).find(o => o.t === 'image')
+  assert.deepEqual(filled, fresh, 'the same operation a ticket made now has')
+  assert.equal(filled.align, 'left')
+  assert.equal(filled.dither, false)
+  assert.equal(opBitmap(filled, 42).left, 0, 'printed on the left, not centred')
+  // A block with no alignment or shading set prints as receipt() draws it (centred, dotted).
+  const bare = { ...layout, blocks: layout.blocks.map(b => (b.id === 'l' ? { ...b, opts: { bitmap: NEW } } : b)) }
+  assert.deepEqual(fillLogos(storedOps(receipt(sampleTicket('receipt', 'receipt'), edited)), { [DESIGN]: bare }).find(o => o.t === 'image'),
+    { t: 'image', bitmap: NEW, align: 'center', dither: true, logo: { design: DESIGN, block: 'l' } })
+  // The venue's own version of the design hides the logo: nothing to put back.
+  const hidden = applyVariation(edited, normaliseVariation(edited, { hidden: ['l'] }))
+  assert.equal(receipt(sampleTicket('receipt', 'receipt'), hidden).find(o => o.t === 'image'), undefined)
+  assert.equal(opBitmap(fillLogos(kept, { [DESIGN]: hidden }).find(o => o.t === 'image'), 42), null)
+})
+
 test('a logo printed without shading as dots stays sharp when it is made smaller to fit the paper', () => {
   // 576 dots: black to dot 302, white after; made 504 wide, column 265 takes dots 302 and 303, half black.
   const rows = Array.from({ length: 24 }, () => '#'.repeat(303) + '.'.repeat(273))
@@ -406,4 +429,24 @@ test('jobPrinterProblem: a printer whose tickets nothing collects (on a kiosk, o
   assert.match(jobPrinterProblem({ name: 'Kiosk slips', connection: 'device', device_id: 'k1' }, devices), /^Kiosk slips is plugged into a kiosk/)
   assert.match(jobPrinterProblem({ name: 'Gone', connection: 'device', device_id: 'x9' }, devices), /^Gone isn't plugged into/)
   assert.match(jobPrinterProblem({ name: 'Gone', connection: 'device', device_id: null }, devices), /^Gone isn't plugged into/)
+})
+
+test('jobPrinterProblem on a kiosk: a receipt design is seen by using it for kiosk receipts; a kitchen design never prints there', () => {
+  const devices = [{ id: 'k1', kind: 'kiosk' }, { id: 'h1', kind: 'hub' }]
+  const onKiosk = { name: 'Kiosk slips', connection: 'device', device_id: 'k1' }
+  const forReceipt = jobPrinterProblem(onKiosk, devices, { kind: 'receipt' })
+  assert.match(forReceipt, /^Kiosk slips is plugged into a kiosk, which prints only its own receipts/)
+  assert.match(forReceipt, /kiosk receipts/, 'how to see the design there: use it for kiosk receipts')
+  assert.match(forReceipt, /order on the kiosk/)
+  const forKitchen = jobPrinterProblem(onKiosk, devices, { kind: 'kitchen' })
+  assert.match(forKitchen, /^Kiosk slips is plugged into a kiosk/)
+  assert.match(forKitchen, /never prints/)
+  assert.doesNotMatch(forKitchen, /order/, 'no order to place: a kitchen ticket never prints on it')
+  // Without a design (not a test print): why, and no advice.
+  const plain = jobPrinterProblem(onKiosk, devices)
+  assert.match(plain, /^Kiosk slips is plugged into a kiosk, which prints only its own receipts/)
+  assert.doesNotMatch(plain, /order/)
+  // The other problems don't depend on the design.
+  assert.equal(jobPrinterProblem({ name: 'Bar', connection: 'hub' }, devices, { kind: 'kitchen' }), null)
+  assert.match(jobPrinterProblem({ name: 'Bar', connection: 'hub' }, [], { kind: 'kitchen' }), /^No venue hub/)
 })

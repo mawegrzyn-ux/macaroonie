@@ -104,18 +104,29 @@ export function receiptPrinterOf(cfg, deviceId) {
 // receipts, in its browser, and collects none.
 export const JOB_DEVICE_KINDS = ['hub', 'terminal', 'kds']
 
+// What to do about a printer plugged into a kiosk, by the kind of design a
+// test print is for: a kiosk prints its receipts (its kiosk receipt design)
+// in its browser, so a receipt design is seen there by using it for kiosk
+// receipts; a kitchen design never prints there.
+const ON_KIOSK = {
+  receipt: ' (in its browser): use this design for kiosk receipts and place an order on the kiosk to see it printed',
+  kitchen: ', so a kitchen design never prints on it',
+}
+
 /**
  * Why a ticket queued for `printer` would never print, or null when something
  * collects it: a network printer needs a venue hub at its venue, a plugged-in
  * one a linked hub, till or kitchen screen. devices: the venue's linked
- * devices, [{ id, kind }]. (The test print refuses these, 29 Nov 2026.)
+ * devices, [{ id, kind }]; kind: the design's kind ('receipt' or 'kitchen')
+ * when the ticket is a design's test print, for what to do instead. (The test
+ * print refuses these, 29 Nov 2026.)
  */
-export function jobPrinterProblem(printer, devices = []) {
+export function jobPrinterProblem(printer, devices = [], { kind = null } = {}) {
   const name = printer?.name || 'This printer'
   if (printer?.connection === 'device') {
     const d = printer.device_id ? devices.find(x => x.id === printer.device_id) : null
     if (!d) return name + ' isn\'t plugged into a linked device: pick its till, kitchen screen or hub in Store tech > Printers'
-    if (!JOB_DEVICE_KINDS.includes(d.kind)) return name + ' is plugged into a kiosk, which prints only its own receipts: place an order on the kiosk to see the design printed'
+    if (!JOB_DEVICE_KINDS.includes(d.kind)) return name + ' is plugged into a kiosk, which prints only its own receipts' + (ON_KIOSK[kind] || ', in its browser, and collects no tickets')
     return null
   }
   return devices.some(d => d.kind === 'hub') ? null : 'No venue hub is linked at this venue, so nothing prints ' + name + '\'s tickets: link one in Store tech > Venue hub'
