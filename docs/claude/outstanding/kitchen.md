@@ -37,7 +37,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The station window refreshes the designs list's where-used on save and delete (29 Nov 2026), but a new location made from a copy of a venue (`admin/src/pages/NewLocation.jsx`, pepper area) refreshes only the venues: for up to 30 s after it, Receipt & ticket designer can leave out the new location's printer box lines (the copied-from venue's box is still listed, so Delete still says places using it go back).
 
 **89. Kitchen dish times: what is left (28 Nov 2026, migration 322)**
-- ✅ Learned prep times and a Sleeper that holds quick dishes so an order's dishes finish together: built 29 Nov 2026 (migration 323, item 90).
+- ✅ Learned prep times and a Sleeper that holds quick dishes so an order's dishes finish together: built 29 Nov 2026 (migration 323, item 91).
 - A meal deal's parts ticked one by one at a station keep their tick times only until the last part (`item.part_ticks` is dropped then), so parts made together at one station all get the meal's done time and read `with_ticket`.
 - A tap undone on a dish no bump held leaves no trace (`recalled` counts only bumps brought back).
 - Since the review fixes (29 Nov 2026), how a dish was finished, when it reached a station and its Sleeper hold are kept on the item when it is done there (`item.timed`, `timeDone()` in `shared/pos/kitchen.js`), so moves, merges, a Sleeper's delay changed afterwards and ticks taken back no longer change rows. Orders whose dishes were done before that (`DISH_TIMES_V` 1) are read from what they prove: a bump at exactly the done time or the order set ready then, anything else `with_ticket`; their arrival is worked out with today's config, so a Sleeper's delay lowered since makes the next station's time too long (one raised since gives no row). Pre-production data only.
@@ -47,7 +47,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - No by-dish table on Till reports → Kitchen and nothing new in Pepper's `kitchen_report`: Pepper reaches the subject through its report tools (`run_report`, `ask_data`). A per-station dish table there would be a small follow-up (till and pepper area files).
 - Kitchen printers' rows time only the first print (from the dish reaching the printer); a dish printed on several arrows shows how many in `prints`.
 
-**90. Finish together Sleepers and prep times: what is left (29 Nov 2026, migration 323)**
+**91. Finish together Sleepers and prep times: what is left (29 Nov 2026, migration 323)**
 - A meal deal goes by its own item's prep times only, at the stations its picks go to (since the review fixes, `dishRoute()`). Its parts' own times (a burger part at the grill timed like the burger alone) aren't used, and part rows in `kds_dish_times` aren't learned from, so a meal deal is held only once someone types its times. Without an order (the Prep times card, the Sleeper's window, Check a dish) a deal with choices is shown at every station any choice goes to and with the longest of their ways, so "no prep time" there can mean "for one of its choices".
 - Learning ignores quantity: 3 x Fries on one line is learned like one portion. A dish with a long queue of lines bumped alone still reads as its own time.
 - ✅ Voiding the slowest dish, or bumping it early, no longer leaves the quicker ones waiting their full hold: `wakeWaiting()` (review fixes, 29 Nov 2026). A hold is never made longer afterwards: a dish bumped late, recalled or remade doesn't hold back the dishes already woken.
