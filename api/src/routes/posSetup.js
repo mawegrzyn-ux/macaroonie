@@ -57,7 +57,8 @@
 //   PUT    /kds-flows/:id                         a flow's links + where the designer draws each box
 //                                                 + the stations it leaves out (off_station_ids, migration 182)
 //   PUT    /venues/:venueId/kds-flows/order       the flows' order (the kitchen screen's flow list)
-//   PUT    /venues/:venueId/kds-flows/active      put a flow in use (also from a kitchen screen: PUT /pos-api/kitchen/flow)
+//   PUT    /venues/:venueId/kds-flows/active      put a flow in use: the event kitchen.flow_switched, decided by the
+//                                                 sequencer like a kitchen screen's (switchFlow(), 29 Nov 2026)
 //   POST   /venues/:venueId/kitchen-test          a signed link to the kitchen test bench (every screen on one page)
 //   POST   /venues/:venueId/kitchen-live          a signed link to the live kitchen view (every screen with the real orders, 12 hours)
 //   GET    /venues/:venueId/kitchen-report?from=&to=   speed of service per station, by hour, remakes
@@ -83,7 +84,7 @@ import { reconFields } from '../services/reconFill.js'
 import {
   stationSettings, flowProblems, flowWarnings, boxProblems, resolveSharedFlow, shareFlow, flowName, isExcept,
   STATION_KINDS, FLOW_TARGET_KINDS, BUMP_KINDS, NAMED_TARGET_KINDS, KIND_LABELS, SLEEP_MINS_MAX, STATUS_LOOKS, STATUS_ANIMS,
-  SHARE_MODES, RUSH_COUNT_MAX, HOLD_MODES, EXTRA_MINS_MAX, dealPicks,
+  SHARE_MODES, RUSH_COUNT_MAX, HOLD_MODES, EXTRA_MINS_MAX, dealPicks, KITCHEN_FLOW_SWITCH,
 } from '../../../shared/pos/kitchen.js'
 import { KITCHEN_COLOUR_KEYS, SECTION_COLOURS_MAX, normaliseKitchenColours } from '../../../shared/pos/kitchenColours.js'
 import { tableLabelSql } from '../../../shared/pos/tables.js'
@@ -93,6 +94,7 @@ import { cleanOrderRange, rangesOverlap, freeOrderRange, ORDER_NO_MAX } from '..
 import { deviceOrigin, installerOrigin } from '../services/platformHost.js'
 import { linkCodeHash } from '../services/linkCodes.js'
 import { hubRelease } from '../services/hubRelease.js'
+import { hubOlderThan, HUB_FLOWS_FROM } from '../services/hubFirstSvc.js'
 import { forgetDevice } from './posApi.js'
 import {
   ensureFlows, loadFlows, activeFlowOf, switchFlow, flowPlace, pinActiveFlows, gloriaFoodTypes, GF_TYPES, kitchenTestToken,
@@ -589,7 +591,7 @@ async function sharedPlaces(tx, tenantId) {
     tx`SELECT id, venue_id, name, kind, is_active FROM kds_stations WHERE tenant_id = ${tenantId} ORDER BY sort_order, name`,
     tx`SELECT name FROM pos_revenue_streams WHERE tenant_id = ${tenantId} AND is_active ORDER BY sort_order, name`,
     tx`SELECT name FROM pos_devices WHERE tenant_id = ${tenantId} AND kind IN ('terminal', 'kiosk') AND revoked_at IS NULL ORDER BY created_at`,
-    tx`SELECT id, venue_id FROM kds_flows WHERE tenant_id = ${tenantId} ORDER BY (venue_id IS NULL), sort_order, created_at`,
+    tx`SELECT id, venue_id FROM kds_flows WHERE tenant_id = ${tenantId} ORDER BY (venue_id IS NULL), sort_order, created_at, id`,
     tx`SELECT venue_id, kds_active_flow_id FROM pos_settings WHERE tenant_id = ${tenantId}`,
   ])
   // Each location's flow in use (the one its settings name, else its first), as loadFlows() + activeFlowOf().
@@ -826,8 +828,13 @@ export function deviceView(d) {
     paired: !!d.secret_hash, paired_at: d.paired_at, last_seen_at: d.last_seen_at,
     app_version: d.app_version, user_agent: d.user_agent, revoked_at: d.revoked_at,
     created_at: d.created_at,
-    // A venue hub (migration 195): what it last said about itself, and Update now.
-    ...(d.kind === 'hub' ? { info: d.info || null, info_at: d.info_at || null, update_requested_at: d.update_requested_at || null } : {}),
+    // A venue hub (migration 195): what it last said about itself, and Update
+    // now; hub_first_from: the version hub first waits for when it is older
+    // (HUB_FLOWS_FROM: its set-up tells it hub first is off), else null.
+    ...(d.kind === 'hub' ? {
+      info: d.info || null, info_at: d.info_at || null, update_requested_at: d.update_requested_at || null,
+      hub_first_from: hubOlderThan(d.app_version, HUB_FLOWS_FROM) ? HUB_FLOWS_FROM : null,
+    } : {}),
   }
 }
 
@@ -1687,7 +1694,18 @@ export default async function posSetupRoutes(app) {
     let after = () => configChanged(venueId)
     const flow = await withTenant(tenantId, async tx => {
       await ownVenue(tx, tenantId, venueId)
-      await ensureFlows(tx, tenantId, venueId)
+      const had = await ensureFlows(tx, tenantId, venueId)
+      if (!body.shared) {
+        // The venue's own flows come before the shared ones: a venue using
+        // "the first" (a shared one) gets it written down first, under the
+        // sequencer's lock, so its new flow doesn't take over the kitchen.
+        await tx`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + venueId}))`
+        const [s] = await tx`SELECT kds_active_flow_id FROM pos_settings WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
+        const active = activeFlowOf(had, s?.kds_active_flow_id)
+        if (s && active && s.kds_active_flow_id !== active.id) {
+          await tx`UPDATE pos_settings SET kds_active_flow_id = ${active.id} WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
+        }
+      }
       if (await flowNameTaken(tx, tenantId, body.shared ? null : venueId, body.name)) throw httpError(422, 'There is already a flow called ' + body.name)
       // A copy is of one of this venue's own flows or a shared one.
       const from = body.copy_from ? await ownFlow(tx, tenantId, body.copy_from) : null
@@ -1779,7 +1797,11 @@ export default async function posSetupRoutes(app) {
     await withTenant(req.tenantId, async tx => {
       const f = await ownFlow(tx, req.tenantId, id)
       if (f.shared) {
-        // In use at any location: no. Venues using "the first flow" are written down first.
+        // In use at any location: no. Every location's sequencer lock first
+        // (in one order), so a switch to it can't land while it goes; venues
+        // using "the first flow" are written down.
+        const venues = await tx`SELECT id FROM venues WHERE tenant_id = ${req.tenantId} ORDER BY id`
+        for (const v of venues) await tx`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + v.id}))`
         await pinActiveFlows(tx, req.tenantId)
         const using = await tx`
           SELECT v.name FROM pos_settings ps JOIN venues v ON v.id = ps.venue_id AND v.tenant_id = ps.tenant_id
@@ -1805,7 +1827,9 @@ export default async function posSetupRoutes(app) {
     const { ids } = OrderBody.parse(req.body)
     await withTenant(req.tenantId, async tx => {
       await ownVenue(tx, req.tenantId, venueId)
-      // The flow in use may be "the first": keep it in use whatever the order.
+      // The flow in use may be "the first": keep it in use whatever the order,
+      // read under the sequencer's lock so a switch landing now isn't undone.
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + venueId}))`
       const flows = await loadFlows(tx, req.tenantId, venueId)
       const [s] = await tx`SELECT kds_active_flow_id FROM pos_settings WHERE venue_id = ${venueId} AND tenant_id = ${req.tenantId}`
       const active = activeFlowOf(flows, s?.kds_active_flow_id)
@@ -1834,15 +1858,14 @@ export default async function posSetupRoutes(app) {
     return { ok: true }
   })
 
+  // Use this flow now: the same event as a kitchen screen's switch
+  // (kitchen.flow_switched), decided in order with the venue's other events,
+  // at the venue hub too once it follows. switchFlow() tells the screens.
   app.put('/venues/:venueId/kds-flows/active', { preHandler: canSetup }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     const { flow_id } = z.object({ flow_id: UUID }).parse(req.body)
-    const out = await withTenant(req.tenantId, async tx => {
-      await ownVenue(tx, req.tenantId, venueId)
-      return switchFlow(tx, req.tenantId, venueId, flow_id, by(req) || 'Store tech')
-    })
-    if (out.changed) configChanged(venueId)
-    return out
+    await withTenant(req.tenantId, tx => ownVenue(tx, req.tenantId, venueId))
+    return switchFlow(req.tenantId, venueId, flow_id, { by: by(req) || 'Store tech' })
   })
 
   app.put('/kds-flows/:id', { preHandler: canSetup }, async req => {
@@ -2594,18 +2617,25 @@ export default async function posSetupRoutes(app) {
     const open = req.query.all !== '1'
     return withTenant(req.tenantId, async tx => {
       await ownVenue(tx, req.tenantId, venueId)
+      // The kitchen's taps are left out (another screen got there first is
+      // nothing to sort out), but not a kitchen screen's switch of the kitchen
+      // flow: one the venue hub took and the cloud refused counted at the
+      // venue for a while (with the screen and the flow's name).
       return tx`
         SELECT r.id, r.check_id, r.device_id, r.staff_id, COALESCE(s.name, k.name) AS staff_name, r.type, r.payload, r.client_at,
-               r.error, r.code, r.created_at, r.resolved_at, r.resolved_by, r.resolution,
-               c.number AS check_number, c.number_code AS check_number_code, c.order_no AS check_order_no, c.status AS check_status
+               r.error, r.code, r.created_at, r.resolved_at, r.resolved_by, r.resolution, r.hub_id IS NOT NULL AS through_hub,
+               c.number AS check_number, c.number_code AS check_number_code, c.order_no AS check_order_no, c.status AS check_status,
+               dv.name AS device_name, f.name AS flow_name
           FROM pos_event_rejections r
           LEFT JOIN cash_staff s ON s.id = r.staff_id AND s.tenant_id = r.tenant_id
           LEFT JOIN pos_devices k ON k.id = r.staff_id AND k.tenant_id = r.tenant_id AND k.kind = 'kiosk'
           LEFT JOIN pos_checks c ON c.id = r.check_id AND c.tenant_id = r.tenant_id
+          LEFT JOIN pos_devices dv ON dv.id::text = r.device_id AND dv.tenant_id = r.tenant_id
+          LEFT JOIN kds_flows f ON f.id::text = r.payload->>'flow_id' AND f.tenant_id = r.tenant_id AND r.type = ${KITCHEN_FLOW_SWITCH}
          WHERE r.tenant_id = ${req.tenantId} AND r.venue_id = ${venueId}
-           AND r.type NOT LIKE 'kitchen.%'
+           AND (r.type NOT LIKE 'kitchen.%' OR (r.type = ${KITCHEN_FLOW_SWITCH} AND r.device_id IS NOT NULL))
            ${open ? tx`AND r.resolved_at IS NULL` : tx``}
-         ORDER BY r.created_at DESC
+         ORDER BY r.created_at DESC, r.id DESC
          LIMIT 300`
     })
   })

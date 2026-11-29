@@ -15,7 +15,7 @@
 import { KITCHEN_SERVER_EVENTS } from './kitchen.js'
 import { CHECK_EVENTS } from './checks.js'
 
-const STRIP = ['seq', 'assigned', 'received_at', 'hub_printed', 'hub_at']
+const STRIP = ['seq', 'assigned', 'received_at', 'hub_printed', 'hub_at', 'hub_jobs']
 
 /**
  * The event as the venue's sequencer should see it, or why not:

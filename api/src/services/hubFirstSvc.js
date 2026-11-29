@@ -17,11 +17,15 @@
 //                   still prints, it just doesn't take events)
 //   hubFor()        the `hub` block of a device's config: { id, urls, lan_key }, or
 //                   null (hub first switched off, no hub, or it hasn't said where it is)
-//   hubContext()    what the hub decides with (GET /pos-api/hub/context)
-//   hubSync()       the cloud's log and state since a seq (GET /pos-api/hub/sync)
+//   hubContext()    what the hub decides with (GET /pos-api/hub/context): every
+//                   kitchen flow, never which one is in use, so a switch doesn't
+//                   change its version
+//   hubSync()       the cloud's log and state since a seq (GET /pos-api/hub/sync),
+//                   with the kitchen flow in use (29 Nov 2026)
 
 import { deriveKey } from './vault.js'
 import { sha256, sequencerContext, ensureSettings } from './posSvc.js'
+import { flowInUseNow } from './kitchenSvc.js'
 import { STALE_HOURS } from '../../../shared/pos/kitchen.js'
 
 // A hub that reported within this long (with its LAN port) is offered to devices.
@@ -35,6 +39,24 @@ const RECENT_IDS = 5000
 export const HUB_DEVICE_KINDS = ['terminal', 'kiosk', 'kds']
 // Every order ready board shows orders ready in the last two hours.
 const BOARD_CLEAR_MINS = 120
+// The first hub version that keeps the kitchen flow in use itself (29 Nov
+// 2026, kitchen.flow_switched): an older hub looks for it in the set-up,
+// which no longer has it, and would send dishes nowhere. It is told hub
+// first is off (devices use the cloud, it still prints) until it updates:
+// by itself at its next quiet moment with automatic updates on, else when
+// Store tech presses Update now (Store tech, Venue hub says so). The cloud
+// never asks for the update itself: a request installs past automatic
+// updates off and past a version held back after it kept stopping.
+export const HUB_FLOWS_FROM = '1.3.0'
+
+/** Is a hub's reported version (hub/src/version.js VERSION + '+hash' or '-dev') older than `min`? Unknown: no. */
+export function hubOlderThan(version, min) {
+  const v = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version || ''))
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(min)
+  if (!v || !m) return false
+  for (let i = 1; i <= 3; i++) if (Number(v[i]) !== Number(m[i])) return Number(v[i]) < Number(m[i])
+  return false
+}
 
 /** A device's or menu screen's key for the venue hub (null when it isn't paired). */
 export function lanKey(kind, id, secretHash) {
@@ -90,7 +112,8 @@ export async function hubContext(tx, tenantId, venueId, hubId) {
   const context = await sequencerContext(tx, tenantId, venueId)
   // PIN hashes stay with the cloud and the tills: the hub never checks a PIN.
   for (const s of Object.values(context.staffById)) delete s.pin_hash
-  const [devices, screens, primary, on] = await Promise.all([
+  const [[me], devices, screens, primary, on] = await Promise.all([
+    tx`SELECT app_version FROM pos_devices WHERE id = ${hubId} AND tenant_id = ${tenantId}`,
     tx`
       SELECT id, kind, name, short_code, secret_hash FROM pos_devices
        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND kind = ANY(${HUB_DEVICE_KINDS}::text[])
@@ -103,10 +126,13 @@ export async function hubContext(tx, tenantId, venueId, hubId) {
     primaryHub(tx, tenantId, venueId, hubId),
     hubFirstOn(tx, tenantId, venueId),
   ])
+  // A hub too old for this set-up takes no events until it is updated (never asked for here).
+  const tooOld = hubOlderThan(me?.app_version, HUB_FLOWS_FROM)
   const body = {
     venue_id: venueId,
     hub_id: hubId,
-    hub_first: on,
+    hub_first: on && !tooOld,
+    ...(tooOld ? { update_needed: true } : {}),
     primary: primary?.id === hubId,
     context,
     devices: devices.map(d => ({ id: d.id, kind: d.kind, name: d.name, short_code: d.short_code, key_hash: sha256(lanKey('device', d.id, d.secret_hash)) })),
@@ -120,17 +146,20 @@ export async function hubContext(tx, tenantId, venueId, hubId) {
  * The cloud's log since `since` for the hub's copy (shared/pos/mirror.js
  * applyCloud()): the new events' ids, the checks and kitchen orders they
  * changed, the trading day, every device's numbers, the Splitters' last
- * picks and who has which check open. Read under the venue's sequencer lock
- * (shared), so the states and seq agree. A hub that is new, ahead (the
+ * picks, who has which check open and the kitchen flow in use (flow: { id,
+ * switched_at, switched_by }, "the first" named: flowInUseNow()). Read under
+ * the venue's sequencer lock (shared), so the states, the flow and seq agree.
+ * A hub that is new, ahead (the
  * cloud's log was reset) or too far behind starts again (reset: true) with
  * the open checks, the day's checks, the kitchen and recent event ids.
  */
 export async function hubSync(tx, tenantId, venueId, since, presence = []) {
   await tx`SELECT pg_advisory_xact_lock_shared(hashtext(${'pos:' + venueId}))`
-  const [[st], [day], turns] = await Promise.all([
+  const [[st], [day], turns, flow] = await Promise.all([
     tx`SELECT last_seq, device_numbers FROM pos_venue_state WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`,
     tx`SELECT id, business_date::text AS business_date FROM pos_days WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND closed_at IS NULL LIMIT 1`,
     tx`SELECT station_id, last_station_id FROM kds_balance_turns WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
+    flowInUseNow(tx, tenantId, venueId),
   ])
   const seq = Number(st?.last_seq || 0)
   const common = {
@@ -139,6 +168,7 @@ export async function hubSync(tx, tenantId, venueId, since, presence = []) {
     numbers: st?.device_numbers || {},
     turns: Object.fromEntries(turns.map(r => [r.station_id, r.last_station_id])),
     presence,
+    flow,
     server_time: new Date().toISOString(),
   }
   const kitchenRow = r => ({ state: r.state, updated_at: r.updated_at })

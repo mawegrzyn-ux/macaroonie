@@ -167,11 +167,6 @@ function BenchPage({ data, token, onReload }) {
             else bump()
             return res
           }
-          if (method === 'PUT' && url.pathname === '/pos-api/kitchen/flow') {
-            const res = bench.switchFlow(body?.flow_id, screen.name, screen)
-            if (res.changed) { broadcast({ type: 'pos.config' }); bump() }
-            return res
-          }
           throw fail('Not on the bench: ' + method + ' ' + url.pathname, { status: 404 })
         }
         return {
@@ -231,10 +226,11 @@ function BenchPage({ data, token, onReload }) {
     kitchenChanged('bench')
     say(sent === 1 ? 'A made-up order sent' : sent + ' made-up orders sent', sent ? 'ok' : 'bad')
   }
+  // The same switch as a screen's (kitchen.flow_switched): the screens hear it with their next kitchen sync.
   const switchFlow = id => {
     try {
       const r = bench.switchFlow(id, 'Test bench')
-      if (r.changed) { broadcast({ type: 'pos.config' }); bump(); say('Kitchen flow now: ' + r.name + '. Orders sent from now follow it.') }
+      if (r.changed) { kitchenChanged('bench'); say('Kitchen flow now: ' + r.name + '. Orders sent from now follow it.') }
     } catch (e) { say(e.message, 'bad') }
   }
   const clearAll = () => { bench.clear(); kitchenChanged('bench'); say('Every test order cleared') }
