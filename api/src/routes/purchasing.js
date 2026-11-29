@@ -51,6 +51,7 @@ import { z }          from 'zod'
 import { withTenant } from '../config/db.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requirePermission, requireAnyPermission, permissionLevel, permissionLevels } from '../middleware/auth.js'
+import { nobodySwitchedIn } from '../middleware/sharedDevice.js'
 import { httpError }  from '../middleware/error.js'
 import { readSheet, fileText } from '../services/sheetRead.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
@@ -107,6 +108,8 @@ const by = req => req.user?.email ?? null
  * (Purchasing Use or more), approve them, see prices. `by` is who asks for
  * approval, and `ids` who the caller is when a request is theirs to take back:
  * the PIN person on a shared device, else the account (stockPerson()).
+ * `pinNext`: a read on a shared device with nobody switched in, shown to
+ * whoever gives their PIN next (nobodySwitchedIn()).
  */
 async function accessOf(req) {
   const [lv, person] = await Promise.all([
@@ -121,6 +124,7 @@ async function accessOf(req) {
     prices: seesPurchasingPrices(lv[PRICES_MODULE]),
     by: person.by,
     ids: person.ids,
+    pinNext: nobodySwitchedIn(req),
   }
 }
 
@@ -173,17 +177,24 @@ function assertEditable(order, who) {
   throw httpError(409, 'This order has already been sent to suppliers')
 }
 
-/** What the caller may do with this order (the screens show only these). */
+/**
+ * What the caller may do with this order (the screens show only these).
+ * Take it back is the person who asked, or an approver. On a shared device
+ * with nobody switched in (who.pinNext) the person who gives their PIN next
+ * may be the one who asked, so it is offered to anyone who orders; the
+ * withdraw itself is made with their PIN and judged on them.
+ */
 function orderActions(order, who) {
   const draft = order.status === 'draft'
   const requested = order.status === 'requested'
+  const asker = who.pinNext || (!!order.requested_by && who.ids.includes(order.requested_by))
   return {
     can_edit:     (draft && who.order) || (requested && who.approve),
     can_request:  draft && who.order && !who.approve,
     can_place:    (draft && who.order && who.approve) || (requested && who.approve),
     can_return:   requested && who.approve,
     can_split:    requested && who.approve,
-    can_withdraw: requested && (who.approve || (who.order && !!order.requested_by && who.ids.includes(order.requested_by))),
+    can_withdraw: requested && (who.approve || (who.order && asker)),
     can_delete:   (draft && who.order) || (requested && who.approve),
   }
 }

@@ -334,6 +334,17 @@ test('Purchasing Use: a supervisor starts, fills in and sends an order for appro
   assert.equal((await otherOwner.get(`/api/purchasing/orders/${draft.id}`)).status, 404)
 })
 
+test('the words: the Access page\'s Purchasing Use line, and Use can\'t mark a price out of stock', async () => {
+  const purchasing = (await ok(owner.get('/api/access/modules'))).find(m => m.key === 'purchasing')
+  assert.equal(purchasing.use, 'Fill in orders and send them for approval, and return goods from a booked-in delivery. '
+    + 'Sending purchase orders and booking deliveries in need Manage. '
+    + 'Placing an order, sending a return and recording its credit note need Purchasing approval.', 'the credit note is recorded, not sent')
+  // Help says marking a price out of stock needs Manage on one of the three modules: not Use.
+  const meta = await ok(supervisor.get('/api/purchasing/meta'))
+  assert.deepEqual([meta.can_draft, meta.can_mark_stock], [true, false])
+  assert.equal((await ok(operator.get('/api/purchasing/meta'))).can_mark_stock, true, 'Purchasing Manage marks it')
+})
+
 // ── Pepper ──────────────────────────────────────────────
 
 const quiet = { info() {}, warn() {}, error() {}, debug() {} }

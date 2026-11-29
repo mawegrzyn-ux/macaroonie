@@ -194,7 +194,7 @@ async function requireReturnStart(ctx) {
   }
 }
 
-/** Saying a supplier price is out of stock: anyone who orders, approves or keeps the catalogue. */
+/** Saying a supplier price is out of stock: Manage on Purchasing, Purchasing approval or Purchasing setup (not Purchasing Use). */
 async function requireMarkStock(ctx) {
   const levels = await Promise.all(['purchasing', 'purchasing_approve', 'purchasing_setup'].map(m => staffPermissionLevel(ctx, m)))
   if (!levels.includes('manage')) {

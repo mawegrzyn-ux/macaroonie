@@ -256,7 +256,9 @@ export function Section() {
         their own request back, on the office page, the phone and through Pepper. Sending purchase orders and
         booking deliveries in need Purchasing <strong>Manage</strong>. On a shared device the order shows what
         the person who typed their PIN may do: Send for approval for a supervisor, even when the account
-        signed in on the device could place it, and the request is recorded as theirs.
+        signed in on the device could place it, and the request is recorded as theirs. Once the device
+        locks, <strong>Take it back to change</strong> stays on the order there: the supervisor taps it and
+        types their PIN. A supervisor can&apos;t mark a price out of stock (section 13).
       </P>
       <DataTable
         head={['Who', 'What they can do with an order waiting for approval']}
@@ -436,8 +438,9 @@ export function Section() {
       />
       <P>
         Nothing moves to another supplier by itself and nothing is stopped: staff pick another price (the
-        amount is kept), another day, or order anyway. Anyone who orders, approves or keeps the catalogue can
-        mark it, even on an order they can't change; people with View only see it.
+        amount is kept), another day, or order anyway. Marking it needs Manage on Purchasing, Purchasing
+        approval or Purchasing setup, even on an order they can't change. People with View, and a supervisor
+        with Purchasing Use who fills in orders, see it but can't mark it: they tell a manager.
       </P>
 
       <H3>14. Booking in a delivery without an order</H3>

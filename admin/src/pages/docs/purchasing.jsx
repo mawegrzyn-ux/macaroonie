@@ -142,7 +142,12 @@ export function Section() {
         and notes win) and copies <Mono>requested_by</Mono> onto the POs. <Mono>orderActions()</Mono>{' '}
         puts <Mono>can_edit</Mono>, <Mono>can_request</Mono>, <Mono>can_place</Mono>,{' '}
         <Mono>can_return</Mono>, <Mono>can_split</Mono>, <Mono>can_withdraw</Mono>,{' '}
-        <Mono>can_delete</Mono> on every order the API returns; the admin shows only those.{' '}
+        <Mono>can_delete</Mono> on every order the API returns; the admin shows only those. On a shared device
+        with nobody switched in (<Mono>accessOf()</Mono>&apos;s <Mono>pinNext</Mono>, core&apos;s{' '}
+        <Mono>nobodySwitchedIn()</Mono>) <Mono>can_withdraw</Mono> is offered on a request to anyone who orders,
+        since the next PIN may be the person who asked; the withdraw is made with that PIN and judged on them.{' '}
+        <Mono>RequestPanel</Mono> shows Take it back beside an approver account&apos;s Send back there too, and{' '}
+        <Mono>ReviewModal</Mono> follows the order as read now both ways (Place order or Send for approval).{' '}
         <Mono>GET /orders?status=requested</Mono> lists them oldest first; <Mono>/meta</Mono> has{' '}
         <Mono>can_draft</Mono> (Purchasing Use or more: the Order tab&apos;s Start, Continue and Something else),{' '}
         <Mono>can_order</Mono> (Purchasing Manage: the purchase-order side) and <Mono>can_approve</Mono>. On POs: <Mono>PUT /pos/:id/lines</Mono>, <Mono>/cancel</Mono> and{' '}
