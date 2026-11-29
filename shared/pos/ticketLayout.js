@@ -290,14 +290,14 @@ export const SAMPLES = {
   ],
 }
 
-// The website address a sample shows when the company's site has none yet.
-export const SAMPLE_SITE = 'https://yourname.macaroonie.com'
 export const SAMPLE_RECEIPT_LINK = 'https://kiosk.macaroonie.com/receipt/Ex4mpleReceiptPage0000000000000'
 
 /**
  * A sample send (kitchen) or bill (receipt) for shared/pos/tickets.js.
  * venue: { name, address, vatNumber }; site: the company's website address
- * (a QR code's {site}). Only the kiosk sample has a receipt page ({receipt_link}).
+ * (a QR code's {site}), empty when it has none, as real receipts print it:
+ * never a made-up one, so the preview shows the code the receipts print.
+ * Only the kiosk sample has a receipt page ({receipt_link}).
  */
 export function sampleTicket(kind, key, venue = {}, at = new Date(), { site = null } = {}) {
   if (kind === 'kitchen') {
@@ -316,8 +316,7 @@ export function sampleTicket(kind, key, venue = {}, at = new Date(), { site = nu
       ] }
   }
   const v = { name: venue.name || 'Your restaurant', address: venue.address?.length ? venue.address : ['1 High Street', 'Town AB1 2CD'], vatNumber: venue.vatNumber ?? 'GB 123 4567 89' }
-  // No site given: an example one; an empty one (a test print for a company with no site) stays empty.
-  const web = { site: site ?? SAMPLE_SITE }
+  const web = { site: site || '' }
   if (key === 'kiosk') {
     return { venue: v, ...web, receiptLink: SAMPLE_RECEIPT_LINK, tab: 'ORDER 61', number: 61, name: 'Alex', tabName: 'Alex', type: 'Eat in', checkNo: 'K1-61', server: 'Kiosk 1', at,
       lines: [{ qty: 1, name: 'Pad Thai (Chicken)', total: 1150, modifiers: [] }, { qty: 1, name: 'Thai iced tea', total: 395, modifiers: [] }],

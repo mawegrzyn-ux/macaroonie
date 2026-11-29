@@ -11,7 +11,8 @@
 //   { t: 'feed', lines }
 //   { t: 'cut' }
 //   { t: 'drawer' }                              open the cash drawer (receipt printer)
-//   { t: 'image', bitmap, align }                a logo: bitmap { w, h, data } (29 Nov 2026)
+//   { t: 'image', bitmap, align, dither, logo }  a logo: bitmap { w, h, data } (29 Nov 2026);
+//                                                logo { design, block } on a saved design's
 //   { t: 'qr', text, ecc, width_mm, align }      a QR code of text, its values filled in
 // Pictures and QR codes are drawn as dots by shared/pos/ticketGraphics.js
 // (opBitmap()); toText() shows a QR code as its text and leaves logos out.
@@ -186,7 +187,9 @@ function commonBlock(ops, b) {
  * site (the company's website, a QR code's {site}) comes from the bill, else
  * the layout's site_url (services/printDesignSvc.js designLayouts() adds it);
  * receiptLink (the order's receipt page, {receipt_link}) only where the order
- * has one. A QR code that needs the receipt link prints only then.
+ * has one. A QR code that needs the receipt link prints only then. A layout's
+ * design_id (designLayouts() adds it to a saved design with a logo) goes on
+ * each logo's operation, so a kept ticket can leave the dots out.
  */
 export function receipt(bill, layout = null) {
   const L = layout?.blocks ? layout : defaultLayout('receipt')
@@ -243,7 +246,9 @@ export function receipt(bill, layout = null) {
     } else if (b.type === 'footer') {
       textLines(ops, bill.preBill ? o.bill_text : o.receipt_text, { align: 'center' })
     } else if (b.type === 'logo') {
-      if (validBitmap(o.bitmap)) ops.push({ t: 'image', bitmap: o.bitmap, align: o.align || 'center' })
+      // A saved design's logo names where it comes from, so a kept ticket needs no dots (storedOps()).
+      const from = typeof L.design_id === 'string' ? { logo: { design: L.design_id, block: b.id } } : {}
+      if (validBitmap(o.bitmap)) ops.push({ t: 'image', bitmap: o.bitmap, align: o.align || 'center', dither: o.dither !== false, ...from })
     } else if (b.type === 'qr') {
       const text = receiptQrText(o.text, qrValuesOnce(), o.ecc)
       if (text) ops.push({ t: 'qr', text, ecc: o.ecc || 'M', width_mm: o.width_mm || 30, align: o.align || 'center' })

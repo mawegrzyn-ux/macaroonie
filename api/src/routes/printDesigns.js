@@ -17,7 +17,8 @@
 //   POST   /print-designs/logo                 { media_url, width_mm, dither } -> { bitmap }: a logo's dots
 //                                              for the designer's preview (29 Nov 2026)
 //   POST   /print-designs/:id/test-print       { printer_id, sample } a test print of the saved design on
-//                                              one of the company's printers (a print job, kind 'test')
+//                                              one of the company's printers (a print job, kind 'test');
+//                                              422 for a printer nothing collects tickets for
 //
 // A change tells every till and kiosk of the company to download its config
 // again (pos.config), since designs and company choices reach every venue.
@@ -32,7 +33,8 @@ import { broadcast } from '../config/ws.js'
 import {
   LAYOUT_KINDS, USE_KEYS, kindOfUse, normaliseLayout, normaliseVariation, defaultLayout, SAMPLES, sampleTicket,
 } from '../../../shared/pos/ticketLayout.js'
-import { LOGO_WIDTHS, opsForPrinter } from '../../../shared/pos/ticketGraphics.js'
+import { LOGO_WIDTHS, opsForPrinter, storedOps } from '../../../shared/pos/ticketGraphics.js'
+import { jobPrinterProblem } from '../../../shared/pos/printing.js'
 import { kitchenTicket, kitchenSlips, receipt } from '../../../shared/pos/tickets.js'
 import { designView, loadUses, resolveUses, withLogos, logoBitmap, designLayouts, siteUrl } from '../services/printDesignSvc.js'
 import { printConfig } from '../services/posSvc.js'
@@ -228,18 +230,26 @@ export default async function printDesignRoutes(app) {
   // A test print of the saved design on one of the company's printers, with
   // the example order the designer shows and that printer's venue's words: a
   // print job like any other (kind 'test'), collected by the venue hub or by
-  // the till the printer is plugged into. An impact printer gets it without
-  // logos or QR codes.
+  // the till, kitchen screen or hub the printer is plugged into. A printer
+  // nothing collects for (plugged into a kiosk, which prints only its own
+  // receipts; a network printer at a venue with no hub) is refused with why
+  // (jobPrinterProblem()): its job would wait for ever. An impact printer
+  // gets it without logos or QR codes.
   app.post('/print-designs/:id/test-print', { preHandler: canManage }, async (req, reply) => {
     const id = UUID.parse(req.params.id)
     const b = z.object({ printer_id: UUID, sample: z.string().max(40).optional() }).parse(req.body || {})
     const job = await withTenant(req.tenantId, async tx => {
       const d = await ownDesignRow(tx, req.tenantId, id)
       const [p] = await tx`
-        SELECT id, venue_id, name, connection, impact, is_active FROM pos_printers
+        SELECT id, venue_id, name, connection, device_id, impact, is_active FROM pos_printers
          WHERE id = ${b.printer_id} AND tenant_id = ${req.tenantId}`
       if (!p) throw httpError(404, 'Printer not found')
       if (!p.is_active) throw httpError(422, p.name + ' is switched off (Store tech > Printers)')
+      const devices = await tx`
+        SELECT id, kind FROM pos_devices
+         WHERE tenant_id = ${req.tenantId} AND venue_id = ${p.venue_id} AND revoked_at IS NULL AND secret_hash IS NOT NULL`
+      const problem = jobPrinterProblem(p, devices)
+      if (problem) throw httpError(422, problem)
       const layout = (await designLayouts(tx, req.tenantId, p.venue_id, [id]))[id] || normaliseLayout(d.kind, d.layout)
       const cfg = await printConfig(tx, req.tenantId, p.venue_id)
       const s = cfg.settings || {}
@@ -251,7 +261,7 @@ export default async function printDesignRoutes(app) {
       const [row] = await tx`
         INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, kind, title, ops, created_at)
         SELECT ${req.tenantId}, ${p.venue_id}, ${p.id}, 'test', ${title},
-               ${tx.json([{ t: 'text', text: '** TEST PRINT **', align: 'center', bold: true }, ...opsForPrinter(ops, p)])}, c.at
+               ${tx.json(storedOps([{ t: 'text', text: '** TEST PRINT **', align: 'center', bold: true }, ...opsForPrinter(ops, p)]))}, c.at
           FROM (SELECT clock_timestamp() AS at) c
         RETURNING id, venue_id, status, created_at`
       return { ...row, printer: { id: p.id, name: p.name, connection: p.connection, impact: p.impact } }

@@ -2597,12 +2597,14 @@ export default async function posSetupRoutes(app) {
     })
   })
 
+  // The latest tickets, without what they print (ops): the Printers tab polls
+  // this every 5 s and shows only title, state and time.
   app.get('/venues/:venueId/print-jobs', { preHandler: canReports }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     return withTenant(req.tenantId, async tx => {
       await ownVenue(tx, req.tenantId, venueId)
       return tx`
-        SELECT j.id, j.printer_id, p.name AS printer_name, j.kind, j.title, j.status, j.attempts, j.error, j.created_at, j.printed_at, j.check_id, j.ops
+        SELECT j.id, j.printer_id, p.name AS printer_name, j.kind, j.title, j.status, j.attempts, j.error, j.created_at, j.printed_at, j.check_id
           FROM pos_print_jobs j
           LEFT JOIN pos_printers p ON p.id = j.printer_id AND p.tenant_id = j.tenant_id
          WHERE j.tenant_id = ${req.tenantId} AND j.venue_id = ${venueId}

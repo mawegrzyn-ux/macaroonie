@@ -16,14 +16,17 @@
 // and withLogos() does it for a layout being saved, keeping the dots a block
 // already had when its picture, width and shading are unchanged (a bitmap a
 // browser sends is never kept). designLayouts() adds the company's website
-// address (site_url) to a layout with a QR code, for its {site}.
+// address (site_url) to a layout with a QR code, for its {site}, and its own
+// id (design_id) to one with a logo: a ticket kept in pos_print_jobs names
+// the logo instead of carrying its dots, and jobsWithLogos() puts them back
+// when a hub or device collects it.
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { env } from '../config/env.js'
 import { httpError } from '../middleware/error.js'
 import { normaliseLayout, normaliseVariation, applyVariation, USE_KEYS } from '../../../shared/pos/ticketLayout.js'
-import { ditherGrey, validBitmap, mmDots, MAX_DOTS, LOGO_MAX_HIGH } from '../../../shared/pos/ticketGraphics.js'
+import { ditherGrey, validBitmap, mmDots, MAX_DOTS, LOGO_MAX_HIGH, logoDesigns, fillLogos } from '../../../shared/pos/ticketGraphics.js'
 import { tenantSite } from './loyaltySvc.js'
 
 // sharp is loaded when a logo is made: a native module that may be missing on
@@ -192,7 +195,23 @@ export async function designLayouts(tx, tenantId, venueId, ids, { kind = null } 
     const site = await siteUrl(tx, tenantId)
     for (const id of withQr) out[id] = { ...out[id], site_url: site }
   }
+  // A logo names its design on the ticket (receipt()), so a kept ticket needs no dots (jobsWithLogos()).
+  for (const id of Object.keys(out)) if (out[id].blocks.some(b => b.type === 'logo')) out[id] = { ...out[id], design_id: id }
   return out
+}
+
+/**
+ * Print jobs as a hub or device collects them: each kept logo's dots put
+ * back from its design (pos_print_jobs keeps only which design and block,
+ * shared/pos/ticketGraphics.js storedOps()), the design as it is now. Only
+ * the tenant's own receipt designs are read.
+ */
+export async function jobsWithLogos(tx, tenantId, jobs) {
+  const want = [...new Set(jobs.flatMap(j => logoDesigns(j.ops)))]
+  if (!want.length) return jobs
+  const rows = await tx`SELECT id, kind, layout FROM print_designs WHERE tenant_id = ${tenantId} AND id = ANY(${want}) AND kind = 'receipt'`
+  const layouts = Object.fromEntries(rows.map(r => [r.id, normaliseLayout(r.kind, r.layout)]))
+  return jobs.map(j => ({ ...j, ops: fillLogos(j.ops, layouts) }))
 }
 
 /** The company's website address (its own domain once checked, else its macaroonie address), or null. */

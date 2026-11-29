@@ -14,8 +14,11 @@
 // picture comes from the Media library (PicturePick) and the API makes its
 // dots (POST /pos/print-designs/logo for the preview; the save makes them
 // again), the QR code's words take the receipt's values in braces
-// (shared/pos/ticketGraphics.js), with a warning when the code gets dense.
-// Test print sends the saved design to one of the venue's printers.
+// (shared/pos/ticketGraphics.js), with a warning when the code gets dense;
+// a venue's own QR code words have the same value buttons. The preview's
+// {site} is the company's own website, empty when it has none, as receipts
+// print it. Test print sends the saved design to one of the venue's printers
+// that something collects tickets for (not one plugged into a kiosk).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -35,7 +38,8 @@ import {
 } from '@shared/pos/ticketLayout.js'
 import { kitchenTicket, kitchenSlips, receipt } from '@shared/pos/tickets.js'
 import { previewHtml, PREVIEW_CSS } from '@shared/pos/ticketHtml.js'
-import { LOGO_WIDTHS, QR_WIDTHS, QR_LEVELS, QR_VALUES, qrValues, fillQrText, qrDensity } from '@shared/pos/ticketGraphics.js'
+import { LOGO_WIDTHS, QR_WIDTHS, QR_LEVELS, QR_VALUES, qrValues, fillQrText, qrDensity, qrKeyLike, opBitmap, DOTS_PER_MM } from '@shared/pos/ticketGraphics.js'
+import { jobPrinterProblem } from '@shared/pos/printing.js'
 import { PicturePick } from '@/components/media/PicturePick'
 
 const SIZE_OPTIONS = [{ value: 'normal', label: 'Normal' }, { value: 'tall', label: 'Tall' }, { value: 'big', label: 'Big' }]
@@ -136,7 +140,8 @@ export default function PrintDesigner() {
   const venue = where ? venues.find(v => v.id === where) : null
   const venueInfo = where ? { name: s?.receipt_name || venue?.name, address: s?.receipt_address || [], vatNumber: s?.vat_number || null } : {}
   const shown = where ? applyVariation(draft.layout, normaliseVariation(draft.layout, variation)) : draft.layout
-  const ticket = sampleTicket(kind, sampleKey, venueInfo, new Date(), { site: design.site_url || null })
+  // The company's own website for {site}, empty when it has none: the preview shows the code receipts print.
+  const ticket = sampleTicket(kind, sampleKey, venueInfo, new Date(), { site: design.site_url || '' })
   // A kitchen design that prints slips: the example order's first two slips.
   const slips = kind === 'kitchen' ? kitchenSlips(ticket, shown) : [ticket]
   const shownSlips = slips.slice(0, 2)
@@ -306,7 +311,7 @@ function BlockOptions({ kind, block, onChange, ticket, cols }) {
   const o = block.opts || {}
   switch (block.type) {
     case 'logo':
-      return <LogoOptions block={block} onChange={onChange} />
+      return <LogoOptions block={block} onChange={onChange} cols={cols} />
     case 'qr':
       return <QrOptions block={block} onChange={onChange} ticket={ticket} cols={cols} />
     case 'station':
@@ -401,6 +406,7 @@ function BlockOptions({ kind, block, onChange, ticket, cols }) {
 }
 
 function VenueOptions({ kind, block, words, onText, onReset, venueName }) {
+  const box = useRef(null)
   const keys = TEXT_KEYS[block.type]
   if (!keys) {
     return (
@@ -410,28 +416,63 @@ function VenueOptions({ kind, block, words, onText, onReset, venueName }) {
     )
   }
   const own = keys.some(k => typeof words[k] === 'string')
+  const shownText = k => (typeof words[k] === 'string' ? words[k] : block.opts[k] || '')
+  const qr = block.type === 'qr'
   return (
     <div className="space-y-3">
       {keys.map(k => (
         <Field key={k} label={textLabel(block.type, k) + ' at ' + venueName} hint={'Everywhere else: ' + (block.opts[k] || 'nothing')}>
-          <textarea className={cn(inputCls, 'h-auto py-2')} rows={2} maxLength={300} value={typeof words[k] === 'string' ? words[k] : block.opts[k] || ''}
+          <textarea ref={qr ? box : undefined} className={cn(inputCls, 'h-auto py-2', qr && 'font-mono text-xs')} rows={qr ? 3 : 2} maxLength={300} value={shownText(k)}
             onChange={e => onText(k, e.target.value)} data-testid={'pd-venue-' + k} />
         </Field>
       ))}
+      {/* The same values to tap in as for all locations: a venue's own words are typed here. */}
+      {qr && <QrValueButtons box={box} text={shownText('text')} onText={v => onText('text', v)} />}
       {own && <Btn onClick={onReset} data-testid="pd-venue-reset">Use the words for all locations</Btn>}
     </div>
+  )
+}
+
+/** The receipt's values as buttons that put {key} into a QR code's words where the cursor is. */
+function QrValueButtons({ box, text, onText }) {
+  const put = key => {
+    const el = box.current
+    const at = el && document.activeElement === el ? el.selectionStart : text.length
+    onText((text.slice(0, at) + '{' + key + '}' + text.slice(at)).slice(0, 300))
+    requestAnimationFrame(() => { if (el) { el.focus(); el.selectionStart = el.selectionEnd = at + key.length + 2 } })
+  }
+  return (
+    <Field group label="Put in a value" hint="Tap one to add it where the cursor is.">
+      <div className="flex flex-wrap gap-1.5" data-testid="pd-qr-values">
+        {QR_VALUES.map(v => (
+          <button key={v.key} type="button" onMouseDown={e => e.preventDefault()} onClick={() => put(v.key)} data-k={v.key}
+            className="min-h-[48px] px-3 rounded-lg border text-xs bg-background hover:bg-muted touch-manipulation text-left">
+            <span className="block font-medium">{v.label}</span>
+            <span className="block font-mono text-muted-foreground">{'{' + v.key + '}'}</span>
+          </button>
+        ))}
+      </div>
+    </Field>
   )
 }
 
 /**
  * A logo: the picture (Media library, or dropped on the box), its width and
  * place, and whether shading prints as dots. Each change asks the API for the
- * dots (the same ones a save makes), so the preview shows the real logo.
+ * dots (the same ones a save makes), so the preview shows the real logo. The
+ * size it says is the size it prints on the preview's paper: never wider than
+ * the receipt's lines (opBitmap(): 12 dots a character).
  */
-function LogoOptions({ block, onChange }) {
+function LogoOptions({ block, onChange, cols }) {
   const api = useApi()
   const o = block.opts || {}
   const [state, setState] = useState({ busy: false, error: null })
+  const mm = dots => Math.round(dots / DOTS_PER_MM * 10) / 10
+  const printed = o.bitmap ? opBitmap({ t: 'image', bitmap: o.bitmap, align: o.align, dither: o.dither !== false }, cols) : null
+  const smaller = printed && printed.bitmap.w < o.bitmap.w
+  const sizeLine = !printed ? null
+    : 'Prints ' + mm(printed.bitmap.w) + ' x ' + mm(printed.bitmap.h) + ' mm on this paper (' + cols + ' letters a line)'
+      + (smaller ? ': made smaller to fit the lines. It prints ' + mm(o.bitmap.w) + ' mm wide on a printer set to ' + Math.ceil(o.bitmap.w / 12) + ' letters or more.' : '.')
   const asked = useRef(0)
   async function make(next) {
     const opts = { ...o, ...next }
@@ -458,12 +499,13 @@ function LogoOptions({ block, onChange }) {
           <span className="text-xs text-muted-foreground" data-testid="pd-logo-state">
             {state.busy
               ? <span className="inline-flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Making the logo</span>
-              : o.bitmap ? o.bitmap.w + ' x ' + o.bitmap.h + ' dots (' + Math.round(o.bitmap.w / 0.8) / 10 + ' x ' + Math.round(o.bitmap.h / 0.8) / 10 + ' mm)' : o.media_url ? 'Not made yet' : 'No picture yet'}
+              : sizeLine || (o.media_url ? 'Not made yet' : 'No picture yet')}
           </span>
         </div>
       </Field>
       {state.error && <p className="text-sm text-destructive" role="alert" data-testid="pd-logo-error">{state.error}</p>}
-      <Field group label="Width" hint="On 58 mm paper a logo wider than 48 mm is made to fit. A tall picture is made smaller to stay under 50 mm high.">
+      <Field group label="Width"
+        hint="A logo is never wider than the receipt's lines, set by the printer's letters a line (Store tech → Printers): up to 72 mm at 48, 63 mm at 42 (the usual for 80 mm paper), 48 mm at 32 (58 mm paper). A tall picture is made smaller to stay under 50 mm high.">
         <Segmented value={o.width_mm} options={mmOptions(LOGO_WIDTHS)} onChange={v => make({ width_mm: v })} className="flex-wrap" testid="pd-logo-width" />
       </Field>
       <Field group label="Line up"><Segmented value={o.align} options={ALIGN_OPTIONS} onChange={v => onChange({ align: v })} /></Field>
@@ -477,30 +519,13 @@ function LogoOptions({ block, onChange }) {
 function QrOptions({ block, onChange, ticket, cols }) {
   const o = block.opts || {}
   const box = useRef(null)
-  const put = key => {
-    const el = box.current
-    const text = o.text || ''
-    const at = el && document.activeElement === el ? el.selectionStart : text.length
-    onChange({ text: (text.slice(0, at) + '{' + key + '}' + text.slice(at)).slice(0, 300) })
-    requestAnimationFrame(() => { if (el) { el.focus(); el.selectionStart = el.selectionEnd = at + key.length + 2 } })
-  }
   return (
     <div className="space-y-3" data-testid="pd-qr">
       <Field label="Words or link" hint="A link (starting https://) or any words. Values in braces are filled in from each receipt; in a link they are made safe for it.">
         <textarea ref={box} className={cn(inputCls, 'h-auto py-2 font-mono text-xs')} rows={3} maxLength={300} value={o.text || ''}
           placeholder="https://yoursite.com/visit?loc={venue_name}&r={check_no}" onChange={e => onChange({ text: e.target.value })} data-testid="pd-qr-text" />
       </Field>
-      <Field group label="Put in a value" hint="Tap one to add it where the cursor is.">
-        <div className="flex flex-wrap gap-1.5" data-testid="pd-qr-values">
-          {QR_VALUES.map(v => (
-            <button key={v.key} type="button" onMouseDown={e => e.preventDefault()} onClick={() => put(v.key)} data-k={v.key}
-              className="min-h-[48px] px-3 rounded-lg border text-xs bg-background hover:bg-muted touch-manipulation text-left">
-              <span className="block font-medium">{v.label}</span>
-              <span className="block font-mono text-muted-foreground">{'{' + v.key + '}'}</span>
-            </button>
-          ))}
-        </div>
-      </Field>
+      <QrValueButtons box={box} text={o.text || ''} onText={text => onChange({ text })} />
       <QrWarnings text={o.text} opts={o} ticket={ticket} cols={cols} />
       <Field group label="Size" hint="The code's width with its white edge. Bigger reads more easily.">
         <Segmented value={o.width_mm} options={mmOptions(QR_WIDTHS)} onChange={v => onChange({ width_mm: v })} className="flex-wrap" testid="pd-qr-width" />
@@ -515,8 +540,9 @@ function QrOptions({ block, onChange, ticket, cols }) {
 
 /**
  * What the QR code will be like with the example order's values: how dense
- * (shared/pos/ticketGraphics.js qrDensity()), values a receipt doesn't have,
- * and a note that a plain number can be guessed.
+ * (shared/pos/ticketGraphics.js qrDensity()), words in braces that aren't
+ * values (with the value they look like, qrKeyLike()), {site} when the
+ * company has no website address, and a note that a plain number can be guessed.
  */
 function QrWarnings({ text, opts, ticket, cols }) {
   const values = qrValues({ ...ticket, receiptLink: ticket?.receiptLink || SAMPLE_RECEIPT_LINK })
@@ -530,14 +556,21 @@ function QrWarnings({ text, opts, ticket, cols }) {
     notes.push({ key: 'dense', warn: true, text: 'Dense code: ' + d.chars + ' letters make a version ' + d.version + ' code, ' + d.size + ' squares across. Phones take longer to read it and some won\'t: shorten the words, or make it bigger.' })
   }
   if (d?.fits && d.small) notes.push({ key: 'small', warn: true, text: 'Each square is only ' + (d.module / 8).toFixed(2) + ' mm at this size: cheap phone cameras may not read it. Make it bigger or shorten the words.' })
-  if (filled.unknown.length) notes.push({ key: 'unknown', warn: true, text: filled.unknown.map(k => '{' + k + '}').join(', ') + (filled.unknown.length > 1 ? ' aren\'t things' : ' isn\'t something') + ' a receipt has: it prints as typed.' })
+  if (filled.unknown.length) {
+    const named = filled.unknown.map(k => '{' + k + '}' + (qrKeyLike(k) ? ' (did you mean {' + qrKeyLike(k) + '}?)' : ''))
+    notes.push({ key: 'unknown', warn: true, text: named.join(', ') + (filled.unknown.length > 1 ? ' aren\'t things' : ' isn\'t something') + ' a receipt has: it prints as typed. A value is written in small letters with _ between words, as on the buttons.' })
+  }
+  // The company has no website address: {site} prints empty on every receipt (and the preview shows it so).
+  if (filled.used.includes('site') && !values.site) {
+    notes.push({ key: 'site', warn: true, text: 'Your company has no website address yet (Website → Setup & domain), so {site} prints empty on every receipt' + (filled.text.startsWith('/') ? ' and this code isn\'t a link a phone can open' : '') + '. Set one, or type the address yourself.' })
+  }
   if (filled.used.includes('receipt_link')) notes.push({ key: 'link', warn: false, text: 'The receipt\'s own page is there on kiosk orders only: on other receipts this code is left off.' })
   if (guessable) notes.push({ key: 'guess', warn: false, text: 'A check or order number can be guessed: anyone can type the next one. Don\'t let the link show a receipt or anything private.' })
   return (
     <div className="space-y-2" data-testid="pd-qr-notes">
       {d?.fits && (
         <p className="text-xs text-muted-foreground" data-testid="pd-qr-size">
-          With the example order: {d.chars} letters, version {d.version}, {d.width_mm} mm wide{filled.link ? ', a link' : ''}.
+          With the example order: {d.chars} letters, version {d.version}, {d.width_mm} mm wide{/^https?:\/\//i.test(filled.text) ? ', a link' : ''}.
         </p>
       )}
       {notes.map(n => (
@@ -550,14 +583,22 @@ function QrWarnings({ text, opts, ticket, cols }) {
   )
 }
 
-/** Test print: the saved design, with the example order, on one of a venue's printers. */
+/**
+ * Test print: the saved design, with the example order, on one of a venue's
+ * printers. Only printers something collects tickets for are offered (the
+ * venue hub, or the till, kitchen screen or hub a printer is plugged into:
+ * jobPrinterProblem(), the API's own check); the others are named with why.
+ */
 function TestPrint({ designId, kind, sample, dirty, venues, where }) {
   const api = useApi()
   const [venueId, setVenueId] = useState(where || '')
   useEffect(() => { if (where) setVenueId(where) }, [where])
   const here = venues.some(v => v.id === venueId) ? venueId : (venues[0]?.id || '')
   const { data: setup } = usePosSetup(here || null)
-  const printers = (setup?.printers || []).filter(p => p.is_active)
+  const linked = (setup?.devices || []).filter(d => !d.revoked_at && d.paired)
+  const active = (setup?.printers || []).filter(p => p.is_active)
+  const printers = active.filter(p => !jobPrinterProblem(p, linked))
+  const leftOut = active.filter(p => jobPrinterProblem(p, linked))
   const [printerId, setPrinterId] = useState('')
   const picked = printers.find(p => p.id === printerId) || printers.find(p => p.kind === (kind === 'kitchen' ? 'station' : 'receipt')) || printers[0] || null
   const send = useMutation({ mutationFn: () => api.post(`/pos/print-designs/${designId}/test-print`, { printer_id: picked.id, sample }) })
@@ -576,7 +617,12 @@ function TestPrint({ designId, kind, sample, dirty, venues, where }) {
           className="h-11 w-full rounded-xl border bg-background px-3 text-sm touch-manipulation" data-testid="pd-test-printer">
           {printers.map(p => <option key={p.id} value={p.id}>{p.name}{p.impact ? ' (impact: no pictures)' : ''}</option>)}
         </select>
-      ) : <p className="text-xs text-muted-foreground">No printers here yet (Store tech → Printers).</p>}
+      ) : <p className="text-xs text-muted-foreground" data-testid="pd-test-none">{active.length ? 'No printer here can take a test print:' : 'No printers here yet (Store tech → Printers).'}</p>}
+      {leftOut.length > 0 && (
+        <ul className="text-xs text-muted-foreground list-disc ml-4 space-y-1" data-testid="pd-test-left-out">
+          {leftOut.map(p => <li key={p.id}>{jobPrinterProblem(p, linked)}.</li>)}
+        </ul>
+      )}
       <Btn onClick={() => send.mutate()} disabled={!picked || dirty || send.isPending} className="w-full" data-testid="pd-test-send">
         {send.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />} {dirty ? 'Save first to test print' : 'Print a test'}
       </Btn>

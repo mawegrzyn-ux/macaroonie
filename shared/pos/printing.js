@@ -98,6 +98,29 @@ export function receiptPrinterOf(cfg, deviceId) {
   return (id && cfg.printers?.[id]) || null
 }
 
+// The devices that collect the tickets queued for printers plugged into them
+// (POST /pos-api/print-jobs/claim): the venue hub (its USB printers, and every
+// network printer), tills and kitchen screens. A kiosk prints only its own
+// receipts, in its browser, and collects none.
+export const JOB_DEVICE_KINDS = ['hub', 'terminal', 'kds']
+
+/**
+ * Why a ticket queued for `printer` would never print, or null when something
+ * collects it: a network printer needs a venue hub at its venue, a plugged-in
+ * one a linked hub, till or kitchen screen. devices: the venue's linked
+ * devices, [{ id, kind }]. (The test print refuses these, 29 Nov 2026.)
+ */
+export function jobPrinterProblem(printer, devices = []) {
+  const name = printer?.name || 'This printer'
+  if (printer?.connection === 'device') {
+    const d = printer.device_id ? devices.find(x => x.id === printer.device_id) : null
+    if (!d) return name + ' isn\'t plugged into a linked device: pick its till, kitchen screen or hub in Store tech > Printers'
+    if (!JOB_DEVICE_KINDS.includes(d.kind)) return name + ' is plugged into a kiosk, which prints only its own receipts: place an order on the kiosk to see the design printed'
+    return null
+  }
+  return devices.some(d => d.kind === 'hub') ? null : 'No venue hub is linked at this venue, so nothing prints ' + name + '\'s tickets: link one in Store tech > Venue hub'
+}
+
 /**
  * Whether a device prints this printer's tickets itself: the printer is
  * plugged into it (connection 'device'). A device with no receipt printer

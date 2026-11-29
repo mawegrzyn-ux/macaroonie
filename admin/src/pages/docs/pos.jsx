@@ -1486,23 +1486,42 @@ export function Section() {
         (20-72 mm). <Mono>qr</Mono>: <Mono>{'{ text, width_mm, align, ecc }'}</Mono>, the width one of{' '}
         <Mono>QR_WIDTHS</Mono> (20-50 mm), <Mono>ecc</Mono> L | M | Q | H; its text is a location&apos;s words too
         (<Mono>TEXT_KEYS.qr</Mono>). <Mono>receipt()</Mono> in <Mono>tickets.js</Mono> draws them as two new print
-        operations: <Mono>{"{ t: 'image', bitmap, align }"}</Mono> and{' '}
+        operations: <Mono>{"{ t: 'image', bitmap, align, dither, logo }"}</Mono> (<Mono>logo</Mono>:{' '}
+        <Mono>{'{ design, block }'}</Mono>, on a layout with a <Mono>design_id</Mono>) and{' '}
         <Mono>{"{ t: 'qr', text, ecc, width_mm, align }"}</Mono> (the text filled in already).
+      </P>
+      <P>
+        Kept tickets (review fixes, 29 Nov 2026): a logo&apos;s dots are up to about 39 KB of JSON, a ticket without
+        one 1 to 2 KB, and <Mono>pos_print_jobs</Mono> keeps every ticket. <Mono>designLayouts()</Mono> adds{' '}
+        <Mono>design_id</Mono> to a layout with a logo; <Mono>saveJobs()</Mono> (the sequencer) and the test print store{' '}
+        <Mono>storedOps(ops)</Mono> (each named logo&apos;s <Mono>bitmap</Mono> null); the device routes that hand
+        tickets over to print, <Mono>POST /pos-api/print-jobs/claim</Mono> and <Mono>GET /pos-api/print-jobs</Mono>{' '}
+        (a till&apos;s Print here), put the dots back with <Mono>jobsWithLogos(tx, tenantId, jobs)</Mono>{' '}
+        (<Mono>printDesignSvc.js</Mono>: <Mono>logoDesigns()</Mono>, the tenant&apos;s receipt designs read once,{' '}
+        <Mono>fillLogos()</Mono>): the design as it is then, so a logo taken out since prints nothing. Tickets printed
+        where they are made (a till&apos;s or kiosk&apos;s browser, the hub&apos;s own hub-first tickets, the receipt
+        page) keep their dots. <Mono>GET /api/pos/venues/:venueId/print-jobs</Mono> (the Printers tab&apos;s tickets,
+        polled every 5 s, and the Print jobs report page) returns no <Mono>ops</Mono> at all.
       </P>
       <P>
         <Mono>shared/pos/ticketGraphics.js</Mono> is the one implementation of the dots, plain ESM with no
         dependencies (no Buffer: the till, the kiosk, the admin, the platform site and the hub all import it). A
         bitmap is <Mono>{'{ w, h, data }'}</Mono>: base64 of rows <Mono>ceil(w / 8)</Mono> bytes each, the leftmost dot
         in the top bit, 1 = black. <Mono>paperDots(cols)</Mono> (12 dots a character, 192-576),{' '}
-        <Mono>ditherGrey()</Mono> (Floyd-Steinberg, or a cut at half grey), <Mono>fitBitmap()</Mono> (narrower by the
-        share of black under each dot, dithered again), <Mono>shiftBitmap()</Mono> (white dots in front, for the
+        <Mono>ditherGrey()</Mono> (Floyd-Steinberg, or a cut at half grey), <Mono>fitBitmap(bm, maxW, {'{ dither }'})</Mono>{' '}
+        (narrower by the share of black under each dot, dithered again, or cut at half for a logo without shading as
+        dots: <Mono>opBitmap()</Mono> passes the operation&apos;s <Mono>dither</Mono>), <Mono>shiftBitmap()</Mono> (white dots in front, for the
         alignment), <Mono>qrBitmap()</Mono> (whole dots per module, 4 light modules round it, at least 2 dots a
         module when the paper has room), <Mono>opBitmap(op, cols)</Mono> (an image or qr operation as the bitmap a
-        printer of that width prints, and its left offset), <Mono>bitmapPng()</Mono> / <Mono>pngDataUrl()</Mono> (1-bit
+        printer of that width prints, and its left offset: never wider than the lines, <Mono>paperDots(cols)</Mono>, so a
+        72 mm logo prints 63 mm at 42 characters; the till&apos;s browser print uses 48, its page being 72 mm; the
+        designer&apos;s logo panel says the size at the preview&apos;s paper), <Mono>bitmapPng()</Mono> / <Mono>pngDataUrl()</Mono> (1-bit
         PNG with stored zlib blocks), <Mono>opsForPrinter(ops, printer)</Mono> (drops both for{' '}
         <Mono>printer.impact</Mono>). The QR code&apos;s words: <Mono>QR_VALUES</Mono> (the 16 values a receipt
         carries), <Mono>qrValues(bill)</Mono>, <Mono>fillQrText(text, values)</Mono> (each value URL-encoded in a link,
-        except <Mono>{'{site}'}</Mono> / <Mono>{'{receipt_link}'}</Mono> starting it; unknown words stay as typed),{' '}
+        except <Mono>{'{site}'}</Mono> / <Mono>{'{receipt_link}'}</Mono> starting it; anything else in braces, up to 40
+        characters, stays as typed and is listed in <Mono>unknown</Mono>, capitals and spaces included;{' '}
+        <Mono>qrKeyLike(word)</Mono> names the value a mistyped one looks like for the designer&apos;s note),{' '}
         <Mono>receiptQrText()</Mono> (null with no words, a missing <Mono>{'{receipt_link}'}</Mono>, or too long),{' '}
         <Mono>qrDensity()</Mono> (the designer&apos;s warnings: over <Mono>QR_DENSE_CHARS</Mono> 150 letters or past
         version 10, modules under 3 dots). The encoder is <Mono>shared/qr.js</Mono>, now versions 1-40 with{' '}
@@ -1524,7 +1543,14 @@ export function Section() {
         returns the dots for the designer&apos;s preview; <Mono>POST /api/pos/print-designs/:id/test-print</Mono>{' '}
         <Mono>{'{ printer_id, sample }'}</Mono> queues the saved design with that printer&apos;s venue&apos;s words and the
         example order as a <Mono>pos_print_jobs</Mono> row of kind <Mono>test</Mono> (TEST PRINT on top; the printer must
-        be the tenant&apos;s and in use; <Mono>pos.print</Mono> to the venue). Both need <Mono>pos_setup</Mono> manage.
+        be the tenant&apos;s and in use; <Mono>pos.print</Mono> to the venue). A printer nothing collects tickets for is a
+        422 saying why: <Mono>jobPrinterProblem(printer, devices)</Mono> in <Mono>shared/pos/printing.js</Mono> with the
+        venue&apos;s linked devices (one plugged into a kiosk, which never claims: <Mono>JOB_DEVICE_KINDS</Mono> hub,
+        terminal, kds, the claim route&apos;s own list; one on no linked device; a network printer at a venue with no
+        hub). The designer offers only the others and names the rest with the same words. Both need{' '}
+        <Mono>pos_setup</Mono> manage. The example order&apos;s <Mono>{'{site}'}</Mono> is the company&apos;s own
+        website or empty (<Mono>sampleTicket()</Mono> makes none up), so the preview, the test print and receipts
+        print the same code; the designer warns when <Mono>{'{site}'}</Mono> is used and empty.
       </P>
       <P>
         Where the operations go: the hub (<Mono>hub/src/escpos.js</Mono> <Mono>render()</Mono>, see Printing), a

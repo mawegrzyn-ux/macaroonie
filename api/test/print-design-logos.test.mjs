@@ -4,8 +4,12 @@
 // read or isn't the company's, keeps the dots when the logo is unchanged, the
 // designer's preview route, the website address a QR code's {site} takes, the
 // test print (a print job; an impact printer's without pictures) and the
-// printer's impact setting reaching the hub. shared/pos/ticketGraphics.js has
-// the rules' own tests.
+// printer's impact setting reaching the hub. A ticket kept in pos_print_jobs
+// names its logo instead of carrying the dots, which the hub's and a till's
+// collection put back; the Printers list sends no ticket contents. A test
+// print is refused for a printer nothing collects tickets for (one plugged
+// into a kiosk, or a network printer at a venue with no hub).
+// shared/pos/ticketGraphics.js has the rules' own tests.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
@@ -18,8 +22,10 @@ import { linkDevice } from './support/devices.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
 import { env } from '../src/config/env.js'
 import { validBitmap, bitmapBytes, dotAt } from '../../shared/pos/ticketGraphics.js'
+import { ulid } from '../../shared/pos/ids.js'
+import { render } from '../../hub/src/escpos.js'
 
-let ids, owner, viewer, other, V, hub
+let ids, owner, viewer, other, V, hub, filled
 const media = {}
 
 /** One file as multipart/form-data into a tenant's Media library. */
@@ -65,7 +71,7 @@ const darkShare = (bm, x0, x1) => {
 
 before(async () => {
   ids = await resetAndSeed()
-  const filled = await fillTenant(A.owner, ids.a)
+  filled = await fillTenant(A.owner, ids.a)
   assert.deepEqual(filled.failed, [], 'fixtures')
   owner = as(A.owner, ids.a)
   viewer = as(A.viewer, ids.a)
@@ -181,7 +187,9 @@ test('tills, kiosks and the hub get the logo\'s dots and the website address; th
   assert.equal(row.kind, 'test')
   assert.equal(row.title, 'Test print: Logo and QR')
   assert.equal(row.ops[0].text, '** TEST PRINT **')
-  assert.equal(row.ops.find(o => o.t === 'image').bitmap.w, 240)
+  // Kept naming its logo, not its dots (they are put back when it is collected).
+  assert.deepEqual(row.ops.find(o => o.t === 'image').logo, { design: d.id, block: 'logo' })
+  assert.equal(row.ops.find(o => o.t === 'image').bitmap, null)
   const qr = row.ops.find(o => o.t === 'qr')
   assert.match(qr.text, /^https?:\/\/logoqr-a\.[^/]+\/visit\?loc=[^&]+&r=23$/)
   const plain = await ok(owner.post(`/api/pos/print-designs/${d.id}/test-print`, { printer_id: impact.id, sample: 'kiosk' }))
@@ -194,6 +202,7 @@ test('tills, kiosks and the hub get the logo\'s dots and the website address; th
   assert.equal(hubCfg.printers.find(p => p.id === thermal.id).impact, false)
   const claimed = (await device(hub, 'POST', '/pos-api/print-jobs/claim', { limit: 50 })).json
   assert.ok(claimed.some(j => j.id === job.id && j.kind === 'test'))
+  assert.equal(claimed.find(j => j.id === job.id).ops.find(o => o.t === 'image').bitmap.w, 240, 'the dots put back')
   // Another company's printer, or design, is not found.
   const theirVenue = (await sql`SELECT id FROM venues WHERE tenant_id = ${ids.b} LIMIT 1`)[0]
   if (theirVenue) {
@@ -227,4 +236,85 @@ test('a receipt the sequencer prints for an impact printer has no logo or QR cod
   assert.deepEqual(make(thermal.id).ops.filter(o => o.t === 'image' || o.t === 'qr').map(o => o.t), ['image', 'qr'])
   assert.ok(!make(dot.id).ops.some(o => o.t === 'image' || o.t === 'qr'))
   await ok(owner.put('/api/pos/print-design-uses', { venue_id: V, use: 'receipt', design_id: null }))
+})
+
+test('a kept receipt ticket names its logo, not its dots: small in the table, the dots put back when the hub or a till collects it; the Printers list sends no ticket contents', async () => {
+  const d = await ok(owner.post('/api/pos/print-designs', { kind: 'receipt', name: 'Big logo', layout: receiptLayout(logoBlock(media.wide.url, { width_mm: 72 })) }))
+  const bm = d.layout.blocks[0].opts.bitmap
+  assert.equal(bm.w, 576, 'a 72 mm logo')
+  await ok(owner.put('/api/pos/print-design-uses', { venue_id: V, use: 'receipt', design_id: d.id }))
+  const printer = await ok(owner.post(`/api/pos/venues/${V}/printers`, { name: 'Logo receipts', kind: 'receipt', host: '192.168.1.84' }))
+  // A bill printed on it from a till, through the sequencer.
+  const till = await linkDevice(owner, V, { kind: 'terminal', name: 'Logo bill till' })
+  const role = await ok(owner.post('/api/pos/roles', { name: 'Logo server', permissions: {} }))
+  await ok(owner.put(`/api/pos/venues/${V}/staff/${filled.ids.staff}/pos`, { pos_role_id: role.id, pin: '3719' }))
+  const menu = await ok(owner.get('/api/menus/' + filled.ids.menu))
+  const dish = { ...menu.sections[0].items[0], section_id: menu.sections[0].id }
+  const checkId = ulid()
+  const ev = (type, payload) => ({ id: ulid(), type, payload, check_id: checkId, staff_id: filled.ids.staff, client_at: new Date().toISOString() })
+  const sent = await device(till, 'POST', '/pos-api/events', { events: [
+    ev('check.opened', { mode: 'tab', tab_name: 'Logo', number: 4321 }),
+    ev('line.added', { line: { id: ulid(), item_id: dish.id, section_id: dish.section_id, name: dish.name, qty: 1, unit_price: 1000, modifiers: [], vat_rate: 20 } }),
+    ev('bill.printed', { printer_id: printer.id }),
+  ] })
+  assert.equal(sent.status, 200, JSON.stringify(sent.json))
+  assert.ok(sent.json.results.every(x => x.ok), JSON.stringify(sent.json.results))
+  const [row] = await sql`
+    SELECT id, ops, octet_length(ops::text) AS bytes FROM pos_print_jobs
+     WHERE tenant_id = ${ids.a} AND check_id = ${checkId} AND kind = 'bill'`
+  assert.ok(row, 'the bill\'s job')
+  const kept = row.ops.find(o => o.t === 'image')
+  assert.deepEqual(kept.logo, { design: d.id, block: 'logo' })
+  assert.equal(kept.bitmap, null, 'no dots in the table')
+  assert.ok(row.bytes < 4000, 'a ticket\'s size, not a logo\'s: ' + row.bytes + ' bytes')
+  // The Printers tab's list (polled every 5 s) has no ticket contents at all.
+  const list = await ok(owner.get(`/api/pos/venues/${V}/print-jobs`))
+  assert.ok(list.some(j => j.id === row.id))
+  assert.ok(list.every(j => !('ops' in j)), 'no ops in the list')
+  // A till's waiting tickets (Print here) and the hub's collection have the dots.
+  const waiting = (await device(till, 'GET', '/pos-api/print-jobs')).json.find(j => j.id === row.id)
+  assert.deepEqual(waiting.ops.find(o => o.t === 'image').bitmap, bm)
+  const got = (await device(hub, 'POST', '/pos-api/print-jobs/claim', { limit: 50 })).json.find(j => j.id === row.id)
+  assert.deepEqual(got.ops.find(o => o.t === 'image').bitmap, bm)
+  // So the hub prints it: a GS v 0 picture 72 bytes (576 dots) a row on a 48-character printer.
+  assert.ok(render(got.ops, { cols: 48 }).includes(Buffer.from([0x1d, 0x76, 0x30, 0x00, 72, 0])), 'the logo as raster')
+  assert.equal((await device(hub, 'POST', `/pos-api/print-jobs/${row.id}/status`, { status: 'failed', error: 'Paper out' })).status, 200)
+  // The logo taken out of the design since: printed again, the ticket goes without it.
+  await ok(owner.put('/api/pos/print-designs/' + d.id, { name: 'Big logo', layout: receiptLayout() }))
+  await ok(owner.post(`/api/pos/print-jobs/${row.id}/again`, {}))
+  const again = (await device(hub, 'POST', '/pos-api/print-jobs/claim', { limit: 50 })).json.find(j => j.id === row.id)
+  assert.ok(!validBitmap(again.ops.find(o => o.t === 'image').bitmap), 'no dots to put back')
+  assert.ok(!render(again.ops, { cols: 48 }).includes(Buffer.from([0x1d, 0x76, 0x30, 0x00])), 'no picture')
+  await device(hub, 'POST', `/pos-api/print-jobs/${row.id}/status`, { status: 'printed' })
+  await ok(owner.put('/api/pos/print-design-uses', { venue_id: V, use: 'receipt', design_id: null }))
+})
+
+test('a test print is refused, saying why, for a printer nothing collects tickets for: one plugged into a kiosk, or a network printer with no venue hub', async () => {
+  const d = await ok(owner.post('/api/pos/print-designs', { kind: 'receipt', name: 'Kiosk receipt test', layout: receiptLayout(
+    { id: 'q', type: 'qr', opts: { text: '{receipt_link}', width_mm: 30, ecc: 'M' } },
+  ) }))
+  const kiosk = await linkDevice(owner, V, { kind: 'kiosk', name: 'Test print kiosk' })
+  const onKiosk = await ok(owner.post(`/api/pos/venues/${V}/printers`, { name: 'Kiosk slip printer', kind: 'receipt', connection: 'device', device_id: kiosk.id }))
+  const count = async () => (await sql`SELECT count(*)::int AS n FROM pos_print_jobs WHERE tenant_id = ${ids.a}`)[0].n
+  const before = await count()
+  const refused = await owner.post(`/api/pos/print-designs/${d.id}/test-print`, { printer_id: onKiosk.id, sample: 'kiosk' })
+  assert.equal(refused.status, 422)
+  assert.match(refused.json.error, /Kiosk slip printer is plugged into a kiosk/)
+  // The kiosk itself can't collect tickets (why nothing would print it).
+  assert.equal((await device(kiosk, 'POST', '/pos-api/print-jobs/claim', {})).status, 403)
+  // A venue with no hub: its network printer's tickets wait for no one.
+  const venue = await ok(owner.post('/api/venues', { name: 'No hub venue', slug: 'no-hub-logo', timezone: 'Europe/London' }))
+  const lonely = await ok(owner.post(`/api/pos/venues/${venue.id}/printers`, { name: 'Lonely receipts', kind: 'receipt', host: '192.168.1.90' }))
+  const noHub = await owner.post(`/api/pos/print-designs/${d.id}/test-print`, { printer_id: lonely.id })
+  assert.equal(noHub.status, 422)
+  assert.match(noHub.json.error, /venue hub/)
+  assert.equal(await count(), before, 'nothing queued')
+  // A printer plugged into a till is printed by that till.
+  const till = await linkDevice(owner, V, { kind: 'terminal', name: 'Test print till' })
+  const onTill = await ok(owner.post(`/api/pos/venues/${V}/printers`, { name: 'Till slip printer', kind: 'receipt', connection: 'device', device_id: till.id }))
+  const fine = await ok(owner.post(`/api/pos/print-designs/${d.id}/test-print`, { printer_id: onTill.id }))
+  assert.equal(fine.status, 'queued')
+  assert.equal(await count(), before + 1)
+  assert.deepEqual((await device(till, 'POST', '/pos-api/print-jobs/claim', {})).json.map(j => j.id), [fine.id])
+  await device(till, 'POST', `/pos-api/print-jobs/${fine.id}/status`, { status: 'printed' })
 })

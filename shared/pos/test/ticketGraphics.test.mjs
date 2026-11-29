@@ -10,13 +10,13 @@ import zlib from 'node:zlib'
 import {
   toBase64, fromBase64, bitmapOf, bitmapBytes, validBitmap, dotAt, ditherGrey, fitBitmap, shiftBitmap, qrBitmap,
   opBitmap, paperDots, mmDots, opsForPrinter, printsGraphics, bitmapPng, pngDataUrl, QR_VALUES, qrValues, fillQrText,
-  isQrLink, receiptQrText, qrDensity, rowBytes, LOGO_MAX_HIGH, MAX_DOTS,
+  isQrLink, receiptQrText, qrDensity, rowBytes, LOGO_MAX_HIGH, MAX_DOTS, storedOps, logoDesigns, fillLogos, qrKeyLike,
 } from '../ticketGraphics.js'
 import { qrMatrix } from '../../qr.js'
 import { receipt, toText, kitchenTicket } from '../tickets.js'
 import { opsHtml, previewHtml } from '../ticketHtml.js'
 import { normaliseLayout, defaultLayout, BLOCK_TYPES, applyVariation, normaliseVariation, sampleTicket, qrUses, SAMPLE_RECEIPT_LINK } from '../ticketLayout.js'
-import { billOps, jobsForEvent, receiptPrinterOf } from '../printing.js'
+import { billOps, jobsForEvent, receiptPrinterOf, jobPrinterProblem, JOB_DEVICE_KINDS } from '../printing.js'
 
 /** A bitmap from rows of '#' (black) and '.' (white). */
 function drawn(rows) {
@@ -273,7 +273,7 @@ test('receipt: a logo is an image operation, a QR code a qr one with the receipt
   const bill = sampleTicket('receipt', 'receipt', { name: 'One Thai Soho' })
   delete bill.site                                           // the layout's site_url is used
   const ops = receipt(bill, layout)
-  assert.deepEqual(ops[0], { t: 'image', bitmap: LOGO, align: 'center' })
+  assert.deepEqual(ops[0], { t: 'image', bitmap: LOGO, align: 'center', dither: true })
   const qrs = ops.filter(o => o.t === 'qr')
   assert.equal(qrs.length, 1, 'no receipt page on a till receipt: that code is left off')
   assert.deepEqual(qrs[0], { t: 'qr', text: 'https://onethai.macaroonie.com/visit?loc=One%20Thai%20Soho&r=23', ecc: 'Q', width_mm: 25, align: 'center' })
@@ -320,4 +320,90 @@ test('previewHtml and opsHtml: the same dots as PNG pictures, sized as they prin
   // billOps passes the receipt page through.
   const withLink = billOps(check, { layouts: { receipt: layoutWith({ id: 'q', type: 'qr', opts: { text: '{receipt_link}' } }) } }, { receiptLink: 'https://k.example/receipt/T' })
   assert.equal(withLink.find(o => o.t === 'qr').text, 'https://k.example/receipt/T')
+})
+
+// ── Review fixes (29 Nov 2026) ─────────────────────────────────────
+
+test('a kept ticket names its logo instead of carrying the dots, and gets them back from the design', () => {
+  const DESIGN = 'd0000000-0000-4000-8000-000000000001'
+  const layout = { ...layoutWith(), design_id: DESIGN }
+  const ops = receipt(sampleTicket('receipt', 'receipt'), layout)
+  const img = ops.find(o => o.t === 'image')
+  // Printed where it is made (a till's browser, the hub's own tickets): the dots are there.
+  assert.deepEqual(img, { t: 'image', bitmap: LOGO, align: 'center', dither: true, logo: { design: DESIGN, block: 'l' } })
+  const kept = storedOps(ops)
+  assert.equal(kept.find(o => o.t === 'image').bitmap, null)
+  assert.ok(JSON.stringify(kept).length <= JSON.stringify(ops).length - LOGO.data.length, 'the dots are not kept')
+  assert.deepEqual(kept.filter(o => o.t !== 'image'), ops.filter(o => o.t !== 'image'), 'the rest as it is')
+  assert.deepEqual(logoDesigns(kept), [DESIGN])
+  assert.deepEqual(logoDesigns(ops), [], 'nothing to look up while the dots are there')
+  assert.deepEqual(fillLogos(kept, { [DESIGN]: layout }), ops)
+  // The design as it is now: a new logo prints the new dots; one taken out (or the design gone) prints nothing.
+  const NEW = drawn(['####', '#..#'])
+  const changed = { ...layout, blocks: layout.blocks.map(b => (b.id === 'l' ? { ...b, opts: { ...b.opts, bitmap: NEW } } : b)) }
+  assert.deepEqual(fillLogos(kept, { [DESIGN]: changed }).find(o => o.t === 'image').bitmap, NEW)
+  const without = { ...layout, blocks: layout.blocks.filter(b => b.id !== 'l') }
+  assert.equal(opBitmap(fillLogos(kept, { [DESIGN]: without }).find(o => o.t === 'image')), null)
+  assert.equal(opBitmap(fillLogos(kept, {}).find(o => o.t === 'image')), null)
+  // A ticket with no logo, or a logo of a layout that isn't a saved design, is kept as it is.
+  const plain = receipt(sampleTicket('receipt', 'receipt'), layoutWith())
+  assert.equal(plain.find(o => o.t === 'image').logo, undefined)
+  assert.equal(storedOps(plain), plain)
+  const kitchen = [{ t: 'text', text: 'GRILL' }, { t: 'cut' }]
+  assert.equal(storedOps(kitchen), kitchen)
+  assert.equal(fillLogos(kitchen, {}), kitchen)
+  assert.deepEqual(logoDesigns([{ t: 'image', logo: { design: 'not-an-id', block: 'l' } }]), [], 'only design ids')
+})
+
+test('a logo printed without shading as dots stays sharp when it is made smaller to fit the paper', () => {
+  // 576 dots: black to dot 302, white after; made 504 wide, column 265 takes dots 302 and 303, half black.
+  const rows = Array.from({ length: 24 }, () => '#'.repeat(303) + '.'.repeat(273))
+  const logo = drawn(rows)
+  const sharpFit = opBitmap({ t: 'image', bitmap: logo, align: 'center', dither: false }, 42)
+  assert.equal(sharpFit.bitmap.w, 504)
+  const sharpRows = new Set(picture(sharpFit.bitmap))
+  assert.equal(sharpRows.size, 1, 'every row the same: a clean edge')
+  const dotted = opBitmap({ t: 'image', bitmap: logo, align: 'center', dither: true }, 42)
+  assert.ok(new Set(picture(dotted.bitmap)).size > 1, 'shading as dots: the edge column is dotted')
+  // An op from before (no dither) is dotted, as it was.
+  assert.deepEqual(opBitmap({ t: 'image', bitmap: logo, align: 'center' }, 42).bitmap, dotted.bitmap)
+})
+
+test('fillQrText: any word in braces it doesn\'t know is pointed out, capitals, spaces and hyphens too, with the value it looks like', () => {
+  const typed = 'https://x.co/?a={check no}&b={Check_No}&c={check-no}&d={ check_no }&e={check_no2}&f={chek_no}&g={check_no}'
+  const f = fillQrText(typed, { check_no: '23' })
+  assert.deepEqual(f.unknown, ['check no', 'Check_No', 'check-no', ' check_no ', 'check_no2', 'chek_no'])
+  assert.deepEqual(f.used, ['check_no'])
+  assert.equal(f.text, typed.replace('&g={check_no}', '&g=23'), 'printed as typed, but for the real value')
+  assert.equal(qrKeyLike('Check_No'), 'check_no')
+  assert.equal(qrKeyLike(' check no '), 'check_no')
+  assert.equal(qrKeyLike('CHECK-NO'), 'check_no')
+  assert.equal(qrKeyLike('Venue Name'), 'venue_name')
+  assert.equal(qrKeyLike('chek_no'), null)
+  assert.equal(qrKeyLike('check_no2'), null)
+  // An empty pair of braces, or braces that don't close, are words like any other.
+  assert.deepEqual(fillQrText('a {} b {c', {}).unknown, [])
+  assert.deepEqual(receiptQrText('https://x.co/?r={Check_No}', { check_no: '23' }), 'https://x.co/?r={Check_No}')
+})
+
+test('the example order has no made-up website: {site} is the company\'s, empty when it has none, as receipts print it', () => {
+  assert.equal(sampleTicket('receipt', 'receipt').site, '')
+  assert.equal(sampleTicket('receipt', 'kiosk', {}, new Date(), { site: null }).site, '')
+  assert.equal(sampleTicket('receipt', 'counter', {}, new Date(), { site: 'https://a.example' }).site, 'https://a.example')
+  const layout = layoutWith({ id: 'q', type: 'qr', opts: { text: '{site}/visit?r={check_no}' } })
+  assert.equal(receipt(sampleTicket('receipt', 'receipt'), layout).find(o => o.t === 'qr').text, '/visit?r=23')
+  assert.deepEqual(fillQrText('{site}/visit', qrValues(sampleTicket('receipt', 'receipt'))).missing, ['site'])
+})
+
+test('jobPrinterProblem: a printer whose tickets nothing collects (on a kiosk, on no linked device, a network one with no hub)', () => {
+  assert.deepEqual(JOB_DEVICE_KINDS, ['hub', 'terminal', 'kds'])
+  const devices = [{ id: 't1', kind: 'terminal' }, { id: 'k1', kind: 'kiosk' }, { id: 's1', kind: 'kds' }, { id: 'h1', kind: 'hub' }]
+  assert.equal(jobPrinterProblem({ name: 'Bar', connection: 'hub' }, devices), null)
+  assert.match(jobPrinterProblem({ name: 'Bar', connection: 'hub' }, devices.filter(d => d.kind !== 'hub')), /^No venue hub .* Bar/)
+  assert.equal(jobPrinterProblem({ name: 'Till', connection: 'device', device_id: 't1' }, devices), null)
+  assert.equal(jobPrinterProblem({ name: 'Pass', connection: 'device', device_id: 's1' }, devices), null)
+  assert.equal(jobPrinterProblem({ name: 'USB', connection: 'device', device_id: 'h1' }, devices), null)
+  assert.match(jobPrinterProblem({ name: 'Kiosk slips', connection: 'device', device_id: 'k1' }, devices), /^Kiosk slips is plugged into a kiosk/)
+  assert.match(jobPrinterProblem({ name: 'Gone', connection: 'device', device_id: 'x9' }, devices), /^Gone isn't plugged into/)
+  assert.match(jobPrinterProblem({ name: 'Gone', connection: 'device', device_id: null }, devices), /^Gone isn't plugged into/)
 })

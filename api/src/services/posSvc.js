@@ -37,6 +37,7 @@ import { STALE_HOURS } from '../../../shared/pos/kitchen.js'
 import { normaliseKitchenColours } from '../../../shared/pos/kitchenColours.js'
 import { pullTimes } from '../../../shared/pos/pullTimes.js'
 import { kioskStaff } from '../../../shared/kiosk.js'
+import { storedOps } from '../../../shared/pos/ticketGraphics.js'
 import { venueNow } from '../../../shared/promotions.js'
 import { soldOutRows } from './soldOut.js'
 import { loadKitchenConfig, activeFlowSetting, keepDishTimes, DISH_TIMES_V } from './kitchenSvc.js'
@@ -943,12 +944,14 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
       // printed takes printed_at from the same one read of the clock: the
       // server's clock read separately (or the API's new Date(), made before
       // the INSERT runs) put printed_at before created_at, and the Print jobs
-      // report's Waited read "-0 s".
+      // report's Waited read "-0 s". A logo is kept as which design's it is,
+      // not its dots (storedOps(): up to 39 KB a receipt); the claim puts
+      // them back (jobsWithLogos(), services/printDesignSvc.js).
       for (const j of jobs) {
         await tx`
           INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, event_id, check_id, kind, title, ops, station_id, kitchen_order_id,
                                       status, claimed_by, printed_at, created_at)
-          SELECT ${tenantId}, ${venueId}, ${j.printer_id}, ${e.id}, ${j.check_id}, ${j.kind}, ${j.title || null}, ${tx.json(j.ops)},
+          SELECT ${tenantId}, ${venueId}, ${j.printer_id}, ${e.id}, ${j.check_id}, ${j.kind}, ${j.title || null}, ${tx.json(storedOps(j.ops))},
                  ${j.station_id || null}, ${j.kitchen_order_id || null},
                  ${printed ? 'printed' : 'queued'}, ${printed ? opts.hubId : null}, CASE WHEN ${printed} THEN c.at END, c.at
             FROM (SELECT clock_timestamp() AS at) c`

@@ -17,9 +17,15 @@
 // layout; a QR code's is drawn where it prints (qrBitmap()), from shared/qr.js.
 //
 // The print operations (shared/pos/tickets.js receipt() makes them):
-//   { t: 'image', bitmap, align }                a logo
+//   { t: 'image', bitmap, align, dither, logo }  a logo; logo: { design, block }, the
+//                                                saved design's block it comes from
 //   { t: 'qr', text, ecc, width_mm, align }      a QR code of text (filled in already)
 // Impact (dot-matrix) printers print neither (opsForPrinter()).
+//
+// A ticket kept in pos_print_jobs keeps only `logo`, not the dots (storedOps():
+// a 72 mm logo is up to 39 KB of a ticket's JSON, a ticket without one 1 to 2
+// KB); the API puts the dots back from the design when a hub or device
+// collects it (fillLogos(), services/printDesignSvc.js jobsWithLogos()).
 
 import { qrMatrix, qrVersion } from '../qr.js'
 
@@ -136,9 +142,11 @@ export function ditherGrey(grey, w, h, { dither = true } = {}) {
 /**
  * A bitmap made narrower to fit `maxW` dots (a logo made for 80 mm paper on
  * a 58 mm printer): each new dot the share of black under it, then dotted
- * again (ditherGrey()), so shading stays shading. One that fits is returned as it is.
+ * again (ditherGrey()), so shading stays shading; with dither false (a logo
+ * printed without shading as dots) cut at half instead, so its edges stay
+ * sharp. One that fits is returned as it is.
  */
-export function fitBitmap(bm, maxW) {
+export function fitBitmap(bm, maxW, { dither = true } = {}) {
   const bytes = bitmapBytes(bm)
   if (!bytes || bm.w <= maxW) return bm
   const w = Math.max(1, Math.floor(maxW))
@@ -154,7 +162,7 @@ export function fitBitmap(bm, maxW) {
       grey[y * w + x] = 255 * (1 - dark / (all || 1))
     }
   }
-  return ditherGrey(grey, w, h)
+  return ditherGrey(grey, w, h, { dither })
 }
 
 /** A bitmap moved `left` dots to the right (white in front), for printers that line pictures up only at the left. */
@@ -203,7 +211,9 @@ export function qrBitmap(text, { ecc = 'M', widthDots = mmDots(30), maxDots = MA
 
 /**
  * The bitmap an image or QR operation prints on a printer `cols` characters
- * wide: fitted to its paper, and where it starts for its alignment.
+ * wide: fitted to its paper (never wider than the receipt's lines: 12 dots a
+ * character, so a 72 mm logo prints 63 mm on a printer set to 42), and where
+ * it starts for its alignment.
  * -> { bitmap, left, paper, version?, module? }, or null for nothing to print.
  */
 export function opBitmap(op, cols = 42) {
@@ -212,7 +222,7 @@ export function opBitmap(op, cols = 42) {
   let qr = null
   if (op?.t === 'image') {
     if (!validBitmap(op.bitmap)) return null
-    bitmap = fitBitmap(op.bitmap, paper)
+    bitmap = fitBitmap(op.bitmap, paper, { dither: op.dither !== false })
   } else if (op?.t === 'qr') {
     qr = qrBitmap(op.text, { ecc: QR_LEVEL_KEYS.includes(op.ecc) ? op.ecc : 'M', widthDots: mmDots(op.width_mm || 30), maxDots: paper })
     if (!qr) return null
@@ -232,6 +242,41 @@ export const printsGraphics = printer => !printer?.impact
 export function opsForPrinter(ops, printer) {
   if (printsGraphics(printer)) return ops
   return (ops || []).filter(op => op.t !== 'image' && op.t !== 'qr')
+}
+
+// ── Logos in kept tickets ───────────────────────────────────────────
+
+const DESIGN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const namesLogo = op => op?.t === 'image' && !!op.logo && typeof op.logo.design === 'string' && typeof op.logo.block === 'string'
+
+/**
+ * A ticket's operations as pos_print_jobs keeps them: a logo that names its
+ * design (op.logo) without its dots. Anything else (a ticket with no logo, a
+ * logo of a layout that isn't a saved design) is kept as it is.
+ */
+export function storedOps(ops) {
+  if (!(ops || []).some(namesLogo)) return ops
+  return ops.map(op => (namesLogo(op) ? { ...op, bitmap: null } : op))
+}
+
+/** The designs whose logos a kept ticket needs the dots of (storedOps()). */
+export function logoDesigns(ops) {
+  return [...new Set((ops || []).filter(op => namesLogo(op) && !validBitmap(op.bitmap) && DESIGN_ID.test(op.logo.design)).map(op => op.logo.design))]
+}
+
+/**
+ * A kept ticket's operations with each logo's dots put back from its design
+ * (`layouts`: { [designId]: layout }), as the design is now: a logo changed
+ * since prints the new dots; one taken out, or its design deleted, prints
+ * nothing (the rest of the ticket prints).
+ */
+export function fillLogos(ops, layouts = {}) {
+  if (!(ops || []).some(op => namesLogo(op) && !validBitmap(op.bitmap))) return ops
+  return ops.map(op => {
+    if (!namesLogo(op) || validBitmap(op.bitmap)) return op
+    const block = (layouts[op.logo.design]?.blocks || []).find(b => b.id === op.logo.block && b.type === 'logo')
+    return { ...op, bitmap: validBitmap(block?.opts?.bitmap) ? block.opts.bitmap : null }
+  })
 }
 
 // ── PNG (for browsers: the till's print and the previews) ───────────
@@ -332,7 +377,15 @@ export const QR_VALUES = [
   { key: 'receipt_link', label: 'The receipt\'s own page (kiosk orders)', link: true },
 ]
 const VALUE_OF = new Map(QR_VALUES.map(v => [v.key, v]))
-const TOKEN = /\{([a-z_]+)\}/g
+// Any word in braces: a value's key exactly, or a typing mistake to point out
+// ({Check_No}, {check no}, {chek_no}), which prints as typed.
+const TOKEN = /\{([^{}]{1,40})\}/g
+
+/** The value a mistyped key looks like ({Check_No}, {check no}, {check-no}: check_no), or null. */
+export function qrKeyLike(word) {
+  const key = String(word ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+  return VALUE_OF.has(key) ? key : null
+}
 
 const two = n => String(n).padStart(2, '0')
 
@@ -377,8 +430,8 @@ export function isQrLink(template) {
  * A QR code's text with the receipt's values put in: { text, link, missing,
  * unknown, used }. In a link every value is URL-encoded, except an address
  * value ({site}, {receipt_link}) that starts it. A value the receipt doesn't
- * have goes in empty (missing); a {word} that isn't a value stays as typed
- * (unknown, which the designer points out).
+ * have goes in empty (missing); anything else in braces stays as typed
+ * (unknown, as typed, which the designer points out with qrKeyLike()).
  */
 export function fillQrText(template, values = {}) {
   const t = String(template || '').trim()
