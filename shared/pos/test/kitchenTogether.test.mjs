@@ -136,9 +136,9 @@ test('a group sent together: the slowest goes straight through, the quicker ones
   const s = steak(), f = fries(), sa = salad()
   addAndSend(t, c, [s, f, sa])
   const sent = t.item(c, s.id).sent_at
-  assert.deepEqual(holdOf(t, c, s), { secs: 0, finish: 600 }, 'the steak takes longest: no wait')
-  assert.deepEqual(holdOf(t, c, f), { secs: 360, finish: 240 }, 'the fries wait 10 - 4 minutes')
-  assert.deepEqual(holdOf(t, c, sa), { secs: 480, finish: 120 })
+  assert.deepEqual(holdOf(t, c, s), { secs: 0, finish: 600, group: s.id }, 'the steak takes longest: no wait')
+  assert.deepEqual(holdOf(t, c, f), { secs: 360, finish: 240, group: s.id }, 'the fries wait 10 - 4 minutes, in the steak\'s group')
+  assert.deepEqual(holdOf(t, c, sa), { secs: 480, finish: 120, group: s.id })
   // The grill has the steak now; the fryer and the cold station nothing yet.
   assert.deepEqual(t.tickets(kit.GRILL).map(k => k.order.id), [c])
   assert.deepEqual(t.tickets(kit.FRYER), [])
@@ -177,8 +177,8 @@ test('a prep station\'s extra time counts in every dish\'s time to finish there'
   const c = openTable(t)
   const s = steak(), f = fries()
   addAndSend(t, c, [s, f])
-  assert.deepEqual(holdOf(t, c, s), { secs: 0, finish: 720 })
-  assert.deepEqual(holdOf(t, c, f), { secs: 480, finish: 240 }, '12 minutes less the fries\' 4')
+  assert.deepEqual(holdOf(t, c, s), { secs: 0, finish: 720, group: s.id })
+  assert.deepEqual(holdOf(t, c, f), { secs: 480, finish: 240, group: s.id }, '12 minutes less the fries\' 4')
 })
 
 test('the Sleeper\'s minutes are the most it holds a dish', () => {
@@ -196,7 +196,7 @@ test('a dish with no prep time isn\'t held and doesn\'t count as the slowest', (
   const m = lineOf('Mystery', MYSTERY, SIDES)
   const f = fries(), sa = salad()
   addAndSend(t, c, [m, f, sa])
-  assert.deepEqual(holdOf(t, c, m), { secs: 0, finish: null })
+  assert.deepEqual(holdOf(t, c, m), { secs: 0, finish: null, group: m.id })
   assert.equal(holdOf(t, c, f).secs, 0, 'the fries are the slowest of the dishes with a time')
   assert.equal(holdOf(t, c, sa).secs, 120)
   assert.deepEqual(t.tickets(kit.COLD)[0].items.map(i => [i.name, i.state]), [['Mystery', 'active']])
@@ -204,7 +204,7 @@ test('a dish with no prep time isn\'t held and doesn\'t count as the slowest', (
   const d = openTable(t)
   const co = cola(), s = steak()
   addAndSend(t, d, [co, s])
-  assert.deepEqual(holdOf(t, d, co), { secs: 600, finish: 0 })
+  assert.deepEqual(holdOf(t, d, co), { secs: 600, finish: 0, group: co.id })
 })
 
 test('finishAfter(): stations one after another add up, a split takes the longer branch, it stops where the dishes meet', () => {
@@ -291,7 +291,7 @@ test('a held course is a group when it is fired; an online order is a group as i
   const st = salad({ course_id: STARTERS })
   const s = steak({ course_id: MAINS }), f = fries({ course_id: MAINS })
   addAndSend(t, c, [st, s, f], [MAINS])
-  assert.deepEqual(holdOf(t, c, st), { secs: 0, finish: 120 }, 'the starter goes alone')
+  assert.deepEqual(holdOf(t, c, st), { secs: 0, finish: 120, group: st.id }, 'the starter goes alone')
   assert.equal(holdOf(t, c, f), undefined, 'not decided until the course is fired')
   clock += 15 * 60_000
   t.send(ev('course.fired', { course_id: MAINS }, { check_id: c }))
@@ -431,12 +431,12 @@ test('a meal deal uses its own prep times (its parts\' are left out for now)', (
   const meal = lineOf('Steak meal', MEAL, MAINS_SEC)
   const s = steak()
   addAndSend(t, c, [meal, s])
-  assert.deepEqual(holdOf(t, c, meal), { secs: 120, finish: 480 }, 'the meal deal\'s longest station, grill 8 min')
+  assert.deepEqual(holdOf(t, c, meal), { secs: 120, finish: 480, group: meal.id }, 'the meal deal\'s longest station, grill 8 min')
   const u = till(config())
   const d = openTable(u)
   const meal2 = lineOf('Steak meal', MEAL, MAINS_SEC)
   addAndSend(u, d, [meal2, fries()])
-  assert.deepEqual(holdOf(u, d, meal2), { secs: 0, finish: null }, 'no time of its own: not held')
+  assert.deepEqual(holdOf(u, d, meal2), { secs: 0, finish: null, group: meal2.id }, 'no time of its own: not held')
 })
 
 test('decideHolds() leaves a dish that has a hold, and anything with no Sleeper', () => {
@@ -485,7 +485,7 @@ test('a dish with nothing to make goes on when the dish it waits for is bumped: 
     { id: 'b', item_id: STEAK, section_id: MAINS_SEC, name: 'Steak', qty: 1 },
     { id: 'c', item_id: COLA, section_id: DRINKS, name: 'Cola', qty: 1 },
   ])))
-  assert.deepEqual(t.orders[id].items.map(i => i.holds[WAIT]), [{ secs: 0, finish: 600 }, { secs: 600, finish: 0 }])
+  assert.deepEqual(t.orders[id].items.map(i => i.holds[WAIT]), [{ secs: 0, finish: 600, group: 'b' }, { secs: 600, finish: 0, group: 'b' }])
   // The grill is quicker than the steak's prep time: bumped at 7 minutes.
   clock += 7 * 60_000
   ok(t.bump(id, kit.GRILL))
@@ -540,7 +540,7 @@ test('a meal deal goes where its picks go, and dishRoute() with dealPicks() work
   addAndSend(t, c, [deal, fries()])
   const item = t.item(c, deal.id)
   assert.deepEqual(Object.keys(item.route).sort(), [WAIT, GRILL, FRYER, PASS].sort())
-  assert.deepEqual(item.holds[WAIT], { secs: 0, finish: null }, 'no time of its own at the grill and the fryer: not held')
+  assert.deepEqual(item.holds[WAIT], { secs: 0, finish: null, group: deal.id }, 'no time of its own at the grill and the fryer: not held')
   // The menu's deal: a main (the steak) and a side (the fries).
   const menuDeal = {
     id: DEAL, section_id: DEALS, kind: 'combo',
@@ -568,7 +568,7 @@ test('a meal deal goes where its picks go, and dishRoute() with dealPicks() work
   const d = openTable(t)
   const deal2 = lineOf('Steak deal', DEAL, DEALS, { combo: [pick(STEAK, MAINS_SEC, 'Steak'), pick(FRIES, SIDES, 'Fries')] })
   addAndSend(t, d, [deal2, steak()])
-  assert.deepEqual(holdOf(t, d, deal2), { secs: 120, finish: 480 })
+  assert.deepEqual(holdOf(t, d, deal2), { secs: 120, finish: 480, group: deal2.id })
   // A section's dishes are each a choice; a typed-in choice goes where the deal goes; a dish, no picks.
   const choosy = { ...menuDeal, combo: { mode: 'manual', steps: [
     { id: 'side', name: 'Side', min: 1, max: 1, options: [{ id: 'o3', type: 'section', section_id: SIDES }, { id: 'o4', type: 'custom', label: 'Bread' }] },
@@ -590,16 +590,18 @@ test('a Rush taken off: a course fired afterwards is held, and an order for late
   ok(t.kitchen(kev('kitchen.priority', { order_id: c, on: false })))
   clock += 15 * 60_000
   t.send(ev('course.fired', { course_id: MAINS }, { check_id: c }))
-  assert.deepEqual([holdOf(t, c, s), holdOf(t, c, f)], [{ secs: 0, finish: 600 }, { secs: 360, finish: 240 }])
+  // (The starter, due 13 minutes ago and not bumped yet, isn't one the mains join: no joins.)
+  assert.deepEqual([holdOf(t, c, s), holdOf(t, c, f)], [{ secs: 0, finish: 600, group: s.id }, { secs: 360, finish: 240, group: s.id }])
   // Fired while it is a Rush: not held, its hold kept aside; the dishes are through by the time it is taken off.
   const d = openTable(t)
   const s2 = steak({ course_id: MAINS }), f2 = fries({ course_id: MAINS })
-  addAndSend(t, d, [salad({ course_id: STARTERS }), s2, f2], [MAINS])
+  const st2 = salad({ course_id: STARTERS })
+  addAndSend(t, d, [st2, s2, f2], [MAINS])
   ok(t.kitchen(kev('kitchen.priority', { order_id: d, on: true })))
   t.send(ev('course.fired', { course_id: MAINS }, { check_id: d }))
-  assert.deepEqual(holdOf(t, d, f2), { secs: 0, finish: 240, rush: 360 })
+  assert.deepEqual(holdOf(t, d, f2), { secs: 0, finish: 240, group: s2.id, joins: [st2.id], rush: 360 }, 'it would finish with the starter')
   ok(t.kitchen(kev('kitchen.priority', { order_id: d, on: false })))
-  assert.deepEqual(holdOf(t, d, f2), { secs: 0, finish: 240 }, 'it went through during the Rush')
+  assert.deepEqual(holdOf(t, d, f2), { secs: 0, finish: 240, group: s2.id, joins: [st2.id] }, 'it went through during the Rush')
 
   // An order for later: its holds are put aside while it is a Rush and come back when it isn't.
   const id = onlineOrderId(uuid())
@@ -608,16 +610,16 @@ test('a Rush taken off: a course fired afterwards is held, and an order for late
     { id: 'a', item_id: STEAK, name: 'Steak', qty: 1 }, { id: 'b', item_id: SALAD, name: 'Salad', qty: 1 },
   ], { fire_at: fireAt })))
   const holds = () => t.orders[id].items.map(i => i.holds[WAIT])
-  assert.deepEqual(holds(), [{ secs: 0, finish: 600 }, { secs: 480, finish: 120 }])
+  assert.deepEqual(holds(), [{ secs: 0, finish: 600, group: 'a' }, { secs: 480, finish: 120, group: 'a' }])
   ok(t.kitchen(kev('kitchen.priority', { order_id: id, on: true })))
-  assert.deepEqual(holds(), [{ secs: 0, finish: 600 }, { secs: 0, finish: 120, rush: 480 }])
+  assert.deepEqual(holds(), [{ secs: 0, finish: 600, group: 'a' }, { secs: 0, finish: 120, group: 'a', rush: 480 }])
   ok(t.kitchen(kev('kitchen.priority', { order_id: id, on: false })))
-  assert.deepEqual(holds(), [{ secs: 0, finish: 600 }, { secs: 480, finish: 120 }])
+  assert.deepEqual(holds(), [{ secs: 0, finish: 600, group: 'a' }, { secs: 480, finish: 120, group: 'a' }])
   // Its time comes while it is a Rush: the salad goes straight on, and stays gone when the Rush is taken off.
   ok(t.kitchen(kev('kitchen.priority', { order_id: id, on: true })))
   clock = Date.parse(fireAt) + 60_000
   ok(t.kitchen(kev('kitchen.priority', { order_id: id, on: false })))
-  assert.deepEqual(holds()[1], { secs: 0, finish: 120 })
+  assert.deepEqual(holds()[1], { secs: 0, finish: 120, group: 'a' })
   assert.equal(nodeState(t.orders[id].items[1], COLD, t.cfg, at()), 'active')
 })
 
@@ -649,15 +651,15 @@ test('two Finish together Sleepers in a row hold a dish once, at the first', () 
   const s = steak(), f = fries()
   addAndSend(t, c, [s, f])
   const sent = t.item(c, s.id).sent_at
-  assert.deepEqual(t.item(c, f.id).holds, { [WAIT]: { secs: 360, finish: 240 }, [WAIT2]: { secs: 0, finish: 240 } })
+  assert.deepEqual(t.item(c, f.id).holds, { [WAIT]: { secs: 360, finish: 240, group: s.id }, [WAIT2]: { secs: 0, finish: 240, group: s.id } })
   assert.equal(flowTimes(t.item(c, f.id), cfg, plus(sent, 400)).arrived(FRYER), plus(sent, 360), 'on the fryer at 6 minutes, ready with the steak at 10')
   // A Fixed wait before it counts for nothing: the Finish together Sleeper still holds.
   const fixedFirst = config({ stations: { WAIT2: second, ...withSettings(kit.WAIT, { hold_mode: 'fixed', delay_mins: 2 }) }, links })
   const u = till(fixedFirst)
   const d = openTable(u)
-  const f2 = fries()
-  addAndSend(u, d, [steak(), f2])
-  assert.deepEqual(u.item(d, f2.id).holds, { [WAIT]: { secs: 120 }, [WAIT2]: { secs: 360, finish: 240 } })
+  const s2 = steak(), f2 = fries()
+  addAndSend(u, d, [s2, f2])
+  assert.deepEqual(u.item(d, f2.id).holds, { [WAIT]: { secs: 120 }, [WAIT2]: { secs: 360, finish: 240, group: s2.id } })
 })
 
 test('a dish added later finishes with a remade dish still cooking: from the remake', () => {
@@ -688,4 +690,94 @@ test('a dish added later finishes with a remade dish still cooking: from the rem
   const sa2 = salad()
   addAndSend(t, d, [sa2])
   assert.equal(plus(wakeOf(t, d, sa2), 120), plus(again, 240))
+})
+
+// ── Review fixes, again (29 Nov 2026) ──────────────────────────
+
+const done = (t, c, station, l) => ok(t.kitchen(kev('kitchen.item_done', { order_id: c, station_id: station, item_id: l.id, done: true })))
+
+test('a group waits only for its own dishes and the ones it was sent to finish with: a course fired later never holds an earlier one back', () => {
+  const t = till(config())
+  const c = openTable(t)
+  const so = soup({ course_id: STARTERS }), sa = salad({ course_id: STARTERS })
+  const s = steak({ course_id: MAINS }), f = fries({ course_id: MAINS })
+  addAndSend(t, c, [so, sa, s, f], [MAINS])
+  const sent = t.item(c, so.id).sent_at
+  assert.equal(holdOf(t, c, sa).secs, 420, 'the salad waits for the soup: 9 - 2 minutes')
+  // The mains are fired a minute on: they finish with the starters if they can (the steak can't, the fries wait for it).
+  clock = Date.parse(plus(sent, 60))
+  t.send(ev('course.fired', { course_id: MAINS }, { check_id: c }))
+  assert.deepEqual([holdOf(t, c, s).secs, holdOf(t, c, f).secs], [0, 360])
+  // The cold station makes the soup quicker than its time: the salad starts now, the steak still cooking doesn't hold it.
+  clock = Date.parse(plus(sent, 200))
+  done(t, c, COLD, so)
+  assert.ok(isNow(wakeOf(t, c, sa)), 'the salad goes on with the soup done')
+  assert.deepEqual(t.tickets(kit.COLD)[0].items.filter(i => i.state === 'active').map(i => i.name), ['Salad'])
+  assert.equal(wakeOf(t, c, f), plus(t.item(c, f.id).fired_at, 360), 'the fries still wait for the steak')
+  // What each hold keeps: its group (the first dish fired with it) and the earlier groups it finishes with.
+  assert.equal(holdOf(t, c, s).group, s.id, 'the mains are one group')
+  assert.equal(holdOf(t, c, f).group, s.id)
+  assert.equal(holdOf(t, c, sa).group, so.id, 'the starters another')
+  assert.deepEqual(holdOf(t, c, f).joins, [so.id], 'the mains were sent to finish with the starters still cooking')
+  assert.equal(holdOf(t, c, sa).joins, undefined, 'the starters finish with nothing from before')
+
+  // A plain later send is the same: a steak added a minute on can't make the soup, so it goes straight on;
+  // the soup done early still starts the salad.
+  const d = openTable(t)
+  const so2 = soup(), sa2 = salad()
+  addAndSend(t, d, [so2, sa2])
+  const sent2 = t.item(d, so2.id).sent_at
+  clock = Date.parse(plus(sent2, 60))
+  const s2 = steak()
+  addAndSend(t, d, [s2])
+  assert.equal(holdOf(t, d, s2).secs, 0)
+  clock = Date.parse(plus(sent2, 200))
+  done(t, d, COLD, so2)
+  assert.ok(isNow(wakeOf(t, d, sa2)), 'the steak sent later doesn\'t hold the salad back')
+})
+
+test('a later group still waits for the earlier dishes it was sent to finish with, and goes on when they are done', () => {
+  const t = till(config())
+  const c = openTable(t)
+  const so = soup()
+  addAndSend(t, c, [so])
+  const sent = t.item(c, so.id).sent_at
+  // A minute on, a salad and fries: they finish with the soup (due at 9:00).
+  clock = Date.parse(plus(sent, 60))
+  const sa = salad(), f = fries()
+  addAndSend(t, c, [sa, f])
+  const added = t.item(c, sa.id).sent_at
+  assert.equal(plus(wakeOf(t, c, sa), 120), plus(sent, 540))
+  assert.equal(plus(wakeOf(t, c, f), 240), plus(sent, 540))
+  // The fries done early (their own slowest) don't start the salad: the soup it finishes with is still cooking.
+  clock = Date.parse(plus(sent, 400))
+  done(t, c, FRYER, f)
+  assert.equal(plus(wakeOf(t, c, sa), 120), plus(sent, 540), 'the salad still finishes with the soup')
+  // The soup done early: the salad goes on now.
+  clock = Date.parse(plus(sent, 410))
+  done(t, c, COLD, so)
+  assert.ok(isNow(wakeOf(t, c, sa)))
+  assert.ok(Date.parse(wakeOf(t, c, sa)) > Date.parse(added))
+  assert.deepEqual(holdOf(t, c, sa).joins, [so.id])
+})
+
+test('an earlier group\'s dishes woken early count for a later group in the same event', () => {
+  // The starters: a steak (10 min), a soup (here 6:40) and a salad (2 min), all due at 10:00.
+  const t = till(config({ times: { ...prepTimes(), [COLD]: { [SALAD]: 120, [SOUP]: 400 } } }))
+  const c = openTable(t)
+  const s = steak(), so = soup(), sa = salad()
+  addAndSend(t, c, [s, so, sa])
+  const sent = t.item(c, s.id).sent_at
+  // A minute on, fries (4 min) finish with them: on the fryer at 6:00.
+  clock = Date.parse(plus(sent, 60))
+  const f = fries()
+  addAndSend(t, c, [f])
+  assert.equal(plus(wakeOf(t, c, f), 240), plus(sent, 600))
+  // The grill bumps the steak at 1:40: the soup starts now (ready at 8:20), the salad so it is ready with it,
+  // and the fries by the starters' new time in that same bump, not the old one.
+  clock = Date.parse(plus(sent, 100))
+  ok(t.bump(c, kit.GRILL))
+  assert.ok(isNow(wakeOf(t, c, so)))
+  assert.equal(plus(wakeOf(t, c, sa), 120), plus(at(), 400))
+  assert.equal(plus(wakeOf(t, c, f), 240), plus(at(), 400), 'the fries finish with the starters\' new time')
 })

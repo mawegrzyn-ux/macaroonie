@@ -476,6 +476,18 @@ export async function backfillDishTimes(log, { batch = 200, max = 1e9, afterPick
 // person, used over it). usedPrepSecs() is the one rule for which counts.
 
 /**
+ * The venue's prep times lock, until the transaction ends: every writer of
+ * kds_prep_times takes it first (learnPrepTimes(), savePrepTimes()). Learning
+ * upserts all the venue's rows in one statement and then clears and deletes
+ * across the venue, while a save upserts its pairs one by one in the order
+ * they were sent: without it the two lock the same rows in different orders
+ * and Postgres aborts one (deadlock, a 500 or a venue the nightly job skips).
+ */
+async function lockPrepTimes(tx, venueId) {
+  await tx`SELECT pg_advisory_xact_lock(hashtext(${'prep:' + venueId}))`
+}
+
+/**
  * The time used for each dish at each of these stations' prep stations (in
  * use): { [stationId]: { [itemId]: seconds } }, dishes with no time left out.
  * Ordered, so the config's version (the venue hub's) only changes with them.
@@ -505,9 +517,11 @@ export async function loadPrepTimes(tx, tenantId, venueId, stations) {
  * (pos_settings day_starts_at, its time zone), and how many dishes it is
  * from. A dish with none left in the window loses its learned time; a row
  * with no time set and nothing learned goes. Inside the caller's
- * transaction (withTenant). Returns how many station and dish times were learned.
+ * transaction (withTenant), holding the venue's prep times lock
+ * (lockPrepTimes()). Returns how many station and dish times were learned.
  */
 export async function learnPrepTimes(tx, tenantId, venueId, { now = new Date() } = {}) {
+  await lockPrepTimes(tx, venueId)
   const at = new Date(now)
   const clock = await dishTimesClock(tx, tenantId, venueId)
   const today = businessDate(at, clock.timeZone, clock.dayStartsAt)
@@ -679,10 +693,12 @@ export async function prepTimesView(tx, tenantId, venueId) {
  * the time set; the learned one counts again). Only the pairs given change.
  * Every station must be one of the venue's prep stations and every dish on
  * one of the company's menus for the venue (its own or every venue's), or
- * nothing is saved. `by`: who typed them (an email).
+ * nothing is saved. `by`: who typed them (an email). Holds the venue's prep
+ * times lock (lockPrepTimes()), so it waits for a learning under way.
  */
 export async function savePrepTimes(tx, tenantId, venueId, times, by = null) {
   if (!times.length) return 0
+  await lockPrepTimes(tx, venueId)
   const stationIds = [...new Set(times.map(t => t.station_id))]
   const itemIds = [...new Set(times.map(t => t.item_id))]
   const [stations, items] = await Promise.all([

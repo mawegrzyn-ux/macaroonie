@@ -75,7 +75,9 @@
 // a learned time recomputed overnight or a config reload never moves a dish
 // already held. Afterwards a hold only gets shorter: a dish still asleep goes
 // on as soon as the dishes it waits for are done (bumped early, voided:
-// wakeWaiting(), with every status change), and a Rush (kitchen.priority on)
+// wakeWaiting(), with every status change; it waits for its own group and
+// the earlier groups it was held to finish with, holds[].joins, never for a
+// group fired after it), and a Rush (kitchen.priority on)
 // wakes what a Finish together Sleeper holds; a dish of a Rush order not at
 // the Sleeper yet keeps its hold aside (holds[].rush) and gets it back if the
 // Rush is taken off first. A meal deal goes where its picks go (dishRoute()),
@@ -1445,10 +1447,18 @@ function expectedEnd(item, sid, cfg, at) {
  * How long each Sleeper on their way holds a group of dishes (the dishes one
  * send fires, a held course as it is fired, an online order as it comes in),
  * decided once and kept on each dish, changing them in place:
- *   item.holds[sleeperId] = { secs, finish, rush }
+ *   item.holds[sleeperId] = { secs, finish, group, joins, rush }
  *     secs    how long the Sleeper holds the dish once it gets there
  *     finish  Finish together only: its time to finish after the Sleeper
  *             (finishAfter()), null when it has no prep time
+ *     group   Finish together only: the group, named by the id of its first
+ *             dish (line ids are unique, so groups stay apart when checks
+ *             are merged or dishes moved)
+ *     joins   Finish together only, when there are any: the groups of the
+ *             order's dishes still cooking behind the Sleeper and not yet
+ *             past their due time (expectedEnd()), the ones this group was
+ *             held to finish with; wakeWaiting() waits for those and the
+ *             group's own dishes, never for a group decided later
  *     rush    a Rush order's dish: the hold it would have (secs is 0 while
  *             the Rush is on; restoreHeld() gives it back if the Rush is
  *             taken off before the dish gets there)
@@ -1468,6 +1478,7 @@ export function decideHolds(group, o, cfg, at) {
   const sleepers = Object.keys(cfg?.stations || {}).filter(id => isSleeper(cfg, id))
   if (!sleepers.length || !group?.length) return
   const mine = new Set(group)
+  const gid = (group.find(i => !i.holds) || group[0]).id ?? null
   for (const sid of sleepers) {
     const here = group.filter(i => !i.voided_at && i.route?.[sid] && !i.holds?.[sid])
     if (!here.length) continue
@@ -1480,21 +1491,27 @@ export function decideHolds(group, o, cfg, at) {
     const finish = here.map(i => finishAfter(i.route, i.item_id, sid, cfg).secs)
     const known = finish.filter(v => v != null)
     const longest = known.length ? Math.max(...known) : 0
-    // Dishes of this order from before, still being made behind this Sleeper: when they should be done.
+    // Dishes of this order from before, still being made behind this Sleeper:
+    // when they should be done, and the groups of those still due (the ones
+    // this group joins; one overdue already is not waited for).
     let target = null
+    const joins = new Set()
     for (const j of o?.items || []) {
       if (mine.has(j) || !stillCooking(j, sid, cfg, at)) continue
       const end = expectedEnd(j, sid, cfg, at)
-      if (end != null && (target == null || end > target)) target = end
+      if (end == null || end <= ms(at)) continue
+      if (target == null || end > target) target = end
+      if (j.holds[sid].group != null) joins.add(j.holds[sid].group)
     }
+    const kept = { group: gid, ...(joins.size ? { joins: [...joins] } : {}) }
     here.forEach((i, k) => {
       const fin = finish[k]
-      if (fin == null || togetherBefore(i.route, sid, cfg)) { keep(i, { secs: 0, finish: fin }); return }
+      if (fin == null || togetherBefore(i.route, sid, cfg)) { keep(i, { secs: 0, finish: fin, ...kept }); return }
       let wait = longest - fin
       const a = target != null ? flowTimes(i, cfg, at).arrived(sid) : null
       if (a) wait = Math.max(wait, (target - ms(a)) / 1000 - fin)
       const secs = Math.min(cap, Math.max(0, Math.round(wait)))
-      keep(i, o?.priority ? { secs: 0, finish: fin, ...(secs > 0 ? { rush: secs } : {}) } : { secs, finish: fin })
+      keep(i, o?.priority ? { secs: 0, finish: fin, ...kept, ...(secs > 0 ? { rush: secs } : {}) } : { secs, finish: fin, ...kept })
     })
   }
 }
@@ -1550,16 +1567,22 @@ function restoreHeld(o, cfg, at) {
 /**
  * Finish together: a dish a Sleeper still holds, waiting for the order's
  * other dishes, goes on as soon as they no longer need it to wait (bumped
- * sooner than their prep times say, voided). The dishes still asleep there
- * then finish together with the latest of the order's dishes still being
- * made behind the Sleeper (expectedEnd()), or among themselves when none
- * is. A hold only ever gets shorter here. refreshStatus() runs it before it
- * works out the order's status, so a dish with nothing to make (a drink
- * straight to an order ready board) that waited for the last dish bumped
- * reaches the board in that same event and the order turns ready: nothing
- * runs on a Sleeper's wake by itself. While a dish of the order is on its
- * way to the Sleeper (fired, not there yet) it changes nothing there: when
- * that one gets there isn't known. Changes the order's dishes in place.
+ * sooner than their prep times say, voided). A dish waits only for its own
+ * group (the dishes fired with it) and the earlier groups it was held to
+ * finish with (holds[].joins, decideHolds()), never for a group decided
+ * after it: a course fired later, or a dish added later, never holds back
+ * a group sent before it. The dishes of a group still asleep there then
+ * finish together with the latest of those dishes still being made behind
+ * the Sleeper (expectedEnd()), or among themselves when none is. Groups go
+ * after the groups they join, so a later group counts an earlier one's new
+ * times in the same event. A hold only ever gets shorter here.
+ * refreshStatus() runs it before it works out the order's status, so a dish
+ * with nothing to make (a drink straight to an order ready board) that
+ * waited for the last dish bumped reaches the board in that same event and
+ * the order turns ready: nothing runs on a Sleeper's wake by itself. While a
+ * dish a group waits for is on its way to the Sleeper (fired, not there
+ * yet) that group changes nothing there: when that one gets there isn't
+ * known. Changes the order's dishes in place.
  */
 function wakeWaiting(o, cfg, at) {
   const now = ms(at)
@@ -1573,26 +1596,46 @@ function wakeWaiting(o, cfg, at) {
   }
   for (const [sid, items] of Object.entries(behind)) {
     if (!isSleeper(cfg, sid)) continue
-    const asleep = []
-    let target = -Infinity
-    let unknown = false
+    const groups = new Map()
     for (const i of items) {
-      const f = flowTimes(i, cfg, at)
-      const a = f.arrived(sid)
-      if (!a) { unknown = true; break }
-      if (!i.slept?.[sid] && !f.done(sid)) {
-        asleep.push([i, a])
-        target = Math.max(target, now + i.holds[sid].finish * 1000)
-      } else if (stillCooking(i, sid, cfg, at)) {
-        target = Math.max(target, expectedEnd(i, sid, cfg, at) ?? -Infinity)
-      }
+      const g = i.holds[sid].group ?? null
+      if (!groups.has(g)) groups.set(g, [])
+      groups.get(g).push(i)
     }
-    if (unknown || !asleep.length) continue
-    for (const [i, a] of asleep) {
-      const h = i.holds[sid]
-      const wake = Math.max(now, target - h.finish * 1000)
-      const secs = Math.max(0, Math.floor((wake - ms(a)) / 1000))
-      if (secs < Number(h.secs)) i.holds = { ...i.holds, [sid]: { ...h, secs } }
+    const joinsOf = g => (groups.get(g)[0].holds[sid].joins || []).filter(j => j !== g && groups.has(j))
+    // Each group after the groups it joins (they were decided before it).
+    const order = []
+    const seen = new Set()
+    const visit = g => {
+      if (seen.has(g)) return
+      seen.add(g)
+      for (const j of joinsOf(g)) visit(j)
+      order.push(g)
+    }
+    for (const g of groups.keys()) visit(g)
+    for (const g of order) {
+      const mine = groups.get(g)
+      const asleep = []
+      let target = -Infinity
+      let unknown = false
+      for (const i of [...mine, ...joinsOf(g).flatMap(j => groups.get(j))]) {
+        const f = flowTimes(i, cfg, at)
+        const a = f.arrived(sid)
+        if (!a) { unknown = true; break }
+        if (mine.includes(i) && !i.slept?.[sid] && !f.done(sid)) {
+          asleep.push([i, a])
+          target = Math.max(target, now + i.holds[sid].finish * 1000)
+        } else if (stillCooking(i, sid, cfg, at)) {
+          target = Math.max(target, expectedEnd(i, sid, cfg, at) ?? -Infinity)
+        }
+      }
+      if (unknown || !asleep.length) continue
+      for (const [i, a] of asleep) {
+        const h = i.holds[sid]
+        const wake = Math.max(now, target - h.finish * 1000)
+        const secs = Math.max(0, Math.floor((wake - ms(a)) / 1000))
+        if (secs < Number(h.secs)) i.holds = { ...i.holds, [sid]: { ...h, secs } }
+      }
     }
   }
 }

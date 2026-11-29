@@ -154,8 +154,12 @@ export function Section() {
         (the cloud&apos;s sequencer, the venue hub, the test bench): <Mono>decideHolds(group, order, cfg, at)</Mono>{' '}
         is called after <Mono>balanceTicket()</Mono> with the dishes <Mono>lines.sent</Mono> fires, a course{' '}
         <Mono>course.fired</Mono> fires, or a <Mono>kitchen.order_in</Mono> brings, and writes{' '}
-        <Mono>{'item.holds[sleeperId] = { secs, finish }'}</Mono> for each Sleeper on a dish&apos;s way that has no hold
-        yet (a Fixed wait: <Mono>{'{ secs: delay_mins * 60 }'}</Mono>). <Mono>finishAfter(route, itemId, sid, cfg)</Mono>{' '}
+        <Mono>{'item.holds[sleeperId] = { secs, finish, group, joins }'}</Mono> for each Sleeper on a dish&apos;s way that has no hold
+        yet (a Fixed wait: <Mono>{'{ secs: delay_mins * 60 }'}</Mono>). <Mono>group</Mono> names the dishes decided
+        together by the id of the first of them (line ids are unique, so groups stay apart through merges and moves);{' '}
+        <Mono>joins</Mono> (only when there are any) lists the groups of the order&apos;s dishes still due behind that
+        Sleeper when it was decided, the ones it finishes with (a dish already past its due time isn&apos;t one).{' '}
+        <Mono>finishAfter(route, itemId, sid, cfg)</Mono>{' '}
         is the one definition of a dish&apos;s time to finish after a Sleeper: from the Sleeper along its way until the
         order&apos;s dishes meet (an expo or runner, a board, or the end), each prep station adds{' '}
         <Mono>prepTimeAt(cfg, station, item_id)</Mono> (<Mono>cfg.prep_times</Mono>) plus{' '}
@@ -170,11 +174,14 @@ export function Section() {
         order&apos;s dish gets <Mono>secs: 0</Mono> with the hold it would have kept aside as{' '}
         <Mono>rush</Mono>. After that a hold only gets shorter. <Mono>wakeWaiting()</Mono> runs first in{' '}
         <Mono>refreshStatus()</Mono> (so with every status change: a bump, a tap, a void, a recall, a remake): at
-        each Sleeper, the order&apos;s dishes still asleep with a Finish together hold go on by the latest of the
-        still-cooking dishes&apos; <Mono>expectedEnd()</Mono> and now + each asleep dish&apos;s finish (never later than
-        kept), so a dish with nothing to make (a drink straight to a board) wakes in the event that bumps the last
-        dish it waits for, and the order turns ready in that event: nothing else runs on a wake (the minute sweep
-        only prints). A fired dish of the order not yet at the Sleeper leaves that Sleeper&apos;s holds alone. A Rush
+        each Sleeper, group by group, a group&apos;s dishes still asleep with a Finish together hold go on by the latest
+        of <Mono>expectedEnd()</Mono> over the still-cooking dishes of the group and of the groups it{' '}
+        <Mono>joins</Mono>, and now + each asleep dish&apos;s finish (never later than kept). A group never waits for a
+        group decided after it (a course fired later, a dish added later), and groups go after the ones they join,
+        so a later group counts an earlier one&apos;s new times in the same event. A dish with nothing to make (a
+        drink straight to a board) wakes in the event that bumps the last dish it waits for, and the order turns
+        ready in that event: nothing else runs on a wake (the minute sweep only prints). A fired dish a group waits
+        for that is not yet at the Sleeper leaves that group&apos;s holds alone. A Rush
         (<Mono>kitchen.priority</Mono> on, on the screen too, and a check merged or lines moved into a Rush order)
         runs <Mono>wakeHeld()</Mono>: a dish asleep there goes on now, one not there yet (an order for later, a dish
         on its way) gets <Mono>secs: 0</Mono> with its hold kept as <Mono>rush</Mono>; a dish with no hold yet (a
@@ -218,7 +225,11 @@ export function Section() {
         learned). The admin refreshes the view (<Mono>[&apos;prep-times&apos;]</Mono>) after a station save, delete or
         reorder and after any flow save, switch or new stations, as both change it.{' '}
         <Mono>savePrepTimes()</Mono> checks every station is a prep station of the venue and every dish on one of
-        the company&apos;s menus for it (own or every venue&apos;s), or saves nothing (422).
+        the company&apos;s menus for it (own or every venue&apos;s), or saves nothing (422). Both writers of the table
+        take the venue&apos;s prep times lock first (<Mono>lockPrepTimes()</Mono>:{' '}
+        <Mono>{"pg_advisory_xact_lock(hashtext('prep:' || venue_id))"}</Mono>, until the transaction ends), so
+        Learn now, the nightly job and a save never deadlock (learning upserts every row of the venue in one
+        statement and then clears and deletes across it; a save upserts its pairs one by one): the second waits.
       </P>
       <P>
         The screens are in <Mono>admin/src/components/pos/KitchenPrepTimes.jsx</Mono>: <Mono>PrepTimesCard</Mono>{' '}

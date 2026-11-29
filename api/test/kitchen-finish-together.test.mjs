@@ -192,8 +192,8 @@ test('a till order: the fries wait for the steak, the kitchen screens say when, 
   const state = await stateOf(check)
   const sent = itemOf(state, s).sent_at
   // The steak takes 10 minutes at the grill; the fries 3 minutes plus the fryer's 1 minute extra.
-  assert.deepEqual(itemOf(state, s).holds[wait.id], { secs: 0, finish: 600 })
-  assert.deepEqual(itemOf(state, f).holds[wait.id], { secs: 360, finish: 240 })
+  assert.deepEqual(itemOf(state, s).holds[wait.id], { secs: 0, finish: 600, group: s.id }, 'one group, named by its first dish')
+  assert.deepEqual(itemOf(state, f).holds[wait.id], { secs: 360, finish: 240, group: s.id })
   // What the kitchen screens draw from: their config and the orders they sync.
   const config = (await device(screen, 'GET', '/pos-api/config')).json
   const sync = (await device(screen, 'GET', '/pos-api/kitchen/sync?since=0')).json
@@ -290,7 +290,7 @@ test('a meal deal: the kitchen, the prep times view and the flow designer\'s set
   }
   const item = await sendDeal()
   assert.deepEqual(Object.keys(item.route).sort(), [wait.id, grill.id, pass.id].sort(), 'at the grill with its steak')
-  assert.deepEqual(item.holds[wait.id], { secs: 0, finish: null }, 'no time of its own at the grill: not held, as the view says')
+  assert.deepEqual(item.holds[wait.id], { secs: 0, finish: null, group: item.id }, 'no time of its own at the grill: not held, as the view says')
   // The setup the designer's Check a dish routes from gives the deal its choices.
   const setup = await ok(owner.get(`/api/pos/venues/${V}/setup`))
   const ofSetup = id => setup.items.find(i => i.id === id)
@@ -302,7 +302,7 @@ test('a meal deal: the kitchen, the prep times view and the flow designer\'s set
   const view = await ok(prepTimes())
   assert.equal(view.sleepers.find(x => x.id === wait.id).dishes.find(d => d.item_id === plainDish.id).finish_secs, 300)
   const held = await sendDeal([steakDish])
-  assert.deepEqual(held.holds[wait.id], { secs: 300, finish: 300 }, 'the steak takes 10 minutes, the deal 5')
+  assert.deepEqual(held.holds[wait.id], { secs: 300, finish: 300, group: held.id }, 'the steak takes 10 minutes, the deal 5')
   await ok(setTimes([{ station_id: grill.id, item_id: plainDish.id, set_secs: null }]))
 })
 
@@ -331,4 +331,49 @@ test('who may read and change prep times; another group\'s venue, stations and d
   assert.equal((await setTimes([{ station_id: theirStation.id, item_id: steakDish.id, set_secs: 60 }], other, VB)).status, 422, 'not a dish of theirs')
   const ours = await ok(prepTimes())
   assert.equal(timeOf(ours, grill, steakDish).set_secs, 600, 'unchanged')
+})
+
+test('learning and saving prep times at the same moment: one waits for the other, neither fails (the job neither)', async () => {
+  // 40 dishes at the grill, each with 12 times of its own: learning locks every one of the venue's rows.
+  const dishes = await sql`
+    INSERT INTO menu_items (tenant_id, section_id, name, sort_order)
+    SELECT ${ids.a}, ${steakDish.section_id}, 'Zft Lock ' || n, 900 + n FROM generate_series(1, 40) n
+    RETURNING id`
+  const dishIds = dishes.map(d => d.id)
+  const orderId = 'web-' + crypto.randomUUID()
+  await sql`INSERT INTO kds_orders (id, tenant_id, venue_id, source, status, state, last_seq, dish_times_v)
+            VALUES (${orderId}, ${ids.a}, ${V}, 'online', 'collected', '{}'::jsonb, 0, ${DISH_TIMES_V})`
+  const clock = await dishTimesClock(sql, ids.a, V)
+  const day = businessDate(new Date(), clock.timeZone, clock.dayStartsAt)
+  await sql`
+    INSERT INTO kds_dish_times (tenant_id, venue_id, kitchen_order_id, order_source, item_key, item_id, item_name, station_id, station_name, station_kind,
+                                trading_day, hour, reached_at, done_at, seconds_at_station, how)
+    SELECT ${ids.a}, ${V}, ${orderId}, 'online', i.id || '-' || k, i.id, i.name, ${grill.id}, ${grill.name}, 'prep',
+           ${day}::date, 12, ${day}::date + time '12:00', ${day}::date + time '12:00' + make_interval(secs => 100 + k), 100 + k, 'tapped'
+      FROM menu_items i CROSS JOIN generate_series(1, 12) k
+     WHERE i.tenant_id = ${ids.a} AND i.id = ANY(${dishIds}::uuid[])`
+  // The pairs in a different order each time, as a person's edits come.
+  const shuffled = () => dishIds.map(id => [Math.random(), id]).sort((a, b) => a[0] - b[0]).map(([, id]) => id)
+  const times = n => shuffled().map(id => ({ station_id: grill.id, item_id: id, set_secs: 60 + n }))
+  const failed = []
+  for (let n = 0; n < 15; n++) {
+    const [learn, save] = await Promise.all([owner.post(`/api/pos/venues/${V}/prep-times/learn`, {}), setTimes(times(n))])
+    if (learn.status !== 200 || save.status !== 200) failed.push([n, learn.status, save.status])
+  }
+  assert.deepEqual(failed, [], 'Learn now and Save prep times pressed together')
+  // The nightly job with a save: the venue is learned, the save kept.
+  const warned = []
+  const log = { warn: (o, msg) => warned.push(msg + ': ' + (o?.err?.message || '')) }
+  for (let n = 15; n < 25; n++) {
+    const [, save] = await Promise.all([learnAllPrepTimes(log), setTimes(times(n))])
+    if (save.status !== 200) failed.push([n, 'job', save.status])
+  }
+  assert.deepEqual([failed, warned], [[], []], 'the job and a save together')
+  const view = await ok(prepTimes())
+  const ours = view.times.filter(t => dishIds.includes(t.item_id))
+  assert.equal(ours.length, 40)
+  assert.deepEqual([...new Set(ours.map(t => [t.set_secs, t.learned_n, t.used_secs].join()))], ['84,12,84'], 'every dish: the last time set, 12 learned')
+  await sql`DELETE FROM kds_prep_times WHERE tenant_id = ${ids.a} AND item_id = ANY(${dishIds}::uuid[])`
+  await sql`DELETE FROM kds_orders WHERE tenant_id = ${ids.a} AND id = ${orderId}`
+  await sql`DELETE FROM menu_items WHERE tenant_id = ${ids.a} AND id = ANY(${dishIds}::uuid[])`
 })

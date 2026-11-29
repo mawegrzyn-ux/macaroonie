@@ -1602,7 +1602,7 @@ function TogetherNote({ venueId, station, at }) {
       <p>
         Finish together{at}: the dishes sent together (one send, a course when it is fired, an online order) finish together.
         The slowest goes straight on and each quicker one waits the difference, by the prep times at the stations after it, at most {station.settings?.delay_mins} minutes.
-        A dish waiting goes on as soon as the dishes it waits for are done, so one bumped early doesn&apos;t hold the order up.
+        A dish waiting goes on as soon as the dishes it waits for are done (the ones sent with it and the order&apos;s dishes from before still cooking, never ones sent after it), so one bumped early doesn&apos;t hold the order up.
         A Rush or the pass&apos;s Bump sends them on at once, a remade dish doesn&apos;t wait again, and a dish sent later finishes with what is still cooking if it can.
         Prep times are under Kitchen screens; Check a dish says how long a dish waits here.
       </p>
