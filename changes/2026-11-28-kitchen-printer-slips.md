@@ -1,0 +1,9 @@
+# Kitchen and bar printers: their own ticket design, and a slip for each dish
+
+- A kitchen printer box (Store tech → Kitchen screens → the box → Edit station) has a new **Ticket design**: the venue's kitchen design (its name shown in brackets), or any of the company's kitchen ticket designs. A line under it says how the picked design prints. The stations list and the flow designer's box name the design when it isn't the venue's.
+- A kitchen ticket design has a new choice, **How the dishes print** (Store tech → Receipt & ticket designer → the design): **One ticket per order** (as before), **A slip for each dish** (2 x Cola on one slip) or **A slip for each one** (2 x Cola prints two slips of 1 x Cola). The preview shows the example order's first two slips and how many it prints. The designs list says how each kitchen design prints and which printer boxes use it. Receipt designs don't have it.
+- Every slip carries the order's title and details as the design draws them (table or number, name, order type, time) and SLIP 2 OF 5 over the dish. The count is the slips that printer prints for the order at that moment: a course fired later, a dish added later or the pass's bump on a second arrow prints its own slips counted from 1.
+- Held courses (HOLD), fired courses (FIRE) and voids (VOID) print as slips too, each with its banner. A meal deal is one slip (or one per meal) with the parts that go to that printer. An ALLERGY UPDATE stays one ticket for the order.
+- Each slip is its own line in the printer's Tickets list (Order 12 · slip 2 of 5) and can be printed again on its own. Slips print in order (slip 1 first).
+- Deleting a design a printer box uses puts the box back on the venue's kitchen design. Store openings copy a box's design as it is (designs belong to the whole company).
+- No migration.

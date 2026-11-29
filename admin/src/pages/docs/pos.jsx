@@ -1335,13 +1335,22 @@ export function Section() {
         tickets): <Mono>jobsForEvent()</Mono> in <Mono>shared/pos/printing.js</Mono> makes the till&apos;s own (bills,
         receipts, drawer kicks) for the device&apos;s receipt printer; <Mono>kitchenPrintJobs()</Mono> in{' '}
         <Mono>shared/pos/kitchenPrint.js</Mono> makes kitchen tickets from the kitchen orders after every kitchen
-        change: a station of kind <Mono>printer</Mono> (<Mono>settings.printer_id</Mono>) prints each dish once when
-        the dish reaches it (<Mono>flowTimes().arrived()</Mono>; straight from Orders in that is when it fires),
-        grouped per order, printer and kind (<Mono>kitchen</Mono> | <Mono>fire</Mono> | <Mono>void</Mono>) by course,
-        with the venue&apos;s kitchen design (<Mono>cfg.ticket_layout</Mono>). A printer straight after Orders in also
+        change: a station of kind <Mono>printer</Mono> (<Mono>settings.printer_id</Mono>) prints a dish once for
+        each of its ways in (each arrow, <Mono>item.route[sid]</Mono>), as the dish comes along that way
+        (<Mono>flowTimes().arrivedVia(sid, way)</Mono>: Orders in when it fires, another box when that box is done
+        with it; 28 Nov 2026), ways that come by the same run on one ticket, grouped per order, printer and kind
+        (<Mono>kitchen</Mono> | <Mono>fire</Mono> | <Mono>void</Mono> | <Mono>allergy</Mono>) by course. Each way
+        printed is kept in <Mono>item.printed_via[sid][way]</Mono>, so a way never prints twice;{' '}
+        <Mono>item.printed[sid]</Mono> is only the first print (VOID reads it). A printer on the Orders in way also
         lists held courses under HOLD (<Mono>item.hold_printed</Mono>), then prints FIRE; a voided dish that printed
-        prints VOID (<Mono>item.void_printed</Mono>); <Mono>item.printed</Mono> stops a second print. Printer boxes
-        never bump (<Mono>noBump()</Mono>): dishes reaching only printers are done there. Orders for later:
+        on any way prints one VOID (<Mono>item.void_printed</Mono>). Tickets are drawn with the printer box&apos;s own
+        kitchen design when it has one (<Mono>settings.design_id</Mono>, its layout as{' '}
+        <Mono>cfg.stations[sid].ticket_layout</Mono>), else the venue&apos;s (<Mono>cfg.ticket_layout</Mono>):{' '}
+        <Mono>printerLayout()</Mono>. A design whose <Mono>layout.print_as</Mono> is <Mono>dish</Mono> or{' '}
+        <Mono>each</Mono> prints slips (<Mono>kitchenSlips()</Mono> in <Mono>shared/pos/tickets.js</Mono>): one
+        job per slip, titled <Mono>{'Order 12 · slip 2 of 5'}</Mono> (Kitchen screens docs: Kitchen printers).
+        Printer boxes never bump (<Mono>noBump()</Mono>): dishes reaching only printers are done there once every
+        way has come. Orders for later:
         the minute sweep (<Mono>kitchenPrintsDue()</Mono> in <Mono>services/kitchenSvc.js</Mono>, from the hold sweep)
         asks <Mono>printsDue()</Mono> and sends <Mono>kitchen.print_due</Mono>, a server event the sequencer
         answers by printing from <Mono>loadOpenKitchenOrders()</Mono> (nothing due: no event stored).
@@ -1404,6 +1413,31 @@ export function Section() {
         <Mono>jobsForEvent()</Mono> passes <Mono>cfg.layouts.kitchen</Mono>; <Mono>billOps()</Mono> uses{' '}
         <Mono>cfg.layouts.receipt</Mono>, or <Mono>kiosk_receipt</Mono> for events from a kiosk device.
       </P>
+      <P>
+        A kitchen layout also has <Mono>print_as</Mono> (28 Nov 2026, no migration):{' '}
+        <Mono>order</Mono> (the default: one ticket per order, printer and kind), <Mono>dish</Mono> (a slip per
+        dish line) or <Mono>each</Mono> (a slip per portion). <Mono>PRINT_AS</Mono> (labels and hints),{' '}
+        <Mono>printAsOf(layout)</Mono> and <Mono>printsSlips()</Mono> are in <Mono>ticketLayout.js</Mono>;{' '}
+        <Mono>normaliseLayout()</Mono> keeps it on kitchen layouts only (anything else is <Mono>order</Mono>; a
+        receipt layout has none) and <Mono>applyVariation()</Mono> keeps it (a venue can&apos;t change it).{' '}
+        <Mono>kitchenSlips(send, layout)</Mono> in <Mono>tickets.js</Mono> is the one split: <Mono>[send]</Mono> for{' '}
+        <Mono>order</Mono> or an ALLERGY UPDATE, else a send per dish line or per portion (qty 1), each with the
+        header, its dish&apos;s course heading and <Mono>{'slip: { n, of }'}</Mono>, which{' '}
+        <Mono>kitchenTicket()</Mono> prints as <Mono>SLIP n OF m</Mono> at the top of the dishes block. The
+        sequencer&apos;s kitchen tickets (<Mono>kitchenPrintJobs()</Mono>) and the designer&apos;s preview (the
+        example order&apos;s first two slips, <Mono>pd-preview</Mono> / <Mono>pd-preview-more</Mono>,{' '}
+        <Mono>pd-slips-note</Mono>) both split with it. A kitchen design is used by the venue&apos;s kitchen
+        tickets (<Mono>print_design_uses</Mono>) and by any kitchen printer box that picks it
+        (<Mono>kds_stations.settings.design_id</Mono>): <Mono>designLayouts(tx, tenantId, venueId, ids, {'{ kind }'})</Mono>{' '}
+        in <Mono>printDesignSvc.js</Mono> is the one loader by id (the venue&apos;s variation applied), used by{' '}
+        <Mono>printLayouts()</Mono> and by <Mono>loadKitchenConfig()</Mono> (Kitchen screens docs). Deleting a
+        design takes it off printer boxes (<Mono>settings - &apos;design_id&apos;</Mono>); their uses are in{' '}
+        <Mono>used_at</Mono> as <Mono>{'{ venue_id, use: \'station\', station_id, station_name }'}</Mono>. Admin:{' '}
+        <Mono>How the dishes print</Mono> in <Mono>PrintDesigner.jsx</Mono> (<Mono>pd-print-as</Mono>; with a venue
+        picked it only says the design&apos;s choice), each kitchen design&apos;s way in the designs list
+        (<Mono>design-print-as</Mono>). Tests: the print_as and <Mono>kitchenSlips</Mono> tests in{' '}
+        <Mono>shared/pos/test/tickets.test.mjs</Mono>, the print_as test in <Mono>api/test/print-designs.test.mjs</Mono>.
+      </P>
       <DataTable
         head={['Table / route', 'What']}
         rows={[
@@ -1411,9 +1445,9 @@ export function Section() {
           ['print_design_uses', 'tenant, venue_id (NULL = company), use kitchen | receipt | kiosk_receipt, design_id (ON DELETE CASCADE: deleting a design sends places back). Unique per company use and per venue use.'],
           ['print_design_variations', 'tenant, venue_id, design_id (PK venue + design), texts { blockId: { text | receipt_text | bill_text } }, hidden [blockId]. Words only for text / heading / footer parts; the dishes and totals can\'t be hidden. A design save drops words for parts no longer in it.'],
           ['printLayouts(tx, tenantId, venueId)', 'services/printDesignSvc.js: { kitchen, receipt, kiosk_receipt } for a venue: venue choice, else company; kiosk_receipt falls back to receipt; the venue\'s variation applied; null = built-in. In tillConfig() (print_layouts), the sequencer\'s printConfig() (layouts) and kioskConfig() (print_layouts.receipt = kiosk_receipt).'],
-          ['GET /api/pos/print-designs?venue_id=', 'pos_setup view: designs, uses { company, venue }, used_at per design, defaults.'],
+          ['GET /api/pos/print-designs?venue_id=', 'pos_setup view: designs, uses { company, venue }, resolved (with venue_id: the design id each use prints in there, resolveUses()), used_at per design (uses, and kitchen printer boxes with it as their own design: use station), defaults.'],
           ['POST /api/pos/print-designs', 'pos_setup manage: { kind, name, copy_from?, layout? } (copy only within a kind).'],
-          ['GET / PUT / DELETE /api/pos/print-designs/:id', 'View: the design with variations per venue and used_at. Manage: { name, layout }; delete.'],
+          ['GET / PUT / DELETE /api/pos/print-designs/:id', 'View: the design with variations per venue and used_at (printer boxes included). Manage: { name, layout } (a kitchen layout\'s print_as order | dish | each); delete (printer boxes using it go back to their venue\'s kitchen design).'],
           ['PUT /api/pos/print-designs/:id/variations/:venueId', 'Manage: { texts, hidden }; empty deletes the row.'],
           ['PUT /api/pos/print-design-uses', 'Manage: { venue_id | null, use, design_id | null }; the design\'s kind must fit the use (422).'],
         ]}
@@ -1672,7 +1706,7 @@ export function Section() {
         rows={[
           ['The copy', 'shared/pos/mirror.js createMirror(): the cloud\'s state (checks, kitchen orders, the trading day, device numbers, Splitter turns) as the base plus the hub\'s pending events. submit() decides an event with createSequencer() over that view; applyCloud() takes the cloud\'s new events and states and rebases (pending replayed at their own times; one that no longer applies goes to conflicts); sync() / kitchenSync() serve devices with the hub\'s own rev and source hub:<id>; dayReport(), listChecks(), getCheck(); needsCloud() for card machine and loyalty events; snapshot() / createMirror({ snapshot }) for the disk.'],
           ['Device rules', 'shared/pos/deviceRules.js deviceEvent(raw, device, venueId, kioskIds): what POST /pos-api/events allows a device (seq / assigned / hub fields stripped, server-only kitchen events refused, a kiosk only its own counter orders as itself). Used by the cloud for devices and for the hub\'s uploads, and by the hub for its devices.'],
-          ['Cloud routes', 'services/hubFirstSvc.js + routes/posApi.js, hub devices only: GET /pos-api/hub/context (sequencer context without PIN hashes, devices and screens with key_hash, hub_first, primary, board_clear_mins, version; ?version= answers unchanged), GET /pos-api/hub/sync?since= (reset with checks open or of the day, kitchen orders and recent event ids; else event ids + seqs and changed checks / kitchen orders since; seq, day, numbers, turns, presence; a shared advisory lock on the venue so a reply is never half way through a decision), POST /pos-api/hub/events ({ events: [{ ...event, hub_at, hub_printed }], rejections }: each event checked with deviceEvent() for its own device, decided by the cloud\'s sequencer at hubTime(hub_at) (the future and older than 3 days clamp to now), pos_events.hub_id set, jobs saved printed by the hub when hub_printed, a device removed before hub_at refused; rejections the hub made are stored with hub_id).'],
+          ['Cloud routes', 'services/hubFirstSvc.js + routes/posApi.js, hub devices only: GET /pos-api/hub/context (sequencer context without PIN hashes, devices and screens with key_hash, hub_first, primary, board_clear_mins, version; ?version= answers unchanged), GET /pos-api/hub/sync?since= (reset with checks open or of the day, kitchen orders and recent event ids; else event ids + seqs and changed checks / kitchen orders since; seq, day, numbers, turns, presence; a shared advisory lock on the venue so a reply is never half way through a decision), POST /pos-api/hub/events ({ events: [{ ...event, hub_at, hub_printed }], rejections }: each event checked with deviceEvent() for its own device, decided by the cloud\'s sequencer at hubTime(hub_at) (the future and older than 3 days clamp to now), pos_events.hub_id set, jobs saved printed by the hub when hub_printed (printed_at = created_at, one clock_timestamp() read in saveJobs()), a device removed before hub_at refused; rejections the hub made are stored with hub_id).'],
           ['Which hub', 'primaryHub(): linked, not removed, its last report has info.lan_port, seen in the last 15 minutes; the oldest such. hubFor(tx, tenantId, venueId, device) gives a device { id, urls: http://<IPv4>:<lan_port> per address the hub reported, lan_key }, or null (hub first off, no primary). In every till / kiosk / kitchen screen /pos-api/config reply and every /screen-api/config reply, unchanged ones too (outside the version).'],
           ['LAN keys', 'deriveKey(\'lan:\' + kind + \':\' + id + \':\' + secret_hash) in services/vault.js (HMAC of SECRETS_KEY): nothing stored, a device linked again gets a new key. The hub only gets sha256 of each key in its context; devices send Authorization: Lan <id>.<key>.'],
           ['Cursors', '/pos-api/sync and /pos-api/kitchen/sync take source; anything but cloud starts the cursor again (reset), and replies say source: cloud. The hub\'s replies say hub:<id>. Devices keep seqSource and send it back.'],

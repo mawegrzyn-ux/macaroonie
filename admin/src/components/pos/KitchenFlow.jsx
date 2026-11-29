@@ -46,7 +46,7 @@
 // Timers are saved with the flow and change nothing on the kitchen screens.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Plus, Loader2, Pencil, Maximize2, Minimize2, Wand2, Route, X, Search, GripVertical, AlertTriangle, Info, Link2,
   ArrowUpDown, Copy, CheckCircle2, MinusCircle, Globe, MapPin, Timer,
@@ -60,7 +60,43 @@ import {
   normaliseTimers, timerProblems, timerLabel, canEndTimer, newTimerId, MAX_TIMERS, DEFAULT_TIMER_TARGET,
 } from '@shared/pos/kitchenTimers.js'
 import { printerPrints } from '@shared/pos/kitchenPrint.js'
+import { PRINT_AS, printAsOf } from '@shared/pos/ticketLayout.js'
 import { Section, Btn, ErrorNote, ConfirmDelete, inputCls, Modal, Field, SortableRows, Segmented, Toggle, NumberBox } from './shared'
+
+/**
+ * The company's kitchen ticket designs, for a printer box's Ticket design
+ * (settings.design_id, 28 Nov 2026): GET /pos/print-designs?venue_id= (the
+ * query and cache Store tech > Printing uses). { designs, venueDesign (the
+ * venue's kitchen ticket design, null = the built-in layout), ready }.
+ */
+export function useKitchenDesigns(venueId) {
+  const api = useApi()
+  const q = useQuery({
+    queryKey: ['print-designs', venueId || null],
+    queryFn: () => api.get('/pos/print-designs' + (venueId ? '?venue_id=' + venueId : '')),
+    enabled: !!venueId,
+  })
+  const designs = (q.data?.designs || []).filter(d => d.kind === 'kitchen')
+  const venueDesign = designs.find(d => d.id === q.data?.resolved?.kitchen) || null
+  return { designs, venueDesign, ready: !!q.data, error: q.error }
+}
+
+/** How the dishes print, in words: one ticket per order, a slip for each dish, a slip for each one. */
+export const printAsWords = layout => {
+  const label = PRINT_AS.find(p => p.key === printAsOf(layout))?.label || ''
+  return label.charAt(0).toLowerCase() + label.slice(1)
+}
+
+/**
+ * What a printer box prints in: its own design (settings.design_id) when it
+ * is one of the company's kitchen designs, else the venue's.
+ * -> { own: design | null, design: the one it prints in | null (built-in), name }
+ */
+export function printerDesignOf(settings, kd) {
+  const own = (settings?.design_id && kd.designs.find(d => d.id === settings.design_id)) || null
+  const design = own || kd.venueDesign
+  return { own, design, name: design?.name || 'the built-in layout' }
+}
 
 const NODE_W = 196
 const NODE_H = 72
@@ -1376,6 +1412,9 @@ function NodePanel({ id, venueId, station, box, boxes, setup, links, nameOf, lk,
   const linkCount = out.length + into.length
   const kind = box ? box.kind : station?.kind
   const add = useAddStations(venueId)
+  // A printer box's ticket design, named when it isn't the venue's.
+  const kd = useKitchenDesigns(station?.kind === 'printer' ? venueId : null)
+  const printsIn = printerDesignOf(s, kd)
   const nameClash = box && tidyName(box.name) && (boxes || []).some(b => b.id !== box.id && flowName(b.name) === flowName(box.name))
   return (
     <PanelBox title={nameOf(id)} onClose={onClose} testid="flow-node-panel">
@@ -1467,6 +1506,11 @@ function NodePanel({ id, venueId, station, box, boxes, setup, links, nameOf, lk,
           With arrows from Orders in and from the pass it prints the dish when it is sent and again when the pass bumps it.
           Arrows that bring the dish at the same moment print it once (an arrow through a Setter comes with the arrow into the Setter), and arrows from a Splitter&apos;s stations print it once, from the station it picks. Check a dish says when it prints.
           It can go on to a kitchen screen, which gets the dish once every arrow in has brought it. Arrows count for dishes sent after the flow is saved.
+          {kd.ready && (printsIn.own
+            ? <span className="block mt-1" data-testid="flow-printer-design">Ticket design: <strong>{printsIn.own.name}</strong> (its own, not the venue&apos;s), printing {printAsWords(printsIn.own.layout)}.</span>
+            : printAsOf(printsIn.design?.layout) !== 'order' && (
+              <span className="block mt-1" data-testid="flow-printer-design">The venue&apos;s kitchen design ({printsIn.name}) prints {printAsWords(printsIn.design.layout)}.</span>
+            ))}
         </p>
       )}
       {station?.kind === 'runner' && (

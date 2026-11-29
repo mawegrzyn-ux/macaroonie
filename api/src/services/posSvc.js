@@ -924,13 +924,21 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
       // the venue straight away): kept for the Printers tab's Tickets and
       // Print again, never collected again.
       const printed = !!(opts.printed && opts.hubId)
+      // created_at from the clock, not the transaction's start: the jobs of one
+      // event keep their order, so a printer collects (ORDER BY created_at)
+      // slip 1 of 3 before slip 2 (kitchenSlips(), 28 Nov 2026). A job the hub
+      // printed takes printed_at from the same one read of the clock: the
+      // server's clock read separately (or the API's new Date(), made before
+      // the INSERT runs) put printed_at before created_at, and the Print jobs
+      // report's Waited read "-0 s".
       for (const j of jobs) {
         await tx`
           INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, event_id, check_id, kind, title, ops, station_id, kitchen_order_id,
-                                      status, claimed_by, printed_at)
-          VALUES (${tenantId}, ${venueId}, ${j.printer_id}, ${e.id}, ${j.check_id}, ${j.kind}, ${j.title || null}, ${tx.json(j.ops)},
-                  ${j.station_id || null}, ${j.kitchen_order_id || null},
-                  ${printed ? 'printed' : 'queued'}, ${printed ? opts.hubId : null}, ${printed ? new Date() : null})`
+                                      status, claimed_by, printed_at, created_at)
+          SELECT ${tenantId}, ${venueId}, ${j.printer_id}, ${e.id}, ${j.check_id}, ${j.kind}, ${j.title || null}, ${tx.json(j.ops)},
+                 ${j.station_id || null}, ${j.kitchen_order_id || null},
+                 ${printed ? 'printed' : 'queued'}, ${printed ? opts.hubId : null}, CASE WHEN ${printed} THEN c.at END, c.at
+            FROM (SELECT clock_timestamp() AS at) c`
       }
     },
     // Card machine attempts (shared/pos/cards.js): locked for the event, used once.

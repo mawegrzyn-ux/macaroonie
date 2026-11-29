@@ -967,16 +967,21 @@ export default async function posApiRoutes(app) {
       const d = req.posDevice
       if (!['hub', 'terminal', 'kds'].includes(d.kind)) throw httpError(403, 'This device doesn\'t print tickets')
       const body = z.object({ limit: z.number().int().min(1).max(50).default(20) }).parse(req.body || {})
+      // Handed over oldest first (an UPDATE's RETURNING has no order of its
+      // own): the hub and devices print in this order, so an order's slips
+      // come out 1, 2, 3 (kitchenSlips(), 28 Nov 2026).
       return withTenant(d.tenant_id, tx => tx`
-        UPDATE pos_print_jobs SET status = 'printing', claimed_by = ${d.id}, claimed_at = now(), attempts = attempts + 1
-         WHERE id IN (
-           SELECT j.id FROM pos_print_jobs j
-             JOIN pos_printers p ON p.id = j.printer_id AND p.tenant_id = j.tenant_id AND p.venue_id = j.venue_id
-            WHERE j.tenant_id = ${d.tenant_id} AND j.venue_id = ${d.venue_id}
-              AND (j.status = 'queued' OR (j.status = 'printing' AND j.claimed_at < now() - ${CLAIM_STALE}::interval))
-              AND (${d.kind === 'hub'} AND p.connection = 'hub' OR p.connection = 'device' AND p.device_id = ${d.id})
-            ORDER BY j.created_at LIMIT ${body.limit} FOR UPDATE OF j SKIP LOCKED)
-        RETURNING id, printer_id, kind, title, ops, check_id, created_at`)
+        WITH taken AS (
+          UPDATE pos_print_jobs SET status = 'printing', claimed_by = ${d.id}, claimed_at = now(), attempts = attempts + 1
+           WHERE id IN (
+             SELECT j.id FROM pos_print_jobs j
+               JOIN pos_printers p ON p.id = j.printer_id AND p.tenant_id = j.tenant_id AND p.venue_id = j.venue_id
+              WHERE j.tenant_id = ${d.tenant_id} AND j.venue_id = ${d.venue_id}
+                AND (j.status = 'queued' OR (j.status = 'printing' AND j.claimed_at < now() - ${CLAIM_STALE}::interval))
+                AND (${d.kind === 'hub'} AND p.connection = 'hub' OR p.connection = 'device' AND p.device_id = ${d.id})
+              ORDER BY j.created_at LIMIT ${body.limit} FOR UPDATE OF j SKIP LOCKED)
+          RETURNING id, printer_id, kind, title, ops, check_id, created_at)
+        SELECT * FROM taken ORDER BY created_at`)
     })
 
     scoped.post('/print-jobs/:id/status', async req => {

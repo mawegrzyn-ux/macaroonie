@@ -488,4 +488,10 @@ test('a shared kitchen flow in use at the location copied from stays in use at t
   const own = await sql`SELECT name FROM kds_flows WHERE tenant_id = ${ids.a} AND venue_id = ${made.venue.id}`
   assert.ok(own.length > 0, 'Ware\'s own flows are copied as Bath\'s own')
   assert.equal((await sql`SELECT count(*)::int AS n FROM kds_flows WHERE tenant_id = ${ids.a} AND venue_id IS NULL`)[0].n, 1, 'the shared flow isn\'t copied')
+  // A printer box's own ticket design (28 Nov 2026) is the company's: the copy keeps the same id.
+  const [box] = await sql`SELECT name, settings FROM kds_stations WHERE tenant_id = ${ids.a} AND venue_id = ${ware} AND kind = 'printer' AND settings->>'design_id' IS NOT NULL`
+  assert.ok(box, 'the fixtures gave a printer box a design of its own')
+  const [copy] = await sql`SELECT settings FROM kds_stations WHERE tenant_id = ${ids.a} AND venue_id = ${made.venue.id} AND name = ${box.name}`
+  assert.equal(copy.settings.design_id, box.settings.design_id)
+  assert.notEqual(copy.settings.printer_id ?? null, box.settings.printer_id, 'never Ware\'s own printer')
 })

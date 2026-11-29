@@ -12,8 +12,14 @@
 // same run print the dish once on that run's ticket. A dish voided after
 // printing on any way prints one VOID ticket (a meal deal's with the parts
 // that printed there). One ticket per order, printer and kind, by course,
-// drawn with the venue's kitchen ticket design
-// (cfg.ticket_layout, shared/pos/ticketLayout.js). Nobody bumps a printer:
+// drawn with the printer box's own kitchen design (cfg.stations[sid]
+// .ticket_layout, from settings.design_id, 28 Nov 2026), else the venue's
+// (cfg.ticket_layout, shared/pos/ticketLayout.js). A design whose print_as
+// is 'dish' or 'each' splits that ticket into slips (kitchenSlips() in
+// tickets.js): a job per slip, titled "Order 12 · slip 2 of 5", the count
+// being the slips of that order, printer, kind and run (a later run, such as
+// a fired course or the pass's bump, counts its own from 1). HOLD, FIRE and
+// VOID split the same way; an ALLERGY UPDATE stays one ticket. Nobody bumps a printer:
 // the kitchen counts a dish as done there once every way has reached it (the
 // join in flowTimes(), kitchen.js, unchanged: a box after a printer, the
 // order's status and the board still wait for all of the printer's ways).
@@ -40,12 +46,21 @@
 // (kind 'allergy'). The order keeps what each printer last printed with it:
 // o.allergy_printed = { [stationId]: allergy text ('' for none) }.
 
-import { kitchenTicket } from './tickets.js'
+import { kitchenTicket, kitchenSlips } from './tickets.js'
 import { isFired, flowTimes, START, isBumpKind, resolveBalances, routeOrder } from './kitchen.js'
 
 const SOURCE_NAMES = { online: 'ONLINE', gloriafood: 'GLORIAFOOD' }
 
 const isPrinter = (cfg, id) => cfg.stations?.[id]?.kind === 'printer' && !!cfg.stations[id].settings?.printer_id
+
+/**
+ * The layout printer box `sid` draws its tickets with: its own design's
+ * (cfg.stations[sid].ticket_layout, loadKitchenConfig()), else the venue's
+ * kitchen design (cfg.ticket_layout), else null (the built-in one).
+ */
+export function printerLayout(cfg, sid) {
+  return cfg?.stations?.[sid]?.ticket_layout || cfg?.ticket_layout || null
+}
 
 /** The printer stations on a way (a dish's or a meal part's). */
 function printersOn(route, cfg) {
@@ -139,7 +154,8 @@ const isHeld = item => !item.fired_at && !item.fire_at
 /**
  * Print jobs for the kitchen printers, marking what they print on the items
  * (the orders are changed in place). orders: { [id]: kitchen order }.
- * -> { jobs: [{ printer_id, station_id, kind: 'kitchen' | 'fire' | 'void', title, ops, check_id, kitchen_order_id }], changed: [orderId] }
+ * -> { jobs: [{ printer_id, station_id, kind: 'kitchen' | 'fire' | 'void' | 'allergy', title, ops, check_id, kitchen_order_id }], changed: [orderId] }
+ * (a job per ticket, or per slip when the box's layout prints slips: printerLayout(), kitchenSlips())
  */
 export function kitchenPrintJobs(orders, cfg, at) {
   const jobs = []
@@ -208,14 +224,19 @@ export function kitchenPrintJobs(orders, cfg, at) {
     const allergyNow = o.allergy || ''
     for (const [sid, kinds] of groups) {
       const st = cfg.stations[sid]
+      const layout = printerLayout(cfg, sid)
       for (const [kind, entries] of kinds) {
         const send = { ...sendHeader(o, at), station: st.name, void: kind === 'void', courses: courses(entries, kind === 'fire') }
-        jobs.push({
-          printer_id: st.settings.printer_id, station_id: sid, kind,
-          title: (kind === 'void' ? 'Void ' : kind === 'fire' ? 'Fire ' : '') + where,
-          ops: kitchenTicket(send, cfg.ticket_layout || null),
-          check_id: o.check_id || null, kitchen_order_id: o.id,
-        })
+        const title = (kind === 'void' ? 'Void ' : kind === 'fire' ? 'Fire ' : '') + where
+        // One job per slip when the design prints slips (one job otherwise).
+        for (const slip of kitchenSlips(send, layout)) {
+          jobs.push({
+            printer_id: st.settings.printer_id, station_id: sid, kind,
+            title: slip.slip ? title + ' · slip ' + slip.slip.n + ' of ' + slip.slip.of : title,
+            ops: kitchenTicket(slip, layout),
+            check_id: o.check_id || null, kitchen_order_id: o.id,
+          })
+        }
       }
       // This ticket carries the flag as it is now.
       if ((o.allergy_printed?.[sid] ?? null) !== allergyNow) {
@@ -232,7 +253,8 @@ export function kitchenPrintJobs(orders, cfg, at) {
       jobs.push({
         printer_id: st.settings.printer_id, station_id: sid, kind: 'allergy',
         title: 'Allergy ' + where,
-        ops: kitchenTicket(send, cfg.ticket_layout || null),
+        // One ticket for the order, never slips.
+        ops: kitchenTicket(send, printerLayout(cfg, sid)),
         check_id: o.check_id || null, kitchen_order_id: o.id,
       })
       o.allergy_printed = { ...o.allergy_printed, [sid]: allergyNow }

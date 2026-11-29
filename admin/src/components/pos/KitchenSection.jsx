@@ -30,7 +30,7 @@ import { cn } from '@/lib/utils'
 import {
   Section, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Segmented, Btn, NumberBox, Toggle, SortableRows, ColourPick, PageLink,
 } from './shared'
-import KitchenFlow from './KitchenFlow'
+import KitchenFlow, { useKitchenDesigns, printerDesignOf, printAsWords } from './KitchenFlow'
 import TicketColoursCard from './KitchenColours'
 import { deviceUrl, InstallerLine, status, ShownCodeField, LinkDeviceModal, LinkDeviceButton, linkShownCode, codeReady, ReusePick, defaultReuse, reuseLabel, RemovedDevices } from './TillsSection'
 import { STATION_KINDS, KIND_LABELS, isBumpKind, STATUS_LOOKS, STATUS_ANIMS, PACE_TICKETS, PACE_MINUTES, RUSH_COUNT_MAX, flowName } from '@shared/pos/kitchen.js'
@@ -46,7 +46,7 @@ const KIND_HINTS = {
   balance: 'Shares tickets between the stations it links to in the kitchen flow (e.g. two wingmen): each ticket\'s dishes that reach it go to the one with the fewest pieces still to cook, or (Smart) the one that should be done soonest, taking turns when they\'re level. Big tickets can be shared out, and a busy order type can get its own station. Nothing to bump, no kitchen screen.',
   sleeper: 'Holds the dishes that reach it for a set time, then sends them on by itself (e.g. delivery orders wait 10 minutes before the grill starts). Which dishes it holds is decided by the links into it in the kitchen flow: filter them by order type, revenue stream, till, dish or section, or leave them open for every dish. Nothing to bump, no kitchen screen; the pass\'s Bump sends them on at once.',
   setter: 'Sets the order\'s status as a dish passes it, for order ready boards: its name is the status (e.g. Cooking, Bagging, Out for delivery). Put it in the kitchen flow where the status should change; the last Setter an order\'s dishes reached is its status. Dishes go straight on. Nothing to bump, no kitchen screen.',
-  printer: 'Prints a dish each time an arrow in the kitchen flow brings it here: from Orders in when it is sent (held courses as HOLD, then FIRE), from a kitchen screen when that screen bumps it. With two arrows in it prints the dish at each, once if they bring it at the same moment (an arrow through a Setter comes with the arrow into it). Nothing to bump; it can go on to a kitchen screen. Dishes that only reach printers count as done there.',
+  printer: 'Prints a dish each time an arrow in the kitchen flow brings it here: from Orders in when it is sent (held courses as HOLD, then FIRE), from a kitchen screen when that screen bumps it. With two arrows in it prints the dish at each, once if they bring it at the same moment (an arrow through a Setter comes with the arrow into it). It prints in the venue\'s kitchen ticket design or a design of its own, as one ticket per order or a slip for each dish. Nothing to bump; it can go on to a kitchen screen. Dishes that only reach printers count as done there.',
 }
 const VIEWS = [
   { value: 'tickets', label: 'Tickets' },
@@ -353,6 +353,7 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
     share_mode: s.share_mode === 'speed' ? 'speed' : 'pieces',
     rush_on: !!s.rush_type_id, rush_type_id: s.rush_type_id || '', rush_count: s.rush_count ?? 5, rush_station_id: s.rush_station_id || '',
     printer_id: s.printer_id || '',
+    design_id: s.design_id || '',
     delay_mins: s.delay_mins ?? 5,
     status_look: s.status_look || 'text', status_colour: s.status_colour || '#f59e0b', status_text: s.status_text || '',
     status_anim: s.status_anim || 'none', status_lamp: s.status_lamp || 2,
@@ -366,9 +367,20 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
   const sleeper = form.kind === 'sleeper'
   const setter = form.kind === 'setter'
   const orderLevel = form.kind === 'expo' || form.kind === 'runner'
+  // A printer box's ticket design: the venue's kitchen design, or one of the company's kitchen designs.
+  const kd = useKitchenDesigns(printerBox ? venueId : null)
+  // A design no longer in the list (deleted meanwhile) saves as the venue's.
+  const designId = kd.ready && !kd.designs.some(d => d.id === form.design_id) ? '' : form.design_id
+  const printsIn = printerDesignOf({ design_id: designId }, kd)
   // The busy order type rule needs its type and station before it can be saved.
   const busyUnfinished = balance && form.rush_on && (!form.rush_type_id || !form.rush_station_id)
-  const refresh = () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+  // A station saved or deleted can change where a design is used: the designs
+  // list's printer box lines and its delete confirm (used_at, every venue's
+  // boxes, in ['print-designs', any venue]), so that answer is refreshed too.
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+    qc.invalidateQueries({ queryKey: ['print-designs'] })
+  }
   const body = () => ({
     name: form.name.trim(), kind: form.kind, colour: form.colour, is_active: form.is_active,
     settings: {
@@ -384,7 +396,7 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
         rush_station_id: form.rush_on ? form.rush_station_id || null : null,
         rush_count: Math.min(RUSH_COUNT_MAX, Math.max(1, form.rush_count || 5)),
       } : {}),
-      ...(printerBox ? { printer_id: form.printer_id || null } : {}),
+      ...(printerBox ? { printer_id: form.printer_id || null, design_id: designId || null } : {}),
       ...(sleeper ? { delay_mins: Math.min(240, Math.max(1, form.delay_mins || 5)) } : {}),
       ...(setter ? {
         status_look: form.status_look, status_colour: form.status_colour, status_text: form.status_text.trim(),
@@ -463,6 +475,18 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
             <option value="">Pick a printer</option>
             {setup.printers.filter(p => p.is_active && !(p.connection === 'device' && setup.devices.find(d => d.id === p.device_id)?.kind === 'kiosk')).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
+        </Field>
+      )}
+      {printerBox && (
+        <Field label="Ticket design" hint="What its tickets look like. Make kitchen ticket designs in Store tech > Receipt & ticket designer.">
+          <select className={inputCls} value={designId} onChange={e => set({ design_id: e.target.value })} data-testid="station-design">
+            <option value="">The venue&apos;s kitchen design ({kd.venueDesign?.name || 'the built-in layout'})</option>
+            {kd.designs.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+          <p className="text-xs text-muted-foreground mt-1" data-testid="station-design-note">
+            {kd.ready ? 'Prints ' + printAsWords(printsIn.design?.layout) + '.' : 'Loading the designs…'}
+          </p>
+          <ErrorNote error={kd.error} />
         </Field>
       )}
       {sleeper && (
@@ -559,6 +583,8 @@ function StationsCard({ venueId, setup, onEdit }) {
     mutationFn: ids => api.put(`/pos/venues/${venueId}/kds-stations/order`, { ids }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] }),
   })
+  // Printer boxes with a ticket design of their own show its name.
+  const kd = useKitchenDesigns(setup.kds_stations.some(st => st.kind === 'printer' && st.settings?.design_id) ? venueId : null)
   return (
     <Section title="Stations" hint="Prep stations make dishes, the expo checks orders before they go out, runners take them out, order ready boards show the numbers, Splitters share tickets between stations, Sleepers hold dishes for a set time, Setters set an order's status for the boards. The order here is the order of the tabs on a kitchen screen. With no expo, an order is ready once every station on its dishes' way has bumped it."
       actions={<Btn variant="primary" onClick={() => onEdit({ kind: 'prep' })}><Plus className="w-4 h-4" /> Add a station</Btn>}>
@@ -583,6 +609,10 @@ function StationsCard({ venueId, setup, onEdit }) {
                     {st.kind === 'sleeper' && ' · holds dishes ' + st.settings.delay_mins + ' min'}
                     {st.kind === 'setter' && ' · status ' + (st.settings.status_text || st.name) + ', ' + (STATUS_LOOKS.find(x => x.key === st.settings.status_look)?.label || 'Words').toLowerCase()}
                     {st.kind === 'printer' && ' · ' + (setup.printers.find(p => p.id === st.settings.printer_id)?.name || 'no printer picked')}
+                    {st.kind === 'printer' && st.settings.design_id && kd.ready && (() => {
+                      const d = kd.designs.find(x => x.id === st.settings.design_id)
+                      return d ? ' · ' + d.name + ', ' + printAsWords(d.layout) : ''
+                    })()}
                   </p>
                 </div>
                 <Btn onClick={() => onEdit(st)} title={'Edit ' + st.name}><Pencil className="w-4 h-4" /></Btn>

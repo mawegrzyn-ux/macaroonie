@@ -14,7 +14,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Copy, Pencil, Plus, Receipt, ChefHat, ScrollText, ReceiptText } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { PRINT_USES, kindOfUse } from '@shared/pos/ticketLayout.js'
+import { PRINT_USES, PRINT_AS, kindOfUse, printAsOf } from '@shared/pos/ticketLayout.js'
 import { Section, Field, Btn, ErrorNote, ConfirmDelete, PageLink, usePosVenue } from './shared'
 
 const KIND_NAMES = { kitchen: 'Kitchen ticket', receipt: 'Receipt' }
@@ -126,7 +126,11 @@ export function PrintDesignsSection({ venueId, canManage = true }) {
   const where = d => {
     const list = data.used_at?.[d.id] || []
     if (!list.length) return 'Not used anywhere yet'
-    return list.map(u => (PRINT_USES.find(x => x.key === u.use)?.label || u.use) + ' (' + (u.venue_id ? venues.find(v => v.id === u.venue_id)?.name || 'a venue' : 'company') + ')').join(', ')
+    const at = u => (u.venue_id ? venues.find(v => v.id === u.venue_id)?.name || 'a venue' : 'company')
+    // A kitchen printer box with this as its own design (Kitchen screens > Stations).
+    return list.map(u => (u.use === 'station'
+      ? 'Printer box ' + u.station_name + ' (' + at(u) + ')'
+      : (PRINT_USES.find(x => x.key === u.use)?.label || u.use) + ' (' + at(u) + ')')).join(', ')
   }
 
   return (
@@ -155,6 +159,7 @@ export function PrintDesignsSection({ venueId, canManage = true }) {
                 </span>
                 <div className="flex-1 min-w-[160px]">
                   <p className="text-sm font-medium">{d.name}</p>
+                  {kind === 'kitchen' && <p className="text-xs text-muted-foreground" data-testid="design-print-as">{PRINT_AS.find(p => p.key === printAsOf(d.layout))?.label}</p>}
                   <p className="text-xs text-muted-foreground">{where(d)}</p>
                 </div>
                 <Link to={'/pos/print-designs/' + d.id} title={(canManage ? 'Edit ' : 'Open ') + d.name}

@@ -126,6 +126,32 @@ test('which design prints where, and a location\'s own words', async () => {
   assert.equal((await sql`SELECT count(*)::int AS n FROM print_design_variations WHERE design_id = ${kr.id}`)[0].n, 0)
 })
 
+test('a kitchen design prints one ticket per order or slips (print_as); receipts never; the till and a location\'s words keep it', async () => {
+  const k = await ok(owner.post('/api/pos/print-designs', { kind: 'kitchen', name: 'Slip per dish' }))
+  assert.equal(k.layout.print_as, 'order', 'a new kitchen design prints one ticket per order')
+  const saved = await ok(owner.put(`/api/pos/print-designs/${k.id}`, { name: 'Slip per dish', layout: { print_as: 'dish', blocks: [
+    { id: 'tx', type: 'text', opts: { text: 'Slip words' } }, { id: 'it', type: 'items', opts: {} },
+  ] } }))
+  assert.equal(saved.layout.print_as, 'dish')
+  assert.equal((await ok(owner.put(`/api/pos/print-designs/${k.id}`, { name: 'Slip per dish', layout: { print_as: 'all of them', blocks: saved.layout.blocks } }))).layout.print_as, 'order', 'an unknown choice is one ticket')
+  await ok(owner.put(`/api/pos/print-designs/${k.id}`, { name: 'Slip per dish', layout: { ...saved.layout, print_as: 'each' } }))
+  const copy = await ok(owner.post('/api/pos/print-designs', { kind: 'kitchen', name: 'Copy of slips', copy_from: k.id }))
+  assert.equal(copy.layout.print_as, 'each', 'a copy prints as the design does')
+  const r = await ok(owner.post('/api/pos/print-designs', { kind: 'receipt', name: 'No slips', layout: { print_as: 'dish', blocks: [] } }))
+  assert.equal(r.layout.print_as, undefined, 'receipts have no print_as')
+  // The venue prints its kitchen tickets in it, with its own words: the till's config keeps print_as.
+  await ok(owner.put('/api/pos/print-design-uses', { venue_id: V, use: 'kitchen', design_id: k.id }))
+  await ok(owner.put(`/api/pos/print-designs/${k.id}/variations/${V}`, { texts: { tx: { text: 'Ware slip words' } }, hidden: [] }))
+  const cfg = await device(till, 'GET', '/pos-api/config')
+  assert.equal(cfg.json.print_layouts.kitchen.print_as, 'each')
+  assert.equal(cfg.json.print_layouts.kitchen.blocks[0].opts.text, 'Ware slip words')
+  const list = await ok(owner.get('/api/pos/print-designs?venue_id=' + V))
+  assert.equal(list.resolved.kitchen, k.id, 'what the venue prints its kitchen tickets in')
+  assert.equal(list.designs.find(d => d.id === k.id).layout.print_as, 'each')
+  await ok(owner.delete('/api/pos/print-designs/' + copy.id))
+  await ok(owner.delete('/api/pos/print-designs/' + r.id))
+})
+
 test('Store tech view reads, manage changes; others neither', async () => {
   const k = (await ok(owner.get('/api/pos/print-designs'))).designs.find(d => d.kind === 'kitchen')
   const operator = as(A.operator, ids.a)

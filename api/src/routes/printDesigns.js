@@ -5,11 +5,13 @@
 // which design prints where per location and each location's own words.
 // Store tech view to read, manage to change.
 //
-//   GET    /print-designs?venue_id=            designs + which prints where (company, and that venue)
+//   GET    /print-designs?venue_id=            designs + which prints where (company, and that venue;
+//                                              resolved: what that venue prints each use in)
 //   POST   /print-designs                      { kind, name, copy_from?, layout? }
 //   GET    /print-designs/:id                  a design, every location's changes, where it is used
-//   PUT    /print-designs/:id                  { name, layout }
-//   DELETE /print-designs/:id                  places using it go back to the company's or the built-in one
+//   PUT    /print-designs/:id                  { name, layout } (a kitchen layout's print_as: order | dish | each)
+//   DELETE /print-designs/:id                  places using it go back to the company's or the built-in one,
+//                                              kitchen printer boxes using it to their venue's kitchen design
 //   PUT    /print-designs/:id/variations/:venueId   { texts, hidden } this location's words and hidden blocks
 //   PUT    /print-design-uses                  { venue_id | null, use, design_id | null }
 //
@@ -22,7 +24,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { broadcast } from '../config/ws.js'
 import { LAYOUT_KINDS, USE_KEYS, kindOfUse, normaliseLayout, normaliseVariation, defaultLayout } from '../../../shared/pos/ticketLayout.js'
-import { designView, loadUses } from '../services/printDesignSvc.js'
+import { designView, loadUses, resolveUses } from '../services/printDesignSvc.js'
 
 const canView = requirePermission('pos_setup', 'view')
 const canManage = requirePermission('pos_setup', 'manage')
@@ -43,6 +45,21 @@ async function ownVenueId(tx, tenantId, venueId) {
   return v.id
 }
 
+/**
+ * Kitchen printer boxes with a design of their own (kds_stations
+ * settings.design_id, 28 Nov 2026), as where-used entries:
+ * [{ design_id, venue_id, use: 'station', station_id, station_name }].
+ */
+async function boxUses(tx, tenantId, designId = null) {
+  const rows = designId
+    ? await tx`SELECT id, venue_id, name, settings->>'design_id' AS design_id FROM kds_stations
+                WHERE tenant_id = ${tenantId} AND kind = 'printer' AND settings->>'design_id' = ${designId} ORDER BY name`
+    : await tx`SELECT id, venue_id, name, settings->>'design_id' AS design_id FROM kds_stations
+                WHERE tenant_id = ${tenantId} AND kind = 'printer' AND settings->>'design_id' IS NOT NULL ORDER BY name`
+  return rows.map(r => ({ design_id: r.design_id, venue_id: r.venue_id, use: 'station', station_id: r.id, station_name: r.name }))
+}
+const boxUse = u => ({ venue_id: u.venue_id, use: u.use, station_id: u.station_id, station_name: u.station_name })
+
 /** Every till and kiosk of the company downloads its config again. */
 async function companyChanged(tx, tenantId) {
   const rows = await tx`SELECT id FROM venues WHERE tenant_id = ${tenantId}`
@@ -58,13 +75,19 @@ export default async function printDesignRoutes(app) {
       if (venueId) await ownVenueId(tx, req.tenantId, venueId)
       const rows = await tx`SELECT * FROM print_designs WHERE tenant_id = ${req.tenantId} ORDER BY kind, lower(name), created_at`
       const uses = await loadUses(tx, req.tenantId)
+      const boxes = await boxUses(tx, req.tenantId)
       return {
         designs: rows.map(designView),
         uses: { company: uses.company, venue: venueId ? uses.venues[venueId] || {} : null },
-        // Where each design is used, for the list and the delete confirm.
+        // What the venue prints each use in (its own, else the company's), for
+        // the kitchen printer box's "The venue's kitchen design (name)".
+        resolved: venueId ? resolveUses(uses, venueId) : null,
+        // Where each design is used, for the list and the delete confirm:
+        // uses, and kitchen printer boxes with it as their own design.
         used_at: Object.fromEntries(rows.map(d => [d.id, [
           ...Object.entries(uses.company).filter(([, id]) => id === d.id).map(([use]) => ({ venue_id: null, use })),
           ...Object.entries(uses.venues).flatMap(([vid, m]) => Object.entries(m).filter(([, id]) => id === d.id).map(([use]) => ({ venue_id: vid, use }))),
+          ...boxes.filter(b => b.design_id === d.id).map(boxUse),
         ]])),
         defaults: Object.fromEntries(LAYOUT_KINDS.map(k => [k, defaultLayout(k)])),
       }
@@ -101,14 +124,15 @@ export default async function printDesignRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const d = await ownDesignRow(tx, req.tenantId, id)
       const view = designView(d)
-      const [variations, uses] = await Promise.all([
+      const [variations, uses, boxes] = await Promise.all([
         tx`SELECT venue_id, texts, hidden, updated_at, updated_by FROM print_design_variations WHERE tenant_id = ${req.tenantId} AND design_id = ${id}`,
         tx`SELECT venue_id, use FROM print_design_uses WHERE tenant_id = ${req.tenantId} AND design_id = ${id}`,
+        boxUses(tx, req.tenantId, id),
       ])
       return {
         ...view,
         variations: Object.fromEntries(variations.map(v => [v.venue_id, { ...normaliseVariation(view.layout, v), updated_at: v.updated_at, updated_by: v.updated_by }])),
-        used_at: uses.map(u => ({ venue_id: u.venue_id, use: u.use })),
+        used_at: [...uses.map(u => ({ venue_id: u.venue_id, use: u.use })), ...boxes.map(boxUse)],
       }
     })
   })
@@ -139,6 +163,11 @@ export default async function printDesignRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       await ownDesignRow(tx, req.tenantId, id)
       await tx`DELETE FROM print_designs WHERE id = ${id} AND tenant_id = ${req.tenantId}`
+      // Kitchen printer boxes that printed in it go back to their venue's
+      // kitchen ticket design (loadKitchenConfig() also falls back on a
+      // design that is gone).
+      await tx`UPDATE kds_stations SET settings = settings - 'design_id'
+                WHERE tenant_id = ${req.tenantId} AND kind = 'printer' AND settings->>'design_id' = ${id}`
       await companyChanged(tx, req.tenantId)
       return { ok: true }
     })
