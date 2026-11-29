@@ -545,10 +545,13 @@
    "paths": [
     "admin/src/components/pos/KitchenColours.jsx",
     "admin/src/components/pos/KitchenFlow.jsx",
+    "admin/src/components/pos/KitchenPrepTimes.jsx",
     "admin/src/components/pos/KitchenSection.jsx",
     "admin/src/pages/docs/kds.jsx",
     "admin/src/pages/help/kitchen.jsx",
     "api/src/jobs/kitchen-dish-times.js",
+    "api/src/jobs/kitchen-prep-times.js",
+    "api/src/routes/kitchenPrep.js",
     "api/src/services/kitchenSvc.js",
     "api/src/services/orderSvc.js",
     "api/src/services/previewLinks.js",
@@ -556,6 +559,7 @@
     "api/test/gloriafood-kitchen.test.mjs",
     "api/test/kitchen-colours.test.mjs",
     "api/test/kitchen-dish-times.test.mjs",
+    "api/test/kitchen-finish-together.test.mjs",
     "api/test/kitchen-flows.test.mjs",
     "api/test/kitchen-live.test.mjs",
     "api/test/kitchen-parts.test.mjs",
@@ -580,7 +584,8 @@
     "shared/pos/test/kitchenPrint.test.mjs",
     "shared/pos/test/kitchenShared.test.mjs",
     "shared/pos/test/kitchenTimers.test.mjs",
-    "shared/pos/test/kitchenTimes.test.mjs"
+    "shared/pos/test/kitchenTimes.test.mjs",
+    "shared/pos/test/kitchenTogether.test.mjs"
    ],
    "public": [
     "api/src/services/kitchenSvc.js",

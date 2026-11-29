@@ -62,7 +62,8 @@
 //   POST   /venues/:venueId/kitchen-live          a signed link to the live kitchen view (every screen with the real orders, 12 hours)
 //   GET    /venues/:venueId/kitchen-report?from=&to=   speed of service per station, by hour, remakes
 //   GET    /venues/:venueId/kitchen-report.csv?from=&to=  every bump and remake, for spreadsheets / BI
-//   (kitchen screens themselves are devices of kind 'kds', added by POST /venues/:venueId/link)
+//   (kitchen screens themselves are devices of kind 'kds', added by POST /venues/:venueId/link;
+//   prep times for Finish together Sleepers are routes/kitchenPrep.js, the kitchen area's)
 //
 // Setup needs pos_setup (view to read, manage to change); reports need
 // pos_reports. Every query filters tenant_id itself.
@@ -82,7 +83,7 @@ import { reconFields } from '../services/reconFill.js'
 import {
   stationSettings, flowProblems, flowWarnings, boxProblems, resolveSharedFlow, shareFlow, flowName, isExcept,
   STATION_KINDS, FLOW_TARGET_KINDS, BUMP_KINDS, NAMED_TARGET_KINDS, KIND_LABELS, SLEEP_MINS_MAX, STATUS_LOOKS, STATUS_ANIMS,
-  SHARE_MODES, RUSH_COUNT_MAX,
+  SHARE_MODES, RUSH_COUNT_MAX, HOLD_MODES, EXTRA_MINS_MAX, dealPicks,
 } from '../../../shared/pos/kitchen.js'
 import { KITCHEN_COLOUR_KEYS, SECTION_COLOURS_MAX, normaliseKitchenColours } from '../../../shared/pos/kitchenColours.js'
 import { tableLabelSql } from '../../../shared/pos/tables.js'
@@ -389,8 +390,14 @@ const StationSettings = z.object({
   rush_type_id:    UUID.nullable().default(null),
   rush_count:      z.number().int().min(1).max(RUSH_COUNT_MAX).default(5),
   rush_station_id: UUID.nullable().default(null),
-  // A Sleeper (migration 200): how long it holds the dishes that reach it.
+  // A Sleeper (migration 200): how long it holds the dishes that reach it
+  // (a Fixed wait), or the most it holds one (Finish together, 29 Nov 2026).
   delay_mins: z.number().int().min(1).max(SLEEP_MINS_MAX).default(5),
+  // A Sleeper's way of holding: 'fixed' every dish delay_mins, 'together'
+  // the dishes sent together finish together (shared/pos/kitchen.js decideHolds()).
+  hold_mode: z.enum(HOLD_MODES).default('fixed'),
+  // A prep station: minutes added to every dish's prep time there (Finish together).
+  extra_mins: z.number().int().min(0).max(EXTRA_MINS_MAX).default(0),
   // A kitchen printer box (migration 191): the printer its dishes print on.
   printer_id: UUID.nullable().optional(),
   // A kitchen printer box's own ticket design (28 Nov 2026): one of the
@@ -541,6 +548,24 @@ export async function loadFlowLinks(tx, tenantId, flowId) {
     SELECT id, from_station_id AS "from", to_station_id AS "to", targets, exclude, always
       FROM kds_flow_edges WHERE tenant_id = ${tenantId} AND flow_id = ${flowId}
      ORDER BY sort_order, created_at`
+}
+
+/**
+ * The setup's dishes ({ id, section_id, name, price_pence, kind, combo }) as
+ * the page gets them: a meal deal with its choices as `picks` (dealPicks()
+ * in shared/pos/kitchen.js), so the kitchen flow designer's Check a dish
+ * routes it the way the kitchen does, each pick its own way (dishRoute()).
+ */
+function withDealPicks(items) {
+  const itemsById = {}
+  const sectionItems = {}
+  for (const i of items) {
+    itemsById[i.id] = i
+    ;(sectionItems[i.section_id] ||= []).push(i.id)
+  }
+  return items.map(({ kind, combo, ...i }) => (kind === 'combo'
+    ? { ...i, picks: dealPicks(itemsById[i.id], { itemsById, sectionItems }) }
+    : i))
 }
 
 /** A flow as the setup page shows it: a venue's own with its links, a shared one with its boxes. */
@@ -894,7 +919,7 @@ export default async function posSetupRoutes(app) {
       const [sections, items, optionGroups, tillLayouts] = await Promise.all([
         tx`SELECT id, menu_id, title FROM menu_sections
             WHERE tenant_id = ${tenantId} AND menu_id = ANY(${menuIds}::uuid[]) ORDER BY sort_order, title`,
-        tx`SELECT i.id, i.section_id, i.name, i.price_pence FROM menu_items i
+        tx`SELECT i.id, i.section_id, i.name, i.price_pence, i.kind, i.combo FROM menu_items i
              JOIN menu_sections s ON s.id = i.section_id AND s.tenant_id = i.tenant_id
             WHERE i.tenant_id = ${tenantId} AND s.menu_id = ANY(${menuIds}::uuid[]) ORDER BY i.sort_order, i.name`,
         tx`SELECT id, name, display_name, kiosk_display, kiosk_tiles, kiosk_pictures, kiosk_entrance
@@ -913,7 +938,7 @@ export default async function posSetupRoutes(app) {
         floor_areas: areas.map(a => ({ ...a, decor: a.decor || [] })),
         tables, staff,
         roles: roles.map(r => ({ ...r, permissions: normalisePermissions(r.permissions || {}) })),
-        courses, sections, items,
+        courses, sections, items: withDealPicks(items),
         menus: menus.map(m => ({ ...m, till_times: tillTimes[m.id] ?? null })),
         option_groups: optionGroups,
         kds_stations: kdsStations.map(s => ({ ...s, settings: stationSettings(s) })),

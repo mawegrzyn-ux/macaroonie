@@ -71,7 +71,9 @@ export const order = 70
  * them): settings (how something is set up) and out ({ reason: [tables] }).
  */
 export const decisions = {
-  settings: ['kds_flows'],
+  // kds_prep_times (migration 323): each dish's prep time at a station, set or
+  // learned from kitchen dish times (which the dish times subject reports).
+  settings: ['kds_flows', 'kds_prep_times'],
   out: {
     'Working state that changes from minute to minute': ['kds_flow_edges', 'kds_balance_turns'],
   },
