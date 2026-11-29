@@ -37,8 +37,20 @@ async function device(d, method, url, body) {
 /** A device showing a code, linked from Store tech (support/devices.mjs). */
 const pairDevice = (kind, name, settings = {}) => linkDevice(owner, V, { kind, name, settings })
 
+// Kitchen orders are found again by their number (kitchenOrder()), so each
+// number is sent once in this file and the lookup insists on one row. The
+// Always link test used to send 801 after the Smart Splitter test had, and
+// the lookup (no ORDER BY, first row) read whichever 801 the plan met first:
+// the newest through the (venue_id, created_at DESC) index while kds_orders
+// had no statistics, the Smart test's (routed through a station deleted
+// since) once an autovacuum analyse during the run made the plan read the
+// table in heap order. CI failed on it on 16 Nov and 29 Nov 2026 (PR #550).
+const numbersSent = new Set()
+
 /** An online order reaching the kitchen (as kitchenOnOnlineOrder sends it). */
 function orderIn(n) {
+  assert.ok(!numbersSent.has(String(n)), 'order number ' + n + ' is already sent in this file: give the test a number of its own')
+  numbersSent.add(String(n))
   const orderId = crypto.randomUUID()
   return {
     id: ulid(), venue_id: V, device_id: null, staff_id: null, type: 'kitchen.order_in', client_at: new Date().toISOString(),
@@ -46,10 +58,18 @@ function orderIn(n) {
   }
 }
 
+/** The kitchen order with this number: exactly one, whatever order the plan reads rows in. */
+async function kitchenOrder(orderNo) {
+  const rows = await sql`
+    SELECT id, state FROM kds_orders
+     WHERE tenant_id = ${ids.a} AND venue_id = ${V} AND state->>'number' = ${String(orderNo)}
+     ORDER BY created_at, id`
+  assert.equal(rows.length, 1, 'order ' + orderNo + ' reached the kitchen once')
+  return rows[0]
+}
+
 async function wayOf(orderNo) {
-  const [row] = await sql`SELECT state FROM kds_orders WHERE tenant_id = ${ids.a} AND venue_id = ${V} AND state->>'number' = ${String(orderNo)}`
-  assert.ok(row, 'order ' + orderNo + ' reached the kitchen')
-  return Object.keys(row.state.items[0].route).sort()
+  return Object.keys((await kitchenOrder(orderNo)).state.items[0].route).sort()
 }
 
 const sorted = list => [...list].sort()
@@ -274,7 +294,7 @@ test('a Splitter: each order to the wingman with fewer pieces to cook, taking tu
   const big = orderIn(404)
   big.payload.order.items = [1, 2, 3].map(n => ({ id: 'b' + n, item_id: dish.id, section_id: dish.section_id, name: dish.name, qty: 1 }))
   assert.ok((await sequencer(ids.a, V).submit(big)).ok)
-  const [bigRow] = await sql`SELECT state FROM kds_orders WHERE tenant_id = ${ids.a} AND venue_id = ${V} AND state->>'number' = '404'`
+  const bigRow = await kitchenOrder(404)
   // Wingman 1 has 20, Wingman 2 has 10: the first 10 to Wingman 2, then level
   // (20 each) so the next after Wingman 2, then Wingman 2 again (20 against 30).
   assert.deepEqual(bigRow.state.items.map(i => Object.keys(i.route).sort()), [sorted([w2.id, pass.id]), sorted([w1.id, pass.id]), sorted([w2.id, pass.id])], 'shared out')
@@ -286,7 +306,7 @@ test('a Splitter: each order to the wingman with fewer pieces to cook, taking tu
   // The box has no screen and nothing to bump.
   const config = await device(screen, 'GET', '/pos-api/config')
   assert.ok(config.json.stations.some(s => s.id === box.id && s.kind === 'balance'))
-  const kid = (await sql`SELECT id FROM kds_orders WHERE tenant_id = ${ids.a} AND venue_id = ${V} AND state->>'number' = '401'`)[0].id
+  const kid = (await kitchenOrder(401)).id
   const bump = await device(screen, 'POST', '/pos-api/events', { events: [{ id: ulid(), venue_id: V, type: 'kitchen.bumped', client_at: new Date().toISOString(), payload: { order_id: kid, station_id: box.id } }] })
   assert.equal(bump.json.results[0].ok, false)
   assert.match(bump.json.results[0].error, /nothing to bump/)
@@ -384,7 +404,7 @@ test('a Splitter\'s modes: Smart by each station\'s pace, and a busy order type 
   // Clear the wingmen (bumped on a kitchen screen), then a busy order type
   // rule, sharing by pieces: from 2 waiting deliveries, deliveries go to Wingman B.
   for (const n of [801, 802, 803, 804]) {
-    const [row] = await sql`SELECT id, state FROM kds_orders WHERE tenant_id = ${ids.a} AND venue_id = ${V} AND state->>'number' = ${String(n)}`
+    const row = await kitchenOrder(n)
     const at = Object.keys(row.state.items[0].route).find(s => s === w1.id || s === w2.id)
     const r = await device(screen, 'POST', '/pos-api/events', { events: [{ id: ulid(), venue_id: V, type: 'kitchen.bumped', client_at: new Date().toISOString(), payload: { order_id: row.id, station_id: at } }] })
     assert.ok(r.json.results[0].ok, r.json.results[0].error)
@@ -403,7 +423,7 @@ test('a Splitter\'s modes: Smart by each station\'s pace, and a busy order type 
   assert.equal(await send(813, { type: DEL.id }), 'B', 'two deliveries: busy, so Wingman B (by pieces: A, 10 against 30)')
   assert.equal(await send(814), 'A', 'another order while it\'s busy: the other wingman')
   for (const [n, s] of [[812, w1.id], [813, w2.id]]) {
-    const [row] = await sql`SELECT id FROM kds_orders WHERE tenant_id = ${ids.a} AND venue_id = ${V} AND state->>'number' = ${String(n)}`
+    const row = await kitchenOrder(n)
     const r = await device(screen, 'POST', '/pos-api/events', { events: [{ id: ulid(), venue_id: V, type: 'kitchen.bumped', client_at: new Date().toISOString(), payload: { order_id: row.id, station_id: s } }] })
     assert.ok(r.json.results[0].ok, r.json.results[0].error)
   }
@@ -455,7 +475,7 @@ test('a Sleeper: holds the dishes its links send it for its minutes, then the wo
 
   assert.ok((await sequencer(ids.a, V).submit(orderIn(501))).ok)
   assert.deepEqual(await wayOf(501), sorted([sleeper.id, wok.id, pass.id]))
-  const [row] = await sql`SELECT id, state FROM kds_orders WHERE tenant_id = ${ids.a} AND venue_id = ${V} AND state->>'number' = '501'`
+  const row = await kitchenOrder(501)
   assert.deepEqual(row.state.items[0].route[wok.id], [sleeper.id], 'the wok gets it from the Sleeper')
   const bumpAt = async station => (await device(screen, 'POST', '/pos-api/events', { events: [{ id: ulid(), venue_id: V, type: 'kitchen.bumped', client_at: new Date().toISOString(), payload: { order_id: row.id, station_id: station } }] })).json.results[0]
   const early = await bumpAt(wok.id)
@@ -506,7 +526,7 @@ test('an order ready board sends a menu screen each order\'s name, table and typ
   ], layout: {} }))
   await ok(owner.put(`/api/pos/venues/${V}/kds-flows/active`, { flow_id: main.id }))
   const types = (await ok(owner.get(`/api/pos/venues/${V}/setup`))).order_types
-  const ev = orderIn(301)
+  const ev = orderIn(551)
   Object.assign(ev.payload.order, { guest: 'Ali', table: '7', type: types[0].id, type_name: types[0].name })
   const sent = await sequencer(ids.a, V).submit(ev)
   assert.ok(sent.ok, sent.error)
@@ -520,7 +540,7 @@ test('an order ready board sends a menu screen each order\'s name, table and typ
   const scr = await ok(owner.post('/api/screens/screens/claim', { code: p.code, name: 'Pick up screen', venue_id: V }))
   const res = await call('GET', '/screen-api/orders', null, { authorization: `Screen ${scr.id}.${p.secret}` })
   assert.equal(res.statusCode, 200, res.body)
-  const tile = res.json().orders.boards['pick up here'].preparing.find(t => t.number === '301')
+  const tile = res.json().orders.boards['pick up here'].preparing.find(t => t.number === '551')
   assert.ok(tile, 'the order is on its board')
   assert.equal(tile.name, 'Ali')
   assert.equal(tile.table, '7')
@@ -689,8 +709,8 @@ test('an Always link: saved, read back, routed beside the most specific link, ke
   await ok(owner.put(`/api/pos/venues/${V}/kds-flows/active`, { flow_id: flow.id }))
   const config = await device(screen, 'GET', '/pos-api/config')
   assert.equal(toGrill(config.json.flow).always, true)
-  assert.ok((await sequencer(ids.a, V).submit(orderIn(801))).ok)
-  assert.deepEqual(await wayOf(801), sorted([wok.id, grill.id, pass.id]), 'the wok by its section and the grill by Always')
+  assert.ok((await sequencer(ids.a, V).submit(orderIn(901))).ok)
+  assert.deepEqual(await wayOf(901), sorted([wok.id, grill.id, pass.id]), 'the wok by its section and the grill by Always')
 
   const copy = await ok(owner.post(`/api/pos/venues/${V}/kds-flows`, { name: 'Always copy', copy_from: flow.id }))
   assert.equal(toGrill(copy.links).always, true)
