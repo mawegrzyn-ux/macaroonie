@@ -607,16 +607,16 @@ function TestPrint({ designId, kind, sample, dirty, venues, where }) {
   return (
     <div className="rounded-xl border bg-background p-3 space-y-2 max-w-[380px]" data-testid="pd-test-print">
       <p className="text-sm font-medium">Test print</p>
-      <p className="text-xs text-muted-foreground">Prints the saved design with this example order. A cheap printer can take a few seconds over a logo or QR code: try it before you use it.</p>
+      <p className="text-xs text-muted-foreground">Prints the saved design with this example order.{kind === 'receipt' ? ' A cheap printer can take a few seconds over a logo or QR code: try it before you use it.' : ''}</p>
       {venues.length > 1 && (
         <select value={here} onChange={e => { setVenueId(e.target.value); setPrinterId(''); send.reset() }} aria-label="Venue to print at"
-          className="h-11 w-full rounded-xl border bg-background px-3 text-sm touch-manipulation" data-testid="pd-test-venue">
+          className="h-12 w-full rounded-xl border bg-background px-3 text-sm touch-manipulation" data-testid="pd-test-venue">
           {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
         </select>
       )}
       {printers.length ? (
         <select value={picked?.id || ''} onChange={e => { setPrinterId(e.target.value); send.reset() }} aria-label="Printer"
-          className="h-11 w-full rounded-xl border bg-background px-3 text-sm touch-manipulation" data-testid="pd-test-printer">
+          className="h-12 w-full rounded-xl border bg-background px-3 text-sm touch-manipulation" data-testid="pd-test-printer">
           {printers.map(p => <option key={p.id} value={p.id}>{p.name}{p.impact ? ' (impact: no pictures)' : ''}</option>)}
         </select>
       ) : <p className="text-xs text-muted-foreground" data-testid="pd-test-none">{active.length ? 'No printer here can take a test print:' : 'No printers here yet (Store tech → Printers).'}</p>}
@@ -625,7 +625,7 @@ function TestPrint({ designId, kind, sample, dirty, venues, where }) {
           {leftOut.map(p => <li key={p.id}>{problem(p)}.</li>)}
         </ul>
       )}
-      <Btn onClick={() => send.mutate()} disabled={!picked || dirty || send.isPending} className="w-full" data-testid="pd-test-send">
+      <Btn onClick={() => send.mutate()} disabled={!picked || dirty || send.isPending} className="w-full h-12" data-testid="pd-test-send">
         {send.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />} {dirty ? 'Save first to test print' : 'Print a test'}
       </Btn>
       {send.data && (
