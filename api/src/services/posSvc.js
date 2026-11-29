@@ -32,6 +32,7 @@ import { normalisePermissions, normaliseApprovals, DEFAULT_POS_ROLES } from '../
 import { normaliseDiscount } from '../../../shared/pos/discounts.js'
 import { normaliseCharge } from '../../../shared/pos/charges.js'
 import { TENDERS } from '../../../shared/pos/checks.js'
+import { printJobKey } from '../../../shared/pos/printing.js'
 import { joinedTables } from '../../../shared/pos/tables.js'
 import { STALE_HOURS } from '../../../shared/pos/kitchen.js'
 import { normaliseKitchenColours } from '../../../shared/pos/kitchenColours.js'
@@ -40,7 +41,7 @@ import { kioskStaff } from '../../../shared/kiosk.js'
 import { storedOps } from '../../../shared/pos/ticketGraphics.js'
 import { venueNow } from '../../../shared/promotions.js'
 import { soldOutRows } from './soldOut.js'
-import { loadKitchenConfig, activeFlowSetting, keepDishTimes, DISH_TIMES_V } from './kitchenSvc.js'
+import { loadKitchenConfig, flowState, keepDishTimes, DISH_TIMES_V } from './kitchenSvc.js'
 import { ensureTaxDefaults, loadTaxRates, loadOrderTypes, loadStreams, taxForVenue } from './taxSvc.js'
 import { printLayouts } from './printDesignSvc.js'
 import { venueTillLayouts } from './tillLayoutSvc.js'
@@ -523,13 +524,15 @@ export async function printConfig(tx, tenantId, venueId) {
     discounts: await loadDiscounts(tx, tenantId), charges: await loadCharges(tx, tenantId, venueId),
     flows: await loadOrderFlows(tx, tenantId, venueId),
   }
+  // Each list in a fixed order (ending on id): the venue hub's context is
+  // hashed, and rows move in a table whenever a device calls in.
   const [printers, tables, staff, courses, devices, orderTypes] = await Promise.all([
-    tx`SELECT id, name, kind, connection, device_id, columns, impact FROM pos_printers WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active`,
-    tx`SELECT id, label FROM tables WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
-    tx`SELECT id, name FROM cash_staff WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
-    tx`SELECT id, name, sort_order FROM pos_courses WHERE tenant_id = ${tenantId}`,
-    tx`SELECT id, name, kind, settings FROM pos_devices WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
-    tx`SELECT id, name FROM order_types WHERE tenant_id = ${tenantId}`,
+    tx`SELECT id, name, kind, connection, device_id, columns, impact FROM pos_printers WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active ORDER BY id`,
+    tx`SELECT id, label FROM tables WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY id`,
+    tx`SELECT id, name FROM cash_staff WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY id`,
+    tx`SELECT id, name, sort_order FROM pos_courses WHERE tenant_id = ${tenantId} ORDER BY id`,
+    tx`SELECT id, name, kind, settings FROM pos_devices WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY created_at, id`,
+    tx`SELECT id, name FROM order_types WHERE tenant_id = ${tenantId} ORDER BY id`,
   ])
   const by = (rows, f = r => r) => Object.fromEntries(rows.map(r => [r.id, f(r)]))
   const live = new Set(printers.map(p => p.id))
@@ -748,17 +751,21 @@ export async function loadDayChecks(tx, tenantId, venueId, dayId) {
 
 /**
  * What the sequencer decides a venue's events with (shared/pos/sequencer.js
- * context()): staff and their permissions, the printing and kitchen config,
- * each device's code. The venue hub gets the same (GET /pos-api/hub/context,
- * without PIN hashes), so it decides events the way the cloud does.
+ * context()): staff and their permissions, the printing and kitchen config
+ * (every kitchen flow; the one in use is the store's state, venueState()),
+ * each device's code, and for a kitchen screen its name and whether it may
+ * switch the kitchen flow (decideFlowSwitch()). The venue hub gets the same
+ * (GET /pos-api/hub/context, without PIN hashes), so it decides events the
+ * way the cloud does.
  */
 export async function sequencerContext(tx, tenantId, venueId) {
   const staff = await loadTillStaff(tx, tenantId, venueId)
   // Self-order kiosks are known by their device id, with the kiosk rules
   // (shared/pos/checks.js) and no permissions.
   const devices = await tx`
-    SELECT id, name, kind, short_code, revoked_at FROM pos_devices
-     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
+    SELECT id, name, kind, short_code, settings, revoked_at FROM pos_devices
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}
+     ORDER BY created_at, id`
   const kiosks = devices.filter(d => d.kind === 'kiosk' && !d.revoked_at)
   const print = await printConfig(tx, tenantId, venueId)
   const settings = print.settings
@@ -766,8 +773,12 @@ export async function sequencerContext(tx, tenantId, venueId) {
     staffById: Object.fromEntries([...kiosks.map(kioskStaff), ...staff].map(s => [s.id, s])),
     print, settings, timezone: print.timezone,
     kitchen: await loadKitchenConfig(tx, tenantId, venueId),
-    // Each device's code, stamped on the checks it opens (shared/pos/numbers.js).
-    devices: Object.fromEntries(devices.map(d => [d.id, { short_code: d.short_code, kind: d.kind }])),
+    // Each device's code, stamped on the checks it opens (shared/pos/numbers.js);
+    // a kitchen screen's name and Can switch the kitchen flow (Store tech).
+    devices: Object.fromEntries(devices.map(d => [d.id, {
+      short_code: d.short_code, kind: d.kind,
+      ...(d.kind === 'kds' ? { name: d.name, can_switch_flow: d.settings?.can_switch_flow !== false } : {}),
+    }])),
   }
 }
 
@@ -781,7 +792,7 @@ export async function sequencerContext(tx, tenantId, venueId) {
 export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } = {}) {
   let tx = null
   let ctxCache = null
-  const opts = { deviceId, hubId, printed: false }
+  const opts = { deviceId, hubId, printed: false, printedJobs: null }
 
   const store = {
     run: (_venue, fn) => withTenant(tenantId, async t => {
@@ -798,13 +809,15 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
       return r || null
     },
     async context() {
-      // Cached for the batch, except the kitchen flow in use: a switch made
-      // between two events of the batch (switchFlow() takes the same lock)
-      // counts from the next one.
-      if (ctxCache?.kitchen?.enabled && await activeFlowSetting(tx, tenantId, venueId) !== ctxCache.kitchen.active_setting) {
-        ctxCache = { ...ctxCache, kitchen: await loadKitchenConfig(tx, tenantId, venueId) }
-      }
+      // Cached for the batch. The kitchen flow in use isn't in it: it is
+      // state, read per event by venueState() under the lock, so a switch
+      // made between two events of the batch counts from the next one.
       if (ctxCache) return ctxCache
+      ctxCache = await sequencerContext(tx, tenantId, venueId)
+      return ctxCache
+    },
+    // A flow made and put in use since the batch began (the sequencer asks).
+    async reloadContext() {
       ctxCache = await sequencerContext(tx, tenantId, venueId)
       return ctxCache
     },
@@ -817,7 +830,8 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
       const [day] = await tx`
         SELECT id, business_date::text AS business_date FROM pos_days
          WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND closed_at IS NULL LIMIT 1`
-      return { last_seq: Number(s.last_seq), numbers: s.device_numbers || {}, day: day || null }
+      // The kitchen flow in use, as the switches left it (pos_settings, their projection).
+      return { last_seq: Number(s.last_seq), numbers: s.device_numbers || {}, day: day || null, flow: await flowState(tx, tenantId, venueId) }
     },
     async openDay({ business_date, at }) {
       const [day] = await tx`
@@ -936,8 +950,12 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
     async saveJobs(jobs, e) {
       // Printed by the venue hub when it decided the event (it prints at
       // the venue straight away): kept for the Printers tab's Tickets and
-      // Print again, never collected again.
-      const printed = !!(opts.printed && opts.hubId)
+      // Print again, never collected again. With the keys of the jobs it
+      // printed (opts.printedJobs, hub_jobs), only those: a job the cloud's
+      // decision makes and the hub's didn't (the dish went another way here)
+      // is queued for whoever prints at that printer.
+      const hubPrinted = !!(opts.printed && opts.hubId)
+      const keys = hubPrinted && Array.isArray(opts.printedJobs) ? new Set(opts.printedJobs) : null
       // created_at from the clock, not the transaction's start: the jobs of one
       // event keep their order, so a printer collects (ORDER BY created_at)
       // slip 1 of 3 before slip 2 (kitchenSlips(), 28 Nov 2026). A job the hub
@@ -948,6 +966,7 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
       // not its dots (storedOps(): up to 39 KB a receipt); the claim puts
       // them back (jobsWithLogos(), services/printDesignSvc.js).
       for (const j of jobs) {
+        const printed = hubPrinted && (!keys || keys.has(printJobKey(j)))
         await tx`
           INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, event_id, check_id, kind, title, ops, station_id, kitchen_order_id,
                                       status, claimed_by, printed_at, created_at)
@@ -1005,6 +1024,15 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
         UPDATE pos_venue_state
            SET last_seq = ${v.last_seq}, device_numbers = COALESCE(${v.numbers ? tx.json(v.numbers) : null}, device_numbers), updated_at = now()
          WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
+      // kitchen.flow_switched: pos_settings' In use is the projection, written in the event's transaction.
+      if (v.flow) {
+        await ensureSettings(tx, tenantId, venueId)
+        await tx`
+          UPDATE pos_settings
+             SET kds_active_flow_id = ${v.flow.id}, kds_flow_switched_at = ${v.flow.switched_at}, kds_flow_switched_by = ${v.flow.switched_by},
+                 updated_at = now()
+           WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
+      }
     },
     async closeDay(day, e) {
       const checks = await loadDayChecks(tx, tenantId, venueId, day.id)

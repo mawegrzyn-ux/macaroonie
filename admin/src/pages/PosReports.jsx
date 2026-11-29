@@ -447,7 +447,11 @@ function ConflictRow({ c, onResolved }) {
   const [note, setNote] = useState('')
   const resolve = useMutation({ mutationFn: () => api.patch(`/pos/conflicts/${c.id}`, { resolution: note.trim() }), onSuccess: onResolved })
   const p = c.payload || {}
-  const what = c.type === 'line.added' ? 'Add ' + p.line?.qty + ' × ' + p.line?.name : eventText({ type: c.type, payload: p }, {}, {})
+  // A kitchen screen's switch of the kitchen flow: the screen is who made it.
+  const isSwitch = c.type === 'kitchen.flow_switched'
+  const what = c.type === 'line.added' ? 'Add ' + p.line?.qty + ' × ' + p.line?.name
+    : isSwitch ? 'Switch the kitchen flow to ' + (c.flow_name || 'a flow deleted since') + (c.through_hub ? ' (taken by the venue hub first)' : '')
+      : eventText({ type: c.type, payload: p }, {}, {})
   return (
     <div className="px-4 py-3 space-y-2">
       <div className="flex flex-wrap items-start gap-2">
@@ -455,7 +459,7 @@ function ConflictRow({ c, onResolved }) {
         <div className="flex-1 min-w-0 text-sm">
           <p className="font-medium">{what}</p>
           <p className="text-xs text-muted-foreground">
-            {c.check_number ? 'Check ' + (c.check_order_no != null ? '#' + c.check_order_no : numberText({ number: c.check_number, number_code: c.check_number_code })) + ' (' + c.check_status + ') · ' : ''}{c.staff_name || 'Unknown'} · {when(c.client_at || c.created_at)}
+            {c.check_number ? 'Check ' + (c.check_order_no != null ? '#' + c.check_order_no : numberText({ number: c.check_number, number_code: c.check_number_code })) + ' (' + c.check_status + ') · ' : ''}{(isSwitch ? c.device_name : c.staff_name) || 'Unknown'} · {when(c.client_at || c.created_at)}
           </p>
           <p className="text-xs text-amber-800 mt-0.5">Refused: {c.error}</p>
         </div>
@@ -485,7 +489,7 @@ function ConflictsTab({ venueId }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        Changes a till made while it couldn't reach the others, and that couldn't be applied when it caught up: e.g. an item added to a check another till had already closed. The till showed "Not saved"; here you can see what to sort out.
+        Changes a till made while it couldn't reach the others, and that couldn't be applied when it caught up: e.g. an item added to a check another till had already closed. The till showed "Not saved"; here you can see what to sort out. A kitchen screen's switch of the kitchen flow that was refused is here too: one the venue hub took with the internet down counted at the venue until the cloud refused it.
       </p>
       <Segmented value={all ? 'all' : 'open'} options={[{ value: 'open', label: 'To deal with' }, { value: 'all', label: 'All' }]} onChange={v => setAll(v === 'all')} />
       <ErrorNote error={error} />

@@ -17,9 +17,16 @@
 // one transaction:
 //   findEvent(id)          -> stored event | null
 //   findRejection(id)      -> { error, code } | null
+//   reloadContext()        -> context() read again (optional): a store that caches its
+//                             context for a batch, asked when the flow in use (or one a
+//                             switch asks for) isn't in it, a flow made since the batch began
 //   context()              -> { staffById, print (printing.js cfg), timezone, settings,
-//                               devices: { [id]: { short_code, kind } } }
-//   venueState()           -> { last_seq, numbers: { [deviceId]: numbers.js }, day | null }
+//                               kitchen (kitchen.js cfg: stations, flows [{ id, name, links }], ...),
+//                               devices: { [id]: { short_code, kind, and for a kitchen
+//                               screen name, can_switch_flow } } }
+//   venueState()           -> { last_seq, numbers: { [deviceId]: numbers.js }, day | null,
+//                               flow: { id, switched_at, switched_by } the kitchen flow in
+//                               use as kept (id null: the first) }
 //   openDay({ business_date, at }) -> day { id, business_date }
 //   loadChecks(ids)        -> { [id]: check }
 //   openChecksOnTables(tableIds) -> [check] the venue's open checks holding
@@ -33,7 +40,8 @@
 //   saveChecks({ [id]: check }, event)
 //   saveJobs(jobs, event)
 //   saveRejection(event, error, code)
-//   saveVenueState({ last_seq, numbers? })   numbers only when a device's changed
+//   saveVenueState({ last_seq, numbers?, flow? })   numbers only when a device's changed,
+//                          flow only when kitchen.flow_switched changed it
 //   closeDay(day, event)   end the trading day (Z report)
 // Kitchen screens (shared/pos/kitchen.js; context().kitchen.enabled when the
 // venue has kitchen stations):
@@ -50,6 +58,11 @@
 //                                       the last `minutes` (any status)
 // Kitchen events (bump, recall, ...) come from kitchen screens, which nobody
 // signs in to: they need no staff member and don't open a trading day.
+// The kitchen flow in use (29 Nov 2026) is state, not context: every event is
+// decided with withFlowInUse(context().kitchen, venueState().flow), and
+// kitchen.flow_switched (decideFlowSwitch()) changes it, so a switch counts
+// from the next event, at the venue hub (mirror.js) as in the cloud. A store
+// that leaves flow out of venueState() routes every dish along the first flow.
 // Kitchen printers in the flow (kitchenPrint.js, migration 191): after every
 // kitchen change the changed orders print what has reached a printer; the
 // jobs carry station_id and kitchen_order_id. kitchen.print_due (the minute
@@ -75,6 +88,7 @@ import { loyaltyNeed, loyaltyProblem } from '../loyalty.js'
 import {
   KITCHEN_EVENTS, applyKitchenEvent, kitchenEventProblem, kitchenOrdersTouched,
   kitchenForCheckEvent, kitchenOrdersForCheckEvent, PACE_MINUTES,
+  KITCHEN_FLOW_SWITCH, withFlowInUse, decideFlowSwitch,
 } from './kitchen.js'
 import { kitchenPrintJobs, hasPrinters } from './kitchenPrint.js'
 import { noteNumbers } from './numbers.js'
@@ -111,13 +125,21 @@ export function createSequencer(store) {
       }
 
       const isKitchen = KITCHEN_EVENTS.includes(event?.type)
+      // A switch of the kitchen flow is decided at a venue whose kitchen is off too (Store tech can switch there).
+      const isSwitch = event?.type === KITCHEN_FLOW_SWITCH
       const shape = isKitchen ? kitchenEventProblem(event) : eventProblem(event)
       if (shape) return refuse(shape, 'invalid')
-      const ctx = await store.context()
+      let ctx = await store.context()
       if (!isKitchen && !ctx.staffById[event.staff_id]) return refuse('Unknown staff member', 'staff')
-      if (isKitchen && !ctx.kitchen?.enabled) return refuse('Kitchen screens aren\'t set up at this venue', 'kitchen_off')
+      if (isKitchen && !isSwitch && !ctx.kitchen?.enabled) return refuse('Kitchen screens aren\'t set up at this venue', 'kitchen_off')
 
       const vs = await store.venueState()
+      // A flow in use (or asked for) that a context the store cached for a
+      // batch doesn't have: made since the batch began. The store loads it again.
+      const knows = id => !id || !Array.isArray(ctx.kitchen?.flows) || ctx.kitchen.flows.some(f => f.id === id)
+      if (store.reloadContext && (!knows(vs.flow?.id) || (isSwitch && !knows(event.payload?.flow_id)))) ctx = await store.reloadContext()
+      // The kitchen as it is for this event: the links of the flow in use now.
+      const kitchenNow = withFlowInUse(ctx.kitchen, vs.flow)
       let day = vs.day
       if (!day && !isKitchen) {
         const settings = ctx.settings || {}
@@ -141,21 +163,29 @@ export function createSequencer(store) {
       let before = {}
       let kitchen = {}
       let kitchenLog = []
-      let kcfg = ctx.kitchen
+      let kcfg = kitchenNow
       let kitchenJobs = null
       let card = null
       let reward = null
+      let flowState = null
+      let flowOut = null
       if (event.type === 'kitchen.print_due') {
         // Nothing to bump or change: only what a printer is waiting for.
-        if (!hasPrinters(ctx.kitchen) || !store.loadOpenKitchenOrders) return { ok: true, nothing: true, checks: {}, jobs: [] }
+        if (!hasPrinters(kitchenNow) || !store.loadOpenKitchenOrders) return { ok: true, nothing: true, checks: {}, jobs: [] }
         const open = await store.loadOpenKitchenOrders()
-        const due = kitchenPrintJobs(open, ctx.kitchen, stored.received_at)
+        const due = kitchenPrintJobs(open, kitchenNow, stored.received_at)
         if (!due.jobs.length) return { ok: true, nothing: true, checks: {}, jobs: [] }
         kitchen = Object.fromEntries(due.changed.map(id => [id, open[id]]))
         kitchenJobs = due.jobs
+      } else if (isSwitch) {
+        // Dishes from the next event on follow the flow put in use here.
+        const r = decideFlowSwitch(stored, ctx, vs.flow)
+        if (!r.ok) return refuse(r.error, r.code)
+        flowState = r.state
+        flowOut = r.flow
       } else if (isKitchen) {
         const orders = await store.loadKitchenOrders(kitchenOrdersTouched(stored))
-        kcfg = await kitchenWithBalance(store, ctx.kitchen, stored)
+        kcfg = await kitchenWithBalance(store, kitchenNow, stored)
         const r = applyKitchenEvent(orders, stored, kcfg)
         if (!r.ok) return refuse(r.error, r.code)
         kitchen = r.orders
@@ -180,10 +210,10 @@ export function createSequencer(store) {
         const r = applyEvent(before, stored, holders ? { ...ctx, holders } : ctx)
         if (!r.ok) return refuse(r.error, r.code)
         changed = r.checks
-        const kitchenIds = ctx.kitchen?.enabled ? kitchenOrdersForCheckEvent(stored) : []
+        const kitchenIds = kitchenNow?.enabled ? kitchenOrdersForCheckEvent(stored) : []
         if (kitchenIds.length) {
           const orders = await store.loadKitchenOrders(kitchenIds)
-          kcfg = await kitchenWithBalance(store, ctx.kitchen, stored)
+          kcfg = await kitchenWithBalance(store, kitchenNow, stored)
           kitchen = kitchenForCheckEvent(stored, before, changed, orders, kcfg)
         }
       } else if (event.type === 'drawer.opened') {
@@ -210,9 +240,9 @@ export function createSequencer(store) {
       if (kitchenLog.length) await store.saveKitchenLog(kitchenLog, stored, kitchen)
       if (kcfg?.balance && Object.keys(kcfg.balance.picks).length) await store.saveBalanceTurns(kcfg.balance.picks)
       if (jobs.length) await store.saveJobs(jobs, stored)
-      await store.saveVenueState({ last_seq: seq, ...(numbers !== numbersBefore ? { numbers } : {}) })
+      await store.saveVenueState({ last_seq: seq, ...(numbers !== numbersBefore ? { numbers } : {}), ...(flowState ? { flow: flowState } : {}) })
       if (event.type === 'day.closed') await store.closeDay(day, stored)
-      return { ok: true, seq, event: stored, checks: changed, jobs, kitchen }
+      return { ok: true, seq, event: stored, checks: changed, jobs, kitchen, ...(flowOut ? { flow: flowOut } : {}) }
     })
   }
 

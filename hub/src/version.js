@@ -4,4 +4,4 @@
 // its release.json instead (the cloud adds a hash of the files to it), see
 // hubVersion() in update.js.
 
-export const VERSION = '1.2.0'
+export const VERSION = '1.3.0'

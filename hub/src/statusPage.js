@@ -108,7 +108,7 @@ export function renderPage(state) {
       ${row('Last sent up', esc(ago(v.last_upload_at)))}
       ${row('Cloud read', esc(ago(v.last_follow_at)) + (v.error ? ' · <span class="bad">' + esc(v.error) + '</span>' : ''))}
       ${row('Trading day', v.day ? esc(v.day.business_date) + (String(v.day.id || '').startsWith('hub-day-') ? ' (opened here, the cloud hasn\'t heard yet)' : '') : '<span class="muted">Closed</span>')}
-      ${(v.conflicts || []).length ? row('Refused', esc(v.conflicts.length + ' change' + (v.conflicts.length === 1 ? '' : 's') + ' no longer applied (Till reports lists them)'), 'warn') : ''}
+      ${(v.conflicts || []).length ? row('Refused', esc(v.conflicts.length + ' change' + (v.conflicts.length === 1 ? '' : 's') + ' no longer applied (Till reports, Refused changes lists the tills\' and the kitchen flow switches)'), 'warn') : ''}
     </table></section>`)
   }
 
