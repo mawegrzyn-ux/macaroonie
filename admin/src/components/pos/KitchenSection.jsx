@@ -374,7 +374,13 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
   const printsIn = printerDesignOf({ design_id: designId }, kd)
   // The busy order type rule needs its type and station before it can be saved.
   const busyUnfinished = balance && form.rush_on && (!form.rush_type_id || !form.rush_station_id)
-  const refresh = () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+  // A station saved or deleted can change where a design is used: the designs
+  // list's printer box lines and its delete confirm (used_at, every venue's
+  // boxes, in ['print-designs', any venue]), so that answer is refreshed too.
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+    qc.invalidateQueries({ queryKey: ['print-designs'] })
+  }
   const body = () => ({
     name: form.name.trim(), kind: form.kind, colour: form.colour, is_active: form.is_active,
     settings: {

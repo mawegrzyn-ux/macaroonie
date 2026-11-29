@@ -206,7 +206,9 @@ export function Section() {
         openings copy <Mono>kds_stations</Mono> with <Mono>copyTable()</Mono> (<Mono>storeSetup.js</Mono>):{' '}
         <Mono>design_id</Mono> names a company-wide row the new venue shares, so the id is kept as it is; shared
         flows carry no station settings (a box made from one with Add it has none). Admin: Ticket design in{' '}
-        <Mono>StationModal</Mono> (<Mono>station-design</Mono>, <Mono>station-design-note</Mono>),{' '}
+        <Mono>StationModal</Mono> (<Mono>station-design</Mono>, <Mono>station-design-note</Mono>; its save and
+        delete refresh <Mono>{"['print-designs']"}</Mono> as well as the setup, since <Mono>used_at</Mono> there
+        names the boxes),{' '}
         <Mono>useKitchenDesigns()</Mono> / <Mono>printerDesignOf()</Mono> / <Mono>printAsWords()</Mono> in{' '}
         <Mono>KitchenFlow.jsx</Mono> (the printer note&apos;s <Mono>flow-printer-design</Mono>). Tests: the slip
         tests in <Mono>shared/pos/test/kitchenPrint.test.mjs</Mono>, the last test in{' '}
