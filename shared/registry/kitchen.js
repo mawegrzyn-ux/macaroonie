@@ -4,7 +4,7 @@
 export const objects = [
   {
     key: 'kitchen.tickets', label: 'Kitchen ticket', plural: 'Kitchen tickets', words: ['ticket', 'kds', 'remake', 'ticket time'],
-    table: 'kds_log', subjects: ['kitchen.tickets', 'kitchen.remakes', 'kitchen.orders', 'kitchen.taps'],
+    table: 'kds_log', subjects: ['kitchen.tickets', 'kitchen.remakes', 'kitchen.orders', 'kitchen.taps', 'kitchen.dish_times'],
     page: '/pos/kitchen',
   },
   {
