@@ -1,6 +1,7 @@
-// Kitchen screens: a screen linked from the installer, boxes (a station, the
-// printer from hub.mjs with a slip ticket design of its own, a Splitter, a
-// Sleeper), kitchen flows (the till from
+// Kitchen screens: a screen linked from the installer, boxes (a station with
+// extra time, the printer from hub.mjs with a slip ticket design of its own,
+// a Splitter, a Sleeper, a Finish together Sleeper), a prep time set and the
+// venue's learned again (kds_prep_times, migration 323), kitchen flows (the till from
 // till.mjs as a "sent from" filter, one shared by every location), an order
 // the station bumped (its kitchen dish times, migration 322), and the
 // GloriaFood orders on the screens (the link: cash.mjs).
@@ -32,7 +33,8 @@ export async function fill(ctx) {
     const linked = await post(`/api/pos/venues/${V}/link`, { code: shown.code, name: mark + ' Pass screen' })
     return { id: linked.device.id, secret: shown.secret }
   })
-  const station = await step('kitchen station', () => post(`/api/pos/venues/${V}/kds-stations`, { name: mark + ' Wok', kind: 'prep' }))
+  // A prep station with extra time for a Finish together Sleeper (29 Nov 2026).
+  const station = await step('kitchen station', () => post(`/api/pos/venues/${V}/kds-stations`, { name: mark + ' Wok', kind: 'prep', settings: { extra_mins: 1 } }))
   // A kitchen printer in the flow (migration 191), with a ticket design of
   // its own printing a slip for each dish (settings.design_id, 28 Nov 2026).
   // Made first with only the design, so the sweep's copy of that write
@@ -48,6 +50,14 @@ export async function fill(ctx) {
   if (dish) await step('balance box', () => post(`/api/pos/venues/${V}/kds-stations`, { name: mark + ' Wings', kind: 'balance', settings: { pieces: [{ kind: 'dish', id: dish.id, label: dish.name, qty: 8 }] } }))
   // A Sleeper (migration 200): holds dishes for its minutes.
   await step('sleeper', () => post(`/api/pos/venues/${V}/kds-stations`, { name: mark + ' Delivery wait', kind: 'sleeper', settings: { delay_mins: 10 } }))
+  // A Sleeper set to Finish together, and a prep time typed for the dish at
+  // the Wok, then the venue's times learned again (kds_prep_times, migration
+  // 323). The sweep sends this tenant's station and dish ids to the other's venue.
+  await step('finish together sleeper', () => post(`/api/pos/venues/${V}/kds-stations`, { name: mark + ' Together', kind: 'sleeper', settings: { hold_mode: 'together', delay_mins: 15 } }))
+  if (station && dish) {
+    await step('prep time', () => put(`/api/pos/venues/${V}/prep-times`, { times: [{ station_id: station.id, item_id: dish.id, set_secs: 270 }] }))
+    await step('prep times learned', () => post(`/api/pos/venues/${V}/prep-times/learn`, {}))
+  }
   // Kitchen flows (migration 177): the first comes with the setup page; a
   // second copied from it, renamed, put first and in use.
   const tillSetup = station ? await step('till setup', () => get(`/api/pos/venues/${V}/setup`)) : null

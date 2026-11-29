@@ -38,6 +38,13 @@
 // don't. Links filtered by Sent from take only the dishes sent from that
 // till or kiosk (the bar's till to the bar).
 //
+// A Sleeper set to Finish together (migration 323) holds the dishes sent
+// together so they finish together, by the prep times of the stations after
+// it (KitchenPrepTimes.jsx): its panel says which dishes have no prep time
+// (not held) in the flow in use, and Check a dish says how long the dish is
+// held there and why (finishAfter() in shared/pos/kitchen.js, with the times
+// used now).
+//
 // Timers (migration 265, shared/pos/kitchenTimers.js) are dotted arrows
 // under the boxes: Add a timer, tap where it starts (Orders in, or a box:
 // when a dish reaches it or is done there), then the box where it ends (one
@@ -55,7 +62,9 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
   flowProblems, flowWarnings, itemRoute, KIND_LABELS, START, isBumpKind, resolveSharedFlow, boxProblems, flowName,
+  finishAfter, usedPrepSecs, prepTimeText,
 } from '@shared/pos/kitchen.js'
+import { usePrepTimes } from './KitchenPrepTimes'
 import {
   normaliseTimers, timerProblems, timerLabel, canEndTimer, newTimerId, MAX_TIMERS, DEFAULT_TIMER_TARGET,
 } from '@shared/pos/kitchenTimers.js'
@@ -733,7 +742,8 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
                   {kind === 'start' ? 'The till and online orders' : KIND_LABELS[kind]}
                   {shared && kind !== 'start' && !n.here ? ' · none here' : ''}
                   {shared && n.here && n.here.kind !== kind ? ' · here: ' + KIND_LABELS[n.here.kind] : ''}
-                  {kind === 'sleeper' && (n.here || n).settings?.delay_mins ? ' · ' + (n.here || n).settings.delay_mins + ' min' : ''}
+                  {kind === 'sleeper' && (n.here || n).settings?.delay_mins
+                    ? ((n.here || n).settings.hold_mode === 'together' ? ' · finish together' : ' · ' + (n.here || n).settings.delay_mins + ' min') : ''}
                   {kind === 'setter' ? ' · status ' + ((n.here || n).settings?.status_text || (n.here || n).name) : ''}
                   {!n.is_active ? ' · not in use' : ''}
                 </p>
@@ -1485,13 +1495,14 @@ function NodePanel({ id, venueId, station, box, boxes, setup, links, nameOf, lk,
           {busyRule(s, setup) && ' ' + busyRule(s, setup)}
         </p>
       )}
-      {station?.kind === 'sleeper' && (
+      {station?.kind === 'sleeper' && s.hold_mode !== 'together' && (
         <p className="text-xs text-muted-foreground" data-testid="flow-sleeper-note">
           Holds the dishes that reach it for {s.delay_mins} minutes{box ? ' at this location' : ''}, then sends them on by itself (Edit station to change the time).
           Which dishes come here is decided by the links into it: give them a filter (an order type, revenue stream, till, dish or section) so only those wait, and link Orders in to the same stations for everything else.
           Nothing to bump; the pass's Bump sends them on at once, and a remade dish doesn't wait again.
         </p>
       )}
+      {station?.kind === 'sleeper' && s.hold_mode === 'together' && <TogetherNote venueId={venueId} station={station} at={box ? ' at this location' : ''} />}
       {station?.kind === 'setter' && (
         <p className="text-xs text-muted-foreground" data-testid="flow-setter-note">
           Sets the order&apos;s status to <strong>{s.status_text || station.name}</strong> on order ready boards when a dish passes it (Edit station to change how it looks).
@@ -1560,6 +1571,45 @@ function NodePanel({ id, venueId, station, box, boxes, setup, links, nameOf, lk,
 }
 
 /**
+ * A Finish together Sleeper's panel: what it does, and the dishes going
+ * through it in the flow in use with no prep time (not held), from the prep
+ * times view (kitchenSvc.js prepTimesView()).
+ */
+function TogetherNote({ venueId, station, at }) {
+  const q = usePrepTimes(venueId)
+  const z = (q.data?.sleepers || []).find(x => x.id === station.id)
+  const names = Object.fromEntries((q.data?.dishes || []).map(d => [d.id, d.name]))
+  const none = (z?.dishes || []).filter(d => d.finish_secs == null)
+  return (
+    <div className="text-xs text-muted-foreground space-y-1" data-testid="flow-sleeper-note">
+      <p>
+        Finish together{at}: the dishes sent together (one send, a course when it is fired, an online order) finish together.
+        The slowest goes straight on and each quicker one waits the difference, by the prep times at the stations after it, at most {station.settings?.delay_mins} minutes.
+        A Rush or the pass&apos;s Bump sends them on at once, a remade dish doesn&apos;t wait again, and a dish sent later finishes with what is still cooking if it can.
+        Prep times are under Kitchen screens; Check a dish says how long a dish waits here.
+      </p>
+      {z && (none.length
+        ? <p className="text-amber-700" data-testid="flow-sleeper-untimed">No prep time, so not held (in the flow in use): {none.slice(0, 8).map(d => names[d.item_id] || 'a dish').join(', ')}{none.length > 8 ? ' and ' + (none.length - 8) + ' more' : ''}.</p>
+        : z.dishes.length > 0 && <p data-testid="flow-sleeper-untimed">Every dish going through it has a prep time.</p>)}
+    </div>
+  )
+}
+
+/**
+ * What a Finish together Sleeper does with the dish Check a dish looks at:
+ * its time to finish after the Sleeper (finishAfter(), the same rule the
+ * kitchen holds it by, with the times used now) or why it isn't held.
+ */
+function togetherWords(route, itemId, sid, cfg, nameOf) {
+  const f = finishAfter(route, itemId, sid, cfg)
+  const cap = cfg.stations[sid]?.settings?.delay_mins
+  if (f.secs == null) return 'At ' + nameOf(sid) + ': no prep time at ' + f.missing.map(nameOf).join(', ') + ', so it isn\'t held there (give it one under Kitchen screens, Prep times).'
+  if (!f.prep.length) return 'At ' + nameOf(sid) + ': nothing to make after it, so it waits for the slowest dish sent with it (at most ' + cap + ' min).'
+  const parts = f.prep.map(p => nameOf(p.station_id) + ' ' + prepTimeText(p.prep_secs) + (p.extra_secs ? ' + ' + (p.extra_secs / 60) + ' min extra' : ''))
+  return 'At ' + nameOf(sid) + ': ' + parts.join(', ') + ' make ' + prepTimeText(f.secs) + ' to finish. Sent with slower dishes it waits the difference (at most ' + cap + ' min); the slowest goes straight on.'
+}
+
+/**
  * When printer `id` prints the dish, in words, from printerPrints()
  * (shared/pos/kitchenPrint.js): one phrase per ticket, so arrows that bring
  * the dish at the same moment (one through a Setter) are one print, and a
@@ -1580,6 +1630,26 @@ function printWays(route, id, nameOf, kindOf) {
 
 function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, kindOf, settingsOf, onClose }) {
   const [q, setQ] = useState('')
+  // Finish together Sleepers on the way: the prep times they hold the dish by.
+  const togetherIds = Object.keys(route || {}).filter(id => kindOf(id) === 'sleeper' && settingsOf(id).hold_mode === 'together')
+  const prep = usePrepTimes(setup.venue?.id, togetherIds.length > 0)
+  const prepCfg = useMemo(() => {
+    const stations = {}
+    for (const id of Object.keys(route || {})) stations[id] = { kind: kindOf(id), settings: settingsOf(id) }
+    const prep_times = {}
+    // A shared flow's boxes stand for this location's stations of the same name.
+    const here = Object.fromEntries((setup.kds_stations || []).map(st => [flowName(st.name), st.id]))
+    const stationOf = id => (shared ? here[flowName(nameOf(id))] : id)
+    for (const id of Object.keys(stations)) {
+      if (stations[id].kind !== 'prep') continue
+      for (const t of prep.data?.times || []) {
+        if (t.station_id !== stationOf(id)) continue
+        const secs = usedPrepSecs(t)
+        if (secs != null) (prep_times[id] ||= {})[t.item_id] = secs
+      }
+    }
+    return { stations, prep_times }
+  }, [route, prep.data, shared, setup.kds_stations]) // eslint-disable-line react-hooks/exhaustive-deps
   const term = q.trim().toLowerCase()
   const matches = term.length >= 2 ? (setup.items || []).filter(i => i.name.toLowerCase().includes(term)).slice(0, 8) : []
   const item = lk.items[check.item_id]
@@ -1643,7 +1713,8 @@ function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, kindOf,
                 Orders in{steps.map((ids, i) => {
                   // A Splitter's stations: one of them, not all.
                   const shared = ids.length > 1 && ids.every(id => (route[id] || []).some(p => kindOf(p) === 'balance'))
-                  const label = id => nameOf(id) + (kindOf(id) === 'sleeper' ? ' (waits ' + (settingsOf(id).delay_mins ?? 5) + ' min)' : '')
+                  const label = id => nameOf(id) + (kindOf(id) !== 'sleeper' ? ''
+                    : settingsOf(id).hold_mode === 'together' ? ' (finish together)' : ' (waits ' + (settingsOf(id).delay_mins ?? 5) + ' min)')
                   return <span key={i}> <span className="text-muted-foreground">&rarr;</span> <b>{ids.map(label).join(shared ? ' or ' : ' + ')}</b></span>
                 })}
               </p>
@@ -1651,6 +1722,11 @@ function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, kindOf,
           {[...new Set(steps.flat())].filter(id => kindOf(id) === 'balance').map(id => (
             <p key={id} className="text-xs text-muted-foreground mt-1" data-testid="flow-check-split">
               At {nameOf(id)} {balanceRule(settingsOf(id))}.{busyRule(settingsOf(id), setup) && ' ' + busyRule(settingsOf(id), setup)}
+            </p>
+          ))}
+          {togetherIds.map(id => (
+            <p key={id} className="text-xs text-muted-foreground mt-1" data-testid="flow-check-together">
+              {prep.isLoading ? 'At ' + nameOf(id) + ': loading the prep times…' : togetherWords(route, check.item_id, id, prepCfg, nameOf)}
             </p>
           ))}
           {[...new Set(steps.flat())].filter(id => kindOf(id) === 'printer').map(id => (

@@ -62,7 +62,8 @@
 //   POST   /venues/:venueId/kitchen-live          a signed link to the live kitchen view (every screen with the real orders, 12 hours)
 //   GET    /venues/:venueId/kitchen-report?from=&to=   speed of service per station, by hour, remakes
 //   GET    /venues/:venueId/kitchen-report.csv?from=&to=  every bump and remake, for spreadsheets / BI
-//   (kitchen screens themselves are devices of kind 'kds', added by POST /venues/:venueId/link)
+//   (kitchen screens themselves are devices of kind 'kds', added by POST /venues/:venueId/link;
+//   prep times for Finish together Sleepers are routes/kitchenPrep.js, the kitchen area's)
 //
 // Setup needs pos_setup (view to read, manage to change); reports need
 // pos_reports. Every query filters tenant_id itself.
@@ -82,7 +83,7 @@ import { reconFields } from '../services/reconFill.js'
 import {
   stationSettings, flowProblems, flowWarnings, boxProblems, resolveSharedFlow, shareFlow, flowName, isExcept,
   STATION_KINDS, FLOW_TARGET_KINDS, BUMP_KINDS, NAMED_TARGET_KINDS, KIND_LABELS, SLEEP_MINS_MAX, STATUS_LOOKS, STATUS_ANIMS,
-  SHARE_MODES, RUSH_COUNT_MAX,
+  SHARE_MODES, RUSH_COUNT_MAX, HOLD_MODES, EXTRA_MINS_MAX,
 } from '../../../shared/pos/kitchen.js'
 import { KITCHEN_COLOUR_KEYS, SECTION_COLOURS_MAX, normaliseKitchenColours } from '../../../shared/pos/kitchenColours.js'
 import { tableLabelSql } from '../../../shared/pos/tables.js'
@@ -389,8 +390,14 @@ const StationSettings = z.object({
   rush_type_id:    UUID.nullable().default(null),
   rush_count:      z.number().int().min(1).max(RUSH_COUNT_MAX).default(5),
   rush_station_id: UUID.nullable().default(null),
-  // A Sleeper (migration 200): how long it holds the dishes that reach it.
+  // A Sleeper (migration 200): how long it holds the dishes that reach it
+  // (a Fixed wait), or the most it holds one (Finish together, 29 Nov 2026).
   delay_mins: z.number().int().min(1).max(SLEEP_MINS_MAX).default(5),
+  // A Sleeper's way of holding: 'fixed' every dish delay_mins, 'together'
+  // the dishes sent together finish together (shared/pos/kitchen.js decideHolds()).
+  hold_mode: z.enum(HOLD_MODES).default('fixed'),
+  // A prep station: minutes added to every dish's prep time there (Finish together).
+  extra_mins: z.number().int().min(0).max(EXTRA_MINS_MAX).default(0),
   // A kitchen printer box (migration 191): the printer its dishes print on.
   printer_id: UUID.nullable().optional(),
   // A kitchen printer box's own ticket design (28 Nov 2026): one of the

@@ -401,9 +401,14 @@ test('a Sleeper\'s delay changed after a dish passed it changes nothing the dish
     const r = row(rowsOf(k, id, c), 'b1', GRILL)
     assert.deepEqual([r.reached_at, r.done_at, r.seconds_at_station, r.asleep_seconds, r.how], [was.reached_at, was.done_at, 180, 300, 'alone'])
   }
-  // An order kept before the kitchen kept these: worked out now, and an arrival after the done time gives no row.
-  const old = structuredClone(k.orders[id])
-  for (const i of old.items) delete i.timed
+  // The Sleeper's hold is kept on the dish too (item.holds, 29 Nov 2026):
+  // worked out again from the order alone, the longer delay moves nothing.
+  const kept = structuredClone(k.orders[id])
+  for (const i of kept.items) delete i.timed
+  assert.equal(row(dishTimes(kept, longer, at()), 'b1', GRILL).seconds_at_station, 180)
+  // An order kept before the kitchen kept either: worked out now, and an arrival after the done time gives no row.
+  const old = structuredClone(kept)
+  for (const i of old.items) delete i.holds
   assert.equal(row(dishTimes(old, longer, at()), 'b1', GRILL), undefined)
   assert.equal(row(dishTimes(old, cfg, at()), 'b1', GRILL).seconds_at_station, 180)
 })
