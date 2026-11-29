@@ -244,6 +244,17 @@ export function opsForPrinter(ops, printer) {
   return (ops || []).filter(op => op.t !== 'image' && op.t !== 'qr')
 }
 
+/**
+ * A logo block's print operation (receipt() draws it, fillLogos() puts it
+ * back), or null without whole dots: its dots, alignment and shading
+ * together. `from` names the saved design it comes from ({ logo: { design,
+ * block } }) or is empty.
+ */
+export function logoOp(opts, from = {}) {
+  const o = opts || {}
+  return validBitmap(o.bitmap) ? { t: 'image', bitmap: o.bitmap, align: o.align || 'center', dither: o.dither !== false, ...from } : null
+}
+
 // ── Logos in kept tickets ───────────────────────────────────────────
 
 const DESIGN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -265,17 +276,20 @@ export function logoDesigns(ops) {
 }
 
 /**
- * A kept ticket's operations with each logo's dots put back from its design
- * (`layouts`: { [designId]: layout }), as the design is now: a logo changed
- * since prints the new dots; one taken out, or its design deleted, prints
- * nothing (the rest of the ticket prints).
+ * A kept ticket's operations with each logo put back from its design
+ * (`layouts`: { [designId]: layout }, as the venue prints it: its own hidden
+ * blocks left out), as the design is now: a logo changed since prints with
+ * its new dots, alignment and shading (logoOp(), the operation receipt()
+ * would make now, never new dots with the old settings); one taken out,
+ * hidden at the venue, or its design deleted, prints nothing (the rest of
+ * the ticket prints).
  */
 export function fillLogos(ops, layouts = {}) {
   if (!(ops || []).some(op => namesLogo(op) && !validBitmap(op.bitmap))) return ops
   return ops.map(op => {
     if (!namesLogo(op) || validBitmap(op.bitmap)) return op
     const block = (layouts[op.logo.design]?.blocks || []).find(b => b.id === op.logo.block && b.type === 'logo')
-    return { ...op, bitmap: validBitmap(block?.opts?.bitmap) ? block.opts.bitmap : null }
+    return logoOp(block?.opts, { logo: op.logo }) || { ...op, bitmap: null }
   })
 }
 

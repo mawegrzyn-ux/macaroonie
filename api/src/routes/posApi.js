@@ -956,7 +956,7 @@ export default async function posApiRoutes(app) {
     scoped.get('/print-jobs', async req => {
       const d = req.posDevice
       const status = z.enum(['queued', 'printing', 'printed', 'failed', 'cancelled']).default('queued').parse(req.query.status || undefined)
-      return withTenant(d.tenant_id, async tx => jobsWithLogos(tx, d.tenant_id, await tx`
+      return withTenant(d.tenant_id, async tx => jobsWithLogos(tx, d.tenant_id, d.venue_id, await tx`
         SELECT id, printer_id, kind, title, ops, status, attempts, error, check_id, created_at, printed_at
           FROM pos_print_jobs
          WHERE tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id} AND status = ${status}
@@ -974,7 +974,7 @@ export default async function posApiRoutes(app) {
       // Handed over oldest first (an UPDATE's RETURNING has no order of its
       // own): the hub and devices print in this order, so an order's slips
       // come out 1, 2, 3 (kitchenSlips(), 28 Nov 2026).
-      return withTenant(d.tenant_id, async tx => jobsWithLogos(tx, d.tenant_id, await tx`
+      return withTenant(d.tenant_id, async tx => jobsWithLogos(tx, d.tenant_id, d.venue_id, await tx`
         WITH taken AS (
           UPDATE pos_print_jobs SET status = 'printing', claimed_by = ${d.id}, claimed_at = now(), attempts = attempts + 1
            WHERE id IN (

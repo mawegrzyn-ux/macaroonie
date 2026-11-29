@@ -587,7 +587,8 @@ function QrWarnings({ text, opts, ticket, cols }) {
  * Test print: the saved design, with the example order, on one of a venue's
  * printers. Only printers something collects tickets for are offered (the
  * venue hub, or the till, kitchen screen or hub a printer is plugged into:
- * jobPrinterProblem(), the API's own check); the others are named with why.
+ * jobPrinterProblem(), the API's own check); the others are named with why
+ * (for one plugged into a kiosk, by the design's kind).
  */
 function TestPrint({ designId, kind, sample, dirty, venues, where }) {
   const api = useApi()
@@ -597,8 +598,9 @@ function TestPrint({ designId, kind, sample, dirty, venues, where }) {
   const { data: setup } = usePosSetup(here || null)
   const linked = (setup?.devices || []).filter(d => !d.revoked_at && d.paired)
   const active = (setup?.printers || []).filter(p => p.is_active)
-  const printers = active.filter(p => !jobPrinterProblem(p, linked))
-  const leftOut = active.filter(p => jobPrinterProblem(p, linked))
+  const problem = p => jobPrinterProblem(p, linked, { kind })
+  const printers = active.filter(p => !problem(p))
+  const leftOut = active.filter(p => problem(p))
   const [printerId, setPrinterId] = useState('')
   const picked = printers.find(p => p.id === printerId) || printers.find(p => p.kind === (kind === 'kitchen' ? 'station' : 'receipt')) || printers[0] || null
   const send = useMutation({ mutationFn: () => api.post(`/pos/print-designs/${designId}/test-print`, { printer_id: picked.id, sample }) })
@@ -620,7 +622,7 @@ function TestPrint({ designId, kind, sample, dirty, venues, where }) {
       ) : <p className="text-xs text-muted-foreground" data-testid="pd-test-none">{active.length ? 'No printer here can take a test print:' : 'No printers here yet (Store tech → Printers).'}</p>}
       {leftOut.length > 0 && (
         <ul className="text-xs text-muted-foreground list-disc ml-4 space-y-1" data-testid="pd-test-left-out">
-          {leftOut.map(p => <li key={p.id}>{jobPrinterProblem(p, linked)}.</li>)}
+          {leftOut.map(p => <li key={p.id}>{problem(p)}.</li>)}
         </ul>
       )}
       <Btn onClick={() => send.mutate()} disabled={!picked || dirty || send.isPending} className="w-full" data-testid="pd-test-send">

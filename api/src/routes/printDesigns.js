@@ -248,7 +248,7 @@ export default async function printDesignRoutes(app) {
       const devices = await tx`
         SELECT id, kind FROM pos_devices
          WHERE tenant_id = ${req.tenantId} AND venue_id = ${p.venue_id} AND revoked_at IS NULL AND secret_hash IS NOT NULL`
-      const problem = jobPrinterProblem(p, devices)
+      const problem = jobPrinterProblem(p, devices, { kind: d.kind })
       if (problem) throw httpError(422, problem)
       const layout = (await designLayouts(tx, req.tenantId, p.venue_id, [id]))[id] || normaliseLayout(d.kind, d.layout)
       const cfg = await printConfig(tx, req.tenantId, p.venue_id)

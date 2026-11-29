@@ -201,16 +201,17 @@ export async function designLayouts(tx, tenantId, venueId, ids, { kind = null } 
 }
 
 /**
- * Print jobs as a hub or device collects them: each kept logo's dots put
- * back from its design (pos_print_jobs keeps only which design and block,
- * shared/pos/ticketGraphics.js storedOps()), the design as it is now. Only
- * the tenant's own receipt designs are read.
+ * Print jobs of venue `venueId` as a hub or device there collects them: each
+ * kept logo put back from its design (pos_print_jobs keeps only which design
+ * and block, shared/pos/ticketGraphics.js storedOps()), the design as the
+ * venue prints it now (designLayouts(): its own hidden blocks left out), with
+ * the logo's dots, alignment and shading together (fillLogos()). Only the
+ * tenant's own receipt designs are read.
  */
-export async function jobsWithLogos(tx, tenantId, jobs) {
+export async function jobsWithLogos(tx, tenantId, venueId, jobs) {
   const want = [...new Set(jobs.flatMap(j => logoDesigns(j.ops)))]
   if (!want.length) return jobs
-  const rows = await tx`SELECT id, kind, layout FROM print_designs WHERE tenant_id = ${tenantId} AND id = ANY(${want}) AND kind = 'receipt'`
-  const layouts = Object.fromEntries(rows.map(r => [r.id, normaliseLayout(r.kind, r.layout)]))
+  const layouts = await designLayouts(tx, tenantId, venueId, want, { kind: 'receipt' })
   return jobs.map(j => ({ ...j, ops: fillLogos(j.ops, layouts) }))
 }
 

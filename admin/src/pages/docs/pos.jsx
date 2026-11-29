@@ -1496,9 +1496,12 @@ export function Section() {
         <Mono>design_id</Mono> to a layout with a logo; <Mono>saveJobs()</Mono> (the sequencer) and the test print store{' '}
         <Mono>storedOps(ops)</Mono> (each named logo&apos;s <Mono>bitmap</Mono> null); the device routes that hand
         tickets over to print, <Mono>POST /pos-api/print-jobs/claim</Mono> and <Mono>GET /pos-api/print-jobs</Mono>{' '}
-        (a till&apos;s Print here), put the dots back with <Mono>jobsWithLogos(tx, tenantId, jobs)</Mono>{' '}
-        (<Mono>printDesignSvc.js</Mono>: <Mono>logoDesigns()</Mono>, the tenant&apos;s receipt designs read once,{' '}
-        <Mono>fillLogos()</Mono>): the design as it is then, so a logo taken out since prints nothing. Tickets printed
+        (a till&apos;s Print here), put the logo back with <Mono>jobsWithLogos(tx, tenantId, venueId, jobs)</Mono>{' '}
+        (<Mono>printDesignSvc.js</Mono>: <Mono>logoDesigns()</Mono>, the tenant&apos;s receipt designs read once through{' '}
+        <Mono>designLayouts()</Mono> as the device&apos;s venue prints them, <Mono>fillLogos()</Mono>): the design as it is
+        then, the operation <Mono>receipt()</Mono> would make now (<Mono>logoOp()</Mono>: the dots with the block&apos;s
+        alignment and shading, never new dots with the old settings), so a logo moved since prints where it is now, and
+        one taken out, or hidden in the venue&apos;s own version, prints nothing. Tickets printed
         where they are made (a till&apos;s or kiosk&apos;s browser, the hub&apos;s own hub-first tickets, the receipt
         page) keep their dots. <Mono>GET /api/pos/venues/:venueId/print-jobs</Mono> (the Printers tab&apos;s tickets,
         polled every 5 s, and the Print jobs report page) returns no <Mono>ops</Mono> at all.
@@ -1544,10 +1547,13 @@ export function Section() {
         <Mono>{'{ printer_id, sample }'}</Mono> queues the saved design with that printer&apos;s venue&apos;s words and the
         example order as a <Mono>pos_print_jobs</Mono> row of kind <Mono>test</Mono> (TEST PRINT on top; the printer must
         be the tenant&apos;s and in use; <Mono>pos.print</Mono> to the venue). A printer nothing collects tickets for is a
-        422 saying why: <Mono>jobPrinterProblem(printer, devices)</Mono> in <Mono>shared/pos/printing.js</Mono> with the
+        422 saying why: <Mono>jobPrinterProblem(printer, devices, {'{ kind }'})</Mono> in <Mono>shared/pos/printing.js</Mono> with the
         venue&apos;s linked devices (one plugged into a kiosk, which never claims: <Mono>JOB_DEVICE_KINDS</Mono> hub,
         terminal, kds, the claim route&apos;s own list; one on no linked device; a network printer at a venue with no
-        hub). The designer offers only the others and names the rest with the same words. Both need{' '}
+        hub). <Mono>kind</Mono> is the design&apos;s, for what to do about a kiosk: a receipt design is seen there by
+        using it for kiosk receipts and placing an order on the kiosk (it prints its kiosk receipt design in its
+        browser); a kitchen design never prints there. The designer offers only the others and names the rest with
+        the same words. Both need{' '}
         <Mono>pos_setup</Mono> manage. The example order&apos;s <Mono>{'{site}'}</Mono> is the company&apos;s own
         website or empty (<Mono>sampleTicket()</Mono> makes none up), so the preview, the test print and receipts
         print the same code; the designer warns when <Mono>{'{site}'}</Mono> is used and empty.

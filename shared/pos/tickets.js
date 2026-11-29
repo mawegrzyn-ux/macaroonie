@@ -19,7 +19,7 @@
 
 import { orderInfo } from '../orderInfo.js'
 import { defaultLayout, printAsOf } from './ticketLayout.js'
-import { validBitmap, qrValues, receiptQrText } from './ticketGraphics.js'
+import { logoOp, qrValues, receiptQrText } from './ticketGraphics.js'
 
 export const DEFAULT_COLS = 42 // 80mm paper, Font A: TM-T88 = 42, TM-m30 = 48
 
@@ -247,8 +247,8 @@ export function receipt(bill, layout = null) {
       textLines(ops, bill.preBill ? o.bill_text : o.receipt_text, { align: 'center' })
     } else if (b.type === 'logo') {
       // A saved design's logo names where it comes from, so a kept ticket needs no dots (storedOps()).
-      const from = typeof L.design_id === 'string' ? { logo: { design: L.design_id, block: b.id } } : {}
-      if (validBitmap(o.bitmap)) ops.push({ t: 'image', bitmap: o.bitmap, align: o.align || 'center', dither: o.dither !== false, ...from })
+      const logo = logoOp(o, typeof L.design_id === 'string' ? { logo: { design: L.design_id, block: b.id } } : {})
+      if (logo) ops.push(logo)
     } else if (b.type === 'qr') {
       const text = receiptQrText(o.text, qrValuesOnce(), o.ecc)
       if (text) ops.push({ t: 'qr', text, ecc: o.ecc || 'M', width_mm: o.width_mm || 30, align: o.align || 'center' })

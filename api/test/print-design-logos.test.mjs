@@ -6,9 +6,11 @@
 // test print (a print job; an impact printer's without pictures) and the
 // printer's impact setting reaching the hub. A ticket kept in pos_print_jobs
 // names its logo instead of carrying the dots, which the hub's and a till's
-// collection put back; the Printers list sends no ticket contents. A test
-// print is refused for a printer nothing collects tickets for (one plugged
-// into a kiosk, or a network printer at a venue with no hub).
+// collection put back (printed again later: the logo as the venue prints the
+// design then, its alignment and shading with its dots, nothing once hidden
+// there); the Printers list sends no ticket contents. A test print is refused
+// for a printer nothing collects tickets for (one plugged into a kiosk, said
+// by the design's kind, or a network printer at a venue with no hub).
 // shared/pos/ticketGraphics.js has the rules' own tests.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -289,6 +291,42 @@ test('a kept receipt ticket names its logo, not its dots: small in the table, th
   await ok(owner.put('/api/pos/print-design-uses', { venue_id: V, use: 'receipt', design_id: null }))
 })
 
+test('a kept ticket printed again takes the logo as the venue prints the design now: moved and without shading, or hidden at that venue', async () => {
+  const d = await ok(owner.post('/api/pos/print-designs', { kind: 'receipt', name: 'Moving logo', layout: receiptLayout(logoBlock(media.wide.url, { width_mm: 30 })) }))
+  const printer = await ok(owner.post(`/api/pos/venues/${V}/printers`, { name: 'Moving logo receipts', kind: 'receipt', host: '192.168.1.86' }))
+  const job = await ok(owner.post(`/api/pos/print-designs/${d.id}/test-print`, { printer_id: printer.id }))
+  const collect = async () => (await device(hub, 'POST', '/pos-api/print-jobs/claim', { limit: 50 })).json.find(j => j.id === job.id).ops.find(o => o.t === 'image')
+  const failAndAgain = async () => {
+    assert.equal((await device(hub, 'POST', `/pos-api/print-jobs/${job.id}/status`, { status: 'failed', error: 'Paper out' })).status, 200)
+    await ok(owner.post(`/api/pos/print-jobs/${job.id}/again`, {}))
+  }
+  const first = await collect()
+  assert.equal(first.align, 'center')
+  assert.equal(first.dither, true)
+  assert.equal(first.bitmap.w, 240)
+  await failAndAgain()
+  // Since: the logo goes to the left and Shading as dots off (its dots made again).
+  const edited = await ok(owner.put('/api/pos/print-designs/' + d.id, { name: 'Moving logo', layout: receiptLayout(logoBlock(media.wide.url, { width_mm: 30, align: 'left', dither: false })) }))
+  const newDots = edited.layout.blocks[0].opts.bitmap
+  assert.notDeepEqual(newDots, first.bitmap, 'new dots')
+  const moved = await collect()
+  assert.deepEqual(moved.bitmap, newDots)
+  assert.equal(moved.align, 'left', 'printed where the design has it now')
+  assert.equal(moved.dither, false)
+  // So the hub prints it at the left edge: the picture's first row starts with its own dots, no white ones in front.
+  const bytes = render([moved], { cols: 48 })
+  const at = bytes.indexOf(Buffer.from([0x1d, 0x76, 0x30, 0x00]))
+  assert.ok(at >= 0, 'the logo as raster')
+  assert.equal(bytes[at + 4], 30, 'a row as wide as the 240-dot logo, nothing added in front')
+  await failAndAgain()
+  // The venue's own version of the design hides the logo: printed again there, the ticket goes without it.
+  await ok(owner.put(`/api/pos/print-designs/${d.id}/variations/${V}`, { texts: {}, hidden: ['logo'] }))
+  const hidden = await collect()
+  assert.ok(!validBitmap(hidden.bitmap), 'nothing to put back at that venue')
+  assert.equal((await device(hub, 'POST', `/pos-api/print-jobs/${job.id}/status`, { status: 'printed' })).status, 200)
+  await ok(owner.put(`/api/pos/print-designs/${d.id}/variations/${V}`, { texts: {}, hidden: [] }))
+})
+
 test('a test print is refused, saying why, for a printer nothing collects tickets for: one plugged into a kiosk, or a network printer with no venue hub', async () => {
   const d = await ok(owner.post('/api/pos/print-designs', { kind: 'receipt', name: 'Kiosk receipt test', layout: receiptLayout(
     { id: 'q', type: 'qr', opts: { text: '{receipt_link}', width_mm: 30, ecc: 'M' } },
@@ -300,6 +338,13 @@ test('a test print is refused, saying why, for a printer nothing collects ticket
   const refused = await owner.post(`/api/pos/print-designs/${d.id}/test-print`, { printer_id: onKiosk.id, sample: 'kiosk' })
   assert.equal(refused.status, 422)
   assert.match(refused.json.error, /Kiosk slip printer is plugged into a kiosk/)
+  assert.match(refused.json.error, /kiosk receipts/, 'a receipt design is seen there by using it for kiosk receipts')
+  // A kitchen design never prints there: no order to place.
+  const kitchen = await ok(owner.post('/api/pos/print-designs', { kind: 'kitchen', name: 'Kiosk kitchen test' }))
+  const kitchenRefused = await owner.post(`/api/pos/print-designs/${kitchen.id}/test-print`, { printer_id: onKiosk.id })
+  assert.equal(kitchenRefused.status, 422)
+  assert.match(kitchenRefused.json.error, /^Kiosk slip printer is plugged into a kiosk.*never prints/)
+  assert.doesNotMatch(kitchenRefused.json.error, /order/)
   // The kiosk itself can't collect tickets (why nothing would print it).
   assert.equal((await device(kiosk, 'POST', '/pos-api/print-jobs/claim', {})).status, 403)
   // A venue with no hub: its network printer's tickets wait for no one.
