@@ -23,3 +23,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A kitchen screen's switch the hub would refuse for want of a newer set-up waits at most 1.5 s for it (`SWITCH_SETUP_MS`), and only while the cloud answered the last round; a slower cloud leaves the old set-up and the refusal stands (the cook switches again).
 - Links edited on the flow in use (not switched) still reach the hub at its next 30 s set-up load, as every other set-up change does (`hub.md`); only a switch, or a screen's switch it would refuse, loads it at once.
 - The hub's status page and Store tech's hub row don't say that a switch from the office is waiting for the hub's set-up; the hub's status shows the failed set-up load as its error.
+
+**100. The hub's own kitchen flow switch coming back (29 Nov 2026, second review fixes, no migration)**
+- `follow()` still loads the set-up when the hub's own switch comes back from the cloud (its flow differs from `base.flow`), though the mirror takes that switch without it (`ownSwitchTaken()`): one set-up call more per switch, and a load that fails then shows as the hub's Set-up error until the next good load (30 s) although nothing waits.
+- The hub's own switch is recognised by its flow and its event id in the reply, not its switched at: when the cloud also switched to that same flow after the hub's switch and before the reply, the base takes the cloud's stamp at once, set-up loaded or not (the hub has that flow; only links edited in the office in that window would be the old ones until the next load).

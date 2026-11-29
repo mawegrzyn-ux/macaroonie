@@ -879,8 +879,10 @@ Chrome, as an installed PWA.
   The venue hub never routes by a flow it hasn't the set-up for: it loads the set-up before it
   follows a switch in the cloud, and before it refuses a screen's switch the set-up may lift (a
   flow just made or drawn, a screen just allowed); until it has loaded it keeps the flow it
-  followed. The screens' Not ready is the sequencer's rule (`flowReadyForScreens()`, sent as
-  `flows[].ready`).
+  followed. Its own switch coming back from the cloud is never held that way: it decided it with
+  the set-up it has (`ownSwitchTaken()` in the mirror). The screens' Not ready is the sequencer's
+  rule (`flowReadyForScreens()`, sent as `flows[].ready`), and a screen turned on after a switch
+  says so, comparing its first sync with what it knew when it was turned off (`flowBeforeSync()`).
 - **Shared flows and Sent from** (migration 192, 20 Oct 2026): a flow can belong to the company
   (`kds_flows.venue_id` NULL) instead of one venue. Its boxes are station *names*; at each venue
   `resolveSharedFlow()` turns them into that venue's stations of the same names (and stream and

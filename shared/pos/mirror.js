@@ -34,6 +34,10 @@
 // switch the hub would refuse for want of a newer set-up (a flow just made,
 // given links, a screen just allowed to switch) is asked about first
 // (switchNeedsSetup()), so the hub loads its set-up before deciding it.
+// The hub's own switch coming back from the cloud is never held that way
+// (second review fixes, 29 Nov 2026): the hub decided it with the set-up it
+// has and routes by it already, so a set-up load failing just then must
+// not take it back (ownSwitchTaken()).
 //
 // Tickets: each pending event keeps the keys of the print jobs the hub made
 // for it (printJobKey()), sent up as hub_jobs, so the cloud marks printed
@@ -251,13 +255,25 @@ export function createMirror({ hubId, context = null, snapshot: saved = null } =
   }
 
   /**
+   * Whether the cloud's flow in use f is the hub's own: a kitchen screen's
+   * switch to it still pending here (so decided with this set-up, which has
+   * the flow) that the cloud's reply says it took (took: the reply's event
+   * ids). Matched by the flow, not its time: the cloud stamps a hub whose
+   * clock is ahead with its own (hubTime()).
+   */
+  function ownSwitchTaken(f, took) {
+    return !!f?.id && pending.some(p => p.event.type === KITCHEN_FLOW_SWITCH && p.event.payload?.flow_id === f.id && took.has(p.event.id))
+  }
+
+  /**
    * What the cloud said (GET /pos-api/hub/sync): { seq, reset, events: [{ id, seq }],
    * event_ids (on a reset: recent ids), checks: [state], kitchen: [{ state, updated_at }],
    * day, numbers, turns, presence, flow (the kitchen flow in use) }. Pending events
    * the cloud now has drop out; the view is rebuilt. Returns the pending events
    * refused on top. opts.setupReady: the hub loaded its set-up after it heard
    * of this reply's flow (hub/src/venue.js follow()); false keeps a flow the
-   * base doesn't follow yet waiting, as does a flow the set-up hasn't got.
+   * base doesn't follow yet waiting, as does a flow the set-up hasn't got,
+   * unless it is the hub's own switch the reply says the cloud took.
    */
   function applyCloud(reply, { setupReady = true } = {}) {
     return serial(async () => {
@@ -275,10 +291,13 @@ export function createMirror({ hubId, context = null, snapshot: saved = null } =
       if (reply.numbers) next.numbers = reply.numbers
       if (reply.turns) next.turns = reply.turns
       if (reply.presence) next.presence = reply.presence
+      const took = new Set([...(reply.events || []), ...(reply.event_ids || [])].map(e => (typeof e === 'string' ? e : e.id)))
       if ('flow' in reply) {
         const f = reply.flow || null
-        // Taken once the set-up is ready for it: until then the flow followed before.
-        if (sameFlow(f, followed) || (setupReady && hasFlow(mirror.context, f))) { next.flow = f; flowWaiting = null }
+        // Taken once the set-up is ready for it: until then the flow followed
+        // before. The hub's own switch coming back is ready already: decided
+        // here with this set-up, and dishes here already go its way.
+        if (sameFlow(f, followed) || ownSwitchTaken(f, took) || (setupReady && hasFlow(mirror.context, f))) { next.flow = f; flowWaiting = null }
         else { next.flow = followed; flowWaiting = f }
       } else next.flow = followed
       // Old closed checks and kitchen orders out, as the cloud's own resets do.

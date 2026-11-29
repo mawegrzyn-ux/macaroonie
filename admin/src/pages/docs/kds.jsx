@@ -112,7 +112,13 @@ export function Section() {
         flow it followed and the cloud&apos;s waits (<Mono>flowWaiting</Mono>, in the snapshot as{' '}
         <Mono>flow_waiting</Mono>; <Mono>cloudFlow</Mono> is the cloud&apos;s, <Mono>flowFollowed</Mono> the
         base&apos;s), tried again every round, so the hub never routes by "the first" for an id its set-up
-        lacks, nor by a flow&apos;s links from before. A failed set-up load is kept apart from the round&apos;s
+        lacks, nor by a flow&apos;s links from before. The hub&apos;s own switch coming back is never held
+        that way (<Mono>ownSwitchTaken()</Mono>: a kitchen screen&apos;s switch to that flow still pending at the
+        hub whose id the reply lists as taken): the hub decided it with the set-up it has and already routes
+        by it, so a set-up load failing just then (a timeout, a busy cloud) doesn&apos;t send the venue back
+        to the old flow while the cloud routes by the new one. It is matched by the flow, not
+        switched_at, which the cloud sets to its own time for a hub whose clock is ahead
+        (<Mono>hubTime()</Mono>). A failed set-up load is kept apart from the round&apos;s
         error (<Mono>context_error</Mono>) and shows in the hub&apos;s status. A kitchen screen&apos;s switch the
         hub would refuse only for want of a newer set-up (<Mono>FLOW_SWITCH_SETUP_CODES</Mono>: flow,
         flow_empty, permission; asked with <Mono>mirror.switchNeedsSetup()</Mono>, the sequencer&apos;s own{' '}
@@ -771,7 +777,12 @@ export function Section() {
         (<Mono>shared/pos/kitchen.js</Mono>, every kitchen sync): a move back to a flow seen before means a
         switch wasn&apos;t kept only through one source (the venue hub&apos;s view taking back a switch the
         cloud refused), so the states seen are dropped when the screen moves between the hub and the cloud,
-        and the hub answering again, or the cloud taking the hub&apos;s switch, says who switched. Not ready in
+        and the hub answering again, or the cloud taking the hub&apos;s switch, says who switched. The first
+        sync after the screen starts compares with the flow it knew when it was turned off
+        (<Mono>flowBeforeSync()</Mono>: <Mono>startFlow</Mono> in <Mono>store.js</Mono>, the saved sync&apos;s
+        flow, else the saved config&apos;s <Mono>active_flow_id</Mono>, read before the config loads again),
+        so a screen turned on after a switch says the flow changed and who changed it; a screen that started
+        knowing no flow (just linked, the bench, the live view) says nothing. Not ready in
         the flow panel is the config&apos;s <Mono>flows[].ready</Mono>, and the store refuses a switch to a flow
         that isn&apos;t ready at once (<Mono>flowEmptyText()</Mono>, the sequencer&apos;s words).
       </P>

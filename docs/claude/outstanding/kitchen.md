@@ -76,3 +76,8 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Online and GloriaFood orders are decided only in the cloud: while a hub-first venue is offline they go the way of the cloud's flow, not a switch made at the venue (Help says to switch in Store tech from a phone too).
 - No report or Pepper tool reads the switches (`kitchen.flow_switched` in pos_events): who switched when is visible only as Last switched. The Kitchen report's taps read `KITCHEN_DEVICE_EVENTS`, which leaves the switch out on purpose.
 - The flow panel's Not ready is the config's `flows[].ready` (`flowReadyForScreens()`, the sequencer's rule; review fixes, 29 Nov 2026). The config can be newer than the hub's set-up for up to 30 s: the hub then loads its set-up before deciding (`switchNeedsSetup()`), but with the hub cut off from the cloud it decides with the set-up it has, so a flow drawn or made in that window is refused there.
+
+**99. A kitchen screen's note after it was off (29 Nov 2026, second review fixes, no migration)**
+- The first sync after a start is compared with the saved sync's flow (saved 600 ms after each sync): a screen closed within that time of a sync that brought a switch says the same switch again when it is turned on.
+- A screen whose saved sync has no flow (saved before 29 Nov 2026) compares with its saved config's `active_flow_id`, which only reloads on `pos.config` and the config pulls, not on a switch; it can repeat a switch it already announced while running. Once it has synced on this version its saved sync has the flow.
+- Switched and switched back while the screen was off: nothing is said (the flow is the one it knew). Who switched in between is visible only as Last switched in the flow panel.

@@ -776,6 +776,23 @@ export function flowNoticeStep(seen, prev, next, { names = {}, from = 'cloud', t
   return { text, seen: moved ? [] : [...earlier, { id: prev.id, switched_at: at(prev) }].slice(-6) }
 }
 
+/**
+ * The flow in use a kitchen screen compares a kitchen sync with
+ * (flowNoticeStep()'s prev). first: no sync since the screen started;
+ * started: the flow it knew when it started (screenFlow() of its saved sync
+ * and its saved config, read before the config is loaded again); now: the
+ * flow it has (flowNow()). The first sync compares with what the screen
+ * knew when it was turned off, so a screen turned on after a switch (from
+ * the office overnight, another screen while it reloaded) says the flow
+ * changed and who changed it. A screen that started knowing no flow (just
+ * linked, the bench, the live view) has nothing to compare: null, nothing
+ * is said.
+ */
+export function flowBeforeSync({ first = false, started = null, now = null } = {}) {
+  if (!first) return now || null
+  return started?.id ? started : null
+}
+
 // ── Splitters ──────────────────────────────────────────────
 
 const lower = s => String(s || '').trim().toLowerCase()

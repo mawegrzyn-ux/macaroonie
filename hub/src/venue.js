@@ -210,7 +210,8 @@ export function startVenue({
       // The kitchen flow in use moved in the cloud (Store tech, maybe to a
       // flow made or edited moments ago): the set-up first, so the hub never
       // routes by a flow it hasn't got, or by its links from before. Not
-      // loaded: the hub keeps the flow it followed and tries again next round.
+      // loaded: the hub keeps the flow it followed and tries again next round,
+      // except for its own switch coming back (the mirror takes that at once).
       const moved = 'flow' in r && !sameFlow(r.flow, mirror.flowFollowed)
       if (moved && setup === null) setup = await loadContext()
       const refused = await mirror.applyCloud(r, { setupReady: !moved || setup === true })

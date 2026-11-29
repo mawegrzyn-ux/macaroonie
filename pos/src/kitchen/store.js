@@ -32,7 +32,7 @@
 import { useSyncExternalStore } from 'react'
 import {
   applyKitchenEvent, stationSettings, nodeState, STALE_HOURS, BUMP_KINDS,
-  KITCHEN_FLOW_SWITCH, kitchenEventProblem, screenFlow, waitingFlowSwitch, flowNoticeStep, FLOW_SWITCH_OFF, flowEmptyText,
+  KITCHEN_FLOW_SWITCH, kitchenEventProblem, screenFlow, waitingFlowSwitch, flowNoticeStep, flowBeforeSync, FLOW_SWITCH_OFF, flowEmptyText,
 } from '@shared/pos/kitchen.js'
 import { ulid } from '@shared/pos/ids.js'
 import * as idb from '../lib/idb.js'
@@ -185,6 +185,8 @@ export async function bootKitchen(device, benchLink = null) {
     flow: snapshot?.flow || null,
     outbox: outbox || [], phase: 'ready',
   })
+  // What it knew when it was turned off, before the config loads again: its first sync says what changed since.
+  startFlow = flowNow()
   await loadConfig()
   startSync()
 }
@@ -237,6 +239,9 @@ export function pendingFlow(s = state) {
 
 // This screen's own switch, once accepted: no "flow changed" notice for it.
 let ownSwitch = null
+// The flow in use this screen knew when it started (its saved sync, else its
+// saved config): its first sync is compared with it (flowBeforeSync()).
+let startFlow = null
 // The flows in use this screen saw before through the same source (a switch
 // not kept goes back to one of them): flowNoticeStep() keeps it.
 let seenFlows = []
@@ -288,13 +293,14 @@ export function cancelFlowSwitch() {
 
 /**
  * Every kitchen sync: the flow in use may have changed (another screen, Store
- * tech, a switch not kept, the venue hub stopping or answering again). Says
- * so here when told to (not on the first sync after starting).
+ * tech, a switch not kept, the venue hub stopping or answering again, or,
+ * on the first sync after starting, while the screen was off). prev: from
+ * flowBeforeSync() (null: nothing to compare, nothing said).
  */
-function flowNotice(prev, next, { from, to, say = true } = {}) {
+function flowNotice(prev, next, { from, to } = {}) {
   const step = flowNoticeStep(seenFlows, prev, next, { names: flowNames(), from, to })
   seenFlows = step.seen
-  if (!step.text || !say) return
+  if (!step.text) return
   if (ownSwitch && ownSwitch.flowId === next?.id && Date.now() < ownSwitch.until) { ownSwitch = null; return }
   toast(step.text, 'ok', 8000)
 }
@@ -502,12 +508,12 @@ export async function pull() {
       const alerts = { ...state.alerts }
       for (const id of arrivals) alerts[id] = Date.now()
       // The flow in use, as whoever answered has it (the venue hub's view, or the cloud's).
-      const prevFlow = flowNow()
+      // The first sync since starting compares with what the screen knew when it was turned off.
+      const prevFlow = flowBeforeSync({ first: !state.lastSync, started: startFlow, now: flowNow() })
       const flow = 'flow' in res ? (res.flow || null) : state.flow
       const from = state.seqSource || 'cloud'
-      const hadSync = !!state.lastSync
       setState({ confirmed, seq: res.seq, seqSource: source, offset, lastSync: Date.now(), alerts, flow, ...(source === 'cloud' ? { online: true } : {}) })
-      flowNotice(prevFlow, flow?.id ? flow : prevFlow, { from, to: source, say: hadSync })
+      flowNotice(prevFlow, flow?.id ? flow : prevFlow, { from, to: source })
       if (arrivals.length) chime()
       saveSnapshot()
     } catch (err) {

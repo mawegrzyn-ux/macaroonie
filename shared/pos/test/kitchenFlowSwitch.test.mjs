@@ -8,6 +8,9 @@
 // flowSwitchNotice()). Review fixes: the hub keeping the flow it followed
 // until its set-up has the cloud's (flowWaiting), switchNeedsSetup(),
 // flowNoticeStep() between the hub and the cloud, flowReadyForScreens().
+// Second review fixes: the hub's own switch coming back taken without a
+// set-up load (ownSwitchTaken()), and a screen's first sync after starting
+// compared with what it knew when it was turned off (flowBeforeSync()).
 // Run: node --test shared/pos/test/
 
 import test from 'node:test'
@@ -20,7 +23,7 @@ import {
   KITCHEN_FLOW_SWITCH, KITCHEN_EVENTS, KITCHEN_DEVICE_EVENTS, KITCHEN_SERVER_EVENTS, kitchenEventProblem, kitchenOrdersTouched,
   applyKitchenEvent, flowInUse, withFlowInUse, decideFlowSwitch, FLOW_SWITCH_STALE_MINS, screenFlow, waitingFlowSwitch,
   flowSwitchNotice, onlineOrderId, balanceTicket, itemRoute,
-  flowNoticeStep, flowReadyForScreens, flowEmptyText, FLOW_SWITCH_SETUP_CODES,
+  flowNoticeStep, flowReadyForScreens, flowEmptyText, FLOW_SWITCH_SETUP_CODES, flowBeforeSync,
 } from '../kitchen.js'
 import { createBench } from '../kitchenBench.js'
 
@@ -565,4 +568,85 @@ test('Not ready on a kitchen screen is the sequencer\'s own rule: a flow with no
   const shown = createBench(data, { now: () => at }).screenConfig({ id: KDS, name: 'Pass screen', settings: {} }).flows
   assert.deepEqual(Object.fromEntries(shown.map(f => [f.name, f.ready])), { 'Wok way': true, 'Grill way': true, 'Grill and fryer': true, 'Not made yet': false, Late: false })
   assert.deepEqual(shown.find(f => f.name === 'Late').station_ids, [PASS], 'the old test (stations in it) offered Switch')
+})
+
+// Second review fixes (29 Nov 2026).
+test('the hub\'s own switch coming back from the cloud is followed whether the set-up loaded or not; one not taken yet still counts on top', async () => {
+  const cloud = memoryCloud()
+  const hub = createMirror({ hubId: HUB, context })
+  await hub.ready
+  await hub.applyCloud(cloud.sync(0))
+  // Offline: the Pass screen switches to the Grill way, then to Grill and fryer.
+  const first = ok(await hub.submit(sw(B), { now: now() }))
+  const second = ok(await hub.submit(sw(C), { now: now() }))
+  // The line is back: the first goes up, the second only after the hub follows.
+  const [up] = hub.toSend()
+  const results = await cloud.upload([up])
+  assert.ok(results[0].ok, results[0].error)
+  await hub.confirm(results)
+  // The set-up didn't load (venue.js follow()): the hub's own switch is followed all the same.
+  await hub.applyCloud(cloud.sync(0), { setupReady: false })
+  assert.equal(hub.flowWaiting, null, 'nothing waits: the hub decided this switch with its own set-up')
+  assert.deepEqual(hub.flowFollowed, { id: B, switched_at: first.flow.switched_at, switched_by: 'Pass screen' })
+  assert.deepEqual(hub.kitchenSync({}).flow, { id: C, switched_at: second.flow.switched_at, switched_by: 'Pass screen' }, 'the second on top, as decided')
+  const dish = orderIn(51)
+  ok(await hub.submit(dish, { now: now() }))
+  // Everything else goes up; still no set-up load.
+  const rest = await cloud.upload(hub.toSend())
+  assert.ok(rest.every(r => r.ok), JSON.stringify(rest))
+  await hub.confirm(rest)
+  await hub.applyCloud(cloud.sync(0), { setupReady: false })
+  assert.equal(hub.status().pending, 0)
+  assert.equal(hub.flowWaiting, null)
+  assert.deepEqual(hub.kitchenSync({}).flow, { id: C, switched_at: second.flow.switched_at, switched_by: 'Pass screen' })
+  const cloudDish = [...cloud.s.orders.values()].find(o => o.order_id === dish.payload.order.order_id)
+  assert.ok(way(cloudDish).includes(PASS) && way(cloudDish).some(id => id === GRILL || id === FRYER), 'Grill and fryer\'s way')
+  assert.deepEqual(way(hubOrder(hub, dish)), way(cloudDish), 'the hub and the cloud agree')
+  // An office switch is not the hub's own: it still waits for a set-up loaded after it.
+  ok(await cloud.submit(sw(A, { device_id: null, by: 'sam@example.com' })))
+  await hub.applyCloud(cloud.sync(0), { setupReady: false })
+  assert.equal(hub.flowWaiting?.id, A)
+  assert.equal(hub.kitchenSync({}).flow.id, C)
+})
+
+test('a switch the hub took that the cloud refused is no switch of its own to follow: the cloud\'s flow still waits for the set-up', async () => {
+  const cloud = memoryCloud()
+  const hub = createMirror({ hubId: HUB, context })
+  await hub.ready
+  await hub.applyCloud(cloud.sync(0))
+  ok(await hub.submit(sw(B), { now: now() }))
+  // Meanwhile the office puts Grill and fryer in use and turns the screen's switching off.
+  ok(await cloud.submit(sw(C, { device_id: null, by: 'sam@example.com' })))
+  cloud.s.ctx = { ...context, devices: { ...devices, [KDS]: { ...devices[KDS], can_switch_flow: false } } }
+  const results = await cloud.upload(hub.toSend())
+  assert.equal(results[0].code, 'permission')
+  await hub.confirm(results)
+  await hub.applyCloud(cloud.sync(0), { setupReady: false })
+  assert.equal(hub.flowWaiting?.id, C, 'the office\'s switch waits for the set-up')
+  assert.equal(hub.kitchenSync({}).flow.id, A, 'the flow it followed')
+})
+
+test('a kitchen screen turned on after a switch says the flow changed and who changed it, from what it knew when it was turned off', () => {
+  const names = { [A]: 'Breakfast', [B]: 'Lunch' }
+  const breakfast = { id: A, switched_at: '2026-11-29T06:00:00.000Z', switched_by: 'Anna' }
+  const lunch = { id: B, switched_at: '2026-11-29T10:55:00.000Z', switched_by: 'manager@example.com' }
+  // The screen's saved sync (or, from before, its saved config) said Breakfast; the first sync brings Lunch.
+  const config = { active_flow_id: A, flow_switched_at: breakfast.switched_at, flow_switched_by: 'Anna' }
+  for (const started of [screenFlow(breakfast, null), screenFlow(null, config)]) {
+    const prev = flowBeforeSync({ first: true, started, now: screenFlow(null, { active_flow_id: B }) })
+    assert.deepEqual(prev, started, 'not the config loaded again at start')
+    assert.equal(flowNoticeStep([], prev, lunch, { names, from: 'cloud', to: 'cloud' }).text, 'Kitchen flow now: Lunch (manager@example.com)')
+  }
+  // Nothing switched while it was off: nothing said.
+  assert.equal(flowNoticeStep([], flowBeforeSync({ first: true, started: lunch, now: lunch }), lunch, { names }).text, null)
+  // Off while connected to the venue hub, on with the hub not answering: says so.
+  const viaHub = 'hub:' + HUB
+  assert.match(flowNoticeStep([], flowBeforeSync({ first: true, started: lunch }), breakfast, { names, from: viaHub, to: 'cloud' }).text, /^Kitchen flow now: Breakfast\. The venue hub isn't answering/)
+  // A screen just linked, the bench, the live view: it knew no flow, so nothing to compare.
+  const fresh = flowBeforeSync({ first: true, started: screenFlow(null, null), now: breakfast })
+  assert.equal(fresh, null)
+  assert.deepEqual(flowNoticeStep([], fresh, lunch, { names }), { text: null, seen: [] })
+  // Every later sync compares with the flow it has.
+  assert.deepEqual(flowBeforeSync({ first: false, started: breakfast, now: lunch }), lunch)
+  assert.equal(flowBeforeSync({}), null)
 })

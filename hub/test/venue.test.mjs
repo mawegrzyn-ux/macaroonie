@@ -17,7 +17,8 @@
 //     wait and the cloud doesn't answer; another hub's log lines never replayed
 //   - the kitchen flow switched on a kitchen screen with the internet down
 //     (kitchen.flow_switched): at once on the hub, up when the line is back;
-//     a switch in the cloud makes the hub load its set-up again at once
+//     a switch in the cloud makes the hub load its set-up again at once; the
+//     hub's own switch coming back stays in use while set-up loads fail
 // Run: cd hub && npm test
 
 import test from 'node:test'
@@ -709,6 +710,47 @@ test('a kitchen screen\'s switch to a flow made, or given links, or allowed mome
     assert.equal((await kitchenFlow()).id, FLOW_GRILL)
     cloud.s.down = false
   } finally {
+    await hub.stop()
+    cloud.server.close()
+  }
+})
+
+// Second review fixes (29 Nov 2026): the hub's own switch coming back while its set-up won't load.
+test('the hub\'s own switch, taken by the cloud while the hub\'s set-up won\'t load: the hub keeps it, and dishes go the same way at the hub and in the cloud', async () => {
+  const cloud = await standInCloud({ ctx: kitchenContext })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-venue-'))
+  const hub = await hubOn(cloud, dir, { contextMs: 60000 })
+  const kitchenFlow = async () => (await call(hub.port, 'GET', '/pos-api/kitchen/sync?since=0', { id: KDS })).json.flow
+  try {
+    await until(() => hub.venue.taking())
+    await hub.venue.round()
+    assert.equal((await kitchenFlow()).id, FLOW_GRILL)
+    // The internet goes; the kitchen screen switches to the Wok way at the hub.
+    cloud.s.down = true
+    const r = await call(hub.port, 'POST', '/pos-api/events', { id: KDS, body: { events: [flowSwitch(FLOW_WOK)] } })
+    assert.ok(r.json.results[0].ok, r.json.results[0].error)
+    const mine = await kitchenFlow()
+    assert.equal(mine.id, FLOW_WOK)
+    // The line comes back, but the set-up loads fail (a busy cloud, a set-up timing out).
+    const tried = cloud.s.calls.length
+    cloud.s.contextFails = 1000
+    cloud.s.down = false
+    assert.ok(await until(() => cloud.s.state.flow?.id === FLOW_WOK && hub.venue.status().pending === 0), 'the switch went up and came back')
+    assert.ok(cloud.s.calls.slice(tried).some(c => c.endsWith('/hub/context')), 'the hub asked for its set-up')
+    assert.match(hub.venue.status().error || '', /^Set-up/, 'and it didn\'t load')
+    // The hub's own switch stands: its set-up has the flow and it has routed by it.
+    assert.deepEqual(await kitchenFlow(), mine, 'still the Wok way, stamped as the screen\'s switch')
+    assert.equal(hub.venue.mirror.flowWaiting, null)
+    assert.equal(hub.venue.mirror.flowFollowed?.id, FLOW_WOK)
+    // A dish a till sends through the hub goes the Wok way, at the hub and in the cloud.
+    const o = await sentDish(hub.port, 302)
+    assert.deepEqual(Object.keys(o.items[0].route), [WOK], 'at the hub')
+    assert.ok(await until(() => hub.venue.status().pending === 0 && cloud.s.orders.has(o.id)))
+    assert.deepEqual(Object.keys(cloud.s.orders.get(o.id).items[0].route), [WOK], 'in the cloud')
+    await hub.venue.round()
+    assert.equal((await kitchenFlow()).id, FLOW_WOK, 'a round later too')
+  } finally {
+    cloud.s.contextFails = 0
     await hub.stop()
     cloud.server.close()
   }
