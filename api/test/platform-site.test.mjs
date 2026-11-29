@@ -400,7 +400,7 @@ test('the delete-account page: the app and the company, the two ways to ask, wha
   }
   const mailto = 'mailto:' + COMPANY.email + '?subject=Delete%20my%20Macaroonie%20account&body='
   assert.ok(items[1].includes('href="' + mailto) && items[1].includes('>' + COMPANY.email + '</a>'), 'step 2 mails the company with a subject')
-  for (const words of ['from the email address you sign in with', 'prove who you are', 'within one month', 'up to two more months']) assert.ok(items[1].includes(words), 'step 2: ' + words)
+  for (const words of ['from the email address you sign in with', 'is enough to show us it is you', 'from any other address, we will ask you to prove who you are', 'within one month', 'up to two more months']) assert.ok(items[1].includes(words), 'step 2: ' + words)
   assert.ok(article.includes('<a class="btn btn-primary" href="' + mailto), 'and a button for it')
   const privacy = unescape((await get('/privacy')).body)
   assert.ok(privacy.includes('We may ask you to prove who you are. We will reply within one month.'), 'the Privacy policy promises the same')
@@ -408,7 +408,7 @@ test('the delete-account page: the app and the company, the two ways to ask, wha
   // What is deleted and what is kept: the Privacy policy's own periods.
   const table = article.slice(article.indexOf('<h2 id="what-happens">'), article.indexOf('<h2 id="guests">'))
   const retention = privacy.slice(privacy.indexOf('<h2 id="retention">'), privacy.indexOf('<h2 id="security">'))
-  for (const words of ['until you ask us to delete it', 'for the time its service sets', '30, 90, 180 or 365 days', '30 days after they are opened or dismissed', 'deleted when that backup is replaced', '90 days', '365 days', '400 days']) {
+  for (const words of ['until you ask us to delete it', 'Auth0 keeps its record of your sign-ins for 6 months', '30, 90, 180 or 365 days', '30 days after they are opened or dismissed', 'deleted when that backup is replaced', '90 days', '365 days', '400 days']) {
     assert.ok(table.includes(words) && retention.includes(words), 'the page and Privacy section 9 both say ' + words)
   }
   for (const words of ['Your account:', 'Auth0', 'Notifications', 'Pepper', 'pass your request to your employer', 'as long as the law requires']) assert.ok(table.includes(words), 'what is kept: ' + words)
