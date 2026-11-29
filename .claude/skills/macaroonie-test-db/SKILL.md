@@ -62,6 +62,12 @@ node --import ./test/support/register.mjs --test --test-force-exit --test-concur
   test/<file>.test.mjs
 ```
 
+- Not `npm test -- test/<file>.test.mjs`: the script already names `test/*.test.mjs`, so that
+  runs the whole suite, and the named file again at the end. Not a bare `node --test`: without
+  `register.mjs` every request gets 401 and the run hangs. Take only the `export` lines of
+  `scripts/test-env.sh <name>` into `eval` (`| grep '^export '`). Before a run, check that no
+  earlier run is still going on the same database (`ps -eo pid,args | grep 'test/'`): two runs
+  deadlock each other's resets.
 - The whole suite: `npm test` (every file in turn; slow). CI splits it into four parts with
   `--test-shard=N/4` and runs `test/tenant-sweep.test.mjs` on its own.
 - The cross-tenant sweep, `test/tenant-sweep.test.mjs`, uses every area's fixtures. Run it
