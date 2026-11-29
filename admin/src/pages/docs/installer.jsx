@@ -45,10 +45,13 @@ export function Section() {
         <Mono>qr.js</Mono> is in <Mono>PLAYER_LIBS</Mono> and the player's <Mono>SHELL_FILES</Mono>.
       </P>
       <P>
-        <Mono>shared/qr.js</Mono>: a dependency-free QR encoder (Model 2, byte mode, versions 1-10, levels L
-        / M / Q / H, Reed-Solomon over GF(256), all 8 masks with the standard's penalty).{' '}
-        <Mono>qrMatrix(text, {'{ ecc }'})</Mono> and <Mono>qrSvg(text, {'{ margin, dark, light, title }'})</Mono>.
-        Tests: <Mono>shared/test/qr.test.mjs</Mono> (capacities, patterns, format bits, a known code);
+        <Mono>shared/qr.js</Mono>: a dependency-free QR encoder with no imports (Model 2, byte mode, versions 1-40
+        since 29 Nov 2026, levels L / M / Q / H, Reed-Solomon over GF(256), all 8 masks with the standard's penalty).{' '}
+        <Mono>qrMatrix(text, {'{ ecc, version, mask }'})</Mono>, <Mono>qrVersion()</Mono>, <Mono>qrPenalty()</Mono> and{' '}
+        <Mono>qrSvg(text, {'{ margin, dark, light, title }'})</Mono>; receipts draw it as printer dots through{' '}
+        <Mono>shared/pos/ticketGraphics.js</Mono>.
+        Tests: <Mono>shared/test/qr.test.mjs</Mono> (capacities, patterns, format bits, whole codes against
+        python-qrcode&apos;s in <Mono>shared/test/fixtures/qr-vectors.json</Mono>, the mask choice, a known code);
         checked against a QR reader when written.
       </P>
       <H3>The installer app</H3>

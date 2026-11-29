@@ -32,6 +32,7 @@ import { soldOutMap, comboCtx, configItem } from '@shared/pos/offers.js'
 import { venueNow } from '@shared/promotions.js'
 import { menusOnNow, nextStart } from '@shared/menuTimes.js'
 import { billOps } from '@shared/pos/printing.js'
+import { qrUses } from '@shared/pos/ticketLayout.js'
 import * as idb from '../lib/idb.js'
 import { createTransport, OfflineError } from '../lib/transport.js'
 import { printTickets } from '../lib/print.js'
@@ -748,14 +749,28 @@ export const setCardWaiting = on => { if (!!state.card_waiting !== !!on) setStat
 
 // ── Placing the order ────────────────────────────────────────────
 
-function printReceipt(check) {
+// How long a printed receipt waits for the order's receipt page (a QR code of it).
+const RECEIPT_LINK_WAIT_MS = 4000
+
+async function printReceipt(check) {
   const c = state.config
   const by = rows => Object.fromEntries((rows || []).map(r => [r.id, r]))
+  const layout = c.print_layouts?.receipt || null
+  // A QR code of the order's receipt page ({receipt_link}, 29 Nov 2026): the
+  // page first, as the done screen's QR code does. Without it (offline, an
+  // order still in the outbox) the receipt prints without that code.
+  let link = null
+  if (qrUses(layout, 'receipt_link') && check?.id && check.id === state.result?.check?.id && !state.result?.pending) {
+    link = await Promise.race([
+      receiptLink().then(out => out?.url || null, () => null),
+      new Promise(res => setTimeout(() => res(null), RECEIPT_LINK_WAIT_MS)),
+    ])
+  }
   printTickets([billOps(check, {
     venue: { name: c.venue?.name }, settings: c.settings, printers: {}, tables: {},
     staff: { [state.device.id]: { name: state.device.name } }, courses: {},
     order_types: by((c.all_order_types || []).map(t => ({ id: t.id, name: t.name }))), devices: {},
-  }, { layout: c.print_layouts?.receipt || null })])
+  }, { layout, receiptLink: link })])
 }
 
 /**
@@ -886,7 +901,7 @@ export async function placeOrder(method, payment = null) {
     const check = sent || { ...r.check, order_no: orderNo }
     linkOk()
     setState({ screen: 'done', result: { order_no: orderNo, provisional: null, check, totals: r.totals, pending: false } })
-    if (design.checkout.receipt === 'always') printReceipt(check)
+    if (design.checkout.receipt === 'always') printReceipt(check).catch(() => {})
   } catch (err) {
     handleError(err)
     if (method === 'card') return paidButNotSent(r, nums.order_no, null)
@@ -904,7 +919,7 @@ async function paidButNotSent(r, orderNo, error) {
 }
 
 export function printResultReceipt() {
-  if (state.result?.check) printReceipt({ ...state.result.check, order_no: state.result.order_no })
+  if (state.result?.check) printReceipt({ ...state.result.check, order_no: state.result.order_no }).catch(() => {})
 }
 
 // ── Receipts on the guest's phone (migration 209) ────────────────

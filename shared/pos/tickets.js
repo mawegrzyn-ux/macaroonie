@@ -11,9 +11,15 @@
 //   { t: 'feed', lines }
 //   { t: 'cut' }
 //   { t: 'drawer' }                              open the cash drawer (receipt printer)
+//   { t: 'image', bitmap, align, dither, logo }  a logo: bitmap { w, h, data } (29 Nov 2026);
+//                                                logo { design, block } on a saved design's
+//   { t: 'qr', text, ecc, width_mm, align }      a QR code of text, its values filled in
+// Pictures and QR codes are drawn as dots by shared/pos/ticketGraphics.js
+// (opBitmap()); toText() shows a QR code as its text and leaves logos out.
 
 import { orderInfo } from '../orderInfo.js'
 import { defaultLayout, printAsOf } from './ticketLayout.js'
+import { validBitmap, qrValues, receiptQrText } from './ticketGraphics.js'
 
 export const DEFAULT_COLS = 42 // 80mm paper, Font A: TM-T88 = 42, TM-m30 = 48
 
@@ -176,11 +182,20 @@ function commonBlock(ops, b) {
  * bill: { venue: { name, address: [], vatNumber }, table, tab, name, tabName, number, type, tent, checkNo, server, covers, at, preBill,
  *         lines: [{ qty, name, total, modifiers: [{ text, price }] }],   total = dish x qty, add-ons priced separately
  *         discounts: [{ name, amount }], charges: [{ label, amount }],
- *         vat: [{ rate, net, vat }], total, payments: [{ tender, amount }], change, drawer }
+ *         vat: [{ rate, net, vat }], total, payments: [{ tender, amount }], change, drawer,
+ *         site, receiptLink }
+ * site (the company's website, a QR code's {site}) comes from the bill, else
+ * the layout's site_url (services/printDesignSvc.js designLayouts() adds it);
+ * receiptLink (the order's receipt page, {receipt_link}) only where the order
+ * has one. A QR code that needs the receipt link prints only then. A layout's
+ * design_id (designLayouts() adds it to a saved design with a logo) goes on
+ * each logo's operation, so a kept ticket can leave the dots out.
  */
 export function receipt(bill, layout = null) {
   const L = layout?.blocks ? layout : defaultLayout('receipt')
   const ops = []
+  let values = null
+  const qrValuesOnce = () => (values ||= qrValues({ ...bill, site: bill.site ?? L.site_url ?? null }))
   const v = bill.venue || {}
   const who = { number: bill.number, tent: bill.tent, table: bill.table, name: bill.tabName ?? bill.name, type_name: bill.type }
   const pair = (left, right, extra = {}) => { if (left || right) ops.push({ t: 'pair', left: left || '', right: right || '', ...extra }) }
@@ -230,6 +245,13 @@ export function receipt(bill, layout = null) {
       }
     } else if (b.type === 'footer') {
       textLines(ops, bill.preBill ? o.bill_text : o.receipt_text, { align: 'center' })
+    } else if (b.type === 'logo') {
+      // A saved design's logo names where it comes from, so a kept ticket needs no dots (storedOps()).
+      const from = typeof L.design_id === 'string' ? { logo: { design: L.design_id, block: b.id } } : {}
+      if (validBitmap(o.bitmap)) ops.push({ t: 'image', bitmap: o.bitmap, align: o.align || 'center', dither: o.dither !== false, ...from })
+    } else if (b.type === 'qr') {
+      const text = receiptQrText(o.text, qrValuesOnce(), o.ecc)
+      if (text) ops.push({ t: 'qr', text, ecc: o.ecc || 'M', width_mm: o.width_mm || 30, align: o.align || 'center' })
     } else {
       commonBlock(ops, b)
     }
@@ -297,6 +319,12 @@ export function toText(ops, cols = DEFAULT_COLS) {
       out.push('~'.repeat(cols) + '  (cut)')
     } else if (op.t === 'drawer') {
       out.push('[open drawer]')
+    } else if (op.t === 'qr') {
+      // A QR code as its words (a receipt email can't show the picture), on
+      // one line however long: a link cut in two can't be copied.
+      const line = String(op.text)
+      const pad = op.align === 'left' ? 0 : op.align === 'right' ? cols - line.length : Math.floor((cols - line.length) / 2)
+      out.push(' '.repeat(Math.max(0, pad)) + line)
     }
   }
   return out.join('\n')

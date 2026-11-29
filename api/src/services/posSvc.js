@@ -37,6 +37,7 @@ import { STALE_HOURS } from '../../../shared/pos/kitchen.js'
 import { normaliseKitchenColours } from '../../../shared/pos/kitchenColours.js'
 import { pullTimes } from '../../../shared/pos/pullTimes.js'
 import { kioskStaff } from '../../../shared/kiosk.js'
+import { storedOps } from '../../../shared/pos/ticketGraphics.js'
 import { venueNow } from '../../../shared/promotions.js'
 import { soldOutRows } from './soldOut.js'
 import { loadKitchenConfig, activeFlowSetting, keepDishTimes, DISH_TIMES_V } from './kitchenSvc.js'
@@ -350,7 +351,7 @@ export async function tillConfig(tx, tenantId, venueId) {
          FROM tables WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active AND NOT COALESCE(is_unallocated, false)
         ORDER BY sort_order, label`,
     tx`SELECT id, name, permissions, sort_order FROM pos_roles WHERE tenant_id = ${tenantId} ORDER BY sort_order, name`,
-    tx`SELECT id, name, kind, connection, device_id, host, port, columns, backup_printer_id, sort_order FROM pos_printers
+    tx`SELECT id, name, kind, connection, device_id, host, port, columns, impact, backup_printer_id, sort_order FROM pos_printers
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active ORDER BY sort_order, name, id`,
     tx`SELECT g.id, COALESCE(g.display_name, g.name) AS name, g.price_mode, g.min_select, g.max_select, g.pos_prefixes, g.allow_repeat, g.on_request,
               COALESCE(json_agg(json_build_object('id', o.id, 'label', o.label, 'price_pence', o.price_pence, 'child_group_id', o.child_group_id)
@@ -485,7 +486,7 @@ export async function hubConfig(tx, tenantId, venueId, hubId) {
   const venue = await ownVenue(tx, tenantId, venueId)
   const [printers, [hub]] = await Promise.all([
     tx`
-      SELECT id, name, kind, connection, host, port, columns, language, backup_printer_id, local_id FROM pos_printers
+      SELECT id, name, kind, connection, host, port, columns, language, impact, backup_printer_id, local_id FROM pos_printers
        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active
          AND (connection = 'hub' OR connection = 'device' AND device_id = ${hubId})
        ORDER BY sort_order, name`,
@@ -503,6 +504,8 @@ export async function hubConfig(tx, tenantId, venueId, hubId) {
       id: p.id, name: p.name, kind: p.kind,
       interface: p.connection === 'device' ? 'usb' : 'network',
       host: p.connection === 'device' ? null : p.host, port: p.port, columns: p.columns, language: p.language,
+      // A dot-matrix printer: the hub prints no logos or QR codes on it (migration 324).
+      impact: !!p.impact,
       local_id: p.connection === 'device' ? p.local_id : null,
       backup_printer_id: p.backup_printer_id,
     })),
@@ -521,7 +524,7 @@ export async function printConfig(tx, tenantId, venueId) {
     flows: await loadOrderFlows(tx, tenantId, venueId),
   }
   const [printers, tables, staff, courses, devices, orderTypes] = await Promise.all([
-    tx`SELECT id, name, kind, connection, device_id, columns FROM pos_printers WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active`,
+    tx`SELECT id, name, kind, connection, device_id, columns, impact FROM pos_printers WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active`,
     tx`SELECT id, label FROM tables WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
     tx`SELECT id, name FROM cash_staff WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
     tx`SELECT id, name, sort_order FROM pos_courses WHERE tenant_id = ${tenantId}`,
@@ -941,12 +944,14 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
       // printed takes printed_at from the same one read of the clock: the
       // server's clock read separately (or the API's new Date(), made before
       // the INSERT runs) put printed_at before created_at, and the Print jobs
-      // report's Waited read "-0 s".
+      // report's Waited read "-0 s". A logo is kept as which design's it is,
+      // not its dots (storedOps(): up to 39 KB a receipt); the claim puts
+      // them back (jobsWithLogos(), services/printDesignSvc.js).
       for (const j of jobs) {
         await tx`
           INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, event_id, check_id, kind, title, ops, station_id, kitchen_order_id,
                                       status, claimed_by, printed_at, created_at)
-          SELECT ${tenantId}, ${venueId}, ${j.printer_id}, ${e.id}, ${j.check_id}, ${j.kind}, ${j.title || null}, ${tx.json(j.ops)},
+          SELECT ${tenantId}, ${venueId}, ${j.printer_id}, ${e.id}, ${j.check_id}, ${j.kind}, ${j.title || null}, ${tx.json(storedOps(j.ops))},
                  ${j.station_id || null}, ${j.kitchen_order_id || null},
                  ${printed ? 'printed' : 'queued'}, ${printed ? opts.hubId : null}, CASE WHEN ${printed} THEN c.at END, c.at
             FROM (SELECT clock_timestamp() AS at) c`

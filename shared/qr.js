@@ -1,29 +1,37 @@
-// QR codes (Model 2, byte mode), no dependencies: devices show their link
-// code as one so an installer's phone camera can open it (the installer app,
-// installer.<root>/link/<code>). Used by the till app (pos/), the menu screen
-// player (screen/, served as /lib/qr.js) and the admin.
+// QR codes (Model 2, byte mode), no dependencies and no imports, so it can be
+// served on its own (the menu screen player's /lib/qr.js, the loyalty web
+// app's /qr.js). Devices show their link code as one so an installer's phone
+// camera can open it (the installer app, installer.<root>/link/<code>), and
+// printed receipts carry one (the QR code block, shared/pos/ticketGraphics.js
+// draws it as dots for the printer). Used by the till app (pos/), the menu
+// screen player, the venue hub, the API and the admin.
 //
-//   qrMatrix(text, { ecc })  { version, size, modules: [[bool]] }  row by row, true = dark
+//   qrMatrix(text, { ecc, version, mask })  { version, size, mask, modules: [[bool]] }
+//                            row by row, true = dark; version = the smallest
+//                            to try (the text decides above it), mask 0-7 to
+//                            force one (tests); else the lowest penalty
 //   qrSvg(text, opts)        an <svg> string (margin in modules, colours)
 //
-// Versions 1 to 10 (up to 213 bytes at level M), which covers any link we
-// make. Error correction L, M (default), Q or H. The mask is the one with the
-// lowest penalty, as the standard asks.
+// Versions 1 to 40 (up to 2331 bytes at level M; 29 Nov 2026, was 1 to 10).
+// Error correction L, M (default), Q or H. The mask is the one with the
+// lowest penalty, as the standard asks. shared/test/qr.test.mjs checks whole
+// codes against ones a trusted encoder made (shared/test/fixtures/qr-vectors.json).
 
-const MAX_VERSION = 10
+const MAX_VERSION = 40
 const ECC_FORMAT = { L: 1, M: 0, Q: 3, H: 2 }
-// Error correction codewords per block and number of blocks, versions 0 (unused) to 10.
+// Error correction codewords per block and number of blocks, versions 0 (unused) to 40
+// (the standard's table 9).
 const ECC_PER_BLOCK = {
-  L: [0, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18],
-  M: [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26],
-  Q: [0, 13, 22, 18, 26, 18, 24, 18, 22, 20, 24],
-  H: [0, 17, 28, 22, 16, 22, 28, 26, 26, 24, 28],
+  L: [0, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
+  M: [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28],
+  Q: [0, 13, 22, 18, 26, 18, 24, 18, 22, 20, 24, 28, 26, 24, 20, 30, 24, 28, 28, 26, 30, 28, 30, 30, 30, 30, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
+  H: [0, 17, 28, 22, 16, 22, 28, 26, 26, 24, 28, 24, 28, 22, 24, 24, 30, 28, 28, 26, 28, 30, 24, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
 }
 const BLOCKS = {
-  L: [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4],
-  M: [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5],
-  Q: [0, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8],
-  H: [0, 1, 1, 2, 4, 4, 4, 5, 6, 8, 8],
+  L: [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25],
+  M: [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49],
+  Q: [0, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8, 10, 12, 16, 12, 17, 16, 18, 21, 20, 23, 23, 25, 27, 29, 34, 34, 35, 38, 40, 43, 45, 48, 51, 53, 56, 59, 62, 65, 68],
+  H: [0, 1, 1, 2, 4, 4, 4, 5, 6, 8, 8, 11, 11, 16, 16, 18, 16, 19, 21, 25, 25, 25, 34, 30, 32, 35, 37, 40, 42, 45, 48, 51, 54, 57, 60, 63, 66, 70, 74, 77, 81],
 }
 
 /** Modules left for data and error correction in a version. */
@@ -42,7 +50,8 @@ const dataCodewords = (ver, ecc) => Math.floor(rawModules(ver) / 8) - ECC_PER_BL
 function alignmentPositions(ver, size) {
   if (ver === 1) return []
   const count = Math.floor(ver / 7) + 2
-  const step = Math.ceil((ver * 4 + 4) / (count * 2 - 2)) * 2
+  // Even steps, the first gap taking what is over (version 32's is 26, not 28).
+  const step = Math.floor((ver * 8 + count * 3 + 5) / (count * 4 - 4)) * 2
   const out = [6]
   for (let pos = size - 7; out.length < count; pos -= step) out.splice(1, 0, pos)
   return out
@@ -208,7 +217,15 @@ function build(codewords, ver, ecc, mask) {
   return mod
 }
 
-/** The standard's penalty for a finished symbol (lower is easier to read). */
+/**
+ * The standard's penalty for a finished symbol (lower is easier to read):
+ * runs of five or more, 2 x 2 blocks, finder-like 1:1:3:1:1 runs with four
+ * light modules inside the symbol on one side, and how far the dark share is
+ * from half. Scored with the format bits drawn, as most encoders do (segno
+ * scores before drawing them, so its choice can differ: any mask reads).
+ */
+export function qrPenalty(mod) { return penalty(mod) }
+
 function penalty(mod) {
   const size = mod.length
   let score = 0
@@ -247,21 +264,33 @@ function penalty(mod) {
   return score
 }
 
-/** A QR code for `text`: { version, size, modules } (modules[y][x], true = dark). */
-export function qrMatrix(text, { ecc = 'M' } = {}) {
-  if (!ECC_FORMAT.hasOwnProperty(ecc)) throw new Error('Unknown error correction level ' + ecc)
+/** Whether `bytes` bytes fit a code of version `ver` at level `ecc`. */
+const fits = (bytes, ver, ecc) => 4 + (ver < 10 ? 8 : 16) + bytes * 8 <= dataCodewords(ver, ecc) * 8
+
+/** The smallest version that holds `text` at level `ecc` (from `from`), or null when none does. */
+export function qrVersion(text, { ecc = 'M', from = 1 } = {}) {
+  if (!Object.prototype.hasOwnProperty.call(ECC_FORMAT, ecc)) throw new Error('Unknown error correction level ' + ecc)
+  const n = utf8(text).length
+  for (let ver = Math.max(1, Math.floor(from) || 1); ver <= MAX_VERSION; ver++) if (fits(n, ver, ecc)) return ver
+  return null
+}
+
+/** A QR code for `text`: { version, size, mask, modules } (modules[y][x], true = dark). */
+export function qrMatrix(text, { ecc = 'M', version = 1, mask = null } = {}) {
+  if (!Object.prototype.hasOwnProperty.call(ECC_FORMAT, ecc)) throw new Error('Unknown error correction level ' + ecc)
   const bytes = utf8(text)
-  let ver = 1
-  while (ver <= MAX_VERSION && 4 + (ver < 10 ? 8 : 16) + bytes.length * 8 > dataCodewords(ver, ecc) * 8) ver++
-  if (ver > MAX_VERSION) throw new Error('Too long for a QR code here (' + bytes.length + ' bytes)')
+  const ver = qrVersion(text, { ecc, from: version })
+  if (!ver) throw new Error('Too long for a QR code here (' + bytes.length + ' bytes)')
   const codewords = withEcc(dataBytes(bytes, ver, ecc), ver, ecc)
   let best = null
-  for (let mask = 0; mask < 8; mask++) {
-    const mod = build(codewords, ver, ecc, mask)
-    const p = penalty(mod)
-    if (!best || p < best.p) best = { mod, p }
+  for (let m = 0; m < 8; m++) {
+    if (mask != null && m !== mask) continue
+    const mod = build(codewords, ver, ecc, m)
+    const p = mask != null ? 0 : penalty(mod)
+    if (!best || p < best.p) best = { mod, p, m }
   }
-  return { version: ver, size: ver * 4 + 17, modules: best.mod }
+  if (!best) throw new Error('Unknown mask ' + mask)
+  return { version: ver, size: ver * 4 + 17, mask: best.m, modules: best.mod }
 }
 
 /** The code as an SVG string, one path, crisp at any size. */

@@ -268,6 +268,9 @@ const PrinterBody = z.object({
   // 'star' (Star printers in Star Line Mode). Device printers print through
   // the browser and ignore it.
   language:          z.enum(['escpos', 'star']).default('escpos'),
+  // Migration 324: an impact (dot-matrix) printer, e.g. an Epson TM-U220:
+  // logos and QR codes are left off its tickets (shared/pos/ticketGraphics.js).
+  impact:            z.boolean().default(false),
   backup_printer_id: UUID.nullable().optional(),
   is_active:         z.boolean().default(true),
 })
@@ -874,7 +877,7 @@ export default async function posSetupRoutes(app) {
       const [streams, orderTypes, printers, devices, areas, tables, staff, roles, courses, menus, kdsStations, kdsFlows, kioskDesigns, jobCounts] = await Promise.all([
         loadStreams(tx, tenantId, venueId),
         loadOrderTypes(tx, tenantId),
-        tx`SELECT id, name, kind, connection, device_id, local_id, host, port, columns, language, backup_printer_id, sort_order, is_active, status, status_at
+        tx`SELECT id, name, kind, connection, device_id, local_id, host, port, columns, language, impact, backup_printer_id, sort_order, is_active, status, status_at
              FROM pos_printers WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY sort_order, name`,
         tx`SELECT * FROM pos_devices WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY revoked_at NULLS FIRST, created_at`,
         tx`SELECT id, name, width, height, revenue_stream_id, decor, sort_order FROM floor_areas
@@ -1147,10 +1150,10 @@ export default async function posSetupRoutes(app) {
       const { deviceId, localId } = await checkPrinterDevice(tx, req.tenantId, venueId, body)
       const [{ n }] = await tx`SELECT COALESCE(MAX(sort_order), -1)::int + 1 AS n FROM pos_printers WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
       const [p] = await tx`
-        INSERT INTO pos_printers (tenant_id, venue_id, name, kind, connection, device_id, local_id, host, port, columns, language, backup_printer_id, sort_order, is_active)
+        INSERT INTO pos_printers (tenant_id, venue_id, name, kind, connection, device_id, local_id, host, port, columns, language, impact, backup_printer_id, sort_order, is_active)
         VALUES (${req.tenantId}, ${venueId}, ${body.name}, ${body.kind}, ${body.connection}, ${deviceId}, ${localId},
                 ${body.connection === 'hub' ? body.host || null : null}, ${body.port},
-                ${body.columns}, ${body.language}, ${backup}, ${n}, ${body.is_active})
+                ${body.columns}, ${body.language}, ${body.impact}, ${backup}, ${n}, ${body.is_active})
         RETURNING *`
       return p
     })
@@ -1170,7 +1173,7 @@ export default async function posSetupRoutes(app) {
         UPDATE pos_printers
            SET name = ${body.name}, kind = ${body.kind}, connection = ${body.connection}, device_id = ${deviceId}, local_id = ${localId},
                host = ${body.connection === 'hub' ? body.host || null : null}, port = ${body.port},
-               columns = ${body.columns}, language = ${body.language}, backup_printer_id = ${backup}, is_active = ${body.is_active},
+               columns = ${body.columns}, language = ${body.language}, impact = ${body.impact}, backup_printer_id = ${backup}, is_active = ${body.is_active},
                status = CASE WHEN ${moved} THEN NULL ELSE status END,
                status_at = CASE WHEN ${moved} THEN NULL ELSE status_at END
          WHERE id = ${id} AND tenant_id = ${req.tenantId}
@@ -2619,12 +2622,14 @@ export default async function posSetupRoutes(app) {
     })
   })
 
+  // The latest tickets, without what they print (ops): the Printers tab polls
+  // this every 5 s and shows only title, state and time.
   app.get('/venues/:venueId/print-jobs', { preHandler: canReports }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     return withTenant(req.tenantId, async tx => {
       await ownVenue(tx, req.tenantId, venueId)
       return tx`
-        SELECT j.id, j.printer_id, p.name AS printer_name, j.kind, j.title, j.status, j.attempts, j.error, j.created_at, j.printed_at, j.check_id, j.ops
+        SELECT j.id, j.printer_id, p.name AS printer_name, j.kind, j.title, j.status, j.attempts, j.error, j.created_at, j.printed_at, j.check_id
           FROM pos_print_jobs j
           LEFT JOIN pos_printers p ON p.id = j.printer_id AND p.tenant_id = j.tenant_id
          WHERE j.tenant_id = ${req.tenantId} AND j.venue_id = ${venueId}
