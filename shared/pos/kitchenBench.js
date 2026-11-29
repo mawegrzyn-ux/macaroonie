@@ -9,18 +9,22 @@
 // (shared/pos/kitchen.js). Nothing leaves the page.
 //
 //   createBench(data, { now, rng })   data = GET /pos-api/kitchen-test
-//     .cfg()                 the kitchen config of the flow in use
+//     .cfg()                 the kitchen config: every flow, the one in use as cfg.flow (withFlowInUse())
 //     .screenConfig(screen)  what GET /pos-api/config gives that screen
-//     .sync(since)           GET /pos-api/kitchen/sync
-//     .submit(screen, events) POST /pos-api/events (kitchen events only)
-//     .switchFlow(flowId, by, screen)  PUT /pos-api/kitchen/flow (screen null: the bench itself)
+//     .sync(since)           GET /pos-api/kitchen/sync, with the flow in use
+//     .submit(screen, events) POST /pos-api/events (kitchen events only, and the screen's
+//                            kitchen.flow_switched, decided as the sequencer does: decideFlowSwitch())
+//     .switchFlow(flowId, by, screen)  the same switch, answered at once (screen null: the bench itself)
 //     .sendOrder(spec)       a test order into the kitchen (till, online or GloriaFood)
 //     .randomSpec()          a test order made up from the menu
 //     .fireCourse(orderId, courseId) / .voidItem(orderId, itemId) / .clear()
 //
 // Pure apart from the clock and random numbers it is given.
 
-import { applyKitchenEvent, kitchenForCheckEvent, stationSettings, KITCHEN_DEVICE_EVENTS, BUMP_KINDS } from './kitchen.js'
+import {
+  applyKitchenEvent, kitchenForCheckEvent, stationSettings, KITCHEN_DEVICE_EVENTS, BUMP_KINDS,
+  KITCHEN_FLOW_SWITCH, kitchenEventProblem, decideFlowSwitch, withFlowInUse,
+} from './kitchen.js'
 import { resolveSteps, isCombo } from '../combos.js'
 import { ulid } from './ids.js'
 
@@ -95,12 +99,12 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
     // A printer box's own ticket design rides on it (ticket_layout), the
     // venue's on the config, as the sequencer's kitchen config has them.
     const stations = by(data.stations, s => ({ id: s.id, name: s.name, kind: s.kind, colour: s.colour, settings: stationSettings(s), ...(s.ticket_layout ? { ticket_layout: s.ticket_layout } : {}) }))
-    cfgCache = {
+    // Every flow, as the sequencer's context has them, and the one in use as cfg.flow.
+    cfgCache = withFlowInUse({
       enabled: (data.stations || []).some(s => ['prep', 'expo', 'runner'].includes(s.kind)),
       stations,
       ticket_layout: data.ticket_layout || null,
-      flow: activeFlow()?.links || [],
-      flow_id: st.activeFlowId,
+      flows: (data.flows || []).map(f => ({ id: f.id, name: f.name, links: f.links || [] })),
       courses: by(data.courses, c => ({ name: c.name, sort_order: c.sort_order })),
       tables: by(data.tables, t => ({ label: t.label })),
       staff: {},
@@ -108,8 +112,32 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
       revenue_streams: by(data.streams, r => ({ name: r.name })),
       // The venue's prep times, for Finish together Sleepers (as the sequencer has them).
       prep_times: data.prep_times || {},
-    }
+    }, { id: st.activeFlowId })
     return cfgCache
+  }
+
+  /** The flow in use as the sequencer keeps it. */
+  const flowState = () => ({ id: st.activeFlowId, switched_at: st.switchedAt, switched_by: st.switchedBy })
+
+  /**
+   * A switch of the kitchen flow decided as the sequencer decides it
+   * (decideFlowSwitch()): screen = the kitchen screen it came from (as a
+   * device of the venue, with its Can switch the kitchen flow), else the
+   * bench itself (payload.by).
+   */
+  function decideSwitch(e, screen) {
+    const devices = screen
+      ? { [screen.id]: { kind: 'kds', name: screen.name, can_switch_flow: screen.settings?.can_switch_flow !== false } }
+      : {}
+    const r = decideFlowSwitch(e, { kitchen: cfg(), devices }, flowState())
+    if (!r.ok) return r
+    if (r.state) {
+      st.activeFlowId = r.state.id
+      st.switchedAt = r.state.switched_at
+      st.switchedBy = r.state.switched_by
+    }
+    if (r.flow.changed) note({ screen: r.flow.switched_by || 'Test bench', type: 'flow', flow: r.flow.name, ok: true })
+    return r
   }
 
   // The config with what Splitters need: the bench's orders (open ones count,
@@ -154,10 +182,11 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
   function sync(since) {
     const server_time = now()
     const fresh = Object.keys(st.orders)
+    const flow = flowState()
     if (!since || since > st.seq || since < st.resetSeq) {
-      return { reset: true, seq: st.seq, orders: fresh.map(id => st.orders[id]), server_time }
+      return { reset: true, seq: st.seq, orders: fresh.map(id => st.orders[id]), flow, server_time }
     }
-    return { seq: st.seq, orders: fresh.filter(id => st.lastSeq[id] > since).map(id => st.orders[id]), server_time }
+    return { seq: st.seq, orders: fresh.filter(id => st.lastSeq[id] > since).map(id => st.orders[id]), flow, server_time }
   }
 
   function submit(screen, events) {
@@ -165,6 +194,20 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
     const kitchen = {}
     for (const raw of events || []) {
       if (st.eventIds.has(raw.id)) { results.push({ id: raw.id, ok: false, error: 'Already received', code: 'duplicate', duplicate: true }); continue }
+      if (raw.type === KITCHEN_FLOW_SWITCH) {
+        // The screen's flow button: the event belongs to the screen, as deviceEvent() makes it.
+        const e = { ...raw, device_id: screen.id, received_at: now() }
+        const shape = kitchenEventProblem(e)
+        const r = shape ? { ok: false, error: shape, code: 'invalid' } : decideSwitch(e, screen)
+        if (!r.ok) {
+          results.push({ id: raw.id, ok: false, error: r.error, code: r.code })
+          note({ screen: screen.name, type: 'flow', ok: false, error: r.error })
+          continue
+        }
+        st.eventIds.add(raw.id)
+        results.push({ id: raw.id, ok: true, seq: st.seq })
+        continue
+      }
       if (!KITCHEN_DEVICE_EVENTS.includes(raw.type)) { results.push({ id: raw.id, ok: false, error: 'Not allowed from a kitchen screen', code: 'invalid' }); continue }
       const e = { ...raw, received_at: now() }
       const r = applyKitchenEvent(st.orders, e, cfg())
@@ -184,21 +227,21 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
     return { results, seq: st.seq, checks: [], kitchen: Object.values(kitchen) }
   }
 
-  /** Put another flow in use. screen: the kitchen screen that asked, or null (the bench). Throws { status, message }. */
+  /**
+   * Put another flow in use, answered at once, by the same rule as the
+   * screens' events: screen = the kitchen screen that asked (as the device
+   * named byName), or null (the bench itself, by byName). Throws { status,
+   * code, message } (403 not allowed, 404 not one of the flows, 422 otherwise).
+   */
   function switchFlow(flowId, byName, screen = null) {
-    if (screen && screen.settings?.can_switch_flow === false) {
-      throw Object.assign(new Error('This screen can\'t switch the kitchen flow: it can be allowed in Store tech, Kitchen screens'), { status: 403 })
-    }
-    const flow = (data.flows || []).find(f => f.id === flowId)
-    if (!flow) throw Object.assign(new Error('Kitchen flow not found'), { status: 404 })
-    const changed = st.activeFlowId !== flow.id
-    if (changed) {
-      st.activeFlowId = flow.id
-      st.switchedAt = now()
-      st.switchedBy = byName || null
-      note({ screen: byName || 'Test bench', type: 'flow', flow: flow.name, ok: true })
-    }
-    return { flow_id: flow.id, name: flow.name, switched_at: st.switchedAt, switched_by: st.switchedBy, changed }
+    const at = now()
+    const e = screen
+      ? { id: ulid(), type: KITCHEN_FLOW_SWITCH, device_id: screen.id, payload: { flow_id: flowId }, client_at: at, received_at: at }
+      : { id: ulid(), type: KITCHEN_FLOW_SWITCH, device_id: null, payload: { flow_id: flowId, by: byName ? String(byName).slice(0, 120) : null }, client_at: at, received_at: at }
+    const shape = kitchenEventProblem(e)
+    const r = shape ? { ok: false, error: 'Kitchen flow not found', code: 'flow' } : decideSwitch(e, screen && { ...screen, name: byName || screen.name })
+    if (!r.ok) throw Object.assign(new Error(r.error), { status: r.code === 'flow' ? 404 : r.code === 'permission' ? 403 : 422, code: r.code })
+    return { flow_id: r.flow.id, name: r.flow.name, switched_at: r.flow.switched_at, switched_by: r.flow.switched_by, changed: r.flow.changed }
   }
 
   // ── Test orders ──────────────────────────────────────────────

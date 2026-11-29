@@ -188,6 +188,7 @@ export function startVenue({
   }
 
   async function follow() {
+    const flowBefore = mirror.cloudFlow?.id || null
     for (let i = 0; i < 20; i++) {
       const r = await cloud.hubSync(mirror.cloudSeq)
       const refused = await mirror.applyCloud(r)
@@ -195,6 +196,11 @@ export function startVenue({
       state.last_follow_at = new Date().toISOString()
       if (!r.reset && !(r.events || []).length) break
     }
+    // The kitchen flow in use changed in the cloud (Store tech, maybe to a
+    // flow made or edited moments ago): the set-up again now rather than at
+    // the next 30 s, so dishes here take that flow's links as they are.
+    const flowNow = mirror.cloudFlow?.id || null
+    if (flowNow && flowNow !== flowBefore) await loadContext()
     changed()
   }
 

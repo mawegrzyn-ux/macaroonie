@@ -138,7 +138,15 @@ export const KITCHEN_DEVICE_EVENTS = [
 // kitchen.print_due (migration 191): the minute sweep's nudge when a dish's
 // time has come and a kitchen printer is waiting for it (kitchenPrint.js).
 export const KITCHEN_SERVER_EVENTS = ['kitchen.order_in', 'kitchen.order_status', 'kitchen.print_due']
-export const KITCHEN_EVENTS = [...KITCHEN_DEVICE_EVENTS, ...KITCHEN_SERVER_EVENTS]
+// The kitchen flow put in use (29 Nov 2026): from a kitchen screen's flow
+// button, or the server (Store tech's Use this flow now, payload.by). Decided
+// by the sequencer in order with everything else (decideFlowSwitch()), at the
+// venue hub too, so a switch counts from the next event wherever it is
+// decided. Kept out of KITCHEN_DEVICE_EVENTS on purpose: the live view's
+// route, the bench's taps and the Kitchen report's taps read that list, and
+// the live view never switches.
+export const KITCHEN_FLOW_SWITCH = 'kitchen.flow_switched'
+export const KITCHEN_EVENTS = [...KITCHEN_DEVICE_EVENTS, ...KITCHEN_SERVER_EVENTS, KITCHEN_FLOW_SWITCH]
 
 // Till events that change what the kitchen shows.
 export const KITCHEN_CHECK_EVENTS = [
@@ -343,6 +351,13 @@ export function kitchenEventProblem(e) {
     return why ? bad(why) : null
   }
   if (e.type === 'kitchen.print_due') return null
+  if (e.type === KITCHEN_FLOW_SWITCH) {
+    if (!isUuid(p.flow_id)) return bad('flow_id')
+    // Who switched comes from the device, or from the server's own event:
+    // a device never names it.
+    if (p.by != null && (e.device_id != null || !isText(p.by, 120))) return bad('by')
+    return null
+  }
   if (!isOrderId(p.order_id)) return bad('order_id')
   switch (e.type) {
     case 'kitchen.item_done':
@@ -377,7 +392,7 @@ export function kitchenEventProblem(e) {
 export function kitchenOrdersTouched(e) {
   const p = e.payload || {}
   if (e.type === 'kitchen.order_in') return p.order?.id ? [p.order.id] : []
-  if (e.type === 'kitchen.print_due') return []
+  if (e.type === 'kitchen.print_due' || e.type === KITCHEN_FLOW_SWITCH) return []
   return p.order_id ? [p.order_id] : []
 }
 
@@ -394,6 +409,12 @@ export function kitchenOrdersForCheckEvent(e) {
 // ── The flow ───────────────────────────────────────────────────
 //
 // cfg.stations  { [id]: { id, name, kind, settings } }  (stations in use)
+// cfg.flows     [{ id, name, links }] every flow the venue may use (its own,
+//               then the shared ones), in their order: the sequencer's
+//               context. Which one is in use is sequencer state (the
+//               store's venueState().flow), so each event gets cfg.flow /
+//               cfg.flow_id from withFlowInUse(); a config without flows
+//               (a screen's, a test's) carries its cfg.flow as it is.
 // cfg.flow      [{ id, from: stationId | null, to: stationId, targets: [{ kind, id }], exclude, always }]
 //               from null = Orders in; targets [] = everything. exclude: the
 //               link takes every dish but the ones its targets name (Except);
@@ -585,6 +606,129 @@ function ancestors(route, node) {
   return [...out]
 }
 
+// ── The flow in use ────────────────────────────────────────────
+//
+// The flow in use is sequencer state, not set-up (29 Nov 2026): the cloud
+// keeps it in pos_settings (kds_active_flow_id, kds_flow_switched_at /
+// _by) and the venue hub in its copy (mirror.js), and both change it only
+// through kitchen.flow_switched, decided by decideFlowSwitch() in order with
+// the other events. So a switch counts from the next event wherever it is
+// decided, and the hub and the cloud send each dish the same way.
+
+/** A switch kept on a screen (no connection) longer than this counts no more. */
+export const FLOW_SWITCH_STALE_MINS = 15
+export const FLOW_SWITCH_OFF = 'This screen can\'t switch the kitchen flow: it can be allowed in Store tech, Kitchen screens'
+
+/**
+ * The flow in use: the one `state` names ({ id } as kept), else the first of
+ * the venue's flows (a NULL id, a flow deleted since or one the config
+ * doesn't have), as activeFlowOf() in the API. kitchen.flows: [{ id, name, links }].
+ */
+export function flowInUse(kitchen, state) {
+  const flows = kitchen?.flows || []
+  return flows.find(f => f.id === state?.id) || flows[0] || null
+}
+
+/**
+ * The kitchen config for one event: the sequencer's context (every flow)
+ * with the links of the flow in use as cfg.flow and its id as cfg.flow_id.
+ * A config without a list of flows (a kitchen screen's, the bench's, a
+ * test's) already carries its own cfg.flow and is given back as it is.
+ */
+export function withFlowInUse(kitchen, state) {
+  if (!kitchen || !Array.isArray(kitchen.flows)) return kitchen
+  const f = flowInUse(kitchen, state)
+  return { ...kitchen, flow: f?.links || [], flow_id: f?.id || null }
+}
+
+/**
+ * Decide kitchen.flow_switched (the sequencer, at the cloud and at the venue
+ * hub alike). e: the stored event (received_at is when it is decided).
+ * ctx: { kitchen (flows, enabled), devices ({ [id]: { kind, name,
+ * can_switch_flow } }) }. current: the flow in use as kept ({ id,
+ * switched_at, switched_by }, venueState().flow). Who may switch: a kitchen
+ * screen of the venue allowed to (its name is who switched), or the server
+ * (device_id null: Store tech, payload.by). The flow must be one of the
+ * venue's (its own or a shared one). A screen's switch kept offline longer
+ * than FLOW_SWITCH_STALE_MINS is refused, and a screen can't put in use a
+ * flow that sends dishes nowhere at the venue (Store tech can: the designer
+ * shows it). A switch to the flow already in use is accepted and changes
+ * nothing, but writes the id down when it was only "the first".
+ * -> { ok: false, error, code } or { ok: true, state: what to keep (null:
+ * nothing changes), flow: { id, name, switched_at, switched_by, changed } }
+ */
+export function decideFlowSwitch(e, ctx, current) {
+  const p = e.payload || {}
+  const no = (error, code) => ({ ok: false, error, code })
+  let by = null
+  if (e.device_id != null) {
+    const d = ctx?.devices?.[e.device_id]
+    if (!d || d.kind !== 'kds') return no('Only a kitchen screen can switch the kitchen flow', 'permission')
+    if (d.can_switch_flow === false) return no(FLOW_SWITCH_OFF, 'permission')
+    by = String(d.name || 'A kitchen screen').slice(0, 120)
+  } else {
+    by = p.by ? String(p.by).slice(0, 120) : null
+  }
+  const flow = (ctx?.kitchen?.flows || []).find(f => f.id === p.flow_id)
+  if (!flow) return no('Kitchen flow not found', 'flow')
+  const at = eventTime(e)
+  if (e.device_id != null && e.client_at && ms(at) - ms(e.client_at) > FLOW_SWITCH_STALE_MINS * 60_000) {
+    return no('This switch to ' + flow.name + ' waited too long on the screen: switch again', 'stale')
+  }
+  const was = flowInUse(ctx.kitchen, current)
+  if (was?.id === flow.id) {
+    const kept = { switched_at: current?.switched_at ?? null, switched_by: current?.switched_by ?? null }
+    return {
+      ok: true,
+      state: current?.id === flow.id ? null : { id: flow.id, ...kept },
+      flow: { id: flow.id, name: flow.name, ...kept, changed: false },
+    }
+  }
+  if (e.device_id != null && ctx.kitchen?.enabled && !(flow.links || []).some(l => !l.from)) {
+    return no(flow.name + ' sends dishes nowhere at this location: fix it in the Kitchen flow designer', 'flow_empty')
+  }
+  return {
+    ok: true,
+    state: { id: flow.id, switched_at: at, switched_by: by },
+    flow: { id: flow.id, name: flow.name, switched_at: at, switched_by: by, changed: true },
+  }
+}
+
+/**
+ * The flow in use as a kitchen screen knows it: what its last kitchen sync
+ * said (sync.flow, from the cloud or the venue hub), else its config's
+ * starting value (active_flow_id, flow_switched_at / _by).
+ */
+export function screenFlow(synced, config) {
+  if (synced?.id) return synced
+  return { id: config?.active_flow_id || null, switched_at: config?.flow_switched_at || null, switched_by: config?.flow_switched_by || null }
+}
+
+/** The last switch a screen still has to send, when it would change the flow in use: the event, or null. */
+export function waitingFlowSwitch(outbox, inUseId) {
+  const e = [...(outbox || [])].reverse().find(x => x.type === KITCHEN_FLOW_SWITCH)
+  return e && e.payload?.flow_id !== inUseId ? e : null
+}
+
+/**
+ * What a kitchen screen says when the flow in use changes (null: nothing).
+ * prev / next: { id, switched_at, switched_by } before and now; names: {
+ * [flowId]: name }; seen: the states the screen had before ({ id,
+ * switched_at }): back to one of them means a switch wasn't kept (the cloud
+ * refused one the venue hub had taken). hubGone: the venue hub stopped
+ * answering and the screen went back to the cloud, which may not have the
+ * switches made through the hub yet.
+ */
+export function flowSwitchNotice(prev, next, { names = {}, seen = [], hubGone = false } = {}) {
+  if (!prev?.id || !next?.id || prev.id === next.id) return null
+  const name = id => names[id] || 'another flow'
+  if (hubGone) return 'Kitchen flow now: ' + name(next.id) + '. The venue hub isn\'t answering: a switch made through it counts once it is back'
+  if (seen.some(x => x.id === next.id && (x.switched_at || null) === (next.switched_at || null))) {
+    return 'Kitchen flow back to ' + name(next.id) + ': the switch to ' + name(prev.id) + ' wasn\'t kept'
+  }
+  return 'Kitchen flow now: ' + name(next.id) + (next.switched_by ? ' (' + next.switched_by + ')' : '')
+}
+
 // ── Splitters ──────────────────────────────────────────────
 
 const lower = s => String(s || '').trim().toLowerCase()
@@ -602,13 +746,6 @@ function memberCount(units, members, qty) {
     }
   }
   return count
-}
-
-/** The stations a Splitter shares between, in station order. */
-export function balanceOutputs(boxId, cfg) {
-  const order = Object.keys(cfg.stations || {})
-  const outs = new Set((cfg.flow || []).filter(l => l.from === boxId && isBumpKind(cfg.stations?.[l.to]?.kind)).map(l => l.to))
-  return order.filter(id => outs.has(id))
 }
 
 /**
@@ -722,15 +859,19 @@ function fillPaces(list) {
   return list.map(p => p ?? avg)
 }
 
-/** The Splitters in a flow, upstream ones first. */
-function flowBoxes(cfg) {
-  const graph = {}
-  for (const l of cfg.flow || []) {
-    if (!cfg.stations?.[l.to] || (l.from && !cfg.stations?.[l.from])) continue
-    const preds = graph[l.to] || (graph[l.to] = [])
-    preds.push(l.from || START)
-  }
-  return routeOrder(graph).filter(id => cfg.stations?.[id]?.kind === 'balance')
+/**
+ * The Splitters on a ticket's ways, upstream ones first. Read from the ways
+ * themselves (item.route, decided when the dishes were sent), never from the
+ * flow in use: a held course fired after a switch of the kitchen flow still
+ * has the boxes of the flow it was sent by.
+ */
+function routeBoxes(units, cfg) {
+  return routeOrder(mergeRoutes(units.map(u => u.route))).filter(id => cfg.stations?.[id]?.kind === 'balance')
+}
+
+/** The stations a Splitter shares one dish between, from the dish's own way, in station order. */
+function routeOutputs(route, box, cfg) {
+  return Object.keys(cfg.stations || {}).filter(id => isBumpKind(cfg.stations[id]?.kind) && (route?.[id] || []).includes(box))
 }
 
 /** The pieces one part of a ticket counts at a Splitter (a dish its quantity when no piece names it). */
@@ -758,6 +899,12 @@ function unitPieces(u, members) {
  * to do counting what this ticket has already put there. One line is never
  * split. Records each box's last pick in cfg.balance.picks for the caller to
  * keep.
+ *
+ * Which boxes there are and the stations each shares between come from the
+ * dishes' own ways (item.route), not from cfg.flow (29 Nov 2026): a course
+ * held under one flow and fired after a switch to another is shared out the
+ * way it was sent. Dishes whose ways give a box different stations (sent
+ * under two flows) are shared out separately, each between its own.
  */
 export function balanceTicket(items, cfg, at, ko = null) {
   const units = []
@@ -767,55 +914,72 @@ export function balanceTicket(items, cfg, at, ko = null) {
   }
   if (!units.some(u => routeHasBalance(u.route, cfg))) return
   const b = cfg.balance || {}
-  for (const box of flowBoxes(cfg)) {
-    const here = units.filter(u => u.route && u.route[box])
-    if (!here.length) continue
-    const outs = balanceOutputs(box, cfg)
-    if (!outs.length) {
-      // Nothing to share with: the dishes go nowhere past the box.
-      for (const u of here) u.route = collapseBalance(u.route, box, null)
-      continue
-    }
+  for (const box of routeBoxes(units, cfg)) {
+    const reaching = units.filter(u => u.route && u.route[box])
+    if (!reaching.length) continue
     const settings = stationSettings(cfg.stations?.[box])
     const members = settings.pieces || []
-    let last = outs.indexOf(b.last?.[box] || '')
-    const loads = outs.map(id => stationLoad(b.open || {}, id, members, cfg, at))
-    // Smart: seconds a piece at each station; fewest pieces: all the same.
-    const paces = settings.share_mode === 'speed'
-      ? fillPaces(outs.map(id => stationPace(b.recent || b.open || {}, id, members, cfg, at)))
-      : outs.map(() => 1)
-    const allowed = busyTypeStations(settings, outs, ko, b.open || {}, cfg, at)
-    // The least to do once `add` more pieces are there, a tie to the first
-    // station after the last pick.
-    const next = add => {
-      const score = id => (loads[outs.indexOf(id)] + add) * paces[outs.indexOf(id)]
-      const low = Math.min(...allowed.map(score))
-      const ring = [...outs.slice(last + 1), ...outs.slice(0, last + 1)]
-      const to = ring.find(id => allowed.includes(id) && score(id) - low < 1e-6)
-      last = outs.indexOf(to)
-      return to
+    // The dishes by the stations their ways give the box (one group as a rule).
+    const groups = new Map()
+    for (const u of reaching) {
+      const outs = routeOutputs(u.route, box, cfg)
+      const key = outs.join(',')
+      if (!groups.has(key)) groups.set(key, { outs, here: [] })
+      groups.get(key).here.push(u)
     }
-    const seen = new Set()
-    for (const u of here) {
-      u.first = !!u.part && !seen.has(u.item)
-      seen.add(u.item)
-      u.pieces = unitPieces(u, members)
-    }
-    const total = here.reduce((t, u) => t + u.pieces, 0)
-    const share = allowed.length > 1 && settings.split_above != null && total > Number(settings.split_above)
-    if (!share) {
-      const to = next(total)
-      for (const u of here) u.route = collapseBalance(u.route, box, to)
-    } else {
-      // Biggest first; a dish's parts keep their order among equals.
-      const biggest = here.map((u, i) => [u, i]).sort((x, y) => y[0].pieces - x[0].pieces || x[1] - y[1]).map(([u]) => u)
-      for (const u of biggest) {
-        const to = next(u.pieces)
-        loads[outs.indexOf(to)] += u.pieces
-        u.route = collapseBalance(u.route, box, to)
+    let lastId = b.last?.[box] || null
+    let picked = false
+    // What this ticket has put at each station so far (a split ticket, or an earlier group).
+    const added = {}
+    for (const { outs, here } of groups.values()) {
+      if (!outs.length) {
+        // Nothing to share with: the dishes go nowhere past the box.
+        for (const u of here) u.route = collapseBalance(u.route, box, null)
+        continue
       }
+      let last = outs.indexOf(lastId || '')
+      const loads = outs.map(id => stationLoad(b.open || {}, id, members, cfg, at) + (added[id] || 0))
+      // Smart: seconds a piece at each station; fewest pieces: all the same.
+      const paces = settings.share_mode === 'speed'
+        ? fillPaces(outs.map(id => stationPace(b.recent || b.open || {}, id, members, cfg, at)))
+        : outs.map(() => 1)
+      const allowed = busyTypeStations(settings, outs, ko, b.open || {}, cfg, at)
+      // The least to do once `add` more pieces are there, a tie to the first
+      // station after the last pick.
+      const next = add => {
+        const score = id => (loads[outs.indexOf(id)] + add) * paces[outs.indexOf(id)]
+        const low = Math.min(...allowed.map(score))
+        const ring = [...outs.slice(last + 1), ...outs.slice(0, last + 1)]
+        const to = ring.find(id => allowed.includes(id) && score(id) - low < 1e-6)
+        last = outs.indexOf(to)
+        return to
+      }
+      const seen = new Set()
+      for (const u of here) {
+        u.first = !!u.part && !seen.has(u.item)
+        seen.add(u.item)
+        u.pieces = unitPieces(u, members)
+      }
+      const total = here.reduce((t, u) => t + u.pieces, 0)
+      const share = allowed.length > 1 && settings.split_above != null && total > Number(settings.split_above)
+      if (!share) {
+        const to = next(total)
+        added[to] = (added[to] || 0) + total
+        for (const u of here) u.route = collapseBalance(u.route, box, to)
+      } else {
+        // Biggest first; a dish's parts keep their order among equals.
+        const biggest = here.map((u, i) => [u, i]).sort((x, y) => y[0].pieces - x[0].pieces || x[1] - y[1]).map(([u]) => u)
+        for (const u of biggest) {
+          const to = next(u.pieces)
+          loads[outs.indexOf(to)] += u.pieces
+          added[to] = (added[to] || 0) + u.pieces
+          u.route = collapseBalance(u.route, box, to)
+        }
+      }
+      lastId = outs[last]
+      picked = true
     }
-    if (b.picks) b.picks[box] = outs[last]
+    if (b.picks && picked) b.picks[box] = lastId
   }
   for (const item of items) {
     const mine = units.filter(u => u.item === item)
@@ -2117,6 +2281,9 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
 
   // Nothing changes but the time: the sequencer prints what has come due.
   if (e.type === 'kitchen.print_due') return { ok: true, orders: {}, log }
+  // No order changes: the sequencer decides a switch (decideFlowSwitch()),
+  // and a screen replaying its outbox passes over it.
+  if (e.type === KITCHEN_FLOW_SWITCH) return { ok: true, orders: {}, log }
 
   if (e.type === 'kitchen.order_in') {
     const src = p.order

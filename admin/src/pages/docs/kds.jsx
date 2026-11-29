@@ -58,16 +58,60 @@ export function Section() {
         <strong>Several flows</strong> (migration 177): a venue has one or more named flows
         (<Mono>kds_flows</Mono>, each with its links and layout); one is in use,{' '}
         <Mono>pos_settings.kds_active_flow_id</Mono>, else the first by sort order
-        (<Mono>activeFlowOf()</Mono> in <Mono>services/kitchenSvc.js</Mono>). The sequencer's kitchen
-        config (<Mono>loadKitchenConfig()</Mono>) carries only the links of the flow in use as{' '}
-        <Mono>cfg.flow</Mono>, with <Mono>flow_id</Mono> and <Mono>active_setting</Mono> (the setting as
-        read): nothing in <Mono>shared/pos/kitchen.js</Mono> knows there is more than one flow.{' '}
-        <Mono>switchFlow()</Mono> takes the venue's till lock (<Mono>pg_advisory_xact_lock</Mono> on{' '}
-        <Mono>pos:&lt;venue&gt;</Mono>, the sequencer's), so a switch falls between two events; the
-        Postgres store's <Mono>context()</Mono> re-reads the setting per event
-        (<Mono>activeFlowSetting()</Mono>) and reloads the kitchen config when it changed, so a switch in
-        the middle of another device's batch counts from its next event. A switch never touches dishes
-        already sent: they keep <Mono>item.route</Mono>.
+        (<Mono>activeFlowOf()</Mono> in <Mono>services/kitchenSvc.js</Mono>, <Mono>flowInUse()</Mono> in{' '}
+        <Mono>shared/pos/kitchen.js</Mono>). The sequencer's kitchen config (<Mono>loadKitchenConfig()</Mono>)
+        carries every flow the venue may use with its links at the venue, <Mono>{'flows: [{ id, name, links }]'}</Mono>{' '}
+        in <Mono>loadFlows()</Mono> order (<Mono>flowsWithLinks()</Mono>: the own flows&apos; edges in one
+        query, shared flows resolved), and never which one is in use.
+      </P>
+      <P>
+        <strong>The flow in use is sequencer state</strong> (29 Nov 2026, no migration): the switch is the
+        event <Mono>kitchen.flow_switched</Mono> <Mono>{'{ flow_id, by? }'}</Mono>, decided by the shared
+        sequencer in order with every other event, so it counts from the next event wherever it is decided.
+        The store&apos;s <Mono>venueState()</Mono> returns <Mono>{'flow: { id, switched_at, switched_by }'}</Mono>{' '}
+        (the Postgres store reads <Mono>pos_settings</Mono> under the venue&apos;s lock, <Mono>flowState()</Mono>),
+        and each event is decided with <Mono>withFlowInUse(context().kitchen, venueState().flow)</Mono>: the
+        links of the flow in use as <Mono>cfg.flow</Mono> and its id as <Mono>cfg.flow_id</Mono> (a config with
+        no <Mono>flows</Mono> list, a screen&apos;s or a test&apos;s, keeps its own <Mono>cfg.flow</Mono>).{' '}
+        <Mono>decideFlowSwitch(e, ctx, current)</Mono> is the rule: a kitchen screen of the venue in{' '}
+        <Mono>ctx.devices</Mono> with <Mono>can_switch_flow</Mono> not false (its name is who switched), or the
+        server (<Mono>device_id</Mono> null, <Mono>payload.by</Mono>; a device&apos;s event naming{' '}
+        <Mono>by</Mono> is refused as invalid); the flow one of <Mono>ctx.kitchen.flows</Mono> (else{' '}
+        <Mono>flow</Mono>); a screen&apos;s switch more than <Mono>FLOW_SWITCH_STALE_MINS</Mono> (15) after its{' '}
+        <Mono>client_at</Mono> is refused <Mono>stale</Mono>; a screen can&apos;t put in use a flow with no link
+        from Orders in at the venue (<Mono>flow_empty</Mono>; Store tech can); a switch to the flow already in
+        use is accepted with <Mono>changed: false</Mono> and writes the id down when it was only the first.
+        A switch is decided at a venue whose kitchen is off too. switched_at is the event&apos;s own time
+        (<Mono>received_at</Mono>: the cloud&apos;s now, the hub&apos;s decision time for an upload,{' '}
+        <Mono>hubTime(hub_at)</Mono>). The store&apos;s <Mono>saveVenueState({'{ flow }'})</Mono> keeps it: the
+        Postgres store writes <Mono>pos_settings.kds_active_flow_id</Mono> / <Mono>kds_flow_switched_at</Mono> /{' '}
+        <Mono>_by</Mono> in the event&apos;s transaction (the admin&apos;s In use is that projection), the venue
+        hub&apos;s copy its view state. A switch never touches dishes already sent: they keep{' '}
+        <Mono>item.route</Mono>. <Mono>switchFlow(tenantId, venueId, flowId, {'{ device | by }'})</Mono>{' '}
+        (Store tech, the screen&apos;s <Mono>PUT /pos-api/kitchen/flow</Mono>) checks the flow is the
+        venue&apos;s (404), submits the event through <Mono>submitServerEvent()</Mono> (as the screen&apos;s
+        when a device asked) and answers <Mono>{'{ flow_id, name, switched_at, switched_by, changed }'}</Mono>{' '}
+        (403 for permission, 404 for flow, 422 otherwise); the push is <Mono>pos.seq</Mono> kinds kitchen, and
+        every kitchen sync carries <Mono>flow</Mono> (<Mono>flowInUseNow()</Mono>: the first named). Writers
+        that change the setting without an event only ever write down "the first" under the venue&apos;s
+        lock: <Mono>pinActiveFlows()</Mono> (only while still NULL), the flows&apos; order, a venue&apos;s own new
+        flow (own flows list first), and a shared flow&apos;s delete takes every venue&apos;s lock first.
+      </P>
+      <P>
+        <strong>At the venue hub</strong>: <Mono>hubSync()</Mono> carries <Mono>flow</Mono> in its common block
+        (read under the shared lock with <Mono>seq</Mono>); the mirror (<Mono>shared/pos/mirror.js</Mono>) keeps
+        it as <Mono>base.flow</Mono>, its pending switches change <Mono>state.flow</Mono> on top,{' '}
+        <Mono>revs.flow</Mono> moves the hub&apos;s <Mono>rev</Mono>, and its <Mono>kitchenSync()</Mono> answers{' '}
+        <Mono>flow</Mono>. The hub&apos;s context has the flows but not the one in use, so its version
+        doesn&apos;t change on a switch and <Mono>setContext()</Mono> never sends a pending dish another way.{' '}
+        <Mono>follow()</Mono> (<Mono>hub/src/venue.js</Mono>) loads the set-up again at once when the
+        cloud&apos;s flow in use changes, so a flow made or edited just before Use this flow now is there.
+        A hub older than <Mono>HUB_FLOWS_FROM</Mono> (1.3.0, <Mono>hubOlderThan()</Mono> in{' '}
+        <Mono>hubFirstSvc.js</Mono>) is told <Mono>hub_first: false</Mono> (with <Mono>update_needed</Mono>) and
+        asked to update. Tickets: each pending event keeps the keys of the jobs the hub printed
+        (<Mono>printJobKey()</Mono>, <Mono>shared/pos/printing.js</Mono>) and uploads them as{' '}
+        <Mono>hub_jobs</Mono>; the cloud marks only those printed (<Mono>saveJobs()</Mono>,{' '}
+        <Mono>opts.printedJobs</Mono>) and queues the jobs its own decision adds.
       </P>
       <P>
         <strong>Shared flows</strong> (migration 192): a flow with <Mono>kds_flows.venue_id</Mono> NULL is
@@ -322,7 +366,9 @@ export function Section() {
         each box out of a dish&apos;s way, keeping only the picked station and what follows it
         (<Mono>collapseBalance()</Mono>, also used by the tests). <Mono>balanceTicket(items, cfg, at)</Mono>{' '}
         decides every box on the dishes one event sends or fires, upstream boxes first
-        (<Mono>flowBoxes()</Mono>), changing their ways in place: by default the whole ticket goes to the
+        (<Mono>routeBoxes()</Mono>: the boxes on the dishes&apos; own ways, with each box&apos;s stations from the
+        ways too, <Mono>routeOutputs()</Mono>, so a held course fired after a switch of the flow is shared the
+        way it was sent; dishes whose ways give a box different stations are shared separately), changing their ways in place: by default the whole ticket goes to the
         output with the lowest <Mono>stationLoad()</Mono> (every fired dish on its way to that station not
         yet done, counted with the box&apos;s <Mono>settings.pieces</Mono>, the same member shape and{' '}
         <Mono>memberCount()</Mono> as On order counts; a dish no member names counts its quantity), a tie
@@ -518,6 +564,7 @@ export function Section() {
           ['kitchen.priority', '{ order_id, on }', 'screen (rush)'],
           ['kitchen.collected', '{ order_id }', 'screen (pass, after ready)'],
           ['kitchen.order_in', '{ order }', 'server only: an online order (refused from devices)'],
+          ['kitchen.flow_switched', '{ flow_id, by? }', 'a kitchen screen allowed to switch (by never sent), or the server (Store tech, by = the person): another flow in use from the next event (decideFlowSwitch(); refused permission, flow, stale, flow_empty); changes no order. Not in KITCHEN_DEVICE_EVENTS, so never from the live view'],
           ['kitchen.order_status', '{ order_id, status: ready | collected | cancelled }', 'server only: the online order changed on the orders board'],
         ]}
       />
@@ -621,16 +668,16 @@ export function Section() {
       <DataTable
         head={['Route', 'What it does']}
         rows={[
-          ['GET /pos-api/config (kds device)', 'kdsConfig(): stations (active only, boards too), flow (the links of the flow in use, a shared one resolved at the venue), flows [{ id, name, shared, station_ids (the stations its links send dishes to, in station order) }], active_flow_id, flow_switched_at / flow_switched_by, the device\'s settings, courses, venue name and time zone. No staff, PINs or menus. version changes with any of them, so a switch reaches every screen through pos.config.'],
-          ['PUT /pos-api/kitchen/flow', '{ flow_id } from a kds device\'s flow button: switchFlow() with the screen\'s name as switched_by; returns { flow_id, name, switched_at, switched_by, changed } (changed false: already in use). 403 for any other device kind or a screen with can_switch_flow false (read fresh from pos_devices), 404 for a flow not at its venue. Broadcasts pos.config. Online only (the screen says so offline).'],
-          ['GET /pos-api/kitchen/sync?since=', 'Kitchen orders changed since a seq (reset with every live order when far behind) and server_time for the screen\'s clock.'],
-          ['POST /pos-api/events', 'Takes kitchen events from kds devices (server-only types refused). The answer has kitchen (orders touched). Broadcasts pos.seq with kinds [checks | kitchen] (tills skip kitchen-only changes) and kitchen.board to screens:<venue>.'],
+          ['GET /pos-api/config (kds device)', 'kdsConfig(): stations (active only, boards too), flow (the links of the flow in use, a shared one resolved at the venue), flows [{ id, name, shared, station_ids (the stations its links send dishes to, in station order) }], active_flow_id, flow_switched_at / flow_switched_by, the device\'s settings, courses, venue name and time zone. No staff, PINs or menus. version changes with any of them (a switch too); the flow in use here is only the starting value: the screen follows its kitchen sync\'s flow.'],
+          ['PUT /pos-api/kitchen/flow', '{ flow_id } the same switch as kitchen.flow_switched from this kds device, answered at once: switchFlow() with the screen as the device; returns { flow_id, name, switched_at, switched_by, changed } (changed false: already in use). 403 for any other device kind or a screen with can_switch_flow false (read fresh from pos_devices), 404 for a flow not at its venue. The kitchen screen itself sends the event (offline too).'],
+          ['GET /pos-api/kitchen/sync?since=', 'Kitchen orders changed since a seq (reset with every live order when far behind), flow (the flow in use: { id, switched_at, switched_by }, flowInUseNow()) and server_time for the screen\'s clock. The venue hub answers the same with its view\'s flow.'],
+          ['POST /pos-api/events', 'Takes kitchen events from kds devices (server-only types refused), kitchen.flow_switched among them. The answer has kitchen (orders touched). Broadcasts pos.seq with kinds [checks | kitchen] (tills skip kitchen-only changes; a switch counts as kitchen) and kitchen.board to screens:<venue>.'],
           ['/api/pos/venues/:id/kds-stations, /kds-stations/:id, .../kds-stations/order', 'Stations (pos_setup manage). Turning a station into a board drops its links onward and takes it off kitchen screens; a kitchen screen can\'t show a board (422).'],
           ['PUT /api/pos/kds-flows/:id', '{ links: [{ from, to, targets, exclude }], layout, off_station_ids, timers } replaces one flow\'s links, layout and the stations it leaves out (182; no list = none out; a link touching one is 422) (pos_setup manage). 422 with the first flowProblems() message (links name the flow\'s venue\'s stations); dish / section / revenue stream / order type ids must be the tenant\'s; layout keys that aren\'t start or a station are dropped. Returns { id, links, layout, off_station_ids, warnings }. Device filters name the venue\'s tills and kiosks. A shared flow takes { boxes, links, layout } instead (box ids are uuids, boxProblems() and flowProblems() on the boxes, links only between boxes, stream and device filters by name, menu ids checked) and returns { id, shared, boxes, links, layout, warnings }, warnings including each location that lacks a box\'s station or has one of another kind; it broadcasts pos.config to every venue. GET /api/pos/venues/:id/setup returns kds_flows (own then shared: [{ id, name, sort_order, layout, shared, off_station_ids, links, boxes? }]), kds_active_flow_id, kds_flow_switched_at / _by, kds_locations [{ id, name, active_flow_id, stations }] (every venue, for matching boxes) and kds_shared_names { revenue_stream, device } (every active name, once). Deleting a revenue centre takes it out of every filter of every own flow (a link left with no filter goes; an Except link left with none becomes a link for every dish); shared flows name streams, so nothing to drop. exclude without targets is saved as false; an Except link can\'t name every dish (default) and links out of a Splitter can\'t be Except (they take no filter).'],
           ['POST /api/pos/venues/:id/kds-flows', '{ name, copy_from?, shared? } a new flow at the end of its list: empty, or a copy of copy_from (one of this venue\'s flows or a shared one, else 404). shared true makes it shared (pinActiveFlows() first). Copies go either way: own to shared with shareFlow(); shared to own with resolveSharedFlow() (links whose stream / till filters all name nothing here are dropped, unmatched stations go to off_station_ids, the layout follows the matches). 422 when the name is taken.'],
           ['PATCH / DELETE /api/pos/kds-flows/:id', 'Rename ({ name }, 422 when taken); delete (422 for the flow in use: put another in use first; takes the till lock so it can\'t race a switch). A shared flow: 422 "in use at X" while any venue has it in use (after pinActiveFlows()); both broadcast to every venue.'],
           ['PUT /api/pos/kds-flows/shared/order', '{ ids } the shared flows\' order, the same at every location (pos_setup manage; pinActiveFlows() first).'],
-          ['PUT /api/pos/venues/:id/kds-flows/order, .../kds-flows/active', 'order: { ids } sort order (keeps the flow in use in use, writing its id down if it was only "the first"); active: { flow_id } switchFlow() with the person\'s email as switched_by. Both pos_setup manage; both broadcast pos.config.'],
+          ['PUT /api/pos/venues/:id/kds-flows/order, .../kds-flows/active', 'order: { ids } sort order (keeps the flow in use in use, writing its id down if it was only "the first", under the venue\'s sequencer lock); active: { flow_id } switchFlow(): the event kitchen.flow_switched from the server with the person\'s email as by. Both pos_setup manage; order broadcasts pos.config, a switch pos.seq kinds kitchen.'],
           ['GET /api/pos/venues/:id/kitchen-report[.csv]?from=&to=', 'Per station: tickets, items, average, median, p90, max, on time (within target_mins), late; by hour; remakes. timers (265): every timer of the venue\'s flows (own then shared) as { flow_id, flow_name, flow_in_use, id, name, from_name, to_name, from_when, per, target_mins, missing, count, avg_secs, median_secs, p90_secs, max_secs, on_time, on_time_pct, slowest [{ number, item, seconds, at }] }, worked out by kitchenTimers() (kitchenSvc) over the kds_orders created in the period (at most 20,000: timers_capped); missing = a shared flow\'s box with no station of its name here. CSV: every bump and remake (pos_reports view).'],
           ['GET /api/pos/venues/:id/prep-times', 'prepTimesView() (pos_setup view; routes/kitchenPrep.js, the kitchen area\'s, in api/src/areas/kitchen.js): { stations, dishes, times [{ station_id, item_id, learned_secs, learned_n, learned_at, set_secs, set_by, set_at, used_secs }], reach, sleepers [{ id, name, hold_mode, delay_mins, dishes: [{ item_id, stations, missing, finish_secs, before }] }], flow_id, learn { days, min, at, own, timed } }.'],
           ['PUT /api/pos/venues/:id/prep-times', '{ times: [{ station_id, item_id, set_secs: 0-14400 | null }] } (1-500, a pair once; pos_setup manage): only those pairs change (null clears the time set). 422 for a station that isn\'t one of the venue\'s prep stations or a dish not on its menus. Returns the view. Counts for dishes fired after it (a held dish keeps its hold).'],
@@ -837,8 +884,11 @@ export function Section() {
         test till orders as <Mono>lines.sent</Mono> / <Mono>course.fired</Mono> / <Mono>line.voided</Mono>,{' '}
         <Mono>applyKitchenEvent()</Mono> for <Mono>kitchen.order_in</Mono> online orders and the
         screens&apos; taps), its own sequence numbers, sync with reset after Clear all, an activity log, and
-        its own flow in use (<Mono>switchFlow()</Mono>, refusing screens with{' '}
-        <Mono>can_switch_flow: false</Mono>). Test orders are made with <Mono>sendOrder(spec)</Mono> (spec <Mono>tent</Mono>{' '}
+        its own flow in use: a screen&apos;s <Mono>kitchen.flow_switched</Mono> through <Mono>submit()</Mono>{' '}
+        and the bench&apos;s own <Mono>switchFlow()</Mono> are decided by <Mono>decideFlowSwitch()</Mono> as the
+        sequencer decides them (a screen with <Mono>can_switch_flow: false</Mono> refused), every{' '}
+        <Mono>sync()</Mono> carries <Mono>flow</Mono>, and <Mono>cfg()</Mono> is <Mono>withFlowInUse()</Mono>{' '}
+        over every flow. Test orders are made with <Mono>sendOrder(spec)</Mono> (spec <Mono>tent</Mono>{' '}
         on counter till orders, <Mono>name</Mono> as the till name or the online guest) or made up by{' '}
         <Mono>randomSpec()</Mono> (some counter orders get a tent); a combo&apos;s parts come from{' '}
         <Mono>randomComboParts()</Mono> (<Mono>resolveSteps()</Mono>). Each screen is the real kitchen app
@@ -846,7 +896,7 @@ export function Section() {
         <Mono>BenchScreen.jsx</Mono>), scaled with a CSS transform from a fixed size (tablet 1280 x 800,
         TV 1920 x 1080, upright 800 x 1280). It gets <Mono>window.parent.kdsBench.connect(screenId)</Mono>:
         a transport answering <Mono>GET /pos-api/config</Mono>, <Mono>GET /pos-api/kitchen/sync</Mono>,{' '}
-        <Mono>POST /pos-api/events</Mono> and <Mono>PUT /pos-api/kitchen/flow</Mono> from the bench, and{' '}
+        <Mono>POST /pos-api/events</Mono> (switches too) from the bench, and{' '}
         <Mono>subscribe()</Mono> in place of the socket (<Mono>pos.seq</Mono>, <Mono>pos.config</Mono>).{' '}
         <Mono>bootKitchen(device, benchLink)</Mono> in <Mono>pos/src/kitchen/store.js</Mono> switches the
         store to bench mode: no IndexedDB (<Mono>keep</Mono>), its choices in <Mono>sessionStorage</Mono>{' '}
@@ -892,7 +942,9 @@ export function Section() {
         <Mono>window.parent.kdsLive.connect(screenId)</Mono>: <Mono>GET /pos-api/config</Mono> answered with
         the config and that screen as its device (version <Mono>live.&lt;config version&gt;.&lt;stamp of the
         device&gt;</Mono>, so a setting change reaches it), <Mono>GET /pos-api/kitchen/sync</Mono> from the
-        page&apos;s orders (a reset for 0, a sequence ahead of the page&apos;s or behind its last reset), and{' '}
+        page&apos;s orders (a reset for 0, a sequence ahead of the page&apos;s or behind its last reset) with the
+        flow in use from the page&apos;s own sync (<Mono>feed.flow</Mono>: a switch reaches the frames as a
+        change of the feed, not a config reload), and{' '}
         <Mono>POST /pos-api/events</Mono> as below. The link carries <Mono>viewOnly</Mono>, a function the
         store asks at every tap (<Mono>isViewOnly()</Mono> in <Mono>pos/src/kitchen/store.js</Mono>): true
         until the page&apos;s Allow bumping switch is on. Until then <Mono>kitchen()</Mono> refuses every

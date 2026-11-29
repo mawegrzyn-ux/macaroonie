@@ -11,3 +11,8 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Menu screens in the app (version 1.2) are tried only in Chromium with a stubbed bridge and with `expo prebuild`: not yet on a real Android TV box or smart TV (the leanback home screen tile, the remote's focus on the Picker, video autoplay with sound, the player's service worker inside the WebView). Sideloading on Android TV needs a file manager or a downloader app; there is no Play Store listing.
 - No kiosk lock (Android app pinning or a device manager does it), no auto start after a reboot, no iPhone / iPad build, no app updates pushed by EAS Update (the web apps update themselves; the shell is updated by installing a new APK).
 - A link inside an iframe on another domain is treated as top-level on Android (`isTopFrame` isn't sent there), so it is refused / opened in the browser.
+
+**97. The hub's set-up and tickets after the offline flow switch (29 Nov 2026, no migration)**
+- The hub's context still lists kitchen stations (`loadStations()`: sort_order, name), till staff (sort_order, name) and charge rules by orders that don't end on a unique column: two rows tied there that a scan returns the other way round change the version (a harmless set-up reload, not a re-decision). `printConfig()`'s lists and the kitchen config's lookups end on id since 29 Nov 2026.
+- `hub_jobs` match by printer, kind, station, order and title (`printJobKey()`): a ticket whose title matches but whose dishes differ between the hub's decision and the cloud's (the same printer box, other dishes on it) counts as printed.
+- The hub's status page doesn't show the flow in use or a switch waiting to go up.

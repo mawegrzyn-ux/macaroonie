@@ -57,7 +57,8 @@
 //   PUT    /kds-flows/:id                         a flow's links + where the designer draws each box
 //                                                 + the stations it leaves out (off_station_ids, migration 182)
 //   PUT    /venues/:venueId/kds-flows/order       the flows' order (the kitchen screen's flow list)
-//   PUT    /venues/:venueId/kds-flows/active      put a flow in use (also from a kitchen screen: PUT /pos-api/kitchen/flow)
+//   PUT    /venues/:venueId/kds-flows/active      put a flow in use: the event kitchen.flow_switched, decided by the
+//                                                 sequencer like a kitchen screen's (switchFlow(), 29 Nov 2026)
 //   POST   /venues/:venueId/kitchen-test          a signed link to the kitchen test bench (every screen on one page)
 //   POST   /venues/:venueId/kitchen-live          a signed link to the live kitchen view (every screen with the real orders, 12 hours)
 //   GET    /venues/:venueId/kitchen-report?from=&to=   speed of service per station, by hour, remakes
@@ -586,7 +587,7 @@ async function sharedPlaces(tx, tenantId) {
     tx`SELECT id, venue_id, name, kind, is_active FROM kds_stations WHERE tenant_id = ${tenantId} ORDER BY sort_order, name`,
     tx`SELECT name FROM pos_revenue_streams WHERE tenant_id = ${tenantId} AND is_active ORDER BY sort_order, name`,
     tx`SELECT name FROM pos_devices WHERE tenant_id = ${tenantId} AND kind IN ('terminal', 'kiosk') AND revoked_at IS NULL ORDER BY created_at`,
-    tx`SELECT id, venue_id FROM kds_flows WHERE tenant_id = ${tenantId} ORDER BY (venue_id IS NULL), sort_order, created_at`,
+    tx`SELECT id, venue_id FROM kds_flows WHERE tenant_id = ${tenantId} ORDER BY (venue_id IS NULL), sort_order, created_at, id`,
     tx`SELECT venue_id, kds_active_flow_id FROM pos_settings WHERE tenant_id = ${tenantId}`,
   ])
   // Each location's flow in use (the one its settings name, else its first), as loadFlows() + activeFlowOf().
@@ -1684,7 +1685,18 @@ export default async function posSetupRoutes(app) {
     let after = () => configChanged(venueId)
     const flow = await withTenant(tenantId, async tx => {
       await ownVenue(tx, tenantId, venueId)
-      await ensureFlows(tx, tenantId, venueId)
+      const had = await ensureFlows(tx, tenantId, venueId)
+      if (!body.shared) {
+        // The venue's own flows come before the shared ones: a venue using
+        // "the first" (a shared one) gets it written down first, under the
+        // sequencer's lock, so its new flow doesn't take over the kitchen.
+        await tx`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + venueId}))`
+        const [s] = await tx`SELECT kds_active_flow_id FROM pos_settings WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
+        const active = activeFlowOf(had, s?.kds_active_flow_id)
+        if (s && active && s.kds_active_flow_id !== active.id) {
+          await tx`UPDATE pos_settings SET kds_active_flow_id = ${active.id} WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
+        }
+      }
       if (await flowNameTaken(tx, tenantId, body.shared ? null : venueId, body.name)) throw httpError(422, 'There is already a flow called ' + body.name)
       // A copy is of one of this venue's own flows or a shared one.
       const from = body.copy_from ? await ownFlow(tx, tenantId, body.copy_from) : null
@@ -1776,7 +1788,11 @@ export default async function posSetupRoutes(app) {
     await withTenant(req.tenantId, async tx => {
       const f = await ownFlow(tx, req.tenantId, id)
       if (f.shared) {
-        // In use at any location: no. Venues using "the first flow" are written down first.
+        // In use at any location: no. Every location's sequencer lock first
+        // (in one order), so a switch to it can't land while it goes; venues
+        // using "the first flow" are written down.
+        const venues = await tx`SELECT id FROM venues WHERE tenant_id = ${req.tenantId} ORDER BY id`
+        for (const v of venues) await tx`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + v.id}))`
         await pinActiveFlows(tx, req.tenantId)
         const using = await tx`
           SELECT v.name FROM pos_settings ps JOIN venues v ON v.id = ps.venue_id AND v.tenant_id = ps.tenant_id
@@ -1802,7 +1818,9 @@ export default async function posSetupRoutes(app) {
     const { ids } = OrderBody.parse(req.body)
     await withTenant(req.tenantId, async tx => {
       await ownVenue(tx, req.tenantId, venueId)
-      // The flow in use may be "the first": keep it in use whatever the order.
+      // The flow in use may be "the first": keep it in use whatever the order,
+      // read under the sequencer's lock so a switch landing now isn't undone.
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + venueId}))`
       const flows = await loadFlows(tx, req.tenantId, venueId)
       const [s] = await tx`SELECT kds_active_flow_id FROM pos_settings WHERE venue_id = ${venueId} AND tenant_id = ${req.tenantId}`
       const active = activeFlowOf(flows, s?.kds_active_flow_id)
@@ -1831,15 +1849,14 @@ export default async function posSetupRoutes(app) {
     return { ok: true }
   })
 
+  // Use this flow now: the same event as a kitchen screen's switch
+  // (kitchen.flow_switched), decided in order with the venue's other events,
+  // at the venue hub too once it follows. switchFlow() tells the screens.
   app.put('/venues/:venueId/kds-flows/active', { preHandler: canSetup }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     const { flow_id } = z.object({ flow_id: UUID }).parse(req.body)
-    const out = await withTenant(req.tenantId, async tx => {
-      await ownVenue(tx, req.tenantId, venueId)
-      return switchFlow(tx, req.tenantId, venueId, flow_id, by(req) || 'Store tech')
-    })
-    if (out.changed) configChanged(venueId)
-    return out
+    await withTenant(req.tenantId, tx => ownVenue(tx, req.tenantId, venueId))
+    return switchFlow(req.tenantId, venueId, flow_id, { by: by(req) || 'Store tech' })
   })
 
   app.put('/kds-flows/:id', { preHandler: canSetup }, async req => {

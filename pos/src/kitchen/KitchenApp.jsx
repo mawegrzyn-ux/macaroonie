@@ -13,7 +13,10 @@
 //
 // With more than one kitchen flow (migration 177), the flow button at the
 // right of the top bar shows the one in use and switches to another: dishes
-// sent from then on follow it, dishes already sent keep their way.
+// sent from then on follow it, dishes already sent keep their way. The
+// switch is a tap like a bump (29 Nov 2026): with no connection it waits on
+// the screen (WAITING on the button and in the panel, where it can be taken
+// back) and is sent with the other taps; through the venue hub it counts at once.
 //
 // At the pass and runners a tapped dish is ticked off (the packing check):
 // the ticket stays, its top turning CHECKED once every dish is ticked, until
@@ -36,6 +39,7 @@ import { ticketColours, sectionColour, rowLook, ticketLook } from '@shared/pos/k
 import {
   useKitchen, useOrders, useCfg, bootKitchen, nowIso, myStations, currentStation, setPrefs, bump, recall, itemDone, itemChecked,
   remake, priority, collected, unlockAudio, chime, loadConfig, toast, activeFlow, switchFlow, disconnect, moveScreen, inBench, inLiveView, flowSwitchHere,
+  pendingFlow, cancelFlowSwitch, flowNow,
 } from './store.js'
 import { whenSafeToReload, idleFor } from '../lib/appUpdate.js'
 import { belongsHere } from '../lib/appHost.js'
@@ -204,7 +208,8 @@ function Kitchen() {
   const right = Math.max(0, tickets.length - left - shown.length)
   const sel = shown.find(t => t.order.id === selected) || shown[0] || null
   const later = laterOrders(orders, now)
-  const flow = activeFlow(s.config)
+  const flow = activeFlow(s)
+  const waitingFlow = pendingFlow(s)
   const orderLevel = isOrderLevel(station)
   const ready = orderLevel ? readyOrders(orders, station, now) : []
   // The ticket colours: each state's background and words, dish names by section.
@@ -316,10 +321,13 @@ function Kitchen() {
           </button>
         )}
         {flow && (
-          <button onClick={() => setPanel('flow')} data-testid="kds-flow-button" title="Kitchen flow" aria-label={'Kitchen flow: ' + flow.name}
-            className="shrink-0 min-w-[48px] px-3 sm:px-4 flex items-center gap-2 font-bold whitespace-nowrap bg-[#13241a] border-l border-white/15 text-white touch-manipulation active:brightness-125">
-            <Workflow size={18} className="text-[#9be7a1] shrink-0" />
-            <span className="max-w-[8rem] sm:max-w-[14rem] truncate">{flow.name}</span>
+          <button onClick={() => setPanel('flow')} data-testid="kds-flow-button" title="Kitchen flow"
+            aria-label={'Kitchen flow: ' + flow.name + (waitingFlow ? ', switch to ' + waitingFlow.flow.name + ' waiting to be sent' : '')}
+            className={cx('shrink-0 min-w-[48px] px-3 sm:px-4 flex items-center gap-2 font-bold whitespace-nowrap border-l border-white/15 text-white touch-manipulation active:brightness-125',
+              waitingFlow ? 'bg-amber-900' : 'bg-[#13241a]')}>
+            {waitingFlow ? <Clock size={18} className="text-amber-300 shrink-0" /> : <Workflow size={18} className="text-[#9be7a1] shrink-0" />}
+            <span className="max-w-[8rem] sm:max-w-[14rem] truncate">{waitingFlow ? waitingFlow.flow.name : flow.name}</span>
+            {waitingFlow && <span className="text-xs font-black text-amber-300" data-testid="kds-flow-waiting">WAITING</span>}
             <ChevronDown size={16} className="text-white/60 shrink-0" />
           </button>
         )}
@@ -404,7 +412,7 @@ function Kitchen() {
           onKeys={() => setPanel('keys')} onClose={() => setPanel(null)} />
       )}
       {panel === 'keys' && <KeysPanel onClose={() => setPanel(null)} />}
-      {panel === 'flow' && <FlowPanel config={s.config} names={names} onClose={() => setPanel(null)} />}
+      {panel === 'flow' && <FlowPanel s={s} names={names} onClose={() => setPanel(null)} />}
     </div>
   )
 }
@@ -868,31 +876,45 @@ const whenText = at => {
   return d.toLocaleString('en-GB', today ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
-/** The kitchen's flows: the one in use, and a switch to another (confirmed first). */
-function FlowPanel({ config, names, onClose }) {
+/**
+ * The kitchen's flows: the one in use, and a switch to another (confirmed
+ * first). A switch with no connection waits on the screen (WAITING, with
+ * Cancel), and dishes keep going the old way until it arrives.
+ */
+function FlowPanel({ s, names, onClose }) {
+  const config = s.config
   const flows = config.flows || []
-  const active = activeFlow(config)
+  const active = activeFlow(s)
+  const waiting = pendingFlow(s)
+  const now = flowNow(s)
   // The live view (Live.jsx) only shows which flow is in use, bumping on or off.
   const liveView = inLiveView()
   const canSwitch = flowSwitchHere() && config.device?.settings?.can_switch_flow !== false
   const [confirm, setConfirm] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const go = async f => {
-    setBusy(true)
-    const r = await switchFlow(f.id)
-    setBusy(false)
+  const go = f => {
+    const r = switchFlow(f.id)
     if (!r.ok) { toast(r.error, 'bad', 6000); return }
-    toast('Kitchen flow now: ' + f.name, 'ok')
+    if (r.waiting) toast('No connection: the switch to ' + f.name + ' waits on this screen and goes when the connection is back', 'info', 8000)
     onClose()
+  }
+  const cancel = () => {
+    if (cancelFlowSwitch()) toast('Switch taken back: dishes keep following ' + (active?.name || 'the flow in use'), 'info')
+    setConfirm(null)
   }
   return (
     <Panel title="Kitchen flow" onClose={onClose}>
       <div className="text-sm text-white/60 px-1">Which way dishes go through the kitchen. A switch counts for dishes sent from then on: dishes already on the screens stay where they are.</div>
+      {waiting && (
+        <div className="rounded-lg p-3 bg-amber-950 border border-amber-500/60 text-sm text-amber-100" data-testid="kds-flow-waiting-note">
+          Waiting to be sent: no connection. Dishes keep following {active?.name || 'the flow in use'} until it reaches the kitchen.
+        </div>
+      )}
       {flows.map(f => {
         const on = f.id === active?.id
+        const pending = waiting?.flow.id === f.id
         const where = f.station_ids.map(id => names[id]).filter(Boolean)
         return (
-          <div key={f.id} className={cx('rounded-lg p-3', on ? 'bg-[#0e6b33]' : 'bg-zinc-800')} data-testid="kds-flow" data-active={on ? 'true' : 'false'}>
+          <div key={f.id} className={cx('rounded-lg p-3', on ? 'bg-[#0e6b33]' : pending ? 'bg-amber-900/70' : 'bg-zinc-800')} data-testid="kds-flow" data-active={on ? 'true' : 'false'}>
             <div className="flex items-center gap-3">
               <div className="flex-1 min-w-0">
                 <div className="font-bold text-lg truncate">{f.name}{f.shared && <span className="ml-2 text-xs font-semibold text-white/60 align-middle" data-testid="kds-flow-shared">SHARED</span>}</div>
@@ -900,24 +922,36 @@ function FlowPanel({ config, names, onClose }) {
               </div>
               {on
                 ? <span className="shrink-0 px-3 h-10 rounded-lg bg-[#9be7a1] text-black font-black flex items-center">IN USE</span>
-                : canSwitch && confirm !== f.id && (
-                  <button className="shrink-0 h-12 px-5 rounded-lg bg-white text-black font-bold touch-manipulation" onClick={() => setConfirm(f.id)}>Switch</button>
-                )}
+                : pending
+                  ? (
+                    <div className="shrink-0 flex items-center gap-2">
+                      <span className="px-3 h-10 rounded-lg bg-amber-400 text-black font-black flex items-center gap-1.5" data-testid="kds-flow-pending"><Clock size={16} /> WAITING</span>
+                      {canSwitch && (
+                        <button className="h-12 px-4 rounded-lg bg-zinc-700 font-bold touch-manipulation" onClick={cancel} data-testid="kds-flow-cancel">Cancel</button>
+                      )}
+                    </div>
+                  )
+                  : canSwitch && !f.station_ids.length
+                    // A flow that sends dishes nowhere here can't be put in use from a screen (decideFlowSwitch()).
+                    ? <span className="shrink-0 px-3 h-10 rounded-lg bg-zinc-700 text-white/60 text-sm font-semibold flex items-center" data-testid="kds-flow-empty">Not ready</span>
+                    : canSwitch && confirm !== f.id && (
+                      <button className="shrink-0 h-12 px-5 rounded-lg bg-white text-black font-bold touch-manipulation" onClick={() => setConfirm(f.id)}>Switch</button>
+                    )}
             </div>
-            {!on && confirm === f.id && (
+            {!on && !pending && confirm === f.id && (
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <div className="flex-1 min-w-[11rem] text-sm font-semibold">Send new dishes the {f.name} way?</div>
-                <button className="h-12 px-4 rounded-lg bg-[#1d9a52] font-bold touch-manipulation disabled:opacity-50" disabled={busy} onClick={() => go(f)}>
-                  {busy ? 'Switching...' : 'Yes, switch'}
-                </button>
-                <button className="h-12 px-4 rounded-lg bg-zinc-700 font-bold touch-manipulation" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
+                <div className="flex-1 min-w-[11rem] text-sm font-semibold">
+                  Send new dishes the {f.name} way?
+                </div>
+                <button className="h-12 px-4 rounded-lg bg-[#1d9a52] font-bold touch-manipulation" onClick={() => go(f)}>Yes, switch</button>
+                <button className="h-12 px-4 rounded-lg bg-zinc-700 font-bold touch-manipulation" onClick={() => setConfirm(null)}>Cancel</button>
               </div>
             )}
           </div>
         )
       })}
-      {config.flow_switched_at && (
-        <div className="text-sm text-white/50 px-1">Last switched {whenText(config.flow_switched_at)}{config.flow_switched_by ? ' by ' + config.flow_switched_by : ''}.</div>
+      {now.switched_at && (
+        <div className="text-sm text-white/50 px-1">Last switched {whenText(now.switched_at)}{now.switched_by ? ' by ' + now.switched_by : ''}.</div>
       )}
       {liveView
         ? <div className="text-sm text-white/60 px-1" data-testid="kds-flow-view-only">This is the live view: switch flows on a kitchen screen or in Macaroonie: Store tech, Kitchen screens.</div>

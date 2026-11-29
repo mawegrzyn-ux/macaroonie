@@ -141,3 +141,15 @@ export function jobsForEvent(e, before = {}, after = {}, cfg = {}) {
 
   return jobs
 }
+
+/**
+ * What says one print job is another's, whoever made it (29 Nov 2026): its
+ * printer, kind, station, kitchen order or check, and title (which names the
+ * slip, shared/pos/tickets.js kitchenSlips()). The venue hub sends the keys of
+ * the jobs it printed for an event (hub_jobs, mirror.js); the cloud deciding
+ * that event again marks printed only its jobs with those keys and queues the
+ * rest (the dish went another way at the cloud: another station's printer).
+ */
+export function printJobKey(j) {
+  return [j.printer_id || '', j.kind || '', j.station_id || '', j.kitchen_order_id || '', j.check_id || '', j.title || ''].join('|')
+}

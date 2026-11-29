@@ -21,9 +21,19 @@
 // switch is on): taps that would change an order are refused here, before
 // anything is shown or sent, with the page's words (link.viewOnlyText). The
 // kitchen flow is never switched from the live view (link.switchFlows false).
+//
+// The kitchen flow in use (29 Nov 2026) comes with every kitchen sync (cloud
+// or venue hub: state.flow), the config's only as a starting value. The flow
+// button's switch is a tap like a bump: the event kitchen.flow_switched goes
+// in the outbox and is sent with the other taps, so without a connection it
+// waits on the screen (shown as waiting, and it can be taken back) and is
+// decided when it arrives; through the venue hub it counts at once.
 
 import { useSyncExternalStore } from 'react'
-import { applyKitchenEvent, stationSettings, nodeState, STALE_HOURS, BUMP_KINDS } from '@shared/pos/kitchen.js'
+import {
+  applyKitchenEvent, stationSettings, nodeState, STALE_HOURS, BUMP_KINDS,
+  KITCHEN_FLOW_SWITCH, kitchenEventProblem, screenFlow, waitingFlowSwitch, flowSwitchNotice, FLOW_SWITCH_OFF,
+} from '@shared/pos/kitchen.js'
 import { ulid } from '@shared/pos/ids.js'
 import * as idb from '../lib/idb.js'
 import { createTransport, OfflineError } from '../lib/transport.js'
@@ -54,6 +64,7 @@ let state = {
   outbox: [],
   seq: 0,
   seqSource: null,        // 'cloud' or the venue hub ('hub:<id>'): another source starts the cursor again
+  flow: null,             // the kitchen flow in use, from the last kitchen sync: { id, switched_at, switched_by }
   hub: null,              // the venue hub (hub first): true in use, false not answering, null none
   online: navigator.onLine,
   socket: 'closed',
@@ -171,6 +182,7 @@ export async function bootKitchen(device, benchLink = null) {
     prefs: bench ? loadPrefs() : state.prefs,
     device, config: config || null,
     confirmed: snapshot?.orders || {}, seq: snapshot?.seq || 0, seqSource: snapshot?.source || null, offset: snapshot?.offset || 0,
+    flow: snapshot?.flow || null,
     outbox: outbox || [], phase: 'ready',
   })
   await loadConfig()
@@ -182,10 +194,8 @@ export async function loadConfig() {
     const v = state.config?.version
     const res = await api.get('/pos-api/config' + (v ? '?version=' + encodeURIComponent(v) : ''))
     if (!res.unchanged) {
-      const before = state.config
       await keep.set(CONFIG_KEY, res)
       setState({ config: res, online: true })
-      flowNotice(before, res)
       pulls?.check()
     } else {
       setState({ online: true })
@@ -203,48 +213,83 @@ export async function loadConfig() {
 
 // ── Kitchen flows (migration 177) ────────────────────────────────
 
-/** The flow in use (config.flows / active_flow_id), or null with fewer than two flows. */
-export function activeFlow(config = state.config) {
-  const flows = config?.flows || []
+/** The flow in use as this screen knows it: its last kitchen sync, else its config ({ id, switched_at, switched_by }). */
+export const flowNow = (s = state) => screenFlow(s.flow, s.config)
+
+/** The flow in use (config.flows by flowNow()), or null with fewer than two flows. */
+export function activeFlow(s = state) {
+  const flows = s.config?.flows || []
   if (flows.length < 2) return null
-  return flows.find(f => f.id === config.active_flow_id) || flows[0]
+  const id = flowNow(s).id
+  return flows.find(f => f.id === id) || flows[0]
 }
 
-// This screen's own switch: no "flow changed" notice for it.
+/** A switch this screen hasn't sent yet (no connection): { flow, event }, or null. */
+export function pendingFlow(s = state) {
+  // Being sent right now, with a connection: not waiting.
+  if (s.syncing && (s.online || s.hub === true)) return null
+  const flows = s.config?.flows || []
+  const inUse = activeFlow(s)?.id || null
+  const e = waitingFlowSwitch(s.outbox, inUse)
+  const flow = e ? flows.find(f => f.id === e.payload?.flow_id) : null
+  return flow ? { flow, event: e } : null
+}
+
+// This screen's own switch, once accepted: no "flow changed" notice for it.
 let ownSwitch = null
+// The flows in use this screen saw before (a switch not kept goes back to one of them).
+let seenFlows = []
 
-/** Another screen (or Store tech) put another flow in use: say so here. */
-function flowNotice(before, after) {
-  if (!before || !after?.active_flow_id || before.active_flow_id === after.active_flow_id) return
-  if (ownSwitch && ownSwitch.flowId === after.active_flow_id && Date.now() < ownSwitch.until) return
-  const f = activeFlow(after)
-  if (f) toast('Kitchen flow now: ' + f.name + (after.flow_switched_by ? ' (' + after.flow_switched_by + ')' : ''), 'ok', 8000)
-}
+const flowNames = () => Object.fromEntries((state.config?.flows || []).map(f => [f.id, f.name]))
 
 /**
- * Put another kitchen flow in use (the flow button). Online only: the
- * sequencer routes dishes, so a switch made offline would mean nothing.
- * Returns { ok } or { ok: false, error }.
+ * Put another kitchen flow in use (the flow button): a tap like a bump, kept
+ * in the outbox and sent with the other taps. Without a connection (and no
+ * venue hub) it waits on the screen until the connection is back, and dishes
+ * keep going the old way until it arrives. A switch already waiting is
+ * replaced; switching back to the flow in use takes it back.
+ * Returns { ok, name, waiting } or { ok: false, error }.
  */
-export async function switchFlow(flowId) {
+export function switchFlow(flowId) {
   if (!flowSwitchHere()) return { ok: false, error: FLOWS_ELSEWHERE }
-  ownSwitch = { flowId, until: Date.now() + 20000 }
-  try {
-    const res = await api.put('/pos-api/kitchen/flow', { flow_id: flowId })
-    if (state.config) {
-      setState({ online: true, config: { ...state.config, active_flow_id: res.flow_id, flow_switched_at: res.switched_at, flow_switched_by: res.switched_by } })
-    }
-    loadConfig()
-    return { ok: true, name: res.name }
-  } catch (err) {
-    ownSwitch = null
-    if (err instanceof OfflineError || err?.offline) {
-      setState({ online: false })
-      return { ok: false, error: 'No connection: the kitchen flow can only be switched online' }
-    }
-    if (err?.status === 401) handleError(err)
-    return { ok: false, error: err?.message || 'The flow wasn\'t switched' }
+  if (state.config?.device?.settings?.can_switch_flow === false) return { ok: false, error: FLOW_SWITCH_OFF }
+  const f = (state.config?.flows || []).find(x => x.id === flowId)
+  if (!f) return { ok: false, error: 'Kitchen flow not found' }
+  const outbox = state.outbox.filter(e => e.type !== KITCHEN_FLOW_SWITCH)
+  if (f.id === activeFlow()?.id) {
+    if (outbox.length !== state.outbox.length) { setState({ outbox }); keep.set(OUTBOX_KEY, outbox) }
+    return { ok: true, name: f.name, waiting: false, kept: true }
   }
+  const e = {
+    id: ulid(), venue_id: state.device?.venue_id, device_id: state.device?.id, staff_id: null,
+    type: KITCHEN_FLOW_SWITCH, payload: { flow_id: f.id }, client_at: nowIso(),
+  }
+  const why = kitchenEventProblem(e)
+  if (why) return { ok: false, error: why }
+  const next = [...outbox, e]
+  setState({ outbox: next })
+  keep.set(OUTBOX_KEY, next)
+  scheduleFlush(0)
+  // Through the venue hub it counts at once, internet or not.
+  return { ok: true, name: f.name, waiting: !state.online && state.hub !== true }
+}
+
+/** Take back a switch still waiting on this screen. Returns whether there was one. */
+export function cancelFlowSwitch() {
+  const outbox = state.outbox.filter(e => e.type !== KITCHEN_FLOW_SWITCH)
+  if (outbox.length === state.outbox.length) return false
+  setState({ outbox })
+  keep.set(OUTBOX_KEY, outbox)
+  return true
+}
+
+/** The flow in use changed (another screen, Store tech, or a switch not kept): say so here. */
+function flowNotice(prev, next, { hubGone = false } = {}) {
+  if (!prev?.id || !next?.id || prev.id === next.id) return
+  seenFlows = [...seenFlows.filter(x => x.id !== prev.id || x.switched_at !== prev.switched_at), { id: prev.id, switched_at: prev.switched_at || null }].slice(-6)
+  if (ownSwitch && ownSwitch.flowId === next.id && Date.now() < ownSwitch.until) { ownSwitch = null; return }
+  const text = flowSwitchNotice(prev, next, { names: flowNames(), seen: seenFlows.slice(0, -1), hubGone })
+  if (text) toast(text, 'ok', 8000)
 }
 
 function handleError(err) {
@@ -384,6 +429,13 @@ export async function flush() {
       if (['nothing', 'duplicate'].includes(r.code)) continue
       toast('Not saved: ' + r.error, 'bad', 6000)
     }
+    // This screen's own switch of the kitchen flow, taken: say so once (not again when the sync brings it).
+    for (const r of res.results.filter(x => x.ok && !x.duplicate)) {
+      const e = batch.find(x => x.id === r.id)
+      if (e?.type !== KITCHEN_FLOW_SWITCH) continue
+      ownSwitch = { flowId: e.payload.flow_id, until: Date.now() + 20000 }
+      toast('Kitchen flow now: ' + (flowNames()[e.payload.flow_id] || 'the new flow'), 'ok')
+    }
     const outbox = state.outbox.filter(e => !answered.has(e.id))
     // Through the venue hub the cloud may still be out of reach.
     setState({ confirmed, outbox, ...(String(res.source || '').startsWith('hub:') ? {} : { online: true }) })
@@ -442,7 +494,13 @@ export async function pull() {
       const arrivals = state.lastSync ? newArrivals(state.confirmed, confirmed) : []
       const alerts = { ...state.alerts }
       for (const id of arrivals) alerts[id] = Date.now()
-      setState({ confirmed, seq: res.seq, seqSource: source, offset, lastSync: Date.now(), alerts, ...(source === 'cloud' ? { online: true } : {}) })
+      // The flow in use, as whoever answered has it (the venue hub's view, or the cloud's).
+      const prevFlow = flowNow()
+      const flow = 'flow' in res ? (res.flow || null) : state.flow
+      const hubGone = String(state.seqSource || '').startsWith('hub:') && source === 'cloud'
+      const hadSync = !!state.lastSync
+      setState({ confirmed, seq: res.seq, seqSource: source, offset, lastSync: Date.now(), alerts, flow, ...(source === 'cloud' ? { online: true } : {}) })
+      if (hadSync && flow?.id) flowNotice(prevFlow, flow, { hubGone })
       if (arrivals.length) chime()
       saveSnapshot()
     } catch (err) {
@@ -457,7 +515,7 @@ export async function pull() {
 let snapTimer = null
 function saveSnapshot() {
   clearTimeout(snapTimer)
-  snapTimer = setTimeout(() => keep.set(SNAPSHOT_KEY, { seq: state.seq, source: state.seqSource, orders: state.confirmed, offset: state.offset }), 600)
+  snapTimer = setTimeout(() => keep.set(SNAPSHOT_KEY, { seq: state.seq, source: state.seqSource, orders: state.confirmed, offset: state.offset, flow: state.flow }), 600)
 }
 
 function onMessage(m) {

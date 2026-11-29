@@ -15,6 +15,9 @@
 //   - moving the computer to another venue (src/link.js unlink): what waits
 //     goes up first, the cloud hears, the venue's files go; refused while sales
 //     wait and the cloud doesn't answer; another hub's log lines never replayed
+//   - the kitchen flow switched on a kitchen screen with the internet down
+//     (kitchen.flow_switched): at once on the hub, up when the line is back;
+//     a switch in the cloud makes the hub load its set-up again at once
 // Run: cd hub && npm test
 
 import test from 'node:test'
@@ -31,6 +34,7 @@ import { unlink, linkInfo, writeLink, VENUE_FILES } from '../src/link.js'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createSequencer } from '../../shared/pos/sequencer.js'
+import { flowInUse } from '../../shared/pos/kitchen.js'
 import { ulid } from '../../shared/pos/ids.js'
 
 const uuid = () => crypto.randomUUID()
@@ -58,19 +62,19 @@ const context = {
   devices: { [T1]: { short_code: 'T1', kind: 'terminal' }, [T2]: { short_code: 'T2', kind: 'terminal' }, [KDS]: { short_code: 'K1', kind: 'kds' } },
 }
 
-/** The cloud: a sequencer over memory, served like the API's hub routes. */
-async function standInCloud() {
+/** The cloud: a sequencer over memory, served like the API's hub routes. ctx: its sequencer context. */
+async function standInCloud({ ctx = context } = {}) {
   const s = {
     events: [], byId: new Map(), rejections: new Map(), checks: new Map(), checkSeq: new Map(),
-    state: { last_seq: 0, numbers: {}, day: null }, down: false, hubFirst: true, uploads: [], calls: [],
-    removed: false, disconnected: false,
+    state: { last_seq: 0, numbers: {}, day: null, flow: null }, down: false, hubFirst: true, uploads: [], calls: [],
+    removed: false, disconnected: false, ctx,
   }
   let queue = Promise.resolve()
   const store = {
     run: (_v, fn) => (queue = queue.then(fn, fn)),
     findEvent: id => s.byId.get(id) || null,
     findRejection: id => s.rejections.get(id) || null,
-    context: () => context,
+    context: () => s.ctx,
     venueState: () => ({ ...s.state }),
     openDay: ({ business_date }) => { const d = { id: uuid(), business_date }; s.state.day = d; return d },
     loadChecks: ids => Object.fromEntries(ids.filter(id => s.checks.has(id)).map(id => [id, structuredClone(s.checks.get(id))])),
@@ -79,15 +83,18 @@ async function standInCloud() {
     saveChecks: (changed, e) => { for (const [id, c] of Object.entries(changed)) { s.checks.set(id, structuredClone(c)); s.checkSeq.set(id, e.seq) } },
     saveJobs: () => {},
     saveRejection: (e, error, code) => { s.rejections.set(e.id, { error, code }) },
-    saveVenueState: v => { s.state.last_seq = v.last_seq; if (v.numbers) s.state.numbers = v.numbers },
+    saveVenueState: v => { s.state.last_seq = v.last_seq; if (v.numbers) s.state.numbers = v.numbers; if (v.flow) s.state.flow = v.flow },
     closeDay: () => { s.state.day = null },
+    loadKitchenOrders: () => ({}),
+    saveKitchenOrders: () => {},
+    saveKitchenLog: () => {},
   }
   const seq = createSequencer(store)
   const devices = [[T1, 'terminal', 'Front till'], [T2, 'terminal', 'Bar till'], [KDS, 'kds', 'Kitchen']]
   const ctxBody = () => {
     const body = {
-      venue_id: VENUE, hub_id: HUB, hub_first: s.hubFirst, primary: true, context,
-      devices: devices.map(([id, kind, name]) => ({ id, kind, name, short_code: context.devices[id].short_code, key_hash: sha256(KEYS[id]) })),
+      venue_id: VENUE, hub_id: HUB, hub_first: s.hubFirst, primary: true, context: s.ctx,
+      devices: devices.map(([id, kind, name]) => ({ id, kind, name, short_code: s.ctx.devices[id].short_code, key_hash: sha256(KEYS[id]) })),
       screens: [{ id: SCREEN, name: 'Collection board', key_hash: sha256(KEYS[SCREEN]) }],
       board_clear_mins: 120,
     }
@@ -122,6 +129,7 @@ async function standInCloud() {
           event_ids: reset ? s.events.map(e => e.id) : undefined,
           checks: [...s.checks.values()].filter(c => reset || s.checkSeq.get(c.id) > since),
           kitchen: [], day: s.state.day, numbers: s.state.numbers, turns: {}, presence: [],
+          flow: { id: flowInUse(s.ctx.kitchen, s.state.flow)?.id || null, switched_at: s.state.flow?.switched_at || null, switched_by: s.state.flow?.switched_by || null },
         })
       }
       if (url.pathname === '/pos-api/hub/events' && req.method === 'POST') {
@@ -129,7 +137,7 @@ async function standInCloud() {
         s.uploads.push(body)
         const results = []
         for (const e of body.events || []) {
-          const { hub_printed, hub_at, ...raw } = e
+          const { hub_printed, hub_at, hub_jobs, ...raw } = e
           const r = await seq.submit(raw, { now: new Date(hub_at || Date.now()) })
           results.push({ id: e.id, ok: r.ok, seq: r.seq, duplicate: !!r.duplicate, error: r.error, code: r.code })
         }
@@ -514,6 +522,79 @@ test('a venue log left by another hub on this computer is never decided here', a
     assert.equal(sync.checks.some(c => c.id === theirs || c.id === oldFormat), false, 'neither replayed')
     assert.equal(hub.venue.status().to_send, 0)
     assert.equal(cloud.s.events.length, 0, 'nothing of theirs sent to this hub\'s cloud')
+  } finally {
+    await hub.stop()
+    cloud.server.close()
+  }
+})
+
+// A kitchen of two flows: the grill way and the wok way.
+const GRILL = uuid(), WOK = uuid(), FLOW_GRILL = uuid(), FLOW_WOK = uuid()
+const kitchenContext = {
+  ...context,
+  kitchen: {
+    enabled: true, courses: {}, tables: {}, staff: {}, order_types: {}, revenue_streams: {}, prep_times: {},
+    stations: { [GRILL]: { id: GRILL, name: 'Grill', kind: 'prep', settings: {} }, [WOK]: { id: WOK, name: 'Wok', kind: 'prep', settings: {} } },
+    flows: [
+      { id: FLOW_GRILL, name: 'Grill way', links: [{ id: uuid(), from: null, to: GRILL, targets: [] }] },
+      { id: FLOW_WOK, name: 'Wok way', links: [{ id: uuid(), from: null, to: WOK, targets: [] }] },
+    ],
+  },
+  devices: { ...context.devices, [KDS]: { short_code: 'K1', kind: 'kds', name: 'Kitchen', can_switch_flow: true } },
+}
+const flowSwitch = (flowId, device = KDS) => ({ id: ulid(), venue_id: VENUE, device_id: device, staff_id: null, type: 'kitchen.flow_switched', payload: { flow_id: flowId }, client_at: new Date().toISOString() })
+
+test('the kitchen flow switched on a kitchen screen with the internet down: at once on the hub, up to the cloud when it is back', async () => {
+  const cloud = await standInCloud({ ctx: kitchenContext })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-venue-'))
+  const hub = await hubOn(cloud, dir)
+  try {
+    await until(() => hub.venue.taking())
+    await hub.venue.round()
+    const first = (await call(hub.port, 'GET', '/pos-api/kitchen/sync?since=0', { id: KDS })).json
+    assert.equal(first.flow.id, FLOW_GRILL, 'the first, named')
+    cloud.s.down = true
+    const r = await call(hub.port, 'POST', '/pos-api/events', { id: KDS, body: { events: [flowSwitch(FLOW_WOK)] } })
+    assert.equal(r.status, 200)
+    assert.ok(r.json.results[0].ok, r.json.results[0].error)
+    const ks = (await call(hub.port, 'GET', '/pos-api/kitchen/sync?since=' + first.seq + '&source=' + encodeURIComponent(first.source), { id: KDS })).json
+    assert.equal(ks.flow.id, FLOW_WOK, 'every screen on the venue network sees it')
+    assert.equal(ks.flow.switched_by, 'Kitchen')
+    assert.ok(ks.seq > first.seq, 'the hub\'s counter moved')
+    // A till can't switch it.
+    const till = await call(hub.port, 'POST', '/pos-api/events', { body: { events: [flowSwitch(FLOW_GRILL, T1)] } })
+    assert.equal(till.json.results[0].code, 'permission')
+    cloud.s.down = false
+    await until(() => cloud.s.state.flow?.id === FLOW_WOK)
+    assert.equal(cloud.s.state.flow.id, FLOW_WOK, 'the cloud decided it again')
+    assert.equal(cloud.s.state.flow.switched_at, ks.flow.switched_at, 'at the hub\'s time')
+    await until(() => hub.venue.status().pending === 0)
+  } finally {
+    await hub.stop()
+    cloud.server.close()
+  }
+})
+
+test('a switch in the cloud (Store tech): the hub follows it and loads its set-up again at once', async () => {
+  const cloud = await standInCloud({ ctx: kitchenContext })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-venue-'))
+  const hub = await hubOn(cloud, dir, { contextMs: 60000 })
+  try {
+    await until(() => hub.venue.taking())
+    await hub.venue.round()
+    const loads = () => cloud.s.calls.filter(c => c.endsWith('/hub/context')).length
+    const before = loads()
+    // A flow made and put in use in the office before the hub's next set-up.
+    const FLOW_NEW = uuid()
+    cloud.s.ctx = { ...kitchenContext, kitchen: { ...kitchenContext.kitchen, flows: [...kitchenContext.kitchen.flows, { id: FLOW_NEW, name: 'New way', links: [{ id: uuid(), from: null, to: WOK, targets: [] }] }] } }
+    const r = await cloud.direct({ ...flowSwitch(FLOW_NEW, null), payload: { flow_id: FLOW_NEW, by: 'sam@example.com' } })
+    assert.ok(r.ok, r.error)
+    await hub.venue.round()
+    assert.ok(loads() > before, 'the set-up loaded again')
+    const ks = (await call(hub.port, 'GET', '/pos-api/kitchen/sync?since=0', { id: KDS })).json
+    assert.equal(ks.flow.id, FLOW_NEW)
+    assert.equal(ks.flow.switched_by, 'sam@example.com')
+    assert.ok(hub.venue.mirror.context.kitchen.flows.some(f => f.id === FLOW_NEW), 'the hub has the new flow\'s links')
   } finally {
     await hub.stop()
     cloud.server.close()

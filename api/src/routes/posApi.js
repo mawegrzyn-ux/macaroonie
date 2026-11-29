@@ -40,11 +40,14 @@
 //   GET  /sync?since=<seq>      events and changed checks since seq; reset: true with all open checks;
 //                               numbers: this till's highest numbers today (shared/pos/numbers.js),
 //                               which a till that lost its storage carries on from
-//   GET  /kitchen/sync?since=   kitchen orders since seq (shared/pos/kitchen.js; services/kitchenSvc.js)
-//   PUT  /kitchen/flow          { flow_id } a kitchen screen's flow button puts another kitchen flow in
-//                               use (migration 177; not when Store tech turned it off for that screen)
+//   GET  /kitchen/sync?since=   kitchen orders since seq (shared/pos/kitchen.js; services/kitchenSvc.js),
+//                               and flow: the kitchen flow in use { id, switched_at, switched_by }
+//   PUT  /kitchen/flow          { flow_id } the same switch as a kitchen.flow_switched event from this
+//                               screen, answered at once (migration 177; not when Store tech turned it
+//                               off for that screen). The kitchen screen itself sends the event
 //   POST /events                { events: [...] } -> per-event results, in order (till and kitchen
-//                               events; kitchen.order_in / order_status are refused from devices)
+//                               events, kitchen.flow_switched from a kitchen screen; kitchen.order_in /
+//                               order_status are refused from devices)
 //   GET  /checks?status=closed  recent closed checks (reopen, refund, reprint)
 //   GET  /checks/:id            one check
 //   GET  /reports/day?day_id=   X report (the open day) or a past day's Z; waiting: the venue's
@@ -98,7 +101,8 @@ import { LINK_MINUTES, newLinkCode, linkCodeHash, linkCodeTaken, linkUrl } from 
 import { dayFigures } from '../../../shared/pos/reports.js'
 import { permissionProblem } from '../../../shared/pos/permissions.js'
 import { deviceEvent } from '../../../shared/pos/deviceRules.js'
-import { KITCHEN_DEVICE_EVENTS, BUMP_KINDS } from '../../../shared/pos/kitchen.js'
+import { printJobKey } from '../../../shared/pos/printing.js'
+import { KITCHEN_DEVICE_EVENTS, BUMP_KINDS, FLOW_SWITCH_OFF } from '../../../shared/pos/kitchen.js'
 import { cleanTaps, TAPS_KEEP_DAYS } from '../../../shared/pos/tillTaps.js'
 import { kioskConfig, readPreviewToken, previewDevice } from '../services/kioskSvc.js'
 import { saveVisits, MAX_VISITS } from '../services/kioskJourneySvc.js'
@@ -570,6 +574,8 @@ export default async function posApiRoutes(app) {
     const refused = []
     const items = []
     for (const raw of events) {
+      // The kitchen flow is never switched from here: kitchen.flow_switched
+      // is deliberately not one of KITCHEN_DEVICE_EVENTS.
       if (KITCHEN_DEVICE_EVENTS.includes(raw?.type)) items.push({ raw, device: from })
       else refused.push({ id: raw?.id ?? null, ok: false, error: 'Only kitchen taps can be sent from the live view', code: 'view_only' })
     }
@@ -703,22 +709,18 @@ export default async function posApiRoutes(app) {
       return { ...(await withTenant(d.tenant_id, tx => kitchenSync(tx, d.tenant_id, d.venue_id, since))), source: 'cloud' }
     })
 
-    // The kitchen screen's flow button: dishes sent from now follow the flow
-    // put in use, dishes already sent keep their way. Online only (the
-    // sequencer routes dishes); every screen at the venue gets pos.config.
+    // A switch of the kitchen flow from this screen, answered at once: the
+    // event kitchen.flow_switched, decided by the sequencer as if the screen
+    // had sent it (the kitchen screen's flow button sends the event itself,
+    // offline too). Dishes sent from then on follow the flow put in use;
+    // switchFlow() tells the screens (pos.seq, kitchen).
     scoped.put('/kitchen/flow', async req => {
       const d = req.posDevice
       if (d.kind !== 'kds') throw httpError(403, 'Only a kitchen screen can switch the kitchen flow')
       const { flow_id } = z.object({ flow_id: UUID }).parse(req.body)
-      const out = await withTenant(d.tenant_id, async tx => {
-        const [own] = await tx`SELECT name, settings FROM pos_devices WHERE id = ${d.id} AND tenant_id = ${d.tenant_id}`
-        if (own?.settings?.can_switch_flow === false) {
-          throw httpError(403, 'This screen can\'t switch the kitchen flow: it can be allowed in Store tech, Kitchen screens')
-        }
-        return switchFlow(tx, d.tenant_id, d.venue_id, flow_id, own?.name || 'A kitchen screen')
-      })
-      if (out.changed) broadcast('pos:' + d.venue_id, { type: 'pos.config' })
-      return out
+      const [own] = await withTenant(d.tenant_id, tx => tx`SELECT settings FROM pos_devices WHERE id = ${d.id} AND tenant_id = ${d.tenant_id}`)
+      if (own?.settings?.can_switch_flow === false) throw httpError(403, FLOW_SWITCH_OFF)
+      return switchFlow(d.tenant_id, d.venue_id, flow_id, { device: d })
     })
 
     // Sold out: the signed-in person's role needs sold_out (or approved_by
@@ -1141,14 +1143,22 @@ async function takeEvents(req, from, items, { hubId = null, kiosks = null } = {}
     const e = ruled.event
     seqr.opts.deviceId = d.id
     seqr.opts.printed = !!(hubId && raw.hub_printed)
+    // The keys of the tickets the hub printed (mirror.js): the cloud's other jobs are queued.
+    const hubJobs = seqr.opts.printed && Array.isArray(raw.hub_jobs) ? raw.hub_jobs.filter(k => typeof k === 'string').slice(0, 500) : null
+    seqr.opts.printedJobs = hubJobs
     const r = await seqr.submit(e, { now: hubId ? hubTime(raw.hub_at) : new Date() })
     if (!byDevice.has(d.id)) byDevice.set(d.id, { device: d, results: [] })
     byDevice.get(d.id).results.push(r)
-    if (r.jobs?.length && !r.duplicate && !seqr.opts.printed) printing = true
+    if (r.jobs?.length && !r.duplicate) {
+      const printedHere = new Set(hubJobs || [])
+      if (!seqr.opts.printed || (hubJobs && r.jobs.some(j => !printedHere.has(printJobKey(j))))) printing = true
+    }
     if (r.ok) {
       if (!r.duplicate) accepted++
       for (const [id, c] of Object.entries(r.checks || {})) { changed[id] = c; kinds.add('checks') }
       for (const [id, o] of Object.entries(r.kitchen || {})) { kitchen[id] = o; kinds.add('kitchen') }
+      // A switch of the kitchen flow: kitchen screens pull the flow in use with their orders.
+      if (r.flow && !r.duplicate) kinds.add('kitchen')
       results.push({ id: e.id, ok: true, seq: r.seq, duplicate: !!r.duplicate, assigned: r.event?.assigned || null })
       if (e.type === 'day.closed' && !r.duplicate) afterZ(req, d, r.event.assigned?.day_id)
     } else {

@@ -862,13 +862,20 @@ Chrome, as an installed PWA.
   change during service only affects dishes sent after it. Designer: Store tech → Kitchen
   screens → Kitchen flows.
 - **Several flows** (migration 177, 17 Oct 2026): a venue keeps named flows (`kds_flows`: a busy
-  night, one cook, the grill down), one in use (`pos_settings.kds_active_flow_id`). The kitchen
-  screen's flow button (top right) lists them and switches the whole kitchen
-  (`PUT /pos-api/kitchen/flow`; Store tech can do the same, and can stop a screen switching). The
-  shared rules don't know about it: the sequencer's kitchen config simply carries the links of the
-  flow in use. A switch takes the venue's sequencer lock and the sequencer re-reads the setting per
-  event, so it falls between two events, and it only affects dishes sent after it (dishes keep
-  `item.route`). Switching needs the cloud for now (the hub would sequence it locally).
+  night, one cook, the grill down), one in use. The kitchen screen's flow button (top right) lists
+  them and switches the whole kitchen; Store tech can do the same, and can stop a screen switching.
+  Since 29 Nov 2026 the switch is an event, `kitchen.flow_switched` `{ flow_id, by? }`, decided by
+  the sequencer in order with everything else (`decideFlowSwitch()` in `shared/pos/kitchen.js`):
+  the flow in use is the sequencer's state (`venueState().flow`), not its context, which carries
+  every flow with its links (`cfg.flows`); each event routes with
+  `withFlowInUse(context.kitchen, venueState().flow)`. So a switch counts from the next event
+  wherever it is decided, at the venue hub offline as in the cloud, and only affects dishes sent
+  after it (dishes keep `item.route`). The cloud keeps it in `pos_settings.kds_active_flow_id` /
+  `kds_flow_switched_at` / `_by`, written in the event's transaction as the projection the admin
+  shows. A kitchen screen keeps a switch in its outbox with its other taps (shown as waiting, and
+  it can be taken back); one kept more than 15 minutes is refused. Store tech's Use this flow now
+  is the same event from the server. A Splitter on a held course is decided from the dish's own
+  way when the course is fired, so a switch between sending and firing doesn't lose the dish.
 - **Shared flows and Sent from** (migration 192, 20 Oct 2026): a flow can belong to the company
   (`kds_flows.venue_id` NULL) instead of one venue. Its boxes are station *names*; at each venue
   `resolveSharedFlow()` turns them into that venue's stations of the same names (and stream and
@@ -1105,7 +1112,7 @@ where each piece lives, 11.4 what isn't covered).
 | | Hub (LAN, `http://<hub>:9181`) | Cloud only |
 |---|---|---|
 | Tills, kiosks | events, sync, day report (X / Z), print jobs for printers plugged into them | config, live prices and sold out, pairing, card machine payments, loyalty, receipts by email, kiosk journeys |
-| Kitchen screens | events (bumps), kitchen sync | config, flow switch |
+| Kitchen screens | events (bumps, flow switches), kitchen sync (with the flow in use) | config |
 | Order ready boards | `/screen-api/orders` | boards, playlists, config |
 | Printing | every ticket for the venue's printers, made from its own decisions | nothing for hub-decided events (they arrive marked printed) |
 
