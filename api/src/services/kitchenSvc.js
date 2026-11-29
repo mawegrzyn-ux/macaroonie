@@ -54,7 +54,7 @@ import { onlineOrderId, gloriaFoodOrderId, stationSettings, boardFeed, STALE_HOU
 import { typeLabel as gfTypeLabel, TYPE_LABELS as GF_TYPE_LABELS } from '../../../shared/gloriafood.js'
 import { createHash } from 'node:crypto'
 import { makeLink, readLink } from './previewLinks.js'
-import { printLayouts } from './printDesignSvc.js'
+import { printLayouts, designLayouts } from './printDesignSvc.js'
 import { hasPrinters, printsDue } from '../../../shared/pos/kitchenPrint.js'
 import { normaliseKitchenColours, sectionColoursById } from '../../../shared/pos/kitchenColours.js'
 import { resolveTimers, timerResults, timerLabel } from '../../../shared/pos/kitchenTimers.js'
@@ -164,11 +164,40 @@ const stationView = s => ({ id: s.id, name: s.name, kind: s.kind, colour: s.colo
 const KITCHEN_KINDS = [...BUMP_KINDS, 'printer']
 
 /**
+ * What the venue's printer boxes draw their tickets with: { venue: the
+ * venue's kitchen ticket design (print_design_uses) or null for the built-in
+ * one, own: { [designId]: layout } the boxes' own designs (settings.design_id,
+ * 28 Nov 2026) }, every one with this venue's words and hidden blocks,
+ * through designLayouts() (printDesignSvc.js) as printLayouts() does. A box's
+ * id that isn't one of the company's kitchen designs (deleted, another
+ * company's, a receipt design) isn't in own.
+ */
+async function printerDesigns(tx, tenantId, venueId, stations) {
+  const boxes = stations.filter(s => s.kind === 'printer')
+  if (!boxes.length) return { venue: null, own: {} }
+  const [layouts, own] = await Promise.all([
+    printLayouts(tx, tenantId, venueId),
+    designLayouts(tx, tenantId, venueId, boxes.map(s => s.settings?.design_id), { kind: 'kitchen' }),
+  ])
+  return { venue: layouts.kitchen || null, own }
+}
+
+/** A printer box with its own design's layout as ticket_layout; a design that's gone is taken off (the venue's prints). */
+function withDesign(v, designs) {
+  if (v.kind !== 'printer' || !v.settings?.design_id) return v
+  const own = designs.own[v.settings.design_id]
+  return own ? { ...v, ticket_layout: own } : { ...v, settings: { ...v.settings, design_id: null } }
+}
+
+/**
  * The sequencer's kitchen config. enabled = the venue has an active station
  * with something to bump (prep, expo or runner) or a kitchen printer. A
  * printer box whose printer is gone or switched off prints nothing
  * (settings.printer_id null); ticket_layout = the venue's kitchen ticket
- * design (print designs, migration 190). A station switched off is
+ * design (print designs, migration 190), and a printer box with a kitchen
+ * design of its own (settings.design_id) carries that design's layout as
+ * stations[id].ticket_layout (kitchenPrintJobs() uses it over the venue's;
+ * the venue hub decides with this same config). A station switched off is
  * left out, so dishes pass straight through it. flow = the links of the flow
  * in use (flow_id); active_setting = pos_settings.kds_active_flow_id as read,
  * so the sequencer can tell a switch happened (activeFlowSetting()).
@@ -180,7 +209,7 @@ export async function loadKitchenConfig(tx, tenantId, venueId) {
   if (!stations.some(s => KITCHEN_KINDS.includes(s.kind))) return { enabled: false, stations: {}, flow: [], flow_id: null, active_setting }
   const flows = await loadFlows(tx, tenantId, venueId)
   const active = activeFlowOf(flows, active_setting)
-  const [flow, courses, tables, staff, types, streams, printers, layouts] = await Promise.all([
+  const [flow, courses, tables, staff, types, streams, printers, designs] = await Promise.all([
     loadFlow(tx, tenantId, active, stations, { venueId }),
     tx`SELECT id, name, sort_order FROM pos_courses WHERE tenant_id = ${tenantId}`,
     tx`SELECT id, label FROM tables WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
@@ -190,18 +219,18 @@ export async function loadKitchenConfig(tx, tenantId, venueId) {
     stations.some(s => s.kind === 'printer')
       ? tx`SELECT id FROM pos_printers WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active`
       : [],
-    stations.some(s => s.kind === 'printer') ? printLayouts(tx, tenantId, venueId) : {},
+    printerDesigns(tx, tenantId, venueId, stations),
   ])
   const live = new Set(printers.map(p => p.id))
   const view = s => {
     const v = stationView(s)
     if (v.kind === 'printer' && !live.has(v.settings.printer_id)) v.settings = { ...v.settings, printer_id: null }
-    return v
+    return withDesign(v, designs)
   }
   return {
     enabled: true,
     stations: by(stations, view),
-    ticket_layout: layouts.kitchen || null,
+    ticket_layout: designs.venue,
     flow,
     flow_id: active?.id || null,
     active_setting,
@@ -407,7 +436,8 @@ export async function readKitchenTestToken(token) {
  * What the bench works from: the kitchen screen's config (stations, order
  * types, courses), every flow with its links, the venue's kitchen screens,
  * tables, revenue streams and the live menus' dishes (names and where they
- * sit, no prices).
+ * sit, no prices), and the kitchen ticket designs printer boxes print with
+ * (ticket_layout, a box's own as its ticket_layout, as loadKitchenConfig()).
  */
 export async function kitchenTestData(tx, tenantId, venueId) {
   const { tillMenuData } = await import('./posSvc.js')
@@ -418,12 +448,13 @@ export async function kitchenTestData(tx, tenantId, venueId) {
   const flows = await loadFlows(tx, tenantId, venueId)
   const place = await flowPlace(tx, tenantId, venueId, stations)
   const links = await Promise.all(flows.map(f => loadFlow(tx, tenantId, f, stations, { place })))
-  const [screens, tables, streams] = await Promise.all([
+  const [screens, tables, streams, designs] = await Promise.all([
     tx`SELECT id, name, short_code, settings FROM pos_devices
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND kind = 'kds' AND revoked_at IS NULL
         ORDER BY created_at`,
     tx`SELECT id, label FROM tables WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND NOT is_unallocated ORDER BY sort_order, label`,
     loadStreams(tx, tenantId, venueId, { activeOnly: true }),
+    printerDesigns(tx, tenantId, venueId, stations),
   ])
   const { menus, items, section_items } = await tillMenuData(tx, tenantId, venueId, streams, { allStreams: streams })
   const dish = it => ({
@@ -433,7 +464,10 @@ export async function kitchenTestData(tx, tenantId, venueId) {
   return {
     venue: base.venue,
     settings: base.settings,
-    stations: base.stations,
+    // Printer boxes with their own design's layout, and the venue's, as the
+    // sequencer has them (loadKitchenConfig()), so the bench's tickets match.
+    stations: base.stations.map(s => withDesign(s, designs)),
+    ticket_layout: designs.venue,
     courses: base.courses,
     order_types: base.order_types,
     colours: base.colours,

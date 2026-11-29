@@ -175,6 +175,46 @@ export function Section() {
         of their ways at once, one print where Check a dish says two.
       </P>
       <P>
+        A printer box&apos;s own ticket design and slips (28 Nov 2026, no migration): a printer box&apos;s{' '}
+        <Mono>settings.design_id</Mono> is one of the company&apos;s kitchen designs (<Mono>print_designs</Mono>);
+        null or absent = the venue&apos;s kitchen design (<Mono>print_design_uses</Mono>). The station routes
+        (<Mono>POST /api/pos/venues/:id/kds-stations</Mono>, <Mono>PATCH /api/pos/kds-stations/:id</Mono>,{' '}
+        <Mono>StationSettings</Mono> in <Mono>routes/posSetup.js</Mono>) refuse another company&apos;s id, a receipt
+        design or an id that is nothing (<Mono>checkStationDesign()</Mono>, 422). <Mono>loadKitchenConfig()</Mono>{' '}
+        (<Mono>services/kitchenSvc.js</Mono>) loads the boxes&apos; designs through <Mono>printerDesigns()</Mono>,
+        which calls <Mono>designLayouts(tx, tenantId, venueId, ids, {'{ kind: \'kitchen\' }'})</Mono> in{' '}
+        <Mono>services/printDesignSvc.js</Mono>, the one loader <Mono>printLayouts()</Mono> also uses (the
+        venue&apos;s words and hidden blocks applied the same way). A box with one gets{' '}
+        <Mono>cfg.stations[id].ticket_layout</Mono>; one whose design is gone (deleted, not a kitchen design,
+        another company&apos;s) gets <Mono>settings.design_id</Mono> null and prints the venue&apos;s{' '}
+        <Mono>cfg.ticket_layout</Mono>. The venue hub decides with the same config (<Mono>sequencerContext()</Mono>,{' '}
+        <Mono>GET /pos-api/hub/context</Mono>), and <Mono>kitchenTestData()</Mono> carries the same layouts for the
+        test bench (<Mono>cfg()</Mono> in <Mono>shared/pos/kitchenBench.js</Mono>). <Mono>kitchenPrintJobs()</Mono>{' '}
+        draws each box&apos;s tickets with <Mono>printerLayout(cfg, sid)</Mono> (its own, else the venue&apos;s, else
+        built in) and splits each (order, box, kind) ticket with <Mono>kitchenSlips(send, layout)</Mono>{' '}
+        (<Mono>shared/pos/tickets.js</Mono>) when the layout&apos;s <Mono>print_as</Mono> is <Mono>dish</Mono> (a
+        slip per dish line) or <Mono>each</Mono> (a slip per portion, qty 1): one job per slip, titled{' '}
+        <Mono>{'Order 12 · slip 2 of 5'}</Mono> (<Mono>Fire</Mono> / <Mono>Void</Mono> in front as before), each
+        slip with the send&apos;s header and its dish&apos;s course heading. The count is the slips of that order,
+        box, kind and run: a later run (a fired course, a dish added, another way in such as the pass&apos;s bump)
+        counts its own from 1. HOLD, FIRE and VOID split the same way; an ALLERGY UPDATE (kind{' '}
+        <Mono>allergy</Mono>) stays one ticket. A meal deal is one slip, or one per meal, with the parts on its
+        ways (<Mono>partsTo()</Mono>). What was printed is still kept per dish (<Mono>printed_via</Mono>), so a
+        slip is never printed twice. Deleting a design (<Mono>DELETE /api/pos/print-designs/:id</Mono>) takes
+        it off the boxes using it (<Mono>settings - &apos;design_id&apos;</Mono>); the design&apos;s{' '}
+        <Mono>used_at</Mono> lists them (<Mono>{'{ use: \'station\', station_id, station_name }'}</Mono>). Store
+        openings copy <Mono>kds_stations</Mono> with <Mono>copyTable()</Mono> (<Mono>storeSetup.js</Mono>):{' '}
+        <Mono>design_id</Mono> names a company-wide row the new venue shares, so the id is kept as it is; shared
+        flows carry no station settings (a box made from one with Add it has none). Admin: Ticket design in{' '}
+        <Mono>StationModal</Mono> (<Mono>station-design</Mono>, <Mono>station-design-note</Mono>; its save and
+        delete refresh <Mono>{"['print-designs']"}</Mono> as well as the setup, since <Mono>used_at</Mono> there
+        names the boxes),{' '}
+        <Mono>useKitchenDesigns()</Mono> / <Mono>printerDesignOf()</Mono> / <Mono>printAsWords()</Mono> in{' '}
+        <Mono>KitchenFlow.jsx</Mono> (the printer note&apos;s <Mono>flow-printer-design</Mono>). Tests: the slip
+        tests in <Mono>shared/pos/test/kitchenPrint.test.mjs</Mono>, the last test in{' '}
+        <Mono>api/test/kitchen-printers.test.mjs</Mono>.
+      </P>
+      <P>
         <strong>Splitters</strong> (migration 183; the kind stays <Mono>balance</Mono>, and the code keeps the balance names: <Mono>balanceTicket()</Mono>, <Mono>kds_balance_turns</Mono>): a station of kind <Mono>balance</Mono> shares work
         between the stations it links to (prep, expo or runner only, links out without filters:{' '}
         <Mono>flowProblems()</Mono>; fewer than two is a warning). <Mono>itemRoute()</Mono> still walks

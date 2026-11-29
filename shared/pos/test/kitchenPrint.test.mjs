@@ -4,7 +4,8 @@
 // parts split between printers), orders for later printing when their time
 // comes (kitchen.print_due through the sequencer), the venue's ticket design,
 // the flow checks for printer boxes, a print per way in (28 Nov 2026), and
-// printerPrints() (Check a dish's words) against what the kitchen prints.
+// printerPrints() (Check a dish's words) against what the kitchen prints,
+// and a printer box's own ticket design printing slips (28 Nov 2026).
 // Run: node --test shared/pos/test/
 
 import test from 'node:test'
@@ -13,7 +14,7 @@ import { ulid } from '../ids.js'
 import { applyEvent } from '../checks.js'
 import { createSequencer } from '../sequencer.js'
 import { kitchenForCheckEvent, applyKitchenEvent, flowProblems, onlineOrderId, nodeState, itemRoute, START } from '../kitchen.js'
-import { kitchenPrintJobs, printsDue, hasPrinters, printerPrints } from '../kitchenPrint.js'
+import { kitchenPrintJobs, printsDue, hasPrinters, printerPrints, printerLayout } from '../kitchenPrint.js'
 import { toText } from '../tickets.js'
 import { defaultLayout } from '../ticketLayout.js'
 
@@ -624,4 +625,119 @@ test('printerPrints(): a Splitter\'s stations are one or the other, as the kitch
     { if: { [SPLIT]: [WING] }, prints: [[[WING]]] },
     { if: { [SPLIT]: [WING2] }, prints: [] },
   ])
+})
+
+// A printer box's own ticket design (settings.design_id, its layout as
+// cfg.stations[id].ticket_layout) and slips (layout.print_as, 28 Nov 2026).
+const slipsLayout = how => ({ ...defaultLayout('kitchen'), print_as: how })
+const venueLayout = () => {
+  const l = defaultLayout('kitchen')
+  return { ...l, blocks: [...l.blocks, { id: 'k9', type: 'text', opts: { text: 'VENUE DESIGN' } }] }
+}
+const withOwn = (base, own) => ({
+  ...base,
+  ticket_layout: venueLayout(),
+  stations: Object.fromEntries(Object.entries(base.stations).map(([id, st]) => [id, own[id] ? { ...st, ticket_layout: own[id] } : st])),
+})
+const titles = (jobs, printer) => jobs.filter(j => j.printer_id === printer).map(j => j.title)
+const texts = (jobs, printer) => jobs.filter(j => j.printer_id === printer).map(j => toText(j.ops))
+
+test('printerLayout(): a box\'s own design, else the venue\'s, else the built-in one', () => {
+  const own = slipsLayout('dish')
+  const kcfg = withOwn(cfg, { [KP]: own })
+  assert.equal(printerLayout(kcfg, KP), own)
+  assert.equal(printerLayout(kcfg, BP), kcfg.ticket_layout, 'a box with no design of its own prints the venue\'s')
+  assert.equal(printerLayout(cfg, BP), null, 'no designs at all: the built-in layout')
+})
+
+test('a box whose design prints a slip per dish: a job per slip, each with the order\'s header and slip n of m; HOLD, FIRE and VOID too', () => {
+  const kcfg = withOwn(cfg, { [KP]: slipsLayout('dish') })
+  const t = till(kcfg)
+  const c = openTable(t)
+  const salad = lineOf('Salad', SALAD, FOOD, { course_id: STARTERS })
+  const padThai = lineOf('Pad Thai', PAD_THAI, FOOD, { course_id: MAINS })
+  const cola = lineOf('Cola', COLA, DRINKS)
+  const meal = lineOf('Burger meal', MEAL, FOOD, { combo: [
+    { step: 'Main', item_id: BURGER, section_id: FOOD, name: 'Burger', modifiers: [], upcharge: 0 },
+    { step: 'Drink', item_id: COLA, section_id: DRINKS, name: 'Cola', modifiers: [], upcharge: 0 },
+  ] })
+  const jobs = addAndSend(t, c, [salad, padThai, cola, meal], [MAINS])
+  // The kitchen printer: the meal (no course), the salad, the held Pad Thai.
+  assert.deepEqual(titles(jobs, 'pK'), ['Table 5 · slip 1 of 3', 'Table 5 · slip 2 of 3', 'Table 5 · slip 3 of 3'])
+  assert.ok(jobs.filter(j => j.printer_id === 'pK').every(j => j.kind === 'kitchen' && j.station_id === KP && j.kitchen_order_id === c))
+  const [mealSlip, saladSlip, heldSlip] = texts(jobs, 'pK')
+  for (const [i, s] of [mealSlip, saladSlip, heldSlip].entries()) {
+    assert.match(s, /KITCHEN PRINTER/)
+    assert.match(s, /T A B L E {3}5/, 'every slip has the order title')
+    assert.match(s, new RegExp('SLIP ' + (i + 1) + ' OF 3'))
+    assert.doesNotMatch(s, /VENUE DESIGN/, 'the box\'s own design, not the venue\'s')
+  }
+  assert.match(mealSlip, /1 x Burger meal/)
+  assert.match(mealSlip, /> Burger/, 'a meal deal\'s slip has the parts that come to this printer')
+  assert.doesNotMatch(mealSlip, /> Cola/)
+  assert.match(saladSlip, /STARTERS/)
+  assert.doesNotMatch(saladSlip, /Pad Thai|Burger/)
+  assert.match(heldSlip, /MAINS {2}- HOLD/)
+  assert.match(heldSlip, /1 x Pad Thai/)
+  // The bar printer has no design of its own: the venue's, one ticket.
+  assert.deepEqual(titles(jobs, 'pB'), ['Table 5'])
+  assert.match(texts(jobs, 'pB')[0], /VENUE DESIGN/)
+  assert.match(texts(jobs, 'pB')[0], /1 x Cola/)
+  assert.match(texts(jobs, 'pB')[0], /> Cola/)
+  assert.doesNotMatch(texts(jobs, 'pB')[0], /SLIP/)
+
+  // Firing the mains: a FIRE slip, counted on its own.
+  const fired = t.send(ev('course.fired', { course_id: MAINS }, { check_id: c }))
+  assert.deepEqual(fired.map(j => [j.printer_id, j.kind, j.title]), [['pK', 'fire', 'Fire Table 5 · slip 1 of 1']])
+  assert.match(toText(fired[0].ops), /FIRE MAINS/)
+  assert.match(toText(fired[0].ops), /SLIP 1 OF 1/)
+  // Dishes added later: a new run, counted from 1 again.
+  const later = addAndSend(t, c, [lineOf('Soup', uuid(), FOOD, { course_id: STARTERS }), lineOf('Bread', uuid(), FOOD, { course_id: STARTERS })])
+  assert.deepEqual(titles(later, 'pK'), ['Table 5 · slip 1 of 2', 'Table 5 · slip 2 of 2'])
+  // Voids: a VOID slip per dish.
+  const voided = t.send(ev('line.voided', { line_id: salad.id, reason: 'Changed mind' }, { check_id: c }))
+  assert.deepEqual(voided.map(j => [j.printer_id, j.kind, j.title]), [['pK', 'void', 'Void Table 5 · slip 1 of 1']])
+  assert.match(toText(voided[0].ops), /V O I D/)
+  assert.match(toText(voided[0].ops), /Salad/)
+  assert.deepEqual(kitchenPrintJobs(t.orders, kcfg, at()).jobs, [], 'nothing prints twice')
+})
+
+test('a design printing a slip for each one: a slip per portion, VOID too', () => {
+  const kcfg = withOwn(cfg, { [BP]: slipsLayout('each') })
+  const t = till(kcfg)
+  const c = openTable(t)
+  const colas = lineOf('Cola', COLA, DRINKS, { qty: 2 })
+  const jobs = addAndSend(t, c, [colas, lineOf('Lemonade', uuid(), DRINKS)])
+  assert.deepEqual(titles(jobs, 'pB'), ['Table 5 · slip 1 of 3', 'Table 5 · slip 2 of 3', 'Table 5 · slip 3 of 3'])
+  const [one, two, three] = texts(jobs, 'pB')
+  assert.match(one, /1 x Cola/)
+  assert.match(two, /1 x Cola/)
+  assert.doesNotMatch(one + two, /2 x Cola/, 'two slips of 1 x Cola, never 2 x')
+  assert.match(three, /1 x Lemonade/)
+  const voided = t.send(ev('line.voided', { line_id: colas.id, reason: 'Spilt' }, { check_id: c }))
+  assert.deepEqual(voided.map(j => j.title), ['Void Table 5 · slip 1 of 2', 'Void Table 5 · slip 2 of 2'])
+  assert.ok(voided.every(j => /V O I D/.test(toText(j.ops)) && /1 x Cola/.test(toText(j.ops))))
+})
+
+test('an ALLERGY UPDATE stays one ticket for the order at a box printing slips', () => {
+  const kcfg = withOwn(cfg, { [BP]: slipsLayout('dish') })
+  const t = till(kcfg)
+  const c = openTable(t)
+  addAndSend(t, c, [lineOf('Cola', COLA, DRINKS), lineOf('Lemonade', uuid(), DRINKS)])
+  const r = t.send(ev('check.allergy_set', { allergy: { allergens: [{ code: 'milk', name: 'Milk' }], diets: [], note: '' } }, { check_id: c }))
+  assert.deepEqual(r.filter(j => j.printer_id === 'pB').map(j => [j.kind, j.title]), [['allergy', 'Allergy Table 5']])
+  const text = toText(r.find(j => j.printer_id === 'pB').ops)
+  assert.match(text, /A L L E R G Y {3}U P D A T E/)
+  assert.doesNotMatch(text, /SLIP/)
+})
+
+test('a later way into the printer counts its own slips (the owner\'s flow: Orders in and Pilot)', () => {
+  const kcfg = withOwn(ownerCfg(), { [KITCHEN]: slipsLayout('dish') })
+  const t = till(kcfg)
+  const c = openTable(t)
+  const sent = addAndSend(t, c, [wings(), lineOf('Fries', uuid(), FOOD)])
+  assert.deepEqual(titles(sent, 'pKitchen'), ['Table 5 · slip 1 of 2', 'Table 5 · slip 2 of 2'])
+  assert.deepEqual(bump(t, c, WING), [])
+  assert.deepEqual(titles(bump(t, c, PILOT), 'pKitchen'), ['Table 5 · slip 1 of 2', 'Table 5 · slip 2 of 2'], 'Pilot\'s bump prints its own 1 of 2, 2 of 2')
+  assert.equal(printsDue(t.orders, kcfg, at()), false)
 })

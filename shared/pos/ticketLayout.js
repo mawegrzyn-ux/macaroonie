@@ -8,9 +8,28 @@
 // layout this file normalises; with no design the built-in layouts below
 // draw exactly what tickets looked like before designs.
 //
-// A layout: { blocks: [{ id, type, opts }] }
+// A layout: { blocks: [{ id, type, opts }] }, and for a kitchen design
+// print_as (28 Nov 2026): 'order' one ticket per order, printer and kind (as
+// before), 'dish' a slip for each dish line, 'each' a slip for each portion
+// (shared/pos/kitchenPrint.js splits the tickets). A design is picked for a
+// venue's kitchen tickets (print_design_uses) or for one kitchen printer box
+// (kds_stations settings.design_id).
 
 export const LAYOUT_KINDS = ['kitchen', 'receipt']
+
+// How a kitchen design prints the dishes of one order at one printer.
+export const PRINT_AS = [
+  { key: 'order', label: 'One ticket per order', hint: 'Every dish the printer gets for an order on one ticket, by course.' },
+  { key: 'dish', label: 'A slip for each dish', hint: 'Each dish line on a slip of its own (2 x Cola on one slip), every slip with the order\'s title and details and Slip 1 of 3.' },
+  { key: 'each', label: 'A slip for each one', hint: 'Each portion on a slip of its own (2 x Cola prints two slips of 1 x Cola), every slip with the order\'s title and details and Slip 1 of 3.' },
+]
+export const PRINT_AS_KEYS = PRINT_AS.map(p => p.key)
+
+/** How a kitchen layout prints: 'order' (one ticket), 'dish' or 'each' (slips). Null or a receipt layout: 'order'. */
+export const printAsOf = layout => (PRINT_AS_KEYS.includes(layout?.print_as) ? layout.print_as : 'order')
+
+/** Whether a kitchen layout prints slips rather than one ticket per order. */
+export const printsSlips = layout => printAsOf(layout) !== 'order'
 
 // Where a design prints. kiosk_receipt falls back to receipt.
 export const PRINT_USES = [
@@ -86,6 +105,7 @@ const MAX_TEXT = 300
 export function defaultLayout(kind) {
   if (kind === 'kitchen') {
     return {
+      print_as: 'order',
       blocks: [
         { id: 'k1', type: 'station', opts: { size: 'normal' } },
         { id: 'k2', type: 'title', opts: { main: 'auto', size: 'big', invert: false } },
@@ -150,11 +170,16 @@ function cleanOpts(kind, type, raw = {}) {
 // dishes and total. Added at the end when missing; a location can't hide them.
 export const REQUIRED_BLOCKS = { kitchen: ['items'], receipt: ['items', 'totals'] }
 
-/** A layout tidied: known block types for the kind, options checked, unique ids. Nothing usable = the built-in layout. */
+/**
+ * A layout tidied: known block types for the kind, options checked, unique
+ * ids; a kitchen layout's print_as ('order' unless 'dish' or 'each'). No
+ * blocks = the built-in layout (a kitchen one keeps its print_as).
+ */
 export function normaliseLayout(kind, raw) {
   if (!LAYOUT_KINDS.includes(kind)) throw new Error('Unknown print design kind: ' + kind)
   const list = Array.isArray(raw?.blocks) ? raw.blocks : null
-  if (!list) return defaultLayout(kind)
+  const head = kind === 'kitchen' ? { print_as: printAsOf(raw) } : {}
+  if (!list) return { ...defaultLayout(kind), ...head }
   const seen = new Set()
   const blocks = []
   for (const b of list.slice(0, MAX_BLOCKS)) {
@@ -175,7 +200,7 @@ export function normaliseLayout(kind, raw) {
     seen.add('b' + n)
     blocks.push({ id: 'b' + n, type, opts: cleanOpts(kind, type, {}) })
   }
-  return { blocks }
+  return { ...head, blocks }
 }
 
 /** Whether a block can be taken out of a design or hidden at a location. */
@@ -196,11 +221,12 @@ export function normaliseVariation(layout, raw) {
   return { texts, hidden }
 }
 
-/** A design's layout as one location prints it: its words, its hidden blocks left out. */
+/** A design's layout as one location prints it: its words, its hidden blocks left out (print_as stays the design's). */
 export function applyVariation(layout, variation) {
   if (!variation) return layout
   const hidden = new Set(variation.hidden || [])
   return {
+    ...layout,
     blocks: (layout.blocks || []).filter(b => !hidden.has(b.id)).map(b => (
       variation.texts?.[b.id] ? { ...b, opts: { ...b.opts, ...variation.texts[b.id] } } : b
     )),

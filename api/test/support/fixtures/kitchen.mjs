@@ -1,5 +1,6 @@
 // Kitchen screens: a screen linked from the installer, boxes (a station, the
-// printer from hub.mjs, a Splitter, a Sleeper), kitchen flows (the till from
+// printer from hub.mjs with a slip ticket design of its own, a Splitter, a
+// Sleeper), kitchen flows (the till from
 // till.mjs as a "sent from" filter, one shared by every location), and the
 // GloriaFood orders on the screens (the link: cash.mjs).
 import { ok } from '../app.mjs'
@@ -15,8 +16,17 @@ export async function fill(ctx) {
     return post(`/api/pos/venues/${V}/link`, { code: shown.code, name: mark + ' Pass screen' })
   })
   const station = await step('kitchen station', () => post(`/api/pos/venues/${V}/kds-stations`, { name: mark + ' Wok', kind: 'prep' }))
-  // A kitchen printer in the flow (migration 191).
-  const printerBox = printer ? await step('kitchen printer box', () => post(`/api/pos/venues/${V}/kds-stations`, { name: mark + ' Ticket printer', kind: 'printer', settings: { printer_id: printer.id } })) : null
+  // A kitchen printer in the flow (migration 191), with a ticket design of
+  // its own printing a slip for each dish (settings.design_id, 28 Nov 2026).
+  // Made first with only the design, so the sweep's copy of that write
+  // (another company's design id and nothing else of A's) must be refused.
+  const slipDesign = await step('slip ticket design', () => post('/api/pos/print-designs', { kind: 'kitchen', name: mark + ' Slips', layout: { print_as: 'dish', blocks: [
+    { id: 'tt', type: 'title', opts: {} }, { id: 'it', type: 'items', opts: {} },
+  ] } }))
+  const printerBox = printer ? await step('kitchen printer box', async () => {
+    const box = await post(`/api/pos/venues/${V}/kds-stations`, { name: mark + ' Ticket printer', kind: 'printer', settings: { design_id: slipDesign?.id ?? null } })
+    return patch(`/api/pos/kds-stations/${box.id}`, { name: mark + ' Ticket printer', kind: 'printer', settings: { printer_id: printer.id, design_id: slipDesign?.id ?? null } })
+  }) : null
   // A Splitter (kind balance, migration 183) whose pieces name one of the tenant's dishes.
   if (dish) await step('balance box', () => post(`/api/pos/venues/${V}/kds-stations`, { name: mark + ' Wings', kind: 'balance', settings: { pieces: [{ kind: 'dish', id: dish.id, label: dish.name, qty: 8 }] } }))
   // A Sleeper (migration 200): holds dishes for its minutes.

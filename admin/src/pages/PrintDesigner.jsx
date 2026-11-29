@@ -6,6 +6,10 @@
 // made-up order. "All locations" edits the design itself; picking a venue
 // edits only what that venue changes (its words and the blocks it leaves
 // out). Explicit Save. shared/pos/ticketLayout.js, tickets.js, ticketHtml.js.
+// A kitchen design also says how the dishes print (layout.print_as, 28 Nov
+// 2026): one ticket per order, or a slip for each dish or each one; the
+// preview then shows the example order's first two slips (kitchenSlips()).
+// Set for all locations only: a location can't change it.
 
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -20,10 +24,10 @@ import {
   usePosVenue, usePosSetup,
 } from '@/components/pos/shared'
 import {
-  BLOCK_TYPES, KITCHEN_FIELDS, RECEIPT_FIELDS, TEXT_KEYS, SAMPLES, TITLE_MAINS,
-  normaliseVariation, applyVariation, blockSummary, sampleTicket, canRemove,
+  BLOCK_TYPES, KITCHEN_FIELDS, RECEIPT_FIELDS, TEXT_KEYS, SAMPLES, TITLE_MAINS, PRINT_AS,
+  normaliseVariation, applyVariation, blockSummary, sampleTicket, canRemove, printAsOf,
 } from '@shared/pos/ticketLayout.js'
-import { kitchenTicket, receipt } from '@shared/pos/tickets.js'
+import { kitchenTicket, kitchenSlips, receipt } from '@shared/pos/tickets.js'
 import { previewHtml, PREVIEW_CSS } from '@shared/pos/ticketHtml.js'
 
 const SIZE_OPTIONS = [{ value: 'normal', label: 'Normal' }, { value: 'tall', label: 'Tall' }, { value: 'big', label: 'Big' }]
@@ -90,7 +94,10 @@ export default function PrintDesigner() {
 
   const blocks = draft.layout.blocks
   const sel = blocks.find(b => b.id === selId) || null
-  const setBlocks = next => setDraft(d => ({ ...d, layout: { blocks: next } }))
+  // The layout's other settings (a kitchen design's print_as) stay as they are.
+  const setBlocks = next => setDraft(d => ({ ...d, layout: { ...d.layout, blocks: next } }))
+  const printAs = printAsOf(draft.layout)
+  const setPrintAs = v => setDraft(d => ({ ...d, layout: { ...d.layout, print_as: v } }))
   const patchBlock = (bid, opts) => setBlocks(blocks.map(b => (b.id === bid ? { ...b, opts: { ...b.opts, ...opts } } : b)))
   const addBlock = type => {
     const b = { id: newBlockId(blocks), type, opts: { ...BLOCK_TYPES[kind][type].opts } }
@@ -117,8 +124,10 @@ export default function PrintDesigner() {
   const venueInfo = where ? { name: s?.receipt_name || venue?.name, address: s?.receipt_address || [], vatNumber: s?.vat_number || null } : {}
   const shown = where ? applyVariation(draft.layout, normaliseVariation(draft.layout, variation)) : draft.layout
   const ticket = sampleTicket(kind, sampleKey, venueInfo, new Date())
-  const ops = kind === 'kitchen' ? kitchenTicket(ticket, shown) : receipt(ticket, shown)
-  const html = previewHtml(ops, cols)
+  // A kitchen design that prints slips: the example order's first two slips.
+  const slips = kind === 'kitchen' ? kitchenSlips(ticket, shown) : [ticket]
+  const shownSlips = slips.slice(0, 2)
+  const htmls = shownSlips.map(t => previewHtml(kind === 'kitchen' ? kitchenTicket(t, shown) : receipt(t, shown), cols))
   const pickCols = n => { setCols(n); try { localStorage.setItem('maca_print_cols', String(n)) } catch { /* private mode */ } }
 
   const back = () => (dirty ? setLeaving(true) : navigate('/pos/print-designs'))
@@ -167,6 +176,23 @@ export default function PrintDesigner() {
                       <input className={inputCls} value={draft.name} maxLength={80} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} aria-label="Design name" data-testid="pd-name" />
                     </Section>
                   </ReadOnlyFieldset>
+                )}
+                {kind === 'kitchen' && (
+                  <Section title="How the dishes print"
+                    hint={where
+                      ? 'Set for all locations: pick All locations above to change it.'
+                      : 'For every printer printing in this design: the venue\'s kitchen tickets, and any kitchen printer box that picks it.'}>
+                    <div className="space-y-2" data-testid="pd-print-as" data-value={printAs}>
+                      {where
+                        ? <p className="text-sm font-medium" data-testid="pd-print-as-text">{PRINT_AS.find(p => p.key === printAs)?.label}</p>
+                        : (
+                          <ReadOnlyFieldset disabled={!canManage}>
+                            <Segmented value={printAs} className="flex-wrap" options={PRINT_AS.map(p => ({ value: p.key, label: p.label }))} onChange={setPrintAs} />
+                          </ReadOnlyFieldset>
+                        )}
+                      <p className="text-xs text-muted-foreground" data-testid="pd-print-as-hint">{PRINT_AS.find(p => p.key === printAs)?.hint}</p>
+                    </div>
+                  </Section>
                 )}
                 <Section title={kind === 'kitchen' ? 'The ticket, top to bottom' : 'The receipt, top to bottom'}
                   hint={where ? 'Untick a part to leave it out at this venue.' : 'Drag to change the order. Tap a part to change it.'}>
@@ -222,10 +248,18 @@ export default function PrintDesigner() {
                 {PAPERS.map(p => <option key={p.value} value={p.value}>{p.label} ({p.value} letters)</option>)}
               </select>
             </div>
-            <div className="rounded-xl border bg-muted/40 p-3 overflow-x-auto">
+            <div className="rounded-xl border bg-muted/40 p-3 overflow-x-auto space-y-3">
               <style>{PREVIEW_CSS}</style>
-              <div className="tk shadow-sm mx-auto" style={{ width: 'calc(' + cols + 'ch + 20px)' }} data-testid="pd-preview" dangerouslySetInnerHTML={{ __html: html }} />
+              {htmls.map((h, i) => (
+                <div key={i} className="tk shadow-sm mx-auto" style={{ width: 'calc(' + cols + 'ch + 20px)' }}
+                  data-testid={i === 0 ? 'pd-preview' : 'pd-preview-more'} dangerouslySetInnerHTML={{ __html: h }} />
+              ))}
             </div>
+            {slips.length > 1 && (
+              <p className="text-xs text-muted-foreground max-w-[380px]" data-testid="pd-slips-note">
+                The example order prints {slips.length} slips{slips.length > shownSlips.length ? ': the first ' + shownSlips.length + ' are shown' : ''}.
+              </p>
+            )}
             <p className="text-xs text-muted-foreground max-w-[380px]">
               Laid out as the receipt printer prints it. Venue name, address and VAT number come from Store tech → Receipts and payments
               {where ? '' : ' (pick a venue above to see its own)'}.

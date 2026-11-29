@@ -13,7 +13,7 @@
 //   { t: 'drawer' }                              open the cash drawer (receipt printer)
 
 import { orderInfo } from '../orderInfo.js'
-import { defaultLayout } from './ticketLayout.js'
+import { defaultLayout, printAsOf } from './ticketLayout.js'
 
 export const DEFAULT_COLS = 42 // 80mm paper, Font A: TM-T88 = 42, TM-m30 = 48
 
@@ -57,11 +57,12 @@ function textLines(ops, text, style) {
  * Kitchen / bar ticket for one send, drawn from a layout (shared/pos/ticketLayout.js;
  * none = the built-in one).
  * send: { station, table, tab, name, tabName, number, type, tent, covers, server, checkNo, sentAt, reprint, void,
- *         allergy, allergyUpdate,
+ *         allergy, allergyUpdate, slip,
  *         courses: [{ name, hold, lines: [{ qty, name, seat, modifiers: [{ kind: 'add'|'remove'|'note', text }], note, allergies }] }] }
  * allergy: the order's allergy flag as one line (shared/pos/allergy.js), printed
  * at the top of the dishes on every ticket; allergyUpdate: a ticket of its own
- * saying the flag changed (shared/pos/kitchenPrint.js).
+ * saying the flag changed (shared/pos/kitchenPrint.js); slip: { n, of } on a
+ * slip (kitchenSlips()), printed as SLIP n OF m over the dishes.
  */
 export function kitchenTicket(send, layout = null) {
   const L = layout?.blocks ? layout : defaultLayout('kitchen')
@@ -100,6 +101,8 @@ export function kitchenTicket(send, layout = null) {
       else ops.push({ t: 'text', text: parts.join('  '), align: 'center', ...sized(o.size) })
     } else if (b.type === 'items') {
       const tall = o.size !== 'normal'
+      // Which slip of the order's slips this is (the dishes block can't be left out).
+      if (send.slip) ops.push({ t: 'text', text: 'SLIP ' + send.slip.n + ' OF ' + send.slip.of, align: 'center', bold: true })
       // The order's allergy flag, on every ticket (the dishes block can't be left out).
       if (send.allergy) {
         ops.push({ t: 'rule', char: '=' })
@@ -133,6 +136,30 @@ export function kitchenTicket(send, layout = null) {
   }
   ops.push({ t: 'cut' })
   return ops
+}
+
+/**
+ * A kitchen send split the way its layout prints (print_as,
+ * shared/pos/ticketLayout.js): 'order' -> [send] as it is; 'dish' -> a send
+ * per dish line; 'each' -> a send per portion (2 x Cola: two of 1 x Cola).
+ * Every slip keeps the send's header (title, details, the allergy flag, VOID)
+ * and its dish's course heading (the course name, HOLD or FIRE), and carries
+ * slip: { n, of } over the slips of this send. An ALLERGY UPDATE (no dishes)
+ * is never split. The sequencer's tickets (kitchenPrint.js) and the
+ * designer's preview both split here.
+ */
+export function kitchenSlips(send, layout = null) {
+  const how = printAsOf(layout)
+  if (how === 'order' || send.allergyUpdate) return [send]
+  const slips = []
+  for (const course of send.courses || []) {
+    for (const line of course.lines || []) {
+      const n = how === 'each' ? Math.max(1, Math.floor(Number(line.qty) || 1)) : 1
+      for (let i = 0; i < n; i++) slips.push({ ...course, lines: [how === 'each' ? { ...line, qty: 1 } : line] })
+    }
+  }
+  if (!slips.length) return [send]
+  return slips.map((course, i) => ({ ...send, courses: [course], slip: { n: i + 1, of: slips.length } }))
 }
 
 /** Text, line and space blocks, the same on every kind of ticket. */

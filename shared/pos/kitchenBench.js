@@ -92,10 +92,13 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
 
   function cfg() {
     if (cfgCache && cfgCache.flow_id === st.activeFlowId) return cfgCache
-    const stations = by(data.stations, s => ({ id: s.id, name: s.name, kind: s.kind, colour: s.colour, settings: stationSettings(s) }))
+    // A printer box's own ticket design rides on it (ticket_layout), the
+    // venue's on the config, as the sequencer's kitchen config has them.
+    const stations = by(data.stations, s => ({ id: s.id, name: s.name, kind: s.kind, colour: s.colour, settings: stationSettings(s), ...(s.ticket_layout ? { ticket_layout: s.ticket_layout } : {}) }))
     cfgCache = {
       enabled: (data.stations || []).some(s => ['prep', 'expo', 'runner'].includes(s.kind)),
       stations,
+      ticket_layout: data.ticket_layout || null,
       flow: activeFlow()?.links || [],
       flow_id: st.activeFlowId,
       courses: by(data.courses, c => ({ name: c.name, sort_order: c.sort_order })),
