@@ -45,17 +45,21 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 
 export const receiptUrl = token => deviceOrigin('kiosk') + '/receipt/' + token
 
-/** The receipt as print operations, and whether it is still a bill (not paid yet). */
-async function receiptOps(tx, tenantId, venueId, check) {
+/**
+ * The receipt as print operations, and whether it is still a bill (not paid
+ * yet). `token`: the receipt page's, so a QR code of {receipt_link} on the
+ * design shows on the page and in the email as it prints on paper.
+ */
+async function receiptOps(tx, tenantId, venueId, check, token = null) {
   const cfg = await printConfig(tx, tenantId, venueId)
   const preBill = check.status === 'open'
-  const ops = billOps(check, cfg, { preBill, layout: cfg.layouts?.kiosk_receipt || null })
+  const ops = billOps(check, cfg, { preBill, layout: cfg.layouts?.kiosk_receipt || null, receiptLink: token ? receiptUrl(token) : null })
   return { ops, preBill, cfg }
 }
 
 /** What a receipt email needs, read inside the tenant's transaction: the receipt, the venue's email provider and its name. */
-async function mailParts(tx, tenantId, venueId, checkState) {
-  const { ops, cfg } = await receiptOps(tx, tenantId, venueId, checkState)
+async function mailParts(tx, tenantId, venueId, checkState, token = null) {
+  const { ops, cfg } = await receiptOps(tx, tenantId, venueId, checkState, token)
   const [settings] = await tx`SELECT * FROM venue_email_settings WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
   const [venue] = await tx`SELECT name FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`
   return { ops, cfg, settings, venue }
@@ -108,7 +112,7 @@ export async function kioskReceipt(device, { check_id: checkId, email = null }) 
          WHERE id = ${row.id} AND tenant_id = ${d.tenant_id}`
       return { token: row.token, waiting: true }
     }
-    return { token: row.token, id: row.id, parts: await mailParts(tx, d.tenant_id, d.venue_id, c.state) }
+    return { token: row.token, id: row.id, parts: await mailParts(tx, d.tenant_id, d.venue_id, c.state, row.token) }
   })
   const url = receiptUrl(prep.token)
   if (!wantMail) return { url, sent_to: null }
@@ -175,7 +179,7 @@ async function sendWaiting(r, log) {
         SELECT status, state FROM pos_checks WHERE tenant_id = ${r.tenant_id} AND venue_id = ${r.venue_id} AND id = ${r.check_id}`
       // Cancelled, or every dish taken off: there is no receipt to send.
       if (!c || c.status === 'void' || !(c.state?.lines || []).some(isActiveLine)) return null
-      return mailParts(tx, r.tenant_id, r.venue_id, c.state)
+      return mailParts(tx, r.tenant_id, r.venue_id, c.state, r.token)
     })
     if (!parts) {
       await done({ email_to: null, email_claimed_at: null, email_error: 'Order cancelled' })
@@ -221,7 +225,7 @@ export async function receiptPage(token) {
   return withTenant(r.tenant_id, async tx => {
     const [c] = await tx`SELECT state FROM pos_checks WHERE tenant_id = ${r.tenant_id} AND venue_id = ${r.venue_id} AND id = ${r.check_id}`
     if (!c) return null
-    const { ops, preBill, cfg } = await receiptOps(tx, r.tenant_id, r.venue_id, c.state)
+    const { ops, preBill, cfg } = await receiptOps(tx, r.tenant_id, r.venue_id, c.state, token)
     await tx`UPDATE pos_receipts SET views = views + 1, last_viewed_at = now() WHERE id = ${r.id} AND tenant_id = ${r.tenant_id}`
     return pageHtml(cfg.settings?.receipt_name || cfg.venue?.name || 'Receipt', ops, preBill)
   })

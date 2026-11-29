@@ -112,6 +112,8 @@ import { changeStatus } from '../services/orderSvc.js'
 import {
   startSale, refreshPayment, devicePayment, devicePayments, cancelSale, answerSignature, simulateSale, startRefund, paymentView, cardMachineOf,
 } from '../services/cardSvc.js'
+import { jobsWithLogos } from '../services/printDesignSvc.js'
+import { JOB_DEVICE_KINDS } from '../../../shared/pos/printing.js'
 
 const UUID = z.string().uuid()
 const CHECK_ID = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/)
@@ -950,27 +952,29 @@ export default async function posApiRoutes(app) {
       })
     })
 
+    // A till's waiting tickets (Print here prints one): logos' dots put back.
     scoped.get('/print-jobs', async req => {
       const d = req.posDevice
       const status = z.enum(['queued', 'printing', 'printed', 'failed', 'cancelled']).default('queued').parse(req.query.status || undefined)
-      return withTenant(d.tenant_id, tx => tx`
+      return withTenant(d.tenant_id, async tx => jobsWithLogos(tx, d.tenant_id, d.venue_id, await tx`
         SELECT id, printer_id, kind, title, ops, status, attempts, error, check_id, created_at, printed_at
           FROM pos_print_jobs
          WHERE tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id} AND status = ${status}
-         ORDER BY created_at DESC LIMIT 100`)
+         ORDER BY created_at DESC LIMIT 100`))
     })
 
     // Take queued jobs for printing: a venue hub the network printers', a
     // till or kitchen screen the ones plugged into it (pos_printers.connection,
     // migration 191). A job collected but never reported on is collected again.
+    // A kept logo's dots are put back from its design (jobsWithLogos()).
     scoped.post('/print-jobs/claim', async req => {
       const d = req.posDevice
-      if (!['hub', 'terminal', 'kds'].includes(d.kind)) throw httpError(403, 'This device doesn\'t print tickets')
+      if (!JOB_DEVICE_KINDS.includes(d.kind)) throw httpError(403, 'This device doesn\'t print tickets')
       const body = z.object({ limit: z.number().int().min(1).max(50).default(20) }).parse(req.body || {})
       // Handed over oldest first (an UPDATE's RETURNING has no order of its
       // own): the hub and devices print in this order, so an order's slips
       // come out 1, 2, 3 (kitchenSlips(), 28 Nov 2026).
-      return withTenant(d.tenant_id, tx => tx`
+      return withTenant(d.tenant_id, async tx => jobsWithLogos(tx, d.tenant_id, d.venue_id, await tx`
         WITH taken AS (
           UPDATE pos_print_jobs SET status = 'printing', claimed_by = ${d.id}, claimed_at = now(), attempts = attempts + 1
            WHERE id IN (
@@ -981,7 +985,7 @@ export default async function posApiRoutes(app) {
                 AND (${d.kind === 'hub'} AND p.connection = 'hub' OR p.connection = 'device' AND p.device_id = ${d.id})
               ORDER BY j.created_at LIMIT ${body.limit} FOR UPDATE OF j SKIP LOCKED)
           RETURNING id, printer_id, kind, title, ops, check_id, created_at)
-        SELECT * FROM taken ORDER BY created_at`)
+        SELECT * FROM taken ORDER BY created_at`))
     })
 
     scoped.post('/print-jobs/:id/status', async req => {

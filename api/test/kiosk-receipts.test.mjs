@@ -18,6 +18,8 @@ import { kioskOrder, normaliseDesign } from '../../shared/kiosk.js'
 import { ulid } from '../../shared/pos/ids.js'
 import { posChoices } from '../../shared/pos/pricing.js'
 import { env } from '../src/config/env.js'
+import { opBitmap, pngDataUrl } from '../../shared/pos/ticketGraphics.js'
+import { DEFAULT_COLS } from '../../shared/pos/tickets.js'
 
 let ids, owner, mine, kiosk, kiosk2, till, kioskB, config, paidCheck, counterCheck, staffId
 const sent = []
@@ -366,6 +368,23 @@ test('a design\'s done screen settings survive saving; another tenant\'s order t
     main: 'tent', lines: ['number', 'name'], message: 'Grab a tent', receipt_qr: true, receipt_email: true,
     types: [{ order_type_id: mineType, main: 'name', lines: [], message: 'Collect at the window' }],
   })
+})
+
+test('a QR code of the receipt\'s own page ({receipt_link}) shows on the page as it prints, and as words in the email (29 Nov 2026)', async () => {
+  const d = await ok(owner.post('/api/pos/print-designs', { kind: 'receipt', name: 'Kiosk QR', layout: { blocks: [
+    { id: 'i', type: 'items', opts: {} }, { id: 't', type: 'totals', opts: {} },
+    { id: 'q', type: 'qr', opts: { text: '{receipt_link}', width_mm: 30, align: 'center', ecc: 'M' } },
+  ] } }))
+  await ok(owner.put('/api/pos/print-design-uses', { venue_id: null, use: 'kiosk_receipt', design_id: d.id }))
+  const { url } = (await device(kiosk, 'POST', '/pos-api/kiosk/receipts', { check_id: paidCheck.id })).json
+  const r = await page(new URL(url).pathname)
+  assert.equal(r.status, 200)
+  const want = pngDataUrl(opBitmap({ t: 'qr', text: url, ecc: 'M', width_mm: 30, align: 'center' }, DEFAULT_COLS).bitmap)
+  assert.ok(r.body.includes('<img alt="QR code" src="' + want + '"'), 'the code of this very page, as the printer draws it')
+  // The email (toText()) shows the code as its words: the page's address, in the receipt and on the button.
+  const { receiptEmail } = await import('../src/services/receiptSvc.js')
+  assert.equal(receiptEmail('Here', [{ t: 'qr', text: url, ecc: 'M', width_mm: 30, align: 'center' }], url).split(url).length, 3)
+  await ok(owner.put('/api/pos/print-design-uses', { venue_id: null, use: 'kiosk_receipt', design_id: null }))
 })
 
 test('old receipts are cleared after 400 days', async () => {

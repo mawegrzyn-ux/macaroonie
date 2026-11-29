@@ -4,9 +4,16 @@
 // from a till's or kiosk's browser (pos/src/lib/print.js), and
 // previewHtml() for the print designer, which lays the ticket out in exactly
 // the columns a receipt printer uses (the same wrapping as toText(), with
-// bold, double height, double width and white-on-black drawn).
+// bold, double height, double width and white-on-black drawn). Logos and QR
+// codes are pictures of the very dots the printer prints (opBitmap() in
+// shared/pos/ticketGraphics.js, as PNG data addresses): the same bitmap the
+// venue hub sends as raster.
 
 import { wrap, pairLines, DEFAULT_COLS } from './tickets.js'
+import { opBitmap, pngDataUrl, DOTS_PER_MM } from './ticketGraphics.js'
+
+// The browser's print page is 72 mm wide: 80 mm paper's 576 dots (48 characters' worth).
+const PAGE_COLS = 48
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
@@ -32,6 +39,13 @@ export function opsHtml(ops) {
       out.push('<div style="height:' + (op.lines || 1) + 'em"></div>')
     } else if (op.t === 'cut') {
       out.push('<div class="cut"></div>')
+    } else if (op.t === 'image' || op.t === 'qr') {
+      // At the printer's size: 8 dots a mm, crisp (no smoothing).
+      const g = opBitmap(op, PAGE_COLS)
+      if (g) {
+        out.push('<div class="pic" style="text-align:' + (op.align === 'left' || op.align === 'right' ? op.align : 'center') + '"><img alt="" src="' + pngDataUrl(g.bitmap) +
+          '" style="width:' + (g.bitmap.w / DOTS_PER_MM) + 'mm"></div>')
+      }
     }
   }
   return out.join('')
@@ -46,6 +60,8 @@ export const PRINT_CSS = `
   .rule.double { border-top: 3px double #000; }
   .cut { page-break-after: always; border-bottom: 1px dotted #999; margin: 6px 0; }
   .cut:last-child { page-break-after: auto; border: 0; }
+  .pic { line-height: 0; margin: 2px 0; }
+  .pic img { max-width: 100%; height: auto; image-rendering: pixelated; image-rendering: crisp-edges; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 `
 
 /**
@@ -81,6 +97,14 @@ export function previewHtml(ops, cols = DEFAULT_COLS) {
       rows.push('<div class="tk-cut"></div>')
     } else if (op.t === 'drawer') {
       rows.push('<div class="tk-note">Opens the cash drawer</div>')
+    } else if (op.t === 'image' || op.t === 'qr') {
+      // A character is 12 dots wide (Font A), so the picture takes the columns it prints across.
+      const g = opBitmap(op, cols)
+      if (g) {
+        const ch = dots => Math.round(dots / 12 * 100) / 100
+        rows.push('<div class="tk-pic' + (op.t === 'qr' ? ' tk-qr' : '') + '" style="padding-left:' + ch(g.left) + 'ch"><img alt="' + (op.t === 'qr' ? 'QR code' : 'Logo') +
+          '" src="' + pngDataUrl(g.bitmap) + '" style="width:' + ch(g.bitmap.w) + 'ch"></div>')
+      }
     }
   }
   return rows.join('')
@@ -95,4 +119,7 @@ export const PREVIEW_CSS = `
   .tk-inv > span { background: #111; color: #fff; }
   .tk-cut { border-top: 2px dashed #9ca3af; margin: 10px -10px 0; }
   .tk-note { font-size: 11px; color: #6b7280; text-align: center; padding: 4px 0; }
+  .tk-pic { line-height: 0; padding: 3px 0; }
+  .tk-pic img { display: inline-block; height: auto; max-width: none; }
+  .tk-qr img { image-rendering: pixelated; }
 `

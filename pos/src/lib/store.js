@@ -16,7 +16,8 @@ import { useSyncExternalStore } from 'react'
 import { applyEvent, eventProblem, CHECK_EVENTS } from '@shared/pos/checks.js'
 import { tablesAsked, tableHolders } from '@shared/pos/tables.js'
 import { permissionProblem, managerProblem } from '@shared/pos/permissions.js'
-import { billOps, receiptHere } from '@shared/pos/printing.js'
+import { billOps, receiptHere, receiptPrinterOf } from '@shared/pos/printing.js'
+import { opsForPrinter } from '@shared/pos/ticketGraphics.js'
 import { hashPin } from '@shared/pos/pin.js'
 import { ulid } from '@shared/pos/ids.js'
 import { soldOutMap as sharedSoldOutMap } from '@shared/pos/offers.js'
@@ -499,12 +500,14 @@ function printLocally(events, before, after) {
   if (!state.prefs.print_bills) return
   const cfg = printConfig()
   if (!receiptHere(cfg, state.device?.id)) return
+  // A dot-matrix receipt printer plugged in here gets no logo or QR code.
+  const printer = receiptPrinterOf(cfg, state.device?.id)
   const tickets = []
   for (const e of events) {
     const now = after[e.check_id]
     if (!now) continue
-    if (e.type === 'bill.printed') tickets.push(billOps(now, cfg, { preBill: now.status === 'open' }))
-    if (e.type === 'check.closed' && e.payload?.print_receipt) tickets.push(billOps(now, cfg))
+    if (e.type === 'bill.printed') tickets.push(opsForPrinter(billOps(now, cfg, { preBill: now.status === 'open' }), printer))
+    if (e.type === 'check.closed' && e.payload?.print_receipt) tickets.push(opsForPrinter(billOps(now, cfg), printer))
   }
   printTickets(tickets)
 }
@@ -519,7 +522,8 @@ function ensureDevicePrinting() {
 
 /** Print the bill or receipt of a check here, without an event (reprint). */
 export function printBill(check, { preBill = false } = {}) {
-  printTickets([billOps(check, printConfig(), { preBill })])
+  const cfg = printConfig()
+  printTickets([opsForPrinter(billOps(check, cfg, { preBill }), receiptHere(cfg, state.device?.id) ? receiptPrinterOf(cfg, state.device?.id) : null)])
 }
 
 // ── Manager approval ─────────────────────────────────────────────

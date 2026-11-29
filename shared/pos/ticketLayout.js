@@ -14,6 +14,16 @@
 // (shared/pos/kitchenPrint.js splits the tickets). A design is picked for a
 // venue's kitchen tickets (print_design_uses) or for one kitchen printer box
 // (kds_stations settings.design_id).
+//
+// A receipt can print a logo and a QR code (29 Nov 2026, the logo and qr
+// blocks; shared/pos/ticketGraphics.js draws them). A logo block keeps the
+// picture it was made from (media_url, from the Media library) and the dots
+// the API made of it when the design was saved (bitmap); a QR code block a
+// text with the receipt's values in braces ({check_no}), filled in when it
+// prints. Kitchen tickets have neither: they are working slips, often on
+// impact printers, and a picture only slows every ticket down.
+
+import { LOGO_WIDTHS, QR_WIDTHS, QR_LEVEL_KEYS, validBitmap, fillQrText } from './ticketGraphics.js'
 
 export const LAYOUT_KINDS = ['kitchen', 'receipt']
 
@@ -80,6 +90,7 @@ export const BLOCK_TYPES = {
     space: { label: 'Space', hint: 'Blank lines.', opts: { lines: 1 } },
   },
   receipt: {
+    logo: { label: 'Logo', hint: 'A picture from the Media library, printed in black and white.', opts: { media_url: null, width_mm: 40, align: 'center', dither: true, bitmap: null } },
     venue: { label: 'Location name and address', hint: 'From Store tech > Receipts and payments: receipt name, address and VAT number.', opts: { name: true, address: true, vat: true, size: 'big' } },
     heading: { label: 'Receipt or bill heading', hint: 'Words over the details, different on a bill and a receipt.', opts: { receipt_text: '', bill_text: 'BILL - NOT A RECEIPT', size: 'normal' } },
     title: { label: 'Order title', hint: 'A big order number, tent or table, for counter and kiosk orders.', opts: { main: 'auto', size: 'big', invert: false } },
@@ -89,6 +100,7 @@ export const BLOCK_TYPES = {
     vat: { label: 'VAT', hint: 'VAT by rate.', opts: {} },
     payments: { label: 'Payments', hint: 'How it was paid, and change. Not on a bill.', opts: {} },
     footer: { label: 'Footer', hint: 'Words at the bottom, different on a bill and a receipt.', opts: { receipt_text: 'Thank you', bill_text: '' } },
+    qr: { label: 'QR code', hint: 'A code phones can scan: a link or words, with the receipt\'s details filled in.', opts: { text: '', width_mm: 30, align: 'center', ecc: 'M' } },
     text: { label: 'Text', hint: 'Your own words.', opts: { text: '', align: 'center', size: 'normal', bold: false } },
     rule: { label: 'Line', hint: 'A line across the receipt.', opts: { char: '-' } },
     space: { label: 'Space', hint: 'Blank lines.', opts: { lines: 1 } },
@@ -96,7 +108,7 @@ export const BLOCK_TYPES = {
 }
 
 // Words a location can change, per block type (variations' texts).
-export const TEXT_KEYS = { text: ['text'], heading: ['receipt_text', 'bill_text'], footer: ['receipt_text', 'bill_text'] }
+export const TEXT_KEYS = { text: ['text'], heading: ['receipt_text', 'bill_text'], footer: ['receipt_text', 'bill_text'], qr: ['text'] }
 
 export const MAX_BLOCKS = 40
 const MAX_TEXT = 300
@@ -138,6 +150,9 @@ const oneOf = (v, list, d) => (list.includes(v) ? v : d)
 const str = (v, max = MAX_TEXT) => (typeof v === 'string' ? v.slice(0, max) : '')
 const bool = (v, d) => (typeof v === 'boolean' ? v : d)
 const cleanId = v => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(v) ? v : null)
+// A Media library address: /uploads/... or http(s)://...
+const mediaUrl = v => (typeof v === 'string' && v.length <= 1000 && /^(\/uploads\/|https?:\/\/)\S+$/.test(v) ? v : null)
+const cleanBitmap = v => (validBitmap(v) ? { w: v.w, h: v.h, data: v.data } : null)
 
 function cleanOpts(kind, type, raw = {}) {
   const d = BLOCK_TYPES[kind][type].opts
@@ -162,6 +177,12 @@ function cleanOpts(kind, type, raw = {}) {
     case 'heading': return { receipt_text: typeof o.receipt_text === 'string' ? str(o.receipt_text) : d.receipt_text, bill_text: typeof o.bill_text === 'string' ? str(o.bill_text) : d.bill_text, size: oneOf(o.size, SIZES, d.size) }
     case 'footer': return { receipt_text: typeof o.receipt_text === 'string' ? str(o.receipt_text) : d.receipt_text, bill_text: typeof o.bill_text === 'string' ? str(o.bill_text) : d.bill_text }
     case 'totals': return { subtotal: bool(o.subtotal, d.subtotal), size: oneOf(o.size, ['normal', 'tall'], d.size) }
+    // The bitmap is the API's (services/printDesignSvc.js withLogos()): kept here only when whole.
+    case 'logo': return {
+      media_url: mediaUrl(o.media_url), width_mm: oneOf(Number(o.width_mm), LOGO_WIDTHS, d.width_mm),
+      align: oneOf(o.align, ALIGNS, d.align), dither: bool(o.dither, d.dither), bitmap: mediaUrl(o.media_url) ? cleanBitmap(o.bitmap) : null,
+    }
+    case 'qr': return { text: str(o.text), width_mm: oneOf(Number(o.width_mm), QR_WIDTHS, d.width_mm), align: oneOf(o.align, ALIGNS, d.align), ecc: oneOf(o.ecc, QR_LEVEL_KEYS, d.ecc) }
     default: return {}
   }
 }
@@ -202,6 +223,9 @@ export function normaliseLayout(kind, raw) {
   }
   return { ...head, blocks }
 }
+
+/** Whether a layout's QR codes use a value ({receipt_link}): a kiosk asks for its receipt page before printing then. */
+export const qrUses = (layout, key) => (layout?.blocks || []).some(b => b.type === 'qr' && fillQrText(b.opts?.text).used.includes(key))
 
 /** Whether a block can be taken out of a design or hidden at a location. */
 export const canRemove = (kind, b) => !REQUIRED_BLOCKS[kind]?.includes(b.type)
@@ -245,6 +269,8 @@ export function blockSummary(kind, b) {
     case 'rule': return o.char === '=' ? 'Double line' : 'Single line'
     case 'space': return o.lines + (o.lines === 1 ? ' line' : ' lines')
     case 'venue': return ['name', 'address', 'vat'].filter(k => o[k]).map(k => ({ name: 'Name', address: 'Address', vat: 'VAT number' })[k]).join(', ')
+    case 'logo': return o.media_url ? o.width_mm + ' mm wide, ' + ({ left: 'on the left', center: 'in the middle', right: 'on the right' })[o.align || 'center'] : 'No picture yet'
+    case 'qr': return o.text || 'No words yet'
     default: return BLOCK_TYPES[kind][b.type]?.hint || ''
   }
 }
@@ -260,11 +286,20 @@ export const SAMPLES = {
     { key: 'receipt', label: 'Table receipt' },
     { key: 'bill', label: 'Table bill' },
     { key: 'counter', label: 'Counter receipt with a tent' },
+    { key: 'kiosk', label: 'Kiosk receipt (has its own page)' },
   ],
 }
 
-/** A sample send (kitchen) or bill (receipt) for shared/pos/tickets.js. venue: { name, address, vatNumber }. */
-export function sampleTicket(kind, key, venue = {}, at = new Date()) {
+export const SAMPLE_RECEIPT_LINK = 'https://kiosk.macaroonie.com/receipt/Ex4mpleReceiptPage0000000000000'
+
+/**
+ * A sample send (kitchen) or bill (receipt) for shared/pos/tickets.js.
+ * venue: { name, address, vatNumber }; site: the company's website address
+ * (a QR code's {site}), empty when it has none, as real receipts print it:
+ * never a made-up one, so the preview shows the code the receipts print.
+ * Only the kiosk sample has a receipt page ({receipt_link}).
+ */
+export function sampleTicket(kind, key, venue = {}, at = new Date(), { site = null } = {}) {
   if (kind === 'kitchen') {
     const base = { station: 'Grill', checkNo: '23', sentAt: at }
     if (key === 'counter') {
@@ -281,13 +316,19 @@ export function sampleTicket(kind, key, venue = {}, at = new Date()) {
       ] }
   }
   const v = { name: venue.name || 'Your restaurant', address: venue.address?.length ? venue.address : ['1 High Street', 'Town AB1 2CD'], vatNumber: venue.vatNumber ?? 'GB 123 4567 89' }
+  const web = { site: site || '' }
+  if (key === 'kiosk') {
+    return { venue: v, ...web, receiptLink: SAMPLE_RECEIPT_LINK, tab: 'ORDER 61', number: 61, name: 'Alex', tabName: 'Alex', type: 'Eat in', checkNo: 'K1-61', server: 'Kiosk 1', at,
+      lines: [{ qty: 1, name: 'Pad Thai (Chicken)', total: 1150, modifiers: [] }, { qty: 1, name: 'Thai iced tea', total: 395, modifiers: [] }],
+      discounts: [], charges: [], total: 1545, vat: [{ rate: 20, net: 1288, vat: 257 }], payments: [{ tender: 'Card', amount: 1545 }], change: 0 }
+  }
   if (key === 'counter') {
-    return { venue: v, tab: 'ORDER 57', number: 57, name: 'Sam', tabName: 'Sam', type: 'Take out', tent: '12', checkNo: '57', server: 'Jo', at,
+    return { venue: v, ...web, tab: 'ORDER 57', number: 57, name: 'Sam', tabName: 'Sam', type: 'Take out', tent: '12', checkNo: '57', server: 'Jo', at,
       lines: [{ qty: 2, name: 'Smash burger', total: 1900, modifiers: [{ text: 'Extra cheese', price: 200 }] }, { qty: 1, name: 'Cola', total: 300, modifiers: [] }],
       discounts: [], charges: [], total: 2400, vat: [{ rate: 20, net: 2000, vat: 400 }], payments: [{ tender: 'Card', amount: 2400 }], change: 0 }
   }
   const bill = key === 'bill'
-  return { venue: v, table: '4', checkNo: '23', server: 'Jo', covers: 2, at, preBill: bill,
+  return { venue: v, ...web, table: '4', checkNo: '23', server: 'Jo', covers: 2, at, preBill: bill,
     lines: [{ qty: 1, name: 'Chicken wings', total: 750, modifiers: [{ text: 'Hot sauce', price: 50 }] }, { qty: 1, name: 'Ribeye steak', total: 2400, modifiers: [] }, { qty: 2, name: 'House red (glass)', total: 1300, modifiers: [] }],
     discounts: [{ name: 'Locals 10%', amount: 450 }], charges: [{ label: 'Service charge 12.5%', amount: 506 }], total: 4556,
     vat: [{ rate: 20, net: 3797, vat: 759 }], payments: bill ? [] : [{ tender: 'Card', amount: 4556 }, { tender: 'Cash', amount: 500 }], change: bill ? 0 : 500 }

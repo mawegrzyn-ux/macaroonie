@@ -14,17 +14,30 @@
 //                                              kitchen printer boxes using it to their venue's kitchen design
 //   PUT    /print-designs/:id/variations/:venueId   { texts, hidden } this location's words and hidden blocks
 //   PUT    /print-design-uses                  { venue_id | null, use, design_id | null }
+//   POST   /print-designs/logo                 { media_url, width_mm, dither } -> { bitmap }: a logo's dots
+//                                              for the designer's preview (29 Nov 2026)
+//   POST   /print-designs/:id/test-print       { printer_id, sample } a test print of the saved design on
+//                                              one of the company's printers (a print job, kind 'test');
+//                                              422 for a printer nothing collects tickets for
 //
 // A change tells every till and kiosk of the company to download its config
 // again (pos.config), since designs and company choices reach every venue.
+// A layout with a logo block is saved through withLogos(): the API makes the
+// logo's dots from the Media library picture (a bitmap sent in is never kept).
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { broadcast } from '../config/ws.js'
-import { LAYOUT_KINDS, USE_KEYS, kindOfUse, normaliseLayout, normaliseVariation, defaultLayout } from '../../../shared/pos/ticketLayout.js'
-import { designView, loadUses, resolveUses } from '../services/printDesignSvc.js'
+import {
+  LAYOUT_KINDS, USE_KEYS, kindOfUse, normaliseLayout, normaliseVariation, defaultLayout, SAMPLES, sampleTicket,
+} from '../../../shared/pos/ticketLayout.js'
+import { LOGO_WIDTHS, opsForPrinter, storedOps } from '../../../shared/pos/ticketGraphics.js'
+import { jobPrinterProblem } from '../../../shared/pos/printing.js'
+import { kitchenTicket, kitchenSlips, receipt } from '../../../shared/pos/tickets.js'
+import { designView, loadUses, resolveUses, withLogos, logoBitmap, designLayouts, siteUrl } from '../services/printDesignSvc.js'
+import { printConfig } from '../services/posSvc.js'
 
 const canView = requirePermission('pos_setup', 'view')
 const canManage = requirePermission('pos_setup', 'manage')
@@ -104,10 +117,11 @@ export default async function printDesignRoutes(app) {
     const row = await withTenant(req.tenantId, async tx => {
       const [{ n }] = await tx`SELECT count(*)::int AS n FROM print_designs WHERE tenant_id = ${req.tenantId}`
       if (n >= MAX_DESIGNS) throw httpError(422, 'A company can have up to ' + MAX_DESIGNS + ' print designs')
-      let layout = b.layout ? normaliseLayout(b.kind, b.layout) : defaultLayout(b.kind)
+      let layout = b.layout ? await withLogos(tx, req.tenantId, normaliseLayout(b.kind, b.layout)) : defaultLayout(b.kind)
       if (b.copy_from) {
         const src = await ownDesignRow(tx, req.tenantId, b.copy_from)
         if (src.kind !== b.kind) throw httpError(422, 'A ' + src.kind + ' design can\'t be copied into a ' + b.kind + ' design')
+        // The copy keeps the logos' dots the API made for the design it copies.
         layout = normaliseLayout(src.kind, src.layout)
       }
       const [d] = await tx`
@@ -124,13 +138,16 @@ export default async function printDesignRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const d = await ownDesignRow(tx, req.tenantId, id)
       const view = designView(d)
-      const [variations, uses, boxes] = await Promise.all([
+      const [variations, uses, boxes, site] = await Promise.all([
         tx`SELECT venue_id, texts, hidden, updated_at, updated_by FROM print_design_variations WHERE tenant_id = ${req.tenantId} AND design_id = ${id}`,
         tx`SELECT venue_id, use FROM print_design_uses WHERE tenant_id = ${req.tenantId} AND design_id = ${id}`,
         boxUses(tx, req.tenantId, id),
+        siteUrl(tx, req.tenantId),
       ])
       return {
         ...view,
+        // The company's website, for a QR code's {site} in the preview.
+        site_url: site,
         variations: Object.fromEntries(variations.map(v => [v.venue_id, { ...normaliseVariation(view.layout, v), updated_at: v.updated_at, updated_by: v.updated_by }])),
         used_at: [...uses.map(u => ({ venue_id: u.venue_id, use: u.use })), ...boxes.map(boxUse)],
       }
@@ -142,7 +159,7 @@ export default async function printDesignRoutes(app) {
     const b = z.object({ name: z.string().trim().min(1).max(80), layout: Layout }).parse(req.body || {})
     return withTenant(req.tenantId, async tx => {
       const d = await ownDesignRow(tx, req.tenantId, id)
-      const layout = normaliseLayout(d.kind, b.layout)
+      const layout = await withLogos(tx, req.tenantId, normaliseLayout(d.kind, b.layout), normaliseLayout(d.kind, d.layout))
       const [row] = await tx`
         UPDATE print_designs SET name = ${b.name}, layout = ${tx.json(layout)}, updated_at = now(), updated_by = ${by(req)}
          WHERE id = ${id} AND tenant_id = ${req.tenantId} RETURNING *`
@@ -196,6 +213,61 @@ export default async function printDesignRoutes(app) {
       broadcast('pos:' + venueId, { type: 'pos.config' })
       return clean
     })
+  })
+
+  // A logo's dots for the designer's preview, made as a save makes them
+  // (logoBitmap()): the picture must be in the company's Media library.
+  app.post('/print-designs/logo', { preHandler: canManage }, async req => {
+    const b = z.object({
+      media_url: z.string().trim().min(1).max(1000),
+      width_mm: z.number().refine(v => LOGO_WIDTHS.includes(v), 'Pick one of the logo widths'),
+      dither: z.boolean().default(true),
+    }).parse(req.body || {})
+    const bitmap = await withTenant(req.tenantId, tx => logoBitmap(tx, req.tenantId, b))
+    return { bitmap }
+  })
+
+  // A test print of the saved design on one of the company's printers, with
+  // the example order the designer shows and that printer's venue's words: a
+  // print job like any other (kind 'test'), collected by the venue hub or by
+  // the till, kitchen screen or hub the printer is plugged into. A printer
+  // nothing collects for (plugged into a kiosk, which prints only its own
+  // receipts; a network printer at a venue with no hub) is refused with why
+  // (jobPrinterProblem()): its job would wait for ever. An impact printer
+  // gets it without logos or QR codes.
+  app.post('/print-designs/:id/test-print', { preHandler: canManage }, async (req, reply) => {
+    const id = UUID.parse(req.params.id)
+    const b = z.object({ printer_id: UUID, sample: z.string().max(40).optional() }).parse(req.body || {})
+    const job = await withTenant(req.tenantId, async tx => {
+      const d = await ownDesignRow(tx, req.tenantId, id)
+      const [p] = await tx`
+        SELECT id, venue_id, name, connection, device_id, impact, is_active FROM pos_printers
+         WHERE id = ${b.printer_id} AND tenant_id = ${req.tenantId}`
+      if (!p) throw httpError(404, 'Printer not found')
+      if (!p.is_active) throw httpError(422, p.name + ' is switched off (Store tech > Printers)')
+      const devices = await tx`
+        SELECT id, kind FROM pos_devices
+         WHERE tenant_id = ${req.tenantId} AND venue_id = ${p.venue_id} AND revoked_at IS NULL AND secret_hash IS NOT NULL`
+      const problem = jobPrinterProblem(p, devices, { kind: d.kind })
+      if (problem) throw httpError(422, problem)
+      const layout = (await designLayouts(tx, req.tenantId, p.venue_id, [id]))[id] || normaliseLayout(d.kind, d.layout)
+      const cfg = await printConfig(tx, req.tenantId, p.venue_id)
+      const s = cfg.settings || {}
+      const key = SAMPLES[d.kind].some(x => x.key === b.sample) ? b.sample : SAMPLES[d.kind][0].key
+      const venue = { name: s.receipt_name || cfg.venue?.name, address: s.receipt_address || [], vatNumber: s.vat_number || null }
+      const ticket = sampleTicket(d.kind, key, venue, new Date(), { site: layout.site_url || '' })
+      const ops = d.kind === 'kitchen' ? kitchenTicket(kitchenSlips(ticket, layout)[0], layout) : receipt(ticket, layout)
+      const title = 'Test print: ' + d.name
+      const [row] = await tx`
+        INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, kind, title, ops, created_at)
+        SELECT ${req.tenantId}, ${p.venue_id}, ${p.id}, 'test', ${title},
+               ${tx.json(storedOps([{ t: 'text', text: '** TEST PRINT **', align: 'center', bold: true }, ...opsForPrinter(ops, p)]))}, c.at
+          FROM (SELECT clock_timestamp() AS at) c
+        RETURNING id, venue_id, status, created_at`
+      return { ...row, printer: { id: p.id, name: p.name, connection: p.connection, impact: p.impact } }
+    })
+    broadcast('pos:' + job.venue_id, { type: 'pos.print' })
+    return reply.code(201).send(job)
   })
 
   app.put('/print-design-uses', { preHandler: canManage }, async req => {

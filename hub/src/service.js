@@ -129,7 +129,7 @@ export function startHub({
   const ready = p => p && (p.interface === 'usb' ? !!p.local_id : !!p.host)
 
   function send(p, job) {
-    const data = render(job.ops, { cols: p.columns || 42, language: p.language || 'escpos' })
+    const data = render(job.ops, { cols: p.columns || 42, language: p.language || 'escpos', impact: !!p.impact })
     return p.interface === 'usb'
       ? local.print({ id: p.local_id, data, sys: local.sys })
       : print({ host: p.host, port: p.port || 9100, data })
