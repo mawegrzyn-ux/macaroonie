@@ -10,7 +10,8 @@
 //                         passes pill={false} and shows them in its menu,
 //                         components/mobile/MobileMenu.jsx), locks after
 //                         IDLE_MS without a tap, and checks the device is
-//                         still shared.
+//                         still shared. Once someone switches in, every
+//                         query is read again as them (29 Nov 2026).
 //   useSharedLock()       Lock for a menu: the person off this device now.
 //   askWhoNow()           opens "Who is this?" (switch person) from a menu.
 //   SharedDeviceSettings  Settings and the phone's This device page: mark this
@@ -113,9 +114,11 @@ export function SharedDeviceLayer({ pill = true }) {
           </button>
         )}
       </div>}
+      {/* Once someone switches in, everything on screen is read again as them (their own levels:
+          an order's Send for approval instead of the account's Place order), as Lock does. */}
       {asking && (
         <WhoIsThis code={asking.code}
-          onDone={() => { const a = asking; setAsking(null); qc.invalidateQueries({ queryKey: ['me'] }); a.resolve() }}
+          onDone={() => { const a = asking; setAsking(null); qc.invalidateQueries(); a.resolve() }}
           onClose={() => {
             const a = asking
             setAsking(null)

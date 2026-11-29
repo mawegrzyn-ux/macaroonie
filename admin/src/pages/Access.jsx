@@ -369,8 +369,8 @@ function RoleEditor({ role, modules, onClose }) {
           <h2 className="text-sm font-semibold">Permissions</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
             Module-level access. <span className="font-mono">none</span> = hidden, <span className="font-mono">view</span> = read-only,
-            <span className="font-mono"> manage</span> = full edit. Checklists, Food safety logs and the H&amp;S Action Log
-            also offer <span className="font-mono">use</span>: the everyday work (ticking checklists, logging checks) without changing how it is set up.
+            <span className="font-mono"> manage</span> = full edit. Some modules also offer <span className="font-mono">use</span>:
+            the everyday work without the setup. Each of those rows says what Use allows.
           </p>
         </div>
         <div className="divide-y">

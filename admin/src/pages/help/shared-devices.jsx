@@ -40,7 +40,9 @@ export function Section() {
       <P>
         On a shared device, reading is open to anyone. Before any change (a Save, a Pepper card&apos;s Confirm,
         a task&apos;s snooze or skip) the device asks <strong>Who is this?</strong>: tap your name and type
-        your PIN on the pad. The change then goes through as you. In the office the pill at the bottom right
+        your PIN on the pad. The change then goes through as you, and the page is read again as you, so it
+        shows what you may do (a supervisor&apos;s order offers Send for approval where the signed-in account
+        could place it; a Place order you tapped first turns into Send for approval). In the office the pill at the bottom right
         shows your name; on the phone pages it is in the three-dot menu, with <strong>Switch person</strong>.{' '}
         <strong>Lock</strong> is always one tap, and the device locks itself after 2 minutes without a tap.
       </P>

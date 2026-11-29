@@ -126,11 +126,16 @@ export function Section() {
         Module <Mono>purchasing_approve</Mono> (Purchasing approval; owner, admin and operator manage by
         default; the migration gave every role with its own Purchasing level the same level here).{' '}
         <Mono>POST /orders/:id/submit</Mono> needs it. Without it, <Mono>POST /orders/:id/request</Mono>{' '}
-        (Purchasing manage, draft only) sets status <Mono>requested</Mono> with <Mono>requested_lines</Mono>,{' '}
-        <Mono>supplier_options</Mono> (days must not be past) and the note (<Mono>notes</Mono>).
+        (<Mono>canDraft</Mono>: Purchasing Use or more since 29 Nov 2026, draft only) sets status{' '}
+        <Mono>requested</Mono> with <Mono>requested_lines</Mono>, <Mono>supplier_options</Mono> (days must not
+        be past), the note (<Mono>notes</Mono>) and <Mono>requested_by</Mono>: the PIN person on a shared device
+        (<Mono>stockPerson()</Mono>, carried as <Mono>accessOf()</Mono>&apos;s <Mono>by</Mono>; the withdraw check
+        compares <Mono>requested_by</Mono> with its <Mono>ids</Mono>), else the account&apos;s email.
         A request changes only through an approver: <Mono>assertEditable()</Mono> on{' '}
-        <Mono>PUT /orders/:id/lines</Mono>, <Mono>PATCH</Mono>, line and order <Mono>DELETE</Mono> (draft:
-        Purchasing manage; requested: Purchasing approval). <Mono>POST /orders/:id/return</Mono>{' '}
+        <Mono>PUT /orders/:id/lines</Mono>, <Mono>PATCH</Mono>, line and order <Mono>DELETE</Mono>,{' '}
+        <Mono>/suggest</Mono> and <Mono>/reconcile</Mono> (draft: Purchasing Use or more; requested: Purchasing
+        approval; the routes&apos; guard is <Mono>canDraftOrApprove</Mono>, and <Mono>POST /orders</Mono> is{' '}
+        <Mono>canDraft</Mono>). <Mono>POST /orders/:id/return</Mono>{' '}
         (approval, a reason is required) makes it a draft with <Mono>return_note</Mono>;{' '}
         <Mono>POST /orders/:id/withdraw</Mono> (the person who asked, or an approver) makes it a draft
         without one. Placing a request starts from its <Mono>supplier_options</Mono> (the body's days
@@ -139,7 +144,8 @@ export function Section() {
         <Mono>can_return</Mono>, <Mono>can_split</Mono>, <Mono>can_withdraw</Mono>,{' '}
         <Mono>can_delete</Mono> on every order the API returns; the admin shows only those.{' '}
         <Mono>GET /orders?status=requested</Mono> lists them oldest first; <Mono>/meta</Mono> has{' '}
-        <Mono>can_approve</Mono>. On POs: <Mono>PUT /pos/:id/lines</Mono>, <Mono>/cancel</Mono> and{' '}
+        <Mono>can_draft</Mono> (Purchasing Use or more: the Order tab&apos;s Start, Continue and Something else),{' '}
+        <Mono>can_order</Mono> (Purchasing Manage: the purchase-order side) and <Mono>can_approve</Mono>. On POs: <Mono>PUT /pos/:id/lines</Mono>, <Mono>/cancel</Mono> and{' '}
         <Mono>/split</Mono> need approval; <Mono>PATCH /pos/:id</Mono> (date, notes),{' '}
         <Mono>/send</Mono>, <Mono>/mark-sent</Mono> and <Mono>/receive</Mono> take Purchasing or
         Purchasing approval (manage).
@@ -416,7 +422,7 @@ export function Section() {
       <P>
         <strong>Routes</strong> (<Mono>routes/purchasing.js</Mono>). <Mono>GET /venues/:venueId/suppliers</Mono>{' '}
         (read): the suppliers switched on with a live price, and <Mono>codes</Mono> (how many of those prices have
-        a product code). <Mono>POST /orders/:id/reconcile</Mono> (Purchasing or Purchasing approval manage, then{' '}
+        a product code). <Mono>POST /orders/:id/reconcile</Mono> (Purchasing Use or Purchasing approval Manage, then{' '}
         <Mono>assertEditable()</Mono>; body limit 6 MB):{' '}
         <Mono>{'{ supplier_id, text | file | rows, remove_missing (default true), dry_run }'}</Mono>, exactly one
         source (400): pasted text, a file (base64, up to 4 MB: <Mono>fileText()</Mono> reads a CSV or text file
@@ -681,8 +687,9 @@ export function Section() {
       </P>
       <H3>Permissions and prices</H3>
       <P>
-        Module group <Mono>purchasing</Mono>: <Mono>purchasing</Mono> (fill in orders, send, receive;
-        operators manage by default), <Mono>purchasing_approve</Mono> (place orders and change, split or
+        Module group <Mono>purchasing</Mono>: <Mono>purchasing</Mono> (Use: fill in orders, send them for
+        approval and start returns; Manage: also send purchase orders and book deliveries in; operators
+        manage by default), <Mono>purchasing_approve</Mono> (place orders and change, split or
         cancel them; see Approval) and <Mono>purchasing_setup</Mono> (inventory, suppliers, order
         lists; owner/admin). Restaurant staff see prices only with <Mono>purchasing_setup</Mono> view:
         the order form, PO list and detail strip <Mono>price</Mono> and totals otherwise (
@@ -730,7 +737,7 @@ export function Section() {
       <H3>Suggest (inventory phase 9a, migration 320)</H3>
       <P>
         <Mono>POST /api/purchasing/orders/:id/suggest</Mono> <Mono>{'{ supplier_id, delivery_date?, item_ids? }'}</Mono>{' '}
-        (<Mono>SuggestBody</Mono>, strict): Purchasing or Purchasing approval manage, the order editable by the caller
+        (<Mono>SuggestBody</Mono>, strict): Purchasing Use or Purchasing approval Manage, the order editable by the caller
         (<Mono>assertEditable()</Mono>: 409 once placed) and Stock view (403 without: it reads on hand). The supplier
         and the items must be the group&apos;s (404), the items lines of the order on that supplier&apos;s price (422{' '}
         <Mono>suggest_items</Mono>), the day today or later (422 <Mono>delivery_date</Mono>); left out, the day the
@@ -802,8 +809,10 @@ export function Section() {
         expected, VAT, total, credit_amount and credit_difference) is left out of <Mono>returnView()</Mono> without
         purchasing prices. <Mono>receiveInto()</Mono> (Correct the delivery) refuses 422 <Mono>returned</Mono> when a
         line would be booked in below what its returns not cancelled take back (<Mono>returnedOnPo()</Mono>). The{' '}
-        <Mono>purchasing</Mono> module has a Use level since this phase (starting returns); every ordering route
-        still needs Manage, and Today&apos;s purchasing tasks need Manage too (<Mono>taskLevel()</Mono> in{' '}
+        <Mono>purchasing</Mono> module has a Use level since this phase (starting returns). Since 29 Nov 2026 Use
+        also fills in orders and sends them for approval (<Mono>canDraft</Mono>, <Mono>canDraftOrApprove</Mono>;
+        see Approval); sending purchase orders, booking deliveries in and the rest of the purchase-order side
+        still need Manage, and Today&apos;s purchasing tasks need Manage too (<Mono>taskLevel()</Mono> in{' '}
         <Mono>services/opsToday.js</Mono>). Today&apos;s <Mono>credit_overdue</Mono> (the purchasing source, through{' '}
         <Mono>GET /returns?overdue=1</Mono>) belongs to Purchasing approval (<Mono>moduleOf()</Mono>). Admin:{' '}
         <Mono>components/purchasing/returns.jsx</Mono> (lazy from <Mono>ordering.jsx</Mono>): <Mono>PoReturns</Mono>{' '}

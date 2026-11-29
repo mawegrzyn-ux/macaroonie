@@ -7,18 +7,25 @@
 // amended. Checked here: who may do what, what each step writes, the
 // refusals (same day, the whole order, another tenant), and the amended /
 // split wording on the purchase order the supplier gets; and Pepper's
-// purchasing tools doing the same through the routes.
+// purchasing tools doing the same through the routes. Since 29 Nov 2026 (the
+// owner's decision) Purchasing Use is enough to start, fill in and send an
+// order for approval and take one's own request back: a Supervisor role with
+// Use is checked doing all of it, through the routes and Pepper, and refused
+// placing, sending a purchase order, booking a delivery in, prices and
+// someone else's request, with words that say Manage is needed.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { as, ok, closeApp, getApp } from './support/app.mjs'
+import { as, ok, closeApp, getApp, sql } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { addDays, poNumberLabel } from '../../shared/procurement.js'
 import { makeContext } from '../src/ai/context.js'
-import { audienceTools, parseInput } from '../src/ai/tools/index.js'
+import { audienceTools, parseInput, toolAllowed } from '../src/ai/tools/index.js'
+import { FORMS } from '../../shared/forms.js'
 import { longDate } from '../src/ai/tools/util.js'
 
-let ids, owner, operator, viewer, otherOwner, V, rice, oil, supplier, list
+let ids, owner, operator, viewer, otherOwner, supervisor, V, rice, oil, supplier, list
+const SUPERVISOR = 'a-supervisor'
 const today = new Date().toISOString().slice(0, 10)
 const day = n => addDays(today, n)
 
@@ -43,6 +50,11 @@ before(async () => {
   await ok(owner.post(`/api/inventory/items/${rice.id}/quotes`, { supplier_id: supplier.id, pack_name: 'Sack', pack_qty: 20, pack_unit: 'kg', price: 30 }), 'rice price')
   await ok(owner.post(`/api/inventory/items/${oil.id}/quotes`, { supplier_id: supplier.id, pack_name: 'Tin', pack_qty: 5, pack_unit: 'l', price: 12 }), 'oil price')
   list = await ok(owner.post('/api/purchasing/lists', { name: 'Approval list', venue_ids: [V], item_ids: [rice.id, oil.id] }), 'list')
+
+  // A supervisor: Purchasing Use only (no approval, no setup, so no prices), the owner's report.
+  const role = await ok(owner.post('/api/access/roles', { key: 'supervisor', label: 'Supervisor', permissions: { purchasing: 'use', purchasing_approve: 'none', purchasing_setup: 'none' } }), 'supervisor role')
+  await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, ${SUPERVISOR + '@test.local'}, 'viewer', ${SUPERVISOR}, ${role.id})`
+  supervisor = as(SUPERVISOR, ids.a)
 })
 after(closeApp)
 
@@ -235,6 +247,93 @@ test('the other tenant can see none of it', async () => {
   assert.equal(theirs.length, 0)
 })
 
+test('Purchasing Use: a supervisor starts, fills in and sends an order for approval, and takes it back', async () => {
+  const meta = await ok(supervisor.get('/api/purchasing/meta'))
+  assert.equal(meta.can_draft, true, 'Use fills in orders')
+  assert.equal(meta.can_order, false, 'the purchase-order side stays Manage')
+  assert.equal(meta.can_approve, false)
+  assert.equal(meta.show_prices, false)
+  assert.equal((await ok(viewer.get('/api/purchasing/meta'))).can_draft, false, 'View only looks')
+  assert.equal((await ok(operator.get('/api/purchasing/meta'))).can_draft, true, 'Manage fills in too')
+
+  const supList = await ok(owner.post('/api/purchasing/lists', { name: 'Supervisor list', venue_ids: [V], item_ids: [rice.id, oil.id] }))
+  assert.equal((await viewer.post('/api/purchasing/orders', { venue_id: V, list_id: supList.id })).status, 403, 'a viewer starts nothing')
+  const draft = await ok(supervisor.post('/api/purchasing/orders', { venue_id: V, list_id: supList.id }), 'start')
+  assert.equal(draft.status, 'draft')
+  assert.equal(draft.created_by, SUPERVISOR + '@test.local')
+  assert.deepEqual([draft.can_edit, draft.can_request, draft.can_place, draft.can_delete], [true, true, false, true])
+  assert.equal(draft.show_prices, false)
+  assert.ok(draft.items.every(i => i.quote && !('price' in i.quote)), 'no prices without Purchasing setup view')
+
+  await ok(supervisor.put(`/api/purchasing/orders/${draft.id}/lines`, { lines: [{ item_id: rice.id, qty: 2 }, { item_id: oil.id, qty: 1 }] }), 'fill in')
+  await ok(supervisor.patch(`/api/purchasing/orders/${draft.id}`, { notes: 'For the weekend' }), 'notes')
+  await ok(supervisor.delete(`/api/purchasing/orders/${draft.id}/lines/${oil.id}`), 'a line off')
+  const basket = await ok(supervisor.post(`/api/purchasing/orders/${draft.id}/reconcile`, { supplier_id: supplier.id, rows: [{ code: 'NO-SUCH-1', qty: 1 }], dry_run: true }), 'a basket checked')
+  assert.deepEqual(basket.unknown.map(u => u.code), ['NO-SUCH-1'])
+  const suggest = await supervisor.post(`/api/purchasing/orders/${draft.id}/suggest`, { supplier_id: supplier.id })
+  assert.equal(suggest.status, 403)
+  assert.match(suggest.json.error, /Stock view/, 'past the order guard: Suggest itself needs Stock view')
+
+  // Placing is Purchasing approval's.
+  const place = await supervisor.post(`/api/purchasing/orders/${draft.id}/submit`, {})
+  assert.equal(place.status, 403)
+  assert.equal(place.json.error, 'Your role doesn\'t have access to Purchasing approval.')
+
+  const asked = await ok(supervisor.post(`/api/purchasing/orders/${draft.id}/request`, { suppliers: { [supplier.id]: { delivery_date: day(12) } }, note: 'Please check the rice' }), 'send for approval')
+  assert.equal(asked.status, 'requested')
+  assert.equal(asked.requested_by, SUPERVISOR + '@test.local')
+  assert.deepEqual([asked.can_edit, asked.can_withdraw, asked.can_place, asked.can_delete], [false, true, false, false])
+  assert.equal((await supervisor.put(`/api/purchasing/orders/${draft.id}/lines`, { lines: [{ item_id: rice.id, qty: 9 }] })).status, 403, 'a request is the approver\'s to change')
+
+  const back = await ok(supervisor.post(`/api/purchasing/orders/${draft.id}/withdraw`, {}), 'taken back')
+  assert.equal(back.status, 'draft')
+  assert.equal(back.can_request, true)
+  await ok(supervisor.put(`/api/purchasing/orders/${draft.id}/lines`, { lines: [{ item_id: rice.id, qty: 3 }] }), 'changed again')
+  await ok(supervisor.post(`/api/purchasing/orders/${draft.id}/request`, { suppliers: { [supplier.id]: { delivery_date: day(12) } } }), 'sent again')
+
+  // Someone else's request: seen, never changed or taken back.
+  const theirs = await ok(operator.post('/api/purchasing/orders', { venue_id: V, list_id: supList.id }))
+  assert.notEqual(theirs.id, draft.id, 'a new draft: the supervisor\'s is waiting')
+  await ok(operator.put(`/api/purchasing/orders/${theirs.id}/lines`, { lines: [{ item_id: oil.id, qty: 2 }] }))
+  await ok(operator.post(`/api/purchasing/orders/${theirs.id}/request`, { suppliers: { [supplier.id]: { delivery_date: day(13) } } }))
+  const seen = await ok(supervisor.get(`/api/purchasing/orders/${theirs.id}`))
+  assert.deepEqual([seen.can_edit, seen.can_withdraw, seen.can_delete], [false, false, false])
+  const taken = await supervisor.post(`/api/purchasing/orders/${theirs.id}/withdraw`, {})
+  assert.equal(taken.status, 403)
+  assert.equal(taken.json.error, 'Only the person who asked, or an approver, can take this request back')
+  assert.equal((await supervisor.put(`/api/purchasing/orders/${theirs.id}/lines`, { lines: [{ item_id: oil.id, qty: 5 }] })).status, 403)
+  assert.equal((await supervisor.delete(`/api/purchasing/orders/${theirs.id}`)).status, 403)
+  assert.equal((await supervisor.post(`/api/purchasing/orders/${theirs.id}/split`, { lines: [{ item_id: oil.id, qty: 1 }], suppliers: {} })).status, 403)
+  assert.equal((await supervisor.post(`/api/purchasing/orders/${theirs.id}/return`, { note: 'no' })).status, 403)
+  await ok(owner.delete(`/api/purchasing/orders/${theirs.id}`), 'declined')
+
+  // The approver places it; the purchase order side stays Manage.
+  const placed = await ok(owner.post(`/api/purchasing/orders/${draft.id}/submit`, {}), 'placed by the approver')
+  const po = placed.purchase_orders[0]
+  assert.equal(po.requested_by, SUPERVISOR + '@test.local')
+  const words = 'Your role can use Purchasing, but this needs Purchasing or Purchasing approval at Manage.'
+  for (const [what, res] of [
+    ['send', await supervisor.post(`/api/purchasing/pos/${po.id}/send`, {})],
+    ['mark sent', await supervisor.post(`/api/purchasing/pos/${po.id}/mark-sent`, { via: 'phone' })],
+    ['move the day', await supervisor.patch(`/api/purchasing/pos/${po.id}`, { notes: 'x' })],
+    ['book in', await supervisor.post(`/api/purchasing/pos/${po.id}/receive`, { lines: [] })],
+    ['without an order', await supervisor.post(`/api/purchasing/venues/${V}/deliveries`, { supplier_id: supplier.id, lines: [] })],
+    ['invoices waiting', await supervisor.get('/api/purchasing/invoices/waiting')],
+  ]) {
+    assert.equal(res.status, 403, what)
+    assert.equal(res.json.error, words, what)
+  }
+  for (const [what, res] of [
+    ['cancel', await supervisor.post(`/api/purchasing/pos/${po.id}/cancel`, {})],
+    ['split', await supervisor.post(`/api/purchasing/pos/${po.id}/split`, { lines: [], delivery_date: day(14) })],
+    ['quantities', await supervisor.put(`/api/purchasing/pos/${po.id}/lines`, { lines: [] })],
+  ]) assert.equal(res.status, 403, what)
+  const poSeen = await ok(supervisor.get(`/api/purchasing/pos/${po.id}`))
+  assert.ok(poSeen.lines.every(l => !('price' in l) || l.price == null), 'no prices on the purchase order either')
+  assert.equal((await supervisor.put(`/api/purchasing/quotes/${poSeen.lines[0].quote_id}/stock`, { until: day(5) })).status, 403, 'out of stock is the purchase-order side\'s')
+  assert.equal((await otherOwner.get(`/api/purchasing/orders/${draft.id}`)).status, 404)
+})
+
 // ── Pepper ──────────────────────────────────────────────
 
 const quiet = { info() {}, warn() {}, error() {}, debug() {} }
@@ -307,4 +406,32 @@ test('Pepper: an operator sends for approval; the approver splits, sends back an
   const marked = await pepper(A.operator, 'send_purchase_order', { po: poSplit.out.new_po, how: 'phone' })
   assert.match(marked.out.message, /Marked as sent/)
   assert.equal(poNumberLabel(Number(po.po.slice(3))), po.po)
+})
+
+test('Pepper: Purchasing Use sends an order for approval, fills it in, and is refused placing it', async () => {
+  const tool = name => audienceTools('staff').find(t => t.name === name)
+  for (const name of ['request_order', 'update_order', 'import_supplier_basket']) {
+    assert.equal(toolAllowed(tool(name), { purchasing: 'use' }), true, name + ' is listed for Purchasing Use')
+    assert.equal(toolAllowed(tool(name), { purchasing: 'view' }), false, name + ' is not for View')
+  }
+  assert.equal(toolAllowed(tool('place_order'), { purchasing: 'use' }), false, 'placing is approval\'s')
+  assert.equal(toolAllowed(tool('send_purchase_order'), { purchasing: 'use' }), false)
+  assert.equal(FORMS.order.edit, 'use', 'the order form opens fillable for Use')
+
+  const target = { venue_id: V, list: 'Supervisor list' }
+  await refused(SUPERVISOR, 'place_order', { ...target, lines: [{ item: 'Jasmine rice', quantity: 2 }] }, 403, /request_order/)
+  const form = (await pepper(SUPERVISOR, 'order_form', target)).out
+  assert.ok(!/needs Purchasing/.test(form.message || ''), 'a draft is opened for them')
+  const filled = await pepper(SUPERVISOR, 'update_order', { ...target, lines: [{ item: 'Jasmine rice', quantity: 2 }] })
+  assert.match(filled.out.message, /Nothing has gone to suppliers/)
+  const asked = await pepper(SUPERVISOR, 'request_order', { ...target, lines: [{ item: 'Peanut oil', quantity: 1 }], deliveries: [{ supplier: 'Approval Farm', date: day(15) }] })
+  assert.equal(asked.card.title, 'Send this order for approval?')
+  assert.ok(!asked.card.lines.some(l => /£/.test(l)), 'no money on the supervisor\'s card')
+  assert.equal(asked.out.status, 'waiting for approval')
+  const order = await ok(owner.get(`/api/purchasing/orders/${asked.out.order_id}`))
+  assert.equal(order.requested_by, SUPERVISOR + '@test.local')
+  assert.deepEqual(order.items.filter(i => i.qty > 0).map(i => [i.name, i.qty]).sort(), [['Jasmine rice', 2], ['Peanut oil', 1]])
+  await refused(SUPERVISOR, 'update_order', { order_id: asked.out.order_id, lines: [{ item: 'Jasmine rice', quantity: 4 }] }, 403, /waiting for approval/)
+  await refused(A.viewer, 'request_order', { ...target, lines: [{ item: 'Jasmine rice', quantity: 1 }] }, 403, /fill in supplier orders or send them for approval/)
+  await ok(owner.delete(`/api/purchasing/orders/${asked.out.order_id}`), 'declined')
 })

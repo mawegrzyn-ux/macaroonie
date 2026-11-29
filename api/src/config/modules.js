@@ -296,9 +296,11 @@ export const MODULES = [
     label:  'Purchasing',
     group:  'purchasing',
     description: 'Order from suppliers, send purchase orders and book deliveries in, and return goods to the supplier.',
-    // Use (inventory phase 9b, migration 321): start a return to the supplier from a delivery; sending it,
-    // its credit note and everything about ordering stay Manage (and Purchasing approval).
-    use: 'Return goods to the supplier from a delivery that was booked in (and cancel a return not sent yet). Ordering, sending purchase orders and booking deliveries in need Manage; sending a return and recording its credit note need Purchasing approval.',
+    // Use (inventory phase 9b, migration 321): start a return to the supplier from a delivery. Since
+    // 29 Nov 2026 (the owner's decision) Use also fills in orders and sends them for approval, and takes
+    // back the person's own request; placing stays Purchasing approval, and sending purchase orders,
+    // booking deliveries in and the rest of the purchase-order side stay Manage.
+    use: 'Fill in orders and send them for approval, and return goods from a booked-in delivery. Sending purchase orders and booking deliveries in need Manage. Placing an order, sending a return and its credit note need Purchasing approval.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'view' },
   },
   {

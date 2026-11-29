@@ -102,8 +102,9 @@ export const FORMS = {
     fields: {},
   },
   // The four of F1 added in step 3e.
+  // Purchasing Use fills in an order and sends it for approval (29 Nov 2026).
   order: {
-    title: 'Supplier order', module: 'purchasing', edit: 'manage', path: '/purchasing', phone: '/mobile/purchasing', by: null,
+    title: 'Supplier order', module: 'purchasing', edit: 'use', path: '/purchasing', phone: '/mobile/purchasing', by: null,
     fields: {
       items: { type: 'list', max: 60, label: 'Items', of: {
         name: { type: 'text', max: 120, label: 'Item', required: true },

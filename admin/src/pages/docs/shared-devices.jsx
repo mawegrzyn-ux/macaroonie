@@ -70,7 +70,10 @@ export function Section() {
         person&apos;s own (platform admins included), and <Mono>requireRole()</Mono> checks both roles.{' '}
         <Mono>whoDid(req, said)</Mono> is the name a change is recorded under (food safety{' '}
         <Mono>recorded_by</Mono>, whatever the body says; the checklist&apos;s <Mono>completed_by</Mono>; an H&amp;S
-        action&apos;s <Mono>created_by</Mono> and completion); the task log takes the person&apos;s sub and name.
+        action&apos;s <Mono>created_by</Mono> and completion); the task log takes the person&apos;s sub and name. The stock
+        documents and purchasing&apos;s <Mono>suggested_by</Mono> and <Mono>requested_by</Mono> (an order sent for
+        approval, which the person can then take back) keep the person&apos;s email through the stock area&apos;s{' '}
+        <Mono>stockPerson()</Mono>.
         Pepper&apos;s contexts carry both headers (<Mono>staffAuthOf()</Mono>, passed on by{' '}
         <Mono>callApi()</Mono>, so the inner route checks them again) and the person (
         <Mono>staffPrincipalOf()</Mono>, read by <Mono>staffReq()</Mono> and <Mono>audit()</Mono>).{' '}
@@ -92,7 +95,10 @@ export function Section() {
         the act token (memory only: a reload is a Lock), and the idle timer (taps and keys;{' '}
         <Mono>IDLE_MS</Mono>). <Mono>lib/api.js</Mono> sends both headers on every call, and on 403{' '}
         <Mono>person_needed</Mono> / <Mono>office_pin_needed</Mono> asks <Mono>askWho()</Mono> and sends the call
-        once more; on 404 <Mono>shared_device_unknown</Mono> it forgets the device. <Mono>components/SharedDevice.jsx</Mono>:{' '}
+        once more; on 404 <Mono>shared_device_unknown</Mono> it forgets the device. Once someone switches in,{' '}
+        <Mono>SharedDeviceLayer</Mono> invalidates every query (as Lock does), so the page is read again with the
+        act token and shows the person&apos;s own flags (29 Nov 2026: before, only <Mono>me</Mono> was read again, and
+        an order kept the account&apos;s <Mono>can_place</Mono>). <Mono>components/SharedDevice.jsx</Mono>:{' '}
         <Mono>SharedDeviceLayer</Mono> (AppShell and MobileShell: the Who is this? names and PIN pad; the pill
         with Lock only in the office, <Mono>pill={'{false}'}</Mono> on the phone, whose header menu shows the
         person with <Mono>useSharedLock()</Mono> and <Mono>askWhoNow()</Mono>), <Mono>SharedDeviceSettings</Mono> and <Mono>OfficePinSettings</Mono> (Settings, and the

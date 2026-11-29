@@ -94,7 +94,7 @@ const DENIED = {
   checklists:    { view: 'see checklists',            use: 'tick checklists',               manage: 'change how checklists are set up' },
   food_safety:   { view: 'see food safety logs',      use: 'log food safety checks',        manage: 'change food safety setup or delete readings' },
   hs_action_log: { view: 'see the H&S action log',    use: 'add to or tick off the H&S action log', manage: 'delete H&S actions or change their categories' },
-  purchasing:    { view: 'see supplier orders',       manage: 'fill in, send or receive supplier orders' },
+  purchasing:    { view: 'see supplier orders',       use: 'fill in supplier orders or send them for approval', manage: 'send or receive supplier orders' },
   purchasing_approve: { view: 'approve supplier orders', manage: 'approve supplier orders (change, place, split or cancel them)' },
   purchasing_setup: { view: 'see the inventory, suppliers and prices', manage: 'change the inventory, suppliers, prices or order lists' },
   menus:         { view: 'see menus',                 manage: 'change menus' },
