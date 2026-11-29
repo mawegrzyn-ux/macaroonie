@@ -67,6 +67,7 @@ export function PrinterModal({ venueId, setup, printer, preset, onClose }) {
     local_id: printer?.local_id || preset?.local_id || '',
     host: printer?.host || '', port: printer?.port ?? 9100, columns: printer?.columns ?? 42,
     language: printer?.language || (looksStar(preset?.name) ? 'star' : 'escpos'),
+    impact: !!printer?.impact,
     backup_printer_id: printer?.backup_printer_id || '', is_active: printer ? printer.is_active : true,
   })
   const set = patch => setForm(f => ({ ...f, ...patch }))
@@ -80,7 +81,7 @@ export function PrinterModal({ venueId, setup, printer, preset, onClose }) {
     host: onNetwork ? (form.host.trim() || null) : null,
     device_id: onNetwork ? null : usb ? hubId || null : (form.device_id || null),
     local_id: usb ? form.local_id || null : null,
-    port: form.port || 9100, columns: form.columns || 42, language: form.language,
+    port: form.port || 9100, columns: form.columns || 42, language: form.language, impact: form.impact,
     backup_printer_id: onNetwork || usb ? (form.backup_printer_id || null) : null,
   })
   const save = useMutation({
@@ -148,6 +149,8 @@ export function PrinterModal({ venueId, setup, printer, preset, onClose }) {
       <Field label="Characters per line" hint="80mm paper: 42 (48 on some); 58mm: 32.">
         <NumberBox value={form.columns} min={24} max={64} onChange={v => set({ columns: v })} ariaLabel="Characters per line" />
       </Field>
+      <Toggle label="Impact (dot-matrix) printer" checked={form.impact} onChange={v => set({ impact: v })} testid="printer-impact"
+        hint="A printer with a ribbon that prints by striking the paper, such as an Epson TM-U220 or a Star SP700. Logos and QR codes are left off its tickets: it can't print pictures." />
       {printer && <Toggle label="In use" checked={form.is_active} onChange={v => set({ is_active: v })} />}
       <ErrorNote error={save.error || remove.error} />
     </Modal>
@@ -267,7 +270,7 @@ export default function PrintersSection({ venueId, setup, canManage }) {
                   <div className="flex-1 min-w-[160px]">
                     <p className={cn('text-sm font-medium', !p.is_active && 'line-through text-muted-foreground')}>{p.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {p.kind === 'receipt' ? 'Receipts' : 'Kitchen / bar'} · {where(p)} · {p.columns} characters{p.connection === 'hub' || onHub(p, setup) ? (p.language === 'star' ? ' · Star' : '') : ''}
+                      {p.kind === 'receipt' ? 'Receipts' : 'Kitchen / bar'} · {where(p)} · {p.columns} characters{p.connection === 'hub' || onHub(p, setup) ? (p.language === 'star' ? ' · Star' : '') : ''}{p.impact ? ' · Impact: no logos or QR codes' : ''}
                       {p.backup_printer_id && ' · backup ' + (setup.printers.find(x => x.id === p.backup_printer_id)?.name || '')}
                     </p>
                     <p className={cn('text-xs', TONE[tone])} data-testid="printer-state">{text}</p>

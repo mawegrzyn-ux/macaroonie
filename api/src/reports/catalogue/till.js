@@ -90,7 +90,7 @@ const changes = (type, label, about) => count({ label, where: "{t}.type = '" + t
 const DEVICE_KINDS = { terminal: 'Till', kds: 'Kitchen screen', kiosk: 'Self-order kiosk', hub: 'Venue hub' }
 const CARD_PROVIDERS = Object.fromEntries(Object.entries(PROVIDERS).map(([k, p]) => [k, p.label]))
 const CARD_STATUS = { pending: 'Waiting for the card', signature: 'Waiting for a signature check', approved: 'Approved', declined: 'Declined', cancelled: 'Cancelled', failed: 'Failed' }
-const PRINT_KINDS = { kitchen: 'Kitchen ticket', fire: 'Fire ticket', void: 'Void ticket', allergy: 'Allergy update', bill: 'Bill', receipt: 'Receipt', drawer: 'Drawer kick' }
+const PRINT_KINDS = { kitchen: 'Kitchen ticket', fire: 'Fire ticket', void: 'Void ticket', allergy: 'Allergy update', bill: 'Bill', receipt: 'Receipt', drawer: 'Drawer kick', test: 'Test print' }
 const PRINT_STATUS = { queued: 'Waiting', printing: 'Printing', printed: 'Printed', failed: 'Failed', cancelled: 'Cancelled' }
 
 // A device id kept as text (tills send their own; a kitchen tap from the live

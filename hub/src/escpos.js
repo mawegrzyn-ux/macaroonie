@@ -8,8 +8,17 @@
 //             Code page 1252 (ESC GS t 32). It has no GS commands: ESC/POS sent
 //             to it prints them as stray characters (a ! and a B on every line).
 // In both, £ is the single byte 0xA3.
+//
+// Logos and QR codes (29 Nov 2026) print as raster pictures, the same dots in
+// both languages (shared/pos/ticketGraphics.js opBitmap()): ESC/POS GS v 0 in
+// bands of RASTER_BAND rows, Star raster mode (ESC * r A, a b line per row,
+// ESC * r B). A QR code goes as a picture too, never as the printer's own QR
+// command, so every printer prints the same code. The picture is moved right
+// with white dots for its alignment (some printers ignore ESC a for pictures,
+// Star raster has no alignment). An impact printer (impact: true) prints neither.
 
 import { DEFAULT_COLS, wrap, pairLines } from '../../shared/pos/tickets.js'
+import { opBitmap, shiftBitmap, bitmapBytes, rowBytes } from '../../shared/pos/ticketGraphics.js'
 
 const ESC = 0x1b
 const GS = 0x1d
@@ -40,6 +49,41 @@ export const STAR = {
 }
 
 export const LANGUAGES = ['escpos', 'star']
+
+// Rows per GS v 0 command: cheap clones lose a picture sent in one big command.
+export const RASTER_BAND = 128
+
+/** A bitmap ({ w, h, data }) as ESC/POS raster: GS v 0 m=0 xL xH yL yH, then the rows, in bands. */
+export function escposRaster(bm) {
+  const bytes = bitmapBytes(bm)
+  if (!bytes) return []
+  const rb = rowBytes(bm.w)
+  const out = []
+  for (let y = 0; y < bm.h; y += RASTER_BAND) {
+    const rows = Math.min(RASTER_BAND, bm.h - y)
+    out.push(GS, 0x76, 0x30, 0x00, rb & 0xff, rb >> 8, rows & 0xff, rows >> 8)
+    for (let i = y * rb; i < (y + rows) * rb; i++) out.push(bytes[i])
+  }
+  return out
+}
+
+/**
+ * A bitmap as Star raster graphics: ESC * r A (into raster mode), ESC * r P
+ * 0 NUL (no page length: print straight on), b n1 n2 and the bytes of each
+ * row, ESC * r B (back to line mode).
+ */
+export function starRaster(bm) {
+  const bytes = bitmapBytes(bm)
+  if (!bytes) return []
+  const rb = rowBytes(bm.w)
+  const out = [ESC, 0x2a, 0x72, 0x41, ESC, 0x2a, 0x72, 0x50, 0x30, 0x00]
+  for (let y = 0; y < bm.h; y++) {
+    out.push(0x62, rb & 0xff, rb >> 8)
+    for (let i = y * rb; i < (y + 1) * rb; i++) out.push(bytes[i])
+  }
+  out.push(ESC, 0x2a, 0x72, 0x42)
+  return out
+}
 
 // Windows-1252 bytes 0x80-0x9F that differ from Latin-1.
 const CP1252 = {
@@ -72,9 +116,10 @@ export function padFor(text, align, width) {
 
 /**
  * Render print operations to a Buffer. `cols` = characters per line in normal
- * width; `language` = 'escpos' (the usual) or 'star' (Star Line Mode).
+ * width; `language` = 'escpos' (the usual) or 'star' (Star Line Mode);
+ * `impact` = a dot-matrix printer, which leaves logos and QR codes out.
  */
-export function render(ops, { cols = DEFAULT_COLS, language = 'escpos' } = {}) {
+export function render(ops, { cols = DEFAULT_COLS, language = 'escpos', impact = false } = {}) {
   const star = language === 'star'
   const C = star ? STAR : CMD
   const b = [...C.init, ...C.codePage]
@@ -106,6 +151,13 @@ export function render(ops, { cols = DEFAULT_COLS, language = 'escpos' } = {}) {
       b.push(...(star ? C.cut : [...C.feed(3), ...C.cut]))
     } else if (op.t === 'drawer') {
       b.push(...C.drawer)
+    } else if (op.t === 'image' || op.t === 'qr') {
+      if (impact) continue
+      const g = opBitmap(op, cols)
+      if (!g) continue
+      const bm = shiftBitmap(g.bitmap, g.left)
+      // Pushed one by one: a picture is too many bytes to spread into push().
+      for (const x of (star ? starRaster(bm) : escposRaster(bm))) b.push(x)
     }
   }
   return Buffer.from(b)

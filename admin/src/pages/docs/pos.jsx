@@ -1378,6 +1378,18 @@ export function Section() {
         command, which Star prints as text). It goes to the hub in <Mono>hubConfig()</Mono>; the hub never asks a Star
         printer Epson&apos;s DLE EOT status question (a connection check only).
       </P>
+      <P>
+        Pictures (29 Nov 2026, Logos and QR codes on receipts below): <Mono>render()</Mono> draws an{' '}
+        <Mono>image</Mono> or <Mono>qr</Mono> operation as raster from <Mono>opBitmap(op, cols)</Mono>, moved right with
+        white dots for its alignment (<Mono>shiftBitmap()</Mono>: some printers ignore <Mono>ESC a</Mono> for pictures
+        and Star raster has no alignment). ESC/POS: <Mono>escposRaster()</Mono>, <Mono>GS v 0</Mono> m=0 with xL xH
+        (bytes a row) and yL yH (rows), in bands of <Mono>RASTER_BAND</Mono> (128) rows. Star: <Mono>starRaster()</Mono>,{' '}
+        <Mono>ESC * r A</Mono> (raster mode), <Mono>ESC * r P 0 NUL</Mono> (no page length), <Mono>b n1 n2</Mono> and
+        the bytes of each row, <Mono>ESC * r B</Mono> (back to line mode). A QR code is sent as the same raster, never
+        as a printer&apos;s own QR command, so every printer draws the same code and the hub needs no network to make
+        it. <Mono>impact: true</Mono> (from <Mono>hubConfig()</Mono>: <Mono>pos_printers.impact</Mono>, migration 324)
+        skips both. Exact bytes: <Mono>hub/test/raster.test.mjs</Mono>.
+      </P>
       <H3>The venue hub on a mini PC</H3>
       <P>
         Migration 195. The hub (<Mono>hub/</Mono>, Node 22, no packages) installs on a Linux or Windows mini PC from one
@@ -1465,6 +1477,71 @@ export function Section() {
         design named Receipt for tenants that had any, used company wide, with each venue&apos;s footers as its
         variation. New locations copy the template venue&apos;s uses and variations (<Mono>storeSetup.js</Mono>).
         Tests: <Mono>shared/pos/test/tickets.test.mjs</Mono>, <Mono>api/test/print-designs.test.mjs</Mono>.
+      </P>
+      <H3>Logos and QR codes on receipts</H3>
+      <P>
+        29 Nov 2026, migration 324. Receipt layouts have two more block types (<Mono>BLOCK_TYPES.receipt</Mono> in{' '}
+        <Mono>shared/pos/ticketLayout.js</Mono>; kitchen layouts have neither). <Mono>logo</Mono>:{' '}
+        <Mono>{'{ media_url, width_mm, align, dither, bitmap }'}</Mono>, the width one of <Mono>LOGO_WIDTHS</Mono>{' '}
+        (20-72 mm). <Mono>qr</Mono>: <Mono>{'{ text, width_mm, align, ecc }'}</Mono>, the width one of{' '}
+        <Mono>QR_WIDTHS</Mono> (20-50 mm), <Mono>ecc</Mono> L | M | Q | H; its text is a location&apos;s words too
+        (<Mono>TEXT_KEYS.qr</Mono>). <Mono>receipt()</Mono> in <Mono>tickets.js</Mono> draws them as two new print
+        operations: <Mono>{"{ t: 'image', bitmap, align }"}</Mono> and{' '}
+        <Mono>{"{ t: 'qr', text, ecc, width_mm, align }"}</Mono> (the text filled in already).
+      </P>
+      <P>
+        <Mono>shared/pos/ticketGraphics.js</Mono> is the one implementation of the dots, plain ESM with no
+        dependencies (no Buffer: the till, the kiosk, the admin, the platform site and the hub all import it). A
+        bitmap is <Mono>{'{ w, h, data }'}</Mono>: base64 of rows <Mono>ceil(w / 8)</Mono> bytes each, the leftmost dot
+        in the top bit, 1 = black. <Mono>paperDots(cols)</Mono> (12 dots a character, 192-576),{' '}
+        <Mono>ditherGrey()</Mono> (Floyd-Steinberg, or a cut at half grey), <Mono>fitBitmap()</Mono> (narrower by the
+        share of black under each dot, dithered again), <Mono>shiftBitmap()</Mono> (white dots in front, for the
+        alignment), <Mono>qrBitmap()</Mono> (whole dots per module, 4 light modules round it, at least 2 dots a
+        module when the paper has room), <Mono>opBitmap(op, cols)</Mono> (an image or qr operation as the bitmap a
+        printer of that width prints, and its left offset), <Mono>bitmapPng()</Mono> / <Mono>pngDataUrl()</Mono> (1-bit
+        PNG with stored zlib blocks), <Mono>opsForPrinter(ops, printer)</Mono> (drops both for{' '}
+        <Mono>printer.impact</Mono>). The QR code&apos;s words: <Mono>QR_VALUES</Mono> (the 16 values a receipt
+        carries), <Mono>qrValues(bill)</Mono>, <Mono>fillQrText(text, values)</Mono> (each value URL-encoded in a link,
+        except <Mono>{'{site}'}</Mono> / <Mono>{'{receipt_link}'}</Mono> starting it; unknown words stay as typed),{' '}
+        <Mono>receiptQrText()</Mono> (null with no words, a missing <Mono>{'{receipt_link}'}</Mono>, or too long),{' '}
+        <Mono>qrDensity()</Mono> (the designer&apos;s warnings: over <Mono>QR_DENSE_CHARS</Mono> 150 letters or past
+        version 10, modules under 3 dots). The encoder is <Mono>shared/qr.js</Mono>, now versions 1-40 with{' '}
+        <Mono>qrVersion()</Mono>, <Mono>qrPenalty()</Mono> and <Mono>qrMatrix(text, {'{ ecc, version, mask }'})</Mono>;{' '}
+        <Mono>shared/test/qr.test.mjs</Mono> compares whole codes with python-qrcode&apos;s
+        (<Mono>shared/test/fixtures/qr-vectors.json</Mono>).
+      </P>
+      <P>
+        API (<Mono>services/printDesignSvc.js</Mono>): <Mono>logoBitmap(tx, tenantId, opts)</Mono> finds the picture in
+        the tenant&apos;s <Mono>media_items</Mono> by its address (else 400), reads it from the uploads folder or its S3
+        address, and with sharp flattens it on white, fits it inside <Mono>width_mm</Mono> x 8 dots by{' '}
+        <Mono>LOGO_MAX_HIGH</Mono> (400) dots, makes it grey and hands the pixels to <Mono>ditherGrey()</Mono>; a file
+        sharp can&apos;t read is a 400. <Mono>withLogos(tx, tenantId, layout, before)</Mono> runs on every{' '}
+        <Mono>POST</Mono> / <Mono>PUT /api/pos/print-designs</Mono>: a logo keeps the stored design&apos;s dots when its
+        picture, width and shading are the same, else they are made again; a bitmap in the request is never kept (a
+        copy keeps its source&apos;s). <Mono>designLayouts()</Mono> adds <Mono>site_url</Mono> (the company&apos;s site,{' '}
+        <Mono>tenantSite()</Mono>) to a layout with a QR code, for <Mono>{'{site}'}</Mono>; <Mono>GET /print-designs/:id</Mono>{' '}
+        returns it too. Routes: <Mono>POST /api/pos/print-designs/logo</Mono> <Mono>{'{ media_url, width_mm, dither }'}</Mono>{' '}
+        returns the dots for the designer&apos;s preview; <Mono>POST /api/pos/print-designs/:id/test-print</Mono>{' '}
+        <Mono>{'{ printer_id, sample }'}</Mono> queues the saved design with that printer&apos;s venue&apos;s words and the
+        example order as a <Mono>pos_print_jobs</Mono> row of kind <Mono>test</Mono> (TEST PRINT on top; the printer must
+        be the tenant&apos;s and in use; <Mono>pos.print</Mono> to the venue). Both need <Mono>pos_setup</Mono> manage.
+      </P>
+      <P>
+        Where the operations go: the hub (<Mono>hub/src/escpos.js</Mono> <Mono>render()</Mono>, see Printing), a
+        till&apos;s or kiosk&apos;s browser print and the Android app&apos;s (<Mono>opsHtml()</Mono>: a PNG at 8 dots a mm,{' '}
+        <Mono>image-rendering: pixelated</Mono>), the designer&apos;s preview, the kiosk receipt page and the test bench
+        (<Mono>previewHtml()</Mono>: a PNG the columns wide it prints across, 12 dots a character), the receipt email (
+        <Mono>toText()</Mono>: the QR code&apos;s words, no logo). <Mono>{'{receipt_link}'}</Mono> is the order&apos;s
+        receipt page (<Mono>pos_receipts</Mono>, migration 209): <Mono>billOps(check, cfg, {'{ receiptLink }'})</Mono>, passed
+        by <Mono>receiptSvc.js</Mono> (the page and the email) and by the kiosk&apos;s own print (<Mono>printReceipt()</Mono>{' '}
+        in <Mono>pos/src/kiosk/store.js</Mono> asks <Mono>receiptLink()</Mono> first, 4 s at most, when{' '}
+        <Mono>qrUses(layout, &apos;receipt_link&apos;)</Mono>); other receipts leave that code off. Impact printers
+        (<Mono>pos_printers.impact</Mono>, migration 324, the printer window&apos;s toggle): <Mono>jobsForEvent()</Mono>{' '}
+        strips both from their jobs, the till&apos;s own print (<Mono>printLocally()</Mono> / <Mono>printBill()</Mono>{' '}
+        through <Mono>receiptPrinterOf()</Mono>) and the hub (<Mono>render(..., {'{ impact }'})</Mono>, from{' '}
+        <Mono>hubConfig()</Mono>) skip them. Tests: <Mono>shared/pos/test/ticketGraphics.test.mjs</Mono>,{' '}
+        <Mono>shared/test/qr.test.mjs</Mono>, <Mono>hub/test/raster.test.mjs</Mono>,{' '}
+        <Mono>api/test/print-design-logos.test.mjs</Mono>.
       </P>
       <H3>Card machines</H3>
       <P>

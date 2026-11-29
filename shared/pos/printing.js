@@ -20,6 +20,7 @@
 // queued for those (printsHere()).
 
 import { receipt } from './tickets.js'
+import { opsForPrinter } from './ticketGraphics.js'
 import { checkTotals, isActiveLine, modifierText, groupModifiers } from './pricing.js'
 import { countParts } from '../combos.js'
 import { chargeLabel } from './charges.js'
@@ -55,8 +56,10 @@ export function lineName(l) {
 /**
  * The bill or receipt for a check, as print operations: the location's
  * receipt design (cfg.layouts.receipt), or `layout` (a kiosk's).
+ * receiptLink: the order's receipt page, where it has one (a kiosk order's,
+ * services/receiptSvc.js), for a QR code's {receipt_link}.
  */
-export function billOps(check, cfg, { preBill = false, at = null, drawer = false, layout = null } = {}) {
+export function billOps(check, cfg, { preBill = false, at = null, drawer = false, layout = null, receiptLink = null } = {}) {
   const t = checkTotals(check)
   const s = cfg.settings || {}
   // The dish price on its own row; priced add-ons and meal-deal parts under it.
@@ -85,7 +88,14 @@ export function billOps(check, cfg, { preBill = false, at = null, drawer = false
     payments: preBill ? [] : payments,
     change: preBill ? 0 : change,
     drawer,
+    receiptLink,
   }, layout || cfg.layouts?.receipt)
+}
+
+/** The printer a device's bills and receipts go to (its receipt printer), or null for its own browser's. */
+export function receiptPrinterOf(cfg, deviceId) {
+  const id = cfg.devices?.[deviceId]?.receipt_printer_id || null
+  return (id && cfg.printers?.[id]) || null
 }
 
 /**
@@ -121,17 +131,20 @@ export function jobsForEvent(e, before = {}, after = {}, cfg = {}) {
   // A kiosk's receipts print in the kiosk receipt design.
   const receiptLayout = cfg.devices?.[e.device_id]?.kiosk ? cfg.layouts?.kiosk_receipt || null : null
 
+  // An impact (dot-matrix) receipt printer gets no logo or QR code (shared/pos/ticketGraphics.js).
+  const forPrinter = ops => opsForPrinter(ops, cfg.printers?.[receiptPrinter])
+
   if (e.type === 'bill.printed' && check && receiptPrinter) {
     const preBill = check.status === 'open'
     jobs.push({
       printer_id: receiptPrinter, kind: preBill ? 'bill' : 'receipt', check_id: check.id,
       title: (preBill ? 'Bill ' : 'Receipt ') + checkLabel(check),
-      ops: billOps(check, cfg, { preBill, at: e.client_at, layout: receiptLayout }),
+      ops: forPrinter(billOps(check, cfg, { preBill, at: e.client_at, layout: receiptLayout })),
     })
   }
 
   if (e.type === 'check.closed' && check && receiptPrinter && p.print_receipt) {
-    jobs.push({ printer_id: receiptPrinter, kind: 'receipt', check_id: check.id, title: 'Receipt ' + checkLabel(check), ops: billOps(check, cfg, { at: e.client_at, layout: receiptLayout }) })
+    jobs.push({ printer_id: receiptPrinter, kind: 'receipt', check_id: check.id, title: 'Receipt ' + checkLabel(check), ops: forPrinter(billOps(check, cfg, { at: e.client_at, layout: receiptLayout })) })
   }
 
   const cashIn = e.type === 'payment.added' && p.payment?.tender === 'cash'
