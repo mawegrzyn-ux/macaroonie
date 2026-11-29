@@ -103,6 +103,26 @@ export function Section() {
         <li><strong>Dish names by section</strong>: pick a section from your menus (<em>Colour a section's dishes</em>) and a colour: those dishes' names show in it, so drinks or sides stand out on a busy ticket. A meal deal's parts take their own section's colour. Sections go by name, so one colour covers <em>Sides</em> in every menu. Remove one with its X.</li>
       </ul>
 
+      <H3>How long each dish takes (dish times)</H3>
+      <P>
+        Macaroonie keeps how long every dish took at every station it passed through: when it reached the
+        grill, when the grill was done with it, and the same at the fryer, the pass and the runners. A kitchen
+        printer keeps when it printed the dish. Find them in <strong>Reports</strong>: the starter
+        report <strong>Dish times by station</strong> (area Kitchen), or a report of your own about{' '}
+        <strong>Kitchen dish times</strong>. Nothing changes on the screens: the times come from the taps
+        the cooks make already.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Time at station</strong>: from the dish reaching the station (every station before it done) to being done there. A dish held back by a Sleeper reaches the next station when the Sleeper lets it go; the wait is shown apart, as <strong>Held by a Sleeper</strong>.</li>
+        <li><strong>How it was finished</strong>: <em>Marked done on its own</em> (a cook tapped the dish done, or the last tick at the pass bumped the ticket), <em>Bumped alone</em> (the only dish on its ticket at that station), <em>Bumped with its ticket</em> (the time is the ticket&apos;s, so a quick dish looks slow), <em>Finished by a later station</em> (the pass bumped or ticked it off before this station did), <em>Order set ready</em> (an online order marked ready from the office) or <em>Printed</em>. The first two are the dish&apos;s own time: the median of those, <strong>Median own time</strong>, is how long the dish itself takes. Tapping dishes done one by one at prep stations gives the truest times.</li>
+        <li>How a dish was finished, and when it reached the station, are kept the moment the station is done with it. A dish tapped done stays <em>Marked done on its own</em> however the rest of its ticket is finished, a table moved or joined to another keeps its dishes&apos; times, and changing a Sleeper&apos;s minutes afterwards doesn&apos;t change dishes that already went past it.</li>
+        <li>The times (average, median, longest, on time and late) are the station&apos;s own: dishes <em>Finished by a later station</em> or with the <em>Order set ready</em> from the office are left out of them and counted as <strong>Finished elsewhere</strong>. Many of those at a prep station mean its cooks aren&apos;t bumping.</li>
+        <li><strong>Lines timed</strong> counts lines, not portions: 3 x Fries on one line is one line, timed once. The Kitchen tickets report&apos;s <strong>Dishes</strong> adds up portions instead, so the two can differ for the same station.</li>
+        <li>A meal deal whose parts are made at different stations (the burger at the grill, the fries at the fryer) has a row for each part at those stations, and one for the whole meal deal at the pass. Its remakes and times brought back at a station count once, on its first part there.</li>
+        <li>A dish brought back (Prev) and bumped again counts once, with <strong>Times brought back</strong>; a dish remade starts again from the remake, with the remake counted at the station that asked for it. A dish voided after a station did it is kept but left out of the figures (<strong>Voided afterwards</strong>).</li>
+        <li>Dishes sit on the trading day they reached the station (before the day&apos;s start time, it is still yesterday&apos;s), so an order taken last night for today&apos;s lunch counts on today, at the hour it was cooked. <strong>On time</strong> is within the station&apos;s target minutes, <strong>Late</strong> after its late minutes (8 and 12 unless set).</li>
+      </ul>
+
       <H3>Watching the kitchen live</H3>
       <P>
         See every kitchen screen of the venue on one page with the real orders as they are now: on a

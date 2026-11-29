@@ -3,6 +3,8 @@
 // Starter reports on kitchen screens (docs/REPORTS.md 20, phase 3), by the
 // Kitchen report's rules: a ticket is a bump that wasn't brought back, timed
 // from reaching the station; on time and late by the station's own minutes.
+// Dish times (migration 322): each dish at each station, from the rows
+// shared/pos/kitchenTimes.js writes.
 
 import { starter, m, share } from './define.js'
 
@@ -24,6 +26,20 @@ export const starters = [
       sort: [{ by: 'tickets', dir: 'desc' }],
       drill: { down: [{ field: 'bumped_at', bucket: 'hour' }, 'date', 'order_type', 'order_source'], rows: TICKET_ROWS },
       view: { kind: 'bar', x: 'station_name', y: ['average_time'], sideways: true },
+    },
+  }),
+
+  starter({
+    key: 'kitchen_dish_times',
+    name: 'Dish times by station',
+    about: 'How long each dish takes at each kitchen station: how many lines the station finished (3 x Fries on one line is one), the average, median and longest time from reaching the station to the station finishing it, the median of the dishes timed on their own (marked done on their own or bumped alone, not with a whole ticket), the share on time by the station\'s target minutes, and how many were finished elsewhere (the pass took them through, or the order was set ready from the office), which the times leave out. Dishes sit on the trading day they reached the station; a dish taken off the order after a station made it isn\'t counted.',
+    period: 'last_week',
+    spec: {
+      subject: 'kitchen.dish_times',
+      rows: ['station_name', 'dish'],
+      values: m('lines', 'average_time', 'median_time', 'longest_time', 'own_median', 'on_time_rate', 'finished_elsewhere'),
+      sort: [{ by: 'lines', dir: 'desc' }],
+      drill: { down: ['how', { field: 'reached_at', bucket: 'hour' }, 'date', 'order_source'], rows: ['reached_at', 'venue.name', 'station_name', 'order_number', 'dish', 'time_at_station', 'how', 'held_by_sleeper', 'on_time'] },
     },
   }),
 

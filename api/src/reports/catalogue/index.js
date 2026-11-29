@@ -56,7 +56,7 @@ export const AREAS = [
   { key: 'shared', label: 'Your group' },
 ]
 
-const AGGS = ['sum', 'avg', 'min', 'max', 'count', 'count_distinct']
+const AGGS = ['sum', 'avg', 'min', 'max', 'count', 'count_distinct', 'median']
 
 // A field's, figure's or link's `needs`: one module, or a list of modules
 // the person must be able to view, every one of them (a share of food sales
