@@ -104,11 +104,28 @@ export function Section() {
         <Mono>revs.flow</Mono> moves the hub&apos;s <Mono>rev</Mono>, and its <Mono>kitchenSync()</Mono> answers{' '}
         <Mono>flow</Mono>. The hub&apos;s context has the flows but not the one in use, so its version
         doesn&apos;t change on a switch and <Mono>setContext()</Mono> never sends a pending dish another way.{' '}
-        <Mono>follow()</Mono> (<Mono>hub/src/venue.js</Mono>) loads the set-up again at once when the
-        cloud&apos;s flow in use changes, so a flow made or edited just before Use this flow now is there.
+        <Mono>follow()</Mono> (<Mono>hub/src/venue.js</Mono>) loads the set-up before it applies a{' '}
+        <Mono>hubSync()</Mono> whose flow differs from <Mono>base.flow</Mono> (<Mono>sameFlow()</Mono>: id and
+        switched_at), so a flow made or edited just before Use this flow now is there first, and tells{' '}
+        <Mono>applyCloud(reply, {'{ setupReady }'})</Mono> whether that load worked. The mirror takes the
+        cloud&apos;s flow into the base only when the set-up is ready and has it; otherwise the base keeps the
+        flow it followed and the cloud&apos;s waits (<Mono>flowWaiting</Mono>, in the snapshot as{' '}
+        <Mono>flow_waiting</Mono>; <Mono>cloudFlow</Mono> is the cloud&apos;s, <Mono>flowFollowed</Mono> the
+        base&apos;s), tried again every round, so the hub never routes by "the first" for an id its set-up
+        lacks, nor by a flow&apos;s links from before. A failed set-up load is kept apart from the round&apos;s
+        error (<Mono>context_error</Mono>) and shows in the hub&apos;s status. A kitchen screen&apos;s switch the
+        hub would refuse only for want of a newer set-up (<Mono>FLOW_SWITCH_SETUP_CODES</Mono>: flow,
+        flow_empty, permission; asked with <Mono>mirror.switchNeedsSetup()</Mono>, the sequencer&apos;s own{' '}
+        <Mono>decideFlowSwitch()</Mono> over the view, changing nothing) makes <Mono>takeEvents()</Mono> load
+        the set-up first, for at most <Mono>SWITCH_SETUP_MS</Mono> (1.5 s: the screen gives the hub 2.5 s) and
+        only while the cloud answered the last round, then decide it: the screens get a new flow, its links
+        and Can switch the kitchen flow from the cloud at once (<Mono>pos.config</Mono>), the hub every 30 s.
         A hub older than <Mono>HUB_FLOWS_FROM</Mono> (1.3.0, <Mono>hubOlderThan()</Mono> in{' '}
-        <Mono>hubFirstSvc.js</Mono>) is told <Mono>hub_first: false</Mono> (with <Mono>update_needed</Mono>) and
-        asked to update. Tickets: each pending event keeps the keys of the jobs the hub printed
+        <Mono>hubFirstSvc.js</Mono>) is told <Mono>hub_first: false</Mono> (with <Mono>update_needed</Mono>) until
+        it updates, which the cloud never asks for itself: <Mono>update_requested_at</Mono> installs past
+        automatic updates off and a version held back after it kept stopping, so only Store tech&apos;s Update
+        now sets it. The setup&apos;s hub rows carry <Mono>hub_first_from</Mono> (the version hub first waits
+        for, else null) and Store tech says what will update it. Tickets: each pending event keeps the keys of the jobs the hub printed
         (<Mono>printJobKey()</Mono>, <Mono>shared/pos/printing.js</Mono>) and uploads them as{' '}
         <Mono>hub_jobs</Mono>; the cloud marks only those printed (<Mono>saveJobs()</Mono>,{' '}
         <Mono>opts.printedJobs</Mono>) and queues the jobs its own decision adds.
@@ -668,7 +685,7 @@ export function Section() {
       <DataTable
         head={['Route', 'What it does']}
         rows={[
-          ['GET /pos-api/config (kds device)', 'kdsConfig(): stations (active only, boards too), flow (the links of the flow in use, a shared one resolved at the venue), flows [{ id, name, shared, station_ids (the stations its links send dishes to, in station order) }], active_flow_id, flow_switched_at / flow_switched_by, the device\'s settings, courses, venue name and time zone. No staff, PINs or menus. version changes with any of them (a switch too); the flow in use here is only the starting value: the screen follows its kitchen sync\'s flow.'],
+          ['GET /pos-api/config (kds device)', 'kdsConfig(): stations (active only, boards too), flow (the links of the flow in use, a shared one resolved at the venue), flows [{ id, name, shared, station_ids (the stations its links send dishes to, in station order), ready (whether a screen may put it in use: flowReadyForScreens(), the rule decideFlowSwitch() refuses flow_empty by, over the same links and whether the venue has a kitchen; false shows Not ready) }], active_flow_id, flow_switched_at / flow_switched_by, the device\'s settings, courses, venue name and time zone. No staff, PINs or menus. version changes with any of them (a switch too); the flow in use here is only the starting value: the screen follows its kitchen sync\'s flow.'],
           ['PUT /pos-api/kitchen/flow', '{ flow_id } the same switch as kitchen.flow_switched from this kds device, answered at once: switchFlow() with the screen as the device; returns { flow_id, name, switched_at, switched_by, changed } (changed false: already in use). 403 for any other device kind or a screen with can_switch_flow false (read fresh from pos_devices), 404 for a flow not at its venue. The kitchen screen itself sends the event (offline too).'],
           ['GET /pos-api/kitchen/sync?since=', 'Kitchen orders changed since a seq (reset with every live order when far behind), flow (the flow in use: { id, switched_at, switched_by }, flowInUseNow()) and server_time for the screen\'s clock. The venue hub answers the same with its view\'s flow.'],
           ['POST /pos-api/events', 'Takes kitchen events from kds devices (server-only types refused), kitchen.flow_switched among them. The answer has kitchen (orders touched). Broadcasts pos.seq with kinds [checks | kitchen] (tills skip kitchen-only changes; a switch counts as kitchen) and kitchen.board to screens:<venue>.'],
@@ -750,7 +767,13 @@ export function Section() {
         (<Mono>readyOrders()</Mono>), the On order counts
         (<Mono>onOrderCounts()</Mono>), speed figures (<Mono>stationStats()</Mono>), Prev / bring back
         (<Mono>recentBumps()</Mono>), orders for later (<Mono>laterOrders()</Mono>), bump bar keys, wake
-        lock and full screen.
+        lock and full screen. The flow notices come from <Mono>flowNoticeStep(seen, prev, next, {'{ names, from, to }'})</Mono>{' '}
+        (<Mono>shared/pos/kitchen.js</Mono>, every kitchen sync): a move back to a flow seen before means a
+        switch wasn&apos;t kept only through one source (the venue hub&apos;s view taking back a switch the
+        cloud refused), so the states seen are dropped when the screen moves between the hub and the cloud,
+        and the hub answering again, or the cloud taking the hub&apos;s switch, says who switched. Not ready in
+        the flow panel is the config&apos;s <Mono>flows[].ready</Mono>, and the store refuses a switch to a flow
+        that isn&apos;t ready at once (<Mono>flowEmptyText()</Mono>, the sequencer&apos;s words).
       </P>
       <InfoBox type="info">
         Offline between the till and the kitchen needs the venue hub: a web app can't accept connections

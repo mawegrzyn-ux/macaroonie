@@ -24,6 +24,17 @@
 // sends a dish another way: setContext() replays the pending events over
 // base.flow and the pending switches, as applyCloud() does.
 //
+// The hub never routes by a flow it hasn't the set-up for (review fixes, 29
+// Nov 2026): the cloud's flow in use can be one made or edited in the office
+// moments ago. applyCloud() takes it into the base only when the hub says
+// its set-up is up to date for it (setupReady: loaded after it heard of the
+// switch) and the set-up has it; until then the base keeps the flow it
+// followed before and the cloud's waits (flowWaiting), so dishes here go on
+// the old flow's way, never "the first" by default. And a kitchen screen's
+// switch the hub would refuse for want of a newer set-up (a flow just made,
+// given links, a screen just allowed to switch) is asked about first
+// (switchNeedsSetup()), so the hub loads its set-up before deciding it.
+//
 // Tickets: each pending event keeps the keys of the print jobs the hub made
 // for it (printJobKey()), sent up as hub_jobs, so the cloud marks printed
 // only the tickets the hub printed and queues any other its own decision
@@ -33,7 +44,7 @@
 // gives it back to createMirror() after a restart.
 
 import { createSequencer } from './sequencer.js'
-import { flowInUse } from './kitchen.js'
+import { flowInUse, decideFlowSwitch, KITCHEN_FLOW_SWITCH, FLOW_SWITCH_SETUP_CODES } from './kitchen.js'
 import { printJobKey } from './printing.js'
 import { dayFigures } from './reports.js'
 import { checkTotals } from './pricing.js'
@@ -58,6 +69,11 @@ export const localDayId = (date, n = 1) => 'hub-day-' + date + '-' + n
 
 const clone = v => (v == null ? v : JSON.parse(JSON.stringify(v)))
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Two states of the kitchen flow in use ({ id, switched_at, switched_by }) are the same switch. */
+export const sameFlow = (a, b) => (a?.id || null) === (b?.id || null) && (a?.switched_at || null) === (b?.switched_at || null)
+/** Whether a sequencer context has the flow a state names (none named: nothing to have). */
+const hasFlow = (ctx, f) => !f?.id || (ctx?.kitchen?.flows || []).some(x => x.id === f.id)
 
 /** An empty base: nothing heard from the cloud yet. */
 export function emptyBase() {
@@ -143,6 +159,8 @@ export function createMirror({ hubId, context = null, snapshot: saved = null } =
   // Refusals the cloud hasn't been told about yet (for its Refused changes list).
   let refusalsToSend = snap.refusals_to_send || []
   let conflicts = snap.conflicts || []
+  // The cloud's flow in use the hub's set-up wasn't ready for yet (applyCloud()), or null.
+  let flowWaiting = snap.flow_waiting || null
   let rev = snap.rev || 0
   let revs = { checks: snap.revs?.checks || {}, kitchen: snap.revs?.kitchen || {}, day: snap.revs?.day || 0, flow: snap.revs?.flow || 0 }
   let store = null
@@ -237,11 +255,14 @@ export function createMirror({ hubId, context = null, snapshot: saved = null } =
    * event_ids (on a reset: recent ids), checks: [state], kitchen: [{ state, updated_at }],
    * day, numbers, turns, presence, flow (the kitchen flow in use) }. Pending events
    * the cloud now has drop out; the view is rebuilt. Returns the pending events
-   * refused on top.
+   * refused on top. opts.setupReady: the hub loaded its set-up after it heard
+   * of this reply's flow (hub/src/venue.js follow()); false keeps a flow the
+   * base doesn't follow yet waiting, as does a flow the set-up hasn't got.
    */
-  function applyCloud(reply) {
+  function applyCloud(reply, { setupReady = true } = {}) {
     return serial(async () => {
       await ready
+      const followed = base.flow || null
       const next = reply.reset ? { ...emptyBase(), presence: base.presence } : { ...base, checks: { ...base.checks }, kitchen: { ...base.kitchen }, kitchen_at: { ...base.kitchen_at } }
       for (const c of reply.checks || []) next.checks[c.id] = c
       for (const k of reply.kitchen || []) {
@@ -254,7 +275,12 @@ export function createMirror({ hubId, context = null, snapshot: saved = null } =
       if (reply.numbers) next.numbers = reply.numbers
       if (reply.turns) next.turns = reply.turns
       if (reply.presence) next.presence = reply.presence
-      if ('flow' in reply) next.flow = reply.flow || null
+      if ('flow' in reply) {
+        const f = reply.flow || null
+        // Taken once the set-up is ready for it: until then the flow followed before.
+        if (sameFlow(f, followed) || (setupReady && hasFlow(mirror.context, f))) { next.flow = f; flowWaiting = null }
+        else { next.flow = followed; flowWaiting = f }
+      } else next.flow = followed
       // Old closed checks and kitchen orders out, as the cloud's own resets do.
       const dayId = next.day?.id || null
       for (const [id, c] of Object.entries(next.checks)) if (c.status !== 'open' && c.day_id !== dayId) delete next.checks[id]
@@ -293,6 +319,23 @@ export function createMirror({ hubId, context = null, snapshot: saved = null } =
         }
       }
       if (refusedAny) await rebuild()
+    })
+  }
+
+  /**
+   * Whether a kitchen screen's switch would be refused here only for want of
+   * a newer set-up (FLOW_SWITCH_SETUP_CODES: the flow not in it, or with no
+   * link from Orders in, or the screen not allowed to switch in it): the
+   * refusal { error, code }, or null. Decided by the sequencer's own rule
+   * (decideFlowSwitch()) over the view as it is, changing nothing; the hub
+   * loads its set-up again before it submits such a switch.
+   */
+  function switchNeedsSetup(event, now = new Date()) {
+    return serial(async () => {
+      await ready
+      if (event?.type !== KITCHEN_FLOW_SWITCH || event.device_id == null || !mirror.context) return null
+      const r = decideFlowSwitch({ ...clone(event), received_at: now.toISOString() }, mirror.context, view().state.flow)
+      return !r.ok && FLOW_SWITCH_SETUP_CODES.includes(r.code) ? { error: r.error, code: r.code } : null
     })
   }
 
@@ -400,17 +443,21 @@ export function createMirror({ hubId, context = null, snapshot: saved = null } =
     return {
       v: 1, base, pending, rev, revs, context: mirror.context,
       known: [...mirror.known].slice(-KNOWN_MAX), refused: [...mirror.refused].slice(-REFUSED_MAX),
-      refusals_to_send: refusalsToSend, conflicts,
+      refusals_to_send: refusalsToSend, conflicts, flow_waiting: flowWaiting,
     }
   }
 
   return {
     ready, submit, applyCloud, confirm, setContext, toSend, refusalsOut, sync, kitchenSync, dayReport,
-    listChecks, getCheck, needsCloud, kitchenOrders, status, snapshot, source, flowNow,
+    listChecks, getCheck, needsCloud, kitchenOrders, status, snapshot, source, flowNow, switchNeedsSetup,
     get rev() { return rev },
     get cloudSeq() { return base.seq },
     /** The kitchen flow in use as the cloud last said (hubSync's flow), or null. */
-    get cloudFlow() { return base.flow || null },
+    get cloudFlow() { return flowWaiting || base.flow || null },
+    /** The cloud's flow in use the hub follows (its pending switches go on top), or null. */
+    get flowFollowed() { return base.flow || null },
+    /** The cloud's flow in use still waiting for the hub's set-up (applyCloud()), or null. */
+    get flowWaiting() { return flowWaiting },
     get hasContext() { return !!mirror.context },
     get context() { return mirror.context },
     idle: () => serial(() => null),

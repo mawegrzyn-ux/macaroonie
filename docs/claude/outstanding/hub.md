@@ -16,3 +16,10 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The hub's context still lists kitchen stations (`loadStations()`: sort_order, name), till staff (sort_order, name) and charge rules by orders that don't end on a unique column: two rows tied there that a scan returns the other way round change the version (a harmless set-up reload, not a re-decision). `printConfig()`'s lists and the kitchen config's lookups end on id since 29 Nov 2026.
 - `hub_jobs` match by printer, kind, station, order and title (`printJobKey()`): a ticket whose title matches but whose dishes differ between the hub's decision and the cloud's (the same printer box, other dishes on it) counts as printed.
 - The hub's status page doesn't show the flow in use or a switch waiting to go up.
+
+**98. The hub following a kitchen flow its set-up hadn't got (29 Nov 2026, review fixes, no migration)**
+- An office switch to a flow made or drawn moments ago waits at the hub (`flowWaiting`) until a set-up loaded after the hub heard of it: the hub keeps routing by the flow it followed before, and tries the set-up again each round. If the line drops in that window the hub trades on the old flow for the whole outage and the cloud decides those dishes again with the office's flow when they go up (deciding twice, outstanding 96).
+- A set-up load that began before the hub heard of the switch and ends after it isn't trusted for it; the flow is taken at the next round's own load, one round later.
+- A kitchen screen's switch the hub would refuse for want of a newer set-up waits at most 1.5 s for it (`SWITCH_SETUP_MS`), and only while the cloud answered the last round; a slower cloud leaves the old set-up and the refusal stands (the cook switches again).
+- Links edited on the flow in use (not switched) still reach the hub at its next 30 s set-up load, as every other set-up change does (`hub.md`); only a switch, or a screen's switch it would refuse, loads it at once.
+- The hub's status page and Store tech's hub row don't say that a switch from the office is waiting for the hub's set-up; the hub's status shows the failed set-up load as its error.

@@ -14,7 +14,9 @@
 //            orders, the server's own kitchen events), after which the copy is
 //            the cloud's state with the hub's own events still waiting on top
 //   context  what the hub decides with and who may use it
-//            (GET /pos-api/hub/context, every 30 s)
+//            (GET /pos-api/hub/context, every 30 s; and at once when the
+//            cloud's kitchen flow in use moves, before following it, and
+//            before refusing a kitchen screen's switch the set-up may lift)
 //
 // Every 2 s while something waits to go up, else every 5 s. With the
 // internet down the venue keeps trading here; when it is back, everything
@@ -35,9 +37,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { createMirror } from '../../shared/pos/mirror.js'
+import { createMirror, sameFlow } from '../../shared/pos/mirror.js'
 import { deviceEvent } from '../../shared/pos/deviceRules.js'
-import { boardFeed } from '../../shared/pos/kitchen.js'
+import { boardFeed, KITCHEN_FLOW_SWITCH } from '../../shared/pos/kitchen.js'
 import { ulid } from '../../shared/pos/ids.js'
 
 const SNAPSHOT_V = 1
@@ -45,6 +47,10 @@ const SNAPSHOT_V = 1
 const DEVICE_JOB_HOURS = 6
 // A ticket collected but not reported on is handed out again after this.
 const CLAIM_STALE_MS = 2 * 60 * 1000
+// How long a kitchen screen's switch waits for the set-up before the hub
+// decides it with what it has: the screen gives the hub 2.5 s for a batch
+// (pos/src/lib/transport.js HUB_TIMEOUT_MS) before it asks the cloud instead.
+const SWITCH_SETUP_MS = 1500
 
 /** Write a file so that a crash leaves either the old one or the new one. */
 function writeDurable(file, text) {
@@ -91,7 +97,7 @@ export function startVenue({
   let deviceJobs = own?.device_jobs || []
   const mirror = createMirror({ hubId, snapshot: own?.snapshot || null })
   const state = {
-    cloud_ok: null, last_upload_at: null, last_follow_at: null, last_context_at: null, error: null,
+    cloud_ok: null, last_upload_at: null, last_follow_at: null, last_context_at: null, error: null, context_error: null,
     seen: new Map(),   // device id -> { at, name, kind }
   }
   let stopped = false
@@ -164,11 +170,17 @@ export function startVenue({
 
   // ── The cloud ──
 
-  async function loadContext() {
+  /**
+   * The set-up from the cloud, kept and decided with when it changed.
+   * Returns whether it was loaded (unchanged counts): false when the cloud
+   * didn't answer, in time (timeoutMs) or at all.
+   */
+  async function loadContext({ timeoutMs } = {}) {
     try {
-      const c = await cloud.hubContext(lan?.version || null)
+      const c = await cloud.hubContext(lan?.version || null, timeoutMs)
       state.last_context_at = new Date().toISOString()
-      if (c.unchanged) return
+      state.context_error = null
+      if (c.unchanged) return true
       const before = JSON.stringify(mirror.context)
       lan = {
         venue_id: c.venue_id, hub_first: c.hub_first !== false, primary: !!c.primary, version: c.version,
@@ -181,26 +193,31 @@ export function startVenue({
       // Kept at once: after a power cut the hub serves the venue from it.
       await writeSnapshot().catch(e => log('Couldn\'t save the venue copy: ' + e.message))
       log(`Venue copy: set-up ${c.version}${lan.hub_first ? '' : ' (hub first is off)'}${lan.primary ? '' : ' (another hub takes the events)'}`)
+      return true
     } catch (e) {
       if (e.status === 401) throw e
-      state.error = 'Set-up: ' + e.message
+      // Kept apart from the round's error, which a good round clears.
+      state.context_error = 'Set-up: ' + e.message
+      return false
     }
   }
 
   async function follow() {
-    const flowBefore = mirror.cloudFlow?.id || null
+    // Whether the set-up was loaded in this follow (null: not needed yet).
+    let setup = null
     for (let i = 0; i < 20; i++) {
       const r = await cloud.hubSync(mirror.cloudSeq)
-      const refused = await mirror.applyCloud(r)
+      // The kitchen flow in use moved in the cloud (Store tech, maybe to a
+      // flow made or edited moments ago): the set-up first, so the hub never
+      // routes by a flow it hasn't got, or by its links from before. Not
+      // loaded: the hub keeps the flow it followed and tries again next round.
+      const moved = 'flow' in r && !sameFlow(r.flow, mirror.flowFollowed)
+      if (moved && setup === null) setup = await loadContext()
+      const refused = await mirror.applyCloud(r, { setupReady: !moved || setup === true })
       for (const x of refused) log(`Venue copy: a change from ${deviceName(x.event.device_id)} no longer applies (${x.error})`)
       state.last_follow_at = new Date().toISOString()
       if (!r.reset && !(r.events || []).length) break
     }
-    // The kitchen flow in use changed in the cloud (Store tech, maybe to a
-    // flow made or edited moments ago): the set-up again now rather than at
-    // the next 30 s, so dishes here take that flow's links as they are.
-    const flowNow = mirror.cloudFlow?.id || null
-    if (flowNow && flowNow !== flowBefore) await loadContext()
     changed()
   }
 
@@ -295,6 +312,13 @@ export function startVenue({
         results.push(await throughCloud(e))
         continue
       }
+      // A kitchen screen's switch the hub would refuse only for want of a
+      // newer set-up (the screens get a flow, its links or Can switch the
+      // kitchen flow from the cloud at once, the hub every 30 s): the set-up
+      // first, briefly, while the cloud answers. Then decided as it is.
+      if (e.type === KITCHEN_FLOW_SWITCH && state.cloud_ok !== false && await mirror.switchNeedsSetup(e, new Date())) {
+        await loadContext({ timeoutMs: SWITCH_SETUP_MS })
+      }
       const at = new Date()
       const r = await mirror.submit(e, { now: at, printed: true })
       if (r.ok && !r.duplicate) {
@@ -381,7 +405,7 @@ export function startVenue({
       rev: m.rev, cloud_seq: m.cloud_seq, pending: m.pending, to_send: m.to_send, conflicts: m.conflicts,
       day: m.day ? { id: m.day.id, business_date: m.day.business_date } : null,
       devices: seen, device_jobs: deviceJobs.length,
-      cloud_ok: state.cloud_ok, last_upload_at: state.last_upload_at, last_follow_at: state.last_follow_at, error: state.error,
+      cloud_ok: state.cloud_ok, last_upload_at: state.last_upload_at, last_follow_at: state.last_follow_at, error: state.error || state.context_error,
     }
   }
 

@@ -618,6 +618,29 @@ function ancestors(route, node) {
 /** A switch kept on a screen (no connection) longer than this counts no more. */
 export const FLOW_SWITCH_STALE_MINS = 15
 export const FLOW_SWITCH_OFF = 'This screen can\'t switch the kitchen flow: it can be allowed in Store tech, Kitchen screens'
+/**
+ * Refusals of a kitchen screen's switch that a newer set-up may lift: a flow
+ * made, given its links, or the screen allowed to switch in the office since
+ * the set-up was loaded. The venue hub loads its set-up again before it
+ * refuses one of these (hub/src/venue.js), as the cloud loads its context
+ * again for a flow it lacks (the sequencer's reloadContext()).
+ */
+export const FLOW_SWITCH_SETUP_CODES = ['flow', 'flow_empty', 'permission']
+
+/**
+ * Whether a kitchen screen may put a flow in use: it sends dishes somewhere
+ * at the venue (a link from Orders in), or the venue's kitchen is off (no
+ * dish goes anywhere). Store tech may put any flow in use (the designer shows
+ * what it does). The one rule for decideFlowSwitch() and the screens' Not
+ * ready (kdsConfig()'s and the bench's flows[].ready). flow: { links } as
+ * the sequencer's context has them; kitchenOn: context().kitchen.enabled.
+ */
+export function flowReadyForScreens(flow, kitchenOn) {
+  return !kitchenOn || (flow?.links || []).some(l => !l.from)
+}
+
+/** Why a kitchen screen can't put a flow that isn't ready in use (flowReadyForScreens()). */
+export const flowEmptyText = name => (name || 'This flow') + ' sends dishes nowhere at this location: fix it in the Kitchen flow designer'
 
 /**
  * The flow in use: the one `state` names ({ id } as kept), else the first of
@@ -684,9 +707,7 @@ export function decideFlowSwitch(e, ctx, current) {
       flow: { id: flow.id, name: flow.name, ...kept, changed: false },
     }
   }
-  if (e.device_id != null && ctx.kitchen?.enabled && !(flow.links || []).some(l => !l.from)) {
-    return no(flow.name + ' sends dishes nowhere at this location: fix it in the Kitchen flow designer', 'flow_empty')
-  }
+  if (e.device_id != null && !flowReadyForScreens(flow, ctx.kitchen?.enabled)) return no(flowEmptyText(flow.name), 'flow_empty')
   return {
     ok: true,
     state: { id: flow.id, switched_at: at, switched_by: by },
@@ -727,6 +748,32 @@ export function flowSwitchNotice(prev, next, { names = {}, seen = [], hubGone = 
     return 'Kitchen flow back to ' + name(next.id) + ': the switch to ' + name(prev.id) + ' wasn\'t kept'
   }
   return 'Kitchen flow now: ' + name(next.id) + (next.switched_by ? ' (' + next.switched_by + ')' : '')
+}
+
+/**
+ * One kitchen sync's flow notice, with the states a screen keeps for it
+ * (the screen calls this on every sync and keeps `seen` for the next).
+ * seen: the flows in use the screen had before ({ id, switched_at }), from
+ * the same source; prev / next: the flow in use before this sync and now;
+ * from / to: who answered the sync before and now ('cloud' or 'hub:<id>').
+ * A switch not kept can only be seen through one source: the venue hub's
+ * view takes back a switch the cloud refused. Moving between the hub and
+ * the cloud is not that: their views differ for a while (the cloud hasn't
+ * had the hub's switches yet), so the states seen through the other source
+ * are dropped, and going back to the hub, or the cloud taking the hub's
+ * switch, says who switched, as any switch does.
+ * -> { text (flowSwitchNotice(), null: nothing to say), seen (to keep) }
+ */
+export function flowNoticeStep(seen, prev, next, { names = {}, from = 'cloud', to = 'cloud' } = {}) {
+  const moved = (from || 'cloud') !== (to || 'cloud')
+  const kept = moved ? [] : (seen || [])
+  if (!prev?.id || !next?.id || prev.id === next.id) return { text: null, seen: kept }
+  const at = x => x.switched_at || null
+  const earlier = kept.filter(x => x.id !== prev.id || at(x) !== at(prev))
+  const hubGone = moved && String(from || '').startsWith('hub:') && (to || 'cloud') === 'cloud'
+  const text = flowSwitchNotice(prev, next, { names, seen: earlier, hubGone })
+  // A state of the other source isn't kept to compare with.
+  return { text, seen: moved ? [] : [...earlier, { id: prev.id, switched_at: at(prev) }].slice(-6) }
 }
 
 // ── Splitters ──────────────────────────────────────────────

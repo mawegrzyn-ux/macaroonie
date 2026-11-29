@@ -876,6 +876,11 @@ Chrome, as an installed PWA.
   it can be taken back); one kept more than 15 minutes is refused. Store tech's Use this flow now
   is the same event from the server. A Splitter on a held course is decided from the dish's own
   way when the course is fired, so a switch between sending and firing doesn't lose the dish.
+  The venue hub never routes by a flow it hasn't the set-up for: it loads the set-up before it
+  follows a switch in the cloud, and before it refuses a screen's switch the set-up may lift (a
+  flow just made or drawn, a screen just allowed); until it has loaded it keeps the flow it
+  followed. The screens' Not ready is the sequencer's rule (`flowReadyForScreens()`, sent as
+  `flows[].ready`).
 - **Shared flows and Sent from** (migration 192, 20 Oct 2026): a flow can belong to the company
   (`kds_flows.venue_id` NULL) instead of one venue. Its boxes are station *names*; at each venue
   `resolveSharedFlow()` turns them into that venue's stations of the same names (and stream and

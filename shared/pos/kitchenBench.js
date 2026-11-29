@@ -23,7 +23,7 @@
 
 import {
   applyKitchenEvent, kitchenForCheckEvent, stationSettings, KITCHEN_DEVICE_EVENTS, BUMP_KINDS,
-  KITCHEN_FLOW_SWITCH, kitchenEventProblem, decideFlowSwitch, withFlowInUse,
+  KITCHEN_FLOW_SWITCH, kitchenEventProblem, decideFlowSwitch, withFlowInUse, flowReadyForScreens,
 } from './kitchen.js'
 import { resolveSteps, isCombo } from '../combos.js'
 import { ulid } from './ids.js'
@@ -167,7 +167,8 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
       settings: data.settings,
       stations: data.stations,
       flow: flow?.links || [],
-      flows: (data.flows || []).map(f => ({ id: f.id, name: f.name, station_ids: f.station_ids || [] })),
+      // ready: whether a screen may put it in use, by the rule the bench decides switches with.
+      flows: (data.flows || []).map(f => ({ id: f.id, name: f.name, station_ids: f.station_ids || [], ready: flowReadyForScreens(f, cfg().enabled) })),
       active_flow_id: st.activeFlowId,
       flow_switched_at: st.switchedAt,
       flow_switched_by: st.switchedBy,

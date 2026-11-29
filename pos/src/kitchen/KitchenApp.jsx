@@ -931,8 +931,9 @@ function FlowPanel({ s, names, onClose }) {
                       )}
                     </div>
                   )
-                  : canSwitch && !f.station_ids.length
-                    // A flow that sends dishes nowhere here can't be put in use from a screen (decideFlowSwitch()).
+                  : canSwitch && !f.ready
+                    // A flow that sends dishes nowhere here can't be put in use from a screen:
+                    // ready comes from the sequencer's rule (flowReadyForScreens()), never worked out here.
                     ? <span className="shrink-0 px-3 h-10 rounded-lg bg-zinc-700 text-white/60 text-sm font-semibold flex items-center" data-testid="kds-flow-empty">Not ready</span>
                     : canSwitch && confirm !== f.id && (
                       <button className="shrink-0 h-12 px-5 rounded-lg bg-white text-black font-bold touch-manipulation" onClick={() => setConfirm(f.id)}>Switch</button>

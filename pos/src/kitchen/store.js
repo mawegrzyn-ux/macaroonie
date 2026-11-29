@@ -32,7 +32,7 @@
 import { useSyncExternalStore } from 'react'
 import {
   applyKitchenEvent, stationSettings, nodeState, STALE_HOURS, BUMP_KINDS,
-  KITCHEN_FLOW_SWITCH, kitchenEventProblem, screenFlow, waitingFlowSwitch, flowSwitchNotice, FLOW_SWITCH_OFF,
+  KITCHEN_FLOW_SWITCH, kitchenEventProblem, screenFlow, waitingFlowSwitch, flowNoticeStep, FLOW_SWITCH_OFF, flowEmptyText,
 } from '@shared/pos/kitchen.js'
 import { ulid } from '@shared/pos/ids.js'
 import * as idb from '../lib/idb.js'
@@ -237,7 +237,8 @@ export function pendingFlow(s = state) {
 
 // This screen's own switch, once accepted: no "flow changed" notice for it.
 let ownSwitch = null
-// The flows in use this screen saw before (a switch not kept goes back to one of them).
+// The flows in use this screen saw before through the same source (a switch
+// not kept goes back to one of them): flowNoticeStep() keeps it.
 let seenFlows = []
 
 const flowNames = () => Object.fromEntries((state.config?.flows || []).map(f => [f.id, f.name]))
@@ -255,6 +256,8 @@ export function switchFlow(flowId) {
   if (state.config?.device?.settings?.can_switch_flow === false) return { ok: false, error: FLOW_SWITCH_OFF }
   const f = (state.config?.flows || []).find(x => x.id === flowId)
   if (!f) return { ok: false, error: 'Kitchen flow not found' }
+  // The sequencer's rule, as the config has it worked out (flowReadyForScreens()).
+  if (!f.ready && f.id !== activeFlow()?.id) return { ok: false, error: flowEmptyText(f.name) }
   const outbox = state.outbox.filter(e => e.type !== KITCHEN_FLOW_SWITCH)
   if (f.id === activeFlow()?.id) {
     if (outbox.length !== state.outbox.length) { setState({ outbox }); keep.set(OUTBOX_KEY, outbox) }
@@ -283,13 +286,17 @@ export function cancelFlowSwitch() {
   return true
 }
 
-/** The flow in use changed (another screen, Store tech, or a switch not kept): say so here. */
-function flowNotice(prev, next, { hubGone = false } = {}) {
-  if (!prev?.id || !next?.id || prev.id === next.id) return
-  seenFlows = [...seenFlows.filter(x => x.id !== prev.id || x.switched_at !== prev.switched_at), { id: prev.id, switched_at: prev.switched_at || null }].slice(-6)
-  if (ownSwitch && ownSwitch.flowId === next.id && Date.now() < ownSwitch.until) { ownSwitch = null; return }
-  const text = flowSwitchNotice(prev, next, { names: flowNames(), seen: seenFlows.slice(0, -1), hubGone })
-  if (text) toast(text, 'ok', 8000)
+/**
+ * Every kitchen sync: the flow in use may have changed (another screen, Store
+ * tech, a switch not kept, the venue hub stopping or answering again). Says
+ * so here when told to (not on the first sync after starting).
+ */
+function flowNotice(prev, next, { from, to, say = true } = {}) {
+  const step = flowNoticeStep(seenFlows, prev, next, { names: flowNames(), from, to })
+  seenFlows = step.seen
+  if (!step.text || !say) return
+  if (ownSwitch && ownSwitch.flowId === next?.id && Date.now() < ownSwitch.until) { ownSwitch = null; return }
+  toast(step.text, 'ok', 8000)
 }
 
 function handleError(err) {
@@ -497,10 +504,10 @@ export async function pull() {
       // The flow in use, as whoever answered has it (the venue hub's view, or the cloud's).
       const prevFlow = flowNow()
       const flow = 'flow' in res ? (res.flow || null) : state.flow
-      const hubGone = String(state.seqSource || '').startsWith('hub:') && source === 'cloud'
+      const from = state.seqSource || 'cloud'
       const hadSync = !!state.lastSync
       setState({ confirmed, seq: res.seq, seqSource: source, offset, lastSync: Date.now(), alerts, flow, ...(source === 'cloud' ? { online: true } : {}) })
-      if (hadSync && flow?.id) flowNotice(prevFlow, flow, { hubGone })
+      flowNotice(prevFlow, flow?.id ? flow : prevFlow, { from, to: source, say: hadSync })
       if (arrivals.length) chime()
       saveSnapshot()
     } catch (err) {

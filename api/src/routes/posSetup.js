@@ -84,7 +84,7 @@ import { reconFields } from '../services/reconFill.js'
 import {
   stationSettings, flowProblems, flowWarnings, boxProblems, resolveSharedFlow, shareFlow, flowName, isExcept,
   STATION_KINDS, FLOW_TARGET_KINDS, BUMP_KINDS, NAMED_TARGET_KINDS, KIND_LABELS, SLEEP_MINS_MAX, STATUS_LOOKS, STATUS_ANIMS,
-  SHARE_MODES, RUSH_COUNT_MAX, HOLD_MODES, EXTRA_MINS_MAX, dealPicks,
+  SHARE_MODES, RUSH_COUNT_MAX, HOLD_MODES, EXTRA_MINS_MAX, dealPicks, KITCHEN_FLOW_SWITCH,
 } from '../../../shared/pos/kitchen.js'
 import { KITCHEN_COLOUR_KEYS, SECTION_COLOURS_MAX, normaliseKitchenColours } from '../../../shared/pos/kitchenColours.js'
 import { tableLabelSql } from '../../../shared/pos/tables.js'
@@ -94,6 +94,7 @@ import { cleanOrderRange, rangesOverlap, freeOrderRange, ORDER_NO_MAX } from '..
 import { deviceOrigin, installerOrigin } from '../services/platformHost.js'
 import { linkCodeHash } from '../services/linkCodes.js'
 import { hubRelease } from '../services/hubRelease.js'
+import { hubOlderThan, HUB_FLOWS_FROM } from '../services/hubFirstSvc.js'
 import { forgetDevice } from './posApi.js'
 import {
   ensureFlows, loadFlows, activeFlowOf, switchFlow, flowPlace, pinActiveFlows, gloriaFoodTypes, GF_TYPES, kitchenTestToken,
@@ -824,8 +825,13 @@ export function deviceView(d) {
     paired: !!d.secret_hash, paired_at: d.paired_at, last_seen_at: d.last_seen_at,
     app_version: d.app_version, user_agent: d.user_agent, revoked_at: d.revoked_at,
     created_at: d.created_at,
-    // A venue hub (migration 195): what it last said about itself, and Update now.
-    ...(d.kind === 'hub' ? { info: d.info || null, info_at: d.info_at || null, update_requested_at: d.update_requested_at || null } : {}),
+    // A venue hub (migration 195): what it last said about itself, and Update
+    // now; hub_first_from: the version hub first waits for when it is older
+    // (HUB_FLOWS_FROM: its set-up tells it hub first is off), else null.
+    ...(d.kind === 'hub' ? {
+      info: d.info || null, info_at: d.info_at || null, update_requested_at: d.update_requested_at || null,
+      hub_first_from: hubOlderThan(d.app_version, HUB_FLOWS_FROM) ? HUB_FLOWS_FROM : null,
+    } : {}),
   }
 }
 
@@ -2608,18 +2614,25 @@ export default async function posSetupRoutes(app) {
     const open = req.query.all !== '1'
     return withTenant(req.tenantId, async tx => {
       await ownVenue(tx, req.tenantId, venueId)
+      // The kitchen's taps are left out (another screen got there first is
+      // nothing to sort out), but not a kitchen screen's switch of the kitchen
+      // flow: one the venue hub took and the cloud refused counted at the
+      // venue for a while (with the screen and the flow's name).
       return tx`
         SELECT r.id, r.check_id, r.device_id, r.staff_id, COALESCE(s.name, k.name) AS staff_name, r.type, r.payload, r.client_at,
-               r.error, r.code, r.created_at, r.resolved_at, r.resolved_by, r.resolution,
-               c.number AS check_number, c.number_code AS check_number_code, c.order_no AS check_order_no, c.status AS check_status
+               r.error, r.code, r.created_at, r.resolved_at, r.resolved_by, r.resolution, r.hub_id IS NOT NULL AS through_hub,
+               c.number AS check_number, c.number_code AS check_number_code, c.order_no AS check_order_no, c.status AS check_status,
+               dv.name AS device_name, f.name AS flow_name
           FROM pos_event_rejections r
           LEFT JOIN cash_staff s ON s.id = r.staff_id AND s.tenant_id = r.tenant_id
           LEFT JOIN pos_devices k ON k.id = r.staff_id AND k.tenant_id = r.tenant_id AND k.kind = 'kiosk'
           LEFT JOIN pos_checks c ON c.id = r.check_id AND c.tenant_id = r.tenant_id
+          LEFT JOIN pos_devices dv ON dv.id::text = r.device_id AND dv.tenant_id = r.tenant_id
+          LEFT JOIN kds_flows f ON f.id::text = r.payload->>'flow_id' AND f.tenant_id = r.tenant_id AND r.type = ${KITCHEN_FLOW_SWITCH}
          WHERE r.tenant_id = ${req.tenantId} AND r.venue_id = ${venueId}
-           AND r.type NOT LIKE 'kitchen.%'
+           AND (r.type NOT LIKE 'kitchen.%' OR (r.type = ${KITCHEN_FLOW_SWITCH} AND r.device_id IS NOT NULL))
            ${open ? tx`AND r.resolved_at IS NULL` : tx``}
-         ORDER BY r.created_at DESC
+         ORDER BY r.created_at DESC, r.id DESC
          LIMIT 300`
     })
   })

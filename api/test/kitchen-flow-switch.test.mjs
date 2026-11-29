@@ -19,6 +19,10 @@
 //     when it waited too long
 //   - reordering flows and making a venue's own flow leave the flow in use
 //   - the kitchen report's flow in use; the set-up's version under row moves
+//   - review fixes: a hub too old is never asked to update by the cloud
+//     (Store tech says what hub first waits for); a screen's flows carry
+//     ready by the sequencer's rule; Refused changes lists a screen's switch
+//     the cloud refused after the hub took it
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -454,15 +458,83 @@ test('the kitchen report says which flow is in use after a switch; the hub\'s se
   assert.equal((await device(hub, 'GET', '/pos-api/hub/context?version=' + ctx.version)).json.unchanged, true, 'the set-up is unchanged')
 })
 
-test('a hub too old to keep the flow in use is told hub first is off and asked to update', async () => {
-  const old = await linkDevice(owner, V, { kind: 'hub', name: 'Fsw Old hub' })
+test('a hub too old to keep the flow in use is told hub first is off; only a person asks it to update', async () => {
+  // Automatic updates off on it (after an earlier bad update, say).
+  const old = await linkDevice(owner, V, { kind: 'hub', name: 'Fsw Old hub', settings: { auto_update: false } })
   const r = await device(old, 'POST', '/pos-api/hub/status', { app_version: '1.2.0+abcdef12', printers: [] })
   assert.equal(r.status, 200, r.body)
-  const ctx = (await device(old, 'GET', '/pos-api/hub/context')).json
-  assert.equal(ctx.hub_first, false)
-  assert.equal(ctx.update_needed, true)
-  const [d] = await sql`SELECT update_requested_at FROM pos_devices WHERE id = ${old.id}`
-  assert.ok(d.update_requested_at, 'asked to update')
+  for (let i = 0; i < 2; i++) {
+    const ctx = (await device(old, 'GET', '/pos-api/hub/context')).json
+    assert.equal(ctx.hub_first, false)
+    assert.equal(ctx.update_needed, true)
+  }
+  const requested = async () => (await sql`SELECT update_requested_at FROM pos_devices WHERE id = ${old.id}`)[0].update_requested_at
+  assert.equal(await requested(), null, 'the cloud never presses Update now itself: it would install past automatic updates off and a held back version')
+  const hubFirstFrom = async id => (await ok(owner.get(`/api/pos/venues/${V}/setup`))).devices.find(d => d.id === id).hub_first_from
+  assert.equal(await hubFirstFrom(old.id), '1.3.0', 'Store tech says what hub first waits for')
+  assert.equal(await hubFirstFrom(hub.id), null)
+  // A person's Update now still asks it.
+  await ok(owner.post(`/api/pos/devices/${old.id}/update`, {}))
+  assert.ok(await requested())
   assert.equal((await device(hub, 'GET', '/pos-api/hub/context')).json.hub_first, true, 'a hub that knows: on')
   await ok(owner.delete('/api/pos/devices/' + old.id))
+})
+
+test('a kitchen screen\'s flows say whether it may switch to each, by the sequencer\'s own rule', async () => {
+  // Half drawn: Grill to Pass, no arrow from Orders in yet.
+  const late = await ok(owner.post(`/api/pos/venues/${V}/kds-flows`, { name: 'Fsw Late' }))
+  await ok(owner.put(`/api/pos/kds-flows/${late.id}`, { links: [{ from: grill.id, to: pass.id, targets: [] }], layout: {} }))
+  try {
+    const cfg = await device(screen, 'GET', '/pos-api/config')
+    assert.equal(cfg.status, 200, cfg.body)
+    const shown = Object.fromEntries(cfg.json.flows.map(f => [f.id, f]))
+    assert.equal(shown[late.id].ready, false, 'Not ready on the screen')
+    assert.deepEqual(shown[late.id].station_ids, [pass.id], 'though it has a station in it')
+    assert.equal(shown[wokWay.id].ready, true)
+    assert.equal(shown[grillWay.id].ready, true)
+    const [r] = await send(screen, [sw(screen, late.id)])
+    assert.equal(r.ok, false)
+    assert.equal(r.code, 'flow_empty', 'the switch the screen doesn\'t offer is the one the sequencer refuses')
+    assert.equal((await settingsNow()).kds_active_flow_id, wokWay.id)
+    // Drawn from Orders in: ready, and the switch is taken.
+    await ok(owner.put(`/api/pos/kds-flows/${late.id}`, { links: [{ from: null, to: grill.id, targets: [] }, { from: grill.id, to: pass.id, targets: [] }], layout: {} }))
+    assert.equal((await device(screen, 'GET', '/pos-api/config')).json.flows.find(f => f.id === late.id).ready, true)
+    const [taken] = await send(screen, [sw(screen, late.id)])
+    assert.equal(taken.ok, true, taken.error)
+  } finally {
+    await ok(officeSwitch(wokWay.id))
+    await ok(owner.delete(`/api/pos/kds-flows/${late.id}`))
+  }
+})
+
+test('Refused changes lists a kitchen screen\'s switch the cloud refused after the hub took it, with the screen and the flow', async () => {
+  const ctx = (await device(hub, 'GET', '/pos-api/hub/context')).json
+  const mirror = createMirror({ hubId: hub.id, context: ctx.context })
+  await mirror.ready
+  await mirror.applyCloud((await device(hub, 'GET', '/pos-api/hub/sync?since=0')).json)
+  const e = sw(screen, passWay.id)
+  assert.ok((await mirror.submit(e, { now: new Date() })).ok)
+  // A kitchen tap the cloud refuses is no change to sort out.
+  const bump = { id: ulid(), venue_id: V, device_id: screen.id, staff_id: null, type: 'kitchen.bumped', payload: { order_id: 'web-' + crypto.randomUUID(), station_id: pass.id }, client_at: new Date().toISOString() }
+  await ok(owner.patch(`/api/pos/devices/${screen.id}`, { name: 'Fsw Pass screen', settings: { can_switch_flow: false } }))
+  try {
+    const res = await device(hub, 'POST', '/pos-api/hub/events', { events: [...mirror.toSend(), { ...bump, hub_at: new Date().toISOString(), hub_printed: false }], rejections: [] })
+    assert.equal(res.status, 200, res.body)
+    assert.deepEqual(res.json.results.map(x => x.ok), [false, false])
+    const list = await ok(owner.get(`/api/pos/venues/${V}/conflicts`))
+    const row = list.find(c => c.id === e.id)
+    assert.ok(row, 'listed for a manager')
+    assert.equal(row.type, 'kitchen.flow_switched')
+    assert.equal(row.code, 'permission')
+    assert.equal(row.device_name, 'Fsw Pass screen')
+    assert.equal(row.flow_name, 'Fsw Pass way')
+    assert.equal(row.through_hub, true)
+    assert.equal(list.some(c => c.id === bump.id), false, 'a kitchen tap isn\'t listed')
+    // Marked dealt with like any other.
+    await ok(owner.patch(`/api/pos/conflicts/${e.id}`, { resolution: 'Switched in the office instead' }))
+    assert.equal((await ok(owner.get(`/api/pos/venues/${V}/conflicts`))).some(c => c.id === e.id), false)
+    assert.ok((await ok(owner.get(`/api/pos/venues/${V}/conflicts?all=1`))).some(c => c.id === e.id))
+  } finally {
+    await ok(owner.patch(`/api/pos/devices/${screen.id}`, { name: 'Fsw Pass screen', settings: {} }))
+  }
 })

@@ -58,7 +58,7 @@ export function cloudClient({ api, deviceId, secret, fetchImpl = fetch }) {
     done: (id, status, error = null) => req('POST', '/pos-api/print-jobs/' + id + '/status', { status, error }),
     report: body => req('POST', '/pos-api/hub/status', body),
     // Hub first (docs/POS.md section 11): the venue's copy.
-    hubContext: version => req('GET', '/pos-api/hub/context' + (version ? '?version=' + encodeURIComponent(version) : '')),
+    hubContext: (version, timeoutMs) => req('GET', '/pos-api/hub/context' + (version ? '?version=' + encodeURIComponent(version) : ''), undefined, timeoutMs),
     hubSync: since => req('GET', '/pos-api/hub/sync?since=' + (Number(since) || 0), undefined, 10000),
     hubEvents: body => req('POST', '/pos-api/hub/events', body, 20000),
   }

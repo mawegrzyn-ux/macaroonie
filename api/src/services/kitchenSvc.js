@@ -87,7 +87,7 @@ import { ulid } from '../../../shared/pos/ids.js'
 import {
   onlineOrderId, gloriaFoodOrderId, stationSettings, boardFeed, STALE_HOURS, BUMP_KINDS, resolveSharedFlow,
   usedPrepSecs, finishAfter, dishRoute, dealPicks, togetherBefore, PREP_LEARN_DAYS, PREP_LEARN_MIN,
-  KITCHEN_FLOW_SWITCH, withFlowInUse,
+  KITCHEN_FLOW_SWITCH, withFlowInUse, flowReadyForScreens,
 } from '../../../shared/pos/kitchen.js'
 import { businessDate } from '../../../shared/pos/reports.js'
 import { typeLabel as gfTypeLabel, TYPE_LABELS as GF_TYPE_LABELS } from '../../../shared/gloriafood.js'
@@ -829,8 +829,12 @@ export async function kdsConfig(tx, tenantId, venueId) {
   // The tenant's order types (migration 170): the screen's filters and ticket badges.
   const orderTypes = await tx`SELECT id, name, colour, sort_order FROM order_types WHERE tenant_id = ${tenantId} AND is_active ORDER BY sort_order, name`
   // The venue's flows (migration 177) for the flow button: each with the
-  // stations it sends dishes to, and the one in use.
+  // stations it sends dishes to, whether a screen may put it in use (ready:
+  // the sequencer's own rule, flowReadyForScreens(), over the same links and
+  // whether the venue has a kitchen, as loadKitchenConfig() has them), and
+  // the one in use.
   const flows = await loadFlows(tx, tenantId, venueId)
+  const kitchenOn = stations.some(s => KITCHEN_KINDS.includes(s.kind))
   const active = activeFlowOf(flows, settings?.kds_active_flow_id)
   const linksOf = (await flowsWithLinks(tx, tenantId, venueId, stations, { flows })).map(f => f.links)
   const order = Object.fromEntries(stations.map((s, i) => [s.id, i]))
@@ -869,6 +873,7 @@ export async function kdsConfig(tx, tenantId, venueId) {
     flows: flows.map((f, i) => ({
       id: f.id, name: f.name, shared: f.shared,
       station_ids: [...new Set(linksOf[i].map(e => e.to))].sort((a, b) => order[a] - order[b]),
+      ready: flowReadyForScreens({ links: linksOf[i] }, kitchenOn),
     })),
     active_flow_id: active?.id || null,
     flow_switched_at: settings?.kds_flow_switched_at || null,

@@ -5,7 +5,9 @@
 // fired after a switch (shared out the way they were sent), the venue hub's
 // copy (shared/pos/mirror.js) and the cloud deciding the same events alike,
 // and what a kitchen screen shows (screenFlow(), waitingFlowSwitch(),
-// flowSwitchNotice()).
+// flowSwitchNotice()). Review fixes: the hub keeping the flow it followed
+// until its set-up has the cloud's (flowWaiting), switchNeedsSetup(),
+// flowNoticeStep() between the hub and the cloud, flowReadyForScreens().
 // Run: node --test shared/pos/test/
 
 import test from 'node:test'
@@ -18,7 +20,9 @@ import {
   KITCHEN_FLOW_SWITCH, KITCHEN_EVENTS, KITCHEN_DEVICE_EVENTS, KITCHEN_SERVER_EVENTS, kitchenEventProblem, kitchenOrdersTouched,
   applyKitchenEvent, flowInUse, withFlowInUse, decideFlowSwitch, FLOW_SWITCH_STALE_MINS, screenFlow, waitingFlowSwitch,
   flowSwitchNotice, onlineOrderId, balanceTicket, itemRoute,
+  flowNoticeStep, flowReadyForScreens, flowEmptyText, FLOW_SWITCH_SETUP_CODES,
 } from '../kitchen.js'
+import { createBench } from '../kitchenBench.js'
 
 const uuid = () => globalThis.crypto.randomUUID()
 const VENUE = uuid()
@@ -412,4 +416,153 @@ test('a Splitter shares dishes sent under two flows each between the stations of
   assert.equal(Object.keys(two.route).filter(id => id === GRILL || id === FRYER).length, 1, 'the second between the grill and the fryer')
   assert.ok(one.route[PASS] && two.route[PASS])
   assert.ok(picks[SPLIT], 'the box\'s last pick is kept')
+})
+
+// ── Review fixes (29 Nov 2026) ──────────────────────────────────
+// The hub's set-up behind the cloud's (a flow made or given links in the
+// office moments ago), what a kitchen screen says between the hub and the
+// cloud, and Not ready by the sequencer's own rule.
+
+const NEW = uuid()
+const withNew = (links = [link(null, FRYER), link(FRYER, PASS)]) => ({ ...context, kitchen: { ...kitchen, flows: [...flows, { id: NEW, name: 'Fryer way', links }] } })
+const hubOrder = (hub, e) => hub.kitchenOrders().find(o => o.order_id === e.payload.order.order_id)
+
+test('an office switch to a flow the hub\'s set-up hasn\'t got: the hub keeps the flow it followed, never the first, until a set-up has it', async () => {
+  const cloud = memoryCloud()
+  const hub = createMirror({ hubId: HUB, context })
+  await hub.ready
+  ok(await cloud.submit(sw(B, { device_id: null, by: 'anna@example.com' })))
+  await hub.applyCloud(cloud.sync(0))
+  assert.equal(hub.kitchenSync({}).flow.id, B)
+  // Store tech makes Fryer way, draws it and puts it in use before the hub's next set-up.
+  cloud.s.ctx = withNew()
+  const office = ok(await cloud.submit(sw(NEW, { device_id: null, by: 'sam@example.com' })))
+  await hub.applyCloud(cloud.sync(0))
+  const held = hub.kitchenSync({}).flow
+  assert.equal(held.id, B, 'the flow it followed: not Wok way, the first')
+  assert.equal(held.switched_by, 'anna@example.com', 'stamped as that switch, not the new one')
+  assert.equal(hub.flowWaiting.id, NEW)
+  assert.equal(hub.cloudFlow.id, NEW, 'the cloud\'s as last said')
+  assert.equal(hub.flowFollowed.id, B)
+  const dish = orderIn(41)
+  ok(await hub.submit(dish, { now: now() }))
+  assert.deepEqual(way(hubOrder(hub, dish)), [GRILL, PASS].sort(), 'dishes at the hub go the way it followed')
+  // A restart keeps the wait.
+  const again = createMirror({ hubId: HUB, snapshot: JSON.parse(JSON.stringify(hub.snapshot())) })
+  await again.ready
+  assert.equal(again.flowWaiting.id, NEW)
+  assert.equal(again.kitchenSync({}).flow.id, B)
+  // Told the set-up isn't ready (it didn't load): still waiting, even with the flow known.
+  await hub.setContext(withNew())
+  await hub.applyCloud(cloud.sync(0), { setupReady: false })
+  assert.equal(hub.kitchenSync({}).flow.id, B)
+  // Loaded after the switch: taken, with the office's stamp; the pending dish is decided again as the cloud will.
+  await hub.applyCloud(cloud.sync(0))
+  assert.equal(hub.flowWaiting, null)
+  assert.deepEqual(hub.kitchenSync({}).flow, { id: NEW, switched_at: office.flow.switched_at, switched_by: 'sam@example.com' })
+  const next = orderIn(42)
+  ok(await hub.submit(next, { now: now() }))
+  assert.deepEqual(way(hubOrder(hub, next)), [FRYER, PASS].sort(), 'then the new flow\'s way')
+  const results = await cloud.upload(hub.toSend())
+  assert.ok(results.every(r => r.ok))
+  const cloudDish = [...cloud.s.orders.values()].find(o => o.order_id === dish.payload.order.order_id)
+  assert.deepEqual(way(hubOrder(hub, dish)), way(cloudDish), 'the hub and the cloud agree on the dish sent while it waited')
+})
+
+test('an office switch to a flow whose links the hub has from before waits for a set-up loaded after it', async () => {
+  const cloud = memoryCloud(withNew())
+  // The hub loaded the set-up while Fryer way had no links yet.
+  const hub = createMirror({ hubId: HUB, context: withNew([]) })
+  await hub.ready
+  await hub.applyCloud(cloud.sync(0))
+  ok(await cloud.submit(sw(NEW, { device_id: null, by: 'sam' })))
+  await hub.applyCloud(cloud.sync(0), { setupReady: false })
+  assert.equal(hub.kitchenSync({}).flow.id, A, 'not along Fryer way\'s links from before (none)')
+  const dish = orderIn(43)
+  ok(await hub.submit(dish, { now: now() }))
+  assert.ok(way(hubOrder(hub, dish)).includes(PASS), 'the dish goes somewhere')
+  await hub.setContext(withNew())
+  await hub.applyCloud(cloud.sync(0))
+  assert.equal(hub.kitchenSync({}).flow.id, NEW)
+  assert.deepEqual(way(hubOrder(hub, dish)), [FRYER, PASS].sort(), 'decided again with the links as they are')
+})
+
+test('a screen\'s switch the hub\'s set-up can\'t decide yet is asked about first, by the sequencer\'s own rule', async () => {
+  // The hub's set-up: Fryer way without its links, the Grill screen not allowed to switch.
+  const hub = createMirror({ hubId: HUB, context: withNew([]) })
+  await hub.ready
+  assert.deepEqual(await hub.switchNeedsSetup(sw(uuid()), now()), { error: 'Kitchen flow not found', code: 'flow' }, 'a flow made since')
+  assert.equal((await hub.switchNeedsSetup(sw(NEW), now())).code, 'flow_empty', 'links drawn since')
+  assert.equal((await hub.switchNeedsSetup(sw(B, { device_id: KDS_OFF }), now())).code, 'permission', 'a screen allowed since')
+  assert.equal(await hub.switchNeedsSetup(sw(B), now()), null, 'decided as it is')
+  const old = sw(B)
+  old.client_at = new Date(clock - (FLOW_SWITCH_STALE_MINS + 5) * 60_000).toISOString()
+  assert.equal(await hub.switchNeedsSetup(old, now()), null, 'waited too long: no set-up changes that')
+  assert.equal(await hub.switchNeedsSetup(orderIn(44), now()), null, 'only switches')
+  assert.equal(hub.status().pending, 0, 'asking changes nothing')
+  assert.equal(hub.kitchenSync({}).flow.id, A)
+  for (const code of ['flow', 'flow_empty', 'permission']) assert.ok(FLOW_SWITCH_SETUP_CODES.includes(code))
+  // The set-up the cloud has: the same switch is taken.
+  await hub.setContext(withNew())
+  assert.equal(await hub.switchNeedsSetup(sw(NEW), now()), null)
+  ok(await hub.submit(sw(NEW), { now: now() }))
+  assert.equal(hub.kitchenSync({}).flow.id, NEW)
+})
+
+test('what a kitchen screen says between the hub and the cloud: back through another source is no switch not kept', () => {
+  const names = { [A]: 'Main flow', [B]: 'Grill down' }
+  const s0 = { id: A, switched_at: '2026-11-29T10:00:00.000Z', switched_by: 'Anna' }
+  const s1 = { id: B, switched_at: '2026-11-29T12:10:00.000Z', switched_by: 'Grill' }
+  const viaHub = 'hub:' + HUB
+  let seen = []
+  const step = (prev, next, from, to) => {
+    const r = flowNoticeStep(seen, prev, next, { names, from, to })
+    seen = r.seen
+    return r.text
+  }
+  // Switched through the hub; the hub stops answering; its switch counts once it is back.
+  assert.equal(step(s0, s1, viaHub, viaHub), 'Kitchen flow now: Grill down (Grill)')
+  assert.match(step(s1, s0, viaHub, 'cloud'), /^Kitchen flow now: Main flow\. The venue hub isn't answering/)
+  assert.equal(step(s0, s1, 'cloud', 'cloud'), 'Kitchen flow now: Grill down (Grill)', 'the cloud took the hub\'s switch: who switched, not "wasn\'t kept"')
+  // Or the screen goes back to the hub.
+  seen = []
+  step(s0, s1, viaHub, viaHub)
+  step(s1, s0, viaHub, 'cloud')
+  assert.equal(step(s0, s1, 'cloud', viaHub), 'Kitchen flow now: Grill down (Grill)', 'the hub answers again')
+  // A call to the hub timed out once (to the cloud and back, the flow the same), then a switch.
+  seen = []
+  step(s0, s1, viaHub, viaHub)
+  step(s1, s1, viaHub, 'cloud')
+  step(s1, s1, 'cloud', viaHub)
+  assert.equal(step(s1, s0, viaHub, viaHub), 'Kitchen flow now: Main flow (Anna)', 'states seen before the detour are not compared')
+  // The hub took back a switch the cloud refused: still said.
+  seen = []
+  step(s0, s1, viaHub, viaHub)
+  assert.equal(step(s1, s0, viaHub, viaHub), 'Kitchen flow back to Main flow: the switch to Grill down wasn\'t kept')
+  // Nothing moved: nothing said.
+  assert.equal(flowNoticeStep(seen, s0, s0, { names, from: viaHub, to: viaHub }).text, null)
+  assert.deepEqual(flowNoticeStep([s0], s1, s1, { names, from: viaHub, to: 'cloud' }).seen, [], 'another source: what was seen goes')
+})
+
+test('Not ready on a kitchen screen is the sequencer\'s own rule: a flow with no link from Orders in', () => {
+  // Half drawn: Grill to Pass, no arrow from Orders in yet.
+  const late = { id: uuid(), name: 'Late', links: [link(GRILL, PASS)] }
+  assert.equal(flowReadyForScreens(late, true), false, 'stations in it, none reached')
+  assert.equal(flowReadyForScreens(flows[1], true), true)
+  assert.equal(flowReadyForScreens({ links: [] }, false), true, 'a kitchen that is off')
+  const k = { ...kitchen, flows: [...flows, late] }
+  const at = now().toISOString()
+  const refused = decideFlowSwitch({ ...sw(late.id), received_at: at }, { kitchen: k, devices }, null)
+  assert.deepEqual(refused, { ok: false, error: flowEmptyText('Late'), code: 'flow_empty' })
+  assert.equal(decideFlowSwitch({ ...sw(late.id), received_at: at }, { kitchen: { ...k, enabled: false }, devices }, null).ok, true)
+  // The test bench's screens get the same word, from the rule it decides switches with.
+  const data = {
+    venue: { id: VENUE, name: 'Ware' }, settings: {},
+    stations: Object.values(stations),
+    flows: [...flows, late].map(f => ({ id: f.id, name: f.name, station_ids: [...new Set(f.links.map(l => l.to))], links: f.links })),
+    active_flow_id: A, items: {}, section_items: {},
+  }
+  const shown = createBench(data, { now: () => at }).screenConfig({ id: KDS, name: 'Pass screen', settings: {} }).flows
+  assert.deepEqual(Object.fromEntries(shown.map(f => [f.name, f.ready])), { 'Wok way': true, 'Grill way': true, 'Grill and fryer': true, 'Not made yet': false, Late: false })
+  assert.deepEqual(shown.find(f => f.name === 'Late').station_ids, [PASS], 'the old test (stations in it) offered Switch')
 })

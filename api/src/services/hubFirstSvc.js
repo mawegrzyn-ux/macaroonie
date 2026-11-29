@@ -42,7 +42,11 @@ const BOARD_CLEAR_MINS = 120
 // The first hub version that keeps the kitchen flow in use itself (29 Nov
 // 2026, kitchen.flow_switched): an older hub looks for it in the set-up,
 // which no longer has it, and would send dishes nowhere. It is told hub
-// first is off (devices use the cloud, it still prints) until it updates.
+// first is off (devices use the cloud, it still prints) until it updates:
+// by itself at its next quiet moment with automatic updates on, else when
+// Store tech presses Update now (Store tech, Venue hub says so). The cloud
+// never asks for the update itself: a request installs past automatic
+// updates off and past a version held back after it kept stopping.
 export const HUB_FLOWS_FROM = '1.3.0'
 
 /** Is a hub's reported version (hub/src/version.js VERSION + '+hash' or '-dev') older than `min`? Unknown: no. */
@@ -109,7 +113,7 @@ export async function hubContext(tx, tenantId, venueId, hubId) {
   // PIN hashes stay with the cloud and the tills: the hub never checks a PIN.
   for (const s of Object.values(context.staffById)) delete s.pin_hash
   const [[me], devices, screens, primary, on] = await Promise.all([
-    tx`SELECT app_version, update_requested_at FROM pos_devices WHERE id = ${hubId} AND tenant_id = ${tenantId}`,
+    tx`SELECT app_version FROM pos_devices WHERE id = ${hubId} AND tenant_id = ${tenantId}`,
     tx`
       SELECT id, kind, name, short_code, secret_hash FROM pos_devices
        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND kind = ANY(${HUB_DEVICE_KINDS}::text[])
@@ -122,11 +126,8 @@ export async function hubContext(tx, tenantId, venueId, hubId) {
     primaryHub(tx, tenantId, venueId, hubId),
     hubFirstOn(tx, tenantId, venueId),
   ])
-  // A hub too old for this set-up takes no events (and is asked to update).
+  // A hub too old for this set-up takes no events until it is updated (never asked for here).
   const tooOld = hubOlderThan(me?.app_version, HUB_FLOWS_FROM)
-  if (tooOld && !me.update_requested_at) {
-    await tx`UPDATE pos_devices SET update_requested_at = now() WHERE id = ${hubId} AND tenant_id = ${tenantId} AND update_requested_at IS NULL`
-  }
   const body = {
     venue_id: venueId,
     hub_id: hubId,
