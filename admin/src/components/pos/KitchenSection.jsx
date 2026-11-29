@@ -630,7 +630,11 @@ function StationsCard({ venueId, setup, onEdit }) {
   const qc = useQueryClient()
   const reorder = useMutation({
     mutationFn: ids => api.put(`/pos/venues/${venueId}/kds-stations/order`, { ids }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+      // The Prep times card lists the prep stations in this order.
+      qc.invalidateQueries({ queryKey: ['prep-times', venueId] })
+    },
   })
   // Printer boxes with a ticket design of their own show its name.
   const kd = useKitchenDesigns(setup.kds_stations.some(st => st.kind === 'printer' && st.settings?.design_id) ? venueId : null)

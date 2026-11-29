@@ -83,7 +83,7 @@ import { reconFields } from '../services/reconFill.js'
 import {
   stationSettings, flowProblems, flowWarnings, boxProblems, resolveSharedFlow, shareFlow, flowName, isExcept,
   STATION_KINDS, FLOW_TARGET_KINDS, BUMP_KINDS, NAMED_TARGET_KINDS, KIND_LABELS, SLEEP_MINS_MAX, STATUS_LOOKS, STATUS_ANIMS,
-  SHARE_MODES, RUSH_COUNT_MAX, HOLD_MODES, EXTRA_MINS_MAX,
+  SHARE_MODES, RUSH_COUNT_MAX, HOLD_MODES, EXTRA_MINS_MAX, dealPicks,
 } from '../../../shared/pos/kitchen.js'
 import { KITCHEN_COLOUR_KEYS, SECTION_COLOURS_MAX, normaliseKitchenColours } from '../../../shared/pos/kitchenColours.js'
 import { tableLabelSql } from '../../../shared/pos/tables.js'
@@ -550,6 +550,24 @@ export async function loadFlowLinks(tx, tenantId, flowId) {
      ORDER BY sort_order, created_at`
 }
 
+/**
+ * The setup's dishes ({ id, section_id, name, price_pence, kind, combo }) as
+ * the page gets them: a meal deal with its choices as `picks` (dealPicks()
+ * in shared/pos/kitchen.js), so the kitchen flow designer's Check a dish
+ * routes it the way the kitchen does, each pick its own way (dishRoute()).
+ */
+function withDealPicks(items) {
+  const itemsById = {}
+  const sectionItems = {}
+  for (const i of items) {
+    itemsById[i.id] = i
+    ;(sectionItems[i.section_id] ||= []).push(i.id)
+  }
+  return items.map(({ kind, combo, ...i }) => (kind === 'combo'
+    ? { ...i, picks: dealPicks(itemsById[i.id], { itemsById, sectionItems }) }
+    : i))
+}
+
 /** A flow as the setup page shows it: a venue's own with its links, a shared one with its boxes. */
 function flowView(f, links = []) {
   return f.shared || f.venue_id === null
@@ -901,7 +919,7 @@ export default async function posSetupRoutes(app) {
       const [sections, items, optionGroups, tillLayouts] = await Promise.all([
         tx`SELECT id, menu_id, title FROM menu_sections
             WHERE tenant_id = ${tenantId} AND menu_id = ANY(${menuIds}::uuid[]) ORDER BY sort_order, title`,
-        tx`SELECT i.id, i.section_id, i.name, i.price_pence FROM menu_items i
+        tx`SELECT i.id, i.section_id, i.name, i.price_pence, i.kind, i.combo FROM menu_items i
              JOIN menu_sections s ON s.id = i.section_id AND s.tenant_id = i.tenant_id
             WHERE i.tenant_id = ${tenantId} AND s.menu_id = ANY(${menuIds}::uuid[]) ORDER BY i.sort_order, i.name`,
         tx`SELECT id, name, display_name, kiosk_display, kiosk_tiles, kiosk_pictures, kiosk_entrance
@@ -920,7 +938,7 @@ export default async function posSetupRoutes(app) {
         floor_areas: areas.map(a => ({ ...a, decor: a.decor || [] })),
         tables, staff,
         roles: roles.map(r => ({ ...r, permissions: normalisePermissions(r.permissions || {}) })),
-        courses, sections, items,
+        courses, sections, items: withDealPicks(items),
         menus: menus.map(m => ({ ...m, till_times: tillTimes[m.id] ?? null })),
         option_groups: optionGroups,
         kds_stations: kdsStations.map(s => ({ ...s, settings: stationSettings(s) })),

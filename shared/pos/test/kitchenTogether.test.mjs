@@ -8,6 +8,10 @@
 // dish's own time and extra time, the cap, no prep time, a dish added later,
 // a remake, a Rush, the Fixed wait kept too, the screens' "at" times, a
 // printer after the Sleeper printing at the wake, and the prep time helpers.
+// Review fixes (29 Nov 2026): a dish waiting for dishes bumped early goes on
+// then (an order ready board turns ready), a meal deal routed by its picks
+// everywhere, a Rush taken off gives the holds back, two Finish together
+// Sleepers in a row hold once, a dish added later waits for a remade dish.
 // Run: node --test shared/pos/test/
 
 import test from 'node:test'
@@ -18,6 +22,7 @@ import {
   kitchenForCheckEvent, applyKitchenEvent, stationTickets, flowTimes, nodeState, itemSleeps, onlineOrderId, itemRoute,
   finishAfter, decideHolds, usedPrepSecs, prepTimeText, parsePrepTime, prepTimeAt, extraSecs, isTogether, orderStatus,
   stationSettings, HOLD_MODES, PREP_LEARN_MIN, PREP_SECS_MAX,
+  boardNumbers, dishRoute, dealPicks, togetherBefore,
 } from '../kitchen.js'
 import { kitchenPrintJobs, printsDue } from '../kitchenPrint.js'
 import { dishTimes } from '../kitchenTimes.js'
@@ -25,7 +30,7 @@ import { dishTimes } from '../kitchenTimes.js'
 const uuid = () => globalThis.crypto.randomUUID()
 const VENUE = uuid()
 const ANNA = uuid()
-const staffById = { [ANNA]: { id: ANNA, name: 'Anna', permissions: { void: true } } }
+const staffById = { [ANNA]: { id: ANNA, name: 'Anna', permissions: { void: true, transfer: true } } }
 const MAINS_SEC = uuid(), SIDES = uuid(), DRINKS = uuid()
 const STARTERS = uuid(), MAINS = uuid()
 const TABLE5 = uuid()
@@ -461,4 +466,226 @@ test('prep times: set over learned, learned from ' + PREP_LEARN_MIN + ' dishes, 
   assert.equal(parsePrepTime(String(PREP_SECS_MAX / 60)), PREP_SECS_MAX)
   assert.deepEqual(HOLD_MODES, ['fixed', 'together'])
   assert.deepEqual([stationSettings({ kind: 'sleeper' }).hold_mode, stationSettings({ kind: 'prep' }).extra_mins], ['fixed', 0])
+})
+
+// ── Review fixes (29 Nov 2026) ─────────────────────────────────
+
+const online = (id, items, extra = {}) => kev('kitchen.order_in', { order: { id, order_id: uuid(), number: '21', type: DEL, items, ...extra } })
+const isNow = (iso, now = at()) => Date.parse(iso) <= Date.parse(now) && Date.parse(iso) > Date.parse(now) - 1000
+
+test('a dish with nothing to make goes on when the dish it waits for is bumped: an order ready board turns ready then', () => {
+  // Orders in > Together > Grill (steaks) > Collect board; Together > Collect board for drinks.
+  const BOARD = uuid()
+  const board = { id: BOARD, name: 'Collect', kind: 'board', settings: {} }
+  const links = [link(null, WAIT), link(WAIT, GRILL, ['item', STEAK]), link(WAIT, BOARD, ['section', DRINKS]), link(GRILL, BOARD)]
+  const cfg = config({ stations: { BOARD: board }, links })
+  const t = till(cfg)
+  const id = onlineOrderId(uuid())
+  ok(t.kitchen(online(id, [
+    { id: 'b', item_id: STEAK, section_id: MAINS_SEC, name: 'Steak', qty: 1 },
+    { id: 'c', item_id: COLA, section_id: DRINKS, name: 'Cola', qty: 1 },
+  ])))
+  assert.deepEqual(t.orders[id].items.map(i => i.holds[WAIT]), [{ secs: 0, finish: 600 }, { secs: 600, finish: 0 }])
+  // The grill is quicker than the steak's prep time: bumped at 7 minutes.
+  clock += 7 * 60_000
+  ok(t.bump(id, kit.GRILL))
+  const o = t.orders[id]
+  assert.ok(isNow(flowTimes(o.items[1], cfg, at()).wakes(WAIT)), 'the cola left the Sleeper with the bump')
+  assert.equal(o.status, 'ready', 'every dish is at the board')
+  assert.equal(o.ready_event != null, true, 'online orders move on to ready from this event (onlineMoves())')
+  assert.deepEqual(boardNumbers(t.orders, at(), { cfg }).ready.map(x => x.number), ['21'])
+  ok(t.kitchen(kev('kitchen.collected', { order_id: id })))
+  // A Fixed wait is as before: its minutes, whatever is bumped.
+  const fixed = config({ stations: { BOARD: board, ...withSettings(kit.WAIT, { hold_mode: 'fixed', delay_mins: 5 }) }, links })
+  const u = till(fixed)
+  const id2 = onlineOrderId(uuid())
+  ok(u.kitchen(online(id2, [{ id: 'c', item_id: COLA, section_id: DRINKS, name: 'Cola', qty: 1 }])))
+  ok(u.kitchen(kev('kitchen.priority', { order_id: id2, on: true })))
+  assert.equal(nodeState(u.orders[id2].items[0], WAIT, fixed, at()), 'sleeping')
+})
+
+test('the slowest dish bumped early: the quicker ones still asleep go on, finishing together among themselves', () => {
+  const t = till(config())
+  const c = openTable(t)
+  const s = steak(), f = fries(), sa = salad()
+  addAndSend(t, c, [s, f, sa])
+  clock += 3 * 60_000
+  ok(t.bump(c, kit.GRILL))
+  assert.ok(isNow(wakeOf(t, c, f)), 'the fries start now, not at 6 minutes')
+  assert.deepEqual(t.tickets(kit.FRYER).map(k => k.order.id), [c])
+  assert.equal(plus(wakeOf(t, c, sa), 120), plus(wakeOf(t, c, f), 240), 'the salad finishes with the fries')
+  // A hold only gets shorter: the steak recalled to the grill moves nothing back.
+  const kept = holdOf(t, c, sa)
+  ok(t.kitchen(kev('kitchen.recalled', { order_id: c, station_id: GRILL })))
+  assert.deepEqual(holdOf(t, c, sa), kept)
+
+  // The slowest dish voided: the others go as they would alone.
+  const d = openTable(t)
+  const s2 = steak(), f2 = fries(), co = cola()
+  addAndSend(t, d, [s2, f2, co])
+  assert.equal(holdOf(t, d, co).secs, 600)
+  t.send(ev('line.voided', { line_id: s2.id, reason: 'Changed order' }, { check_id: d }))
+  assert.ok(isNow(wakeOf(t, d, f2)))
+  assert.equal(wakeOf(t, d, co), plus(wakeOf(t, d, f2), 240), 'the cola comes with the fries')
+})
+
+test('a meal deal goes where its picks go, and dishRoute() with dealPicks() works out the same way without an order', () => {
+  const DEALS = uuid(), DEAL = uuid()
+  // The flow names no deal: its picks' own links take it (Together > Grill for the steak, > Fryer for the fries).
+  const cfg = config()
+  const t = till(cfg)
+  const c = openTable(t)
+  const pick = (item_id, section_id, name) => ({ step: 'Main', item_id, section_id, name, modifiers: [], upcharge: 0 })
+  const deal = lineOf('Steak deal', DEAL, DEALS, { combo: [pick(STEAK, MAINS_SEC, 'Steak'), pick(FRIES, SIDES, 'Fries')] })
+  addAndSend(t, c, [deal, fries()])
+  const item = t.item(c, deal.id)
+  assert.deepEqual(Object.keys(item.route).sort(), [WAIT, GRILL, FRYER, PASS].sort())
+  assert.deepEqual(item.holds[WAIT], { secs: 0, finish: null }, 'no time of its own at the grill and the fryer: not held')
+  // The menu's deal: a main (the steak) and a side (the fries).
+  const menuDeal = {
+    id: DEAL, section_id: DEALS, kind: 'combo',
+    combo: { mode: 'manual', steps: [
+      { id: 'main', name: 'Main', min: 1, max: 1, options: [{ id: 'o1', type: 'item', item_id: STEAK }] },
+      { id: 'side', name: 'Side', min: 1, max: 1, options: [{ id: 'o2', type: 'item', item_id: FRIES }] },
+    ] },
+  }
+  const itemsById = {
+    [STEAK]: { id: STEAK, section_id: MAINS_SEC, name: 'Steak' },
+    [FRIES]: { id: FRIES, section_id: SIDES, name: 'Fries' },
+    [SALAD]: { id: SALAD, section_id: SIDES, name: 'Salad' },
+    [DEAL]: menuDeal,
+  }
+  const picks = dealPicks(menuDeal, { itemsById, sectionItems: { [SIDES]: [FRIES, SALAD] } })
+  assert.deepEqual(picks, [{ item_id: STEAK, section_id: MAINS_SEC }, { item_id: FRIES, section_id: SIDES }])
+  const way = dishRoute({ item_id: DEAL, section_id: DEALS }, { order_type_id: EAT }, cfg, picks)
+  assert.deepEqual(way, item.route, 'the same way as the kitchen\'s')
+  const f = finishAfter(way, DEAL, WAIT, cfg)
+  assert.deepEqual([f.secs, f.missing.sort()], [null, [GRILL, FRYER].sort()], 'what the Sleeper\'s window and Check a dish say: not held')
+  // With its own times at those stations it is held, the same on both ways.
+  const timed = config({ times: { ...prepTimes(), [GRILL]: { [STEAK]: 600, [DEAL]: 480 }, [FRYER]: { [FRIES]: 240, [DEAL]: 300 } } })
+  assert.equal(finishAfter(dishRoute({ item_id: DEAL, section_id: DEALS }, {}, timed, picks), DEAL, WAIT, timed).secs, 480)
+  t.cfg = timed
+  const d = openTable(t)
+  const deal2 = lineOf('Steak deal', DEAL, DEALS, { combo: [pick(STEAK, MAINS_SEC, 'Steak'), pick(FRIES, SIDES, 'Fries')] })
+  addAndSend(t, d, [deal2, steak()])
+  assert.deepEqual(holdOf(t, d, deal2), { secs: 120, finish: 480 })
+  // A section's dishes are each a choice; a typed-in choice goes where the deal goes; a dish, no picks.
+  const choosy = { ...menuDeal, combo: { mode: 'manual', steps: [
+    { id: 'side', name: 'Side', min: 1, max: 1, options: [{ id: 'o3', type: 'section', section_id: SIDES }, { id: 'o4', type: 'custom', label: 'Bread' }] },
+  ] } }
+  assert.deepEqual(dealPicks(choosy, { itemsById, sectionItems: { [SIDES]: [FRIES, SALAD] } }),
+    [{ item_id: FRIES, section_id: SIDES }, { item_id: SALAD, section_id: SIDES }, { item_id: null, section_id: null }])
+  assert.equal(dealPicks(itemsById[STEAK], { itemsById }), null)
+  assert.deepEqual(dishRoute({ item_id: STEAK, section_id: MAINS_SEC }, {}, cfg), itemRoute({ item_id: STEAK, section_id: MAINS_SEC }, cfg))
+})
+
+test('a Rush taken off: a course fired afterwards is held, and an order for later gets its holds back', () => {
+  const t = till(config())
+  const c = openTable(t)
+  const st = salad({ course_id: STARTERS })
+  const s = steak({ course_id: MAINS }), f = fries({ course_id: MAINS })
+  addAndSend(t, c, [st, s, f], [MAINS])
+  ok(t.kitchen(kev('kitchen.priority', { order_id: c, on: true })))
+  assert.equal(holdOf(t, c, f), undefined, 'a course not fired gets no hold from the Rush')
+  ok(t.kitchen(kev('kitchen.priority', { order_id: c, on: false })))
+  clock += 15 * 60_000
+  t.send(ev('course.fired', { course_id: MAINS }, { check_id: c }))
+  assert.deepEqual([holdOf(t, c, s), holdOf(t, c, f)], [{ secs: 0, finish: 600 }, { secs: 360, finish: 240 }])
+  // Fired while it is a Rush: not held, its hold kept aside; the dishes are through by the time it is taken off.
+  const d = openTable(t)
+  const s2 = steak({ course_id: MAINS }), f2 = fries({ course_id: MAINS })
+  addAndSend(t, d, [salad({ course_id: STARTERS }), s2, f2], [MAINS])
+  ok(t.kitchen(kev('kitchen.priority', { order_id: d, on: true })))
+  t.send(ev('course.fired', { course_id: MAINS }, { check_id: d }))
+  assert.deepEqual(holdOf(t, d, f2), { secs: 0, finish: 240, rush: 360 })
+  ok(t.kitchen(kev('kitchen.priority', { order_id: d, on: false })))
+  assert.deepEqual(holdOf(t, d, f2), { secs: 0, finish: 240 }, 'it went through during the Rush')
+
+  // An order for later: its holds are put aside while it is a Rush and come back when it isn't.
+  const id = onlineOrderId(uuid())
+  const fireAt = plus(at(), 3600)
+  ok(t.kitchen(online(id, [
+    { id: 'a', item_id: STEAK, name: 'Steak', qty: 1 }, { id: 'b', item_id: SALAD, name: 'Salad', qty: 1 },
+  ], { fire_at: fireAt })))
+  const holds = () => t.orders[id].items.map(i => i.holds[WAIT])
+  assert.deepEqual(holds(), [{ secs: 0, finish: 600 }, { secs: 480, finish: 120 }])
+  ok(t.kitchen(kev('kitchen.priority', { order_id: id, on: true })))
+  assert.deepEqual(holds(), [{ secs: 0, finish: 600 }, { secs: 0, finish: 120, rush: 480 }])
+  ok(t.kitchen(kev('kitchen.priority', { order_id: id, on: false })))
+  assert.deepEqual(holds(), [{ secs: 0, finish: 600 }, { secs: 480, finish: 120 }])
+  // Its time comes while it is a Rush: the salad goes straight on, and stays gone when the Rush is taken off.
+  ok(t.kitchen(kev('kitchen.priority', { order_id: id, on: true })))
+  clock = Date.parse(fireAt) + 60_000
+  ok(t.kitchen(kev('kitchen.priority', { order_id: id, on: false })))
+  assert.deepEqual(holds()[1], { secs: 0, finish: 120 })
+  assert.equal(nodeState(t.orders[id].items[1], COLD, t.cfg, at()), 'active')
+})
+
+test('an order merged into a Rush order: its held dishes go on too', () => {
+  const t = till(config())
+  const a = openTable(t)
+  const s = steak(), f = fries()
+  addAndSend(t, a, [s, f])
+  const b = openTable(t)
+  addAndSend(t, b, [salad()])
+  ok(t.kitchen(kev('kitchen.priority', { order_id: b, on: true })))
+  t.send(ev('check.merged', { into_check_id: b }, { check_id: a }))
+  assert.equal(t.orders[b].priority, true)
+  assert.ok(isNow(wakeOf(t, b, f)), 'the fries are woken by the Rush they joined')
+})
+
+test('two Finish together Sleepers in a row hold a dish once, at the first', () => {
+  const WAIT2 = uuid()
+  const second = { id: WAIT2, name: 'Together 2', kind: 'sleeper', settings: { hold_mode: 'together', delay_mins: 20 } }
+  const links = [
+    link(null, WAIT), link(WAIT, WAIT2),
+    link(WAIT2, GRILL, ['item', STEAK]), link(WAIT2, FRYER, ['item', FRIES]), link(GRILL, PASS), link(FRYER, PASS),
+  ]
+  const cfg = config({ stations: { WAIT2: second }, links })
+  assert.equal(togetherBefore(itemRoute({ item_id: FRIES }, cfg), WAIT2, cfg), WAIT)
+  assert.equal(togetherBefore(itemRoute({ item_id: FRIES }, cfg), WAIT, cfg), null)
+  const t = till(cfg)
+  const c = openTable(t)
+  const s = steak(), f = fries()
+  addAndSend(t, c, [s, f])
+  const sent = t.item(c, s.id).sent_at
+  assert.deepEqual(t.item(c, f.id).holds, { [WAIT]: { secs: 360, finish: 240 }, [WAIT2]: { secs: 0, finish: 240 } })
+  assert.equal(flowTimes(t.item(c, f.id), cfg, plus(sent, 400)).arrived(FRYER), plus(sent, 360), 'on the fryer at 6 minutes, ready with the steak at 10')
+  // A Fixed wait before it counts for nothing: the Finish together Sleeper still holds.
+  const fixedFirst = config({ stations: { WAIT2: second, ...withSettings(kit.WAIT, { hold_mode: 'fixed', delay_mins: 2 }) }, links })
+  const u = till(fixedFirst)
+  const d = openTable(u)
+  const f2 = fries()
+  addAndSend(u, d, [steak(), f2])
+  assert.deepEqual(u.item(d, f2.id).holds, { [WAIT]: { secs: 120 }, [WAIT2]: { secs: 360, finish: 240 } })
+})
+
+test('a dish added later finishes with a remade dish still cooking: from the remake', () => {
+  const t = till(config())
+  const c = openTable(t)
+  const s = steak(), f = fries()
+  addAndSend(t, c, [s, f])
+  const sent = t.item(c, s.id).sent_at
+  clock = Date.parse(plus(sent, 540))
+  ok(t.bump(c, kit.GRILL))
+  clock = Date.parse(plus(sent, 560))
+  ok(t.kitchen(kev('kitchen.remake', { order_id: c, station_id: GRILL, item_id: s.id, reason: 'Overdone' })))
+  const remade = t.item(c, s.id).remade_at
+  clock = Date.parse(plus(sent, 600))
+  const sa = salad()
+  addAndSend(t, c, [sa])
+  assert.equal(plus(wakeOf(t, c, sa), 120), plus(remade, 600), 'it finishes with the steak made again')
+  // A held dish remade from its station: the same, from its remake.
+  const d = openTable(t)
+  const s2 = steak(), f2 = fries()
+  addAndSend(t, d, [s2, f2])
+  const sent2 = t.item(d, s2.id).sent_at
+  clock = Date.parse(plus(sent2, 610))
+  ok(t.bump(d, kit.GRILL))
+  ok(t.bump(d, kit.FRYER))
+  ok(t.kitchen(kev('kitchen.remake', { order_id: d, station_id: FRYER, item_id: f2.id, reason: 'Cold' })))
+  const again = t.item(d, f2.id).remade_at
+  const sa2 = salad()
+  addAndSend(t, d, [sa2])
+  assert.equal(plus(wakeOf(t, d, sa2), 120), plus(again, 240))
 })

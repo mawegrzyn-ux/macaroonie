@@ -99,9 +99,12 @@ before(async () => {
   const menu = await ok(owner.get('/api/menus/' + filled.ids.menu))
   const all = menu.sections.flatMap(s => s.items.map(i => ({ ...i, section_id: s.id })))
   ;[steakDish, friesDish] = all.filter(i => i.kind !== 'combo')
-  // The meal deal: no prep time of its own anywhere.
+  // The meal deal: its one choice is the first dish (the steak here), and it
+  // has no prep time of its own anywhere. The flow never names it: it goes
+  // where its pick goes, as meal deals usually do.
   plainDish = all.find(i => i.kind === 'combo')
   assert.ok(steakDish && friesDish && plainDish, 'two dishes and a meal deal in the fixtures\' menu')
+  assert.equal(plainDish.combo.steps[0].options[0].item_id, steakDish.id, 'the deal\'s choice is the steak')
   grill = await ok(owner.post(`/api/pos/venues/${V}/kds-stations`, { name: 'Zft Grill', kind: 'prep' }))
   fryer = await ok(owner.post(`/api/pos/venues/${V}/kds-stations`, { name: 'Zft Fryer', kind: 'prep', settings: { show_upcoming: true, extra_mins: 1 } }))
   pass = await ok(owner.post(`/api/pos/venues/${V}/kds-stations`, { name: 'Zft Pass', kind: 'expo' }))
@@ -114,7 +117,7 @@ before(async () => {
     links: [
       { from: null, to: wait.id, targets: [] },
       { from: wait.id, to: grill.id, targets: [{ kind: 'item', id: steakDish.id }] },
-      { from: wait.id, to: fryer.id, targets: [{ kind: 'item', id: friesDish.id }, { kind: 'item', id: plainDish.id }] },
+      { from: wait.id, to: fryer.id, targets: [{ kind: 'item', id: friesDish.id }] },
       { from: wait.id, to: printerBox.id, targets: [{ kind: 'item', id: friesDish.id }] },
       { from: grill.id, to: pass.id, targets: [] },
       { from: fryer.id, to: pass.id, targets: [] },
@@ -146,6 +149,8 @@ test('station settings: a Sleeper\'s mode and a prep station\'s extra time are k
 
 test('learned prep times: the median of each dish\'s own times over 28 trading days, from ' + PREP_LEARN_MIN + ' dishes; a time set is used over it', async () => {
   assert.deepEqual(OWN_TIME_HOWS, ['tapped', 'alone'], 'the times learned from (the index kds_dish_times_own reads these)')
+  // What learning has to go on, as the card says it (the fixtures' bumped order is in it too).
+  const base = (await ok(prepTimes())).learn
   // The fries at the fryer: 12 times of its own around 3 minutes, and rows that don't count.
   await dishTimeRows(fryer, friesDish, [
     ...[180, 180, 180, 180, 180, 180, 170, 190, 200, 175, 185].map(secs => ({ secs })),
@@ -157,6 +162,9 @@ test('learned prep times: the median of each dish\'s own times over 28 trading d
   await dishTimeRows(grill, steakDish, Array.from({ length: PREP_LEARN_MIN - 1 }, () => ({ secs: 300, how: 'alone' })))
   let view = await ok(prepTimes())
   assert.equal(timeOf(view, fryer, friesDish), undefined, 'nothing learned until the job or Learn now runs')
+  // 12 fries and 9 steaks of their own; with them 2 bumped with the ticket or done
+  // at a later station (the voided one, the meal part and the one 40 days ago aren't counted).
+  assert.deepEqual([view.learn.own - base.own, view.learn.timed - base.timed], [12 + PREP_LEARN_MIN - 1, 12 + PREP_LEARN_MIN - 1 + 2])
   view = await ok(owner.post(`/api/pos/venues/${V}/prep-times/learn`, {}))
   assert.ok(view.learned >= 2)
   const fries = timeOf(view, fryer, friesDish)
@@ -255,17 +263,47 @@ test('the view: the dishes each station and the Sleeper get, with their times to
   assert.equal(view.stations.find(s => s.id === fryer.id).extra_mins, 1)
   assert.ok(view.dishes.some(d => d.id === steakDish.id))
   assert.ok(view.reach[grill.id].includes(steakDish.id))
-  assert.deepEqual(view.reach[fryer.id].filter(id => [friesDish.id, plainDish.id].includes(id)).sort(), [friesDish.id, plainDish.id].sort())
+  assert.deepEqual(view.reach[fryer.id].filter(id => [friesDish.id, plainDish.id].includes(id)), [friesDish.id])
+  assert.ok(view.reach[grill.id].includes(plainDish.id), 'the meal deal is sent to the grill with its steak')
   const z = view.sleepers.find(x => x.id === wait.id)
   assert.deepEqual([z.hold_mode, z.delay_mins], ['together', 20])
   const of = dish => z.dishes.find(d => d.item_id === dish.id)
-  assert.deepEqual(of(steakDish), { item_id: steakDish.id, stations: [grill.id], missing: [], finish_secs: 600 })
-  assert.deepEqual(of(friesDish), { item_id: friesDish.id, stations: [fryer.id], missing: [], finish_secs: 240 }, 'learned 3:00, the set time cleared, plus the extra minute')
-  assert.deepEqual(of(plainDish), { item_id: plainDish.id, stations: [fryer.id], missing: [fryer.id], finish_secs: null }, 'no prep time: not held')
+  assert.deepEqual(of(steakDish), { item_id: steakDish.id, stations: [grill.id], missing: [], finish_secs: 600, before: null })
+  assert.deepEqual(of(friesDish), { item_id: friesDish.id, stations: [fryer.id], missing: [], finish_secs: 240, before: null }, 'learned 3:00, the set time cleared, plus the extra minute')
+  assert.deepEqual(of(plainDish), { item_id: plainDish.id, stations: [grill.id], missing: [grill.id], finish_secs: null, before: null }, 'no prep time of its own at the grill: not held')
   // A cleared time with nothing learned goes from the table.
   await ok(setTimes([{ station_id: fryer.id, item_id: plainDish.id, set_secs: 90 }]))
   await ok(setTimes([{ station_id: fryer.id, item_id: plainDish.id, set_secs: null }]))
   assert.equal((await sql`SELECT count(*)::int AS n FROM kds_prep_times WHERE tenant_id = ${ids.a} AND station_id = ${fryer.id} AND item_id = ${plainDish.id}`)[0].n, 0)
+})
+
+test('a meal deal: the kitchen, the prep times view and the flow designer\'s setup send it where its pick goes', async () => {
+  const pick = { step: 'Main', item_id: steakDish.id, section_id: steakDish.section_id, name: steakDish.name, modifiers: [], upcharge: 0 }
+  const sendDeal = async (dishes = []) => {
+    const check = ulid()
+    const deal = { ...line(plainDish), combo: [pick] }
+    const lines = [deal, ...dishes.map(line)]
+    const r = await device(till, 'POST', '/pos-api/events', { events: checkEvents(check, lines) })
+    assert.equal(r.status, 200, r.body)
+    for (const x of r.json.results) assert.ok(x.ok, JSON.stringify(x))
+    return itemOf(await stateOf(check), deal)
+  }
+  const item = await sendDeal()
+  assert.deepEqual(Object.keys(item.route).sort(), [wait.id, grill.id, pass.id].sort(), 'at the grill with its steak')
+  assert.deepEqual(item.holds[wait.id], { secs: 0, finish: null }, 'no time of its own at the grill: not held, as the view says')
+  // The setup the designer's Check a dish routes from gives the deal its choices.
+  const setup = await ok(owner.get(`/api/pos/venues/${V}/setup`))
+  const ofSetup = id => setup.items.find(i => i.id === id)
+  assert.deepEqual(ofSetup(plainDish.id).picks, [{ item_id: steakDish.id, section_id: steakDish.section_id }])
+  assert.equal(ofSetup(steakDish.id).picks, undefined)
+  assert.equal('combo' in ofSetup(plainDish.id), false, 'only its choices go to the page')
+  // With a time of its own at the grill it is held like any dish, and the view says so.
+  await ok(setTimes([{ station_id: grill.id, item_id: plainDish.id, set_secs: 300 }]))
+  const view = await ok(prepTimes())
+  assert.equal(view.sleepers.find(x => x.id === wait.id).dishes.find(d => d.item_id === plainDish.id).finish_secs, 300)
+  const held = await sendDeal([steakDish])
+  assert.deepEqual(held.holds[wait.id], { secs: 300, finish: 300 }, 'the steak takes 10 minutes, the deal 5')
+  await ok(setTimes([{ station_id: grill.id, item_id: plainDish.id, set_secs: null }]))
 })
 
 test('who may read and change prep times; another group\'s venue, stations and dishes are refused', async () => {

@@ -73,8 +73,15 @@
 // How long each Sleeper holds a dish is decided once, when the dish is fired
 // (decideHolds()), and kept on it (item.holds), so a prep time edited later,
 // a learned time recomputed overnight or a config reload never moves a dish
-// already held. A Rush (kitchen.priority on) wakes the dishes a Finish
-// together Sleeper holds.
+// already held. Afterwards a hold only gets shorter: a dish still asleep goes
+// on as soon as the dishes it waits for are done (bumped early, voided:
+// wakeWaiting(), with every status change), and a Rush (kitchen.priority on)
+// wakes what a Finish together Sleeper holds; a dish of a Rush order not at
+// the Sleeper yet keeps its hold aside (holds[].rush) and gets it back if the
+// Rush is taken off first. A meal deal goes where its picks go (dishRoute()),
+// in the kitchen and wherever a page says where a dish goes; a Finish
+// together Sleeper after another one passes its dishes straight on
+// (togetherBefore()).
 //
 // A Setter (station kind 'setter', migration 203) sets the order's status
 // as a dish passes it: its name is the status (one per name at a venue), and
@@ -116,7 +123,7 @@
 // sequencer, else client_at) or from the `now` the screen passes in.
 
 import { modifierText, groupModifiers } from './pricing.js'
-import { countParts } from '../combos.js'
+import { countParts, comboOf, stepChoices } from '../combos.js'
 import { isId } from './ids.js'
 import { numberText } from './numbers.js'
 import { allergyText } from './allergy.js'
@@ -480,6 +487,60 @@ function mergeRoutes(routes) {
     for (const [node, preds] of Object.entries(r || {})) {
       const list = out[node] || (out[node] = [])
       for (const p of preds) if (!list.includes(p)) list.push(p)
+    }
+  }
+  return out
+}
+
+/**
+ * The way one pick of a meal deal takes: a dish picked goes where that dish
+ * goes; a typed-in choice (no dish) goes where the deal itself goes.
+ *   pick    { item_id, section_id } (item_id null: typed in)
+ *   dish    the deal { item_id, section_id }
+ *   target  the rest of itemRoute()'s target (order type, stream, till)
+ */
+function pickRoute(pick, dish, target, cfg) {
+  const own = pick?.item_id
+    ? { item_id: pick.item_id, section_id: pick.section_id || null }
+    : { item_id: dish?.item_id || null, section_id: dish?.section_id || null }
+  return itemRoute({ ...target, ...own }, cfg)
+}
+
+/**
+ * A menu dish's way through the kitchen, as the kitchen routes it
+ * (itemFromLine(), itemFromOnline()): a meal deal's picks each go their own
+ * way and the ways are merged, so the deal reaches every station a pick goes
+ * to; any other dish, or a deal with no picks, goes its own way. Places
+ * that say where a dish goes without an order (the flow designer's Check a
+ * dish, the prep times view) pass every choice a deal offers (dealPicks()),
+ * so the way is every station it may reach.
+ *   dish    { item_id, section_id }
+ *   target  { device_id, revenue_stream_id, order_type_id }
+ *   picks   [{ item_id, section_id }] (item_id null: typed in), or null
+ */
+export function dishRoute(dish, target, cfg, picks = null) {
+  if (!picks?.length) return pickRoute(null, dish, target || {}, cfg)
+  return mergeRoutes(picks.map(p => pickRoute(p, dish, target || {}, cfg)))
+}
+
+/**
+ * Every choice a meal deal offers, as picks for dishRoute(): [{ item_id,
+ * section_id }] (a typed-in choice once, as item_id null); null when the dish
+ * isn't a meal deal. ctx as shared/combos.js stepChoices(): { itemsById
+ * (with kind and section_id), sectionItems }; a dish not in it is left out,
+ * as on the till.
+ */
+export function dealPicks(item, ctx = {}) {
+  const combo = comboOf(item)
+  if (!combo) return null
+  const out = []
+  const seen = new Set()
+  for (const step of combo.steps) {
+    for (const c of stepChoices(step, { ...ctx, soldOut: null, selfId: item.id })) {
+      const key = c.item_id || 'typed'
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push({ item_id: c.item_id || null, section_id: c.item_id ? c.section_id ?? null : null })
     }
   }
   return out
@@ -1055,23 +1116,22 @@ function itemFromLine(line, check, cfg, at, held, type, deviceId) {
   const rs = line.revenue_stream_id ?? check.revenue_stream_id
   // Splitters stay on the way until balanceTicket() decides them. The
   // till or kiosk that sends the dish counts for links filtered by device.
-  const way = target => itemRoute({ ...target, device_id: deviceId || null }, cfg)
+  const target = { device_id: deviceId || null, revenue_stream_id: rs, order_type_id: type }
+  const dish = { item_id: line.item_id, section_id: line.section_id }
   let parts = null
   let route
   if (line.combo && line.combo.length) {
     // Each pick goes where that dish goes; a typed-in choice (no dish)
-    // goes where the combo itself goes, and takes the combo's section
-    // (for the screens' section colours, kitchenColours.js).
+    // goes where the combo itself goes (pickRoute()), and takes the combo's
+    // section (for the screens' section colours, kitchenColours.js).
     parts = line.combo.map(p => ({
       item_id: p.item_id || null, section_id: (p.item_id ? p.section_id : line.section_id) || null,
       name: p.kitchen_name || p.name, mods: kitchenMods(p.modifiers),
-      route: way(p.item_id
-        ? { item_id: p.item_id, section_id: p.section_id, revenue_stream_id: rs, order_type_id: type }
-        : { item_id: line.item_id, section_id: line.section_id, revenue_stream_id: rs, order_type_id: type }),
+      route: pickRoute(p, dish, target, cfg),
     }))
     route = mergeRoutes(parts.map(p => p.route))
   } else {
-    route = way({ item_id: line.item_id, section_id: line.section_id, revenue_stream_id: rs, order_type_id: type })
+    route = dishRoute(dish, target, cfg)
   }
   const course = line.course_id ? cfg.courses?.[line.course_id] : null
   return {
@@ -1087,21 +1147,20 @@ function itemFromLine(line, check, cfg, at, held, type, deviceId) {
 
 function itemFromOnline(i, cfg, at, fireAt, type) {
   const onlineMods = opts => (opts || []).map(o => ({ text: o.label, label: o.label, kind: o.mode === 'base' ? 'base' : 'add', depth: 0 }))
-  const rs = i.revenue_stream_id || null
-  const own = { item_id: i.item_id, section_id: i.section_id, revenue_stream_id: rs, order_type_id: type }
-  const way = target => itemRoute(target, cfg)
-  // A combo's picks, each to its own stations (a typed-in choice goes with the combo).
+  const target = { revenue_stream_id: i.revenue_stream_id || null, order_type_id: type }
+  const dish = { item_id: i.item_id, section_id: i.section_id }
+  // A combo's picks, each to its own stations (a typed-in choice goes with the combo: pickRoute()).
   const parts = Array.isArray(i.parts) && i.parts.length ? i.parts.map(p => ({
     item_id: p.item_id || null, section_id: (p.item_id ? p.section_id : i.section_id) || null,
     name: p.kitchen_name || p.name, mods: onlineMods(p.options),
-    route: way(p.item_id ? { item_id: p.item_id, section_id: p.section_id || null, revenue_stream_id: rs, order_type_id: type } : own),
+    route: pickRoute(p, dish, target, cfg),
   })) : null
   return {
     id: String(i.id), item_id: i.item_id || null, section_id: i.section_id || null, name: i.name, qty: i.qty,
     mods: onlineMods(i.options),
     parts, note: i.note || null, allergies: [], seat: null,
     course_id: null, course: null, course_sort: null,
-    route: parts ? mergeRoutes(parts.map(p => p.route)) : way(own),
+    route: parts ? mergeRoutes(parts.map(p => p.route)) : dishRoute(dish, target, cfg),
     sent_at: at, fired_at: fireAt ? null : at, fire_at: fireAt || null, since: fireAt ? null : at,
     done: {}, reset: {}, voided_at: null, void_reason: null, void_seen: {}, remakes: 0, added: false,
   }
@@ -1303,9 +1362,12 @@ export function parsePrepTime(text) {
  * no longer in use) add nothing. A prep station on the way with no prep time
  * for the dish leaves it with no time to finish (secs null): a Finish
  * together Sleeper doesn't hold it. No prep station on the way: 0 (nothing
- * to make, so it waits for the slowest dish).
- *   route   item.route (or the designer's itemRoute())
- *   itemId  the dish (a meal deal: the meal deal's own times)
+ * to make: it waits for the slowest dish, and goes on as soon as the dishes
+ * it waits for are done, wakeWaiting()).
+ *   route   item.route (or dishRoute() where there is no order: the designer,
+ *           the prep times view)
+ *   itemId  the dish (a meal deal: the meal deal's own times, at the
+ *           stations its picks go to)
  * -> { secs, prep: [{ station_id, prep_secs, extra_secs }], missing: [station ids] }
  */
 export function finishAfter(route, itemId, sid, cfg) {
@@ -1336,6 +1398,26 @@ export function finishAfter(route, itemId, sid, cfg) {
   return { secs: missing.length ? null : secs, prep, missing }
 }
 
+/**
+ * The Finish together Sleeper before Sleeper `sid` on a dish's way, or null.
+ * That one holds the dish for its group already (its time to finish counts
+ * the stations after `sid` too), so `sid` passes it straight on: two Finish
+ * together Sleepers in a row would otherwise hold the quick dishes twice.
+ */
+export function togetherBefore(route, sid, cfg) {
+  const r = route || {}
+  const seen = new Set()
+  const queue = [...(r[sid] || [])]
+  while (queue.length && seen.size < 200) {
+    const n = queue.shift()
+    if (n === START || seen.has(n)) continue
+    seen.add(n)
+    if (isTogether(cfg, n)) return n
+    queue.push(...(r[n] || []))
+  }
+  return null
+}
+
 /** Is a dish behind Finish together Sleeper `sid` still being made (a prep station after it not done yet)? */
 function stillCooking(item, sid, cfg, at) {
   if (item.voided_at || !isFired(item, at) || !item.route?.[sid] || item.holds?.[sid]?.finish == null) return false
@@ -1346,22 +1428,41 @@ function stillCooking(item, sid, cfg, at) {
 }
 
 /**
+ * When a dish still being made behind Finish together Sleeper `sid` should
+ * be done, in ms: when it left the Sleeper plus its kept time to finish, or,
+ * remade since (item.remade_at), the remake plus that time (it is made again
+ * from there; a remake at the second of two prep stations counts both).
+ * null: it hasn't reached the Sleeper.
+ */
+function expectedEnd(item, sid, cfg, at) {
+  const w = flowTimes(item, cfg, at).wakes(sid)
+  if (!w) return null
+  const from = item.remade_at ? Math.max(ms(w), ms(item.remade_at)) : ms(w)
+  return from + item.holds[sid].finish * 1000
+}
+
+/**
  * How long each Sleeper on their way holds a group of dishes (the dishes one
  * send fires, a held course as it is fired, an online order as it comes in),
  * decided once and kept on each dish, changing them in place:
- *   item.holds[sleeperId] = { secs, finish }
+ *   item.holds[sleeperId] = { secs, finish, rush }
  *     secs    how long the Sleeper holds the dish once it gets there
  *     finish  Finish together only: its time to finish after the Sleeper
  *             (finishAfter()), null when it has no prep time
+ *     rush    a Rush order's dish: the hold it would have (secs is 0 while
+ *             the Rush is on; restoreHeld() gives it back if the Rush is
+ *             taken off before the dish gets there)
  * A Fixed wait holds every dish delay_mins. Finish together: the group's
  * longest time to finish less the dish's own, so the slowest goes straight
  * through; when the order has dishes still cooking behind the Sleeper from
  * before (a dish added later), the group finishes with the latest of them
- * (each one's wake plus its kept finish) if it can, else goes as it would
- * alone. Never longer than delay_mins; a dish with no prep time, and every
- * dish of a Rush order (o.priority), isn't held. A dish that already has a
- * hold at a Sleeper keeps it. `o`: the kitchen order the group is on (its
- * other dishes, its priority).
+ * (expectedEnd(): its wake, or its remake, plus its kept finish) if it can,
+ * else goes as it would alone. Never longer than delay_mins; a dish with no
+ * prep time isn't held, nor one held already by a Finish together Sleeper
+ * before this one (togetherBefore()). A dish that already has a hold at a
+ * Sleeper keeps it; afterwards a hold only gets shorter (wakeWaiting(), a
+ * Rush). `o`: the kitchen order the group is on (its other dishes, its
+ * priority).
  */
 export function decideHolds(group, o, cfg, at) {
   const sleepers = Object.keys(cfg?.stations || {}).filter(id => isSleeper(cfg, id))
@@ -1383,38 +1484,115 @@ export function decideHolds(group, o, cfg, at) {
     let target = null
     for (const j of o?.items || []) {
       if (mine.has(j) || !stillCooking(j, sid, cfg, at)) continue
-      const w = flowTimes(j, cfg, at).wakes(sid)
-      if (!w) continue
-      const end = ms(w) + j.holds[sid].finish * 1000
-      if (target == null || end > target) target = end
+      const end = expectedEnd(j, sid, cfg, at)
+      if (end != null && (target == null || end > target)) target = end
     }
     here.forEach((i, k) => {
       const fin = finish[k]
-      if (fin == null || o?.priority) { keep(i, { secs: 0, finish: fin }); return }
+      if (fin == null || togetherBefore(i.route, sid, cfg)) { keep(i, { secs: 0, finish: fin }); return }
       let wait = longest - fin
       const a = target != null ? flowTimes(i, cfg, at).arrived(sid) : null
       if (a) wait = Math.max(wait, (target - ms(a)) / 1000 - fin)
-      keep(i, { secs: Math.min(cap, Math.max(0, Math.round(wait))), finish: fin })
+      const secs = Math.min(cap, Math.max(0, Math.round(wait)))
+      keep(i, o?.priority ? { secs: 0, finish: fin, ...(secs > 0 ? { rush: secs } : {}) } : { secs, finish: fin })
     })
   }
 }
 
+// A hold a Finish together Sleeper decided (it keeps the dish's finish,
+// null too); a Fixed wait's is { secs } alone.
+const isTogetherHold = h => !!h && typeof h === 'object' && 'finish' in h
+
 /**
- * A Rush (kitchen.priority on): every dish of the order a Finish together
- * Sleeper still holds goes on now, and one still on its way to such a
- * Sleeper won't wait there. Changes the order's dishes in place.
+ * A Rush (kitchen.priority on, or dishes joining a Rush order): a dish a
+ * Finish together Sleeper holds goes on now. One that hasn't reached the
+ * Sleeper yet (an online order for later, a dish on its way to it) won't
+ * wait there while the Rush is on: its hold is kept aside (`rush`) for
+ * restoreHeld(). A dish with no hold yet (a course not fired) gets none
+ * here: decideHolds() sees the Rush when it is fired. A Fixed wait isn't
+ * woken. Changes the order's dishes in place.
  */
 function wakeHeld(o, cfg, at) {
   for (const i of o.items || []) {
-    if (i.voided_at) continue
+    if (i.voided_at || !i.holds) continue
     const f = flowTimes(i, cfg, at)
-    for (const sid of Object.keys(i.route || {})) {
-      if (!isTogether(cfg, sid) || i.slept?.[sid] || f.done(sid)) continue
+    for (const [sid, h] of Object.entries(i.holds)) {
+      if (!isTogetherHold(h) || i.slept?.[sid] || f.done(sid)) continue
       const a = f.arrived(sid)
-      const secs = a ? Math.max(0, Math.floor((ms(at) - ms(a)) / 1000)) : 0
-      const h = i.holds?.[sid]
-      if (h && Number(h.secs) <= secs) continue
-      i.holds = { ...(i.holds || {}), [sid]: { ...(h || {}), secs } }
+      if (a) {
+        const secs = Math.max(0, Math.floor((ms(at) - ms(a)) / 1000))
+        if (Number(h.secs) > secs) i.holds = { ...i.holds, [sid]: { ...h, secs } }
+      } else if (Number(h.secs) > 0) {
+        i.holds = { ...i.holds, [sid]: { ...h, secs: 0, rush: Number(h.secs) } }
+      }
+    }
+  }
+}
+
+/**
+ * A Rush taken off (or dishes moved to an order that isn't one): a dish
+ * whose hold was kept aside for the Rush (`rush`, wakeHeld() or
+ * decideHolds()) gets it back if it hasn't reached the Sleeper yet; one that
+ * went through while the Rush was on stays gone.
+ */
+function restoreHeld(o, cfg, at) {
+  for (const i of o.items || []) {
+    if (!i.holds) continue
+    const f = flowTimes(i, cfg, at)
+    for (const [sid, h] of Object.entries(i.holds)) {
+      if (h?.rush == null) continue
+      const { rush, ...kept } = h
+      i.holds = { ...i.holds, [sid]: f.arrived(sid) ? kept : { ...kept, secs: rush } }
+    }
+  }
+}
+
+/**
+ * Finish together: a dish a Sleeper still holds, waiting for the order's
+ * other dishes, goes on as soon as they no longer need it to wait (bumped
+ * sooner than their prep times say, voided). The dishes still asleep there
+ * then finish together with the latest of the order's dishes still being
+ * made behind the Sleeper (expectedEnd()), or among themselves when none
+ * is. A hold only ever gets shorter here. refreshStatus() runs it before it
+ * works out the order's status, so a dish with nothing to make (a drink
+ * straight to an order ready board) that waited for the last dish bumped
+ * reaches the board in that same event and the order turns ready: nothing
+ * runs on a Sleeper's wake by itself. While a dish of the order is on its
+ * way to the Sleeper (fired, not there yet) it changes nothing there: when
+ * that one gets there isn't known. Changes the order's dishes in place.
+ */
+function wakeWaiting(o, cfg, at) {
+  const now = ms(at)
+  if (!Number.isFinite(now)) return
+  const behind = {}
+  for (const i of liveItems(o)) {
+    if (!isFired(i, at)) continue
+    for (const [sid, h] of Object.entries(i.holds || {})) {
+      if (isTogetherHold(h) && h.finish != null && i.route?.[sid]) (behind[sid] ||= []).push(i)
+    }
+  }
+  for (const [sid, items] of Object.entries(behind)) {
+    if (!isSleeper(cfg, sid)) continue
+    const asleep = []
+    let target = -Infinity
+    let unknown = false
+    for (const i of items) {
+      const f = flowTimes(i, cfg, at)
+      const a = f.arrived(sid)
+      if (!a) { unknown = true; break }
+      if (!i.slept?.[sid] && !f.done(sid)) {
+        asleep.push([i, a])
+        target = Math.max(target, now + i.holds[sid].finish * 1000)
+      } else if (stillCooking(i, sid, cfg, at)) {
+        target = Math.max(target, expectedEnd(i, sid, cfg, at) ?? -Infinity)
+      }
+    }
+    if (unknown || !asleep.length) continue
+    for (const [i, a] of asleep) {
+      const h = i.holds[sid]
+      const wake = Math.max(now, target - h.finish * 1000)
+      const secs = Math.max(0, Math.floor((wake - ms(a)) / 1000))
+      if (secs < Number(h.secs)) i.holds = { ...i.holds, [sid]: { ...h, secs } }
     }
   }
 }
@@ -1463,9 +1641,12 @@ function touch(o, at) {
  *   - everything voided: cancelled
  *   - not ready (new work, a remake, a dish brought back): active
  *   - ready (orderFacts): ready; handed over by a runner: collected
+ * First, dishes a Finish together Sleeper holds for dishes now done go on
+ * (wakeWaiting()), so the status this event leaves is the one they make.
  */
 function refreshStatus(o, cfg, at, eventId) {
   if (o.status === 'merged') return
+  wakeWaiting(o, cfg, at)
   const live = liveItems(o)
   if (!live.length) {
     if (o.items.length && o.status !== 'cancelled') { o.status = 'cancelled'; o.cancelled_at = at }
@@ -1612,6 +1793,9 @@ export function kitchenForCheckEvent(e, before = {}, after = {}, orders = {}, cf
       refreshHeader(to, target)
       from.items = from.items.filter(i => !ids.has(i.id))
       to.items.push(...moving.map(i => ({ ...i, added: to.items.length > 0 })))
+      // Finish together holds follow the order the dishes are on now: a Rush or not.
+      if (to.priority) wakeHeld(to, cfg, at)
+      else restoreHeld(to, cfg, at)
       from.changed_at = at
       to.changed_at = at
       if (!from.items.length) { from.status = 'merged'; from.merged_into = to.id }
@@ -1631,6 +1815,9 @@ export function kitchenForCheckEvent(e, before = {}, after = {}, orders = {}, cf
       refreshHeader(to, target)
       to.items.push(...from.items.map(i => ({ ...i, added: to.items.length > 0 })))
       to.priority = to.priority || from.priority
+      // A Rush (either one's) wakes what Finish together Sleepers hold, the joined dishes' too.
+      if (to.priority) wakeHeld(to, cfg, at)
+      else restoreHeld(to, cfg, at)
       from.items = []
       from.status = 'merged'
       from.merged_into = to.id
@@ -2133,8 +2320,11 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
     case 'kitchen.priority':
       if (o.priority === p.on) return fail(p.on ? 'Already a priority' : 'Not a priority', 'nothing')
       o.priority = p.on
-      // A Rush: what Finish together Sleepers hold goes on now.
+      // A Rush: what Finish together Sleepers hold goes on now. Taken off:
+      // dishes not at the Sleeper yet get their holds back.
       if (p.on) wakeHeld(o, cfg, at)
+      else restoreHeld(o, cfg, at)
+      refreshStatus(o, cfg, at, e.id)
       break
 
     case 'kitchen.collected':

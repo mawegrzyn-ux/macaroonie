@@ -72,7 +72,7 @@ import { httpError } from '../middleware/error.js'
 import { ulid } from '../../../shared/pos/ids.js'
 import {
   onlineOrderId, gloriaFoodOrderId, stationSettings, boardFeed, STALE_HOURS, BUMP_KINDS, resolveSharedFlow,
-  usedPrepSecs, finishAfter, itemRoute, PREP_LEARN_DAYS, PREP_LEARN_MIN,
+  usedPrepSecs, finishAfter, dishRoute, dealPicks, togetherBefore, PREP_LEARN_DAYS, PREP_LEARN_MIN,
 } from '../../../shared/pos/kitchen.js'
 import { businessDate } from '../../../shared/pos/reports.js'
 import { typeLabel as gfTypeLabel, TYPE_LABELS as GF_TYPE_LABELS } from '../../../shared/gloriafood.js'
@@ -570,22 +570,32 @@ export async function learnAllPrepTimes(log = console, { now = new Date() } = {}
  *   dishes    the dishes on the venue's menus that go to the kitchen [{ id, name, section_id, section }]
  *   times     [{ station_id, item_id, learned_secs, learned_n, learned_at, set_secs, set_by, set_at, used_secs }]
  *   reach     { [stationId]: [itemId] } the dishes the flow in use sends to each
- *             prep station (for each order type and revenue stream, and none)
+ *             prep station (for each order type and revenue stream, and none;
+ *             a meal deal by its picks, as the kitchen routes it: every choice
+ *             it offers, dishRoute() and dealPicks())
  *   sleepers  the Sleepers in use [{ id, name, hold_mode, delay_mins, dishes:
  *             [{ item_id, stations: [prep station ids after it], finish_secs,
- *             missing: [stations with no time for it] }] }]: the dishes it
- *             holds in the flow in use, with their time to finish after it
- *             (finishAfter(), with the times used now)
- *   learn     { days, min, at: when they were last learned }
+ *             missing: [stations with no time for it], before: the Finish
+ *             together Sleeper before it that holds the dish instead (null:
+ *             none, togetherBefore()) }] }]: the dishes it holds in the flow
+ *             in use, with their time to finish after it (finishAfter(), with
+ *             the times used now)
+ *   learn     { days, min, at: when times were last learned (the latest
+ *             learned_at), own: the dishes timed on their own at the venue's
+ *             prep stations in the window (what learning reads), timed: every
+ *             dish timed there (the rest were bumped with their ticket and
+ *             don't count) }
  */
 export async function prepTimesView(tx, tenantId, venueId) {
   const stations = await loadStations(tx, tenantId, venueId)
   const cfg = await loadKitchenConfig(tx, tenantId, venueId)
   const prepIds = stations.filter(s => s.kind === 'prep').map(s => s.id)
-  const [rows, dishes, types, streams] = await Promise.all([
+  const clock = await dishTimesClock(tx, tenantId, venueId)
+  const today = businessDate(new Date(), clock.timeZone, clock.dayStartsAt)
+  const [rows, dishes, types, streams, [seenTimes]] = await Promise.all([
     tx`SELECT station_id, item_id, learned_secs, learned_n, learned_at, set_secs, set_by, set_at FROM kds_prep_times
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY station_id, item_id`,
-    tx`SELECT i.id, i.name, i.section_id, s.title AS section, i.item_type, s.item_type AS section_type, m.item_type AS menu_type
+    tx`SELECT i.id, i.name, i.section_id, s.title AS section, i.item_type, s.item_type AS section_type, m.item_type AS menu_type, i.kind, i.combo
          FROM menu_items i
          JOIN menu_sections s ON s.id = i.section_id AND s.tenant_id = i.tenant_id
          JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
@@ -593,13 +603,30 @@ export async function prepTimesView(tx, tenantId, venueId) {
         ORDER BY m.sort_order, m.name, s.sort_order, i.sort_order, i.name, i.id`,
     tx`SELECT id FROM order_types WHERE tenant_id = ${tenantId} AND is_active ORDER BY sort_order, id`,
     tx`SELECT id FROM pos_revenue_streams WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY sort_order, id`,
+    // What learning has to go on (learnPrepTimes() reads the own ones).
+    tx`SELECT count(*) FILTER (WHERE d.how IN ('tapped', 'alone') AND d.item_id IS NOT NULL)::int AS own, count(*)::int AS timed
+         FROM kds_dish_times d
+         JOIN kds_stations s ON s.id = d.station_id AND s.tenant_id = d.tenant_id AND s.venue_id = d.venue_id AND s.kind = 'prep'
+        WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND NOT d.voided
+          AND d.station_kind = 'prep' AND d.part_index IS NULL
+          AND d.trading_day > ${today}::date - ${PREP_LEARN_DAYS}::int`,
   ])
+  // A meal deal's choices, as the till offers them (the venue's menus' dishes).
+  const itemsById = {}
+  const sectionItems = {}
+  for (const d of dishes) {
+    if (itemsById[d.id]) continue
+    itemsById[d.id] = d
+    ;(sectionItems[d.section_id] ||= []).push(d.id)
+  }
   const kitchenDishes = []
   const seen = new Set()
+  const picksOf = {}
   for (const d of dishes) {
     if (seen.has(d.id) || !showsInKitchen(itemType(d, { item_type: d.section_type }, { item_type: d.menu_type }))) continue
     seen.add(d.id)
     kitchenDishes.push({ id: d.id, name: d.name, section_id: d.section_id, section: d.section })
+    picksOf[d.id] = dealPicks(d, { itemsById, sectionItems })
   }
   // Every time used now, whatever the Sleepers' mode, so the editor can show it.
   const prepCfg = { ...cfg, prep_times: {} }
@@ -614,7 +641,7 @@ export async function prepTimesView(tx, tenantId, venueId) {
   for (const t of [null, ...types.map(x => x.id)]) for (const r of [null, ...streams.map(x => x.id)]) targets.push({ order_type_id: t, revenue_stream_id: r })
   for (const d of kitchenDishes) {
     const routes = cfg.enabled
-      ? targets.map(t => itemRoute({ item_id: d.id, section_id: d.section_id, ...t }, cfg))
+      ? targets.map(t => dishRoute({ item_id: d.id, section_id: d.section_id }, t, cfg, picksOf[d.id]))
       : []
     const onWay = new Set(routes.flatMap(r => Object.keys(r)))
     for (const id of prepIds) if (onWay.has(id)) reach[id].push(d.id)
@@ -627,6 +654,7 @@ export async function prepTimesView(tx, tenantId, venueId) {
       held[z.id].push({
         item_id: d.id, stations: after, missing,
         finish_secs: missing.length ? null : Math.max(0, ...each.map(x => x.secs)),
+        before: through.map(r => togetherBefore(r, z.id, cfg)).find(Boolean) || null,
       })
     }
   }
@@ -642,7 +670,7 @@ export async function prepTimesView(tx, tenantId, venueId) {
       dishes: held[z.id],
     })),
     flow_id: cfg.flow_id || null,
-    learn: { days: PREP_LEARN_DAYS, min: PREP_LEARN_MIN, at: learnedAt },
+    learn: { days: PREP_LEARN_DAYS, min: PREP_LEARN_MIN, at: learnedAt, own: seenTimes?.own || 0, timed: seenTimes?.timed || 0 },
   }
 }
 

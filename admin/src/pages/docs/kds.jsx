@@ -163,13 +163,34 @@ export function Section() {
         add, at a split the longer branch counts, other boxes add nothing; a prep station with no time for the dish
         gives <Mono>secs: null</Mono> (not held) and <Mono>missing</Mono>. Each dish waits the group&apos;s longest
         finish less its own; when the order has dishes still being made behind the Sleeper (a prep station after it
-        not done, a kept finish), the group finishes with the latest of them (their wake + kept finish) when that is
-        later; capped at <Mono>delay_mins</Mono>; 0 for no prep time and for a Rush order (<Mono>o.priority</Mono>).
-        A Rush (<Mono>kitchen.priority</Mono> on, on the screen too) wakes what Finish together Sleepers hold now
-        (<Mono>wakeHeld()</Mono> shortens the kept hold to now). Remakes keep <Mono>item.slept</Mono>; the
-        pass&apos;s bump and an order set ready finish the Sleeper as before. Screens, the live view, boards, order
-        status, printers (the minute sweep prints at the wake), the bench and dish times all read the kept hold
-        through <Mono>flowTimes()</Mono>. A meal deal uses its own item id&apos;s times (its parts&apos; are not used yet).
+        not done, a kept finish), the group finishes with the latest of them (<Mono>expectedEnd()</Mono>: the later
+        of its wake and <Mono>item.remade_at</Mono>, plus its kept finish) when that is later; capped at{' '}
+        <Mono>delay_mins</Mono>; 0 for no prep time, and for a dish a Finish together Sleeper before this one holds
+        already (<Mono>togetherBefore(route, sid, cfg)</Mono>: two in a row hold once, at the first). A Rush
+        order&apos;s dish gets <Mono>secs: 0</Mono> with the hold it would have kept aside as{' '}
+        <Mono>rush</Mono>. After that a hold only gets shorter. <Mono>wakeWaiting()</Mono> runs first in{' '}
+        <Mono>refreshStatus()</Mono> (so with every status change: a bump, a tap, a void, a recall, a remake): at
+        each Sleeper, the order&apos;s dishes still asleep with a Finish together hold go on by the latest of the
+        still-cooking dishes&apos; <Mono>expectedEnd()</Mono> and now + each asleep dish&apos;s finish (never later than
+        kept), so a dish with nothing to make (a drink straight to a board) wakes in the event that bumps the last
+        dish it waits for, and the order turns ready in that event: nothing else runs on a wake (the minute sweep
+        only prints). A fired dish of the order not yet at the Sleeper leaves that Sleeper&apos;s holds alone. A Rush
+        (<Mono>kitchen.priority</Mono> on, on the screen too, and a check merged or lines moved into a Rush order)
+        runs <Mono>wakeHeld()</Mono>: a dish asleep there goes on now, one not there yet (an order for later, a dish
+        on its way) gets <Mono>secs: 0</Mono> with its hold kept as <Mono>rush</Mono>; a dish with no hold yet (a
+        course not fired) gets none (<Mono>decideHolds()</Mono> reads <Mono>o.priority</Mono> when it is fired).
+        The Rush off (and dishes moved to an order that isn&apos;t a Rush) runs <Mono>restoreHeld()</Mono>: a{' '}
+        <Mono>rush</Mono> hold comes back for a dish still not at the Sleeper; then <Mono>refreshStatus()</Mono>.
+        Remakes keep <Mono>item.slept</Mono>; the pass&apos;s bump and an order set ready finish the Sleeper as before.
+        Screens, the live view, boards, order status, printers (the minute sweep prints at the wake), the bench and
+        dish times all read the kept hold through <Mono>flowTimes()</Mono>. A meal deal&apos;s way is its picks&apos;
+        ways merged (<Mono>dishRoute(dish, target, cfg, picks)</Mono>, also what <Mono>itemFromLine()</Mono> and{' '}
+        <Mono>itemFromOnline()</Mono> build through <Mono>pickRoute()</Mono>: a typed-in choice goes the deal&apos;s
+        own way); it is held by its own item id&apos;s times at those stations (its parts&apos; are not used yet).
+        Without an order (the designer&apos;s Check a dish, the prep times view) a deal&apos;s picks are every choice it
+        offers: <Mono>dealPicks(item, {'{ itemsById, sectionItems }'})</Mono> over <Mono>stepChoices()</Mono>{' '}
+        (<Mono>shared/combos.js</Mono>); the Store tech setup&apos;s <Mono>items</Mono> carry them as{' '}
+        <Mono>picks</Mono> (<Mono>withDealPicks()</Mono> in <Mono>routes/posSetup.js</Mono>).
       </P>
       <P>
         <strong>Prep times</strong> (table <Mono>kds_prep_times</Mono>): <Mono>usedPrepSecs(row)</Mono> = set_secs, else
@@ -188,10 +209,28 @@ export function Section() {
         each in its own <Mono>withTenant()</Mono>), from the background job <Mono>kitchen-prep-times</Mono>{' '}
         (<Mono>api/src/jobs/</Mono>, every 24 h, at midnight UTC). <Mono>prepTimesView()</Mono> answers the admin:
         stations, dishes, times, <Mono>reach</Mono> (the dishes the flow in use sends to each prep station, over
-        every order type and stream) and <Mono>sleepers</Mono> (each Sleeper&apos;s dishes with their stations after
-        it, <Mono>finish_secs</Mono> and <Mono>missing</Mono>, from <Mono>finishAfter()</Mono>).{' '}
+        every order type and stream; a meal deal by its picks, <Mono>dishRoute()</Mono>), <Mono>sleepers</Mono> (each
+        Sleeper&apos;s dishes with their stations after it, <Mono>finish_secs</Mono>, <Mono>missing</Mono> and{' '}
+        <Mono>before</Mono>, the Finish together Sleeper that holds the dish first, from <Mono>finishAfter()</Mono>{' '}
+        and <Mono>togetherBefore()</Mono>) and <Mono>learn</Mono> (<Mono>at</Mono>: the latest{' '}
+        <Mono>learned_at</Mono>; <Mono>own</Mono> / <Mono>timed</Mono>: the venue&apos;s dishes timed on their own,
+        and all, at its prep stations in the window, not voided, not parts, so the card can say why nothing is
+        learned). The admin refreshes the view (<Mono>[&apos;prep-times&apos;]</Mono>) after a station save, delete or
+        reorder and after any flow save, switch or new stations, as both change it.{' '}
         <Mono>savePrepTimes()</Mono> checks every station is a prep station of the venue and every dish on one of
         the company&apos;s menus for it (own or every venue&apos;s), or saves nothing (422).
+      </P>
+      <P>
+        The screens are in <Mono>admin/src/components/pos/KitchenPrepTimes.jsx</Mono>: <Mono>PrepTimesCard</Mono>{' '}
+        (Store tech, Kitchen screens) and <Mono>SleeperDishes</Mono> (a Finish together Sleeper&apos;s window), on one
+        query (<Mono>usePrepTimes()</Mono>). Store tech is a disabled fieldset for View users, so the card&apos;s
+        look-around controls aren&apos;t form controls: the station picker and the Dishes sent here / Every dish switch
+        are <Mono>div role=&quot;radio&quot;</Mono> (<Mono>Choice</Mono>), and the dish search is a plain-text
+        contentEditable with the searchbox role (<Mono>FindBox</Mono>, <Mono>prep-find</Mono>). The Set boxes
+        (<Mono>PrepTimeBox</Mono>) take the keyboard&apos;s own layout (<Mono>inputMode</Mono> text), as tablet number
+        pads have no colon for 4:30. <Mono>learnStatus()</Mono> says when times were last learned or why nothing is
+        (<Mono>prep-learn-status</Mono>), and <Mono>learnedNowWords()</Mono> what Learn now found{' '}
+        (<Mono>prep-learned-now</Mono>).
       </P>
       <P>
         Kitchen printers print per way in (28 Nov 2026, no migration): <Mono>kitchenPrintJobs()</Mono> in{' '}
@@ -582,9 +621,9 @@ export function Section() {
           ['PUT /api/pos/kds-flows/shared/order', '{ ids } the shared flows\' order, the same at every location (pos_setup manage; pinActiveFlows() first).'],
           ['PUT /api/pos/venues/:id/kds-flows/order, .../kds-flows/active', 'order: { ids } sort order (keeps the flow in use in use, writing its id down if it was only "the first"); active: { flow_id } switchFlow() with the person\'s email as switched_by. Both pos_setup manage; both broadcast pos.config.'],
           ['GET /api/pos/venues/:id/kitchen-report[.csv]?from=&to=', 'Per station: tickets, items, average, median, p90, max, on time (within target_mins), late; by hour; remakes. timers (265): every timer of the venue\'s flows (own then shared) as { flow_id, flow_name, flow_in_use, id, name, from_name, to_name, from_when, per, target_mins, missing, count, avg_secs, median_secs, p90_secs, max_secs, on_time, on_time_pct, slowest [{ number, item, seconds, at }] }, worked out by kitchenTimers() (kitchenSvc) over the kds_orders created in the period (at most 20,000: timers_capped); missing = a shared flow\'s box with no station of its name here. CSV: every bump and remake (pos_reports view).'],
-          ['GET /api/pos/venues/:id/prep-times', 'prepTimesView() (pos_setup view; routes/kitchenPrep.js, the kitchen area\'s, in api/src/areas/kitchen.js): { stations, dishes, times [{ station_id, item_id, learned_secs, learned_n, learned_at, set_secs, set_by, set_at, used_secs }], reach, sleepers, flow_id, learn { days, min, at } }.'],
+          ['GET /api/pos/venues/:id/prep-times', 'prepTimesView() (pos_setup view; routes/kitchenPrep.js, the kitchen area\'s, in api/src/areas/kitchen.js): { stations, dishes, times [{ station_id, item_id, learned_secs, learned_n, learned_at, set_secs, set_by, set_at, used_secs }], reach, sleepers [{ id, name, hold_mode, delay_mins, dishes: [{ item_id, stations, missing, finish_secs, before }] }], flow_id, learn { days, min, at, own, timed } }.'],
           ['PUT /api/pos/venues/:id/prep-times', '{ times: [{ station_id, item_id, set_secs: 0-14400 | null }] } (1-500, a pair once; pos_setup manage): only those pairs change (null clears the time set). 422 for a station that isn\'t one of the venue\'s prep stations or a dish not on its menus. Returns the view. Counts for dishes fired after it (a held dish keeps its hold).'],
-          ['POST /api/pos/venues/:id/prep-times/learn', 'learnPrepTimes() for the venue now (pos_setup manage); returns the view and learned (how many pairs).'],
+          ['POST /api/pos/venues/:id/prep-times/learn', 'learnPrepTimes() for the venue now (pos_setup manage); returns the view and learned (how many station and dish pairs had dishes of their own in the window; the card says it, or why there was nothing to learn from).'],
           ['POST /api/pos/venues/:id/kitchen-test', 'A signed link to the kitchen test bench (pos_setup view): { token, url } (8 hours). See The kitchen test bench below.'],
           ['GET /pos-api/kitchen-test?token=', 'The bench\'s data (kitchenTestData()): stations, courses, order types, flows with their links, kitchen screens, tables, revenue streams, the live menus\' dishes (no prices) and expires_at. 401 for a bad, run out or other-kind link; 404 when the link\'s venue isn\'t its tenant\'s. Reads only.'],
           ['POST /api/pos/venues/:id/kitchen-live', 'A signed link to the live kitchen view (pos_setup view): { token, url, expires_at, can_bump } (12 hours, kind kitchen_live). The link carries b: 1 and by (the maker\'s email) only when the maker has pos_setup manage (permissionLevel()): only then may the page bump. See The live kitchen view below.'],

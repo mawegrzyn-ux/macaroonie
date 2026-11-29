@@ -15,7 +15,7 @@
 // A time changed counts for dishes fired after it: a dish already held keeps
 // its hold (item.holds).
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Search, RefreshCw } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -60,6 +60,31 @@ export function changedTimes(data, edits) {
   return { times, bad }
 }
 
+const learnedTime = iso => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+/** Why nothing is learned, from the view's learn ({ own, timed, days }: the dishes timed lately). */
+function nothingYet(learn) {
+  const own = Number(learn?.own) || 0
+  const timed = Number(learn?.timed) || 0
+  const days = learn?.days || PREP_LEARN_DAYS
+  if (own) return own + ' dish' + (own === 1 ? ' was' : 'es were') + ' timed on ' + (own === 1 ? 'its' : 'their') + ' own in the last ' + days + ' days, to be learned from tonight (or now, with Learn now).'
+  if (timed) return 'the ' + timed + ' dish' + (timed === 1 ? '' : 'es') + ' timed at prep stations in the last ' + days + ' days ' + (timed === 1 ? 'was' : 'were') + ' bumped with the rest of the ticket, which doesn\'t time a dish on its own. Tap dishes done one by one (or bump a ticket with one dish) to time them.'
+  return 'no dish has been timed at a prep station in the last ' + days + ' days.'
+}
+
+/** Where learning stands, in words: when times were last learned, or why nothing is learned yet. */
+export function learnStatus(learn) {
+  if (learn?.at) return 'Last learned ' + learnedTime(learn.at) + '.'
+  return 'Nothing learned yet: ' + nothingYet(learn)
+}
+
+/** What Learn now did, in words, from its answer (the view with `learned`, the dishes learned at their stations). */
+export function learnedNowWords(res) {
+  const n = Number(res?.learned) || 0
+  if (n) return 'Learned again now: times for ' + n + ' dish' + (n === 1 ? '' : 'es') + ' at their stations (each used once it has ' + PREP_LEARN_MIN + ' of its own times).'
+  return 'Learned again now, with nothing to learn from yet: ' + nothingYet(res?.learn)
+}
+
 /** What was learned, in words: "3:12 from 24 dishes", "2:40 from 6 dishes (needs 10)", "Nothing yet". */
 export function learnedWords(row) {
   const n = Number(row?.learned_n) || 0
@@ -67,27 +92,61 @@ export function learnedWords(row) {
   return prepTimeText(row.learned_secs) + ' from ' + n + ' dish' + (n === 1 ? '' : 'es') + (n < PREP_LEARN_MIN ? ' (needs ' + PREP_LEARN_MIN + ')' : '')
 }
 
-/** A prep time typed as "4:30" or minutes ("4.5", "4"); empty = none. */
+/**
+ * A prep time typed as "4:30" or minutes ("4.5", "4"); empty = none. The
+ * keyboard's own (inputMode text): the number pads of Android and iPad have
+ * no ":" key, so "4:30" couldn't be typed on them.
+ */
 export function PrepTimeBox({ text, onChange, placeholder, label, testid }) {
   const bad = Number.isNaN(parsePrepTime(text))
   return (
-    <input inputMode="decimal" value={text} placeholder={placeholder} aria-label={label} aria-invalid={bad || undefined} data-testid={testid}
+    <input inputMode="text" enterKeyHint="done" autoComplete="off" spellCheck={false}
+      value={text} placeholder={placeholder} aria-label={label} aria-invalid={bad || undefined} data-testid={testid}
       onChange={e => onChange(e.target.value.replace(/[^0-9:.,]/g, '').slice(0, 7))}
       className={cn(inputCls, 'h-12 w-24 tabular-nums', bad && 'border-red-500 ring-1 ring-red-300')} />
   )
 }
 
-/** Buttons to pick one of (48 px high, tap only): the stations, which dishes to list. */
+/**
+ * Pick one of (48 px high, tap only): the stations, which dishes to list.
+ * Not <button>s: Store tech is a disabled fieldset for View users, who must
+ * still be able to look at every station's times, so these are divs with
+ * the radio role (Enter or Space picks one from the keyboard).
+ */
 function Choice({ value, options, onChange, label, testid }) {
+  const pick = v => { if (v !== value) onChange(v) }
   return (
-    <div className="flex flex-wrap gap-1.5" role="group" aria-label={label} data-testid={testid}>
+    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={label} data-testid={testid}>
       {options.map(o => (
-        <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(o.value)}
-          className={cn('h-12 min-w-[48px] px-4 rounded-lg border text-sm font-medium touch-manipulation',
+        <div key={o.value} role="radio" tabIndex={0} aria-checked={value === o.value} onClick={() => pick(o.value)}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(o.value) } }}
+          className={cn('h-12 min-w-[48px] px-4 rounded-lg border text-sm font-medium touch-manipulation select-none cursor-pointer flex items-center justify-center',
             value === o.value ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
           {o.label}
-        </button>
+        </div>
       ))}
+    </div>
+  )
+}
+
+/**
+ * The dish search. Store tech is a disabled fieldset for View users, which
+ * disables every <input> in it, and they must still be able to look a dish
+ * up: so this is a box you type in that isn't a form control (a plain-text
+ * contentEditable with the searchbox role), not an <input>.
+ */
+function FindBox({ value, onChange, label, testid }) {
+  const ref = useRef(null)
+  useEffect(() => { if (ref.current && ref.current.textContent !== value) ref.current.textContent = value }, [value])
+  return (
+    <div className="relative flex-1 min-w-[200px]">
+      <Search className="w-4 h-4 absolute left-3 top-4 text-muted-foreground pointer-events-none" />
+      {!value && <span className="absolute left-9 top-0 h-12 flex items-center text-sm text-muted-foreground pointer-events-none" aria-hidden="true">{label}</span>}
+      <div ref={ref} role="searchbox" aria-label={label} tabIndex={0} contentEditable="plaintext-only" suppressContentEditableWarning
+        spellCheck={false} enterKeyHint="search" data-testid={testid}
+        onInput={e => onChange((e.currentTarget.textContent || '').slice(0, 60))}
+        onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }}
+        className={cn(inputCls, 'h-12 pl-9 flex items-center whitespace-nowrap overflow-hidden cursor-text touch-manipulation')} />
     </div>
   )
 }
@@ -124,6 +183,8 @@ export function PrepTimesCard({ venueId }) {
   const [search, setSearch] = useState('')
   const [every, setEvery] = useState(false)
   const [edits, setEdits] = useState({})
+  // What the last Learn now did (its answer's `learned`), shown until the next one.
+  const [learnNote, setLearnNote] = useState(null)
   const stations = data?.stations || []
   const station = stations.find(s => s.id === stationId) || stations[0] || null
   useEffect(() => { if (station && station.id !== stationId) setStationId(station.id) }, [station?.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -134,7 +195,12 @@ export function PrepTimesCard({ venueId }) {
   })
   const learn = useMutation({
     mutationFn: () => api.post(`/pos/venues/${venueId}/prep-times/learn`, {}),
-    onSuccess: next => qc.setQueryData(['prep-times', venueId], next),
+    onMutate: () => setLearnNote(null),
+    onSuccess: next => {
+      const { learned, ...view } = next
+      qc.setQueryData(['prep-times', venueId], view)
+      setLearnNote(learnedNowWords(next))
+    },
   })
   const dishes = useMemo(() => {
     if (!data || !station) return []
@@ -147,7 +213,6 @@ export function PrepTimesCard({ venueId }) {
     const k = pairKey(station.id, d.id)
     return k in edits ? edits[k] : setText(timeRow(data, station.id, d.id))
   }
-  const learnedAt = data?.learn?.at ? new Date(data.learn.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null
   return (
     <Section title="Prep times"
       hint={'How long each dish takes at each prep station, for a Sleeper set to Finish together. Learned every night from the kitchen screens: the middle of the dish\'s own times there over the last ' + PREP_LEARN_DAYS + ' days, used from ' + PREP_LEARN_MIN + ' dishes. Type a time (4:30, or minutes) to use it instead; empty uses the learned one. A change counts for dishes sent after it.'}
@@ -167,13 +232,11 @@ export function PrepTimesCard({ venueId }) {
             {station.extra_mins
               ? station.name + ' adds ' + station.extra_mins + ' minute' + (station.extra_mins === 1 ? '' : 's') + ' to every dish here (Edit station to change it).'
               : 'No extra time at ' + station.name + ' (Edit station to add some for every dish here).'}
-            {learnedAt ? ' Last learned ' + learnedAt + '.' : ' Not learned yet.'}
           </p>
+          <p className="text-xs text-muted-foreground" data-testid="prep-learn-status">{learnStatus(data.learn)}</p>
+          {learnNote && <p className="text-xs text-foreground" role="status" data-testid="prep-learned-now">{learnNote}</p>}
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-4 h-4 absolute left-3 top-4 text-muted-foreground" />
-              <input className={cn(inputCls, 'h-12 pl-9')} value={search} onChange={e => setSearch(e.target.value)} placeholder="Find a dish" aria-label="Find a dish" />
-            </div>
+            <FindBox value={search} onChange={setSearch} label="Find a dish" testid="prep-find" />
             <Choice value={every ? 'every' : 'here'} onChange={v => setEvery(v === 'every')} label="Dishes listed" testid="prep-which"
               options={[{ value: 'here', label: 'Dishes sent here' }, { value: 'every', label: 'Every dish' }]} />
           </div>
@@ -230,7 +293,14 @@ export function SleeperDishes({ venueId, station, capMins, edits, onEdit }) {
   const names = Object.fromEntries((data.stations || []).map(s => [s.id, s.name]))
   const extra = Object.fromEntries((data.stations || []).map(s => [s.id, s.extra_mins || 0]))
   const dishName = Object.fromEntries((data.dishes || []).map(d => [d.id, d.name]))
-  const notHeld = z.dishes.filter(d => d.finish_secs == null)
+  const sleeperName = Object.fromEntries((data.sleepers || []).map(s => [s.id, s.name]))
+  const notHeld = z.dishes.filter(d => d.finish_secs == null && !d.before)
+  // Held by a Finish together Sleeper before this one: it goes straight through here.
+  const finishWords = d => (d.before
+    ? 'Held at ' + (sleeperName[d.before] || 'the Sleeper before it') + ' first: goes straight on here'
+    : d.finish_secs == null
+      ? 'No prep time at ' + d.missing.map(id => names[id] || 'a station').join(', ') + ': not held'
+      : d.stations.length ? prepTimeText(d.finish_secs) + ' to finish after it' : 'Nothing to make: waits for the slowest dish, and goes on once it is done')
   return (
     <div className="space-y-2" data-testid="sleeper-dishes">
       <p className="text-xs text-muted-foreground">
@@ -243,10 +313,8 @@ export function SleeperDishes({ venueId, station, capMins, edits, onEdit }) {
           <div key={d.item_id} className="px-3 py-2 space-y-1" data-testid="sleeper-dish">
             <div className="flex flex-wrap items-baseline gap-x-2">
               <span className="text-sm font-medium flex-1 min-w-0 truncate">{dishName[d.item_id] || 'A dish'}</span>
-              <span className={cn('text-xs', d.finish_secs == null ? 'text-amber-700' : 'text-muted-foreground')} data-testid="sleeper-dish-finish">
-                {d.finish_secs == null
-                  ? 'No prep time at ' + d.missing.map(id => names[id] || 'a station').join(', ') + ': not held'
-                  : d.stations.length ? prepTimeText(d.finish_secs) + ' to finish after it' : 'Nothing to make: waits for the slowest dish'}
+              <span className={cn('text-xs', d.finish_secs == null && !d.before ? 'text-amber-700' : 'text-muted-foreground')} data-testid="sleeper-dish-finish">
+                {finishWords(d)}
               </span>
             </div>
             {d.stations.map(sid => {
