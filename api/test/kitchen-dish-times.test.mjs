@@ -3,10 +3,14 @@
 // kitchen order (dishTimes(), shared/pos/kitchenTimes.js). Through the real
 // routes: a till check sent, stations bumping, a dish marked done on its own,
 // a recall, a remake, a void, a Sleeper on the way, a meal deal from online
-// ordering; the rows match flowTimes(); the report subject's figures match
-// the rows and its starter runs for a role with only till reports; another
-// group sees none; the learned prep times' query reads its index; the
-// backfill fills orders kept before, once.
+// ordering, an online order set ready from the office, a till meal deal with
+// over 60 parts; the rows match flowTimes(); a row the table refuses never
+// refuses the kitchen (keepDishTimes()); the report subject's figures match
+// the rows (dishes finished elsewhere left out of the times) and its starter
+// runs for a role with only till reports; another group sees none; the
+// learned prep times' query and the foreign keys' deletes read their indexes;
+// the backfill fills orders kept before, once, and passes over a venue an
+// event saved while it waited.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -16,12 +20,12 @@ import { linkDevice } from './support/devices.mjs'
 import { runner, rowsOf, measures } from './support/reports.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
 import { sequencer } from '../src/services/posSvc.js'
-import { loadKitchenConfig, backfillDishTimes, DISH_TIMES_V } from '../src/services/kitchenSvc.js'
+import { loadKitchenConfig, backfillDishTimes, keepDishTimes, dishTimesClock, DISH_TIMES_V } from '../src/services/kitchenSvc.js'
 import { starterByKey } from '../src/reports/starters/index.js'
 import { withTenant } from '../src/config/db.js'
 import { ulid } from '../../shared/pos/ids.js'
 import { flowTimes } from '../../shared/pos/kitchen.js'
-import { dishTimes, dishTimeKey } from '../../shared/pos/kitchenTimes.js'
+import { dishTimes, dishTimeKey, ELSEWHERE_HOWS } from '../../shared/pos/kitchenTimes.js'
 import { businessDate } from '../../shared/pos/reports.js'
 
 let ids, owner, V, VB, d0, d1, grill, fryer, pass, nap, main, late, till, screen, staffId, clock
@@ -84,7 +88,7 @@ async function matchesFlowTimes(orderId) {
     assert.equal(iso(r.reached_at), f.arrived(r.station_id), r.station_name + ' ' + r.item_name + ': reached by the one rule')
     assert.equal(iso(r.done_at), item.done[r.station_id])
     assert.equal(r.seconds_at_station, Math.max(0, Math.round((Date.parse(item.done[r.station_id]) - Date.parse(f.arrived(r.station_id))) / 1000)))
-    assert.equal(r.trading_day, businessDate(state.created_at, v.timezone || 'Europe/London', v.day_starts_at), 'the venue\'s trading day, not midnight\'s')
+    assert.equal(r.trading_day, businessDate(f.arrived(r.station_id), v.timezone || 'Europe/London', v.day_starts_at), 'the venue\'s trading day of reaching the station, not midnight\'s')
     assert.equal(r.venue_id, V)
   }
   return rows
@@ -230,6 +234,59 @@ test('a meal deal from online ordering: a row per part where its parts are made 
   assert.deepEqual([p.item_name, p.part_index, p.meal_name], ['Zdt meal', null, null])
 })
 
+test('an online order set ready from the office: its dishes were finished elsewhere, not by the stations', async () => {
+  const orderId = crypto.randomUUID()
+  const id = 'web-' + orderId
+  const order = { id, order_id: orderId, number: '9302', items: [{ id: 'zdt-ready', item_id: d0.id, section_id: d0.section_id, name: d0.name, qty: 1 }] }
+  const seq = sequencer(ids.a, V)
+  const r = await seq.submit({ id: ulid(), venue_id: V, device_id: null, staff_id: null, type: 'kitchen.order_in', client_at: new Date().toISOString(), payload: { order } })
+  assert.ok(r.ok, r.error)
+  const ready = await sequencer(ids.a, V).submit({ id: ulid(), venue_id: V, device_id: null, staff_id: null, type: 'kitchen.order_status', client_at: new Date().toISOString(), payload: { order_id: id, status: 'ready' } })
+  assert.ok(ready.ok, ready.error)
+  const rows = await matchesFlowTimes(id)
+  assert.deepEqual(rows.map(x => [x.station_name, x.how]), [['Zdt Grill', 'order_ready'], ['Zdt Pass', 'order_ready']])
+})
+
+test('a till meal deal with more parts than an online one may have: its rows are kept and the fryer bumps', async () => {
+  const check = ulid()
+  const deal = { ...line(d0), combo: [d0, ...Array.from({ length: 60 }, () => d1)].map(d => ({ name: d.name, item_id: d.id, section_id: d.section_id, upcharge: 0 })) }
+  await send([
+    ev('check.opened', { mode: 'tab', tab_name: 'Zdt deal', number: 9303 }, { check_id: check }),
+    ev('line.added', { line: deal }, { check_id: check }),
+    ev('lines.sent', { send_id: ulid(), line_ids: [deal.id], held_course_ids: [] }, { check_id: check }),
+  ])
+  await bump(check, grill)
+  await bump(check, fryer)
+  const { state } = await stored(check)
+  assert.ok(state.items[0].done[fryer.id], 'the fryer\'s bump went through')
+  const rows = await rowsFor(check)
+  const fried = rows.filter(r => r.station_id === fryer.id)
+  assert.equal(fried.length, 60)
+  assert.equal(Math.max(...fried.map(r => r.part_index)), 60)
+  assert.equal(fried.reduce((n, r) => n + r.remade + r.recalled, 0), 0)
+})
+
+test('dish times that can\'t be written never refuse the kitchen: logged, and left to the backfill', async () => {
+  const one = await sendCheck([d0])
+  await bump(one.check, grill)
+  const { state } = await stored(one.check)
+  const kept = await rowsFor(one.check)
+  assert.equal(kept.length, 1)
+  // A station the table doesn't know (its foreign key refuses the row).
+  const ghost = crypto.randomUUID()
+  const o = JSON.parse(JSON.stringify(state).replaceAll(grill.id, ghost))
+  const cfg = { ...(await loadKitchenConfig(sql, ids.a, V)) }
+  cfg.stations = { ...cfg.stations, [ghost]: { ...cfg.stations[grill.id], id: ghost } }
+  const after = await withTenant(ids.a, async tx => {
+    const n = await keepDishTimes(tx, ids.a, V, { [o.id]: o }, { cfg, ...(await dishTimesClock(tx, ids.a, V)), at: new Date().toISOString() })
+    const [{ dish_times_v }] = await tx`SELECT dish_times_v FROM kds_orders WHERE tenant_id = ${ids.a} AND id = ${o.id}`
+    return { n, dish_times_v }
+  })
+  assert.deepEqual(after, { n: 0, dish_times_v: 0 }, 'the transaction goes on; the backfill writes the order again')
+  assert.equal((await rowsFor(one.check)).length, 1, 'its rows as they were')
+  await sql`UPDATE kds_orders SET dish_times_v = ${DISH_TIMES_V} WHERE tenant_id = ${ids.a} AND id = ${one.check}`
+})
+
 test('the report subject\'s figures are the rows\'; the starter runs for till reports alone; another group sees none', async () => {
   const all = await sql`SELECT *, trading_day::text AS trading_day FROM kds_dish_times WHERE tenant_id = ${ids.a} AND venue_id = ${V}`
   const live = all.filter(r => !r.voided)
@@ -238,7 +295,7 @@ test('the report subject\'s figures are the rows\'; the starter runs for till re
   const run = runner(ids.a)
   const res = await run({
     subject: 'kitchen.dish_times', rows: ['station_name'],
-    values: measures(['dishes', 'average_time', 'median_time', 'longest_time', 'on_time_count', 'voided_dishes', 'own_dishes', 'remakes', 'brought_back']),
+    values: measures(['lines', 'average_time', 'median_time', 'longest_time', 'on_time_count', 'voided_dishes', 'own_dishes', 'remakes', 'brought_back', 'finished_elsewhere']),
     filters: [period, { field: 'venue', op: 'in', value: [V] }],
   })
   const median = list => {
@@ -248,26 +305,30 @@ test('the report subject\'s figures are the rows\'; the starter runs for till re
   }
   for (const st of [grill, fryer, pass]) {
     const mine = live.filter(r => r.station_id === st.id)
+    // The times are the station's own: dishes another station or the office finished are left out.
+    const here = mine.filter(r => !ELSEWHERE_HOWS.includes(r.how))
     const got = rowsOf(res).find(x => x.station_name === st.name)
-    const secs = mine.map(r => r.seconds_at_station)
-    assert.equal(got.dishes, mine.length, st.name)
+    const secs = here.map(r => r.seconds_at_station)
+    assert.equal(got.lines, here.length, st.name)
+    assert.equal(got.finished_elsewhere, mine.length - here.length)
     assert.ok(Math.abs(got.average_time - secs.reduce((x, y) => x + y, 0) / secs.length) < 0.01)
     assert.equal(got.median_time, median(secs))
     assert.equal(got.longest_time, Math.max(...secs))
-    assert.equal(got.on_time_count, mine.filter(r => r.seconds_at_station <= 8 * 60).length)
+    assert.equal(got.on_time_count, here.filter(r => r.seconds_at_station <= 8 * 60).length)
     assert.equal(got.own_dishes, mine.filter(r => ['tapped', 'alone'].includes(r.how)).length)
     assert.equal(got.voided_dishes, all.filter(r => r.station_id === st.id && r.voided).length)
     assert.equal(got.remakes, mine.reduce((x, r) => x + r.remade, 0))
     assert.equal(got.brought_back, mine.reduce((x, r) => x + r.recalled, 0))
   }
   assert.equal(rowsOf(res).find(x => x.station_name === 'Zdt Grill').voided_dishes, 1)
+  assert.ok(rowsOf(res).find(x => x.station_name === 'Zdt Grill').finished_elsewhere >= 1, 'the order set ready from the office')
 
   // The starter, as someone who may only see till reports.
   const s = starterByKey('kitchen_dish_times')
   const started = await run(s.spec, { period: { from: days[0], to: days[days.length - 1] } }, { levels: { pos_reports: 'view' } })
   const passRow = rowsOf(started).find(x => x.station_name === 'Zdt Pass' && x.dish === d0.name)
   assert.ok(passRow, 'grouped by station, then dish')
-  assert.equal(passRow.dishes, live.filter(r => r.station_id === pass.id && r.item_name === d0.name).length)
+  assert.equal(passRow.lines, live.filter(r => r.station_id === pass.id && r.item_name === d0.name && !ELSEWHERE_HOWS.includes(r.how)).length)
 
   // Another group: none of these rows, by the report or by the table itself.
   const theirs = await runner(ids.b)({ subject: 'kitchen.dish_times', kind: 'list', rows: ['station_name', 'dish'], filters: [period] })
@@ -293,6 +354,17 @@ test('learned prep times: the median of a dish\'s own times at a station reads i
     return { plan, rows: await q(false) }
   })
   assert.match(learned.plan, /kds_dish_times_own/, learned.plan)
+  // The foreign keys' own deletes (a station deleted, an order's cascade) name only their column.
+  const fk = await withTenant(ids.a, async tx => {
+    await tx`SET LOCAL enable_seqscan = off`
+    const plan = async q => (await tx.unsafe('EXPLAIN ' + q, [crypto.randomUUID()])).map(r => r['QUERY PLAN']).join('\n')
+    return {
+      station: await plan('UPDATE kds_dish_times SET station_id = NULL WHERE station_id = $1'),
+      order: await plan('DELETE FROM kds_dish_times WHERE kitchen_order_id = $1::text'),
+    }
+  })
+  assert.match(fk.station, /kds_dish_times_station/, fk.station)
+  assert.match(fk.order, /kds_dish_times_order/, fk.order)
   const own = await sql`SELECT station_id, item_id, seconds_at_station FROM kds_dish_times WHERE tenant_id = ${ids.a} AND venue_id = ${V} AND how IN ('tapped', 'alone') AND NOT voided`
   const grillD0 = learned.rows.find(r => r.station_id === grill.id && r.item_id === d0.id)
   assert.equal(grillD0.n, own.filter(r => r.station_id === grill.id && r.item_id === d0.id).length)
@@ -321,4 +393,24 @@ test('the backfill fills kitchen orders kept before, once, with the rows the sto
   const { state } = await stored(orders[0].id)
   const cfg = await loadKitchenConfig(sql, ids.a, V)
   assert.equal(dishTimes(state, cfg, new Date().toISOString()).length, after.filter(r => r.kitchen_order_id === orders[0].id).length)
+})
+
+test('the backfill goes on to the next venue when the one it picked was saved while it waited', async () => {
+  const venues = await sql`SELECT DISTINCT venue_id FROM kds_orders WHERE venue_id = ANY(${[V, VB]}::uuid[])`
+  assert.equal(venues.length, 2, 'kitchen orders at two venues')
+  await sql`UPDATE kds_orders SET dish_times_v = 0 WHERE venue_id = ANY(${[V, VB]}::uuid[])`
+  let picked = null
+  // A kitchen event at the venue picked saves its orders (with their rows) between the pick and the lock.
+  const n = await backfillDishTimes({ info() {}, warn() {} }, {
+    afterPick: async v => {
+      if (picked) return
+      picked = v.venue_id
+      await sql`UPDATE kds_orders SET dish_times_v = ${DISH_TIMES_V} WHERE venue_id = ${v.venue_id}`
+    },
+  })
+  assert.ok(picked)
+  const other = picked === V ? VB : V
+  const [{ total }] = await sql`SELECT count(*)::int AS total FROM kds_orders WHERE venue_id = ${other}`
+  assert.ok(n >= total, 'the other venue\'s orders were filled too')
+  assert.equal((await sql`SELECT count(*)::int AS n FROM kds_orders WHERE dish_times_v < ${DISH_TIMES_V}`)[0].n, 0)
 })

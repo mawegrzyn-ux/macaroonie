@@ -2,13 +2,16 @@
 // through, from kitchen orders run through the kitchen's own rules
 // (applyKitchenEvent), with the times flowTimes() gives, how each dish was
 // finished, remakes, recalls, voids, a Sleeper on the way, a meal deal's
-// parts, kitchen printers and the trading day.
+// parts, kitchen printers and the trading day; and, since the review fixes
+// (29 Nov 2026), what the kitchen keeps when a dish is done (item.timed): it
+// holds through merges and moves, a Sleeper's delay changed afterwards, a
+// tick taken back, the rest of the ticket finished another way and remakes.
 // Run: node --test shared/pos/test/
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ulid } from '../ids.js'
-import { applyKitchenEvent, flowTimes, START } from '../kitchen.js'
+import { applyKitchenEvent, kitchenForCheckEvent, flowTimes, START } from '../kitchen.js'
 import { kitchenPrintJobs } from '../kitchenPrint.js'
 import { dishTimes, howFinished, DISH_TIME_HOWS, OWN_TIME_HOWS } from '../kitchenTimes.js'
 
@@ -64,6 +67,13 @@ function run(cfg) {
     done: (id, sid, itemId, mins = 1, extra = {}) => apply('kitchen.item_done', { order_id: id, station_id: sid, item_id: itemId, done: true, ...extra }, mins),
     undo: (id, sid, itemId, mins = 1) => apply('kitchen.item_done', { order_id: id, station_id: sid, item_id: itemId, done: false }, mins),
     tick: (id, sid, itemId, mins = 1) => apply('kitchen.item_checked', { order_id: id, station_id: sid, item_id: itemId, checked: true }, mins),
+    untick: (id, sid, itemId, mins = 1) => apply('kitchen.item_checked', { order_id: id, station_id: sid, item_id: itemId, checked: false }, mins),
+    // A till check event (moves and merges) as the sequencer runs it on the kitchen's orders.
+    check(type, checkId, payload, mins = 1) {
+      const e = { ...ev(type, payload, mins), check_id: checkId }
+      const checks = Object.fromEntries(Object.keys(orders).map(id => [id, { id, mode: 'table', lines: [] }]))
+      orders = { ...orders, ...kitchenForCheckEvent(e, checks, checks, orders, cfg) }
+    },
     recall: (id, sid, mins = 1) => apply('kitchen.recalled', { order_id: id, station_id: sid }, mins),
     remake: (id, sid, itemId, mins = 1) => apply('kitchen.remake', { order_id: id, station_id: sid, item_id: itemId, reason: 'Cold' }, mins),
     status: (id, status, mins = 1) => apply('kitchen.order_status', { order_id: id, status }, mins),
@@ -320,7 +330,7 @@ test('a kitchen printer: when it printed, once a row, with the ways it printed o
   assert.equal(o.items[0].printed_via[PRINTER][START], o.items[0].printed[PRINTER])
 })
 
-test('the trading day is the venue\'s, from when the order came in; the hour is when the dish reached the station', () => {
+test('the trading day and the hour are the venue\'s, of the moment the dish reached the station', () => {
   const cfg = kitchen()
   const k = run(cfg)
   clock = Date.parse('2026-11-28T03:30:00Z')
@@ -347,4 +357,185 @@ test('stations no longer in the config, merged orders and dishes not fired give 
   assert.equal(howFinished(k.orders[id], k.orders[id].items[0], PASS, cfg, at()), null, 'not done at the pass')
   const later = k.order([burger()], { fire_at: new Date(clock + 3600_000).toISOString() })
   assert.equal(dishTimes(k.orders[later], cfg, at()).length, 0)
+})
+
+// ── How a dish was finished is kept when it is done (item.timed), review fixes 29 Nov 2026 ──
+
+test('dishes merged or moved onto another check keep how they were finished', () => {
+  const cfg = kitchen()
+  const k = run(cfg)
+  const t4 = k.order([burger('t4a'), burger('t4b')])
+  const t5 = k.order([burger('t5a')])
+  k.bump(t4, GRILL, 8)
+  k.bump(t5, GRILL, 4)
+  assert.deepEqual(rowsOf(k, t4, cfg).map(r => r.how), ['with_ticket', 'with_ticket'])
+  // Table 4 merged into table 5 to pay: its dishes come with their done times, their bump stays behind.
+  k.check('check.merged', t4, { into_check_id: t5 }, 38)
+  assert.equal(k.orders[t4].status, 'merged')
+  assert.deepEqual(rowsOf(k, t4, cfg), [])
+  const rows = rowsOf(k, t5, cfg)
+  assert.deepEqual(rows.map(r => [r.item_key, r.how, r.seconds_at_station]).sort(), [['t4a', 'with_ticket', 480], ['t4b', 'with_ticket', 480], ['t5a', 'alone', 720]])
+
+  // A dish tapped done on its own and moved to another check is still its own time.
+  const a = k.order([burger('m1'), burger('m2')])
+  const b = k.order([burger('m3')])
+  k.done(a, GRILL, 'm1', 3)
+  k.bump(b, GRILL, 2)
+  k.check('lines.moved', a, { to_check_id: b, line_ids: ['m1'] }, 5)
+  assert.equal(row(rowsOf(k, b, cfg), 'm1', GRILL).how, 'tapped')
+})
+
+test('a Sleeper\'s delay changed after a dish passed it changes nothing the dish was timed with', () => {
+  const stations = { [NAP]: station(NAP, 'Wait', 'sleeper', { delay_mins: 5 }) }
+  const cfg = kitchen({}, [link(null, NAP), link(NAP, GRILL), link(GRILL, PASS)], stations)
+  const k = run(cfg)
+  const id = k.order([burger()])
+  clock += 5 * 60_000
+  k.bump(id, GRILL, 3)
+  const was = row(rowsOf(k, id, cfg), 'b1', GRILL)
+  assert.deepEqual([was.seconds_at_station, was.asleep_seconds, was.how], [180, 300, 'alone'])
+  const longer = { ...cfg, stations: { ...cfg.stations, [NAP]: station(NAP, 'Wait', 'sleeper', { delay_mins: 10 }) } }
+  const shorter = { ...cfg, stations: { ...cfg.stations, [NAP]: station(NAP, 'Wait', 'sleeper', { delay_mins: 1 }) } }
+  clock += 12 * 60_000
+  for (const c of [longer, shorter]) {
+    const r = row(rowsOf(k, id, c), 'b1', GRILL)
+    assert.deepEqual([r.reached_at, r.done_at, r.seconds_at_station, r.asleep_seconds, r.how], [was.reached_at, was.done_at, 180, 300, 'alone'])
+  }
+  // An order kept before the kitchen kept these: worked out now, and an arrival after the done time gives no row.
+  const old = structuredClone(k.orders[id])
+  for (const i of old.items) delete i.timed
+  assert.equal(row(dishTimes(old, longer, at()), 'b1', GRILL), undefined)
+  assert.equal(row(dishTimes(old, cfg, at()), 'b1', GRILL).seconds_at_station, 180)
+})
+
+test('a pass\'s tick on a dish still at the grill, taken back, still reads as the pass\'s', () => {
+  const cfg = kitchen()
+  const k = run(cfg)
+  const id = k.order([burger('b1'), burger('b2')])
+  k.tick(id, PASS, 'b1', 1)
+  k.untick(id, PASS, 'b1', 0.2)
+  assert.equal(row(rowsOf(k, id, cfg), 'b1', GRILL).how, 'later_station')
+  k.bump(id, GRILL, 6)
+  const rows = rowsOf(k, id, cfg)
+  assert.equal(row(rows, 'b1', GRILL).how, 'later_station', 'the grill never did it on its own')
+  assert.equal(row(rows, 'b2', GRILL).how, 'alone')
+})
+
+test('a dish tapped done on its own stays tapped whatever finishes the rest of its ticket', () => {
+  const cfg = kitchen()
+  // The pass bumps the rest through.
+  let k = run(cfg)
+  let id = k.order([burger('b1'), burger('b2')])
+  k.done(id, GRILL, 'b1', 3)
+  assert.equal(row(rowsOf(k, id, cfg), 'b1', GRILL).how, 'tapped')
+  k.bump(id, PASS, 10)
+  let rows = rowsOf(k, id, cfg)
+  assert.deepEqual([row(rows, 'b1', GRILL).how, row(rows, 'b1', GRILL).seconds_at_station], ['tapped', 180])
+  assert.equal(row(rows, 'b2', GRILL).how, 'later_station')
+  // The order set ready from the office.
+  k = run(cfg)
+  id = k.order([burger('b1'), burger('b2')])
+  k.done(id, GRILL, 'b1', 3)
+  k.status(id, 'ready', 10)
+  rows = rowsOf(k, id, cfg)
+  assert.deepEqual([row(rows, 'b1', GRILL).how, row(rows, 'b2', GRILL).how], ['tapped', 'order_ready'])
+  // The pass ticking off each dish, the last tick bumping.
+  const ticks = kitchen({ pass: { bump_when_checked: true } })
+  k = run(ticks)
+  id = k.order([burger('b1'), burger('b2')])
+  k.done(id, GRILL, 'b1', 3)
+  k.tick(id, PASS, 'b1', 1)
+  k.tick(id, PASS, 'b2', 1)
+  rows = rowsOf(k, id, ticks)
+  assert.deepEqual([row(rows, 'b1', GRILL).how, row(rows, 'b2', GRILL).how], ['tapped', 'later_station'])
+})
+
+test('after a remake, how the dish is finished again decides, never the bump before the remake', () => {
+  const cfg = kitchen({}, [link(null, GRILL)])
+  const k = run(cfg)
+  const id = k.order([burger()])
+  k.bump(id, GRILL, 5)
+  assert.equal(row(rowsOf(k, id, cfg), 'b1', GRILL).how, 'alone')
+  k.remake(id, GRILL, 'b1', 1)
+  k.status(id, 'ready', 30)
+  const g = row(rowsOf(k, id, cfg), 'b1', GRILL)
+  assert.deepEqual([g.how, g.seconds_at_station], ['order_ready', 1800])
+
+  const two = k.order([burger('b1'), burger('b2')])
+  k.bump(two, GRILL, 5)
+  k.remake(two, GRILL, 'b1', 1)
+  k.done(two, GRILL, 'b1', 4)
+  const rows = rowsOf(k, two, cfg)
+  assert.deepEqual([row(rows, 'b1', GRILL).how, row(rows, 'b1', GRILL).seconds_at_station, row(rows, 'b2', GRILL).how], ['tapped', 240, 'with_ticket'])
+})
+
+test('a kitchen printer\'s row after a remake from the pass is the print it made', () => {
+  const PRINTER_ID = uuid()
+  const stations = { [PRINTER]: station(PRINTER, 'Kitchen printer', 'printer', { printer_id: PRINTER_ID }) }
+  const cfg = kitchen({}, [link(null, GRILL), link(null, PRINTER), link(GRILL, PASS)], stations)
+  const k = run(cfg)
+  clock = Date.parse('2026-11-28T12:50:00Z')
+  const id = k.order([burger()])
+  kitchenPrintJobs(k.orders, cfg, at())
+  const printedAt = k.orders[id].items[0].printed[PRINTER]
+  k.bump(id, GRILL, 10)
+  k.bump(id, PASS, 6)
+  k.remake(id, PASS, 'b1', 7)
+  kitchenPrintJobs(k.orders, cfg, at())
+  assert.equal(k.orders[id].items[0].printed_via[PRINTER][START], printedAt, 'not printed again')
+  const p = row(rowsOf(k, id, cfg), 'b1', PRINTER)
+  assert.deepEqual([p.reached_at, p.done_at, p.seconds_at_station, p.hour], [printedAt, printedAt, 0, 12])
+})
+
+test('an order for later sits on the trading day its dishes were made, the hour with it', () => {
+  const cfg = kitchen()
+  const k = run(cfg)
+  // Accepted on Friday night for Saturday lunch: it fires at 12:10.
+  clock = Date.parse('2026-11-27T22:00:00Z')
+  const id = k.order([burger()], { fire_at: '2026-11-28T12:10:00.000Z', promised_at: '2026-11-28T12:30:00.000Z' })
+  clock = Date.parse('2026-11-28T12:15:00Z')
+  k.bump(id, GRILL, 5)
+  const g = row(rowsOf(k, id, cfg), 'b1', GRILL)
+  assert.deepEqual([g.trading_day, g.hour, g.reached_at], ['2026-11-28', 12, '2026-11-28T12:10:00.000Z'])
+})
+
+test('a meal deal\'s remakes and recalls at a station count once, on its first part\'s row', () => {
+  const cfg = kitchen()
+  const k = run(cfg)
+  const meal = id => ({
+    id, item_id: MEAL, section_id: MAINS, name: 'Double meal', qty: 1,
+    parts: [{ item_id: BURGER, section_id: MAINS, name: 'Burger' }, { item_id: BURGER, section_id: MAINS, name: 'Burger' }, { item_id: FRIES, section_id: SIDES, name: 'Fries' }],
+  })
+  const id = k.order([meal('m1')])
+  k.bump(id, GRILL, 4)
+  k.remake(id, GRILL, 'm1', 1)
+  k.bump(id, GRILL, 3)
+  let grill = rowsOf(k, id, cfg).filter(r => r.station_id === GRILL)
+  assert.deepEqual(grill.map(r => [r.part_index, r.remade]), [[0, 1], [1, 0]])
+  const again = k.order([meal('m2')])
+  k.bump(again, GRILL, 4)
+  k.recall(again, GRILL, 1)
+  k.bump(again, GRILL, 2)
+  grill = rowsOf(k, again, cfg).filter(r => r.station_id === GRILL)
+  assert.deepEqual(grill.map(r => [r.part_index, r.recalled]), [[0, 1], [1, 0]])
+})
+
+test('dishes done before the kitchen kept how: only a bump or the order set ready at that moment says so', () => {
+  const cfg = kitchen()
+  const k = run(cfg)
+  const id = k.order([burger('b1'), burger('b2'), fries('f1')])
+  k.done(id, GRILL, 'b1', 2)
+  k.bump(id, GRILL, 2)
+  k.bump(id, FRYER, 1)
+  k.status(id, 'ready', 3)
+  const old = structuredClone(k.orders[id])
+  for (const i of old.items) delete i.timed
+  const rows = dishTimes(old, cfg, at())
+  assert.equal(row(rows, 'b1', GRILL).how, 'with_ticket', 'no bump at its tap: never claimed as its own time')
+  assert.equal(row(rows, 'b2', GRILL).how, 'alone')
+  assert.equal(row(rows, 'f1', FRYER).how, 'alone')
+  assert.equal(row(rows, 'b1', PASS).how, 'order_ready')
+  // As the kitchen keeps it now.
+  const kept = rowsOf(k, id, cfg)
+  assert.deepEqual([row(kept, 'b1', GRILL).how, row(kept, 'b2', GRILL).how, row(kept, 'b1', PASS).how], ['tapped', 'alone', 'order_ready'])
 })

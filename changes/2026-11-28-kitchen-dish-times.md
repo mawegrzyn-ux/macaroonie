@@ -1,8 +1,8 @@
 # Kitchen dish times
 
 - Macaroonie now keeps how long every dish took at every kitchen station it passed through: when it reached the station, when it was done there, and the time between. A kitchen printer keeps when it printed the dish.
-- Each dish also says how it was finished: marked done on its own, bumped alone, bumped with its ticket, finished by a later station (the pass bumped it first), or with the order set ready from the office. The first two are the dish's own time.
+- Each dish also says how it was finished: marked done on its own, bumped alone, bumped with its ticket, finished by a later station (the pass bumped it first), or with the order set ready from the office. The first two are the dish's own time. How it was finished and when it reached the station are kept the moment the station is done with it, so moving a table onto another, changing a Sleeper's minutes or finishing the rest of the ticket another way never changes them afterwards.
 - A dish held back by a Sleeper shows how long it was held, apart from its time at the next station. Remakes, dishes brought back and dishes voided afterwards are kept too; a meal deal whose parts are made at different stations has a row for each part there.
-- Times sit on the trading day the order came in, by the venue's own day start.
-- Reports: a new subject, Kitchen dish times, and a starter report, Dish times by station (dishes, average, median and longest time at each station, the median of the dishes timed on their own, and the share on time).
+- Times sit on the trading day the dish reached the station, by the venue's own day start, so an order taken last night for today's lunch counts on today.
+- Reports: a new subject, Kitchen dish times, and a starter report, Dish times by station (lines timed, average, median and longest time at each station, the median of the dishes timed on their own, the share on time, and how many were finished elsewhere). The times are the station's own: dishes the pass took through or the office set ready are counted apart. Lines timed counts lines, not portions (3 x Fries is one line).
 - Orders already in the kitchen history get their dish times filled in by themselves after the update.

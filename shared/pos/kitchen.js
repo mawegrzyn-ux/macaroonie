@@ -1473,17 +1473,74 @@ function bumpRecord(e, station, at, set, items, cfg, extra = {}) {
 
 const nameOf = (cfg, id) => cfg?.stations?.[id]?.name || 'another station'
 
-/** Mark a dish done everywhere before `node` (it is at `node` now). */
-function finishBefore(item, node, at, set) {
-  for (const a of ancestors(item.route, node)) {
-    if (!item.done[a]) { item.done[a] = at; set.push([item.id, a]) }
+/**
+ * What the Sleepers before `node` on a dish's way held it for, in seconds
+ * (kitchen dish times' asleep_seconds). `f`: the dish's flowTimes().
+ */
+export function sleptBefore(item, node, cfg, f) {
+  let total = 0
+  for (const z of ancestors(item.route || {}, node)) {
+    if (!isSleeper(cfg, z)) continue
+    const a = f.arrived(z)
+    const d = f.done(z)
+    const s = a && d ? Math.round((ms(d) - ms(a)) / 1000) : 0
+    if (s > 0) total += s
+  }
+  return total
+}
+
+/**
+ * Kitchen dish times (shared/pos/kitchenTimes.js): when and how a dish was
+ * done at a station someone taps, kept the moment it is done there, so
+ * nothing changed afterwards (a Sleeper's delay, a move to another check, a
+ * tick taken back, another dish's bump) can change what it says:
+ *   item.timed[station] = { at, how, reached, asleep }
+ *     at       its done time there (item.done[station] when it was written)
+ *     how      'tapped' (done on its own: a prep tap, or the tick that bumped
+ *              the pass), 'alone' / 'with_ticket' (a bump of this one dish /
+ *              of several), 'later_station' (a later station took it
+ *              through), 'order_ready' (the order set ready or collected
+ *              from outside)
+ *     reached  flowTimes().arrived(station) at that moment
+ *     asleep   sleptBefore() at that moment
+ * `done`: [[node, how]] just marked done on this item. Every write of
+ * item.done goes through here; notDone() takes both back.
+ */
+function timeDone(item, done, cfg, at) {
+  const list = done.filter(([n]) => isBumpKind(cfg?.stations?.[n]?.kind))
+  if (!list.length) return
+  const f = flowTimes(item, cfg, at)
+  item.timed = { ...(item.timed || {}) }
+  for (const [n, how] of list) item.timed[n] = { at, how, reached: f.arrived(n) || at, asleep: sleptBefore(item, n, cfg, f) }
+}
+
+/** A dish isn't done at `node` any more (undone, recalled, remade). */
+function notDone(item, node) {
+  delete item.done[node]
+  if (item.timed?.[node]) {
+    item.timed = { ...item.timed }
+    delete item.timed[node]
   }
 }
 
-/** Mark a dish done at `node` and, for a forced finish, everywhere before it. */
-function finish(item, node, at, set, force) {
-  if (force) finishBefore(item, node, at, set)
-  if (!item.done[node]) { item.done[node] = at; set.push([item.id, node]) }
+/** Mark a dish done everywhere before `node` (it is at `node` now): a later station took it through. */
+function finishBefore(item, node, at, set, cfg) {
+  timeDone(item, markBefore(item, node, at, set), cfg, at)
+}
+
+function markBefore(item, node, at, set) {
+  const done = []
+  for (const a of ancestors(item.route, node)) {
+    if (!item.done[a]) { item.done[a] = at; set.push([item.id, a]); done.push([a, 'later_station']) }
+  }
+  return done
+}
+
+/** Mark a dish done at `node` (`how`, timeDone()) and, for a forced finish, everywhere before it. */
+function finish(item, node, at, set, force, how, cfg) {
+  const done = force ? markBefore(item, node, at, set) : []
+  if (!item.done[node]) { item.done[node] = at; set.push([item.id, node]); done.push([node, how]) }
+  timeDone(item, done, cfg, at)
 }
 
 /** A dish sent back to `node` (undone, recalled) isn't ticked off after it any more. */
@@ -1577,8 +1634,12 @@ function bumpStation(o, station, st, cfg, at, e, log, extra = {}) {
     return fail('Nothing to bump at ' + station.name, 'nothing')
   }
   const set = []
-  for (const i of active) finish(i, station.id, at, set, false)
-  for (const i of upcoming) finish(i, station.id, at, set, true)
+  // How each was finished here (timeDone()): the dish whose tick bumped the
+  // ticket was done on its own; the others went with it, or alone.
+  const several = active.length + upcoming.length > 1
+  const how = i => (extra.by_items && i.checked?.[station.id] === at ? 'tapped' : several ? 'with_ticket' : 'alone')
+  for (const i of active) finish(i, station.id, at, set, false, how(i), cfg)
+  for (const i of upcoming) finish(i, station.id, at, set, true, how(i), cfg)
   for (const v of voids) v.void_seen = { ...(v.void_seen || {}), [station.id]: at }
   const bumped = [...active, ...upcoming]
   const rec = bumpRecord(e, station, at, set, bumped, cfg, { voids: voids.map(v => v.id), ...extra })
@@ -1667,7 +1728,7 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
         }
         dropPartTicks(item, [station.id])
         const set = []
-        finish(item, station.id, at, set, state === 'upcoming')
+        finish(item, station.id, at, set, state === 'upcoming', 'tapped', cfg)
         // The last dish of a ticket done one by one counts as the bump.
         const left = o.items.filter(i => {
           const s = nodeState(i, station.id, cfg, at)
@@ -1694,7 +1755,7 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
         const onward = descendants(item.route, station.id).filter(n => item.done[n])
         if (onward.length) return fail('Already moved on to ' + onward.map(id => nameOf(cfg, id)).join(', '), 'moved_on')
         const doneAt = item.done[station.id]
-        delete item.done[station.id]
+        notDone(item, station.id)
         untickAfter(item, station.id)
         // One part undone: the dish isn't done here, its other parts still are (since the dish was).
         setPartTicks(item, station.id, parts ? here.filter(i => !parts.includes(i)) : [], doneAt)
@@ -1742,7 +1803,7 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
         }
         dropPartTicks(item, [station.id])
         // In front of the pass now: done wherever it was still waiting.
-        if (state === 'upcoming') finishBefore(item, station.id, at, [])
+        if (state === 'upcoming') finishBefore(item, station.id, at, [], cfg)
         item.checked = { ...(item.checked || {}), [station.id]: at }
         // Every dish ticked off: the ticket waits for READY, or with
         // bump_when_checked it is bumped now.
@@ -1797,7 +1858,7 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
       }
       for (const [itemId, node] of restore) {
         const i = o.items.find(x => x.id === itemId)
-        if (i) { delete i.done[node]; untickAfter(i, node) }
+        if (i) { notDone(i, node); untickAfter(i, node) }
       }
       for (const id of last.voids || []) {
         const v = o.items.find(x => x.id === id)
@@ -1823,12 +1884,13 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
       if (isOrderLevel(station)) {
         // From the pass or a runner: made again from the start of its way.
         item.done = {}
+        delete item.timed
         item.reset = {}
         item.since = at
         delete item.part_ticks
       } else {
         const again = [station.id, ...descendants(item.route, station.id)]
-        for (const n of again) delete item.done[n]
+        for (const n of again) notDone(item, n)
         dropPartTicks(item, again)
         item.reset = { ...(item.reset || {}), [station.id]: at }
       }
@@ -1860,7 +1922,11 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
       if (o.status === p.status) return fail('No change', 'nothing')
       const finishAll = () => {
         for (const i of o.items) if (!i.fired_at && !i.voided_at) { i.fired_at = at; i.since = i.since || at }
-        for (const i of liveItems(o)) for (const n of Object.keys(i.route || {})) if (!i.done[n] && (!noBump(kindOf(cfg, n)) || isSleeper(cfg, n))) i.done[n] = at
+        for (const i of liveItems(o)) {
+          const done = Object.keys(i.route || {}).filter(n => !i.done[n] && (!noBump(kindOf(cfg, n)) || isSleeper(cfg, n)))
+          for (const n of done) i.done[n] = at
+          timeDone(i, done.map(n => [n, 'order_ready']), cfg, at)
+        }
       }
       if (p.status === 'cancelled') {
         o.status = 'cancelled'

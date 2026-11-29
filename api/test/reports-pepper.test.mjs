@@ -151,6 +151,11 @@ test('explain_figure: what a figure counts, a rate, how many, a field and a link
   assert.equal(r.parts.length, 2)
   assert.deepEqual(r.parts.map(p => p.figure), rate.ratio.map(k => CATALOGUE.subjects['till.checks'].measures[k].label))
 
+  // A median says how its total row behaves (migration 322's Kitchen dish times).
+  const median = await done(tokens.owner, 'explain_figure', { subject: 'kitchen.dish_times', figure: 'own_median' })
+  assert.match(median.adds_up, /^A median/)
+  assert.match(median.adds_up, /not the median of the groups/)
+
   const many = await done(tokens.owner, 'explain_figure', { subject: 'till.checks', figure: 'how many' })
   assert.equal(many.kind, 'a number')
   assert.match(many.adds_up, /count/i)

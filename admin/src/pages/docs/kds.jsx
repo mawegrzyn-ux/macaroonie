@@ -396,7 +396,7 @@ export function Section() {
           ['kds_flows', 'A venue\'s kitchen flows (177): name (1-40, unique per venue ignoring case and spaces), layout jsonb { [stationId | start]: { x, y } } (where the designer draws each box), sort_order (the kitchen screen\'s list), off_station_ids uuid[] (182: the venue\'s stations this flow leaves out), timers jsonb (265: [{ id, name, from (\'start\' or a station / box id), from_when reached | done, to (a prep, expo or runner station / box), per dish | ticket, target_mins 1-240 }], at most 20, tidied by normaliseTimers() and checked by timerProblems() in shared/pos/kitchenTimers.js; read only by the kitchen report, never by the sequencer, screens or hub). Forced RLS like every tenant table. The migration made one "Main flow" per venue with stations or links, holding its links and layout, in use. A venue without any flow gets it from GET .../setup (ensureFlows()). Shared flows (192): venue_id NULL, boxes jsonb [{ id, name, kind }], box_links jsonb [{ id, from, to, targets }] (layout keys are box ids), names unique per tenant (index kds_flows_shared_name); a venue\'s own flow can\'t take a shared flow\'s name, a shared one can\'t take any flow\'s.'],
           ['kds_flow_edges', 'A flow\'s links (169, flow_id NOT NULL since 177, ON DELETE CASCADE with the flow): from_station_id (NULL = Orders in), to_station_id (both ON DELETE CASCADE), targets jsonb, exclude boolean (204: All except these, the link takes every dish its targets don\'t name; kept false when targets is empty), sort_order. One link per pair per flow (unique index on flow_id, from, to). Read them by flow_id, never by venue alone. Replaced kds_routes: each station\'s routes became one link from Orders in, every prep station got a link to every expo.'],
           ['kds_orders', 'Projection (like pos_checks): id text (a check id, web-<orders.id> or gf-<gloriafood_orders.id>), source till | online | gloriafood (178; taken from the id prefix by applyKitchenEvent(), never from the payload), check_id / order_id, status active | ready | collected | cancelled, state jsonb (the whole kitchen order), last_seq, dish_times_v (322: the version of the dish times rule its kds_dish_times rows were written with; 0 = not yet, filled by the backfill).'],
-          ['kds_dish_times', 'Kitchen dish times (322): one row per dish per station it was done at (prep, expo, runner) or printed at (printer), written only from dishTimes() (shared/pos/kitchenTimes.js) by saveDishTimes(). kitchen_order_id (FK kds_orders, CASCADE), order_number, order_source, order_type_id, revenue_stream_id, item_key (the check line or online item id), part_index (a meal deal part at a station that makes only some parts) with meal_item_id / meal_name, item_id, item_name, qty, section_id, station_id (FK kds_stations, SET NULL) with station_name / station_kind as they were, trading_day (the order\'s, by pos_settings.day_starts_at), hour (venue clock, when it reached the station), fired_at, reached_at, done_at, seconds_at_station, asleep_seconds, how (tapped | alone | with_ticket | later_station | order_ready | printed), prints, remade, recalled, voided / voided_at. Indexes: (tenant_id, kitchen_order_id), (tenant_id, venue_id, trading_day), kds_dish_times_own (tenant_id, venue_id, station_id, item_id, trading_day) INCLUDE (seconds_at_station) WHERE how IN (tapped, alone) AND NOT voided. Forced RLS.'],
+          ['kds_dish_times', 'Kitchen dish times (322): one row per dish per station it was done at (prep, expo, runner) or printed at (printer), written only from dishTimes() (shared/pos/kitchenTimes.js) by saveDishTimes() / keepDishTimes(). kitchen_order_id (FK kds_orders, CASCADE), order_number, order_source, order_type_id, revenue_stream_id, item_key (the check line or online item id), part_index (a meal deal part at a station that makes only some parts; no upper bound) with meal_item_id / meal_name, item_id, item_name, qty, section_id, station_id (FK kds_stations, SET NULL) with station_name / station_kind as they were, trading_day and hour (venue clock, of reaching the station; the day by pos_settings.day_starts_at), fired_at, reached_at, done_at, seconds_at_station, asleep_seconds, how (tapped | alone | with_ticket | later_station | order_ready | printed), prints, remade, recalled (a meal deal\'s on its first part\'s row at a station), voided / voided_at. Indexes: (kitchen_order_id), (station_id) (the foreign keys\' own deletes), (tenant_id, venue_id, trading_day), kds_dish_times_own (tenant_id, venue_id, station_id, item_id, trading_day) INCLUDE (seconds_at_station) WHERE how IN (tapped, alone) AND NOT voided. Forced RLS.'],
           ['kds_log', 'One row per bump and remake: station (id, name, kind), seconds since the dishes arrived or were fired, items, order source / type / number, reason, recalled_at (a recalled bump is left out of the report). Feeds the Kitchen report and its CSV.'],
           ['pos_devices', 'kind kds; settings { station_ids, view tickets | on_order, columns, text_size, sound, can_switch_flow (absent = true: its flow button may put another flow in use), ticket_main auto | number | tent | table | name (the ticket header\'s title: ticketTitle() in pos/src/kitchen/KitchenApp.jsx; auto or absent = table, tab or guest name with the order number beside it; another field falls back to auto when the order lacks it) }.'],
           ['pos_settings', 'kds_online_orders (send accepted online orders), kds_online_ready (ready in the kitchen marks the online order ready, collected completes it; for GloriaFood orders: their board status), kds_gloriafood (178, default off: send GloriaFood orders), kds_gloriafood_types jsonb ({ pickup | delivery | dine_in | order_ahead | table_reservation: order type id | null }; a key left out is matched by name by gloriaFoodTypes()), kds_gloriafood_lead_mins (0-240, default 20: an order for later comes on this long before its time), kds_active_flow_id (the flow in use, ON DELETE SET NULL; NULL = the first), kds_flow_switched_at / kds_flow_switched_by (the last switch: a screen\'s name or a person\'s email). kds_flow_layout moved to kds_flows.layout (177).'],
@@ -409,49 +409,68 @@ export function Section() {
         rule is <Mono>dishTimes(order, cfg, now, {'{ timeZone, dayStartsAt }'})</Mono> in{' '}
         <Mono>shared/pos/kitchenTimes.js</Mono>: for each fired dish and each station of its way in{' '}
         <Mono>cfg.stations</Mono> of a bump kind with <Mono>item.done[station]</Mono> set, a row with{' '}
-        <Mono>reached_at = flowTimes().arrived(station)</Mono>, <Mono>done_at = item.done[station]</Mono>, the
-        seconds between, and <Mono>asleep_seconds</Mono> (what the Sleepers before it held it for:{' '}
-        <Mono>done(z) - arrived(z)</Mono>); for a printer station with <Mono>item.printed[station]</Mono>, the
-        first print of the ways that printed (<Mono>printed_via</Mono>) with <Mono>prints</Mono> = how many. A meal
-        deal is one row at a station that gets all its parts (the pass and runners always), else a row per part made
-        there. <Mono>now</Mono> is never earlier than <Mono>o.updated_at</Mono>. Merged orders and dishes not fired
-        give none; a station no longer in the config gives none.
+        <Mono>reached_at</Mono> (<Mono>flowTimes().arrived(station)</Mono> when the dish was done there),{' '}
+        <Mono>done_at = item.done[station]</Mono>, the seconds between, and <Mono>asleep_seconds</Mono> (what the
+        Sleepers before it held it for: <Mono>sleptBefore()</Mono> in <Mono>kitchen.js</Mono>); for a printer
+        station with <Mono>item.printed[station]</Mono>, the first print of the ways that printed
+        (<Mono>printed_via</Mono>) with <Mono>prints</Mono> = how many, reached when the dish came along those ways
+        (a way started again after it printed, a remake from the pass, takes the print&apos;s time). A meal deal is
+        one row at a station that gets all its parts (the pass and runners always), else a row per part made there;
+        its <Mono>remade</Mono> and <Mono>recalled</Mono> sit on its first part&apos;s row. <Mono>trading_day</Mono>{' '}
+        and <Mono>hour</Mono> are both of <Mono>reached_at</Mono> (an order taken last night for today counts
+        today). <Mono>now</Mono> is never earlier than <Mono>o.updated_at</Mono>. Merged orders and dishes not
+        fired give none; a station no longer in the config gives none.
       </P>
       <P>
-        <Mono>howFinished()</Mono> reads what the order keeps: the last bump not brought back whose{' '}
-        <Mono>set</Mono> holds <Mono>[item id, station]</Mono>. Another station&apos;s bump: <Mono>later_station</Mono>;
-        no bump and the done time is the order&apos;s <Mono>ready_at</Mono> / <Mono>collected_at</Mono> with no bump then:{' '}
-        <Mono>order_ready</Mono> (<Mono>kitchen.order_status</Mono>&apos;s finishAll); a later bump station done or
-        ticked at the same moment (the pass ticking a dish still on its way): <Mono>later_station</Mono>. The
-        station&apos;s own bump: <Mono>by_items</Mono> at a prep station is <Mono>tapped</Mono> (each dish tapped done);
-        at the pass or a runner the dish whose tick bumped the ticket (<Mono>checked[station] = bump.at</Mono>) is
-        tapped and the others go by count; otherwise one dish of the bump at the station is <Mono>alone</Mono>,
-        more <Mono>with_ticket</Mono>. No bump at all: <Mono>tapped</Mono> while another dish is still at the
-        station or a later bump there left it out, else <Mono>with_ticket</Mono> (a dish moved from another order:
-        its bump stayed there). Several parts of one meal made at a station are <Mono>with_ticket</Mono>.{' '}
+        <strong>Kept when the dish is done</strong>: every write of <Mono>item.done</Mono> in{' '}
+        <Mono>shared/pos/kitchen.js</Mono> (<Mono>finish()</Mono>, <Mono>finishBefore()</Mono>, the order
+        status&apos;s finishAll) goes through <Mono>timeDone()</Mono>, which keeps{' '}
+        <Mono>{'item.timed[station] = { at, how, reached, asleep }'}</Mono> for a bump station at that moment;{' '}
+        <Mono>notDone()</Mono> takes it back with the done time (undo, recall, remake). <Mono>how</Mono>:{' '}
+        <Mono>tapped</Mono> (<Mono>kitchen.item_done</Mono> at the station, or the tick that bumped the pass with
+        bump when checked), <Mono>alone</Mono> / <Mono>with_ticket</Mono> (a bump of one dish there / of several),{' '}
+        <Mono>later_station</Mono> (a later station forced it through: a pass bump, tick or tap of a dish still
+        upcoming) and <Mono>order_ready</Mono> (<Mono>kitchen.order_status</Mono> ready or collected). So nothing
+        after it changes the row: a Sleeper&apos;s delay changed, the dish moved or merged onto another check (the
+        record goes with the item; its bump stays behind), a pass&apos;s tick taken back, the rest of the ticket
+        finished another way, an older bump before a remake. <Mono>dishTimes()</Mono> uses the record when its{' '}
+        <Mono>at</Mono> is the dish&apos;s done time now. A dish done before it was kept (orders kept before{' '}
+        <Mono>DISH_TIMES_V</Mono> 2) is read from a bump not brought back at exactly its done time (another
+        station&apos;s: <Mono>later_station</Mono>; one dish there: <Mono>alone</Mono>; more: <Mono>with_ticket</Mono>),
+        else the order&apos;s <Mono>ready_at</Mono> / <Mono>collected_at</Mono> (<Mono>order_ready</Mono>), else{' '}
+        <Mono>with_ticket</Mono>, never an own time; its arrival is worked out with today&apos;s config, and an
+        arrival after its done time gives no row. Several parts of one meal made at a station are{' '}
+        <Mono>with_ticket</Mono>. <Mono>OWN_TIME_HOWS</Mono> (tapped, alone) are the dish&apos;s own time;{' '}
+        <Mono>ELSEWHERE_HOWS</Mono> (later_station, order_ready) aren&apos;t time the station took.{' '}
         <Mono>remade</Mono> = <Mono>item.remade[station]</Mono> (kept by <Mono>kitchen.remake</Mono> since 322;
         before it, 1 where <Mono>item.reset</Mono> names the station); <Mono>recalled</Mono> = bumps brought back
         holding the pair; voided dishes keep their rows, flagged.
       </P>
       <P>
         <strong>Writes</strong>: the Postgres store&apos;s <Mono>saveKitchenOrders()</Mono> (<Mono>services/posSvc.js</Mono>)
-        upserts the orders with <Mono>dish_times_v = DISH_TIMES_V</Mono>, then <Mono>saveDishTimes(tx, tenantId,
-        venueId, orders, {'{ cfg, timeZone, dayStartsAt, at }'})</Mono> (<Mono>services/kitchenSvc.js</Mono>) deletes
-        and inserts their rows in the same transaction, with the kitchen config, time zone and day start the
-        sequencer used for the event (the store&apos;s context) and the event&apos;s <Mono>received_at</Mono>. Every kitchen
+        upserts the orders with <Mono>dish_times_v = DISH_TIMES_V</Mono>, then <Mono>keepDishTimes(tx, tenantId,
+        venueId, orders, {'{ cfg, timeZone, dayStartsAt, at }'})</Mono> (<Mono>services/kitchenSvc.js</Mono>) runs{' '}
+        <Mono>saveDishTimes()</Mono>, which deletes and inserts their rows, in a savepoint of the same transaction,
+        with the kitchen config, time zone and day start the sequencer used for the event (the store&apos;s context)
+        and the event&apos;s <Mono>received_at</Mono>. If it fails (a row the table refuses), it logs{' '}
+        <Mono>[kitchen] dish times not written</Mono>, sets the orders&apos; <Mono>dish_times_v</Mono> to 0 for the
+        next backfill and the event goes ahead: dish times never refuse a tap. Every kitchen
         change goes through it: till events, kitchen taps, online and GloriaFood orders, the printers&apos; minute sweep,
         and events a venue hub decided first (they reach the cloud&apos;s sequencer through{' '}
         <Mono>POST /pos-api/hub/events</Mono>; the hub&apos;s own store keeps no such table). <strong>Backfill</strong>:{' '}
         <Mono>backfillDishTimes()</Mono> (system mode, a venue at a time under <Mono>pos:&lt;venue&gt;</Mono>, 200
         orders a transaction, try-lock <Mono>kds:dish-times</Mono>) fills orders with <Mono>dish_times_v</Mono> below{' '}
-        <Mono>DISH_TIMES_V</Mono> from today&apos;s kitchen config, run by the background job{' '}
+        <Mono>DISH_TIMES_V</Mono> from today&apos;s kitchen config (a venue whose orders an event saved while it
+        waited for the lock is passed over, not the end of the run), run by the background job{' '}
         <Mono>kitchen-dish-times</Mono> (<Mono>api/src/jobs/</Mono>, every: null) once per API start: the deploy
         needs no manual step. Raising <Mono>DISH_TIMES_V</Mono> rewrites every order.
       </P>
       <P>
         <strong>Reports</strong>: subject <Mono>kitchen.dish_times</Mono> (<Mono>catalogue/kitchen.js</Mono>,
         pos_reports; dated by <Mono>trading_day</Mono>; links station, kitchen order, menu dish, meal, section,
-        order type, stream; figures leave out voided rows; Median time and Median own time use the catalogue&apos;s{' '}
+        order type, stream; figures leave out voided rows, and the times, Lines timed and On time leave out{' '}
+        <Mono>ELSEWHERE_HOWS</Mono>, counted as Finished elsewhere; Lines timed counts rows, Kitchen tickets&apos;
+        Dishes quantities; the synonyms prep time and cook time are on Median own time; Median time and Median own time use the catalogue&apos;s{' '}
         <Mono>median()</Mono> measure, <Mono>percentile_cont(0.5)</Mono>, which can&apos;t be read through a list of rows)
         and the starter <Mono>kitchen_dish_times</Mono> (Dish times by station). Learned prep times read{' '}
         <Mono>{"percentile_cont(0.5) WITHIN GROUP (ORDER BY seconds_at_station) ... WHERE tenant_id = $1 AND venue_id = $2 AND trading_day >= $3 AND how IN ('tapped', 'alone') AND NOT voided GROUP BY station_id, item_id"}</Mono>,

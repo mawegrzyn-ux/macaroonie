@@ -203,8 +203,10 @@ export function Section() {
         timed from the order reaching the station, on time within the station's own target
         minutes and late after its late minutes (8 and 12 unless set in Store tech). Kitchen dish
         times are each dish at each station, from reaching it to being done there, on the trading
-        day the order came in; their Median own time reads only dishes marked done on their own
-        or bumped alone (Help, Kitchen screens). Kiosk visits
+        day it reached the station; their times leave out dishes another station or the office
+        finished (Finished elsewhere), their Lines timed counts lines rather than portions, and
+        their Median own time reads only dishes marked done on their own or bumped alone (Help,
+        Kitchen screens). Kiosk visits
         are Kiosk analytics' own: a visit ordered when it ended with an order, one that didn't
         gave up on the screen it ended on, and what was left in baskets is what those orders
         held. Loyalty points are each member's history added up, as the member's own page shows

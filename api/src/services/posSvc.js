@@ -39,7 +39,7 @@ import { pullTimes } from '../../../shared/pos/pullTimes.js'
 import { kioskStaff } from '../../../shared/kiosk.js'
 import { venueNow } from '../../../shared/promotions.js'
 import { soldOutRows } from './soldOut.js'
-import { loadKitchenConfig, activeFlowSetting, saveDishTimes, DISH_TIMES_V } from './kitchenSvc.js'
+import { loadKitchenConfig, activeFlowSetting, keepDishTimes, DISH_TIMES_V } from './kitchenSvc.js'
 import { ensureTaxDefaults, loadTaxRates, loadOrderTypes, loadStreams, taxForVenue } from './taxSvc.js'
 import { printLayouts } from './printDesignSvc.js'
 import { venueTillLayouts } from './tillLayoutSvc.js'
@@ -867,9 +867,10 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
           WHERE kds_orders.tenant_id = ${tenantId}`
       }
       // Kitchen dish times (migration 322): each order's rows replaced in this
-      // transaction, from the kitchen config the sequencer used for the event.
+      // transaction, from the kitchen config the sequencer used for the event,
+      // in a savepoint (a dish times problem is logged, never refuses the event).
       const ctx = ctxCache || await store.context()
-      await saveDishTimes(tx, tenantId, venueId, changed, {
+      await keepDishTimes(tx, tenantId, venueId, changed, {
         cfg: ctx.kitchen,
         timeZone: ctx.timezone,
         // The trading day as the sequencer gives it (businessDate(), shared/pos/reports.js).

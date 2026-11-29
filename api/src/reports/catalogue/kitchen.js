@@ -14,6 +14,7 @@
 
 import { subject, text, number, yesno, choice, moment, duration, sum, avg, max, median, count, countDistinct, ratio, one, many } from './define.js'
 import { KITCHEN_DEVICE_EVENTS } from '../../../../shared/pos/kitchen.js'
+import { OWN_TIME_HOWS, ELSEWHERE_HOWS } from '../../../../shared/pos/kitchenTimes.js'
 
 const DONE = '{t}.recalled_at IS NULL'
 const TARGET = "(COALESCE(({station}.settings->>'target_mins')::int, 8) * 60)"
@@ -28,12 +29,17 @@ const SOURCES = { till: 'Till or kiosk', online: 'Online ordering', gloriafood: 
 const DAY = { sql: '({t}.at AT TIME ZONE {tz})::date', bound: '{t}.at', label: 'Day' }
 
 // Kitchen dish times: how a dish was finished at a station (DISH_TIME_HOWS,
-// shared/pos/kitchenTimes.js). Tapped and Alone are the dish's own time.
+// shared/pos/kitchenTimes.js). Tapped and Alone are the dish's own time
+// (OWN_TIME_HOWS); a later station or the office finishing it isn't time the
+// station took (ELSEWHERE_HOWS): the times leave those rows out.
 const HOW = {
   tapped: 'Marked done on its own', alone: 'Bumped alone', with_ticket: 'Bumped with its ticket',
   later_station: 'Finished by a later station', order_ready: 'Order set ready', printed: 'Printed',
 }
+const sqlList = list => list.map(h => "'" + h + "'").join(', ')
 const LIVE = 'NOT {t}.voided'
+const AT_STATION = LIVE + ' AND {t}.how NOT IN (' + sqlList(ELSEWHERE_HOWS) + ')'
+const OWN = '{t}.how IN (' + sqlList(OWN_TIME_HOWS) + ')'
 const DISH_ON_TIME = '({t}.seconds_at_station <= ' + TARGET + ')'
 const DISH_LATE = '({t}.seconds_at_station > ' + LATE_AFTER + ')'
 const DISH_ROWS = ['date', 'reached_at', 'venue.name', 'station_name', 'order_number', 'dish', 'time_at_station', 'how', 'on_time']
@@ -266,11 +272,11 @@ export const subjects = [
     one: 'dish at a station',
     area: 'kitchen',
     module: 'pos_reports',
-    about: 'How long each dish took at each kitchen station it passed through, from reaching the station to being done there (a kitchen printer: to printing it), and how it was finished: on its own, bumped alone or with its ticket. A meal deal whose parts are made at different stations has a row for each part there. Rows sit on the trading day the order came in. Figures leave out dishes voided afterwards.',
+    about: 'How long each dish took at each kitchen station it passed through, from reaching the station to being done there (a kitchen printer: to printing it), and how it was finished: on its own, bumped alone or with its ticket, or finished elsewhere (by a later station, or the order set ready from the office). A meal deal whose parts are made at different stations has a row for each part there. Rows sit on the trading day the dish reached the station. The times leave out dishes finished elsewhere and dishes voided afterwards.',
     from: 'kds_dish_times',
     name: 'dish',
     venue: 'venue_id',
-    date: { sql: '{t}.trading_day', label: 'Trading day', about: 'The trading day the order came in on.' },
+    date: { sql: '{t}.trading_day', label: 'Trading day', about: 'The trading day the dish reached the station on.' },
     fields: {
       dish: text('item_name', { label: 'Dish' }),
       meal_deal: text('meal_name', { label: 'Meal deal', about: 'For a part of a meal deal: the meal deal it is part of.' }),
@@ -288,37 +294,47 @@ export const subjects = [
       since_sent: duration({ sql: 'EXTRACT(EPOCH FROM ({t}.done_at - {t}.fired_at))' }, { label: 'Time since sent', about: 'From the dish being sent to the kitchen to being done at this station.' }),
       held_by_sleeper: duration('asleep_seconds', { label: 'Held by a Sleeper', about: 'How long a Sleeper before this station held the dish back.' }),
       how: choice('how', HOW, { label: 'How it was finished' }),
-      own_time: yesno({ sql: "({t}.how IN ('tapped', 'alone'))" }, { label: 'Timed on its own', about: 'Marked done on its own, or bumped alone on its ticket: the time is the dish\'s own.' }),
+      own_time: yesno({ sql: '(' + OWN + ')' }, { label: 'Timed on its own', about: 'Marked done on its own, or bumped alone on its ticket: the time is the dish\'s own.' }),
+      finished_here: yesno({ sql: '({t}.how NOT IN (' + sqlList(ELSEWHERE_HOWS) + '))' }, { label: 'Finished at the station', about: 'Done by the station itself, not by a later station or from the office.' }),
       on_time: yesno({ sql: DISH_ON_TIME }, { label: 'On time' }),
       late: yesno({ sql: DISH_LATE }, { label: 'Late' }),
-      remade: number('remade', { label: 'Remakes asked for here', adds: true, decimals: 0 }),
-      recalled: number('recalled', { label: 'Times brought back', adds: true, decimals: 0 }),
+      remade: number('remade', { label: 'Remakes asked for here', adds: true, decimals: 0, about: 'A meal deal\'s parts made here: on its first part\'s row.' }),
+      recalled: number('recalled', { label: 'Times brought back', adds: true, decimals: 0, about: 'A meal deal\'s parts made here: on its first part\'s row.' }),
       prints: number('prints', { label: 'Times printed', adds: true, decimals: 0 }),
       voided: yesno('voided', { label: 'Voided afterwards' }),
       voided_at: moment('voided_at', { label: 'Voided at' }),
     },
     measures: {
-      dishes: count({ label: 'Dishes', where: LIVE, about: 'Dishes done at a station (a dish that passes three stations counts at each), voided ones left out.' }),
+      // A row is one line of an order at a station (3 x Fries is one, a meal
+      // deal's part made here is one): Kitchen tickets' Dishes adds up quantities.
+      lines: count({
+        label: 'Lines timed', where: AT_STATION,
+        about: 'Order lines the station finished itself, each timed once whatever its quantity (3 x Fries on one line is one; a meal deal part made here is one of its own; a dish that passes three stations counts at each). Voided ones, and dishes finished elsewhere, are left out. Kitchen tickets\' Dishes adds up quantities instead.',
+      }),
       average_time: avg('seconds_at_station', {
-        type: 'duration', label: 'Average time at station', where: LIVE,
-        about: 'From a dish reaching the station to being done there, on average.',
-        synonyms: ['prep time', 'cook time', 'cooking time', 'dish time'],
+        type: 'duration', label: 'Average time at station', where: AT_STATION,
+        about: 'From a dish reaching the station to the station finishing it, on average (a dish bumped with its ticket takes the ticket\'s time).',
       }),
       median_time: median('seconds_at_station', {
-        type: 'duration', label: 'Median time at station', where: LIVE,
-        about: 'The middle time at the station: half the dishes took less, half took longer.',
+        type: 'duration', label: 'Median time at station', where: AT_STATION,
+        about: 'The middle time at the station: half the dishes it finished took less, half took longer.',
       }),
-      longest_time: max('seconds_at_station', { type: 'duration', label: 'Longest time at station', where: LIVE }),
-      own_dishes: count({ label: 'Timed on their own', where: LIVE + " AND {t}.how IN ('tapped', 'alone')", about: 'Dishes marked done on their own or bumped alone: their time is the dish\'s own, not their ticket\'s.' }),
+      longest_time: max('seconds_at_station', { type: 'duration', label: 'Longest time at station', where: AT_STATION, about: 'The longest a dish the station finished took there.' }),
+      own_dishes: count({ label: 'Timed on their own', where: LIVE + ' AND ' + OWN, about: 'Dishes marked done on their own or bumped alone: their time is the dish\'s own, not their ticket\'s.' }),
       own_median: median('seconds_at_station', {
-        type: 'duration', label: 'Median own time', where: LIVE + " AND {t}.how IN ('tapped', 'alone')",
+        type: 'duration', label: 'Median own time', where: LIVE + ' AND ' + OWN,
         about: 'The median time of the dishes timed on their own: how long the dish itself takes at the station.',
+        synonyms: ['prep time', 'cook time', 'cooking time'],
       }),
-      on_time_count: count({ label: 'On time', where: LIVE + ' AND ' + DISH_ON_TIME, about: 'Dishes done within the station\'s target minutes.' }),
-      late_count: count({ label: 'Late', where: LIVE + ' AND ' + DISH_LATE, about: 'Dishes done after the station\'s late minutes.' }),
-      on_time_rate: ratio('on_time_count', 'dishes', { type: 'percent', label: 'On time rate', about: 'Dishes on time out of every dish.' }),
-      remakes: sum('remade', { label: 'Remakes asked for', about: 'Remakes asked for at the station.' }),
-      brought_back: sum('recalled', { label: 'Brought back', about: 'Bumps that finished a dish and were brought back to the screen.' }),
+      on_time_count: count({ label: 'On time', where: AT_STATION + ' AND ' + DISH_ON_TIME, about: 'Dishes the station finished within its target minutes.' }),
+      late_count: count({ label: 'Late', where: AT_STATION + ' AND ' + DISH_LATE, about: 'Dishes the station finished after its late minutes.' }),
+      on_time_rate: ratio('on_time_count', 'lines', { type: 'percent', label: 'On time rate', about: 'Dishes on time out of every dish the station finished.' }),
+      finished_elsewhere: count({
+        label: 'Finished elsewhere', where: LIVE + ' AND {t}.how IN (' + sqlList(ELSEWHERE_HOWS) + ')',
+        about: 'Dishes the station didn\'t finish itself: the pass or a runner took them through first, or the order was set ready or collected from the office. Their time isn\'t the station\'s, so the times leave them out.',
+      }),
+      remakes: sum('remade', { label: 'Remakes asked for', about: 'Remakes asked for at the station (a meal deal\'s once, however many of its parts are made there).' }),
+      brought_back: sum('recalled', { label: 'Brought back', about: 'Bumps that finished a dish and were brought back to the screen (a meal deal\'s once).' }),
       voided_dishes: count({ label: 'Voided afterwards', where: '{t}.voided', about: 'Dishes voided after the station did them.' }),
     },
     links: {

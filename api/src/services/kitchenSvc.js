@@ -44,8 +44,10 @@
 //                           real kitchen screens, with kitchenSync() for orders
 //   saveDishTimes()         kitchen dish times (migration 322): an order's rows in
 //                           kds_dish_times replaced from dishTimes()
-//                           (shared/pos/kitchenTimes.js), called by the Postgres
-//                           store's saveKitchenOrders() in the sequencer's transaction
+//                           (shared/pos/kitchenTimes.js)
+//   keepDishTimes()         saveDishTimes() for the Postgres store's
+//                           saveKitchenOrders() in the sequencer's transaction,
+//                           in a savepoint: a dish times problem never refuses a tap
 //   backfillDishTimes()     the same for orders kept before (dish_times_v below
 //                           DISH_TIMES_V), run by the kitchen-dish-times job
 //
@@ -284,8 +286,12 @@ export async function kitchenTimers(tx, tenantId, venueId, { tz, from, to }) {
  * The version of the dish times rule an order's rows are written with
  * (kds_orders.dish_times_v). Raise it when dishTimes() changes what it
  * writes: the backfill then rewrites every order kept before.
+ *   1  28 Nov 2026, the first rule
+ *   2  29 Nov 2026: how a dish was finished and when it reached the station
+ *      as the kitchen kept them when it was done (item.timed), the trading
+ *      day of reaching the station, a meal deal's remakes counted once
  */
-export const DISH_TIMES_V = 1
+export const DISH_TIMES_V = 2
 
 const DISH_TIME_COLUMNS = [
   'tenant_id', 'venue_id', 'kitchen_order_id', 'order_number', 'order_source', 'order_type_id', 'revenue_stream_id',
@@ -323,6 +329,25 @@ export async function saveDishTimes(tx, tenantId, venueId, orders, { cfg, timeZo
   return rows.length
 }
 
+/**
+ * saveDishTimes() for the sequencer (the Postgres store's
+ * saveKitchenOrders()), in a savepoint: a row the table refuses, or anything
+ * else that goes wrong with the dish times, is logged and leaves those orders
+ * to the backfill (dish_times_v 0: the next API start writes them again),
+ * and the kitchen's tap or the till's event goes ahead. Analytics never
+ * refuse a bump.
+ */
+export async function keepDishTimes(tx, tenantId, venueId, orders, opts) {
+  try {
+    return await tx.savepoint(sp => saveDishTimes(sp, tenantId, venueId, orders, opts))
+  } catch (err) {
+    const ids = Object.values(orders || {}).map(o => o?.id).filter(Boolean)
+    console.warn('[kitchen] dish times not written', venueId, ids.join(', '), err.message)
+    if (ids.length) await tx`UPDATE kds_orders SET dish_times_v = 0 WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::text[])`
+    return 0
+  }
+}
+
 /** A venue's clock for its dish times: { timeZone, dayStartsAt } (the till's trading day, pos_settings). */
 export async function dishTimesClock(tx, tenantId, venueId) {
   const [v] = await tx`
@@ -341,14 +366,19 @@ export async function dishTimesClock(tx, tenantId, venueId) {
  * kitchen config is today's (a station deleted since gives no rows, a
  * Sleeper's delay is the one set now). Idempotent. Returns how many orders.
  */
-export async function backfillDishTimes(log, { batch = 200, max = 1e9 } = {}) {
+export async function backfillDishTimes(log, { batch = 200, max = 1e9, afterPick = null } = {}) {
   let done = 0
+  // Passes in a row that found a venue but nothing left there: an event saved
+  // its last ones while this waited for the venue's lock (they have their rows).
+  let empty = 0
   for (;;) {
     const n = await withSystem(async tx => {
       const [lock] = await tx`SELECT pg_try_advisory_xact_lock(hashtext('kds:dish-times')) AS ok`
       if (!lock.ok) return -1
       const [v] = await tx`SELECT tenant_id, venue_id FROM kds_orders WHERE dish_times_v < ${DISH_TIMES_V} LIMIT 1`
-      if (!v) return 0
+      if (!v) return -1
+      // A test's hook: what a kitchen event does between the pick and the lock.
+      if (afterPick) await afterPick(v)
       await tx`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + v.venue_id}))`
       const rows = await tx`
         SELECT id, state FROM kds_orders
@@ -370,7 +400,11 @@ export async function backfillDishTimes(log, { batch = 200, max = 1e9 } = {}) {
          WHERE tenant_id = ${v.tenant_id} AND id = ANY(${rows.map(r => r.id)}::text[])`
       return rows.length
     })
-    if (n <= 0) break
+    // -1: another process is filling, or nothing is left anywhere.
+    if (n < 0) break
+    // 0: the venue picked had nothing left by the time this held its lock; try the next.
+    if (n === 0 && ++empty >= 20) break
+    if (n > 0) empty = 0
     done += n
     if (done >= max) break
   }
