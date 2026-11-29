@@ -50,6 +50,18 @@
 //                           in a savepoint: a dish times problem never refuses a tap
 //   backfillDishTimes()     the same for orders kept before (dish_times_v below
 //                           DISH_TIMES_V), run by the kitchen-dish-times job
+//   loadPrepTimes()         prep times (migration 323, kds_prep_times): the
+//                           time used for each dish at each prep station (set,
+//                           else learned from PREP_LEARN_MIN dishes), for a
+//                           Finish together Sleeper (the config's prep_times)
+//   learnPrepTimes() / learnAllPrepTimes()
+//                           the learned times: the median of each dish's own
+//                           times (kds_dish_times) over PREP_LEARN_DAYS trading
+//                           days, on demand and every night (kitchen-prep-times job)
+//   prepTimesView() / savePrepTimes()
+//                           Store tech's Prep times card and the Sleeper's
+//                           editor: the times, the dishes each station and
+//                           each Sleeper gets, and the times typed by a person
 //
 // Every query filters tenant_id itself.
 
@@ -58,7 +70,11 @@ import { itemType, showsInKitchen } from '../../../shared/catalogue.js'
 import { broadcast } from '../config/ws.js'
 import { httpError } from '../middleware/error.js'
 import { ulid } from '../../../shared/pos/ids.js'
-import { onlineOrderId, gloriaFoodOrderId, stationSettings, boardFeed, STALE_HOURS, BUMP_KINDS, resolveSharedFlow } from '../../../shared/pos/kitchen.js'
+import {
+  onlineOrderId, gloriaFoodOrderId, stationSettings, boardFeed, STALE_HOURS, BUMP_KINDS, resolveSharedFlow,
+  usedPrepSecs, finishAfter, dishRoute, dealPicks, togetherBefore, PREP_LEARN_DAYS, PREP_LEARN_MIN,
+} from '../../../shared/pos/kitchen.js'
+import { businessDate } from '../../../shared/pos/reports.js'
 import { typeLabel as gfTypeLabel, TYPE_LABELS as GF_TYPE_LABELS } from '../../../shared/gloriafood.js'
 import { createHash } from 'node:crypto'
 import { makeLink, readLink } from './previewLinks.js'
@@ -210,6 +226,9 @@ function withDesign(v, designs) {
  * left out, so dishes pass straight through it. flow = the links of the flow
  * in use (flow_id); active_setting = pos_settings.kds_active_flow_id as read,
  * so the sequencer can tell a switch happened (activeFlowSetting()).
+ * prep_times = the time used for each dish at each prep station in use
+ * (loadPrepTimes()), when a Sleeper in use is set to Finish together (the
+ * venue hub decides holds with this same config); {} otherwise.
  */
 export async function loadKitchenConfig(tx, tenantId, venueId) {
   const stations = await loadStations(tx, tenantId, venueId)
@@ -218,7 +237,8 @@ export async function loadKitchenConfig(tx, tenantId, venueId) {
   if (!stations.some(s => KITCHEN_KINDS.includes(s.kind))) return { enabled: false, stations: {}, flow: [], flow_id: null, active_setting }
   const flows = await loadFlows(tx, tenantId, venueId)
   const active = activeFlowOf(flows, active_setting)
-  const [flow, courses, tables, staff, types, streams, printers, designs] = await Promise.all([
+  const together = stations.some(s => s.kind === 'sleeper' && stationSettings(s).hold_mode === 'together')
+  const [flow, courses, tables, staff, types, streams, printers, designs, prepTimes] = await Promise.all([
     loadFlow(tx, tenantId, active, stations, { venueId }),
     tx`SELECT id, name, sort_order FROM pos_courses WHERE tenant_id = ${tenantId}`,
     tx`SELECT id, label FROM tables WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
@@ -229,6 +249,7 @@ export async function loadKitchenConfig(tx, tenantId, venueId) {
       ? tx`SELECT id FROM pos_printers WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active`
       : [],
     printerDesigns(tx, tenantId, venueId, stations),
+    together ? loadPrepTimes(tx, tenantId, venueId, stations) : {},
   ])
   const live = new Set(printers.map(p => p.id))
   const view = s => {
@@ -249,6 +270,8 @@ export async function loadKitchenConfig(tx, tenantId, venueId) {
     order_types: by(types, t => ({ name: t.name })),
     // A kitchen order keeps its stream's name for order ready boards' filters.
     revenue_streams: by(streams, r => ({ name: r.name })),
+    // Finish together Sleepers: { [stationId]: { [itemId]: seconds } }.
+    prep_times: prepTimes,
   }
 }
 
@@ -444,6 +467,262 @@ export async function backfillDishTimes(log, { batch = 200, max = 1e9, afterPick
   return done
 }
 
+// ── Prep times (migration 323) ───────────────────────────────────
+//
+// How long each dish takes at each prep station, for a Sleeper set to
+// Finish together (shared/pos/kitchen.js finishAfter(), decideHolds()). One
+// row per venue, station and dish in kds_prep_times: learned (the median of
+// the dish's own times at the station, kds_dish_times) and set (typed by a
+// person, used over it). usedPrepSecs() is the one rule for which counts.
+
+/**
+ * The venue's prep times lock, until the transaction ends: every writer of
+ * kds_prep_times takes it first (learnPrepTimes(), savePrepTimes()). Learning
+ * upserts all the venue's rows in one statement and then clears and deletes
+ * across the venue, while a save upserts its pairs one by one in the order
+ * they were sent: without it the two lock the same rows in different orders
+ * and Postgres aborts one (deadlock, a 500 or a venue the nightly job skips).
+ */
+async function lockPrepTimes(tx, venueId) {
+  await tx`SELECT pg_advisory_xact_lock(hashtext(${'prep:' + venueId}))`
+}
+
+/**
+ * The time used for each dish at each of these stations' prep stations (in
+ * use): { [stationId]: { [itemId]: seconds } }, dishes with no time left out.
+ * Ordered, so the config's version (the venue hub's) only changes with them.
+ */
+export async function loadPrepTimes(tx, tenantId, venueId, stations) {
+  const ids = (stations || []).filter(s => s.kind === 'prep' && s.is_active !== false).map(s => s.id)
+  if (!ids.length) return {}
+  const rows = await tx`
+    SELECT station_id, item_id, learned_secs, learned_n, set_secs FROM kds_prep_times
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND station_id = ANY(${ids}::uuid[])
+     ORDER BY station_id, item_id`
+  const out = {}
+  for (const r of rows) {
+    const secs = usedPrepSecs(r)
+    if (secs == null) continue
+    ;(out[r.station_id] ||= {})[r.item_id] = secs
+  }
+  return out
+}
+
+/**
+ * The learned prep times of one venue, now: for each prep station and dish,
+ * the median of the dish's own times there (kds_dish_times: finished
+ * 'tapped' or 'alone', OWN_TIME_HOWS in shared/pos/kitchenTimes.js, as the
+ * index kds_dish_times_own reads them; not voided; the dish's own row, not a
+ * meal deal's part) over the last PREP_LEARN_DAYS trading days of the venue
+ * (pos_settings day_starts_at, its time zone), and how many dishes it is
+ * from. A dish with none left in the window loses its learned time; a row
+ * with no time set and nothing learned goes. Inside the caller's
+ * transaction (withTenant), holding the venue's prep times lock
+ * (lockPrepTimes()). Returns how many station and dish times were learned.
+ */
+export async function learnPrepTimes(tx, tenantId, venueId, { now = new Date() } = {}) {
+  await lockPrepTimes(tx, venueId)
+  const at = new Date(now)
+  const clock = await dishTimesClock(tx, tenantId, venueId)
+  const today = businessDate(at, clock.timeZone, clock.dayStartsAt)
+  const learned = await tx`
+    WITH own AS (
+      SELECT d.station_id, d.item_id, count(*)::int AS n,
+             round(percentile_cont(0.5) WITHIN GROUP (ORDER BY d.seconds_at_station))::int AS secs
+        FROM kds_dish_times d
+        JOIN kds_stations s ON s.id = d.station_id AND s.tenant_id = d.tenant_id AND s.venue_id = d.venue_id AND s.kind = 'prep'
+       WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${venueId}
+         AND d.how IN ('tapped', 'alone') AND NOT d.voided
+         AND d.station_kind = 'prep' AND d.part_index IS NULL AND d.item_id IS NOT NULL
+         AND d.trading_day > ${today}::date - ${PREP_LEARN_DAYS}::int
+       GROUP BY d.station_id, d.item_id
+    )
+    INSERT INTO kds_prep_times (tenant_id, venue_id, station_id, item_id, learned_secs, learned_n, learned_at)
+    SELECT ${tenantId}, ${venueId}, station_id, item_id, secs, n, ${at} FROM own
+    ON CONFLICT (station_id, item_id) DO UPDATE
+       SET learned_secs = EXCLUDED.learned_secs, learned_n = EXCLUDED.learned_n, learned_at = EXCLUDED.learned_at, updated_at = now()
+    RETURNING id`
+  await tx`
+    UPDATE kds_prep_times SET learned_secs = NULL, learned_n = 0, learned_at = ${at}, updated_at = now()
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND learned_at IS DISTINCT FROM ${at} AND (learned_n > 0 OR learned_secs IS NOT NULL)`
+  await tx`DELETE FROM kds_prep_times WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND set_secs IS NULL AND learned_n = 0`
+  return learned.length
+}
+
+/**
+ * Every venue's learned prep times (the kitchen-prep-times job, every
+ * night): the venues with dish times lately or learned times to clear, each
+ * in its own transaction as its tenant. Never throws. Returns { venues, times }.
+ */
+export async function learnAllPrepTimes(log = console, { now = new Date() } = {}) {
+  const out = { venues: 0, times: 0 }
+  let venues = []
+  try {
+    venues = await systemSql`
+      SELECT tenant_id, venue_id FROM kds_dish_times WHERE trading_day > current_date - ${PREP_LEARN_DAYS + 2}::int
+      UNION
+      SELECT tenant_id, venue_id FROM kds_prep_times WHERE learned_n > 0
+      ORDER BY 1, 2`
+  } catch (err) {
+    log.warn?.({ err }, 'Prep times: the venues could not be read')
+    return out
+  }
+  for (const v of venues) {
+    try {
+      out.times += await withTenant(v.tenant_id, tx => learnPrepTimes(tx, v.tenant_id, v.venue_id, { now }))
+      out.venues++
+    } catch (err) {
+      log.warn?.({ err, venue: v.venue_id }, 'Prep times: a venue was not learned')
+    }
+  }
+  return out
+}
+
+/**
+ * What Store tech's Prep times card and a Sleeper's editor show:
+ *   stations  the venue's prep stations in use [{ id, name, extra_mins }]
+ *   dishes    the dishes on the venue's menus that go to the kitchen [{ id, name, section_id, section }]
+ *   times     [{ station_id, item_id, learned_secs, learned_n, learned_at, set_secs, set_by, set_at, used_secs }]
+ *   reach     { [stationId]: [itemId] } the dishes the flow in use sends to each
+ *             prep station (for each order type and revenue stream, and none;
+ *             a meal deal by its picks, as the kitchen routes it: every choice
+ *             it offers, dishRoute() and dealPicks())
+ *   sleepers  the Sleepers in use [{ id, name, hold_mode, delay_mins, dishes:
+ *             [{ item_id, stations: [prep station ids after it], finish_secs,
+ *             missing: [stations with no time for it], before: the Finish
+ *             together Sleeper before it that holds the dish instead (null:
+ *             none, togetherBefore()) }] }]: the dishes it holds in the flow
+ *             in use, with their time to finish after it (finishAfter(), with
+ *             the times used now)
+ *   learn     { days, min, at: when times were last learned (the latest
+ *             learned_at), own: the dishes timed on their own at the venue's
+ *             prep stations in the window (what learning reads), timed: every
+ *             dish timed there (the rest were bumped with their ticket and
+ *             don't count) }
+ */
+export async function prepTimesView(tx, tenantId, venueId) {
+  const stations = await loadStations(tx, tenantId, venueId)
+  const cfg = await loadKitchenConfig(tx, tenantId, venueId)
+  const prepIds = stations.filter(s => s.kind === 'prep').map(s => s.id)
+  const clock = await dishTimesClock(tx, tenantId, venueId)
+  const today = businessDate(new Date(), clock.timeZone, clock.dayStartsAt)
+  const [rows, dishes, types, streams, [seenTimes]] = await Promise.all([
+    tx`SELECT station_id, item_id, learned_secs, learned_n, learned_at, set_secs, set_by, set_at FROM kds_prep_times
+        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY station_id, item_id`,
+    tx`SELECT i.id, i.name, i.section_id, s.title AS section, i.item_type, s.item_type AS section_type, m.item_type AS menu_type, i.kind, i.combo
+         FROM menu_items i
+         JOIN menu_sections s ON s.id = i.section_id AND s.tenant_id = i.tenant_id
+         JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
+        WHERE i.tenant_id = ${tenantId} AND (m.venue_id IS NULL OR m.venue_id = ${venueId})
+        ORDER BY m.sort_order, m.name, s.sort_order, i.sort_order, i.name, i.id`,
+    tx`SELECT id FROM order_types WHERE tenant_id = ${tenantId} AND is_active ORDER BY sort_order, id`,
+    tx`SELECT id FROM pos_revenue_streams WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY sort_order, id`,
+    // What learning has to go on (learnPrepTimes() reads the own ones).
+    tx`SELECT count(*) FILTER (WHERE d.how IN ('tapped', 'alone') AND d.item_id IS NOT NULL)::int AS own, count(*)::int AS timed
+         FROM kds_dish_times d
+         JOIN kds_stations s ON s.id = d.station_id AND s.tenant_id = d.tenant_id AND s.venue_id = d.venue_id AND s.kind = 'prep'
+        WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND NOT d.voided
+          AND d.station_kind = 'prep' AND d.part_index IS NULL
+          AND d.trading_day > ${today}::date - ${PREP_LEARN_DAYS}::int`,
+  ])
+  // A meal deal's choices, as the till offers them (the venue's menus' dishes).
+  const itemsById = {}
+  const sectionItems = {}
+  for (const d of dishes) {
+    if (itemsById[d.id]) continue
+    itemsById[d.id] = d
+    ;(sectionItems[d.section_id] ||= []).push(d.id)
+  }
+  const kitchenDishes = []
+  const seen = new Set()
+  const picksOf = {}
+  for (const d of dishes) {
+    if (seen.has(d.id) || !showsInKitchen(itemType(d, { item_type: d.section_type }, { item_type: d.menu_type }))) continue
+    seen.add(d.id)
+    kitchenDishes.push({ id: d.id, name: d.name, section_id: d.section_id, section: d.section })
+    picksOf[d.id] = dealPicks(d, { itemsById, sectionItems })
+  }
+  // Every time used now, whatever the Sleepers' mode, so the editor can show it.
+  const prepCfg = { ...cfg, prep_times: {} }
+  for (const r of rows) {
+    const secs = usedPrepSecs(r)
+    if (secs != null && prepIds.includes(r.station_id)) (prepCfg.prep_times[r.station_id] ||= {})[r.item_id] = secs
+  }
+  const sleepers = Object.values(cfg.stations || {}).filter(s => s.kind === 'sleeper')
+  const reach = Object.fromEntries(prepIds.map(id => [id, []]))
+  const held = Object.fromEntries(sleepers.map(s => [s.id, []]))
+  const targets = []
+  for (const t of [null, ...types.map(x => x.id)]) for (const r of [null, ...streams.map(x => x.id)]) targets.push({ order_type_id: t, revenue_stream_id: r })
+  for (const d of kitchenDishes) {
+    const routes = cfg.enabled
+      ? targets.map(t => dishRoute({ item_id: d.id, section_id: d.section_id }, t, cfg, picksOf[d.id]))
+      : []
+    const onWay = new Set(routes.flatMap(r => Object.keys(r)))
+    for (const id of prepIds) if (onWay.has(id)) reach[id].push(d.id)
+    for (const z of sleepers) {
+      const through = routes.filter(r => r[z.id])
+      if (!through.length) continue
+      const each = through.map(r => finishAfter(r, d.id, z.id, prepCfg))
+      const after = [...new Set(each.flatMap(x => x.prep.map(p => p.station_id)))]
+      const missing = [...new Set(each.flatMap(x => x.missing))]
+      held[z.id].push({
+        item_id: d.id, stations: after, missing,
+        finish_secs: missing.length ? null : Math.max(0, ...each.map(x => x.secs)),
+        before: through.map(r => togetherBefore(r, z.id, cfg)).find(Boolean) || null,
+      })
+    }
+  }
+  const learnedAt = rows.map(r => r.learned_at).filter(Boolean).sort((a, b) => b - a)[0] || null
+  return {
+    stations: stations.filter(s => s.kind === 'prep' && s.is_active)
+      .map(s => ({ id: s.id, name: s.name, extra_mins: stationSettings(s).extra_mins || 0 })),
+    dishes: kitchenDishes,
+    times: rows.map(r => ({ ...r, used_secs: usedPrepSecs(r) })),
+    reach,
+    sleepers: sleepers.map(z => ({
+      id: z.id, name: z.name, hold_mode: z.settings.hold_mode === 'together' ? 'together' : 'fixed', delay_mins: z.settings.delay_mins,
+      dishes: held[z.id],
+    })),
+    flow_id: cfg.flow_id || null,
+    learn: { days: PREP_LEARN_DAYS, min: PREP_LEARN_MIN, at: learnedAt, own: seenTimes?.own || 0, timed: seenTimes?.timed || 0 },
+  }
+}
+
+/**
+ * Times typed by a person: [{ station_id, item_id, set_secs }] (null clears
+ * the time set; the learned one counts again). Only the pairs given change.
+ * Every station must be one of the venue's prep stations and every dish on
+ * one of the company's menus for the venue (its own or every venue's), or
+ * nothing is saved. `by`: who typed them (an email). Holds the venue's prep
+ * times lock (lockPrepTimes()), so it waits for a learning under way.
+ */
+export async function savePrepTimes(tx, tenantId, venueId, times, by = null) {
+  if (!times.length) return 0
+  await lockPrepTimes(tx, venueId)
+  const stationIds = [...new Set(times.map(t => t.station_id))]
+  const itemIds = [...new Set(times.map(t => t.item_id))]
+  const [stations, items] = await Promise.all([
+    tx`SELECT id FROM kds_stations WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND kind = 'prep' AND id = ANY(${stationIds}::uuid[])`,
+    tx`SELECT DISTINCT i.id FROM menu_items i
+         JOIN menu_sections s ON s.id = i.section_id AND s.tenant_id = i.tenant_id
+         JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
+        WHERE i.tenant_id = ${tenantId} AND i.id = ANY(${itemIds}::uuid[]) AND (m.venue_id IS NULL OR m.venue_id = ${venueId})`,
+  ])
+  if (stations.length !== stationIds.length) throw httpError(422, 'Prep station not found at this venue')
+  if (items.length !== itemIds.length) throw httpError(422, 'Dish not found on this venue\'s menus')
+  const who = by ? String(by).slice(0, 120) : null
+  for (const t of times) {
+    await tx`
+      INSERT INTO kds_prep_times (tenant_id, venue_id, station_id, item_id, set_secs, set_by, set_at)
+      VALUES (${tenantId}, ${venueId}, ${t.station_id}, ${t.item_id}, ${t.set_secs}, ${t.set_secs == null ? null : who}, ${t.set_secs == null ? null : new Date()})
+      ON CONFLICT (station_id, item_id) DO UPDATE
+         SET set_secs = EXCLUDED.set_secs, set_by = EXCLUDED.set_by, set_at = EXCLUDED.set_at, updated_at = now()
+       WHERE kds_prep_times.tenant_id = ${tenantId}`
+  }
+  await tx`DELETE FROM kds_prep_times WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND set_secs IS NULL AND learned_n = 0`
+  return times.length
+}
+
 /** pos_settings.kds_active_flow_id now (one row): has the flow been switched since a config was read? */
 export async function activeFlowSetting(tx, tenantId, venueId) {
   return (await flowSetting(tx, tenantId, venueId)).kds_active_flow_id || null
@@ -577,8 +856,9 @@ export async function readKitchenTestToken(token) {
  * What the bench works from: the kitchen screen's config (stations, order
  * types, courses), every flow with its links, the venue's kitchen screens,
  * tables, revenue streams and the live menus' dishes (names and where they
- * sit, no prices), and the kitchen ticket designs printer boxes print with
- * (ticket_layout, a box's own as its ticket_layout, as loadKitchenConfig()).
+ * sit, no prices), the kitchen ticket designs printer boxes print with
+ * (ticket_layout, a box's own as its ticket_layout, as loadKitchenConfig()),
+ * and the prep times (prep_times, loadPrepTimes()).
  */
 export async function kitchenTestData(tx, tenantId, venueId) {
   const { tillMenuData } = await import('./posSvc.js')
@@ -589,13 +869,14 @@ export async function kitchenTestData(tx, tenantId, venueId) {
   const flows = await loadFlows(tx, tenantId, venueId)
   const place = await flowPlace(tx, tenantId, venueId, stations)
   const links = await Promise.all(flows.map(f => loadFlow(tx, tenantId, f, stations, { place })))
-  const [screens, tables, streams, designs] = await Promise.all([
+  const [screens, tables, streams, designs, prepTimes] = await Promise.all([
     tx`SELECT id, name, short_code, settings FROM pos_devices
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND kind = 'kds' AND revoked_at IS NULL
         ORDER BY created_at`,
     tx`SELECT id, label FROM tables WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND NOT is_unallocated ORDER BY sort_order, label`,
     loadStreams(tx, tenantId, venueId, { activeOnly: true }),
     printerDesigns(tx, tenantId, venueId, stations),
+    loadPrepTimes(tx, tenantId, venueId, stations),
   ])
   const { menus, items, section_items } = await tillMenuData(tx, tenantId, venueId, streams, { allStreams: streams })
   const dish = it => ({
@@ -622,6 +903,8 @@ export async function kitchenTestData(tx, tenantId, venueId) {
     menus: menus.map(m => ({ id: m.id, name: m.name, sections: m.sections.map(s => ({ id: s.id, title: s.title, item_ids: s.item_ids })) })),
     items: Object.fromEntries(Object.values(items).map(it => [it.id, dish(it)])),
     section_items,
+    // The prep times a Finish together Sleeper holds dishes by, as the sequencer has them.
+    prep_times: prepTimes,
   }
 }
 

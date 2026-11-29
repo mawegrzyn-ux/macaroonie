@@ -106,6 +106,8 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
       staff: {},
       order_types: by(data.order_types, t => ({ name: t.name })),
       revenue_streams: by(data.streams, r => ({ name: r.name })),
+      // The venue's prep times, for Finish together Sleepers (as the sequencer has them).
+      prep_times: data.prep_times || {},
     }
     return cfgCache
   }
