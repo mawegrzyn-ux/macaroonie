@@ -86,10 +86,11 @@ export function Section() {
 
       <H3>Use: the checks without the setup</H3>
       <P>
-        Checklists, Food safety logs, the H&amp;S Action Log and Cash reconciliation have a fourth level between View
-        and Manage: <strong>Use</strong>. It is for people who do the everyday work but
-        shouldn&apos;t change how it is set up, such as a supervisor who completes the checklists
-        and logs the temperature checks, or a manager who does the cash-up. In Access → Roles those modules show{' '}
+        Checklists, Food safety logs, the H&amp;S Action Log, Cash reconciliation, Purchasing, Stock and
+        Reports have a fourth level between View and Manage: <strong>Use</strong>. It is for people who do
+        the everyday work but shouldn&apos;t change how it is set up, such as a supervisor who completes the
+        checklists, logs the temperature checks and fills in the supplier order for a manager to place, or a
+        manager who does the cash-up. In Access → Roles those modules show{' '}
         <strong>Use</strong> between View and Manage, with a line saying what it allows; the
         other modules stay None, View or Manage.
       </P>
@@ -100,11 +101,13 @@ export function Section() {
           ['Food safety logs', 'Log and correct temperature, hold, cooking and delivery checks, and write corrective actions', 'Everything in H&S settings (the units, check times, hold stations, cooking sessions and dishes), and deleting a cooking reading'],
           ['H&S Action Log', 'Log actions, change them and tick them off', 'Deleting an action and changing the categories'],
           ['Cash reconciliation', 'Fill in and submit days, add, change and delete expenses and receipts, fill a day from the till, Loyverse or GloriaFood, and change the week\'s wage list and what was paid, wherever they show: Cash Recon, the Cash dashboard, Today and the phone', 'Cash Recon settings (sources, channels, categories, staff), Set as default on a wage list, unsubmitting a day (also owner or admin) and linking Loyverse or GloriaFood'],
-          ['Purchasing', 'Return goods to the supplier from a delivery that was booked in, and cancel a return not sent yet (Purchasing, a delivery\'s Return items, or Pepper)', 'Ordering, sending purchase orders and booking deliveries in; sending a return and recording its credit note need Purchasing approval'],
+          ['Purchasing', 'Start an order, fill it in and send it for approval, and take your own request back to change it (the Order tab, the phone, or Pepper); return goods to the supplier from a delivery that was booked in, and cancel a return not sent yet', 'Sending purchase orders and booking deliveries in. Placing an order, sending a return and recording its credit note need Purchasing approval'],
         ]}
       />
       <P>
-        For a supervisor, make a role (for example Supervisor) with Use on those three and View on
+        For a supervisor, make a role (for example Supervisor) with Use on the modules they work in
+        (Checklists, Food safety logs and the H&amp;S Action Log; Purchasing too if they order from
+        suppliers, with Purchasing approval left at None so their orders go to a manager) and View on
         the H&amp;S Dashboard: they open the dashboards and fill in their widgets but can&apos;t
         change the layout. On <strong>Today</strong> they get each check&apos;s own button instead
         of View, and Pepper logs readings, ticks checklists and logs actions for them too. The

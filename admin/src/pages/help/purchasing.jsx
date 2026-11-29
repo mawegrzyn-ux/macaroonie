@@ -243,12 +243,22 @@ export function Section() {
       <H3>6. Orders that need approval</H3>
       <P>
         A role's <strong>Purchasing approval</strong> permission (Access → Roles) decides who can place
-        orders. People who can order (Purchasing: Manage) but not approve fill in an order the same way,
-        then tap <strong>Send for approval</strong> instead of Place order: they pick the day they'd like
-        from each supplier and can leave a note for the manager. A day the supplier can't make is only a note
-        here (the manager agrees it with them or picks another day when placing it); a day in the past can't
-        be asked for. Nothing reaches the suppliers yet. To make someone request only, set their role's
-        Purchasing approval to None.
+        orders. People who can fill in orders (Purchasing: Use or Manage) but not approve fill in an order the
+        same way, then tap <strong>Send for approval</strong> instead of Place order: they pick the day
+        they'd like from each supplier and can leave a note for the manager. A day the supplier can't make is
+        only a note here (the manager agrees it with them or picks another day when placing it); a day in the
+        past can't be asked for. Nothing reaches the suppliers yet. To make someone request only, set their
+        role's Purchasing approval to None.
+      </P>
+      <P>
+        For a supervisor who orders but shouldn&apos;t send purchase orders or book deliveries in, give their
+        role Purchasing <strong>Use</strong>: they start an order, fill it in, send it for approval and take
+        their own request back, on the office page, the phone and through Pepper. Sending purchase orders and
+        booking deliveries in need Purchasing <strong>Manage</strong>. On a shared device the order shows what
+        the person who typed their PIN may do: Send for approval for a supervisor, even when the account
+        signed in on the device could place it, and the request is recorded as theirs. Once the device
+        locks, <strong>Take it back to change</strong> stays on the order there: the supervisor taps it and
+        types their PIN. A supervisor can&apos;t mark a price out of stock (section 13).
       </P>
       <DataTable
         head={['Who', 'What they can do with an order waiting for approval']}
@@ -428,8 +438,9 @@ export function Section() {
       />
       <P>
         Nothing moves to another supplier by itself and nothing is stopped: staff pick another price (the
-        amount is kept), another day, or order anyway. Anyone who orders, approves or keeps the catalogue can
-        mark it, even on an order they can't change; people with View only see it.
+        amount is kept), another day, or order anyway. Marking it needs Manage on Purchasing, Purchasing
+        approval or Purchasing setup, even on an order they can't change. People with View, and a supervisor
+        with Purchasing Use who fills in orders, see it but can't mark it: they tell a manager.
       </P>
 
       <H3>14. Booking in a delivery without an order</H3>
@@ -554,8 +565,8 @@ export function Section() {
         The <strong>Returns</strong> tab (beside Order and Deliveries) lists the venue&apos;s returns, the credits still
         owed first; one waiting 14 days or more since the goods went back says so, and is on <strong>Today</strong> as{' '}
         <em>Chase the credit note</em> for whoever can record it. Who can do what: starting a return (and cancelling one
-        not sent yet) needs Purchasing at <strong>Use</strong> or more (a role can be given Use to return goods without
-        ordering); sending it, the credit note and refused need <strong>Purchasing approval</strong>. Prices and money
+        not sent yet) needs Purchasing at <strong>Use</strong> or more (Use also fills in orders and sends them for
+        approval, but doesn&apos;t send purchase orders or book deliveries in); sending it, the credit note and refused need <strong>Purchasing approval</strong>. Prices and money
         show only to people who see purchasing prices. Stock shows what went back as <em>returned</em> on the item&apos;s
         history, and variance takes it out of actual usage, so goods sent back aren&apos;t counted as loss. The report
         starter <strong>Credits still owed</strong> lists each supplier&apos;s returns waiting for a credit note. Pepper

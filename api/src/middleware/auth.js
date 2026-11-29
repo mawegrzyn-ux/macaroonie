@@ -397,10 +397,14 @@ export async function requirePlatformAdmin(req, reply) {
  */
 const MODULE_LABEL = Object.fromEntries(MODULES.map(m => [m.key, m.label]))
 
-/** "Your role can view Cash reconciliation but not change it." */
+/**
+ * "Your role can view Cash reconciliation but not change it." Use short of
+ * Manage names the level needed, not "set up": on Purchasing, Manage is also
+ * sending purchase orders and booking deliveries in (29 Nov 2026).
+ */
 function permissionMessage(moduleKey, actual, required) {
   const label = MODULE_LABEL[moduleKey] ?? moduleKey
-  if (actual === 'use' && required === 'manage') return `Your role can use ${label} but not change how it is set up.`
+  if (actual === 'use' && required === 'manage') return `Your role can use ${label}, but this needs ${label} at Manage.`
   if (actual === 'view' && (required === 'manage' || required === 'use')) return `Your role can view ${label} but not change it.`
   return `Your role doesn't have access to ${label}.`
 }
@@ -547,11 +551,17 @@ export function requireAnyPermission(moduleKeys, requiredLevel = 'view') {
     if (req.isPlatformAdmin && !req.acting) return
     if (!req.tenantId) return reply.code(400).send({ error: 'No tenant context' })
 
+    let used = null
     for (const key of moduleKeys) {
       const actual = await permissionLevel(req, key)
       if ((PERMISSION_RANK[actual] ?? 0) >= PERMISSION_RANK[requiredLevel]) return
+      if (actual === 'use' && !used) used = key
     }
     const labels = moduleKeys.map(k => MODULE_LABEL[k] ?? k).join(' or ')
+    // Use short of Manage says so, as permissionMessage() does (a supervisor sending a purchase order).
+    if (used && requiredLevel === 'manage') {
+      return reply.code(403).send({ error: `Your role can use ${MODULE_LABEL[used] ?? used}, but this needs ${labels} at Manage.` })
+    }
     return reply.code(403).send({ error: requiredLevel !== 'view'
       ? `Your role can't change this: it needs ${labels}.`
       : `Your role doesn't have access to ${labels}.` })

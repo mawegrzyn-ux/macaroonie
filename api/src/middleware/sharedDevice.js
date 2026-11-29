@@ -26,6 +26,10 @@
 //   whoDid(req, said)    the name a change is recorded under: the person on
 //                        a shared device (whatever the body says), else what
 //                        the body says, else the account's email.
+//   nobodySwitchedIn(req) a read from a shared device with no person: what
+//                        it shows is for whoever gives their PIN next, so a
+//                        flag about who they are is offered, then judged on
+//                        the change (an order's Take it back, 29 Nov 2026).
 //
 // One person at a time per device. The switch ends on Lock, after
 // ACT_IDLE_SECONDS with no change and no "still here" from the device, or
@@ -160,6 +164,17 @@ export async function sharedDeviceGuard(req, reply) {
 export function whoDid(req, said = null) {
   if (req.acting) return req.acting.name
   return said ?? req.user?.email ?? null
+}
+
+/**
+ * A request from a shared device with nobody switched in. Only a read gets
+ * this far (a change without a person is refused before its route), and what
+ * it answers is on screen for whoever gives their PIN next. A flag that
+ * depends on who the person is (a request theirs to take back) can't be
+ * judged yet: offer it, and the change, made with a PIN, is judged then.
+ */
+export function nobodySwitchedIn(req) {
+  return !req.acting && !!headerOf(req, DEVICE_HEADER)
 }
 
 /** The person for a task log or an audit row: { sub, name } of whoever made the change. */

@@ -29,13 +29,13 @@
 //   update_prices_by_code   one supplier's new prices by product code,
 //                           from rows or a CSV attached in the chat    purchasing_setup, manage
 //
-//   update_order            quantities on the draft (not sent), or on  purchasing, manage (a request
+//   update_order            quantities on the draft (not sent), or on  purchasing, use (a request
 //                           a request waiting for approval             waiting: purchasing_approve)
 //   import_supplier_basket  an order set to a supplier's basket (their
 //                           website's basket or quick order) by codes  as update_order
 //   set_out_of_stock        a supplier price out of stock until a date,
 //                           or back in stock (migration 234)           any purchasing module, manage
-//   request_order           send the draft for approval (migration 180) purchasing, manage
+//   request_order           send the draft for approval (migration 180) purchasing, use
 //   place_order             one purchase order per supplier, emailed
 //                           to suppliers that take email               purchasing_approve, manage
 //   send_back_order         a request back to be changed, with a note  purchasing_approve, manage
@@ -153,13 +153,26 @@ async function requireRead(ctx) {
   if (!levelAtLeast(order, 'view') && !levelAtLeast(setup, 'view') && !levelAtLeast(approve, 'view')) {
     throw new ToolError('You don\'t have permission to see purchasing. Ask an owner or admin.', 403)
   }
-  return { prices: levelAtLeast(setup, 'view'), canOrder: order === 'manage', canApprove: approve === 'manage' }
+  // canOrder: may fill in an order (start a draft): Purchasing Use or more (29 Nov 2026).
+  return { prices: levelAtLeast(setup, 'view'), canOrder: levelAtLeast(order, 'use'), canApprove: approve === 'manage' }
 }
 
 const requireSetup = ctx => requireStaffPermission(ctx, 'purchasing_setup', 'manage')
-const requireOrder = ctx => requireStaffPermission(ctx, 'purchasing', 'manage')
+// Filling in an order and sending it for approval: Purchasing Use or more (29 Nov 2026, the
+// owner's decision; the routes' canDraft). Placing stays Purchasing approval.
+const requireDraft = ctx => requireStaffPermission(ctx, 'purchasing', 'use')
 // Changing what is ordered (place, split, cancel, quantities): migration 180.
 const requireApprove = ctx => requireStaffPermission(ctx, 'purchasing_approve', 'manage')
+
+/** Changing an order's lines (a draft, or an approver a request): Purchasing Use, or approval (canDraftOrApprove). */
+async function requireDraftOrApprove(ctx) {
+  const [order, approve] = await Promise.all([
+    staffPermissionLevel(ctx, 'purchasing'), staffPermissionLevel(ctx, 'purchasing_approve'),
+  ])
+  if (!levelAtLeast(order, 'use') && approve !== 'manage') {
+    throw new ToolError('You don\'t have permission to fill in supplier orders. Ask an owner or admin.', 403)
+  }
+}
 
 /** Sending an order, booking it in, moving its day: ordering or approval. */
 async function requireOrderOrApprove(ctx) {
@@ -181,7 +194,7 @@ async function requireReturnStart(ctx) {
   }
 }
 
-/** Saying a supplier price is out of stock: anyone who orders, approves or keeps the catalogue. */
+/** Saying a supplier price is out of stock: Manage on Purchasing, Purchasing approval or Purchasing setup (not Purchasing Use). */
 async function requireMarkStock(ctx) {
   const levels = await Promise.all(['purchasing', 'purchasing_approve', 'purchasing_setup'].map(m => staffPermissionLevel(ctx, m)))
   if (!levels.includes('manage')) {
@@ -628,7 +641,7 @@ async function openOrder(ctx, venue, input, { create }) {
  * sent as text (code:qty lines and CSVs with headings read the same way).
  */
 async function basketTarget(ctx, input) {
-  await requireOrderOrApprove(ctx)
+  await requireDraftOrApprove(ctx)
   if (!!input.attached_file === !!input.rows?.length) {
     throw new ToolError('Give either rows (codes and quantities) or attached_file (a CSV attached in this chat).', 422)
   }
@@ -1385,7 +1398,7 @@ export const purchasingTools = [
       const access = await requireRead(ctx)
       const venue = await orderVenue(ctx, input)
       const order = await openOrder(ctx, venue, input, { create: access.canOrder })
-      if (!order) return { venue: venue.name, message: 'No draft order is open for that list, and starting one needs Purchasing (manage).' }
+      if (!order) return { venue: venue.name, message: 'No draft order is open for that list, and starting one needs Purchasing (Use).' }
       const ids = [...new Set(order.items.map(i => i.quote?.supplier_id).filter(Boolean))]
       return orderView(order, venue, await supplierInfo(ctx, venue, ids), input.only_with_quantity)
     },
@@ -2105,6 +2118,9 @@ export const purchasingTools = [
     name: 'update_order',
     class: 'consequential',
     title: 'Change the draft order',
+    // Purchasing Use fills in a draft; a request waiting for approval needs Purchasing approval (the route's check).
+    needs: 'use',
+    modules: ['purchasing', 'purchasing_approve'],
     description:
       'Sets quantities on a venue\'s draft order for a list without sending anything: lines (packs; 0 takes a line ' +
       'off; an item not on the list is added; supplier switches where it comes from), fill_to_par (every empty line ' +
@@ -2118,7 +2134,7 @@ export const purchasingTools = [
     }),
     confirm: true,
     async describe(ctx, input) {
-      await requireOrderOrApprove(ctx)
+      await requireDraftOrApprove(ctx)
       const p = await planOrder(ctx, input)
       assertCanEdit(p.order)
       if (!p.changes.length) throw new ToolError('Nothing to change: the order already has those quantities.', 422)
@@ -2138,7 +2154,7 @@ export const purchasingTools = [
       }
     },
     async run(ctx, input) {
-      await requireOrderOrApprove(ctx)
+      await requireDraftOrApprove(ctx)
       const p = await planOrder(ctx, input)
       assertCanEdit(p.order)
       return audited(ctx, 'update_order', input, async () => {
@@ -2155,6 +2171,8 @@ export const purchasingTools = [
     name: 'import_supplier_basket',
     class: 'consequential',
     title: 'Bring a supplier\'s basket into an order',
+    needs: 'use',
+    modules: ['purchasing', 'purchasing_approve'],
     description:
       'Changes an order to match a supplier\'s basket (what is in their website\'s basket, or their quick order): ' +
       'rows of the supplier\'s product code and quantity in their packs (up to 300, read from a message, PDF, photo ' +
@@ -2392,6 +2410,9 @@ export const purchasingTools = [
     name: 'request_order',
     class: 'consequential',
     title: 'Send an order for approval',
+    // Purchasing Use or more (29 Nov 2026): the supervisor's way to order.
+    needs: 'use',
+    modules: ['purchasing'],
     description:
       'Sends a venue\'s draft order for a list for approval (after applying any lines / fill_to_par, as ' +
       'update_order), for people without Purchasing approval: a manager checks it, can change or split it, then ' +
@@ -2410,7 +2431,7 @@ export const purchasingTools = [
     }),
     confirm: true,
     async describe(ctx, input) {
-      await requireOrder(ctx)
+      await requireDraft(ctx)
       const p = await planOrder(ctx, input)
       if (p.order.status !== 'draft') throw new ToolError('That order is already waiting for approval.', 409)
       const groups = placeChecks(p, input)
@@ -2430,7 +2451,7 @@ export const purchasingTools = [
       return { title: 'Send this order for approval?', lines, ...(warnings.length ? { warningTitle: 'Check', warnings } : {}), confirmLabel: 'Send for approval' }
     },
     async run(ctx, input) {
-      await requireOrder(ctx)
+      await requireDraft(ctx)
       const p = await planOrder(ctx, input)
       if (p.order.status !== 'draft') throw new ToolError('That order is already waiting for approval.', 409)
       const groups = placeChecks(p, input)

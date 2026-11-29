@@ -4,6 +4,9 @@
 // of their own role and the signed-in account's; wrong PINs lock that person
 // on that device; the switch ends on Lock and when it goes idle; another
 // group's device token is not found. The server is the judge throughout.
+// A supervisor (Purchasing Use) switched in on an account that may place
+// orders: what the order offers is theirs, and the request they send is
+// recorded under them, for them to take back (29 Nov 2026).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, closeApp, sql } from './support/app.mjs'
@@ -171,6 +174,92 @@ test('an office PIN person can\'t do more than their own role, nor more than the
     assert.equal(log.by_sub, A.owner, 'the person, not the account')
   }
   await ok(owner.post('/api/shared-devices/lock', {}, h2))
+})
+
+test('a supervisor switched in on an approver\'s device sends the order for approval, as themselves', async () => {
+  const SUP = 'a-sd-supervisor'
+  const role = await ok(owner.post('/api/access/roles', { key: 'sd_supervisor', label: 'Supervisor', permissions: { purchasing: 'use', purchasing_approve: 'none' } }))
+  await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, ${SUP + '@test.local'}, 'viewer', ${SUP}, ${role.id})`
+  const sup = as(SUP, ids.a)
+  await ok(sup.put('/api/shared-devices/my-pin', { pin: '5824' }), 'the supervisor\'s office PIN')
+  const [supRow] = await sql`SELECT id FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${SUP}`
+  const supplier = await ok(owner.post('/api/suppliers', { name: 'Device Farm', send_method: 'print', lead_days: 1 }))
+  const flour = await ok(owner.post('/api/inventory/items', { name: 'Zqx flour', base_unit: 'g' }))
+  await ok(owner.post(`/api/inventory/items/${flour.id}/quotes`, { supplier_id: supplier.id, pack_name: 'Bag', pack_qty: 16, pack_unit: 'kg', price: 14 }))
+  const list = await ok(owner.post('/api/purchasing/lists', { name: 'Device list', venue_ids: [V], item_ids: [flour.id] }))
+
+  const sw = await ok(act(owner, 'user:' + supRow.id, '5824'))
+  assert.equal(sw.person.kind, 'office')
+  const h = on(device.token, sw.token)
+  // Read as the account (nobody switched in) and as the person: the page reads again after the switch.
+  assert.equal((await ok(owner.get('/api/purchasing/meta', undefined, on(device.token)))).can_approve, true, 'the account approves')
+  const meta = await ok(owner.get('/api/purchasing/meta', undefined, h))
+  assert.deepEqual([meta.can_draft, meta.can_order, meta.can_approve], [true, false, false], 'the supervisor\'s own levels')
+
+  const draft = await ok(owner.post('/api/purchasing/orders', { venue_id: V, list_id: list.id }, h), 'started as the supervisor')
+  assert.equal(draft.created_by, SUP + '@test.local', 'the draft is the person\'s')
+  assert.deepEqual([draft.can_place, draft.can_request], [false, true])
+  const asAccount = await ok(owner.get(`/api/purchasing/orders/${draft.id}`, undefined, on(device.token)))
+  assert.deepEqual([asAccount.can_place, asAccount.can_request], [true, false], 'the account\'s view offers Place order')
+  await ok(owner.put(`/api/purchasing/orders/${draft.id}/lines`, { lines: [{ item_id: flour.id, qty: 2 }] }, h))
+
+  const place = await owner.post(`/api/purchasing/orders/${draft.id}/submit`, {}, h)
+  assert.equal(place.status, 403, 'placing with the supervisor\'s PIN is refused')
+  assert.equal(place.json.error, 'Your role doesn\'t have access to Purchasing approval.')
+
+  const asked = await ok(owner.post(`/api/purchasing/orders/${draft.id}/request`, {}, h), 'sent for approval')
+  assert.equal(asked.requested_by, SUP + '@test.local', 'the person who gave the PIN, not the device account')
+  assert.equal(asked.can_withdraw, true)
+  assert.equal((await ok(sup.get(`/api/purchasing/orders/${draft.id}`))).can_withdraw, true, 'theirs on their own login too')
+  const back = await ok(owner.post(`/api/purchasing/orders/${draft.id}/withdraw`, {}, h), 'taken back on the device')
+  assert.equal(back.status, 'draft')
+  await ok(owner.post('/api/shared-devices/lock', {}, h))
+  await ok(owner.delete(`/api/purchasing/orders/${draft.id}`), 'cleared')
+})
+
+test('the person who asked can find Take it back on the device after it locked; the PIN decides', async () => {
+  // The device's account fills in orders but doesn't approve; two colleagues with the same role.
+  const role = await ok(owner.post('/api/access/roles', { key: 'sd_orderer', label: 'Orderer', permissions: { purchasing: 'manage', purchasing_approve: 'none' } }))
+  const person = async (sub, pin) => {
+    await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, ${sub + '@test.local'}, 'viewer', ${sub}, ${role.id})`
+    if (pin) await ok(as(sub, ids.a).put('/api/shared-devices/my-pin', { pin }), sub + '\'s office PIN')
+    const [row] = await sql`SELECT id FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${sub}`
+    return 'user:' + row.id
+  }
+  await person('a-sd-device')
+  const colKey = await person('a-sd-col', '6173')
+  const otherKey = await person('a-sd-other', '8264')
+  const dev = as('a-sd-device', ids.a)
+  const supplier = await ok(owner.post('/api/suppliers', { name: 'Device Dairy', send_method: 'print', lead_days: 1 }))
+  const butter = await ok(owner.post('/api/inventory/items', { name: 'Zqx butter', base_unit: 'g' }))
+  await ok(owner.post(`/api/inventory/items/${butter.id}/quotes`, { supplier_id: supplier.id, pack_name: 'Block', pack_qty: 250, pack_unit: 'g', price: 2 }))
+  const list = await ok(owner.post('/api/purchasing/lists', { name: 'Dairy list', venue_ids: [V], item_ids: [butter.id] }))
+
+  const col = on(device.token, (await ok(act(dev, colKey, '6173'))).token)
+  const draft = await ok(dev.post('/api/purchasing/orders', { venue_id: V, list_id: list.id }, col))
+  await ok(dev.put(`/api/purchasing/orders/${draft.id}/lines`, { lines: [{ item_id: butter.id, qty: 3 }] }, col))
+  const asked = await ok(dev.post(`/api/purchasing/orders/${draft.id}/request`, {}, col), 'sent for approval by the colleague')
+  assert.equal(asked.requested_by, 'a-sd-col@test.local')
+  await ok(dev.post('/api/shared-devices/lock', {}, col))
+
+  // Nobody switched in: whoever gives their PIN next may be the person who asked, so it is offered.
+  const onDevice = await ok(dev.get(`/api/purchasing/orders/${draft.id}`, undefined, on(device.token)))
+  assert.equal(onDevice.can_withdraw, true, 'Take it back to change shows on the device')
+  assert.equal((await ok(dev.get(`/api/purchasing/orders/${draft.id}`))).can_withdraw, false, 'not on the account\'s own login: someone else asked')
+  const nobody = await dev.post(`/api/purchasing/orders/${draft.id}/withdraw`, {}, on(device.token))
+  assert.equal(nobody.json.code, 'person_needed', 'the tap asks for a PIN')
+
+  // The PIN decides: a colleague who didn't ask is refused, and isn't offered it once switched in.
+  const other = on(device.token, (await ok(act(dev, otherKey, '8264'))).token)
+  assert.equal((await ok(dev.get(`/api/purchasing/orders/${draft.id}`, undefined, other))).can_withdraw, false)
+  const refused = await dev.post(`/api/purchasing/orders/${draft.id}/withdraw`, {}, other)
+  assert.equal(refused.status, 403, 'only the person who asked or an approver')
+  assert.equal((await ok(owner.get(`/api/purchasing/orders/${draft.id}`))).status, 'requested', 'still waiting')
+  const again = on(device.token, (await ok(act(dev, colKey, '6173'))).token)
+  const back = await ok(dev.post(`/api/purchasing/orders/${draft.id}/withdraw`, {}, again), 'the person who asked takes it back')
+  assert.equal(back.status, 'draft')
+  await ok(dev.post('/api/shared-devices/lock', {}, again))
+  await ok(owner.delete(`/api/purchasing/orders/${draft.id}`), 'cleared')
 })
 
 test('the switch ends on Lock and when it goes idle', async () => {

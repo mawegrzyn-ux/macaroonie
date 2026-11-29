@@ -16,6 +16,12 @@
 //   Idle              IDLE_MS after the last tap or key the person is locked
 //                     here too; while they use the device, "still here" goes
 //                     to the server at most every STILL_HERE_MS.
+//   Person changed    whenever who is on the device changes (a switch, Lock,
+//                     the idle lock, the server ending it, the device no
+//                     longer shared), the layer's onPersonChange runs at once,
+//                     with the new headers already in place and before a
+//                     change waiting on the PIN is sent again: every query is
+//                     read again as whoever is on the device now.
 
 import { useSyncExternalStore } from 'react'
 
@@ -42,11 +48,15 @@ let lastStillHere = 0
 let idleTimer = null
 let whoHandler = null
 let stillHereFn = null
+let personChangedFn = null
 const listeners = new Set()
 
+// The tokens are set before this, so what onPersonChange reads again carries them.
 function set(next) {
+  const before = state.person
   state = { ...state, ...next }
   for (const l of listeners) l()
+  if (state.person !== before) personChangedFn?.()
 }
 
 const subscribe = fn => { listeners.add(fn); return () => listeners.delete(fn) }
@@ -69,8 +79,8 @@ export function sharedHeaders() {
 export function keepDevice(device, token) {
   const d = { token, id: device.id, name: device.name, venue_id: device.venue_id, venue_name: device.venue_name }
   try { localStorage.setItem(DEVICE_KEY, JSON.stringify(d)) } catch { /* private mode */ }
-  set({ device: d, person: null })
   actToken = null
+  set({ device: d, person: null })
 }
 
 /** This device is no longer shared (stopped here, or the server no longer knows it). */
@@ -114,10 +124,14 @@ function armIdle() {
 }
 
 let lockFn = null
-/** SharedDeviceLayer hands over how to tell the server (Lock, still here). */
-export function setServerCalls({ lock, stillHere }) {
+/**
+ * SharedDeviceLayer hands over how to tell the server (Lock, still here) and
+ * what to do when the person changes (read every query again).
+ */
+export function setServerCalls({ lock, stillHere, onPersonChange }) {
   lockFn = lock
   stillHereFn = stillHere
+  personChangedFn = onPersonChange || null
 }
 
 /** A tap or a key on the page: the person is still here. */

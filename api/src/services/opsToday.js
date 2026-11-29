@@ -110,8 +110,9 @@ const APPROVE_KINDS = new Set(['orders_to_approve', 'credit_overdue'])
 /** The module a task belongs to: its area's, or Purchasing approval for orders to approve and credits to chase. */
 export const moduleOf = t => (APPROVE_KINDS.has(t.kind) ? 'purchasing_approve' : AREAS[t.area])
 
-// Tasks that need Manage on their module even where the module offers Use: Purchasing's Use only
-// starts returns to the supplier (inventory phase 9b), so sending orders and booking deliveries in stay Manage.
+// Tasks that need Manage on their module even where the module offers Use: Purchasing's Use fills in
+// orders, sends them for approval and starts returns (inventory phase 9b; orders since 29 Nov 2026),
+// while sending purchase orders and booking deliveries in stay Manage.
 const MANAGE_KINDS = new Set(['po_to_send', 'delivery_due', 'delivery_not_booked'])
 
 /**

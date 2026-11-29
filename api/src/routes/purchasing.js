@@ -6,10 +6,13 @@
 //           purchasing_setup.
 //   orders  a venue filling in a list (draft, saved as it's typed), then
 //           submitted: split into one purchase order per supplier, each with
-//           its delivery date — purchasing. People without Purchasing
-//           approval send it for approval instead (status requested,
-//           migration 180): a second person changes it, places it, splits
-//           it into a second order for another day, or sends it back.
+//           its delivery date. Filling in and sending for approval need
+//           Purchasing Use or more (canDraft, 29 Nov 2026); placing needs
+//           Purchasing approval. People without it send the order for
+//           approval instead (status requested, migration 180; requested_by
+//           is the PIN person on a shared device): a second person changes
+//           it, places it, splits it into a second order for another day, or
+//           sends it back.
 //   pos     purchase orders: send (email through the venue's provider, or
 //           print / Excel / PDF and mark sent), edit before sending, cancel,
 //           split into a second order for another day, receive (quantities,
@@ -48,6 +51,7 @@ import { z }          from 'zod'
 import { withTenant } from '../config/db.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requirePermission, requireAnyPermission, permissionLevel, permissionLevels } from '../middleware/auth.js'
+import { nobodySwitchedIn } from '../middleware/sharedDevice.js'
 import { httpError }  from '../middleware/error.js'
 import { readSheet, fileText } from '../services/sheetRead.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
@@ -81,7 +85,12 @@ const canSetup       = requirePermission('purchasing_setup', 'manage')
 // How long an invoice read for a delivery waits For review (GET /invoices/waiting).
 const INVOICE_WAIT_DAYS = 14
 const canRead        = requireAnyPermission(['purchasing', 'purchasing_setup', 'purchasing_approve'], 'view')
-const canOrder       = requirePermission('purchasing', 'manage')
+// Filling in an order and sending it for approval: Purchasing Use or more (29 Nov 2026,
+// the owner's decision). A request waiting for approval is changed only by an approver
+// (assertEditable()), so the routes that change an order's lines let an approver in too.
+const canDraft       = requirePermission('purchasing', 'use')
+const canDraftOrApprove = requireAnyPermission(['purchasing', 'purchasing_approve'], 'use')
+// Sending purchase orders, booking deliveries in and the purchase-order side: Manage.
 const canApprove     = requirePermission('purchasing_approve', 'manage')
 const canOrderOrApprove = requireAnyPermission(['purchasing', 'purchasing_approve'], 'manage')
 const canMarkStock   = requireAnyPermission(['purchasing', 'purchasing_approve', 'purchasing_setup'], 'manage')
@@ -94,16 +103,28 @@ async function showPrices(req) {
 
 const by = req => req.user?.email ?? null
 
-/** What the caller may do with orders: fill them in, approve them, see prices. */
+/**
+ * What the caller may do with orders: fill them in and send them for approval
+ * (Purchasing Use or more), approve them, see prices. `by` is who asks for
+ * approval, and `ids` who the caller is when a request is theirs to take back:
+ * the PIN person on a shared device, else the account (stockPerson()).
+ * `pinNext`: a read on a shared device with nobody switched in, shown to
+ * whoever gives their PIN next (nobodySwitchedIn()).
+ */
 async function accessOf(req) {
-  const lv = await permissionLevels(req, ['purchasing', 'purchasing_approve', 'purchasing_setup', 'stock'])
+  const [lv, person] = await Promise.all([
+    permissionLevels(req, ['purchasing', 'purchasing_approve', 'purchasing_setup', 'stock']),
+    stockPerson(req),
+  ])
   return {
-    order: lv.purchasing === 'manage',
+    order: permissionAtLeast(lv.purchasing, 'use'),
     // On hand, on order and usage beside each line (inventory phase 5) need Stock view.
     stock: permissionAtLeast(lv.stock, 'view'),
     approve: lv.purchasing_approve === 'manage',
     prices: seesPurchasingPrices(lv[PRICES_MODULE]),
-    email: by(req),
+    by: person.by,
+    ids: person.ids,
+    pinNext: nobodySwitchedIn(req),
   }
 }
 
@@ -156,17 +177,24 @@ function assertEditable(order, who) {
   throw httpError(409, 'This order has already been sent to suppliers')
 }
 
-/** What the caller may do with this order (the screens show only these). */
+/**
+ * What the caller may do with this order (the screens show only these).
+ * Take it back is the person who asked, or an approver. On a shared device
+ * with nobody switched in (who.pinNext) the person who gives their PIN next
+ * may be the one who asked, so it is offered to anyone who orders; the
+ * withdraw itself is made with their PIN and judged on them.
+ */
 function orderActions(order, who) {
   const draft = order.status === 'draft'
   const requested = order.status === 'requested'
+  const asker = who.pinNext || (!!order.requested_by && who.ids.includes(order.requested_by))
   return {
     can_edit:     (draft && who.order) || (requested && who.approve),
     can_request:  draft && who.order && !who.approve,
     can_place:    (draft && who.order && who.approve) || (requested && who.approve),
     can_return:   requested && who.approve,
     can_split:    requested && who.approve,
-    can_withdraw: requested && (who.approve || (who.order && !!who.email && order.requested_by === who.email)),
+    can_withdraw: requested && (who.approve || (who.order && asker)),
     can_delete:   (draft && who.order) || (requested && who.approve),
   }
 }
@@ -1418,7 +1446,7 @@ export default async function purchasingRoutes(app) {
 
   // Start an order for a venue from a list (or none, to add items by hand).
   // A draft already open for the same venue and list is reused.
-  app.post('/orders', { preHandler: canOrder }, async req => {
+  app.post('/orders', { preHandler: canDraft }, async req => {
     const b = z.object({ venue_id: uuid, list_id: uuid.nullable().optional() }).parse(req.body || {})
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
@@ -1439,7 +1467,7 @@ export default async function purchasingRoutes(app) {
       if (!o) {
         ;[o] = await tx`
           INSERT INTO supply_orders (tenant_id, venue_id, list_id, created_by)
-          VALUES (${req.tenantId}, ${b.venue_id}, ${b.list_id ?? null}, ${by(req)}) RETURNING *
+          VALUES (${req.tenantId}, ${b.venue_id}, ${b.list_id ?? null}, ${who.by}) RETURNING *
         `
       }
       return loadOrder(tx, req.tenantId, o, who)
@@ -1458,7 +1486,7 @@ export default async function purchasingRoutes(app) {
     })
   })
 
-  app.patch('/orders/:id', { preHandler: canOrderOrApprove }, async req => {
+  app.patch('/orders/:id', { preHandler: canDraftOrApprove }, async req => {
     const b = z.object({ notes: optText(2000) }).parse(req.body || {})
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
@@ -1475,7 +1503,7 @@ export default async function purchasingRoutes(app) {
   // venue's usual one now, so a later change of usual supplier or a price
   // switched off never moves it by itself (loadOrder() shows it instead).
   // A request waiting for approval is changed only by an approver.
-  app.put('/orders/:id/lines', { preHandler: canOrderOrApprove }, async req => {
+  app.put('/orders/:id/lines', { preHandler: canDraftOrApprove }, async req => {
     const { lines } = LinesBody.parse(req.body || {})
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
@@ -1516,7 +1544,7 @@ export default async function purchasingRoutes(app) {
   })
 
   // Take extra (not on the list) lines off the order.
-  app.delete('/orders/:id/lines/:itemId', { preHandler: canOrderOrApprove }, async req => {
+  app.delete('/orders/:id/lines/:itemId', { preHandler: canDraftOrApprove }, async req => {
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
       const o = await ownOrder(tx, req.tenantId, req.params.id)
@@ -1535,7 +1563,7 @@ export default async function purchasingRoutes(app) {
   // the person OKs it or types over it (PUT /orders/:id/lines). Lines with no
   // sales history and no par get no suggestion. Needs the right to change
   // the order and Stock view (it reads what is on hand).
-  app.post('/orders/:id/suggest', { preHandler: canOrderOrApprove }, async req => {
+  app.post('/orders/:id/suggest', { preHandler: canDraftOrApprove }, async req => {
     const b = SuggestBody.parse(req.body || {})
     const who = await accessOf(req)
     if (!who.stock) throw httpError(403, 'Suggesting quantities needs Stock view: it reads what is on hand')
@@ -1596,7 +1624,7 @@ export default async function purchasingRoutes(app) {
   // have taken off. Quantities go up to the price's minimum and steps, as
   // placing does. Codes not found, switched off or on two products are
   // listed and left out. dry_run says what would change.
-  app.post('/orders/:id/reconcile', { preHandler: canOrderOrApprove, bodyLimit: 6 * 1024 * 1024 }, async req => {
+  app.post('/orders/:id/reconcile', { preHandler: canDraftOrApprove, bodyLimit: 6 * 1024 * 1024 }, async req => {
     const b = ReconcileBody.parse(req.body || {})
     const given = [b.file, b.text, b.rows].filter(v => v != null).length
     if (given !== 1) throw httpError(400, 'Send the basket as a file, pasted lines or rows')
@@ -1649,7 +1677,7 @@ export default async function purchasingRoutes(app) {
 
   // A draft by anyone who orders; a request waiting for approval (declined)
   // by an approver.
-  app.delete('/orders/:id', { preHandler: canOrderOrApprove }, async req => {
+  app.delete('/orders/:id', { preHandler: canDraftOrApprove }, async req => {
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
       const o = await ownOrder(tx, req.tenantId, req.params.id)
@@ -1661,8 +1689,10 @@ export default async function purchasingRoutes(app) {
 
   // Send a draft for approval, with the delivery day wanted from each
   // supplier and a note for the approver. What was asked for is kept, so
-  // the approver's changes show against it.
-  app.post('/orders/:id/request', { preHandler: canOrder }, async req => {
+  // the approver's changes show against it. Purchasing Use is enough; the
+  // request is kept under the person (the PIN person on a shared device), so
+  // they can take it back.
+  app.post('/orders/:id/request', { preHandler: canDraft }, async req => {
     const b = RequestBody.parse(req.body || {})
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
@@ -1685,7 +1715,7 @@ export default async function purchasingRoutes(app) {
       const asked = Object.fromEntries(lines.map(l => [l.item_id, { qty: l.qty, quote_id: l.quote.id }]))
       const [u] = await tx`
         UPDATE supply_orders
-           SET status = 'requested', requested_by = ${by(req)}, requested_at = now(), requested_lines = ${tx.json(asked)},
+           SET status = 'requested', requested_by = ${who.by}, requested_at = now(), requested_lines = ${tx.json(asked)},
                supplier_options = ${tx.json(options)},
                notes = ${b.note === undefined ? o.notes : b.note}, return_note = NULL, updated_at = now()
          WHERE id = ${o.id} AND tenant_id = ${req.tenantId}
@@ -1714,7 +1744,7 @@ export default async function purchasingRoutes(app) {
   })
 
   // The person who asked (or an approver) takes a request back to change it.
-  app.post('/orders/:id/withdraw', { preHandler: canOrderOrApprove }, async req => {
+  app.post('/orders/:id/withdraw', { preHandler: canDraftOrApprove }, async req => {
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
       const o = await ownOrder(tx, req.tenantId, req.params.id, { lock: true })
@@ -2400,6 +2430,9 @@ export default async function purchasingRoutes(app) {
       receive_without_order: settings.receive_without_order,
       can_receive_without_order: mayReceiveWithoutOrder(settings.receive_without_order, lv),
       show_prices: seesPurchasingPrices(lv[PRICES_MODULE]),
+      // Fill in orders and send them for approval (Purchasing Use or more); can_order is
+      // the purchase-order side (send, book in), Purchasing Manage.
+      can_draft: permissionAtLeast(lv.purchasing, 'use'),
       can_order: lv.purchasing === 'manage',
       can_approve: lv.purchasing_approve === 'manage',
       can_setup: lv.purchasing_setup === 'manage',

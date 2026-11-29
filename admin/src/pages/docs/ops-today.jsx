@@ -70,8 +70,9 @@ export function Section() {
         <Mono>{'ref.date'}</Mono>, wages with <Mono>{'ref.week'}</Mono>) or <Mono>{'{ path, label }'}</Mono>, and{' '}
         <Mono>can_act</Mono> is the module's work level (<Mono>workLevel()</Mono>: Use where the module offers it,
         else Manage, so Manage for Cash Recon) (U1), or the task's own when it needs more (<Mono>taskLevel(t)</Mono>:
-        Manage for purchasing's orders to send and deliveries to book in, since Purchasing&apos;s Use only starts
-        returns; also used for <Mono>can_change</Mono>, the people a task can be assigned to and notices). <Mono>closingTime(sittings)</Mono> (exported) is the latest
+        Manage for purchasing's orders to send and deliveries to book in, since Purchasing&apos;s Use fills in
+        orders, sends them for approval and starts returns, while sending purchase orders and booking deliveries
+        in need Manage; also used for <Mono>can_change</Mono>, the people a task can be assigned to and notices). <Mono>closingTime(sittings)</Mono> (exported) is the latest
         of the day's sittings' doors close, else last orders; a sitting closing after midnight counts as 23:59.
         The context <Mono>s</Mono> carries <Mono>today</Mono> (the venue's date now) beside the feed's{' '}
         <Mono>date</Mono>, so a feed for another day never counts a day that hasn't passed as missed.

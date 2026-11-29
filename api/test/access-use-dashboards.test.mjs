@@ -79,7 +79,7 @@ test('Use ticks checklists, logs and corrects checks and adds actions; the setup
   assert.equal(ticked.json.status, 'completed')
   const build = await sup.post('/api/checklists/templates', { venue_id: V, name: 'Closing', frequency: 'daily' })
   assert.equal(build.status, 403)
-  assert.equal(build.json.error, 'Your role can use Checklists but not change how it is set up.')
+  assert.equal(build.json.error, 'Your role can use Checklists, but this needs Checklists at Manage.')
   const view = await viewer.put('/api/checklists/instance', { template_id: tpl.id, date, items: [{ template_item_id: item.id, checked: false }] })
   assert.equal(view.status, 403, 'View still only looks')
   assert.equal(view.json.error, 'Your role can view Checklists but not change it.')

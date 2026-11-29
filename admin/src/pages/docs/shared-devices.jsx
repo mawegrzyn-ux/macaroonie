@@ -70,7 +70,10 @@ export function Section() {
         person&apos;s own (platform admins included), and <Mono>requireRole()</Mono> checks both roles.{' '}
         <Mono>whoDid(req, said)</Mono> is the name a change is recorded under (food safety{' '}
         <Mono>recorded_by</Mono>, whatever the body says; the checklist&apos;s <Mono>completed_by</Mono>; an H&amp;S
-        action&apos;s <Mono>created_by</Mono> and completion); the task log takes the person&apos;s sub and name.
+        action&apos;s <Mono>created_by</Mono> and completion); the task log takes the person&apos;s sub and name. The stock
+        documents and purchasing&apos;s <Mono>suggested_by</Mono> and <Mono>requested_by</Mono> (an order sent for
+        approval, which the person can then take back) keep the person&apos;s email through the stock area&apos;s{' '}
+        <Mono>stockPerson()</Mono>.
         Pepper&apos;s contexts carry both headers (<Mono>staffAuthOf()</Mono>, passed on by{' '}
         <Mono>callApi()</Mono>, so the inner route checks them again) and the person (
         <Mono>staffPrincipalOf()</Mono>, read by <Mono>staffReq()</Mono> and <Mono>audit()</Mono>).{' '}
@@ -92,7 +95,19 @@ export function Section() {
         the act token (memory only: a reload is a Lock), and the idle timer (taps and keys;{' '}
         <Mono>IDLE_MS</Mono>). <Mono>lib/api.js</Mono> sends both headers on every call, and on 403{' '}
         <Mono>person_needed</Mono> / <Mono>office_pin_needed</Mono> asks <Mono>askWho()</Mono> and sends the call
-        once more; on 404 <Mono>shared_device_unknown</Mono> it forgets the device. <Mono>components/SharedDevice.jsx</Mono>:{' '}
+        once more; on 404 <Mono>shared_device_unknown</Mono> it forgets the device. Whenever the person changes
+        (a switch, Lock, the idle lock, still-here finding the switch ended, the device forgotten),{' '}
+        <Mono>lib/sharedDevice.js</Mono>&apos;s <Mono>set()</Mono> calls the layer&apos;s <Mono>onPersonChange</Mono>{' '}
+        (handed over with <Mono>setServerCalls()</Mono>), which invalidates every query: the page is read again
+        with the new headers and shows that person&apos;s, or the account&apos;s, own flags. It runs as the person
+        changes, so on a switch these reads go out before the change that asked for the PIN is sent again
+        (29 Nov 2026: before, only <Mono>me</Mono> was read again and an order kept the account&apos;s{' '}
+        <Mono>can_place</Mono>; then only the switch and Lock read again, and the idle lock left the last
+        person&apos;s buttons). A page that writes a change&apos;s answer into the cache cancels that query&apos;s
+        read first (the order form&apos;s <Mono>reload()</Mono>), or the read, of the row as it was, can land last.
+        On the server <Mono>nobodySwitchedIn(req)</Mono> is a read from a shared device with no person: what it
+        shows is for whoever gives their PIN next, so a flag that depends on who they are is offered and
+        judged on the change (an order&apos;s <Mono>can_withdraw</Mono>). <Mono>components/SharedDevice.jsx</Mono>:{' '}
         <Mono>SharedDeviceLayer</Mono> (AppShell and MobileShell: the Who is this? names and PIN pad; the pill
         with Lock only in the office, <Mono>pill={'{false}'}</Mono> on the phone, whose header menu shows the
         person with <Mono>useSharedLock()</Mono> and <Mono>askWhoNow()</Mono>), <Mono>SharedDeviceSettings</Mono> and <Mono>OfficePinSettings</Mono> (Settings, and the

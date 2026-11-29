@@ -139,7 +139,10 @@ export function Section() {
         (<Mono>GET /api/access/modules</Mono> sends them as <Mono>levels</Mono>, with the{' '}
         <Mono>use</Mono> text for the Access page), <Mono>workLevel(key)</Mono> is the level that
         does its everyday work (<Mono>use</Mono> where offered, else <Mono>manage</Mono>), and{' '}
-        <Mono>permissionAtLeast()</Mono> compares by rank. The role routes refuse a level a
+        <Mono>permissionAtLeast()</Mono> compares by rank. A Use role refused a Manage route reads
+        &ldquo;Your role can use Purchasing, but this needs Purchasing at Manage.&rdquo;
+        (<Mono>permissionMessage()</Mono> in <Mono>auth.js</Mono>; until 29 Nov 2026 it said &ldquo;not change
+        how it is set up&rdquo;, wrong for Purchasing, where Manage is also sending and booking in). The role routes refuse a level a
         module doesn&apos;t offer (400 &ldquo;Cash reconciliation has no use level: pick None,
         View or Manage.&rdquo;), and <Mono>resolvePermission()</Mono> reads a stored{' '}
         <Mono>use</Mono> on any other module as <Mono>view</Mono>.
@@ -150,7 +153,7 @@ export function Section() {
           ['checklists', 'PUT /checklists/instance', 'templates and their items'],
           ['food_safety', 'POST / PATCH of temp-logs, deliveries, holds and cooking', 'equipment, capture times, hold stations and times, cooking sessions, settings and items; DELETE /cooking/:id'],
           ['hs_action_log', 'POST /entries, PATCH /entries/:id and /complete', 'DELETE /entries/:id, the categories'],
-          ['purchasing', 'POST /api/purchasing/pos/:id/returns, POST /returns/:id/cancel of an open return (inventory phase 9b; or purchasing_approve manage)', 'every ordering, sending and receiving route; Today\'s purchasing tasks need Manage too (taskLevel() in services/opsToday.js)'],
+          ['purchasing', 'POST /api/purchasing/orders, PATCH / DELETE /orders/:id, PUT /orders/:id/lines, DELETE /orders/:id/lines/:itemId, POST /orders/:id/suggest, /reconcile, /request and /withdraw (29 Nov 2026: canDraft, canDraftOrApprove; a request waiting for approval still only by an approver, assertEditable()); POST /pos/:id/returns, POST /returns/:id/cancel of an open return (inventory phase 9b; or purchasing_approve manage); Pepper\'s update_order, import_supplier_basket and request_order (needs use); the order form (shared/forms.js edit use)', 'placing (POST /orders/:id/submit, Purchasing approval); sending purchase orders, booking deliveries in, deliveries without an order, invoices waiting and every other /pos route; Today\'s purchasing tasks need Manage too (taskLevel() in services/opsToday.js)'],
         ]}
       />
       <P>

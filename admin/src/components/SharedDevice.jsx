@@ -10,7 +10,10 @@
 //                         passes pill={false} and shows them in its menu,
 //                         components/mobile/MobileMenu.jsx), locks after
 //                         IDLE_MS without a tap, and checks the device is
-//                         still shared.
+//                         still shared. Whenever the person changes (a
+//                         switch, Lock, the idle lock, the server ending
+//                         it), every query is read again as whoever is on
+//                         the device now (29 Nov 2026).
 //   useSharedLock()       Lock for a menu: the person off this device now.
 //   askWhoNow()           opens "Who is this?" (switch person) from a menu.
 //   SharedDeviceSettings  Settings and the phone's This device page: mark this
@@ -39,15 +42,16 @@ const btnPrimary = 'inline-flex items-center justify-center gap-2 min-h-[48px] p
 
 // ── The layer: Who is this?, the person's pill, Lock ─────────────
 
-/** Lock: the person switched in is off this device now (the server is told). */
+/**
+ * Lock: the person switched in is off this device now (the server is told).
+ * SharedDeviceLayer then reads every query again as the account.
+ */
 export function useSharedLock() {
   const api = useApi()
-  const qc = useQueryClient()
   return async function lock() {
     const token = personToken()
     endPerson()
     if (token) await api.post('/shared-devices/lock', {}).catch(() => {})
-    qc.invalidateQueries()
   }
 }
 
@@ -68,10 +72,16 @@ export function SharedDeviceLayer({ pill = true }) {
       // Idle: the person is already gone here; with no person token the server ends whoever is on this device.
       lock: () => api.post('/shared-devices/lock', {}).catch(() => {}),
       stillHere: () => api.post('/shared-devices/still-here', {}).then(r => { if (!r?.person) endPerson() }).catch(() => {}),
+      // Whoever is on the device changed: someone switched in, Lock, the device locked itself
+      // when idle, the server ended the switch (still here) or the device stopped being shared.
+      // Everything on screen is read again as whoever is on it now, so no button stays from
+      // the person before (an order's Place order or Send for approval, Take it back). It runs
+      // as the person changes, so on a switch these reads go before the change that asked.
+      onPersonChange: () => qc.invalidateQueries(),
     })
     setWhoHandler(code => new Promise((resolve, reject) => setAsking({ code, resolve, reject })))
     return () => setWhoHandler(null)
-  }, [api])
+  }, [api, qc])
 
   // Still shared? (Stopped from another device: forget it here.)
   useEffect(() => {
@@ -113,9 +123,11 @@ export function SharedDeviceLayer({ pill = true }) {
           </button>
         )}
       </div>}
+      {/* Once someone switches in, everything on screen is read again as them (onPersonChange
+          above: an order's Send for approval instead of the account's Place order). */}
       {asking && (
         <WhoIsThis code={asking.code}
-          onDone={() => { const a = asking; setAsking(null); qc.invalidateQueries({ queryKey: ['me'] }); a.resolve() }}
+          onDone={() => { const a = asking; setAsking(null); a.resolve() }}
           onClose={() => {
             const a = asking
             setAsking(null)

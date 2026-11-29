@@ -45,6 +45,7 @@ import {
   Hourglass, Scissors, Undo2, Copy, Clock, Phone, Pencil, ShoppingBasket, PackagePlus, MoreVertical, History, Wand2,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { useSharedDevice } from '@/lib/sharedDevice'
 import { canScan, scanBarcode } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
 import { Modal, Field, inputCls, ErrorNote, Segmented, ConfirmDelete } from '@/components/staff/shared'
@@ -198,7 +199,8 @@ function OrderHome({ venueId, meta, onOpen }) {
     onSuccess: o => { qc.invalidateQueries({ queryKey: ['supply-orders', venueId] }); onOpen(o.id) },
   })
   const draftFor = listId => drafts.find(d => (d.list_id || null) === (listId || null))
-  const canOrder = !!meta?.can_order
+  // Starting and filling in an order: Purchasing Use or more (can_draft); placing needs approval.
+  const canOrder = !!meta?.can_draft
   const canApprove = !!meta?.can_approve
 
   if (isLoading) return <Loader2 className="w-5 h-5 animate-spin mx-auto my-10 text-muted-foreground" />
@@ -248,7 +250,7 @@ function OrderHome({ venueId, meta, onOpen }) {
           <Plus className="w-5 h-5 text-primary" />
         </button>
       </div>
-      {!canOrder && <p className="text-xs text-muted-foreground">You can see orders but not place them.</p>}
+      {!canOrder && <p className="text-xs text-muted-foreground">You can see orders but not fill them in.</p>}
       {canOrder && !canApprove && <p className="text-xs text-muted-foreground">Your orders go to a manager for approval before they reach suppliers.</p>}
       <ErrorNote error={start.error} />
     </div>
@@ -415,6 +417,10 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
 
   // After the server changed the quantities (a split): its lines win.
   const reload = fresh => {
+    // The order a change answered with wins over a read that went out before it: on a shared
+    // device the PIN that let the change through reads every query again as it is sent, and
+    // that read (of the order as it was) can come back last.
+    qc.cancelQueries({ queryKey: ['supply-order', orderId] })
     qc.setQueryData(['supply-order', orderId], fresh)
     setLines(Object.fromEntries(fresh.items.map(it => [it.item_id, { qty: it.qty, quote_id: it.quote?.id ?? null }])))
     // Their quantities are gone from the lines, so nothing is waiting for OK or to be put back.
@@ -810,6 +816,10 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
  * a draft that was sent back (why).
  */
 function RequestPanel({ order, busy, onSplit, onSendBack, onWithdraw, onDecline }) {
+  // On a shared device with nobody switched in, the next person may be the one who asked:
+  // Take it back shows beside an approver account's Send back (the PIN and the server decide).
+  const { device, person } = useSharedDevice()
+  const pinNext = !!device && !person
   if (order.status === 'draft' && order.return_note) {
     return (
       <div className="mx-4 mt-3 text-sm rounded-lg bg-red-50 border border-red-200 px-3 py-2 space-y-0.5">
@@ -835,8 +845,8 @@ function RequestPanel({ order, busy, onSplit, onSendBack, onWithdraw, onDecline 
         <div className="flex flex-wrap items-center gap-2">
           {order.can_split && <button type="button" className={btn.outline} onClick={onSplit}><Scissors className="w-4 h-4" />Split for another day</button>}
           {order.can_return && <button type="button" className={btn.outline} onClick={onSendBack}><Undo2 className="w-4 h-4" />Send back</button>}
-          {order.can_withdraw && !order.can_return && (
-            <button type="button" className={btn.outline} disabled={busy} onClick={onWithdraw}><Undo2 className="w-4 h-4" />Take it back to change</button>
+          {order.can_withdraw && (!order.can_return || pinNext) && (
+            <button type="button" className={btn.outline} disabled={busy} onClick={onWithdraw} data-testid="order-withdraw"><Undo2 className="w-4 h-4" />Take it back to change</button>
           )}
           {order.can_delete && <ConfirmDelete label="Decline" confirmLabel="Yes, delete it" disabled={busy} onConfirm={onDecline} />}
         </div>
@@ -1279,7 +1289,12 @@ function OpenPoChoice({ po, supplier: s, asking, value, onChange }) {
 function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced, onRequested }) {
   const api = useApi()
   const qc = useQueryClient()
-  const request = mode === 'request'
+  // What it does follows the order as read now, both ways. On a shared device the order is
+  // read again whenever the person changes (a PIN switch, Lock, the device locking itself):
+  // opened to place and the PIN person has no Purchasing approval, it becomes Send for
+  // approval (switched); opened to ask and whoever is on the device now may place, Place order.
+  const request = order.can_place ? false : order.can_request ? true : mode === 'request'
+  const switched = mode === 'place' && request
   const asked = order.supplier_options || {}
   // A note never written starts as the venue's driver instructions for the
   // supplier; one a request cleared stays empty (noteFor()).
@@ -1315,9 +1330,19 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
       : api.post(`/purchasing/orders/${order.id}/submit`, { suppliers })),
     onSuccess: r => (request ? onRequested(r) : onPlaced(r)),
     // Someone placed or sent an order for the same day meanwhile: the order's
-    // open purchase orders are read again so the question shows.
-    onError: e => { if (['po_exists', 'po_sent'].includes(e?.body?.code)) qc.invalidateQueries({ queryKey: ['supply-order', order.id] }) },
+    // open purchase orders are read again so the question shows. Refused (a
+    // PIN switch on a shared device to someone who may only ask): the order
+    // and what the person may do are read again, so this offers Send for approval.
+    onError: e => {
+      if (['po_exists', 'po_sent'].includes(e?.body?.code) || e?.status === 403) {
+        qc.invalidateQueries({ queryKey: ['supply-order', order.id] })
+      }
+      if (e?.status === 403) qc.invalidateQueries({ queryKey: ['purchasing-meta'] })
+    },
   })
+  // A refusal belongs to what was tried: gone once the form offers the other action.
+  const first = useRef(request)
+  useEffect(() => { if (request !== first.current) { first.current = request; send.reset() } }, [request]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Modal title={request ? 'Send for approval' : 'Place order'} onClose={onClose}
       footer={<>
@@ -1327,6 +1352,11 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
         </button>
         <button type="button" className={btn.outline} onClick={onClose}>Back</button>
       </>}>
+      {switched && (
+        <p className="text-sm rounded-lg bg-blue-50 border border-blue-200 text-blue-900 px-3 py-2" data-testid="review-switched">
+          You can&apos;t place orders yourself: this sends it to a manager for approval.
+        </p>
+      )}
       <p className="text-sm text-muted-foreground">
         {request
           ? 'A manager checks it, can change it, then places it (or sends it back). Pick the day you\'d like each delivery.'
