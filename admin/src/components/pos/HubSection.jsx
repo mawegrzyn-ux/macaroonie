@@ -138,7 +138,7 @@ function hubFirstWait(d) {
   const how = u.updates === 'manual' ? 'install it again on the mini PC'
     : d.update_requested_at ? 'it updates at its next quiet moment'
       : u.state === 'held_back' ? 'Update now tries the new version again'
-        : d.settings?.auto_update === false ? 'automatic updates are off on it: press Update now'
+        : d.settings?.auto_update === false ? 'automatic updates are off on it, so press Update now'
           : 'it updates by itself at its next quiet moment'
   return 'Hub first is off on this hub until it runs version ' + d.hub_first_from + ' or later: ' + how + '. Devices use the cloud meanwhile; it still prints.'
 }
@@ -187,7 +187,7 @@ function HubRow({ venueId, setup, hub: d, canManage, onEdit, onLink, onAddPrinte
               {pages.map(u => <a key={u} href={u} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline text-foreground" data-testid="hub-page">{u.replace('http://', '')}<ExternalLink className="w-3 h-3" /></a>)}
             </p>
           )}
-          {info.mirror && !d.hub_first_from && <HubFirstLine m={info.mirror} hubFirst={setup.settings?.hub_first !== false} />}
+          {info.mirror && (!d.hub_first_from || setup.settings?.hub_first === false) && <HubFirstLine m={info.mirror} hubFirst={setup.settings?.hub_first !== false} />}
           <p>{found.length ? 'USB printers plugged into it:' : 'No USB printers plugged into it.'}</p>
           {found.map(p => (
             <div key={p.id} className="flex flex-wrap items-center gap-2" data-testid="hub-found-printer">
