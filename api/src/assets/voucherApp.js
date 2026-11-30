@@ -13,8 +13,11 @@
 //   - the stand-alone /vouchers page for a site that isn't published
 //     (views/site/voucher_app.eta, services/voucherPage.js serveVoucherShop())
 // It talks to /voucher-api/t/<slug> on whatever host it is on (W1's routes:
-// the shop, a purchase, its confirm and its state). The purchase's key k
-// stays in this page's memory only, never in localStorage or an address.
+// the shop, a purchase, its confirm and its state; and, from the W2 review
+// fixes, its cancel for Change something). The purchase's key k stays in
+// this page's memory only, never in localStorage or an address. Once Stripe
+// has taken the card (purchase.paid), the page only asks the server again:
+// it never confirms with Stripe twice, and Change something is gone.
 // The card is drawn by shared/voucherLayout.js (the card's one renderer, from
 // this folder: voucherApi.js serves it with its imports) with shopContext():
 // always a sample, never a code that works.
@@ -28,7 +31,7 @@
 import {
   renderFaceHtml, shopContext, cardGeometry, normaliseVoucherLayout, layoutFontsUrl, VOUCHER_LAYOUT_CSS,
 } from './voucherLayout.js'
-import { purchaseProblem, moneyShort, dayText, deliverAt, localDay } from './vouchers.js'
+import { purchaseProblem, moneyShort, dayText, deliverAt } from './vouchers.js'
 
 export const VOUCHER_CSS = `
 .mvch { color: var(--mvch-text, #1f2937); font-size: 16px; line-height: 1.45; text-align: left; container-type: inline-size; }
@@ -81,9 +84,10 @@ export const VOUCHER_CSS = `
 .mvch .mvch-chip[aria-pressed="true"] { background: var(--mvch-primary, #630812); color: var(--mvch-on-primary, #fff); border-color: var(--mvch-primary, #630812); }
 .mvch .mvch-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .mvch .mvch-two .mvch-chip { border-radius: 10px; width: 100%; }
-.mvch .mvch-date { position: relative; display: block; }
-.mvch .mvch-date input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.mvch .mvch-date .mvch-chip { width: 100%; border-radius: 10px; text-align: left; }
+.mvch .mvch-date { position: relative; display: block; border-radius: 10px; }
+.mvch .mvch-date input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; padding: 0; border: 0; }
+.mvch .mvch-date .mvch-chip { display: flex; align-items: center; width: 100%; border-radius: 10px; text-align: left; }
+.mvch .mvch-date:focus-within .mvch-chip { outline: 2px solid var(--mvch-primary, #630812); outline-offset: 2px; }
 .mvch .mvch-face { width: 100%; overflow: hidden; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.18); background: #fff; margin: 0 0 8px; }
 .mvch .mvch-face .vl-scaled { overflow: visible; }
 .mvch .mvch-face-tabs { display: flex; gap: 8px; margin: 0 0 8px; }
@@ -238,7 +242,8 @@ export function mountVoucherShop(root, opts = {}) {
       recipient: forMe ? null : { name: st.recName.trim(), email: st.recEmail.trim() },
       from_name: forMe ? null : (st.fromName.trim() || null),
       message: forMe ? null : (st.message.trim() || null),
-      deliver_on: !forMe && st.sendLater && st.sendOn ? st.sendOn : null,
+      // On a day with its date cleared is '' (asked for, not picked): purchaseProblem() refuses it, never sent now.
+      deliver_on: forMe || !st.sendLater ? null : st.sendOn,
       copy_to_buyer: !forMe && st.copy,
       buyer: st.member ? { name: st.member.name, email: st.member.email } : { name: st.buyerName.trim(), email: st.buyerEmail.trim() },
       consent: { terms: st.terms, marketing: st.marketing },
@@ -434,6 +439,8 @@ export function mountVoucherShop(root, opts = {}) {
       if (box.querySelector('[data-mvch-pay-el]')) {
         const err = box.querySelector('[data-mvch-pay-err]')
         if (err) { err.textContent = st.error || ''; err.classList.toggle('mvch-hidden', !st.error) }
+        // Once the card went through, nothing may start a second purchase.
+        box.querySelector('[data-act=change]')?.classList.toggle('mvch-hidden', !!st.purchase.paid)
         return
       }
       box.innerHTML = '<div class="mvch-sum"><span>' + esc(d.name) + '</span><span data-testid="mvch-total">' + esc(moneyShort(st.purchase.amount_pence)) + '</span></div>' +
@@ -442,12 +449,7 @@ export function mountVoucherShop(root, opts = {}) {
         '<button type="button" class="mvch-btn" data-act="pay" disabled data-testid="mvch-pay">Pay ' + esc(moneyShort(st.purchase.amount_pence)) + '</button>' +
         '<p class="mvch-muted" style="margin:10px 0 0">Paid securely through Stripe. Your card details never reach this website.</p>' +
         '<button type="button" class="mvch-link" data-act="change" data-testid="mvch-change">Change something</button>'
-      box.querySelector('[data-act=change]').addEventListener('click', () => {
-        // The purchase not paid is given up by itself after 30 minutes; a new one starts on Continue.
-        st.purchase = null
-        st.error = ''
-        render()
-      })
+      box.querySelector('[data-act=change]').addEventListener('click', e => changePurchase(st.purchase, e.currentTarget))
       showStripe(box)
       return
     }
@@ -458,14 +460,61 @@ export function mountVoucherShop(root, opts = {}) {
     box.querySelector('[data-act=start]').addEventListener('click', start)
   }
 
+  /**
+   * Change something: the purchase is given up on the server before the form
+   * opens again (W2 review fixes), so it isn't counted against the buyer's
+   * purchases a day and its payment can't be taken afterwards. Paid already
+   * (a confirm whose answer was lost): the confirmation, never a second
+   * purchase. Not reached: the payment stays as it was.
+   */
+  async function changePurchase(p, link) {
+    if (!p || p.paid) return
+    link.disabled = true
+    st.error = ''
+    drawPay()
+    let out
+    try {
+      out = await call('/purchases/' + encodeURIComponent(p.sale_id) + '/cancel', { method: 'POST', body: { k: p.k } })
+    } catch (e) {
+      link.disabled = false
+      st.error = e.message
+      drawPay()
+      return
+    }
+    if (st.purchase !== p) return
+    if (!out.given_up && out.status === 'pending') {
+      // Stripe is still taking the payment: wait for it as after Pay.
+      p.paid = true
+      drawPay()
+      await settle(p)
+      return
+    }
+    if (!out.given_up && out.status === 'paid') {
+      st.done = out
+      st.purchase = null
+      render()
+      return
+    }
+    st.purchase = null
+    render()
+  }
+
+  /** Focus what puts the problem right (the field, the sign-in choice, the design), after drawPay() took the button away. */
+  function focusProblem(why) {
+    const field = { recipient_name: 'recName', recipient_email: 'recEmail', buyer_name: 'buyerName', buyer_email: 'buyerEmail', terms: 'terms', deliver_on: 'sendOn', amount: 'otherText', message: 'message', from_name: 'fromName' }[why.field]
+    const el = why.field === 'who' ? root.querySelector('[data-mvch-who] input, [data-mvch-who] button')
+      : why.field === 'design' ? (root.querySelector('[data-design][aria-pressed="true"]') || root.querySelector('[data-design]'))
+        : (field && root.querySelector('[data-field="' + field + '"]')) || (why.field === 'amount' ? root.querySelector('[data-amount]') : null)
+    el?.focus()
+  }
+
   /** Continue to payment: the purchase is checked here in the rule's own words, then started (W1). */
   async function start() {
     const why = problem()
     if (why) {
       st.error = why.words
       drawPay()
-      const field = { recipient_name: 'recName', recipient_email: 'recEmail', buyer_name: 'buyerName', buyer_email: 'buyerEmail', terms: 'terms', deliver_on: 'sendOn', amount: 'otherText', message: 'message', from_name: 'fromName' }[why.field]
-      root.querySelector('[data-field="' + field + '"]')?.focus()
+      focusProblem(why)
       return
     }
     st.busy = true
@@ -487,11 +536,22 @@ export function mountVoucherShop(root, opts = {}) {
     }
   }
 
+  /** The Pay button ready again: Pay, or Try again once the card went through (only the server is asked then). */
+  function payReady(p) {
+    const btn = root.querySelector('[data-act=pay]')
+    if (!btn || st.purchase !== p) return
+    btn.disabled = false
+    btn.textContent = p.paid ? 'Try again' : 'Pay ' + moneyShort(p.amount_pence)
+  }
+
+  /** Stripe.js's answer to a second confirm of a payment that went through: paid, not refused. */
+  const paidAlready = err => !!err && err.code === 'payment_intent_unexpected_state'
+    && ['succeeded', 'processing', 'requires_capture'].includes(err.payment_intent && err.payment_intent.status)
+
   /** Stripe's Payment Element for this purchase, mounted once; a declined card stays on the same payment. */
   async function showStripe(box) {
     const p = st.purchase
     const btn = box.querySelector('[data-act=pay]')
-    const label = btn.textContent
     const showError = m => { st.error = m || ''; drawPay() }
     let stripe
     let elements
@@ -523,30 +583,38 @@ export function mountVoucherShop(root, opts = {}) {
     }
     btn.addEventListener('click', async () => {
       btn.disabled = true
-      btn.textContent = 'Paying…'
+      btn.textContent = p.paid ? 'One moment…' : 'Paying…'
       showError('')
-      let res
-      try {
-        // allow_redirects is never on the payment (W1), so nothing leaves the page.
-        res = await stripe.confirmPayment({ elements, redirect: 'if_required', confirmParams: { return_url: location.href } })
-      } catch (e) {
-        res = { error: { message: e.message } }
+      // Once Stripe took the card, a retry asks the server again and never confirms twice (W2 review fixes).
+      if (!p.paid) {
+        let res
+        try {
+          // allow_redirects is never on the payment (W1), so nothing leaves the page.
+          res = await stripe.confirmPayment({ elements, redirect: 'if_required', confirmParams: { return_url: location.href } })
+        } catch (e) {
+          res = { error: { message: e.message } }
+        }
+        if (res.error && !paidAlready(res.error)) {
+          showError(res.error.message || 'The payment didn\'t go through. Please try again.')
+          payReady(p)
+          return
+        }
+        p.paid = true
+        drawPay()
       }
-      if (res.error) {
-        showError(res.error.message || 'The payment didn\'t go through. Please try again.')
-        btn.disabled = false
-        btn.textContent = label
-        return
-      }
-      await settle(p, () => { btn.disabled = false; btn.textContent = label })
+      await settle(p)
     })
   }
 
-  /** The server reads the payment from Stripe (never this page's word) and settles it once; then the confirmation. */
-  async function settle(p, again) {
+  /**
+   * The server reads the payment from Stripe (never this page's word) and
+   * settles it once; then the confirmation. Called once Stripe took the card
+   * (p.paid): if the server can't be reached, Try again asks it again.
+   */
+  async function settle(p) {
     try {
       let out = await call('/purchases/' + encodeURIComponent(p.sale_id) + '/confirm', { method: 'POST', body: { k: p.k } })
-      if (out.declined) { st.error = out.declined; drawPay(); again(); return }
+      if (out.declined) { p.paid = false; st.error = out.declined; drawPay(); payReady(p); return }
       // A payment still being confirmed by the bank: look again for a little while.
       for (let i = 0; out.status === 'pending' && i < 10; i++) {
         await new Promise(r => setTimeout(r, 2000))
@@ -564,9 +632,10 @@ export function mountVoucherShop(root, opts = {}) {
       render()
       root.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
     } catch (e) {
-      st.error = e.message
+      // The card went through: the webhook settles it even if this page never does.
+      st.error = 'Your payment went through, but we couldn\'t finish here just now. Tap Try again. We email the voucher once the payment is confirmed, even if you leave this page.'
       drawPay()
-      again()
+      payReady(p)
     }
   }
 
@@ -574,11 +643,16 @@ export function mountVoucherShop(root, opts = {}) {
     const o = st.done
     const tz = shop.send.time_zone
     const paid = o.status === 'paid'
-    const later = !o.for_me && o.deliver_on && o.deliver_on > localDay(new Date(), tz)
-    const when = later ? dayText(deliverAt(o.deliver_on, shop.send.hour, tz), tz) + ' at ' + String(shop.send.hour).padStart(2, '0') + ':00' : ''
+    // The server's word on when the recipient's email goes: a gift for today bought before the send hour waits too.
+    const later = !o.for_me && !!o.sends_at
+    const when = later ? dayText(o.sends_at, tz) + ' at ' + String(shop.send.hour).padStart(2, '0') + ':00' : ''
+    const whose = o.recipient_first_name ? o.recipient_first_name + '\'s' : 'their'
     let what
-    if (!paid) what = 'We\'re waiting for your bank to confirm the payment. Once it does, we email the voucher straight away: you don\'t need to stay on this page.'
-    else if (o.for_me) what = 'Your gift voucher is on its way to ' + (o.emailed_to || 'your email') + '.'
+    if (!paid) {
+      what = 'We\'re waiting for your bank to confirm the payment. Once it does, ' + (o.for_me ? 'we email the voucher to you straight away'
+        : later ? 'we email ' + whose + ' gift voucher to ' + (o.emailed_to || 'them') + ' on ' + when
+          : 'we email ' + whose + ' gift voucher to them straight away') + ': you don\'t need to stay on this page.'
+    } else if (o.for_me) what = 'Your gift voucher is on its way to ' + (o.emailed_to || 'your email') + '.'
     else if (later) what = 'We\'ll email ' + (o.recipient_first_name || 'them') + '\'s gift voucher to ' + (o.emailed_to || 'them') + ' on ' + when + '.'
     else what = 'We\'ve emailed ' + (o.recipient_first_name || 'them') + '\'s gift voucher to ' + (o.emailed_to || 'them') + '.'
     const v = o.voucher
@@ -588,7 +662,8 @@ export function mountVoucherShop(root, opts = {}) {
       ...(v ? [['Voucher number', v.voucher_no]] : []),
       ...(v && v.expires_on ? [['Can be spent until', dayText(deliverAt(v.expires_on, 12, tz), tz)]] : []),
     ].filter(r => r[1])
-    const account = paid && shop.accounts.open && !st.member
+    // Only a voucher for themselves joins an account made with this email (a gift is the recipient's, D15).
+    const account = paid && o.for_me && shop.accounts.open && !st.member
     return '<div class="mvch-box" data-testid="mvch-done">' +
       '<p class="mvch-ok" data-testid="mvch-done-words"><strong>' + (paid ? 'Thank you!' : 'Thank you') + '</strong> ' + esc(what) + '</p>' +
       '<dl class="mvch-dl">' + rows.map(r => '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>').join('') + '</dl>' +
@@ -631,6 +706,8 @@ export function mountVoucherShop(root, opts = {}) {
   function wireForm() {
     const form = root.querySelector('[data-mvch-form]')
     wireInputs(form)
+    // A desktop browser opens a hidden date input's calendar only from its own icon: open it from anywhere on the button.
+    form.querySelector('[data-field=sendOn]')?.addEventListener('click', e => { try { e.currentTarget.showPicker?.() } catch { /* open already, or not allowed */ } })
     for (const b of form.querySelectorAll('[data-design]')) {
       b.addEventListener('click', () => {
         const d = shop.designs.find(x => x.id === b.dataset.design)

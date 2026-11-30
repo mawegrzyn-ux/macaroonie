@@ -74,6 +74,13 @@ export const DEFAULT_CONTAINER = 'boxed'
 // row's max-width before the columns split.
 export const NO_CONTAINER_BLOCKS = new Set(['divider', 'header', 'footer', 'scrolling_text', 'online_ordering'])
 
+// Blocks whose own editor sets their width (Narrow, Boxed, Wide: the gift
+// voucher shop) and whose partial knows no full bleed: the inspector leaves
+// its Container width row out, so two rows never write data.container and
+// Full bleed is never offered for nothing, but keeps the Boxed inset (gift
+// vouchers W2 review fixes).
+export const OWN_WIDTH_BLOCKS = new Set(['voucher_shop'])
+
 // Blocks that pin to the start (header) or end (footer) of the page when
 // added — keeps the page-builder UX matching what the live site renders.
 export const PIN_TO_TOP    = new Set(['header'])

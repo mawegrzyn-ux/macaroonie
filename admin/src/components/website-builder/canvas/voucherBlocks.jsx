@@ -15,11 +15,11 @@
 // voucher_shop.eta and this file together (website.md: the canvas is a
 // second implementation of the partial).
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Ticket, Loader2, Search } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { shopContext, normaliseVoucherLayout } from '@shared/voucherLayout.js'
+import { shopContext, normaliseVoucherLayout, shopInk } from '@shared/voucherLayout.js'
 import { moneyShort } from '@shared/vouchers.js'
 import { CardFace, useCardFonts } from '@/components/vouchers/CardFace'
 import { innerContainerStyle } from '../boxedLayout'
@@ -34,6 +34,14 @@ const HEX = /^#[0-9a-fA-F]{6}$/
 const ROLE_VAR = { primary: '--c-primary', accent: '--c-accent', background: '--c-bg', surface: '--c-surface', text: '--c-text', muted: '--c-muted', border: '--c-border' }
 /** A block colour (a theme role or #rrggbb) as CSS, as voucher_shop.eta works it out. */
 const colour = (v, dflt) => (HEX.test(v || '') ? v : ROLE_VAR[v] ? 'var(' + ROLE_VAR[v] + ')' : dflt)
+/** A colour as CSS gives it back (#rrggbb, #rgb or rgb()) as #rrggbb, or ''. */
+function hexOfCss(v) {
+  const s = String(v || '').trim()
+  if (HEX.test(s)) return s
+  if (/^#[0-9a-fA-F]{3}$/.test(s)) return '#' + s.slice(1).split('').map(c => c + c).join('')
+  const m = /^rgba?\((\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(s)
+  return m ? '#' + m.slice(1, 4).map(n => Number(n).toString(16).padStart(2, '0')).join('') : ''
+}
 
 /** A design's prices in words, as the shop says them. */
 export function priceWords(d) {
@@ -68,7 +76,25 @@ function useWidth() {
     ro.observe(el)
     return () => ro.disconnect()
   }, [el])
-  return [setEl, width]
+  return [setEl, width, el]
+}
+
+/**
+ * The words' colour on a filled button of block colour `v` (a theme role or
+ * #rrggbb): shopInk() on the colour the canvas paints, the theme's as the
+ * frame sets it (ThemeFrame's --c-* on this box), as voucher_shop.eta works
+ * out --mvch-on-primary on the site (W2 review fixes: the canvas once used
+ * the page background, white on a pale colour).
+ */
+function useInk(el, v) {
+  const [ink, setInk] = useState('#ffffff')
+  // Every render: the theme the frame paints can change under the block.
+  useLayoutEffect(() => {
+    if (!el) return
+    const hex = HEX.test(v || '') ? v : hexOfCss(getComputedStyle(el).getPropertyValue(ROLE_VAR[v] || '--c-primary'))
+    setInk(shopInk(hex))
+  })
+  return ink
 }
 
 /** One design's front with the shop's words, widthPx wide. */
@@ -82,7 +108,8 @@ function ShopFace({ design, site, live, widthPx, testId }) {
 export function VoucherShopCanvas({ data }) {
   const { data: shop, isLoading, isError } = useVoucherShop()
   const [pick, setPick] = useState(0)
-  const [boxRef, boxWidth] = useWidth()
+  const [boxRef, boxWidth, boxEl] = useWidth()
+  const ink = useInk(boxEl, data.accent || 'primary')
   if (isLoading) return <Placeholder busy title="Gift voucher shop" hint="Loading your gift vouchers…" testId="voucher-shop-canvas" />
   if (isError) return <Placeholder title="Gift voucher shop" hint="Could not load your gift vouchers." testId="voucher-shop-canvas" />
   if (!shop?.on) {
@@ -95,7 +122,7 @@ export function VoucherShopCanvas({ data }) {
   const accent = colour(data.accent || 'primary', 'var(--c-primary)')
   const panel = colour(data.panel || 'surface', 'var(--c-surface)')
   const box = { background: panel, border: '1px solid var(--c-border)', borderRadius: 14, padding: 16, margin: '0 0 14px' }
-  const chip = on => ({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 64, padding: '0 14px', borderRadius: 999, border: '1px solid ' + (on ? accent : 'var(--c-border)'), background: on ? accent : 'transparent', color: on ? 'var(--c-bg)' : 'inherit', fontWeight: 600, fontSize: 14 })
+  const chip = on => ({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 64, padding: '0 14px', borderRadius: 999, border: '1px solid ' + (on ? accent : 'var(--c-border)'), background: on ? accent : 'transparent', color: on ? ink : 'inherit', fontWeight: 600, fontSize: 14 })
   const designs = shop.designs || []
   const d = designs[Math.min(pick, designs.length - 1)] || null
   const showFace = data.show_face !== false
@@ -149,7 +176,7 @@ export function VoucherShopCanvas({ data }) {
               </div>
               <div style={box}>
                 <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 10 }}>Your details</div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 10, background: accent, color: 'var(--c-bg)', fontWeight: 600 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 10, background: accent, color: ink, fontWeight: 600 }}>
                   {shop.accounts?.open ? 'Sign in or make an account' : 'Your name and email'}
                 </div>
                 {shop.accounts?.open && (
@@ -160,7 +187,7 @@ export function VoucherShopCanvas({ data }) {
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 18 }}>
                   <span>Total</span><span>{d ? moneyShort(d.kind === 'item' ? d.amounts[0] : (live.amount ?? 0)) : ''}</span>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 10, background: accent, color: 'var(--c-bg)', fontWeight: 600, marginTop: 14 }}>Continue to payment</div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 10, background: accent, color: ink, fontWeight: 600, marginTop: 14 }}>Continue to payment</div>
               </div>
             </div>
             {showFace && d && (

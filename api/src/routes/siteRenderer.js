@@ -32,6 +32,7 @@ import { googleFontsUrl } from '../../../shared/fonts.js'
 import { headingLayout, styleString } from '../../../shared/headingBlock.js'
 import { allergenKey } from '../../../shared/menuTags.js'
 import { comboMenuPrice } from '../../../shared/orderPricing.js'
+import { shopInk } from '../../../shared/voucherLayout.js'
 import { env }            from '../config/env.js'
 import {
   ORDER_PAGE_KEY, DEFAULT_ORDER_PAGE, LOYALTY_PAGE_KEY, DEFAULT_LOYALTY_PAGE, VOUCHERS_PAGE_KEY, DEFAULT_VOUCHERS_PAGE,
@@ -263,7 +264,7 @@ export default async function siteRendererRoutes(app) {
 
   // Shared block renderers the Eta partials call (it.siteBlocks), so a
   // block's styles live in one file used by the site and the builder canvas.
-  const SITE_BLOCKS = { headingLayout, styleString, googleFontsUrl, allergenKey, comboMenuPrice }
+  const SITE_BLOCKS = { headingLayout, styleString, googleFontsUrl, allergenKey, comboMenuPrice, shopInk }
 
   const renderSite = async (reply, view, data) => {
     const tpl = templateOf(data.config)
@@ -343,12 +344,22 @@ export default async function siteRendererRoutes(app) {
     return addLiveData(bundle)
   }
 
-  /** The site's tenant from the host (tenant_site, system mode), published or not, as the voucher page finds it; or null. */
+  /**
+   * The site's tenant from the host (tenant_site, system mode), published or
+   * not, as the voucher page finds it; or null. An active tenant only, as
+   * resolveTenantSite() (the rest of the site) and tenantOfSlug() (the shop's
+   * API) find it: a deactivated tenant's /vouchers and /v/<token> are not
+   * found, never a branded page whose API answers 404 (W2 review fixes).
+   */
   async function hostTenant(req) {
     const { slug, customDomain } = req.siteHost
     const [row] = slug
-      ? await systemSql`SELECT tenant_id FROM tenant_site WHERE subdomain_slug = ${slug} LIMIT 1`
-      : await systemSql`SELECT tenant_id FROM tenant_site WHERE lower(custom_domain) = ${customDomain} AND custom_domain_verified = true LIMIT 1`
+      ? await systemSql`
+          SELECT ts.tenant_id FROM tenant_site ts JOIN tenants t ON t.id = ts.tenant_id AND t.is_active
+           WHERE ts.subdomain_slug = ${slug} LIMIT 1`
+      : await systemSql`
+          SELECT ts.tenant_id FROM tenant_site ts JOIN tenants t ON t.id = ts.tenant_id AND t.is_active
+           WHERE lower(ts.custom_domain) = ${customDomain} AND ts.custom_domain_verified = true LIMIT 1`
     return row?.tenant_id || null
   }
 

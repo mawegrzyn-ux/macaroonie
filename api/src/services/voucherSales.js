@@ -46,7 +46,9 @@
 // The shop on the website (step W2) reads siteVouchers() (live, on every page:
 // the shop block and /vouchers show nothing while Vouchers are off),
 // shopView() (the shop's own script, assets/voucherApp.js) and builderShop()
-// (the page builder's preview, GET /api/vouchers/shop).
+// (the page builder's preview, GET /api/vouchers/shop); from its review fixes,
+// givePurchaseUp() (the shop's Change something: given up at once, its
+// payment cancelled, not counted against the email unless a card was tried).
 //
 // Every query filters tenant_id itself; the tenant is found by the site's
 // slug, the PaymentIntent's metadata or the sale's payment (system mode).
@@ -66,7 +68,7 @@ import {
 } from './voucherSvc.js'
 import {
   purchaseProblem, webRefundProblem, disputeOutcome, actionProblem, localDay, addMonths, SEND_AHEAD_MONTHS, MESSAGE_MAX,
-  NAME_MAX, PURCHASE_TRIES, PENDING_SALE_MINUTES, SALE_STATUS_WORDS, NOT_PAID_WORDS, DISPUTE_WORDS, normaliseVoucherSettings,
+  NAME_MAX, PURCHASE_TRIES, PENDING_SALE_MINUTES, SALE_STATUS_WORDS, NOT_PAID_WORDS, CHANGED_WORDS, DISPUTE_WORDS, normaliseVoucherSettings,
 } from '../../../shared/vouchers.js'
 import { vatIncluded } from '../../../shared/orderPricing.js'
 
@@ -443,16 +445,20 @@ async function findPurchase(tx, tenantId, saleId, k) {
  * A purchase as its buyer sees it (the hints only, never a code: the voucher
  * itself goes by email, D13): its state, what it was, who it is for (their
  * first name), the send date, where the voucher and the receipt were
- * emailed, and the voucher's number and expiry once paid.
+ * emailed, and the voucher's number and expiry once paid. sends_at: when a
+ * gift's email goes, while that is still to come at `at` (its deliver_at,
+ * the send hour on its send date: a gift for today bought before the hour
+ * waits for it too, W2 review fixes); null when it goes now.
  */
-function purchaseView(sale, v, tz) {
+function purchaseView(sale, v, tz, at = new Date()) {
   const item = (Array.isArray(sale.items) ? sale.items : [])[0] || {}
   const paid = PAID_ONCE.includes(sale.status)
+  const sendsAt = !item.for_me && v?.deliver_at && toDate(v.deliver_at) > toDate(at) ? toDate(v.deliver_at).toISOString() : null
   return {
     id: sale.id, status: sale.status, status_words: SALE_STATUS_WORDS[sale.status] || sale.status,
     amount_pence: sale.total_pence, refunded_pence: sale.refunded_pence, currency: v?.currency || 'GBP',
     design_name: v?.rules?.name || null, kind: v?.kind || null, item_label: v?.rules?.item?.label || null,
-    for_me: !!item.for_me, deliver_on: item.deliver_on || null,
+    for_me: !!item.for_me, deliver_on: item.deliver_on || null, sends_at: sendsAt,
     recipient_first_name: item.for_me ? null : firstName(v?.recipient_name),
     emailed_to: item.for_me ? (v?.buyer_email_hint || null) : (v?.recipient_email_hint || null),
     receipt_to: sale.buyer_email_hint || null,
@@ -464,7 +470,7 @@ function purchaseView(sale, v, tz) {
 }
 
 /** GET /voucher-api/t/:slug/purchases/:saleId?k=: the purchase, or 404 (a wrong key, another tenant's sale). */
-export async function purchaseOf({ tenantId, saleId, k }) {
+export async function purchaseOf({ tenantId, saleId, k, at = new Date() }) {
   const out = await withTenant(tenantId, async tx => {
     const sale = await findPurchase(tx, tenantId, saleId, k)
     if (!sale) return null
@@ -472,7 +478,7 @@ export async function purchaseOf({ tenantId, saleId, k }) {
       tx`SELECT * FROM vouchers WHERE tenant_id = ${tenantId} AND sale_id = ${sale.id} ORDER BY id LIMIT 1`,
       homeVenue(tx, tenantId),
     ])
-    return purchaseView(sale, v, home?.timezone || 'Europe/London')
+    return purchaseView(sale, v, home?.timezone || 'Europe/London', at)
   })
   if (!out) throw httpError(404, 'Purchase not found')
   return out
@@ -496,6 +502,58 @@ export async function confirmPurchase({ tenantId, saleId, k }) {
     }
   }
   return { ...(await purchaseOf({ tenantId, saleId, k })), ...(declined ? { declined } : {}) }
+}
+
+/**
+ * POST /voucher-api/t/:slug/purchases/:saleId/cancel { k }: the shop's Change
+ * something, before the card is paid (W2 review fixes). The purchase is
+ * given up at once, so the next Continue starts a new one that doesn't count
+ * this one against the buyer's PURCHASE_TRIES.email (D27):
+ *   - its PaymentIntent is read from Stripe first: paid already (a confirm
+ *     whose answer was lost) is settled instead, and processing is left to
+ *     settle (given_up false: the shop shows the confirmation);
+ *   - else it is cancelled at Stripe (so nothing can pay it afterwards; a
+ *     cancel Stripe refuses because it was paid meanwhile settles it), then
+ *     the sale given up as closeSale() does for the minute job (status
+ *     expired, its voucher cancelled with no value, their people cleared);
+ *   - a purchase no card was tried on (no declined attempt, no 3D Secure
+ *     started) loses its buyer email hash at once, so it isn't counted; one a
+ *     card was tried on keeps it a day and counts, as a card tester's would.
+ * Returns the purchase as purchaseOf() with given_up. A wrong key or another
+ * tenant's sale is 404; Stripe not reached is 502 and nothing changes.
+ */
+export async function givePurchaseUp({ tenantId, saleId, k, at = new Date() }) {
+  const sale = await withTenant(tenantId, tx => findPurchase(tx, tenantId, saleId, k))
+  if (!sale) throw httpError(404, 'Purchase not found')
+  const view = async givenUp => ({ ...(await purchaseOf({ tenantId, saleId, k, at })), given_up: givenUp })
+  if (sale.status !== 'pending') return view(false)
+  let pi = sale.gateway_ref ? await readIntent(sale.gateway_ref, sale.stripe_account) : null
+  // A card tried on it: a declined attempt, or 3D Secure started and left.
+  const tried = !!pi?.last_payment_error || pi?.status === 'requires_action'
+  const paidOrPaying = p => ['succeeded', 'processing', 'requires_capture'].includes(p?.status)
+  if (pi && !paidOrPaying(pi) && pi.status !== 'canceled') {
+    const r = await stripeCall('/v1/payment_intents/' + encodeURIComponent(pi.id) + '/cancel', {
+      method: 'POST', account: sale.stripe_account || undefined, form: { cancellation_reason: 'abandoned' },
+    })
+    // Refused (paid meanwhile) or not answered: Stripe's word on it now.
+    const after = r.ok && r.json?.status ? r.json : await readIntent(pi.id, sale.stripe_account)
+    if (after && after.status !== 'canceled' && !paidOrPaying(after)) {
+      throw httpError(502, 'Your purchase couldn\'t be changed just now: please try again', { code: 'payment_cancel' })
+    }
+    if (after) pi = after
+  }
+  if (paidOrPaying(pi)) {
+    if (pi.status === 'succeeded') await settleVoucherSale({ tenantId, pi, account: sale.stripe_account, at })
+    return view(false)
+  }
+  await withTenant(tenantId, async tx => {
+    const closed = await closeSale(tx, tenantId, sale.id, { status: 'expired', reason: CHANGED_WORDS, ref: sale.gateway_ref || null })
+    // Not counted against the buyer's purchases a day: nothing was tried on it.
+    if (closed && !tried) {
+      await tx`UPDATE voucher_sales SET buyer_email_hash = NULL WHERE id = ${sale.id} AND tenant_id = ${tenantId}`
+    }
+  })
+  return view(true)
 }
 
 // ── Settling ────────────────────────────────────────────────────────────────

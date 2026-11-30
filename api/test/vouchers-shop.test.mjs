@@ -17,6 +17,7 @@ import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { env } from '../src/config/env.js'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
+import { pageToken, tokenHash } from '../src/services/voucherSvc.js'
 
 let ids, owner, bOwner, settings, page
 
@@ -103,6 +104,28 @@ test('with no published site, /vouchers is the stand-alone shop (D29); not found
   assert.equal((await pub('GET', '/vouchers', { headers: { host: 'no-such-site.' + env.PUBLIC_ROOT_DOMAIN } })).status, 404)
   await vouchersOn(true)
   assert.equal((await pub('GET', '/vouchers', { headers: site })).status, 200)
+})
+
+test('a deactivated tenant\'s /vouchers and voucher pages are not found, like the rest of its site (W2 review fixes)', async () => {
+  const [v] = await sql`
+    SELECT id, tenant_id, code_hash, page_token_hash FROM vouchers
+     WHERE tenant_id = ${ids.a} AND status = 'active' AND page_token_hash IS NOT NULL ORDER BY created_at, id LIMIT 1`
+  assert.ok(v, 'a voucher with a page')
+  const token = pageToken(v)
+  assert.equal(tokenHash(token), v.page_token_hash)
+  assert.equal((await pub('GET', '/vouchers', { headers: site })).status, 200)
+  assert.equal((await pub('GET', '/v/' + token, { headers: site })).status, 200, 'its voucher page while active')
+  await sql`UPDATE tenants SET is_active = false WHERE id = ${ids.a}`
+  try {
+    assert.equal((await pub('GET', '/voucher-api/t/' + SLUG)).status, 404, 'the shop\'s API turns it away')
+    const shopPage = await pub('GET', '/vouchers', { headers: site })
+    assert.equal(shopPage.status, 404, 'never a branded shop whose API answers 404')
+    assert.doesNotMatch(shopPage.body, /mountVoucherShop/)
+    assert.equal((await pub('GET', '/v/' + token, { headers: site })).status, 404, 'nor its voucher page')
+  } finally {
+    await sql`UPDATE tenants SET is_active = true WHERE id = ${ids.a}`
+  }
+  assert.equal((await pub('GET', '/vouchers', { headers: site })).status, 200, 'back once it is active again')
 })
 
 test('published: /vouchers is the Gift vouchers page from the snapshot, with the blocks round the shop', async () => {

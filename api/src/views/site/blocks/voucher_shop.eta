@@ -33,11 +33,8 @@ const _hexOf = function (v, dflt) {
   if (v && _HEX.test(v)) return v
   return _DEF[v] || dflt
 }
-const _onHex = function (hex) {
-  if (!hex || !_HEX.test(hex)) return '#ffffff'
-  const n = parseInt(hex.slice(1), 16)
-  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.6 ? '#111111' : '#ffffff'
-}
+/* The words on the buttons: shared/voucherLayout.js shopInk(), the rule the builder's canvas draws with too. */
+const _onHex = it.siteBlocks.shopInk
 const _accent = d.accent || 'primary'
 const _panel = d.panel || 'surface'
 const _vars = [

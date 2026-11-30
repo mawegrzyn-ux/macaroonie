@@ -204,7 +204,8 @@ export function Section() {
       <P>
         To stop card fraud, one address can try to buy 5 times an hour, and one email can start 3 purchases in 24
         hours, paid or not (a declined card or a page left before paying counts too); after that the guest is asked to
-        try again later. If Stripe refuses to start the payment (for example the platform&apos;s Stripe key has changed),
+        try again later. A purchase the guest gives up with <strong>Change something</strong> before trying a card on it
+        doesn&apos;t count towards the 3, so fixing a typo on the Pay step never locks them out. If Stripe refuses to start the payment (for example the platform&apos;s Stripe key has changed),
         the guest is told vouchers can&apos;t be bought online just now, and the reason is kept on the cancelled voucher
         for you to see.
       </P>
@@ -226,9 +227,20 @@ export function Section() {
         else</strong> (their name and email, a message, and Now or a day to send it, with a receipt for themselves if
         they like) or <strong>For me</strong>, and sees the card change as they type. They sign in to their account,
         make one, or carry on as a guest, tick the terms (and the newsletter if they want it), then pay by card on the
-        same page. The confirmation says when and where the voucher goes; a guest who bought without an account is
-        offered one with the same email. The card they see is marked Sample, with a code of zeros: the real code is
-        only ever in the voucher&apos;s email.
+        same page. A day to send it must be picked once <strong>On a day</strong> is chosen: a gift is never sent at
+        once because its date was cleared. The confirmation says when and where the voucher goes (a gift for today
+        bought before the sending hour says it goes at that hour); a guest who bought a voucher for themselves without
+        an account is offered one with the same email, to keep it (a gift belongs to the person it is for, so it
+        isn&apos;t offered then). The card they see is marked Sample, with a code of zeros: the real code is only ever in
+        the voucher&apos;s email.
+      </P>
+      <P>
+        On the Pay step, <strong>Change something</strong> gives that purchase up at once (its card payment is
+        cancelled, so it can never be taken afterwards) and opens the form again; the next Continue starts a new one.
+        If the card has gone through but the page loses touch with us before the confirmation, the guest sees that
+        their payment went through and a <strong>Try again</strong> button, which only asks us again and never charges
+        the card twice; Change something is gone by then. The voucher is emailed once the payment is confirmed either
+        way, even if they close the page.
       </P>
       <DataTable
         head={['Block setting', 'What it does']}
@@ -236,8 +248,8 @@ export function Section() {
           ['Heading', 'The title above the shop. Leave it blank for the title in Gift vouchers, Settings, Website.'],
           ['Words under it', 'A line under the title. Leave it blank for the line in Settings.'],
           ['Show the card', 'Each design\'s card, and the chosen one drawn as the guest fills the form in. Off: names and prices only.'],
-          ['Width', 'Narrow, Boxed or Wide. From about 760 px across, the card sits beside the steps.'],
-          ['Buttons and Boxes', 'The colours of the buttons and of the boxes round each step, from your website\'s colours.'],
+          ['Width', 'Narrow, Boxed or Wide (the block\'s own setting: its Layout section keeps only the Boxed inset). From about 760 px across, the card sits beside the steps.'],
+          ['Buttons and Boxes', 'The colours of the buttons and of the boxes round each step, from your website\'s colours. The words on a button are dark on a light colour and white on a dark one, in the page builder as on your website.'],
         ]}
       />
       <InfoBox type="info">
@@ -252,8 +264,8 @@ export function Section() {
       <P>
         Purchases, newest first: the website&apos;s and the office&apos;s. Tap <strong>Website</strong> or{' '}
         <strong>Office</strong> to see only those. Each shows the amount, its state (Waiting for payment, Paid,
-        Payment failed, Not paid in time, Refunded or Disputed) and the buyer. Purchases given up before they were paid
-        (Payment failed, Not paid in time) are left off so they don&apos;t push your paid sales down: choose{' '}
+        Payment failed, Not paid, Refunded or Disputed) and the buyer. Purchases given up before they were paid
+        (Payment failed, or Not paid: not paid in 30 minutes, or changed by the guest before paying) are left off so they don&apos;t push your paid sales down: choose{' '}
         <strong>Given up, never paid</strong> or <strong>Every sale</strong> in <strong>Show</strong> to see them, or one
         state only. The list shows 50 at a time; tap <strong>Show more</strong> for older ones. Open one to see what was
         bought and for whom, the card payment&apos;s Stripe reference (search for it in your Stripe dashboard), your

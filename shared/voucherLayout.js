@@ -52,7 +52,7 @@
 //   layoutFonts(layout)  layoutFontsUrl(layout)  layoutPictures(layout)  mapPictures(layout, fn)
 //   pictureBoxes(layout, { logo_url })  where a card draws each picture, for a print file to size it
 //   contextFor(voucher, design, site, { tz, value_pence })  sampleContext(design, site, { amount, at, tz })
-//   shopContext(design, site, { amount, for_me, recipient, from, buyer, message, deliver_on, hour, at, tz })
+//   shopContext(design, site, { amount, for_me, recipient, from, buyer, message, deliver_on, hour, at, tz })  shopInk(hex)
 //   faceStyle()  contentStyle()  blockStyle()  blockClass()  renderBlockInner()
 //   backgroundHtml(face, layout, { bleed, pictures })
 //   renderFaceHtml(layout, ctx, face, { bleed, scale, shop, pictures })  panelNotes(layout)
@@ -682,6 +682,21 @@ export function shopContext(design, site = {}, {
     message: for_me ? '' : clean(message, MESSAGE_MAX),
     expiry: dayText(expiryFor({ validity_months: ctx.months }, at, start, { tz }), tz),
   }
+}
+
+/**
+ * The words' colour on the shop's buttons and pressed chips of colour `hex`
+ * (#rrggbb): #111111 on a light colour (luma over 0.6), #ffffff on a dark
+ * one or anything that isn't a colour code. One rule for the site's block
+ * (views/site/blocks/voucher_shop.eta, --mvch-on-primary, through
+ * siteRenderer.js's it.siteBlocks) and the page builder's canvas
+ * (canvas/voucherBlocks.jsx, on the theme colour it paints), so a pale
+ * Buttons colour previews as it shows (W2 review fixes).
+ */
+export function shopInk(hex) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(String(hex || ''))) return '#ffffff'
+  const n = parseInt(hex.slice(1), 16)
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.6 ? '#111111' : '#ffffff'
 }
 
 function placeholderWords(key, ctx) {

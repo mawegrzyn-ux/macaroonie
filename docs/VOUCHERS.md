@@ -108,7 +108,7 @@ D23 A voucher can't be spent at a venue whose currency differs from its own (eve
 D24 Printed cards: the full code and QR are on the card and in the print shop's files, so anyone who copied them could spend a card once it is sold. In v1 printed cards are spent at the till only, where staff see the card, and their online balance look-up needs the email given at the sale. A design can mark a scratch-off panel over the code and QR (a 'panel' block the print shop is told about). A PIN for spending cards online and on the kiosk is left for later. Other choices the owner may prefer: a PIN under the panel now, or cards spendable everywhere with the risk accepted.
 D25 A gift is sent at 09:00 on its send date in the selling venue's time zone. For website sales that is the tenant's default widget venue.
 D26 A website buyer becomes a customer (the customers upsert online orders use, with the buyer's own marketing tick), so Customers > Anonymise finds them. The recipient never becomes one.
-D27 Card fraud on the shop: purchase attempts are counted in Postgres (5 an hour per IP, 3 purchases a day per buyer email). The PaymentIntent asks for 3D Secure. A chargeback (charge.dispute.created) freezes what is left on the voucher. If the dispute is won the voucher is active again; if it is lost, what is left is cancelled.
+D27 Card fraud on the shop: purchase attempts are counted in Postgres (5 an hour per IP, 3 purchases a day per buyer email; W2 review fixes: a purchase the buyer gives up before a card is tried on it, Change something, is not counted against the email). The PaymentIntent asks for 3D Secure. A chargeback (charge.dispute.created) freezes what is left on the voucher. If the dispute is won the voucher is active again; if it is lost, what is left is cancelled.
 D28 Every voucher event on the till (a voucher sold, a gift voucher payment, an item voucher discount) is sent at once, and the till waits for the cloud's answer. A check can't close while one is unconfirmed. The sequencer judges a hold by its status, not its clock.
 D29 Vouchers need the tenant's website address (a tenant_site row), not a published website. The voucher page, the stand-alone /vouchers page and the guest's account all work without a published site.
 
@@ -478,7 +478,7 @@ Emails (voucherEmails.js, V5):
   - the face drawn live with the amount and name;
   - your details: from the account when signed in; otherwise "Sign in or create an account" (mountSignIn) or "Continue as a guest";
   - the Stripe Payment Element, mounted once;
-  - a confirmation with what happens next, and "Make an account to keep it".
+  - a confirmation with what happens next, and "Make an account to keep it". (W2 review fixes: offered only for a voucher bought for the buyer: a gift attaches to its recipient's account, never the buyer's, section 3. Change something on the Pay step gives the purchase up on the server, its PaymentIntent cancelled; once Stripe has taken the card the page only asks the server again.)
 - Balance block (voucher_balance), with two tabs:
   - Code and email: POST /voucher-api/t/:slug/balance, by the D15 rule, with one answer for a wrong code or email ("We couldn't find a voucher with that code and email"). It never shows names, emails or the message;
   - My account: mountSignIn when signed out; signed in, the account's vouchers and Add a voucher; with the programme off, the loyalty card module's account mode.

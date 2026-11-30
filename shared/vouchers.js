@@ -66,7 +66,7 @@
 //   purchaseProblem(design, purchase, { at, tz })   what stops a website purchase: { field, words } or null
 //   webRefundProblem(sale, vouchers)        the office's refund: a website sale, paid, its voucher never spent (D9)
 //   disputeOutcome(status)                  a card dispute closed: won (the voucher back on) or lost (what is left cancelled)
-//   DISPUTE_WORDS  NOT_PAID_WORDS
+//   DISPUTE_WORDS  NOT_PAID_WORDS  CHANGED_WORDS
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -1177,7 +1177,7 @@ export const PENDING_SALE_MINUTES = 30
 export const NAME_MAX = 80
 export const SALE_STATUSES = ['pending', 'paid', 'failed', 'expired', 'refunded', 'partially_refunded', 'disputed']
 export const SALE_STATUS_WORDS = {
-  pending: 'Waiting for payment', paid: 'Paid', failed: 'Payment failed', expired: 'Not paid in time',
+  pending: 'Waiting for payment', paid: 'Paid', failed: 'Payment failed', expired: 'Not paid',
   refunded: 'Refunded', partially_refunded: 'Part refunded', disputed: 'Disputed',
 }
 /**
@@ -1190,6 +1190,12 @@ export const GIVEN_UP_SALES = ['failed', 'expired']
 export const SALE_FILTERS = [...SALE_STATUSES, 'given_up', 'all']
 /** What a voucher's history says when its website sale is given up before it is paid. */
 export const NOT_PAID_WORDS = 'Not paid in time'
+/**
+ * What a voucher's history says when its buyer gave the purchase up before
+ * paying, to change it (the shop's Change something, W2 review fixes). Its
+ * sale is expired (SALE_STATUS_WORDS: Not paid), as one not paid in time.
+ */
+export const CHANGED_WORDS = 'Given up by the buyer before paying, to change it'
 /** What a voucher's history says about a card dispute (D27). */
 export const DISPUTE_WORDS = {
   frozen: 'The card payment for this voucher is disputed with the bank',
@@ -1209,7 +1215,10 @@ const filled = s => typeof s === 'string' && s.trim().length > 0
  *   for someone else (for_me false): recipient_name and recipient_email (the
  *                  voucher is emailed to them) and, if given, a send date
  *                  from today to SEND_AHEAD_MONTHS ahead on the selling
- *                  venue's calendar (deliver_on, sendDateProblem(); D8, D25)
+ *                  venue's calendar (deliver_on, sendDateProblem(); D8, D25).
+ *                  deliver_on null or left out is now; '' is a day asked for
+ *                  and not picked (On a day, its date cleared): refused, never
+ *                  sent at once (W2 review fixes)
  *   for me: no send date (the voucher is emailed to the buyer at once)
  *   from_name and the names up to NAME_MAX, the message up to MESSAGE_MAX
  *   buyer_name and buyer_email (the receipt; the voucher itself when it is for them)
@@ -1233,7 +1242,7 @@ export function purchaseProblem(design, purchase = {}, { at = new Date(), tz = '
     if (!filled(r.name)) return { field: 'recipient_name', words: 'Add the name of the person it is for' }
     if (long(r.name, NAME_MAX)) return { field: 'recipient_name', words: 'Their name is too long' }
     if (!EMAIL.test(cleanEmail(r.email))) return { field: 'recipient_email', words: 'Add their email address: the voucher is emailed to them' }
-    if (p.deliver_on) {
+    if (p.deliver_on != null) {
       const bad = sendDateProblem(p.deliver_on, { at, tz })
       if (bad) return { field: 'deliver_on', words: bad }
     }

@@ -538,7 +538,8 @@ export function Section() {
           ['GET /voucher-api/t/:slug', 'anyone', 'shopView(): 404 while Vouchers are off. designs (on sale, Website ticked, nothing stopping them: id, name, kind, amounts, open, item, description, terms, validity_months, venues or null, layout), site (the settings\' words), brand, send { today, last_day, hour, time_zone } (Head office\'s calendar, D25), words (terms_text and marketing_text the buyer is shown), limits, accounts { open }, payment { ready, publishable_key, account }.'],
           ['POST /voucher-api/t/:slug/purchases', 'anyone (10 a minute)', 'startPurchase(): the attempt counted first (voucher_tries key buy-ip:<sha256 of req.ip>, 5 an hour, 429 code tries; one attempt per address at a time under pg_advisory_xact_lock, so a burst can\'t all read the lock unset; an attempt refused while locked isn\'t counted), then PurchaseBody (400) and purchaseProblem() (422, code the field). Authorization: Loyalty <session> buys as that guest account (its email is the buyer\'s; 401 signed_out). 409 payments without a Stripe account that takes payments; 409 vat_changed for an item design whose VAT moved; 429 email_tries after 3 web sales in 24 hours for the buyer\'s email hash (under an advisory lock per email). Writes the sale (pending, Head office, the buyer sealed, consent, status_token_hash, account_id) and the voucher pending (makeVoucher()), then the PaymentIntent: metadata kind voucher, voucher_sale_id, tenant_id; payment_method_options card request_three_d_secure any; allow_redirects never; application_fee_amount; receipt_email; idempotency mcrn-voucher-sale-<sale id>. A PaymentIntent that can\'t be made gives the sale up (failed), with Stripe\'s words (or the platform key\'s) in the voucher\'s cancel reason and the log, never to the guest: 502 code payment_start (START_AGAIN_WORDS) when Stripe can\'t be reached or failed, else 409 code payments (the shop\'s not-online words). The email limit\'s words (EMAIL_LIMIT_WORDS) say purchases started, paid or not. 201 { sale_id, k, status, amount_pence, currency, payment { payment_intent, client_secret, publishable_key, account } }.'],
           ['POST /voucher-api/t/:slug/purchases/:saleId/confirm', 'the purchase\'s key { k }', 'confirmPurchase(): reads the PaymentIntent from Stripe on the sale\'s account and settles it; the purchase back, with declined (Stripe\'s words) for a refused card. 404 for a wrong key or another tenant\'s slug.'],
-          ['GET /voucher-api/t/:slug/purchases/:saleId?k=', 'the purchase\'s key', 'purchaseOf(): status and its words, amount, design, for_me, deliver_on, the recipient\'s first name, where the voucher and the receipt were emailed (hints), and the voucher\'s number, status and last day once paid. Never a code.'],
+          ['POST /voucher-api/t/:slug/purchases/:saleId/cancel', 'the purchase\'s key { k }', 'givePurchaseUp() (W2 review fixes): the shop\'s Change something. The PaymentIntent read from Stripe first: paid already (a confirm whose answer was lost) is settled, processing left to settle, both with given_up false; else cancelled at Stripe (a cancel refused because it was paid meanwhile settles it; Stripe not reached is 502 and nothing changes), then the sale given up as the minute job does (closeSale(): expired, its voucher cancelled with no value and history note CHANGED_WORDS, the people cleared). No card tried on it (no last_payment_error, never requires_action): its buyer_email_hash goes at once, so it doesn\'t count towards the 3 a day; tried: the hash stays a day and counts. The purchase back with given_up. 404 for a wrong key or another tenant\'s slug.'],
+          ['GET /voucher-api/t/:slug/purchases/:saleId?k=', 'the purchase\'s key', 'purchaseOf(): status and its words, amount, design, for_me, deliver_on, sends_at (a gift\'s deliver_at while it is still to come: its email waits for it, a gift for today bought before the send hour too; W2 review fixes), the recipient\'s first name, where the voucher and the receipt were emailed (hints), and the voucher\'s number, status and last day once paid. Never a code.'],
           ['POST /webhooks/payments/stripe', 'Stripe (signed)', 'paymentGateways/stripe.js parseWebhook() returns { voucher } for a PaymentIntent with metadata kind voucher and { dispute } for charge.dispute.created / charge.dispute.closed; routes/orderApi.js hands them to voucherWebhook() / voucherDispute() and answers 500 on an error, so Stripe sends the event again.'],
           ['GET /api/vouchers/sales?channel=&status=&before=&limit=', 'view', 'loadSales(): { rows, next }, website and office sales newest first, limit 1 to 100 (50), next the last row\'s id while there are more, sent back as before (a sale of another tenant finds nothing). status (SALE_FILTERS): none leaves out GIVEN_UP_SALES (failed, expired: abandoned purchases), given_up lists only them, all every sale, or one status. saleView() adds payment_ref (the PaymentIntent), refunds, disputes, customer_id, with_account, newsletter.'],
           ['GET /api/vouchers/sales/:saleId', 'view', 'loadSale(): the sale with its vouchers (hints) and refund_problem: webRefundProblem() on refundFacts() (spent, live_holds), the same select-list fragment refundSale() reads under its locks, so the Sales tab shows the 409\'s words in place of Refund.'],
@@ -616,7 +617,7 @@ export function Section() {
       <DataTable
         head={['Route', 'Who', 'What it does']}
         rows={[
-          ['GET /vouchers (site host)', 'anyone', 'routes/siteRenderer.js: 404 while Vouchers are off (siteVouchers() null). Then the Gift vouchers page from the bundle (the published snapshot; the draft on staging) in the site\'s page.eta; DEFAULT_VOUCHERS_PAGE (the shop and balance blocks) for a site published before the page existed, until it is published again; with no published site (loadTenantBundle() null), the stand-alone page: services/voucherPage.js serveVoucherShop(), views/site/voucher_app.eta\'s shop view with the brand only, the tenant found from tenant_site by the host (hostTenant(), as /v/:token). Inside siteRendererRoutes, so the staging password covers it.'],
+          ['GET /vouchers (site host)', 'anyone', 'routes/siteRenderer.js: 404 while Vouchers are off (siteVouchers() null). Then the Gift vouchers page from the bundle (the published snapshot; the draft on staging) in the site\'s page.eta; DEFAULT_VOUCHERS_PAGE (the shop and balance blocks) for a site published before the page existed, until it is published again; with no published site (loadTenantBundle() null), the stand-alone page: services/voucherPage.js serveVoucherShop(), views/site/voucher_app.eta\'s shop view with the brand only, the tenant found from tenant_site by the host (hostTenant(), as /v/:token; an active tenant only, as the rest of the site and the shop\'s API find it, so a deactivated tenant\'s /vouchers and /v/:token are 404: W2 review fixes). Inside siteRendererRoutes, so the staging password covers it.'],
           ['GET /voucher-api/app.js', 'anyone', 'api/src/assets/voucherApp.js (mountVoucherShop(), VOUCHER_CSS scoped to .mvch), read once at API start.'],
           ['GET /voucher-api/<file>.js', 'anyone', 'SHOP_FILES in routes/voucherApi.js: voucherLayout.js, vouchers.js, printGrid.js, fonts.js, qr.js, localInfo.js, links.js from shared/ (the card\'s renderer and its whole import tree). browser-modules.test.mjs follows every import, /loyalty-api/app.js included.'],
           ['GET /api/vouchers/shop', 'Website or Gift vouchers View', 'builderShop(): { on: false } while Vouchers are off or the site has no address; else the shop\'s facts (designs with their cards, site words with the slug, brand with venues and terms, send, accounts) and payment { ready } (never Stripe\'s keys). For the page builder\'s canvas, its editor and which blocks the builder offers.'],
@@ -638,7 +639,9 @@ export function Section() {
         The block (<Mono>views/site/blocks/voucher_shop.eta</Mono>, dispatched by <Mono>renderer.eta</Mono>) draws a
         mount point and imports <Mono>mountVoucherShop()</Mono> with its options (slug, api, titleTag, title, intro,
         showFace); data heading, intro, show_face, container (narrow 520, boxed 880 by default, wide 1100), boxed_step,
-        accent, panel (<Mono>--mvch-*</Mono> colours worked out as the loyalty card&apos;s are). The script draws the
+        accent, panel (<Mono>--mvch-*</Mono> colours worked out as the loyalty card&apos;s are; the words on the buttons,{' '}
+        <Mono>--mvch-on-primary</Mono>, by <Mono>shopInk()</Mono> in <Mono>shared/voucherLayout.js</Mono>, passed to the
+        partials as <Mono>it.siteBlocks.shopInk</Mono>, the rule the canvas draws with too). The script draws the
         steps (a design and an amount; for me or for someone else with the name, email, message, send day and a receipt
         for the buyer; your details from the guest account through <Mono>mountSignIn()</Mono>, loaded with a dynamic
         import only when asked for, or as a guest; the terms and newsletter ticks; pay) beside the live face:{' '}
@@ -648,7 +651,16 @@ export function Section() {
         before starting one (attempts count toward the limits), starts it (W1), locks the form and mounts Stripe&apos;s
         Payment Element once for that purchase (<Mono>allow_redirects</Mono> never), confirms with the key{' '}
         <Mono>k</Mono> (kept in memory only), polls a payment the bank is still confirming, and shows what happens next.
-        Change something gives the purchase up (the minute job closes it after 30 minutes) and starts a new one.
+        From the W2 review fixes: Change something calls <Mono>.../cancel</Mono> and opens the form only once the
+        purchase is given up (paid meanwhile: the confirmation); once Stripe.js has taken the card (or answers{' '}
+        <Mono>payment_intent_unexpected_state</Mono> for a payment that succeeded) the purchase is marked paid in the
+        page, Change something goes, and Pay becomes Try again, which only calls <Mono>.../confirm</Mono> again; On a
+        day with its date cleared sends <Mono>deliver_on: &apos;&apos;</Mono>, which <Mono>purchaseProblem()</Mono>{' '}
+        refuses (Pick the day to send it; null is now); the confirmation words a later send from{' '}
+        <Mono>sends_at</Mono>, offers Make an account to keep it only for a voucher bought for the buyer, and a refused
+        start moves the focus to what puts it right (the sign-in choice, the design, the field). The send-day control
+        is a full-width 48 px button whose hidden date input opens its calendar with <Mono>showPicker()</Mono> on click
+        and shows a focus ring.
       </P>
       <P>
         Admin: <Mono>blockRegistry.js</Mono> entries <Mono>voucher_shop</Mono> (editor{' '}
@@ -659,13 +671,20 @@ export function Section() {
         shop&apos;s container query; <Mono>VoucherBalanceCanvas</Mono> a placeholder); <Mono>PageBuilder.jsx</Mono>{' '}
         hides <Mono>voucher_shop</Mono> while Vouchers are off and <Mono>voucher_balance</Mono> always (W3 offers it),
         and the toolbar&apos;s Add block after (<Mono>BlockShell.jsx</Mono>) honours the same list now.
-        Website.jsx shows the page&apos;s note.
+        Website.jsx shows the page&apos;s note. From the W2 review fixes, the canvas colours its button words with{' '}
+        <Mono>shopInk()</Mono> on the colour it paints (a code, or the theme role read from the frame&apos;s{' '}
+        <Mono>--c-*</Mono>), and <Mono>OWN_WIDTH_BLOCKS</Mono> in <Mono>blockRegistry.js</Mono> keeps the inspector&apos;s
+        Container width row (with its Full bleed the partial doesn&apos;t draw) off the shop, whose editor has its own
+        Width, while its Boxed inset stays.
       </P>
       <P>
         Tests: <Mono>api/test/vouchers-shop.test.mjs</Mono> (the page listed and guarded; the stand-alone page with no
         published site and 404 while off; the published page round the shop; DEFAULT_VOUCHERS_PAGE for a snapshot
         without the page; the block live on any page and nothing while off, the sitemap and llms.txt following;{' '}
-        <Mono>/api/vouchers/shop</Mono> and its permissions; the shop&apos;s product never carrying dishes or VAT),
+        <Mono>/api/vouchers/shop</Mono> and its permissions; the shop&apos;s product never carrying dishes or VAT; a
+        deactivated tenant&apos;s /vouchers and voucher page not found), <Mono>vouchers-web.test.mjs</Mono> (review fixes:
+        a purchase given up before paying, never counted unless a card was tried, settled if paid meanwhile;{' '}
+        <Mono>sends_at</Mono>),
         the shop&apos;s tree in <Mono>browser-modules.test.mjs</Mono>, and <Mono>shopContext()</Mono> in{' '}
         <Mono>shared/test/voucherLayout.test.mjs</Mono>. No new table, so no fixture row or report decision; the page is
         made by the website fixture through the API (<Mono>ensureSystemPages()</Mono>).

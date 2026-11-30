@@ -589,6 +589,73 @@ test('purchase limits in Postgres: 5 attempts an hour from one address, 3 purcha
   assert.equal(sales, PURCHASE_TRIES.email)
 })
 
+test('a buyer who changes the purchase before paying gives it up at once: the payment cancelled, and it never counts towards their 3 a day; one whose card was tried still counts (W2 review fixes)', async () => {
+  const email = 'changer@web.test'
+  const mine = () => gift({ buyer: { name: 'Chris Changer', email } })
+  const giveUp = (b, { slug = SLUG, k = b.k } = {}) => call('POST', `/voucher-api/t/${slug}/purchases/${b.sale_id}/cancel`, { body: { k } })
+  // Continue, Change something, Continue... four times: never refused for the email.
+  for (let i = 0; i < PURCHASE_TRIES.email + 1; i++) {
+    const r = await buy(mine())
+    assert.equal(r.status, 201, 'purchase ' + (i + 1) + ': ' + r.body)
+    const g = await giveUp(r.json)
+    assert.equal(g.status, 200, g.body)
+    assert.equal(g.json.given_up, true)
+    assert.equal(g.json.status, 'expired')
+    assert.equal(fake.st.pis[r.json.payment.payment_intent].status, 'canceled', 'its payment cancelled at Stripe: it can\'t be paid after')
+    const sale = await saleRow(r.json.sale_id)
+    assert.equal(sale.status, 'expired')
+    assert.equal(sale.buyer_email_hash, null, 'no card tried: it doesn\'t count, so its hash goes at once')
+    assert.equal(sale.buyer_email_secret, null)
+    const v = await voucherOf(r.json.sale_id)
+    assert.equal(v.status, 'cancelled')
+    assert.equal(v.recipient_email_secret, null, 'its people cleared at once')
+    assert.deepEqual((await historyOf(v.id)).map(x => [x.kind, x.amount_pence, x.note]), [['cancel', 0, 'Given up by the buyer before paying, to change it']])
+    // Given up twice: the same answer, nothing more.
+    const again = await giveUp(r.json)
+    assert.equal(again.status, 200)
+    assert.equal(again.json.status, 'expired')
+  }
+  // A card tried on it (declined) and then given up: it counts, as a card tester's would (D27).
+  const tried = await buy(mine())
+  fake.decline(tried.json.payment.payment_intent)
+  const tg = await giveUp(tried.json)
+  assert.equal(tg.json.given_up, true)
+  assert.ok((await saleRow(tried.json.sale_id)).buyer_email_hash, 'a card was tried: the hash stays a day')
+  // Paid at Stripe before the change reached us (a lost confirm): settled, never given up.
+  const paidFirst = await buy(mine())
+  fake.succeed(paidFirst.json.payment.payment_intent)
+  const pg = await giveUp(paidFirst.json)
+  assert.equal(pg.status, 200, pg.body)
+  assert.equal(pg.json.given_up, false)
+  assert.equal(pg.json.status, 'paid')
+  assert.ok(pg.json.voucher?.voucher_no, 'the confirmation\'s facts')
+  assert.equal((await voucherOf(paidFirst.json.sale_id)).status, 'active')
+  // A wrong key, or another tenant's slug, finds nothing; a malformed body is refused.
+  const other = await buy(mine())
+  assert.equal((await giveUp(other.json, { k: 'x'.repeat(32) })).status, 404)
+  assert.equal((await giveUp(other.json, { slug: B_SLUG })).status, 404)
+  assert.equal((await call('POST', `/voucher-api/t/${SLUG}/purchases/${other.json.sale_id}/cancel`, { body: { k: other.json.k, extra: 1 } })).status, 400)
+  assert.equal((await saleRow(other.json.sale_id)).status, 'pending', 'left as it was')
+})
+
+test('the purchase says when the gift\'s email goes: sends_at while it waits for its send time, null once it has gone (W2 review fixes)', async () => {
+  const tz = home.timezone || 'Europe/London'
+  const tomorrow = laterDay(localDay(new Date(), tz), 1)
+  const { b, voucher } = await bought(gift({ deliver_on: tomorrow }))
+  const later = await status(b)
+  assert.equal(later.status, 200, later.body)
+  assert.equal(new Date(later.json.sends_at).toISOString(), new Date(voucher.deliver_at).toISOString(), 'it waits for 09:00 on the day')
+  // Today's send date bought before the send hour waits too; after it, it goes at once.
+  await sql`UPDATE vouchers SET deliver_at = now() + interval '90 minutes' WHERE id = ${voucher.id}`
+  assert.ok((await status(b)).json.sends_at, 'today before the send hour: not emailed yet')
+  await sql`UPDATE vouchers SET deliver_at = now() - interval '1 minute' WHERE id = ${voucher.id}`
+  assert.equal((await status(b)).json.sends_at, null, 'its time has come: emailed now')
+  const now = await bought(gift())
+  assert.equal((await status(now.b)).json.sends_at, null, 'sent now')
+  const forMe = await bought(gift({ for_me: true, recipient: null, from_name: null, message: null }))
+  assert.equal((await status(forMe.b)).json.sends_at, null, 'for themselves: emailed now')
+})
+
 test('the address limit counts the address nginx saw, never one the client wrote into X-Forwarded-For; so does the route\'s own limit (review fixes)', async () => {
   // nginx appends the address it saw to whatever the client sent ($proxy_add_x_forwarded_for).
   const spoofed = []

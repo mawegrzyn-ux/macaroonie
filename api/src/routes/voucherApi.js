@@ -23,6 +23,11 @@
 //                         Authorization: Loyalty <session> buys as a guest account
 //   POST /t/:slug/purchases/:saleId/confirm   { k }: Stripe is asked how the
 //                         payment went and the sale settled once
+//   POST /t/:slug/purchases/:saleId/cancel    { k }: the shop's Change something
+//                         (W2 review fixes): the purchase given up before it is
+//                         paid, its payment cancelled at Stripe; not counted
+//                         against the buyer's 3 a day unless a card was tried on
+//                         it; one paid meanwhile is settled instead (given_up false)
 //   GET  /t/:slug/purchases/:saleId?k=   the purchase as its buyer sees it (hints only)
 //
 // The shop's own script (step W2; docs/VOUCHERS.md 9), loaded by the shop
@@ -40,7 +45,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { voucherQrPng } from '../services/voucherPage.js'
-import { tenantOfSlug, shopView, startPurchase, confirmPurchase, purchaseOf } from '../services/voucherSales.js'
+import { tenantOfSlug, shopView, startPurchase, confirmPurchase, purchaseOf, givePurchaseUp } from '../services/voucherSales.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const read = rel => fs.readFileSync(path.join(HERE, rel), 'utf8')
@@ -95,6 +100,14 @@ export default async function voucherApiRoutes(app) {
     const tenantId = await tenantOfSlug(req.params.slug)
     const { k } = KeyBody.parse(req.body || {})
     const out = await confirmPurchase({ tenantId, saleId: req.params.saleId, k })
+    reply.header('Cache-Control', 'no-store')
+    return out
+  })
+
+  app.post('/t/:slug/purchases/:saleId/cancel', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const tenantId = await tenantOfSlug(req.params.slug)
+    const { k } = KeyBody.parse(req.body || {})
+    const out = await givePurchaseUp({ tenantId, saleId: req.params.saleId, k })
     reply.header('Cache-Control', 'no-store')
     return out
   })

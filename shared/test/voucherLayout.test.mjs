@@ -27,7 +27,7 @@ import {
   layoutFonts, layoutFontsUrl, layoutPictures, mapPictures, contextFor, sampleContext, fillPlaceholders,
   faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, renderFaceHtml, panelNotes,
   VOUCHER_LAYOUT_CSS, BLOCK_TYPES, BLOCK_LABELS, MAX_BLOCKS, SAMPLE_CODE, standardBack, layoutForKind,
-  voucherPage, sheetFor, backCell, cropMarks, SHEET_MARGIN_MM, CROP_MARK, pictureBoxes, shopContext, SHOP_STAND_INS,
+  voucherPage, sheetFor, backCell, cropMarks, SHEET_MARGIN_MM, CROP_MARK, pictureBoxes, shopContext, SHOP_STAND_INS, shopInk,
 } from '../voucherLayout.js'
 import { pageSizeMm, pageGeometry, blockBox, fitsGrid, mm } from '../printGrid.js'
 import { parseVoucherCode, normaliseCode, codeFrom, formatCode, expiryFor, deliverAt, dayText, MESSAGE_MAX, NAME_MAX } from '../vouchers.js'
@@ -728,4 +728,13 @@ test('the shop\'s live face: what the buyer typed, as the voucher will show it, 
   const tea = shopContext(item, site, { amount: 999, at: AT })
   assert.equal(tea.item, 'Afternoon tea for two')
   assert.equal(tea.value, '£45')
+})
+
+test('the shop\'s button words: dark on a light colour, white on a dark one, as the site and the builder both draw them (W2 review fixes)', () => {
+  assert.equal(shopInk('#630812'), '#ffffff', 'the default primary')
+  assert.equal(shopInk('#f4a7b9'), '#111111', 'the theme\'s pale pink accent')
+  assert.equal(shopInk('#ffeeaa'), '#111111', 'a pale custom colour')
+  assert.equal(shopInk('#FFFFFF'), '#111111', 'any case')
+  assert.equal(shopInk('#1f2937'), '#ffffff')
+  for (const bad of ['', null, undefined, 'primary', '#fff', 'rgb(255, 255, 255)']) assert.equal(shopInk(bad), '#ffffff', String(bad))
 })

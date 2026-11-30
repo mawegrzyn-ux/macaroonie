@@ -933,6 +933,10 @@ test('purchaseProblem: a website purchase in the order the shop asks, each with 
   assert.deepEqual(why(d, gift({ deliver_on: '2027-12-01' })), { field: 'deliver_on', words: 'Pick a day within 12 months' })
   assert.deepEqual(why(d, gift({ deliver_on: '2026-11-29' })), { field: 'deliver_on', words: 'Pick today or a later day' })
   assert.equal(why(d, gift({ deliver_on: '30/11/2026' })).field, 'deliver_on')
+  // On a day chosen and its date cleared: never sent at once (W2 review fixes). Null or left out is now.
+  assert.deepEqual(why(d, gift({ deliver_on: '' })), { field: 'deliver_on', words: 'Pick the day to send it' })
+  assert.equal(why(d, gift({ deliver_on: null })), null, 'now')
+  assert.equal(why(d, gift({ for_me: true, recipient: null, deliver_on: '' })), null, 'for themselves: no send date asked for')
   assert.deepEqual(why(d, gift({ for_me: true, recipient: null, deliver_on: '2026-12-25' })),
     { field: 'deliver_on', words: 'A send date is for a gift: a voucher for you is emailed to you straight away' })
   assert.equal(why(d, gift({ from_name: 'x'.repeat(NAME_MAX + 1) })).field, 'from_name')
