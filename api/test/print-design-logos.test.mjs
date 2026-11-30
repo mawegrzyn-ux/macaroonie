@@ -11,10 +11,13 @@
 // there); the Printers list sends no ticket contents. A test print is refused
 // for a printer nothing collects tickets for (one plugged into a kiosk, said
 // by the design's kind, or a network printer at a venue with no hub).
+// mediaBytes(), the Media library file reader the logos use, exported for the
+// vouchers' print files (30 Nov 2026): local and S3 storage, and what it refuses.
 // shared/pos/ticketGraphics.js has the rules' own tests.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
+import http from 'node:http'
 import path from 'node:path'
 import sharp from 'sharp'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -23,6 +26,7 @@ import { fillTenant } from './support/fixtures.mjs'
 import { linkDevice } from './support/devices.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
 import { env } from '../src/config/env.js'
+import { mediaBytes } from '../src/services/printDesignSvc.js'
 import { validBitmap, bitmapBytes, dotAt } from '../../shared/pos/ticketGraphics.js'
 import { ulid } from '../../shared/pos/ids.js'
 import { render } from '../../hub/src/escpos.js'
@@ -161,6 +165,59 @@ test('an unchanged logo keeps its dots (its file can even be gone); a new width 
   const wider = await owner.put('/api/pos/print-designs/' + d.id, { name: 'Keep 3', layout: receiptLayout(logoBlock(pic.url, { width_mm: 60 })) })
   assert.equal(wider.status, 400, 'a new width needs the picture, which is gone')
   assert.match(wider.json.error, /couldn't be read/)
+})
+
+test('mediaBytes() gives a Media library picture\'s file as stored (from the uploads folder or the S3 address), and nothing for a file gone, too big, outside the uploads folder or on no storage of ours', async () => {
+  // The vouchers' print files put pictures in as data through this export (docs/VOUCHERS.md section 8).
+  const data = await wideLogo()
+  const pic = await upload(A.owner, ids.a, { name: 'voucher-art.png', type: 'image/png', data })
+  const [item] = await sql`SELECT url, mimetype FROM media_items WHERE tenant_id = ${ids.a} AND url = ${pic.url}`
+  assert.ok((await mediaBytes(item)).equals(data), 'the bytes uploaded')
+  const base = path.resolve(env.UPLOAD_DIR)
+  const own = '/uploads/' + ids.a + '/media/'
+  assert.equal(await mediaBytes({ url: own + 'gone.png' }), null, 'a file that is gone')
+  assert.equal(await mediaBytes({ url: '/uploads/' + ids.a + '/media' }), null, 'a folder')
+  const big = path.join(base, ids.a, 'media', 'too-big.png')
+  await fs.writeFile(big, Buffer.alloc(12 * 1024 * 1024 + 1))
+  try {
+    assert.equal(await mediaBytes({ url: own + 'too-big.png' }), null, 'over the Media library\'s 12 MB')
+  } finally { await fs.rm(big, { force: true }) }
+  // A file outside the uploads folder, even one beside it whose folder's name starts the same, typed plainly or as %2e.
+  const beside = base + '-beside'
+  await fs.mkdir(beside, { recursive: true })
+  await fs.writeFile(path.join(beside, 'secret.png'), data)
+  try {
+    assert.equal(await mediaBytes({ url: '/uploads/../' + path.basename(beside) + '/secret.png' }), null)
+    assert.equal(await mediaBytes({ url: '/uploads/%2e%2e/' + path.basename(beside) + '/secret.png' }), null)
+  } finally { await fs.rm(beside, { recursive: true, force: true }) }
+  // A badly encoded address throws, which callers catch (logoBitmap() makes it a 400).
+  await assert.rejects(mediaBytes({ url: '/uploads/%E0%A4%A' }), URIError)
+  // An address on no storage of ours is never fetched.
+  for (const url of ['https://example.com/voucher.png', 'data:image/png;base64,AAAA', '', undefined]) {
+    assert.equal(await mediaBytes({ url }), null, String(url))
+  }
+  // With S3 storage: the file at the bucket's public address (set with or without its last slash).
+  const server = http.createServer((req, res) => {
+    if (req.url === '/' + ids.a + '/media/card.png') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(data) }
+    if (req.url === '/huge.png') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(Buffer.alloc(12 * 1024 * 1024 + 1)) }
+    res.writeHead(404); res.end()
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const bucket = `http://127.0.0.1:${server.address().port}`
+  const was = env.S3_PUBLIC_URL_BASE
+  try {
+    for (const setting of [bucket, bucket + '/']) {
+      env.S3_PUBLIC_URL_BASE = setting
+      assert.ok((await mediaBytes({ url: bucket + '/' + ids.a + '/media/card.png' })).equals(data), setting)
+      assert.equal(await mediaBytes({ url: bucket + '/missing.png' }), null, 'not found')
+      assert.equal(await mediaBytes({ url: bucket + '/huge.png' }), null, 'over 12 MB')
+      // The same server named another way isn't the bucket's address.
+      assert.equal(await mediaBytes({ url: bucket.replace('127.0.0.1', 'localhost') + '/' + ids.a + '/media/card.png' }), null)
+    }
+  } finally {
+    env.S3_PUBLIC_URL_BASE = was
+    await new Promise(resolve => server.close(resolve))
+  }
 })
 
 test('tills, kiosks and the hub get the logo\'s dots and the website address; the test print queues a job, without pictures on an impact printer', async () => {

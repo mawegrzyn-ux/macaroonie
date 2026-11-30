@@ -1535,7 +1535,11 @@ export function Section() {
       <P>
         API (<Mono>services/printDesignSvc.js</Mono>): <Mono>logoBitmap(tx, tenantId, opts)</Mono> finds the picture in
         the tenant&apos;s <Mono>media_items</Mono> by its address (else 400), reads it from the uploads folder or its S3
-        address, and with sharp flattens it on white, fits it inside <Mono>width_mm</Mono> x 8 dots by{' '}
+        address (<Mono>mediaBytes(item)</Mono>, exported since 30 Nov 2026 for the gift vouchers&apos; print files, which
+        put pictures in as data: a Buffer, or null for a file that is gone, over the Media library&apos;s 12 MB, outside
+        the uploads folder or on no storage of ours, an S3 fetch given 15 s; it reads whatever the item&apos;s{' '}
+        <Mono>url</Mono> names, so a caller passes a <Mono>media_items</Mono> row it found with the tenant&apos;s id,
+        never an address a browser sent), and with sharp flattens it on white, fits it inside <Mono>width_mm</Mono> x 8 dots by{' '}
         <Mono>LOGO_MAX_HIGH</Mono> (400) dots, makes it grey and hands the pixels to <Mono>ditherGrey()</Mono>; a file
         sharp can&apos;t read is a 400. <Mono>withLogos(tx, tenantId, layout, before)</Mono> runs on every{' '}
         <Mono>POST</Mono> / <Mono>PUT /api/pos/print-designs</Mono>: a logo keeps the stored design&apos;s dots when its

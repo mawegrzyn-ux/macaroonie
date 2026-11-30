@@ -48,8 +48,17 @@ export const LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'ima
 const MAX_SOURCE_BYTES = 12 * 1024 * 1024     // the Media library's own limit
 const MAX_SOURCE_PIXELS = 40_000_000
 
-/** The file behind a Media library item: from the uploads folder, or its address on S3. */
-async function mediaBytes(item) {
+/**
+ * The file behind a Media library item, as a Buffer: from the uploads folder
+ * (local storage), or fetched from its address on S3 (15 s at most). null
+ * for a file that is gone, over the Media library's 12 MB, outside the
+ * uploads folder or not on our storage. A badly encoded address (%E0%A4%A)
+ * or a read that fails part way throws: callers catch it (logoBitmap() does). Exported (30 Nov 2026) for the
+ * vouchers' print files, which put pictures in as data (docs/VOUCHERS.md
+ * section 8). It reads whatever `item.url` names: pass a media_items row
+ * found with the tenant's id, never an address a browser sent.
+ */
+export async function mediaBytes(item) {
   const url = String(item.url || '')
   if (url.startsWith('/uploads/')) {
     const base = path.resolve(env.UPLOAD_DIR)
