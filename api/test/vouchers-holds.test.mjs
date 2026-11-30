@@ -6,9 +6,11 @@
 // takes covered lines; keep (a kiosk's to 24 hours), release twice; another
 // device's or another tenant's hold refused; a till's voucher sale, digital
 // (made pending) and a printed card (taken from inactive), and taking it off;
-// the office's cancel, hold and new code release the voucher's holds; wrong
-// codes counted in Postgres lock a device out across processes and are
-// answered alike; another tenant's code is unknown; the store's
+// the office's cancel, hold and new code release the voucher's holds, and an
+// adjust does when what is left would no longer cover them (V6 review fixes);
+// wrong codes counted in Postgres lock a device out across processes, also
+// when sent at once (V6 review fixes), and are answered alike; another
+// tenant's code is unknown; the store's
 // loadForEvent() and useForEvent() (a hold used once, an issue on the check,
 // a sale refund cancelling, each replayed); the minute job releasing late
 // holds and sales whose check never reached the cloud and expiring vouchers,
@@ -387,6 +389,63 @@ test('the office\'s cancel, hold and new code release the voucher\'s reserved ho
   assert.equal((await voucherRow(issue.voucher_id)).status, 'cancelled')
 })
 
+test('an office adjust that leaves less than is held frees the holds first, so the till\'s event is refused, never failed; one that fits leaves them', async () => {
+  const payment = (checkId, paymentId, holdId, amount) => ({
+    id: ulid(), type: 'payment.added', venue_id: mine.ids.venue, check_id: checkId, staff_id: mine.ids.staff, device_id: till.device_id,
+    payload: { payment: { id: paymentId, tender: GIFT_TENDER, amount, voucher_hold_id: holdId } },
+  })
+  /** The event through the store as the sequencer will run it (T1): refused in words, or used. */
+  const judge = event => withTenant(ids.a, async tx => {
+    const need = voucherNeed(event, {})
+    const why = voucherProblem(event, need, await loadForEvent(tx, ids.a, need))
+    if (!why) await useForEvent(tx, ids.a, need, event)
+    return why
+  })
+  // £50, a till holds £40, the office takes £30 off (an Other voucher spend settled, or a correction): £20 can't cover it.
+  const v = await newVoucher(5000)
+  const c1 = ulid()
+  const p1 = ulid()
+  const r = await call(till, 'POST', '/pos-api/vouchers/holds', { code: v.code, check_id: c1, payment_id: p1, amount: 4000 })
+  assert.equal(r.status, 201, JSON.stringify(r.json))
+  await ok(owner.post(`/api/vouchers/${v.id}/adjust`, { amount_pence: -3000, reason: 'Spent offline' }))
+  const h = await holdRow(r.json.hold.id)
+  assert.equal(h.status, 'released', 'a hold what is left no longer covers is freed')
+  assert.match(h.release_reason, /in the office$/)
+  assert.equal(await judge(payment(c1, p1, h.id, 4000)), 'This gift voucher was put back: scan it again', 'refused, not thrown in the event\'s transaction')
+  const look = (await call(till, 'POST', '/pos-api/vouchers/lookup', { code: v.code })).json.voucher
+  assert.deepEqual([look.balance_pence, look.held_pence, look.available_pence], [2000, 0, 2000], 'what is left, and nothing held over it')
+  // One that fits leaves the hold: £50, £30 held, £20 taken off leaves the £30, and the till's payment is used.
+  const w = await newVoucher(5000)
+  const c2 = ulid()
+  const p2 = ulid()
+  const r2 = await call(till, 'POST', '/pos-api/vouchers/holds', { code: w.code, check_id: c2, payment_id: p2, amount: 3000 })
+  assert.equal(r2.status, 201, JSON.stringify(r2.json))
+  await ok(owner.post(`/api/vouchers/${w.id}/adjust`, { amount_pence: -2000, reason: 'Correction' }))
+  assert.equal((await holdRow(r2.json.hold.id)).status, 'reserved', 'still covered')
+  assert.equal(await judge(payment(c2, p2, r2.json.hold.id, 3000)), null)
+  assert.deepEqual([(await voucherRow(w.id)).balance_pence, (await voucherRow(w.id)).status], [0, 'used'])
+  // An item voucher's adjust takes it whole, so its dish's hold is freed and the discount refused.
+  const iv = await newVoucher(0, item)
+  const c3 = ulid()
+  const l1 = ulid()
+  const ih = await call(till, 'POST', '/pos-api/vouchers/holds', {
+    code: iv.code, check_id: c3, line_ids: [l1], amount: 1250, check: { order_type_id: eatIn.id, lines: [{ id: l1, item_id: dish.id, qty: 1, unit_price: 1250 }] },
+  })
+  assert.equal(ih.status, 201, JSON.stringify(ih.json))
+  await ok(owner.post(`/api/vouchers/${iv.id}/adjust`, { amount_pence: -(await voucherRow(iv.id)).face_value_pence, reason: 'Used offline' }))
+  assert.equal((await holdRow(ih.json.hold.id)).status, 'released')
+  const disc = { id: ulid(), type: 'discount.applied', venue_id: mine.ids.venue, check_id: c3, payload: { discount: { id: ulid(), scope: 'line', line_ids: [l1], type: 'amount', value: 1250, voucher_hold_id: ih.json.hold.id } } }
+  assert.equal(await judge(disc), 'This gift voucher was put back: scan it again')
+  assert.deepEqual([(await voucherRow(iv.id)).status, (await voucherRow(iv.id)).uses_left], ['used', 0])
+  // Nowhere do a voucher's reserved holds come to more than it has.
+  const over = await sql`
+    SELECT v.id FROM vouchers v JOIN voucher_holds h ON h.tenant_id = v.tenant_id AND h.voucher_id = v.id AND h.status = 'reserved'
+     WHERE v.tenant_id = ${ids.a}
+     GROUP BY v.id
+    HAVING (v.kind = 'money' AND sum(h.amount_pence) > v.balance_pence) OR (v.kind = 'item' AND sum(h.uses) > coalesce(v.uses_left, 0))`
+  assert.deepEqual([...over], [])
+})
+
 test('wrong codes: answered alike, counted in Postgres per device, a kiosk locked after 10 and a till after 30, across processes', async () => {
   await clearTries(kiosk)
   const v = await newVoucher(1000)
@@ -395,11 +454,17 @@ test('wrong codes: answered alike, counted in Postgres per device, a kiosk locke
   const b = await call(kiosk, 'POST', '/pos-api/vouchers/lookup', { code: 'not a code' })
   assert.deepEqual([a.status, a.json.error, a.json.code], [404, WRONG_CODE, 'unknown'])
   assert.deepEqual([b.status, b.json.error, b.json.code], [a.status, a.json.error, a.json.code], 'unknown and wrong get the same answer')
-  // The rest of the kiosk's 10, at once.
-  const rest = await Promise.all(Array.from({ length: DEVICE_TRIES.kiosk - 2 }, () => call(kiosk, 'POST', '/pos-api/vouchers/lookup', { code: unknown })))
-  assert.ok(rest.every(r => r.status === 404))
+  // Four times the kiosk's 10 at once, looks-ups and holds mixed: only the rest of its 10 are looked up, the others
+  // wait for the count before them and are refused (the check and the count are one step, under the key's lock).
+  const burst = await Promise.all(Array.from({ length: DEVICE_TRIES.kiosk * 4 }, (_, i) => (i % 3
+    ? call(kiosk, 'POST', '/pos-api/vouchers/lookup', { code: unknown })
+    : hold(kiosk, unknown, 100))))
+  const wrong = burst.filter(r => r.status === 404)
+  assert.equal(wrong.length, DEVICE_TRIES.kiosk - 2, JSON.stringify(burst.map(r => r.status)))
+  assert.ok(wrong.every(r => r.json.error === WRONG_CODE))
+  assert.ok(burst.filter(r => r.status !== 404).every(r => r.status === 429 && r.json.code === 'tries'), 'the rest locked out')
   const [row] = await sql`SELECT * FROM voucher_tries WHERE key = ${'device:' + kiosk.device_id}`
-  assert.equal(row.failures, DEVICE_TRIES.kiosk, 'every failure counted, at once too')
+  assert.equal(row.failures, DEVICE_TRIES.kiosk, 'every failure counted, and none past the limit, at once too')
   assert.ok(row.locked_until > new Date())
   const locked = await call(kiosk, 'POST', '/pos-api/vouchers/lookup', { code: v.code })
   assert.deepEqual([locked.status, locked.json.code], [429, 'tries'], 'locked out, even with a right code')

@@ -29,7 +29,7 @@
 //   itemVatText(vat)               the words for an item design whose dishes pay more than one VAT rate
 //   rulesAtIssue(design, settings, venue)   the design's rules a voucher keeps for life
 //   expiryFor(rules, activatedAt, deliverAt, { tz })  addMonths(at, n, tz)  (the venue's calendar)
-//   voucherState(v, at)  available(v, holds, at, { except })
+//   voucherState(v, at)  available(v, holds, at, { except })  heldOn(v, holds, { except })
 //   spendProblem(v, { channel, venue_id, currency, order_type_id, at, amount, holds, except })
 //   itemCoverProblem(rules, check, lineIds, value)
 //   voucherText(v)  STATUS_WORDS  DESIGN_STATUS_WORDS  money(pence)  moneyShort(pence)
@@ -493,9 +493,23 @@ export function voucherState(v, at = new Date()) {
  */
 export function available(v, holds = [], at = new Date(), { except = null } = {}) {
   if (voucherState(v, at) !== 'active') return 0
-  const live = (holds || []).filter(h => h && h.status === 'reserved' && h.id !== except && (!h.voucher_id || h.voucher_id === v.id))
-  if (v.kind === 'item') return Math.max(0, (Number(v.uses_left) || 0) - live.reduce((s, h) => s + (Number(h.uses) || 0), 0))
-  return Math.max(0, (Number(v.balance_pence) || 0) - live.reduce((s, h) => s + (Number(h.amount_pence) || 0), 0))
+  const left = v.kind === 'item' ? Number(v.uses_left) || 0 : Number(v.balance_pence) || 0
+  return Math.max(0, left - heldOn(v, holds, { except }))
+}
+
+/**
+ * What the holds still reserved on a voucher hold, judged by status: pence
+ * for a money voucher, uses for an item voucher, leaving out the hold named
+ * in `except`. available() is what is left over them. Every hold's payment or
+ * discount redeems through the service's addHistory(), which never goes
+ * below 0, so what is left must always cover this: an office adjust that
+ * would leave less frees the holds first (V6 review fixes).
+ */
+export function heldOn(v, holds = [], { except = null } = {}) {
+  const live = (holds || []).filter(h => h && h.status === 'reserved' && h.id !== except && (!h.voucher_id || h.voucher_id === v?.id))
+  return v?.kind === 'item'
+    ? live.reduce((s, h) => s + (Number(h.uses) || 0), 0)
+    : live.reduce((s, h) => s + (Number(h.amount_pence) || 0), 0)
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']

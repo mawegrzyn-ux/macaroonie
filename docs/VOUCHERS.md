@@ -331,7 +331,7 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
   - an issue becomes on_check;
   - a sale refund cancels its vouchers (history cancel -face).
 - After each batch, posApi.js calls settleChangedVoucherChecks() beside settleChangedChecks(). It is fire and forget and idempotent; the unique history index stops doubles.
-- Office cancel, freeze and reissue release the voucher's reserved holds first. The device's event is then refused, and the till, waiting for its answer, shows it. (V6: cancel also takes a reserved sale off, so nothing activates a cancelled voucher.)
+- Office cancel, freeze and reissue release the voucher's reserved holds first. The device's event is then refused, and the till, waiting for its answer, shows it. (V6: cancel also takes a reserved sale off, so nothing activates a cancelled voucher. V6 review fixes, a departure: an adjust releases them too when a minus would leave less than they hold, heldOn(), since their redeem through addHistory() can't go below 0; one that leaves enough keeps them.)
 - The minute job (api/src/jobs/vouchers.js) runs in system mode, filtered by the tenant found. It:
   - releases reserved holds and issues past expires_at that no cloud check or order names. The till can't close a check with an unconfirmed voucher event, so a hold released this way belongs to a check that never reached the cloud and was never closed; (V6: named means the hold's check_id is a pos_checks row or its order_id an orders row; a hold on a check the cloud has waits for its event or T1's close. Each row is acted on in its tenant's transaction under the voucher's row lock and looked at again there, rather than claimed with a lease as the emails are: nothing slow happens between, so a second run finds it done.)
   - settles checks and orders whose voucher_settled_key differs;
@@ -557,7 +557,7 @@ Tries (voucher_tries, in Postgres, so they hold across PM2 processes):
 - public look-up: 10 failures an hour per IP hash, then locked an hour; 5 failures in 24 hours per code, then that code's online look-up is locked 24 hours (spending still works); 200 failures an hour per tenant, then online look-ups pause 15 minutes;
 - the checkout box and order placement: 10 an hour per IP;
 - purchases: 5 attempts an hour per IP, 3 purchases a day per buyer email;
-- devices: a kiosk 10 in 10 minutes, a till 30 in 10 minutes. (V6: then locked 10 minutes from the failure that reaches it; a card's code at the till's sale counts too.)
+- devices: a kiosk 10 in 10 minutes, a till 30 in 10 minutes. (V6: then locked 10 minutes from the failure that reaches it; a card's code at the till's sale counts too. V6 review fixes: the lock-out check and the count are one step in one transaction under the key's advisory lock, behindTries(), so codes sent at once can't pass the limit.)
 - Unknown and wrong get the same answer. Successful look-ups don't count.
 Tenancy:
 - Every public look-up finds the tenant by slug, host, venue or device, then filters tenant_id itself. A code typed on tenant A's site never finds tenant B's voucher (tested).

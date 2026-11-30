@@ -473,9 +473,11 @@ export function Section() {
         makes it pending with its code, number, rules, page token and people, and no expiry until it is activated
         (T1). A card is taken from inactive under its row lock with the design&apos;s rules at the sale and an
         optional email for balance checks; its face value stays as its batch made it, and the issue holds the amount.
-        Wrong and unknown codes go through <Mono>countFailure()</Mono> in a transaction of their own (key{' '}
-        <Mono>device:&lt;id&gt;</Mono>, DEVICE_TRIES kiosk 10 and terminal 30 in TRIES_MINUTES, then locked that long;
-        404 code unknown, the same words for both; 429 code tries while locked).
+        Every route that takes a code runs its look-up through <Mono>behindTries(tx, tenantId, tries, fn)</Mono>{' '}
+        (key <Mono>device:&lt;id&gt;</Mono>, DEVICE_TRIES kiosk 10 and terminal 30 in TRIES_MINUTES, then locked that
+        long): the key&apos;s advisory lock first, then the lock-out check, the look-up and the count of an unknown
+        code in that one transaction, so codes sent at once queue and can&apos;t pass the limit (V6 review fixes);
+        404 code unknown, the same words for both, after the transaction; 429 code tries while locked.
       </P>
       <P>
         The sequencer&apos;s check in <Mono>shared/vouchers.js</Mono>: <Mono>voucherNeed(event, checks)</Mono> (a hold
@@ -491,7 +493,9 @@ export function Section() {
         <Mono>useForEvent(tx, tenantId, need, event)</Mono> (a hold used once with history redeem, source hold: money
         its amount, an item voucher its face and its use; an issue on_check; a sale refund&apos;s vouchers cancelled,
         source refund, the event&apos;s id). The office&apos;s cancel, freeze and new code release the voucher&apos;s
-        reserved holds first, and cancel takes a reserved sale off.
+        reserved holds first, and cancel takes a reserved sale off; an adjust releases them when a minus would leave
+        less than they hold (<Mono>heldOn()</Mono>; V6 review fixes), since a hold&apos;s redeem through{' '}
+        <Mono>addHistory()</Mono> can&apos;t go below 0.
       </P>
       <P>
         The minute job (<Mono>api/src/jobs/vouchers.js</Mono>) runs <Mono>sweepVouchers(&#123; tenantId, at &#125;)</Mono>{' '}
