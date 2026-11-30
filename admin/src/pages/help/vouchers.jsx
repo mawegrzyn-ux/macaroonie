@@ -15,15 +15,15 @@ export function Section() {
         Gift vouchers let guests give a meal with you. A <strong>money</strong> voucher holds a value (for example
         £50) that is spent over one or more visits, with what is left kept for next time. An <strong>item</strong>{' '}
         voucher buys a set dish or experience (for example Afternoon tea for two) and is used once. Open{' '}
-        <strong>Gift vouchers</strong> in the main menu (under Loyalty). It has four tabs: Vouchers (every voucher
-        and what is owed on them), Designs (what you sell), Printed cards (cards to print, made in batches) and
-        Settings.
+        <strong>Gift vouchers</strong> in the main menu (under Loyalty). It has five tabs: Vouchers (every voucher
+        and what is owed on them), Sales (what was bought on your website and issued from the office), Designs (what
+        you sell), Printed cards (cards to print, made in batches) and Settings.
       </P>
       <InfoBox type="info">
         You can set vouchers up, issue them from the office, print them and make printed cards, email them to their
-        recipients and look after each one; each voucher has its own page for the guest. Selling them on your website
-        and at the till (printed cards are sold there), and spending them at the till, the kiosk and online, come in
-        the next updates.
+        recipients and look after each one; each voucher has its own page for the guest. Guests can buy them on your
+        website, paid by card to your own Stripe account. The shop on your website pages, and selling and spending
+        them at the till, the kiosk and online ordering, come in the next updates.
         Gift vouchers start switched off, and nothing reaches guests until you switch them on in Settings and press Save.
       </InfoBox>
 
@@ -180,6 +180,50 @@ export function Section() {
         count as sold by Head office and don&apos;t appear in a till day or Cash Recon. Item vouchers carry their
         VAT when sold; if a dish&apos;s VAT has changed since the design was saved, issuing asks you to open the design
         and save it again.
+      </InfoBox>
+
+      <H3>Selling gift vouchers on your website</H3>
+      <P>
+        Guests buy a gift voucher on your website and pay by card (with Apple Pay or Google Pay where your Stripe account
+        offers them) to your own Stripe account, as online orders are paid. Connect Stripe first in Ordering setup.
+        Each design ticked <strong>Website</strong> under where it is sold, and on sale, is offered there, for one of its
+        amounts or an amount the guest types in its range. One voucher per purchase: for the guest themselves, or for
+        someone else with their name and email, a message, and a day to send it, from today to 12 months ahead (it goes
+        at the hour in Settings on that day, and its expiry runs from that day). The guest can ask for a copy for
+        themselves too: a receipt with the voucher number, the value and who it is for, never the code.
+      </P>
+      <P>
+        Nothing is sold until the card payment goes through. The guest&apos;s bank may ask them to confirm it (3D Secure).
+        Once it is paid the voucher is active, emailed to the person it is for (on its day), and the buyer becomes one
+        of your customers, joining your newsletter only if they ticked the box themselves. The person it is for never
+        becomes a customer. A guest signed in to their account while buying keeps the voucher on their account. A
+        purchase not paid within 30 minutes is given up and its details cleared; if its payment still comes through
+        after that, it is given straight back. Your platform fee is taken as on online orders.
+      </P>
+      <P>
+        To stop card fraud, one address can try to buy 5 times an hour, and one email can buy 3 vouchers a day; after
+        that the guest is asked to try again later.
+      </P>
+
+      <H3>The Sales tab</H3>
+      <P>
+        Every purchase, newest first: the website&apos;s and the office&apos;s. Tap <strong>Website</strong> or{' '}
+        <strong>Office</strong> to see only those. Each shows the amount, its state (Waiting for payment, Paid,
+        Payment failed, Not paid in time, Refunded or Disputed) and the buyer. Open one to see what was bought and for
+        whom, the card payment&apos;s Stripe reference (search for it in your Stripe dashboard), your platform fee,
+        whether the buyer ticked the newsletter, its voucher (tap it to open it) and its refunds and card disputes.
+      </P>
+      <DataTable
+        head={['Action', 'Who', 'What it does']}
+        rows={[
+          ['Refund', 'Owners and admins with Gift vouchers Manage', 'A website sale whose voucher was never spent: all of it goes back to the card it was paid with, your platform fee is given back too, and the voucher is cancelled. Give a reason, then tap again to confirm. A voucher that has been spent from can\'t be refunded; an office sale was paid outside Macaroonie, so give that money back the way it was paid and cancel its voucher.'],
+        ]}
+      />
+      <InfoBox type="warn">
+        If a buyer disputes the card payment with their bank (a chargeback), the voucher is put on hold straight away:
+        it can&apos;t be spent and its emails wait. Answer the dispute in your Stripe dashboard. If you win it, the
+        voucher can be spent again; if you lose it, what is left on it is cancelled. Stripe has to send dispute events
+        to Macaroonie for this: ask your platform admin if disputes don&apos;t show here.
       </InfoBox>
 
       <H3>Gift voucher designs</H3>
@@ -385,7 +429,8 @@ export function Section() {
         the address on file. Manage changes designs, their cards and settings, can add pictures to the Media library
         for them, prints a voucher, makes batches of printed cards, and extends a voucher, changes its recipient or
         gives it a new code. Issuing from the office, adjusting, putting on hold, cancelling, forgetting a person,
-        downloading a batch&apos;s print files and cancelling a batch also need the owner or admin role. Owners and
+        downloading a batch&apos;s print files, cancelling a batch and refunding a website sale also need the owner or
+        admin role. Owners and
         admins manage by default, operators use, viewers have none. A role your group made itself starts with what it
         has on Loyalty.
       </P>

@@ -60,6 +60,12 @@
 //   voucherNeed(event, checks)                 what a till event needs: a hold, an issue or a sale refund
 //   voucherProblem(event, need, row)           the reservation judged by ids, amounts and status, never the clock
 //   saleProblem(design, { channel, venue_id, form, amount })   a design sold at the till (and, from W1, the website)
+// Selling on the website (step W1, no migration):
+//   PURCHASE_TRIES  PENDING_SALE_MINUTES  SALE_STATUSES  SALE_STATUS_WORDS  NAME_MAX
+//   purchaseProblem(design, purchase, { at, tz })   what stops a website purchase: { field, words } or null
+//   webRefundProblem(sale, vouchers)        the office's refund: a website sale, paid, its voucher never spent (D9)
+//   disputeOutcome(status)                  a card dispute closed: won (the voucher back on) or lost (what is left cancelled)
+//   DISPUTE_WORDS  NOT_PAID_WORDS
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -96,7 +102,7 @@ export const DESIGN_STATUS_WORDS = { draft: 'Draft', on_sale: 'On sale', retired
 export const KIND_WORDS = { money: 'Money', item: 'Item' }
 export const SELL_WORDS = { web: 'Website', till: 'Till', office: 'Office' }
 export const SPEND_WORDS = { till: 'Till', kiosk: 'Kiosk', online: 'Online ordering' }
-const CHANNEL_PLACE = { till: 'at the till', kiosk: 'on the kiosk', online: 'online' }
+const CHANNEL_PLACE = { till: 'at the till', kiosk: 'on the kiosk', online: 'online', web: 'on the website', office: 'from the office' }
 
 export const DEFAULT_VOUCHER_TERMS = 'Gift vouchers can be spent at the venues shown on the voucher until the date it expires. '
   + 'They can\'t be exchanged for cash and no change is given; what is left on a money voucher stays on it for next time. '
@@ -1144,4 +1150,133 @@ export function saleProblem(design, { channel = 'till', venue_id = null, form = 
   if (venue_id && Array.isArray(p.venue_ids) && !p.venue_ids.includes(venue_id)) return 'This design can\'t be used at this venue, so it isn\'t sold here'
   if (form === 'card' && !p.spend.till) return 'Printed cards are spent at the till: tick Till under where this design can be spent'
   return saleAmountProblem(p, design.kind, amount)
+}
+
+// ── Selling on the website (gift vouchers step W1) ──────────────────────────
+//
+// The shop (W2's block and the /vouchers page) sells one voucher per
+// purchase, paid by card on the tenant's own Stripe account (D8, D16). The
+// purchase is checked here (the shop's form) and again by the API
+// (purchaseProblem()), the voucher made pending with everything it needs, and
+// activated once Stripe says it is paid (voucherSales.js
+// settleVoucherSale()). Card fraud is held back by purchase tries counted in
+// Postgres (D27): every purchase attempt counts against the address it came
+// from, and each buyer email has a few purchases a day.
+
+/**
+ * Purchase tries on the website shop (D27, docs/VOUCHERS.md 13): `ip`
+ * attempts in `ip_minutes` from one address (every attempt, whatever happens
+ * to it), `email` purchases in `email_hours` for one buyer email (each
+ * website sale made for it, paid or not).
+ */
+export const PURCHASE_TRIES = { ip: 5, ip_minutes: 60, email: 3, email_hours: 24 }
+/** A website sale not paid in this many minutes is given up by the minute job (docs/VOUCHERS.md 6.4). */
+export const PENDING_SALE_MINUTES = 30
+/** A name on a voucher: the buyer, the recipient, the name the gift is from. */
+export const NAME_MAX = 80
+export const SALE_STATUSES = ['pending', 'paid', 'failed', 'expired', 'refunded', 'partially_refunded', 'disputed']
+export const SALE_STATUS_WORDS = {
+  pending: 'Waiting for payment', paid: 'Paid', failed: 'Payment failed', expired: 'Not paid in time',
+  refunded: 'Refunded', partially_refunded: 'Part refunded', disputed: 'Disputed',
+}
+/** What a voucher's history says when its website sale is given up before it is paid. */
+export const NOT_PAID_WORDS = 'Not paid in time'
+/** What a voucher's history says about a card dispute (D27). */
+export const DISPUTE_WORDS = {
+  frozen: 'The card payment for this voucher is disputed with the bank',
+  won: 'The card payment dispute was closed in your favour',
+  lost: 'The card payment was disputed and the bank gave the money back to the card holder',
+}
+
+const cleanEmail = e => String(e || '').trim().toLowerCase()
+const filled = s => typeof s === 'string' && s.trim().length > 0
+
+/**
+ * What stops a website purchase, as { field, words }, or null. One rule for
+ * the API (422 with the field as its code) and the shop's form (W2), in
+ * this order:
+ *   design         on sale and sold on the website
+ *   amount         one the design sells for (saleAmountProblem(); an item voucher at its price)
+ *   for someone else (for_me false): recipient_name and recipient_email (the
+ *                  voucher is emailed to them) and, if given, a send date
+ *                  from today to SEND_AHEAD_MONTHS ahead on the selling
+ *                  venue's calendar (deliver_on, sendDateProblem(); D8, D25)
+ *   for me: no send date (the voucher is emailed to the buyer at once)
+ *   from_name and the names up to NAME_MAX, the message up to MESSAGE_MAX
+ *   buyer_name and buyer_email (the receipt; the voucher itself when it is for them)
+ *   terms          agreed (consent.terms)
+ * purchase: { design_id, amount_pence, for_me, recipient { name, email },
+ * from_name, message, deliver_on, buyer { name, email }, consent { terms, marketing } }.
+ */
+export function purchaseProblem(design, purchase = {}, { at = new Date(), tz = 'Europe/London' } = {}) {
+  const p = purchase || {}
+  if (!design) return { field: 'design', words: 'Pick a gift voucher' }
+  const product = normaliseProduct(design.product, design.kind)
+  if (design.status !== 'on_sale' || !product.sell.web) {
+    return { field: 'design', words: 'This gift voucher isn\'t on sale on the website just now' }
+  }
+  const amount = design.kind === 'item' ? (p.amount_pence ?? product.amounts[0]) : p.amount_pence
+  const badAmount = saleAmountProblem(product, design.kind, amount)
+  if (badAmount) return { field: 'amount', words: badAmount }
+  const long = (s, max) => typeof s === 'string' && s.trim().length > max
+  if (!p.for_me) {
+    const r = p.recipient || {}
+    if (!filled(r.name)) return { field: 'recipient_name', words: 'Add the name of the person it is for' }
+    if (long(r.name, NAME_MAX)) return { field: 'recipient_name', words: 'Their name is too long' }
+    if (!EMAIL.test(cleanEmail(r.email))) return { field: 'recipient_email', words: 'Add their email address: the voucher is emailed to them' }
+    if (p.deliver_on) {
+      const bad = sendDateProblem(p.deliver_on, { at, tz })
+      if (bad) return { field: 'deliver_on', words: bad }
+    }
+  } else if (p.deliver_on) {
+    return { field: 'deliver_on', words: 'A send date is for a gift: a voucher for you is emailed to you straight away' }
+  }
+  if (long(p.from_name, NAME_MAX)) return { field: 'from_name', words: 'The name it is from is too long' }
+  if (long(p.message, MESSAGE_MAX)) return { field: 'message', words: 'The message can be up to ' + MESSAGE_MAX + ' characters' }
+  const b = p.buyer || {}
+  if (!filled(b.name)) return { field: 'buyer_name', words: 'Add your name' }
+  if (long(b.name, NAME_MAX)) return { field: 'buyer_name', words: 'Your name is too long' }
+  if (!EMAIL.test(cleanEmail(b.email))) return { field: 'buyer_email', words: 'Add your email address for the receipt' }
+  if (!p.consent?.terms) return { field: 'terms', words: 'Tick the box to agree to the terms' }
+  return null
+}
+
+/**
+ * Why the office can't refund this sale now, in words, or null (D9: a
+ * website purchase is refunded to the card it was paid with, only while its
+ * voucher is unused). sale: the voucher_sales row; vouchers: its vouchers,
+ * each with `spent` (a redeem or an adjust in its history) and `live_holds`
+ * (a till or kiosk holding part of it right now). An unused voucher may be
+ * active, on hold, expired or cancelled already: the refund cancels what is
+ * left on it.
+ */
+export function webRefundProblem(sale, vouchers = []) {
+  if (!sale) return 'Sale not found'
+  if (sale.channel !== 'web') {
+    return 'This sale was paid outside Macaroonie: give the money back the way it was paid, then cancel its voucher'
+  }
+  if (sale.status === 'refunded') return 'This sale has been refunded already'
+  if (sale.status === 'disputed') return 'The buyer\'s bank is looking into this payment (a dispute): the bank decides it'
+  if (sale.status !== 'paid') return 'Only a paid sale can be refunded'
+  if (!sale.gateway_ref || !sale.stripe_account) return 'This sale has no card payment to refund'
+  if (!vouchers.length) return 'This sale has no voucher'
+  for (const v of vouchers) {
+    const name = 'Voucher ...' + (v.code_hint || '')
+    if (v.status === 'pending' || v.status === 'inactive') return name + ' isn\'t active yet'
+    if (v.spent) return name + ' has been spent from: only an unused voucher is refunded'
+    if (v.live_holds) return name + ' is being spent at a till or kiosk right now: try again once that is done'
+  }
+  return null
+}
+
+/**
+ * A card dispute's outcome once Stripe closes it (charge.dispute.closed,
+ * D27): 'lost' (the bank gave the money back to the card holder: what is
+ * left on the voucher is cancelled), 'won' (won, or an inquiry closed with
+ * no chargeback: the voucher can be spent again), or null while it is open.
+ */
+export function disputeOutcome(status) {
+  if (status === 'lost') return 'lost'
+  if (status === 'won' || status === 'warning_closed') return 'won'
+  return null
 }

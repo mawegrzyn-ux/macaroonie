@@ -336,7 +336,7 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
   - releases reserved holds and issues past expires_at that no cloud check or order names. The till can't close a check with an unconfirmed voucher event, so a hold released this way belongs to a check that never reached the cloud and was never closed; (V6: named means the hold's check_id is a pos_checks row or its order_id an orders row; a hold on a check the cloud has waits for its event or T1's close. Each row is acted on in its tenant's transaction under the voucher's row lock and looked at again there, rather than claimed with a lease as the emails are: nothing slow happens between, so a second run finds it done.)
   - settles checks and orders whose voucher_settled_key differs;
   - expires vouchers past expires_at (history expire -balance: breakage), but not while a hold is live;
-  - expires pending website sales after 30 minutes: their pending vouchers are cancelled with no value and their people cleared;
+  - expires pending website sales after 30 minutes: their pending vouchers are cancelled with no value and their people cleared; (W1: voucherSales.js expireSales(), after sweepVouchers(); the PaymentIntent is read first and one Stripe has paid is settled instead; the buyer's email hash stays a day, for the purchase limit)
   - sends due emails;
   - clears personal details 24 months after a voucher ends.
 
@@ -379,7 +379,7 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
   - a PaymentIntent on the tenant's Connect account, from the tenant's default widget venue's context: metadata kind 'voucher', voucher_sale_id and tenant_id; the application fee; an idempotency key per sale; redirects off; 3D Secure requested.
   Everything the sale needs is stored before payment, so a sale settled only by the webhook still reaches the recipient.
 - settleVoucherSale() settles it once, under an advisory lock per PaymentIntent, from either:
-  - POST /purchases/:id/confirm, which reads the PaymentIntent from Stripe, never the browser;
+  - POST /purchases/:id/confirm, which reads the PaymentIntent from Stripe, never the browser; (W1: with the purchase's key k in its body, as GET /purchases/:id takes ?k=, so only the buyer reaches it)
   - the webhook: a parseWebhook branch in paymentGateways/stripe.js and a dispatch in orderApi.js's webhook route, returning 500 on error so Stripe retries.
 - Settling:
   - activates the voucher: history issue on channel web with no venue; expires_at from the later of now and deliver_at;
@@ -388,8 +388,8 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
   - queues the emails;
   - marks the sale paid.
 - If activating fails, the payment is refunded at once with a fixed idempotency key.
-- Disputes. charge.dispute.created for a voucher PaymentIntent freezes the voucher (status frozen, holds released, history frozen) and puts it on Today. charge.dispute.closed: if won, the voucher is active again; if lost, what is left is cancelled (history cancel, source 'dispute:<id>'). The Connect webhook endpoint must have the dispute events switched on in Stripe (an infra note in outstanding).
-- The office refunds a website sale while it is unused, to the stripe_account it was paid to (the deposit pattern), with refund_application_fee.
+- Disputes. charge.dispute.created for a voucher PaymentIntent freezes the voucher (status frozen, holds released, history frozen) and puts it on Today (W1: the freeze, the release of its holds and the history are built; the Today item is P2's, outstanding 110; a won dispute takes off hold only what that dispute put on hold). charge.dispute.closed: if won, the voucher is active again; if lost, what is left is cancelled (history cancel, source 'dispute:<id>'). The Connect webhook endpoint must have the dispute events switched on in Stripe (an infra note in outstanding).
+- The office refunds a website sale while it is unused, to the stripe_account it was paid to (the deposit pattern), with refund_application_fee. (W1: unused means never spent from, no redeem and no minus adjust, whatever its status now; the voucher stays locked through the call to Stripe and is cancelled in the same transaction.)
 
 6.9 Office issue (V2)
 - POST /api/vouchers/issue (Manage plus owner or admin): a design, an amount, 1 to 50 vouchers, each to a recipient (emailed once V5 lands) or "give me the codes", which shows them once with Copy and Print. (V5: a voucher with a recipient email is emailed, at the send hour on deliver_on or at once, and its code isn't returned; copy_to_buyer sends the buyer a copy, for one voucher; with no recipient email the codes are shown once, as in V2.)
@@ -556,7 +556,7 @@ Printed cards (D24):
 Tries (voucher_tries, in Postgres, so they hold across PM2 processes):
 - public look-up: 10 failures an hour per IP hash, then locked an hour; 5 failures in 24 hours per code, then that code's online look-up is locked 24 hours (spending still works); 200 failures an hour per tenant, then online look-ups pause 15 minutes;
 - the checkout box and order placement: 10 an hour per IP;
-- purchases: 5 attempts an hour per IP, 3 purchases a day per buyer email;
+- purchases: 5 attempts an hour per IP, 3 purchases a day per buyer email; (W1: the attempts in voucher_tries under buy-ip:<sha256 of the address>, counted before the body is read; the purchases per email counted from voucher_sales, the website sales made for it in 24 hours, under an advisory lock per email)
 - devices: a kiosk 10 in 10 minutes, a till 30 in 10 minutes. (V6: then locked 10 minutes from the failure that reaches it; a card's code at the till's sale counts too.)
 - Unknown and wrong get the same answer. Successful look-ups don't count.
 Tenancy:

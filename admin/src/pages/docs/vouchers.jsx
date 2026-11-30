@@ -519,6 +519,77 @@ export function Section() {
         voucher extended, re-addressed and sent again, a batch of three £25 cards; V6: a till of its own looking a code
         up, holding £5 and reserving a sale; kinds designId, voucherId, saleId, batchId, holdId, issueId).
       </P>
+
+      <H3>Selling on the website (step W1)</H3>
+      <P>
+        No migration: <Mono>voucher_sales</Mono> (channel web) and <Mono>vouchers</Mono> came with 327. The service is{' '}
+        <Mono>api/src/services/voucherSales.js</Mono> (public); the rules are <Mono>purchaseProblem()</Mono>,{' '}
+        <Mono>webRefundProblem()</Mono>, <Mono>disputeOutcome()</Mono>, <Mono>PURCHASE_TRIES</Mono> and{' '}
+        <Mono>PENDING_SALE_MINUTES</Mono> in <Mono>shared/vouchers.js</Mono>. One voucher per purchase, paid on the
+        tenant&apos;s own Stripe account (Stripe Connect, direct charges, <Mono>tenants.ordering_fee_percent</Mono> as
+        the application fee, D16). Public routes in <Mono>api/src/routes/voucherApi.js</Mono> (<Mono>/voucher-api</Mono>,
+        in the tenant sweep&apos;s PUBLIC list, cross-tenant tests in <Mono>vouchers-web.test.mjs</Mono>); the tenant is
+        found by the site&apos;s slug (<Mono>tenant_site.subdomain_slug</Mono>, an active tenant) in system mode, then{' '}
+        <Mono>withTenant</Mono>.
+      </P>
+      <DataTable
+        head={['Route', 'Who', 'What it does']}
+        rows={[
+          ['GET /voucher-api/t/:slug', 'anyone', 'shopView(): 404 while Vouchers are off. designs (on sale, Website ticked, nothing stopping them: id, name, kind, amounts, open, item, description, terms, validity_months, venues or null, layout), site (the settings\' words), brand, send { today, last_day, hour, time_zone } (Head office\'s calendar, D25), words (terms_text and marketing_text the buyer is shown), limits, accounts { open }, payment { ready, publishable_key, account }.'],
+          ['POST /voucher-api/t/:slug/purchases', 'anyone (10 a minute)', 'startPurchase(): the attempt counted first (voucher_tries key buy-ip:<sha256 of the address>, 5 an hour, 429 code tries), then PurchaseBody (400) and purchaseProblem() (422, code the field). Authorization: Loyalty <session> buys as that guest account (its email is the buyer\'s; 401 signed_out). 409 payments without a Stripe account that takes payments; 409 vat_changed for an item design whose VAT moved; 429 email_tries after 3 web sales in 24 hours for the buyer\'s email hash (under an advisory lock per email). Writes the sale (pending, Head office, the buyer sealed, consent, status_token_hash, account_id) and the voucher pending (makeVoucher()), then the PaymentIntent: metadata kind voucher, voucher_sale_id, tenant_id; payment_method_options card request_three_d_secure any; allow_redirects never; application_fee_amount; receipt_email; idempotency mcrn-voucher-sale-<sale id>. A PaymentIntent that can\'t be made gives the sale up (failed). 201 { sale_id, k, status, amount_pence, currency, payment { payment_intent, client_secret, publishable_key, account } }.'],
+          ['POST /voucher-api/t/:slug/purchases/:saleId/confirm', 'the purchase\'s key { k }', 'confirmPurchase(): reads the PaymentIntent from Stripe on the sale\'s account and settles it; the purchase back, with declined (Stripe\'s words) for a refused card. 404 for a wrong key or another tenant\'s slug.'],
+          ['GET /voucher-api/t/:slug/purchases/:saleId?k=', 'the purchase\'s key', 'purchaseOf(): status and its words, amount, design, for_me, deliver_on, the recipient\'s first name, where the voucher and the receipt were emailed (hints), and the voucher\'s number, status and last day once paid. Never a code.'],
+          ['POST /webhooks/payments/stripe', 'Stripe (signed)', 'paymentGateways/stripe.js parseWebhook() returns { voucher } for a PaymentIntent with metadata kind voucher and { dispute } for charge.dispute.created / charge.dispute.closed; routes/orderApi.js hands them to voucherWebhook() / voucherDispute() and answers 500 on an error, so Stripe sends the event again.'],
+          ['GET /api/vouchers/sales?channel=&status=', 'view', 'Website and office sales, newest first; saleView() adds payment_ref (the PaymentIntent), refunds, disputes, customer_id, with_account, newsletter.'],
+          ['POST /api/vouchers/sales/:saleId/refund', 'manage, owner or admin', 'refundSale() { reason }: webRefundProblem() (a website sale, paid, not disputed, its voucher never spent: no redeem and no minus adjust, nothing held; 409 code refund). Under the sale\'s and its vouchers\' row locks: the refund at Stripe on sale.stripe_account (the account it was paid to) for what is left, refund_application_fee true, idempotency mcrn-voucher-refund-<sale>-<refunded so far>-<amount>; each voucher cancelled (cancelVoucher(), source refund, the refund\'s id); the sale refunded with the refund kept in refunds.'],
+        ]}
+      />
+      <P>
+        <Mono>settleVoucherSale(&#123; tenantId, pi, account &#125;)</Mono> settles a PaymentIntent once: metadata kind
+        voucher and tenant_id this tenant&apos;s, then under <Mono>pg_advisory_xact_lock</Mono> on the PaymentIntent and
+        the sale&apos;s row lock it checks the sale is this one&apos;s (gateway_ref, stripe_account, amount). Paid
+        already: nothing. Pending with its voucher pending: <Mono>voucherSvc.activateVoucher()</Mono> (split out of{' '}
+        <Mono>issueVoucher()</Mono>, the only place a voucher becomes active: expiry from the later of now and
+        deliver_at on Head office&apos;s calendar, history issue source sale, channel web, no venue), in a savepoint;
+        the buyer upserted as a customer (<Mono>routes/customers.js upsertCustomer()</Mono>, public, with their own
+        newsletter tick, source voucher, the phone on file kept); <Mono>buyer_account_id</Mono> and, for themselves,{' '}
+        <Mono>holder_account_id</Mono> from the sale&apos;s account; the emails queued (<Mono>queueEmail()</Mono>: the
+        recipient&apos;s at deliver_at; the buyer&apos;s, the voucher itself for themselves or a receipt with no code
+        when asked); the sale paid with customer_id. Given up already (expired, failed), its voucher cancelled, or an
+        activation refused: the payment is refunded at once (idempotency mcrn-voucher-unsold-&lt;pi&gt;,
+        refund_application_fee) and the sale recorded refunded. A canceled PaymentIntent gives a pending sale up
+        (failed).
+      </P>
+      <P>
+        Disputes (<Mono>voucherDispute()</Mono>, D27): found by the dispute&apos;s payment_intent among website sales in
+        system mode (anything else is left alone), on the account the sale was paid to. Created: the sale disputed (what
+        it was kept on the dispute as before), each active voucher put on hold (<Mono>freezeVoucher()</Mono> with source
+        dispute: its holds released, its emails held by <Mono>emailProblem()</Mono>). Closed:{' '}
+        <Mono>disputeOutcome()</Mono>; won (or an inquiry closed) takes off hold what this dispute put on hold (
+        <Mono>unfreezeVoucher()</Mono>, source dispute) and the sale back as it was; lost cancels what is left on an
+        active or held voucher (<Mono>cancelVoucher()</Mono>, source dispute) and the sale stays disputed. Each dispute
+        is kept once in <Mono>voucher_sales.disputes</Mono>; the history&apos;s unique index moves a voucher once per
+        dispute. The Connect webhook endpoint must have charge.dispute.created and charge.dispute.closed switched on in
+        Stripe.
+      </P>
+      <P>
+        The minute job also runs <Mono>expireSales(&#123; tenantId, at &#125;)</Mono>: website sales pending for
+        PENDING_SALE_MINUTES (30). Each PaymentIntent is read first: succeeded is settled (a webhook not here yet),
+        processing waits, anything else is cancelled at Stripe (best effort) and the sale given up in its tenant&apos;s
+        transaction under its row lock (status expired; its pending voucher cancelled with no value, history cancel of
+        0 source sale, Not paid in time; the people on the voucher and the sale cleared at once, D21). The buyer&apos;s
+        email hash stays on a given-up sale for the purchase limit and is cleared a day later.
+      </P>
+      <P>
+        Tests: <Mono>shared/test/vouchers.test.mjs</Mono> (purchaseProblem in order, webRefundProblem,
+        disputeOutcome), <Mono>api/test/vouchers-web.test.mjs</Mono> (the shop, a purchase and its PaymentIntent, the
+        words, confirm and the webhook settling once, a webhook alone, a race, a refund on an activation refused, the
+        job, the office&apos;s refund, disputes, purchase limits, customers and accounts, item vouchers, another
+        tenant&apos;s slug), against <Mono>api/test/support/fake-stripe-connect.mjs</Mono>. The fixture buys a gift
+        through a stand-in Stripe of its own (the platform&apos;s keys in the process&apos;s env and the tenant&apos;s
+        account for the sale only, put back after; its ids start far from a test&apos;s own stand-in&apos;s), kind
+        saleId.
+      </P>
     </section>
   )
 }

@@ -43,8 +43,11 @@
 // The voucher record (step V2):
 //   addHistory(tx, voucher, row)        the only place a balance changes: history row,
 //                                       balance, uses and status together
-//   issueVoucher(tx, tenantId, opts)    the only place a voucher becomes active: code,
-//                                       number, rules snapshot, expiry, history issue
+//   issueVoucher(tx, tenantId, opts)    makeVoucher() then activateVoucher(): code, number,
+//                                       rules snapshot, expiry, history issue
+//   activateVoucher(tx, tenantId, id, opts)  the only place a voucher becomes active (W1 split
+//                                       it out): a pending voucher, its expiry from the later
+//                                       of now and its send time, history issue
 //   officeIssue(tx, tenantId, body, by) a paid voucher_sales row on channel office, 1 to 50
 //                                       vouchers, the codes returned once
 //   loadVoucher / findByCode (by hash)  raw rows: never sent; voucherView / listView /
@@ -94,6 +97,12 @@
 //   loadForEvent / useForEvent          the sequencer's store (T1 calls them from posSvc.js)
 //   sweepVouchers({ tenantId, at })     the minute job's: late holds and sales released, vouchers expired
 //   Office cancel, freeze and a new code release the voucher's reserved holds first.
+//
+// Selling on the website (step W1, no migration) is services/voucherSales.js:
+// it makes the voucher pending (makeVoucher()) and activates it once paid
+// (activateVoucher()); a card dispute and a refund cancel or put a voucher on
+// hold through cancelVoucher() / freezeVoucher() / unfreezeVoucher() with a
+// source of their own ({ source_kind: 'dispute' | 'refund', source_id }).
 //
 // Every query filters tenant_id itself.
 
@@ -568,8 +577,8 @@ export function emailHint(email) {
   return e[0] + '***' + e.slice(at)
 }
 
-/** An email as stored: its hash (look-up), hint (display) and sealed copy; all null without one. */
-function emailParts(email) {
+/** An email as stored: its hash (look-up), hint (display) and sealed copy; all null without one (W1: the website sale's buyer too). */
+export function emailParts(email) {
   const e = String(email || '').trim().toLowerCase()
   if (!e) return { hash: null, hint: null, secret: null }
   return { hash: emailHash(e), hint: emailHint(e), secret: seal(e) }
@@ -678,7 +687,12 @@ export function listView(r, { tz = 'Europe/London' } = {}) {
   }
 }
 
-/** A website or office purchase as the office sees it: the buyer's email as a hint. */
+/**
+ * A website or office purchase as the office sees it: the buyer's email as a
+ * hint. A website sale (W1) also has its card payment (the PaymentIntent's
+ * id, which Stripe's dashboard finds), its refunds and card disputes, whether
+ * the buyer was signed in to an account, and their own newsletter tick.
+ */
 export function saleView(s, { vouchers = null } = {}) {
   return {
     id: s.id, channel: s.channel, status: s.status, venue_id: s.venue_id || null, items: s.items || [],
@@ -686,6 +700,15 @@ export function saleView(s, { vouchers = null } = {}) {
     paid_at: s.paid_at || null, refunded_pence: s.refunded_pence,
     paid_by: s.paid_by || null, reference: s.reference || null,
     buyer_name: s.buyer_name || null, buyer_email_hint: s.buyer_email_hint || null,
+    payment_ref: s.gateway_ref || null,
+    refunds: (Array.isArray(s.refunds) ? s.refunds : []).map(r => ({
+      id: r.id || null, amount_pence: r.amount_pence || 0, at: r.at || null, by: r.by || null, reason: r.reason || null, fee_back: !!r.fee_back,
+    })),
+    disputes: (Array.isArray(s.disputes) ? s.disputes : []).map(d => ({
+      id: d.id || null, status: d.status || null, reason: d.reason || null, amount_pence: d.amount_pence || 0,
+      outcome: d.outcome || null, opened_at: d.opened_at || null, closed_at: d.closed_at || null,
+    })),
+    customer_id: s.customer_id || null, with_account: !!s.account_id, newsletter: !!s.consent?.marketing,
     created_by: s.created_by || null, created_at: s.created_at,
     ...(s.voucher_count != null ? { voucher_count: s.voucher_count } : {}),
     ...(vouchers ? { vouchers } : {}),
@@ -779,34 +802,60 @@ export async function issueVoucher(tx, tenantId, {
   design, amount_pence, form = 'digital', channel, source, venue = null, home = null, sale_id = null, sold_by = null,
   buyer = null, recipient = null, from_name = null, message = null, settings = {}, at = new Date(), deliver_on = null,
 }) {
-  const isItem = design.kind === 'item'
   const { voucher: made, code } = await makeVoucher(tx, tenantId, {
     design, amount_pence, form, channel, venue, home, sale_id, sold_by, buyer, recipient, from_name, message, settings, deliver_on,
-    activate_at: at,
   })
-  const { voucher } = await addHistory(tx, { id: made.id, tenant_id: tenantId }, {
-    kind: 'issue', amount_pence: made.face_value_pence, uses: isItem ? 1 : 0, source_kind: source?.kind || null, source_id: source?.id ?? null,
-    venue_id: venue?.id || null, channel, created_by: sold_by, status: 'active',
-  })
+  const voucher = await activateVoucher(tx, tenantId, made.id, { source, channel, venue, home, by: sold_by, at })
   return { voucher, code }
 }
 
 /**
+ * Activate a pending voucher: the only place a voucher becomes active (gift
+ * vouchers step W1 split it out of issueVoucher(), which makes a voucher and
+ * activates it at once). The office's issue (issueVoucher()), a website sale
+ * once it is paid (voucherSales.js settleVoucherSale()) and, from T1, a
+ * till's sale at its check's close activate through here. Under the
+ * voucher's row lock: refused (409 not_pending) unless it is pending; its
+ * expiry from the later of `at` and its send time (deliver_at), on the
+ * selling venue's calendar (expiryFor() with the rules it was made with;
+ * Head office's zone for a sale with no venue, D1, D25); then history issue
+ * (+face; an item voucher +1 use) through addHistory(), status active.
+ * Returns the voucher row.
+ *   source  { kind, id }: what sold it (a sale: { kind: 'sale', id })
+ *   venue   the selling venue ({ id, timezone }) or null (Head office: home's zone)
+ */
+export async function activateVoucher(tx, tenantId, voucherId, { source = null, channel, venue = null, home = null, by = null, at = new Date() }) {
+  const [v] = await tx`SELECT * FROM vouchers WHERE id = ${voucherId} AND tenant_id = ${tenantId} FOR UPDATE`
+  if (!v) throw httpError(404, 'Voucher not found')
+  if (v.status !== 'pending') throw httpError(409, 'Only a voucher waiting for its sale can be activated', { code: 'not_pending' })
+  const tz = (venue || home)?.timezone || 'Europe/London'
+  const expires = expiryFor(v.rules || {}, at, v.deliver_at, { tz })
+  await tx`UPDATE vouchers SET activated_at = ${at}, expires_at = ${expires}, updated_at = now() WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+  const { voucher, history } = await addHistory(tx, v, {
+    kind: 'issue', amount_pence: v.face_value_pence, uses: v.kind === 'item' ? 1 : 0, source_kind: source?.kind || null, source_id: source?.id ?? null,
+    venue_id: venue?.id || null, channel, created_by: by, status: 'active',
+  })
+  // Its sale moved it already (the history's unique index): never twice.
+  if (!history) throw httpError(409, 'This voucher was activated already', { code: 'not_pending' })
+  return voucher
+}
+
+/**
  * Make a voucher row, pending, with nothing on it (gift vouchers step V6
- * split this out of issueVoucher(), which activates what it makes): a new
- * code (75 bits), the next number, the design's rules at this moment
- * (rulesAtIssue()), the page token's hash (pageToken()), a gift's send date
- * and time (deliverAt() at the settings' send hour on the selling venue's
- * calendar), the people (emails hashed, hinted and sealed), face value and
- * no balance (an item voucher no use yet). With activate_at it is about to be
- * activated then (issueVoucher()) and gets its expiry from the later of that
- * and the send time; without (a till's sale reserved on a check,
- * reserveIssue()) it has none until its sale activates it (T1).
- * Returns { voucher (row), code }.
+ * split this out of issueVoucher()): a new code (75 bits), the next number,
+ * the design's rules at this moment (rulesAtIssue()), the page token's hash
+ * (pageToken()), a gift's send date and time (deliverAt() at the settings'
+ * send hour on the selling venue's calendar), the people (emails hashed,
+ * hinted and sealed), face value and no balance (an item voucher no use
+ * yet), and no expiry: activateVoucher() gives it one, from the later of
+ * its activation and the send time (W1: makeVoucher() no longer takes
+ * activate_at, so a voucher's expiry is set in one place). A till's sale
+ * (reserveIssue()) and a website purchase (voucherSales.js) stay pending
+ * until their sale activates them. Returns { voucher (row), code }.
  */
 export async function makeVoucher(tx, tenantId, {
   design, amount_pence, form = 'digital', channel, venue = null, home = null, sale_id = null, sold_by = null, sold_check_id = null,
-  buyer = null, recipient = null, from_name = null, message = null, settings = {}, deliver_on = null, activate_at = null,
+  buyer = null, recipient = null, from_name = null, message = null, settings = {}, deliver_on = null,
 }) {
   const isItem = design.kind === 'item'
   const face = isItem ? design.product.amounts[0] : amount_pence
@@ -814,7 +863,6 @@ export async function makeVoucher(tx, tenantId, {
   const tz = where?.timezone || 'Europe/London'
   const rules = rulesAtIssue(design, settings, where)
   const sendAt = deliver_on ? deliverAt(deliver_on, normaliseVoucherSettings(settings).send_hour, tz) : null
-  const expires = activate_at ? expiryFor(rules, activate_at, sendAt, { tz }) : null
   const code = await newCode(tx, tenantId)
   const no = await nextVoucherNo(tx, tenantId)
   const id = crypto.randomUUID()
@@ -827,14 +875,14 @@ export async function makeVoucher(tx, tenantId, {
                           sold_channel, sold_venue_id, sold_check_id, sold_by,
                           buyer_name, from_name, buyer_email_hash, buyer_email_hint, buyer_email_secret,
                           recipient_name, recipient_email_hash, recipient_email_hint, recipient_email_secret, message,
-                          deliver_on, deliver_at, activated_at, expires_at)
+                          deliver_on, deliver_at)
     VALUES (${id}, ${tenantId}, ${no}, ${design.id}, ${sale_id}, ${design.kind}, ${form}, 'pending', ${code.hash}, ${code.hint}, ${seal(code.code)},
             ${tokenHash(token)},
             ${face}, 0, ${isItem ? 0 : null}, ${rules.currency}, ${tx.json(rules)}, ${rules.vat.kind}, ${rules.vat.rate},
             ${channel}, ${venue?.id || null}, ${sold_check_id}, ${sold_by},
             ${buyer?.name || null}, ${from_name || null}, ${b.hash}, ${b.hint}, ${b.secret},
             ${recipient?.name || null}, ${r.hash}, ${r.hint}, ${r.secret}, ${message || null},
-            ${deliver_on || null}, ${sendAt}, ${activate_at}, ${expires})
+            ${deliver_on || null}, ${sendAt})
     RETURNING *`
   return { voucher: made, code: code.code }
 }
@@ -1108,9 +1156,12 @@ export async function adjustVoucher(tx, tenantId, id, { amount_pence = null, rea
  * goes (history cancel). Its reserved holds are released first (V6), so a
  * till's payment waiting on one is refused; a till sale reserved on a check
  * (a pending voucher's issue) is taken off too, so its voucher.added is
- * refused and nothing activates a cancelled voucher.
+ * refused and nothing activates a cancelled voucher. source (W1): what
+ * cancelled it, { source_kind, source_id }: the staff by default, a
+ * website sale's refund or a card dispute lost (each once, the history's
+ * unique index).
  */
-export async function cancelVoucher(tx, tenantId, id, { reason, by = null, at = new Date() }) {
+export async function cancelVoucher(tx, tenantId, id, { reason, by = null, at = new Date(), source = null }) {
   const v = await lockedForAction(tx, tenantId, id, 'cancel', at)
   await releaseHoldsOn(tx, tenantId, v.id, 'The voucher was cancelled in the office')
   await tx`
@@ -1118,7 +1169,7 @@ export async function cancelVoucher(tx, tenantId, id, { reason, by = null, at = 
      WHERE tenant_id = ${tenantId} AND voucher_id = ${v.id} AND status = 'reserved'`
   await addHistory(tx, v, {
     kind: 'cancel', amount_pence: -v.balance_pence, uses: v.uses_left == null ? 0 : -v.uses_left,
-    source_kind: 'staff', created_by: by, note: reason, status: 'cancelled',
+    source_kind: 'staff', ...(source || {}), created_by: by, note: reason, status: 'cancelled',
   })
   await tx`UPDATE vouchers SET cancel_reason = ${reason}, updated_at = now() WHERE id = ${v.id} AND tenant_id = ${tenantId}`
   return viewOf(tx, tenantId, v.id)
@@ -1127,11 +1178,14 @@ export async function cancelVoucher(tx, tenantId, id, { reason, by = null, at = 
 /**
  * Freeze (Manage plus owner or admin, a reason): nothing can be spent until
  * it is unfrozen (spendProblem()); its reserved holds are released first (V6).
+ * source (W1): { source_kind, source_id }, a card dispute's freeze (D27);
+ * the staff by default.
  */
-export async function freezeVoucher(tx, tenantId, id, { reason, by = null, at = new Date() }) {
+export async function freezeVoucher(tx, tenantId, id, { reason, by = null, at = new Date(), source = null }) {
   const v = await lockedForAction(tx, tenantId, id, 'freeze', at)
-  await releaseHoldsOn(tx, tenantId, v.id, 'The voucher was put on hold in the office')
-  await addHistory(tx, v, { kind: 'frozen', source_kind: 'staff', created_by: by, note: reason, status: 'frozen' })
+  await releaseHoldsOn(tx, tenantId, v.id, source?.source_kind === 'dispute'
+    ? 'The card payment for the voucher is disputed' : 'The voucher was put on hold in the office')
+  await addHistory(tx, v, { kind: 'frozen', source_kind: 'staff', ...(source || {}), created_by: by, note: reason, status: 'frozen' })
   return viewOf(tx, tenantId, v.id)
 }
 
@@ -1141,10 +1195,12 @@ const leftOn = v => (v.kind === 'item' ? Number(v.uses_left) || 0 : Number(v.bal
 /**
  * Unfreeze: active again (past its expiry it shows as expired until
  * extended); used when an adjust while it was on hold took everything.
+ * source (W1): { source_kind, source_id }, a card dispute won (D27); the
+ * staff by default.
  */
-export async function unfreezeVoucher(tx, tenantId, id, { reason, by = null, at = new Date() }) {
+export async function unfreezeVoucher(tx, tenantId, id, { reason, by = null, at = new Date(), source = null }) {
   const v = await lockedForAction(tx, tenantId, id, 'unfreeze', at)
-  await addHistory(tx, v, { kind: 'unfrozen', source_kind: 'staff', created_by: by, note: reason, status: leftOn(v) > 0 ? 'active' : 'used' })
+  await addHistory(tx, v, { kind: 'unfrozen', source_kind: 'staff', ...(source || {}), created_by: by, note: reason, status: leftOn(v) > 0 ? 'active' : 'used' })
   // Its emails the job held back while it was on hold (EMAIL_HELD) are due at once (V5 review fixes).
   await tx`
     UPDATE voucher_emails SET due_at = LEAST(due_at, now())
@@ -1489,11 +1545,17 @@ export async function summary(tx, tenantId, { at = new Date() } = {}) {
   }
 }
 
-/** Office and website purchases, newest first, each with how many vouchers it made. */
-export async function loadSales(tx, tenantId, { limit = 100 } = {}) {
+/**
+ * Office and website purchases, newest first, each with how many vouchers it
+ * made. channel: web or office only (W1's Sales tab); status: one status.
+ */
+export async function loadSales(tx, tenantId, { limit = 100, channel = null, status = null } = {}) {
   const rows = await tx`
     SELECT s.*, (SELECT count(*)::int FROM vouchers v WHERE v.sale_id = s.id AND v.tenant_id = s.tenant_id) AS voucher_count
-      FROM voucher_sales s WHERE s.tenant_id = ${tenantId}
+      FROM voucher_sales s
+     WHERE s.tenant_id = ${tenantId}
+       ${channel ? tx`AND s.channel = ${channel}` : tx``}
+       ${status ? tx`AND s.status = ${status}` : tx``}
      ORDER BY s.created_at DESC, s.id DESC LIMIT ${limit}`
   return rows.map(s => saleView(s))
 }

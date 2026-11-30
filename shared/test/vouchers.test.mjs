@@ -32,6 +32,7 @@ import {
   holderRole, emailShowsCode, deliverAt, sendDateProblem, resendProblem, EMAIL_KINDS, EMAIL_KIND_WORDS,
   emailProblem, EMAIL_HELD, GIFT_SENT_WORDS,
   voucherNeed, voucherProblem, saleProblem, GIFT_TENDER,
+  purchaseProblem, webRefundProblem, disputeOutcome, PURCHASE_TRIES, PENDING_SALE_MINUTES, SALE_STATUSES, SALE_STATUS_WORDS, NAME_MAX, MESSAGE_MAX,
 } from '../vouchers.js'
 import { parseCardCode, cardCode } from '../loyalty.js'
 
@@ -892,4 +893,90 @@ test('saleProblem: the till sells a design on sale there, valid at its venue, fo
   const item = design({ kind: 'item' }, { amounts: [2500], open: null, item: { label: 'Pad Thai for two', item_ids: [uuid()], qty: 2 }, spend: { till: true } })
   assert.equal(saleProblem(item, { amount: 2500 }), null)
   assert.equal(saleProblem(item, { amount: 2000 }), 'An item voucher sells at its price, £25.00')
+  // W1: the website and the office are named places too (they were "here").
+  assert.equal(saleProblem(design({}, { sell: { web: false, till: true, office: true } }), { channel: 'web', amount: 5000 }), 'This design isn\'t sold on the website')
+  assert.equal(saleProblem(design({}, { sell: { web: true, till: true, office: false } }), { channel: 'office', amount: 5000 }), 'This design isn\'t sold from the office')
+})
+
+// ── Selling on the website (step W1) ────────────────────────────────────────
+
+const webDesign = (over = {}, product = {}) => ({
+  id: uuid(), kind: 'money', status: 'on_sale',
+  product: { amounts: [2500, 5000], open: { min: 1000, max: 20000 }, venue_ids: null, sell: { web: true, till: true, office: true }, spend: { till: true, kiosk: true, online: true }, ...product },
+  ...over,
+})
+const gift = (over = {}) => ({
+  amount_pence: 5000, for_me: false, recipient: { name: 'Sam Lee', email: 'sam@example.com' }, from_name: 'Alex', message: 'Happy birthday',
+  deliver_on: null, buyer: { name: 'Alex Kay', email: 'alex@example.com' }, consent: { terms: true, marketing: false }, ...over,
+})
+
+test('purchaseProblem: a website purchase in the order the shop asks, each with the field it is about', () => {
+  const d = webDesign()
+  const at = new Date('2026-11-30T12:00:00Z')
+  const tz = 'Europe/London'
+  const why = (design, p) => purchaseProblem(design, p, { at, tz })
+  assert.equal(why(d, gift()), null)
+  assert.equal(why(d, gift({ for_me: true, recipient: null })), null, 'for themselves: no recipient')
+  assert.equal(why(d, gift({ amount_pence: 1234 })), null, 'an amount in the open range')
+  assert.deepEqual(why(null, gift()), { field: 'design', words: 'Pick a gift voucher' })
+  assert.equal(why(webDesign({ status: 'draft' }), gift()).field, 'design')
+  assert.equal(why(webDesign({}, { sell: { web: false, till: true, office: true } }), gift()).words, 'This gift voucher isn\'t on sale on the website just now')
+  assert.deepEqual(why(d, gift({ amount_pence: 500 })), { field: 'amount', words: saleAmountProblem(d.product, 'money', 500) })
+  assert.equal(why(d, gift({ amount_pence: undefined })).field, 'amount')
+  assert.equal(why(d, gift({ recipient: { name: ' ', email: 'sam@example.com' } })).field, 'recipient_name')
+  assert.equal(why(d, gift({ recipient: { name: 'Sam', email: 'not an email' } })).field, 'recipient_email')
+  assert.equal(why(d, gift({ recipient: null })).field, 'recipient_name', 'a gift needs its recipient')
+  // A send date from today to 12 months ahead, on the selling venue's calendar (D8, D25).
+  assert.equal(why(d, gift({ deliver_on: '2026-11-30' })), null, 'today')
+  assert.equal(why(d, gift({ deliver_on: '2027-11-30' })), null, '12 months ahead')
+  assert.deepEqual(why(d, gift({ deliver_on: '2027-12-01' })), { field: 'deliver_on', words: 'Pick a day within 12 months' })
+  assert.deepEqual(why(d, gift({ deliver_on: '2026-11-29' })), { field: 'deliver_on', words: 'Pick today or a later day' })
+  assert.equal(why(d, gift({ deliver_on: '30/11/2026' })).field, 'deliver_on')
+  assert.deepEqual(why(d, gift({ for_me: true, recipient: null, deliver_on: '2026-12-25' })),
+    { field: 'deliver_on', words: 'A send date is for a gift: a voucher for you is emailed to you straight away' })
+  assert.equal(why(d, gift({ from_name: 'x'.repeat(NAME_MAX + 1) })).field, 'from_name')
+  assert.equal(why(d, gift({ message: 'x'.repeat(MESSAGE_MAX) })), null)
+  assert.equal(why(d, gift({ message: 'x'.repeat(MESSAGE_MAX + 1) })).field, 'message')
+  assert.equal(why(d, gift({ buyer: { name: '', email: 'alex@example.com' } })).field, 'buyer_name')
+  assert.equal(why(d, gift({ buyer: { name: 'Alex', email: 'alex@' } })).field, 'buyer_email')
+  assert.equal(why(d, gift({ buyer: null })).field, 'buyer_name')
+  assert.deepEqual(why(d, gift({ consent: { terms: false, marketing: true } })), { field: 'terms', words: 'Tick the box to agree to the terms' })
+  assert.equal(why(d, gift({ consent: undefined })).field, 'terms')
+  // An item voucher sells at its price, whatever amount is sent.
+  const item = webDesign({ kind: 'item' }, { amounts: [2500], open: null, item: { label: 'Pad Thai for two', item_ids: [uuid()], qty: 2 }, spend: { till: true } })
+  assert.equal(why(item, gift({ amount_pence: undefined })), null)
+  assert.equal(why(item, gift({ amount_pence: 2000 })).field, 'amount')
+})
+
+test('webRefundProblem: a paid website sale whose voucher was never spent, nothing being spent from it now', () => {
+  const sale = (over = {}) => ({ channel: 'web', status: 'paid', gateway_ref: 'pi_1', stripe_account: 'acct_1', ...over })
+  const v = (over = {}) => ({ code_hint: '8RWC', status: 'active', spent: false, live_holds: 0, ...over })
+  assert.equal(webRefundProblem(sale(), [v()]), null)
+  assert.equal(webRefundProblem(sale(), [v({ status: 'frozen' })]), null, 'on hold')
+  assert.equal(webRefundProblem(sale(), [v({ status: 'expired' })]), null, 'expired unspent: the office may give it back')
+  assert.equal(webRefundProblem(sale(), [v({ status: 'cancelled' })]), null, 'cancelled unspent')
+  assert.equal(webRefundProblem(null, []), 'Sale not found')
+  assert.match(webRefundProblem(sale({ channel: 'office' }), [v()]), /paid outside Macaroonie/)
+  assert.equal(webRefundProblem(sale({ status: 'refunded' }), [v()]), 'This sale has been refunded already')
+  assert.match(webRefundProblem(sale({ status: 'disputed' }), [v()]), /dispute/)
+  assert.equal(webRefundProblem(sale({ status: 'pending' }), [v({ status: 'pending' })]), 'Only a paid sale can be refunded')
+  assert.equal(webRefundProblem(sale({ status: 'expired' }), [v({ status: 'cancelled' })]), 'Only a paid sale can be refunded')
+  assert.equal(webRefundProblem(sale({ stripe_account: null }), [v()]), 'This sale has no card payment to refund')
+  assert.equal(webRefundProblem(sale(), []), 'This sale has no voucher')
+  assert.equal(webRefundProblem(sale(), [v({ spent: true })]), 'Voucher ...8RWC has been spent from: only an unused voucher is refunded')
+  assert.equal(webRefundProblem(sale(), [v({ status: 'used', spent: true })]), 'Voucher ...8RWC has been spent from: only an unused voucher is refunded')
+  assert.match(webRefundProblem(sale(), [v({ live_holds: 1 })]), /being spent at a till or kiosk right now/)
+})
+
+test('disputeOutcome: lost cancels, won or an inquiry closed puts the voucher back, open waits', () => {
+  assert.equal(disputeOutcome('lost'), 'lost')
+  assert.equal(disputeOutcome('won'), 'won')
+  assert.equal(disputeOutcome('warning_closed'), 'won')
+  for (const open of ['needs_response', 'under_review', 'warning_needs_response', 'warning_under_review', undefined]) assert.equal(disputeOutcome(open), null)
+})
+
+test('website sale limits and words', () => {
+  assert.deepEqual(PURCHASE_TRIES, { ip: 5, ip_minutes: 60, email: 3, email_hours: 24 }, 'D27')
+  assert.equal(PENDING_SALE_MINUTES, 30)
+  for (const s of SALE_STATUSES) assert.ok(SALE_STATUS_WORDS[s], s + ' has words')
 })

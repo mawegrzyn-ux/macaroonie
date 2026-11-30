@@ -3,16 +3,36 @@
 // Gift vouchers' public routes, /voucher-api (docs/VOUCHERS.md 10), mounted
 // by src/areas/vouchers.js. No sign-in: each route is reached by a key of its
 // own. Step V5 starts it with the hosted QR picture the emails show; W1 adds
-// the shop's routes (found by the site's slug in system mode, then
-// withTenant) and the files the website blocks load.
+// the shop's routes, found by the site's slug in system mode, then
+// withTenant (services/voucherSales.js). In the tenant sweep's PUBLIC list:
+// these routes have their own cross-tenant tests (vouchers-web.test.mjs).
 //
-//   GET /qr/:token.png   the voucher's code as a QR picture (mail apps block
-//                        data pictures). The token is the voucher page's
-//                        (voucherPage.js voucherQrPng(): by its hash, only
-//                        while the voucher can be spent); anything else 404.
-//                        Never cached: a new code makes a new token.
+//   GET  /qr/:token.png   the voucher's code as a QR picture (mail apps block
+//                         data pictures). The token is the voucher page's
+//                         (voucherPage.js voucherQrPng(): by its hash, only
+//                         while the voucher can be spent); anything else 404.
+//                         Never cached: a new code makes a new token.
+//   GET  /t/:slug         the shop (W1): the designs on sale on the website, the
+//                         words, the send dates, the brand, and the Stripe
+//                         account and publishable key to pay with; 404 while
+//                         Vouchers are off
+//   POST /t/:slug/purchases               a purchase (10 a minute, plus 5
+//                         attempts an hour per address and 3 purchases a day per
+//                         buyer email in Postgres, D27): 201 { sale_id, k,
+//                         payment { payment_intent, client_secret, ... } };
+//                         Authorization: Loyalty <session> buys as a guest account
+//   POST /t/:slug/purchases/:saleId/confirm   { k }: Stripe is asked how the
+//                         payment went and the sale settled once
+//   GET  /t/:slug/purchases/:saleId?k=   the purchase as its buyer sees it (hints only)
 
+import { z } from 'zod'
 import { voucherQrPng } from '../services/voucherPage.js'
+import { tenantOfSlug, shopView, startPurchase, confirmPurchase, purchaseOf } from '../services/voucherSales.js'
+
+const KeyBody = z.object({ k: z.string().max(64) }).strict()
+const KeyQuery = z.object({ k: z.string().max(64) }).strict()
+/** A guest account's sign-in sent with a purchase, or null. */
+const sessionOf = req => /^Loyalty (\S+)$/.exec(String(req.headers.authorization || ''))?.[1] || null
 
 export default async function voucherApiRoutes(app) {
   app.get('/qr/:token.png', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req, reply) => {
@@ -23,5 +43,37 @@ export default async function voucherApiRoutes(app) {
       .header('X-Robots-Tag', 'noindex, nofollow')
       .type('image/png')
       .send(Buffer.from(png))
+  })
+
+  // ── The shop (gift vouchers step W1) ────────────────────────────────────
+
+  app.get('/t/:slug', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const tenantId = await tenantOfSlug(req.params.slug)
+    const shop = await shopView(tenantId)
+    reply.header('Cache-Control', 'no-store')
+    return shop
+  })
+
+  app.post('/t/:slug/purchases', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const tenantId = await tenantOfSlug(req.params.slug)
+    const out = await startPurchase({ tenantId, body: req.body, ip: req.ip, session: sessionOf(req) })
+    reply.header('Cache-Control', 'no-store')
+    return reply.code(201).send(out)
+  })
+
+  app.post('/t/:slug/purchases/:saleId/confirm', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const tenantId = await tenantOfSlug(req.params.slug)
+    const { k } = KeyBody.parse(req.body || {})
+    const out = await confirmPurchase({ tenantId, saleId: req.params.saleId, k })
+    reply.header('Cache-Control', 'no-store')
+    return out
+  })
+
+  app.get('/t/:slug/purchases/:saleId', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const tenantId = await tenantOfSlug(req.params.slug)
+    const { k } = KeyQuery.parse(req.query || {})
+    const out = await purchaseOf({ tenantId, saleId: req.params.saleId, k })
+    reply.header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex, nofollow')
+    return out
   })
 }

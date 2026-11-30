@@ -48,7 +48,7 @@ import { PriceInput } from '@/components/menus/shared'
 import {
   STATUS_WORDS, HISTORY_WORDS, KIND_WORDS, SPEND_WORDS, PAID_BY_WORDS, CANCEL_WORD, FORGET_WORD, REASON_MAX,
   actionProblem, adjustProblem, adjustSplit, extendProblem, lapsedValue, addMonths, localDay, dayWords, leftWords,
-  resendProblem, holderRole, EMAIL_KIND_WORDS, RESENDS_A_DAY, EMAIL_HELD,
+  resendProblem, holderRole, EMAIL_KIND_WORDS, RESENDS_A_DAY, EMAIL_HELD, SALE_STATUS_WORDS,
 } from '@shared/vouchers.js'
 import { StatusChip, Note, Segmented, Check, btn, primaryBtn, textareaCls, pounds } from './parts'
 import { STATE_TONE, LIVE, valueLine, soldLine } from './VouchersTab'
@@ -350,6 +350,10 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
         {v.sale && v.sale.channel === 'office' && (
           <Row label="Paid" testId="vch-drawer-paid">{PAID_BY_WORDS[v.sale.paid_by] || 'Outside Macaroonie'}{v.sale.reference ? ', ' + v.sale.reference : ''}</Row>
         )}
+        {/* W1: a website sale, paid by card; its refunds and disputes are on the Sales tab. */}
+        {v.sale && v.sale.channel === 'web' && (
+          <Row label="Paid" testId="vch-drawer-paid">Card, on the website{v.sale.status === 'paid' ? '' : ' (' + (SALE_STATUS_WORDS[v.sale.status] || v.sale.status).toLowerCase() + ')'}</Row>
+        )}
         <Row label="Bought by" testId="vch-drawer-buyer">{[v.buyer_name, v.buyer_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">Not recorded</span>}</Row>
         {v.from_name && <Row label="From">{v.from_name}</Row>}
         <Row label="For" testId="vch-drawer-recipient">{[v.recipient_name, v.recipient_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">Not recorded</span>}</Row>
@@ -633,7 +637,7 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
                 <span className="text-xs text-muted-foreground ml-auto tabular-nums">left {pounds(h.balance_after)}</span>
               </div>
               <p className="text-xs text-muted-foreground">
-                {[when(h.created_at), h.venue_name, h.channel && h.channel !== 'office' ? h.channel : null, h.created_by].filter(Boolean).join(' · ')}
+                {[when(h.created_at), h.venue_name, h.channel && h.channel !== 'office' && h.channel !== 'web' ? h.channel : null, h.created_by].filter(Boolean).join(' · ')}
               </p>
               {h.note && <p className="text-xs mt-0.5 break-words">{h.note}</p>}
             </li>

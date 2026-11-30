@@ -25,6 +25,9 @@ const PUBLIC = [
   /^\/widget-api\//, /^\/order-api\//, /^\/ai-api\//, /^\/screen-api\//, /^\/pos-api\//, /^\/webhooks\//,
   /^\/mcp/, /^\/\.well-known\//, /^\/manage\//, /^\/reservations\//, /^\/locations\//, /^\/p\//, /^\/order\//,
   /^\/_staging\//, /^\/uploads\//, /^\/lib\//, /^\/api\/site\//, /^\/loyalty-api\//,
+  // Gift vouchers' public routes (the shop, W1): a slug, a sale's own key or a
+  // page token finds them; vouchers-web.test.mjs tests them across tenants.
+  /^\/voucher-api\//,
   /^\/api\/menus\/public\//, /^\/api\/menus\/:id\/print$/, /^\/api\/menus\/preview\//,
   // A report's print page: its link (a random id that lasts 15 minutes) is the key.
   /^\/api\/reports\/print\//,

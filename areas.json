@@ -92,6 +92,7 @@
     "admin/src/components/bookings/BookingDrawer.jsx",
     "admin/src/components/bookings/NewBookingModal.jsx",
     "admin/src/components/bookings/PhoneBadge.jsx",
+    "api/src/routes/customers.js",
     "api/src/services/broadcastSvc.js",
     "api/src/services/depositSvc.js",
     "api/src/services/emailSvc.js",

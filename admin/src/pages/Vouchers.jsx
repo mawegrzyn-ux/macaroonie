@@ -6,7 +6,9 @@
 // (what is sold; ?design=<id> opens one, whose The card opens the card
 // designer, pages/VoucherDesigner.jsx, step V3), Printed cards (batches of
 // cards to print, step V4; ?batch=<id> opens one, and one of its cards opens
-// in the voucher drawer on that tab) and Settings. Later steps add sales.
+// in the voucher drawer on that tab), Sales (website and office purchases,
+// step W1; ?sale=<id> opens one, its vouchers open in the drawer on that tab,
+// and an owner or admin refunds a website sale there) and Settings.
 // Closing a design (its Designs button, Discard changes, Delete) keeps
 // tab=designs, so it lands on the Designs list, also when the design was
 // reached back from the designer.
@@ -28,7 +30,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Ticket, Loader2, Settings2, LayoutGrid, Wallet, Layers } from 'lucide-react'
+import { Ticket, Loader2, Settings2, LayoutGrid, Wallet, Layers, Receipt } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
@@ -40,10 +42,12 @@ import DesignsTab from '@/components/vouchers/DesignsTab'
 import DesignEditor from '@/components/vouchers/DesignEditor'
 import SettingsTab from '@/components/vouchers/SettingsTab'
 import BatchesTab from '@/components/vouchers/BatchesTab'
+import SalesTab from '@/components/vouchers/SalesTab'
 import { Note, StatusChip, btn } from '@/components/vouchers/parts'
 
 const TABS = [
   { value: 'vouchers', label: 'Vouchers', icon: Wallet },
+  { value: 'sales', label: 'Sales', icon: Receipt },
   { value: 'designs', label: 'Designs', icon: LayoutGrid },
   { value: 'batches', label: 'Printed cards', icon: Layers },
   { value: 'settings', label: 'Settings', icon: Settings2 },
@@ -57,14 +61,17 @@ export default function Vouchers() {
   const asked = TABS.some(t => t.value === params.get('tab')) ? params.get('tab') : null
   const tab = asked || (params.get('design') ? 'designs' : 'vouchers')
   const designId = tab === 'designs' ? params.get('design') : null
-  // A voucher opens in its drawer on the Vouchers tab, or on Printed cards from a batch's cards.
-  const voucherId = tab === 'vouchers' || tab === 'batches' ? params.get('voucher') : null
+  // A voucher opens in its drawer on the Vouchers tab, on Printed cards from a
+  // batch's cards, or on Sales from a sale's vouchers.
+  const voucherId = tab === 'vouchers' || tab === 'batches' || tab === 'sales' ? params.get('voucher') : null
   const batchId = tab === 'batches' ? params.get('batch') : null
+  const saleId = tab === 'sales' ? params.get('sale') : null
   const setTab = t => setParams(p => {
     const n = new URLSearchParams(p)
     n.delete('design')
     n.delete('voucher')
     n.delete('batch')
+    n.delete('sale')
     if (t === 'vouchers') n.delete('tab'); else n.set('tab', t)
     return n
   })
@@ -77,12 +84,14 @@ export default function Vouchers() {
   const openBatch = id => setParams(p => { const n = new URLSearchParams(p); n.set('tab', 'batches'); n.set('batch', id); return n })
   const closeBatch = () => setParams(p => { const n = new URLSearchParams(p); n.delete('batch'); n.delete('voucher'); return n })
   const openCard = id => setParams(p => { const n = new URLSearchParams(p); n.set('voucher', id); return n })
+  const openSale = id => setParams(p => { const n = new URLSearchParams(p); n.set('tab', 'sales'); n.set('sale', id); return n })
+  const closeSale = () => setParams(p => { const n = new URLSearchParams(p); n.delete('sale'); n.delete('voucher'); return n })
   // Changes not saved in the open editor or the Settings tab, and the tab a
   // tap is waiting to open until the person says what to do with them.
   const [dirty, setDirty] = useState(false)
   const [pendingTab, setPendingTab] = useState(null)
   const goTab = t => {
-    if (t === tab && !designId && !voucherId && !batchId) return
+    if (t === tab && !designId && !voucherId && !batchId && !saleId) return
     if (dirty) setPendingTab(t)
     else setTab(t)
   }
@@ -138,7 +147,7 @@ export default function Vouchers() {
               )}
               {/* View only for View; Use sends a voucher again from the Vouchers tab (V5), so only the other tabs are View only for it. */}
               {!(tab === 'vouchers' ? perm.canUse : perm.canManage) && (
-                <ReadOnlyNotice what={tab === 'vouchers' ? 'gift vouchers' : tab === 'designs' ? 'the designs' : 'these settings'} />
+                <ReadOnlyNotice what={tab === 'vouchers' ? 'gift vouchers' : tab === 'designs' ? 'the designs' : tab === 'sales' ? 'the sales' : 'these settings'} />
               )}
               <ErrorNote error={settings.error || designs.error} />
               {settings.data && !settings.data.enabled && tab !== 'settings' && !designId && (
@@ -155,7 +164,11 @@ export default function Vouchers() {
                 <BatchesTab designs={designs.data} canManage={perm.canManage} isOwnerOrAdmin={perm.isOwnerOrAdmin}
                   batchId={batchId} onOpen={openBatch} onBack={closeBatch} onOpenVoucher={openCard} />
               )}
-              {(tab === 'vouchers' || tab === 'batches') && voucherId && (
+              {tab === 'sales' && (
+                <SalesTab designs={designs.data} canManage={perm.canManage} isOwnerOrAdmin={perm.isOwnerOrAdmin}
+                  saleId={saleId} onOpen={openSale} onBack={closeSale} onOpenVoucher={openCard} />
+              )}
+              {(tab === 'vouchers' || tab === 'batches' || tab === 'sales') && voucherId && (
                 <VoucherDrawer key={voucherId} id={voucherId} catalog={catalog.data} canManage={perm.canManage} canUse={perm.canUse}
                   isOwnerOrAdmin={perm.isOwnerOrAdmin} onClose={closeVoucher} />
               )}
