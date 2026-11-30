@@ -6,7 +6,9 @@
 //   GET  /customers                  search / list recent
 //   GET  /customers/:id              detail + booking history
 //   PATCH /customers/:id             update name / phone / notes
-//   POST /customers/:id/anonymise    GDPR right to erasure (anonymises, never deletes)
+//   POST /customers/:id/anonymise    GDPR right to erasure (anonymises, never deletes;
+//                                    also their loyalty memberships and their own
+//                                    details on gift vouchers, by their emails)
 //   GET  /customers/:id/export       GDPR data export (JSON download)
 //   DELETE /customers/:id            delete for good (owners; test and demo data):
 //                                    the row goes, their bookings, online orders and
@@ -450,6 +452,15 @@ export default async function customersRoutes(app) {
       // Loyalty (migration 211): their memberships are erased too.
       const { eraseMembersOfCustomer } = await import('../services/loyaltySvc.js')
       await eraseMembersOfCustomer(tx, req.tenantId, req.params.id, [customer.email, ...linked.map(l => l.email)])
+      // Gift vouchers (step V2): their own details on vouchers they bought
+      // or were given, found by their emails' hashes. The other person on
+      // each voucher keeps theirs, and the vouchers keep working.
+      const { forgetVoucherPerson, emailHash: voucherEmailHash } = await import('../services/voucherSvc.js')
+      const emails = [customer.email, ...linked.map(l => l.email)]
+        .filter(e => e && !SKIP_EMAILS.has(e) && !/@deleted\.local$/i.test(e))
+      for (const hash of new Set(emails.map(voucherEmailHash))) {
+        for (const role of ['buyer', 'recipient']) await forgetVoucherPerson(tx, req.tenantId, { role, email_hash: hash })
+      }
       // Kept report files with people's details in them (migration 250) go too.
       return forgetPersonalFiles(tx, req.tenantId)
     })

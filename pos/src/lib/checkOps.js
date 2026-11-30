@@ -10,6 +10,7 @@ import { chargesWhere, chargeList, chargeFromList } from '@shared/pos/charges.js
 import { heldCourses } from '@shared/pos/checks.js'
 import { counterTill, leaveUnsent, receiptModeOf, orderPromptOf } from '@shared/pos/tillSettings.js'
 import { joinedTables, tablesOf, combinePlan, tableTitle } from '@shared/pos/tables.js'
+import { streamTypes as typesOfStream } from '@shared/pos/streams.js'
 
 export { counterTill, leaveUnsent, receiptModeOf, orderPromptOf }
 import { dispatch, dispatchMany, getState, currentChecks, soldOutMap } from './store.js'
@@ -39,15 +40,10 @@ export function typeOf(config, id) {
 /**
  * The order types a stream offers, in the tenant's order, each with what to
  * ask for: [{ type, ask_name, ask_tent }] (off | ask | required). With no
- * stream (a venue without any) every active type, asking for nothing.
+ * stream (a venue without any) every active type, asking for nothing. The
+ * rule is shared/pos/streams.js (an item voucher's VAT reads it too).
  */
-export function streamTypes(config, streamId) {
-  const stream = streamOf(config, streamId)
-  const active = (config?.order_types || []).filter(t => t.is_active !== false)
-  if (!stream) return active.map(type => ({ type, ask_name: 'off', ask_tent: 'off' }))
-  const set = Object.fromEntries((stream.order_types || []).filter(x => x.enabled).map(x => [x.order_type_id, x]))
-  return active.filter(t => set[t.id]).map(type => ({ type, ask_name: set[type.id].ask_name || 'off', ask_tent: set[type.id].ask_tent || 'off' }))
-}
+export const streamTypes = (config, streamId) => typesOfStream(config?.order_types, streamOf(config, streamId))
 
 /** The type a new check in a stream starts as: the stream's default, else its first. */
 export function defaultTypeId(config, streamId) {

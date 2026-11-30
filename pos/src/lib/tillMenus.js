@@ -9,15 +9,12 @@
 import { useEffect } from 'react'
 import { venueNow } from '@shared/promotions.js'
 import { tillMenusShown, menusOnNow, timesLabel } from '@shared/menuTimes.js'
+import { streamMenus as menusOfStream } from '@shared/pos/streams.js'
 import { useTill, setPrefs } from './store.js'
 import { useTick } from '../components/ui.jsx'
 
-/** The menus a till offers: its revenue stream's, else (none named, or none of them here) every menu of the till's config. */
-export function streamMenus(config, menuIds = null) {
-  const all = config?.menus || []
-  const only = menuIds?.length ? all.filter(m => menuIds.includes(m.id)) : all
-  return only.length ? only : all
-}
+/** The menus a till offers: its revenue stream's, else (none named, or none of them here) every menu of the till's config (shared/pos/streams.js). */
+export const streamMenus = (config, menuIds = null) => menusOfStream(config?.menus, menuIds)
 
 /** The venue's time now, as the menu times read it: { date, dow, minutes }. */
 export const tillNow = config => venueNow(config?.venue?.timezone || 'Europe/London')

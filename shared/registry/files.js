@@ -28,6 +28,7 @@ import * as screens from './screens.js'
 import * as shell from './shell.js'
 import * as stock from './stock.js'
 import * as till from './till.js'
+import * as vouchers from './vouchers.js'
 import * as website from './website.js'
 
 export const FILES = [
@@ -51,5 +52,6 @@ export const FILES = [
   ['shell', shell],
   ['stock', stock],
   ['till', till],
+  ['vouchers', vouchers],
   ['website', website],
 ]
