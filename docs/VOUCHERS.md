@@ -14,16 +14,16 @@ The design for gift vouchers: money and item vouchers, digital and physical, sol
 | A1 | Guest accounts apart from the points programme (loyalty) | loyalty | 325_loyalty_guest_accounts.sql | - | 150 |
 | M1 | Print grid core shared by menus and vouchers (menus) | menus | - | - | 60 |
 | T0 | Export mediaBytes() for voucher PDFs (till) | till | - | - | 20 |
-| V1 | Vouchers area, module, core tables and the voucher rule (vouchers) | vouchers | 326_vouchers_core.sql | A1 | 140 |
+| V1 | Vouchers area, module, core tables and the voucher rule (vouchers) | vouchers | 327_vouchers_core.sql | A1 | 140 |
 | V2 | The voucher record in the office: list, detail, history, office issue, extend, adjust, cancel, freeze, new code, forget (vouchers) | vouchers | - | V1 | 120 |
 | V3 | The voucher card designer (vouchers) | vouchers | - | V1, M1 | 170 |
-| V4 | Print files: one voucher at home or the venue, printed card batches for a print shop (vouchers) | vouchers | 327_vouchers_batches.sql | V2, V3, T0 | 150 |
-| V5 | Voucher emails and the guest's voucher page (vouchers) | vouchers | 328_vouchers_emails.sql | V2, V3 | 140 |
-| V6 | Holds, issues and the sequencer's voucher check: the device side (vouchers) | vouchers | 329_vouchers_holds.sql | V2, V5 | 170 |
-| T1 | Till: vouchers on a check, the rules and the totals (till) | till | 330_till_vouchers.sql | V6 | 300 |
+| V4 | Print files: one voucher at home or the venue, printed card batches for a print shop (vouchers) | vouchers | 328_vouchers_batches.sql | V2, V3, T0 | 150 |
+| V5 | Voucher emails and the guest's voucher page (vouchers) | vouchers | 329_vouchers_emails.sql | V2, V3 | 140 |
+| V6 | Holds, issues and the sequencer's voucher check: the device side (vouchers) | vouchers | 330_vouchers_holds.sql | V2, V5 | 170 |
+| T1 | Till: vouchers on a check, the rules and the totals (till) | till | 331_till_vouchers.sql | V6 | 300 |
 | H1 | Hub: voucher events go through the cloud, and old hubs are kept off hub first (hub) | hub | - | T1 | 90 |
 | T2 | Till screens: sell, pay, scan, refund and receipts, waiting for the cloud's answer (till) | till | - | T1, H1, V4, V5 | 190 |
-| C1 | Cash Recon: money in that counts in the cash-up but isn't sales (cash) | cash | 331_cash_income_not_sales.sql | - | 60 |
+| C1 | Cash Recon: money in that counts in the cash-up but isn't sales (cash) | cash | 326_cash_income_not_sales.sql | - | 60 |
 | R1 | Figures: vouchers in the X and Z, day figures and Cash Recon (reports, till) | reports, till | - | T1, C1 | 120 |
 | K1 | Kiosk: pay by gift voucher, part or whole (kiosk) | kiosk | - | T1, H1 | 160 |
 | O1 | Online ordering: a gift voucher box at checkout (ordering) | ordering | 332_ordering_vouchers.sql | V6 | 200 |
@@ -68,7 +68,7 @@ D2 VAT (an accountant must confirm; Help and Docs say so):
 - Item vouchers are single-purpose (SPV), with VAT at sale, but only when the VAT is known at sale. A dish's rate depends on venue, revenue stream and order type (shared/tax.js taxFor(); afternoon tea can be 0% cold to take away and 20% eaten in). So when an item design is saved, voucherSvc.itemVat() runs taxFor() for every covered dish in every venue, revenue stream and order type the design can be spent in, from the live menus (loadMenuVersions(), rule 14). One rate: that is the design's rate, stored, never typed. More than one: the design can't be saved, and it says which dishes and which contexts differ. A design can limit its order types (for example eat in) to reach one rate. Item vouchers whose VAT isn't known (MPV item vouchers) are left for later.
 - Spending an item voucher takes the covered dishes to zero with a discount of a new kind, 'voucher', so VAT isn't charged twice. Voucher discounts stay out of discount totals and show as Item vouchers redeemed.
 D3 Offline: redeeming and selling need the internet, like card machines and loyalty rewards. At a hub-first venue the hub passes these events to the cloud (needsCloud). Offline, staff can take the untracked Other voucher tender. Its box takes our voucher number (V...) or the last 4 characters, and refuses a whole code, which would sit in plain text in the till's events. Until the office adjusts it, the voucher can be spent again somewhere else. Help says so, and Today lists each Other voucher payment that names one of our vouchers and hasn't been adjusted. The adjust still records the spend if the voucher has been used since: it takes what is left and records the rest as lost.
-D4 Tenders: today's untracked 'voucher' keeps its key and becomes 'Other voucher', for third-party schemes. Migration 330 rewrites saved 'Voucher' labels, and the test sales generator labels its payments 'Other voucher'. The new tracked tender is gift_voucher ('Gift voucher'). Tills offer it only from T2, which builds its Pay screen. Test sales never make real vouchers.
+D4 Tenders: today's untracked 'voucher' keeps its key and becomes 'Other voucher', for third-party schemes. Migration 331 rewrites saved 'Voucher' labels, and the test sales generator labels its payments 'Other voucher'. The new tracked tender is gift_voucher ('Gift voucher'). Tills offer it only from T2, which builds its Pay screen. Test sales never make real vouchers.
 D5 No cash change from a voucher. A money balance carries over.
 D6 A voucher may be sold on a check with food. It must be paid for with cash, card or the card machine. Refunds can't turn voucher value into money (D9).
 D7 Channels:
@@ -129,7 +129,7 @@ Module: vouchers (levels view, use, manage), in a new group 'vouchers' in api/sr
 - Manage: also designs, settings, printing a voucher, printed card batches, extend, change the recipient, a new code.
 - Manage plus requireRole('admin', 'owner'): office issue, adjust, cancel, freeze and unfreeze, forget a person, batch print files, batch cancel, sale refunds.
 - Defaults: owner and admin manage, operator use, viewer none.
-- Migration 326 turns the module on for every tenant (Vouchers itself starts switched off in voucher_settings) and gives custom roles their level of the loyalty module, as migration 305 does.
+- Migration 327 turns the module on for every tenant (Vouchers itself starts switched off in voucher_settings) and gives custom roles their level of the loyalty module, as migration 305 does.
 
 3. THE GUEST ACCOUNT (decision 6)
 Model: a guest account is one loyalty_members row per email per tenant. That row already is the account: its loyalty_identities link (global, email hashes only); sign-in through loyalty_codes and loyalty_sessions; consents, card token and wallet token. Tables aren't renamed. Pre-production would allow it, but renaming 11 tables and about 25 files buys no behaviour. The docs and screens call it the guest account.
@@ -175,7 +175,7 @@ Every tenant table enables and forces RLS in its own migration, with the standar
 
 325_loyalty_guest_accounts.sql (A1): as in section 3.
 
-326_vouchers_core.sql (V1):
+327_vouchers_core.sql (V1):
 - voucher_settings: tenant_id (primary key); enabled (default false; switching it on needs a tenant_site row, D29); settings jsonb (normaliseVoucherSettings: accounts, validity_months 12, terms_text, tender_label, site words, email from_name and reply_to, send_hour 9); voucher_seq bigint; updated_by; updated_at.
 - voucher_designs: id, tenant_id, name, kind (money | item), status (draft | on_sale | retired), product jsonb, layout jsonb (normaliseVoucherLayout), sort_order, created_by, created_at, updated_at.
   - product is normaliseProduct: amounts in pence (up to 8, ordered); open { min, max } or null; item { label, item_ids, section_ids, qty, order_type_ids (empty = any), vat_rate (worked out by itemVat(), never typed) } or null; validity_months; venue_ids (null = every venue); sell { web, till, office }; spend { till, kiosk, online } (item: till only); description; terms.
@@ -204,22 +204,22 @@ Every tenant table enables and forces RLS in its own migration, with the standar
   - consent jsonb, created_by, created_at, updated_at.
 - Also: the tenant_modules rows, the custom role levels and the nav link after /loyalty.
 
-327_vouchers_batches.sql (V4): voucher_batches (id, tenant_id, design_id, name, count 1 to 1000, value_pence (null = the value is set at sale within the design's amounts), status made | cancelled, made_by, made_at, downloads jsonb [{ by, at, what }], cancelled_at), and the vouchers.batch_id foreign key.
+328_vouchers_batches.sql (V4): voucher_batches (id, tenant_id, design_id, name, count 1 to 1000, value_pence (null = the value is set at sale within the design's amounts), status made | cancelled, made_by, made_at, downloads jsonb [{ by, at, what }], cancelled_at), and the vouchers.batch_id foreign key.
 
-328_vouchers_emails.sql (V5): voucher_emails (id, tenant_id, voucher_id, sale_id, kind buyer | recipient | resend, to_secret, to_hint, due_at, sent_at, tries, last_error, created_at), with a partial index on due_at WHERE sent_at IS NULL.
+329_vouchers_emails.sql (V5): voucher_emails (id, tenant_id, voucher_id, sale_id, kind buyer | recipient | resend, to_secret, to_hint, due_at, sent_at, tries, last_error, created_at), with a partial index on due_at WHERE sent_at IS NULL.
 
-329_vouchers_holds.sql (V6):
+330_vouchers_holds.sql (V6):
 - voucher_holds: id, tenant_id, voucher_id, kind money | item, amount_pence, uses, channel till | kiosk | online, venue_id, check_id, payment_id, line_ids jsonb, order_id, device_id, staff_id, status reserved | used | released, used_event_id, reserved_at, expires_at, kept_at, used_at, released_at, release_reason. expires_at is 2 hours for the till; 30 minutes for the kiosk, kept to 24 hours once the order is paid; for online orders, the order's expiry plus 15 minutes.
 - voucher_issues (a sale reserved on a till check): id, tenant_id, voucher_id, kind, form, amount_pence, vat_rate (copied from the voucher; the projection takes them from here), venue_id, check_id, device_id, staff_id, status reserved | on_check | done | released, event_id, expires_at, reserved_at, done_at, released_at, release_reason.
 - voucher_tries: primary key (tenant_id, key); failures, window_from, locked_until.
 
-330_till_vouchers.sql (T1, till):
+331_till_vouchers.sql (T1, till):
 - pos_checks.vouchers_pence (the projection of what was sold on the check) and voucher_settled_key, with a partial index for the sweep's query (like loyalty's);
 - pos_check_discounts kind CHECK adds 'voucher';
 - pos_payments.voucher_no (an Other voucher payment that names one of our vouchers);
 - saved tender labels 'Voucher' become 'Other voucher'.
 
-331_cash_income_not_sales.sql (C1, cash): cash_income_sources.counts_as_sales (boolean, default true).
+326_cash_income_not_sales.sql (C1, cash): cash_income_sources.counts_as_sales (boolean, default true).
 
 332_ordering_vouchers.sql (O1, ordering): orders.voucher_pence and orders.voucher_settled_key. order_payments.gateway is free text, so no constraint changes.
 
@@ -408,7 +408,7 @@ checkTotals() (shared/pos/pricing.js):
 - subtotal, net, VAT on lines, discounts, promotions, charges and the lines are untouched. Vouchers aren't lines, so they never reach the kitchen, stock usage, menu engineering, recipe coverage, promotions, check discounts, service charge or loyalty earning (settleCheck uses t.net).
 - Every reader of "to pay" switches to due or balance: PayModal, CheckPanel, Check.jsx, the totals block of bills and receipts, and cardSvc's balance check.
 - pos_checks.vouchers_pence is projected, so readers of pos_checks can see why paid can exceed total.
-Item voucher discounts: checkBreakdowns() gives a discount with voucher_hold_id the kind 'voucher' (migration 330 adds it to the CHECK). It takes the covered dishes to zero, so they carry no VAT at redemption (the SPV sale carried it), but it stays out of discount totals.
+Item voucher discounts: checkBreakdowns() gives a discount with voucher_hold_id the kind 'voucher' (migration 331 adds it to the CHECK). It takes the covered dishes to zero, so they carry no VAT at redemption (the SPV sale carried it), but it stays out of discount totals.
 dayFigures() (shared/pos/reports.js):
 - vouchers { sold { count, amount, by_kind { money, item { count, gross, net, vat } } }, redeemed { count, amount } (the gift_voucher tender), items_redeemed { count, cover (the voucher discounts), face } };
 - sales leave vouchers out. A dish covered by an item voucher counts its units with net 0;
@@ -631,7 +631,7 @@ Browser checks: the designer (1280, 1015); till selling and paying, also with th
 - Counting unused balances as income (an accountant's question for the reports).
 
 17. STEP ORDER AND KEEPING MAIN GREEN
-Merged in this order: A1 (325), M1, T0, V1 (326), V2, V3, V4 (327), V5 (328), V6 (329), T1 (330), H1, T2, C1 (331), R1, K1, O1 (332), W1, W2 (333), W3, A2, P1, P2. M1, T0 and C1 can be built beside the others; C1 only has to merge before R1.
+Merged in this order: A1 (325), M1, T0, C1 (326) in wave 1 (30 Nov 2026), then V1 (327), V2, V3, V4 (328), V5 (329), V6 (330), T1 (331), H1, T2, R1, K1, O1 (332), W1, W2 (333), W3, A2, P1, P2. M1, T0 and C1 can be built beside the others; C1 only has to merge before R1.
 Each step leaves CI green:
 - every table gets its report decision in the step that adds it, in catalogue/vouchers.js (V1 makes the file with decisions only; P1 adds subjects);
 - every table and id route gets a fixture row through the API in its step: V2 an office-issued voucher, V4 a batch, V5 an email through resend, V6 a hold and an issue through the device routes, W1 a sale through the stand-in Stripe;
