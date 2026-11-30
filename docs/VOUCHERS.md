@@ -115,7 +115,7 @@ New area: vouchers.
 - areas.json: an entry for the vouchers paths. Loyalty's api/src/assets/** narrows to api/src/assets/loyalty*.js, so api/src/assets/voucherApp.js can belong to vouchers.
 - Public files: shared/vouchers.js, shared/voucherLayout.js, api/src/services/voucherSvc.js, api/src/services/voucherSales.js, shared/nav/vouchers.js.
 - Notes: docs/claude/areas/vouchers.md, history/vouchers.md, outstanding/vouchers.md, a row in CLAUDE.md's area table, and docs/VOUCHERS.md (this plan as the design document).
-- Template files: api/src/areas/vouchers.js (routes /api/vouchers and /voucher-api), admin/src/routes/vouchers.jsx, shared/nav/vouchers.js (added by hand to shared/nav/index.js's imports), shared/registry/vouchers.js (in registry files.js), api/src/forms/vouchers.js, api/test/support/fixtures/vouchers.mjs (order after loyalty), api/src/reports/catalogue/vouchers.js (decisions from V1, subjects in P1; in catalogue/files.js and AREAS).
+- Template files: api/src/areas/vouchers.js (routes /api/vouchers and /voucher-api), admin/src/routes/vouchers.jsx, shared/nav/vouchers.js (added by hand to shared/nav/index.js's imports), shared/registry/vouchers.js (in registry files.js), api/src/forms/vouchers.js, api/test/support/fixtures/vouchers.mjs (order after loyalty), api/src/reports/catalogue/vouchers.js (decisions from V1, subjects in P1; in catalogue/files.js and AREAS; V1: like every catalogue file it belongs to the reports area in areas.json, not vouchers).
 Other files:
 - Services: voucherSvc.js, voucherSales.js, voucherPrint.js, voucherEmails.js, voucherPage.js (the stand-alone pages).
 - Routes: vouchers.js (office), voucherApi.js (public), voucherPos.js (device routes, registered inside posApi.js's device scope like loyaltyPos.js).
@@ -178,7 +178,7 @@ Every tenant table enables and forces RLS in its own migration, with the standar
 327_vouchers_core.sql (V1):
 - voucher_settings: tenant_id (primary key); enabled (default false; switching it on needs a tenant_site row, D29); settings jsonb (normaliseVoucherSettings: accounts, validity_months 12, terms_text, tender_label, site words, email from_name and reply_to, send_hour 9); voucher_seq bigint; updated_by; updated_at.
 - voucher_designs: id, tenant_id, name, kind (money | item), status (draft | on_sale | retired), product jsonb, layout jsonb (normaliseVoucherLayout), sort_order, created_by, created_at, updated_at.
-  - product is normaliseProduct: amounts in pence (up to 8, ordered); open { min, max } or null; item { label, item_ids, section_ids, qty, order_type_ids (empty = any), vat_rate (worked out by itemVat(), never typed) } or null; validity_months; venue_ids (null = every venue); sell { web, till, office }; spend { till, kiosk, online } (item: till only); description; terms.
+  - product is normaliseProduct: amounts in pence (up to 8, ordered; V1: an item design has exactly one, its price); open { min, max } or null; item { label, item_ids, section_ids, qty, order_type_ids (empty = any), vat_rate (worked out by itemVat(), never typed) } or null; validity_months; venue_ids (null = every venue); sell { web, till, office }; spend { till, kiosk, online } (item: till only); description; terms.
 - vouchers:
   - who and what: id, tenant_id, voucher_no ('V' + 7 sequence digits + a Luhn digit; unique per tenant; for staff, receipts and Pepper; never accepted to spend or look up), design_id (RESTRICT), batch_id, sale_id, kind, form (digital | card);
   - status: inactive | pending | active | frozen | used | expired | cancelled;
@@ -191,7 +191,7 @@ Every tenant table enables and forces RLS in its own migration, with the standar
   - accounts: holder_account_id and buyer_account_id (loyalty_members, ON DELETE SET NULL; forgetVoucherPerson clears them itself because eraseMember anonymises the row in place);
   - dates: activated_at, expires_at, last_used_at, ended_at, cancel_reason, created_at, updated_at;
   - indexes: (tenant_id, status, expires_at), the email hashes, holder, and (tenant_id, sold_venue_id, activated_at).
-- voucher_history: id, tenant_id, voucher_id, kind, amount_pence (signed), uses (signed), lost_pence (default 0), source_kind (check | order | sale | hold | refund | payment | dispute | staff | expiry | batch), source_id, venue_id, channel, by, note, created_at.
+- voucher_history: id, tenant_id, voucher_id, kind, amount_pence (signed), uses (signed), lost_pence (default 0), source_kind (check | order | sale | hold | refund | payment | dispute | staff | expiry | batch), source_id, venue_id, channel, created_by (V1: named as loyalty_ledger names it; the plan said by), note, created_at.
   - kind is a value kind (issue, redeem, credit, expire, reinstate, adjust, cancel) or a note with amount 0 (extend, resend, reissue, recipient, printed, viewed, shortfall with lost_pence, frozen, unfrozen, forgotten).
   - The balance is the sum of amount_pence. An item voucher's use is redeem -face and -1 use, so its balance and the liability fall.
   - A unique index on (voucher_id, kind, source_id) WHERE source_kind IN ('hold', 'refund', 'check', 'order', 'sale', 'payment', 'dispute'): a hold takes once and gives back once.
@@ -491,7 +491,7 @@ Emails (voucherEmails.js, V5):
 10. ROUTES AND GUARDS
 Every preHandler guard is async, and every id is checked to be the caller's tenant's.
 Office, /api/vouchers (routes/vouchers.js):
-- view: GET /settings; GET /designs; GET /designs/:id; GET /brand; GET / (list: q, status, design, kind, form, channel, venue, expiring); GET /summary; GET /:id; GET /:id/history; GET /batches; GET /batches/:id; GET /sales; GET /sales/:id.
+- view: GET /settings; GET /catalog (V1: dishes, venues and order types for the design form); GET /designs; GET /designs/:id (V1: the parameter is :designId everywhere, the tenant sweep's id kind); GET /brand; GET / (list: q, status, design, kind, form, channel, venue, expiring); GET /summary; GET /:id; GET /:id/history; GET /batches; GET /batches/:id; GET /sales; GET /sales/:id.
 - use: POST /:id/resend (5 a day, to the address on file).
 - manage: PUT /settings (whole; also sets accounts_open; enabling needs a tenant_site); POST /designs; PUT /designs/:id (whole: product and layout; itemVat()); POST /designs/:id/copy; PUT /designs/order (drag); DELETE /designs/:id (only with no vouchers, else retire); GET /:id/print?paper=a4|a6&format=pdf|html (recorded); PATCH /:id/recipient; POST /:id/extend; POST /:id/reissue; POST /batches.
 - manage plus owner or admin: POST /issue; POST /:id/adjust; POST /:id/cancel (typed CANCEL); POST /:id/freeze; POST /:id/unfreeze; POST /:id/forget (typed); GET /batches/:id/print?format=pdf|csv|sheet&part= (recorded); POST /batches/:id/cancel; POST /sales/:id/refund.

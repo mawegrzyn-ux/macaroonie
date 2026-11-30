@@ -24,7 +24,9 @@
 // paid, migration 210; cleared once the receipt is sent),
 // report_schedules.push_secret (a schedule's signing key for posting to a
 // web address, migration 256), push_devices.token (a browser's push
-// subscription or the Office app's push token, migration 262).
+// subscription or the Office app's push token, migration 262),
+// vouchers.code_secret / buyer_email_secret / recipient_email_secret and
+// voucher_sales.buyer_email_secret (gift vouchers, migration 327).
 // Hints (last 4 characters) are kept beside them in plain text for display.
 
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto'
@@ -45,6 +47,13 @@ export const SEALED = [
   { table: 'pos_receipts',          column: 'email_to',         key: 'id' },
   { table: 'report_schedules',      column: 'push_secret',      key: 'id' },
   { table: 'push_devices',          column: 'token',            key: 'id' },
+  // Gift vouchers (migration 327): a voucher's code (a bearer credential,
+  // shown again on the guest's page, in emails and print files) and the
+  // buyer's and recipient's emails; the buyer's email on a sale.
+  { table: 'vouchers',              column: 'code_secret',      key: 'id' },
+  { table: 'vouchers',              column: 'buyer_email_secret', key: 'id' },
+  { table: 'vouchers',              column: 'recipient_email_secret', key: 'id' },
+  { table: 'voucher_sales',         column: 'buyer_email_secret', key: 'id' },
 ]
 
 /** The master key from SECRETS_KEY (base64 or hex of 32 bytes), or null when unset. */

@@ -1,0 +1,13 @@
+# Outstanding: vouchers
+
+What is not built, known limits and follow-ups in this area (`docs/claude/areas/vouchers.md`). The steps still to build are the table in `docs/VOUCHERS.md` (V2 onwards); this file holds what each step left. A new item takes the next number after the highest in any file of this folder. Check the live code before calling anything here pending.
+
+**104. Gift vouchers V1: follow-ups** *(shipped with migration 327, gift vouchers step V1)*
+- Nothing is sold or spent yet: the voucher record and office issue (V2), the card designer (V3), print files and batches (V4), emails and the guest's page (V5), holds and issues (V6), the till (T1, T2), the kiosk (K1), online checkout (O1) and the website (W1 to W3) are the next steps. The settings' email sender, website words, send hour and the till's tender name are saved but read by nothing until V5, W2 and T2; Use (re-send to the address on file) has nothing to do until V5.
+- An item design's VAT rate is worked out when the design is saved (`itemVat()`): a menu published or a tax rate changed afterwards doesn't change the stored rate, so a design saved at 20% stays at 20% if its dish later pays 0% taken out. Run `itemVat()` again where a voucher is issued (V2 office issue, V6 till issues) and refuse or flag a design whose rate no longer holds, or re-check designs on publish.
+- `itemVat()` follows each till revenue stream's menus and order types (`tillMenus()`, the stream's switched-on types) but not menu times (`shared/menuTimes.js`): a dish on a menu shown only at lunch counts for every hour. Harmless while VAT doesn't depend on the time of day.
+- The sequencer's check (`voucherNeed()`, `voucherProblem()`, `docs/VOUCHERS.md` 5) isn't in `shared/vouchers.js` yet: it comes with the holds and issues (V6) and the till's events (T1).
+- `GET /api/vouchers/brand` (the designer's Use the brand, `docs/VOUCHERS.md` 10) comes with the card designer (V3). V1 added `GET /api/vouchers/catalog` (dishes, venues and order types for the design form), which the plan's route list didn't have.
+- Promotions' menu-search keyword `vouchers` (`shared/nav/ordering.js`, the ordering area's file) still finds Promotions for "vouchers"; move it to the Gift vouchers record (`docs/VOUCHERS.md` 15).
+- Loyalty's outstanding item 101, first bullet ("Nothing sets `accounts_open` yet"), is out of date: Vouchers' settings now call `setAccountsOpen()`. It is the loyalty area's file, left for its next change.
+- `voucherNo()`'s Luhn digit is a copy of loyalty's private `luhnDigit()` (`shared/loyalty.js`): a check-digit helper, not a business rule, kept apart so the two areas don't import each other's private code.
