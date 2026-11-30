@@ -12,6 +12,11 @@
 // the V2 review fixes: a voucher runs to the end of its last day, a spend
 // found on an expired voucher comes out of what expired, nothing is added to
 // a voucher past its expiry, and a mistyped code is never searched for.
+// From step V6, the sequencer's check: what a till event needs (a hold for a
+// gift voucher payment or an item voucher discount, an issue for a voucher
+// sold, the vouchers of a sale refund) and the reservation judged by its
+// ids, amounts and status, never the clock, an event sent again finding its
+// own; and which designs the till sells.
 // Run: node --test shared/test/
 
 import test from 'node:test'
@@ -25,6 +30,7 @@ import {
   HISTORY_WORDS, VALUE_KINDS, NOTE_KINDS, ACTIONS, lapsedValue, looksLikeCode, searchText,
   holderRole, emailShowsCode, deliverAt, sendDateProblem, resendProblem, EMAIL_KINDS, EMAIL_KIND_WORDS,
   emailProblem, EMAIL_HELD, GIFT_SENT_WORDS,
+  voucherNeed, voucherProblem, saleProblem, GIFT_TENDER,
 } from '../vouchers.js'
 import { parseCardCode, cardCode } from '../loyalty.js'
 
@@ -693,4 +699,142 @@ test('send again (Use): an active voucher with an address on file, not before a 
   assert.equal(resendProblem(later, AT), 'It is emailed on 14 Feb 2027: it can be sent again after that')
   assert.equal(resendProblem({ ...later, delivered_at: '2027-01-09T09:00:00Z' }, AT), null, 'delivered early: it can go again')
   assert.equal(resendProblem(later, '2027-02-14T09:00:01Z'), null, 'once its time has come')
+})
+
+// ── Step V6: the sequencer's check ──────────────────────────────────────────
+
+// VENUE is the venue of the spendProblem tests above.
+const CHECK = '01JCHECKAAAAAAAAAAAAAAAAAA'
+const ev = (type, payload, over = {}) => ({ id: 'e-' + type + '-1', type, payload, venue_id: VENUE, check_id: CHECK, ...over })
+const holdRow = (over = {}) => ({
+  id: uuid(), voucher_id: uuid(), kind: 'money', amount_pence: 1500, uses: 0, channel: 'till', venue_id: VENUE, check_id: CHECK,
+  payment_id: 'pay-1', line_ids: [], status: 'reserved', used_event_id: null,
+  // Long past its time: the sequencer never looks (releasing late holds is the job's).
+  reserved_at: '2020-01-01T10:00:00Z', expires_at: '2020-01-01T12:00:00Z', ...over,
+})
+const giftPayment = (over = {}) => ({ id: 'pay-1', tender: GIFT_TENDER, amount: 1500, voucher_hold_id: 'h-1', ...over })
+
+test('voucherNeed: a gift voucher payment and an item voucher discount need a hold, a voucher sold its issue, a sale refund its vouchers', () => {
+  const checks = { [CHECK]: { id: CHECK, lines: [] } }
+  const pay = voucherNeed(ev('payment.added', { payment: giftPayment() }), checks)
+  assert.deepEqual([pay.kind, pay.id, pay.payment.amount, pay.check.id], ['hold', 'h-1', 1500, CHECK])
+  assert.equal(voucherNeed(ev('payment.added', { payment: { id: 'p', tender: 'cash', amount: 100 } }), checks), null, 'cash needs nothing')
+  assert.equal(voucherNeed(ev('payment.added', { payment: giftPayment({ voucher_hold_id: undefined }) }), checks).id, null,
+    'a gift voucher payment without a hold still needs one (and finds none)')
+  const disc = voucherNeed(ev('discount.applied', { discount: { id: 'd', scope: 'line', line_ids: ['l1'], type: 'amount', value: 900, voucher_hold_id: 'h-2' } }), checks)
+  assert.deepEqual([disc.kind, disc.id, disc.discount.value], ['hold', 'h-2', 900])
+  assert.equal(voucherNeed(ev('discount.applied', { discount: { id: 'd', scope: 'check', type: 'percent', value: 10, loyalty_redemption_id: 'r' } }), checks), null,
+    'a loyalty reward is loyalty\'s')
+  const sold = voucherNeed(ev('voucher.added', { voucher: { id: 'i-1', kind: 'money', form: 'digital', amount: 5000, vat_rate: null } }), checks)
+  assert.deepEqual([sold.kind, sold.id, sold.voucher.amount], ['issue', 'i-1', 5000])
+  const refund = voucherNeed(ev('refund.added', { refund: { id: 'r', tender: 'cash', amount: 5000, voucher_ids: ['v1'] } }), checks)
+  assert.deepEqual([refund.kind, refund.voucher_ids, refund.refund.amount], ['sale_refund', ['v1'], 5000])
+  assert.equal(voucherNeed(ev('refund.added', { refund: { id: 'r', tender: 'cash', amount: 500 } }), checks), null, 'a plain refund')
+  assert.equal(voucherNeed(ev('refund.added', { refund: { id: 'r', tender: 'cash', amount: 500, voucher_ids: [] } }), checks), null)
+  for (const type of ['check.opened', 'line.added', 'check.closed', 'payment.voided']) assert.equal(voucherNeed(ev(type, {}), checks), null, type)
+  assert.equal(voucherNeed(null, checks), null)
+})
+
+test('voucherProblem: a gift voucher payment\'s hold judged by its ids, amount and status, never the clock', () => {
+  const e = ev('payment.added', { payment: giftPayment() })
+  const need = voucherNeed(e, {})
+  assert.equal(voucherProblem(e, need, holdRow()), null, 'reserved, past its expires_at: still good (the job hasn\'t released it)')
+  assert.equal(voucherProblem(e, need, null), 'This gift voucher wasn\'t found: scan it again')
+  assert.equal(voucherProblem(e, need, holdRow({ venue_id: uuid() })), 'This gift voucher was taken out at another venue')
+  assert.equal(voucherProblem(e, need, holdRow({ check_id: '01JOTHERAAAAAAAAAAAAAAAAAA' })), 'This gift voucher was taken out for another check')
+  assert.equal(voucherProblem(e, need, holdRow({ payment_id: 'pay-2' })), 'This gift voucher was taken out for another payment')
+  assert.equal(voucherProblem(e, need, holdRow({ amount_pence: 1499 })), 'The gift voucher holds £14.99, not £15.00')
+  assert.equal(voucherProblem(e, voucherNeed(ev('payment.added', { payment: giftPayment({ tip: 100 }) }), {}), holdRow()), 'A gift voucher takes no tip')
+  assert.equal(voucherProblem(e, need, holdRow({ kind: 'item', uses: 1 })), 'This gift voucher is for a dish: take it off the dish, not as a payment')
+  assert.equal(voucherProblem(e, need, holdRow({ status: 'released' })), 'This gift voucher was put back: scan it again')
+  assert.equal(voucherProblem(e, need, holdRow({ status: 'used', used_event_id: 'another' })), 'This gift voucher has already been used')
+  assert.equal(voucherProblem(e, need, holdRow({ status: 'used', used_event_id: e.id })), null, 'the same event sent again finds its own hold used')
+  assert.equal(voucherProblem(e, need, holdRow({ status: 'used', used_event_id: null })), 'This gift voucher can\'t be used now')
+  assert.equal(voucherProblem(e, null, null), null, 'nothing needed')
+})
+
+test('voucherProblem: an item voucher\'s discount matches its hold\'s lines and value', () => {
+  const discount = (over = {}) => ({ id: 'd', scope: 'line', line_ids: ['l2', 'l1'], type: 'amount', value: 2400, name: 'Gift voucher: Pad Thai for two', voucher_hold_id: 'h', ...over })
+  const row = (over = {}) => holdRow({ kind: 'item', uses: 1, amount_pence: 2400, payment_id: null, line_ids: ['l1', 'l2'], ...over })
+  const judge = (d, r) => { const e = ev('discount.applied', { discount: d }); return voucherProblem(e, voucherNeed(e, {}), r) }
+  assert.equal(judge(discount(), row()), null, 'the same lines in another order')
+  assert.equal(judge(discount({ line_ids: ['l1'] }), row()), 'The gift voucher was taken out for other dishes')
+  assert.equal(judge(discount({ line_ids: ['l1', 'l1'] }), row()), 'The gift voucher was taken out for other dishes', 'a line twice is never the same lines')
+  assert.equal(judge(discount({ line_ids: ['l1', 'l3'] }), row()), 'The gift voucher was taken out for other dishes')
+  assert.equal(judge(discount({ value: 2500 }), row()), 'The gift voucher takes off £24.00, not £25.00')
+  assert.equal(judge(discount({ comp: true }), row()), 'The discount doesn\'t match the gift voucher')
+  assert.equal(judge(discount({ scope: 'check' }), row()), 'The discount doesn\'t match the gift voucher')
+  assert.equal(judge(discount({ type: 'percent' }), row()), 'The discount doesn\'t match the gift voucher')
+  assert.equal(judge(discount(), holdRow()), 'This gift voucher is money: take it as a payment')
+})
+
+test('voucherProblem: a voucher sold matches its issue (kind, form, amount, VAT), replayed by the same event', () => {
+  const sold = (over = {}) => ({ id: 'i-1', design_id: 'd-1', kind: 'item', form: 'digital', amount: 2500, vat_rate: 20, name: 'Pad Thai for two', ...over })
+  const issue = (over = {}) => ({
+    id: 'i-1', voucher_id: uuid(), design_id: 'd-1', kind: 'item', form: 'digital', amount_pence: 2500, vat_rate: '20.00',
+    venue_id: VENUE, check_id: CHECK, status: 'reserved', event_id: null, expires_at: '2020-01-01T12:00:00Z', ...over,
+  })
+  const judge = (v, row, over = {}) => { const e = ev('voucher.added', { voucher: v }, over); return voucherProblem(e, voucherNeed(e, {}), row) }
+  assert.equal(judge(sold(), issue()), null, 'numeric(5,2) comes back as text: 20 is 20.00')
+  assert.equal(judge(sold(), null), 'This voucher sale wasn\'t found: sell it again')
+  assert.equal(judge(sold({ amount: 2000 }), issue()), 'The voucher sale is £25.00, not £20.00')
+  assert.equal(judge(sold({ vat_rate: 0 }), issue()), 'The voucher\'s VAT doesn\'t match its sale', 'a wrong rate never reaches the Z')
+  assert.equal(judge(sold({ vat_rate: null }), issue()), 'The voucher\'s VAT doesn\'t match its sale')
+  assert.equal(judge(sold({ kind: 'money', vat_rate: null }), issue()), 'The voucher doesn\'t match the sale that was taken out')
+  assert.equal(judge(sold({ form: 'card' }), issue()), 'The voucher doesn\'t match the sale that was taken out')
+  assert.equal(judge(sold({ design_id: 'd-2' }), issue()), 'The voucher sale is for another design')
+  assert.equal(judge(sold({ kind: 'money', vat_rate: null, amount: 5000 }), issue({ kind: 'money', vat_rate: null, amount_pence: 5000 })), null, 'money: no VAT either side')
+  assert.equal(judge(sold(), issue({ check_id: '01JOTHERAAAAAAAAAAAAAAAAAA' })), 'This voucher sale was taken out for another check')
+  assert.equal(judge(sold(), issue({ venue_id: uuid() })), 'This voucher sale was taken out at another venue')
+  assert.equal(judge(sold(), issue({ status: 'released' })), 'This voucher sale was taken off: sell it again')
+  assert.equal(judge(sold(), issue({ status: 'on_check', event_id: 'e-voucher.added-1' })), null, 'the same event sent again')
+  assert.equal(judge(sold(), issue({ status: 'on_check', event_id: 'another' })), 'This voucher is on the check already')
+  assert.equal(judge(sold(), issue({ status: 'done', event_id: null })), 'This voucher sale can\'t be put on the check now')
+})
+
+test('voucherProblem: a sale refund names vouchers sold on this check, whole and with nothing reserved, for their value', () => {
+  const v = (over = {}) => ({
+    id: uuid(), status: 'active', kind: 'money', face_value_pence: 5000, balance_pence: 5000, uses_left: null, sold_check_id: CHECK,
+    code_hint: '8RWC', live_holds: 0, refund_event_id: null, ...over,
+  })
+  const a = v()
+  const b = v({ kind: 'item', face_value_pence: 2500, balance_pence: 2500, uses_left: 1, code_hint: 'Q7KD' })
+  const judge = (ids, amount, list, over = {}) => {
+    const e = ev('refund.added', { refund: { id: 'r', tender: 'card', amount, voucher_ids: ids } }, over)
+    return voucherProblem(e, voucherNeed(e, {}), { vouchers: list })
+  }
+  assert.equal(judge([a.id, b.id], 7500, [a, b]), null)
+  assert.equal(judge([a.id, b.id], 5000, [a, b]), 'The refund must be £75.00, what the vouchers were sold for')
+  assert.equal(judge([a.id, a.id], 10000, [a]), 'Name each voucher once')
+  assert.equal(judge([a.id], 5000, []), 'A voucher on this refund wasn\'t found')
+  assert.equal(judge([a.id], 5000, [{ ...a, sold_check_id: '01JOTHERAAAAAAAAAAAAAAAAAA' }]), 'Voucher ...8RWC wasn\'t sold on this check')
+  assert.equal(judge([a.id], 5000, [{ ...a, balance_pence: 4999 }]), 'Voucher ...8RWC has been spent from: it can\'t be refunded')
+  assert.equal(judge([b.id], 2500, [{ ...b, uses_left: 0, status: 'used', balance_pence: 0 }]), 'Voucher ...Q7KD isn\'t active, so it can\'t be refunded')
+  assert.equal(judge([a.id], 5000, [{ ...a, live_holds: 1 }]), 'Voucher ...8RWC is being used on a check: take it off first')
+  assert.equal(judge([a.id], 5000, [{ ...a, status: 'frozen' }]), 'Voucher ...8RWC isn\'t active, so it can\'t be refunded')
+  assert.equal(judge([a.id], 5000, [{ ...a, status: 'cancelled', balance_pence: 0 }]), 'Voucher ...8RWC was cancelled already')
+  assert.equal(judge([a.id], 5000, [{ ...a, status: 'cancelled', balance_pence: 0, refund_event_id: 'e-refund.added-1' }]), null,
+    'the same event sent again finds the voucher it cancelled')
+})
+
+test('saleProblem: the till sells a design on sale there, valid at its venue, for an amount it sells for', () => {
+  const design = (over = {}, product = {}) => ({
+    id: uuid(), kind: 'money', status: 'on_sale',
+    product: { amounts: [2500, 5000], open: { min: 1000, max: 20000 }, venue_ids: null, sell: { web: true, till: true, office: true }, spend: { till: true, kiosk: true, online: true }, ...product },
+    ...over,
+  })
+  assert.equal(saleProblem(design(), { venue_id: VENUE, amount: 5000 }), null)
+  assert.equal(saleProblem(design(), { venue_id: VENUE, amount: 1234 }), null, 'in the open range')
+  assert.equal(saleProblem(design(), { venue_id: VENUE, amount: 500 }), saleAmountProblem(design().product, 'money', 500))
+  assert.equal(saleProblem(null, { amount: 5000 }), 'Pick a design')
+  assert.equal(saleProblem(design({ status: 'draft' }), { amount: 5000 }), 'This design isn\'t on sale')
+  assert.equal(saleProblem(design({}, { sell: { web: true, till: false, office: true } }), { amount: 5000 }), 'This design isn\'t sold at the till')
+  assert.equal(saleProblem(design({}, { venue_ids: [uuid()] }), { venue_id: VENUE, amount: 5000 }), 'This design can\'t be used at this venue, so it isn\'t sold here')
+  assert.equal(saleProblem(design({}, { venue_ids: [VENUE] }), { venue_id: VENUE, amount: 5000 }), null)
+  assert.equal(saleProblem(design({}, { spend: { till: false, kiosk: true, online: true } }), { form: 'card', amount: 5000 }),
+    'Printed cards are spent at the till: tick Till under where this design can be spent')
+  assert.equal(saleProblem(design({}, { spend: { till: false, kiosk: true, online: true } }), { form: 'digital', amount: 5000 }), null)
+  const item = design({ kind: 'item' }, { amounts: [2500], open: null, item: { label: 'Pad Thai for two', item_ids: [uuid()], qty: 2 }, spend: { till: true } })
+  assert.equal(saleProblem(item, { amount: 2500 }), null)
+  assert.equal(saleProblem(item, { amount: 2000 }), 'An item voucher sells at its price, £25.00')
 })

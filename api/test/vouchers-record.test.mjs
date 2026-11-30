@@ -235,7 +235,8 @@ test('search: the voucher number, the last 4, a name, a whole email (by hash); a
   assert.ok((await list('kind=item')).every(r => r.kind === 'item'))
   assert.ok((await list('design=' + money.id)).every(r => r.design_id === money.id))
   assert.ok((await list('channel=office')).length >= 1)
-  assert.deepEqual(await list('channel=till'), [])
+  // The fixture's till sale (V6) is the only one sold at a till, and waits for its check.
+  assert.deepEqual((await list('channel=till')).map(r => [r.sold_channel, r.status]), [['till', 'pending']])
   assert.deepEqual(await list('expiring=30'), [], 'nothing expires within 30 days')
   assert.equal((await owner.get('/api/vouchers?status=unicorn')).status, 400)
   assert.equal((await viewer.get('/api/vouchers')).status, 403)

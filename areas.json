@@ -1752,6 +1752,7 @@
     "shared/vouchers.js"
    ],
    "public": [
+    "api/src/routes/voucherPos.js",
     "api/src/services/voucherPage.js",
     "api/src/services/voucherSales.js",
     "api/src/services/voucherSvc.js",

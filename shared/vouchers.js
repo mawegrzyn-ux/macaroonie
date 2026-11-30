@@ -50,6 +50,11 @@
 //   resendProblem(v, at)                       actionProblem(v, 'resend') and an address on file
 //   emailProblem(v, at)  EMAIL_HELD            whether a queued email goes now, waits (on hold) or is given up
 //   spendWords(v)  GUEST_HISTORY_WORDS         how the holder spends it, and its history, in the guest's words
+// Holds, issues and the sequencer's check (step V6, migration 330):
+//   GIFT_TENDER  HOLD_STATUSES  ISSUE_STATUSES
+//   voucherNeed(event, checks)                 what a till event needs: a hold, an issue or a sale refund
+//   voucherProblem(event, need, row)           the reservation judged by ids, amounts and status, never the clock
+//   saleProblem(design, { channel, venue_id, form, amount })   a design sold at the till (and, from W1, the website)
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -912,4 +917,153 @@ export function spendWords(v) {
 export const GUEST_HISTORY_WORDS = {
   issue: 'Bought', redeem: 'Spent', credit: 'Given back', expire: 'Expired', reinstate: 'Put back',
   adjust: 'Adjusted', cancel: 'Cancelled',
+}
+
+// ── Holds, issues and the sequencer's check (gift vouchers step V6) ─────────
+//
+// A till or kiosk reserves what it is about to put on a check (a hold on a
+// voucher, or a voucher sale: an issue), then sends the event that names it.
+// The sequencer (shared/pos/sequencer.js, from step T1) finds the
+// reservation with voucherNeed() and judges it with voucherProblem(): by its
+// ids, amounts and status only, never by the clock and never by
+// spendProblem(). Whether the voucher could be spent was checked when the
+// hold was reserved, under the voucher's row lock; releasing late
+// reservations is the minute job's, so a till that comes back online after
+// its hold's time but before the job ran is still accepted (D28).
+
+/** The till's tender for a gift voucher payment (T1 adds it to the tenders). */
+export const GIFT_TENDER = 'gift_voucher'
+export const HOLD_STATUSES = ['reserved', 'used', 'released']
+export const ISSUE_STATUSES = ['reserved', 'on_check', 'done', 'released']
+
+/**
+ * What a check event needs from the voucher side, or null:
+ *   { kind: 'hold', id, payment, check }   payment.added with tender gift_voucher (its voucher_hold_id)
+ *   { kind: 'hold', id, discount, check }  discount.applied with voucher_hold_id (an item voucher)
+ *   { kind: 'issue', id, voucher, check }  voucher.added (its voucher.id is the issue's id)
+ *   { kind: 'sale_refund', voucher_ids, refund, check }  refund.added naming voucher_ids
+ * checks: the checks before the event ({ [id]: check }), as the sequencer has them.
+ * A gift voucher payment without a hold still needs one (id null: not found).
+ */
+export function voucherNeed(event, checks) {
+  const p = event?.payload || {}
+  const check = checks?.[event?.check_id] || null
+  if (event?.type === 'payment.added' && p.payment?.tender === GIFT_TENDER) {
+    return { kind: 'hold', id: p.payment.voucher_hold_id || null, payment: p.payment, check }
+  }
+  if (event?.type === 'discount.applied' && p.discount?.voucher_hold_id) {
+    return { kind: 'hold', id: p.discount.voucher_hold_id, discount: p.discount, check }
+  }
+  if (event?.type === 'voucher.added' && p.voucher) {
+    return { kind: 'issue', id: p.voucher.id || null, voucher: p.voucher, check }
+  }
+  if (event?.type === 'refund.added' && Array.isArray(p.refund?.voucher_ids) && p.refund.voucher_ids.length) {
+    return { kind: 'sale_refund', voucher_ids: [...p.refund.voucher_ids], refund: p.refund, check }
+  }
+  return null
+}
+
+const sameIds = (a, b) => {
+  const x = Array.isArray(a) ? a : []
+  const y = Array.isArray(b) ? b : []
+  if (x.length !== y.length || new Set(x).size !== x.length) return false
+  const ys = new Set(y)
+  return x.every(id => ys.has(id))
+}
+const rateOf = r => (r == null || r === '' ? null : Number(r))
+const hintOf = v => (v?.code_hint ? '...' + v.code_hint : (v?.voucher_no || ''))
+
+/**
+ * What is wrong with the reservation for this event, in words, or null.
+ * row is what voucherSvc.loadForEvent() found for the need (the loader
+ * filters by the tenant): a voucher_holds row, a voucher_issues row (with
+ * its voucher's design_id), or for a sale refund { vouchers: [{ id, status,
+ * kind, face_value_pence, balance_pence, uses_left, sold_check_id,
+ * code_hint, live_holds, refund_event_id }] }. Judged by ids, amounts and
+ * status, never the clock: a hold past its expires_at that the minute job
+ * hasn't released is still good, and an event sent again with the same id
+ * finds its own reservation used (or on the check) by itself.
+ */
+export function voucherProblem(event, need, row) {
+  if (!need) return null
+  if (need.kind === 'sale_refund') return saleRefundProblem(event, need, row)
+  const isHold = need.kind === 'hold'
+  const what = isHold ? 'gift voucher' : 'voucher sale'
+  if (!row) return isHold ? 'This gift voucher wasn\'t found: scan it again' : 'This voucher sale wasn\'t found: sell it again'
+  if (row.venue_id && event.venue_id && row.venue_id !== event.venue_id) return 'This ' + what + ' was taken out at another venue'
+  if (row.check_id !== event.check_id) return 'This ' + what + ' was taken out for another check'
+  const usedBy = isHold ? row.used_event_id : row.event_id
+  if (usedBy && usedBy !== event.id) return isHold ? 'This gift voucher has already been used' : 'This voucher is on the check already'
+  const doneStatus = isHold ? 'used' : 'on_check'
+  if (row.status !== 'reserved' && !(row.status === doneStatus && usedBy === event.id)) {
+    if (row.status === 'released') return isHold ? 'This gift voucher was put back: scan it again' : 'This voucher sale was taken off: sell it again'
+    return isHold ? 'This gift voucher can\'t be used now' : 'This voucher sale can\'t be put on the check now'
+  }
+  if (!isHold) {
+    const v = need.voucher || {}
+    if (v.design_id && row.design_id && v.design_id !== row.design_id) return 'The voucher sale is for another design'
+    if (v.kind !== row.kind || v.form !== row.form) return 'The voucher doesn\'t match the sale that was taken out'
+    if (v.amount !== row.amount_pence) return 'The voucher sale is ' + money(row.amount_pence) + ', not ' + money(v.amount)
+    if (rateOf(v.vat_rate) !== rateOf(row.vat_rate)) return 'The voucher\'s VAT doesn\'t match its sale'
+    return null
+  }
+  if (need.payment) {
+    const p = need.payment
+    if (row.kind !== 'money') return 'This gift voucher is for a dish: take it off the dish, not as a payment'
+    if (row.payment_id !== p.id) return 'This gift voucher was taken out for another payment'
+    if (Number(p.tip) || 0) return 'A gift voucher takes no tip'
+    if (p.amount !== row.amount_pence) return 'The gift voucher holds ' + money(row.amount_pence) + ', not ' + money(p.amount)
+    return null
+  }
+  const d = need.discount || {}
+  if (row.kind !== 'item') return 'This gift voucher is money: take it as a payment'
+  if (d.comp || d.scope !== 'line' || d.type !== 'amount') return 'The discount doesn\'t match the gift voucher'
+  if (!sameIds(d.line_ids, row.line_ids)) return 'The gift voucher was taken out for other dishes'
+  if (d.value !== row.amount_pence) return 'The gift voucher takes off ' + money(row.amount_pence) + ', not ' + money(d.value)
+  return null
+}
+
+/**
+ * A sale refund (D9): each voucher named once, sold on this check, active
+ * and unused (its whole value left), with nothing reserved on it, and the
+ * refund the vouchers' face value. A voucher this same event cancelled
+ * (refund_event_id) is its replay.
+ */
+function saleRefundProblem(event, need, row) {
+  const ids = need.voucher_ids || []
+  if (new Set(ids).size !== ids.length) return 'Name each voucher once'
+  const list = row?.vouchers || []
+  let face = 0
+  for (const id of ids) {
+    const v = list.find(x => x.id === id)
+    if (!v) return 'A voucher on this refund wasn\'t found'
+    const which = 'Voucher ' + hintOf(v)
+    if (v.sold_check_id !== event.check_id) return which + ' wasn\'t sold on this check'
+    face += Number(v.face_value_pence) || 0
+    if (v.status === 'cancelled' && v.refund_event_id && v.refund_event_id === event.id) continue
+    if (v.status === 'cancelled') return which + ' was cancelled already'
+    if (v.status !== 'active') return which + ' isn\'t active, so it can\'t be refunded'
+    const full = v.kind === 'item' ? Number(v.uses_left) >= 1 : v.balance_pence === v.face_value_pence
+    if (!full) return which + ' has been spent from: it can\'t be refunded'
+    if (Number(v.live_holds) > 0) return which + ' is being used on a check: take it off first'
+  }
+  if ((Number(need.refund?.amount) || 0) !== face) return 'The refund must be ' + money(face) + ', what the vouchers were sold for'
+  return null
+}
+
+/**
+ * Why this design can't be sold on `channel` (the till from V6; the website
+ * from W1) at this venue, as this form, for this amount, in words, or null:
+ * on sale, sold there, valid at this venue (the till's sheet lists the
+ * designs that can be spent there, docs/VOUCHERS.md 6.1), a printed card
+ * spent at the till (D24), and an amount it sells for (saleAmountProblem()).
+ */
+export function saleProblem(design, { channel = 'till', venue_id = null, form = 'digital', amount = null } = {}) {
+  if (!design) return 'Pick a design'
+  if (design.status !== 'on_sale') return 'This design isn\'t on sale'
+  const p = normaliseProduct(design.product, design.kind)
+  if (!p.sell[channel]) return 'This design isn\'t sold ' + (CHANNEL_PLACE[channel] || 'here')
+  if (venue_id && Array.isArray(p.venue_ids) && !p.venue_ids.includes(venue_id)) return 'This design can\'t be used at this venue, so it isn\'t sold here'
+  if (form === 'card' && !p.spend.till) return 'Printed cards are spent at the till: tick Till under where this design can be spent'
+  return saleAmountProblem(p, design.kind, amount)
 }

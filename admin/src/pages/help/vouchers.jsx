@@ -106,6 +106,42 @@ export function Section() {
         approximate: some email apps open links themselves to check them, before the guest does.
       </P>
 
+      <H3>Gift vouchers at the till and the kiosk</H3>
+      <P>
+        Nothing at the till or the kiosk takes or sells gift vouchers yet: staff can&apos;t scan one, take one as a
+        payment or sell one until the till&apos;s next updates. Until then, take one of your vouchers at the till as an{' '}
+        <strong>Other voucher</strong> payment and settle it here (below). The server side is ready, so when the
+        till&apos;s update comes:
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground leading-relaxed mb-4">
+        <li>
+          Taking a voucher sets its amount aside until the payment is on the check, so two tills, or two of your
+          venues, can never spend the same value twice. An amount set aside and not used is freed after 2 hours at a
+          till, or 30 minutes at a kiosk (24 hours once the kiosk&apos;s order is paid).
+        </li>
+        <li>
+          A voucher a till is selling shows in the Vouchers list as <strong>Waiting</strong> until the check is paid.
+          If the sale is taken off the check, the voucher is cancelled with nothing on it and the details typed for
+          it are cleared; a printed card goes back to Not sold yet.
+        </li>
+        <li>
+          A till or kiosk that tries too many wrong codes can&apos;t look vouchers up for 10 minutes (a kiosk after 10
+          wrong codes, a till after 30). A code that doesn&apos;t exist and one typed wrong get the same answer.
+        </li>
+        <li>
+          Cancelling a voucher, putting it on hold or giving it a new code here also frees any amount a till had set
+          aside on it, so the till&apos;s payment is refused.
+        </li>
+      </ul>
+
+      <H3>When a voucher expires</H3>
+      <P>
+        A voucher can be spent all through its last day. Within a minute or two after that day ends, what is left on it
+        is recorded as <strong>Expired</strong> in its history, and it can&apos;t be spent. A voucher with an amount
+        set aside for a till&apos;s payment waits until that payment is on the check or the amount is freed.{' '}
+        <strong>Extend</strong> brings back what expired.
+      </P>
+
       <H3>Settling an Other voucher payment</H3>
       <P>
         If the till couldn&apos;t reach the internet, staff can take one of your vouchers as an Other voucher payment.

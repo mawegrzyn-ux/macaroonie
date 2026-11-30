@@ -3,18 +3,42 @@
 // sale for the menus fixture's dish, eaten in, and (step V2) a voucher
 // issued from the office with a buyer and a recipient, then extended, and
 // (step V5) emailed again through Send again: its recipient's email and the
-// resend wait in voucher_emails (nothing sends them in the tests). Later
-// steps add a batch (V4), a hold and an issue (V6) and a website sale (W1).
+// resend wait in voucher_emails (nothing sends them in the tests), and
+// (step V6) a till of its own looking a voucher up by its code, holding £5
+// of it for a payment on a check and reserving a voucher sale on that check
+// (voucher_holds, voucher_issues; the device routes are /pos-api, which the
+// sweep leaves out, so their ids are only reached here), then removed (an
+// extra till changed other areas' device counts). Later steps add a
+// batch (V4) and a website sale (W1).
 // Hands on made.voucherDesigns and made.voucher.
+import { ok, getApp } from '../app.mjs'
+import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../../../src/middleware/auth.js'
+import { ulid } from '../../../../shared/pos/ids.js'
+
 export const order = 205
 
 // The tenant sweep's id kinds for this area's named id parameters.
-export const kinds = { designId: ['voucher_designs'], voucherId: ['vouchers'], saleId: ['voucher_sales'] }
+export const kinds = {
+  designId: ['voucher_designs'], voucherId: ['vouchers'], saleId: ['voucher_sales'],
+  holdId: ['voucher_holds'], issueId: ['voucher_issues'],
+}
+
+/** A call as a linked till (Device <id>.<secret>), as the till makes it. */
+async function asDevice(d, method, url, body) {
+  const app = await getApp()
+  const res = await app.inject({
+    method, url,
+    headers: { authorization: `Device ${d.id}.${d.secret}`, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET, 'content-type': 'application/json' },
+    payload: JSON.stringify(body),
+  })
+  if (res.statusCode >= 400) throw new Error(method + ' ' + url + ': ' + res.statusCode + ' ' + res.body)
+  return res.json()
+}
 
 const laterDay = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 86_400_000).toISOString().slice(0, 10)
 
 export async function fill(ctx) {
-  const { mark, made, ids, step, put, post, patch, get } = ctx
+  const { mark, made, ids, step, put, post, patch, get, c } = ctx
   const settings = await step('voucher settings', () => get('/api/vouchers/settings'))
   if (settings) {
     // Guest accounts left as the loyalty fixture has them (accounts: false
@@ -57,5 +81,33 @@ export async function fill(ctx) {
     made.voucher = { id: voucher.id, sale_id: issued.sale.id }
     ids.voucher = voucher.id
     ids.voucherSale = issued.sale.id
+  }
+
+  // V6: a voucher whose code the office is shown (no recipient email), and a
+  // till of its own: it looks the code up, holds £5 for a payment on a check
+  // and reserves a £25 voucher sale on the same check. Both stay reserved
+  // (nothing sends the events that would use them before T1).
+  const forTill = giftCard ? await step('voucher for the till', () => post('/api/vouchers/issue', {
+    design_id: giftCard.id, amount_pence: 5000, count: 1, paid_by: 'cash', reference: mark + ' TILL-1',
+  })) : null
+  const code = forTill?.vouchers?.[0]?.code
+  const till = code ? await step('voucher till', async () => {
+    const shown = await ok(c.post('/pos-api/pairings', { app: 'terminal' }), 'device code')
+    const linked = await post(`/api/pos/venues/${ctx.V}/link`, { code: shown.code, name: mark + ' Voucher till', settings: { mode: 'counter' } })
+    return { id: linked.device.id, secret: shown.secret }
+  }) : null
+  if (till) {
+    const checkId = ulid()
+    await step('voucher look-up', () => asDevice(till, 'POST', '/pos-api/vouchers/lookup', { code }))
+    const held = await step('voucher hold', () => asDevice(till, 'POST', '/pos-api/vouchers/holds', { code, check_id: checkId, payment_id: ulid(), amount: 500 }))
+    const sale = await step('voucher till sale', () => asDevice(till, 'POST', '/pos-api/vouchers/issues', {
+      form: 'digital', design_id: giftCard.id, amount: 2500, check_id: checkId,
+      recipient: { name: mark + ' Till Recipient', email: 'till.recipient@' + ctx.slug + '.test' }, message: mark + ' enjoy',
+    }))
+    if (held?.hold) ids.voucherHold = held.hold.id
+    if (sale?.issue_id) ids.voucherIssue = sale.issue_id
+    // Removed again (Store tech's Remove: revoked, its rows kept), so the
+    // venue's tills are the ones other areas' tests count on.
+    await step('voucher till removed', () => ok(c.delete('/api/pos/devices/' + till.id), 'remove the voucher till'))
   }
 }
