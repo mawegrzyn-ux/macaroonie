@@ -54,10 +54,10 @@ export function Section() {
         rows={[
           ['Extend', 'Gift vouchers Manage', 'Pick the last day it can be spent and give a reason. Extending an expired voucher puts back what was left on it when it expired, less any spend recorded on it since. A used voucher can be extended once its date has passed, so that a correction can be added to it.'],
           ['Change recipient', 'Gift vouchers Manage', 'A new name and, if you type one, a new email. Leave the email empty to keep the one on file, or tick Take their email off. Save recipient asks you to confirm.'],
-          ['Send again', 'Gift vouchers Use', 'Emails the voucher, with its code, to the address on file again now (the recipient\'s, or the buyer\'s when there is no recipient email): never to an address typed here, so change the recipient first to send it elsewhere. 5 times in 24 hours at most. A gift waiting for its send date goes on that date.'],
+          ['Send again', 'Gift vouchers Use', 'Emails the voucher, with its code, to the address on file again now (the recipient\'s, or the buyer\'s when there is no recipient email): never to an address typed here, so change the recipient first to send it elsewhere. 5 times in 24 hours at most. A gift waiting for its send date goes on that date. A gift that has gone to its recipient never goes to the buyer, even once the recipient\'s details are cleared: change the recipient to send it again.'],
           ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, and the old code and the old link to its page stop working at once. What is left stays. A printed card stops working too. The new code is emailed to the address on file (a gift waiting for its send date takes the new code when it goes), and you don\'t see it. With no email address on file it is shown to you once instead: it stays on screen until you tap I\'ve given it to them, and closing the voucher before that asks first.'],
           ['Adjust', 'Owners and admins', 'Take value off or add it, with a reason: for a spend the till couldn\'t record or a correction. If you take off more than is left, it takes what is left and records the rest as lost. On an expired voucher, a spend found later comes out of what was left on it when it expired, so it is neither lost nor given back by a later extend. Nothing can be added to a voucher whose date has passed: extend it first. An item voucher can only be marked used, whole.'],
-          ['Put on hold / Take off hold', 'Owners and admins', 'A voucher on hold can\'t be spent anywhere until it is taken off hold, for example during a card dispute.'],
+          ['Put on hold / Take off hold', 'Owners and admins', 'A voucher on hold can\'t be spent anywhere until it is taken off hold, for example during a card dispute. Its emails wait too, and go once it is taken off hold.'],
           ['Cancel voucher', 'Owners and admins', 'Takes what is left off it for good. Type CANCEL to confirm. It can\'t be undone.'],
           ['Forget a person', 'Owners and admins', 'Clears the buyer\'s or the recipient\'s details (name, email, and the message) here and on any other voucher with the same email, and every reason written in those vouchers\' history, the cancel reason too. Forgetting the buyer also clears every voucher of the same purchase, even with no email. The other person\'s details stay, unless they have the same email: then they are the same person, and the panel says so. The voucher keeps working. Type FORGET to confirm.'],
         ]}
@@ -81,6 +81,7 @@ export function Section() {
         Open a voucher to see its emails under <strong>Emails</strong>: each one waiting (with when it goes), sent, or
         not sent with the reason. A failed email is tried again over about ten hours, then left with its reason: fix
         the email address (Change recipient) or your venue&apos;s email settings, then tap <strong>Send again</strong>.
+        A reason that names the email address shows it as s***@... only, and forgetting the person clears it.
         Emails go through your venue&apos;s email settings (the selling venue&apos;s, else your website&apos;s default
         venue&apos;s). The recipient&apos;s email is used only to deliver the voucher: they aren&apos;t added to your
         customers or your mailing list.
@@ -91,10 +92,14 @@ export function Section() {
         Each emailed voucher links to its own page on your website&apos;s address (yoursite/v/ and a long private
         link), which works even if your website isn&apos;t published. It shows your logo and colours, the voucher as
         you designed it, its code and QR code, what is left or what it buys, the last day it can be spent, where it
-        can be spent and a short history, with <strong>Print or save as PDF</strong>. Once a voucher is used, expired
-        or cancelled, the page says so and no longer shows the code. A new code gives the voucher a new link. Search
-        engines are told not to list these pages, and while your website is in staging with a password, the page asks
-        for it.
+        can be spent and a short history, with <strong>Print or save as PDF</strong> (one A4 sheet). Once a voucher is
+        used, expired or cancelled, the page says so and no longer shows the code; on hold, it says so until it is
+        taken off hold. A new code gives the voucher a new link. Search engines are told not to list these pages.
+      </P>
+      <P>
+        The emailed links use your live website address, so guests can open their voucher while your website is in
+        staging with a password: the page doesn&apos;t ask for it there. Only the staging address (staging- in front of
+        your site&apos;s name) asks for the password, as it does for every page.
       </P>
       <P>
         The voucher&apos;s Emails section says whether its page has been opened, and how often. Treat this as

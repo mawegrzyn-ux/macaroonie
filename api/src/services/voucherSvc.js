@@ -84,7 +84,7 @@ import {
   KINDS, DESIGN_STATUSES, CODE_ALPHABET, KIND_WORDS, SELL_WORDS, VALUE_KINDS, NOTE_KINDS, FORGET_ROLES,
   rulesAtIssue, expiryFor, voucherState, formatCode, parseVoucherCode, normaliseVoucherNo, itemVatText, money,
   saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, lapsedValue, searchText, dayEnd, localDay, monthWindow, dayWords,
-  holderRole, deliverAt, sendDateProblem, resendProblem, RESENDS_A_DAY,
+  holderRole, deliverAt, sendDateProblem, resendProblem, RESENDS_A_DAY, EMAIL_HELD,
 } from '../../../shared/vouchers.js'
 import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures, layoutForKind, isCardFont } from '../../../shared/voucherLayout.js'
 import { posTax } from '../../../shared/pos/pricing.js'
@@ -556,10 +556,18 @@ export async function homeVenue(tx, tenantId) {
 
 const zoneOf = (v, home) => v?.sold_venue_tz || home?.timezone || 'Europe/London'
 
-/** Every column the office reads, with the design's and the selling venue's names. */
+/**
+ * Every column the office reads, with the design's and the selling venue's
+ * names, and sent_to_recipient: an email carrying the voucher went to a
+ * recipient's address (V5 review fixes), so the gift is theirs for good and
+ * never goes to the buyer (holderRole(), D15).
+ */
 const selectVoucher = tx => tx`
   SELECT v.*, v.deliver_on::text AS deliver_on_text, d.name AS design_name,
-         sv.name AS sold_venue_name, sv.timezone AS sold_venue_tz
+         sv.name AS sold_venue_name, sv.timezone AS sold_venue_tz,
+         EXISTS (SELECT 1 FROM voucher_emails ve
+                  WHERE ve.tenant_id = v.tenant_id AND ve.voucher_id = v.id AND ve.to_role = 'recipient' AND ve.sent_at IS NOT NULL)
+           AS sent_to_recipient
     FROM vouchers v
     LEFT JOIN voucher_designs d ON d.id = v.design_id AND d.tenant_id = v.tenant_id
     LEFT JOIN venues sv ON sv.id = v.sold_venue_id AND sv.tenant_id = v.tenant_id`
@@ -610,6 +618,7 @@ export function voucherView(r, { tz = 'Europe/London' } = {}) {
     same_person: !!((r.buyer_email_hash && r.buyer_email_hash === r.recipient_email_hash)
       || (r.buyer_account_id && r.buyer_account_id === r.holder_account_id)),
     deliver_on: r.deliver_on_text || null, deliver_at: r.deliver_at || null, delivered_at: r.delivered_at || null,
+    sent_to_recipient: !!r.sent_to_recipient,
     first_viewed_at: r.first_viewed_at || null, views: r.views || 0,
     holder_account_id: r.holder_account_id || null, buyer_account_id: r.buyer_account_id || null,
     activated_at: r.activated_at || null, expires_at: r.expires_at || null,
@@ -1053,6 +1062,10 @@ const leftOn = v => (v.kind === 'item' ? Number(v.uses_left) || 0 : Number(v.bal
 export async function unfreezeVoucher(tx, tenantId, id, { reason, by = null, at = new Date() }) {
   const v = await lockedForAction(tx, tenantId, id, 'unfreeze', at)
   await addHistory(tx, v, { kind: 'unfrozen', source_kind: 'staff', created_by: by, note: reason, status: leftOn(v) > 0 ? 'active' : 'used' })
+  // Its emails the job held back while it was on hold (EMAIL_HELD) are due at once (V5 review fixes).
+  await tx`
+    UPDATE voucher_emails SET due_at = LEAST(due_at, now())
+     WHERE tenant_id = ${tenantId} AND voucher_id = ${v.id} AND sent_at IS NULL AND failed_at IS NULL AND last_error = ${EMAIL_HELD}`
   return viewOf(tx, tenantId, v.id)
 }
 
@@ -1190,12 +1203,16 @@ export async function forgetVoucherPerson(tx, tenantId, { role, email_hash = nul
     }
     // That person's emails on those vouchers (V5): the address and its hint
     // go; one not sent yet is never sent (a gift's own recipient email stays
-    // when the buyer is forgotten, so the gift still arrives).
+    // when the buyer is forgotten, so the gift still arrives). The reason on
+    // one given up already goes too: a provider's error is kept with the
+    // address's hint (V5 review fixes), which is that person's.
     await tx`
       UPDATE voucher_emails
          SET to_secret = NULL, to_hint = NULL,
              failed_at = CASE WHEN sent_at IS NULL AND failed_at IS NULL THEN now() ELSE failed_at END,
-             last_error = CASE WHEN sent_at IS NULL AND failed_at IS NULL THEN ${'The address was cleared'} ELSE last_error END
+             last_error = CASE WHEN sent_at IS NULL AND failed_at IS NULL THEN ${'The address was cleared'}
+                               WHEN sent_at IS NULL THEN ${'Its reason was cleared with the address'}
+                               ELSE NULL END
        WHERE tenant_id = ${tenantId} AND voucher_id = ANY(${ids}::uuid[]) AND to_role = ${role}`
     // Every note but the forgotten rows' own words: a reason is typed by staff
     // whatever the row's source (an adjust settling a till's payment too).

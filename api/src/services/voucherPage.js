@@ -44,6 +44,24 @@ function lum(h) {
 }
 const signed = p => (p > 0 ? '+' : p < 0 ? '-' : '') + money(Math.abs(p))
 
+/**
+ * The print page's paper: A4 with 12 mm margins, 186 mm across. The faces
+ * go side by side, PRINT_GAP apart, no higher than PRINT_FACE_H, with the
+ * code and the details side by side below them and the terms under those, so
+ * an ordinary gift (a from name, a message, the terms) is one sheet whatever
+ * the card's size (V5 review fixes: stacked in one column, a card with a
+ * message ran onto a second sheet, and an A6 portrait card's code with it).
+ */
+export const PRINT_WIDTH = 186
+export const PRINT_GAP = 6
+export const PRINT_FACE_H = 110
+
+/** The scale each of `faces` faces of a card cardGeometry() `g` prints at (a card at its own size when it fits). */
+export function printScale(g, faces = 1) {
+  const n = Math.max(1, Number(faces) || 1)
+  return Math.min(1, (PRINT_WIDTH - PRINT_GAP * (n - 1)) / (n * g.pageW), PRINT_FACE_H / g.pageH)
+}
+
 /** The words for a voucher that can't be spent now, or '' while it can. */
 function stateWords(state, v, tz) {
   if (state === 'frozen') return 'This voucher is on hold: ask the venue'
@@ -90,9 +108,10 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
     const ctx = contextFor({ ...v, code }, design, { name: b.name, logo_url: b.logo_url, venues, terms: b.terms }, { tz })
     const layout = design?.layout || normaliseVoucherLayout(null, v.kind)
     const g = cardGeometry(layout)
-    // On the print page each face fits beside the details on an A4 page (a
-    // card prints at its own size); on screen a script fits it to the width.
-    const scale = print ? Math.min(1, 180 / g.pageW, 120 / g.pageH) : 1
+    // On the print page the faces sit side by side above the code and the
+    // details on one A4 sheet (printScale(); a card prints at its own size);
+    // on screen a script fits each to the width.
+    const scale = print ? printScale(g, normaliseVoucherLayout(layout, v.kind).back ? 2 : 1) : 1
     const faces = ['front', 'back']
       .map(which => ({ which, label: which === 'front' ? 'Front' : 'Back', html: renderFaceHtml(layout, ctx, which, { scale }) }))
       .filter(f => f.html)

@@ -24,6 +24,7 @@ import {
   saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, dayEnd, localDay, monthWindow, dayWords,
   HISTORY_WORDS, VALUE_KINDS, NOTE_KINDS, ACTIONS, lapsedValue, looksLikeCode, searchText,
   holderRole, emailShowsCode, deliverAt, sendDateProblem, resendProblem, EMAIL_KINDS, EMAIL_KIND_WORDS,
+  emailProblem, EMAIL_HELD, GIFT_SENT_WORDS,
 } from '../vouchers.js'
 import { parseCardCode, cardCode } from '../loyalty.js'
 
@@ -631,6 +632,34 @@ test('emails (V5): whose address a voucher goes to, and a gift\'s buyer gets no 
   assert.equal(emailShowsCode(gift, 'buyer'), false, 'D15: the buyer of a gift emailed to someone else gets a receipt')
   assert.equal(emailShowsCode(forMe, 'buyer'), true, 'bought for themselves: the voucher itself')
   assert.equal(emailShowsCode(handed, 'buyer'), true)
+})
+
+test('a gift that went to its recipient never goes to the buyer, even once the recipient is forgotten (D15; V5 review fixes)', () => {
+  // The recipient's email cleared (forgotten, or taken off) after the gift went to them.
+  const went = moneyVoucher({ buyer_email_hash: 'b', buyer_email_hint: 'a***@x.test', sent_to_recipient: true })
+  assert.equal(holderRole(went), null, 'nobody: the buyer is never the holder of a gift that reached its recipient')
+  assert.equal(emailShowsCode(went, 'buyer'), false, 'the buyer\'s email carries no code')
+  assert.equal(resendProblem(went, AT), GIFT_SENT_WORDS)
+  // A new email for the recipient on file again: theirs.
+  assert.equal(holderRole({ ...went, recipient_email_hash: 'r2' }), 'recipient')
+  // Not sent yet (a gift waiting for its send date) with the recipient's email taken off: the buyer hands it over.
+  assert.equal(holderRole(moneyVoucher({ buyer_email_hash: 'b' })), 'buyer')
+})
+
+test('a queued email goes, waits while the voucher is on hold, or is given up (V5 review fixes)', () => {
+  assert.equal(emailProblem(moneyVoucher(), AT), null)
+  assert.deepEqual(emailProblem(moneyVoucher({ status: 'frozen' }), AT), { wait: EMAIL_HELD }, 'on hold: held back, not given up')
+  assert.deepEqual(emailProblem(moneyVoucher({ status: 'frozen', expires_at: '2027-01-01T00:00:00Z' }), AT), { wait: EMAIL_HELD },
+    'on hold past its date: it waits for the office (unfreeze, extend)')
+  assert.deepEqual(emailProblem(moneyVoucher({ status: 'cancelled' }), AT), { give_up: 'The voucher was cancelled' })
+  assert.deepEqual(emailProblem(moneyVoucher({ status: 'pending' }), AT), { give_up: 'The voucher isn\'t active' })
+  assert.deepEqual(emailProblem(moneyVoucher({ status: 'used', balance_pence: 0 }), AT), { give_up: 'The voucher was used before the email went' })
+  assert.deepEqual(emailProblem(moneyVoucher({ expires_at: '2027-01-01T00:00:00Z' }), AT), { give_up: 'The voucher expired before the email went' })
+  assert.deepEqual(emailProblem(null, AT), { give_up: 'The voucher is gone' })
+  // The job and Send again agree: whatever an email waits for or gives up on, Send again refuses too.
+  for (const over of [{ status: 'frozen' }, { status: 'cancelled' }, { status: 'pending' }, { status: 'used', balance_pence: 0 }]) {
+    assert.ok(resendProblem(moneyVoucher({ recipient_email_hash: 'r', ...over }), AT), JSON.stringify(over))
+  }
 })
 
 test('a gift goes at the send hour on its send date in the selling venue\'s time, across the clock change', () => {

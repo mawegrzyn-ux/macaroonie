@@ -59,14 +59,28 @@
     .foot { text-align: center; font-size: 12px; color: var(--mvch-muted); margin: 24px 0 0; }
     <%~ it.layoutCss %>
     <% if (it.print) { %>
+    /* One A4 sheet: the faces side by side (voucherPage.js printScale()), then
+       the code and the details side by side, then the terms. On screen the
+       page keeps its side gutter; only paper has no padding (its margin is
+       the @page one). */
     @page { size: A4 portrait; margin: 12mm; }
-    body.print { background: #ffffff; padding: 0; }
+    html, body.print { background: #ffffff; }
     body.print .wrap { max-width: 186mm; }
-    body.print .faces { display: flex; flex-direction: column; align-items: center; gap: 6mm; margin: 0 0 6mm; }
-    body.print .face-fit { width: auto; box-shadow: none; outline: 0.2mm dashed #9ca3af; border-radius: 0; }
+    body.print .faces { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 6mm; margin: 0 0 6mm; }
+    body.print .face-fit { width: auto; max-width: 100%; margin: 0; box-shadow: none; outline: 0.2mm dashed #9ca3af; border-radius: 0; }
     body.print .card { border-radius: 0; padding: 4mm 0; border: 0; border-top: 0.3mm solid #e5e7eb; margin: 0; }
     body.print .qr { width: 32mm; height: 32mm; }
-    @media print { .no-print { display: none !important; } }
+    body.print .terms { margin-top: 4mm; }
+    @media screen { body.print .face-fit { overflow-x: auto; } }
+    @media print, (min-width: 640px) {
+      body.print .info { display: flex; align-items: flex-start; gap: 6mm; }
+      body.print .info > .card { flex: 1 1 0; min-width: 0; }
+    }
+    @media print {
+      body.print { padding: 0; }
+      body.print .faces, body.print .face-fit, body.print .card { break-inside: avoid; }
+      .no-print { display: none !important; }
+    }
     <% } %>
   </style>
 </head>
@@ -92,6 +106,7 @@
     <% } %>
   </div>
 
+  <div class="info">
   <% if (it.live) { %>
   <div class="card code-box" data-code-box>
     <p class="label">Your code</p>
@@ -112,6 +127,7 @@
       <% if (it.expiry && it.live) { %><dt>Can be spent until</dt><dd data-expiry><%= it.expiry %></dd><% } %>
       <% if (it.validAt) { %><dt>Valid at</dt><dd><%= it.validAt %></dd><% } %>
     </dl>
+  </div>
   </div>
 
   <% if (it.history.length && !it.print) { %>

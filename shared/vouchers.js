@@ -48,6 +48,7 @@
 //   emailShowsCode(v, role)                    a gift's buyer gets a receipt with no code (D15)
 //   deliverAt(date, hour, tz)  sendDateProblem(date, { at, tz })   a gift's send date and time (D8, D25)
 //   resendProblem(v, at)                       actionProblem(v, 'resend') and an address on file
+//   emailProblem(v, at)  EMAIL_HELD            whether a queued email goes now, waits (on hold) or is given up
 //   spendWords(v)  GUEST_HISTORY_WORDS         how the holder spends it, and its history, in the guest's words
 
 import { zonedInstant, localDateTime } from './localInfo.js'
@@ -810,10 +811,16 @@ export const SEND_AHEAD_MONTHS = 12
  * Whose email a voucher goes to now, the holder on file: the recipient's,
  * else the buyer's (a voucher for themselves, or a gift they hand over
  * themselves), else null. Works on a row (the hashes) and on the office's
- * view (the hints).
+ * view (the hints). A gift that has gone to its recipient (sent_to_recipient:
+ * an email carrying the code was sent to a recipient's address, which
+ * loadVoucher() and voucherView() read from voucher_emails) is theirs for
+ * good: with the recipient's email cleared since (forgotten, or taken off)
+ * it goes to nobody, never to the buyer, so the buyer can't take the gift
+ * over (D15, D21; V5 review fixes).
  */
 export function holderRole(v) {
   if (v?.recipient_email_hash || v?.recipient_email_hint) return 'recipient'
+  if (v?.sent_to_recipient) return null
   if (v?.buyer_email_hash || v?.buyer_email_hint) return 'buyer'
   return null
 }
@@ -850,9 +857,37 @@ export function sendDateProblem(date, { at = new Date(), tz = 'Europe/London' } 
   return null
 }
 
+/** Why a gift that went to its recipient isn't sent again once their email is cleared (holderRole()). */
+export const GIFT_SENT_WORDS = 'It went to its recipient, whose email isn\'t on file any more: change the recipient to send it again'
+
 /** Why Use can't send this voucher again now, or null: its status (actionProblem()), then an address on file. */
 export function resendProblem(v, at = new Date()) {
-  return actionProblem(v, 'resend', at) || (holderRole(v) ? null : 'There is no email address on file for this voucher')
+  return actionProblem(v, 'resend', at)
+    || (holderRole(v) ? null : v?.sent_to_recipient ? GIFT_SENT_WORDS : 'There is no email address on file for this voucher')
+}
+
+/** What an email waiting for a voucher on hold says (voucher_emails.last_error) until it goes. */
+export const EMAIL_HELD = 'Waiting: the voucher is on hold, and it goes once it is taken off hold'
+
+/**
+ * Whether a queued voucher email can go now (the email job): null when it
+ * can; { wait: words } while the voucher is on hold (frozen: an email then
+ * would carry a code that can't be spent, a QR picture that doesn't load and
+ * a page that says on hold, and a disputed sale freezes it, D27), so the job
+ * holds it back without counting a try and it goes once the voucher is taken
+ * off hold; { give_up: words } when it never will (cancelled, not sold yet,
+ * used up or past its date before it went). The same statuses as Send again
+ * (actionProblem(v, 'resend')), so the job and the office agree.
+ */
+export function emailProblem(v, at = new Date()) {
+  if (!v) return { give_up: 'The voucher is gone' }
+  if (v.status === 'cancelled') return { give_up: 'The voucher was cancelled' }
+  if (v.status === 'pending' || v.status === 'inactive') return { give_up: 'The voucher isn\'t active' }
+  const state = voucherState(v, at)
+  if (state === 'frozen') return { wait: EMAIL_HELD }
+  if (state === 'used') return { give_up: 'The voucher was used before the email went' }
+  if (state === 'expired') return { give_up: 'The voucher expired before the email went' }
+  return null
 }
 
 /**

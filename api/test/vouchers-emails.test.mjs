@@ -10,6 +10,12 @@
 // counted; the hosted QR picture; the code is never in email_log or
 // last_error; the minute job sends each email once with two runners; a
 // forget clears the queued addresses. SendGrid is a stand-in (fetch).
+// The V5 review fixes: a provider's error keeps only the address's hint and a
+// forget clears it on every email; a new code or a new address while an
+// email is with the provider is sent again; a voucher on hold holds its
+// emails back until it is taken off hold; a gift that went to its recipient
+// never goes to the buyer, even once the recipient is forgotten; the buyer's
+// receipt says Sending on for a send date still to come.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -18,8 +24,9 @@ import { fillTenant } from './support/fixtures.mjs'
 import { env } from '../src/config/env.js'
 import { unseal } from '../src/services/vault.js'
 import { pageToken, tokenHash } from '../src/services/voucherSvc.js'
-import { sendDueEmails, EMAIL_TRIES } from '../src/services/voucherEmails.js'
-import { formatCode, normaliseCode, localDay, addMonths, dayEnd, RESENDS_A_DAY } from '../../shared/vouchers.js'
+import { printScale, PRINT_WIDTH, PRINT_GAP, PRINT_FACE_H } from '../src/services/voucherPage.js'
+import { sendDueEmails, voucherEmail, EMAIL_TRIES } from '../src/services/voucherEmails.js'
+import { formatCode, normaliseCode, localDay, addMonths, dayEnd, RESENDS_A_DAY, EMAIL_HELD, GIFT_SENT_WORDS } from '../../shared/vouchers.js'
 
 const LOOKER = 'a-voucher-looker'
 let ids, mine, owner, operator, viewer, looker, bOwner
@@ -27,6 +34,7 @@ let money, bMoney, siteA, siteB
 const sent = []
 let failWith = null        // a function (mail) -> Response to fail a send
 let delayMs = 0
+let onSend = null          // a function (mail) run while the provider has each email (it is in flight)
 const realFetch = globalThis.fetch
 
 const host = slug => slug + '.' + env.PUBLIC_ROOT_DOMAIN
@@ -89,6 +97,7 @@ before(async () => {
       const body = JSON.parse(opts.body)
       const mail = { to: body.personalizations[0].to[0].email, subject: body.subject, html: body.content[0].value, from: body.from }
       if (delayMs) await new Promise(r => setTimeout(r, delayMs))
+      if (onSend) await onSend(mail)
       if (failWith) return failWith(mail)
       sent.push(mail)
       return new Response('', { status: 202, headers: { 'x-message-id': 'sg' + sent.length } })
@@ -304,13 +313,32 @@ test('the guest\'s page by token: on the site\'s address with no published site,
   assert.equal((await page('/voucher-api/qr/' + token + '.png', siteB)).status, 404)
 })
 
-test('the page is behind the staging password on the staging address', async () => {
+test('the print page puts the faces side by side, small enough to leave the code and the details room on one A4 sheet', () => {
+  assert.equal(printScale({ pageW: 85.6, pageH: 54 }, 2), 1, 'a card prints at its own size, front and back side by side')
+  for (const [w, h] of [[85.6, 54], [105, 148], [148, 105], [210, 297], [297, 210], [99, 210], [210, 99]]) {
+    for (const n of [1, 2]) {
+      const s = printScale({ pageW: w, pageH: h }, n)
+      assert.ok(n * w * s + (n - 1) * PRINT_GAP <= PRINT_WIDTH + 1e-9, w + 'x' + h + ' x' + n + ' across')
+      assert.ok(h * s <= PRINT_FACE_H + 1e-9, w + 'x' + h + ' high')
+      assert.ok(s > 0 && s <= 1)
+    }
+  }
+})
+
+test('the page is behind the staging password on the staging address only: the emailed link is the live one', async () => {
   const v = (await ok(owner.post('/api/vouchers/issue', issueBody()))).vouchers[0]
   const token = await tokenOf(v.id)
   assert.equal((await page('/v/' + token, siteA)).status, 200)
   const staged = await page('/v/' + token, 'staging-' + siteA)
   assert.equal(staged.status, 401, 'the staging password is asked for')
   assert.ok(!staged.body.includes(v.code))
+  // The email links to the live address, which never asks: guests open their voucher while the site is in staging.
+  const e = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'stage.link@zqx.test' } })))).vouchers[0]
+  const [mail] = (await flush()).filter(m => m.to === 'stage.link@zqx.test')
+  const link = (mail.html.match(/href="([^"]+\/v\/[A-Za-z0-9_-]{32})"/) || [])[1]
+  assert.ok(link, 'View your voucher')
+  assert.equal(new URL(link).hostname, host(siteA), 'the live address, never staging-')
+  assert.equal((await page(new URL(link).pathname, siteA)).status, 200)
 })
 
 test('the code is never in email_log or last_error; a failed send is tried again later, then given up', async () => {
@@ -408,4 +436,137 @@ test('a voucher used up or cancelled before its email went: the email is given u
   const [c] = await ok(owner.get(`/api/vouchers/${gone.id}/emails`))
   assert.deepEqual([u.state, u.last_error], ['failed', 'The voucher was used before the email went'])
   assert.deepEqual([c.state, c.last_error], ['failed', 'The voucher was cancelled'])
+})
+
+test('a provider\'s error that names the address keeps only its hint; a forget clears it from emails given up too', async () => {
+  const address = 'jane.private@zqx.test'
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { name: 'Jane', email: address } })))).vouchers[0]
+  await sql`UPDATE voucher_emails SET tries = ${EMAIL_TRIES - 1} WHERE voucher_id = ${v.id}`
+  // Postmark's inactive recipient, SES's sandbox and an SMTP 550 all name the address, in any case.
+  failWith = mail => new Response(JSON.stringify({ errors: [{
+    message: 'Found inactive addresses: ' + mail.to + '. 550 <' + mail.to.toUpperCase() + '>: Recipient address rejected',
+  }] }), { status: 400 })
+  try { await flush() } finally { failWith = null }
+  const [e] = await ok(looker.get(`/api/vouchers/${v.id}/emails`), 'View lists it')
+  assert.equal(e.state, 'failed')
+  assert.match(e.last_error, /Found inactive addresses: j\*\*\*@zqx\.test/, 'the reason is kept, with the hint: ' + e.last_error)
+  assert.ok(!e.last_error.toLowerCase().includes('jane.private'), 'never the address itself: ' + e.last_error)
+  const [raw] = await emailsOf(v.id)
+  assert.ok(!raw.last_error.toLowerCase().includes('jane.private'))
+  // Forgetting the recipient clears what an email given up says of them too: the hint went with the address.
+  await ok(owner.post(`/api/vouchers/${v.id}/forget`, { role: 'recipient', confirm: 'FORGET' }))
+  const [after] = await emailsOf(v.id)
+  assert.deepEqual([after.to_secret, after.to_hint], [null, null])
+  assert.ok(after.failed_at, 'still given up')
+  assert.ok(!/j\*\*\*|jane/i.test(after.last_error || ''), 'no address or hint left in its reason: ' + after.last_error)
+})
+
+test('a new code made while the email is with the provider is sent again, with the new code', async () => {
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'race.code@zqx.test' } })))).vouchers[0]
+  const oldCode = await codeOf(v.id)
+  let reissued = null
+  onSend = async mail => {
+    if (mail.to === 'race.code@zqx.test' && !reissued) reissued = await ok(owner.post(`/api/vouchers/${v.id}/reissue`, {}))
+  }
+  let first
+  try { first = (await flush()).filter(m => m.to === 'race.code@zqx.test') } finally { onSend = null }
+  assert.ok(reissued, 'the new code was made while the first email was in flight')
+  assert.equal(reissued.code, null, 'emailed, not shown')
+  assert.equal(first.length, 1)
+  assert.ok(first[0].html.includes(formatCode(oldCode)), 'that one carried the old code')
+  const newCode = await codeOf(v.id)
+  assert.notEqual(newCode, oldCode)
+  const again = (await flush()).filter(m => m.to === 'race.code@zqx.test')
+  assert.equal(again.length, 1, 'the new code goes in an email of its own')
+  assert.ok(again[0].html.includes(formatCode(newCode)))
+  assert.ok(again[0].html.includes('/v/' + await tokenOf(v.id)), 'with the new code\'s page')
+  assert.equal((await flush()).filter(m => m.to === 'race.code@zqx.test').length, 0, 'once')
+})
+
+test('a new recipient email given while the email is with the provider gets it too; the first shows where it went', async () => {
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { name: 'Olly', email: 'old.addr@zqx.test' } })))).vouchers[0]
+  let changed = false
+  onSend = async mail => {
+    if (mail.to === 'old.addr@zqx.test' && !changed) {
+      changed = true
+      await ok(owner.patch(`/api/vouchers/${v.id}/recipient`, { email: 'new.addr@zqx.test' }))
+    }
+  }
+  let first
+  try { first = (await flush()).filter(m => /\.addr@/.test(m.to)).map(m => m.to) } finally { onSend = null }
+  assert.deepEqual(first, ['old.addr@zqx.test'], 'it was already on its way to the old address')
+  const again = (await flush()).filter(m => /\.addr@/.test(m.to)).map(m => m.to)
+  assert.deepEqual(again, ['new.addr@zqx.test'], 'the new address gets it')
+  const rows = await emailsOf(v.id)
+  assert.deepEqual(rows.map(e => [e.kind, e.to_hint, !!e.sent_at]), [['recipient', 'o***@zqx.test', true], ['recipient', 'n***@zqx.test', true]],
+    'each row says where its email went')
+})
+
+test('a voucher on hold keeps its emails back, without counting a try, and sends them once it is taken off hold', async () => {
+  const day = plusDays(localDay(new Date()), 2)
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'frozen.one@zqx.test' }, deliver_on: day })))).vouchers[0]
+  await ok(owner.post(`/api/vouchers/${v.id}/freeze`, { reason: 'Card dispute' }))
+  const due = new Date(Date.parse(v.emailed.due_at) + 1000)
+  assert.deepEqual((await flush(due)).filter(m => m.to === 'frozen.one@zqx.test'), [], 'not sent while on hold')
+  let [e] = await emailsOf(v.id)
+  assert.deepEqual([e.sent_at, e.failed_at, e.tries, e.last_error], [null, null, 0, EMAIL_HELD], 'held back, not given up, no try counted')
+  assert.ok(e.to_secret, 'the address is kept for when it goes')
+  assert.ok(Date.parse(e.due_at) > due.getTime(), 'looked at again later')
+  const [d] = await sql`SELECT delivered_at FROM vouchers WHERE id = ${v.id}`
+  assert.equal(d.delivered_at, null)
+  // Still on hold at its next look: held again.
+  assert.deepEqual((await flush(new Date(Date.parse(e.due_at) + 1000))).filter(m => m.to === 'frozen.one@zqx.test'), [])
+  ;[e] = await emailsOf(v.id)
+  assert.equal(e.tries, 0)
+  // Taken off hold: it goes at the job's next run, with the code and a QR picture that loads.
+  await ok(owner.post(`/api/vouchers/${v.id}/unfreeze`, { reason: 'Dispute won' }))
+  const out = (await flush(due)).filter(m => m.to === 'frozen.one@zqx.test')
+  assert.equal(out.length, 1, 'taken off hold, it is due again at once')
+  const token = await tokenOf(v.id)
+  assert.ok(out[0].html.includes(formatCode(await codeOf(v.id))))
+  assert.equal((await page('/voucher-api/qr/' + token + '.png', siteA)).status, 200)
+  ;[e] = await emailsOf(v.id)
+  assert.deepEqual([!!e.sent_at, e.last_error, e.tries], [true, null, 1])
+})
+
+test('a gift that went to its recipient never goes to the buyer, even once the recipient is forgotten', async () => {
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody({
+    buyer: { name: 'Alex', email: 'alex.gift@zqx.test' }, recipient: { name: 'Sam', email: 'sam.gift@zqx.test' },
+  })))).vouchers[0]
+  assert.deepEqual((await flush()).filter(m => /\.gift@/.test(m.to)).map(m => m.to), ['sam.gift@zqx.test'])
+  await ok(owner.post(`/api/vouchers/${v.id}/forget`, { role: 'recipient', confirm: 'FORGET' }))
+  const d = await ok(owner.get('/api/vouchers/' + v.id))
+  assert.equal(d.sent_to_recipient, true)
+  assert.equal(d.recipient_email_hint, null)
+  // Send again (Use) is refused: the address on file would be the buyer's.
+  const again = await operator.post(`/api/vouchers/${v.id}/resend`, {})
+  assert.equal(again.status, 409, again.body)
+  assert.equal(again.json.error, GIFT_SENT_WORDS)
+  // A new code isn't emailed to the buyer either: with nobody to send it to, the office sees it once.
+  const fresh = await ok(owner.post(`/api/vouchers/${v.id}/reissue`, {}))
+  assert.equal(fresh.emailed, null)
+  assert.ok(normaliseCode(fresh.code), 'shown once to the office')
+  assert.deepEqual((await flush()).filter(m => /\.gift@/.test(m.to)), [], 'nothing to the buyer')
+  // A new recipient email makes it theirs again.
+  await ok(owner.patch(`/api/vouchers/${v.id}/recipient`, { email: 'sam.new.gift@zqx.test' }))
+  await ok(operator.post(`/api/vouchers/${v.id}/resend`, {}))
+  assert.deepEqual((await flush()).filter(m => /\.gift@/.test(m.to)).map(m => m.to), ['sam.new.gift@zqx.test'])
+})
+
+test('the buyer\'s receipt for a gift still to be sent says Sending on; once it went, Sent on', async () => {
+  const day = plusDays(localDay(new Date()), 10)
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody({
+    buyer: { name: 'Bea', email: 'bea.later@zqx.test' }, recipient: { name: 'Ray', email: 'ray.later@zqx.test' }, deliver_on: day, copy_to_buyer: true,
+  })))).vouchers[0]
+  const [receipt] = (await flush()).filter(m => m.to === 'bea.later@zqx.test')
+  assert.ok(receipt, 'the receipt goes now')
+  assert.match(receipt.html, />Sending on</)
+  assert.doesNotMatch(receipt.html, />Sent on</, 'not for a day still to come')
+  assert.match(receipt.html, /We'll email it to Ray on /)
+  // The same receipt built once the gift went.
+  const [row] = await sql`SELECT *, deliver_on::text AS deliver_on_text FROM vouchers WHERE id = ${v.id}`
+  const sentNow = voucherEmail({ kind: 'buyer', role: 'buyer', voucher: { ...row, delivered_at: new Date() } })
+  assert.match(sentNow.html, />Sent on</)
+  assert.doesNotMatch(sentNow.html, />Sending on</)
+  assert.match(sentNow.html, /We've emailed it to Ray/)
 })

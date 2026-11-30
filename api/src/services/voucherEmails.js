@@ -20,11 +20,18 @@
 //       tenant's mail settings (the selling venue's, else the default widget
 //       venue's, else any venue's). A failure is tried again after
 //       retryMinutes(tries), up to EMAIL_TRIES, with last_error; then given up
-//       (failed_at). Never throws.
+//       (failed_at). A voucher on hold holds its emails back (emailProblem():
+//       looked at again every HOLD_MINUTES, no try counted, last_error
+//       EMAIL_HELD; unfreezeVoucher() makes them due at once). Once sent, a
+//       code or an address changed while the provider had it (a new code, a
+//       new recipient email) queues the email again (stillSame()). Never throws.
 //
 // The code is a bearer credential: it is read (unsealed) only to build the
 // email, never stored in voucher_emails, never logged, and taken out of a
-// provider's error before it becomes last_error (scrub()). Voucher emails
+// provider's error before it becomes last_error (scrub()), as is the page
+// token; the address it went to is put back as its hint (providers name it:
+// Postmark's inactive recipient, an SMTP 550), so last_error, which View
+// reads, never holds more of a person than to_hint does. Voucher emails
 // aren't written to email_log (bookings' log and report): voucher_emails is
 // their record, listed on the voucher's drawer. The recipient's address is
 // used only to deliver: never opted in, never made a customer (D26).
@@ -33,15 +40,17 @@ import { systemSql, withTenant } from '../config/db.js'
 import { env } from '../config/env.js'
 import { sendEmail, emailCredentials } from './emailSvc.js'
 import { unseal } from './vault.js'
-import { loadVoucher, brand, ensureSettings, homeVenue, pageToken } from './voucherSvc.js'
+import { loadVoucher, brand, ensureSettings, homeVenue, pageToken, queueEmail } from './voucherSvc.js'
 import { tenantSite } from './loyaltySvc.js'
 import { contextFor } from '../../../shared/voucherLayout.js'
-import { emailShowsCode, moneyShort, dayWords, formatCode, spendWords, voucherState } from '../../../shared/vouchers.js'
+import { emailShowsCode, emailProblem, moneyShort, dayWords, formatCode, spendWords } from '../../../shared/vouchers.js'
 
 /** Tries before an email is given up (about ten hours of backing off). */
 export const EMAIL_TRIES = 8
 /** How long one process has to send an email it claimed before another may take it. */
 export const LEASE_MINUTES = 10
+/** How often an email held back for a voucher on hold is looked at again (taking it off hold makes it due at once). */
+export const HOLD_MINUTES = 15
 /** Minutes to wait after the nth failed try: 5, 10, 20... up to 6 hours. */
 export const retryMinutes = tries => Math.min(5 * 2 ** Math.max(0, tries - 1), 360)
 
@@ -67,10 +76,20 @@ export function voucherUrls(origin, token) {
   return { page: origin + '/v/' + token, qr: origin + '/voucher-api/qr/' + token + '.png' }
 }
 
-/** Every secret in `secrets` taken out of a text (a provider's error may echo what was sent). */
+const reEscape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * Every secret in `secrets` taken out of a text (a provider's error may echo
+ * what was sent), in any letter case: each is a string (put back as
+ * [hidden]) or [secret, what to put back] (the address as its hint).
+ */
 export function scrub(text, secrets = []) {
   let out = String(text ?? '')
-  for (const s of secrets) if (s && s.length >= 4) out = out.split(s).join('[hidden]')
+  for (const entry of secrets) {
+    const [s, put] = Array.isArray(entry) ? entry : [entry, '[hidden]']
+    if (!s || String(s).length < 4) continue
+    out = out.replace(new RegExp(reEscape(String(s)), 'gi'), () => put || '[hidden]')
+  }
   return out
 }
 
@@ -128,7 +147,7 @@ export function voucherEmail({ kind, role, voucher, code = '', brand: b = {}, or
       + row('Voucher', esc(v.voucher_no))
       + row(isItem ? 'It buys' : 'Value', esc(what))
       + row('For', esc(giftTo))
-      + row('Sent on', sendDay ? esc(dayWords(sendDay)) : '')
+      + row(later ? 'Sending on' : 'Sent on', sendDay ? esc(dayWords(sendDay)) : '')
       + row('Can be spent until', esc(ctx.expiry))
       + '</table>'
     body += p('The code is in their email only: whoever has it can spend the voucher. Keep this email as your receipt.', 'color:' + muted + ';font-size:13px')
@@ -197,20 +216,19 @@ async function mailSettings(tx, tenantId, venueId = null) {
  * What one claimed email needs, read as its tenant: the email row again (a
  * forget or a new address since the claim wins), the voucher with its code,
  * the brand, the site's address, the mail settings. { skip: words } when it
- * can't go (the voucher cancelled or gone, the address cleared).
+ * can't go (the voucher cancelled, used, expired or gone, the address
+ * cleared); { hold: words } while the voucher is on hold (emailProblem()).
+ * sent: the code's hash and the sealed address it is built from, which
+ * stillSame() compares after the send.
  */
 async function emailParts(tx, r) {
   const [e] = await tx`SELECT * FROM voucher_emails WHERE id = ${r.id} AND tenant_id = ${r.tenant_id}`
   if (!e || e.sent_at || e.failed_at) return { gone: true }
   if (!e.to_secret) return { skip: 'There is no address to send it to' }
   const v = await loadVoucher(tx, r.tenant_id, e.voucher_id)
-  if (!v) return { skip: 'The voucher is gone' }
-  if (v.status === 'cancelled') return { skip: 'The voucher was cancelled' }
-  if (v.status === 'pending' || v.status === 'inactive') return { skip: 'The voucher isn\'t active' }
-  // Used up or past its date before its email went: nothing left to send.
-  const state = voucherState(v)
-  if (state === 'used') return { skip: 'The voucher was used before the email went' }
-  if (state === 'expired') return { skip: 'The voucher expired before the email went' }
+  const why = emailProblem(v)
+  if (why?.wait) return { hold: why.wait }
+  if (why) return { skip: why.give_up }
   const [b, site, home, settings, mail, venues] = await Promise.all([
     brand(tx, r.tenant_id),
     tenantSite(tx, r.tenant_id),
@@ -225,20 +243,51 @@ async function emailParts(tx, r) {
   const built = voucherEmail({ kind: e.kind, role: e.to_role, voucher: v, code, brand: b, origin: site?.origin || null, token, tz, venues })
   const business = b.name || home?.name || 'Gift vouchers'
   const words = settings.settings.email || {}
+  const to = unseal(e.to_secret)
   return {
-    to: unseal(e.to_secret),
+    to,
     subject: built.subject,
     html: built.html,
     delivers: built.showCode,
     from: { name: words.from_name || mail?.from_name || business, email: mail?.from_email || env.EMAIL_FROM },
     replyTo: words.reply_to || mail?.reply_to || null,
     mail,
-    secrets: [code, formatCode(code), token],
+    // Taken out of a provider's error: the code, its formatted form, the page
+    // token, and the address (in any case, plain or %-encoded) as its hint.
+    secrets: [code, formatCode(code), token, [to, e.to_hint], [encodeURIComponent(to || ''), e.to_hint]],
+    sent: { code_hash: v.code_hash, to_secret: e.to_secret, to_hint: e.to_hint, shows_code: built.showCode },
   }
 }
 
-/** Send one claimed email. -> true when sent. Never throws. */
-async function sendOne(r, log) {
+/**
+ * After an email went: whether the voucher's code and the row's address are
+ * still the ones it was built from. A new code made (reissueCode()) or a new
+ * recipient email given (changeRecipient()) while the provider had it found
+ * the row still waiting and took it as theirs, so it went with the old code
+ * or to the old address: this row is kept as what went (its hint put back)
+ * and the email is queued again (a new address: the same kind to it; a new
+ * code: Send again to the holder on file), due at once. Locks the voucher
+ * and then the email row, the order those (and a forget) take them in.
+ */
+async function stillSame(tx, r, sent, by = null) {
+  const [v] = await tx`SELECT code_hash FROM vouchers WHERE id = ${r.voucher_id} AND tenant_id = ${r.tenant_id} FOR UPDATE`
+  const [e] = await tx`SELECT to_secret, to_hint FROM voucher_emails WHERE id = ${r.id} AND tenant_id = ${r.tenant_id} FOR UPDATE`
+  if (!v || !e) return
+  const readdressed = !!e.to_secret && e.to_secret !== sent.to_secret
+  const newCode = sent.shows_code && v.code_hash !== sent.code_hash
+  if (readdressed) {
+    await tx`UPDATE voucher_emails SET to_hint = ${sent.to_hint} WHERE id = ${r.id} AND tenant_id = ${r.tenant_id}`
+    await tx`
+      INSERT INTO voucher_emails (tenant_id, voucher_id, sale_id, kind, to_role, to_secret, to_hint, due_at, created_by)
+      SELECT tenant_id, voucher_id, sale_id, kind, to_role, ${e.to_secret}, ${e.to_hint}, now(), ${by}
+        FROM voucher_emails WHERE id = ${r.id} AND tenant_id = ${r.tenant_id}`
+  } else if (newCode) {
+    await queueEmail(tx, await loadVoucher(tx, r.tenant_id, r.voucher_id), { kind: 'resend', by })
+  }
+}
+
+/** Send one claimed email (the job's clock is `now`). -> true when sent. Never throws. */
+async function sendOne(r, log, now = new Date()) {
   const set = fields => withTenant(r.tenant_id, tx => tx`
     UPDATE voucher_emails SET ${tx(fields)} WHERE id = ${r.id} AND tenant_id = ${r.tenant_id}`)
   let secrets = []
@@ -249,12 +298,24 @@ async function sendOne(r, log) {
       await set({ failed_at: new Date(), to_secret: null, last_error: parts.skip })
       return false
     }
+    if (parts.hold) {
+      // On hold: looked at again later, the try the claim counted given back.
+      await withTenant(r.tenant_id, tx => tx`
+        UPDATE voucher_emails
+           SET due_at = ${new Date(Math.max(Date.now(), now.getTime()) + HOLD_MINUTES * 60_000)},
+               tries = GREATEST(tries - 1, 0), last_error = ${parts.hold}
+         WHERE id = ${r.id} AND tenant_id = ${r.tenant_id}`)
+      return false
+    }
     secrets = parts.secrets
     const { provider, credentials } = emailCredentials(parts.mail, env)
     await sendEmail({ provider, credentials, from: parts.from, to: parts.to, replyTo: parts.replyTo, subject: parts.subject, html: parts.html })
     await withTenant(r.tenant_id, async tx => {
-      // The address goes once it is sent: the hint stays for the office.
-      await tx`UPDATE voucher_emails SET sent_at = now(), to_secret = NULL, last_error = NULL WHERE id = ${r.id} AND tenant_id = ${r.tenant_id}`
+      await stillSame(tx, r, parts.sent)
+      // The address goes once it is sent: the hint stays for the office. Sent
+      // wins over a forget or an address taken off while it was on its way.
+      await tx`UPDATE voucher_emails SET sent_at = now(), to_secret = NULL, last_error = NULL, failed_at = NULL
+                WHERE id = ${r.id} AND tenant_id = ${r.tenant_id}`
       if (parts.delivers) {
         await tx`UPDATE vouchers SET delivered_at = COALESCE(delivered_at, now()), updated_at = now()
                   WHERE id = ${r.voucher_id} AND tenant_id = ${r.tenant_id}`
@@ -265,9 +326,14 @@ async function sendOne(r, log) {
     const why = scrub(String(err?.message || err), secrets).slice(0, 300)
     const tries = Number(r.tries) || 1
     log?.warn({ email: r.id, tries, err: why }, 'Gift voucher email not sent')
-    await set(tries >= EMAIL_TRIES
+    // Only while it is still waiting: a forget or an address taken off since
+    // gave it up already, with its own words (and no hint left to name).
+    const fields = tries >= EMAIL_TRIES
       ? { failed_at: new Date(), to_secret: null, last_error: why }
-      : { due_at: new Date(Date.now() + retryMinutes(tries) * 60_000), last_error: why }).catch(() => {})
+      : { due_at: new Date(Date.now() + retryMinutes(tries) * 60_000), last_error: why }
+    await withTenant(r.tenant_id, tx => tx`
+      UPDATE voucher_emails SET ${tx(fields)}
+       WHERE id = ${r.id} AND tenant_id = ${r.tenant_id} AND sent_at IS NULL AND failed_at IS NULL`).catch(() => {})
     return false
   }
 }
@@ -297,7 +363,7 @@ export async function sendDueEmails({ tenantId = null, log = null, at = null, li
           FOR UPDATE SKIP LOCKED)
       RETURNING e.id, e.tenant_id, e.voucher_id, e.tries`
     for (const r of rows) {
-      if (await sendOne(r, log)) sent++
+      if (await sendOne(r, log, now)) sent++
     }
   } catch (err) {
     log?.warn({ err: err?.message }, 'Gift voucher emails not sent')

@@ -38,7 +38,7 @@ import { PriceInput } from '@/components/menus/shared'
 import {
   STATUS_WORDS, HISTORY_WORDS, KIND_WORDS, SPEND_WORDS, PAID_BY_WORDS, CANCEL_WORD, FORGET_WORD, REASON_MAX,
   actionProblem, adjustProblem, adjustSplit, extendProblem, lapsedValue, addMonths, localDay, dayWords,
-  resendProblem, holderRole, EMAIL_KIND_WORDS, RESENDS_A_DAY,
+  resendProblem, holderRole, EMAIL_KIND_WORDS, RESENDS_A_DAY, EMAIL_HELD,
 } from '@shared/vouchers.js'
 import { StatusChip, Note, Segmented, Check, btn, primaryBtn, textareaCls, pounds } from './parts'
 import { STATE_TONE, LIVE, valueLine, soldLine } from './VouchersTab'
@@ -94,8 +94,11 @@ function Confirm({ asking, onAsk, onYes, onBack, ready, busy, label, question, y
 function EmailRow({ e }) {
   const to = e.to_hint || 'an address since cleared'
   const what = EMAIL_KIND_WORDS[e.kind] || e.kind
+  // Held back while the voucher is on hold (the job's EMAIL_HELD): it goes once it is taken off hold.
+  const held = e.state === 'due' && e.last_error === EMAIL_HELD
   const state = e.state === 'sent' ? 'Sent ' + when(e.sent_at)
     : e.state === 'failed' ? 'Not sent'
+    : held ? 'Not sent yet'
     : e.tries > 0 ? 'Not sent yet: tries again ' + when(e.due_at)
     : new Date(e.due_at) > new Date(Date.now() + 60_000) ? 'Goes ' + when(e.due_at) : 'Going now'
   return (
@@ -107,7 +110,9 @@ function EmailRow({ e }) {
       <p className={cn('text-xs', e.state === 'failed' ? 'text-red-700' : 'text-muted-foreground')}>
         {state}{e.created_by ? ' · asked by ' + e.created_by : ''}
       </p>
-      {e.last_error && e.state !== 'sent' && <p className="text-xs text-red-700 break-words" data-testid="vch-email-error">{e.last_error}</p>}
+      {e.last_error && e.state !== 'sent' && (
+        <p className={cn('text-xs break-words', held ? 'text-amber-800' : 'text-red-700')} data-testid={held ? 'vch-email-held' : 'vch-email-error'}>{e.last_error}</p>
+      )}
     </li>
   )
 }
@@ -403,7 +408,9 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
               <p className="text-sm" data-testid="vch-reissue-where">
                 {holderHint
                   ? 'The new code is emailed to ' + holderHint + ', with a new link to the voucher\'s page: you won\'t see it here.'
-                  : 'There is no email address on file, so the new code is shown here, once, to give to them.'}
+                  : v.sent_to_recipient
+                    ? 'It went to its recipient, whose email isn\'t on file any more (never to the buyer), so the new code is shown here, once, to give to them.'
+                    : 'There is no email address on file, so the new code is shown here, once, to give to them.'}
               </p>
               <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy} ready
                 label="Make a new code" yes="Yes, new code" testId="vch-reissue"
@@ -519,7 +526,7 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
             {holderHint ? 'No emails yet.' : 'No emails: there is no email address on file for it.'}
           </p>
         )}
-        {canUse && resendWhy && holderHint && LIVE.includes(v.state) && (
+        {canUse && resendWhy && (holderHint || v.sent_to_recipient) && LIVE.includes(v.state) && (
           <p className="text-xs text-muted-foreground" data-testid="vch-resend-why">{resendWhy}</p>
         )}
       </section>
