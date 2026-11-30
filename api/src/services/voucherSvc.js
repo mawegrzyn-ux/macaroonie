@@ -19,9 +19,15 @@
 //                                       layout; ids checked as the tenant's; an
 //                                       item design's VAT worked out (itemVat());
 //                                       the card (layout) refused by layoutProblems()
-//                                       and its pictures the tenant's own (V3)
+//                                       and its pictures the tenant's own (V3); a
+//                                       kind change swaps the card's headline
+//                                       block (layoutForKind())
 //   cardPictures(tx, tenantId, layout)  every picture on a card from the tenant's
 //                                       Media library, with the library's address
+//   libraryPictures(tx, tenantId, ids)  { media_id: url } for the tenant's pictures:
+//                                       a design read draws each picture from the
+//                                       library by id (a replaced file shows, a
+//                                       deleted picture is left off, missing_pictures)
 //   brand(tx, tenantId)                 the card designer's "Use the brand": name,
 //                                       logo, brandColours(), the site's fonts, the terms
 //   orderDesigns(tx, tenantId, ids)     drag order: every design once
@@ -42,8 +48,7 @@ import {
   normaliseVoucherSettings, voucherSettingsProblems, normaliseProduct, productProblems, codeFrom, normaliseCode, codeHint, voucherNo,
   KINDS, DESIGN_STATUSES,
 } from '../../../shared/vouchers.js'
-import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures } from '../../../shared/voucherLayout.js'
-import { FONT_WEIGHTS } from '../../../shared/fonts.js'
+import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures, layoutForKind, isCardFont } from '../../../shared/voucherLayout.js'
 import { posTax } from '../../../shared/pos/pricing.js'
 import { streamMenus, streamTypes } from '../../../shared/pos/streams.js'
 import { loadTaxRates, loadOrderTypes, loadStreams, ensureTaxDefaults } from './taxSvc.js'
@@ -53,6 +58,7 @@ import { brandColours } from './themeColours.js'
 
 export const MAX_DESIGNS = 100
 export const MAX_LAYOUT_BYTES = 200_000
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // ── Settings ────────────────────────────────────────────────────────────────
 
@@ -107,15 +113,33 @@ export async function saveSettings(tx, tenantId, { enabled, settings }, by = nul
 
 // ── Designs ─────────────────────────────────────────────────────────────────
 
-/** A design as the office gets it, with what stops it going on sale and how many vouchers it has. */
-export function designView(row, { vouchers = 0 } = {}) {
+/**
+ * A design as the office gets it, with what stops it going on sale and how
+ * many vouchers it has. pictures ({ media_id: url }, libraryPictures()) draws
+ * each picture on the card from the Media library as it is now: a file
+ * replaced in the library's editor shows its new address, and a picture
+ * deleted from the library is left off the card (missing_pictures counts
+ * them), so the card never points at a file that is gone and a save of the
+ * design as loaded is never refused for it.
+ */
+export function designView(row, { vouchers = 0, pictures = null } = {}) {
   const product = normaliseProduct(row.product, row.kind)
+  // The card in its full shape: a design made before the designer has the standard card for its kind.
+  let layout = normaliseVoucherLayout(row.layout, row.kind)
+  let missing = 0
+  if (pictures) {
+    layout = normaliseVoucherLayout(mapPictures(layout, p => {
+      const url = pictures[p.media_id]
+      if (!url) { missing++; return null }
+      return { media_id: p.media_id, url }
+    }), row.kind)
+  }
   return {
     id: row.id, name: row.name, kind: row.kind, status: row.status,
-    // The card in its full shape: a design made before the designer has the standard card for its kind.
-    product, layout: normaliseVoucherLayout(row.layout, row.kind), sort_order: row.sort_order,
+    product, layout, sort_order: row.sort_order,
     created_by: row.created_by || null, created_at: row.created_at, updated_at: row.updated_at,
     vouchers: Number(vouchers) || 0,
+    missing_pictures: missing,
     // What would stop it going on sale now (an on-sale design has none).
     problems: productProblems(product, row.kind, { status: 'on_sale' }),
   }
@@ -129,12 +153,30 @@ async function voucherCounts(tx, tenantId, ids = null) {
   return Object.fromEntries(rows.map(r => [r.design_id, r.n]))
 }
 
+/**
+ * The tenant's own Media library pictures among ids, as { media_id: url }
+ * (images only). The one look-up behind a card's pictures: a save refuses an
+ * id that isn't here (cardPictures()), a read draws each picture from here
+ * (designView()).
+ */
+export async function libraryPictures(tx, tenantId, ids) {
+  const list = [...new Set(ids)].filter(id => typeof id === 'string' && UUID.test(id))
+  if (!list.length) return {}
+  const rows = await tx`
+    SELECT id, url FROM media_items
+     WHERE tenant_id = ${tenantId} AND id = ANY(${list}::uuid[]) AND mimetype LIKE 'image/%'`
+  return Object.fromEntries(rows.map(r => [r.id, r.url]))
+}
+
+const pictureIds = rows => rows.flatMap(r => layoutPictures(r.layout).map(p => p.picture.media_id))
+
 export async function loadDesigns(tx, tenantId) {
   const [rows, counts] = await Promise.all([
     tx`SELECT * FROM voucher_designs WHERE tenant_id = ${tenantId} ORDER BY sort_order, created_at, id`,
     voucherCounts(tx, tenantId),
   ])
-  return rows.map(r => designView(r, { vouchers: counts[r.id] }))
+  const pictures = await libraryPictures(tx, tenantId, pictureIds(rows))
+  return rows.map(r => designView(r, { vouchers: counts[r.id], pictures }))
 }
 
 export async function loadDesign(tx, tenantId, id, { lock = false } = {}) {
@@ -142,8 +184,11 @@ export async function loadDesign(tx, tenantId, id, { lock = false } = {}) {
     ? await tx`SELECT * FROM voucher_designs WHERE id = ${id} AND tenant_id = ${tenantId} FOR UPDATE`
     : await tx`SELECT * FROM voucher_designs WHERE id = ${id} AND tenant_id = ${tenantId}`
   if (!row) return null
-  const counts = await voucherCounts(tx, tenantId, [id])
-  return designView(row, { vouchers: counts[id] })
+  const [counts, pictures] = await Promise.all([
+    voucherCounts(tx, tenantId, [id]),
+    libraryPictures(tx, tenantId, pictureIds([row])),
+  ])
+  return designView(row, { vouchers: counts[id], pictures })
 }
 
 /**
@@ -230,10 +275,7 @@ export async function itemVat(tx, tenantId, product) {
 export async function cardPictures(tx, tenantId, layout) {
   const ids = [...new Set(layoutPictures(layout).map(p => p.picture.media_id))]
   if (!ids.length) return layout
-  const rows = await tx`
-    SELECT id, url FROM media_items
-     WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[]) AND mimetype LIKE 'image/%'`
-  const urlOf = Object.fromEntries(rows.map(r => [r.id, r.url]))
+  const urlOf = await libraryPictures(tx, tenantId, ids)
   if (ids.some(id => !urlOf[id])) {
     throw httpError(422, 'A picture on the card isn\'t in your Media library: pick it again', { code: 'picture' })
   }
@@ -246,10 +288,13 @@ export async function cardPictures(tx, tenantId, layout) {
  * stored, never typed) and layout (the card: refused by layoutProblems()
  * when a block is outside the card or not whole grid cells, or names
  * something the card doesn't have, as the designer clamps on the same grid;
- * its pictures the tenant's own; stored normalised). Throws 422 with the
- * first problem.
+ * its pictures the tenant's own; stored normalised). fromKind is the kind it
+ * had: on a kind change the card's headline block follows the kind
+ * (layoutForKind(): the standard money card becomes the standard item card,
+ * a designed card's Value block becomes What it buys, and back). Throws 422
+ * with the first problem.
  */
-async function cleanDesign(tx, tenantId, body) {
+async function cleanDesign(tx, tenantId, body, { fromKind = null } = {}) {
   const settings = await ensureSettings(tx, tenantId)
   const product = normaliseProduct(body.product, body.kind, { validity: settings.settings.validity_months })
   await checkProductIds(tx, tenantId, product)
@@ -263,7 +308,10 @@ async function cleanDesign(tx, tenantId, body) {
   if (JSON.stringify(body.layout ?? {}).length > MAX_LAYOUT_BYTES) throw httpError(422, 'The card\'s layout is too big', { code: 'layout' })
   const layoutWrong = layoutProblems(body.layout)
   if (layoutWrong.length) throw httpError(422, layoutWrong[0], { code: 'layout', problems: layoutWrong })
-  const layout = await cardPictures(tx, tenantId, normaliseVoucherLayout(body.layout, body.kind))
+  const card = fromKind && fromKind !== body.kind
+    ? layoutForKind(body.layout, fromKind, body.kind)
+    : normaliseVoucherLayout(body.layout, body.kind)
+  const layout = await cardPictures(tx, tenantId, card)
   return { name: body.name, kind: body.kind, status: body.status, product, layout }
 }
 
@@ -287,7 +335,7 @@ export async function saveDesign(tx, tenantId, id, body, by = null) {
   if (before.kind !== body.kind && before.vouchers > 0) {
     throw httpError(409, 'This design has vouchers, so it stays a ' + before.kind + ' voucher: copy it to make the other kind', { code: 'kind_locked' })
   }
-  const d = await cleanDesign(tx, tenantId, body)
+  const d = await cleanDesign(tx, tenantId, body, { fromKind: before.kind })
   await tx`
     UPDATE voucher_designs
        SET name = ${d.name}, kind = ${d.kind}, status = ${d.status}, product = ${tx.json(d.product)}, layout = ${tx.json(d.layout)}, updated_at = now()
@@ -380,7 +428,7 @@ export async function catalog(tx, tenantId) {
 
 /**
  * What the card designer's "Use the brand" and its samples take: the group's
- * name and logo (Website > Brand, tenant_site), its brand colours
+ * name and logo (Brand & theme, tenant_site), its brand colours
  * (brandColours(), with the defaults), the website's heading and text fonts
  * when the card can load them (shared/fonts.js; else null) and the terms a
  * design without its own shows.
@@ -395,7 +443,7 @@ export async function brand(tx, tenantId) {
     brandColours(tx, tenantId),
     ensureSettings(tx, tenantId),
   ])
-  const font = f => (f && FONT_WEIGHTS[f] ? f : null)
+  const font = f => (isCardFont(f) ? f : null)
   return {
     name: row?.brand_name || row?.site_name || row?.tenant_name || '',
     logo_url: row?.logo_url || null,

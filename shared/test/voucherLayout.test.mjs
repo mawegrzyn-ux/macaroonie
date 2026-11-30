@@ -7,7 +7,11 @@
 // placeholders and every word escaped, nothing fetched by a print file (the
 // QR inline, pictures from the map only), the scratch-off panel on proofs
 // only (never in a print shop's file or on a real voucher) and its notes,
-// bleed, regridding and the fonts and pictures a card uses.
+// bleed, regridding and the fonts and pictures a card uses. From the V3
+// review fixes: a printed card not sold yet shows no value, fonts are the
+// card's own names (never constructor or __proto__), a contain background
+// fits the trim with or without the bleed, the standard back fits any grid,
+// a kind change swaps the headline block, and the panel's look is fixed.
 // Run: node --test shared/test/
 
 import test from 'node:test'
@@ -16,7 +20,7 @@ import {
   normaliseVoucherLayout, layoutProblems, defaultVoucherLayout, cardGeometry, newBlockSize, regridLayout,
   layoutFonts, layoutFontsUrl, layoutPictures, mapPictures, contextFor, sampleContext, fillPlaceholders,
   faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, renderFaceHtml, panelNotes,
-  VOUCHER_LAYOUT_CSS, BLOCK_TYPES, BLOCK_LABELS, MAX_BLOCKS, SAMPLE_CODE,
+  VOUCHER_LAYOUT_CSS, BLOCK_TYPES, BLOCK_LABELS, MAX_BLOCKS, SAMPLE_CODE, standardBack, layoutForKind,
 } from '../voucherLayout.js'
 import { pageSizeMm, pageGeometry, blockBox, fitsGrid, mm } from '../printGrid.js'
 import { parseVoucherCode, normaliseCode, codeFrom, formatCode } from '../vouchers.js'
@@ -304,15 +308,28 @@ test('a real voucher\'s words: value, what it buys, code and QR, dates on the ve
   assert.equal(contextFor({ ...v, face_value_pence: 1250 }, money, site).value, '£12.50')
   const tea = contextFor({ kind: 'item', face_value_pence: 4500, rules: { item: { label: 'Cream tea' } } }, item, site)
   assert.equal(tea.item, 'Cream tea', 'what the voucher kept, not the design now')
-  // A printed card not sold yet: no value set, no expiry date.
-  const blank = contextFor({ kind: 'money', face_value_pence: null, code }, money, site)
-  assert.equal(blank.value, '')
+  // A printed card not sold yet, shaped as the vouchers table makes it
+  // (face_value_pence NOT NULL DEFAULT 0, status inactive): no value set, no
+  // expiry date. The till sets the value when it sells the card.
+  const unsold = {
+    kind: 'money', form: 'card', status: 'inactive', face_value_pence: 0, balance_pence: 0, code,
+    voucher_no: 'V00000026', activated_at: null, expires_at: null, rules: { validity_months: 12 },
+  }
+  const blank = contextFor(unsold, money, site)
+  assert.equal(blank.value, '', 'never £0 on a card not sold yet')
   assert.equal(blank.expiry, '')
   const l = card(face([{ id: 'e', type: 'expiry', x: 0, y: 0, w: 12, h: 3, opts: {} }, { id: 'v', type: 'value', x: 0, y: 3, w: 12, h: 6, opts: {} }]))
   const html = renderFaceHtml(l, blank)
   assert.ok(html.includes('Valid for 12 months from purchase'))
   assert.ok(!html.includes('vl-t-value'), 'a block with nothing to show is left out')
+  assert.ok(!renderFaceHtml(defaultVoucherLayout('money'), blank).includes('£0'), 'the standard card prints no £0')
   assert.ok(renderFaceHtml(l, ctx).includes('Valid until 1 Jul 2027'))
+  // A batch with a fixed value prints it on cards not sold yet (V4 passes the batch's value).
+  assert.equal(contextFor(unsold, money, site, { value_pence: 2500 }).value, '£25')
+  // Sold, the card shows its value; a value given for the batch never replaces it.
+  const sold = { ...unsold, status: 'active', face_value_pence: 4000, balance_pence: 4000, activated_at: '2026-11-30T12:00:00Z' }
+  assert.equal(contextFor(sold, money, site).value, '£40')
+  assert.equal(contextFor(sold, money, site, { value_pence: 2500 }).value, '£40')
 })
 
 test('a sample: the real brand, the design\'s amount, a code that is never a voucher, marked Sample', () => {
@@ -399,4 +416,113 @@ test('the card\'s styles stand without Tailwind and print their colours', () => 
   assert.match(VOUCHER_LAYOUT_CSS, /-webkit-print-color-adjust: exact; print-color-adjust: exact/)
   assert.match(VOUCHER_LAYOUT_CSS, /\.vl-face \.vl-img \{[^}]*max-width: none/)
   assert.match(VOUCHER_LAYOUT_CSS, /\.vl-face \*, \.vl-face \*::before, \.vl-face \*::after \{ box-sizing: border-box; margin: 0; padding: 0/)
+})
+
+test('a font is one of the card\'s own fonts, never a name every object has (constructor, toString, __proto__)', () => {
+  const inherited = ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__', 'isPrototypeOf']
+  for (const name of inherited) {
+    for (const [what, l] of [
+      ['the text font', card(face(), { font_body: name })],
+      ['the heading font', card(face(), { font_heading: name })],
+      ['a block\'s font', card(face([{ id: 'b', type: 'text', x: 0, y: 0, w: 4, h: 3, opts: { text: 'x', font: name } }]))],
+    ]) {
+      const p = layoutProblems(l)
+      assert.ok(p.some(x => /unknown font/i.test(x)), name + ', ' + what + ': ' + JSON.stringify(p))
+      const n = normaliseVoucherLayout(l)
+      assert.equal(n.font_body, 'Inter', name + ': back to the standard text font')
+      assert.equal(n.font_heading, 'Fraunces', name + ': back to the standard heading font')
+      assert.equal(n.front.blocks[0]?.opts.font, undefined, name + ': a block font dropped')
+      assert.deepEqual(layoutFonts(n).sort(), ['Fraunces', 'Inter'])
+      assert.ok(!/function|object Object|native code/.test(layoutFontsUrl(l)), name + ': the fonts stylesheet asks only for real fonts')
+      const s = blockStyle({ type: 'text', x: 0, y: 0, w: 1, h: 1, opts: { font: name } }, l)
+      assert.equal(s['font-family'], 'var(--vl-body)', name + ': drawn in the card\'s text font')
+    }
+  }
+})
+
+test('a contain background fits inside the trimmed card with or without the bleed; cover fills the sheet the same way in both', () => {
+  const pic = fit => card(face([], { picture: { media_id: PIC, url: '/uploads/bg.png' }, fit }))
+  const imgStyle = html => {
+    const m = html.match(/<img class="vl-bg"[^>]*style="([^"]*)"/)
+    assert.ok(m, 'a background picture is drawn')
+    return Object.fromEntries(m[1].split(';').filter(Boolean).map(kv => kv.split(':').map(s => s.trim())))
+  }
+  const ctx = sampleContext(money, site, { at: AT })
+  // Fit inside: the picture's box is the trim, which sits 3 mm in on the bleed sheet.
+  const containBleed = imgStyle(renderFaceHtml(pic('contain'), ctx, 'front', { bleed: true }))
+  const containTrim = imgStyle(renderFaceHtml(pic('contain'), ctx, 'front'))
+  assert.deepEqual([containBleed.left, containBleed.top, containBleed.width, containBleed.height], [mm(3), mm(3), mm(85.6), mm(54)])
+  assert.deepEqual([containTrim.left, containTrim.top, containTrim.width, containTrim.height], [mm(0), mm(0), mm(85.6), mm(54)])
+  assert.equal(containBleed['object-fit'], 'contain')
+  // Fill: the picture covers the sheet with its bleed; without the bleed the
+  // same box sits 3 mm out, so the trimmed card shows the same crop either way.
+  const coverBleed = imgStyle(renderFaceHtml(pic('cover'), ctx, 'front', { bleed: true }))
+  const coverTrim = imgStyle(renderFaceHtml(pic('cover'), ctx, 'front'))
+  assert.deepEqual([coverBleed.left, coverBleed.top, coverBleed.width, coverBleed.height], [mm(0), mm(0), mm(91.6), mm(60)])
+  assert.deepEqual([coverTrim.left, coverTrim.top, coverTrim.width, coverTrim.height], [mm(-3), mm(-3), mm(91.6), mm(60)])
+  // No bleed on the card: both are the trim.
+  const flat = card(face([], { picture: { media_id: PIC, url: '/uploads/bg.png' }, fit: 'cover' }), { bleed_mm: 0 })
+  const f = imgStyle(renderFaceHtml(flat, ctx, 'front', { bleed: true }))
+  assert.deepEqual([f.left, f.top, f.width, f.height], [mm(0), mm(0), mm(85.6), mm(54)])
+})
+
+test('the standard back fits the card\'s own page and grid', () => {
+  const setups = [
+    {}, { row_mm: 2.5 }, { row_mm: 5 }, { row_mm: 10 }, { cols: 6 }, { cols: 24 }, { cols: 6, row_mm: 10 },
+    { orientation: 'portrait' }, { size: 'A6', orientation: 'portrait' }, { size: 'DL', orientation: 'landscape', row_mm: 5 },
+    { size: 'A4', orientation: 'portrait' }, { margin_mm: 12 }, { margin_mm: 20, row_mm: 10 },
+  ]
+  for (const next of setups) {
+    for (const kind of ['money', 'item']) {
+      const l = regridLayout(defaultVoucherLayout(kind), next)
+      const back = standardBack(l, kind)
+      assert.deepEqual(back.blocks.map(b => b.type), ['terms', 'valid_at', 'number'], JSON.stringify(next))
+      const withBack = { ...l, back }
+      const g = cardGeometry(withBack)
+      for (const b of back.blocks) assert.ok(fitsGrid(b, g), JSON.stringify(next) + ': ' + b.type + ' on the card ' + JSON.stringify(b))
+      assert.deepEqual(layoutProblems(withBack), [], JSON.stringify(next))
+    }
+  }
+  // On the standard card it is the standard back.
+  assert.deepEqual(standardBack(defaultVoucherLayout('money'), 'money'), defaultVoucherLayout('money').back)
+})
+
+test('a kind change: the standard card becomes the other kind\'s, a designed card\'s Value and What it buys swap', () => {
+  assert.deepEqual(layoutForKind(defaultVoucherLayout('money'), 'money', 'item'), defaultVoucherLayout('item'))
+  assert.deepEqual(layoutForKind(defaultVoucherLayout('item'), 'item', 'money'), defaultVoucherLayout('money'))
+  assert.deepEqual(layoutForKind({}, 'money', 'item'), defaultVoucherLayout('item'), 'a card never designed')
+  // A designed card keeps its place and look; the headline block follows the kind.
+  const designed = card(face([
+    { id: 'v', type: 'value', x: 2, y: 4, w: 6, h: 5, opts: { size_pt: 30, color: '#123456', align: 'center' } },
+    { id: 't', type: 'text', x: 0, y: 12, w: 12, h: 3, opts: { text: 'Enjoy' } },
+  ]), { back: face([{ id: 'bv', type: 'value', x: 0, y: 0, w: 6, h: 4, opts: {} }]) })
+  const asItem = layoutForKind(designed, 'money', 'item')
+  assert.deepEqual(asItem.front.blocks.map(b => [b.id, b.type, b.x, b.y, b.w, b.h]), [['v', 'item', 2, 4, 6, 5], ['t', 'text', 0, 12, 12, 3]])
+  assert.deepEqual(asItem.front.blocks[0].opts, { size_pt: 30, color: '#123456', align: 'center' })
+  assert.equal(asItem.back.blocks[0].type, 'item')
+  assert.deepEqual(layoutProblems(asItem), [])
+  // And back again, as it was.
+  assert.deepEqual(layoutForKind(asItem, 'item', 'money'), normaliseVoucherLayout(designed))
+  // A card that already shows what it buys keeps its value block (the price, put there on purpose).
+  const both = card(face([
+    { id: 'v', type: 'value', x: 0, y: 0, w: 6, h: 4, opts: {} },
+    { id: 'i', type: 'item', x: 0, y: 5, w: 6, h: 4, opts: {} },
+  ]))
+  assert.deepEqual(layoutForKind(both, 'money', 'item').front.blocks.map(b => b.type), ['value', 'item'])
+  assert.deepEqual(layoutForKind(designed, 'money', 'money'), normaliseVoucherLayout(designed), 'the same kind: unchanged')
+  // The sample of the swapped card says what it buys, not a price.
+  const html = renderFaceHtml(layoutForKind(defaultVoucherLayout('money'), 'money', 'item'), sampleContext(item, site, { at: AT }))
+  assert.ok(html.includes('Afternoon tea for two'))
+  assert.ok(!html.includes('£45'))
+})
+
+test('the scratch-off panel keeps only its words and text size: its look is fixed', () => {
+  const l = normaliseVoucherLayout(card(face([
+    { id: 'p', type: 'panel', x: 0, y: 0, w: 6, h: 4, opts: { text: 'Scratch', size_pt: 8, color: '#ff0000', font: 'Caveat', weight: 'normal', align: 'left' } },
+  ])))
+  assert.deepEqual(l.front.blocks[0].opts, { size_pt: 8, text: 'Scratch' })
+  const s = blockStyle(l.front.blocks[0], l)
+  assert.equal(s['font-size'], '8pt')
+  for (const k of ['font-family', 'font-weight', 'color', 'text-align']) assert.equal(s[k], undefined, k + ' is the panel\'s own')
+  assert.deepEqual(layoutFonts(card(face([{ id: 'p', type: 'panel', x: 0, y: 0, w: 6, h: 4, opts: { font: 'Caveat' } }]))).sort(), ['Fraunces', 'Inter'])
 })

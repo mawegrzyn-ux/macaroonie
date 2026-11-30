@@ -99,7 +99,7 @@ const TRAY = [
     ['message', 'The buyer\'s message'],
   ]],
   ['Your design', [
-    ['logo', 'Your logo from Website > Brand'],
+    ['logo', 'Your logo from Brand & theme'],
     ['image', 'A picture from your Media library'],
     ['text', 'Your own words'],
     ['line', 'A line across or down'],
@@ -144,7 +144,9 @@ export function Tray({ face, onAdd, onDragStart, disabled }) {
 // ── Block inspector ─────────────────────────────────────────────────────────
 
 const SIZES_PT = [5, 5.5, 6, 6.5, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 42, 48, 60, 72]
-const TEXTUAL = new Set(['text', 'value', 'item', 'code', 'number', 'expiry', 'recipient', 'from', 'message', 'valid_at', 'terms', 'panel'])
+// Blocks whose words take a font, colour, alignment and weight (as shared/voucherLayout.js
+// draws them). A scratch-off panel's look is fixed: only its text size is offered.
+const TEXTUAL = new Set(['text', 'value', 'item', 'code', 'number', 'expiry', 'recipient', 'from', 'message', 'valid_at', 'terms'])
 const FROM_WORDS = {
   value: 'The voucher\'s value: the amount bought (an item voucher\'s price). The designer shows the sample amount.',
   item: 'What an item voucher buys, from the design. Money vouchers leave it empty.',
@@ -156,7 +158,7 @@ const FROM_WORDS = {
   message: 'The buyer\'s message (up to 300 characters). Empty when there isn\'t one.',
   valid_at: 'Every venue, or the venues the design lists.',
   terms: 'The design\'s terms, else the terms in Settings.',
-  logo: 'Your logo from Website > Brand.',
+  logo: 'Your logo from Brand & theme.',
 }
 
 export function BlockInspector({ block, layout, onUpdate, onOpts, onDuplicate, onRemove, onClose, disabled }) {
@@ -166,6 +168,7 @@ export function BlockInspector({ block, layout, onUpdate, onOpts, onDuplicate, o
   const [mediaError, setMediaError] = useState(null)
   const box = blockBox(block, g)
   const textual = TEXTUAL.has(block.type)
+  const sized = textual || block.type === 'panel'
   return (
     <div onPointerDown={e => e.stopPropagation()} data-testid="vd-inspector">
       <div className="px-4 h-14 border-b flex items-center justify-between gap-2">
@@ -185,15 +188,17 @@ export function BlockInspector({ block, layout, onUpdate, onOpts, onDuplicate, o
           </p>
         </PanelSection>
 
-        {textual && (
+        {sized && (
           <PanelSection title="Look">
-            <div>
-              <p className="text-[11px] text-muted-foreground mb-0.5">Font</p>
-              <Select value={o.font || ''} onChange={v => onOpts({ font: v || undefined })} label="Font" testId="vd-font">
-                <option value="">The card&apos;s fonts (Page setup)</option>
-                {FONT_OPTIONS.map(f => <option key={f} value={f}>{f}</option>)}
-              </Select>
-            </div>
+            {textual && (
+              <div>
+                <p className="text-[11px] text-muted-foreground mb-0.5">Font</p>
+                <Select value={o.font || ''} onChange={v => onOpts({ font: v || undefined })} label="Font" testId="vd-font">
+                  <option value="">The card&apos;s fonts (Page setup)</option>
+                  {FONT_OPTIONS.map(f => <option key={f} value={f}>{f}</option>)}
+                </Select>
+              </div>
+            )}
             <div>
               <p className="text-[11px] text-muted-foreground mb-0.5">Text size</p>
               <Select value={o.size_pt == null ? '' : String(o.size_pt)} onChange={v => onOpts({ size_pt: v === '' ? undefined : Number(v) })} label="Text size" testId="vd-size">
@@ -201,14 +206,18 @@ export function BlockInspector({ block, layout, onUpdate, onOpts, onDuplicate, o
                 {SIZES_PT.map(s => <option key={s} value={s}>{s} pt</option>)}
               </Select>
             </div>
-            <ColourPicker label="Colour" optional placeholder="The card's colours" value={o.color || null}
-              onChange={v => onOpts({ color: v || undefined })} disabled={disabled} />
-            <div>
-              <p className="text-[11px] text-muted-foreground mb-0.5">Align</p>
-              <Choice value={o.align || 'left'} options={[['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]} onChange={v => onOpts({ align: v })} testId="vd-align" />
-            </div>
-            <Choice value={o.weight || (['value', 'item', 'code'].includes(block.type) ? 'bold' : 'normal')}
-              options={[['normal', 'Plain'], ['bold', 'Bold']]} onChange={v => onOpts({ weight: v })} testId="vd-weight" />
+            {textual && (
+              <>
+                <ColourPicker label="Colour" optional placeholder="The card's colours" value={o.color || null}
+                  onChange={v => onOpts({ color: v || undefined })} disabled={disabled} />
+                <div>
+                  <p className="text-[11px] text-muted-foreground mb-0.5">Align</p>
+                  <Choice value={o.align || 'left'} options={[['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]} onChange={v => onOpts({ align: v })} testId="vd-align" />
+                </div>
+                <Choice value={o.weight || (['value', 'item', 'code'].includes(block.type) ? 'bold' : 'normal')}
+                  options={[['normal', 'Plain'], ['bold', 'Bold']]} onChange={v => onOpts({ weight: v })} testId="vd-weight" />
+              </>
+            )}
           </PanelSection>
         )}
 
@@ -273,8 +282,8 @@ export function BlockInspector({ block, layout, onUpdate, onOpts, onDuplicate, o
             <input value={o.text ?? PANEL_TEXT} maxLength={60} onChange={e => onOpts({ text: e.target.value })} aria-label="Words on the proof"
               className="w-full text-sm border rounded-md px-2 min-h-[48px]" />
             <p className="text-[11px] text-muted-foreground">
-              Put it over the code and QR. It shows as a dashed box here and on proofs, and is left out of the print shop&apos;s
-              files, which tell them where it goes. Printed cards are spent at the till only.
+              Put it over the code and QR. It shows as a grey dashed box here and on proofs, and is left out of the print
+              shop&apos;s files, which tell them where it goes, so its look is fixed. Printed cards are spent at the till only.
             </p>
           </PanelSection>
         )}
@@ -336,7 +345,8 @@ export function FacePanel({ layout, face, onBackground, onUseBrand, brand, brand
               </>
             )}
             <p className="text-[11px] text-muted-foreground">
-              A picture fills the card and its bleed (the 3 mm a print shop cuts off), so take it to the edge.
+              Fill the card takes the picture to the edge and into the bleed (the 3 mm a print shop cuts off), so keep
+              what matters in it away from the edges. Fit inside shows all of it inside the card.
             </p>
           </div>
         </PanelSection>
@@ -345,7 +355,7 @@ export function FacePanel({ layout, face, onBackground, onUseBrand, brand, brand
             {brand ? <Palette className="w-4 h-4" /> : <Loader2 className="w-4 h-4 animate-spin" />} Use the brand
           </button>
           <p className="text-[11px] text-muted-foreground" data-testid="vd-brand-note">
-            {brandNote || 'Takes the colours and fonts from Website > Brand. The logo block always shows your logo.'}
+            {brandNote || 'Takes the colours and fonts from Brand & theme. The logo block always shows your logo.'}
           </p>
         </PanelSection>
         {face === 'back' && (

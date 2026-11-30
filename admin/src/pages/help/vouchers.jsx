@@ -34,7 +34,7 @@ export function Section() {
         head={['Part', 'What it does']}
         rows={[
           ['Name', 'For you and on the website, for example Gift card.'],
-          ['Kind', 'Money or Item. Once a design has vouchers it keeps its kind: copy it to make the other.'],
+          ['Kind', 'Money or Item. Changing it changes the card too: the Value block becomes What it buys on an item voucher, and back, so the card always says what the voucher is worth. Once a design has vouchers it keeps its kind: copy it to make the other.'],
           ['Status', 'Draft while you set it up, On sale when it can be sold, Retired when it is no longer sold. Vouchers already sold keep working.'],
           ['Amounts', 'A money voucher: up to 8 fixed amounts (drag them into order), and if you like an amount the buyer types between a lowest and a highest. From £1 to £100,000.'],
           ['Price', 'An item voucher has one price.'],
@@ -76,7 +76,7 @@ export function Section() {
       <DataTable
         head={['Block', 'What it shows']}
         rows={[
-          ['Value', 'The voucher\'s value, such as £50 (an item voucher\'s price).'],
+          ['Value', 'The voucher\'s value, such as £50 (an item voucher\'s price). Empty on a printed card not sold yet, unless its batch has a fixed value: the till sets the value when it sells the card.'],
           ['What it buys', 'What an item voucher buys, such as Afternoon tea for two. Empty on money vouchers.'],
           ['Code and QR code', 'The voucher\'s own code and its QR, which the till scans. Whoever has the code can spend the voucher.'],
           ['Expiry date', '"Valid until 30 Nov 2027". A printed card not sold yet says how long it lasts from purchase.'],
@@ -84,11 +84,11 @@ export function Section() {
           ['Voucher number', 'The number staff look a voucher up by. It can\'t be spent with.'],
           ['Terms', 'The design\'s terms, else the terms in Settings.'],
           ['Who it is for, who it is from, message', 'For gifts: the names and message the buyer gives. Empty when there are none (printed cards, vouchers bought for yourself).'],
-          ['Logo', 'Your logo from Website > Brand.'],
+          ['Logo', 'Your logo from Brand & theme.'],
           ['Picture', 'A picture from your Media library.'],
           ['Text', 'Your own words. Tap the chips to add the voucher\'s own words: {value}, {item}, {recipient}, {from}, {message}, {expiry}, {number} and {valid_at}.'],
           ['Line', 'A line across or down, thin, thick, dotted or dashed.'],
-          ['Scratch-off panel', 'Where a print shop puts a scratch-off panel over the code and QR on printed cards.'],
+          ['Scratch-off panel', 'Where a print shop puts a scratch-off panel over the code and QR on printed cards. Its look is fixed (a grey dashed box); only its words and text size change.'],
         ]}
       />
       <P>
@@ -97,12 +97,17 @@ export function Section() {
         colours. <strong>Bleed</strong> (3 mm unless you change it) is extra background round the card that a print
         shop cuts off, so the colour reaches the edge: keep it for printed cards, and take a background picture to the
         edge. On the card the red dashed line is where it is cut and the dotted line is the margin. Changing the page
-        keeps blocks where they are and moves any that no longer fit back onto the card.
+        keeps blocks where they are and moves any that no longer fit back onto the card. <strong>Add a back</strong> puts
+        the standard back on the card&apos;s own size and grid.
       </P>
       <P>
-        <strong>Use the brand</strong> (with nothing selected) takes the colours and fonts from Website &gt; Brand.
-        Pictures come from your Media library: <strong>Pick a picture</strong> for a background, or a Picture block.
-        Only your own Media library pictures can be used. <strong>Preview</strong> shows both sides as they print,
+        <strong>Use the brand</strong> (with nothing selected) takes the colours and fonts from{' '}
+        <strong>Brand &amp; theme</strong>. Pictures come from your Media library: <strong>Pick a picture</strong> for a
+        background, or a Picture block; with Gift vouchers Manage you can upload new ones there. Only your own Media
+        library pictures can be used. A background set to <strong>Fill the card</strong> runs into the bleed, so keep
+        what matters in it away from the edges; <strong>Fit inside</strong> shows all of it inside the card, as printed.
+        A picture changed in the Media library&apos;s editor changes on the card too; one deleted from the library is
+        left off the card, which says so, until you pick another. <strong>Preview</strong> shows both sides as they print,
         with the bleed if you like. The words are always a sample marked Sample: each voucher shows its own value,
         code, names and dates.
       </P>
@@ -161,7 +166,8 @@ export function Section() {
 
       <H3>Who can do what with gift vouchers</H3>
       <P>
-        Gift vouchers have their own permission in Access. View sees the designs, their cards and the settings. Use
+        Gift vouchers have their own permission in Access. View sees the designs, their cards and the settings, and
+        can&apos;t move or resize anything on a card. Use
         will also re-send a voucher&apos;s email to the address on file. Manage changes designs, their cards and
         settings, and can add pictures to the Media library for them. Owners and admins manage by default, operators
         use, viewers have none. A role your group made itself starts with what it has on Loyalty.

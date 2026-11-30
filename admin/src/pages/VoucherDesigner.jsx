@@ -12,7 +12,8 @@
 // The UX is the menu print designer's (MenuDesigner.jsx): a tray on the left
 // (drag a block onto the card, or tap + to add it), the card in the middle
 // (tap to select, then drag to move or drag the blue corner to resize; blocks
-// snap to the grid), the inspector on the right (a block's place, look and
+// snap to the grid; the corner is drawn beside the block, not inside it, so a
+// one-row block's corner is still 32 px), the inspector on the right (a block's place, look and
 // words; with nothing selected, the face's background, Use the brand and the
 // back). Pointer events rather than @dnd-kit: a free 2D canvas, not a list.
 // Touch: the first tap selects a block, so an unselected one never stops the
@@ -28,7 +29,10 @@
 //
 // Nothing is kept until Save, which sends the whole design (rule 13: name,
 // kind, status and product as loaded, with the card) to PUT
-// /api/vouchers/designs/:designId. Back asks before leaving changes.
+// /api/vouchers/designs/:designId. Back asks before leaving changes. Without
+// Gift vouchers manage the card can be looked at but not changed: every
+// change goes through mutate(), which does nothing then, and no block has a
+// corner to resize it.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -43,10 +47,10 @@ import {
   Tray, BlockInspector, FacePanel, PageSetupModal, PreviewModal, SampleAmounts, Choice,
 } from '@/components/vouchers/CardDesignerParts'
 import {
-  PX_PER_MM, colAtMm, rowAtMm, clampToGrid, toReactStyle,
+  PX_PER_MM, colAtMm, rowAtMm, clampToGrid, toReactStyle, blockBox,
 } from '@shared/printGrid.js'
 import {
-  BLOCK_LABELS, normaliseVoucherLayout, defaultVoucherLayout, cardGeometry, newBlockSize, regridLayout,
+  BLOCK_LABELS, normaliseVoucherLayout, standardBack, cardGeometry, newBlockSize, regridLayout,
   sampleContext, faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, backgroundHtml, esc,
 } from '@shared/voucherLayout.js'
 
@@ -58,7 +62,7 @@ const DESIGNER_CSS = `
 .vd-block.vd-cut { box-shadow: inset 0 -3px 0 #dc2626; }
 .vd-block.vd-dragging { opacity: 0.85; z-index: 10; cursor: grabbing; }
 .vd-ph { font: 500 7pt/1.3 Inter, sans-serif; color: #6b7280; background: rgba(107, 114, 128, 0.1); padding: 1mm 1.5mm; border-radius: 1mm; text-align: left; }
-.vd-handle { position: absolute; right: 0; bottom: 0; background: #2563eb; border-radius: 6px 0 0 0; touch-action: none; cursor: nwse-resize; z-index: 6; }
+.vd-handle { position: absolute; background: #2563eb; border-radius: 6px 0 0 0; touch-action: none; cursor: nwse-resize; z-index: 6; }
 .vd-handle::after { content: ''; position: absolute; right: 25%; bottom: 25%; width: 40%; height: 40%; border-right: 2px solid #fff; border-bottom: 2px solid #fff; }
 .vd-drop { position: absolute; border: 2px dashed #2563eb; background: rgba(37, 99, 235, 0.08); border-radius: 2px; pointer-events: none; z-index: 20; }
 .vd-trim { position: absolute; pointer-events: none; outline: 1px dashed rgba(220, 38, 38, 0.7); box-shadow: 0 0 0 200mm rgba(255, 255, 255, 0.55); z-index: 7; }
@@ -81,7 +85,7 @@ function freeSpot(blocks, w, h, g) {
 }
 
 const PLACEHOLDER = {
-  logo: 'Logo: add yours in Website > Brand',
+  logo: 'Logo: add yours in Brand & theme',
   image: 'Picture: pick one on the right',
   text: 'Text: type it on the right',
   item: 'What it buys: on item vouchers',
@@ -145,7 +149,7 @@ export default function VoucherDesigner() {
   const site = useMemo(() => ({ ...(brand.data || {}), venues: catalog.data?.venues || [] }), [brand.data, catalog.data])
   const ctx = useMemo(() => (design.data ? sampleContext(design.data, site, { amount }) : {}), [design.data, site, amount])
   const scale = zoom ?? fitZoom
-  live.current = { layout, geo, scale, face }
+  live.current = { layout, geo, scale, face, canManage }
 
   // Fit the card to the canvas, both ways.
   useEffect(() => {
@@ -172,11 +176,16 @@ export default function VoucherDesigner() {
       setLayout(l)
       setSavedJson(JSON.stringify(l))
       setBrandNote(null)
+      setLeaving(false)
     },
   })
 
   // ── Changes to the layout ───────────────────────────────────────────────
-  const mutate = useCallback(fn => setLayout(l => (l ? fn(l) : l)), [])
+  // Every change goes through here, and none is made without Gift vouchers manage.
+  const mutate = useCallback(fn => {
+    if (!live.current.canManage) return
+    setLayout(l => (l ? fn(l) : l))
+  }, [])
   const mutateFace = useCallback(fn => mutate(l => (l[live.current.face] ? { ...l, [live.current.face]: fn(l[live.current.face], l) } : l)), [mutate])
   const updateBlock = useCallback((blockId, patch) => mutateFace((f, l) => {
     const g = cardGeometry(l)
@@ -212,9 +221,12 @@ export default function VoucherDesigner() {
     setSel(copy.id)
   }
   const setBackground = patch => mutateFace(f => ({ ...f, background: { ...f.background, ...patch } }))
+  // The standard back on this card's own page and grid, so its blocks are on the card.
   function addBack() {
-    const back = defaultVoucherLayout(design.data?.kind).back
-    mutate(l => ({ ...l, back: { ...back, blocks: back.blocks.map(b => ({ ...b, id: uid() })) } }))
+    mutate(l => {
+      const back = standardBack(l, design.data?.kind)
+      return { ...l, back: { ...back, blocks: back.blocks.map(b => ({ ...b, id: uid() })) } }
+    })
     setSel(null)
   }
   const removeBack = () => { mutate(l => ({ ...l, back: null })); setFace('front'); setSel(null) }
@@ -302,7 +314,11 @@ export default function VoucherDesigner() {
   function onResizePointerDown(e, b) {
     e.stopPropagation()
     e.preventDefault()
-    const r = e.currentTarget.parentElement.getBoundingClientRect()
+    if (!canManage) return
+    // The corner is beside the block, so the block's own box gives where it ends.
+    const el = contentRef.current?.querySelector('[data-block-id="' + CSS.escape(b.id) + '"]')
+    if (!el) return
+    const r = el.getBoundingClientRect()
     startDrag({ kind: 'resize', id: b.id, x: b.x, y: b.y, offX: r.right - e.clientX, offY: r.bottom - e.clientY }, e)
   }
   function onTrayPointerDown(e, type) {
@@ -363,7 +379,7 @@ export default function VoucherDesigner() {
             {layout.size === 'card' ? 'Card' : layout.size} {layout.orientation} · {layout.back ? 'front and back' : 'front only'} · grid {geo.cols} x {geo.rows}{layout.bleed_mm ? ' · ' + layout.bleed_mm + ' mm bleed' : ''}
           </p>
         </div>
-        <div className="hidden xl:flex items-center border rounded-md">
+        <div className="hidden md:flex items-center border rounded-md" data-testid="vd-zoom">
           <button type="button" onClick={() => setZoom(Math.max(0.4, +(scale - 0.25).toFixed(2)))} className="w-12 h-12 flex items-center justify-center touch-manipulation" aria-label="Zoom out"><Minus className="w-4 h-4" /></button>
           <span className="text-xs w-12 text-center tabular-nums">{Math.round(scale * 100)}%</span>
           <button type="button" onClick={() => setZoom(Math.min(5, +(scale + 0.25).toFixed(2)))} className="w-12 h-12 flex items-center justify-center touch-manipulation" aria-label="Zoom in"><Plus className="w-4 h-4" /></button>
@@ -387,7 +403,7 @@ export default function VoucherDesigner() {
           <span className="text-xs text-muted-foreground px-2" data-testid="vd-view-only">View only</span>
         )}
       </div>
-      {leaving && (
+      {leaving && dirty && (
         <div className="shrink-0 border-b bg-amber-50 text-amber-900 px-4 py-2 flex flex-wrap items-center gap-2 text-sm" data-testid="vd-leave">
           <span className="flex-1 min-w-0">Leave without saving? Your changes to the card aren&apos;t saved yet.</span>
           <button type="button" onClick={() => navigate('/vouchers?design=' + id)} className="border rounded-md px-3 min-h-[48px] bg-background touch-manipulation">Discard changes</button>
@@ -401,6 +417,12 @@ export default function VoucherDesigner() {
         </div>
       )}
       {!canManage && <div className="shrink-0 px-4 pt-3"><ReadOnlyNotice what="the card" /></div>}
+      {d.missing_pictures > 0 && (
+        <div className="shrink-0 bg-amber-50 text-amber-900 text-sm px-4 py-2 border-b" data-testid="vd-missing-pictures">
+          {d.missing_pictures === 1 ? 'A picture on this card was' : d.missing_pictures + ' pictures on this card were'} deleted from your Media
+          library, so the card leaves {d.missing_pictures === 1 ? 'it' : 'them'} out. {canManage ? 'Pick another and press Save.' : ''}
+        </div>
+      )}
 
       {/* Face switch and the sample */}
       <div className="shrink-0 border-b bg-background px-3 py-2 flex flex-wrap items-center gap-3">
@@ -417,7 +439,7 @@ export default function VoucherDesigner() {
         <div ref={canvasRef} className="flex-1 min-w-0 overflow-auto p-8" onPointerDown={() => setSel(null)} data-testid="vd-canvas">
           {faceObj ? (
             <CardCanvas layout={layout} face={face} geo={geo} ctx={ctx} scale={scale} sel={sel} drag={drag} fontsTick={fontsTick}
-              contentRef={contentRef} onBlockPointerDown={onBlockPointerDown} onResizePointerDown={onResizePointerDown} />
+              canManage={canManage} contentRef={contentRef} onBlockPointerDown={onBlockPointerDown} onResizePointerDown={onResizePointerDown} />
           ) : (
             <div className="h-full flex items-center justify-center">
               <div className="max-w-sm bg-background border rounded-xl p-6 space-y-3 text-center" data-testid="vd-no-back">
@@ -458,7 +480,7 @@ export default function VoucherDesigner() {
       )}
       {setupOpen && (
         <PageSetupModal layout={layout} brand={brand.data} onClose={() => setSetupOpen(false)}
-          onApply={next => { setLayout(l => regridLayout(l, next)); setSetupOpen(false); setSel(null) }} />
+          onApply={next => { mutate(l => regridLayout(l, next)); setSetupOpen(false); setSel(null) }} />
       )}
       {previewOpen && (
         <PreviewModal layout={layout} design={d} site={site} amount={amount} amounts={amounts} onAmount={setAmount} onClose={() => setPreviewOpen(false)} />
@@ -469,7 +491,7 @@ export default function VoucherDesigner() {
 
 // ── The card being designed ─────────────────────────────────────────────────
 
-function CardCanvas({ layout, face, geo, ctx, scale, sel, drag, fontsTick, contentRef, onBlockPointerDown, onResizePointerDown }) {
+function CardCanvas({ layout, face, geo, ctx, scale, sel, drag, fontsTick, canManage, contentRef, onBlockPointerDown, onResizePointerDown }) {
   const f = layout[face]
   // Blocks as drawn right now: one being moved or resized at its new place.
   const blocks = useMemo(() => f.blocks.map(b => {
@@ -489,13 +511,17 @@ function CardCanvas({ layout, face, geo, ctx, scale, sel, drag, fontsTick, conte
     return ids
   }, [blocks])
   const k = PX_PER_MM * scale
-  // The corner handle stays 32 px on screen at any zoom; the inspector's steppers are the 48 px way.
+  // The corner handle stays 32 px on screen at any zoom (the inspector's steppers are the 48 px way).
+  // It is drawn beside the block, at its bottom right corner and over it: inside the block it was
+  // cut to the block's height (.vl-block hides what overflows), 10 px on a one-row Line.
   const handle = 32 / scale
+  const selDrawn = canManage && sel ? blocks.find(x => x.b.id === sel) : null
+  const selBox = selDrawn ? blockBox(selDrawn.b, geo) : null
   const bleed = geo.bleed
   return (
     <div className="mx-auto relative shadow-md" data-card-wrap="1" style={{ width: geo.sheetW * k, height: geo.sheetH * k }} data-testid="vd-card">
       <div className="vl-face" data-face={face} style={{ ...toReactStyle(faceStyle(layout, face, { bleed: true })), position: 'absolute', left: 0, top: 0, transform: `scale(${scale})`, transformOrigin: '0 0' }}>
-        <div dangerouslySetInnerHTML={{ __html: backgroundHtml(f) }} />
+        <div dangerouslySetInnerHTML={{ __html: backgroundHtml(f, layout, { bleed: true }) }} />
         <div ref={contentRef} className="vl-content" style={toReactStyle(contentStyle(layout, { bleed: true }))} data-testid="vd-content">
           <div className="absolute inset-0 pointer-events-none" style={{
             backgroundImage: 'linear-gradient(to right, rgba(37,99,235,0.10) 1px, transparent 1px), linear-gradient(to bottom, rgba(37,99,235,0.10) 1px, transparent 1px)',
@@ -503,9 +529,13 @@ function CardCanvas({ layout, face, geo, ctx, scale, sel, drag, fontsTick, conte
           }} />
           {blocks.map(({ b, dragging }) => (
             <DesignBlock key={b.id} block={b} layout={layout} ctx={ctx} selected={sel === b.id} dragging={dragging}
-              overlap={overlapIds.has(b.id)} handle={handle} fontsTick={fontsTick}
-              onPointerDown={onBlockPointerDown} onResizePointerDown={onResizePointerDown} />
+              overlap={overlapIds.has(b.id)} fontsTick={fontsTick} onPointerDown={onBlockPointerDown} />
           ))}
+          {selBox && (
+            <div className="vd-handle" data-testid="vd-handle"
+              style={{ width: handle, height: handle, left: `calc(${selBox.left + selBox.width}mm - ${handle}px)`, top: `calc(${selBox.top + selBox.height}mm - ${handle}px)` }}
+              onPointerDown={e => onResizePointerDown(e, selDrawn.b)} />
+          )}
           {drag?.kind === 'new' && drag.x != null && (
             <div className="vd-drop" style={toReactStyle(blockStyle({ type: 'line', x: drag.x, y: drag.y, w: drag.w, h: drag.h, opts: {} }, layout))} />
           )}
@@ -518,7 +548,7 @@ function CardCanvas({ layout, face, geo, ctx, scale, sel, drag, fontsTick, conte
   )
 }
 
-function DesignBlock({ block, layout, ctx, selected, dragging, overlap, handle, fontsTick, onPointerDown, onResizePointerDown }) {
+function DesignBlock({ block, layout, ctx, selected, dragging, overlap, fontsTick, onPointerDown }) {
   const outerRef = useRef(null)
   const innerRef = useRef(null)
   const [cut, setCut] = useState(false)
@@ -535,10 +565,6 @@ function DesignBlock({ block, layout, ctx, selected, dragging, overlap, handle, 
       style={toReactStyle(blockStyle(block, layout))}
       onPointerDown={e => onPointerDown(e, block)}>
       <div ref={innerRef} className="vl-inner" dangerouslySetInnerHTML={{ __html: html }} />
-      {selected && (
-        <div className="vd-handle" style={{ width: handle, height: handle }} data-testid="vd-handle"
-          onPointerDown={e => onResizePointerDown(e, block)} />
-      )}
     </div>
   )
 }

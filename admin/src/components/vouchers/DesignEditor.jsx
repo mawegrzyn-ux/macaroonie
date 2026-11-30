@@ -10,7 +10,11 @@
 // words. One Save sends the whole design (PUT /api/vouchers/designs/:id),
 // the card (layout) as it was loaded: the card is designed in the card
 // designer (pages/VoucherDesigner.jsx, /vouchers/designs/:id; step V3),
-// which The card here previews and opens once the changes are saved.
+// which The card here previews and opens once the changes are saved. A kind
+// change is saved with the new kind's headline block on the card (the API's
+// layoutForKind()), and a picture deleted from the Media library is left off
+// the card when it is read (missing_pictures, noted under The card), so a save
+// of the card as loaded is never refused for it.
 // Unsaved changes are never lost without asking: Back asks, Copy waits for
 // Save (it copies the saved design), and onDirty tells the page, whose tab
 // buttons ask too (pages/Vouchers.jsx).
@@ -250,9 +254,16 @@ function TheCard({ id, design, catalog, dirty, canManage }) {
         </button>
       )}>
       {dirty && <p className="text-xs text-muted-foreground" data-testid="vch-ed-card-note">Save your changes to design the card.</p>}
+      {design.missing_pictures > 0 && (
+        <Note testId="vch-ed-missing-pictures">
+          {design.missing_pictures === 1 ? 'A picture on this card was' : design.missing_pictures + ' pictures on this card were'} deleted
+          from your Media library, so the card leaves {design.missing_pictures === 1 ? 'it' : 'them'} out.
+          {canManage ? ' Pick another in the card designer.' : ''}
+        </Note>
+      )}
       <CardPreview design={design} brand={brand.data} venues={catalog?.venues} widthPx={280} testId="vch-ed-card-preview" />
       <p className="text-xs text-muted-foreground">
-        A sample: the brand from Website &gt; Brand, the first amount, and a sample code and names. Each voucher shows its own.
+        A sample: the brand from Brand &amp; theme, the first amount, and a sample code and names. Each voucher shows its own.
         The same card is printed and shown on the guest&apos;s voucher page.
       </p>
     </Card>

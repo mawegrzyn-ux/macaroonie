@@ -100,12 +100,15 @@ export function Section() {
         head={['Part', 'What it is']}
         rows={[
           ['layout', '{ size card | A6 | DL | A4, orientation, margin_mm 0-20, cols 6 | 12 | 24, row_mm 2 | 2.5 | 5 | 10, bleed_mm 0 | 3, font_body, font_heading (shared/fonts.js), ink_color, accent_color, front, back | null }. A face is { background { color, picture { media_id, url } | null, fit cover | contain }, blocks [{ id, type, x, y, w, h, opts }] } in whole grid cells, 60 blocks a face.'],
-          ['Block types', 'logo, image, text (placeholders {value} {item} {recipient} {from} {message} {expiry} {number} {valid_at}), value, item, code, qr, number, expiry, recipient, from, message, valid_at, terms, line, panel. opts per type: align, font, size_pt 5-96, weight, color, text, prefix (the words before it), picture, fit, style, direction.'],
+          ['Block types', 'logo, image, text (placeholders {value} {item} {recipient} {from} {message} {expiry} {number} {valid_at}), value, item, code, qr, number, expiry, recipient, from, message, valid_at, terms, line, panel. opts per type: align, font, size_pt 5-96, weight, color, text, prefix (the words before it), picture, fit, style, direction. A panel keeps only text and size_pt (its look is fixed in VOUCHER_LAYOUT_CSS). A font is isCardFont(): an own name of shared/fonts.js FONT_WEIGHTS, never constructor, toString or __proto__, which every object has and which would break the whole Google Fonts stylesheet.'],
           ['normaliseVoucherLayout(raw, kind)', 'The full shape. No front ({} or a design from before V3): defaultVoucherLayout(kind), the standard card (money shows the value, item what it buys). Unknown values go to their defaults and blocks are clamped inside the card: it only tidies what is drawn.'],
           ['layoutProblems(raw)', 'What a save refuses, in words, on what was sent: a block outside the card or not on whole cells (fitsGrid()), an unknown block, size, font or colour, an id twice, a picture without a Media library id. {} and null are the standard card.'],
-          ['contextFor(voucher, design, site, { tz })', 'The words for a real voucher (its code unsealed by the caller): value (moneyShort()), item, code (formatCode()), qr (qrText()), number, expiry (dayText() on the venue\'s calendar), months, recipient, from (from_name, else buyer_name), message, valid_at (site.venues names), terms, brand.'],
+          ['contextFor(voucher, design, site, { tz, value_pence })', 'The words for a real voucher (its code unsealed by the caller): value (moneyShort(); empty on an inactive card, whose face_value_pence is the column\'s 0, unless value_pence gives its batch\'s fixed value), item, code (formatCode()), qr (qrText()), number, expiry (dayText() on the venue\'s calendar), months, recipient, from (from_name, else buyer_name), message, valid_at (site.venues names), terms, brand.'],
           ['sampleContext(design, site, { amount, at, tz })', 'The designer\'s and proofs\' words: the real brand, the amount picked (else the first amount, else the lowest typed amount), SAMPLE_CODE (digits only, never a voucher), sample names, sample: true.'],
           ['renderFaceHtml(layout, ctx, face, { bleed, scale, shop, pictures })', 'One face as HTML: background, blocks, a Sample mark on a sample. bleed draws the sheet with its bleed round the trim; scale wraps it smaller; shop leaves panels out (a real voucher never draws them; only a sample does); pictures ({ url: data URI }) draws pictures from that map only, so a print file fetches nothing (the QR is inline SVG from shared/qr.js). Built on faceStyle(), contentStyle(), blockStyle(), blockClass(), renderBlockInner(), backgroundHtml().'],
+          ['layoutForKind(layout, from, to)', 'The card after a kind change: the standard card of the old kind becomes the new kind\'s, and on a designed card each face\'s Value block becomes What it buys (and back), in place, unless the face has one already. saveDesign() runs it whenever the kind changes.'],
+          ['standardBack(layout, kind)', 'The standard back on this layout\'s page and grid (regridLayout() from the standard card), for the designer\'s Add a back.'],
+          ['backgroundHtml(face, layout, { bleed, pictures })', 'Fit inside (contain) fits the trim, with or without the bleed drawn; Fill (cover) covers the sheet with its bleed, and drawn without the bleed the same box sits the bleed out past the edges, so the trimmed card shows the same crop everywhere.'],
           ['panelNotes(layout)', 'Each scratch-off panel\'s face and box in mm from the trimmed card\'s top left, with words, for a print shop (V4).'],
           ['Others', 'newBlockSize(), regridLayout() (page setup keeps blocks in place in mm), layoutFonts() / layoutFontsUrl(), layoutPictures() / mapPictures(), fillPlaceholders() (every word escaped), VOUCHER_LAYOUT_CSS (every property set, two-class selectors against Tailwind\'s preflight, print-color-adjust in both forms).'],
         ]}
@@ -115,7 +118,12 @@ export function Section() {
         in <Mono>problems</Mono>), stores <Mono>normaliseVoucherLayout()</Mono>, and runs{' '}
         <Mono>cardPictures()</Mono>: every picture&apos;s <Mono>media_id</Mono> must be one of the tenant&apos;s{' '}
         <Mono>media_items</Mono> pictures (422 code picture), and the stored <Mono>url</Mono> is the library&apos;s,
-        whatever address was sent. <Mono>designView()</Mono> returns the layout normalised. Media uploads (
+        whatever address was sent. A kind change runs <Mono>layoutForKind()</Mono>. <Mono>designView()</Mono> returns
+        the layout normalised, with each picture&apos;s address read again from <Mono>media_items</Mono> by its id (
+        <Mono>libraryPictures()</Mono>, one query for <Mono>loadDesigns()</Mono> and <Mono>loadDesign()</Mono>): a
+        file replaced by the library&apos;s editor (<Mono>POST /api/media/items/:id/replace</Mono>, same id, new
+        address) shows its new address, and a picture deleted from the library is left off the card and counted in{' '}
+        <Mono>missing_pictures</Mono>, so the design as loaded always saves. Media uploads (
         <Mono>routes/media.js</Mono>) take vouchers manage as well as website, menus, screens or pos_setup.{' '}
         <Mono>brand()</Mono> gives the designer the group&apos;s name, <Mono>tenant_site.logo_url</Mono>,{' '}
         <Mono>brandColours()</Mono> (<Mono>themeColours.js</Mono>), the website&apos;s heading and body fonts when{' '}
@@ -126,7 +134,10 @@ export function Section() {
         <Mono>routes/vouchers.jsx</Mono>; no menu record, opened from a design&apos;s The card): the menu print
         designer&apos;s pointer drag on the snap grid (<Mono>colAtMm()</Mono> / <Mono>rowAtMm()</Mono>,{' '}
         <Mono>clampToGrid()</Mono>), one face at a time drawn with its bleed (the trim dashed, the margin dotted),
-        a 32 px corner handle and 48 px steppers, keyboard nudges. <Mono>components/vouchers/CardDesignerParts.jsx</Mono>{' '}
+        a 32 px corner handle (drawn beside the selected block in the content area, not inside it, since{' '}
+        <Mono>.vl-block</Mono> hides what overflows) and 48 px steppers, keyboard nudges. Every change goes through{' '}
+        <Mono>mutate()</Mono>, which does nothing without Gift vouchers manage, and the handle is drawn only for a
+        manager. Add a back uses <Mono>standardBack()</Mono>. <Mono>components/vouchers/CardDesignerParts.jsx</Mono>{' '}
         (tray, block inspector, face panel with <Mono>MediaLibraryModal</Mono> taking the row as its second argument,
         Page setup, Preview, sample amounts) and <Mono>CardFace.jsx</Mono> (<Mono>CardFace</Mono>,{' '}
         <Mono>CardPreview</Mono>, <Mono>useCardStyles()</Mono>, <Mono>useCardFonts()</Mono>,{' '}
@@ -142,10 +153,10 @@ export function Section() {
           ['PUT /api/vouchers/settings', 'manage', '{ enabled, settings }, whole. enabled needs a tenant_site row with a subdomain (422 code site). A reply address that isn\'t an email is refused (422 code reply_to, voucherSettingsProblems()), never stored empty. Sets loyalty_programmes.accounts_open to enabled && settings.accounts (setAccountsOpen()).'],
           ['GET /api/vouchers/catalog', 'view', 'Dishes and sections (the DishPicker shape), active venues, active order types.'],
           ['GET /api/vouchers/brand', 'view', 'The card designer\'s brand (V3): { name, logo_url, colours (brandColours()), fonts { heading, body } (null when shared/fonts.js lacks them), terms }.'],
-          ['GET /api/vouchers/designs', 'view', 'Every design in order, each with problems (what stops it going on sale) and its voucher count.'],
+          ['GET /api/vouchers/designs', 'view', 'Every design in order, each with problems (what stops it going on sale), its voucher count and missing_pictures (pictures on its card deleted from the Media library, left off).'],
           ['POST /api/vouchers/designs', 'manage', '{ name, kind, status?, product?, layout? }: a new design, last.'],
           ['GET /api/vouchers/designs/:designId', 'view', 'One design.'],
-          ['PUT /api/vouchers/designs/:designId', 'manage', 'The whole design; product and layout required. The layout is refused by layoutProblems() (422 code layout) and its pictures must be the tenant\'s (422 code picture).'],
+          ['PUT /api/vouchers/designs/:designId', 'manage', 'The whole design; product and layout required. The layout is refused by layoutProblems() (422 code layout) and its pictures must be the tenant\'s (422 code picture). A kind change gives the card the new kind\'s headline block (layoutForKind()).'],
           ['POST /api/vouchers/designs/:designId/copy', 'manage', 'A draft copy, last.'],
           ['PUT /api/vouchers/designs/order', 'manage', '{ ids }: every design once, in the new order (422 otherwise).'],
           ['DELETE /api/vouchers/designs/:designId', 'manage', 'Only while it has no vouchers.'],

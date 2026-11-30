@@ -8,7 +8,11 @@
 // own Media library pictures: another tenant's is refused, and the address
 // stored is the library's. GET /api/vouchers/brand gives the designer the
 // logo, brand colours (brandColours()) and fonts. Media uploads take Gift
-// vouchers manage (routes/media.js).
+// vouchers manage (routes/media.js). From the V3 review fixes: a kind change
+// gives the card the new kind's headline block, a font is never a name every
+// object has, and a card's pictures are read from the Media library by id (a
+// replaced picture shows its new file, a deleted one is left off the card and
+// never stops a save).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
@@ -21,8 +25,8 @@ const CARD_LOOKER = 'a-card-looker'
 let ids, owner, operator, viewer, bOwner, maker, looker
 let mine, theirs
 
-/** One picture as multipart/form-data into a tenant's Media library. */
-async function upload(sub, tenantId, name) {
+/** One picture as multipart/form-data into a tenant's Media library (or, with url, the replace route). */
+async function upload(sub, tenantId, name, url = '/api/media/items/upload') {
   const data = await sharp({ create: { width: 60, height: 40, channels: 3, background: '#a03050' } }).png().toBuffer()
   const boundary = '----card' + Math.random().toString(16).slice(2)
   const payload = Buffer.concat([
@@ -31,7 +35,7 @@ async function upload(sub, tenantId, name) {
   ])
   const app = await getApp()
   const res = await app.inject({
-    method: 'POST', url: '/api/media/items/upload', payload,
+    method: 'POST', url, payload,
     headers: { authorization: 'Bearer test:' + sub, 'x-tenant-id': tenantId, 'content-type': `multipart/form-data; boundary=${boundary}`, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET },
   })
   return { status: res.statusCode, json: res.json() }
@@ -220,4 +224,77 @@ test('Media library uploads take Gift vouchers manage; view is not enough', asyn
   // And the card maker can put it on a card.
   const d = await ok(maker.post('/api/vouchers/designs', money(card(face([], { picture: { media_id: made.json.id, url: made.json.url } })))))
   assert.equal(d.layout.front.background.picture.media_id, made.json.id)
+})
+
+test('a kind change gives the card the new kind\'s headline: an item voucher says what it buys, a money voucher its value', async () => {
+  // Made as money with the standard card, then switched to Item in the design editor (which sends the card as loaded).
+  const m = await ok(owner.post('/api/vouchers/designs', { name: 'Tea', kind: 'money' }))
+  assert.ok(m.layout.front.blocks.some(b => b.type === 'value'))
+  const tea = { amounts: [4500], open: null, venue_ids: null, item: { label: 'Afternoon tea for two', item_ids: [], section_ids: [], qty: 1 } }
+  const asItem = await ok(owner.put('/api/vouchers/designs/' + m.id, { ...whole(m), kind: 'item', product: tea }), 'switched to item')
+  const types = asItem.layout.front.blocks.map(b => b.type)
+  assert.ok(types.includes('item') && !types.includes('value'), 'the item card shows what it buys: ' + types)
+  assert.deepEqual(asItem.layout, (await ok(owner.post('/api/vouchers/designs', { name: 'Tea 2', kind: 'item' }))).layout, 'the standard item card')
+  // And back to money: the value again.
+  const back = await ok(owner.put('/api/vouchers/designs/' + m.id, { ...whole(asItem), kind: 'money', product: { amounts: [2500], open: null, venue_ids: null } }))
+  assert.deepEqual(back.layout.front.blocks.map(b => b.type), m.layout.front.blocks.map(b => b.type))
+  // A designed card keeps its look; its Value block becomes What it buys where it was.
+  const designed = card(face([{ id: 'big', type: 'value', x: 2, y: 4, w: 8, h: 6, opts: { size_pt: 30, color: '#123456' } }]))
+  const d = await ok(owner.post('/api/vouchers/designs', money(designed)))
+  const turned = await ok(owner.put('/api/vouchers/designs/' + d.id, { ...whole(d), kind: 'item', product: tea }))
+  assert.deepEqual(turned.layout.front.blocks.map(b => [b.id, b.type, b.x, b.y, b.w, b.h, b.opts.size_pt, b.opts.color]), [['big', 'item', 2, 4, 8, 6, 30, '#123456']])
+  // The same kind: the card as sent.
+  const same = await ok(owner.put('/api/vouchers/designs/' + d.id, whole({ ...turned, name: 'Renamed' })))
+  assert.deepEqual(same.layout, turned.layout)
+})
+
+test('a font that every object has (constructor, valueOf, __proto__) is refused, not stored', async () => {
+  const d = await ok(owner.post('/api/vouchers/designs', money(card())))
+  for (const [what, layout] of [
+    ['the text font', card(face(), { font_body: 'constructor' })],
+    ['the heading font', card(face(), { font_heading: '__proto__' })],
+    ['a block font', card(face([{ id: 'x', type: 'text', x: 0, y: 0, w: 4, h: 3, opts: { text: 'Hi', font: 'valueOf' } }]))],
+  ]) {
+    const res = await owner.put('/api/vouchers/designs/' + d.id, whole({ ...d, layout }))
+    assert.equal(res.status, 422, what + ': ' + JSON.stringify(res.json))
+    assert.equal(res.json.code, 'layout', what)
+    assert.match(res.json.error, /unknown font/i, what)
+  }
+  const read = await ok(owner.get('/api/vouchers/designs/' + d.id))
+  assert.equal(read.layout.font_body, 'Inter')
+})
+
+test('a card\'s pictures come from the Media library by id: a replaced picture shows its new file, a deleted one is left off and never stops a save', async () => {
+  const art = await upload(A.owner, ids.a, 'art.png')
+  const gone = await upload(A.owner, ids.a, 'gone.png')
+  assert.equal(art.status, 201)
+  assert.equal(gone.status, 201)
+  const layout = card(face(
+    [{ id: 'img', type: 'image', x: 0, y: 0, w: 4, h: 6, opts: { picture: { media_id: gone.json.id, url: gone.json.url } } }],
+    { picture: { media_id: art.json.id, url: art.json.url } },
+  ))
+  const d = await ok(owner.post('/api/vouchers/designs', money(layout)))
+  assert.equal(d.layout.front.background.picture.url, art.json.url)
+  assert.equal(d.missing_pictures, 0)
+
+  // The Media library's editor replaces the file behind the same item: the card follows it.
+  const replaced = await upload(A.owner, ids.a, 'art.png', '/api/media/items/' + art.json.id + '/replace')
+  assert.equal(replaced.status, 200, JSON.stringify(replaced.json))
+  assert.notEqual(replaced.json.url, art.json.url, 'a new file')
+  const read = await ok(owner.get('/api/vouchers/designs/' + d.id))
+  assert.deepEqual(read.layout.front.background.picture, { media_id: art.json.id, url: replaced.json.url }, 'the library\'s address now')
+  const listed = (await ok(owner.get('/api/vouchers/designs'))).find(x => x.id === d.id)
+  assert.equal(listed.layout.front.background.picture.url, replaced.json.url, 'in the list too')
+
+  // A picture deleted from the library: left off the card, and the card says so.
+  await ok(owner.delete('/api/media/items/' + gone.json.id))
+  const after = await ok(owner.get('/api/vouchers/designs/' + d.id))
+  assert.equal(after.layout.front.blocks[0].type, 'image', 'the block stays, to pick another')
+  assert.equal(after.layout.front.blocks[0].opts.picture, undefined, 'no picture on it')
+  assert.equal(after.missing_pictures, 1)
+  // The design editor saves the design as loaded with only its name changed: accepted.
+  const renamed = await ok(owner.put('/api/vouchers/designs/' + d.id, whole({ ...after, name: 'Renamed card' })), 'a save with a deleted picture')
+  assert.equal(renamed.name, 'Renamed card')
+  assert.equal(renamed.missing_pictures, 0, 'saved without it')
+  assert.equal(renamed.layout.front.background.picture.url, replaced.json.url)
 })

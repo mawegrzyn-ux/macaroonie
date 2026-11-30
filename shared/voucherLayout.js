@@ -44,10 +44,12 @@
 // for the print shop by panelNotes().
 //
 //   normaliseVoucherLayout(raw, kind)  layoutProblems(raw)  defaultVoucherLayout(kind)
+//   standardBack(layout, kind)  layoutForKind(layout, from, to)  isCardFont(name)
 //   cardGeometry(layout)  newBlockSize(type, layout)  regridLayout(layout, next)
 //   layoutFonts(layout)  layoutFontsUrl(layout)  layoutPictures(layout)  mapPictures(layout, fn)
-//   contextFor(voucher, design, site, { tz })  sampleContext(design, site, { amount, at, tz })
-//   faceStyle()  contentStyle()  blockStyle()  blockClass()  renderBlockInner()  backgroundHtml()
+//   contextFor(voucher, design, site, { tz, value_pence })  sampleContext(design, site, { amount, at, tz })
+//   faceStyle()  contentStyle()  blockStyle()  blockClass()  renderBlockInner()
+//   backgroundHtml(face, layout, { bleed, pictures })
 //   renderFaceHtml(layout, ctx, face, { bleed, scale, shop, pictures })  panelNotes(layout)
 //   fillPlaceholders(text, ctx)  VOUCHER_LAYOUT_CSS
 
@@ -113,7 +115,13 @@ const LOOK = {
   valid_at: { pt: 6.5 },
   terms: { pt: 5.5, top: true },
 }
-const TEXTUAL = new Set(['text', 'value', 'item', 'code', 'number', 'expiry', 'recipient', 'from', 'message', 'valid_at', 'terms', 'panel'])
+// Blocks whose words take the card's look (font, size, colour, align, plain or
+// bold). A panel's look is fixed (VOUCHER_LAYOUT_CSS .vl-panel, a print shop's
+// marker): only its words and text size are its own.
+const TEXTUAL = new Set(['text', 'value', 'item', 'code', 'number', 'expiry', 'recipient', 'from', 'message', 'valid_at', 'terms'])
+const SIZED = new Set([...TEXTUAL, 'panel'])
+// The block that says what a voucher is worth on each kind's card.
+const HEADLINE = { money: 'value', item: 'item' }
 const HAS_PREFIX = new Set(['code', 'number', 'expiry', 'recipient', 'from', 'valid_at'])
 export const DEFAULT_PREFIX = { code: '', number: 'No.', expiry: 'Valid until', recipient: 'For', from: 'From', valid_at: 'Valid at' }
 const MONO = "ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', monospace"
@@ -131,6 +139,14 @@ const isObj = v => v != null && typeof v === 'object' && !Array.isArray(v)
 const hexOr = (v, dflt = null) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : dflt)
 const isHex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * A font the card can load (shared/fonts.js FONT_WEIGHTS' own names). Never
+ * FONT_WEIGHTS[name] alone: every object has constructor, toString and
+ * __proto__, and one of them in the Google Fonts address makes the whole
+ * stylesheet fail.
+ */
+export const isCardFont = name => typeof name === 'string' && Object.hasOwn(FONT_WEIGHTS, name)
 
 export function esc(s) {
   return String(s == null ? '' : s)
@@ -175,8 +191,8 @@ function settingsOf(l) {
     cols: GRID_COLS.includes(Number(l.cols)) ? Number(l.cols) : 12,
     row_mm: ROW_MM.includes(Number(l.row_mm)) ? Number(l.row_mm) : 2,
     bleed_mm: BLEED_MM.includes(Number(l.bleed_mm)) ? Number(l.bleed_mm) : 3,
-    font_body: FONT_WEIGHTS[l.font_body] ? l.font_body : DEFAULT_FONTS.body,
-    font_heading: FONT_WEIGHTS[l.font_heading] ? l.font_heading : DEFAULT_FONTS.heading,
+    font_body: isCardFont(l.font_body) ? l.font_body : DEFAULT_FONTS.body,
+    font_heading: isCardFont(l.font_heading) ? l.font_heading : DEFAULT_FONTS.heading,
     ink_color: hexOr(l.ink_color, DEFAULT_COLOURS.ink),
     accent_color: hexOr(l.accent_color, DEFAULT_COLOURS.accent),
   }
@@ -195,12 +211,12 @@ function normaliseOpts(type, raw) {
   if (TEXTUAL.has(type) || type === 'logo' || type === 'image') {
     if (ALIGNS.includes(o.align)) out.align = o.align
   }
-  if (TEXTUAL.has(type)) {
-    if (FONT_WEIGHTS[o.font]) out.font = o.font
+  if (TEXTUAL.has(type) && isCardFont(o.font)) out.font = o.font
+  if (SIZED.has(type)) {
     const pt = Number(o.size_pt)
     if (o.size_pt != null && o.size_pt !== '' && Number.isFinite(pt)) out.size_pt = Math.round(Math.min(SIZE_PT_MAX, Math.max(SIZE_PT_MIN, pt)) * 2) / 2
-    if (WEIGHTS.includes(o.weight)) out.weight = o.weight
   }
+  if (TEXTUAL.has(type) && WEIGHTS.includes(o.weight)) out.weight = o.weight
   if (TEXTUAL.has(type) || type === 'qr' || type === 'line') {
     if (isHex(o.color)) out.color = o.color.toLowerCase()
   }
@@ -283,7 +299,7 @@ export function layoutProblems(raw) {
   if (l.row_mm != null && !ROW_MM.includes(Number(l.row_mm))) out.push('Grid rows are 2, 2.5, 5 or 10 mm')
   if (l.bleed_mm != null && !BLEED_MM.includes(Number(l.bleed_mm))) out.push('Bleed is none or 3 mm')
   for (const k of ['font_body', 'font_heading']) {
-    if (l[k] != null && !FONT_WEIGHTS[l[k]]) out.push('Unknown font: ' + String(l[k]).slice(0, 40))
+    if (l[k] != null && !isCardFont(l[k])) out.push('Unknown font: ' + String(l[k]).slice(0, 40))
   }
   for (const k of ['ink_color', 'accent_color']) {
     if (l[k] != null && !isHex(l[k])) out.push('A colour must be a colour code like #630812')
@@ -332,7 +348,7 @@ function optsProblems(type, o, name) {
   if (!isObj(o)) return [name + ': its settings can\'t be read']
   const out = []
   if (o.align != null && !ALIGNS.includes(o.align)) out.push(name + ': align left, centre or right')
-  if (o.font != null && !FONT_WEIGHTS[o.font]) out.push(name + ': unknown font ' + String(o.font).slice(0, 40))
+  if (o.font != null && !isCardFont(o.font)) out.push(name + ': unknown font ' + String(o.font).slice(0, 40))
   // Whole or half points, as the normaliser keeps them (never rounded quietly).
   if (o.size_pt != null && !(typeof o.size_pt === 'number' && Number.isInteger(o.size_pt * 2) && o.size_pt >= SIZE_PT_MIN && o.size_pt <= SIZE_PT_MAX)) out.push(name + ': text size is ' + SIZE_PT_MIN + ' to ' + SIZE_PT_MAX + ' pt, in half points')
   if (o.weight != null && !WEIGHTS.includes(o.weight)) out.push(name + ': text is plain or bold')
@@ -415,6 +431,47 @@ export function regridLayout(layout, next) {
   return { ...to, front: face(from.front), back: face(from.back) }
 }
 
+const PAGE_KEYS = ['size', 'orientation', 'margin_mm', 'cols', 'row_mm', 'bleed_mm']
+
+/**
+ * The standard card's back (the terms, where it can be used, the number) on
+ * this layout's page and grid: each block kept at its place in mm and moved
+ * inside a smaller card, as Page setup moves blocks (regridLayout()). The
+ * designer's Add a back starts from it, so its blocks are never off the card.
+ */
+export function standardBack(layout, kind = 'money') {
+  const l = normaliseVoucherLayout(layout, kind)
+  const page = Object.fromEntries(PAGE_KEYS.map(k => [k, l[k]]))
+  return regridLayout(defaultVoucherLayout(kind), page).back
+}
+
+// Two layouts the same, whatever the order of their keys.
+const canon = v => (Array.isArray(v) ? '[' + v.map(canon).join(',') + ']'
+  : isObj(v) ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}'
+    : JSON.stringify(v))
+
+/**
+ * The card for a design whose kind changes from `from` to `to`. A card still
+ * the standard card of the old kind (never designed) becomes the new kind's
+ * standard card; on a designed card, each face's headline block follows the
+ * kind (a Value block becomes What it buys on an item design, and back),
+ * keeping its place and look, unless the face already has the new kind's.
+ * saveDesign() runs it on every kind change, so an item voucher never keeps
+ * a money card that shows a price and not what it buys.
+ */
+export function layoutForKind(layout, from, to) {
+  const l = normaliseVoucherLayout(layout, from)
+  if (from === to || !HEADLINE[from] || !HEADLINE[to]) return l
+  if (canon(l) === canon(defaultVoucherLayout(from))) return defaultVoucherLayout(to)
+  const was = HEADLINE[from]
+  const now = HEADLINE[to]
+  const face = f => {
+    if (!f || f.blocks.some(b => b.type === now)) return f
+    return { ...f, blocks: f.blocks.map(b => (b.type === was ? { ...b, type: now, opts: normaliseOpts(now, b.opts) } : b)) }
+  }
+  return { ...l, front: face(l.front), back: face(l.back) }
+}
+
 /** Every font a layout uses, for its Google Fonts stylesheet. */
 export function layoutFonts(layout) {
   const l = normaliseVoucherLayout(layout)
@@ -464,18 +521,22 @@ const plainCode = c => String(c || '').toUpperCase().replace(/[\s-]/g, '')
  * The words a real voucher's card shows. voucher is a vouchers row with its
  * code unsealed (voucher.code, by the caller); design its design; site
  * { name, logo_url, venues: [{ id, name }], terms }. tz words the expiry on
- * the selling venue's calendar.
+ * the selling venue's calendar. A printed card not sold yet (status
+ * inactive: its face_value_pence is the column's 0) shows no value, since the
+ * till sets it at the sale (D24), unless value_pence gives its batch's fixed
+ * value (V4).
  */
-export function contextFor(voucher, design = null, site = {}, { tz = 'Europe/London' } = {}) {
+export function contextFor(voucher, design = null, site = {}, { tz = 'Europe/London', value_pence = null } = {}) {
   const v = voucher || {}
   const kind = v.kind || design?.kind || 'money'
   const product = normaliseProduct(design?.product, kind)
   const rules = isObj(v.rules) ? v.rules : {}
   const code = plainCode(v.code)
+  const pence = v.status === 'inactive' ? value_pence : v.face_value_pence
   return {
     sample: false,
     kind,
-    value: v.face_value_pence == null ? '' : moneyShort(v.face_value_pence),
+    value: Number(pence) > 0 ? moneyShort(Number(pence)) : '',
     item: kind === 'item' ? (rules.item?.label || product.item?.label || rules.name || design?.name || '') : '',
     code: code ? formatCode(code) : '',
     qr: code ? qrText(code) : '',
@@ -563,10 +624,12 @@ export function blockStyle(b, layout) {
   const s = { left: mm(box.left), top: mm(box.top), width: mm(box.width), height: mm(box.height) }
   if (TEXTUAL.has(b.type)) {
     s['font-size'] = (o.size_pt ?? look.pt ?? 9) + 'pt'
-    s['font-family'] = FONT_WEIGHTS[o.font] ? fontStack(o.font) : look.mono ? MONO : look.heading ? 'var(--vl-heading)' : 'var(--vl-body)'
+    s['font-family'] = isCardFont(o.font) ? fontStack(o.font) : look.mono ? MONO : look.heading ? 'var(--vl-heading)' : 'var(--vl-body)'
     s['font-weight'] = (o.weight || (look.bold ? 'bold' : 'normal')) === 'bold' ? '700' : '400'
     s.color = isHex(o.color) ? o.color : look.accent ? 'var(--vl-accent)' : 'var(--vl-ink)'
     s['text-align'] = ALIGNS.includes(o.align) ? o.align : 'left'
+  } else if (b.type === 'panel') {
+    s['font-size'] = (o.size_pt ?? look.pt ?? 9) + 'pt'
   }
   if (b.type === 'line' || b.type === 'qr') s.color = isHex(o.color) ? o.color : b.type === 'qr' ? '#000000' : 'var(--vl-accent)'
   return s
@@ -626,12 +689,27 @@ export function renderBlockInner(b, ctx = {}, { pictures = null, proof = false }
   }
 }
 
-/** The face's background picture, over the whole face (its bleed too). */
-export function backgroundHtml(face, { pictures = null } = {}) {
+/**
+ * The face's background picture, placed for the face as drawn (bleed: the
+ * sheet with its bleed round the trim). Fit inside (contain) fits the
+ * trimmed card, so a print shop's trim never cuts it. Fill (cover) covers
+ * the sheet with its bleed; drawn without the bleed, that same box sits the
+ * bleed out past the edges (the face clips it), so the trimmed card shows the
+ * same crop in the designer, a print shop's file and a print at home.
+ */
+export function backgroundHtml(face, layout, { bleed = false, pictures = null } = {}) {
   const p = face?.background?.picture
   const src = p ? pictureSrc(p.url, pictures) : ''
   if (!src) return ''
-  return '<img class="vl-bg" alt="" src="' + esc(src) + '" style="object-fit:' + (face.background.fit === 'contain' ? 'contain' : 'cover') + '" />'
+  const g = cardGeometry(layout)
+  const contain = face.background.fit === 'contain'
+  const edge = bleed ? g.bleed : 0
+  const box = contain
+    ? { left: edge, top: edge, width: g.pageW, height: g.pageH }
+    : { left: edge - g.bleed, top: edge - g.bleed, width: g.pageW + 2 * g.bleed, height: g.pageH + 2 * g.bleed }
+  return '<img class="vl-bg" alt="" src="' + esc(src) + '" style="' + styleToString({
+    left: mm(box.left), top: mm(box.top), width: mm(box.width), height: mm(box.height), 'object-fit': contain ? 'contain' : 'cover',
+  }) + '" />'
 }
 
 /**
@@ -663,7 +741,7 @@ export function renderFaceHtml(layout, ctx = {}, which = 'front', { bleed = fals
   const s = Number(scale) > 0 ? Number(scale) : 1
   const html = '<div class="vl-face" data-face="' + (which === 'back' ? 'back' : 'front') + '" data-w="' + (g.pageW + 2 * edge) + '" data-h="' + (g.pageH + 2 * edge) + '" style="' +
     styleToString(s === 1 ? style : { ...style, transform: 'scale(' + s + ')', 'transform-origin': '0 0' }) + '">' +
-    backgroundHtml(face, { pictures }) +
+    backgroundHtml(face, l, { bleed, pictures }) +
     '<div class="vl-content" style="' + styleToString(contentStyle(l, { bleed })) + '">' + blocks + '</div>' + mark + '</div>'
   if (s === 1) return html
   return '<div class="vl-scaled" style="width:' + mm((g.pageW + 2 * edge) * s) + ';height:' + mm((g.pageH + 2 * edge) * s) + '">' + html + '</div>'
