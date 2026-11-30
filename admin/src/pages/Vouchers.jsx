@@ -48,6 +48,8 @@ const TABS = [
   { value: 'batches', label: 'Printed cards', icon: Layers },
   { value: 'settings', label: 'Settings', icon: Settings2 },
 ]
+/** What each tab's View only bar says the role can see (ReadOnlyNotice): every tab names its own. */
+const TAB_WORDS = { vouchers: 'gift vouchers', designs: 'the designs', batches: 'the printed cards', settings: 'these settings' }
 
 export default function Vouchers() {
   const api = useApi()
@@ -138,7 +140,7 @@ export default function Vouchers() {
               )}
               {/* View only for View; Use sends a voucher again from the Vouchers tab (V5), so only the other tabs are View only for it. */}
               {!(tab === 'vouchers' ? perm.canUse : perm.canManage) && (
-                <ReadOnlyNotice what={tab === 'vouchers' ? 'gift vouchers' : tab === 'designs' ? 'the designs' : 'these settings'} />
+                <ReadOnlyNotice what={TAB_WORDS[tab] || 'these settings'} />
               )}
               <ErrorNote error={settings.error || designs.error} />
               {settings.data && !settings.data.enabled && tab !== 'settings' && !designId && (

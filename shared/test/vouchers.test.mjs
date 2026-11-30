@@ -912,3 +912,50 @@ test('saleProblem: the till sells a design on sale there, valid at its venue, fo
   assert.equal(saleProblem(item, { amount: 2500 }), null)
   assert.equal(saleProblem(item, { amount: 2000 }), 'An item voucher sells at its price, £25.00')
 })
+
+// ── The wave 3 merge review fixes ───────────────────────────────────────────
+
+test('a printed card sells at what its batch made it: its fixed value whatever the design offers now, in its own currency (wave 3 merge fixes)', () => {
+  const design = (product = {}) => ({
+    id: uuid(), kind: 'money', status: 'on_sale',
+    product: { amounts: [2500, 5000], open: { min: 1000, max: 20000 }, venue_ids: null, sell: { web: true, till: true, office: true }, spend: { till: true, kiosk: true, online: true }, ...product },
+  })
+  const card = (over = {}) => moneyVoucher({ form: 'card', status: 'inactive', face_value_pence: 2500, balance_pence: 0, rules: {}, expires_at: null, ...over })
+  const was = design()
+  assert.equal(saleProblem(was, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 2500, card: card() }), null)
+  // The office drops £25 and the open range after the cards were printed with £25.
+  const now = design({ amounts: [5000], open: null })
+  assert.equal(saleProblem(now, { venue_id: VENUE, form: 'card', amount: 2500 }), 'Pick £50.00', 'a £25 sale of the design is gone')
+  assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 2500, card: card() }), null, 'the printed £25 card still sells at £25')
+  assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 5000, card: card() }), 'This card is for £25.00: sell it for that')
+  // A card with no value printed sells at an amount the design offers now.
+  assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 2500, card: card({ face_value_pence: 0 }) }), 'Pick £50.00')
+  assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 5000, card: card({ face_value_pence: 0 }) }), null)
+  // The design's own rules still apply to every card.
+  assert.equal(saleProblem({ ...now, status: 'retired' }, { form: 'card', amount: 2500, card: card() }), 'This design isn\'t on sale')
+  // The card's currency is its batch's (D23): never sold at a venue that takes another.
+  assert.equal(saleProblem(was, { venue_id: VENUE, currency: 'EUR', form: 'card', amount: 2500, card: card() }), 'This card is in GBP and can\'t be sold here')
+  assert.equal(saleProblem(was, { venue_id: VENUE, currency: ' eur ', form: 'card', amount: 2500, card: card({ currency: 'EUR' }) }), null)
+})
+
+test('what is on a money voucher, as its holder sees it, and an amount with its sign written one way (wave 3 merge fixes)', async () => {
+  const { balanceWords, signedMoney } = await import('../vouchers.js')
+  assert.deepEqual(balanceWords(moneyVoucher({ balance_pence: 5000 })), { value: '£50', sub: '' }, 'untouched')
+  assert.deepEqual(balanceWords(moneyVoucher({ balance_pence: 3000 })), { value: '£30', sub: 'left of £50' })
+  assert.deepEqual(balanceWords(moneyVoucher({ balance_pence: 6000 })), { value: '£60', sub: 'left (sold for £50)' }, 'value added in the office')
+  assert.deepEqual(balanceWords(moneyVoucher({ status: 'used', balance_pence: 0 })), { value: '£0', sub: 'left of £50' }, 'used up: never its face value')
+  assert.equal(signedMoney(5000), '+£50')
+  assert.equal(signedMoney(-2500), '−£25')
+  assert.equal(signedMoney(-161250), '−£1,612.50')
+  assert.equal(signedMoney(0), '£0')
+})
+
+test('a new code goes to the holder\'s email only while an email can still go: an expired voucher\'s is shown once (wave 3 merge fixes)', async () => {
+  const { reissueRole } = await import('../vouchers.js')
+  assert.equal(reissueRole(moneyVoucher({ recipient_email_hash: 'r' }), AT), 'recipient')
+  assert.equal(reissueRole(moneyVoucher({ buyer_email_hint: 'b***@x.test' }), AT), 'buyer')
+  assert.equal(reissueRole(moneyVoucher({ status: 'frozen', recipient_email_hash: 'r' }), AT), 'recipient', 'on hold: it waits, then goes')
+  assert.equal(reissueRole(moneyVoucher({ status: 'expired', balance_pence: 0, recipient_email_hash: 'r' }), AT), null)
+  assert.equal(reissueRole(moneyVoucher({ expires_at: '2027-01-01T00:00:00Z', recipient_email_hash: 'r' }), AT), null, 'past its date before the sweep')
+  assert.equal(reissueRole(moneyVoucher(), AT), null, 'no address on file')
+})

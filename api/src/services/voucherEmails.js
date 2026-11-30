@@ -43,7 +43,7 @@ import { unseal } from './vault.js'
 import { loadVoucher, brand, ensureSettings, homeVenue, pageToken, queueEmail } from './voucherSvc.js'
 import { tenantSite } from './loyaltySvc.js'
 import { contextFor } from '../../../shared/voucherLayout.js'
-import { emailShowsCode, emailProblem, moneyShort, dayWords, formatCode, spendWords } from '../../../shared/vouchers.js'
+import { emailShowsCode, emailProblem, balanceWords, dayWords, formatCode, spendWords } from '../../../shared/vouchers.js'
 
 /** Tries before an email is given up (about ten hours of backing off). */
 export const EMAIL_TRIES = 8
@@ -123,9 +123,11 @@ export function voucherEmail({ kind, role, voucher, code = '', brand: b = {}, or
   const brandName = String(b.name || '').trim()
   const urls = showCode ? voucherUrls(origin, token) : { page: '', qr: '' }
   const isItem = v.kind === 'item'
-  const what = isItem ? ctx.item : ctx.value
-  const left = !isItem && Number(v.balance_pence) > 0 && Number(v.balance_pence) < Number(v.face_value_pence)
-    ? moneyShort(v.balance_pence) + ' left of ' + ctx.value : ''
+  // The voucher itself shows what is on it now, as its page does (balanceWords(), wave 3 merge fixes:
+  // "£60" "left (sold for £50)"); a gift's receipt shows what was bought.
+  const now = !isItem && showCode ? balanceWords(v) : null
+  const what = isItem ? ctx.item : now ? now.value : ctx.value
+  const left = now ? now.sub : ''
   const giftTo = firstName(v.recipient_name)
   const sendDay = v.deliver_on_text || (typeof v.deliver_on === 'string' ? v.deliver_on : '')
   const later = !!(v.deliver_at && !v.delivered_at && new Date(v.deliver_at) > new Date())

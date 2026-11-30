@@ -33,7 +33,11 @@
 // to the address on file, resendProblem(); 5 in 24 hours); whether its page
 // was opened (approximate: a mail app's link scanner opens links too). A new
 // code is emailed to the holder on file, and shown once only when there is
-// no address.
+// no address or no email can go now (expired: reissueRole(), the API's rule).
+//
+// A sale not paid yet (pending: a till's, V6) reads as one: its value "when
+// paid", "Being sold" with the till, and no history until it is paid (wave 3
+// merge fixes; never "£0 left of £25" or "cancelled before it was sold").
 
 import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -48,12 +52,13 @@ import { PriceInput } from '@/components/menus/shared'
 import {
   STATUS_WORDS, HISTORY_WORDS, KIND_WORDS, SPEND_WORDS, PAID_BY_WORDS, CANCEL_WORD, FORGET_WORD, REASON_MAX,
   actionProblem, adjustProblem, adjustSplit, extendProblem, lapsedValue, addMonths, localDay, dayWords, leftWords,
-  resendProblem, holderRole, EMAIL_KIND_WORDS, RESENDS_A_DAY, EMAIL_HELD,
+  resendProblem, holderRole, reissueRole, signedMoney, EMAIL_KIND_WORDS, RESENDS_A_DAY, EMAIL_HELD,
 } from '@shared/vouchers.js'
 import { StatusChip, Note, Segmented, Check, btn, primaryBtn, textareaCls, pounds } from './parts'
 import { STATE_TONE, LIVE, valueLine, soldLine } from './VouchersTab'
 
-const signed = p => (p > 0 ? '+' : p < 0 ? '−' : '') + pounds(Math.abs(p))
+// An amount with its sign as the guest's page writes it too (+£50, a true minus for −£25).
+const signed = signedMoney
 const when = at => {
   try {
     return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(at))
@@ -295,6 +300,15 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
   const allowed = a => !actionProblem(v, a)
   // A printed card no till has sold (V4): nothing on it, whatever its face says.
   const unsoldCard = v.form === 'card' && !v.activated_at
+  // A sale not paid yet (a till's, V6): nothing on it until the check is paid (wave 3 merge fixes).
+  const selling = v.status === 'pending'
+  const sellingWords = v.form === 'card' ? 'A printed card a till is selling: nothing is on it until the check is paid'
+    : v.sold_channel === 'till' ? 'A till is selling it: nothing is on it until the check is paid'
+    : 'Being sold: nothing is on it until it is paid'
+  const valueWords = unsoldCard
+    ? [v.status === 'inactive' ? 'A printed card, worth nothing until a till sells it' : selling ? sellingWords : 'A printed card, cancelled before it was sold']
+    : selling ? [v.kind === 'item' ? valueLine(v) : null, sellingWords]
+    : [v.kind === 'item' ? valueLine(v) : leftWords(v.balance_pence, v.face_value_pence)]
   const busy = act.isPending
 
   // What adjust would do, from the rule the API applies (on an expired
@@ -328,10 +342,9 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
   return drawer(
     <>
       <section className="space-y-1" data-testid="vch-drawer-value">
-        <p className="text-2xl font-semibold tabular-nums">{v.kind === 'item' ? (rules.item?.label || v.design_name) : unsoldCard ? valueLine(v) : pounds(v.balance_pence)}</p>
-        <p className="text-sm text-muted-foreground">
-          {[unsoldCard ? (v.status === 'inactive' ? 'A printed card, worth nothing until a till sells it' : 'A printed card, cancelled before it was sold')
-            : v.kind === 'item' ? valueLine(v) : leftWords(v.balance_pence, v.face_value_pence), KIND_WORDS[v.kind] + ' voucher',
+        <p className="text-2xl font-semibold tabular-nums" data-testid="vch-drawer-big">{v.kind === 'item' ? (rules.item?.label || v.design_name) : unsoldCard || selling ? valueLine(v) : pounds(v.balance_pence)}</p>
+        <p className="text-sm text-muted-foreground" data-testid="vch-drawer-sub">
+          {[...valueWords, KIND_WORDS[v.kind] + ' voucher',
             v.kind === 'item' && rules.item?.label === v.design_name ? null : v.design_name].filter(Boolean).join(' · ')}
         </p>
         {v.expires_on && LIVE.includes(v.state) && (
@@ -346,7 +359,7 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
 
       <section className="rounded-xl border p-3" data-testid="vch-drawer-facts">
         <Row label="Spent at"><span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> {where}</span>{spendOn ? ' · ' + spendOn : ''}</Row>
-        <Row label="Sold"><span className="inline-flex items-center gap-1"><Store className="w-3.5 h-3.5" /> {soldLine(v)}</span>{v.activated_at ? ', ' + dayWords(v.activated_at, tz) : ''}{v.sold_by ? ' by ' + v.sold_by : ''}</Row>
+        <Row label={selling ? 'Being sold' : 'Sold'} testId="vch-drawer-sold"><span className="inline-flex items-center gap-1"><Store className="w-3.5 h-3.5" /> {soldLine(v)}</span>{v.activated_at ? ', ' + dayWords(v.activated_at, tz) : ''}{v.sold_by ? ' by ' + v.sold_by : ''}{selling ? ': not paid yet' : ''}</Row>
         {v.sale && v.sale.channel === 'office' && (
           <Row label="Paid" testId="vch-drawer-paid">{PAID_BY_WORDS[v.sale.paid_by] || 'Outside Macaroonie'}{v.sale.reference ? ', ' + v.sale.reference : ''}</Row>
         )}
@@ -494,8 +507,10 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
             <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-reissue">
               <p className="text-sm">For a lost or exposed code: the voucher gets a new code and the old one stops working at once{v.form === 'card' ? ', so the printed card no longer works' : ''}. What is left on it stays.</p>
               <p className="text-sm" data-testid="vch-reissue-where">
-                {holderHint
+                {holderHint && reissueRole(v)
                   ? 'The new code is emailed to ' + holderHint + ', with a new link to the voucher\'s page: you won\'t see it here.'
+                  : holderHint
+                    ? 'It has expired, so nothing is emailed: the new code is shown here, once, to give to them. To have it emailed to ' + holderHint + ' instead, extend the voucher first.'
                   : v.sent_to_recipient
                     ? 'It went to its recipient, whose email isn\'t on file any more (never to the buyer), so the new code is shown here, once, to give to them.'
                     : 'There is no email address on file, so the new code is shown here, once, to give to them.'}
@@ -622,6 +637,11 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
       <section className="space-y-2" data-testid="vch-history">
         <h3 className="text-sm font-semibold inline-flex items-center gap-2"><History className="w-4 h-4" /> History</h3>
         <ErrorNote error={history.error} />
+        {history.data && !history.data.length && (
+          <p className="text-sm text-muted-foreground" data-testid="vch-history-none">
+            {selling ? 'Nothing yet: its history starts when the sale is paid.' : 'Nothing has happened to it yet.'}
+          </p>
+        )}
         <ol className="relative border-l pl-4 space-y-3 ml-2">
           {(history.data || []).map(h => (
             <li key={h.id} className="relative" data-testid={'vch-history-' + h.kind}>

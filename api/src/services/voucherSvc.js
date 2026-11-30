@@ -106,7 +106,7 @@ import {
   rulesAtIssue, expiryFor, voucherState, formatCode, parseVoucherCode, normaliseVoucherNo, itemVatText, money,
   saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, lapsedValue, searchText, dayEnd, localDay, monthWindow, dayWords,
   batchProblem, batchParts, partCards,
-  holderRole, deliverAt, sendDateProblem, resendProblem, RESENDS_A_DAY, EMAIL_HELD,
+  holderRole, reissueRole, deliverAt, sendDateProblem, resendProblem, RESENDS_A_DAY, EMAIL_HELD,
 } from '../../../shared/vouchers.js'
 import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures, layoutForKind, isCardFont, panelNotes } from '../../../shared/voucherLayout.js'
 import { posTax } from '../../../shared/pos/pricing.js'
@@ -1170,10 +1170,12 @@ export async function unfreezeVoucher(tx, tenantId, id, { reason, by = null, at 
  * code, pageToken()). The new code is emailed to the holder on file (V5):
  * an email to them still waiting (a gift's on its send date, or one being
  * tried again) takes it, since the job reads the code when it sends; else
- * one is queued now. Only with no address on file is it returned, formatted,
- * the one time the office sees it. Returns { voucher, code, emailed }: code
- * null and emailed { to_hint, due_at } when it is emailed. Its reserved
- * holds are released first (V6): one may have been taken with the old code.
+ * one is queued now. Only with no address on file, or when no email can go
+ * now (an expired voucher's would be given up: reissueRole(), wave 3 merge
+ * fixes), is it returned, formatted, the one time the office sees it.
+ * Returns { voucher, code, emailed }: code null and emailed { to_hint,
+ * due_at } when it is emailed. Its reserved holds are released first (V6):
+ * one may have been taken with the old code.
  */
 export async function reissueCode(tx, tenantId, id, { by = null, at = new Date() } = {}) {
   const v = await lockedForAction(tx, tenantId, id, 'reissue', at)
@@ -1186,7 +1188,7 @@ export async function reissueCode(tx, tenantId, id, { by = null, at = new Date()
                         page_token_hash = ${tokenHash(token)}, updated_at = now()
      WHERE id = ${v.id} AND tenant_id = ${tenantId}`
   await addHistory(tx, v, { kind: 'reissue', source_kind: 'staff', created_by: by, note: 'The old code ...' + v.code_hint + ' stopped working' })
-  const role = holderRole(v)
+  const role = reissueRole(v, at)
   let emailed = null
   if (role) {
     // An email to the holder that carries the code and hasn't gone yet takes the new one.
@@ -1575,9 +1577,10 @@ export async function makeCards(tx, tenantId, { design, batch_id, count, value_p
   return ids
 }
 
+// Not sold yet: inactive, or on a till's sale not paid yet (pending, V6), so the three add up to the batch.
 const batchCounts = (tx, tenantId, ids) => tx`
   SELECT batch_id,
-         count(*) FILTER (WHERE status = 'inactive')::int AS unsold,
+         count(*) FILTER (WHERE status IN ('inactive', 'pending'))::int AS unsold,
          count(*) FILTER (WHERE activated_at IS NOT NULL)::int AS sold,
          count(*) FILTER (WHERE status = 'cancelled' AND activated_at IS NULL)::int AS cancelled
     FROM vouchers
@@ -1679,16 +1682,31 @@ export async function makeBatch(tx, tenantId, { design_id, name, count, value_pe
  * cards not sold yet are cancelled for good (history cancel with nothing on
  * them, through addHistory(), each under its own row lock taken after the
  * batch's), so a leaked print file opens nothing; cards already sold are
- * vouchers like any other and stay. A batch is cancelled once (409).
- * Returns loadBatch() with cancelled_cards.
+ * vouchers like any other and stay. Not sold yet includes a card a till is
+ * selling (pending, V6; wave 3 merge fixes): its sale is taken off first
+ * (releaseIssueRow(), the till's own release) so it is cancelled with the
+ * rest and never goes back on sale; one whose sale is on the check already
+ * is cancelled as the office's cancel leaves a pending voucher, and the
+ * check's close must refuse it (T1). The cards are locked whether inactive
+ * or pending, so a sale reserved while the cancel waits for the card's lock
+ * is caught too. A batch is cancelled once (409). Returns loadBatch() with
+ * cancelled_cards.
  */
 export async function cancelBatch(tx, tenantId, id, { reason, by = null }) {
   const b = await batchRow(tx, tenantId, id, { lock: true })
   if (!b) throw httpError(404, 'Batch not found')
   if (b.status === 'cancelled') throw httpError(409, 'This batch was cancelled already', { code: 'cancelled' })
   const cards = await tx`
-    SELECT id FROM vouchers WHERE tenant_id = ${tenantId} AND batch_id = ${id} AND status = 'inactive'
+    SELECT id, status FROM vouchers WHERE tenant_id = ${tenantId} AND batch_id = ${id} AND status IN ('inactive', 'pending')
      ORDER BY voucher_no, id FOR UPDATE`
+  const selling = cards.filter(c => c.status === 'pending').map(c => c.id)
+  if (selling.length) {
+    // The card rows are locked; their sales next (the order every path takes: the voucher, then its issue).
+    const sales = await tx`
+      SELECT * FROM voucher_issues WHERE tenant_id = ${tenantId} AND voucher_id = ANY(${selling}::uuid[]) AND status = 'reserved'
+       ORDER BY id FOR UPDATE`
+    for (const i of sales) await releaseIssueRow(tx, tenantId, i, 'The card\'s batch was cancelled in the office', by)
+  }
   const note = 'Batch ' + b.name + ' cancelled: ' + reason
   for (const c of cards) {
     await addHistory(tx, { id: c.id, tenant_id: tenantId }, {
@@ -1839,11 +1857,12 @@ export function deviceView(v, { holds = [], kind, venue, order_type_id = null, t
     const p = design.product || {}
     const price = design.kind === 'item' ? p.amounts?.[0] ?? null : fixed
     // The design's own problem, not the amount's: an amount the till picks is checked when the sale is reserved.
+    // A fixed value and the card's currency are its batch's (saleProblem() with the card), as reserveIssue() checks.
     const probe = price ?? p.amounts?.[0] ?? p.open?.min ?? null
     sale = {
       design_id: design.id, design_name: design.name, kind: design.kind, value_pence: price,
       amounts: price == null ? p.amounts || [] : [], open: price == null ? p.open || null : null,
-      problem: saleProblem(design, { channel: 'till', venue_id: venue.id, form: 'card', amount: probe }),
+      problem: saleProblem(design, { channel: 'till', venue_id: venue.id, currency: venue.currency, form: 'card', amount: probe, card: v }),
     }
   }
   return {
@@ -2090,7 +2109,8 @@ export async function reserveIssue(tx, tenantId, body, { venue, device_id = null
   const fixed = card && card.face_value_pence > 0 ? card.face_value_pence : null
   const amount = isItem ? design.product.amounts[0] : (body.amount ?? fixed)
   if (fixed != null && amount !== fixed) throw httpError(422, 'This card is for ' + money(fixed) + ': sell it for that', { code: 'amount' })
-  const why = saleProblem(design, { channel: 'till', venue_id: venue.id, form: isCard ? 'card' : 'digital', amount })
+  // A card keeps what its batch made it: its currency and a fixed value (saleProblem() with the card).
+  const why = saleProblem(design, { channel: 'till', venue_id: venue.id, currency: venue.currency, form: isCard ? 'card' : 'digital', amount, card })
   if (why) throw httpError(422, why, { code: 'sale' })
   if (isItem) {
     const vat = await itemVat(tx, tenantId, design.product)
@@ -2106,12 +2126,15 @@ export async function reserveIssue(tx, tenantId, body, { venue, device_id = null
     if (email && !EMAIL_RE.test(email)) throw httpError(422, 'Enter a valid email address', { code: 'email' })
     const e = emailParts(email)
     const rules = rulesAtIssue(design, settings.settings, venue)
+    // Its page link (pageToken() of its code), as makeVoucher() gives a digital voucher: an email to the
+    // card's holder links its page and QR once it is active (wave 3 merge fixes).
+    const token = pageToken({ tenant_id: tenantId, id: card.id, code_hash: card.code_hash })
     ;[v] = await tx`
       UPDATE vouchers
          SET status = 'pending', rules = ${tx.json(rules)}, vat_kind = ${rules.vat.kind}, vat_rate = ${rules.vat.rate},
              sold_channel = 'till', sold_venue_id = ${venue.id}, sold_check_id = ${body.check_id}, sold_by = ${soldBy},
              recipient_email_hash = ${e.hash}, recipient_email_hint = ${e.hint}, recipient_email_secret = ${e.secret},
-             updated_at = now()
+             page_token_hash = ${tokenHash(token)}, updated_at = now()
        WHERE id = ${card.id} AND tenant_id = ${tenantId} AND status = 'inactive'
        RETURNING *`
   } else {
@@ -2157,7 +2180,7 @@ async function releaseIssueRow(tx, tenantId, i, reason, by = null) {
          SET status = 'inactive', rules = '{}'::jsonb, vat_kind = NULL, vat_rate = NULL,
              sold_channel = NULL, sold_venue_id = NULL, sold_check_id = NULL, sold_by = NULL,
              recipient_name = NULL, recipient_email_hash = NULL, recipient_email_hint = NULL, recipient_email_secret = NULL,
-             updated_at = now()
+             page_token_hash = NULL, updated_at = now()
        WHERE id = ${v.id} AND tenant_id = ${tenantId}`
   } else if (v?.status === 'pending') {
     await addHistory(tx, v, {

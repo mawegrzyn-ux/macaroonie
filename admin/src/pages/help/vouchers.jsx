@@ -62,7 +62,7 @@ export function Section() {
           ['Extend', 'Gift vouchers Manage', 'Pick the last day it can be spent and give a reason. Extending an expired voucher puts back what was left on it when it expired, less any spend recorded on it since. A used voucher can be extended once its date has passed, so that a correction can be added to it.'],
           ['Change recipient', 'Gift vouchers Manage', 'A new name and, if you type one, a new email. Leave the email empty to keep the one on file, or tick Take their email off. Save recipient asks you to confirm.'],
           ['Send again', 'Gift vouchers Use', 'Emails the voucher, with its code, to the address on file again now (the recipient\'s, or the buyer\'s when there is no recipient email): never to an address typed here, so change the recipient first to send it elsewhere. 5 times in 24 hours at most. A gift waiting for its send date goes on that date. A gift that has gone to its recipient never goes to the buyer, even once the recipient\'s details are cleared: change the recipient to send it again.'],
-          ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, and the old code and the old link to its page stop working at once. What is left stays. A printed card stops working too, and is left out of its batch\'s print files from then on, so the new code never goes to a print shop. The new code is emailed to the address on file (a gift waiting for its send date takes the new code when it goes), and you don\'t see it. With no email address on file it is shown to you once instead: it stays on screen until you tap I\'ve given it to them, and closing the voucher before that asks first.'],
+          ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, and the old code and the old link to its page stop working at once. What is left stays. A printed card stops working too, and is left out of its batch\'s print files from then on, so the new code never goes to a print shop. The new code is emailed to the address on file (a gift waiting for its send date takes the new code when it goes; a voucher on hold sends it once it is taken off hold), and you don\'t see it. With no email address on file, or once the voucher has expired (no email goes for an expired voucher), it is shown to you once instead: it stays on screen until you tap I\'ve given it to them, and closing the voucher before that asks first. To have an expired voucher\'s new code emailed, extend it first.'],
           ['Adjust', 'Owners and admins', 'Take value off or add it, with a reason: for a spend the till couldn\'t record or a correction. If you take off more than is left, it takes what is left and records the rest as lost. On an expired voucher, a spend found later comes out of what was left on it when it expired, so it is neither lost nor given back by a later extend. Nothing can be added to a voucher whose date has passed: extend it first. An item voucher can only be marked used, whole.'],
           ['Put on hold / Take off hold', 'Owners and admins', 'A voucher on hold can\'t be spent anywhere until it is taken off hold, for example during a card dispute. Its emails wait too, and go once it is taken off hold.'],
           ['Cancel voucher', 'Owners and admins', 'Takes what is left off it for good. Type CANCEL to confirm. It can\'t be undone.'],
@@ -98,7 +98,8 @@ export function Section() {
       <P>
         Each emailed voucher links to its own page on your website&apos;s address (yoursite/v/ and a long private
         link), which works even if your website isn&apos;t published. It shows your logo and colours, the voucher as
-        you designed it, its code and QR code, what is left or what it buys, the last day it can be spent, where it
+        you designed it, its code and QR code, what is left on it (for example £30 left of £50, or £60 left (sold for
+        £50) once you have added to it; the emails say the same) or what it buys, the last day it can be spent, where it
         can be spent and a short history, with <strong>Print or save as PDF</strong> (one A4 sheet). Once a voucher is
         used, expired or cancelled, the page says so and no longer shows the code; on hold, it says so until it is
         taken off hold. A new code gives the voucher a new link. Search engines are told not to list these pages.
@@ -127,9 +128,15 @@ export function Section() {
           till, or 30 minutes at a kiosk (24 hours once the kiosk&apos;s order is paid).
         </li>
         <li>
-          A voucher a till is selling shows in the Vouchers list as <strong>Waiting</strong> until the check is paid.
-          If the sale is taken off the check, the voucher is cancelled with nothing on it and the details typed for
-          it are cleared; a printed card goes back to Not sold yet.
+          A voucher a till is selling shows in the Vouchers list as <strong>Waiting</strong> until the check is paid,
+          with its value &quot;when paid&quot; (£25 when paid): nothing is on it and it has no history until then, and
+          opened it says which till is selling it. If the sale is taken off the check, the voucher is cancelled with
+          nothing on it and the details typed for it are cleared; a printed card goes back to Not sold yet.
+        </li>
+        <li>
+          A printed card with a value on it sells at that value, even after the design stops offering that amount.
+          A printed card is sold only at venues that take its currency: a batch&apos;s cards are in Head office&apos;s
+          currency.
         </li>
         <li>
           A till or kiosk that tries too many wrong codes can&apos;t look vouchers up for 10 minutes (a kiosk after 10
@@ -330,8 +337,9 @@ export function Section() {
         If your design has a scratch-off panel, the print shop covers the code and QR code with a scratch-off label, so
         nobody can read a card on the shelf; the notes say where it goes. If cards are lost or stolen, or a file went
         where it shouldn&apos;t, open the batch and tap <strong>Cancel the unsold cards</strong> (owners and admins, with a
-        reason and the word CANCEL): every card not sold yet stops working for good, and the files can&apos;t be
-        downloaded again; the list of downloads stays on the batch. Cards already sold keep working. The files are made
+        reason and the word CANCEL): every card not sold yet stops working for good, a card a till is selling at that
+        moment (not paid yet) too, and the files can&apos;t be downloaded again; the list of downloads stays on the
+        batch. Cards already sold keep working. The files are made
         from the design&apos;s card as it is when you download them, so don&apos;t change the card while a print shop is
         working on a batch. Pictures on the card go into the files at the size they print at, so a photo straight from a
         phone is fine. A sold card given a new code is left out of the files, and the print notes say which.

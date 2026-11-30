@@ -32,7 +32,7 @@ import { renderFaceHtml, contextFor, layoutFontsUrl, cardGeometry, normaliseVouc
 import { qrSvg } from '../../../shared/qr.js'
 import { qrBitmap, bitmapPng } from '../../../shared/pos/ticketGraphics.js'
 import {
-  voucherState, qrText, formatCode, moneyShort, money, dayText, spendWords, GUEST_HISTORY_WORDS, VALUE_KINDS,
+  voucherState, qrText, formatCode, balanceWords, signedMoney, dayText, spendWords, GUEST_HISTORY_WORDS, VALUE_KINDS,
 } from '../../../shared/vouchers.js'
 
 const HEX = /^#[0-9a-f]{6}$/i
@@ -42,7 +42,6 @@ function lum(h) {
   const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(x => { const c = x / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
   return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
 }
-const signed = p => (p > 0 ? '+' : p < 0 ? '-' : '') + money(Math.abs(p))
 
 /**
  * The print page's paper: A4 with 12 mm margins, 186 mm across. The faces
@@ -116,6 +115,8 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
       .map(which => ({ which, label: which === 'front' ? 'Front' : 'Back', html: renderFaceHtml(layout, ctx, which, { scale }) }))
       .filter(f => f.html)
     const isItem = v.kind === 'item'
+    // What is on it now, never the face value (wave 3 merge fixes): "£60" "left (sold for £50)", a used one "£0".
+    const left = isItem ? null : balanceWords(v)
     const c = b.colours || {}
     const primary = hex(c.primary, '#630812')
     return {
@@ -134,10 +135,8 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
       live,
       state,
       stateWords: stateWords(state, v, tz),
-      value: isItem ? ctx.item : (live && v.balance_pence < v.face_value_pence ? moneyShort(v.balance_pence) : ctx.value),
-      valueSub: isItem
-        ? (Number(v.rules?.item?.qty) > 1 ? 'For ' + v.rules.item.qty : '')
-        : (live && v.balance_pence < v.face_value_pence ? 'left of ' + ctx.value : ''),
+      value: isItem ? ctx.item : left.value,
+      valueSub: isItem ? (Number(v.rules?.item?.qty) > 1 ? 'For ' + v.rules.item.qty : '') : left.sub,
       code: live ? formatCode(code) : '',
       qr: live && code ? qrSvg(qrText(code), { title: 'QR code for your voucher' }) : '',
       number: v.voucher_no,
@@ -150,7 +149,7 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
       terms: ctx.terms,
       history: history.map(h => ({
         words: GUEST_HISTORY_WORDS[h.kind] || h.kind,
-        amount: isItem ? '' : (h.amount_pence ? signed(h.amount_pence) : ''),
+        amount: isItem ? '' : (h.amount_pence ? signedMoney(h.amount_pence) : ''),
         day: dayText(h.created_at, tz),
         venue: h.venue_name || '',
       })),

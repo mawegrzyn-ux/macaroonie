@@ -26,7 +26,9 @@ import { withTenant } from '../src/config/db.js'
 import { seal, unseal } from '../src/services/vault.js'
 import {
   codeHash, loadForEvent, useForEvent, sweepVouchers, WRONG_CODE, DEVICE_TRIES, KEEP_HOURS, HOLD_MINUTES,
+  addHistory, pageToken, tokenHash,
 } from '../src/services/voucherSvc.js'
+import { voucherPageData, voucherQrPng } from '../src/services/voucherPage.js'
 import { voucherNeed, voucherProblem, codeFrom, codeHint, formatCode, GIFT_TENDER } from '../../shared/vouchers.js'
 import { ulid } from '../../shared/pos/ids.js'
 
@@ -600,4 +602,105 @@ test('the minute job: late holds and sales whose check never reached the cloud a
   await ok(owner.post(`/api/vouchers/${other.id}/extend`, { expires_on: day, reason: 'Goodwill' }))
   assert.equal((await voucherRow(other.id)).status, 'active')
   assert.deepEqual(await sweepVouchers({ tenantId: ids.a }), { holds: 0, issues: 0, expired: 0 })
+})
+
+// ── The wave 3 merge review: printed cards from a batch (V4) sold at a till (V6) ──
+
+/** A batch's cards in number order, with their codes as the print files carry them: [{ id, code }]. */
+const cardsOf = async batchId => (await sql`SELECT id, code_secret FROM vouchers WHERE tenant_id = ${ids.a} AND batch_id = ${batchId} ORDER BY voucher_no`)
+  .map(r => ({ id: r.id, code: formatCode(unseal(r.code_secret)) }))
+
+test('a batch cancelled while a till sells one of its cards: that card is cancelled too, its sale taken off, and it never goes back on sale', async () => {
+  const run = await ok(owner.post('/api/vouchers/batches', { design_id: money.id, name: 'Leaked run', count: 2, value_pence: 2500 }))
+  const [one, two] = await cardsOf(run.id)
+  const sale = await call(till, 'POST', '/pos-api/vouchers/issues', { form: 'card', code: one.code, check_id: ulid() })
+  assert.equal(sale.status, 201, JSON.stringify(sale.json))
+  // On the till's sale it isn't sold yet (nothing is paid): counted as not sold, so the counts add up to the batch.
+  assert.deepEqual((await ok(owner.get('/api/vouchers/batches/' + run.id))).cards, { unsold: 2, sold: 0, cancelled: 0 })
+  const done = await ok(owner.post(`/api/vouchers/batches/${run.id}/cancel`, { reason: 'File leaked', confirm: 'CANCEL' }))
+  assert.equal(done.cancelled_cards, 2, 'the card on the till\'s sale too')
+  assert.deepEqual(done.cards, { unsold: 0, sold: 0, cancelled: 2 })
+  assert.deepEqual([(await voucherRow(one.id)).status, (await voucherRow(two.id)).status], ['cancelled', 'cancelled'])
+  const issue = await issueRow(sale.json.issue_id)
+  assert.deepEqual([issue.status, issue.release_reason], ['released', 'The card\'s batch was cancelled in the office'])
+  const card = await voucherRow(one.id)
+  assert.deepEqual([card.sold_channel, card.sold_check_id, card.recipient_email_hash, card.rules], [null, null, null, {}], 'no sale happened')
+  assert.deepEqual((await historyOf(one.id)).map(h => [h.kind, h.amount_pence, h.source_kind, h.note]), [['cancel', 0, 'batch', 'Batch Leaked run cancelled: File leaked']])
+  // The till taking its sale off afterwards changes nothing: the card stays cancelled and can't be sold again.
+  const off = await call(till, 'POST', `/pos-api/vouchers/issues/${sale.json.issue_id}/release`, {})
+  assert.equal(off.status, 200, JSON.stringify(off.json))
+  assert.equal((await voucherRow(one.id)).status, 'cancelled')
+  const look = await call(till, 'POST', '/pos-api/vouchers/lookup', { code: one.code })
+  assert.deepEqual([look.json.voucher.status, look.json.voucher.sale], ['cancelled', null])
+  const again = await call(till2, 'POST', '/pos-api/vouchers/issues', { form: 'card', code: one.code, check_id: ulid() })
+  assert.deepEqual([again.status, again.json.error], [409, 'This card was cancelled'])
+  assert.deepEqual((await ok(owner.get('/api/vouchers/batches/' + run.id))).cards, { unsold: 0, sold: 0, cancelled: 2 })
+  // The minute job, later, finds no sale of it to take off.
+  const swept = await sweepVouchers({ tenantId: ids.a, at: new Date(Date.now() + 3 * 3_600_000) })
+  assert.equal((await voucherRow(one.id)).status, 'cancelled', JSON.stringify(swept))
+})
+
+test('a printed card with a value on it sells at that value after the design stops offering it', async () => {
+  const mine2 = await ok(owner.post('/api/vouchers/designs', {
+    name: 'Shelf cards', kind: 'money', status: 'on_sale', layout: {}, product: { amounts: [2500, 5000], open: { min: 1000, max: 20000 } },
+  }))
+  const run = await ok(owner.post('/api/vouchers/batches', { design_id: mine2.id, name: 'Twenty-fives', count: 1, value_pence: 2500 }))
+  const [card] = await cardsOf(run.id)
+  // The office takes £25 and the open amount off the design once the cards are printed.
+  await ok(owner.put('/api/vouchers/designs/' + mine2.id, { name: mine2.name, kind: 'money', status: 'on_sale', layout: mine2.layout, product: { ...mine2.product, amounts: [5000], open: null } }))
+  const look = await call(till, 'POST', '/pos-api/vouchers/lookup', { code: card.code })
+  assert.deepEqual([look.json.voucher.sale.value_pence, look.json.voucher.sale.problem], [2500, null], 'the till offers it at its printed value')
+  const sold = await call(till, 'POST', '/pos-api/vouchers/issues', { form: 'card', code: card.code, check_id: ulid() })
+  assert.equal(sold.status, 201, JSON.stringify(sold.json))
+  assert.equal(sold.json.amount, 2500)
+  const other = await call(till, 'POST', '/pos-api/vouchers/issues', { form: 'card', code: (await cardsOf((await ok(owner.post('/api/vouchers/batches', { design_id: mine2.id, name: 'Fifties', count: 1, value_pence: 5000 }))).id))[0].code, amount: 2500, check_id: ulid() })
+  assert.deepEqual([other.status, other.json.error], [422, 'This card is for £50.00: sell it for that'], 'never another amount')
+})
+
+test('a printed card is sold in its own currency only; a digital sale takes the venue\'s', async () => {
+  const dublin = await ok(owner.post('/api/venues', { name: 'Dublin', slug: 'dublin-v6fix', timezone: 'Europe/Dublin', currency: 'EUR' }))
+  const dTill = await linkDevice(owner, dublin.id, { kind: 'terminal', name: 'Dublin till' })
+  const run = await ok(owner.post('/api/vouchers/batches', { design_id: money.id, name: 'London cards', count: 2, value_pence: 2500 }))
+  const [one, two] = await cardsOf(run.id)
+  assert.equal((await voucherRow(one.id)).currency, 'GBP', 'a batch\'s cards are in Head office\'s currency')
+  const look = await call(dTill, 'POST', '/pos-api/vouchers/lookup', { code: one.code })
+  assert.equal(look.json.voucher.sale.problem, 'This card is in GBP and can\'t be sold here')
+  const there = await call(dTill, 'POST', '/pos-api/vouchers/issues', { form: 'card', code: one.code, check_id: ulid() })
+  assert.deepEqual([there.status, there.json.code, there.json.error], [422, 'sale', 'This card is in GBP and can\'t be sold here'])
+  assert.equal((await voucherRow(one.id)).status, 'inactive')
+  // At a venue in its currency the card's rules and its currency agree.
+  assert.equal((await call(till, 'POST', '/pos-api/vouchers/issues', { form: 'card', code: two.code, check_id: ulid() })).status, 201)
+  const home = await voucherRow(two.id)
+  assert.deepEqual([home.currency, home.rules.currency], ['GBP', 'GBP'])
+  // A digital voucher sold in Dublin is in euros, column and rules alike.
+  const digital = await ok(call(dTill, 'POST', '/pos-api/vouchers/issues', { form: 'digital', design_id: money.id, amount: 2500, check_id: ulid(), buyer: { email: 'b@example.test' } }))
+  const d = await voucherRow((await issueRow(digital.issue_id)).voucher_id)
+  assert.deepEqual([d.currency, d.rules.currency], ['EUR', 'EUR'])
+  await ok(owner.delete('/api/pos/devices/' + dTill.device_id))
+})
+
+test('a printed card sold at a till gets its page link, so its emails\' page and QR work once it is active', async () => {
+  const run = await ok(owner.post('/api/vouchers/batches', { design_id: money.id, name: 'Linked cards', count: 1, value_pence: 2500 }))
+  const [card] = await cardsOf(run.id)
+  assert.equal((await voucherRow(card.id)).page_token_hash, null, 'nothing to open before it is sold')
+  const sold = await ok(call(till, 'POST', '/pos-api/vouchers/issues', { form: 'card', code: card.code, check_id: ulid(), email: 'shelf.buyer@example.test' }))
+  const row = await voucherRow(card.id)
+  const token = pageToken(row)
+  assert.equal(row.page_token_hash, tokenHash(token), 'the same token the emails work out')
+  assert.equal(await voucherPageData(ids.a, token), null, 'not shown while the sale is waiting')
+  // Activated as T1's close will (history issue of the sale's amount), its page and QR are found.
+  const checkId = (await issueRow(sold.issue_id)).check_id
+  await sql`UPDATE vouchers SET activated_at = now(), expires_at = now() + interval '1 year', face_value_pence = 2500 WHERE id = ${card.id}`
+  await withTenant(ids.a, tx => addHistory(tx, { id: card.id, tenant_id: ids.a }, {
+    kind: 'issue', amount_pence: 2500, source_kind: 'check', source_id: checkId, channel: 'till', status: 'active',
+  }))
+  const pageData = await voucherPageData(ids.a, token, { print: true })
+  assert.ok(pageData && pageData.live, 'its page')
+  assert.ok(await voucherQrPng(token), 'its QR picture')
+  // A card's sale taken off clears it, as its batch made it.
+  const run2 = await ok(owner.post('/api/vouchers/batches', { design_id: money.id, name: 'Linked cards 2', count: 1, value_pence: 2500 }))
+  const [card2] = await cardsOf(run2.id)
+  const sale2 = await ok(call(till, 'POST', '/pos-api/vouchers/issues', { form: 'card', code: card2.code, check_id: ulid() }))
+  await ok(call(till, 'POST', `/pos-api/vouchers/issues/${sale2.issue_id}/release`, {}))
+  assert.equal((await voucherRow(card2.id)).page_token_hash, null)
 })

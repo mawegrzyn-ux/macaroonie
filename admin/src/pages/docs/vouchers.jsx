@@ -187,8 +187,13 @@ export function Section() {
         at a time. <Mono>makeBatch()</Mono> checks the design with <Mono>batchProblem()</Mono> of{' '}
         <Mono>shared/vouchers.js</Mono> (not retired, sold and spent at the till, 422 code design; a fixed value one the
         design sells for, never on an item design, 422 code value_pence). <Mono>cancelBatch()</Mono> locks the batch,
-        then each unsold card through <Mono>addHistory()</Mono> (history cancel of nothing, source batch, status
-        cancelled); sold cards stay. With neither q nor status, <Mono>searchVouchers()</Mono> leaves printed cards never
+        then every card not sold yet, inactive or pending (on a till&apos;s sale not paid yet, V6), so a sale reserved
+        while the cancel waits for a card&apos;s lock is caught too; a pending card&apos;s reserved sale is taken off
+        with <Mono>releaseIssueRow()</Mono> (release reason &ldquo;The card&apos;s batch was cancelled in the
+        office&rdquo;) before each card gets history cancel of nothing, source batch, status cancelled through{' '}
+        <Mono>addHistory()</Mono> (wave 3 merge fixes); sold cards stay. A batch&apos;s <Mono>cards.unsold</Mono> counts
+        inactive and pending cards, so its three counts add up to the batch. With neither q nor status,{' '}
+        <Mono>searchVouchers()</Mono> leaves printed cards never
         sold (a batch_id and no activated_at: inactive, or cancelled with their batch) out of the Vouchers list.
       </P>
       <P>
@@ -231,10 +236,10 @@ export function Section() {
         head={['Route', 'Level', 'What it does']}
         rows={[
           ['GET /api/vouchers/:voucherId/print', 'manage', '?paper=a4|a6&format=html|pdf. Sold and not cancelled (actionProblem() print: 409; a card not sold yet is printed by its batch). The print page (text/html, no-store, its own CSP) or a PDF (attachment gift-voucher-<number>.pdf; 422 code no_pdf with no browser). History printed, note "A4, print page" or "A6, PDF", after the file is made.'],
-          ['GET /api/vouchers/batches', 'view', 'Every batch, newest first: cards { unsold, sold, cancelled }, parts, downloads. No codes.'],
+          ['GET /api/vouchers/batches', 'view', 'Every batch, newest first: cards { unsold (inactive or on a till\'s sale not paid yet), sold, cancelled }, parts, downloads. No codes.'],
           ['POST /api/vouchers/batches', 'manage', '{ design_id, name, count 1-1000, value_pence | null }: 201, the batch as GET /batches/:batchId.'],
           ['GET /api/vouchers/batches/:batchId', 'view', 'The batch with its cards in number order (listView, the last 4 only), files [{ part, from_no, to_no, count }], panel_notes, has_back.'],
-          ['POST /api/vouchers/batches/:batchId/cancel', 'manage + owner/admin', '{ reason, confirm: \'CANCEL\' }: the unsold cards cancelled; cancelled_cards; 409 when cancelled already.'],
+          ['POST /api/vouchers/batches/:batchId/cancel', 'manage + owner/admin', '{ reason, confirm: \'CANCEL\' }: the unsold cards cancelled, a card on a till\'s sale too (its reserved sale taken off); cancelled_cards; 409 when cancelled already.'],
           ['GET /api/vouchers/batches/:batchId/print', 'manage + owner/admin', '?format=pdf|sheet|csv&part=1-10 (parts of 100; the CSV is every card). 409 for a cancelled batch, 422 code part for a part it hasn\'t got. Each download added to downloads.'],
         ]}
       />
@@ -291,7 +296,10 @@ export function Section() {
         the correction can follow. An adjust naming <Mono>payment_id</Mono> settles a{' '}
         <Mono>pos_payments</Mono> row of the tenant&apos;s, tender voucher (Other voucher), not voided, once across
         every voucher (an advisory lock per payment, source payment, 409 payment_used), for its amount by default.
-        Reissue writes a new code hash, hint and sealed copy and clears <Mono>page_token_hash</Mono>.
+        Reissue writes a new code hash, hint and sealed copy and a new <Mono>page_token_hash</Mono> (V5); the new
+        code is emailed to the holder on file while an email can go (<Mono>reissueRole()</Mono> of{' '}
+        <Mono>shared/vouchers.js</Mono>: none for an expired voucher, whose email the job would give up), else it is
+        returned once (wave 3 merge fixes).
       </P>
       <P>
         <Mono>forgetVoucherPerson(tx, tenantId, {'{ role, email_hash, account_id, voucher_id }'})</Mono> clears one
@@ -343,10 +351,13 @@ export function Section() {
         the modal are drawn into <Mono>document.body</Mono> with <Mono>createPortal</Mono>: inside the page&apos;s{' '}
         <Mono>space-y-4</Mono> column their fixed layers took a 16 px margin-top, and the shell&apos;s floating menu
         button (fixed z-40, later in the DOM) stayed tappable above the drawer&apos;s backdrop; the shared{' '}
-        <Mono>Modal</Mono> is unchanged. The list row and the drawer word what is left with{' '}
+        <Mono>Modal</Mono> is unchanged. Every screen of the Issue modal and Make a batch (<Mono>BatchesTab.jsx</Mono>)
+        go the same way (wave 3 merge fixes). The list row and the drawer word what is left with{' '}
         <Mono>leftWords(balance, face)</Mono> of <Mono>shared/vouchers.js</Mono>: &ldquo;left of £50&rdquo;, or
-        &ldquo;left (sold for £25)&rdquo; once an adjust took the balance above the face value. The registry has{' '}
-        <Mono>vouchers.vouchers</Mono>.
+        &ldquo;left (sold for £25)&rdquo; once an adjust took the balance above the face value; a pending sale reads
+        &ldquo;£25 when paid&rdquo; (<Mono>valueLine()</Mono>), and the drawer says it is being sold, by which till,
+        with no history until it is paid. History amounts are <Mono>signedMoney()</Mono> (+£50, a true minus), as on
+        the guest&apos;s page. The registry has <Mono>vouchers.vouchers</Mono>.
       </P>
       <P>
         Changes not saved: the design editor and the Settings tab report <Mono>onDirty</Mono> to{' '}
@@ -421,9 +432,14 @@ export function Section() {
         <Mono>renderFaceHtml()</Mono> (fitted to the width by a small script; on the print page side by side at{' '}
         <Mono>printScale()</Mono>, at most 110 mm high, with the code and the details side by side below, one A4
         sheet; the screen gutter stays, only paper has no padding),
-        the code and its QR (inline <Mono>qrSvg()</Mono>) only while the voucher is active, the value or what it buys,
+        the code and its QR (inline <Mono>qrSvg()</Mono>) only while the voucher is active, what is on it now or what
+        it buys (<Mono>balanceWords(v)</Mono> of <Mono>shared/vouchers.js</Mono>: the balance, with{' '}
+        <Mono>leftWords()</Mono> under it once it differs from the face value, so value added reads &ldquo;£60&rdquo;
+        &ldquo;left (sold for £50)&rdquo; and a used or cancelled voucher &ldquo;£0&rdquo;; the voucher email&apos;s
+        value band is the same, a gift&apos;s receipt keeps what was bought; wave 3 merge fixes),
         expiry, where valid, how to spend it, the last 8 value rows of its history in{' '}
-        <Mono>GUEST_HISTORY_WORDS</Mono>, and Print or save as PDF (the browser&apos;s). No public server PDF.{' '}
+        <Mono>GUEST_HISTORY_WORDS</Mono> with <Mono>signedMoney()</Mono> amounts (+£50, a true minus, as the office
+        writes them), and Print or save as PDF (the browser&apos;s). No public server PDF.{' '}
         <Mono>Cache-Control: no-store</Mono>, noindex, <Mono>Referrer-Policy: no-referrer</Mono>. The page (not the
         print page) stamps <Mono>views</Mono> and <Mono>first_viewed_at</Mono> and, the first time, history viewed;
         the office shows it as opened (approximate). <Mono>GET /voucher-api/qr/:token.png</Mono>{' '}
@@ -436,7 +452,8 @@ export function Section() {
         only), Send again for Use (and why not, also for a gift whose recipient was forgotten), the opened line and the
         new code&apos;s words; the Issue modal&apos;s Send it on (DateButton) and Email the buyer a copy, and a done
         screen that names where the voucher was emailed. The page&apos;s View only notice is for View on the Vouchers
-        tab (Use sends again there) and for View and Use on Designs and Settings.
+        tab (Use sends again there) and for View and Use on Designs, Printed cards and Settings, each naming its own
+        tab (<Mono>TAB_WORDS</Mono> in <Mono>pages/Vouchers.jsx</Mono>).
       </P>
       <H3>Holds, issues and the sequencer&apos;s check (step V6)</H3>
       <P>
@@ -467,12 +484,17 @@ export function Section() {
         payment (or an online order), an item voucher its lines (422 code kind). Holds last HOLD_MINUTES (a till 120, a
         kiosk 30; O1 passes an order&apos;s own). <Mono>reserveIssue()</Mono> needs Vouchers on and{' '}
         <Mono>saleProblem()</Mono> of <Mono>shared/vouchers.js</Mono> (on sale, sold at the till, valid at this venue,
-        a printed card spent at the till, an amount it sells for; 422 code sale), works an item design&apos;s VAT out
+        a printed card spent at the till, an amount it sells for; 422 code sale; with the <Mono>card</Mono> and the
+        venue&apos;s <Mono>currency</Mono>, a printed card keeps what its batch made it: sold only where its currency is
+        taken, and at its fixed value even once the design stops offering that amount, wave 3 merge fixes; the
+        look-up&apos;s <Mono>sale.problem</Mono> is the same rule), works an item design&apos;s VAT out
         again (409 vat_changed, as office issue), and for a digital voucher needs an email (the recipient&apos;s, or
         the buyer&apos;s for themselves, D17); <Mono>makeVoucher()</Mono> (split out of <Mono>issueVoucher()</Mono>)
         makes it pending with its code, number, rules, page token and people, and no expiry until it is activated
-        (T1). A card is taken from inactive under its row lock with the design&apos;s rules at the sale and an
-        optional email for balance checks; its face value stays as its batch made it, and the issue holds the amount.
+        (T1). A card is taken from inactive under its row lock with the design&apos;s rules at the sale, its page
+        token (<Mono>page_token_hash</Mono>, as a digital voucher has, so its emails&apos; page and QR work once it is
+        active) and an optional email for balance checks; its face value stays as its batch made it, and the issue
+        holds the amount. Taken off, it goes back to inactive with no rules, sale, email or page token.
         Every route that takes a code runs its look-up through <Mono>behindTries(tx, tenantId, tries, fn)</Mono>{' '}
         (key <Mono>device:&lt;id&gt;</Mono>, DEVICE_TRIES kiosk 10 and terminal 30 in TRIES_MINUTES, then locked that
         long): the key&apos;s advisory lock first, then the lock-out check, the look-up and the count of an unknown

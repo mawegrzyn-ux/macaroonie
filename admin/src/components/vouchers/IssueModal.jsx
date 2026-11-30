@@ -140,8 +140,9 @@ export default function IssueModal({ designs, settings, onClose, onIssued }) {
 
   if (done && !shown.length) {
     // Emailed to its recipient: no code on show here, so nothing to lose by closing.
+    // Portalled like the other two screens (wave 3 merge fixes).
     const v = done.vouchers[0]
-    return (
+    return portal(
       <Modal title={title} onClose={onClose} footer={(
         <button type="button" className={cn(primaryBtn, 'ml-auto')} onClick={onClose} data-testid="vch-issued-done">Done</button>
       )}>

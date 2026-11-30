@@ -19,11 +19,15 @@
 //                each download is kept on the batch. The files are as
 //                valuable as the cards: the page says so beside them.
 //   cancel       owner or admin with Manage, a reason and the typed CANCEL:
-//                the unsold cards stop for good, sold ones stay; the files
-//                stop, and the record of their downloads stays on show
+//                the unsold cards stop for good (a card on a till's sale not
+//                paid yet too), sold ones stay; the files stop, and the
+//                record of their downloads stays on show
+// Make a batch is drawn into document.body (createPortal), as the drawer and
+// the Issue modal are, so its overlay covers the window from the top.
 // The API's gates are the real check.
 
 import { useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Layers, Plus, Loader2, ChevronLeft, ChevronRight, Download, FileText, Grid2x2, Table2, Ban, TriangleAlert } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -45,6 +49,8 @@ const when = at => {
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many)
 /** A file's name as the API names it (routes/vouchers.js sends the same). */
 const fileBase = s => String(s || 'vouchers').normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'vouchers'
+/** A card not sold yet: inactive, or on a till's sale not paid yet. */
+const NOT_SOLD = ['inactive', 'pending']
 /** What each card is worth: the batch's value, what an item card buys, or set at the sale. */
 export const valueWords = b => (b.kind === 'item' ? 'what it buys' : b.value_pence ? pounds(b.value_pence) + ' each' : 'value set at the sale')
 
@@ -141,7 +147,10 @@ function MakeBatchModal({ designs, onClose, onMade }) {
     },
   })
 
-  return (
+  // Drawn into document.body, as the drawer and the Issue modal are: inside the
+  // tab's space-y-4 column the fixed overlay took a 16 px margin-top, leaving the
+  // page header undimmed and the shell's menu button tappable above it.
+  return createPortal(
     <Modal title="Make a batch of printed cards" onClose={onClose} footer={(
       <>
         {make.error && <div className="w-full" data-testid="vch-batch-make-error"><ErrorNote error={make.error} /></div>}
@@ -202,7 +211,8 @@ function MakeBatchModal({ designs, onClose, onMade }) {
           {why && <p className="text-xs text-amber-800" data-testid="vch-batch-problem">{why}</p>}
         </>
       )}
-    </Modal>
+    </Modal>,
+    document.body,
   )
 }
 
@@ -253,8 +263,9 @@ function BatchDetail({ id, canManage, isOwnerOrAdmin, onBack, onOpenVoucher }) {
       qc.invalidateQueries({ queryKey: ['vouchers', 'batch', id] })
     }
   }
-  // Sold: a till activated it (whatever has happened to it since); not sold: still inactive.
-  const cards = b.vouchers.filter(v => (show === 'unsold' ? v.status === 'inactive' : show === 'sold' ? !!v.activated_at : true))
+  // Sold: a till activated it (whatever has happened to it since); not sold: still inactive, or on a
+  // till's sale not paid yet (pending), as the batch's counts (batchCounts()) and its cancel take them.
+  const cards = b.vouchers.filter(v => (show === 'unsold' ? NOT_SOLD.includes(v.status) : show === 'sold' ? !!v.activated_at : true))
   const fileButton = (format, part, label, Icon, testId) => (
     <button key={format + part} type="button" className={btn} onClick={() => download(format, part)} disabled={!!busy} data-testid={testId}>
       {busy === format + (part || '') ? <Loader2 className="w-4 h-4 animate-spin" /> : <Icon className="w-4 h-4" />} {label}
@@ -385,7 +396,7 @@ function BatchDetail({ id, canManage, isOwnerOrAdmin, onBack, onOpenVoucher }) {
             <>
               <p className="text-sm">
                 For cards lost, stolen or never to be used, or a print file that went where it shouldn&apos;t: the {plural(b.cards.unsold, 'card', 'cards')} not
-                sold yet stop working for good. Cards already sold stay as they are.
+                sold yet stop working for good, a card a till is selling now (not paid yet) too. Cards already sold stay as they are.
               </p>
               <button type="button" className={btn} onClick={() => { setCancelling(true); setReason(''); setTyped(''); cancel.reset() }} data-testid="vch-batch-cancel-open">
                 <Ban className="w-4 h-4" /> Cancel the unsold cards

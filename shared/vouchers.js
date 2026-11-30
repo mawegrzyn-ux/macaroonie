@@ -122,6 +122,22 @@ export function leftWords(balancePence, facePence) {
   return Math.round(Number(balancePence) || 0) > face ? 'left (sold for ' + moneyShort(face) + ')' : 'left of ' + moneyShort(face)
 }
 
+/**
+ * What is on a money voucher as its holder is shown it (the guest's page
+ * and the emails, wave 3 merge fixes): its balance, never its face value,
+ * with leftWords() under it once the two differ ("£60", "left (sold for
+ * £50)"; a used or cancelled one "£0", "left of £50"); nothing under it
+ * while it is untouched. { value, sub }.
+ */
+export function balanceWords(v) {
+  const balance = Math.round(Number(v?.balance_pence) || 0)
+  const face = Math.round(Number(v?.face_value_pence) || 0)
+  return { value: moneyShort(balance), sub: balance === face ? '' : leftWords(balance, face) }
+}
+
+/** An amount with its sign, as a voucher's history shows it everywhere: +£50, −£25 (a true minus), £0. */
+export const signedMoney = p => (p > 0 ? '+' : p < 0 ? '−' : '') + moneyShort(Math.abs(Number(p) || 0))
+
 // ── Codes ───────────────────────────────────────────────────────────────────
 
 const VALUE = Object.fromEntries([...CODE_ALPHABET].map((c, i) => [c, i]))
@@ -988,6 +1004,17 @@ export function emailProblem(v, at = new Date()) {
 }
 
 /**
+ * Whom a new code is emailed to (reissueCode(), and the drawer's words for
+ * it): the holder on file (holderRole()) while an email to them can still
+ * go, or waits to (on hold), else null and the office is shown the code
+ * once. An expired voucher's email would be given up (emailProblem()), so
+ * its new code is shown, never reported as emailed (wave 3 merge fixes).
+ */
+export function reissueRole(v, at = new Date()) {
+  return emailProblem(v, at)?.give_up ? null : holderRole(v)
+}
+
+/**
  * How the holder spends a voucher, in a sentence, from the rules it was sold
  * with: the till (a printed card and an item voucher there only, D7, D24),
  * a self-order kiosk, online ordering. '' when none.
@@ -1149,13 +1176,25 @@ function saleRefundProblem(event, need, row) {
  * on sale, sold there, valid at this venue (the till's sheet lists the
  * designs that can be spent there, docs/VOUCHERS.md 6.1), a printed card
  * spent at the till (D24), and an amount it sells for (saleAmountProblem()).
+ * card: the printed card being sold (its row), which keeps what its batch
+ * made it (6.1; wave 3 merge fixes): its currency, which must be the venue's
+ * (`currency`, D23), and a fixed value (face_value_pence above 0), checked
+ * against the design when the batch was made (batchProblem()) and sold at
+ * that value whatever amounts the design offers now; a card with no value
+ * printed sells at an amount the design offers.
  */
-export function saleProblem(design, { channel = 'till', venue_id = null, form = 'digital', amount = null } = {}) {
+export function saleProblem(design, { channel = 'till', venue_id = null, currency = null, form = 'digital', amount = null, card = null } = {}) {
   if (!design) return 'Pick a design'
   if (design.status !== 'on_sale') return 'This design isn\'t on sale'
   const p = normaliseProduct(design.product, design.kind)
   if (!p.sell[channel]) return 'This design isn\'t sold ' + (CHANNEL_PLACE[channel] || 'here')
   if (venue_id && Array.isArray(p.venue_ids) && !p.venue_ids.includes(venue_id)) return 'This design can\'t be used at this venue, so it isn\'t sold here'
   if (form === 'card' && !p.spend.till) return 'Printed cards are spent at the till: tick Till under where this design can be spent'
+  if (card) {
+    const cur = String(card.currency || 'GBP').trim().toUpperCase()
+    if (currency != null && cur !== String(currency).trim().toUpperCase()) return 'This card is in ' + cur + ' and can\'t be sold here'
+    const fixed = design.kind !== 'item' && Number(card.face_value_pence) > 0 ? Number(card.face_value_pence) : null
+    if (fixed != null) return amount === fixed ? null : 'This card is for ' + money(fixed) + ': sell it for that'
+  }
   return saleAmountProblem(p, design.kind, amount)
 }

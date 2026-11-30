@@ -23,8 +23,8 @@ import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { env } from '../src/config/env.js'
 import { unseal } from '../src/services/vault.js'
-import { pageToken, tokenHash } from '../src/services/voucherSvc.js'
-import { printScale, PRINT_WIDTH, PRINT_GAP, PRINT_FACE_H } from '../src/services/voucherPage.js'
+import { pageToken, tokenHash, sweepVouchers } from '../src/services/voucherSvc.js'
+import { printScale, voucherPageData, PRINT_WIDTH, PRINT_GAP, PRINT_FACE_H } from '../src/services/voucherPage.js'
 import { sendDueEmails, voucherEmail, EMAIL_TRIES } from '../src/services/voucherEmails.js'
 import { formatCode, normaliseCode, localDay, addMonths, dayEnd, RESENDS_A_DAY, EMAIL_HELD, GIFT_SENT_WORDS } from '../../shared/vouchers.js'
 
@@ -569,4 +569,49 @@ test('the buyer\'s receipt for a gift still to be sent says Sending on; once it 
   assert.match(sentNow.html, />Sent on</)
   assert.doesNotMatch(sentNow.html, />Sending on</)
   assert.match(sentNow.html, /We've emailed it to Ray/)
+})
+
+// ── The wave 3 merge review fixes ───────────────────────────────────────────
+
+test('a new code on an expired voucher is shown once, never reported as emailed: its email would be given up', async () => {
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'old.reissue@zqx.test' } })))).vouchers[0]
+  await flush()
+  await sql`UPDATE vouchers SET expires_at = now() - interval '1 day' WHERE id = ${v.id}`
+  await sweepVouchers({ tenantId: ids.a })
+  assert.equal((await ok(owner.get('/api/vouchers/' + v.id))).status, 'expired')
+  const res = await ok(owner.post(`/api/vouchers/${v.id}/reissue`, {}))
+  assert.equal(res.emailed, null, 'nothing emailed')
+  assert.ok(res.code, 'shown to the office once')
+  assert.equal(normaliseCode(res.code), await codeOf(v.id))
+  assert.equal((await emailsOf(v.id)).length, 1, 'only the email that went at issue: nothing queued to be given up')
+  // On hold, a new code still goes by email: it waits for the hold to come off.
+  const held = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'held.reissue@zqx.test' } })))).vouchers[0]
+  await flush()
+  await ok(owner.post(`/api/vouchers/${held.id}/freeze`, { reason: 'Checking a dispute' }))
+  const out = await ok(owner.post(`/api/vouchers/${held.id}/reissue`, {}))
+  assert.deepEqual([out.code, out.emailed?.to_hint], [null, 'h***@zqx.test'])
+})
+
+test('the guest\'s page and email show what is on the voucher: value added, used or cancelled; amounts written as everywhere else', async () => {
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'top.up@zqx.test' } })))).vouchers[0]
+  await flush()
+  await ok(owner.post(`/api/vouchers/${v.id}/adjust`, { amount_pence: 1000, reason: 'Goodwill for a late table' }))
+  const token = await tokenOf(v.id)
+  const topped = await voucherPageData(ids.a, token, { print: true })
+  assert.deepEqual([topped.value, topped.valueSub], ['£60', 'left (sold for £50)'], 'the balance, never the face value')
+  assert.deepEqual(topped.history.map(h => h.amount), ['+£10', '+£50'])
+  await ok(operator.post(`/api/vouchers/${v.id}/resend`, {}))
+  const [mail] = (await flush()).filter(m => m.to === 'top.up@zqx.test')
+  assert.match(mail.html, />£60</, 'the email\'s value band')
+  assert.match(mail.html, /left \(sold for £50\)/)
+  // Used up: £0 under "used", never the £50 it sold for.
+  await ok(owner.post(`/api/vouchers/${v.id}/adjust`, { amount_pence: -6000, reason: 'Spent while the till was offline' }))
+  const used = await voucherPageData(ids.a, token, { print: true })
+  assert.deepEqual([used.state, used.value, used.valueSub], ['used', '£0', 'left of £50'])
+  assert.equal(used.history[0].amount, '−£60')
+  const gone = (await ok(owner.post('/api/vouchers/issue', issueBody()))).vouchers[0]
+  await ok(owner.post(`/api/vouchers/${gone.id}/cancel`, { reason: 'Refunded', confirm: 'CANCEL' }))
+  const cancelled = await voucherPageData(ids.a, await tokenOf(gone.id), { print: true })
+  assert.deepEqual([cancelled.state, cancelled.value, cancelled.valueSub], ['cancelled', '£0', 'left of £50'])
+  assert.deepEqual(cancelled.history.map(h => h.amount), ['−£50', '+£50'])
 })
