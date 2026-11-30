@@ -9,7 +9,9 @@
 //       food cost widget: theoretical food cost % from the week's sales, actual only for the
 //       stock period that covers the week (else the latest closed one, named with its
 //       dates), in words; the recent closed periods. Costing view and till reports view
-//       (sales in pounds and a share of them), 403 `sales` without the second
+//       (sales in pounds and a share of them), 403 `sales` without the second. No start
+//       (here and below): this week at the venue, the week its trading day is in
+//       (venueWeek()), so a Monday before the day start is still last week
 //   GET /venues/:venueId/margins-by-menu?start=   sold margins by menu over the week (the
 //       widget): units and theoretical cost with Costing view; net sales, GP and cost %
 //       with till reports view as well
@@ -28,7 +30,7 @@ import { requireAuth, requirePermission, permissionLevels } from '../middleware/
 import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
 import { requireOwnVenue } from '../middleware/venue.js'
-import { weekFigures, weekStart, localDay, menuMarginsWeek, venueOverTarget, stockOverview, setupGaps, GAP_MODULES } from '../services/stockFoodCostSvc.js'
+import { weekFigures, weekStart, venueWeek, menuMarginsWeek, venueOverTarget, stockOverview, setupGaps, GAP_MODULES } from '../services/stockFoodCostSvc.js'
 import { stockAccess } from './stock.js'
 
 const canCost = requirePermission('costing', 'view')
@@ -40,11 +42,10 @@ const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY).toISO
 // What margin by menu leaves out without till reports view: the sales and what is worked out from them.
 export const SALES_FIELDS = ['sales_pence', 'net_pence', 'gp_pence', 'cost_pct', 'gp_pct', 'band']
 
-/** The week asked for (its Monday), else this week at the venue. */
+/** The week asked for (its Monday), else this week at the venue: its trading day's week (venueWeek()), never the calendar date's. */
 async function weekOf(tx, tenantId, venueId, start) {
   if (start) return weekStart(start)
-  const [v] = await tx`SELECT timezone FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`
-  return weekStart(localDay(v?.timezone))
+  return venueWeek(tx, tenantId, venueId)
 }
 
 export default async function stockFoodCostRoutes(app) {

@@ -180,7 +180,10 @@ export function Section() {
         read yet. Both are <Mono>waste</Mono> moves (<Mono>wasteMoves</Mono>, <Mono>voidWasteMoves</Mono> in{' '}
         <Mono>MOVE_SOURCES</Mono>); an undone entry moves nothing; a reversing entry is dated at its original&apos;s{' '}
         <Mono>wasted_at</Mono> and <Mono>day</Mono> (a count between keeps its figure). The trading day is{' '}
-        <Mono>venueDay()</Mono>: <Mono>businessDate()</Mono> at the till&apos;s <Mono>day_starts_at</Mono>, else 04:00.
+        <Mono>venueDay()</Mono>: <Mono>businessDate()</Mono> at the till&apos;s <Mono>day_starts_at</Mono>, else 04:00,
+        by <Mono>venueTradingDay(venue, at)</Mono> (<Mono>services/stockSvc.js</Mono>, over a venue row read with{' '}
+        <Mono>pos_settings.day_starts_at</Mono>), the one rule for the venue&apos;s day now that{' '}
+        <Mono>venueToday()</Mono> and the food cost week use too.
       </P>
       <P>
         Routes (<Mono>api/src/routes/stockWaste.js</Mono>): <Mono>GET/POST /waste-reasons</Mono>,{' '}
@@ -355,8 +358,10 @@ export function Section() {
         when none had one.
       </P>
       <P>
-        Routes (<Mono>routes/stockUsage.js</Mono>): <Mono>GET /api/stock/venues/:venueId/usage?from=&amp;to=</Mono>{' '}
-        (Stock view; values with Costing view; at most 31 days) and <Mono>POST .../usage/recompute</Mono>{' '}
+        Routes (<Mono>routes/stockUsage.js</Mono>): <Mono>GET /api/stock/venues/:venueId/usage?from=&amp;to=&amp;days=</Mono>{' '}
+        (Stock view; values with Costing view; at most 31 days; <Mono>to</Mono> left out is the venue&apos;s trading
+        day today and <Mono>from</Mono> the <Mono>days</Mono> before it, 7 by default, which Pepper&apos;s{' '}
+        <Mono>usage_summary</Mono> passes rather than calendar dates) and <Mono>POST .../usage/recompute</Mono>{' '}
         <Mono>{'{ from, to }'}</Mono> (Stock manage; up to 31 days, none after today; 409 while the job holds the
         venue). On hand, the ledger and count scopes read the usage moves; <Mono>/settings</Mono> takes{' '}
         <Mono>refunds_return_stock</Mono> and the venue&apos;s settings <Mono>par_mode</Mono> (whole saves). The order
@@ -489,7 +494,12 @@ export function Section() {
         every active order type, standard prices), <Mono>menuMarginsWeek()</Mono> (a dish&apos;s menu through its
         section), <Mono>setupGaps(tx, tenantId, venueId, {'{ modules }'})</Mono> (only the gaps of{' '}
         <Mono>GAP_MODULES</Mono> asked for; &quot;no price&quot; as the cost engine prices: an active quote of an active
-        supplier, or a delivery received in the item&apos;s base unit), <Mono>stockOverview()</Mono>,{' '}
+        supplier, or a delivery received in the item&apos;s base unit), <Mono>stockOverview(tx, tenantId, access,{' '}
+        {'{ now }'})</Mono> (each venue&apos;s own trading week, its <Mono>day_starts_at</Mono> read with the venues; a
+        row&apos;s <Mono>week_start</Mono>), <Mono>tradingWeek(venue, at)</Mono> and{' '}
+        <Mono>venueWeek(tx, tenantId, venueId, at)</Mono> (this week: the Monday of the week the venue&apos;s trading day
+        is in, so a Monday before the day start is still last week; never <Mono>localDay()</Mono>, the calendar date,
+        which is left for price creep&apos;s alert day),{' '}
         <Mono>trackCostTargets()</Mono> (events of kind <Mono>crossed</Mono>, keyed by venue, dish, band and{' '}
         <Mono>since</Mono>, and <Mono>rose</Mono>, keyed by the new cost % too),{' '}
         <Mono>sweepCostTargets(app, log, {'{ tenantIds }'})</Mono> (the job <Mono>jobs/cost-targets.js</Mono>, hourly; a
@@ -506,7 +516,7 @@ export function Section() {
         Routes (<Mono>routes/stockFoodCost.js</Mono>, under <Mono>/api/stock</Mono>): <Mono>GET
         /venues/:venueId/food-cost/week?start=</Mono> (Costing view and till reports view, else 403{' '}
         <Mono>sales</Mono>), <Mono>GET /venues/:venueId/margins-by-menu?start=</Mono> (Costing view; sales fields need
-        till reports view), <Mono>GET /venues/:venueId/cost-targets</Mono> (Costing view), <Mono>GET /overview</Mono>{' '}
+        till reports view; with no <Mono>start</Mono>, both are this week by <Mono>venueWeek()</Mono>), <Mono>GET /venues/:venueId/cost-targets</Mono> (Costing view), <Mono>GET /overview</Mono>{' '}
         (Stock view; food cost with <Mono>sees_sales</Mono>). <Mono>GET /venues/:venueId/variance?period=latest</Mono>{' '}
         is the newest stored period. <Mono>GET /venues/:venueId/setup-gaps</Mono> (any signed-in person: only the gaps
         whose module they manage, Stock, Recipes or Purchasing setup) is read by the Today feed for whoever manages one

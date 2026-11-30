@@ -62,9 +62,8 @@
 import { systemSql, withSystem, withTenant } from '../config/db.js'
 import { usageOf, pickMix, itemCost, dishMap, COVERAGE_DAYS } from '../../../shared/costing.js'
 import { isCombo } from '../../../shared/combos.js'
-import { businessDate } from '../../../shared/pos/reports.js'
 import { loadSoldLines, loadPickMix, coverageCtx, SOLD_FROM, gloriaDayRows } from './recipeCoverageSvc.js'
-import { costLookup, DAY_STARTS_AT } from './stockSvc.js'
+import { costLookup, venueTradingDay, DAY_STARTS_AT } from './stockSvc.js'
 import { closedRanges, dayInRanges, landingPeriod } from './stockVarianceSvc.js'
 import { isFoodSale } from '../../../shared/variance.js'
 
@@ -150,7 +149,7 @@ export async function venueToday(tx, tenantId, venueId, now = new Date()) {
      WHERE v.id = ${venueId} AND v.tenant_id = ${tenantId}`
   const timezone = v?.timezone || 'Europe/London'
   const start = v?.day_starts_at || DAY_STARTS_AT
-  return { today: businessDate(now, timezone, start), timezone, day_starts_at: start }
+  return { today: venueTradingDay({ timezone, day_starts_at: start }, now), timezone, day_starts_at: start }
 }
 
 /**

@@ -297,14 +297,13 @@ export const tools = [
     async run(ctx, input) {
       await requireView(ctx)
       const venue = await venueFor(ctx, input.venue)
-      const tz = venue.timezone || 'Europe/London'
       const days = input.days || 7
-      const today = localParts(new Date(), tz).date
-      const from = localParts(new Date(Date.now() - (days - 1) * 86400000), tz).date
-      const u = await callApi(ctx, 'GET', `/api/stock/venues/${venue.id}/usage?from=${from}&to=${today}`)
+      // The last days up to the venue's trading day today (the route's: the till's day start), never the
+      // calendar date: usage is kept by trading day, so before the day start the calendar's today has none.
+      const u = await callApi(ctx, 'GET', `/api/stock/venues/${venue.id}/usage?days=${days}`)
       const split = (channels, unit) => Object.fromEntries(Object.entries(channels || {}).filter(([, v]) => Number(v))
         .map(([k, v]) => [CHANNEL_WORDS[k] || k, unit ? formatBase(v, unit) : Number(v)]))
-      const base = { venue: venue.name, from, to: today, note: u.note }
+      const base = { venue: venue.name, from: u.from, to: u.to, note: u.note }
       if (input.item) {
         const st = await stockList(ctx, venue)
         const item = pickItem(st.items, input.item)
