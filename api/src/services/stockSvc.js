@@ -56,7 +56,9 @@
 //   countScope(tx, tenantId, count) -> the items a count covers, by area
 //   Waste (phase 4b): ensureWasteReasons(tx, tenantId) (the starting list, once
 //   a group), loadWasteReasons(tx, tenantId), venueDay(tx, tenantId, venueId, at)
-//   (the venue's trading day at a moment: the till's day start, else 04:00),
+//   (the venue's trading day at a moment: the till's day start, else 04:00,
+//   by venueTradingDay(venue, at), the one rule for it over a venue row read
+//   with pos_settings.day_starts_at: venueToday() and the food cost week use it too),
 //   wasteCtx(tx, tenantId) (the cost engine's ctx for breaking dishes and
 //   batches into items), loadWastedVoids(tx, tenantId, { venueIds, from, to,
 //   days, ctx, stale, since }) (the till's voids marked wasted, with their
@@ -606,13 +608,24 @@ export async function loadWasteReasons(tx, tenantId) {
      ORDER BY r.sort_order, lower(r.name)`
 }
 
+/**
+ * A venue's trading day (YYYY-MM-DD) at a moment, from its row: { timezone,
+ * day_starts_at } (pos_settings' day start, read with the venue; DAY_STARTS_AT
+ * when it has none). Before the day start it is still yesterday's trading day,
+ * so a Monday at 03:30 is Sunday's and its week last week's. The one rule for
+ * "the venue's day now" (venueDay(), venueToday(), the food cost week and the
+ * Overview's tile): never the calendar date in the zone.
+ */
+export const venueTradingDay = (venue, at = new Date()) =>
+  businessDate(at, venue?.timezone || 'Europe/London', venue?.day_starts_at || DAY_STARTS_AT)
+
 /** The venue's trading day (YYYY-MM-DD) at a moment: its till's day start, else DAY_STARTS_AT, in its time zone. */
 export async function venueDay(tx, tenantId, venueId, at = new Date()) {
   const [v] = await tx`
     SELECT v.timezone, ps.day_starts_at FROM venues v
       LEFT JOIN pos_settings ps ON ps.venue_id = v.id AND ps.tenant_id = v.tenant_id
      WHERE v.id = ${venueId} AND v.tenant_id = ${tenantId}`
-  return businessDate(at, v?.timezone || 'Europe/London', v?.day_starts_at || DAY_STARTS_AT)
+  return venueTradingDay(v, at)
 }
 
 /**

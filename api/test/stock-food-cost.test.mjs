@@ -19,7 +19,7 @@ const claude = await startFakeClaude()
 const { as, ok, sql, getApp, closeApp } = await import('./support/app.mjs')
 const { resetAndSeed, A, B } = await import('./support/seed.mjs')
 const usage = await import('../src/services/stockUsageSvc.js')
-const { sweepCostTargets } = await import('../src/services/stockFoodCostSvc.js')
+const { sweepCostTargets, stockOverview, tradingWeek, venueWeek } = await import('../src/services/stockFoodCostSvc.js')
 const { fireRules } = await import('../src/ai/ruleRunner.js')
 const { pushSenders } = await import('../src/services/notices.js')
 const { makeContext } = await import('../src/ai/context.js')
@@ -180,10 +180,38 @@ test('the week line before any period: theoretical from the week\'s sales, by th
   assert.equal(w.actual, null, 'no actual without a period: never one made up for the week')
   assert.match(w.lines[0], new RegExp('Theoretical food cost ' + costShare(20, net) + '% of £[0-9,.]+ net food sales \\(3 units sold without a full recipe'))
   assert.match(w.lines[1], /needs a full stock count at both ends/)
-  // Any day of the week gives its Monday; no start is this week at the venue.
+  // Any day of the week gives its Monday; no start is this week at the venue: the week of its trading
+  // day (the sales above are on venueToday()'s day), never the calendar date's.
   assert.equal((await ok(owner.get(`/api/stock/venues/${soho}/food-cost/week?start=${addDays(monday, 3)}`))).week_start, monday)
   assert.equal((await ok(owner.get(`/api/stock/venues/${soho}/food-cost/week`))).week_start, monday)
   assert.equal((await owner.get(`/api/stock/venues/${soho}/food-cost/week?start=27-11-2026`)).status, 400)
+})
+
+test('this week is the trading day\'s week: a Monday before the day start is still last week (pinned moments, no clock)', async () => {
+  // Soho: London, no till settings, so the day starts at 04:00. Monday 30 Nov 2026 at 03:30 is Sunday's
+  // trading day, so its week began Monday 23 Nov; from 04:00 it is the new week.
+  const at = iso => new Date(iso)
+  assert.equal(await venueWeek(sql, ids.a, soho, at('2026-11-30T03:30:00Z')), '2026-11-23', 'Monday 03:30: last week')
+  assert.equal(await venueWeek(sql, ids.a, soho, at('2026-11-30T04:30:00Z')), '2026-11-30', 'Monday 04:30: the new week')
+  assert.equal(await venueWeek(sql, ids.a, soho, at('2026-11-29T23:30:00Z')), '2026-11-23', 'Sunday 23:30')
+  assert.equal(await venueWeek(sql, ids.a, soho, at('2026-12-02T12:00:00Z')), '2026-11-30', 'Wednesday noon')
+  // The venue's own zone and its till's day start (London is on UTC in winter, on BST in summer).
+  assert.equal(tradingWeek({ timezone: 'Europe/London', day_starts_at: '06:00' }, at('2026-11-30T05:00:00Z')), '2026-11-23', 'a 06:00 day start')
+  assert.equal(tradingWeek({ timezone: 'America/New_York', day_starts_at: null }, at('2026-11-30T08:30:00Z')), '2026-11-23', '03:30 in New York')
+  assert.equal(tradingWeek({ timezone: 'Europe/London', day_starts_at: '04:00' }, at('2026-06-01T02:30:00Z')), '2026-05-25', '03:30 BST')
+  assert.equal(tradingWeek({ timezone: 'Europe/London', day_starts_at: '04:00' }, at('2026-06-01T03:30:00Z')), '2026-06-01', '04:30 BST')
+  // The Overview's tile takes each venue's own: Leeds' till starts its day at 06:00, so at 05:00 on the
+  // Monday Soho is in the new week and Leeds still in the last one.
+  await sql`INSERT INTO pos_settings (venue_id, tenant_id, day_starts_at) VALUES (${leeds}, ${ids.a}, '06:00')`
+  try {
+    const weeks = async iso => Object.fromEntries((await stockOverview(sql, ids.a, { sees_sales: false }, { now: at(iso) })).venues
+      .filter(v => v.venue_id === soho || v.venue_id === leeds).map(v => [v.venue, v.week_start]))
+    assert.deepEqual(await weeks('2026-11-30T03:30:00Z'), { Leeds: '2026-11-23', Soho: '2026-11-23' })
+    assert.deepEqual(await weeks('2026-11-30T05:00:00Z'), { Leeds: '2026-11-23', Soho: '2026-11-30' })
+    assert.deepEqual(await weeks('2026-11-30T06:30:00Z'), { Leeds: '2026-11-30', Soho: '2026-11-30' })
+  } finally {
+    await sql`DELETE FROM pos_settings WHERE venue_id = ${leeds} AND tenant_id = ${ids.a}`
+  }
 })
 
 test('a period closed: the line names it as the latest closed period, with the Variance tab\'s figures; the variance rule fires once', async () => {
@@ -289,6 +317,7 @@ test('the Overview\'s stock tile: each venue in a line, food cost with Costing a
   const o = await ok(owner.get('/api/stock/overview'))
   const s = o.venues.find(v => v.venue === 'Soho')
   assert.ok(s.last_full_count_at)
+  assert.equal(s.week_start, monday, 'this week at Soho: the week of its trading day, as the week line takes it')
   assert.equal(s.theoretical_pct, costShare(20, net), 'this week\'s, as the week line gives it')
   assert.equal(s.actual.covers, false)
   assert.ok(s.unreviewed >= 1, 'the closed period\'s flagged items wait for a review')

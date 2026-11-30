@@ -7,6 +7,11 @@
 // menu margins worked out on each read (menuMargins() in shared/costing.js).
 //
 //   weekStart(day)                                the Monday of a day's week
+//   tradingWeek(venue, at)                        this week at a venue: the Monday of the week its
+//                                                 trading day is in (venueTradingDay(): before the day
+//                                                 start a Monday is still last week's), never the
+//                                                 calendar date's; venueWeek(tx, tenantId, venueId, at)
+//                                                 reads the venue for it (the routes' week with no start)
 //   weekFigures(tx, tenantId, venueId, start)     Cash Recon's week line and the food cost widget:
 //                                                 theoretical from the week's sales, actual from the
 //                                                 stock period covering the week (else the latest
@@ -14,7 +19,8 @@
 //   venueOverTarget(tx, tenantId, venueId, pre)   the venue's dishes over their cost target now
 //   menuMarginsWeek(tx, tenantId, venueId, from, to)   sold margins by menu (the widget)
 //   setupGaps(tx, tenantId, venueId, { modules }) Home's set-up gaps for stock and costing (GAP_MODULES)
-//   stockOverview(tx, tenantId, access)           each venue's stock in a line (the Overview tile)
+//   stockOverview(tx, tenantId, access, { now })  each venue's stock in a line (the Overview tile),
+//                                                 the food cost of each venue's own trading week
 //   sweepCostTargets(app, log, { tenantIds })     the job (jobs/cost-targets.js): each venue's dishes
 //                                                 over target kept in cost_target_states, and the rule
 //                                                 trigger dish_over_target fired once per crossing (and
@@ -30,7 +36,7 @@ import { daysFoodCost, weekFoodCost, overTarget, targetCrossings, marginsByMenu,
 import { menuMargins } from '../../../shared/costing.js'
 import { resolveItemTypes } from '../../../shared/catalogue.js'
 import { PERIOD_COLS, periodFigures, periodDays, currentPeriod, toReview } from './stockVarianceSvc.js'
-import { DAY_STARTS_AT } from './stockSvc.js'
+import { DAY_STARTS_AT, venueDay, venueTradingDay } from './stockSvc.js'
 import { loadDishCosting, loadCostingSettings, menusFor } from './dishCostSvc.js'
 import { loadRecipes } from './costingSvc.js'
 import { loadTaxRates } from './taxSvc.js'
@@ -43,13 +49,33 @@ export const RECENT_PERIODS = 4
 export const TOP_SELLERS = 10
 export const TOP_SELLER_DAYS = 14
 
-/** Today (YYYY-MM-DD) in a time zone. */
+/**
+ * The calendar date (YYYY-MM-DD) in a time zone at a moment, for a moment that
+ * isn't trading: price creep's alert day (recipes' services/priceCreepSvc.js),
+ * which why_cost_changed compares from midnight. Never a stock figure's day or
+ * week: sales, waste and usage are dated by trading day (venueTradingDay()),
+ * and this week is tradingWeek()'s.
+ */
 export const localDay = (tz, at = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'Europe/London' }).format(at)
 
 /** The Monday (YYYY-MM-DD) of the week a day is in. */
 export function weekStart(day) {
   const d = new Date(Date.parse(String(day).slice(0, 10) + 'T12:00:00Z'))
   return addDays(d.toISOString().slice(0, 10), -((d.getUTCDay() + 6) % 7))
+}
+
+/**
+ * This week at a venue at a moment: the Monday (YYYY-MM-DD) of the week its
+ * trading day is in (venue: { timezone, day_starts_at }, as venueTradingDay()
+ * reads it). The week's figures are dish_cost_days and waste by trading day,
+ * so between midnight and the day start on a Monday this is still last week:
+ * that night's trading belongs to Sunday.
+ */
+export const tradingWeek = (venue, at = new Date()) => weekStart(venueTradingDay(venue, at))
+
+/** This week at a venue (tradingWeek()), the venue and its till's day start read for it. */
+export async function venueWeek(tx, tenantId, venueId, at = new Date()) {
+  return weekStart(await venueDay(tx, tenantId, venueId, at))
 }
 
 async function venueOf(tx, tenantId, venueId) {
@@ -246,14 +272,21 @@ export async function setupGaps(tx, tenantId, venueId, { modules = GAP_MODULES }
  * full count, counts waiting for approval, transfers to receive, the latest
  * closed period's flagged items not reviewed and, with Costing view and till
  * reports view (access.sees_sales), this week's theoretical food cost % and
- * the latest closed period's actual against theoretical.
+ * the latest closed period's actual against theoretical. This week is each
+ * venue's own trading week at `now` (tradingWeek(): its zone and its till's
+ * day start, read with the venues), on the row as week_start; the answer's
+ * week_start is the last venue's, as before.
  */
-export async function stockOverview(tx, tenantId, access) {
-  const venues = await tx`SELECT id, name, timezone FROM venues WHERE tenant_id = ${tenantId} AND is_active ORDER BY lower(name)`
+export async function stockOverview(tx, tenantId, access, { now = new Date() } = {}) {
+  const venues = await tx`
+    SELECT v.id, v.name, v.timezone, ps.day_starts_at FROM venues v
+      LEFT JOIN pos_settings ps ON ps.venue_id = v.id AND ps.tenant_id = v.tenant_id
+     WHERE v.tenant_id = ${tenantId} AND v.is_active
+     ORDER BY lower(v.name), v.id`
   const out = []
   let start = null
   for (const v of venues) {
-    start = weekStart(localDay(v.timezone))
+    start = tradingWeek(v, now)
     const [[c], review] = await Promise.all([
       tx`
         SELECT (SELECT max(counted_at) FROM stock_counts WHERE tenant_id = ${tenantId} AND venue_id = ${v.id} AND status = 'approved' AND kind = 'full') AS last_full_count_at,
@@ -262,7 +295,7 @@ export async function stockOverview(tx, tenantId, access) {
       toReview(tx, tenantId, v.id),
     ])
     const row = {
-      venue_id: v.id, venue: v.name, last_full_count_at: c.last_full_count_at, to_approve: c.to_approve, incoming: c.incoming,
+      venue_id: v.id, venue: v.name, week_start: start, last_full_count_at: c.last_full_count_at, to_approve: c.to_approve, incoming: c.incoming,
       flagged: review.reduce((n, p) => n + p.flagged, 0), unreviewed: review.reduce((n, p) => n + p.unreviewed, 0),
       has_period: !!(await currentPeriod(tx, tenantId, v.id)),
     }

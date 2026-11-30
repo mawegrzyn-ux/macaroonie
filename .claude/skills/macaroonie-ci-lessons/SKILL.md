@@ -1,6 +1,6 @@
 ---
 name: macaroonie-ci-lessons
-description: The checks to run before pushing a Macaroonie branch, built from the CI failures that cost a round trip before (reply sent inside withTenant, fixtures leaving shared rows changed, trading-day windows, clock-dependent tests, report starters and Pepper's lists, migrations, the area map, the bundle size). Use before every push or pull request, and when CI fails on something that passed locally.
+description: The checks to run before pushing a Macaroonie branch, built from the CI failures that cost a round trip before (reply sent inside withTenant, fixtures leaving shared rows changed, trading-day windows, clock-dependent tests and the fake-clock scripts that rerun a test at any hour, report starters and Pepper's lists, migrations, the area map, the bundle size). Use before every push or pull request, and when CI fails on something that passed locally.
 ---
 
 # Before you push: what CI has failed on before
@@ -57,10 +57,43 @@ then add a line here.
   - weekend assumptions.
 
   For an API test, pin the moment through the route's own parameters (`&date=`, `&time=`, as
-  `home-suggestions.test.mjs` does). `faketime` fakes only the Node process: Postgres keeps
-  the real clock, so a faked API run tests a mix CI never sees. Use it, where it is installed,
-  only for `shared/` unit tests that touch no database. `infra.md`, "must hold at midnight UTC
-  and on a Monday".
+  `home-suggestions.test.mjs` does), or through a service's own `now` / `at` argument
+  (`venueWeek(sql, tenantId, venueId, new Date('2026-11-30T03:30:00Z'))` in
+  `stock-food-cost.test.mjs`). `infra.md`, "must hold at midnight UTC and on a Monday".
+- [ ] **A test that reads the clock fails in a window, not on every run**, so it passes locally
+  and on most CI runs. The windows that cost a round trip:
+  - a Monday before the trading day starts (00:00 to 04:00 London): the trading day is still
+    Sunday, so a "this week" taken from the calendar date is a new, empty week while that
+    night's sales and waste are last week's (the food cost week route with no `start` and the
+    Overview's stock tile, CI at 03:52 on 30 Nov 2026; `stock.md`, "This week is the trading
+    day's week");
+  - the other weekdays, never the pinned one, for a test that reads today's answer from rows
+    another test in the file made for a pinned weekday: `home-suggestions.test.mjs` opens
+    `/rota` on the last Wednesday (`lastWednesday()`), and the pin and dismiss tests asked for
+    today's feed and still expected `/rota`, so they failed on Monday, Tuesday and Thursday
+    runs (CI on PR #555 at 04:05 on Monday 30 Nov 2026) and passed on the Wednesday (and on a
+    Saturday, when the rota task falls due and suggests `/rota` anyway). Every read of rows
+    made for a pinned day asks for that same day (`onWed`). `infra.md`, "Tests that share rows
+    made for a pinned weekday".
+- [ ] **Reproduce any hour with the fake-clock scripts** (`scripts/` beside this file; root, Postgres
+  16 and Redis; `apt-get install -y faketime` if libfaketime is missing):
+  - `.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-run.sh <name> '2026-11-30 03:30:00' test/<file>.test.mjs`
+    runs API test files with node and a Postgres cluster of the run's own under libfaketime,
+    both starting at that UTC moment and running on (`now()` and `current_date` too). A plain
+    `faketime` around node alone fakes only node: Postgres keeps the real clock, a mix CI
+    never sees.
+  - `fake-clock-sweep.sh <name> '<moment>' <part>/<parts>` runs a CI shard the same way.
+  - Try a clock-dependent change at Mon 03:30, Mon 04:30, Wed 12:00 and Sun 23:30 (and 00:02
+    UTC), and show the failure on the branch before the fix.
+  - Run one at a time, each with its own `<name>`: on a loaded machine the report tests time
+    out, which is load, not the clock. A run stops only a cluster its own name left behind
+    (`/tmp/fakeclock-pg-<name>`, through its `postmaster.pid`), never one of another run, so
+    names that start alike (`ck1`, `ck12`) are safe side by side. TMPDIR (the log) may be a
+    folder only root can open, such as the session scratchpad.
+  - After changing the scripts, run `fake-clock-selftest.sh` (seconds: a stub checkout, no
+    migrations): a run at the moment given, a shard, another run's cluster left alone, a
+    root-only TMPDIR, and a missing prerequisite said with exit 2. Point `FAKE_CLOCK_SCRIPT`
+    at an older copy to see a check fail before a fix.
 
 **Reports and Pepper's lists**
 - [ ] **Every starter runs for a role with only its subject's module.** Never group, break down
@@ -130,7 +163,9 @@ then add a line here.
 
 1. Read the failing job's log. The spec reporter lists every failure at the end.
 2. Run that file locally on a fresh database. If it passes, suspect the clock, a race, or data
-   another test file left behind (CI runs files in shards, in another order).
+   another test file left behind (CI runs files in shards, in another order). For the clock,
+   rerun it at the moment the job ran (its log's timestamps, UTC) with `fake-clock-run.sh`, or
+   the job's shard with `fake-clock-sweep.sh`.
 3. Fix the cause, never the test's expectation alone. Never skip or quarantine a test to get
    green.
 4. Add the lesson: the mistake to the area file, the line to this list.

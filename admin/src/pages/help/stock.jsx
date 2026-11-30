@@ -416,6 +416,9 @@ export function Section() {
         The Overview has a <strong>Stock</strong> tile (Customise layout, Add tile): each venue in a line with what
         waits (counts to approve, transfers to receive, flagged items to review), when it was last fully counted and,
         with Costing view and Till reports view, this week&apos;s theoretical food cost and the latest actual.
+        This week is the venue&apos;s trading week: a trading day runs from the till&apos;s day start (04:00 when
+        the venue has no till settings) to the next, so between midnight and the day start on a Monday the tile
+        still shows last week, which that night&apos;s sales and waste belong to.
       </P>
       <H3>Dishes over their cost target, and set-up gaps</H3>
       <P>

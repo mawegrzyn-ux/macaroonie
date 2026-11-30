@@ -28,6 +28,7 @@ let ids, owner, operator, viewer, bOwner, soho, leeds, bVenue, eatIn, takeOut
 let beef, bun, cheddar, potato, burgerR, toGoR, leedsR, chipsR, cheese, menu, burger, chips, soup, deal, mainStep, sideStep
 let today, conn
 const dishIn = (m, name) => m.sections.flatMap(s => s.items).find(i => i.name === name)
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10)
 const near = (a, b, msg) => assert.ok(a != null && Math.abs(a - b) < 1e-3, (msg || '') + ': ' + a + ' is not ' + b)
 
 async function makeMenu(who, name, sections) {
@@ -408,6 +409,14 @@ test('Pepper: usage_summary for an item by channel and a dish with why; names, n
   const item = await pepper(A.owner, 'usage_summary', { venue: 'Soho', item: 'Beef patty', days: 2 })
   assert.equal(item.tool.class, 'read')
   assert.equal(item.out.used, '6 each')
+  // The days up to the venue's trading day today (the route's), never the calendar date: before the
+  // day start the calendar's today has no usage yet, and the window would lose a trading day.
+  assert.deepEqual([item.out.from, item.out.to], [addDays(today, -1), today])
+  const one = await pepper(A.owner, 'usage_summary', { venue: 'Soho', item: 'Beef patty', days: 1 })
+  assert.deepEqual([one.out.from, one.out.to, one.out.used], [today, today, '6 each'], 'one day: today\'s trading day')
+  const week = await ok(owner.get(`/api/stock/venues/${soho}/usage?days=3`))
+  assert.deepEqual([week.from, week.to], [addDays(today, -2), today])
+  assert.equal((await owner.get(`/api/stock/venues/${soho}/usage?days=0`)).status, 400)
   assert.deepEqual(item.out.by_channel, { till: '5 each', 'online orders': '1 each' })
   const dish = await pepper(A.owner, 'usage_summary', { venue: 'Soho', dish: 'Soup', days: 2 })
   assert.equal(dish.out.not_costed, 1)

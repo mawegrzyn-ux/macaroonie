@@ -7,9 +7,10 @@
 // The work itself is services/stockUsageSvc.js (the job does it every few
 // minutes).
 //
-//   GET  /venues/:venueId/usage?from=&to=     (Stock view; values with Costing view)
-//        days (YYYY-MM-DD, at most RECOMPUTE_MAX_DAYS; the last 7 up to today
-//        when left out): { from, to, today, last_run_at, last_error,
+//   GET  /venues/:venueId/usage?from=&to=&days=   (Stock view; values with Costing view)
+//        days (YYYY-MM-DD, at most RECOMPUTE_MAX_DAYS; to is the venue's trading
+//        day today when left out, from the `days` before it, 7 by default, today
+//        counting): { from, to, today, last_run_at, last_error,
 //        dirty_from, up_to (sales taken off up to then), note, days: [{ day,
 //        lines, uncosted_lines, computed_at, last_sale_at }], items: [{ item_id,
 //        name, base_unit, qty_base, channels, value? }], by_day: [{ day,
@@ -48,13 +49,13 @@ export default async function stockUsageRoutes(app) {
   app.addHook('preHandler', requireOwnVenue('venueId'))
 
   app.get('/venues/:venueId/usage', { preHandler: canView }, async req => {
-    const q = z.object({ from: Day.optional(), to: Day.optional() }).parse(req.query || {})
+    const q = z.object({ from: Day.optional(), to: Day.optional(), days: z.coerce.number().int().min(1).max(RECOMPUTE_MAX_DAYS).optional() }).parse(req.query || {})
     const access = await stockAccess(req)
     return withTenant(req.tenantId, async tx => {
       const venueId = req.params.venueId
       const { today, timezone } = await venueToday(tx, req.tenantId, venueId)
       const to = q.to || today
-      const from = q.from || addDays(to, -6)
+      const from = q.from || addDays(to, -((q.days || 7) - 1))
       if (from > to) throw httpError(422, 'The first day is after the last', { code: 'range' })
       if (span(from, to) > RECOMPUTE_MAX_DAYS) throw httpError(422, 'Show up to ' + RECOMPUTE_MAX_DAYS + ' days at a time', { code: 'range' })
       const [state, marks, rows, dishes, taken] = await Promise.all([
