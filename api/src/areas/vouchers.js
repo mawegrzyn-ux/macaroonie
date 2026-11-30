@@ -4,7 +4,7 @@
 // registers every area file's routes, each as app.register(plugin, options),
 // after the infrastructure (docs/PARALLEL_WORK.md 3.5). Fastify routes don't
 // depend on their order, so the files need none. The public /voucher-api
-// (V5: the emails' QR picture; W1 adds the shop's routes) is here; the guest's
+// (V5: the emails' QR picture; W1: the shop's purchases) is here; the guest's
 // voucher page is in siteRenderer.js (the staging password covers it); the
 // device routes (V6) go inside posApi.js's device scope, as loyaltyPos.js does.
 

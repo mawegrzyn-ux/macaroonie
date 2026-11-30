@@ -92,6 +92,7 @@
     "admin/src/components/bookings/BookingDrawer.jsx",
     "admin/src/components/bookings/NewBookingModal.jsx",
     "admin/src/components/bookings/PhoneBadge.jsx",
+    "api/src/routes/customers.js",
     "api/src/services/broadcastSvc.js",
     "api/src/services/depositSvc.js",
     "api/src/services/emailSvc.js",
@@ -1752,6 +1753,7 @@
     "shared/vouchers.js"
    ],
    "public": [
+    "admin/src/components/vouchers/CardFace.jsx",
     "api/src/routes/voucherPos.js",
     "api/src/services/voucherPage.js",
     "api/src/services/voucherSales.js",
@@ -1789,6 +1791,7 @@
     "admin/src/components/website-builder/canvas/canvasRegistry.js",
     "admin/src/components/website-builder/canvas/siteBlocks.jsx",
     "admin/src/components/website-builder/canvas/themeResolver.js",
+    "admin/src/components/website-builder/canvas/voucherBlocks.jsx",
     "admin/src/components/website-builder/editors/ColumnsEditor.jsx",
     "admin/src/components/website-builder/editors/CtaStripEditor.jsx",
     "admin/src/components/website-builder/editors/DataBlockEditor.jsx",
@@ -1801,6 +1804,7 @@
     "admin/src/components/website-builder/editors/SiteBlockEditors.jsx",
     "admin/src/components/website-builder/editors/TabsEditor.jsx",
     "admin/src/components/website-builder/editors/TextEditor.jsx",
+    "admin/src/components/website-builder/editors/VoucherShopEditor.jsx",
     "admin/src/pages/Brand.jsx",
     "admin/src/pages/Media.jsx",
     "admin/src/pages/Reviews.jsx",

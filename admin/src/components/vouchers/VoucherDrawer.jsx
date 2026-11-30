@@ -28,6 +28,11 @@
 // API's own rule; the API's gates are the real check. A printed card shows
 // its batch (Printed cards, ?batch=).
 //
+// Its sale (W1 review fixes): a voucher bought on the website or issued from
+// the office opens its sale on the Sales tab (onOpenSale), where its refunds
+// and card disputes are, unless that sale is the page under the drawer
+// (saleOpen). The drawer's actions refresh that sale's page too.
+//
 // Emails (step V5): the voucher's emails (GET /api/vouchers/:id/emails), each
 // due, sent or failed with the reason, addresses as hints; Send again (Use,
 // to the address on file, resendProblem(); 5 in 24 hours); whether its page
@@ -44,7 +49,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  X, Loader2, CalendarClock, UserRound, KeyRound, Scale, Snowflake, Sun, Ban, Eraser, Copy, History, Store, MapPin, Printer, FileText, Mail, Send, Eye,
+  X, Loader2, CalendarClock, UserRound, KeyRound, Scale, Snowflake, Sun, Ban, Eraser, Copy, History, Store, MapPin, Printer, FileText, Mail, Send, Eye, Receipt,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -53,7 +58,7 @@ import { PriceInput } from '@/components/menus/shared'
 import {
   STATUS_WORDS, HISTORY_WORDS, KIND_WORDS, SPEND_WORDS, PAID_BY_WORDS, CANCEL_WORD, FORGET_WORD, REASON_MAX,
   actionProblem, adjustProblem, adjustSplit, extendProblem, lapsedValue, addMonths, localDay, dayWords, leftWords,
-  resendProblem, holderRole, reissueRole, signedMoney, EMAIL_KIND_WORDS, RESENDS_A_DAY, EMAIL_HELD,
+  resendProblem, holderRole, reissueRole, signedMoney, EMAIL_KIND_WORDS, RESENDS_A_DAY, EMAIL_HELD, SALE_STATUS_WORDS,
 } from '@shared/vouchers.js'
 import { StatusChip, Note, Segmented, Check, btn, primaryBtn, textareaCls, pounds } from './parts'
 import { STATE_TONE, LIVE, valueLine, soldLine } from './VouchersTab'
@@ -154,7 +159,7 @@ function EmailRow({ e }) {
   )
 }
 
-export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerOrAdmin, onClose }) {
+export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerOrAdmin, onClose, onOpenSale, saleOpen }) {
   const api = useApi()
   const qc = useQueryClient()
   const one = useQuery({ queryKey: ['vouchers', 'one', id], queryFn: () => api.get('/vouchers/' + id) })
@@ -173,6 +178,7 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
   const [newCode, setNewCode] = useState(null)
   const [emailedTo, setEmailedTo] = useState(null)
   const [copied, setCopied] = useState(false)
+  // While a new code shows, leaving asks first: 'close' (the backdrop, Escape, Close) or 'sale' (Its sale).
   const [leaving, setLeaving] = useState(false)
   const [paper, setPaper] = useState('a4')
   const [printing, setPrinting] = useState(null)
@@ -184,7 +190,9 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
 
   const v = one.data
   // A new code is shown only once: closing (the backdrop, Escape, Close) asks first while it shows.
-  const tryClose = useCallback(() => { if (newCode) setLeaving(true); else onClose() }, [newCode, onClose])
+  const tryClose = useCallback(() => { if (newCode) setLeaving('close'); else onClose() }, [newCode, onClose])
+  const toSale = () => onOpenSale(v.sale.id)
+  const trySale = () => { if (newCode) setLeaving('sale'); else toSale() }
   useEffect(() => {
     const k = e => { if (e.key === 'Escape') tryClose() }
     window.addEventListener('keydown', k)
@@ -204,6 +212,13 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
     if (batchId) {
       qc.invalidateQueries({ queryKey: ['vouchers', 'batch', batchId] })
       qc.invalidateQueries({ queryKey: ['vouchers', 'batches'] })
+    }
+    // A voucher of a sale: the sale's page (open under the drawer on the Sales
+    // tab) lists it with its state, and its refund depends on it (W1 review fixes).
+    const saleId = row?.sale_id || v?.sale_id
+    if (saleId) {
+      qc.invalidateQueries({ queryKey: ['vouchers', 'sale', saleId] })
+      qc.invalidateQueries({ queryKey: ['vouchers', 'sales'] })
     }
   }
   const act = useMutation({
@@ -280,7 +295,9 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
             <p className="text-sm text-amber-900">Close without the new code? It isn&apos;t shown again: you would need another new code.</p>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={primaryBtn} onClick={() => setLeaving(false)} data-testid="vch-drawer-leave-back">Keep it showing</button>
-              <button type="button" className={btn} onClick={onClose} data-testid="vch-drawer-leave-yes">Yes, close</button>
+              <button type="button" className={btn} onClick={leaving === 'sale' ? toSale : onClose} data-testid="vch-drawer-leave-yes">
+                {leaving === 'sale' ? 'Yes, open its sale' : 'Yes, close'}
+              </button>
             </div>
           </div>
         )}
@@ -364,6 +381,10 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
         {v.sale && v.sale.channel === 'office' && (
           <Row label="Paid" testId="vch-drawer-paid">{PAID_BY_WORDS[v.sale.paid_by] || 'Outside Macaroonie'}{v.sale.reference ? ', ' + v.sale.reference : ''}</Row>
         )}
+        {/* W1: a website sale, paid by card; its refunds and disputes are on the Sales tab. */}
+        {v.sale && v.sale.channel === 'web' && (
+          <Row label="Paid" testId="vch-drawer-paid">Card, on the website{v.sale.status === 'paid' ? '' : ' (' + (SALE_STATUS_WORDS[v.sale.status] || v.sale.status).toLowerCase() + ')'}</Row>
+        )}
         <Row label="Bought by" testId="vch-drawer-buyer">{[v.buyer_name, v.buyer_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">Not recorded</span>}</Row>
         {v.from_name && <Row label="From">{v.from_name}</Row>}
         <Row label="For" testId="vch-drawer-recipient">{[v.recipient_name, v.recipient_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">Not recorded</span>}</Row>
@@ -375,6 +396,12 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
         {v.message && <Row label="Message">{v.message}</Row>}
         {v.vat_kind === 'spv' && <Row label="VAT">{v.vat_rate}%, paid when it was sold</Row>}
         {v.batch && <Row label="Printed card" testId="vch-drawer-batch">Batch {v.batch.name}{v.batch.status === 'cancelled' ? ' (cancelled)' : ''}</Row>}
+        {/* W1 review fixes: the way to its sale (its refunds and card disputes), unless that sale is open under the drawer. */}
+        {v.sale && onOpenSale && v.sale.id !== saleOpen && (
+          <button type="button" className={cn(btn, 'mt-2')} onClick={trySale} data-testid="vch-drawer-sale">
+            <Receipt className="w-4 h-4" /> Open its sale
+          </button>
+        )}
       </section>
 
       {emailedTo && (
@@ -654,7 +681,7 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
                 <span className="text-xs text-muted-foreground ml-auto tabular-nums">left {pounds(h.balance_after)}</span>
               </div>
               <p className="text-xs text-muted-foreground">
-                {[when(h.created_at), h.venue_name, h.channel && h.channel !== 'office' ? h.channel : null, h.created_by].filter(Boolean).join(' · ')}
+                {[when(h.created_at), h.venue_name, h.channel && h.channel !== 'office' && h.channel !== 'web' ? h.channel : null, h.created_by].filter(Boolean).join(' · ')}
               </p>
               {h.note && <p className="text-xs mt-0.5 break-words">{h.note}</p>}
             </li>

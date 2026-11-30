@@ -994,12 +994,23 @@ export async function exportMember(tx, member) {
  * Erase a member: name, email, phone, notes, tags, consents and wallet
  * cleared; sessions, codes and wallet devices deleted; the card stops
  * working. The ledger keeps its numbers (no personal data in it). Rewards
- * taken out and not used are put back first.
+ * taken out and not used are put back first. Gift vouchers (step W3): the
+ * person's own details on vouchers, as a buyer and as a recipient, found by
+ * the account's email and the account itself (voucherSvc
+ * forgetVoucherPerson(), D21), so the account's delete, staff's erase and
+ * Customers > Anonymise all forget them by role: the other person on each
+ * voucher keeps theirs and a gift still works.
  */
 export async function eraseMember(tx, tenantId, memberId) {
   const m = await loadMember(tx, tenantId, memberId, { lock: true })
   if (!m) throw httpError(404, 'Member not found')
   if (m.status === 'erased') return m
+  // Before the row is anonymised (its email hash goes). A dynamic import:
+  // voucherSvc.js imports this file (the same way routes/customers.js reaches both).
+  const { forgetVoucherPerson } = await import('./voucherSvc.js')
+  for (const role of ['buyer', 'recipient']) {
+    await forgetVoucherPerson(tx, tenantId, { role, email_hash: m.email_hash || null, account_id: m.id })
+  }
   for (const r of await tx`SELECT * FROM loyalty_redemptions WHERE tenant_id = ${tenantId} AND member_id = ${m.id} AND status = 'reserved'`) {
     await releaseRedemption(tx, r, 'Member erased')
   }

@@ -8,6 +8,9 @@
 // It is also the guest's account (migration 325): sign-in is open while the
 // programme is on or accounts are open for gift vouchers (accountsOf()). An
 // account only has no card, points or rewards until it joins the programme.
+// Its gift vouchers (step A2) come from /voucher-api/t/:slug/me/vouchers,
+// with the same sign-in: account.vouchers and the member's parts.vouchers
+// say whether the card offers them (Gift vouchers on, vouchersHere()).
 //
 //   GET  /t/:slug                      the programme as guests see it, and account { loyalty, vouchers }
 //   POST /t/:slug/code                 { email } email a 6-digit sign-in code
@@ -43,6 +46,7 @@ import {
   tenantSite, loadMember, ensureWalletToken, walletToken,
 } from '../services/loyaltySvc.js'
 import { applePass, googleSaveUrl, walletStatus, appleAccount } from '../services/walletSvc.js'
+import { siteVouchers } from '../services/voucherSales.js'
 import { makeLink, readLink } from '../services/previewLinks.js'
 import { seal, unseal } from '../services/vault.js'
 import { forgetPersonalFiles, removeStored } from '../reports/fileErasure.js'
@@ -89,12 +93,23 @@ async function itemNames(tx, tenantId) {
 }
 
 /**
+ * Whether the guest's account shows gift vouchers here (step A2): Gift
+ * vouchers switched on with the site's address, read live as the website
+ * reads them (vouchers' siteVouchers(), a plain read). accountParts() adds
+ * that accounts are open, which is what /voucher-api's account routes ask
+ * (voucherLookup.js accountOf()). Not accounts_open alone: that is Offer
+ * guest accounts, for the programme off; with the programme on, accounts
+ * are open whatever it says, and the vouchers routes answer.
+ */
+const vouchersHere = async (tx, tenantId) => !!(await siteVouchers(tx, tenantId))
+
+/**
  * What the member's own pages show (their card code included), with the parts
  * of the account they see (shared/loyalty.js accountParts()). Without the
  * card (an account only, or the programme off): who they are and no more.
  */
 async function meView(tx, member, programme) {
-  const parts = accountParts(programme, member, { vouchers: programme.accounts_open })
+  const parts = accountParts(programme, member, { vouchers: await vouchersHere(tx, member.tenant_id) })
   if (!parts.card) {
     return {
       id: member.id, name: member.name, email: member.email, phone: member.phone, marketing_opt_in: member.marketing_opt_in,
@@ -134,17 +149,18 @@ export default async function loyaltyApiRoutes(app) {
       const s = programme.settings
       // With the programme off (accounts open for vouchers) nothing of it is shown.
       const on = programme.enabled
-      const [rewards, cards, names, site, wallet] = await Promise.all([
+      const [rewards, cards, names, site, wallet, vouchers] = await Promise.all([
         loadRewards(tx, tenantId, { activeOnly: true }), loadStampCards(tx, tenantId, { activeOnly: true }),
-        itemNames(tx, tenantId), tenantSite(tx, tenantId), walletStatus(tx, tenantId),
+        itemNames(tx, tenantId), tenantSite(tx, tenantId), walletStatus(tx, tenantId), vouchersHere(tx, tenantId),
       ])
       return {
         name: s.name,
         web_app: s.features.web_app,
         // The guest's account (migration 325): loyalty = the points programme
-        // is on (the card, or Join for an account only); vouchers = accounts
-        // are open for gift vouchers.
-        account: { loyalty: on, vouchers: !!programme.accounts_open },
+        // is on (the card, or Join for an account only); vouchers = the
+        // account shows gift vouchers (step A2: Gift vouchers on, and accounts
+        // open, as they are whenever this answers).
+        account: { loyalty: on, vouchers: accountParts(programme, null, { vouchers }).vouchers },
         points: on && s.features.points ? { label: s.points.label, per_pound: s.points.per_pound, welcome: s.points.welcome, expiry_months: s.points.expiry_months } : null,
         how: on && s.features.points ? earnText(s) : '',
         rewards: on && s.features.rewards ? rewards.filter(r => r.points_cost).map(r => ({ id: r.id, name: r.name, description: r.description, image_url: r.image_url, summary: rewardSummary(r, names), points_cost: r.points_cost })) : [],

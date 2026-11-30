@@ -71,11 +71,30 @@
 //   POST   /:voucherId/resend       use: the voucher again to the address on file, now;
 //                                   RESENDS_A_DAY in 24 hours (429 resend_cap)
 //
-// Later steps add website sales (W1) here.
+// Website sales (step W1, no migration; services/voucherSales.js): the Sales
+// tab lists them with the office's, with their card payment, refunds and
+// card disputes.
+//   GET    /sales                   ?channel=web|office&status=&before=&limit=: newest first, a
+//                                   page at a time ({ rows, next }; next goes back as before);
+//                                   no status leaves out sales given up (failed, expired),
+//                                   status=given_up lists only them, status=all every sale
+//   GET    /sales/:saleId           one with its vouchers and refund_problem (null, or the
+//                                   words the refund would answer 409 with)
+//   POST   /sales/:saleId/refund    owner/admin: { reason }: a website sale whose voucher
+//                                   was never spent, all of it back to the card on the
+//                                   Stripe account it was paid to, the platform's fee given
+//                                   back; its voucher cancelled (409 code refund otherwise)
+//
+// The shop on the website (step W2, migration 331): the page builder's
+// preview of the shop block, for Website or Gift vouchers View.
+//   GET    /shop                    { on: false } while Vouchers are off (the block shows
+//                                   nothing), else the designs on sale on the website with
+//                                   their cards, the website words, the brand and
+//                                   payment { ready } (services/voucherSales.js builderShop())
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
-import { requireAuth, requirePermission, requireRole } from '../middleware/auth.js'
+import { requireAuth, requirePermission, requireAnyPermission, requireRole } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { whoDid } from '../middleware/sharedDevice.js'
 import {
@@ -87,10 +106,11 @@ import {
   emailsOf, resendVoucher,
 } from '../services/voucherSvc.js'
 import { voucherPrintJob, recordVoucherPrint, batchPrintJob, printFile, NO_PDF, CSP } from '../services/voucherPrint.js'
+import { refundSale, builderShop } from '../services/voucherSales.js'
 import { pdfAvailable } from '../services/pdfBrowser.js'
 import {
   KINDS, FORMS, STATUSES, DESIGN_STATUSES, SELL_CHANNELS, PAID_BY, MAX_ISSUE, MESSAGE_MAX, REASON_MAX,
-  CANCEL_WORD, FORGET_WORD, FORGET_ROLES, BATCH_MAX, PRINT_PAPERS, BATCH_FORMATS,
+  CANCEL_WORD, FORGET_WORD, FORGET_ROLES, BATCH_MAX, PRINT_PAPERS, BATCH_FORMATS, SALE_FILTERS,
 } from '../../../shared/vouchers.js'
 
 const PERM = {
@@ -175,6 +195,14 @@ const ReasonBody = z.object({ reason: Reason }).strict()
 const ForgetBody = z.object({ role: z.enum(FORGET_ROLES), confirm: z.literal(FORGET_WORD) }).strict()
 const RecipientBody = Person
 const PaymentsQuery = z.object({ days: z.coerce.number().int().min(1).max(366).default(60) }).strict()
+// W1 review fixes: a page at a time, given-up sales only when asked for (voucherSvc loadSales()).
+const SalesQuery = z.object({
+  channel: z.enum(['web', 'office']).optional(),
+  status: z.enum(SALE_FILTERS).optional(),
+  before: Id.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+}).strict()
+const RefundBody = z.object({ reason: Reason }).strict()
 
 // ── Print files and printed card batches (step V4) ──────────────────────────
 
@@ -232,6 +260,9 @@ export default async function voucherRoutes(app) {
 
   app.get('/brand', { preHandler: PERM.view }, async req => withTenant(req.tenantId, tx => brand(tx, req.tenantId)))
 
+  // The page builder's shop block (W2): Website View is enough, as for loyalty's teaser.
+  app.get('/shop', { preHandler: requireAnyPermission(['website', 'vouchers'], 'view') }, async req => builderShop(req.tenantId))
+
   // ── Designs ─────────────────────────────────────────────────────────────
 
   app.get('/designs', { preHandler: PERM.view }, async req => withTenant(req.tenantId, tx => loadDesigns(tx, req.tenantId)))
@@ -280,7 +311,10 @@ export default async function voucherRoutes(app) {
 
   app.get('/summary', { preHandler: PERM.view }, async req => withTenant(req.tenantId, tx => summary(tx, req.tenantId)))
 
-  app.get('/sales', { preHandler: PERM.view }, async req => withTenant(req.tenantId, tx => loadSales(tx, req.tenantId)))
+  app.get('/sales', { preHandler: PERM.view }, async req => {
+    const query = SalesQuery.parse(req.query || {})
+    return withTenant(req.tenantId, tx => loadSales(tx, req.tenantId, query))
+  })
 
   app.get('/sales/:saleId', { preHandler: PERM.view }, async req => {
     const p = Id.safeParse(req.params.saleId)
@@ -288,6 +322,14 @@ export default async function voucherRoutes(app) {
     const sale = await withTenant(req.tenantId, tx => loadSale(tx, req.tenantId, p.data))
     if (!sale) throw httpError(404, 'Sale not found')
     return sale
+  })
+
+  // W1: a website sale back to the card (services/voucherSales.js refundSale()).
+  app.post('/sales/:saleId/refund', { preHandler: OWNER_ADMIN }, async req => {
+    const p = Id.safeParse(req.params.saleId)
+    if (!p.success) throw httpError(404, 'Sale not found')
+    const { reason } = RefundBody.parse(req.body || {})
+    return refundSale(req.tenantId, p.data, { reason, by: whoDid(req) })
   })
 
   app.get('/other-payments', { preHandler: PERM.view }, async req => {

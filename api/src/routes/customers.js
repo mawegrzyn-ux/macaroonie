@@ -47,7 +47,14 @@ const SKIP_EMAILS = new Set(['walkin@walkin.com', 'tbc@placeholder.com'])
 // ── Shared helper — call from inside an existing withTenant transaction ────────
 // Upserts a customer by email (case-insensitive).
 // Returns the customer UUID, or null if email is missing / a skip-email.
-export async function upsertCustomer(tx, tenantId, { name, email, phone }) {
+// Public (areas.json): bookings, online orders, loyalty and gift vouchers
+// (a website buyer, docs/VOUCHERS.md D26) make their guests customers here.
+//   phone      a value or null sets it; left out (undefined) keeps the one on
+//              file (gift vouchers ask no phone: a buyer keeps theirs)
+//   marketing  true: the guest's own newsletter tick, recorded with `source`
+//              (where they gave it) unless they had opted in already. Not
+//              ticking is never an unsubscribe (ordering.md).
+export async function upsertCustomer(tx, tenantId, { name, email, phone, marketing = false, source = null }) {
   if (!email || SKIP_EMAILS.has(email)) return null
 
   const [existing] = await tx`
@@ -57,23 +64,34 @@ export async function upsertCustomer(tx, tenantId, { name, email, phone }) {
        AND is_anonymised = false
   `
 
+  let id
   if (existing) {
     await tx`
       UPDATE customers
          SET name       = ${name},
-             phone      = ${phone ?? null},
+             phone      = ${phone === undefined ? tx`phone` : (phone ?? null)},
              updated_at = now()
        WHERE id = ${existing.id}
     `
-    return existing.id
+    id = existing.id
+  } else {
+    const [created] = await tx`
+      INSERT INTO customers (tenant_id, name, email, phone)
+      VALUES (${tenantId}, ${name}, ${email}, ${phone ?? null})
+      RETURNING id
+    `
+    id = created.id
   }
-
-  const [created] = await tx`
-    INSERT INTO customers (tenant_id, name, email, phone)
-    VALUES (${tenantId}, ${name}, ${email}, ${phone ?? null})
-    RETURNING id
-  `
-  return created.id
+  if (marketing) {
+    await tx`
+      UPDATE customers
+         SET marketing_opt_in_at = CASE WHEN marketing_opt_in THEN marketing_opt_in_at ELSE now() END,
+             marketing_opt_in_source = CASE WHEN marketing_opt_in THEN marketing_opt_in_source ELSE ${source} END,
+             marketing_opt_in = true, updated_at = now()
+       WHERE id = ${id} AND tenant_id = ${tenantId}
+    `
+  }
+  return id
 }
 
 // ── Route plugin ───────────────────────────────────────────────────────────────

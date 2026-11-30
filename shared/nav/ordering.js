@@ -20,7 +20,7 @@ export const pages = [
   {
     path: '/promotions', label: 'Promotions', icon: 'BadgePercent', module: 'promotions',
     section: 'Menus', order: 20, catalogOrder: 130,
-    keywords: 'promotions offers deals promo codes vouchers meal deal spend discount online',
+    keywords: 'promotions offers deals promo codes meal deal spend discount online',
     description: 'Offers for online ordering and the till: money off, free dishes, meal deals and promo codes, and when they run.',
   },
 ]

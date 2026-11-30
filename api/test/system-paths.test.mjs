@@ -153,6 +153,12 @@ test('loyalty (migration 211): the web app on the site and the loyalty address, 
   assert.match(hub.body, /mountLoyalty\(document\.getElementById\('view'\), \{ slug: 'zqx-site'/, 'the stand-alone app uses the same card')
   const manifest = await pub('GET', '/zqx-site/manifest.webmanifest', { headers: { host: host('loyalty'), 'x-forwarded-proto': 'https' } })
   assert.equal(manifest.json?.start_url, '/zqx-site')
+  // The account's gift vouchers (gift vouchers step A2): the card's Vouchers tab calls
+  // /voucher-api on the loyalty address too, found by the slug like /loyalty-api.
+  assert.match(hub.body, /parts: \{ vouchers: true \}/, 'the web app asks for the Vouchers tab')
+  const vouchers = await pub('GET', '/voucher-api/t/zqx-site/me/vouchers', { headers: { host: host('loyalty'), 'x-forwarded-proto': 'https' } })
+  assert.equal(vouchers.status, 401, 'the voucher routes answer there, not the loyalty address\'s own not found: ' + vouchers.body.slice(0, 80))
+  assert.equal(vouchers.json?.code, 'signed_out')
   const code = await pub('POST', '/loyalty-api/t/zqx-site/code', { body: { email: 'guest@example.test' } })
   assert.equal(code.status, 200, code.body)
   const [{ n }] = await sql`SELECT count(*)::int AS n FROM loyalty_codes WHERE tenant_id = ${ids.a}`

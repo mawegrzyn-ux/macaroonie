@@ -61,6 +61,24 @@
 //   voucherProblem(event, need, row)           the reservation judged by ids, amounts and status, never the clock
 //   saleProblem(design, { channel, venue_id, currency, form, amount, card })   a design sold at the till (and, from W1,
 //                                              the website); a printed card at its own value and currency
+// Selling on the website (step W1, no migration):
+//   PURCHASE_TRIES  PENDING_SALE_MINUTES  SALE_STATUSES  SALE_STATUS_WORDS  NAME_MAX
+//   GIVEN_UP_SALES  SALE_FILTERS            the Sales tab's list: given-up sales only when asked for (review fixes)
+//   purchaseProblem(design, purchase, { at, tz })   what stops a website purchase: { field, words } or null
+//   webRefundProblem(sale, vouchers)        the office's refund: a website sale, paid, its voucher never spent (D9)
+//   disputeOutcome(status)                  a card dispute closed: won (the voucher back on) or lost (what is left cancelled)
+//   DISPUTE_WORDS  NOT_PAID_WORDS  CHANGED_WORDS
+// The balance look-up and the guest's account (step W3, no migration):
+//   lookupShows(v, role, at)                what a guest sees of a voucher for the email they gave (D15):
+//                                           holder | gift_waiting | gift_sent | null; Add a voucher: holder only
+//   giftWaiting(v, at)                      a gift whose email is still to go
+//   LOOKUP_WRONG  LOOKUP_LOCKED_WORDS  LOOKUP_TRIES   the one answer, and the tries per address, code and tenant
+// From the W3 review fixes:
+//   giftSent(v)  giftGone(v, at)            a gift's email went; it went or is going (the lazy attach's test)
+//   giftDelivery(v, at)  giftDeliveryWords(v, at, tz)   where a gift is, for its buyer: waiting | sending | held | sent | not_sent
+//   attachesTo(v, emailHash, at)            whether a voucher attaches by itself to the account with that email
+//   holderAccountIsOwn(v)                   the account holding a voucher is its holder's own (its email, or bought for itself)
+//   expiryWords(v, at, tz)                  a voucher's date in a guest's words, by its state
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -97,7 +115,7 @@ export const DESIGN_STATUS_WORDS = { draft: 'Draft', on_sale: 'On sale', retired
 export const KIND_WORDS = { money: 'Money', item: 'Item' }
 export const SELL_WORDS = { web: 'Website', till: 'Till', office: 'Office' }
 export const SPEND_WORDS = { till: 'Till', kiosk: 'Kiosk', online: 'Online ordering' }
-const CHANNEL_PLACE = { till: 'at the till', kiosk: 'on the kiosk', online: 'online' }
+const CHANNEL_PLACE = { till: 'at the till', kiosk: 'on the kiosk', online: 'online', web: 'on the website', office: 'from the office' }
 
 export const DEFAULT_VOUCHER_TERMS = 'Gift vouchers can be spent at the venues shown on the voucher until the date it expires. '
   + 'They can\'t be exchanged for cash and no change is given; what is left on a money voucher stays on it for next time. '
@@ -1202,4 +1220,325 @@ export function saleProblem(design, { channel = 'till', venue_id = null, currenc
     if (fixed != null) return amount === fixed ? null : 'This card is for ' + money(fixed) + ': sell it for that'
   }
   return saleAmountProblem(p, design.kind, amount)
+}
+
+// ── Selling on the website (gift vouchers step W1) ──────────────────────────
+//
+// The shop (W2's block and the /vouchers page) sells one voucher per
+// purchase, paid by card on the tenant's own Stripe account (D8, D16). The
+// purchase is checked here (the shop's form) and again by the API
+// (purchaseProblem()), the voucher made pending with everything it needs, and
+// activated once Stripe says it is paid (voucherSales.js
+// settleVoucherSale()). Card fraud is held back by purchase tries counted in
+// Postgres (D27): every purchase attempt counts against the address it came
+// from, and each buyer email has a few purchases a day.
+
+/**
+ * Purchase tries on the website shop (D27, docs/VOUCHERS.md 13): `ip`
+ * attempts in `ip_minutes` from one address (every attempt, whatever happens
+ * to it), `email` purchases in `email_hours` for one buyer email (each
+ * website sale made for it, paid or not).
+ */
+export const PURCHASE_TRIES = { ip: 5, ip_minutes: 60, email: 3, email_hours: 24 }
+/** A website sale not paid in this many minutes is given up by the minute job (docs/VOUCHERS.md 6.4). */
+export const PENDING_SALE_MINUTES = 30
+/** A name on a voucher: the buyer, the recipient, the name the gift is from. */
+export const NAME_MAX = 80
+export const SALE_STATUSES = ['pending', 'paid', 'failed', 'expired', 'refunded', 'partially_refunded', 'disputed']
+export const SALE_STATUS_WORDS = {
+  pending: 'Waiting for payment', paid: 'Paid', failed: 'Payment failed', expired: 'Not paid',
+  refunded: 'Refunded', partially_refunded: 'Part refunded', disputed: 'Disputed',
+}
+/**
+ * Sales given up before they were paid (a card payment that failed or never
+ * came): left off the Sales tab's list unless its filter asks for them, as
+ * printed cards never sold are left off the Vouchers list (W1 review fixes).
+ */
+export const GIVEN_UP_SALES = ['failed', 'expired']
+/** The Sales tab's status filter: none (every sale but those given up), one status, given_up (failed or expired) or all. */
+export const SALE_FILTERS = [...SALE_STATUSES, 'given_up', 'all']
+/** What a voucher's history says when its website sale is given up before it is paid. */
+export const NOT_PAID_WORDS = 'Not paid in time'
+/**
+ * What a voucher's history says when its buyer gave the purchase up before
+ * paying, to change it (the shop's Change something, W2 review fixes). Its
+ * sale is expired (SALE_STATUS_WORDS: Not paid), as one not paid in time.
+ */
+export const CHANGED_WORDS = 'Given up by the buyer before paying, to change it'
+/** What a voucher's history says about a card dispute (D27). */
+export const DISPUTE_WORDS = {
+  frozen: 'The card payment for this voucher is disputed with the bank',
+  won: 'The card payment dispute was closed in your favour',
+  lost: 'The card payment was disputed and the bank gave the money back to the card holder',
+}
+
+const cleanEmail = e => String(e || '').trim().toLowerCase()
+const filled = s => typeof s === 'string' && s.trim().length > 0
+
+/**
+ * What stops a website purchase, as { field, words }, or null. One rule for
+ * the API (422 with the field as its code) and the shop's form (W2), in
+ * this order:
+ *   design         on sale and sold on the website
+ *   amount         one the design sells for (saleAmountProblem(); an item voucher at its price)
+ *   for someone else (for_me false): recipient_name and recipient_email (the
+ *                  voucher is emailed to them) and, if given, a send date
+ *                  from today to SEND_AHEAD_MONTHS ahead on the selling
+ *                  venue's calendar (deliver_on, sendDateProblem(); D8, D25).
+ *                  deliver_on null or left out is now; '' is a day asked for
+ *                  and not picked (On a day, its date cleared): refused, never
+ *                  sent at once (W2 review fixes)
+ *   for me: no send date (the voucher is emailed to the buyer at once)
+ *   from_name and the names up to NAME_MAX, the message up to MESSAGE_MAX
+ *   buyer_name and buyer_email (the receipt; the voucher itself when it is for them)
+ *   terms          agreed (consent.terms)
+ * purchase: { design_id, amount_pence, for_me, recipient { name, email },
+ * from_name, message, deliver_on, buyer { name, email }, consent { terms, marketing } }.
+ */
+export function purchaseProblem(design, purchase = {}, { at = new Date(), tz = 'Europe/London' } = {}) {
+  const p = purchase || {}
+  if (!design) return { field: 'design', words: 'Pick a gift voucher' }
+  const product = normaliseProduct(design.product, design.kind)
+  if (design.status !== 'on_sale' || !product.sell.web) {
+    return { field: 'design', words: 'This gift voucher isn\'t on sale on the website just now' }
+  }
+  const amount = design.kind === 'item' ? (p.amount_pence ?? product.amounts[0]) : p.amount_pence
+  const badAmount = saleAmountProblem(product, design.kind, amount)
+  if (badAmount) return { field: 'amount', words: badAmount }
+  const long = (s, max) => typeof s === 'string' && s.trim().length > max
+  if (!p.for_me) {
+    const r = p.recipient || {}
+    if (!filled(r.name)) return { field: 'recipient_name', words: 'Add the name of the person it is for' }
+    if (long(r.name, NAME_MAX)) return { field: 'recipient_name', words: 'Their name is too long' }
+    if (!EMAIL.test(cleanEmail(r.email))) return { field: 'recipient_email', words: 'Add their email address: the voucher is emailed to them' }
+    if (p.deliver_on != null) {
+      const bad = sendDateProblem(p.deliver_on, { at, tz })
+      if (bad) return { field: 'deliver_on', words: bad }
+    }
+  } else if (p.deliver_on) {
+    return { field: 'deliver_on', words: 'A send date is for a gift: a voucher for you is emailed to you straight away' }
+  }
+  if (long(p.from_name, NAME_MAX)) return { field: 'from_name', words: 'The name it is from is too long' }
+  if (long(p.message, MESSAGE_MAX)) return { field: 'message', words: 'The message can be up to ' + MESSAGE_MAX + ' characters' }
+  const b = p.buyer || {}
+  if (!filled(b.name)) return { field: 'buyer_name', words: 'Add your name' }
+  if (long(b.name, NAME_MAX)) return { field: 'buyer_name', words: 'Your name is too long' }
+  if (!EMAIL.test(cleanEmail(b.email))) return { field: 'buyer_email', words: 'Add your email address for the receipt' }
+  if (!p.consent?.terms) return { field: 'terms', words: 'Tick the box to agree to the terms' }
+  return null
+}
+
+/**
+ * Why the office can't refund this sale now, in words, or null (D9: a
+ * website purchase is refunded to the card it was paid with, only while its
+ * voucher is unused). sale: the voucher_sales row; vouchers: its vouchers,
+ * each with `spent` (a redeem or an adjust in its history) and `live_holds`
+ * (a till or kiosk holding part of it right now). An unused voucher may be
+ * active, on hold, expired or cancelled already: the refund cancels what is
+ * left on it.
+ */
+export function webRefundProblem(sale, vouchers = []) {
+  if (!sale) return 'Sale not found'
+  if (sale.channel !== 'web') {
+    return 'This sale was paid outside Macaroonie: give the money back the way it was paid, then cancel its voucher'
+  }
+  if (sale.status === 'refunded') return 'This sale has been refunded already'
+  if (sale.status === 'disputed') return 'The buyer\'s bank is looking into this payment (a dispute): the bank decides it'
+  if (sale.status !== 'paid') return 'Only a paid sale can be refunded'
+  if (!sale.gateway_ref || !sale.stripe_account) return 'This sale has no card payment to refund'
+  if (!vouchers.length) return 'This sale has no voucher'
+  for (const v of vouchers) {
+    const name = 'Voucher ...' + (v.code_hint || '')
+    if (v.status === 'pending' || v.status === 'inactive') return name + ' isn\'t active yet'
+    if (v.spent) return name + ' has been spent from: only an unused voucher is refunded'
+    if (v.live_holds) return name + ' is being spent at a till or kiosk right now: try again once that is done'
+  }
+  return null
+}
+
+/**
+ * A card dispute's outcome once Stripe closes it (charge.dispute.closed,
+ * D27): 'lost' (the bank gave the money back to the card holder: what is
+ * left on the voucher is cancelled), 'won' (won, or an inquiry closed with
+ * no chargeback: the voucher can be spent again), or null while it is open.
+ */
+export function disputeOutcome(status) {
+  if (status === 'lost') return 'lost'
+  if (status === 'won' || status === 'warning_closed') return 'won'
+  return null
+}
+
+// ── The balance look-up and the guest's account (gift vouchers step W3) ────
+//
+// One rule for what a guest is shown of a voucher on the website (D15): the
+// public look-up (a code and an email, POST /voucher-api/t/<slug>/balance)
+// and Add a voucher on the guest's account both go by lookupShows(). The
+// code alone shows nothing: it is a bearer credential for spending, never for
+// reading a balance on the website.
+
+/** The one answer the look-up and Add a voucher give for a wrong code, a wrong email, or a voucher they won't show (D15). */
+export const LOOKUP_WRONG = 'We couldn\'t find a voucher with that code and email'
+/** The answer while the look-up is locked for this address, this code or the whole site (docs/VOUCHERS.md 13). */
+export const LOOKUP_LOCKED_WORDS = 'Too many tries: please try again later'
+/**
+ * Failed look-ups counted in Postgres (voucher_tries, so every API process
+ * counts together; docs/VOUCHERS.md 13): 10 an hour per address, then locked
+ * an hour; 5 in 24 hours per code, then that code's online look-up is locked
+ * 24 hours (spending it still works); 200 an hour per tenant, then online
+ * look-ups pause 15 minutes, and the count starts again once the pause is
+ * over (countFailure(); W3 review fixes). A look-up that finds something is
+ * never counted.
+ */
+export const LOOKUP_TRIES = Object.freeze({
+  ip: Object.freeze({ max: 10, minutes: 60 }),
+  code: Object.freeze({ max: 5, minutes: 24 * 60 }),
+  tenant: Object.freeze({ max: 200, minutes: 60, lock_minutes: 15 }),
+})
+
+/**
+ * Whether a gift's email is still to go at `at`: a send date still to come,
+ * not sent yet, and the voucher live (active, or on hold, when its email
+ * waits too: emailProblem()). A gift with no send date goes when it is sold.
+ */
+export function giftWaiting(v, at = new Date()) {
+  if (!v || !['active', 'frozen'].includes(v.status)) return false
+  if (v.delivered_at || v.sent_to_recipient || !v.deliver_at) return false
+  return toDate(v.deliver_at) > toDate(at)
+}
+
+/**
+ * Whether a gift has gone to its recipient: the email carrying it was sent
+ * (delivered_at), or an email to a recipient went (sent_to_recipient, which
+ * outlives a forget). Never only its send time come: the email may still be
+ * queued, tried again, held while the voucher is on hold, or given up (W3
+ * review fixes).
+ */
+export function giftSent(v) {
+  return !!(v?.delivered_at || v?.sent_to_recipient)
+}
+
+/**
+ * Whether a gift has reached its recipient or is going to them now (the lazy
+ * attach, docs/VOUCHERS.md section 3): sent (giftSent()), or active, inside its
+ * date, with its send time come (or none), so its email is on its way. A gift
+ * cancelled, used up or past its date before it went never reached anyone,
+ * and one on hold waits with its email (emailProblem()) until it is taken off
+ * hold (W3 review fixes).
+ */
+export function giftGone(v, at = new Date()) {
+  if (!v) return false
+  if (giftSent(v)) return true
+  if (voucherState(v, at) !== 'active') return false
+  return !v.deliver_at || toDate(v.deliver_at) <= toDate(at)
+}
+
+/**
+ * Where a gift is on its way to its recipient, for its buyer (the account's
+ * Gifts you sent and the look-up's answer to the buyer; W3 review fixes):
+ *   'sent'      it went (giftSent())
+ *   'waiting'   its send day is still to come (giftWaiting())
+ *   'held'      its time came while the voucher is on hold: the email waits (EMAIL_HELD)
+ *   'sending'   its time came and its email is going (queued, or being tried again)
+ *   'not_sent'  it never will: cancelled, used up or past its date before it
+ *               went, or its email to the recipient gave up with none waiting
+ *               (recipient_email_failed, read from voucher_emails by the caller)
+ */
+export function giftDelivery(v, at = new Date()) {
+  if (giftSent(v)) return 'sent'
+  if (giftWaiting(v, at)) return 'waiting'
+  const state = voucherState(v, at)
+  if ((state !== 'active' && state !== 'frozen') || v?.recipient_email_failed) return 'not_sent'
+  return state === 'frozen' ? 'held' : 'sending'
+}
+
+/** giftDelivery() in the buyer's words, with its day on the selling venue's calendar (tz). */
+export function giftDeliveryWords(v, at = new Date(), tz = 'Europe/London') {
+  const d = giftDelivery(v, at)
+  if (d === 'sent') return v.delivered_at ? 'Sent on ' + dayText(v.delivered_at, tz) : 'Sent'
+  if (d === 'waiting') return 'Sending on ' + dayText(v.deliver_at, tz)
+  if (d === 'held') return 'Not sent yet: the voucher is on hold, and it goes once it is taken off hold'
+  if (d === 'sending') return 'On its way'
+  const state = voucherState(v, at)
+  if (state === 'cancelled') return 'Not sent: it was cancelled'
+  if (state === 'used') return 'Not sent: it was used before it went'
+  if (state === 'expired') return 'Not sent: it expired before it went'
+  return 'Not sent: the email to them didn\'t go through. Ask us to send it again'
+}
+
+/**
+ * Whether voucher `v` attaches by itself to the guest account whose email
+ * hash is `emailHash` (the lazy attach, docs/VOUCHERS.md section 3; the sign-in
+ * code proved the email): sold, held by no account, and the account's email
+ * is its holder's (holderRole()): the recipient's once the gift has gone
+ * (giftGone()), or the buyer's for a voucher with no recipient email that
+ * never went to a recipient.
+ */
+export function attachesTo(v, emailHash, at = new Date()) {
+  if (!v || !emailHash || v.holder_account_id || v.status === 'pending' || v.status === 'inactive') return false
+  if (v.recipient_email_hash) return v.recipient_email_hash === emailHash && giftGone(v, at)
+  return v.buyer_email_hash === emailHash && holderRole(v) === 'buyer'
+}
+
+/**
+ * Whether the guest account holding `v` (holder_account_id; its email hash
+ * holder_email_hash, which selectVoucher reads) is its holder's own: its
+ * email is the holder's (holderRole(): the recipient's, or the buyer's with
+ * no recipient email), or it bought the voucher for itself (no recipient
+ * email, buyer_account_id). An account that added it with its code and the
+ * holder's email from another email (Add a voucher) isn't provably that
+ * person: a new code takes the voucher off it (reissueCode()), and
+ * forgetting either never clears the other's details (W3 review fixes, D21).
+ */
+export function holderAccountIsOwn(v) {
+  if (!v?.holder_account_id) return false
+  const role = holderRole(v)
+  if (role === 'recipient') return !!v.holder_email_hash && v.holder_email_hash === v.recipient_email_hash
+  if (role === 'buyer') {
+    return (!!v.holder_email_hash && v.holder_email_hash === v.buyer_email_hash)
+      || (!!v.buyer_account_id && v.holder_account_id === v.buyer_account_id)
+  }
+  return false
+}
+
+/**
+ * A voucher's date in a guest's words (the look-up, the account's held
+ * vouchers and gifts sent), by its state: "Can be spent until 31 Dec 2027"
+ * only while it can be (active), "Expired on ...", on hold the date with a
+ * word to ask, and '' once it is used or cancelled (its status says it) or
+ * has no expiry (W3 review fixes).
+ */
+export function expiryWords(v, at = new Date(), tz = 'Europe/London') {
+  if (!v?.expires_at) return ''
+  const state = voucherState(v, at)
+  const day = dayText(v.expires_at, tz)
+  if (state === 'active') return 'Can be spent until ' + day
+  if (state === 'expired') return 'Expired on ' + day
+  if (state === 'frozen') return 'On hold: ask us about it. ' + (pastExpiry(v, at) ? 'Its last day was ' : 'It runs until ') + day
+  return ''
+}
+
+/**
+ * What the public look-up shows of voucher `v` to the person whose email
+ * matched the voucher's `role` email ('recipient' | 'buyer' | null: the
+ * recipient's first, when both are the same email), D15:
+ *   'holder'        the holder's email (the recipient's; the buyer's when it
+ *                   was bought for themselves; the email given for a card at
+ *                   the till): status, balance or uses, expiry, where valid
+ *                   and its history. Add a voucher moves only these.
+ *   'gift_waiting'  the buyer of a gift whose email hasn't gone (giftSent()
+ *                   false; W3 review fixes: never only its send time come):
+ *                   the value and where it is (giftDelivery(): the day it is
+ *                   sent, on its way, held, or not sent)
+ *   'gift_sent'     the buyer of a gift sent (or one that went to a recipient
+ *                   forgotten since, holderRole() null): status and expiry only
+ *   null            nothing: the one answer (LOOKUP_WRONG). Also a voucher not
+ *                   sold (pending, a printed card not sold yet).
+ * Never names, emails or the message.
+ */
+export function lookupShows(v, role, at = new Date()) {
+  if (!v || !role || v.status === 'pending' || v.status === 'inactive') return null
+  const holder = holderRole(v)
+  if (role === holder) return 'holder'
+  if (role === 'buyer') return giftSent(v) ? 'gift_sent' : 'gift_waiting'
+  return null
 }

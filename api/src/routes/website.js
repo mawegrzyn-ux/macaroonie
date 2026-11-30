@@ -480,6 +480,13 @@ async function ensureVenueConfig(tx, tenantId, venueId) {
   return cfg ?? null
 }
 
+// Why a built-in page can't be unpublished, and what to switch off instead.
+const UNPUBLISH_WORDS = {
+  order: 'The ordering page is always published. Pause or switch off online ordering in Ordering setup instead.',
+  loyalty: 'The loyalty page is always published. It shows only while loyalty and its web app are switched on (Loyalty, Programme).',
+  vouchers: 'The gift vouchers page is always published. It shows only while gift vouchers are switched on (Gift vouchers, Settings).',
+}
+
 async function ensureTenantSite(tx, tenantId) {
   const [row] = await tx`
     SELECT * FROM tenant_site WHERE tenant_id = ${tenantId} LIMIT 1
@@ -490,8 +497,8 @@ async function ensureTenantSite(tx, tenantId) {
     ON CONFLICT (tenant_id) DO UPDATE SET updated_at = now()
     RETURNING *
   `
-  // Every site gets the built-in pages: Order online (migration 126) and
-  // Loyalty (migration 214).
+  // Every site gets the built-in pages: Order online (migration 126),
+  // Loyalty (migration 214) and Gift vouchers (migration 331).
   await ensureSystemPages(tx, tenantId)
   return created
 }
@@ -1105,7 +1112,7 @@ export default async function websiteRoutes(app) {
     const body = {}
     for (const k of fields) body[k] = parsed[k]
     return withTenant(req.tenantId, async tx => {
-      // A built-in page (migrations 126, 214) always lives at its own
+      // A built-in page (migrations 126, 214, 331) always lives at its own
       // address as a published standalone page: only its title and blocks
       // change (shared/sitePages.js).
       const [cur] = await tx`SELECT system_key FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
@@ -1114,9 +1121,7 @@ export default async function websiteRoutes(app) {
         const What = sys.what.charAt(0).toUpperCase() + sys.what.slice(1)
         if ('kind' in body && body.kind !== 'page') throw httpError(422, What + ' can\'t be a modal')
         if ('is_published' in body && !body.is_published) {
-          throw httpError(422, cur.system_key === 'order'
-            ? 'The ordering page is always published. Pause or switch off online ordering in Ordering setup instead.'
-            : 'The loyalty page is always published. It shows only while loyalty and its web app are switched on (Loyalty, Programme).')
+          throw httpError(422, UNPUBLISH_WORDS[cur.system_key] || What + ' is always published.')
         }
         for (const k of ['slug', 'kind', 'is_published']) {
           if (k in body) { delete body[k]; fields.splice(fields.indexOf(k), 1) }
