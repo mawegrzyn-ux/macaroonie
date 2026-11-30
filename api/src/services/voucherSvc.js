@@ -81,10 +81,11 @@
 //   lookupVoucher / deviceView          a code looked up by a till or kiosk (a kiosk: spendable facts only)
 //   reserveHold / releaseHold / keepHold / holdView   a spend reserved under the voucher's row lock
 //   reserveIssue / releaseIssue / issueView           a voucher sale reserved on a till check
-//   triesLocked / countFailure / deviceTries          wrong codes counted in Postgres (voucher_tries)
+//   behindTries / deviceTries          wrong codes checked and counted in one step in Postgres (voucher_tries)
 //   loadForEvent / useForEvent          the sequencer's store (T1 calls them from posSvc.js)
 //   sweepVouchers({ tenantId, at })     the minute job's: late holds and sales released, vouchers expired
-//   Office cancel, freeze and a new code release the voucher's reserved holds first.
+//   Office cancel, freeze and a new code release the voucher's reserved holds first; an adjust
+//   does when what is left would no longer cover them.
 //
 // Every query filters tenant_id itself.
 
@@ -107,7 +108,7 @@ import { setAccountsOpen, ensureProgramme, emailHash as loyaltyEmailHash } from 
 import { seal, deriveKey } from './vault.js'
 import { brandColours } from './themeColours.js'
 import { systemSql, withTenant } from '../config/db.js'
-import { spendProblem, available, itemCoverProblem, saleProblem } from '../../../shared/vouchers.js'
+import { spendProblem, available, heldOn, itemCoverProblem, saleProblem } from '../../../shared/vouchers.js'
 
 const toDate = v => (v instanceof Date ? v : new Date(v))
 
@@ -1030,7 +1031,9 @@ export async function extendVoucher(tx, tenantId, id, { expires_on, reason, by =
  * settles (a payment of this tenant's tills, tender voucher, not voided):
  * its amount by default (an item voucher: its whole value), and once
  * (source payment: a payment settled on any voucher is refused, 409
- * payment_used).
+ * payment_used). A minus that leaves less than the voucher's reserved holds
+ * hold (heldOn()) releases them first (V6 review fixes), so a till's payment
+ * waiting on one is refused rather than failing when it is used.
  */
 export async function adjustVoucher(tx, tenantId, id, { amount_pence = null, reason, payment_id = null, by = null, at = new Date() }) {
   const v = await lockedForAction(tx, tenantId, id, 'adjust', at)
@@ -1059,6 +1062,15 @@ export async function adjustVoucher(tx, tenantId, id, { amount_pence = null, rea
   if (bad) throw httpError(422, bad, { code: 'amount' })
   const lapsed = v.status === 'expired' && amount < 0 ? await lapsedOn(tx, tenantId, v.id) : null
   const split = adjustSplit(v, amount, { lapsed })
+  if (amount < 0) {
+    // A till's or kiosk's reserved holds stay only while what is left covers them (V6 review fixes): each
+    // hold's payment or discount redeems through addHistory(), which never goes below 0, so the sequencer
+    // would accept the event and then fail in its transaction. A minus that leaves less than they hold frees
+    // them first, as cancel, freeze and a new code do, and the device's event is refused instead.
+    const holds = await liveHolds(tx, tenantId, v.id, { lock: true })
+    const left = v.kind === 'item' ? (Number(v.uses_left) || 0) + split.back_uses + split.uses : split.after
+    if (heldOn(v, holds) > left) await releaseHoldsOn(tx, tenantId, v.id, 'The voucher was adjusted in the office')
+  }
   const source = payment ? { source_kind: 'payment', source_id: payment.id, venue_id: payment.venue_id } : { source_kind: 'staff' }
   if (split.back || split.back_uses) {
     await addHistory(tx, v, {
@@ -1530,8 +1542,30 @@ const CARD_TAKEN = {
 /** A device's tries: its key in voucher_tries and its limit. */
 export const deviceTries = d => ({ key: 'device:' + d.id, max: DEVICE_TRIES[d.kind] || DEVICE_TRIES.kiosk, minutes: TRIES_MINUTES })
 
-/** When `key` is locked until (a Date), or null when it isn't locked now. */
-export async function triesLocked(tx, tenantId, key) {
+/**
+ * fn(tx) behind `tries` ({ key, max, minutes }: deviceTries(), and the keys
+ * O1, W1 and W3 add), in the caller's transaction, the check and the count as
+ * one step (V6 review fixes, D14): the key's lock first (an advisory lock to
+ * the end of the transaction, so requests sent at once for one key queue here
+ * in every API process and each sees every failure counted before it); while
+ * the key is locked out { locked_until } and fn isn't run; fn's
+ * { unknown: true } (no voucher of the tenant has the code, or it isn't a
+ * code) is counted before the transaction commits, so fn returns it, never
+ * throws it (a throw rolls the count back with it). Returns fn's result. The caller
+ * answers 429 for locked_until and 404 (WRONG_CODE) for unknown, after the
+ * transaction.
+ */
+export async function behindTries(tx, tenantId, tries, fn) {
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${'voucher-tries:' + tenantId + ':' + tries.key}, 0))`
+  const locked = await triesLocked(tx, tenantId, tries.key)
+  if (locked) return { locked_until: locked }
+  const out = await fn(tx)
+  if (out?.unknown) await countFailure(tx, tenantId, tries.key, tries)
+  return out
+}
+
+/** When `key` is locked until (a Date), or null when it isn't locked now. Only behindTries() reads it, under the key's lock. */
+async function triesLocked(tx, tenantId, key) {
   const [t] = await tx`SELECT locked_until FROM voucher_tries WHERE tenant_id = ${tenantId} AND key = ${key} AND locked_until > now()`
   return t?.locked_until || null
 }
@@ -1539,10 +1573,10 @@ export async function triesLocked(tx, tenantId, key) {
 /**
  * Count one wrong or unknown code for `key`, in Postgres so every API process
  * counts together (D14): a new window once the last has passed, and locked
- * for `minutes` from the failure that reaches `max`. Run it in a transaction
- * of its own (the request's rolls back with its 404). { failures, locked_until }.
+ * for `minutes` from the failure that reaches `max`. Only behindTries() calls
+ * it, under the key's lock and after its check. { failures, locked_until }.
  */
-export async function countFailure(tx, tenantId, key, { max, minutes }) {
+async function countFailure(tx, tenantId, key, { max, minutes }) {
   const [t] = await tx`
     INSERT INTO voucher_tries AS t (tenant_id, key, failures, window_from, locked_until, updated_at)
     VALUES (${tenantId}, ${key}, 1, now(), CASE WHEN 1 >= ${max}::int THEN now() + make_interval(mins => ${minutes}) END, now())
@@ -1616,7 +1650,7 @@ export function deviceView(v, { holds = [], kind, venue, order_type_id = null, t
   return {
     ...facts, voucher_no: v.voucher_no, design_id: v.design_id, design_name: v.design_name ?? null, status: v.status,
     face_value_pence: v.face_value_pence, balance_pence: v.balance_pence, uses_left: v.uses_left,
-    held_pence: isItem ? null : holds.filter(h => h.status === 'reserved').reduce((t, h) => t + (Number(h.amount_pence) || 0), 0),
+    held_pence: isItem ? null : heldOn(v, holds),
     // The last day on the selling venue's calendar, as the office and the voucher show it.
     expires_at: v.expires_at || null, expires_on: v.expires_at ? localDay(v.expires_at, v.sold_venue_tz || venue.timezone) : null,
     valid_at: Array.isArray(rules.venue_ids) ? rules.venue_ids.map(id => venueNames[id]).filter(Boolean) : null,
@@ -1757,7 +1791,7 @@ async function lockIssue(tx, tenantId, id) {
   return i || null
 }
 
-/** A voucher's reserved holds released (its row already locked): the office's cancel, freeze and new code. */
+/** A voucher's reserved holds released (its row already locked): the office's cancel, freeze and new code, and an adjust they no longer fit. */
 async function releaseHoldsOn(tx, tenantId, voucherId, reason) {
   return tx`
     UPDATE voucher_holds SET status = 'released', released_at = now(), release_reason = ${reason}, updated_at = now()

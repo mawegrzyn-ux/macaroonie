@@ -24,7 +24,7 @@ import assert from 'node:assert/strict'
 import {
   CODE_ALPHABET, CODE_PREFIX, checkChar, codeFrom, normaliseCode, formatCode, codeHint, qrText, parseVoucherCode,
   voucherNo, validVoucherNo, normaliseVoucherNo, normaliseVoucherSettings, voucherSettingsProblems, DEFAULT_VOUCHER_TERMS,
-  normaliseProduct, productProblems, itemVatText, rulesAtIssue, expiryFor, addMonths, voucherState, available,
+  normaliseProduct, productProblems, itemVatText, rulesAtIssue, expiryFor, addMonths, voucherState, available, heldOn,
   spendProblem, itemCoverProblem, voucherText, STATUS_WORDS, MIN_PENCE, MAX_PENCE, MAX_AMOUNTS,
   saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, dayEnd, localDay, monthWindow, dayWords,
   HISTORY_WORDS, VALUE_KINDS, NOTE_KINDS, ACTIONS, lapsedValue, looksLikeCode, searchText,
@@ -322,6 +322,25 @@ test('available: the balance less live holds, leaving out the event\'s own; 0 wh
   assert.equal(available(item, [], AT), 1)
   assert.equal(available(item, [{ id: 'i1', voucher_id: item.id, status: 'reserved', uses: 1 }], AT), 0)
   assert.equal(available(item, [{ id: 'i1', voucher_id: item.id, status: 'reserved', uses: 1 }], AT, { except: 'i1' }), 1)
+})
+
+test('heldOn: what the reserved holds hold, pence or uses, whatever the voucher\'s status (the office\'s adjust keeps it covered)', () => {
+  const v = moneyVoucher()
+  const holds = [
+    { id: 'h1', voucher_id: v.id, status: 'reserved', amount_pence: 1000 },
+    { id: 'h2', voucher_id: v.id, status: 'reserved', amount_pence: 500 },
+    { id: 'h3', voucher_id: v.id, status: 'used', amount_pence: 700 },
+    { id: 'h4', voucher_id: v.id, status: 'released', amount_pence: 900 },
+    { id: 'h5', voucher_id: uuid(), status: 'reserved', amount_pence: 2000 },
+  ]
+  assert.equal(heldOn(v, holds), 1500)
+  assert.equal(heldOn(v, holds, { except: 'h1' }), 500)
+  assert.equal(heldOn(v, []), 0)
+  assert.equal(heldOn(moneyVoucher({ expires_at: '2027-01-01T00:00:00Z' }), holds.map(h => ({ ...h, voucher_id: null }))), 3500,
+    'a voucher past its date still has what its holds hold (available() is 0)')
+  const item = itemVoucher()
+  assert.equal(heldOn(item, [{ id: 'i1', voucher_id: item.id, status: 'reserved', uses: 1, amount_pence: 1250 }]), 1, 'uses, not pence')
+  assert.equal(available(v, holds, AT) + heldOn(v, holds), v.balance_pence, 'available and held make up the balance')
 })
 
 test('spendProblem checks in order: card not sold, pending, frozen, ended, currency, channel, venue, item, amount', () => {

@@ -36,7 +36,7 @@ import { withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import {
   lookupVoucher, reserveHold, releaseHold, keepHold, holdView, reserveIssue, releaseIssue,
-  deviceVenue, deviceTries, triesLocked, countFailure, WRONG_CODE, TRIES_WORDS,
+  deviceVenue, deviceTries, behindTries, WRONG_CODE, TRIES_WORDS,
 } from '../services/voucherSvc.js'
 import { MAX_PENCE, MESSAGE_MAX } from '../../../shared/vouchers.js'
 
@@ -65,20 +65,17 @@ async function staffOf(tx, d, staffId) {
 }
 
 /**
- * fn(tx) behind the device's tries: refused while the device is locked out
- * (429); fn's { unknown: true } (no voucher of the tenant has the code, or it
- * isn't a code) counted as a failure in a transaction of its own (the
- * request's ends with the 404) and answered with the one wrong-code reply.
+ * fn(tx) behind the device's tries (voucherSvc behindTries(): the check and
+ * the count in one transaction under the device's lock, so wrong codes sent at
+ * once can't pass the limit, V6 review fixes): refused while the device is
+ * locked out (429); fn's { unknown: true } (no voucher of the tenant has the
+ * code, or it isn't a code) is counted as that transaction commits and
+ * answered, after it, with the one wrong-code reply (404).
  */
 async function withTries(d, fn) {
-  const tries = deviceTries(d)
-  const locked = await withTenant(d.tenant_id, tx => triesLocked(tx, d.tenant_id, tries.key))
-  if (locked) throw httpError(429, TRIES_WORDS, { code: 'tries', locked_until: locked })
-  const out = await withTenant(d.tenant_id, fn)
-  if (out?.unknown) {
-    await withTenant(d.tenant_id, tx => countFailure(tx, d.tenant_id, tries.key, tries))
-    throw httpError(404, WRONG_CODE, { code: 'unknown' })
-  }
+  const out = await withTenant(d.tenant_id, tx => behindTries(tx, d.tenant_id, deviceTries(d), fn))
+  if (out?.locked_until) throw httpError(429, TRIES_WORDS, { code: 'tries', locked_until: out.locked_until })
+  if (out?.unknown) throw httpError(404, WRONG_CODE, { code: 'unknown' })
   return out
 }
 

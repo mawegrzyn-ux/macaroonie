@@ -130,7 +130,9 @@ export function Section() {
         </li>
         <li>
           Cancelling a voucher, putting it on hold or giving it a new code here also frees any amount a till had set
-          aside on it, so the till&apos;s payment is refused.
+          aside on it, so the till&apos;s payment is refused. So does an <strong>Adjust</strong> that takes off more
+          than the voucher would still cover: if a till has set aside £40 of £50 and you take £30 off, the £40 is
+          freed and the till can take the £20 left. An adjust that leaves enough doesn&apos;t touch it.
         </li>
       </ul>
 
