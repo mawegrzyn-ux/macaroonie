@@ -689,6 +689,86 @@ export function Section() {
         <Mono>shared/test/voucherLayout.test.mjs</Mono>. No new table, so no fixture row or report decision; the page is
         made by the website fixture through the API (<Mono>ensureSystemPages()</Mono>).
       </P>
+
+      <H3>The balance look-up and vouchers on the guest&apos;s account (step W3)</H3>
+      <P>
+        No migration. The rule is <Mono>lookupShows(v, role, at)</Mono> in <Mono>shared/vouchers.js</Mono> (D15), for
+        the look-up and Add a voucher alike: <Mono>role</Mono> is which of the voucher&apos;s email hashes the email given
+        matched (the recipient&apos;s first, then the buyer&apos;s). <Mono>holder</Mono> (the email is{' '}
+        <Mono>holderRole()</Mono>&apos;s: the recipient&apos;s; the buyer&apos;s for a voucher with no recipient email that
+        never went to a recipient): status, balance or uses, expiry, where valid, history. <Mono>gift_waiting</Mono> (a
+        gift&apos;s buyer while <Mono>giftWaiting()</Mono>: live, not sent, its <Mono>deliver_at</Mono> to come): the
+        value and the send day. <Mono>gift_sent</Mono> (a gift&apos;s buyer after): status and expiry only. Null (no match,
+        or a voucher pending or inactive): the one answer, <Mono>LOOKUP_WRONG</Mono>. The look-up never returns a name,
+        an email, the message or the code.
+      </P>
+      <DataTable
+        head={['Route', 'Who', 'What it does']}
+        rows={[
+          ['POST /voucher-api/t/:slug/balance', 'anyone (20 a minute)', '{ code, email } in the body, read leniently (a malformed body is a counted wrong try, never an uncounted 400). services/voucherLookup.js lookupBalance(): 404 NOT_SOLD while Vouchers are off (siteVouchers()); else the level and its facts; 404 not_found LOOKUP_WRONG otherwise; 429 tries LOOKUP_LOCKED_WORDS with retry_at while locked.'],
+          ['GET /voucher-api/t/:slug/me/vouchers', 'Authorization: Loyalty <session>', 'accountOf(): Vouchers on, accounts open (accountsOpen(): the programme on or accounts_open; 404 accounts otherwise), a live session of this tenant (401 signed_out). accountVouchers(): attachVouchers() first, then { held (holderView() with id, voucher_no, code_hint, can_show_code, attached), gifts (bought by this account, holderRole() not the buyer: recipient first name, value, delivery waiting | sending | sent, status, expiry; never the balance), attached (ids), account { loyalty } }.'],
+          ['POST /voucher-api/t/:slug/me/vouchers', 'the session', '{ code, email }: addToAccount(), the look-up\'s tries; only lookupShows() holder; holder_account_id moved to this account (from none or another), history recipient ADDED_NOTE; returns the account\'s vouchers with added.'],
+          ['GET /voucher-api/t/:slug/me/vouchers/:voucherId/code', 'the session', 'accountVoucherCode(): a voucher this account holds, voucherState() active: { id, voucher_no, code (formatted), qr (MV1. text), page_url (/v/<token> when its page_token_hash is pageToken()\'s) }; 404 otherwise.'],
+        ]}
+      />
+      <P>
+        Tries (D14, docs/VOUCHERS.md 13): <Mono>withLookupTries()</Mono> runs in one transaction: an advisory lock on
+        each key in one order (<Mono>look-ip:&lt;sha256 of req.ip&gt;</Mono>, <Mono>look-code:&lt;code_hash&gt;</Mono>{' '}
+        when the text parses as a code, <Mono>look-tenant</Mono>), <Mono>triesLocked()</Mono> on each (429 while any is
+        locked), the look-up, and on nothing found <Mono>countFailure()</Mono> on each with{' '}
+        <Mono>LOOKUP_TRIES</Mono> (10 an hour per address, locked an hour; 5 in 24 hours per code, locked 24 hours; 200
+        an hour per tenant, then a 15 minute pause: <Mono>countFailure()</Mono>&apos;s <Mono>lock_minutes</Mono>, added
+        in W3, defaulting to the window). A look-up that finds something isn&apos;t counted. The code lock is the online
+        look-up&apos;s only: tills, kiosks and checkout count their own keys.
+      </P>
+      <P>
+        The attach (docs/VOUCHERS.md section 3), on every <Mono>GET .../me/vouchers</Mono>: one UPDATE sets{' '}
+        <Mono>holder_account_id</Mono> on the tenant&apos;s vouchers with none, sold (not pending or inactive), whose
+        holder email hash is the account&apos;s: the recipient&apos;s once its gift has gone (<Mono>delivered_at</Mono> set,
+        or <Mono>deliver_at</Mono> passed or none), or the buyer&apos;s on a voucher with no recipient email and no
+        recipient email ever sent; history recipient <Mono>ATTACHED_NOTE</Mono> (created_by Guest account) for each. The
+        sign-in code proved the account&apos;s email. Rows are read through <Mono>selectVoucher</Mono> (exported from{' '}
+        <Mono>voucherSvc.js</Mono>, so <Mono>sent_to_recipient</Mono> comes with them) and histories through{' '}
+        <Mono>guestHistory()</Mono> (<Mono>voucherPage.js</Mono>, the guest&apos;s page uses it too).
+      </P>
+      <P>
+        Forgetting: <Mono>eraseMember()</Mono> (<Mono>services/loyaltySvc.js</Mono>, loyalty) calls{' '}
+        <Mono>forgetVoucherPerson()</Mono> for the buyer and the recipient role with the member&apos;s email hash and id,
+        before the row is anonymised (a dynamic import: <Mono>voucherSvc.js</Mono> imports <Mono>loyaltySvc.js</Mono>).
+        So the account&apos;s Delete (<Mono>POST /loyalty-api/t/:slug/me/delete</Mono>), staff&apos;s erase and Customers
+        &gt; Anonymise (through <Mono>eraseMembersOfCustomer()</Mono>, beside its own forget by the customer&apos;s
+        emails) all clear that person&apos;s fields and account links by role; the other person, the figures and a
+        gift&apos;s waiting email stay.
+      </P>
+      <P>
+        Browser: <Mono>mountVoucherBalance(root, opts)</Mono> in <Mono>api/src/assets/voucherApp.js</Mono> (options slug,
+        api, loyaltyApi, titleTag, title, intro, accounts &#123; open, loyalty &#125;, showAccount): the tabs Code and email
+        and My account (only while <Mono>accounts.open</Mono>; it opens first for a guest signed in already). My account
+        mounts <Mono>mountSignIn()</Mono> (<Mono>import(&apos;/loyalty-api/app.js&apos;)</Mono>) and, once signed in with
+        the programme off, <Mono>mountLoyalty()</Mono> in its account mode under the vouchers (details, data, Sign out,
+        delete; the sign-in&apos;s own box then hidden), both mounted once and moved between redraws; Show code draws the
+        QR with <Mono>qrSvg()</Mono> (<Mono>shared/qr.js</Mono>, served already). The block{' '}
+        <Mono>views/site/blocks/voucher_balance.eta</Mono> (its <Mono>renderer.eta</Mono> line; data heading, intro,
+        show_account, container narrow by default, boxed_step, accent, panel; <Mono>--mvch-*</Mono> and{' '}
+        <Mono>--mloy-*</Mono> colours, so the sign-in matches) reads <Mono>it.site_vouchers.accounts</Mono>, which{' '}
+        <Mono>siteVouchers()</Mono> now gives (a plain read of <Mono>loyalty_programmes</Mono>, no row made). The
+        stand-alone <Mono>/vouchers</Mono> mounts it under the shop (<Mono>voucherShopData()</Mono>&apos;s{' '}
+        <Mono>balanceJson</Mono>). Admin: the registry entry (defaults, in <Mono>OWN_WIDTH_BLOCKS</Mono>),{' '}
+        <Mono>VoucherBalanceCanvas</Mono> (the look with an example answer, nothing looked up) and{' '}
+        <Mono>VoucherBalanceEditor</Mono>; <Mono>PageBuilder.jsx</Mono> offers it while Vouchers are on.
+      </P>
+      <P>
+        Tests: <Mono>api/test/vouchers-lookup.test.mjs</Mono> (the holder&apos;s email in full, never people; one answer
+        for a code alone, a wrong email, an unknown code, not a code, a card not sold; the buyer&apos;s email before and
+        after the gift goes; bought for themselves; tries per address at once, per code, per site with the 15 minute
+        pause and rows written by another process; another tenant&apos;s code; Vouchers off),{' '}
+        <Mono>api/test/vouchers-account.test.mjs</Mono> (refusals; the attach rule; held and gifts; Add a voucher and a
+        buyer refused; Show code; deleting the account and staff&apos;s erase forgetting by role with the gift still
+        working, through the stand-in Stripe), the look-up rule in <Mono>shared/test/vouchers.test.mjs</Mono>, the
+        stand-alone page&apos;s and the block&apos;s mounts in <Mono>vouchers-shop.test.mjs</Mono>, the block&apos;s module
+        in <Mono>browser-modules.test.mjs</Mono>. No new table and no new office id route, so no fixture row or report
+        decision: the public routes are in the tenant sweep&apos;s PUBLIC list and test other tenants themselves.
+      </P>
     </section>
   )
 }

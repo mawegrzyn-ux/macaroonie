@@ -33,6 +33,10 @@ const bSite = { host: 'yyc-site.' + env.PUBLIC_ROOT_DOMAIN }
 function shopMounts(body) {
   return [...body.matchAll(/mountVoucherShop\(document\.getElementById\('mvch-[^']+'\), (\{.*?\})\)\n/g)].map(m => JSON.parse(m[1]))
 }
+/** The balance look-up's mounts (step W3): the block's and the stand-alone page's. */
+function balanceMounts(body) {
+  return [...body.matchAll(/mountVoucherBalance\(document\.getElementById\('mv(?:bal|ch)-[^']+'\), (\{.*?\})\)\n/g)].map(m => JSON.parse(m[1]))
+}
 const vouchersOn = on => ok(owner.put('/api/vouchers/settings', { enabled: on, settings: settings.settings }))
 
 before(async () => {
@@ -86,9 +90,14 @@ test('with no published site, /vouchers is the stand-alone shop (D29); not found
   const res = await pub('GET', '/vouchers', { headers: site })
   assert.equal(res.status, 200, res.body.slice(0, 300))
   assert.match(res.body, /data-voucher-shop-page/, 'voucher_app.eta\'s shop view')
-  assert.match(res.body, /import \{ mountVoucherShop \} from '\/voucher-api\/app\.js'/)
+  assert.match(res.body, /import \{ mountVoucherShop, mountVoucherBalance \} from '\/voucher-api\/app\.js'/)
   const [opts] = shopMounts(res.body)
   assert.deepEqual(opts, { slug: SLUG, api: '/voucher-api', titleTag: 'h1', title: '', intro: '', showFace: true })
+  // W3: the balance look-up under the shop, with the account's state read live (the loyalty fixture's programme is on).
+  assert.deepEqual(balanceMounts(res.body), [{
+    slug: SLUG, api: '/voucher-api', loyaltyApi: '/loyalty-api', titleTag: 'h2', title: '', intro: '',
+    accounts: { open: true, loyalty: true }, showAccount: true,
+  }])
   const title = /<title>([^<]*)<\/title>/.exec(res.body)?.[1] || ''
   assert.ok(title.startsWith(settings.settings.site.title + ' - ') && title.length > settings.settings.site.title.length + 3, 'the settings\' title and the brand: ' + title)
   assert.doesNotMatch(res.body, /noindex/, 'a shop, not a voucher: indexable')
@@ -132,7 +141,7 @@ test('published: /vouchers is the Gift vouchers page from the snapshot, with the
   const blocks = [
     { id: 'hello', type: 'heading', data: { heading: 'Treat someone' } },
     { id: 'shop1', type: 'voucher_shop', data: { heading: 'Our vouchers', intro: 'Sent by email.', show_face: false, container: 'wide', accent: '#ffeeaa' } },
-    { id: 'bal1', type: 'voucher_balance', data: {} },
+    { id: 'bal1', type: 'voucher_balance', data: { heading: 'How much is left?', show_account: false, container: 'boxed', accent: '#ffeeaa' } },
   ]
   await ok(owner.patch('/api/website/pages/' + page.id, { blocks }))
   await ok(owner.patch('/api/website/tenant-site', { is_published: true }))
@@ -144,10 +153,17 @@ test('published: /vouchers is the Gift vouchers page from the snapshot, with the
   assert.match(res.body, /Treat someone/)
   assert.doesNotMatch(res.body, /data-voucher-shop-page/, 'the site\'s own page, not the stand-alone one')
   const mounts = shopMounts(res.body)
-  assert.equal(mounts.length, 1, 'one shop; the balance block shows nothing until W3')
+  assert.equal(mounts.length, 1, 'one shop')
   assert.deepEqual(mounts[0], { slug: SLUG, api: '/voucher-api', titleTag: 'h2', title: 'Our vouchers', intro: 'Sent by email.', showFace: false })
   assert.match(res.body, /max-width:1100px/, 'the block is wide')
   assert.match(res.body, /--mvch-primary:#ffeeaa;--mvch-on-primary:#111111/, 'dark words on a light button')
+  // W3: the balance block draws its look-up with its own options.
+  assert.match(res.body, /data-voucher-balance/)
+  assert.deepEqual(balanceMounts(res.body), [{
+    slug: SLUG, api: '/voucher-api', loyaltyApi: '/loyalty-api', titleTag: 'h2', title: 'How much is left?', intro: '',
+    accounts: { open: true, loyalty: true }, showAccount: false,
+  }])
+  assert.match(res.body, /max-width:880px/, 'the balance block is boxed')
 
   const p = await pub('GET', '/p/vouchers', { headers: site })
   assert.equal(p.status, 302)
@@ -191,7 +207,7 @@ test('the shop block on any page is live: it shows the moment Vouchers come on, 
   await vouchersOn(false)
   const off = await pub('GET', '/', { headers: site })
   assert.equal(off.status, 200)
-  assert.doesNotMatch(off.body, /data-voucher-shop|mountVoucherShop/, 'the block shows nothing')
+  assert.doesNotMatch(off.body, /data-voucher-shop|mountVoucherShop|mountVoucherBalance/, 'the block shows nothing')
   assert.equal((await pub('GET', '/vouchers', { headers: site })).status, 404)
   assert.doesNotMatch((await pub('GET', '/sitemap.xml', { headers: site })).body, /\/vouchers</, 'not listed while it isn\'t found')
   assert.doesNotMatch((await pub('GET', '/llms.txt', { headers: site })).body, /\/vouchers\)/)

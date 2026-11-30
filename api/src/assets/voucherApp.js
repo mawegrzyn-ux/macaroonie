@@ -22,6 +22,19 @@
 // this folder: voucherApi.js serves it with its imports) with shopContext():
 // always a sample, never a code that works.
 //
+// The balance look-up (gift vouchers step W3; docs/VOUCHERS.md 9 and
+// section 3): mountVoucherBalance(), two tabs. Code and email asks
+// /voucher-api/t/<slug>/balance (the D15 rule on the server: the holder's
+// email sees the balance and history, a gift's buyer the value and send day,
+// then only the status; anything else one answer). My account signs in with
+// mountSignIn() from /loyalty-api/app.js and lists the account's vouchers
+// (/voucher-api/t/<slug>/me/vouchers: the ones sent to its email attach by
+// themselves), with Show code and Add a voucher; with the points programme
+// off, the loyalty card's account mode (mountLoyalty(): details, data,
+// delete) sits under them, since the site has no other account page then.
+// The same module runs in the Gift voucher balance block
+// (views/site/blocks/voucher_balance.eta) and on the stand-alone /vouchers.
+//
 // Plain browser JavaScript, no build step. Styles are scoped to .mvch with
 // mvch-* class names (tenant templates style bare elements) and coloured by
 // CSS variables the host page sets on an ancestor:
@@ -32,6 +45,7 @@ import {
   renderFaceHtml, shopContext, cardGeometry, normaliseVoucherLayout, layoutFontsUrl, VOUCHER_LAYOUT_CSS,
 } from './voucherLayout.js'
 import { purchaseProblem, moneyShort, dayText, deliverAt } from './vouchers.js'
+import { qrSvg } from './qr.js'
 
 export const VOUCHER_CSS = `
 .mvch { color: var(--mvch-text, #1f2937); font-size: 16px; line-height: 1.45; text-align: left; container-type: inline-size; }
@@ -102,6 +116,22 @@ export const VOUCHER_CSS = `
 .mvch fieldset.mvch-fs { border: 0; padding: 0; margin: 0; min-width: 0; }
 .mvch fieldset.mvch-fs[disabled] { opacity: .6; }
 .mvch .mvch-hidden { display: none !important; }
+.mvch .mvch-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 14px; }
+.mvch .mvch-tabs .mvch-chip { border-radius: 10px; width: 100%; }
+.mvch .mvch-big { font-size: 30px; font-weight: 800; line-height: 1.1; margin: 0; overflow-wrap: anywhere; }
+.mvch .mvch-pill { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 10px; border: 1px solid var(--mvch-border, #e5e7eb); background: var(--mvch-bg, #f5f5f4); white-space: nowrap; }
+.mvch .mvch-pill.mvch-live { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+.mvch .mvch-v-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin: 0 0 6px; }
+.mvch .mvch-v-name { font-weight: 700; overflow-wrap: anywhere; }
+.mvch ul.mvch-hist { list-style: none; padding: 0; margin: 8px 0 0; }
+.mvch ul.mvch-hist li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--mvch-border, #e5e7eb); font-size: 14px; }
+.mvch ul.mvch-hist li:first-child { border-top: 0; }
+.mvch details.mvch-more { margin: 8px 0 0; font-size: 14px; }
+.mvch details.mvch-more summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; font-weight: 600; touch-action: manipulation; }
+.mvch .mvch-qr { background: #fff; border-radius: 12px; padding: 10px; margin: 12px auto 6px; width: min(240px, 70vw); }
+.mvch .mvch-qr svg { display: block; width: 100%; height: auto; }
+.mvch .mvch-code { text-align: center; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 20px; letter-spacing: 1px; font-weight: 700; margin: 4px 0 0; overflow-wrap: anywhere; }
+.mvch .mvch-a { display: flex; align-items: center; justify-content: center; min-height: 48px; color: inherit; text-decoration: underline; font-size: 14px; }
 `
 
 const API_DEFAULT = '/voucher-api'
@@ -778,4 +808,350 @@ export function mountVoucherShop(root, opts = {}) {
   }
   refresh()
   return { refresh }
+}
+
+// ── The balance look-up and the guest's account (gift vouchers step W3) ───
+
+/** A voucher's history as its holder reads it (value rows only, from the server's guestHistory()). */
+function historyHtml(list) {
+  if (!list || !list.length) return ''
+  return '<ul class="mvch-hist">' + list.map(h => '<li><span>' + esc(h.words) + (h.venue ? ' <span class="mvch-muted">at ' + esc(h.venue) + '</span>' : '') +
+    '<br><span class="mvch-muted">' + esc(h.day) + '</span></span><span>' + esc(h.amount || '') + '</span></li>').join('') + '</ul>'
+}
+
+/** What a voucher is (its design, or what it buys), as a heading. */
+const whatOf = v => v.item_label || v.design_name || 'Gift voucher'
+
+/**
+ * A voucher as its holder sees it (the look-up's holder answer and the
+ * account's held vouchers): what is left, its state, expiry, where and how
+ * to spend it, and its history behind a tap. extra: html after the details
+ * (the account's Show code).
+ */
+function heldHtml(v, { extra = '', open = false } = {}) {
+  const live = v.state === 'active'
+  return '<div class="mvch-box" data-testid="mvch-held">' +
+    '<div class="mvch-v-top"><span class="mvch-v-name">' + esc(whatOf(v)) + '</span>' +
+      '<span class="mvch-pill' + (live ? ' mvch-live' : '') + '" data-testid="mvch-held-status">' + esc(v.status_words) + '</span></div>' +
+    '<p class="mvch-big" data-testid="mvch-held-value">' + esc(v.value_words) + '</p>' +
+    (v.left_words ? '<p class="mvch-muted" style="margin:2px 0 8px">' + esc(v.left_words) + '</p>' : '') +
+    (v.expiry_words ? '<p class="mvch-p" style="margin:8px 0 4px">' + esc(v.expiry_words) + '</p>' : '') +
+    (v.valid_at && live ? '<p class="mvch-muted" style="margin:0 0 4px">Can be spent at ' + esc(v.valid_at) + '.</p>' : '') +
+    (v.how_to ? '<p class="mvch-muted" style="margin:0 0 4px">' + esc(v.how_to) + '</p>' : '') +
+    extra +
+    (v.history && v.history.length ? '<details class="mvch-more"' + (open ? ' open' : '') + '><summary>History</summary>' + historyHtml(v.history) + '</details>' : '') +
+    '</div>'
+}
+
+/**
+ * Draw the gift voucher balance look-up into `root` (step W3).
+ *   opts.slug        the website slug (required)
+ *   opts.api         '/voucher-api'
+ *   opts.loyaltyApi  '/loyalty-api' (the account's sign-in and its own page)
+ *   opts.titleTag    'h1' | 'h2'
+ *   opts.title       the heading; blank = Check a gift voucher
+ *   opts.intro       words under it; blank = none
+ *   opts.accounts    { open, loyalty } (siteVouchers(), live): the My account
+ *                    tab only while guests can sign in; loyalty = the points
+ *                    programme is on (its own card page holds the account then)
+ *   opts.showAccount the My account tab (default true)
+ * Returns { refresh }.
+ */
+export function mountVoucherBalance(root, opts = {}) {
+  injectCss()
+  root.classList.add('mvch')
+  const id = ++mounted
+  const slug = String(opts.slug || '')
+  const API = (opts.api || API_DEFAULT) + '/t/' + encodeURIComponent(slug)
+  const LOYALTY_API = opts.loyaltyApi || '/loyalty-api'
+  const SESSION_KEY = 'mcrn_loyalty_' + slug
+  const tag = opts.titleTag === 'h1' ? 'h1' : 'h2'
+  const accounts = opts.accounts || { open: false, loyalty: false }
+  const withAccount = opts.showAccount !== false && !!accounts.open
+  const session = () => { try { return localStorage.getItem(SESSION_KEY) } catch { return null } }
+  const st = {
+    tab: withAccount && session() ? 'account' : 'code',
+    code: '', email: '', busy: false, result: null, error: '',
+    member: null, mine: null, mineError: '', shown: {}, addCode: '', addEmail: '', addMsg: '', addError: '', adding: false, note: '',
+  }
+  let signIn = null
+  let signInEl = null
+  let accountEl = null
+  let loyaltyMounted = false
+
+  async function call(path, { method = 'GET', body, auth = false } = {}) {
+    const headers = { accept: 'application/json' }
+    if (body !== undefined) headers['content-type'] = 'application/json'
+    const s = auth ? session() : null
+    if (s) headers.authorization = 'Loyalty ' + s
+    const res = await fetch(API + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined })
+    const data = await res.json().catch(() => null)
+    if (!res.ok) {
+      const e = new Error(data?.error || 'Something went wrong. Please try again.')
+      e.status = res.status
+      e.code = data?.code
+      throw e
+    }
+    return data
+  }
+
+  const head = () => {
+    const title = String(opts.title || '').trim() || 'Check a gift voucher'
+    const intro = String(opts.intro || '').trim()
+    return '<' + tag + ' class="mvch-title" data-testid="mvch-balance-title">' + esc(title) + '</' + tag + '>' + (intro ? '<p class="mvch-intro">' + esc(intro) + '</p>' : '')
+  }
+
+  function render() {
+    const tabs = withAccount ? '<div class="mvch-tabs" role="group" aria-label="How to check">' +
+      [['code', 'Code and email'], ['account', 'My account']].map(([k, label]) =>
+        '<button type="button" class="mvch-chip" data-btab="' + k + '" aria-pressed="' + (st.tab === k) + '" data-testid="mvch-btab-' + k + '">' + label + '</button>').join('') +
+      '</div>' : ''
+    root.innerHTML = head() + tabs + '<div data-mvch-pane></div>'
+    for (const b of root.querySelectorAll('[data-btab]')) {
+      b.addEventListener('click', () => {
+        if (st.tab === b.dataset.btab) return
+        st.tab = b.dataset.btab
+        render()
+      })
+    }
+    const pane = root.querySelector('[data-mvch-pane]')
+    if (st.tab === 'account' && withAccount) drawAccount(pane)
+    else drawCode(pane)
+  }
+
+  // ── Code and email ─────────────────────────────────────────────────────
+
+  function resultHtml() {
+    if (st.error) return '<p class="mvch-err" role="alert" data-testid="mvch-balance-error">' + esc(st.error) + '</p>'
+    const r = st.result
+    if (!r) return ''
+    if (r.level === 'holder') return heldHtml(r, { open: false })
+    if (r.level === 'gift_waiting') {
+      return '<div class="mvch-box" data-testid="mvch-gift-waiting"><div class="mvch-v-top"><span class="mvch-v-name">' + esc(whatOf(r)) + '</span></div>' +
+        '<p class="mvch-big">' + esc(r.value_words) + '</p>' +
+        '<p class="mvch-p" style="margin:8px 0 4px">' + esc(r.sends_words) + '.</p>' +
+        '<p class="mvch-muted" style="margin:0">The gift voucher and its code go to the person it is for.</p></div>'
+    }
+    return '<div class="mvch-box" data-testid="mvch-gift-sent"><div class="mvch-v-top"><span class="mvch-v-name">' + esc(whatOf(r)) + '</span>' +
+      '<span class="mvch-pill' + (r.state === 'active' ? ' mvch-live' : '') + '">' + esc(r.status_words) + '</span></div>' +
+      (r.expiry_words ? '<p class="mvch-p" style="margin:8px 0 4px">' + esc(r.expiry_words) + '</p>' : '') +
+      '<p class="mvch-muted" style="margin:0">It went to the person it is for: only they can see what is left on it.</p></div>'
+  }
+
+  function drawCode(pane) {
+    pane.innerHTML = '<form class="mvch-box" data-mvch-look novalidate>' +
+      '<label class="mvch-label" style="margin-top:0" for="mvch-lc-' + id + '">Gift voucher code</label>' +
+      '<input class="mvch-input" id="mvch-lc-' + id + '" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="XXXX-XXXX-XXXX-XXXX" value="' + esc(st.code) + '" data-testid="mvch-look-code" />' +
+      '<label class="mvch-label" for="mvch-le-' + id + '">Email</label>' +
+      '<input class="mvch-input" id="mvch-le-' + id + '" name="email" type="email" inputmode="email" autocomplete="email" value="' + esc(st.email) + '" data-testid="mvch-look-email" />' +
+      '<p class="mvch-muted" style="margin:4px 0 0">The email it was sent to, or yours if you bought it for yourself.</p>' +
+      '<button type="submit" class="mvch-btn" ' + (st.busy ? 'disabled' : '') + ' data-testid="mvch-look-go">' + (st.busy ? 'One moment&hellip;' : 'Check it') + '</button>' +
+      '</form><div aria-live="polite" data-mvch-result>' + resultHtml() + '</div>'
+    const f = pane.querySelector('form')
+    f.addEventListener('submit', async e => {
+      e.preventDefault()
+      st.code = f.code.value.trim()
+      st.email = f.email.value.trim()
+      if (!st.code || !st.email) {
+        st.result = null
+        st.error = !st.code ? 'Type the code from the gift voucher' : 'Type the email it was sent to'
+        drawCode(pane)
+        pane.querySelector(!st.code ? '[name=code]' : '[name=email]')?.focus()
+        return
+      }
+      st.busy = true
+      st.error = ''
+      st.result = null
+      drawCode(pane)
+      try {
+        st.result = await call('/balance', { method: 'POST', body: { code: st.code, email: st.email } })
+      } catch (err) {
+        st.error = err.message
+      }
+      st.busy = false
+      drawCode(pane)
+      pane.querySelector('[data-mvch-result]')?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+    })
+  }
+
+  // ── My account ─────────────────────────────────────────────────────────
+
+  /** The sign-in (mountSignIn(), one sign-in for the page), loaded the first time My account is opened. */
+  async function mountAccount() {
+    signInEl = document.createElement('div')
+    signInEl.dataset.testid = 'mvch-balance-signin'
+    accountEl = document.createElement('div')
+    accountEl.dataset.testid = 'mvch-balance-account'
+    // Its heading the size of this block's own (Your gift vouchers), not a page title's.
+    accountEl.style.setProperty('--mloy-title-size', '20px')
+    accountEl.style.marginTop = '18px'
+    try {
+      const mod = await import('/loyalty-api/app.js')
+      signIn = mod.mountSignIn(signInEl, {
+        slug, api: LOYALTY_API,
+        onSession: s => {
+          const was = st.member ? st.member.id : null
+          st.member = s ? s.member : null
+          if ((st.member ? st.member.id : null) !== was) { st.mine = null; st.shown = {}; st.addMsg = ''; st.addError = ''; st.note = '' }
+          if (was && !st.member && loyaltyMounted) {
+            // Signed out, or the account deleted from the account module below: its own words say which.
+            setTimeout(() => {
+              const said = accountEl.querySelector('.mloy-ok')
+              if (said && !st.member) { st.note = said.textContent; redrawAccount() }
+            }, 0)
+          }
+          // With the programme off the account's own page (details, data, delete) is the loyalty card's account mode, here.
+          if (st.member && !accounts.loyalty && !loyaltyMounted) {
+            loyaltyMounted = true
+            mod.mountLoyalty(accountEl, { slug, api: LOYALTY_API, titleTag: 'h2', title: 'Your account', parts: { how: false } })
+          }
+          if (st.tab === 'account') redrawAccount()
+          if (st.member && !st.mine) loadMine()
+        },
+      })
+    } catch {
+      signInEl.innerHTML = '<p class="mvch-err">Signing in isn\'t working just now. Check a voucher with its code and email instead.</p>'
+    }
+  }
+
+  async function loadMine() {
+    st.mineError = ''
+    try {
+      st.mine = await call('/me/vouchers', { auth: true })
+    } catch (err) {
+      st.mine = null
+      if (err.status === 401) { signIn?.refresh(); return }
+      st.mineError = err.message
+    }
+    if (st.tab === 'account') redrawAccount()
+  }
+
+  function mineHtml() {
+    if (st.mineError) return '<p class="mvch-err" role="alert">' + esc(st.mineError) + '</p>'
+    if (!st.mine) return '<p class="mvch-muted">Loading your gift vouchers&hellip;</p>'
+    const held = st.mine.held || []
+    const gifts = st.mine.gifts || []
+    const heldPart = held.length
+      ? held.map(v => {
+        const shown = st.shown[v.id]
+        const extra = v.can_show_code
+          ? (shown && shown.code
+            ? '<div data-testid="mvch-shown-code"><div class="mvch-qr">' + qrSvg(shown.qr, { margin: 2, title: 'QR code for your gift voucher' }) + '</div>' +
+              '<p class="mvch-code">' + esc(shown.code) + '</p>' +
+              '<p class="mvch-muted" style="text-align:center;margin:4px 0 0">Show this at the till. Keep it safe: whoever has the code can spend it.</p>' +
+              (shown.page_url ? '<a class="mvch-a" href="' + esc(shown.page_url) + '" target="_blank" rel="noopener">Open your gift voucher to print it</a>' : '') +
+              '<button type="button" class="mvch-btn mvch-ghost" data-hide-code="' + esc(v.id) + '">Hide the code</button></div>'
+            : '<button type="button" class="mvch-btn" data-show-code="' + esc(v.id) + '" data-testid="mvch-show-code">Show code</button>' +
+              (shown && shown.error ? '<p class="mvch-err" role="alert">' + esc(shown.error) + '</p>' : ''))
+          : ''
+        return heldHtml(v, { extra })
+      }).join('')
+      : '<div class="mvch-box" data-testid="mvch-none-held"><p class="mvch-p" style="margin:0">No gift vouchers here yet. Vouchers sent to ' + esc(st.member?.email || 'your email') + ' show here by themselves; add one sent to another email with its code below.</p></div>'
+    const giftPart = gifts.length
+      ? '<h3 class="mvch-h3" style="margin-top:18px">Gifts you sent</h3>' + gifts.map(g => '<div class="mvch-box" data-testid="mvch-gift">' +
+          '<div class="mvch-v-top"><span class="mvch-v-name">' + esc(g.value_words) + (g.recipient_first_name ? ' for ' + esc(g.recipient_first_name) : '') + '</span>' +
+          '<span class="mvch-pill' + (g.state === 'active' ? ' mvch-live' : '') + '">' + esc(g.status_words) + '</span></div>' +
+          '<p class="mvch-muted" style="margin:0 0 2px">' + esc(whatOf(g)) + '</p>' +
+          '<p class="mvch-p" style="margin:4px 0">' + esc(g.delivery_words) + '</p>' +
+          (g.expiry_words ? '<p class="mvch-muted" style="margin:0">' + esc(g.expiry_words) + '</p>' : '') + '</div>').join('')
+      : ''
+    const addPart = '<form class="mvch-box" data-mvch-add novalidate><h3 class="mvch-h3">Add a gift voucher</h3>' +
+      '<p class="mvch-muted" style="margin:0 0 4px">For one sent to another email of yours: its code and the email it was sent to.</p>' +
+      '<label class="mvch-label" for="mvch-ac-' + id + '">Gift voucher code</label>' +
+      '<input class="mvch-input" id="mvch-ac-' + id + '" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="XXXX-XXXX-XXXX-XXXX" value="' + esc(st.addCode) + '" data-testid="mvch-add-code" />' +
+      '<label class="mvch-label" for="mvch-ae-' + id + '">The email it was sent to</label>' +
+      '<input class="mvch-input" id="mvch-ae-' + id + '" name="email" type="email" inputmode="email" autocomplete="off" value="' + esc(st.addEmail) + '" data-testid="mvch-add-email" />' +
+      '<button type="submit" class="mvch-btn" ' + (st.adding ? 'disabled' : '') + ' data-testid="mvch-add-go">' + (st.adding ? 'One moment&hellip;' : 'Add it to my account') + '</button>' +
+      (st.addError ? '<p class="mvch-err" role="alert" data-testid="mvch-add-error">' + esc(st.addError) + '</p>' : '') +
+      (st.addMsg ? '<p class="mvch-ok" style="margin:12px 0 0" data-testid="mvch-add-ok">' + esc(st.addMsg) + '</p>' : '') +
+      '</form>'
+    return '<h3 class="mvch-h3">Your gift vouchers</h3>' + heldPart + giftPart + addPart
+  }
+
+  /**
+   * My account's pane: [a line while signed out][the sign-in][the vouchers][the account module].
+   * The sign-in and the account module are mounted once and moved into each
+   * new pane, so they keep their state (and follow the page's other cards).
+   */
+  function buildAccountPane(pane) {
+    if (!signInEl) mountAccount()
+    pane.innerHTML = '<div data-mvch-why></div>'
+    const list = document.createElement('div')
+    list.dataset.mvchMine = ''
+    pane.append(signInEl, list, accountEl)
+  }
+
+  function redrawAccount() {
+    const pane = root.querySelector('[data-mvch-pane]')
+    if (!pane || st.tab !== 'account') return
+    if (!pane.querySelector('[data-mvch-mine]')) buildAccountPane(pane)
+    const why = pane.querySelector('[data-mvch-why]')
+    const list = pane.querySelector('[data-mvch-mine]')
+    // Signed in with the programme off: the account module below holds the details and Sign out.
+    signInEl.classList.toggle('mvch-hidden', !!st.member && !accounts.loyalty && loyaltyMounted)
+    accountEl.classList.toggle('mvch-hidden', !st.member)
+    if (!st.member) {
+      why.innerHTML = (st.note ? '<p class="mvch-ok" data-testid="mvch-account-note">' + esc(st.note) + '</p>' : '') +
+        '<p class="mvch-muted" style="margin:0 0 8px" data-testid="mvch-account-why">Sign in to see the gift vouchers sent to your email, check what is left on them and show their codes.</p>'
+      list.innerHTML = ''
+      return
+    }
+    why.innerHTML = ''
+    list.innerHTML = mineHtml()
+    wireMine(list)
+  }
+
+  function wireMine(list) {
+    for (const b of list.querySelectorAll('[data-show-code]')) {
+      b.addEventListener('click', async () => {
+        const vid = b.dataset.showCode
+        b.disabled = true
+        try {
+          st.shown[vid] = await call('/me/vouchers/' + encodeURIComponent(vid) + '/code', { auth: true })
+        } catch (err) {
+          st.shown[vid] = { error: err.message }
+          if (err.status === 401) signIn?.refresh()
+        }
+        redrawAccount()
+      })
+    }
+    for (const b of list.querySelectorAll('[data-hide-code]')) b.addEventListener('click', () => { delete st.shown[b.dataset.hideCode]; redrawAccount() })
+    const f = list.querySelector('[data-mvch-add]')
+    f?.addEventListener('submit', async e => {
+      e.preventDefault()
+      st.addCode = f.code.value.trim()
+      st.addEmail = f.email.value.trim()
+      st.addMsg = ''
+      if (!st.addCode || !st.addEmail) {
+        st.addError = !st.addCode ? 'Type the code from the gift voucher' : 'Type the email it was sent to'
+        redrawAccount()
+        root.querySelector('[data-mvch-add] [name=' + (!st.addCode ? 'code' : 'email') + ']')?.focus()
+        return
+      }
+      st.adding = true
+      st.addError = ''
+      redrawAccount()
+      try {
+        const out = await call('/me/vouchers', { method: 'POST', auth: true, body: { code: st.addCode, email: st.addEmail } })
+        st.mine = out
+        st.addCode = ''
+        st.addEmail = ''
+        st.addMsg = 'Added to your account.'
+      } catch (err) {
+        st.addError = err.message
+        if (err.status === 401) signIn?.refresh()
+      }
+      st.adding = false
+      redrawAccount()
+    })
+  }
+
+  function drawAccount(pane) {
+    buildAccountPane(pane)
+    redrawAccount()
+    if (st.member && !st.mine) loadMine()
+  }
+
+  render()
+  return { refresh: () => { st.mine = null; if (st.member) loadMine(); render() } }
 }

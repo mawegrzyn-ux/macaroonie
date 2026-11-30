@@ -89,8 +89,9 @@ test('the online ordering page loads every file it imports', async () => {
 })
 
 test('the gift voucher shop loads every file it imports, the card\'s renderer and its whole tree with it', async () => {
-  const entries = [...new Set([views('voucher_app.eta'), views('blocks/voucher_shop.eta')].flatMap(specsOf).filter(s => s.startsWith('/voucher-api/')))]
-  assert.deepEqual(entries, ['/voucher-api/app.js'], 'the shop\'s module, from the stand-alone page and the block')
+  // The shop block, and (W3) the balance block: the same module.
+  const entries = [...new Set([views('voucher_app.eta'), views('blocks/voucher_shop.eta'), views('blocks/voucher_balance.eta')].flatMap(specsOf).filter(s => s.startsWith('/voucher-api/')))]
+  assert.deepEqual(entries, ['/voucher-api/app.js'], 'the shop\'s module, from the stand-alone page and the blocks')
   const tree = await moduleTree(entries)
   assert.deepEqual(broken(tree), [], 'every file the shop loads is served')
   for (const f of ['voucherLayout.js', 'vouchers.js', 'printGrid.js', 'fonts.js', 'qr.js', 'localInfo.js', 'links.js']) {

@@ -30,6 +30,19 @@
 //                         it; one paid meanwhile is settled instead (given_up false)
 //   GET  /t/:slug/purchases/:saleId?k=   the purchase as its buyer sees it (hints only)
 //
+// The balance look-up and the guest's account (step W3; services/voucherLookup.js,
+// the rule shared/vouchers.js lookupShows(), D15). The code always in the body:
+//   POST /t/:slug/balance { code, email }   (20 a minute, plus failed tries per address,
+//                         code and site in Postgres) the holder's email: status, balance or
+//                         uses, expiry, where valid, history; a gift's buyer: the value and
+//                         send day before it goes, then status and expiry; else 404, one answer
+//   GET  /t/:slug/me/vouchers               Authorization: Loyalty <session>: the vouchers
+//                         sent to the account's email attached, then { held, gifts, attached, account }
+//   POST /t/:slug/me/vouchers { code, email }   Add a voucher: the holder's email only, the
+//                         holder moved to this account (tries as the look-up)
+//   GET  /t/:slug/me/vouchers/:voucherId/code   the code and QR of a voucher the account
+//                         holds, while it can be spent
+//
 // The shop's own script (step W2; docs/VOUCHERS.md 9), loaded by the shop
 // block (views/site/blocks/voucher_shop.eta) and the stand-alone /vouchers
 // page (views/site/voucher_app.eta) with no bundler:
@@ -46,6 +59,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { voucherQrPng } from '../services/voucherPage.js'
 import { tenantOfSlug, shopView, startPurchase, confirmPurchase, purchaseOf, givePurchaseUp } from '../services/voucherSales.js'
+import { lookupBalance, accountOf, accountVouchers, addToAccount, accountVoucherCode } from '../services/voucherLookup.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const read = rel => fs.readFileSync(path.join(HERE, rel), 'utf8')
@@ -116,6 +130,39 @@ export default async function voucherApiRoutes(app) {
     const tenantId = await tenantOfSlug(req.params.slug)
     const { k } = KeyQuery.parse(req.query || {})
     const out = await purchaseOf({ tenantId, saleId: req.params.saleId, k })
+    reply.header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex, nofollow')
+    return out
+  })
+
+  // ── The balance look-up and the guest's account (gift vouchers step W3) ─
+
+  app.post('/t/:slug/balance', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const tenantId = await tenantOfSlug(req.params.slug)
+    const out = await lookupBalance({ tenantId, body: req.body, ip: req.ip })
+    reply.header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex, nofollow')
+    return out
+  })
+
+  app.get('/t/:slug/me/vouchers', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const tenantId = await tenantOfSlug(req.params.slug)
+    const { member, loyalty } = await accountOf(tenantId, sessionOf(req))
+    const out = await accountVouchers({ tenantId, member, loyalty })
+    reply.header('Cache-Control', 'no-store')
+    return out
+  })
+
+  app.post('/t/:slug/me/vouchers', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const tenantId = await tenantOfSlug(req.params.slug)
+    const { member, loyalty } = await accountOf(tenantId, sessionOf(req))
+    const out = await addToAccount({ tenantId, member, loyalty, body: req.body, ip: req.ip })
+    reply.header('Cache-Control', 'no-store')
+    return out
+  })
+
+  app.get('/t/:slug/me/vouchers/:voucherId/code', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const tenantId = await tenantOfSlug(req.params.slug)
+    const { member } = await accountOf(tenantId, sessionOf(req))
+    const out = await accountVoucherCode({ tenantId, member, id: req.params.voucherId })
     reply.header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex, nofollow')
     return out
   })

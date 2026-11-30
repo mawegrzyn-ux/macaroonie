@@ -253,12 +253,64 @@ export function Section() {
         ]}
       />
       <InfoBox type="info">
-        The page also holds a <strong>Gift voucher balance</strong> block, where guests will check what is left on a
-        voucher. It comes in the next update and shows nothing on your website until then; leave it on the page. What
-        is sold, the cards and the prices are your designs (Designs tab, with Website ticked under where it is sold).
-        Until Stripe is connected (Ordering setup), guests see your vouchers with a note that they can&apos;t be bought
-        online just now.
+        The page also holds a <strong>Gift voucher balance</strong> block under the shop (below). What is sold, the
+        cards and the prices are your designs (Designs tab, with Website ticked under where it is sold). Until Stripe is
+        connected (Ordering setup), guests see your vouchers with a note that they can&apos;t be bought online just now.
       </InfoBox>
+
+      <H3>Checking what is left on a gift voucher</H3>
+      <P>
+        The <strong>Gift voucher balance</strong> block sits under the shop on the Gift vouchers page (on the page shown
+        before your website is published too), and you can add it to any other page while gift vouchers are on. It has
+        two tabs. <strong>Code and email</strong>: the guest types the voucher&apos;s code and the email it was sent to
+        (their own if they bought it for themselves, or the email given for a printed card at the till) and sees what is
+        left on it, until when it can be spent, where, and what it was spent on. A code on its own shows nothing: the
+        code is what pays, like cash, so on the website it needs its email as well.
+      </P>
+      <P>
+        Someone who bought a gift for another person can check it with their own email too, but sees less: before it is
+        sent, its value and the day it goes; once sent, only whether it is active and until when, never what is left on
+        it or where it was spent. A wrong code, a wrong email or a voucher not sold yet all get the same answer,
+        &ldquo;We couldn&apos;t find a voucher with that code and email&rdquo;, so the page never tells anyone that a
+        code is real. Names, emails and the message are never shown there.
+      </P>
+      <P>
+        Guessing is stopped: after 10 wrong tries in an hour from one address, that address waits an hour; after 5
+        wrong tries in a day on one code, that code can&apos;t be checked online for a day (it can still be spent);
+        and after 200 wrong tries in an hour across your whole site, checking pauses for 15 minutes for everyone. A
+        guest who is told to try again later can ask you: the Vouchers tab finds a voucher by its number, the last 4
+        characters of its code, or a name or email.
+      </P>
+      <P>
+        <strong>My account</strong> (shown while guest accounts are open: your loyalty programme is on, or Offer guest
+        accounts is ticked in Gift vouchers, Settings): the guest signs in with a code we email them, the same sign-in
+        as the loyalty card and the shop. Their vouchers are there by themselves: every voucher sent to their email
+        (a gift once it has been sent, never before its day) and every one they bought for themselves. Each shows what
+        is left, its expiry, where it can be spent and its history, with <strong>Show code</strong> for the code and QR
+        to spend it at the till (while it can be spent) and a link to its page to print it. Gifts they bought for
+        others, signed in, are listed under <strong>Gifts you sent</strong> with who they were for, the value, whether
+        they have been sent, and whether they are active, never what is left on them. A voucher sent to another email
+        of theirs is added with <strong>Add a gift voucher</strong>: its code and the email it was sent to. The person
+        who bought a gift can&apos;t add it to their own account. With your loyalty programme off, the guest&apos;s own
+        details, their data download, Sign out and Delete my account are under the vouchers too; with it on, those are
+        on the loyalty card.
+      </P>
+      <P>
+        When a guest deletes their account (or you erase it in Loyalty, or anonymise them in Customers), their own
+        details come off their vouchers: as a buyer, their name, email and the message; as the person a voucher is
+        for, their name and email. The other person on each voucher keeps theirs, so a gift they bought still reaches
+        the person it is for and still works.
+      </P>
+      <DataTable
+        head={['Block setting', 'What it does']}
+        rows={[
+          ['Heading', 'The title above it. Leave it blank for Check a gift voucher.'],
+          ['Words under it', 'A line under the title.'],
+          ['My account tab', 'Off: only Code and email. It also shows only while guest accounts are open.'],
+          ['Width', 'Narrow (the standard), Boxed or Wide.'],
+          ['Buttons and Boxes', 'The colours of the buttons and the boxes, from your website\'s colours, the sign-in\'s too.'],
+        ]}
+      />
 
       <H3>The Sales tab</H3>
       <P>

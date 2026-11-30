@@ -3,8 +3,9 @@
  *   voucher  the guest's gift voucher, /v/<token> and its print page (V5)
  *   shop     the stand-alone /vouchers page for a site with no published
  *            snapshot (W2): the brand, then the shop's module
- *            (/voucher-api/app.js mountVoucherShop()); the balance look-up
- *            module comes with step W3.
+ *            (/voucher-api/app.js mountVoucherShop()) and, under it, the
+ *            balance look-up's (mountVoucherBalance(), step W3: Code and
+ *            email, My account).
  */
 const _shop = it.view === 'shop'
 %>
@@ -69,6 +70,7 @@ const _shop = it.view === 'shop'
     .foot { text-align: center; font-size: 12px; color: var(--mvch-muted); margin: 24px 0 0; }
     body.shop .wrap { max-width: 960px; }
     body.shop .shop-mount { margin: 0 0 24px; }
+    body.shop .balance-mount { max-width: 560px; margin: 32px auto 24px; }
     <%~ it.layoutCss %>
     <% if (it.print) { %>
     /* One A4 sheet: the faces side by side (voucherPage.js printScale()), then
@@ -106,11 +108,15 @@ const _shop = it.view === 'shop'
     style="--mvch-primary:<%= it.colors.primary %>;--mvch-on-primary:<%= it.colors.onPrimary %>;--mvch-bg:<%= it.colors.bg %>;--mvch-surface:<%= it.colors.surface %>;--mvch-text:<%= it.colors.text %>;--mvch-muted:<%= it.colors.muted %>;--mvch-border:<%= it.colors.border %>">
     <noscript>The gift voucher shop needs JavaScript switched on.</noscript>
   </div>
+  <div class="shop-mount balance-mount" id="mvch-balance"
+    style="--mvch-primary:<%= it.colors.primary %>;--mvch-on-primary:<%= it.colors.onPrimary %>;--mvch-bg:<%= it.colors.bg %>;--mvch-surface:<%= it.colors.surface %>;--mvch-text:<%= it.colors.text %>;--mvch-muted:<%= it.colors.muted %>;--mvch-border:<%= it.colors.border %>;--mloy-primary:<%= it.colors.primary %>;--mloy-on-primary:<%= it.colors.onPrimary %>;--mloy-bg:<%= it.colors.bg %>;--mloy-surface:<%= it.colors.surface %>;--mloy-text:<%= it.colors.text %>;--mloy-muted:<%= it.colors.muted %>;--mloy-border:<%= it.colors.border %>">
+  </div>
   <p class="foot"><%= it.brandName %></p>
 </div>
 <script type="module">
-import { mountVoucherShop } from '/voucher-api/app.js'
+import { mountVoucherShop, mountVoucherBalance } from '/voucher-api/app.js'
 mountVoucherShop(document.getElementById('mvch-shop'), <%~ it.shopJson %>)
+mountVoucherBalance(document.getElementById('mvch-balance'), <%~ it.balanceJson %>)
 </script>
 </body>
 <% } else { %>

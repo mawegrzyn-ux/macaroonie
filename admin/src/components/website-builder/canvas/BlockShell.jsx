@@ -165,8 +165,8 @@ function ToolbarSep() {
 // arbitrary index — handy when the hover strip below the block is easy to
 // miss or the block is nested inside a column. It offers what the "+"
 // inserters offer: never a block the page can't use (BlockAvailabilityContext:
-// PDF menus while they are off, the gift voucher shop while Vouchers are off,
-// the balance block until it is built).
+// PDF menus while they are off, the gift voucher shop and balance blocks
+// while Vouchers are off).
 function InsertAfterButton({ onPick }) {
   const { hidden } = useBlockAvailability()
   const [open, setOpen] = useState(false)

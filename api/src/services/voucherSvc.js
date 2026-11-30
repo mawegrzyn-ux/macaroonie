@@ -605,9 +605,11 @@ const zoneOf = (v, home) => v?.sold_venue_tz || home?.timezone || 'Europe/London
  * Every column the office reads, with the design's and the selling venue's
  * names, and sent_to_recipient: an email carrying the voucher went to a
  * recipient's address (V5 review fixes), so the gift is theirs for good and
- * never goes to the buyer (holderRole(), D15).
+ * never goes to the buyer (holderRole(), D15). Exported for W3's look-up
+ * and the guest's account (voucherLookup.js), which read rows for
+ * holderRole() and lookupShows() through it (never a select of their own).
  */
-const selectVoucher = tx => tx`
+export const selectVoucher = tx => tx`
   SELECT v.*, v.deliver_on::text AS deliver_on_text, d.name AS design_name,
          sv.name AS sold_venue_name, sv.timezone AS sold_venue_tz,
          EXISTS (SELECT 1 FROM voucher_emails ve
@@ -1832,19 +1834,21 @@ export async function triesLocked(tx, tenantId, key) {
 /**
  * Count one wrong or unknown code for `key`, in Postgres so every API process
  * counts together (D14): a new window once the last has passed, and locked
- * for `minutes` from the failure that reaches `max`. Run it in a transaction
- * of its own (the request's rolls back with its 404). { failures, locked_until }.
+ * for `minutes` from the failure that reaches `max` (lock_minutes when the
+ * lock is shorter than the window: the balance look-up's per-tenant pause,
+ * W3). Run it in a transaction of its own (the request's rolls back with its
+ * 404). { failures, locked_until }.
  */
-export async function countFailure(tx, tenantId, key, { max, minutes }) {
+export async function countFailure(tx, tenantId, key, { max, minutes, lock_minutes = minutes }) {
   const [t] = await tx`
     INSERT INTO voucher_tries AS t (tenant_id, key, failures, window_from, locked_until, updated_at)
-    VALUES (${tenantId}, ${key}, 1, now(), CASE WHEN 1 >= ${max}::int THEN now() + make_interval(mins => ${minutes}) END, now())
+    VALUES (${tenantId}, ${key}, 1, now(), CASE WHEN 1 >= ${max}::int THEN now() + make_interval(mins => ${lock_minutes}) END, now())
     ON CONFLICT (tenant_id, key) DO UPDATE SET
       failures = CASE WHEN t.window_from <= now() - make_interval(mins => ${minutes}) THEN 1 ELSE t.failures + 1 END,
       window_from = CASE WHEN t.window_from <= now() - make_interval(mins => ${minutes}) THEN now() ELSE t.window_from END,
       locked_until = CASE
         WHEN (CASE WHEN t.window_from <= now() - make_interval(mins => ${minutes}) THEN 1 ELSE t.failures + 1 END) >= ${max}::int
-          THEN now() + make_interval(mins => ${minutes})
+          THEN now() + make_interval(mins => ${lock_minutes})
         ELSE t.locked_until END,
       updated_at = now()
     RETURNING failures, locked_until`

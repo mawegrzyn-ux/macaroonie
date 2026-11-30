@@ -71,6 +71,7 @@ import {
   NAME_MAX, PURCHASE_TRIES, PENDING_SALE_MINUTES, SALE_STATUS_WORDS, NOT_PAID_WORDS, CHANGED_WORDS, DISPUTE_WORDS, normaliseVoucherSettings,
 } from '../../../shared/vouchers.js'
 import { vatIncluded } from '../../../shared/orderPricing.js'
+import { accountsOpen } from '../../../shared/loyalty.js'
 
 /** Who the history and the sale name for what the website did. */
 export const WEB_BY = 'Website'
@@ -88,7 +89,8 @@ export const EMAIL_LIMIT_WORDS = 'This email has started ' + PURCHASE_TRIES.emai
 const NOT_ONLINE = 'Gift vouchers can\'t be bought online here just now: please ask the restaurant'
 /** A purchase whose card payment couldn't be started because Stripe couldn't be reached or failed: the guest may try again. */
 export const START_AGAIN_WORDS = 'The card payment couldn\'t be started just now: please try again'
-const NOT_SOLD = 'Gift vouchers aren\'t sold here'
+/** The answer of every public voucher route while Vouchers are off (404; W3's look-up and account routes too). */
+export const NOT_SOLD = 'Gift vouchers aren\'t sold here'
 // A sale that has been paid (whatever happened since).
 const PAID_ONCE = ['paid', 'refunded', 'partially_refunded', 'disputed']
 
@@ -158,17 +160,27 @@ function shopDesign(d, { terms, venueNames }) {
  * on every page render (siteRenderer.js bundle.site_vouchers, live, never the
  * publish snapshot), so the shop block and /vouchers show nothing the moment
  * Vouchers are switched off. null while off or with no website address, else
- * { slug, title, intro } (the settings' website words). Read only: a page
- * view never writes the settings row (ensureSettings() would).
+ * { slug, title, intro } (the settings' website words) and, from step W3,
+ * accounts { open, loyalty }: whether guests can sign in to their account
+ * here (shared/loyalty.js accountsOpen(): the points programme on, or
+ * accounts opened for vouchers) and whether the programme is on (the balance
+ * block's My account then leaves the account's own page to the loyalty card).
+ * Read only: a page view never writes the settings row (ensureSettings()
+ * would) nor the programme's (a tenant with none has accounts closed).
  */
 export async function siteVouchers(tx, tenantId) {
   const [row] = await tx`
-    SELECT vs.enabled, vs.settings, ts.subdomain_slug
+    SELECT vs.enabled, vs.settings, ts.subdomain_slug, lp.enabled AS programme_on, lp.accounts_open
       FROM voucher_settings vs JOIN tenant_site ts ON ts.tenant_id = vs.tenant_id
+      LEFT JOIN loyalty_programmes lp ON lp.tenant_id = vs.tenant_id AND lp.scope = 'tenant'
      WHERE vs.tenant_id = ${tenantId}`
   if (!row?.enabled || !row.subdomain_slug) return null
   const site = normaliseVoucherSettings(row.settings).site
-  return { slug: row.subdomain_slug, title: site.title, intro: site.intro }
+  const programme = { enabled: !!row.programme_on, accounts_open: !!row.accounts_open }
+  return {
+    slug: row.subdomain_slug, title: site.title, intro: site.intro,
+    accounts: { open: accountsOpen(programme), loyalty: programme.enabled },
+  }
 }
 
 /** What the shop shows, read in the tenant's transaction; null while Vouchers are off. */

@@ -34,6 +34,7 @@ import {
   voucherNeed, voucherProblem, saleProblem, GIFT_TENDER,
   purchaseProblem, webRefundProblem, disputeOutcome, PURCHASE_TRIES, PENDING_SALE_MINUTES, SALE_STATUSES, SALE_STATUS_WORDS, NAME_MAX, MESSAGE_MAX,
   GIVEN_UP_SALES, SALE_FILTERS,
+  lookupShows, giftWaiting, LOOKUP_TRIES, LOOKUP_WRONG,
 } from '../vouchers.js'
 import { parseCardCode, cardCode } from '../loyalty.js'
 
@@ -993,4 +994,53 @@ test('website sale limits and words', () => {
   assert.deepEqual(PURCHASE_TRIES, { ip: 5, ip_minutes: 60, email: 3, email_hours: 24 }, 'D27')
   assert.equal(PENDING_SALE_MINUTES, 30)
   for (const s of SALE_STATUSES) assert.ok(SALE_STATUS_WORDS[s], s + ' has words')
+})
+
+// ── The balance look-up and the guest's account (step W3) ───────────────────
+
+test('the look-up rule (D15): the holder sees it all, a gift\'s buyer the value before it goes and the status after, nobody else anything', () => {
+  const at = new Date('2026-12-01T12:00:00Z')
+  const base = { status: 'active', buyer_email_hash: 'b', recipient_email_hash: 'r', deliver_at: null, delivered_at: null, sent_to_recipient: false }
+  // A gift: the recipient is the holder; the buyer sees the status and expiry once it has gone.
+  assert.equal(lookupShows(base, 'recipient', at), 'holder')
+  assert.equal(lookupShows(base, 'buyer', at), 'gift_sent')
+  assert.equal(lookupShows(base, null, at), null, 'no email matched: the one answer')
+  // A gift for a day still to come: the buyer sees the value and the day; sent (or delivered) it is status only.
+  const later = { ...base, deliver_at: '2026-12-12T09:00:00Z' }
+  assert.equal(lookupShows(later, 'buyer', at), 'gift_waiting')
+  assert.equal(lookupShows({ ...later, delivered_at: '2026-12-01T10:00:00Z' }, 'buyer', at), 'gift_sent')
+  assert.equal(lookupShows({ ...later, sent_to_recipient: true }, 'buyer', at), 'gift_sent')
+  assert.equal(lookupShows(later, 'buyer', new Date('2026-12-12T09:00:00Z')), 'gift_sent', 'the send time passed')
+  assert.equal(lookupShows({ ...later, status: 'cancelled' }, 'buyer', at), 'gift_sent', 'a cancelled gift is never "sending on"')
+  assert.equal(lookupShows(later, 'recipient', at), 'holder')
+  // Bought for themselves (no recipient email): the buyer is the holder.
+  const mine = { ...base, recipient_email_hash: null }
+  assert.equal(lookupShows(mine, 'buyer', at), 'holder')
+  // A gift that went to its recipient, whose email was cleared since: never the buyer's again (holderRole() null).
+  assert.equal(lookupShows({ ...mine, sent_to_recipient: true }, 'buyer', at), 'gift_sent')
+  // Not sold: nothing, whoever asks.
+  for (const status of ['pending', 'inactive']) {
+    assert.equal(lookupShows({ ...base, status }, 'recipient', at), null, status)
+    assert.equal(lookupShows({ ...mine, status }, 'buyer', at), null, status)
+  }
+  // Ended vouchers still answer their holder (used, expired, cancelled, on hold).
+  for (const status of ['used', 'expired', 'cancelled', 'frozen']) assert.equal(lookupShows({ ...base, status }, 'recipient', at), 'holder', status)
+  assert.equal(lookupShows(null, 'buyer', at), null)
+})
+
+test('a gift waits for its send time only while it is live and not sent', () => {
+  const at = new Date('2026-12-01T12:00:00Z')
+  const v = { status: 'active', deliver_at: '2026-12-02T09:00:00Z' }
+  assert.equal(giftWaiting(v, at), true)
+  assert.equal(giftWaiting({ ...v, status: 'frozen' }, at), true, 'its email waits while it is on hold')
+  assert.equal(giftWaiting({ ...v, deliver_at: null }, at), false, 'no send date: sent when sold')
+  assert.equal(giftWaiting({ ...v, status: 'used' }, at), false)
+  assert.equal(giftWaiting({ ...v, delivered_at: at.toISOString() }, at), false)
+})
+
+test('look-up tries and words (docs/VOUCHERS.md 13)', () => {
+  assert.deepEqual(LOOKUP_TRIES.ip, { max: 10, minutes: 60 })
+  assert.deepEqual(LOOKUP_TRIES.code, { max: 5, minutes: 1440 })
+  assert.deepEqual(LOOKUP_TRIES.tenant, { max: 200, minutes: 60, lock_minutes: 15 })
+  assert.match(LOOKUP_WRONG, /code and email/)
 })

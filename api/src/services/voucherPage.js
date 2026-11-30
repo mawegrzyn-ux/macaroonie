@@ -17,13 +17,15 @@
 //                                                           show (GET /voucher-api/qr/<token>.png)
 //   serveVoucherShop(reply, { tenantId })                   the stand-alone /vouchers page (W2), or null
 //   voucherShopData(tenantId)                               what it shows, or null while Vouchers are off
+//   guestHistory(tx, tenantId, vouchers, { limit })         vouchers' histories in the holder's words
+//                                                           (this page, and W3's look-up and account)
 //
 // The stand-alone /vouchers page (gift vouchers step W2; docs/VOUCHERS.md 9):
 // for a site with no published snapshot (D29), siteRenderer.js draws
 // views/site/voucher_app.eta in its shop view, with the brand only (logo,
-// colours, name) and the shop's module (assets/voucherApp.js
-// mountVoucherShop(); the balance look-up module comes with step W3). A
-// published site renders its own Gift vouchers page instead (page.eta).
+// colours, name), the shop's module (assets/voucherApp.js mountVoucherShop())
+// and under it, from step W3, the balance look-up's (mountVoucherBalance()).
+// A published site renders its own Gift vouchers page instead (page.eta).
 //
 // The tenant is found by the caller from the host (tenant_site, system mode,
 // as the loyalty app is), never from the published snapshot, so it works for
@@ -93,6 +95,43 @@ function stateWords(state, v, tz) {
 }
 
 /**
+ * Vouchers' histories as their holder reads them (the guest's page, and from
+ * step W3 the balance look-up and the guest's account): value rows only
+ * (GUEST_HISTORY_WORDS: bought, spent, given back, expired...; never a staff
+ * note or who did it), newest first, at most `limit` a voucher. vouchers:
+ * [{ id, kind, tz }] (tz: the selling venue's zone, for the day). Returns a
+ * Map of voucher id to [{ kind, words, amount_pence, uses, amount, day,
+ * venue }]: amount is the signed money words, '' for an item voucher or a
+ * row that moved nothing.
+ */
+export async function guestHistory(tx, tenantId, vouchers, { limit = 8 } = {}) {
+  const out = new Map(vouchers.map(v => [v.id, []]))
+  if (!vouchers.length) return out
+  const byId = new Map(vouchers.map(v => [v.id, v]))
+  const rows = await tx`
+    SELECT h.voucher_id, h.kind, h.amount_pence, h.uses, h.created_at, ve.name AS venue_name
+      FROM voucher_history h
+      LEFT JOIN venues ve ON ve.id = h.venue_id AND ve.tenant_id = h.tenant_id
+     WHERE h.tenant_id = ${tenantId} AND h.voucher_id = ANY(${vouchers.map(v => v.id)}::uuid[]) AND h.kind = ANY(${VALUE_KINDS})
+     ORDER BY h.created_at DESC, h.id DESC`
+  for (const h of rows) {
+    const list = out.get(h.voucher_id)
+    if (!list || list.length >= limit) continue
+    const v = byId.get(h.voucher_id)
+    list.push({
+      kind: h.kind,
+      words: GUEST_HISTORY_WORDS[h.kind] || h.kind,
+      amount_pence: h.amount_pence,
+      uses: h.uses,
+      amount: v.kind === 'item' ? '' : (h.amount_pence ? signed(h.amount_pence) : ''),
+      day: dayText(h.created_at, v.tz || 'Europe/London'),
+      venue: h.venue_name || '',
+    })
+  }
+  return out
+}
+
+/**
  * What the page shows for a token on this tenant's site, or null (not
  * found). print: the print page (no view is counted). at: now, for tests.
  */
@@ -111,18 +150,14 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
          WHERE id = ${v.id} AND tenant_id = ${tenantId} RETURNING views`
       if (seen?.views === 1) await addHistory(tx, v, { kind: 'viewed' })
     }
-    const [home, b, design, venues, history] = await Promise.all([
+    const [home, b, design, venues] = await Promise.all([
       homeVenue(tx, tenantId),
       brand(tx, tenantId),
       loadDesign(tx, tenantId, v.design_id),
       tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId} ORDER BY name, id`,
-      tx`SELECT h.kind, h.amount_pence, h.uses, h.created_at, ve.name AS venue_name
-           FROM voucher_history h
-           LEFT JOIN venues ve ON ve.id = h.venue_id AND ve.tenant_id = h.tenant_id
-          WHERE h.tenant_id = ${tenantId} AND h.voucher_id = ${v.id} AND h.kind = ANY(${VALUE_KINDS})
-          ORDER BY h.created_at DESC, h.id DESC LIMIT 8`,
     ])
     const tz = v.sold_venue_tz || home?.timezone || 'Europe/London'
+    const history = (await guestHistory(tx, tenantId, [{ ...v, tz }], { limit: 8 })).get(v.id) || []
     const state = voucherState(v, at)
     const live = state === 'active'
     const code = live ? (unseal(v.code_secret) || '') : ''
@@ -164,12 +199,7 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
       recipient: ctx.recipient,
       message: ctx.message,
       terms: ctx.terms,
-      history: history.map(h => ({
-        words: GUEST_HISTORY_WORDS[h.kind] || h.kind,
-        amount: isItem ? '' : (h.amount_pence ? signed(h.amount_pence) : ''),
-        day: dayText(h.created_at, tz),
-        venue: h.venue_name || '',
-      })),
+      history,
       pageUrl: '/v/' + token,
       printUrl: '/v/' + token + '/print',
     }
@@ -230,6 +260,11 @@ export async function voucherShopData(tenantId) {
       fontsUrl: '',
       layoutCss: '',
       shopJson: JSON.stringify({ slug: site.slug, api: '/voucher-api', titleTag: 'h1', title: '', intro: '', showFace: true }).replace(/</g, '\\u003c'),
+      // The balance look-up under the shop (step W3), as the page's balance block draws it.
+      balanceJson: JSON.stringify({
+        slug: site.slug, api: '/voucher-api', loyaltyApi: '/loyalty-api', titleTag: 'h2', title: '', intro: '',
+        accounts: site.accounts, showAccount: true,
+      }).replace(/</g, '\\u003c'),
     }
   })
 }

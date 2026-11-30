@@ -75,11 +75,11 @@ export const DEFAULT_CONTAINER = 'boxed'
 export const NO_CONTAINER_BLOCKS = new Set(['divider', 'header', 'footer', 'scrolling_text', 'online_ordering'])
 
 // Blocks whose own editor sets their width (Narrow, Boxed, Wide: the gift
-// voucher shop) and whose partial knows no full bleed: the inspector leaves
-// its Container width row out, so two rows never write data.container and
-// Full bleed is never offered for nothing, but keeps the Boxed inset (gift
-// vouchers W2 review fixes).
-export const OWN_WIDTH_BLOCKS = new Set(['voucher_shop'])
+// voucher shop, and from W3 the balance look-up) and whose partial knows no
+// full bleed: the inspector leaves its Container width row out, so two rows
+// never write data.container and Full bleed is never offered for nothing,
+// but keeps the Boxed inset (gift vouchers W2 review fixes).
+export const OWN_WIDTH_BLOCKS = new Set(['voucher_shop', 'voucher_balance'])
 
 // Blocks that pin to the start (header) or end (footer) of the page when
 // added — keeps the page-builder UX matching what the live site renders.
@@ -542,14 +542,14 @@ export const BLOCKS = [
     editor:      VoucherShopEditor,
   },
   {
-    // Seeded on the built-in Gift vouchers page (migration 331); built by gift
-    // vouchers step W3. Never offered in the picker until then (PageBuilder.jsx).
+    // Seeded on the built-in Gift vouchers page under the shop (migration 331);
+    // built by gift vouchers step W3. See blocks/voucher_balance.eta.
     key:         'voucher_balance',
     label:       'Gift voucher balance',
-    description: 'Guests check what is left on a gift voucher. Comes with the next update.',
+    description: 'Guests check what is left on a gift voucher with its code and the email it was sent to, or sign in to their account to see their vouchers and show their codes. On the built-in Gift vouchers page (/vouchers); it can go on any page. Only offered while gift vouchers are switched on, and shows nothing while they are off.',
     icon:        Search,
     category:    'data',
-    defaultData: {},
+    defaultData: { heading: '', intro: '', show_account: true, container: 'narrow', accent: 'primary', panel: 'surface' },
     editor:      VoucherBalanceEditor,
   },
   {

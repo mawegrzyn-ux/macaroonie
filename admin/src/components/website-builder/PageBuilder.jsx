@@ -148,13 +148,12 @@ export function PageBuilder({
   })
   const pdfMenusOn = !!menuVenueId &&
     (menuVenueIsConfig ? config : menuVenueFetched)?.show_menu !== false
-  // Gift vouchers (step W2): the shop block is offered only while Vouchers are
-  // on (it shows nothing on the website while they are off). The balance
-  // block is only seeded on the Gift vouchers page until step W3 builds it.
+  // Gift vouchers (steps W2, W3): the shop and balance blocks are offered
+  // only while Vouchers are on (they show nothing on the website while off).
   const { data: voucherShop } = useVoucherShop()
   const vouchersOn = !!voucherShop?.on
   const availability = useMemo(() => ({
-    hidden:   [...(pdfMenusOn ? [] : ['menu_pdfs']), ...(vouchersOn ? [] : ['voucher_shop']), 'voucher_balance'],
+    hidden:   [...(pdfMenusOn ? [] : ['menu_pdfs']), ...(vouchersOn ? [] : ['voucher_shop', 'voucher_balance'])],
     pdfMenus: { venueId: menuVenueId, on: pdfMenusOn },
   }), [pdfMenusOn, menuVenueId, vouchersOn])
 

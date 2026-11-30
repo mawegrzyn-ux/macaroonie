@@ -67,6 +67,11 @@
 //   webRefundProblem(sale, vouchers)        the office's refund: a website sale, paid, its voucher never spent (D9)
 //   disputeOutcome(status)                  a card dispute closed: won (the voucher back on) or lost (what is left cancelled)
 //   DISPUTE_WORDS  NOT_PAID_WORDS  CHANGED_WORDS
+// The balance look-up and the guest's account (step W3, no migration):
+//   lookupShows(v, role, at)                what a guest sees of a voucher for the email they gave (D15):
+//                                           holder | gift_waiting | gift_sent | null; Add a voucher: holder only
+//   giftWaiting(v, at)                      a gift whose email is still to go
+//   LOOKUP_WRONG  LOOKUP_LOCKED_WORDS  LOOKUP_TRIES   the one answer, and the tries per address, code and tenant
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -1296,5 +1301,65 @@ export function webRefundProblem(sale, vouchers = []) {
 export function disputeOutcome(status) {
   if (status === 'lost') return 'lost'
   if (status === 'won' || status === 'warning_closed') return 'won'
+  return null
+}
+
+// ── The balance look-up and the guest's account (gift vouchers step W3) ────
+//
+// One rule for what a guest is shown of a voucher on the website (D15): the
+// public look-up (a code and an email, POST /voucher-api/t/<slug>/balance)
+// and Add a voucher on the guest's account both go by lookupShows(). The
+// code alone shows nothing: it is a bearer credential for spending, never for
+// reading a balance on the website.
+
+/** The one answer the look-up and Add a voucher give for a wrong code, a wrong email, or a voucher they won't show (D15). */
+export const LOOKUP_WRONG = 'We couldn\'t find a voucher with that code and email'
+/** The answer while the look-up is locked for this address, this code or the whole site (docs/VOUCHERS.md 13). */
+export const LOOKUP_LOCKED_WORDS = 'Too many tries: please try again later'
+/**
+ * Failed look-ups counted in Postgres (voucher_tries, so every API process
+ * counts together; docs/VOUCHERS.md 13): 10 an hour per address, then locked
+ * an hour; 5 in 24 hours per code, then that code's online look-up is locked
+ * 24 hours (spending it still works); 200 an hour per tenant, then online
+ * look-ups pause 15 minutes. A look-up that finds something is never counted.
+ */
+export const LOOKUP_TRIES = Object.freeze({
+  ip: Object.freeze({ max: 10, minutes: 60 }),
+  code: Object.freeze({ max: 5, minutes: 24 * 60 }),
+  tenant: Object.freeze({ max: 200, minutes: 60, lock_minutes: 15 }),
+})
+
+/**
+ * Whether a gift's email is still to go at `at`: a send date still to come,
+ * not sent yet, and the voucher live (active, or on hold, when its email
+ * waits too: emailProblem()). A gift with no send date goes when it is sold.
+ */
+export function giftWaiting(v, at = new Date()) {
+  if (!v || !['active', 'frozen'].includes(v.status)) return false
+  if (v.delivered_at || v.sent_to_recipient || !v.deliver_at) return false
+  return toDate(v.deliver_at) > toDate(at)
+}
+
+/**
+ * What the public look-up shows of voucher `v` to the person whose email
+ * matched the voucher's `role` email ('recipient' | 'buyer' | null: the
+ * recipient's first, when both are the same email), D15:
+ *   'holder'        the holder's email (the recipient's; the buyer's when it
+ *                   was bought for themselves; the email given for a card at
+ *                   the till): status, balance or uses, expiry, where valid
+ *                   and its history. Add a voucher moves only these.
+ *   'gift_waiting'  the buyer of a gift whose email hasn't gone: the value and
+ *                   the day it is sent
+ *   'gift_sent'     the buyer of a gift sent (or one that went to a recipient
+ *                   forgotten since, holderRole() null): status and expiry only
+ *   null            nothing: the one answer (LOOKUP_WRONG). Also a voucher not
+ *                   sold (pending, a printed card not sold yet).
+ * Never names, emails or the message.
+ */
+export function lookupShows(v, role, at = new Date()) {
+  if (!v || !role || v.status === 'pending' || v.status === 'inactive') return null
+  const holder = holderRole(v)
+  if (role === holder) return 'holder'
+  if (role === 'buyer') return giftWaiting(v, at) ? 'gift_waiting' : 'gift_sent'
   return null
 }

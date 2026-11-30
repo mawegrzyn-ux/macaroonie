@@ -3540,10 +3540,10 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
             </p>
           ) : systemPage === 'vouchers' ? (
             <p className="text-sm text-muted-foreground" data-testid="vouchers-page-note">
-              Your gift vouchers page, where guests buy gift vouchers (and soon check what is left on one). It always
+              Your gift vouchers page, where guests buy gift vouchers and check what is left on one. It always
               lives at <span className="font-mono"> /vouchers</span>, and works even before your website is published.
-              Keep the Gift voucher shop block on it; add anything you like around it. It shows only while gift
-              vouchers are switched on (Gift vouchers, Settings).
+              Keep the Gift voucher shop and Gift voucher balance blocks on it; add anything you like around them. It
+              shows only while gift vouchers are switched on (Gift vouchers, Settings).
             </p>
           ) : (<>
           <FormRow label="URL slug" hint={pathHint}>

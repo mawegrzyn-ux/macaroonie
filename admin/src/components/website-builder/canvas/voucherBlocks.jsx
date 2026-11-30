@@ -8,16 +8,16 @@
 // shopContext() and sample names, never a real code.
 //   useVoucherShop()       GET /api/vouchers/shop: { on, designs, site, brand, payment { ready } }
 //   VoucherShopCanvas      the shop block
-//   VoucherBalanceCanvas   the balance look-up block on the built-in Gift vouchers
-//                          page: it shows nothing on the website until step W3
+//   VoucherBalanceCanvas   the balance look-up block (W3): its look, with an example answer
+//                          (nothing is looked up in the builder)
 // Like the SSR partial, a block shows nothing on the website while Vouchers
 // are off; here it says so. A display option added to the block goes into
-// voucher_shop.eta and this file together (website.md: the canvas is a
+// its partial (voucher_shop.eta, voucher_balance.eta) and this file together (website.md: the canvas is a
 // second implementation of the partial).
 
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Ticket, Loader2, Search } from 'lucide-react'
+import { Ticket, Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { shopContext, normaliseVoucherLayout, shopInk } from '@shared/voucherLayout.js'
 import { moneyShort } from '@shared/vouchers.js'
@@ -205,18 +205,73 @@ export function VoucherShopCanvas({ data }) {
 }
 
 /**
- * The balance look-up block (voucher_balance), seeded on the built-in Gift
- * vouchers page by migration 331 so that page needs no second migration. Its
- * look-up comes with gift vouchers step W3; until then it shows nothing on
- * the website, and the builder doesn't offer it.
+ * The balance look-up block (voucher_balance, gift vouchers step W3): the
+ * look of blocks/voucher_balance.eta and mountVoucherBalance() (the title,
+ * the Code and email and My account tabs while guest accounts are open, the
+ * form) with an example answer marked as one. Nothing here looks a voucher up.
  */
-export function VoucherBalanceCanvas() {
+export function VoucherBalanceCanvas({ data }) {
+  const { data: shop, isLoading, isError } = useVoucherShop()
+  const [tab, setTab] = useState('code')
+  const [boxRef, , boxEl] = useWidth()
+  const ink = useInk(boxEl, data.accent || 'primary')
+  if (isLoading) return <Placeholder busy title="Gift voucher balance" hint="Loading your gift vouchers…" testId="voucher-balance-canvas" />
+  if (isError) return <Placeholder title="Gift voucher balance" hint="Could not load your gift vouchers." testId="voucher-balance-canvas" />
+  if (!shop?.on) {
+    return <Placeholder title="Gift voucher balance" hint="Hidden on the website: switch gift vouchers on (Gift vouchers, Settings)." testId="voucher-balance-canvas" />
+  }
+  const heading = (data.heading || '').trim() || 'Check a gift voucher'
+  const intro = (data.intro || '').trim()
+  const max = data.container === 'wide' ? 1100 : data.container === 'boxed' ? 880 : 520
+  const accent = colour(data.accent || 'primary', 'var(--c-primary)')
+  const panel = colour(data.panel || 'surface', 'var(--c-surface)')
+  const withAccount = data.show_account !== false && !!shop.accounts?.open
+  const box = { background: panel, border: '1px solid var(--c-border)', borderRadius: 14, padding: 16, margin: '0 0 14px' }
+  const field = { display: 'block', width: '100%', minHeight: 48, borderRadius: 10, border: '1px solid var(--c-border)', background: '#fff', marginTop: 6 }
+  const label = { display: 'block', fontSize: 14, fontWeight: 600, marginTop: 12 }
+  const button = { display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 10, background: accent, color: ink, fontWeight: 600, marginTop: 14 }
+  const chip = on => ({ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 10, border: '1px solid ' + (on ? accent : 'var(--c-border)'), background: on ? accent : 'transparent', color: on ? ink : 'inherit', fontWeight: 600, fontSize: 14 })
+  const shown = withAccount ? tab : 'code'
   return (
-    <section className="block" style={{ padding: '24px 0' }} data-testid="voucher-balance-canvas">
-      <div style={{ maxWidth: 640, margin: '0 auto', padding: '20px', border: '2px dashed var(--c-border, #e5e7eb)', borderRadius: 12, textAlign: 'center', color: 'var(--c-muted, #6b7280)' }}>
-        <Search size={24} style={{ margin: '0 auto 6px', display: 'block' }} />
-        <div style={{ fontWeight: 700, color: 'var(--c-text, #111)' }}>Gift voucher balance</div>
-        <div style={{ fontSize: 14, marginTop: 4 }}>Guests will check what is left on a voucher here, with its code and email or their account. It comes in the next update and shows nothing on your website until then.</div>
+    <section className="block" style={{ padding: '40px 0' }} data-testid="voucher-balance-canvas">
+      <div ref={boxRef} style={{ ...innerContainerStyle('boxed', data.boxed_step), maxWidth: max, fontFamily: 'var(--f-body)', color: 'var(--c-text)' }}>
+        <h2 style={{ fontFamily: 'var(--f-heading)', fontSize: 'clamp(1.4rem, 3.4vw, 1.9rem)', margin: '12px 0 6px', color: 'inherit' }}>{heading}</h2>
+        {intro && <p style={{ color: 'var(--c-muted)', margin: '0 0 12px' }}>{intro}</p>}
+        {withAccount && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, margin: '0 0 14px' }}>
+            <button type="button" onClick={() => setTab('code')} aria-pressed={shown === 'code'} style={chip(shown === 'code')}>Code and email</button>
+            <button type="button" onClick={() => setTab('account')} aria-pressed={shown === 'account'} style={chip(shown === 'account')} data-testid="voucher-balance-canvas-account">My account</button>
+          </div>
+        )}
+        {shown === 'code' ? (
+          <>
+            <div style={box}>
+              <span style={{ ...label, marginTop: 0 }}>Gift voucher code</span>
+              <span style={field} />
+              <span style={label}>Email</span>
+              <span style={field} />
+              <div style={{ color: 'var(--c-muted)', fontSize: 14, marginTop: 4 }}>The email it was sent to, or yours if you bought it for yourself.</div>
+              <div style={button}>Check it</div>
+            </div>
+            <div style={box} data-testid="voucher-balance-canvas-example">
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                <strong>Gift card</strong>
+                <span style={{ fontSize: 12, fontWeight: 700, borderRadius: 999, padding: '3px 10px', border: '1px solid var(--c-border)' }}>Example</span>
+              </div>
+              <div style={{ fontSize: 30, fontWeight: 800, lineHeight: 1.1, marginTop: 6 }}>{moneyShort(3800)}</div>
+              <div style={{ color: 'var(--c-muted)', fontSize: 14 }}>left of {moneyShort(5000)}</div>
+              <div style={{ fontSize: 14, marginTop: 8 }}>What a guest sees with the email the voucher was sent to: what is left, its expiry and history.</div>
+            </div>
+          </>
+        ) : (
+          <div style={box}>
+            <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 6 }}>Sign in or make an account</div>
+            <div style={{ color: 'var(--c-muted)', fontSize: 14 }}>We&apos;ll email you a 6-digit code. Signed in, guests see the gift vouchers sent to their email, show a voucher&apos;s code at the till and add one sent to another email.</div>
+            <span style={label}>Email</span>
+            <span style={field} />
+            <div style={button}>Send me a code</div>
+          </div>
+        )}
       </div>
     </section>
   )
