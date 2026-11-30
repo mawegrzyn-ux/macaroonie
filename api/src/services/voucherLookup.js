@@ -22,7 +22,8 @@
 //
 // Tries (D14, docs/VOUCHERS.md 13). Every route here that takes a code counts
 // its failures in Postgres (voucher_tries, so every API process counts
-// together) under three keys at once: the address (look-ip:<sha256>), the
+// together) under three keys at once: the address (addressKey('look-ip'), a
+// keyed hash the W3 review fixes put in place of a plain sha256), the
 // code (look-code:<code_hash>) and the whole site (look-tenant), with
 // LOOKUP_TRIES' limits. The locks are checked, the code looked up and a
 // failure counted in one transaction, under an advisory lock on each key
@@ -36,21 +37,21 @@
 // holder's email, and nothing here returns a name, an email or the message.
 // Every query filters tenant_id itself; the tenant is the site's slug's.
 
-import crypto from 'node:crypto'
 import { withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { sessionMember } from './loyaltySvc.js'
 import { unseal } from './vault.js'
 import {
   selectVoucher, findByCode, loadVoucher, addHistory, homeVenue, emailHash, codeHash, pageToken, tokenHash,
-  triesLocked, countFailure,
+  triesLocked, countFailure, addressKey,
 } from './voucherSvc.js'
 import { siteVouchers, NOT_SOLD } from './voucherSales.js'
 import { guestHistory } from './voucherPage.js'
 import { contextFor } from '../../../shared/voucherLayout.js'
 import {
-  lookupShows, giftWaiting, holderRole, voucherState, parseVoucherCode, formatCode, qrText, dayText, localDay, leftWords,
-  moneyShort, spendWords, STATUS_WORDS, LOOKUP_WRONG, LOOKUP_LOCKED_WORDS, LOOKUP_TRIES,
+  lookupShows, giftWaiting, giftDelivery, giftDeliveryWords, attachesTo, expiryWords, holderRole, voucherState,
+  parseVoucherCode, formatCode, qrText, localDay, leftWords, moneyShort, spendWords, STATUS_WORDS,
+  LOOKUP_WRONG, LOOKUP_LOCKED_WORDS, LOOKUP_TRIES,
 } from '../../../shared/vouchers.js'
 
 /** Who the history names for what a guest did on their account. */
@@ -65,11 +66,16 @@ const LOOKUP_HISTORY = 8
 const ACCOUNT_HISTORY = 20
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const sha256 = s => crypto.createHash('sha256').update(String(s)).digest('hex')
 const firstName = name => String(name || '').trim().split(/\s+/)[0] || null
 const LIVE = ['active', 'frozen']
 
-/** What a request sent as { code, email }, read leniently (a malformed body counts as a wrong try, never a 400 that isn't counted). */
+/**
+ * What a request sent as { code, email }, read leniently: JSON of the wrong
+ * shape (a string, a field missing or not text) counts as a wrong try. A body
+ * that isn't JSON at all is refused by Fastify's parser (400) before the
+ * route runs: no code reaches the look-up, so nothing is counted (W3 review
+ * fixes, the words corrected).
+ */
 function codeAndEmail(body) {
   const b = body && typeof body === 'object' ? body : {}
   return {
@@ -97,7 +103,7 @@ function roleOf(v, email) {
 async function withLookupTries(tenantId, { ip, code }, fn) {
   const parsed = parseVoucherCode(code)
   const keys = [
-    { key: 'look-ip:' + sha256(String(ip || 'unknown')), ...LOOKUP_TRIES.ip },
+    { key: addressKey('look-ip', ip), ...LOOKUP_TRIES.ip },
     ...(parsed ? [{ key: 'look-code:' + codeHash(parsed), ...LOOKUP_TRIES.code }] : []),
     { key: 'look-tenant', ...LOOKUP_TRIES.tenant },
   ]
@@ -122,12 +128,6 @@ async function withLookupTries(tenantId, { ip, code }, fn) {
 /** The tenant's venue names, for where a voucher can be spent. */
 const venueList = (tx, tenantId) => tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId} ORDER BY name, id`
 
-/** "Can be spent until 31 Dec 2027", "Expired on ...", or '' with no expiry. */
-function expiryWords(v, state, tz) {
-  if (!v.expires_at) return ''
-  return (state === 'expired' ? 'Expired on ' : 'Can be spent until ') + dayText(v.expires_at, tz)
-}
-
 /**
  * A voucher as its holder sees it (the look-up with the holder's email, and
  * the account's held vouchers): what it is, its state in words, what is left
@@ -146,29 +146,49 @@ function holderView(v, { tz, venues, history, at }) {
     balance_pence: isItem ? null : balance, face_value_pence: v.face_value_pence,
     uses_left: isItem ? (live ? v.uses_left : 0) : null,
     value_words: isItem ? (ctx.item || '') : moneyShort(balance),
-    left_words: isItem ? (live && v.uses_left > 0 ? 'Ready to use' : '') : leftWords(balance, v.face_value_pence),
-    expires_on: v.expires_at ? localDay(v.expires_at, tz) : null, expiry_words: expiryWords(v, state, tz),
+    // Ready to use only while it can be used: on hold, the pill and the date's words say so (review fixes).
+    left_words: isItem ? (state === 'active' && v.uses_left > 0 ? 'Ready to use' : '') : leftWords(balance, v.face_value_pence),
+    expires_on: v.expires_at ? localDay(v.expires_at, tz) : null, expiry_words: expiryWords(v, at, tz),
     valid_at: ctx.valid_at || '',
     how_to: state === 'active' ? spendWords(v) : '',
     history,
   }
 }
 
-/** A gift as its buyer sees it: before it goes, the value and the day; once sent, its status and expiry only (D15). */
+/**
+ * A gift as its buyer sees it (D15): before it has gone (gift_waiting), the
+ * value and where it is (giftDelivery(): its send day, on its way, held, or
+ * not sent and why); once sent (gift_sent), its status and expiry only.
+ */
 function buyerView(v, level, { tz, at }) {
   const ctx = contextFor({ ...v, code: '' }, null, {}, { tz })
   const base = { kind: v.kind, design_name: v.design_name ?? null, item_label: v.kind === 'item' ? ctx.item || null : null }
   if (level === 'gift_waiting') {
     return {
       ...base, value_words: v.kind === 'item' ? (ctx.item || '') : moneyShort(v.face_value_pence),
-      sends_on: localDay(v.deliver_at, tz), sends_words: 'Sending on ' + dayText(v.deliver_at, tz),
+      delivery: giftDelivery(v, at), delivery_words: giftDeliveryWords(v, at, tz),
+      ...(giftWaiting(v, at) ? { sends_on: localDay(v.deliver_at, tz) } : {}),
     }
   }
   const state = voucherState(v, at)
   return {
     ...base, state, status_words: STATUS_WORDS[state] || state,
-    expires_on: v.expires_at ? localDay(v.expires_at, tz) : null, expiry_words: expiryWords(v, state, tz),
+    expires_on: v.expires_at ? localDay(v.expires_at, tz) : null, expiry_words: expiryWords(v, at, tz),
   }
+}
+
+/**
+ * The ids among `ids` whose email to the recipient gave up for good (failed,
+ * none waiting and none sent): giftDelivery()'s recipient_email_failed.
+ */
+async function failedGiftEmails(tx, tenantId, ids) {
+  if (!ids.length) return new Set()
+  const rows = await tx`
+    SELECT voucher_id FROM voucher_emails
+     WHERE tenant_id = ${tenantId} AND voucher_id = ANY(${ids}::uuid[]) AND to_role = 'recipient'
+     GROUP BY voucher_id
+    HAVING bool_or(failed_at IS NOT NULL) AND NOT bool_or(sent_at IS NOT NULL OR failed_at IS NULL)`
+  return new Set(rows.map(r => r.voucher_id))
 }
 
 const zoneOf = (v, home) => v.sold_venue_tz || home?.timezone || 'Europe/London'
@@ -192,7 +212,10 @@ export async function lookupBalance({ tenantId, body, ip = '', at = new Date() }
     if (!level) return null
     const home = await homeVenue(tx, tenantId)
     const tz = zoneOf(v, home)
-    if (level !== 'holder') return { level, ...buyerView(v, level, { tz, at }) }
+    if (level !== 'holder') {
+      const failed = level === 'gift_waiting' ? await failedGiftEmails(tx, tenantId, [v.id]) : new Set()
+      return { level, ...buyerView({ ...v, recipient_email_failed: failed.has(v.id) }, level, { tz, at }) }
+    }
     const [venues, histories] = await Promise.all([
       venueList(tx, tenantId),
       guestHistory(tx, tenantId, [{ ...v, tz }], { limit: LOOKUP_HISTORY }),
@@ -221,38 +244,35 @@ export async function accountOf(tenantId, session) {
 
 /**
  * Attach the unclaimed vouchers sent to the account's email (docs/VOUCHERS.md
- * section 3, lazy attach): no account holds them yet, they were sold
- * (not pending, not a printed card not sold yet), and the account's email is
- * their holder's (holderRole(), in SQL): the recipient's once the gift has
- * gone (sent, or its send time passed: a gift for a birthday never shows
- * early), or the buyer's for a voucher with no recipient email that never
- * went to a recipient. The sign-in code proved the email. History recipient
- * for each, ATTACHED_NOTE. The rows are locked in id order and a row locked
- * elsewhere (a till's hold, another list of the same account at the same
- * moment) is skipped, so two lists never deadlock: the next one attaches it.
- * Returns the ids attached.
+ * section 3, lazy attach) by attachesTo() (shared/vouchers.js): no account
+ * holds them yet, they were sold (not pending, not a printed card not sold
+ * yet), and the account's email is their holder's: the recipient's once the
+ * gift has gone (giftGone(): sent, or active with its send time come, so a
+ * gift for a birthday never shows early, and one cancelled, used or expired
+ * before it went never shows at all; W3 review fixes), or the buyer's for a
+ * voucher with no recipient email that never went to a recipient. The
+ * sign-in code proved the email. History recipient for each, ATTACHED_NOTE.
+ * The candidates (sold, unheld, the email the recipient's or, with none,
+ * the buyer's) are locked in id order and a row locked elsewhere (a till's
+ * hold, another list of the same account at the same moment) is skipped, so
+ * two lists never deadlock: the next one attaches it. Returns the ids
+ * attached.
  */
 async function attachVouchers(tx, tenantId, member, at) {
   if (!member.email_hash) return []
   const h = member.email_hash
+  const candidates = await tx`
+    ${selectVoucher(tx)}
+     WHERE v.tenant_id = ${tenantId} AND v.holder_account_id IS NULL AND v.status NOT IN ('pending', 'inactive')
+       AND (v.recipient_email_hash = ${h} OR (v.recipient_email_hash IS NULL AND v.buyer_email_hash = ${h}))
+     ORDER BY v.id
+     FOR UPDATE OF v SKIP LOCKED`
+  const ids = candidates.filter(v => attachesTo(v, h, at)).map(v => v.id)
+  if (!ids.length) return []
   const rows = await tx`
-    WITH pick AS (
-      SELECT v.id FROM vouchers v
-       WHERE v.tenant_id = ${tenantId} AND v.holder_account_id IS NULL AND v.status NOT IN ('pending', 'inactive')
-         AND (
-           (v.recipient_email_hash = ${h}
-             AND (v.delivered_at IS NOT NULL OR v.deliver_at IS NULL OR v.deliver_at <= ${at}))
-           OR (v.recipient_email_hash IS NULL AND v.buyer_email_hash = ${h}
-             AND NOT EXISTS (SELECT 1 FROM voucher_emails ve
-                              WHERE ve.tenant_id = v.tenant_id AND ve.voucher_id = v.id AND ve.to_role = 'recipient' AND ve.sent_at IS NOT NULL))
-         )
-       ORDER BY v.id
-       FOR UPDATE OF v SKIP LOCKED
-    )
-    UPDATE vouchers v SET holder_account_id = ${member.id}, updated_at = now()
-      FROM pick
-     WHERE v.id = pick.id AND v.tenant_id = ${tenantId}
-     RETURNING v.id, v.tenant_id`
+    UPDATE vouchers SET holder_account_id = ${member.id}, updated_at = now()
+     WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[]) AND holder_account_id IS NULL
+     RETURNING id, tenant_id`
   for (const r of rows) await addHistory(tx, r, { kind: 'recipient', channel: 'web', created_by: ACCOUNT_BY, note: ATTACHED_NOTE })
   return rows.map(r => r.id)
 }
@@ -275,9 +295,11 @@ async function accountView(tx, tenantId, member, { at, attached = [] }) {
     homeVenue(tx, tenantId),
   ])
   const mine = [...held].sort((a, b) => heldOrder(a, b, at))
-  const [venues, histories] = await Promise.all([
+  const giftRows = bought.filter(v => holderRole(v) !== 'buyer')
+  const [venues, histories, failed] = await Promise.all([
     venueList(tx, tenantId),
     guestHistory(tx, tenantId, mine.map(v => ({ ...v, tz: zoneOf(v, home) })), { limit: ACCOUNT_HISTORY }),
+    failedGiftEmails(tx, tenantId, giftRows.filter(v => !v.delivered_at && !v.sent_to_recipient).map(v => v.id)),
   ])
   return {
     held: mine.map(v => {
@@ -286,20 +308,18 @@ async function accountView(tx, tenantId, member, { at, attached = [] }) {
       return { id: v.id, voucher_no: v.voucher_no, code_hint: v.code_hint, ...view, can_show_code: view.state === 'active', attached: attached.includes(v.id) }
     }),
     // A gift is one the buyer doesn't hold (holderRole(): a recipient's email, or one that went to a recipient).
-    gifts: bought.filter(v => holderRole(v) !== 'buyer').map(v => {
+    // Where it is: giftDelivery(), with cancelled gifts and emails that gave up as not sent (review fixes).
+    gifts: giftRows.map(v => {
       const tz = zoneOf(v, home)
-      const waiting = giftWaiting(v, at)
-      const sent = !!(v.delivered_at || v.sent_to_recipient)
+      const g = { ...v, recipient_email_failed: failed.has(v.id) }
       const state = voucherState(v, at)
       return {
         id: v.id, voucher_no: v.voucher_no, kind: v.kind, design_name: v.design_name ?? null,
         recipient_first_name: firstName(v.recipient_name),
         value_words: v.kind === 'item' ? (contextFor({ ...v, code: '' }, null, {}, { tz }).item || '') : moneyShort(v.face_value_pence),
-        delivery: waiting ? 'waiting' : sent ? 'sent' : 'sending',
-        delivery_words: waiting ? 'Sending on ' + dayText(v.deliver_at, tz)
-          : sent ? 'Sent' + (v.delivered_at ? ' on ' + dayText(v.delivered_at, tz) : '') : 'On its way',
+        delivery: giftDelivery(g, at), delivery_words: giftDeliveryWords(g, at, tz),
         state, status_words: STATUS_WORDS[state] || state,
-        expires_on: v.expires_at ? localDay(v.expires_at, tz) : null, expiry_words: expiryWords(v, state, tz),
+        expires_on: v.expires_at ? localDay(v.expires_at, tz) : null, expiry_words: expiryWords(v, at, tz),
       }
     }),
   }

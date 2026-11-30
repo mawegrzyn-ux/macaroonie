@@ -64,7 +64,7 @@ import { unseal } from './vault.js'
 import {
   ensureSettings, loadDesigns, loadDesign, brand, homeVenue, accountsState, itemVat, makeVoucher, activateVoucher,
   addHistory, queueEmail, emailParts, loadSale, loadVoucher, cancelVoucher, freezeVoucher, unfreezeVoucher,
-  triesLocked, countFailure, refundFacts,
+  triesLocked, countFailure, refundFacts, addressKey,
 } from './voucherSvc.js'
 import {
   purchaseProblem, webRefundProblem, disputeOutcome, actionProblem, localDay, addMonths, SEND_AHEAD_MONTHS, MESSAGE_MAX,
@@ -277,7 +277,8 @@ async function cancelIntent(id, account) {
  * never rolls it back. Throws 429 once PURCHASE_TRIES.ip were made within
  * the hour (voucher_tries, so every API process counts together, D27).
  * `ip` is req.ip: the address nginx saw (app.js trusts X-Forwarded-For from
- * loopback only), never one the client wrote into the header.
+ * loopback only), never one the client wrote into the header, kept as
+ * addressKey('buy-ip', ip), a keyed hash (W3 review fixes).
  *
  * One attempt per address at a time (an advisory lock on the key, held to
  * the commit): the lock check and the count are one decision. Without it a
@@ -287,7 +288,7 @@ async function cancelIntent(id, account) {
  * reached the limit.
  */
 async function countAttempt(tenantId, ip) {
-  const key = 'buy-ip:' + sha256(String(ip || 'unknown'))
+  const key = addressKey('buy-ip', ip)
   const locked = await withTenant(tenantId, async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${'voucher-tries:' + tenantId + ':' + key}, 0))`
     const until = await triesLocked(tx, tenantId, key)

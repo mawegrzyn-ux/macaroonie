@@ -72,6 +72,12 @@
 //                                           holder | gift_waiting | gift_sent | null; Add a voucher: holder only
 //   giftWaiting(v, at)                      a gift whose email is still to go
 //   LOOKUP_WRONG  LOOKUP_LOCKED_WORDS  LOOKUP_TRIES   the one answer, and the tries per address, code and tenant
+// From the W3 review fixes:
+//   giftSent(v)  giftGone(v, at)            a gift's email went; it went or is going (the lazy attach's test)
+//   giftDelivery(v, at)  giftDeliveryWords(v, at, tz)   where a gift is, for its buyer: waiting | sending | held | sent | not_sent
+//   attachesTo(v, emailHash, at)            whether a voucher attaches by itself to the account with that email
+//   holderAccountIsOwn(v)                   the account holding a voucher is its holder's own (its email, or bought for itself)
+//   expiryWords(v, at, tz)                  a voucher's date in a guest's words, by its state
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -1321,7 +1327,9 @@ export const LOOKUP_LOCKED_WORDS = 'Too many tries: please try again later'
  * counts together; docs/VOUCHERS.md 13): 10 an hour per address, then locked
  * an hour; 5 in 24 hours per code, then that code's online look-up is locked
  * 24 hours (spending it still works); 200 an hour per tenant, then online
- * look-ups pause 15 minutes. A look-up that finds something is never counted.
+ * look-ups pause 15 minutes, and the count starts again once the pause is
+ * over (countFailure(); W3 review fixes). A look-up that finds something is
+ * never counted.
  */
 export const LOOKUP_TRIES = Object.freeze({
   ip: Object.freeze({ max: 10, minutes: 60 }),
@@ -1341,6 +1349,117 @@ export function giftWaiting(v, at = new Date()) {
 }
 
 /**
+ * Whether a gift has gone to its recipient: the email carrying it was sent
+ * (delivered_at), or an email to a recipient went (sent_to_recipient, which
+ * outlives a forget). Never only its send time come: the email may still be
+ * queued, tried again, held while the voucher is on hold, or given up (W3
+ * review fixes).
+ */
+export function giftSent(v) {
+  return !!(v?.delivered_at || v?.sent_to_recipient)
+}
+
+/**
+ * Whether a gift has reached its recipient or is going to them now (the lazy
+ * attach, docs/VOUCHERS.md section 3): sent (giftSent()), or active, inside its
+ * date, with its send time come (or none), so its email is on its way. A gift
+ * cancelled, used up or past its date before it went never reached anyone,
+ * and one on hold waits with its email (emailProblem()) until it is taken off
+ * hold (W3 review fixes).
+ */
+export function giftGone(v, at = new Date()) {
+  if (!v) return false
+  if (giftSent(v)) return true
+  if (voucherState(v, at) !== 'active') return false
+  return !v.deliver_at || toDate(v.deliver_at) <= toDate(at)
+}
+
+/**
+ * Where a gift is on its way to its recipient, for its buyer (the account's
+ * Gifts you sent and the look-up's answer to the buyer; W3 review fixes):
+ *   'sent'      it went (giftSent())
+ *   'waiting'   its send day is still to come (giftWaiting())
+ *   'held'      its time came while the voucher is on hold: the email waits (EMAIL_HELD)
+ *   'sending'   its time came and its email is going (queued, or being tried again)
+ *   'not_sent'  it never will: cancelled, used up or past its date before it
+ *               went, or its email to the recipient gave up with none waiting
+ *               (recipient_email_failed, read from voucher_emails by the caller)
+ */
+export function giftDelivery(v, at = new Date()) {
+  if (giftSent(v)) return 'sent'
+  if (giftWaiting(v, at)) return 'waiting'
+  const state = voucherState(v, at)
+  if ((state !== 'active' && state !== 'frozen') || v?.recipient_email_failed) return 'not_sent'
+  return state === 'frozen' ? 'held' : 'sending'
+}
+
+/** giftDelivery() in the buyer's words, with its day on the selling venue's calendar (tz). */
+export function giftDeliveryWords(v, at = new Date(), tz = 'Europe/London') {
+  const d = giftDelivery(v, at)
+  if (d === 'sent') return v.delivered_at ? 'Sent on ' + dayText(v.delivered_at, tz) : 'Sent'
+  if (d === 'waiting') return 'Sending on ' + dayText(v.deliver_at, tz)
+  if (d === 'held') return 'Not sent yet: the voucher is on hold, and it goes once it is taken off hold'
+  if (d === 'sending') return 'On its way'
+  const state = voucherState(v, at)
+  if (state === 'cancelled') return 'Not sent: it was cancelled'
+  if (state === 'used') return 'Not sent: it was used before it went'
+  if (state === 'expired') return 'Not sent: it expired before it went'
+  return 'Not sent: the email to them didn\'t go through. Ask us to send it again'
+}
+
+/**
+ * Whether voucher `v` attaches by itself to the guest account whose email
+ * hash is `emailHash` (the lazy attach, docs/VOUCHERS.md section 3; the sign-in
+ * code proved the email): sold, held by no account, and the account's email
+ * is its holder's (holderRole()): the recipient's once the gift has gone
+ * (giftGone()), or the buyer's for a voucher with no recipient email that
+ * never went to a recipient.
+ */
+export function attachesTo(v, emailHash, at = new Date()) {
+  if (!v || !emailHash || v.holder_account_id || v.status === 'pending' || v.status === 'inactive') return false
+  if (v.recipient_email_hash) return v.recipient_email_hash === emailHash && giftGone(v, at)
+  return v.buyer_email_hash === emailHash && holderRole(v) === 'buyer'
+}
+
+/**
+ * Whether the guest account holding `v` (holder_account_id; its email hash
+ * holder_email_hash, which selectVoucher reads) is its holder's own: its
+ * email is the holder's (holderRole(): the recipient's, or the buyer's with
+ * no recipient email), or it bought the voucher for itself (no recipient
+ * email, buyer_account_id). An account that added it with its code and the
+ * holder's email from another email (Add a voucher) isn't provably that
+ * person: a new code takes the voucher off it (reissueCode()), and
+ * forgetting either never clears the other's details (W3 review fixes, D21).
+ */
+export function holderAccountIsOwn(v) {
+  if (!v?.holder_account_id) return false
+  const role = holderRole(v)
+  if (role === 'recipient') return !!v.holder_email_hash && v.holder_email_hash === v.recipient_email_hash
+  if (role === 'buyer') {
+    return (!!v.holder_email_hash && v.holder_email_hash === v.buyer_email_hash)
+      || (!!v.buyer_account_id && v.holder_account_id === v.buyer_account_id)
+  }
+  return false
+}
+
+/**
+ * A voucher's date in a guest's words (the look-up, the account's held
+ * vouchers and gifts sent), by its state: "Can be spent until 31 Dec 2027"
+ * only while it can be (active), "Expired on ...", on hold the date with a
+ * word to ask, and '' once it is used or cancelled (its status says it) or
+ * has no expiry (W3 review fixes).
+ */
+export function expiryWords(v, at = new Date(), tz = 'Europe/London') {
+  if (!v?.expires_at) return ''
+  const state = voucherState(v, at)
+  const day = dayText(v.expires_at, tz)
+  if (state === 'active') return 'Can be spent until ' + day
+  if (state === 'expired') return 'Expired on ' + day
+  if (state === 'frozen') return 'On hold: ask us about it. ' + (pastExpiry(v, at) ? 'Its last day was ' : 'It runs until ') + day
+  return ''
+}
+
+/**
  * What the public look-up shows of voucher `v` to the person whose email
  * matched the voucher's `role` email ('recipient' | 'buyer' | null: the
  * recipient's first, when both are the same email), D15:
@@ -1348,8 +1467,10 @@ export function giftWaiting(v, at = new Date()) {
  *                   was bought for themselves; the email given for a card at
  *                   the till): status, balance or uses, expiry, where valid
  *                   and its history. Add a voucher moves only these.
- *   'gift_waiting'  the buyer of a gift whose email hasn't gone: the value and
- *                   the day it is sent
+ *   'gift_waiting'  the buyer of a gift whose email hasn't gone (giftSent()
+ *                   false; W3 review fixes: never only its send time come):
+ *                   the value and where it is (giftDelivery(): the day it is
+ *                   sent, on its way, held, or not sent)
  *   'gift_sent'     the buyer of a gift sent (or one that went to a recipient
  *                   forgotten since, holderRole() null): status and expiry only
  *   null            nothing: the one answer (LOOKUP_WRONG). Also a voucher not
@@ -1360,6 +1481,6 @@ export function lookupShows(v, role, at = new Date()) {
   if (!v || !role || v.status === 'pending' || v.status === 'inactive') return null
   const holder = holderRole(v)
   if (role === holder) return 'holder'
-  if (role === 'buyer') return giftWaiting(v, at) ? 'gift_waiting' : 'gift_sent'
+  if (role === 'buyer') return giftSent(v) ? 'gift_sent' : 'gift_waiting'
   return null
 }

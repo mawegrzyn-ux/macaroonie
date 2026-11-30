@@ -15,7 +15,9 @@ import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
+import crypto from 'node:crypto'
 import { unseal } from '../src/services/vault.js'
+import * as voucherSvc from '../src/services/voucherSvc.js'
 import { codeFrom, formatCode, localDay, LOOKUP_WRONG, LOOKUP_TRIES, LOOKUP_LOCKED_WORDS } from '../../shared/vouchers.js'
 
 const SLUG = 'zqx-site'
@@ -23,6 +25,9 @@ const B_SLUG = 'yyc-site'
 let ids, owner, bOwner, money, bMoney
 let n = 0
 // Each call comes from an address of its own unless a test names one (the look-up counts failures per address).
+// The review fixes' helpers, read when a test runs (so the file's other tests run on code without them).
+const addressKey = (...a) => voucherSvc.addressKey(...a)
+
 const freshIp = () => '10.7.' + Math.floor(n / 200) + '.' + ((n++ % 200) + 1)
 
 async function call(method, url, { body, ip = freshIp() } = {}) {
@@ -129,7 +134,8 @@ test('the buyer\'s email on a gift: the value and the send day before it goes, t
   assert.equal(before.json.level, 'gift_waiting')
   assert.equal(before.json.value_words, '£25')
   assert.equal(before.json.sends_on, laterDay(today, 10))
-  assert.match(before.json.sends_words, /^Sending on /)
+  assert.equal(before.json.delivery, 'waiting')
+  assert.match(before.json.delivery_words, /^Sending on /)
   for (const k of ['balance_pence', 'history', 'state', 'expires_on']) assert.ok(!(k in before.json), k)
   noPeople(before.json)
   // Its holder can look it up before it goes too (they would need its code).
@@ -143,9 +149,25 @@ test('the buyer\'s email on a gift: the value and the send day before it goes, t
   assert.match(after.json.expiry_words, /^Can be spent until /)
   for (const k of ['balance_pence', 'uses_left', 'history', 'value_words', 'left_words', 'valid_at']) assert.ok(!(k in after.json), k)
   noPeople(after.json)
-  // A gift with no send date has gone already: the buyer sees the status only.
+  // A gift with no send date whose email hasn't gone yet (review fixes): still the value and where it is, never "it went".
   const now = await issue(owner, money, gift({ buyer: { name: 'Bea Buyer', email: 'bea.now@lookup.test' } }))
+  const going = await lookUp(now.code, 'bea.now@lookup.test')
+  assert.deepEqual([going.json.level, going.json.value_words, going.json.delivery, going.json.delivery_words], ['gift_waiting', '£25', 'sending', 'On its way'])
+  assert.ok(!('sends_on' in going.json), 'no send day of its own')
+  // Its email failed every try: not sent, and the buyer is told so.
+  await sql`UPDATE voucher_emails SET failed_at = now(), last_error = 'Refused' WHERE voucher_id = ${now.id} AND to_role = 'recipient'`
+  const failed = await lookUp(now.code, 'bea.now@lookup.test')
+  assert.deepEqual([failed.json.level, failed.json.delivery], ['gift_waiting', 'not_sent'])
+  assert.match(failed.json.delivery_words, /didn't go through/)
+  noPeople(failed.json)
+  // Sent: status and expiry only.
+  await sql`UPDATE voucher_emails SET sent_at = now() WHERE voucher_id = ${now.id} AND to_role = 'recipient'`
   assert.equal((await lookUp(now.code, 'bea.now@lookup.test')).json.level, 'gift_sent')
+  // Cancelled before it went: not sent, never "it went to the person it is for".
+  const refunded = await issue(owner, money, gift({ buyer: { name: 'Bea Buyer', email: 'bea.refund@lookup.test' }, deliver_on: laterDay(today, 10) }))
+  await ok(owner.post(`/api/vouchers/${refunded.id}/cancel`, { reason: 'Refunded', confirm: 'CANCEL' }))
+  const gone = await lookUp(refunded.code, 'bea.refund@lookup.test')
+  assert.deepEqual([gone.json.level, gone.json.delivery, gone.json.delivery_words], ['gift_waiting', 'not_sent', 'Not sent: it was cancelled'])
 })
 
 test('bought for themselves: the buyer\'s email is the holder\'s', async () => {
@@ -159,6 +181,32 @@ test('bought for themselves: the buyer\'s email is the holder\'s', async () => {
   const gone = await lookUp(v.code, 'sol.self@lookup.test')
   assert.deepEqual([gone.json.level, gone.json.state, gone.json.balance_pence], ['holder', 'cancelled', 0])
   assert.equal(gone.json.how_to, '')
+  assert.equal(gone.json.expiry_words, '', 'never "can be spent until" (review fixes)')
+})
+
+test('ended and held vouchers are never "can be spent until" or "ready to use" (review fixes)', async () => {
+  // Used up by an adjust.
+  const v = await issue(owner, money, { buyer: { name: 'Sol Used', email: 'sol.used@lookup.test' } })
+  await ok(owner.post(`/api/vouchers/${v.id}/adjust`, { amount_pence: -2500, reason: 'Spent offline' }))
+  const used = await lookUp(v.code, 'sol.used@lookup.test')
+  assert.deepEqual([used.json.state, used.json.status_words, used.json.value_words, used.json.expiry_words], ['used', 'Used', '£0', ''])
+  // On hold: what is left stays its holder's, with words that say it can't be spent now.
+  const held = await issue(owner, money, { buyer: { name: 'Sol Held', email: 'sol.held@lookup.test' } })
+  await ok(owner.post(`/api/vouchers/${held.id}/freeze`, { reason: 'Checking' }))
+  const h = await lookUp(held.code, 'sol.held@lookup.test')
+  assert.equal(h.json.status_words, 'On hold')
+  assert.match(h.json.expiry_words, /^On hold: ask us/)
+  assert.ok(!/Can be spent until/.test(h.json.expiry_words))
+  // An item voucher on hold isn't "ready to use".
+  const item = (await ok(owner.get('/api/vouchers/designs'))).find(d => d.kind === 'item' && d.status === 'on_sale')
+  assert.ok(item, 'the fixture\'s item design')
+  const iv = await issue(owner, item, { amount_pence: item.product.amounts[0], buyer: { name: 'Sol Item', email: 'sol.item@lookup.test' } })
+  const ready = await lookUp(iv.code, 'sol.item@lookup.test')
+  assert.equal(ready.json.left_words, 'Ready to use')
+  await ok(owner.post(`/api/vouchers/${iv.id}/freeze`, { reason: 'Checking' }))
+  const frozen = await lookUp(iv.code, 'sol.item@lookup.test')
+  assert.equal(frozen.json.status_words, 'On hold')
+  assert.notEqual(frozen.json.left_words, 'Ready to use')
 })
 
 test('tries: 10 an hour per address, at once too, then locked; a right code from there is refused, another address isn\'t', async () => {
@@ -173,6 +221,9 @@ test('tries: 10 an hour per address, at once too, then locked; a right code from
   assert.equal(row.failures, LOOKUP_TRIES.ip.max, 'every failure counted, at once too')
   assert.ok(row.locked_until > new Date(Date.now() + 50 * 60_000), 'locked for an hour')
   assert.ok(!JSON.stringify(row).includes(ip), 'the address is kept as a hash')
+  // Keyed with the vault's key (review fixes): a plain sha256 of the address, which anyone can work back, is never the key.
+  assert.equal(row.key, addressKey('look-ip', ip))
+  assert.notEqual(row.key, 'look-ip:' + crypto.createHash('sha256').update(ip).digest('hex'))
   const locked = await lookUp(v.code, 'remy.recipient@lookup.test', { ip })
   assert.deepEqual([locked.status, locked.json.error, locked.json.code], [429, LOOKUP_LOCKED_WORDS, 'tries'], 'locked, even with the right email')
   assert.ok(locked.json.retry_at, 'it says when')
@@ -213,6 +264,51 @@ test('tries: 200 an hour across the site (counted by any API process), then a 15
   // The pause over (as another process would find it): look-ups work again.
   await sql`UPDATE voucher_tries SET locked_until = now() - interval '1 second' WHERE tenant_id = ${ids.a} AND key = 'look-tenant'`
   assert.equal((await lookUp(v.code, 'remy.recipient@lookup.test')).status, 200)
+  await clearTries()
+})
+
+test('tries: once the site\'s pause is over, the count starts again; one typo in the same hour doesn\'t pause everyone again (review fixes)', async () => {
+  await clearTries()
+  const v = await issue(owner, money, gift())
+  // 200 failures 20 minutes ago, and the 15 minute pause they started ended 5 minutes ago.
+  await sql`INSERT INTO voucher_tries (tenant_id, key, failures, window_from, locked_until)
+            VALUES (${ids.a}, 'look-tenant', ${LOOKUP_TRIES.tenant.max}, now() - interval '20 minutes', now() - interval '5 minutes')`
+  assert.equal((await lookUp(v.code, 'remy.recipient@lookup.test')).status, 200)
+  assert.equal((await lookUp(v.code, 'typo@lookup.test')).status, 404)
+  const [row] = await sql`SELECT * FROM voucher_tries WHERE tenant_id = ${ids.a} AND key = 'look-tenant'`
+  assert.equal(row.failures, 1, 'a new window')
+  assert.ok(!row.locked_until || new Date(row.locked_until) <= new Date(), 'not paused again')
+  assert.equal((await lookUp(v.code, 'remy.recipient@lookup.test')).status, 200, 'everyone else carries on')
+  await clearTries()
+})
+
+test('tries rows go once their window and lock are over: the minute job sweeps them (review fixes)', async () => {
+  await clearTries()
+  const spent = addressKey('look-ip', '10.99.0.1')
+  const locked = addressKey('look-ip', '10.99.0.2')
+  const fresh = addressKey('look-ip', '10.99.0.3')
+  await sql`INSERT INTO voucher_tries (tenant_id, key, failures, window_from, locked_until) VALUES
+            (${ids.a}, ${spent}, 10, now() - make_interval(hours => ${voucherSvc.TRIES_KEEP_HOURS + 1}), now() - make_interval(hours => ${voucherSvc.TRIES_KEEP_HOURS})),
+            (${ids.a}, ${locked}, 5, now() - make_interval(hours => ${voucherSvc.TRIES_KEEP_HOURS + 1}), now() + interval '1 hour'),
+            (${ids.a}, ${fresh}, 3, now() - interval '5 minutes', null)`
+  const out = await voucherSvc.sweepTries()
+  assert.ok(out.deleted >= 1)
+  const keys = (await sql`SELECT key FROM voucher_tries WHERE tenant_id = ${ids.a} AND key = ANY(${[spent, locked, fresh]})`).map(r => r.key).sort()
+  assert.deepEqual(keys, [locked, fresh].sort(), 'only the spent row goes')
+  await clearTries()
+})
+
+test('a body that isn\'t JSON at all is refused before the look-up, uncounted (Docs says so)', async () => {
+  await clearTries()
+  const app = await getApp()
+  const res = await app.inject({
+    method: 'POST', url: `/voucher-api/t/${SLUG}/balance`,
+    headers: { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET, 'x-forwarded-for': freshIp(), 'content-type': 'application/json' },
+    payload: '{code:',
+  })
+  assert.equal(res.statusCode, 400)
+  const [{ n: counted }] = await sql`SELECT count(*)::int AS n FROM voucher_tries WHERE tenant_id = ${ids.a} AND key LIKE 'look-%'`
+  assert.equal(counted, 0, 'no code reached the look-up, so nothing is counted')
   await clearTries()
 })
 

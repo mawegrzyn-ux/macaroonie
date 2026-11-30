@@ -63,7 +63,7 @@ export function Section() {
           ['Extend', 'Gift vouchers Manage', 'Pick the last day it can be spent and give a reason. Extending an expired voucher puts back what was left on it when it expired, less any spend recorded on it since. A used voucher can be extended once its date has passed, so that a correction can be added to it.'],
           ['Change recipient', 'Gift vouchers Manage', 'A new name and, if you type one, a new email. Leave the email empty to keep the one on file, or tick Take their email off. Save recipient asks you to confirm.'],
           ['Send again', 'Gift vouchers Use', 'Emails the voucher, with its code, to the address on file again now (the recipient\'s, or the buyer\'s when there is no recipient email): never to an address typed here, so change the recipient first to send it elsewhere. 5 times in 24 hours at most. A gift waiting for its send date goes on that date. A gift that has gone to its recipient never goes to the buyer, even once the recipient\'s details are cleared: change the recipient to send it again.'],
-          ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, and the old code and the old link to its page stop working at once. What is left stays. A printed card stops working too, and is left out of its batch\'s print files from then on, so the new code never goes to a print shop. The new code is emailed to the address on file (a gift waiting for its send date takes the new code when it goes), and you don\'t see it. With no email address on file it is shown to you once instead: it stays on screen until you tap I\'ve given it to them, and closing the voucher before that asks first.'],
+          ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, and the old code and the old link to its page stop working at once. What is left stays. A printed card stops working too, and is left out of its batch\'s print files from then on, so the new code never goes to a print shop. The new code is emailed to the address on file (a gift waiting for its send date takes the new code when it goes), and you don\'t see it. With no email address on file it is shown to you once instead: it stays on screen until you tap I\'ve given it to them, and closing the voucher before that asks first. If someone added the voucher to their guest account on your website with its code from another email address, it comes off that account, so the new code never reaches whoever saw the old one; the person it is for sees it in their own account again, or adds it with the new code.'],
           ['Adjust', 'Owners and admins', 'Take value off or add it, with a reason: for a spend the till couldn\'t record or a correction. If you take off more than is left, it takes what is left and records the rest as lost. On an expired voucher, a spend found later comes out of what was left on it when it expired, so it is neither lost nor given back by a later extend. Nothing can be added to a voucher whose date has passed: extend it first. An item voucher can only be marked used, whole.'],
           ['Put on hold / Take off hold', 'Owners and admins', 'A voucher on hold can\'t be spent anywhere until it is taken off hold, for example during a card dispute. Its emails wait too, and go once it is taken off hold.'],
           ['Cancel voucher', 'Owners and admins', 'Takes what is left off it for good. Type CANCEL to confirm. It can\'t be undone.'],
@@ -268,16 +268,18 @@ export function Section() {
         code is what pays, like cash, so on the website it needs its email as well.
       </P>
       <P>
-        Someone who bought a gift for another person can check it with their own email too, but sees less: before it is
-        sent, its value and the day it goes; once sent, only whether it is active and until when, never what is left on
-        it or where it was spent. A wrong code, a wrong email or a voucher not sold yet all get the same answer,
+        Someone who bought a gift for another person can check it with their own email too, but sees less: until it
+        has been sent, its value and where it is (the day it goes, on its way, or not sent, for example because it was
+        cancelled or the email to them didn&apos;t go through: they are told to ask you to send it again); once sent,
+        only whether it is active and until when, never what is left on it or where it was spent. A wrong code, a wrong email or a voucher not sold yet all get the same answer,
         &ldquo;We couldn&apos;t find a voucher with that code and email&rdquo;, so the page never tells anyone that a
         code is real. Names, emails and the message are never shown there.
       </P>
       <P>
         Guessing is stopped: after 10 wrong tries in an hour from one address, that address waits an hour; after 5
         wrong tries in a day on one code, that code can&apos;t be checked online for a day (it can still be spent);
-        and after 200 wrong tries in an hour across your whole site, checking pauses for 15 minutes for everyone. A
+        and after 200 wrong tries in an hour across your whole site, checking pauses for 15 minutes for everyone, and
+        counting starts again after the pause. An address is kept only as a scrambled code, and cleared after a day. A
         guest who is told to try again later can ask you: the Vouchers tab finds a voucher by its number, the last 4
         characters of its code, or a name or email.
       </P>
@@ -285,13 +287,16 @@ export function Section() {
         <strong>My account</strong> (shown while guest accounts are open: your loyalty programme is on, or Offer guest
         accounts is ticked in Gift vouchers, Settings): the guest signs in with a code we email them, the same sign-in
         as the loyalty card and the shop. Their vouchers are there by themselves: every voucher sent to their email
-        (a gift once it has been sent, never before its day) and every one they bought for themselves. Each shows what
+        (a gift once it has been sent, never before its day, and never one cancelled before it went) and every one
+        they bought for themselves. Each shows what
         is left, its expiry, where it can be spent and its history, with <strong>Show code</strong> for the code and QR
         to spend it at the till (while it can be spent) and a link to its page to print it. Gifts they bought for
         others, signed in, are listed under <strong>Gifts you sent</strong> with who they were for, the value, whether
-        they have been sent, and whether they are active, never what is left on them. A voucher sent to another email
-        of theirs is added with <strong>Add a gift voucher</strong>: its code and the email it was sent to. The person
-        who bought a gift can&apos;t add it to their own account. With your loyalty programme off, the guest&apos;s own
+        they have been sent (the day it goes, on its way, sent, or not sent and why), and whether they are active, never
+        what is left on them. A voucher sent to another email
+        of theirs is added with <strong>Add a gift voucher</strong>: its code and the email it was sent to. One added
+        that way comes off the account when you give the voucher a <strong>New code</strong>, and is added again with
+        the new code (sent to the email on file). The person who bought a gift can&apos;t add it to their own account. With your loyalty programme off, the guest&apos;s own
         details, their data download, Sign out and Delete my account are under the vouchers too; with it on, those are
         on the loyalty card.
       </P>
@@ -299,7 +304,8 @@ export function Section() {
         When a guest deletes their account (or you erase it in Loyalty, or anonymise them in Customers), their own
         details come off their vouchers: as a buyer, their name, email and the message; as the person a voucher is
         for, their name and email. The other person on each voucher keeps theirs, so a gift they bought still reaches
-        the person it is for and still works.
+        the person it is for and still works. A voucher they added with someone else&apos;s email only comes off their
+        account: the name and email of the person it is for stay, and that person can still check it and add it.
       </P>
       <DataTable
         head={['Block setting', 'What it does']}

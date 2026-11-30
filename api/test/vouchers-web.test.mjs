@@ -27,6 +27,7 @@ import { withTenant } from '../src/config/db.js'
 import { env } from '../src/config/env.js'
 import { seal, unseal } from '../src/services/vault.js'
 import { expireSales, PurchaseBody, EMAIL_LIMIT_WORDS } from '../src/services/voucherSales.js'
+import { addressKey } from '../src/services/voucherSvc.js'
 import { ensureProgramme, joinMember, newSession } from '../src/services/loyaltySvc.js'
 import { expiryFor, localDay, addMonths, formatCode, PURCHASE_TRIES, DISPUTE_WORDS, NOT_PAID_WORDS } from '../../shared/vouchers.js'
 import { ulid } from '../../shared/pos/ids.js'
@@ -678,8 +679,10 @@ test('a burst of purchases from one address at once gets past the address limit 
   const ip = '10.2.2.2'
   const all = await Promise.all(Array.from({ length: 10 }, () => buy({ nonsense: true }, { ip })))
   assert.deepEqual(all.map(r => r.status).sort(), [...Array(PURCHASE_TRIES.ip).fill(400), ...Array(10 - PURCHASE_TRIES.ip).fill(429)])
-  const [t] = await sql`SELECT failures FROM voucher_tries WHERE tenant_id = ${ids.a} AND key = ${'buy-ip:' + sha256(ip)}`
+  // The address as a keyed hash (W3 review fixes), never a plain sha256 anyone could work back.
+  const [t] = await sql`SELECT failures FROM voucher_tries WHERE tenant_id = ${ids.a} AND key = ${addressKey('buy-ip', ip)}`
   assert.equal(t.failures, PURCHASE_TRIES.ip, 'attempts refused while locked aren\'t counted')
+  assert.equal((await sql`SELECT 1 FROM voucher_tries WHERE key = ${'buy-ip:' + sha256(ip)}`).length, 0)
 })
 
 test('a Stripe refusal when a purchase starts reaches the guest in the shop\'s words; the sale is given up with Stripe\'s words kept for the office (review fixes)', async () => {

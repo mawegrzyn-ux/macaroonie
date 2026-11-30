@@ -307,3 +307,145 @@ test('staff erasing an account forgets its voucher people too', async () => {
   assert.deepEqual([r.holder_account_id, r.recipient_name, r.recipient_email_hash], [null, null, null])
   assert.equal(r.buyer_name, 'Lou')
 })
+
+// ── Review fixes (30 Nov 2026) ───────────────────────────────────────────────
+
+/** The gift's email to its recipient has gone (the email job's sent row and delivered_at, as sendOne() leaves them). */
+async function sentToRecipient(id) {
+  await sql`UPDATE voucher_emails SET sent_at = now() WHERE voucher_id = ${id} AND to_role = 'recipient' AND sent_at IS NULL`
+  await sql`UPDATE vouchers SET delivered_at = now() WHERE id = ${id}`
+}
+
+test('a new code takes the voucher off an account that added it with another email; the holder\'s own account keeps it', async () => {
+  await sql`DELETE FROM voucher_tries WHERE key LIKE 'look-%'`
+  const remy = await account('remy.exposed@account.test', 'Remy')
+  const eve = await account('eve.exposed@account.test', 'Eve')
+  const v = await issue({ buyer: { name: 'Kai', email: 'kai.exposed@account.test' }, recipient: { name: 'Remy', email: remy.email } })
+  await sentToRecipient(v.id)
+  // The email with Remy's code is forwarded and Eve sees it: she adds it with the code and Remy's email.
+  assert.equal((await add(eve.session, v.code, remy.email)).status, 200)
+  assert.equal((await voucherRow(v.id)).holder_account_id, eve.id)
+  // Remy reports the code exposed and the office taps New code: emailed to Remy, never shown.
+  const re = await ok(owner.post(`/api/vouchers/${v.id}/reissue`, {}))
+  assert.equal(re.code, null)
+  const row = await voucherRow(v.id)
+  assert.equal(row.holder_account_id, null, 'off the account that took it with the old code')
+  assert.equal((await showCode(eve.session, v.id)).status, 404, 'the new code never reaches that account')
+  assert.deepEqual((await mine(eve.session)).json.held, [])
+  assert.match((await historyOf(v.id)).find(h => h.kind === 'reissue').note, /guest account/)
+  // Remy's own account (its email is the holder's) takes it and shows the new code.
+  const r = await mine(remy.session)
+  assert.deepEqual(r.json.attached, [v.id])
+  const c = await showCode(remy.session, v.id)
+  assert.equal(c.status, 200, c.body)
+  assert.equal(c.json.code, formatCode(unseal(row.code_secret)))
+  // Another new code: the holder's own account keeps it.
+  await ok(owner.post(`/api/vouchers/${v.id}/reissue`, {}))
+  assert.equal((await voucherRow(v.id)).holder_account_id, remy.id)
+  assert.equal((await showCode(remy.session, v.id)).status, 200)
+  // An account that bought a voucher for itself keeps it too, whatever email it was bought with.
+  const pia = await account('pia.self@account.test', 'Pia')
+  const own = await webBuy(purchase({ for_me: true, recipient: null, from_name: null, message: null, buyer: { name: 'Pia', email: 'pia.other@account.test' } }), pia.session)
+  assert.equal((await voucherRow(own.id)).holder_account_id, pia.id)
+  await ok(owner.post(`/api/vouchers/${own.id}/reissue`, {}))
+  assert.equal((await voucherRow(own.id)).holder_account_id, pia.id)
+  await sql`DELETE FROM voucher_tries WHERE key LIKE 'look-%'`
+})
+
+test('deleting an account that added someone else\'s voucher takes it off the account only: the person it is for keeps their details (D21)', async () => {
+  await sql`DELETE FROM voucher_tries WHERE key LIKE 'look-%'`
+  const v = await issue({ buyer: { name: 'Kai', email: 'kai.two@account.test' }, recipient: { name: 'Remy Two', email: 'remy2@account.test' }, message: 'Happy birthday' })
+  await sentToRecipient(v.id)
+  assert.equal((await lookUp(v.code, 'remy2@account.test')).json?.level, 'holder')
+  const carol = await account('carol.adds@account.test', 'Carol')
+  assert.equal((await add(carol.session, v.code, 'remy2@account.test')).status, 200)
+  const del = await call('POST', `/loyalty-api/t/${SLUG}/me/delete`, { session: carol.session, body: { confirm: 'DELETE' } })
+  assert.equal(del.status, 200, del.body)
+  const after = await voucherRow(v.id)
+  assert.equal(after.holder_account_id, null, 'the account link goes with the account')
+  assert.deepEqual([after.recipient_name, after.message, after.buyer_name], ['Remy Two', 'Happy birthday', 'Kai'], 'nobody\'s details but the account\'s')
+  assert.ok(after.recipient_email_hash)
+  assert.ok(!(await historyOf(v.id)).some(h => h.kind === 'forgotten'), 'nobody was forgotten on it')
+  assert.equal((await lookUp(v.code, 'remy2@account.test')).json?.level, 'holder', 'Remy still checks it with his email')
+  // His own account takes it now.
+  const remy = await account('remy2@account.test', 'Remy Two')
+  assert.deepEqual((await mine(remy.session)).json.attached, [v.id])
+  await sql`DELETE FROM voucher_tries WHERE key LIKE 'look-%'`
+})
+
+test('forgetting the person a voucher is for leaves the account that added it, and that account\'s own vouchers, alone', async () => {
+  await sql`DELETE FROM voucher_tries WHERE key LIKE 'look-%'`
+  const v = await issue({ buyer: { name: 'Kai', email: 'kai.three@account.test' }, recipient: { name: 'Rory', email: 'rory@account.test' } })
+  await sentToRecipient(v.id)
+  const cleo = await account('cleo.adds@account.test', 'Cleo')
+  const hers = await issue({ buyer: { name: 'Cleo', email: cleo.email } })
+  assert.deepEqual((await mine(cleo.session)).json.held.map(x => x.id), [hers.id])
+  assert.equal((await add(cleo.session, v.code, 'rory@account.test')).status, 200)
+  // The office forgets Rory as the recipient on this voucher.
+  const f = await ok(owner.post(`/api/vouchers/${v.id}/forget`, { role: 'recipient', confirm: 'FORGET' }))
+  assert.deepEqual([f.recipient_name, f.recipient_email_hint, f.buyer_name], [null, null, 'Kai'])
+  assert.equal((await voucherRow(v.id)).holder_account_id, cleo.id, 'the account that holds it isn\'t Rory\'s')
+  const h = await voucherRow(hers.id)
+  assert.deepEqual([h.buyer_name, h.holder_account_id], ['Cleo', cleo.id], 'Cleo\'s own voucher isn\'t Rory\'s to forget')
+  // A gift Bea bought signed in, then added with its recipient's email: not one person, so forgetting Bea leaves the recipient.
+  const bea = await account('bea.adds@account.test', 'Bea')
+  const g = await webBuy(purchase({ recipient: { name: 'Remy Three', email: 'remy3@account.test' }, buyer: { name: 'Bea', email: bea.email } }), bea.session)
+  assert.equal((await add(bea.session, g.code, 'remy3@account.test')).status, 200)
+  const d = await ok(owner.get(`/api/vouchers/${g.id}`))
+  assert.equal(d.same_person, false, 'the buyer\'s account holds it, but the email is the recipient\'s')
+  const fb = await ok(owner.post(`/api/vouchers/${g.id}/forget`, { role: 'buyer', confirm: 'FORGET' }))
+  assert.deepEqual([fb.buyer_name, fb.recipient_name], [null, 'Remy Three'])
+  assert.equal((await voucherRow(g.id)).holder_account_id, null, 'Bea\'s account link goes with her')
+  await sql`DELETE FROM voucher_tries WHERE key LIKE 'look-%'`
+})
+
+test('a gift cancelled before it went never attaches to its recipient; one cancelled after it went does', async () => {
+  const rae = await account('rae.cancel@account.test', 'Rae')
+  const today = localDay(new Date(), 'Europe/London')
+  const people = { buyer: { name: 'Bo', email: 'bo.cancel@account.test' }, recipient: { name: 'Rae', email: rae.email } }
+  // For a later day, refunded before it: its day then passes.
+  const later = await issue({ ...people, deliver_on: laterDay(today, 10) })
+  await ok(owner.post(`/api/vouchers/${later.id}/cancel`, { reason: 'Refunded', confirm: 'CANCEL' }))
+  await sql`UPDATE vouchers SET deliver_at = now() - interval '1 minute' WHERE id = ${later.id}`
+  // For now, cancelled before the email job sent it.
+  const now = await issue(people)
+  await ok(owner.post(`/api/vouchers/${now.id}/cancel`, { reason: 'Refunded', confirm: 'CANCEL' }))
+  const r = await mine(rae.session)
+  assert.deepEqual([r.json.attached, r.json.held], [[], []], 'never sent to Rae, so never hers')
+  assert.equal((await voucherRow(later.id)).holder_account_id, null)
+  assert.ok(!(await historyOf(now.id)).some(h => h.kind === 'recipient'))
+  // Sent, then cancelled: it reached Rae, so it is hers, cancelled.
+  const went = await issue(people)
+  await sentToRecipient(went.id)
+  await ok(owner.post(`/api/vouchers/${went.id}/cancel`, { reason: 'Refunded', confirm: 'CANCEL' }))
+  const r2 = await mine(rae.session)
+  assert.deepEqual(r2.json.attached, [went.id])
+  assert.equal(r2.json.held[0].status_words, 'Cancelled')
+  assert.equal(r2.json.held[0].expiry_words, '', 'a cancelled voucher is never "can be spent until"')
+})
+
+test('gifts sent: where each is on its way, cancelled ones and emails that never arrived too', async () => {
+  const una = await account('una.gifts@account.test', 'Una')
+  const today = localDay(new Date(), 'Europe/London')
+  const buyer = { name: 'Una', email: una.email }
+  const later = await webBuy(purchase({ recipient: { name: 'Lee Later', email: 'lee@account.test' }, deliver_on: laterDay(today, 10), buyer }), una.session)
+  const now = await webBuy(purchase({ recipient: { name: 'Max Now', email: 'max@account.test' }, buyer }), una.session)
+  const gifts = async () => Object.fromEntries((await mine(una.session)).json.gifts.map(g => [g.id, [g.delivery, g.delivery_words, g.status_words]]))
+  let g = await gifts()
+  assert.equal(g[later.id][0], 'waiting')
+  assert.match(g[later.id][1], /^Sending on /)
+  assert.deepEqual(g[now.id], ['sending', 'On its way', 'Active'])
+  // Refunded before its day: it will never go.
+  await ok(owner.post(`/api/vouchers/${later.id}/cancel`, { reason: 'Refunded', confirm: 'CANCEL' }))
+  // The provider refused the other's email every try.
+  await sql`UPDATE voucher_emails SET failed_at = now(), last_error = 'Refused' WHERE voucher_id = ${now.id} AND to_role = 'recipient'`
+  g = await gifts()
+  assert.deepEqual(g[later.id], ['not_sent', 'Not sent: it was cancelled', 'Cancelled'])
+  assert.equal(g[now.id][0], 'not_sent')
+  assert.match(g[now.id][1], /didn't go through/)
+  // Sent again by the office, and gone this time.
+  await ok(owner.post(`/api/vouchers/${now.id}/resend`, {}))
+  assert.equal((await gifts())[now.id][0], 'sending', 'a new email is on its way')
+  await sentToRecipient(now.id)
+  assert.equal((await gifts())[now.id][0], 'sent')
+})

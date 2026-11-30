@@ -35,7 +35,7 @@ export function Section() {
           ['voucher_emails', 'Migration 329 (step V5): one email to send, or sent: kind buyer | recipient | resend, to_role buyer | recipient (whose address: a forget clears by it), to_secret (the address, sealed, cleared once sent, given up or forgotten), to_hint, due_at, sent_at, tries, last_error, failed_at (given up), sale_id, created_by. A partial index on due_at WHERE sent_at IS NULL. The code is never stored here.'],
           ['voucher_holds', 'Migration 330 (step V6): a spend reserved on a voucher for a device\'s event: kind money | item, amount_pence (money: the payment; item: what the discount takes off), uses (1 for item), channel till | kiosk | online, venue, check_id and payment_id (one live hold per payment of a check, a unique index), line_ids (item), order_id (O1), device_id, staff_id, status reserved | used | released, used_event_id, reserved_at, expires_at, kept_at, used_at, released_at, release_reason.'],
           ['voucher_issues', 'Migration 330 (step V6): a voucher sale reserved on a till check: voucher_id (a digital voucher made pending, or a printed card taken from inactive), kind, form, amount_pence, vat_rate (the sale\'s; the till\'s voucher.added must match), venue, check_id, device_id, staff_id, copy_to_buyer, status reserved | on_check | done | released, event_id, expires_at, done_at, released_at, release_reason.'],
-          ['voucher_tries', 'Migration 330 (step V6): wrong or unknown codes, key (tenant_id, key): \'device:<id>\' for tills and kiosks (W1 and W3 add theirs), failures in the window from window_from, locked_until.'],
+          ['voucher_tries', 'Migration 330 (step V6): wrong or unknown codes, key (tenant_id, key): \'device:<id>\' for tills and kiosks (W1 and W3 add theirs; an address is addressKey()\'s keyed hash from the W3 review fixes), failures in the window from window_from, locked_until. A window ends when it passes or its lock is over; the minute job\'s sweepTries() deletes rows with no live lock whose window started over TRIES_KEEP_HOURS (24) ago.'],
         ]}
       />
       <P>
@@ -296,14 +296,22 @@ export function Section() {
       <P>
         <Mono>forgetVoucherPerson(tx, tenantId, {'{ role, email_hash, account_id, voucher_id }'})</Mono> clears one
         person&apos;s own fields (buyer: name, from name, email, buyer account and the message, and their{' '}
-        <Mono>voucher_sales</Mono> buyer fields and consent; recipient: name, email, holder account and the message)
-        on the vouchers matching any of those (for the buyer, also every voucher of their purchases: the sales of
-        those vouchers and those naming them), clears every note in those vouchers&apos; history but the forgotten
-        rows&apos; own words, whatever the row&apos;s source, and <Mono>cancel_reason</Mono>, and writes history
-        forgotten. The office&apos;s forget runs it for the role on that voucher and, by the person&apos;s email and
-        account, in both roles: a buyer and recipient with one email or account are one person, which{' '}
-        <Mono>voucherView()</Mono>&apos;s <Mono>same_person</Mono> tells the drawer. Customers &gt; Anonymise (<Mono>routes/customers.js</Mono>)
-        runs it for both roles by the hashes of the customer&apos;s own and linked booking and order emails.
+        <Mono>voucher_sales</Mono> buyer fields and consent; recipient: name, email and the message) on the vouchers
+        matching them: the voucher named, the role&apos;s email hash being the person&apos;s (the one given, and their
+        account&apos;s own email), and for the buyer <Mono>buyer_account_id</Mono> (for the buyer, also every voucher of
+        their purchases: the sales of those vouchers and those naming them). It clears every note in those
+        vouchers&apos; history but the forgotten rows&apos; own words, whatever the row&apos;s source, and{' '}
+        <Mono>cancel_reason</Mono>, and writes history forgotten. For the recipient it detaches{' '}
+        <Mono>holder_account_id</Mono> where it is the account given, and on the vouchers cleared where the holding
+        account&apos;s email is the person&apos;s (W3 review fixes): a voucher the account added with someone else&apos;s
+        email only comes off it, with that person&apos;s details kept, and an account that added the person&apos;s voucher
+        from another email keeps it. The office&apos;s forget runs it for the role on that voucher and, by the
+        person&apos;s email and account, in both roles; the recipient&apos;s account there is the holding account only
+        when <Mono>holderAccountIsOwn()</Mono> (its email is the holder&apos;s, or it bought the voucher for itself). A
+        buyer and recipient with one email, or a buyer&apos;s account holding the voucher as its own, are one person,
+        which <Mono>voucherView()</Mono>&apos;s <Mono>same_person</Mono> tells the drawer. Customers &gt; Anonymise
+        (<Mono>routes/customers.js</Mono>) runs it for both roles by the hashes of the customer&apos;s own and linked
+        booking and order emails.
       </P>
       <P>
         <Mono>liabilityAt(tx, tenantId, at, by)</Mono> is the one balance function: each voucher&apos;s history summed
@@ -324,7 +332,7 @@ export function Section() {
           ['POST /api/vouchers/issue', 'manage + owner/admin', '{ design_id, amount_pence, count 1-50, paid_by, reference, buyer, recipient, from_name, message }: 201 { sale, vouchers } with the codes once.'],
           ['POST /api/vouchers/:voucherId/extend', 'manage', '{ expires_on, reason }.'],
           ['PATCH /api/vouchers/:voucherId/recipient', 'manage', '{ name, email }: each left out keeps what is on file; email null takes it off.'],
-          ['POST /api/vouchers/:voucherId/reissue', 'manage', '{ voucher, code }: the new code once.'],
+          ['POST /api/vouchers/:voucherId/reissue', 'manage', '{ voucher, code, emailed }: the new code once, or emailed to the holder on file. A guest account holding it that isn\'t the holder\'s own (holderAccountIsOwn(): one that added it with the code and email from another email) no longer holds it, said in the history note (REISSUE_DETACHED; W3 review fixes).'],
           ['POST /api/vouchers/:voucherId/adjust', 'manage + owner/admin', '{ amount_pence, reason, payment_id }.'],
           ['POST /api/vouchers/:voucherId/cancel', 'manage + owner/admin', '{ reason, confirm: \'CANCEL\' }.'],
           ['POST /api/vouchers/:voucherId/freeze, /unfreeze', 'manage + owner/admin', '{ reason }.'],
@@ -536,7 +544,7 @@ export function Section() {
         head={['Route', 'Who', 'What it does']}
         rows={[
           ['GET /voucher-api/t/:slug', 'anyone', 'shopView(): 404 while Vouchers are off. designs (on sale, Website ticked, nothing stopping them: id, name, kind, amounts, open, item, description, terms, validity_months, venues or null, layout), site (the settings\' words), brand, send { today, last_day, hour, time_zone } (Head office\'s calendar, D25), words (terms_text and marketing_text the buyer is shown), limits, accounts { open }, payment { ready, publishable_key, account }.'],
-          ['POST /voucher-api/t/:slug/purchases', 'anyone (10 a minute)', 'startPurchase(): the attempt counted first (voucher_tries key buy-ip:<sha256 of req.ip>, 5 an hour, 429 code tries; one attempt per address at a time under pg_advisory_xact_lock, so a burst can\'t all read the lock unset; an attempt refused while locked isn\'t counted), then PurchaseBody (400) and purchaseProblem() (422, code the field). Authorization: Loyalty <session> buys as that guest account (its email is the buyer\'s; 401 signed_out). 409 payments without a Stripe account that takes payments; 409 vat_changed for an item design whose VAT moved; 429 email_tries after 3 web sales in 24 hours for the buyer\'s email hash (under an advisory lock per email). Writes the sale (pending, Head office, the buyer sealed, consent, status_token_hash, account_id) and the voucher pending (makeVoucher()), then the PaymentIntent: metadata kind voucher, voucher_sale_id, tenant_id; payment_method_options card request_three_d_secure any; allow_redirects never; application_fee_amount; receipt_email; idempotency mcrn-voucher-sale-<sale id>. A PaymentIntent that can\'t be made gives the sale up (failed), with Stripe\'s words (or the platform key\'s) in the voucher\'s cancel reason and the log, never to the guest: 502 code payment_start (START_AGAIN_WORDS) when Stripe can\'t be reached or failed, else 409 code payments (the shop\'s not-online words). The email limit\'s words (EMAIL_LIMIT_WORDS) say purchases started, paid or not. 201 { sale_id, k, status, amount_pence, currency, payment { payment_intent, client_secret, publishable_key, account } }.'],
+          ['POST /voucher-api/t/:slug/purchases', 'anyone (10 a minute)', 'startPurchase(): the attempt counted first (voucher_tries key addressKey(\'buy-ip\', req.ip), a keyed hash from the W3 review fixes, 5 an hour, 429 code tries; one attempt per address at a time under pg_advisory_xact_lock, so a burst can\'t all read the lock unset; an attempt refused while locked isn\'t counted), then PurchaseBody (400) and purchaseProblem() (422, code the field). Authorization: Loyalty <session> buys as that guest account (its email is the buyer\'s; 401 signed_out). 409 payments without a Stripe account that takes payments; 409 vat_changed for an item design whose VAT moved; 429 email_tries after 3 web sales in 24 hours for the buyer\'s email hash (under an advisory lock per email). Writes the sale (pending, Head office, the buyer sealed, consent, status_token_hash, account_id) and the voucher pending (makeVoucher()), then the PaymentIntent: metadata kind voucher, voucher_sale_id, tenant_id; payment_method_options card request_three_d_secure any; allow_redirects never; application_fee_amount; receipt_email; idempotency mcrn-voucher-sale-<sale id>. A PaymentIntent that can\'t be made gives the sale up (failed), with Stripe\'s words (or the platform key\'s) in the voucher\'s cancel reason and the log, never to the guest: 502 code payment_start (START_AGAIN_WORDS) when Stripe can\'t be reached or failed, else 409 code payments (the shop\'s not-online words). The email limit\'s words (EMAIL_LIMIT_WORDS) say purchases started, paid or not. 201 { sale_id, k, status, amount_pence, currency, payment { payment_intent, client_secret, publishable_key, account } }.'],
           ['POST /voucher-api/t/:slug/purchases/:saleId/confirm', 'the purchase\'s key { k }', 'confirmPurchase(): reads the PaymentIntent from Stripe on the sale\'s account and settles it; the purchase back, with declined (Stripe\'s words) for a refused card. 404 for a wrong key or another tenant\'s slug.'],
           ['POST /voucher-api/t/:slug/purchases/:saleId/cancel', 'the purchase\'s key { k }', 'givePurchaseUp() (W2 review fixes): the shop\'s Change something. The PaymentIntent read from Stripe first: paid already (a confirm whose answer was lost) is settled, processing left to settle, both with given_up false; else cancelled at Stripe (a cancel refused because it was paid meanwhile settles it; Stripe not reached is 502 and nothing changes), then the sale given up as the minute job does (closeSale(): expired, its voucher cancelled with no value and history note CHANGED_WORDS, the people cleared). No card tried on it (no last_payment_error, never requires_action): its buyer_email_hash goes at once, so it doesn\'t count towards the 3 a day; tried: the hash stays a day and counts. The purchase back with given_up. 404 for a wrong key or another tenant\'s slug.'],
           ['GET /voucher-api/t/:slug/purchases/:saleId?k=', 'the purchase\'s key', 'purchaseOf(): status and its words, amount, design, for_me, deliver_on, sends_at (a gift\'s deliver_at while it is still to come: its email waits for it, a gift for today bought before the send hour too; W2 review fixes), the recipient\'s first name, where the voucher and the receipt were emailed (hints), and the voucher\'s number, status and last day once paid. Never a code.'],
@@ -697,36 +705,45 @@ export function Section() {
         matched (the recipient&apos;s first, then the buyer&apos;s). <Mono>holder</Mono> (the email is{' '}
         <Mono>holderRole()</Mono>&apos;s: the recipient&apos;s; the buyer&apos;s for a voucher with no recipient email that
         never went to a recipient): status, balance or uses, expiry, where valid, history. <Mono>gift_waiting</Mono> (a
-        gift&apos;s buyer while <Mono>giftWaiting()</Mono>: live, not sent, its <Mono>deliver_at</Mono> to come): the
-        value and the send day. <Mono>gift_sent</Mono> (a gift&apos;s buyer after): status and expiry only. Null (no match,
-        or a voucher pending or inactive): the one answer, <Mono>LOOKUP_WRONG</Mono>. The look-up never returns a name,
-        an email, the message or the code.
+        gift&apos;s buyer until <Mono>giftSent()</Mono>: <Mono>delivered_at</Mono> or an email to a recipient sent; W3
+        review fixes, never only its send time come): the value, <Mono>delivery</Mono> and{' '}
+        <Mono>delivery_words</Mono> from <Mono>giftDelivery()</Mono> (waiting with <Mono>sends_on</Mono>, sending, held,
+        not_sent: cancelled, used or expired before it went, or its recipient email given up with none waiting).{' '}
+        <Mono>gift_sent</Mono> (a gift&apos;s buyer after): status and expiry only. Null (no match, or a voucher pending
+        or inactive): the one answer, <Mono>LOOKUP_WRONG</Mono>. The look-up never returns a name, an email, the message
+        or the code. Words for a date are <Mono>expiryWords(v, at, tz)</Mono>: Can be spent until only while active,
+        Expired on, on hold with the date and a word to ask, nothing once used or cancelled.
       </P>
       <DataTable
         head={['Route', 'Who', 'What it does']}
         rows={[
-          ['POST /voucher-api/t/:slug/balance', 'anyone (20 a minute)', '{ code, email } in the body, read leniently (a malformed body is a counted wrong try, never an uncounted 400). services/voucherLookup.js lookupBalance(): 404 NOT_SOLD while Vouchers are off (siteVouchers()); else the level and its facts; 404 not_found LOOKUP_WRONG otherwise; 429 tries LOOKUP_LOCKED_WORDS with retry_at while locked.'],
-          ['GET /voucher-api/t/:slug/me/vouchers', 'Authorization: Loyalty <session>', 'accountOf(): Vouchers on, accounts open (accountsOpen(): the programme on or accounts_open; 404 accounts otherwise), a live session of this tenant (401 signed_out). accountVouchers(): attachVouchers() first, then { held (holderView() with id, voucher_no, code_hint, can_show_code, attached), gifts (bought by this account, holderRole() not the buyer: recipient first name, value, delivery waiting | sending | sent, status, expiry; never the balance), attached (ids), account { loyalty } }.'],
-          ['POST /voucher-api/t/:slug/me/vouchers', 'the session', '{ code, email }: addToAccount(), the look-up\'s tries; only lookupShows() holder; holder_account_id moved to this account (from none or another), history recipient ADDED_NOTE; returns the account\'s vouchers with added.'],
+          ['POST /voucher-api/t/:slug/balance', 'anyone (20 a minute)', '{ code, email } in the body, read leniently: JSON of the wrong shape (a string, a field missing or not text) is a counted wrong try. A body that isn\'t JSON at all, sent as application/json, is refused by Fastify\'s parser (400) before the route: no code reaches the look-up, so it isn\'t counted (W3 review fixes, the words corrected). services/voucherLookup.js lookupBalance(): 404 NOT_SOLD while Vouchers are off (siteVouchers()); else the level and its facts; 404 not_found LOOKUP_WRONG otherwise; 429 tries LOOKUP_LOCKED_WORDS with retry_at while locked.'],
+          ['GET /voucher-api/t/:slug/me/vouchers', 'Authorization: Loyalty <session>', 'accountOf(): Vouchers on, accounts open (accountsOpen(): the programme on or accounts_open; 404 accounts otherwise), a live session of this tenant (401 signed_out). accountVouchers(): attachVouchers() first, then { held (holderView() with id, voucher_no, code_hint, can_show_code, attached), gifts (bought by this account, holderRole() not the buyer: recipient first name, value, delivery and delivery_words from giftDelivery() (waiting | sending | held | sent | not_sent, the recipient\'s emails read for one given up), status, expiry; never the balance), attached (ids), account { loyalty } }.'],
+          ['POST /voucher-api/t/:slug/me/vouchers', 'the session', '{ code, email }: addToAccount(), the look-up\'s tries; only lookupShows() holder; holder_account_id moved to this account (from none or another), history recipient ADDED_NOTE; returns the account\'s vouchers with added. From another email the account isn\'t the holder\'s own (holderAccountIsOwn()): a new code takes the voucher off it, and its delete only detaches it.'],
           ['GET /voucher-api/t/:slug/me/vouchers/:voucherId/code', 'the session', 'accountVoucherCode(): a voucher this account holds, voucherState() active: { id, voucher_no, code (formatted), qr (MV1. text), page_url (/v/<token> when its page_token_hash is pageToken()\'s) }; 404 otherwise.'],
         ]}
       />
       <P>
         Tries (D14, docs/VOUCHERS.md 13): <Mono>withLookupTries()</Mono> runs in one transaction: an advisory lock on
-        each key in one order (<Mono>look-ip:&lt;sha256 of req.ip&gt;</Mono>, <Mono>look-code:&lt;code_hash&gt;</Mono>{' '}
+        each key in one order (<Mono>addressKey(&apos;look-ip&apos;, req.ip)</Mono>, an HMAC under a key derived from
+        the vault&apos;s, never a plain sha256 anyone could work back; <Mono>look-code:&lt;code_hash&gt;</Mono>{' '}
         when the text parses as a code, <Mono>look-tenant</Mono>), <Mono>triesLocked()</Mono> on each (429 while any is
         locked), the look-up, and on nothing found <Mono>countFailure()</Mono> on each with{' '}
         <Mono>LOOKUP_TRIES</Mono> (10 an hour per address, locked an hour; 5 in 24 hours per code, locked 24 hours; 200
         an hour per tenant, then a 15 minute pause: <Mono>countFailure()</Mono>&apos;s <Mono>lock_minutes</Mono>, added
-        in W3, defaulting to the window). A look-up that finds something isn&apos;t counted. The code lock is the online
+        in W3, defaulting to the window). A lock ends its window (W3 review fixes), so after the pause the count starts
+        again from one. A look-up that finds something isn&apos;t counted. The code lock is the online
         look-up&apos;s only: tills, kiosks and checkout count their own keys.
       </P>
       <P>
-        The attach (docs/VOUCHERS.md section 3), on every <Mono>GET .../me/vouchers</Mono>: one UPDATE sets{' '}
-        <Mono>holder_account_id</Mono> on the tenant&apos;s vouchers with none, sold (not pending or inactive), whose
-        holder email hash is the account&apos;s: the recipient&apos;s once its gift has gone (<Mono>delivered_at</Mono> set,
-        or <Mono>deliver_at</Mono> passed or none), or the buyer&apos;s on a voucher with no recipient email and no
-        recipient email ever sent; history recipient <Mono>ATTACHED_NOTE</Mono> (created_by Guest account) for each. The
+        The attach (docs/VOUCHERS.md section 3), on every <Mono>GET .../me/vouchers</Mono>: the candidates (the
+        tenant&apos;s vouchers held by no account, sold, the recipient&apos;s email hash the account&apos;s, or with no
+        recipient the buyer&apos;s) are locked in id order (<Mono>SKIP LOCKED</Mono>), and{' '}
+        <Mono>attachesTo(v, emailHash, at)</Mono> picks those whose holder is the account&apos;s email: the
+        recipient&apos;s once its gift has gone (<Mono>giftGone()</Mono>: sent, or active inside its date with its send
+        time come; one cancelled, used or expired before it went never attaches, W3 review fixes), or the buyer&apos;s on
+        a voucher with no recipient email and no recipient email ever sent. They get <Mono>holder_account_id</Mono> and
+        history recipient <Mono>ATTACHED_NOTE</Mono> (created_by Guest account). The
         sign-in code proved the account&apos;s email. Rows are read through <Mono>selectVoucher</Mono> (exported from{' '}
         <Mono>voucherSvc.js</Mono>, so <Mono>sent_to_recipient</Mono> comes with them) and histories through{' '}
         <Mono>guestHistory()</Mono> (<Mono>voucherPage.js</Mono>, the guest&apos;s page uses it too).
@@ -738,7 +755,8 @@ export function Section() {
         So the account&apos;s Delete (<Mono>POST /loyalty-api/t/:slug/me/delete</Mono>), staff&apos;s erase and Customers
         &gt; Anonymise (through <Mono>eraseMembersOfCustomer()</Mono>, beside its own forget by the customer&apos;s
         emails) all clear that person&apos;s fields and account links by role; the other person, the figures and a
-        gift&apos;s waiting email stay.
+        gift&apos;s waiting email stay. A voucher the account added with someone else&apos;s email only comes off the
+        account (W3 review fixes).
       </P>
       <P>
         Browser: <Mono>mountVoucherBalance(root, opts)</Mono> in <Mono>api/src/assets/voucherApp.js</Mono> (options slug,
@@ -764,7 +782,11 @@ export function Section() {
         pause and rows written by another process; another tenant&apos;s code; Vouchers off),{' '}
         <Mono>api/test/vouchers-account.test.mjs</Mono> (refusals; the attach rule; held and gifts; Add a voucher and a
         buyer refused; Show code; deleting the account and staff&apos;s erase forgetting by role with the gift still
-        working, through the stand-in Stripe), the look-up rule in <Mono>shared/test/vouchers.test.mjs</Mono>, the
+        working, through the stand-in Stripe; from the review fixes a new code taking it off an adder&apos;s account,
+        an adder&apos;s delete and a recipient&apos;s forget leaving the other alone, a gift cancelled before it went
+        never attaching, and gifts sent with their delivery), the look-up rule, <Mono>giftDelivery()</Mono>,{' '}
+        <Mono>attachesTo()</Mono>, <Mono>holderAccountIsOwn()</Mono> and <Mono>expiryWords()</Mono> in{' '}
+        <Mono>shared/test/vouchers.test.mjs</Mono>, the
         stand-alone page&apos;s and the block&apos;s mounts in <Mono>vouchers-shop.test.mjs</Mono>, the block&apos;s module
         in <Mono>browser-modules.test.mjs</Mono>. No new table and no new office id route, so no fixture row or report
         decision: the public routes are in the tenant sweep&apos;s PUBLIC list and test other tenants themselves.

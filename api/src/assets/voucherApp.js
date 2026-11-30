@@ -127,7 +127,7 @@ export const VOUCHER_CSS = `
 .mvch ul.mvch-hist li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--mvch-border, #e5e7eb); font-size: 14px; }
 .mvch ul.mvch-hist li:first-child { border-top: 0; }
 .mvch details.mvch-more { margin: 8px 0 0; font-size: 14px; }
-.mvch details.mvch-more summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; font-weight: 600; touch-action: manipulation; }
+.mvch details.mvch-more summary { cursor: pointer; display: list-item; min-height: 48px; box-sizing: border-box; padding: 13px 0; line-height: 22px; font-weight: 600; touch-action: manipulation; }
 .mvch .mvch-qr { background: #fff; border-radius: 12px; padding: 10px; margin: 12px auto 6px; width: min(240px, 70vw); }
 .mvch .mvch-qr svg { display: block; width: 100%; height: auto; }
 .mvch .mvch-code { text-align: center; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 20px; letter-spacing: 1px; font-weight: 700; margin: 4px 0 0; overflow-wrap: anywhere; }
@@ -819,8 +819,16 @@ function historyHtml(list) {
     '<br><span class="mvch-muted">' + esc(h.day) + '</span></span><span>' + esc(h.amount || '') + '</span></li>').join('') + '</ul>'
 }
 
-/** What a voucher is (its design, or what it buys), as a heading. */
-const whatOf = v => v.item_label || v.design_name || 'Gift voucher'
+/**
+ * What a voucher is, as a heading: its design's name (an item voucher's
+ * dish when there is no design name), never the words of the big value line
+ * under it (an item voucher's value is what it buys, often its design's name
+ * too: W3 review fixes).
+ */
+const whatOf = v => {
+  const name = v.design_name || v.item_label || ''
+  return name && name !== v.value_words ? name : 'Gift voucher'
+}
 
 /**
  * A voucher as its holder sees it (the look-up's holder answer and the
@@ -927,10 +935,12 @@ export function mountVoucherBalance(root, opts = {}) {
     if (!r) return ''
     if (r.level === 'holder') return heldHtml(r, { open: false })
     if (r.level === 'gift_waiting') {
+      // Not gone yet (D15): the value and where it is, from the server's giftDelivery().
       return '<div class="mvch-box" data-testid="mvch-gift-waiting"><div class="mvch-v-top"><span class="mvch-v-name">' + esc(whatOf(r)) + '</span></div>' +
         '<p class="mvch-big">' + esc(r.value_words) + '</p>' +
-        '<p class="mvch-p" style="margin:8px 0 4px">' + esc(r.sends_words) + '.</p>' +
-        '<p class="mvch-muted" style="margin:0">The gift voucher and its code go to the person it is for.</p></div>'
+        '<p class="mvch-p" style="margin:8px 0 4px" data-testid="mvch-gift-delivery">' + esc(r.delivery_words) + '.</p>' +
+        (r.delivery === 'not_sent' ? ''
+          : '<p class="mvch-muted" style="margin:0">The gift voucher and its code go to the person it is for.</p>') + '</div>'
     }
     return '<div class="mvch-box" data-testid="mvch-gift-sent"><div class="mvch-v-top"><span class="mvch-v-name">' + esc(whatOf(r)) + '</span>' +
       '<span class="mvch-pill' + (r.state === 'active' ? ' mvch-live' : '') + '">' + esc(r.status_words) + '</span></div>' +
