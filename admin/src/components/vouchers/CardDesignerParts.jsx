@@ -17,7 +17,7 @@ import { FONT_OPTIONS } from '@shared/fonts.js'
 import { PX_PER_MM, blockBox, pageSizeMm } from '@shared/printGrid.js'
 import {
   BLOCK_LABELS, PLACEHOLDERS, LINE_STYLES, GRID_COLS, ROW_MM, SIZES, DEFAULT_FONTS, DEFAULT_COLOURS, DEFAULT_PREFIX,
-  PANEL_TEXT, MARGIN_MAX, SAMPLE_PENCE, cardGeometry, normaliseVoucherLayout, renderFaceHtml, sampleContext,
+  PANEL_TEXT, MARGIN_MAX, SAMPLE_PENCE, cardGeometry, normaliseVoucherLayout, renderFaceHtml, sampleContext, showsValue,
 } from '@shared/voucherLayout.js'
 import { moneyShort } from '@shared/vouchers.js'
 
@@ -518,7 +518,7 @@ export function PreviewModal({ layout, design, site, amount, amounts, onAmount, 
         </div>
         <div className="p-5 space-y-4">
           <div className="flex flex-wrap items-center gap-3">
-            <SampleAmounts amounts={amounts} value={amount} onChange={onAmount} kind={design.kind} />
+            <SampleAmounts amounts={amounts} value={amount} onChange={onAmount} kind={design.kind} shows={showsValue(layout)} />
             <Tick label="Show the bleed" checked={bleed} onChange={setBleed} hint="What a print shop's file has round the card" />
           </div>
           <div className="flex flex-wrap gap-6">
@@ -543,10 +543,12 @@ export function PreviewModal({ layout, design, site, amount, amounts, onAmount, 
 /**
  * The design's amounts as chips, for the sample on the card. With none (no
  * amounts, no typed range, no price yet), what the sample shows instead:
- * SAMPLE_PENCE as a stand-in, said as such.
+ * SAMPLE_PENCE as a stand-in, said as such, but only when the card shows the
+ * value (shows, showsValue()): an item card shows what it buys.
  */
-export function SampleAmounts({ amounts, value, onChange, kind = 'money' }) {
+export function SampleAmounts({ amounts, value, onChange, kind = 'money', shows = true }) {
   if (!amounts.length) {
+    if (!shows) return null
     return (
       <p className="text-xs text-muted-foreground" data-testid="vd-sample-stand-in">
         Sample: {moneyShort(SAMPLE_PENCE)} stands in until the design has {kind === 'item' ? 'a price' : 'an amount'}.

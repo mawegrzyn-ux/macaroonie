@@ -544,3 +544,13 @@ test('a design with no amounts: £50 stands in on the sample, and says so (wave 
   // A real voucher's words have nothing standing in.
   assert.equal(contextFor({ status: 'active', face_value_pence: 2500, kind: 'money' }, money, site).amount_from, undefined)
 })
+
+test('whether a card shows the value: a value block or {value} in a text, either face (wave 2 merge fixes)', async () => {
+  const { showsValue } = await import('../voucherLayout.js')
+  assert.equal(showsValue(normaliseVoucherLayout({}, 'money')), true, 'the standard money card has a value block')
+  assert.equal(showsValue(normaliseVoucherLayout({}, 'item')), false, 'the standard item card shows what it buys, not a price')
+  assert.equal(showsValue(card(face([{ id: 't', type: 'text', x: 0, y: 0, w: 6, h: 4, opts: { text: 'Worth {value}' } }]))), true)
+  assert.equal(showsValue(card(face([{ id: 't', type: 'text', x: 0, y: 0, w: 6, h: 4, opts: { text: 'For {recipient}' } }]))), false)
+  assert.equal(showsValue(card(face([]), { back: face([{ id: 'v', type: 'value', x: 0, y: 0, w: 6, h: 4, opts: {} }]) })), true, 'on the back')
+  assert.equal(showsValue(null), false)
+})

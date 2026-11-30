@@ -85,10 +85,10 @@ export const DEFAULT_VOUCHER_TERMS = 'Gift vouchers can be spent at the venues s
   + 'Keep the code safe: whoever has it can spend the voucher.'
 
 export const money = p => '£' + ((Number(p) || 0) / 100).toFixed(2)
-/** A value as a card shows it: £50 when whole pounds (£1,000), else £12.50. */
+/** A value as a card and the office show it: £50 when whole pounds (£1,000), else £12.50 (£1,612.50). */
 export function moneyShort(p) {
   const n = Math.round(Number(p) || 0)
-  return n % 100 === 0 ? '£' + (n / 100).toLocaleString('en-GB') : money(n)
+  return '£' + (n / 100).toLocaleString('en-GB', n % 100 === 0 ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 const poundsWhole = p => '£' + Math.round((Number(p) || 0) / 100).toLocaleString('en-GB')
 

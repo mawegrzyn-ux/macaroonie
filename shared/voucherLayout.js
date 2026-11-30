@@ -101,6 +101,16 @@ export const SAMPLE_NUMBER = 'V00000000'
 /** The amount a sample shows for a design with no amount yet (no amounts, no typed range, no price): a stand-in, said as such. */
 export const SAMPLE_PENCE = 5000
 
+/**
+ * Whether a card shows the value anywhere: a value block, or {value} in a
+ * text block, on either face. A design with no amount yet says its sample's
+ * stand-in only when the card shows it (an item card shows what it buys).
+ */
+export function showsValue(layout) {
+  return FACES.some(f => (layout?.[f]?.blocks || []).some(b =>
+    b.type === 'value' || (b.type === 'text' && typeof b.opts?.text === 'string' && b.opts.text.includes('{value}'))))
+}
+
 // Each type's look when its block sets none: text size in pt, the heading
 // font, the accent colour, bold, monospace; and where its words sit.
 const LOOK = {

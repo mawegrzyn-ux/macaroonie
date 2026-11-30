@@ -192,7 +192,7 @@ export function Section() {
         with the bleed if you like. The words are always a sample marked Sample: each voucher shows its own value,
         code, names and dates. The sample shows the design&apos;s first amount (an item voucher&apos;s price, or the
         lowest amount a buyer can type); a design with no amount yet shows £50 as a stand-in, and the design and the
-        designer say so.
+        designer say so. An item voucher&apos;s card that shows what it buys, not its price, needs no stand-in.
       </P>
       <InfoBox type="tip">
         Keep the QR code at least 15 mm across, dark on a light background, so tills and phones scan it easily. A red

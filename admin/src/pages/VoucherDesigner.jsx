@@ -55,7 +55,7 @@ import {
 } from '@shared/printGrid.js'
 import {
   BLOCK_LABELS, normaliseVoucherLayout, standardBack, cardGeometry, newBlockSize, regridLayout,
-  sampleContext, faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, backgroundHtml, esc,
+  sampleContext, faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, backgroundHtml, esc, showsValue,
 } from '@shared/voucherLayout.js'
 
 const DESIGNER_CSS = `
@@ -437,7 +437,7 @@ export default function VoucherDesigner() {
         <div className="w-56">
           <Choice value={face} options={[['front', 'Front'], ['back', 'Back']]} onChange={switchFace} testId="vd-face" />
         </div>
-        <SampleAmounts amounts={amounts} value={amount} onChange={setAmount} kind={d.kind} />
+        <SampleAmounts amounts={amounts} value={amount} onChange={setAmount} kind={d.kind} shows={showsValue(layout)} />
       </div>
 
       <div className="flex-1 min-h-0 flex">

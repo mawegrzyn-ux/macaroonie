@@ -36,7 +36,7 @@ import { DishPicker } from '@/components/menus/DishPicker'
 import {
   normaliseProduct, moneyShort, MAX_AMOUNTS, MAX_ITEM_QTY, VALIDITY_MIN, VALIDITY_MAX, SELL_WORDS, SPEND_WORDS, MIN_PENCE, MAX_PENCE,
 } from '@shared/vouchers.js'
-import { sampleContext, SAMPLE_PENCE } from '@shared/voucherLayout.js'
+import { sampleContext, SAMPLE_PENCE, showsValue, normaliseVoucherLayout } from '@shared/voucherLayout.js'
 import { Card, Check, IntInput, Note, Segmented, StatusChip, btn, primaryBtn, textareaCls, pounds } from './parts'
 import { CardPreview, useVoucherBrand } from './CardFace'
 
@@ -74,6 +74,8 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen, o
   const dirty = useMemo(() => !!(draft && design && JSON.stringify(draft) !== JSON.stringify(toDraft(design))), [draft, design])
   // The page's tabs ask before closing an editor with changes not saved.
   useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
+  // Saved (or put back): nothing left to discard, so the question goes.
+  useEffect(() => { if (!dirty) setLeaving(false) }, [dirty])
   useEffect(() => () => onDirty?.(false), [onDirty])
   // The page's tabs asking "Open ... without saving?" close this editor's own question.
   useEffect(() => { if (tabAsking) setLeaving(false) }, [tabAsking])
@@ -271,7 +273,9 @@ function TheCard({ id, design, catalog, dirty, canManage }) {
   const amountWords = {
     first: item ? 'its price' : 'the first amount',
     lowest: 'the lowest amount a buyer can type',
-    stand_in: moneyShort(SAMPLE_PENCE) + ' as a stand-in (the design has ' + (item ? 'no price' : 'no amounts') + ' yet)',
+    stand_in: showsValue(normaliseVoucherLayout(design.layout, design.kind))
+      ? moneyShort(SAMPLE_PENCE) + ' as a stand-in (the design has ' + (item ? 'no price' : 'no amounts') + ' yet)'
+      : (item ? 'what it buys (it has no price yet)' : 'no amount (the design has none yet, and the card shows none)'),
   }[sampleContext(design).amount_from]
   return (
     <Card title="The card" icon={Palette} testId="vch-ed-card"
