@@ -182,11 +182,21 @@ export function Section() {
         answers with the reply, which <Mono>await</Mono> unwraps to undefined).
       </P>
       <P>
+        Every action on the tab draws the whole tab again (<Mono>render()</Mono> replaces the card&apos;s HTML), so
+        its state lives in <Mono>vs</Mono>: what is typed in Add a gift voucher is copied into{' '}
+        <Mono>vs.addCode</Mono> / <Mono>vs.addEmail</Mono> on every input (A2 review fixes), and Show code and
+        Hide the code redraw through <Mono>redrawVouchers()</Mono>, which puts the focus and the caret back in the
+        box the guest was typing in. Add&apos;s words (<Mono>vs.addError</Mono>, <Mono>vs.addMsg</Mono>) are about
+        the add just made: <Mono>clearAddWords()</Mono> runs on Show code, Hide the code and a tab switch. What was
+        typed stays until it is added or the guest signs out (<Mono>resetVouchers()</Mono>).
+      </P>
+      <P>
         Builder: <Mono>editors/LoyaltyCardEditor.jsx</Mono> has the Vouchers tab option; the canvas{' '}
         <Mono>LoyaltyCardCanvas</Mono> reads <Mono>GET /api/vouchers/shop</Mono> (<Mono>on</Mono>, under the voucher
         blocks&apos; query key) and, while on, names the tab and offers a Vouchers sample worded by{' '}
         <Mono>moneyShort()</Mono>, <Mono>leftWords()</Mono> and <Mono>expiryWords()</Mono> from{' '}
-        <Mono>shared/vouchers.js</Mono>. Tests: the A2 test in <Mono>api/test/loyalty-page.test.mjs</Mono> (the
+        <Mono>shared/vouchers.js</Mono>. Its preview chips (Signed out, Signed in, Vouchers) are 48 px buttons
+        with <Mono>touch-manipulation</Mono>, like any control in the admin. Tests: the A2 test in <Mono>api/test/loyalty-page.test.mjs</Mono> (the
         block&apos;s option, <Mono>account.vouchers</Mono> with Gift vouchers on and off, the account page on{' '}
         <Mono>loyalty.{'{root}'}/&lt;slug&gt;</Mono> with the programme off listing, showing and refusing through{' '}
         <Mono>/voucher-api</Mono> there) and the loyalty test in <Mono>system-paths.test.mjs</Mono>.

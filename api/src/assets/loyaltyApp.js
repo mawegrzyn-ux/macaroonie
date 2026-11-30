@@ -289,7 +289,10 @@ export function mountLoyalty(root, opts = {}) {
   // The account's gift vouchers (step A2): loaded when the Vouchers tab opens,
   // listed again each time it is opened (vouchers sent since attach then).
   // shown: the codes on show, by voucher id (hidden again on leaving the tab);
-  // open: the History boxes open, by voucher id.
+  // open: the History boxes open, by voucher id; addCode / addEmail: what is
+  // in Add a gift voucher's boxes, kept as the guest types (every redraw of
+  // the tab draws the form again from them); addError / addMsg: Add's words,
+  // which belong to the add just made and go with the next action.
   const vs = {}
   const resetVouchers = () => Object.assign(vs, {
     data: null, loading: false, error: '', shown: {}, open: {}, addCode: '', addEmail: '', addMsg: '', addError: '', adding: false,
@@ -544,19 +547,42 @@ export function mountLoyalty(root, opts = {}) {
     return '<div data-testid="loy-vouchers"><h2 class="mloy-h2" style="margin-top:16px">Your gift vouchers</h2>' + heldPart + giftPart + addPart + '</div>'
   }
 
+  /** Add's words (a refusal, or Added) are about the add just made: another action on the tab, or a tab, clears them. */
+  const clearAddWords = () => { vs.addError = ''; vs.addMsg = '' }
+
+  /**
+   * Redraw the tab, keeping the guest's place in Add a gift voucher: the whole
+   * tab is drawn again (render()), and Show code answers while they may be
+   * typing there. What they typed is in vs (the input listener below).
+   */
+  function redrawVouchers() {
+    const a = document.activeElement
+    const at = a && root.contains(a) && a.name && a.closest('[data-form=v-add]') ? { name: a.name, from: a.selectionStart, to: a.selectionEnd } : null
+    render()
+    if (!at) return
+    const el = root.querySelector('[data-form=v-add] [name="' + at.name + '"]')
+    if (!el) return
+    el.focus({ preventScroll: true })
+    // An email box has no caret position to put back (selectionStart is null there).
+    if (at.from != null) { try { el.setSelectionRange(at.from, at.to) } catch { /* not a text box */ } }
+  }
+
   function bindVouchers() {
     for (const b of root.querySelectorAll('[data-show-code]')) {
       b.addEventListener('click', async () => {
         const vid = b.dataset.showCode
         b.disabled = true
+        clearAddWords()
         try { vs.shown[vid] = await vcall('/me/vouchers/' + encodeURIComponent(vid) + '/code') } catch (e) { if (e.signedOut) return; vs.shown[vid] = { error: e.message } }
-        render()
+        redrawVouchers()
       })
     }
-    for (const b of root.querySelectorAll('[data-hide-code]')) b.addEventListener('click', () => { delete vs.shown[b.dataset.hideCode]; render() })
+    for (const b of root.querySelectorAll('[data-hide-code]')) b.addEventListener('click', () => { delete vs.shown[b.dataset.hideCode]; clearAddWords(); redrawVouchers() })
     for (const d of root.querySelectorAll('details[data-hist]')) d.addEventListener('toggle', () => { vs.open[d.dataset.hist] = d.open })
     root.querySelector('[data-act=v-reload]')?.addEventListener('click', () => { vs.error = ''; render() })
     const f = root.querySelector('[data-form=v-add]')
+    // What is typed is kept as it is typed, so no redraw loses it (review fixes).
+    f?.addEventListener('input', () => { vs.addCode = f.code.value; vs.addEmail = f.email.value })
     f?.addEventListener('submit', async e => {
       e.preventDefault()
       vs.addCode = f.code.value.trim()
@@ -587,7 +613,11 @@ export function mountLoyalty(root, opts = {}) {
     if (!vs.data && !vs.loading && !vs.error) loadVouchers()
   }
 
-  /** The tab row, and switching: a code on show is hidden on leaving the Vouchers tab, which lists afresh when opened. */
+  /**
+   * The tab row, and switching: a code on show is hidden on leaving the
+   * Vouchers tab, which lists afresh when opened, without Add's old words
+   * (what was typed in Add stays until it is added or the guest signs out).
+   */
   function tabsHtml(tabs) {
     if (tabs.length < 2) return ''
     return '<div class="mloy-tabs" role="group">' + tabs.map(([k, l]) =>
@@ -599,6 +629,7 @@ export function mountLoyalty(root, opts = {}) {
         if (tab === b.dataset.tab) return
         tab = b.dataset.tab
         vs.shown = {}
+        clearAddWords()
         if (tab === 'vouchers' && !vs.loading) { vs.data = null; vs.error = '' }
         render()
       })

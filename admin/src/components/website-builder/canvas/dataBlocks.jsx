@@ -872,8 +872,8 @@ export function LoyaltyCardCanvas({ data }) {
       <div style={{ ...innerContainerStyle('boxed', data.boxed_step), maxWidth: max, fontFamily: 'var(--f-body)', color: 'var(--c-text)' }}>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginBottom: 6 }}>
           {[['out', 'Signed out'], ['in', 'Signed in'], ...(vouchers ? [['v', 'Vouchers']] : [])].map(([k, l]) => (
-            <button key={k} type="button" onClick={() => setView(k)} aria-pressed={shownView === k} data-testid={'loyalty-card-view-' + k}
-              style={{ fontSize: 11, padding: '4px 10px', borderRadius: 999, border: '1px solid var(--c-border)', background: shownView === k ? 'var(--c-text)' : 'transparent', color: shownView === k ? 'var(--c-bg)' : 'inherit' }}>
+            <button key={k} type="button" onClick={() => setView(k)} aria-pressed={shownView === k} data-testid={'loyalty-card-view-' + k} className="touch-manipulation"
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 48, minWidth: 48, fontSize: 13, padding: '0 14px', borderRadius: 999, border: '1px solid var(--c-border)', background: shownView === k ? 'var(--c-text)' : 'transparent', color: shownView === k ? 'var(--c-bg)' : 'inherit' }}>
               {l}
             </button>
           ))}

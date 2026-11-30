@@ -324,7 +324,9 @@ export function Section() {
         for someone else on your website while signed in, with the person&apos;s first name, when it is sent, whether it is active and
         until when, never what is left. <strong>Add a gift voucher</strong> takes a voucher sent to
         another email of theirs, with its code and that email (wrong tries count against the same
-        limits as the balance check on your website). Names, emails and messages are never shown.
+        limits as the balance check on your website). Only the first name of the person a gift is
+        for shows: never the rest of their name or their email, the buyer&apos;s name, or the
+        gift&apos;s message. The only email on the tab is the guest&apos;s own.
       </P>
       <P>
         The same vouchers show on your Gift vouchers page&apos;s <strong>My account</strong>. With
