@@ -1,0 +1,196 @@
+// canvas/voucherBlocks.jsx
+//
+// The page builder's previews of the gift voucher blocks (gift vouchers step
+// W2; docs/VOUCHERS.md 9). The live site draws the shop in the browser
+// (api/src/assets/voucherApp.js, through blocks/voucher_shop.eta); this
+// mirrors its look with real cards: the designs on sale on the website, each
+// drawn by shared/voucherLayout.js (the card's one renderer) with
+// shopContext() and sample names, never a real code.
+//   useVoucherShop()       GET /api/vouchers/shop: { on, designs, site, brand, payment { ready } }
+//   VoucherShopCanvas      the shop block
+//   VoucherBalanceCanvas   the balance look-up block on the built-in Gift vouchers
+//                          page: it shows nothing on the website until step W3
+// Like the SSR partial, a block shows nothing on the website while Vouchers
+// are off; here it says so. A display option added to the block goes into
+// voucher_shop.eta and this file together (website.md: the canvas is a
+// second implementation of the partial).
+
+import { useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Ticket, Loader2, Search } from 'lucide-react'
+import { useApi } from '@/lib/api'
+import { shopContext, normaliseVoucherLayout } from '@shared/voucherLayout.js'
+import { moneyShort } from '@shared/vouchers.js'
+import { CardFace, useCardFonts } from '@/components/vouchers/CardFace'
+import { innerContainerStyle } from '../boxedLayout'
+
+/** The shop as the website shows it, for the canvas, the editor and which blocks the builder offers. */
+export function useVoucherShop() {
+  const api = useApi()
+  return useQuery({ queryKey: ['vouchers', 'shop'], queryFn: () => api.get('/vouchers/shop'), staleTime: 30_000, retry: false })
+}
+
+const HEX = /^#[0-9a-fA-F]{6}$/
+const ROLE_VAR = { primary: '--c-primary', accent: '--c-accent', background: '--c-bg', surface: '--c-surface', text: '--c-text', muted: '--c-muted', border: '--c-border' }
+/** A block colour (a theme role or #rrggbb) as CSS, as voucher_shop.eta works it out. */
+const colour = (v, dflt) => (HEX.test(v || '') ? v : ROLE_VAR[v] ? 'var(' + ROLE_VAR[v] + ')' : dflt)
+
+/** A design's prices in words, as the shop says them. */
+export function priceWords(d) {
+  if (d.kind === 'item') return moneyShort(d.amounts[0])
+  const fixed = d.amounts.map(moneyShort)
+  const open = d.open ? 'any amount from ' + moneyShort(d.open.min) + ' to ' + moneyShort(d.open.max) : ''
+  if (fixed.length && open) return fixed.join(', ') + ' or ' + open
+  return open ? open.charAt(0).toUpperCase() + open.slice(1) : fixed.join(', ')
+}
+
+function Placeholder({ busy, title, hint, testId }) {
+  const Icon = busy ? Loader2 : Ticket
+  return (
+    <section className="block" style={{ padding: '32px 0' }} data-testid={testId}>
+      <div style={{ maxWidth: 640, margin: '0 auto', padding: '24px', border: '2px dashed var(--c-border, #e5e7eb)', borderRadius: 12, textAlign: 'center', color: 'var(--c-muted, #6b7280)' }}>
+        <Icon size={28} style={{ margin: '0 auto 8px', display: 'block' }} className={busy ? 'animate-spin' : ''} />
+        <div style={{ fontWeight: 700, color: 'var(--c-text, #111)' }}>{title}</div>
+        <div style={{ fontSize: 14, marginTop: 4 }}>{hint}</div>
+      </div>
+    </section>
+  )
+}
+
+/** The element's width, followed as it changes (the inspector opening narrows the canvas). */
+function useWidth() {
+  // A callback ref: the box is drawn only once the shop has loaded.
+  const [el, setEl] = useState(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [el])
+  return [setEl, width]
+}
+
+/** One design's front with the shop's words, widthPx wide. */
+function ShopFace({ design, site, live, widthPx, testId }) {
+  const layout = useMemo(() => normaliseVoucherLayout(design.layout, design.kind), [design.layout, design.kind])
+  useCardFonts(layout)
+  const ctx = useMemo(() => shopContext(design, site, live || {}), [design, site, live])
+  return <CardFace layout={layout} ctx={ctx} face="front" widthPx={widthPx} shop testId={testId} />
+}
+
+export function VoucherShopCanvas({ data }) {
+  const { data: shop, isLoading, isError } = useVoucherShop()
+  const [pick, setPick] = useState(0)
+  const [boxRef, boxWidth] = useWidth()
+  if (isLoading) return <Placeholder busy title="Gift voucher shop" hint="Loading your gift vouchers…" testId="voucher-shop-canvas" />
+  if (isError) return <Placeholder title="Gift voucher shop" hint="Could not load your gift vouchers." testId="voucher-shop-canvas" />
+  if (!shop?.on) {
+    return <Placeholder title="Gift voucher shop" hint="Hidden on the website: switch gift vouchers on (Gift vouchers, Settings)." testId="voucher-shop-canvas" />
+  }
+  const site = { name: shop.brand.name, logo_url: shop.brand.logo_url, venues: shop.brand.venues || [], terms: shop.brand.terms }
+  const heading = (data.heading || '').trim() || shop.site.title
+  const intro = (data.intro || '').trim() || shop.site.intro
+  const max = data.container === 'wide' ? 1100 : data.container === 'narrow' ? 520 : 880
+  const accent = colour(data.accent || 'primary', 'var(--c-primary)')
+  const panel = colour(data.panel || 'surface', 'var(--c-surface)')
+  const box = { background: panel, border: '1px solid var(--c-border)', borderRadius: 14, padding: 16, margin: '0 0 14px' }
+  const chip = on => ({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 64, padding: '0 14px', borderRadius: 999, border: '1px solid ' + (on ? accent : 'var(--c-border)'), background: on ? accent : 'transparent', color: on ? 'var(--c-bg)' : 'inherit', fontWeight: 600, fontSize: 14 })
+  const designs = shop.designs || []
+  const d = designs[Math.min(pick, designs.length - 1)] || null
+  const showFace = data.show_face !== false
+  // Two columns from 760 px across, as the shop's own container query (assets/voucherApp.js .mvch-layout).
+  const wide = boxWidth >= 760
+  // The live face with sample words: what a guest sees once they have typed a name and a message.
+  const live = d ? { amount: d.kind === 'item' ? null : (d.amounts[0] ?? d.open?.min ?? null), recipient: 'Sam', buyer: 'Alex', message: 'Happy birthday! Enjoy a meal on us.', hour: shop.send.hour, tz: shop.send.time_zone } : null
+  return (
+    <section className="block" style={{ padding: '40px 0' }} data-testid="voucher-shop-canvas">
+      <div ref={boxRef} style={{ ...innerContainerStyle('boxed', data.boxed_step), maxWidth: max, fontFamily: 'var(--f-body)', color: 'var(--c-text)' }}>
+        <h2 style={{ fontFamily: 'var(--f-heading)', fontSize: 'clamp(1.6rem, 4vw, 2.2rem)', margin: '12px 0 6px', color: 'inherit' }}>{heading}</h2>
+        {intro && <p style={{ color: 'var(--c-muted)', margin: '0 0 12px' }}>{intro}</p>}
+        {!shop.payment?.ready && (
+          <p style={{ background: '#fffbeb', border: '1px solid #fcd34d', color: '#78350f', borderRadius: 10, padding: '10px 12px', fontSize: 14 }} data-testid="voucher-shop-canvas-not-online">
+            Guests see this, and can&apos;t buy, until card payments are set up (connect Stripe in Ordering setup).
+          </p>
+        )}
+        {!designs.length ? (
+          <div style={box}>No gift vouchers are on sale online just now. Please ask the restaurant.</div>
+        ) : (
+          <div style={{ display: 'grid', gap: '0 24px', gridTemplateColumns: wide && showFace ? 'minmax(0, 1fr) minmax(0, 300px)' : 'minmax(0, 1fr)' }}>
+            <div>
+              <div style={box}>
+                <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 10 }}>Choose a gift voucher</div>
+                <div style={{ display: 'grid', gap: 10 }}>
+                  {designs.map((x, i) => (
+                    <button type="button" key={x.id} onClick={() => setPick(i)} aria-pressed={x === d}
+                      style={{ display: 'flex', gap: 12, alignItems: 'center', textAlign: 'left', padding: 10, borderRadius: 12, border: '2px solid ' + (x === d ? accent : 'var(--c-border)'), background: 'var(--c-bg)', color: 'inherit' }}>
+                      {showFace && <span style={{ flex: '0 0 96px', width: 96 }}><ShopFace design={x} site={site} widthPx={96} /></span>}
+                      <span>
+                        <strong style={{ display: 'block' }}>{x.name}</strong>
+                        <span style={{ fontSize: 14, color: 'var(--c-muted)' }}>{priceWords(x)}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {d && d.kind !== 'item' && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
+                    {d.amounts.map((a, i) => <span key={a} style={chip(i === 0)}>{moneyShort(a)}</span>)}
+                    {d.open && <span style={chip(!d.amounts.length)}>Other amount</span>}
+                  </div>
+                )}
+              </div>
+              <div style={box}>
+                <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 10 }}>Who is it for?</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <span style={{ ...chip(true), borderRadius: 10 }}>For someone else</span>
+                  <span style={{ ...chip(false), borderRadius: 10 }}>For me</span>
+                </div>
+                <div style={{ color: 'var(--c-muted)', fontSize: 14, marginTop: 10 }}>Their name and email, a message, the day to send it.</div>
+              </div>
+              <div style={box}>
+                <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 10 }}>Your details</div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 10, background: accent, color: 'var(--c-bg)', fontWeight: 600 }}>
+                  {shop.accounts?.open ? 'Sign in or make an account' : 'Your name and email'}
+                </div>
+                {shop.accounts?.open && (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 10, border: '1px solid var(--c-border)', marginTop: 10, fontWeight: 600 }}>Continue as a guest</div>
+                )}
+              </div>
+              <div style={box}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 18 }}>
+                  <span>Total</span><span>{d ? moneyShort(d.kind === 'item' ? d.amounts[0] : (live.amount ?? 0)) : ''}</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 10, background: accent, color: 'var(--c-bg)', fontWeight: 600, marginTop: 14 }}>Continue to payment</div>
+              </div>
+            </div>
+            {showFace && d && (
+              <div style={wide ? { gridColumn: 2, gridRow: 1 } : { gridRow: 1, marginBottom: 14 }}>
+                <div style={{ color: 'var(--c-muted)', fontSize: 14, marginBottom: 6 }}>How it will look</div>
+                <ShopFace design={d} site={site} live={live} widthPx={wide ? 300 : Math.max(200, Math.min(320, Math.floor(boxWidth) - 48))} testId="voucher-shop-canvas-face" />
+                <div style={{ color: 'var(--c-muted)', fontSize: 13, marginTop: 6 }}>Sample names: the guest&apos;s own show as they type.</div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
+/**
+ * The balance look-up block (voucher_balance), seeded on the built-in Gift
+ * vouchers page by migration 331 so that page needs no second migration. Its
+ * look-up comes with gift vouchers step W3; until then it shows nothing on
+ * the website, and the builder doesn't offer it.
+ */
+export function VoucherBalanceCanvas() {
+  return (
+    <section className="block" style={{ padding: '24px 0' }} data-testid="voucher-balance-canvas">
+      <div style={{ maxWidth: 640, margin: '0 auto', padding: '20px', border: '2px dashed var(--c-border, #e5e7eb)', borderRadius: 12, textAlign: 'center', color: 'var(--c-muted, #6b7280)' }}>
+        <Search size={24} style={{ margin: '0 auto 6px', display: 'block' }} />
+        <div style={{ fontWeight: 700, color: 'var(--c-text, #111)' }}>Gift voucher balance</div>
+        <div style={{ fontSize: 14, marginTop: 4 }}>Guests will check what is left on a voucher here, with its code and email or their account. It comes in the next update and shows nothing on your website until then.</div>
+      </div>
+    </section>
+  )
+}

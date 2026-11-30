@@ -225,7 +225,7 @@ Every tenant table enables and forces RLS in its own migration, with the standar
 
 332_ordering_vouchers.sql (O1, ordering): orders.voucher_pence and orders.voucher_settled_key. order_payments.gateway is free text, so no constraint changes.
 
-333_website_vouchers_page.sql (W2): the website_pages system_key CHECK becomes ('order', 'loyalty', 'vouchers'), and a /vouchers page with the shop and balance blocks is seeded for every tenant with a site ('gift-vouchers' where 'vouchers' is taken).
+333_website_vouchers_page.sql (W2): the website_pages system_key CHECK becomes ('order', 'loyalty', 'vouchers'), and a /vouchers page with the shop and balance blocks is seeded for every tenant with a site ('gift-vouchers' where 'vouchers' is taken). (W2: merged as 331_website_vouchers_page.sql. Both blocks are seeded now, so W3 needs no migration; the balance block has no renderer until W3, so it draws nothing on the site, and the builder shows a placeholder and never offers it.)
 
 The numbers are in merge order, each one above main's highest when its branch starts. If another branch merges first, renumber.
 
@@ -471,7 +471,7 @@ Emails (voucherEmails.js, V5):
 - The recipient's email is used only to deliver. They are never opted in.
 
 9. WEBSITE: BLOCKS, PAGES, BALANCE LOOK-UP
-- api/src/assets/voucherApp.js (CSS scoped to .mvch) is served at /voucher-api/app.js with voucherLayout.js and its whole import tree (printGrid.js, fonts.js, qr.js; the browser-modules test). It uses mountSignIn() from /loyalty-api/app.js. (V3: voucherLayout.js also imports vouchers.js, for the code, QR text, money and day words and the expiry, and so localInfo.js and links.js: serve those too.)
+- api/src/assets/voucherApp.js (CSS scoped to .mvch) is served at /voucher-api/app.js with voucherLayout.js and its whole import tree (printGrid.js, fonts.js, qr.js; the browser-modules test). It uses mountSignIn() from /loyalty-api/app.js. (V3: voucherLayout.js also imports vouchers.js, for the code, QR text, money and day words and the expiry, and so localInfo.js and links.js: serve those too. W2: the files are listed by hand, SHOP_FILES in routes/voucherApi.js, since utils/importClosure.js is the screens area's private file; mountSignIn() is loaded with a dynamic import only when the guest asks to sign in; the live face is shared/voucherLayout.js shopContext(), always a sample with SAMPLE_CODE, and the shop checks a purchase with purchaseProblem() in the browser before starting one, on a product the shop view now sends for each design.)
 - Shop block (voucher_shop):
   - pick a design, then an amount;
   - For me, or For someone else (name, email, message, send date, copy to me);
@@ -482,12 +482,12 @@ Emails (voucherEmails.js, V5):
 - Balance block (voucher_balance), with two tabs:
   - Code and email: POST /voucher-api/t/:slug/balance, by the D15 rule, with one answer for a wrong code or email ("We couldn't find a voucher with that code and email"). It never shows names, emails or the message;
   - My account: mountSignIn when signed out; signed in, the account's vouchers and Add a voucher; with the programme off, the loyalty card module's account mode.
-- Each block takes: a registry entry, a canvas mirror (canvas/voucherBlocks.jsx, drawing real faces with voucherLayout), an Eta partial with its renderer.eta line, and an editor of display options only. Each is offered only while vouchers are on and renders nothing when off.
-- Live data comes from bundle.site_vouchers (siteVouchers(), a vouchers public function) per request, never from the publish snapshot.
+- Each block takes: a registry entry, a canvas mirror (canvas/voucherBlocks.jsx, drawing real faces with voucherLayout), an Eta partial with its renderer.eta line, and an editor of display options only. Each is offered only while vouchers are on and renders nothing when off. (W2: the canvas and the editor, editors/VoucherShopEditor.jsx, are website files in areas.json, because they need the website's private ThemeColourPicker and boxedLayout; they draw cards through vouchers' CardFace.jsx, made public. The page builder reads GET /api/vouchers/shop, Website or Gift vouchers View, to know whether Vouchers are on and to draw the designs.)
+- Live data comes from bundle.site_vouchers (siteVouchers(), a vouchers public function) per request, never from the publish snapshot. (W2: siteVouchers() is in services/voucherSales.js, read only; siteRenderer.js fills it with the other live data in addLiveData().)
 - The built-in /vouchers page needs all five parts: SYSTEM_PAGES and pagePath in shared/sitePages.js; ensurePage in systemPages.js (both loyalty files, named); the CHECK in migration 333; the route in siteRenderer.js; the guards in routes/website.js. The route answers 404 while vouchers are off, then, in order:
   - the page from the published snapshot;
   - DEFAULT_VOUCHERS_PAGE (the shop and balance blocks) when the site is published but the page is newer than the snapshot, as /loyalty uses DEFAULT_LOYALTY_PAGE;
-  - with no published site, the stand-alone voucher_app.eta with the brand and both modules mounted.
+  - with no published site, the stand-alone voucher_app.eta with the brand and both modules mounted. (W2: voucher_app.eta's shop view mounts the shop module; the balance module is added there by W3. The tenant is found from tenant_site by the host, as for /v/:token. The sitemap and llms.txt list /vouchers only while Vouchers are on.)
 - The guest's account is on /vouchers (My account) and at loyalty.<root>/<slug> in account mode (A1), so a vouchers-only account needs no published site either.
 
 10. ROUTES AND GUARDS
@@ -503,7 +503,7 @@ Device, /pos-api/vouchers (routes/voucherPos.js, inside posApi.js's device scope
 - POST /issues and POST /issues/:id/release (terminal only).
 - The device's venue and check id are recorded, and the sequencer checks them again. Nothing goes in HUB_PATHS.
 Public, /voucher-api (routes/voucherApi.js): the tenant is found by slug in system mode, then withTenant. It is added to the tenant sweep's PUBLIC list, so these routes get cross-tenant tests of their own.
-- GET /app.js and the shared files; GET /qr/:token.png;
+- GET /app.js and the shared files; GET /qr/:token.png; (W2: and, for the office, GET /api/vouchers/shop: the page builder's preview, Website or Gift vouchers View, { on: false } while off;)
 - GET /t/:slug;
 - POST /t/:slug/purchases (10 a minute, plus purchase tries); POST /t/:slug/purchases/:id/confirm; GET /t/:slug/purchases/:id?k=;
 - POST /t/:slug/balance (20 a minute, plus tries);

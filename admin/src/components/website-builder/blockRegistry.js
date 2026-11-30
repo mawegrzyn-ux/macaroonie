@@ -27,6 +27,7 @@ import {
   Calendar, Clock, BookOpen, AlignLeft, Minus, FileText, AlertTriangle,
   Layout, Columns, PanelTop, PanelBottom, Megaphone, Quote, ChefHat, BookText,
   ShoppingBag, BookOpen as MenuIcon, ExternalLink, BadgePercent, Heading, Folders, MessageCircle, Star, QrCode,
+  Ticket, Search,
 } from 'lucide-react'
 
 import { HeroEditor }          from './editors/HeroEditor'
@@ -45,6 +46,7 @@ import { OnlineOrderingEditor } from './editors/OnlineOrderingEditor'
 import { PromoCtaEditor } from './editors/PromoCtaEditor'
 import { LoyaltyCtaEditor } from './editors/LoyaltyCtaEditor'
 import { LoyaltyCardEditor } from './editors/LoyaltyCardEditor'
+import { VoucherShopEditor, VoucherBalanceEditor } from './editors/VoucherShopEditor'
 import { AiChatEditor } from './editors/AiChatEditor'
 import { HeadingEditor } from './editors/HeadingEditor'
 import { HEADING_DEFAULTS } from '@shared/headingBlock.js'
@@ -522,6 +524,26 @@ export const BLOCKS = [
       card_bg: '', card_text: '',
     },
     editor:      LoyaltyCardEditor,
+  },
+  {
+    key:         'voucher_shop',
+    label:       'Gift voucher shop',
+    description: 'Sells your gift vouchers: the guest picks a design and an amount, for themselves or for someone else, sees the card as it will look, and pays by card. On the built-in Gift vouchers page (/vouchers); it can go on any page. Only offered while gift vouchers are switched on, and shows nothing while they are off.',
+    icon:        Ticket,
+    category:    'data',
+    defaultData: { heading: '', intro: '', show_face: true, container: 'boxed', accent: 'primary', panel: 'surface' },
+    editor:      VoucherShopEditor,
+  },
+  {
+    // Seeded on the built-in Gift vouchers page (migration 331); built by gift
+    // vouchers step W3. Never offered in the picker until then (PageBuilder.jsx).
+    key:         'voucher_balance',
+    label:       'Gift voucher balance',
+    description: 'Guests check what is left on a gift voucher. Comes with the next update.',
+    icon:        Search,
+    category:    'data',
+    defaultData: {},
+    editor:      VoucherBalanceEditor,
   },
   {
     key:         'ai_chat',

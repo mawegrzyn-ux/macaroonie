@@ -24,10 +24,32 @@
 //   POST /t/:slug/purchases/:saleId/confirm   { k }: Stripe is asked how the
 //                         payment went and the sale settled once
 //   GET  /t/:slug/purchases/:saleId?k=   the purchase as its buyer sees it (hints only)
+//
+// The shop's own script (step W2; docs/VOUCHERS.md 9), loaded by the shop
+// block (views/site/blocks/voucher_shop.eta) and the stand-alone /vouchers
+// page (views/site/voucher_app.eta) with no bundler:
+//   GET  /app.js          assets/voucherApp.js: mountVoucherShop()
+//   GET  /<file>.js       the shared files it imports, from shared/: the card's one
+//                         renderer (voucherLayout.js) and its whole import tree
+//                         (SHOP_FILES; api/test/browser-modules.test.mjs follows every
+//                         import, so a file a shared module starts importing fails there)
+// Each is read once at API start: restart the API after changing one.
 
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { voucherQrPng } from '../services/voucherPage.js'
 import { tenantOfSlug, shopView, startPurchase, confirmPurchase, purchaseOf } from '../services/voucherSales.js'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const read = rel => fs.readFileSync(path.join(HERE, rel), 'utf8')
+/** The shared files the shop's script loads, by the name it imports them as. */
+export const SHOP_FILES = ['voucherLayout.js', 'vouchers.js', 'printGrid.js', 'fonts.js', 'qr.js', 'localInfo.js', 'links.js']
+const SCRIPTS = new Map([
+  ['app.js', read('../assets/voucherApp.js')],
+  ...SHOP_FILES.map(f => [f, read('../../../shared/' + f)]),
+])
 
 const KeyBody = z.object({ k: z.string().max(64) }).strict()
 const KeyQuery = z.object({ k: z.string().max(64) }).strict()
@@ -35,6 +57,14 @@ const KeyQuery = z.object({ k: z.string().max(64) }).strict()
 const sessionOf = req => /^Loyalty (\S+)$/.exec(String(req.headers.authorization || ''))?.[1] || null
 
 export default async function voucherApiRoutes(app) {
+  // The shop's script and its shared files (W2). Public, cached for 5 minutes like /loyalty-api/app.js.
+  for (const [name, src] of SCRIPTS) {
+    app.get('/' + name, async (req, reply) => {
+      reply.header('Cache-Control', 'public, max-age=300')
+      return reply.type('application/javascript; charset=utf-8').send(src)
+    })
+  }
+
   app.get('/qr/:token.png', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req, reply) => {
     const png = await voucherQrPng(String(req.params.token || ''))
     if (!png) return reply.code(404).send({ error: 'Not found' })

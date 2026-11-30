@@ -83,10 +83,17 @@
 //                                   was never spent, all of it back to the card on the
 //                                   Stripe account it was paid to, the platform's fee given
 //                                   back; its voucher cancelled (409 code refund otherwise)
+//
+// The shop on the website (step W2, migration 331): the page builder's
+// preview of the shop block, for Website or Gift vouchers View.
+//   GET    /shop                    { on: false } while Vouchers are off (the block shows
+//                                   nothing), else the designs on sale on the website with
+//                                   their cards, the website words, the brand and
+//                                   payment { ready } (services/voucherSales.js builderShop())
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
-import { requireAuth, requirePermission, requireRole } from '../middleware/auth.js'
+import { requireAuth, requirePermission, requireAnyPermission, requireRole } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { whoDid } from '../middleware/sharedDevice.js'
 import {
@@ -98,7 +105,7 @@ import {
   emailsOf, resendVoucher,
 } from '../services/voucherSvc.js'
 import { voucherPrintJob, recordVoucherPrint, batchPrintJob, printFile, NO_PDF, CSP } from '../services/voucherPrint.js'
-import { refundSale } from '../services/voucherSales.js'
+import { refundSale, builderShop } from '../services/voucherSales.js'
 import { pdfAvailable } from '../services/pdfBrowser.js'
 import {
   KINDS, FORMS, STATUSES, DESIGN_STATUSES, SELL_CHANNELS, PAID_BY, MAX_ISSUE, MESSAGE_MAX, REASON_MAX,
@@ -251,6 +258,9 @@ export default async function voucherRoutes(app) {
   app.get('/catalog', { preHandler: PERM.view }, async req => withTenant(req.tenantId, tx => catalog(tx, req.tenantId)))
 
   app.get('/brand', { preHandler: PERM.view }, async req => withTenant(req.tenantId, tx => brand(tx, req.tenantId)))
+
+  // The page builder's shop block (W2): Website View is enough, as for loyalty's teaser.
+  app.get('/shop', { preHandler: requireAnyPermission(['website', 'vouchers'], 'view') }, async req => builderShop(req.tenantId))
 
   // ── Designs ─────────────────────────────────────────────────────────────
 

@@ -15,6 +15,15 @@
 //   voucherPageData(tenantId, token, { print, at })        what the page shows, or null
 //   voucherQrPng(token)                                     the hosted QR picture the emails
 //                                                           show (GET /voucher-api/qr/<token>.png)
+//   serveVoucherShop(reply, { tenantId })                   the stand-alone /vouchers page (W2), or null
+//   voucherShopData(tenantId)                               what it shows, or null while Vouchers are off
+//
+// The stand-alone /vouchers page (gift vouchers step W2; docs/VOUCHERS.md 9):
+// for a site with no published snapshot (D29), siteRenderer.js draws
+// views/site/voucher_app.eta in its shop view, with the brand only (logo,
+// colours, name) and the shop's module (assets/voucherApp.js
+// mountVoucherShop(); the balance look-up module comes with step W3). A
+// published site renders its own Gift vouchers page instead (page.eta).
 //
 // The tenant is found by the caller from the host (tenant_site, system mode,
 // as the loyalty app is), never from the published snapshot, so it works for
@@ -28,6 +37,7 @@
 import { withTenant, systemSql } from '../config/db.js'
 import { unseal } from './vault.js'
 import { loadDesign, brand, homeVenue, tokenHash, PAGE_TOKEN, addHistory } from './voucherSvc.js'
+import { siteVouchers } from './voucherSales.js'
 import { renderFaceHtml, contextFor, layoutFontsUrl, cardGeometry, normaliseVoucherLayout, VOUCHER_LAYOUT_CSS } from '../../../shared/voucherLayout.js'
 import { qrSvg } from '../../../shared/qr.js'
 import { qrBitmap, bitmapPng } from '../../../shared/pos/ticketGraphics.js'
@@ -43,6 +53,17 @@ function lum(h) {
   return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
 }
 const signed = p => (p > 0 ? '+' : p < 0 ? '-' : '') + money(Math.abs(p))
+
+/** The page's colours from the brand's (brandColours()): one look for the voucher's page and the shop's. */
+function pageColours(b) {
+  const c = b.colours || {}
+  const primary = hex(c.primary, '#630812')
+  return {
+    primary, onPrimary: lum(primary) > 0.45 ? '#111111' : '#ffffff',
+    bg: hex(c.surface, '#f5f5f4'), surface: '#ffffff', text: hex(c.text, '#1f2937'),
+    muted: hex(c.muted, '#6b7280'), border: hex(c.border, '#e5e7eb'), accent: hex(c.accent, primary),
+  }
+}
 
 /**
  * The print page's paper: A4 with 12 mm margins, 186 mm across. The faces
@@ -116,18 +137,13 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
       .map(which => ({ which, label: which === 'front' ? 'Front' : 'Back', html: renderFaceHtml(layout, ctx, which, { scale }) }))
       .filter(f => f.html)
     const isItem = v.kind === 'item'
-    const c = b.colours || {}
-    const primary = hex(c.primary, '#630812')
     return {
+      view: 'voucher',
       print,
       title: (b.name ? b.name + ' gift voucher' : 'Gift voucher'),
       brandName: b.name || '',
       logoUrl: b.logo_url || null,
-      colors: {
-        primary, onPrimary: lum(primary) > 0.45 ? '#111111' : '#ffffff',
-        bg: hex(c.surface, '#f5f5f4'), surface: '#ffffff', text: hex(c.text, '#1f2937'),
-        muted: hex(c.muted, '#6b7280'), border: hex(c.border, '#e5e7eb'), accent: hex(c.accent, primary),
-      },
+      colors: pageColours(b),
       fontsUrl: layoutFontsUrl(layout) || '',
       layoutCss: VOUCHER_LAYOUT_CSS,
       faces,
@@ -190,4 +206,43 @@ export async function voucherQrPng(token) {
   if (!code) return null
   const qr = qrBitmap(qrText(code), { widthDots: 330, maxDots: 660 })
   return qr ? bitmapPng(qr.bitmap) : null
+}
+
+/**
+ * What the stand-alone /vouchers page shows (W2): the brand and the shop's
+ * module options, or null while Vouchers are off (siteVouchers(): the
+ * caller answers a plain not found). Nothing about a voucher: the shop's
+ * script reads the designs from /voucher-api/t/<slug>.
+ */
+export async function voucherShopData(tenantId) {
+  if (!tenantId) return null
+  return withTenant(tenantId, async tx => {
+    const site = await siteVouchers(tx, tenantId)
+    if (!site) return null
+    const b = await brand(tx, tenantId)
+    return {
+      view: 'shop',
+      print: false,
+      title: site.title + (b.name ? ' - ' + b.name : ''),
+      brandName: b.name || '',
+      logoUrl: b.logo_url || null,
+      colors: pageColours(b),
+      fontsUrl: '',
+      layoutCss: '',
+      shopJson: JSON.stringify({ slug: site.slug, api: '/voucher-api', titleTag: 'h1', title: '', intro: '', showFace: true }).replace(/</g, '\\u003c'),
+    }
+  })
+}
+
+/**
+ * The stand-alone /vouchers page for a site with no published snapshot, or
+ * null while Vouchers are off. Not cached by a shared cache (it follows the
+ * settings), framed only by the site itself.
+ */
+export async function serveVoucherShop(reply, { tenantId }) {
+  const data = await voucherShopData(tenantId)
+  if (!data) return null
+  reply.header('Cache-Control', 'public, max-age=0, must-revalidate')
+  reply.header('X-Frame-Options', 'SAMEORIGIN')
+  return reply.view('site/voucher_app.eta', data)
 }

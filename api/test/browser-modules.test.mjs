@@ -1,6 +1,7 @@
 // The pages that load ES modules straight from the server, with no bundler:
 // the menu screen player (screen/index.html -> /player.js -> /lib/...), the
-// online ordering page (/order-api/...) and the loyalty card (/loyalty-api/...).
+// online ordering page (/order-api/...), the loyalty card (/loyalty-api/...)
+// and the gift voucher shop (/voucher-api/..., gift vouchers step W2).
 // A browser follows every import; one file it can't load stops the whole page
 // (from #431 orderPricing.js imported pos/orderFlows.js and pos/charges.js,
 // the player's list didn't serve them, and every menu screen stopped
@@ -85,6 +86,21 @@ test('the online ordering page loads every file it imports', async () => {
   const tree = await moduleTree(entries)
   assert.deepEqual(broken(tree), [], 'every file the page loads is served')
   assert.ok(tree.has('/order-api/pos/charges.js') && tree.has('/order-api/tax.js'), 'through pricing.js')
+})
+
+test('the gift voucher shop loads every file it imports, the card\'s renderer and its whole tree with it', async () => {
+  const entries = [...new Set([views('voucher_app.eta'), views('blocks/voucher_shop.eta')].flatMap(specsOf).filter(s => s.startsWith('/voucher-api/')))]
+  assert.deepEqual(entries, ['/voucher-api/app.js'], 'the shop\'s module, from the stand-alone page and the block')
+  const tree = await moduleTree(entries)
+  assert.deepEqual(broken(tree), [], 'every file the shop loads is served')
+  for (const f of ['voucherLayout.js', 'vouchers.js', 'printGrid.js', 'fonts.js', 'qr.js', 'localInfo.js', 'links.js']) {
+    assert.ok(tree.has('/voucher-api/' + f), f + ' is one of them')
+  }
+  // The guest account's sign-in, loaded when the guest asks for it (one sign-in for the page).
+  assert.ok(tree.has('/loyalty-api/app.js') && tree.has('/loyalty-api/qr.js'), 'mountSignIn() and its import')
+  // Nothing else of shared/ is served there.
+  assert.equal((await get('/voucher-api/pos/kitchen.js')).statusCode, 404)
+  assert.equal((await get('/voucher-api/../config/env.js')).statusCode, 404)
 })
 
 test('the loyalty card loads every file it imports', async () => {

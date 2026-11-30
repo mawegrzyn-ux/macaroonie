@@ -21,9 +21,10 @@ export function Section() {
       </P>
       <InfoBox type="info">
         You can set vouchers up, issue them from the office, print them and make printed cards, email them to their
-        recipients and look after each one; each voucher has its own page for the guest. Guests can buy them on your
-        website, paid by card to your own Stripe account. The shop on your website pages, and selling and spending
-        them at the till, the kiosk and online ordering, come in the next updates.
+        recipients and look after each one; each voucher has its own page for the guest. Guests buy them on your
+        website, on its Gift vouchers page or wherever you put the Gift voucher shop block, paid by card to your own
+        Stripe account. A balance check for guests, and selling and spending vouchers at the till, the kiosk and
+        online ordering, come in the next updates.
         Gift vouchers start switched off, and nothing reaches guests until you switch them on in Settings and press Save.
       </InfoBox>
 
@@ -207,6 +208,45 @@ export function Section() {
         the guest is told vouchers can&apos;t be bought online just now, and the reason is kept on the cancelled voucher
         for you to see.
       </P>
+
+      <H3>The gift voucher shop on your website</H3>
+      <P>
+        Your website has a built-in <strong>Gift vouchers</strong> page at <strong>/vouchers</strong> (for example
+        yourname.macaroonie.com/vouchers). It works as soon as gift vouchers are switched on, even if your website isn&apos;t
+        published yet: until it is, the page shows your logo and colours with the shop on its own. Once your website is
+        published, the page uses your website&apos;s look, and you can design it like any other page in{' '}
+        <strong>Website, Page builder, Pages &amp; modals</strong>: change its title and add anything around the shop. It
+        can&apos;t be deleted, unpublished or moved, and it shows nothing while gift vouchers are switched off. Link to it
+        from your menu or a button like any page. A website published before this update shows the standard page until
+        you publish again.
+      </P>
+      <P>
+        The <strong>Gift voucher shop</strong> block is on that page, and you can add it to any other page too (it is
+        offered only while gift vouchers are on). The guest picks a design and an amount, chooses <strong>For someone
+        else</strong> (their name and email, a message, and Now or a day to send it, with a receipt for themselves if
+        they like) or <strong>For me</strong>, and sees the card change as they type. They sign in to their account,
+        make one, or carry on as a guest, tick the terms (and the newsletter if they want it), then pay by card on the
+        same page. The confirmation says when and where the voucher goes; a guest who bought without an account is
+        offered one with the same email. The card they see is marked Sample, with a code of zeros: the real code is
+        only ever in the voucher&apos;s email.
+      </P>
+      <DataTable
+        head={['Block setting', 'What it does']}
+        rows={[
+          ['Heading', 'The title above the shop. Leave it blank for the title in Gift vouchers, Settings, Website.'],
+          ['Words under it', 'A line under the title. Leave it blank for the line in Settings.'],
+          ['Show the card', 'Each design\'s card, and the chosen one drawn as the guest fills the form in. Off: names and prices only.'],
+          ['Width', 'Narrow, Boxed or Wide. From about 760 px across, the card sits beside the steps.'],
+          ['Buttons and Boxes', 'The colours of the buttons and of the boxes round each step, from your website\'s colours.'],
+        ]}
+      />
+      <InfoBox type="info">
+        The page also holds a <strong>Gift voucher balance</strong> block, where guests will check what is left on a
+        voucher. It comes in the next update and shows nothing on your website until then; leave it on the page. What
+        is sold, the cards and the prices are your designs (Designs tab, with Website ticked under where it is sold).
+        Until Stripe is connected (Ordering setup), guests see your vouchers with a note that they can&apos;t be bought
+        online just now.
+      </InfoBox>
 
       <H3>The Sales tab</H3>
       <P>

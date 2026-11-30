@@ -23,6 +23,7 @@ import { newBlock, PAGE_TEMPLATES, BLOCK_BY_KEY } from './blockRegistry'
 import { ThemeFrame }     from './canvas/ThemeFrame'
 import { resolveTheme }   from './canvas/themeResolver'
 import { BlockInserter, BlockAvailabilityContext } from './canvas/BlockInserter'
+import { useVoucherShop } from './canvas/voucherBlocks'
 import { BlockInspector } from './canvas/BlockInspector'
 import { BlockNode }      from './canvas/BlockNode'
 import { LinkCatalogProvider } from './LinkPicker'
@@ -147,10 +148,15 @@ export function PageBuilder({
   })
   const pdfMenusOn = !!menuVenueId &&
     (menuVenueIsConfig ? config : menuVenueFetched)?.show_menu !== false
+  // Gift vouchers (step W2): the shop block is offered only while Vouchers are
+  // on (it shows nothing on the website while they are off). The balance
+  // block is only seeded on the Gift vouchers page until step W3 builds it.
+  const { data: voucherShop } = useVoucherShop()
+  const vouchersOn = !!voucherShop?.on
   const availability = useMemo(() => ({
-    hidden:   pdfMenusOn ? [] : ['menu_pdfs'],
+    hidden:   [...(pdfMenusOn ? [] : ['menu_pdfs']), ...(vouchersOn ? [] : ['voucher_shop']), 'voucher_balance'],
     pdfMenus: { venueId: menuVenueId, on: pdfMenusOn },
-  }), [pdfMenusOn, menuVenueId])
+  }), [pdfMenusOn, menuVenueId, vouchersOn])
 
   const initial = useMemo(() => Array.isArray(config?.[blocksField]) ? config[blocksField] : [], [config, blocksField])
   const [blocks, setBlocks] = useState(initial)

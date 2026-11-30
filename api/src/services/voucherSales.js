@@ -43,6 +43,10 @@
 //      its voucher was never spent, to the Stripe account it was paid to, with
 //      refund_application_fee; the voucher cancelled in the same transaction,
 //      under its row lock, so nothing spends it in between.
+// The shop on the website (step W2) reads siteVouchers() (live, on every page:
+// the shop block and /vouchers show nothing while Vouchers are off),
+// shopView() (the shop's own script, assets/voucherApp.js) and builderShop()
+// (the page builder's preview, GET /api/vouchers/shop).
 //
 // Every query filters tenant_id itself; the tenant is found by the site's
 // slug, the PaymentIntent's metadata or the sale's payment (system mode).
@@ -62,7 +66,7 @@ import {
 } from './voucherSvc.js'
 import {
   purchaseProblem, webRefundProblem, disputeOutcome, actionProblem, localDay, addMonths, SEND_AHEAD_MONTHS, MESSAGE_MAX,
-  NAME_MAX, PURCHASE_TRIES, PENDING_SALE_MINUTES, SALE_STATUS_WORDS, NOT_PAID_WORDS, DISPUTE_WORDS,
+  NAME_MAX, PURCHASE_TRIES, PENDING_SALE_MINUTES, SALE_STATUS_WORDS, NOT_PAID_WORDS, DISPUTE_WORDS, normaliseVoucherSettings,
 } from '../../../shared/vouchers.js'
 import { vatIncluded } from '../../../shared/orderPricing.js'
 
@@ -127,22 +131,77 @@ async function shopWords(tx, tenantId) {
 /** A design as the shop shows it: what it sells for, where it is valid, its card. */
 function shopDesign(d, { terms, venueNames }) {
   const p = d.product
+  const item = d.kind === 'item' ? { label: p.item?.label || d.name, qty: p.item?.qty || 1 } : null
+  const venueIds = Array.isArray(p.venue_ids) ? p.venue_ids.filter(id => venueNames[id]) : null
   return {
-    id: d.id, name: d.name, kind: d.kind,
-    amounts: p.amounts, open: p.open,
-    item: d.kind === 'item' ? { label: p.item?.label || d.name, qty: p.item?.qty || 1 } : null,
+    id: d.id, name: d.name, kind: d.kind, status: d.status,
+    amounts: p.amounts, open: p.open, item,
     description: p.description || '', terms: p.terms || terms,
     validity_months: p.validity_months,
     // null: every venue.
-    venues: Array.isArray(p.venue_ids) ? p.venue_ids.map(id => venueNames[id]).filter(Boolean) : null,
+    venues: venueIds ? venueIds.map(id => venueNames[id]) : null,
     layout: d.layout,
+    // What the shared rules read in the browser (W2: purchaseProblem() before
+    // a purchase is started, shopContext() for the live face): the parts of
+    // the product the shop may show, never the dishes or the VAT.
+    product: {
+      amounts: p.amounts, open: p.open, item, validity_months: p.validity_months, venue_ids: venueIds,
+      terms: p.terms || terms, sell: { web: true },
+    },
+  }
+}
+
+/**
+ * Whether the website shows gift vouchers now (gift vouchers step W2): read
+ * on every page render (siteRenderer.js bundle.site_vouchers, live, never the
+ * publish snapshot), so the shop block and /vouchers show nothing the moment
+ * Vouchers are switched off. null while off or with no website address, else
+ * { slug, title, intro } (the settings' website words). Read only: a page
+ * view never writes the settings row (ensureSettings() would).
+ */
+export async function siteVouchers(tx, tenantId) {
+  const [row] = await tx`
+    SELECT vs.enabled, vs.settings, ts.subdomain_slug
+      FROM voucher_settings vs JOIN tenant_site ts ON ts.tenant_id = vs.tenant_id
+     WHERE vs.tenant_id = ${tenantId}`
+  if (!row?.enabled || !row.subdomain_slug) return null
+  const site = normaliseVoucherSettings(row.settings).site
+  return { slug: row.subdomain_slug, title: site.title, intro: site.intro }
+}
+
+/** What the shop shows, read in the tenant's transaction; null while Vouchers are off. */
+async function shopFacts(tx, tenantId, at) {
+  const settings = await ensureSettings(tx, tenantId)
+  if (!settings.enabled) return null
+  const [designs, b, home, accounts, venues, words] = await Promise.all([
+    loadDesigns(tx, tenantId), brand(tx, tenantId), homeVenue(tx, tenantId), accountsState(tx, tenantId),
+    tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId} AND is_active ORDER BY name, id`,
+    shopWords(tx, tenantId),
+  ])
+  const venueNames = Object.fromEntries(venues.map(v => [v.id, v.name]))
+  const tz = home?.timezone || 'Europe/London'
+  const s = settings.settings
+  const selling = designs.filter(d => d.status === 'on_sale' && d.product.sell.web && !d.problems.length)
+  return {
+    site: s.site,
+    brand: {
+      name: b.name, logo_url: b.logo_url, colours: b.colours, fonts: b.fonts,
+      // For the live face (shared/voucherLayout.js shopContext()): where each design is valid, and the terms.
+      venues: venues.map(v => ({ id: v.id, name: v.name })), terms: s.terms_text,
+    },
+    designs: selling.map(d => shopDesign(d, { terms: s.terms_text, venueNames })),
+    send: { today: localDay(at, tz), last_day: localDay(addMonths(at, SEND_AHEAD_MONTHS, tz), tz), hour: s.send_hour, time_zone: tz },
+    words,
+    limits: { message: MESSAGE_MAX, name: NAME_MAX },
+    accounts: { open: !!(accounts.programme_on || accounts.accounts_open) },
   }
 }
 
 /**
  * GET /voucher-api/t/:slug: what the shop needs. 404 while Vouchers are off.
- *   designs   on sale on the website, in the office's order
- *   site      the settings' website words { title, intro }; brand (name, logo, colours, fonts)
+ *   designs   on sale on the website, in the office's order (each with its card's layout)
+ *   site      the settings' website words { title, intro }
+ *   brand     name, logo, colours, fonts, venues [{ id, name }] and the terms (the live face's words)
  *   send      { today, last_day, hour, time_zone }: a gift's send date runs from today
  *             to SEND_AHEAD_MONTHS ahead on Head office's calendar (D8, D25)
  *   words     the terms and newsletter words the buyer is shown (and that are recorded)
@@ -151,28 +210,7 @@ function shopDesign(d, { terms, venueNames }) {
  *   payment   { ready, publishable_key, account }: the tenant's Stripe account, for Stripe.js
  */
 export async function shopView(tenantId, { at = new Date() } = {}) {
-  const shop = await withTenant(tenantId, async tx => {
-    const settings = await ensureSettings(tx, tenantId)
-    if (!settings.enabled) return null
-    const [designs, b, home, accounts, venues, words] = await Promise.all([
-      loadDesigns(tx, tenantId), brand(tx, tenantId), homeVenue(tx, tenantId), accountsState(tx, tenantId),
-      tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId} AND is_active ORDER BY name, id`,
-      shopWords(tx, tenantId),
-    ])
-    const venueNames = Object.fromEntries(venues.map(v => [v.id, v.name]))
-    const tz = home?.timezone || 'Europe/London'
-    const s = settings.settings
-    const selling = designs.filter(d => d.status === 'on_sale' && d.product.sell.web && !d.problems.length)
-    return {
-      site: s.site,
-      brand: { name: b.name, logo_url: b.logo_url, colours: b.colours, fonts: b.fonts },
-      designs: selling.map(d => shopDesign(d, { terms: s.terms_text, venueNames })),
-      send: { today: localDay(at, tz), last_day: localDay(addMonths(at, SEND_AHEAD_MONTHS, tz), tz), hour: s.send_hour, time_zone: tz },
-      words,
-      limits: { message: MESSAGE_MAX, name: NAME_MAX },
-      accounts: { open: !!(accounts.programme_on || accounts.accounts_open) },
-    }
-  })
+  const shop = await withTenant(tenantId, tx => shopFacts(tx, tenantId, at))
   if (!shop) throw httpError(404, NOT_SOLD)
   const ctx = await paymentContext(tenantId)
   const ready = !!ctx.tenant.stripe_ready
@@ -184,6 +222,24 @@ export async function shopView(tenantId, { at = new Date() } = {}) {
       account: ready ? ctx.tenant.stripe_account_id : null,
     },
   }
+}
+
+/**
+ * GET /api/vouchers/shop: the shop as the page builder previews it (the shop
+ * block's canvas and which blocks the builder offers, step W2). Never 404:
+ * { on: false } while Vouchers are off or the site has no address (the block
+ * shows nothing on the website then); else the shop's facts, the website
+ * words (siteVouchers()) and whether card payments are ready, without
+ * Stripe's keys.
+ */
+export async function builderShop(tenantId, { at = new Date() } = {}) {
+  const { shop, site } = await withTenant(tenantId, async tx => ({
+    site: await siteVouchers(tx, tenantId),
+    shop: await shopFacts(tx, tenantId, at),
+  }))
+  if (!site || !shop) return { on: false }
+  const ctx = await paymentContext(tenantId)
+  return { on: true, ...shop, site: { ...shop.site, slug: site.slug }, payment: { ready: !!ctx.tenant.stripe_ready } }
 }
 
 // ── A purchase ──────────────────────────────────────────────────────────────

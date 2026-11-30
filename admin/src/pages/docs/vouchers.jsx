@@ -16,7 +16,7 @@ export function Section() {
         Money vouchers (a value, spent over several visits, multi-purpose: no VAT at sale) and item vouchers (a set
         dish or experience, used once, single-purpose: VAT at sale). The rules are <Mono>shared/vouchers.js</Mono>{' '}
         (no I/O); the service is <Mono>api/src/services/voucherSvc.js</Mono>, which from V2 is the only place a
-        balance changes. Admin: <Mono>pages/Vouchers.jsx</Mono> (<Mono>/vouchers</Mono>, tabs Vouchers, Designs, Printed cards and Settings;{' '}
+        balance changes. Admin: <Mono>pages/Vouchers.jsx</Mono> (<Mono>/vouchers</Mono>, tabs Vouchers, Sales, Designs, Printed cards and Settings;{' '}
         <Mono>components/vouchers/</Mono>). Module <Mono>vouchers</Mono> (view, use, manage; group{' '}
         <Mono>vouchers</Mono>; owner and admin manage, operator use, viewer none; migration 327 gave custom roles
         their loyalty level).
@@ -597,6 +597,78 @@ export function Section() {
         through a stand-in Stripe of its own (the platform&apos;s keys in the process&apos;s env and the tenant&apos;s
         account for the sale only, put back after; its ids start far from a test&apos;s own stand-in&apos;s), kind
         saleId.
+      </P>
+
+      <H3>The voucher shop block and the /vouchers page (step W2)</H3>
+      <P>
+        Migration 331 (<Mono>331_website_vouchers_page.sql</Mono>): <Mono>website_pages_system_key_check</Mono> takes{' '}
+        <Mono>vouchers</Mono>, and every tenant with a <Mono>tenant_site</Mono> gets a built-in Gift vouchers page
+        (slug <Mono>vouchers</Mono>, <Mono>gift-vouchers</Mono> where that is taken; sort 1002) holding a{' '}
+        <Mono>voucher_shop</Mono> block and a <Mono>voucher_balance</Mono> block. The balance block has no renderer
+        until step W3 (no <Mono>renderer.eta</Mono> line, so it draws nothing on the site; the builder shows a
+        placeholder and never offers it), so the page needs no second migration. New sites get the page from{' '}
+        <Mono>ensureVouchersPage()</Mono> in <Mono>services/systemPages.js</Mono> (loyalty, through{' '}
+        <Mono>ensureSystemPages()</Mono>); <Mono>shared/sitePages.js</Mono> gives it <Mono>/vouchers</Mono> in{' '}
+        <Mono>SYSTEM_PAGES</Mono>, so <Mono>pagePath()</Mono>, the link picker, the reports catalogue and{' '}
+        <Mono>/p/vouchers</Mono> (302) follow; <Mono>routes/website.js</Mono> guards it as the other built-in pages
+        (no delete, unpublish, slug or kind change; <Mono>UNPUBLISH_WORDS</Mono>).
+      </P>
+      <DataTable
+        head={['Route', 'Who', 'What it does']}
+        rows={[
+          ['GET /vouchers (site host)', 'anyone', 'routes/siteRenderer.js: 404 while Vouchers are off (siteVouchers() null). Then the Gift vouchers page from the bundle (the published snapshot; the draft on staging) in the site\'s page.eta; DEFAULT_VOUCHERS_PAGE (the shop and balance blocks) for a site published before the page existed, until it is published again; with no published site (loadTenantBundle() null), the stand-alone page: services/voucherPage.js serveVoucherShop(), views/site/voucher_app.eta\'s shop view with the brand only, the tenant found from tenant_site by the host (hostTenant(), as /v/:token). Inside siteRendererRoutes, so the staging password covers it.'],
+          ['GET /voucher-api/app.js', 'anyone', 'api/src/assets/voucherApp.js (mountVoucherShop(), VOUCHER_CSS scoped to .mvch), read once at API start.'],
+          ['GET /voucher-api/<file>.js', 'anyone', 'SHOP_FILES in routes/voucherApi.js: voucherLayout.js, vouchers.js, printGrid.js, fonts.js, qr.js, localInfo.js, links.js from shared/ (the card\'s renderer and its whole import tree). browser-modules.test.mjs follows every import, /loyalty-api/app.js included.'],
+          ['GET /api/vouchers/shop', 'Website or Gift vouchers View', 'builderShop(): { on: false } while Vouchers are off or the site has no address; else the shop\'s facts (designs with their cards, site words with the slug, brand with venues and terms, send, accounts) and payment { ready } (never Stripe\'s keys). For the page builder\'s canvas, its editor and which blocks the builder offers.'],
+        ]}
+      />
+      <P>
+        Live data: <Mono>siteVouchers(tx, tenantId)</Mono> (<Mono>services/voucherSales.js</Mono>, public; read only, it
+        never writes the settings row) gives <Mono>bundle.site_vouchers</Mono> <Mono>&#123; slug, title, intro &#125;</Mono>{' '}
+        or null on every page render (<Mono>addLiveData()</Mono> in <Mono>siteRenderer.js</Mono>, never the publish
+        snapshot), so the block and <Mono>/vouchers</Mono> go the moment Vouchers are switched off. The sitemap and{' '}
+        <Mono>llms.txt</Mono> list <Mono>/vouchers</Mono> only while it is open (<Mono>listedPages()</Mono>; the sitemap
+        still leaves the members&apos; Loyalty page out). The shop&apos;s own facts (<Mono>GET /voucher-api/t/:slug</Mono>,
+        W1) now carry, for each design, <Mono>status</Mono> and a <Mono>product</Mono> with the parts the shared rules read
+        in the browser (amounts, open, item label and quantity, validity, venue ids, terms; never the dishes or the
+        VAT), and <Mono>brand.venues</Mono> and <Mono>brand.terms</Mono>; <Mono>shopFacts()</Mono> is the one reader for
+        the shop and the builder.
+      </P>
+      <P>
+        The block (<Mono>views/site/blocks/voucher_shop.eta</Mono>, dispatched by <Mono>renderer.eta</Mono>) draws a
+        mount point and imports <Mono>mountVoucherShop()</Mono> with its options (slug, api, titleTag, title, intro,
+        showFace); data heading, intro, show_face, container (narrow 520, boxed 880 by default, wide 1100), boxed_step,
+        accent, panel (<Mono>--mvch-*</Mono> colours worked out as the loyalty card&apos;s are). The script draws the
+        steps (a design and an amount; for me or for someone else with the name, email, message, send day and a receipt
+        for the buyer; your details from the guest account through <Mono>mountSignIn()</Mono>, loaded with a dynamic
+        import only when asked for, or as a guest; the terms and newsletter ticks; pay) beside the live face:{' '}
+        <Mono>shopContext()</Mono> in <Mono>shared/voucherLayout.js</Mono> drawn by <Mono>renderFaceHtml(..., &#123;
+        shop: true &#125;)</Mono> (a sample, <Mono>SAMPLE_CODE</Mono>, stand-ins &quot;their name&quot; and &quot;your
+        name&quot; until typed, the expiry from the send day). It checks a purchase with <Mono>purchaseProblem()</Mono>{' '}
+        before starting one (attempts count toward the limits), starts it (W1), locks the form and mounts Stripe&apos;s
+        Payment Element once for that purchase (<Mono>allow_redirects</Mono> never), confirms with the key{' '}
+        <Mono>k</Mono> (kept in memory only), polls a payment the bank is still confirming, and shows what happens next.
+        Change something gives the purchase up (the minute job closes it after 30 minutes) and starts a new one.
+      </P>
+      <P>
+        Admin: <Mono>blockRegistry.js</Mono> entries <Mono>voucher_shop</Mono> (editor{' '}
+        <Mono>editors/VoucherShopEditor.jsx</Mono>, display options only) and <Mono>voucher_balance</Mono> (a note until
+        W3); <Mono>canvas/voucherBlocks.jsx</Mono> (<Mono>useVoucherShop()</Mono>, <Mono>VoucherShopCanvas</Mono> drawing
+        real cards with <Mono>CardFace</Mono> from <Mono>components/vouchers/CardFace.jsx</Mono>, public in{' '}
+        <Mono>areas.json</Mono>, and <Mono>shopContext()</Mono>; two columns from 760 px of its own width, as the
+        shop&apos;s container query; <Mono>VoucherBalanceCanvas</Mono> a placeholder); <Mono>PageBuilder.jsx</Mono>{' '}
+        hides <Mono>voucher_shop</Mono> while Vouchers are off and <Mono>voucher_balance</Mono> always (W3 offers it),
+        and the toolbar&apos;s Add block after (<Mono>BlockShell.jsx</Mono>) honours the same list now.
+        Website.jsx shows the page&apos;s note.
+      </P>
+      <P>
+        Tests: <Mono>api/test/vouchers-shop.test.mjs</Mono> (the page listed and guarded; the stand-alone page with no
+        published site and 404 while off; the published page round the shop; DEFAULT_VOUCHERS_PAGE for a snapshot
+        without the page; the block live on any page and nothing while off, the sitemap and llms.txt following;{' '}
+        <Mono>/api/vouchers/shop</Mono> and its permissions; the shop&apos;s product never carrying dishes or VAT),
+        the shop&apos;s tree in <Mono>browser-modules.test.mjs</Mono>, and <Mono>shopContext()</Mono> in{' '}
+        <Mono>shared/test/voucherLayout.test.mjs</Mono>. No new table, so no fixture row or report decision; the page is
+        made by the website fixture through the API (<Mono>ensureSystemPages()</Mono>).
       </P>
     </section>
   )

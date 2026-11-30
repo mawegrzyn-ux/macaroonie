@@ -7,6 +7,10 @@
 //                             "Online ordering" block (blocks/online_ordering.eta)
 //   loyalty  (migration 214)  /loyalty, holding the "Loyalty card" block
 //                             (blocks/loyalty_card.eta)
+//   vouchers (migration 331)  /vouchers, holding the "Gift voucher shop" block
+//                             (blocks/voucher_shop.eta) and the balance look-up
+//                             block (voucher_balance: its renderer comes with
+//                             gift vouchers step W3; until then it shows nothing)
 // routes/siteRenderer.js renders them; a published site whose snapshot has
 // no such page yet uses the DEFAULT_* copy until it is published again.
 
@@ -14,6 +18,7 @@ import { randomUUID } from 'node:crypto'
 
 export const ORDER_PAGE_KEY = 'order'
 export const LOYALTY_PAGE_KEY = 'loyalty'
+export const VOUCHERS_PAGE_KEY = 'vouchers'
 
 export function defaultOrderBlocks() {
   return [{
@@ -29,6 +34,14 @@ export function defaultLoyaltyBlocks() {
     type: 'loyalty_card',
     data: {},
   }]
+}
+
+export function defaultVouchersBlocks() {
+  const tag = randomUUID().slice(0, 8)
+  return [
+    { id: 'vouchers-' + tag, type: 'voucher_shop', data: {} },
+    { id: 'balance-' + tag, type: 'voucher_balance', data: {} },
+  ]
 }
 
 // Used when a published site has no ordering page in its snapshot yet
@@ -48,6 +61,18 @@ export const DEFAULT_LOYALTY_PAGE = Object.freeze({
   kind: 'page',
   system_key: LOYALTY_PAGE_KEY,
   blocks: [{ id: 'loyalty-default', type: 'loyalty_card', data: {} }],
+})
+
+// The same for the gift vouchers page (published before migration 331).
+export const DEFAULT_VOUCHERS_PAGE = Object.freeze({
+  slug: 'vouchers',
+  title: 'Gift vouchers',
+  kind: 'page',
+  system_key: VOUCHERS_PAGE_KEY,
+  blocks: [
+    { id: 'vouchers-default', type: 'voucher_shop', data: {} },
+    { id: 'balance-default', type: 'voucher_balance', data: {} },
+  ],
 })
 
 async function ensurePage(tx, tenantId, { key, slug, altSlug, title, blocks, sortOrder }) {
@@ -78,8 +103,14 @@ export function ensureLoyaltyPage(tx, tenantId) {
   return ensurePage(tx, tenantId, { key: LOYALTY_PAGE_KEY, slug: 'loyalty', altSlug: 'loyalty-card', title: 'Loyalty', blocks: defaultLoyaltyBlocks(), sortOrder: 1001 })
 }
 
+/** Creates the tenant's gift vouchers page if it doesn't exist. Call inside withTenant(). */
+export function ensureVouchersPage(tx, tenantId) {
+  return ensurePage(tx, tenantId, { key: VOUCHERS_PAGE_KEY, slug: 'vouchers', altSlug: 'gift-vouchers', title: 'Gift vouchers', blocks: defaultVouchersBlocks(), sortOrder: 1002 })
+}
+
 /** Every built-in page. Call inside withTenant(). */
 export async function ensureSystemPages(tx, tenantId) {
   await ensureOrderPage(tx, tenantId)
   await ensureLoyaltyPage(tx, tenantId)
+  await ensureVouchersPage(tx, tenantId)
 }

@@ -272,6 +272,17 @@ GET /menu/:id          → templates/{key}/menu.eta   (active PDF)
 GET /p/:pageSlug       → templates/{key}/page.eta
 GET /sitemap.xml
 GET /robots.txt`}</Code>
+      <P>
+        The built-in pages (<Mono>website_pages.system_key</Mono>, <Mono>SYSTEM_PAGES</Mono> in{' '}
+        <Mono>shared/sitePages.js</Mono>): <Mono>/order</Mono> (migration 126), <Mono>/loyalty</Mono> (214) and{' '}
+        <Mono>/vouchers</Mono> (331, gift vouchers step W2), each rendered with page.eta from the bundle&apos;s page,
+        else its <Mono>DEFAULT_*</Mono> copy for a site published before the page existed. <Mono>/vouchers</Mono> is
+        not found while Vouchers are off, and with no published site it is the stand-alone shop page
+        (voucher_app.eta, see Gift vouchers). Blocks that read live data on every request, never the snapshot, are
+        filled by <Mono>addLiveData()</Mono>: <Mono>ordering_venues</Mono>, <Mono>site_promotions</Mono>,{' '}
+        <Mono>site_loyalty</Mono> and <Mono>site_vouchers</Mono>. The sitemap leaves the Loyalty page out and lists{' '}
+        <Mono>/vouchers</Mono> (and llms.txt) only while it is open.
+      </P>
 
       <H3>Template &amp; theme structure</H3>
       <Code>{`api/src/views/site/
