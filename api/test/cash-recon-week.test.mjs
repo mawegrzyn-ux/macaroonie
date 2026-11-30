@@ -14,7 +14,7 @@ import { loadCashDays, loadCashWeeks, mondayOf } from '../src/services/cashRecon
 
 let ids, owner, V, W, week
 
-const FIGURES = ['income', 'income_left_out', 'takings', 'cash_takings', 'service_charges', 'sc_adjustment',
+const FIGURES = ['income', 'other_in', 'income_left_out', 'takings', 'cash_takings', 'service_charges', 'sc_adjustment',
   'expenses', 'card_expenses', 'wages_paid', 'expected', 'counted', 'variance']
 
 before(async () => {
@@ -44,6 +44,7 @@ test('the week route: each day by the rule, wages paid on no reported day once i
     }
     assert.equal(d.status, want.status, d.date)
     assert.equal(d.total_income, want.income, d.date + ' income')
+    assert.equal(d.total_other_in, want.other_in, d.date + ' other money in')
     assert.equal(d.total_takings, want.takings, d.date + ' takings')
     assert.equal(d.total_expenses, want.expenses, d.date + ' cash expenses')
     assert.equal(d.wages_cash, want.wages_paid, d.date + ' wages paid')

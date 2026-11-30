@@ -7,7 +7,9 @@
 //   /loyalty-api, /uploads, /api      pass through to their routes
 //   http:// (X-Forwarded-Proto)        redirected to https://
 //   /                                  a short page about Macaroonie loyalty
-//   /<slug>, /<slug>/manifest.webmanifest, /<slug>/sw.js  the tenant's app
+//   /<slug>, /<slug>/manifest.webmanifest, /<slug>/sw.js  the tenant's app, or
+//                                      the guest's account while the programme
+//                                      is off and accounts are open (migration 325)
 //   anything else                      404
 
 import fp from 'fastify-plugin'
@@ -42,7 +44,7 @@ async function plugin(app) {
       SELECT ts.tenant_id FROM tenant_site ts JOIN tenants t ON t.id = ts.tenant_id AND t.is_active
        WHERE ts.subdomain_slug = ${m[1]} LIMIT 1`
     const what = m[2] === '/manifest.webmanifest' ? 'manifest' : m[2] === '/sw.js' ? 'sw' : 'page'
-    const out = row ? await serveLoyaltyApp(reply, { tenantId: row.tenant_id, slug: m[1], base: '/' + m[1], what }) : null
+    const out = row ? await serveLoyaltyApp(reply, { tenantId: row.tenant_id, slug: m[1], base: '/' + m[1], what, accounts: true }) : null
     if (!out) { reply.code(404).type('text/html; charset=utf-8').send(HOME); return reply }
     return reply
   })

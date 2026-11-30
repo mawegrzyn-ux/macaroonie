@@ -8,6 +8,10 @@
 //
 // Modules: loyalty (everything but members), loyalty_members (the members
 // list). The rules are shared/loyalty.js; the API is routes/loyalty.js.
+//
+// A member row is the guest's account (migration 325): someone with an
+// account only (made for gift vouchers) isn't in the programme, earns
+// nothing and shows as Account only; staff can join them when they agree.
 
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -28,7 +32,7 @@ import { ColourPicker, useThemeColours, inkOn } from '@/components/ColourPicker'
 import { ImageField } from '@/components/website-builder/shared'
 import { AppleWalletForm, GoogleWalletForm } from '@/components/loyalty/WalletForms'
 import {
-  FEATURES, LOYALTY_CHANNELS, CHANNEL_LABELS, REWARD_KINDS, STAMP_PER, DEFAULT_TERMS, DEFAULT_MARKETING,
+  FEATURES, LOYALTY_CHANNELS, CHANNEL_LABELS, REWARD_KINDS, STAMP_PER, DEFAULT_TERMS, DEFAULT_MARKETING, DEFAULT_ACCOUNT_TERMS,
   normaliseReward, normaliseStampCard, rewardProblems, stampCardProblems, formatMemberNo,
   MAX_CARD_THEMES, themeColours,
 } from '@shared/loyalty.js'
@@ -56,7 +60,17 @@ export default function Loyalty() {
   const tabs = TABS.filter(t => t.value !== 'members' || members.canView)
   const tab = tabs.some(t => t.value === params.get('tab')) ? params.get('tab') : 'overview'
   const memberId = tab === 'members' ? params.get('member') : null
-  const setTab = t => setParams(p => { const n = new URLSearchParams(p); n.delete('member'); if (t === 'overview') n.delete('tab'); else n.set('tab', t); return n })
+  // The Members list's In the programme filter lives in the address, so the
+  // Overview can open it on Account only and it holds while a member is open.
+  const programmeFilter = ['in', 'account'].includes(params.get('programme')) ? params.get('programme') : ''
+  const setProgrammeFilter = v => setParams(p => { const n = new URLSearchParams(p); if (v) n.set('programme', v); else n.delete('programme'); return n })
+  const setTab = (t, { programme } = {}) => setParams(p => {
+    const n = new URLSearchParams(p)
+    n.delete('member'); n.delete('programme')
+    if (programme) n.set('programme', programme)
+    if (t === 'overview') n.delete('tab'); else n.set('tab', t)
+    return n
+  })
   const openMember = id => setParams(p => { const n = new URLSearchParams(p); n.set('tab', 'members'); n.set('member', id); return n })
   const closeMember = () => setParams(p => { const n = new URLSearchParams(p); n.delete('member'); return n })
 
@@ -91,7 +105,7 @@ export default function Loyalty() {
               {data && tab === 'programme' && <ProgrammeTab data={data} catalog={catalog} canManage={perm.canManage} />}
               {data && tab === 'rewards' && <RewardsTab data={data} catalog={catalog} canManage={perm.canManage} />}
               {data && tab === 'stamps' && <StampCardsTab data={data} catalog={catalog} canManage={perm.canManage} />}
-              {data && tab === 'members' && !memberId && <MembersTab perm={members} onOpen={openMember} venues={catalog?.venues || []} />}
+              {data && tab === 'members' && !memberId && <MembersTab perm={members} onOpen={openMember} venues={catalog?.venues || []} programme={programmeFilter} onProgramme={setProgrammeFilter} />}
               {data && tab === 'members' && memberId && (
                 <MemberDetail key={memberId} id={memberId} onBack={closeMember} perm={members} data={data} />
               )}
@@ -215,6 +229,13 @@ function Overview({ data, onTab }) {
           </div>
         ))}
       </div>
+      {figures.accounts_only > 0 && (
+        <p className="text-sm text-muted-foreground" data-testid="loy-accounts-only">
+          {figures.accounts_only} {figures.accounts_only === 1 ? 'guest has' : 'guests have'} an account only (made for gift vouchers): they aren't in the programme and aren't counted as members.{' '}
+          <button type="button" className="inline-flex items-center underline underline-offset-2 touch-manipulation min-h-[48px]"
+            onClick={() => onTab('members', { programme: 'account' })} data-testid="loy-accounts-only-open">See them in Members</button>
+        </p>
+      )}
       {problems.length > 0 && (
         <Card title="To sort out" icon={AlertTriangle} testId="loy-problems">
           <ul className="space-y-2">
@@ -460,6 +481,10 @@ function ProgrammeTab({ data, catalog, canManage }) {
           </Field>
           <Field label="Welcome words" hint="Shown on the card after joining. Optional.">
             <input value={s.signup.welcome_text} onChange={e => setIn('signup', { welcome_text: e.target.value.slice(0, 300) })} className={inputCls} />
+          </Field>
+          <Field label="What guests agree to for an account only" hint="For gift vouchers: shown when a guest makes an account while the programme is off. {brand} becomes your brand's name.">
+            <textarea value={s.signup.account_terms_text} onChange={e => setIn('signup', { account_terms_text: e.target.value.slice(0, 600) })}
+              className={cn(inputCls, 'min-h-[64px] py-2')} data-testid="loy-account-terms" placeholder={DEFAULT_ACCOUNT_TERMS} />
           </Field>
         </Card>
 
@@ -749,7 +774,17 @@ const SORTS = [
 ]
 const PAGE = 50
 
-function MembersTab({ perm, onOpen, venues }) {
+// What the list's count says: members and accounts only told apart (an
+// account only isn't a member; the API counts them among the matches).
+function membersCount(total, accounts, programme) {
+  const n = (k, one, many) => k + ' ' + (k === 1 ? one : many)
+  const acc = k => n(k, 'guest with an account only', 'guests with an account only')
+  if (programme === 'account') return acc(total)
+  if (programme === 'in' || !accounts) return n(total, 'member', 'members')
+  return n(total - accounts, 'member', 'members') + ' and ' + acc(accounts)
+}
+
+function MembersTab({ perm, onOpen, venues, programme, onProgramme }) {
   const api = useApi()
   const [q, setQ] = useState('')
   const [search, setSearch] = useState('')
@@ -760,7 +795,7 @@ function MembersTab({ perm, onOpen, venues }) {
   const [offset, setOffset] = useState(0)
   const [adding, setAdding] = useState(false)
   useEffect(() => { const t = setTimeout(() => { setSearch(q.trim()); setOffset(0) }, 300); return () => clearTimeout(t) }, [q])
-  const query = new URLSearchParams({ status, sort, limit: String(PAGE), offset: String(offset), ...(search ? { q: search } : {}), ...(marketing ? { marketing } : {}), ...(tag ? { tag } : {}) }).toString()
+  const query = new URLSearchParams({ status, sort, limit: String(PAGE), offset: String(offset), ...(search ? { q: search } : {}), ...(programme ? { programme } : {}), ...(marketing ? { marketing } : {}), ...(tag ? { tag } : {}) }).toString()
   const { data, isLoading, error } = useQuery({ queryKey: ['loyalty', 'members', query], queryFn: () => api.get('/loyalty/members?' + query), placeholderData: p => p })
   const filter = (setter) => v => { setter(v); setOffset(0) }
   const download = useMutation({ mutationFn: () => api.download('/loyalty/members.csv?' + query, 'loyalty-members.csv') })
@@ -776,6 +811,9 @@ function MembersTab({ perm, onOpen, venues }) {
         </label>
         <select value={status} onChange={e => filter(setStatus)(e.target.value)} className={selectCls} aria-label="Status" data-testid="loy-member-status">
           <option value="active">Active</option><option value="closed">Closed</option><option value="erased">Erased</option><option value="all">Everyone</option>
+        </select>
+        <select value={programme} onChange={e => filter(onProgramme)(e.target.value)} className={selectCls} aria-label="In the programme" data-testid="loy-member-programme">
+          <option value="">Members and accounts</option><option value="in">In the programme</option><option value="account">Account only</option>
         </select>
         <select value={marketing} onChange={e => filter(setMarketing)(e.target.value)} className={selectCls} aria-label="Newsletter">
           <option value="">Newsletter: any</option><option value="1">Newsletter: yes</option><option value="0">Newsletter: no</option>
@@ -798,9 +836,12 @@ function MembersTab({ perm, onOpen, venues }) {
       <ErrorNote error={error || download.error} />
       {isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-6" /> : (
         <>
-          <div className="text-xs text-muted-foreground" data-testid="loy-member-count">{data?.total || 0} {data?.total === 1 ? 'member' : 'members'}</div>
+          <div className="text-xs text-muted-foreground" data-testid="loy-member-count">{membersCount(data?.total || 0, data?.accounts_only || 0, programme)}</div>
           {!data?.members?.length ? (
-            <div className="rounded-xl border bg-background p-6 text-center text-sm text-muted-foreground">{search ? 'Nobody matches.' : 'No members yet.'}</div>
+            <div className="rounded-xl border bg-background p-6 text-center text-sm text-muted-foreground" data-testid="loy-member-empty">
+              {search ? 'Nobody matches.' : status !== 'active' || marketing || tag ? 'Nobody matches these filters.'
+                : programme === 'account' ? 'Nobody has an account only.' : programme === 'in' ? 'Nobody is in the programme yet.' : 'No members yet.'}
+            </div>
           ) : (
             <div className="rounded-xl border bg-background divide-y" data-testid="loy-member-list">
               {data.members.map(m => (
@@ -815,6 +856,7 @@ function MembersTab({ perm, onOpen, venues }) {
                   <div className="text-xs text-muted-foreground w-24">{m.visits} {m.visits === 1 ? 'visit' : 'visits'}</div>
                   <div className="text-xs text-muted-foreground w-28">{m.last_activity_at ? 'Seen ' + day(m.last_activity_at) : 'Joined ' + day(m.joined_at)}</div>
                   <div className="flex flex-wrap gap-1">
+                    {!m.in_programme && m.status !== 'erased' && <AccountOnlyBadge />}
                     {m.status !== 'active' && <span className="text-[11px] rounded-full px-2 py-0.5 bg-muted text-muted-foreground">{STATUS_LABEL[m.status]}</span>}
                     {m.marketing_opt_in && <span className="text-[11px] rounded-full px-2 py-0.5 bg-sky-100 text-sky-800">Newsletter</span>}
                     {m.tags.map(t => <span key={t} className="text-[11px] rounded-full px-2 py-0.5 border">{t}</span>)}
@@ -835,6 +877,11 @@ function MembersTab({ perm, onOpen, venues }) {
       {adding && <AddMemberModal venues={venues} onClose={() => setAdding(false)} onAdded={m => { setAdding(false); onOpen(m.id) }} />}
     </div>
   )
+}
+
+// Someone with an account only (gift vouchers): not in the programme, earns nothing.
+function AccountOnlyBadge() {
+  return <span className="text-[11px] rounded-full px-2 py-0.5 bg-amber-100 text-amber-900" data-testid="loy-account-only">Account only</span>
 }
 
 function AddMemberModal({ venues, onClose, onAdded }) {
@@ -877,7 +924,7 @@ const LEDGER_KIND = {
   earn: 'Earned', redeem: 'Spent on a reward', release: 'Reward put back', adjust: 'Changed by staff', welcome: 'Welcome gift',
   expire: 'Ran out', stamps: 'Stamps', card_full: 'Card filled',
 }
-const JOINED_WORD = { web: 'on the web app', till: 'at a till', kiosk: 'at a kiosk', online: 'when ordering online', staff: 'added by staff' }
+const JOINED_WORD = { web: 'on the web app', till: 'at a till', kiosk: 'at a kiosk', online: 'when ordering online', staff: 'added by staff', voucher: 'when buying a gift voucher' }
 const CHANNEL_WORD = { till: 'till', kiosk: 'kiosk', online: 'online', web: 'web app', staff: 'staff' }
 
 function MemberDetail({ id, onBack, perm, data: programmeData }) {
@@ -897,6 +944,7 @@ function MemberDetail({ id, onBack, perm, data: programmeData }) {
         <button type="button" className={btn} onClick={onBack}><ArrowLeft className="w-4 h-4" /> Members</button>
         <h2 className="text-lg font-semibold flex-1 min-w-[10rem] break-words">{m.name || 'Erased member'}</h2>
         <span className="text-sm text-muted-foreground tabular-nums">{formatMemberNo(m.member_no)}</span>
+        {!m.in_programme && !erased && <AccountOnlyBadge />}
         <span className={cn('text-xs rounded-full px-2 py-0.5', m.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-muted text-muted-foreground')}>{STATUS_LABEL[m.status]}</span>
       </div>
       {!perm.canManage && <ReadOnlyNotice what="loyalty members" />}
@@ -904,13 +952,16 @@ function MemberDetail({ id, onBack, perm, data: programmeData }) {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[
           [label[0].toUpperCase() + label.slice(1), m.points.toLocaleString()],
-          ['Visits', m.visits], ['Spent', money(m.spend_pence)], ['Joined', day(m.joined_at)],
+          ['Visits', m.visits], ['Spent', money(m.spend_pence)], ['Joined', m.in_programme ? day(m.loyalty_joined_at) : 'Not yet'],
         ].map(([l, v]) => (
           <div key={l} className="rounded-xl border bg-background p-3"><div className="text-xs text-muted-foreground">{l}</div><div className="text-xl font-semibold tabular-nums" data-testid={'loy-m-' + l.toLowerCase()}>{v}</div></div>
         ))}
       </div>
+      {!erased && !m.in_programme && m.status === 'active' && (
+        <JoinProgrammeCard m={m} on={programmeData.programme.enabled} name={programmeData.programme.settings.name} label={label} canChange={canChange} onDone={refresh} />
+      )}
       {!erased && <MemberProfile m={m} canChange={canChange} onSaved={refresh} />}
-      {!erased && data.summary && (
+      {!erased && data.summary && !data.summary.account_only && (
         <div className="grid md:grid-cols-2 gap-4">
           <PointsCard m={m} label={label} canChange={canChange} onDone={refresh} />
           <RewardsCard m={m} data={data} rewards={programmeData.rewards} canChange={canChange} onDone={refresh} />
@@ -952,6 +1003,43 @@ function MemberDetail({ id, onBack, perm, data: programmeData }) {
   )
 }
 
+// An account only (gift vouchers) joins the programme: staff confirm the
+// guest agreed to its words in person (two steps, the words recorded).
+function JoinProgrammeCard({ m, on, name, label, canChange, onDone }) {
+  const api = useApi()
+  const [agreed, setAgreed] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const join = useMutation({ mutationFn: () => api.post('/loyalty/members/' + m.id + '/join-loyalty', { agreed: true }), onSuccess: onDone })
+  return (
+    <Card title="Account only" testId="loy-member-join">
+      <p className="text-sm">
+        {m.name} has an account with you (made for gift vouchers) but isn't in {name}: nothing they buy earns
+        points or stamps, and they have no card. What they agreed to for the account is under Details.
+      </p>
+      {m.points > 0 && (
+        <p className="text-sm" data-testid="loy-m-points-kept">
+          They keep the {m.points.toLocaleString()} {label} of a membership closed before, for when they join again.
+        </p>
+      )}
+      {!on ? <p className="text-sm text-muted-foreground">The programme is off. Once it is on, they are asked to join when they sign in, and you can join them here.</p>
+        : canChange && (!asking ? (
+          <button type="button" className={primaryBtn} onClick={() => setAsking(true)} data-testid="loy-m-join">Join {name}</button>
+        ) : (
+          <div className="space-y-2">
+            <Check checked={agreed} onChange={setAgreed} testId="loy-m-join-agreed">The guest agreed to join (the words in Programme, Joining)</Check>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={primaryBtn} disabled={!agreed || join.isPending} onClick={() => join.mutate()} data-testid="loy-m-join-yes">
+                {join.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Yes, join them
+              </button>
+              <button type="button" className={btn} onClick={() => { setAsking(false); setAgreed(false) }}>Cancel</button>
+            </div>
+          </div>
+        ))}
+      <ErrorNote error={join.error} />
+    </Card>
+  )
+}
+
 function MemberProfile({ m, canChange, onSaved }) {
   const api = useApi()
   const start = useMemo(() => ({ name: m.name || '', email: m.email || '', phone: m.phone || '', notes: m.notes || '', tags: (m.tags || []).join(', ') }), [m])
@@ -978,7 +1066,8 @@ function MemberProfile({ m, canChange, onSaved }) {
         </div>
         <Field label="Notes (staff only)"><textarea value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} className={cn(inputCls, 'min-h-[64px] py-2')} /></Field>
         <div className="text-xs text-muted-foreground space-y-0.5">
-          <div>Joined {dayTime(m.joined_at)} {JOINED_WORD[m.joined_channel] || ''}.{m.consent?.terms?.at ? ' Agreed to join on ' + day(m.consent.terms.at) + '.' : ''}</div>
+          <div>{m.in_programme ? 'Joined' : 'Made an account'} {dayTime(m.joined_at)} {JOINED_WORD[m.joined_channel] || ''}.{m.consent?.account?.at ? ' Agreed to the account words on ' + day(m.consent.account.at) + '.' : ''}</div>
+          {m.in_programme && <div data-testid="loy-m-in-programme">In the programme since {dayTime(m.loyalty_joined_at)}.{m.consent?.terms?.at ? ' Agreed to join on ' + day(m.consent.terms.at) + '.' : ''}</div>}
           <div>Newsletter: {m.marketing_opt_in ? 'yes' + (m.consent?.marketing?.at ? ', said yes on ' + day(m.consent.marketing.at) : '') : 'no'}.</div>
           {(m.apple_saved_at || m.google_saved_at) && <div>Card in {[m.apple_saved_at && 'Apple Wallet', m.google_saved_at && 'Google Wallet'].filter(Boolean).join(' and ')}.</div>}
         </div>

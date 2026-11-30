@@ -69,8 +69,8 @@ export function Section() {
         Before the cash is counted, staff pay the day's expenses and the cash wages out of the
         till, so the cash they count is exactly what goes to the bank. The variance adds
         those payouts back: <strong>Takings + cash expenses + cash wages paid that day −
-        Income</strong>, adjusted for service charges. Zero means balanced, a minus figure is a
-        shortfall (red) and a plus figure is a surplus (amber).
+        (Income + Other money in)</strong>, adjusted for service charges. Zero means balanced, a
+        minus figure is a shortfall (red) and a plus figure is a surplus (amber).
       </P>
       <P>
         Each day's variance includes that day's cash expenses and the cash wages whose{' '}
@@ -79,6 +79,38 @@ export function Section() {
         day its cash came out would show short. The week grid shows wages per day in the
         "Paid out of till" section, with any amount that has no day flagged under the week
         total. Expenses paid by card never came out of the till, so they are not added back.
+      </P>
+      <H3>Money in that isn't sales (gift vouchers sold)</H3>
+      <P>
+        Some money comes into the till without being a sale: a gift voucher sold for cash, a
+        deposit taken for a party. The cash is in the till, so the day has to expect it or it
+        shows over. But it isn't income yet: the meal the voucher pays for is the sale, when it
+        is eaten. Counted as income, the same money would be in Total Income twice.
+      </P>
+      <P>
+        For such money, add an income source (for example <strong>Vouchers sold</strong>) and
+        turn off <strong>Counts as sales</strong> on it (gear icon, <strong>Income
+        Sources</strong>, edit the source). Its amounts still count in the cash-up, so the day
+        balances, but they show on their own line, <strong>Other money in</strong>, under Total
+        Income on the day, in the week grid and on the Cash Dashboard's Day balance, Week balance
+        and Week summary. Total Income, and the cash reports' Income, are sales only. The source
+        has a <strong>Not sales</strong> tag in the settings list and on the day, and{' '}
+        <em>(not sales)</em> beside its name in the grids. Ask Pepper about a day or a week and its
+        answer gives Other money in beside Income too, so the figures add up to the variance.
+      </P>
+      <DataTable
+        head={['How an income source is set', 'In the cash-up (expected in the till)', 'In Total Income']}
+        rows={[
+          ['Counts as sales (the usual)', 'Yes', 'Yes'],
+          ['Counts as sales off (vouchers sold, deposits)', 'Yes, as Other money in', 'No'],
+          ['Exclude from reconciliation totals (paid to the bank by someone else)', 'No', 'No'],
+        ]}
+      />
+      <P>
+        Example: £100 of food and a £50 voucher, both paid in cash. Cash takings £150, Total
+        Income £100, Other money in £50: balanced. When the voucher is spent, the meal is income
+        on that day, and what the voucher paid goes on a payment channel that doesn't count as
+        cash. Vouchers sold online or from the office never reach a day's cash-up.
       </P>
       <H3>Wages</H3>
       <P>

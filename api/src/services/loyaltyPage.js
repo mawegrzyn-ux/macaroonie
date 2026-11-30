@@ -5,6 +5,11 @@
 // siteRenderer.js) and on loyalty.{root}/<slug> (routes/loyaltySite.js).
 // Only `base` (where the app lives) changes; the page calls
 // /loyalty-api/t/<slug> on whatever host it is on.
+//
+// loyalty.{root}/<slug> is also the guest's account page (migration 325):
+// with the programme off and accounts open for gift vouchers it serves the
+// account-only mode (`accounts: true`), with no published site needed. The
+// site's own /loyalty stays the programme's only.
 
 import { withTenant } from '../config/db.js'
 import { ensureProgramme, tenantSite } from './loyaltySvc.js'
@@ -18,18 +23,25 @@ function lum(hex) {
   return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
 }
 
-/** What the page needs, or null when loyalty or its web app is off. */
-export async function loyaltyPageData(tenantId, slug, base) {
+/**
+ * What the page needs, or null when it is closed: the programme's web app
+ * (mode 'loyalty'), or with `accounts` the guest's account while the
+ * programme is off and accounts are open (mode 'account').
+ */
+export async function loyaltyPageData(tenantId, slug, base, { accounts = false } = {}) {
   return withTenant(tenantId, async tx => {
     const programme = await ensureProgramme(tx, tenantId)
-    if (!programme.enabled || !programme.settings.features.web_app) return null
+    const mode = programme.enabled
+      ? (programme.settings.features.web_app ? 'loyalty' : null)
+      : (accounts && programme.accounts_open ? 'account' : null)
+    if (!mode) return null
     const site = await tenantSite(tx, tenantId)
     const c = site?.colors || {}
     const primary = pick(c.primary, '#630812')
     const card = cardColours(programme.settings, c)
     return {
-      slug, base, apiBase: '/loyalty-api',
-      programmeName: programme.settings.name,
+      slug, base, apiBase: '/loyalty-api', mode,
+      programmeName: mode === 'account' ? 'Your account' : programme.settings.name,
       brandName: site?.name || programme.settings.name,
       logoUrl: site?.logo_url || null,
       faviconUrl: site?.favicon_url || null,
@@ -62,9 +74,9 @@ export const LOYALTY_SW = "self.addEventListener('install', () => self.skipWaiti
   "self.addEventListener('activate', e => e.waitUntil(self.clients.claim()))\n" +
   "self.addEventListener('fetch', () => {})\n"
 
-/** Answer a request for the page, its manifest or its worker. */
-export async function serveLoyaltyApp(reply, { tenantId, slug, base, what }) {
-  const data = await loyaltyPageData(tenantId, slug, base)
+/** Answer a request for the page, its manifest or its worker (`accounts`: the account-only mode may serve). */
+export async function serveLoyaltyApp(reply, { tenantId, slug, base, what, accounts = false }) {
+  const data = await loyaltyPageData(tenantId, slug, base, { accounts })
   if (!data) return null
   reply.header('Cache-Control', 'no-store')
   if (what === 'manifest') return reply.type('application/manifest+json').send(JSON.stringify(loyaltyManifest(data)))

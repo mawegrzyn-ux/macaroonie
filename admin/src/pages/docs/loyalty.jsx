@@ -35,10 +35,10 @@ export function Section() {
       <DataTable
         head={['Table', 'Holds']}
         rows={[
-          ['loyalty_programmes', 'enabled, settings (normaliseProgramme(): name, points { label, per_pound, min_spend_pence, welcome, expiry_months }, features { points, stamps, rewards, wallet_apple, wallet_google, web_app, network }, channels { till | kiosk | online: { earn, redeem } }, venue_ids (null = every venue), signup { ask_phone, terms_text, marketing_text, welcome_text }, card colours), member_seq.'],
+          ['loyalty_programmes', 'enabled, accounts_open (guest accounts with the programme off, migration 325; only Vouchers sets it), settings (normaliseProgramme(): name, points { label, per_pound, min_spend_pence, welcome, expiry_months }, features { points, stamps, rewards, wallet_apple, wallet_google, web_app, network }, channels { till | kiosk | online: { earn, redeem } }, venue_ids (null = every venue), signup { ask_phone, terms_text, marketing_text, welcome_text, account_terms_text }, card colours), member_seq.'],
           ['loyalty_rewards', 'data (normaliseReward(): kind amount_off | percent_off | free_item, value, item_ids / section_ids, min_spend_pence, channels, valid_days, image), points_cost (null = not for points), is_active, sort_order.'],
           ['loyalty_stamp_cards', 'data (normaliseStampCard(): stamps_needed, earn { per item | visit, item_ids, section_ids, min_spend_pence, max_per_sale }), reward_id (ON DELETE RESTRICT).'],
-          ['loyalty_members', 'member_no (9 digits, Luhn), card_token (the QR code, unique), status active | closed | erased, name, email, email_hash, phone, points, points_earned / spent, visits, spend_pence, consents, notes, tags, customer_id, identity_id, wallet_token (sealed) and wallet times.'],
+          ['loyalty_members', 'The guest\'s account: member_no (9 digits, Luhn), card_token (the QR code, unique), status active | closed | erased, name, email, email_hash, phone, points, points_earned / spent, visits, spend_pence, consents ({ terms, account, marketing }), notes, tags, customer_id, identity_id, wallet_token (sealed) and wallet times, joined_at (the account made), loyalty_joined_at (in the programme since; NULL = an account only, migration 325), joined_channel (web | till | kiosk | online | staff | voucher).'],
           ['loyalty_ledger', 'Every change of points or stamps: kind earn | redeem | release | adjust | welcome | expire | stamps | card_full, points, stamps, stamp_card_id, source (check | order | redemption | staff | join | expiry | stamp_card + source_id), venue, channel, spend. A redemption takes and gives back points once (partial unique index).'],
           ['loyalty_member_rewards', 'Rewards a member holds (from a full stamp card or given by staff): available | reserved | used | expired | cancelled, expires_at.'],
           ['loyalty_redemptions', 'A reward taken out to spend: reserved (points taken at once) → used (on a check or an order) or released (points / held reward back). channel, venue, check_id or order_id, discount (what it may take off), used_event_id, expires_at (2 hours; an online order\'s 1 day).'],
@@ -100,12 +100,59 @@ export function Section() {
         anything refuses), with the order&apos;s <Mono>loyalty_member_id</Mono>; cancelling, rejecting or
         expiring releases them.
       </P>
+      <H3>Guest accounts apart from the programme (migration 325)</H3>
+      <P>
+        A <Mono>loyalty_members</Mono> row is the guest&apos;s account (docs/VOUCHERS.md section 3): one per email
+        per tenant, with its sign-in, consents and identity. It is in the points programme once{' '}
+        <Mono>loyalty_joined_at</Mono> is set; without it, it is an account only, made for gift vouchers while
+        the programme is off (or with the account words while it is on), which earns nothing, holds no rewards
+        and has no card. The rules are in <Mono>shared/loyalty.js</Mono>: <Mono>accountsOpen(p)</Mono>{' '}
+        (<Mono>p.enabled || p.accounts_open</Mono>), <Mono>inProgramme(m)</Mono>{' '}
+        (<Mono>!!m.loyalty_joined_at</Mono>), <Mono>accountParts(programme, member, {'{ vouchers }'})</Mono>{' '}
+        ({'{ card, points, stamps, rewards, wallet, join, vouchers }'}: the card and the rest only while the
+        programme is on and they are in it, join while it is on and they aren&apos;t, vouchers while accounts are
+        open) and <Mono>accountTerms(settings, brand)</Mono> (<Mono>signup.account_terms_text</Mono>, default{' '}
+        <Mono>DEFAULT_ACCOUNT_TERMS</Mono>, with <Mono>{'{brand}'}</Mono> filled in).
+      </P>
+      <DataTable
+        head={['Function (services/loyaltySvc.js)', 'Does']}
+        rows={[
+          ['setAccountsOpen(tx, tenantId, on)', 'Public, for Vouchers: opens or closes accounts while the programme is off. Nothing else sets accounts_open; the programme\'s PUT leaves it alone.'],
+          ['joinMember(tx, { ..., loyalty, brandName })', 'Refused only while accounts are closed. loyalty (the programme tick, default true) joins the programme, with its welcome points, only while it is on; otherwise an account only, consent.account = the account words with the time. An active account only coming back with loyalty while the programme is on joins it ({ created: false, joined: true }), and joinAnswers() keeps what the form gave: the name and phone typed (the customer row too; a blank phone keeps theirs) and a newsletter yes with consent.marketing (a no never unsubscribes). A closed membership coming back with loyalty keeps its first loyalty_joined_at; coming back on the account words (loyalty false or the programme off) it is an account only: loyalty_joined_at NULL, the old consent.terms dropped (consent.account kept), its points left on the row, hidden until it joins again (D18).'],
+          ['joinLoyalty(tx, member, { programme, channel, by })', 'A later join (the guest\'s Join, the till, staff): loyalty_joined_at = now(), consent.terms recorded with the channel, welcome points once (giveWelcome() checks the ledger for a welcome row).'],
+          ['settleCheck() / settleOrder()', 'Earning targets only for a member inProgramme, and only for a sale that became theirs at or after loyalty_joined_at: a check by the later of its first check.closed event and the last check.member_set naming the member (pos_events.created_at, the server\'s clock, so a till\'s clock doesn\'t matter; a card shown after paying still counts); an order by placed_at. A sale settled again after a late join gives nothing for before it. A member on a sale who doesn\'t earn for it is passed to settleSource() in upTo: they keep no more than the ledger already gave for that source (a sale of a membership closed before keeps its points less refunds; nothing is ever added, and no visit is counted). Otherwise unchanged: what the sale should give now minus the ledger.'],
+          ['memberSummary()', 'An account only: { id, member_no, name, email, phone, status, joined_at, marketing_opt_in, in_programme: false, account_only: true } (no card token, points, stamps or rewards). spendableRewards() is empty and reserveReward() refuses (422).'],
+          ['exportMember()', 'Adds account { in_programme, joined_programme_at, account_consent, programme_consent } and the loyalty_joined_at column.'],
+          ['requestSignInCode()', 'Open while accountsOpen(); with the programme off the email says "your account at <brand>".'],
+        ]}
+      />
+      <P>
+        Pages: <Mono>loyaltyPageData(tenantId, slug, base, {'{ accounts }'})</Mono> serves mode{' '}
+        <Mono>account</Mono> (title Your account) when the programme is off and accounts are open, only for{' '}
+        <Mono>loyalty.{'{root}'}/&lt;slug&gt;</Mono> (<Mono>routes/loyaltySite.js</Mono> passes{' '}
+        <Mono>accounts: true</Mono>), so the guest&apos;s account needs no published site. The site&apos;s own{' '}
+        <Mono>/loyalty</Mono> stays the programme&apos;s only. In <Mono>loyaltyApp.js</Mono>,{' '}
+        <Mono>mountLoyalty()</Mono> draws the account (details, data, delete; Join while the programme is on)
+        whenever <Mono>me.parts.card</Mono> is false, and <Mono>mountSignIn(root, {'{ slug, api, title, onSession }'})</Mono>{' '}
+        is the sign-in steps on their own (one implementation, <Mono>signInFlow()</Mono>, through{' '}
+        <Mono>setSession()</Mono> and the <Mono>mcrn-loyalty-session</Mono> event), for the voucher blocks.
+        Till: while the programme is off, the till looks nobody up; while it is on, <Mono>lookup</Mono> returns
+        an account only with <Mono>in_programme: false</Mono> (a kiosk never gets one), and{' '}
+        <Mono>LoyaltyModal.jsx</Mono> opens Join with their name and email. Reports: the{' '}
+        <Mono>loyalty.members</Mono> subject has <Mono>in_programme</Mono> and <Mono>joined_programme_at</Mono>,
+        its day is the programme join (the account&apos;s for an account only), and the members starter is
+        filtered to In the programme, its drill rows starting with <Mono>joined_programme_at</Mono>. Its
+        measures count people in the programme (<Mono>members</Mono>, <Mono>joined</Mono>,{' '}
+        <Mono>points_balance</Mono>, <Mono>average_points</Mono>, <Mono>on_newsletter</Mono>,{' '}
+        <Mono>in_wallets</Mono> all have <Mono>loyalty_joined_at IS NOT NULL</Mono>), as the Loyalty page&apos;s
+        figures do, and <Mono>accounts_only</Mono> counts active accounts only.
+      </P>
       <H3>Device routes (routes/loyaltyPos.js, inside the /pos-api device scope)</H3>
       <DataTable
         head={['Route', 'Does']}
         rows={[
           ['POST /pos-api/loyalty/lookup', '{ code } (a scanned card, ML1.<token>, or a member number) or { q } (tills only: exact email by hash, phone, name, member number). Returns members (memberSummary(): points, stamps, rewards to spend; a kiosk gets the first name only, no email or phone) and whether earn / redeem are on here.'],
-          ['POST /pos-api/loyalty/members', 'Tills only: join a guest (agreed: true required), 201 new or 200 the existing member.'],
+          ['POST /pos-api/loyalty/members', 'Tills only, the programme on: join a guest (agreed: true required), 201 new or 200 the existing member ({ created, joined }: joined = an account only with that email joined the programme now).'],
           ['POST /pos-api/loyalty/redemptions', '{ member_id, reward_id | member_reward_id, check_id }: reserve a reward for this device\'s venue and channel.'],
           ['POST /pos-api/loyalty/redemptions/:id/release', 'Put back a reward that never went on the check.'],
         ]}
@@ -140,11 +187,12 @@ export function Section() {
       <DataTable
         head={['Route', 'Does']}
         rows={[
-          ['GET /t/:slug', 'The programme in public words: name, points (label, per pound, welcome), how (earnText()), rewards for points, stamp cards, the sign-up words, web_app and which wallets are on. 404 while loyalty is off. Signing in needs the web app on, or online ordering earning or spending.'],
+          ['GET /t/:slug', 'The programme in public words: name, points (label, per pound, welcome), how (earnText()), rewards for points, stamp cards, the sign-up words (and account_terms_text, the brand filled in), web_app, which wallets are on, and account { loyalty (the programme on), vouchers (accounts open) }. With the programme off and accounts open, nothing of the programme. 404 while both are closed (accountsOf()). Signing in needs the web app on, or online ordering earning or spending, or accounts open.'],
           ['POST /t/:slug/code', 'Email a six-digit code (15 minutes; the reply is the same for members and others; at most 4 an hour per address, 6 a minute per IP).'],
           ['POST /t/:slug/verify', 'A member gets { session, member }; anyone else a join ticket (30 minutes). Five wrong tries end the code.'],
-          ['POST /t/:slug/join', 'With the join ticket, a name and agreed: true (the words stored with the time), optional phone and newsletter: 201, welcome points.'],
-          ['GET /t/:slug/me, /me/rewards', 'The card (Authorization: Loyalty <session>): points, stamps, held rewards, history, the QR code. /me/rewards (the ordering page) also returns the member\'s name, email and phone to fill checkout.'],
+          ['POST /t/:slug/join', 'With the join ticket, a name, agreed: true and loyalty (the programme tick: true = the programme\'s words, the default; false = the account\'s), optional phone and newsletter: 201. In the programme (with the welcome points) only while it is on and loyalty is true; otherwise an account only.'],
+          ['POST /t/:slug/me/join-loyalty', '{ agreed: true }: an account only joins the programme (422 while it is off); the card, the welcome points.'],
+          ['GET /t/:slug/me, /me/rewards', 'The card (Authorization: Loyalty <session>): points, stamps, held rewards, history, the QR code, and parts (accountParts()). Without the card (an account only, or the programme off): { id, name, email, phone, marketing_opt_in, joined_at, in_programme, account_only: true, parts, history: [] }. /me/rewards (the ordering page) also returns the member\'s name, email, phone and in_programme to fill checkout. The wallet routes refuse an account only (409).'],
           ['GET /app.js, /qr.js', 'assets/loyaltyApp.js (the card for the web app and the Loyalty card block) and shared/qr.js. Public, cached 5 minutes.'],
           ['PATCH /t/:slug/me, POST /me/new-card, GET /me/export, POST /me/delete, POST /me/signout', 'Their details and newsletter, a new card token, their data as JSON, erase themselves, sign out.'],
           ['POST /t/:slug/me/wallet/apple, GET /pass/loyalty.pkpass', 'A signed link (15 minutes) to the member\'s .pkpass (applePass(): pass.json, icons drawn in the brand\'s colours, manifest, PKCS#7 signature by openssl, zipped without dependencies).'],
@@ -183,8 +231,9 @@ export function Section() {
           ['GET /programme, /catalog, /wallet', 'loyalty view'],
           ['PUT /programme; POST / PUT / DELETE /rewards[/:id], PATCH /rewards/reorder; /stamp-cards', 'loyalty manage (a reward someone used can\'t be deleted: switch it off)'],
           ['GET /teaser', 'website or loyalty view (the Loyalty block\'s preview: loyaltyTeaser())'],
-          ['GET /members, /members/:id', 'loyalty_members view'],
-          ['POST /members, PATCH /members/:id, POST .../adjust, .../rewards, DELETE .../rewards/:rid, POST .../new-card, .../redemptions/:rid/release, GET .../export, /members.csv', 'loyalty_members manage'],
+          ['GET /members (?programme=in | account), /members/:id', 'loyalty_members view (rows carry in_programme and loyalty_joined_at; the list also returns accounts_only, how many of the matches have an account only; the programme\'s figures, points_out too, count members in it, accounts_only the rest)'],
+          ['POST /members, PATCH /members/:id, POST .../adjust, .../rewards, DELETE .../rewards/:rid, POST .../new-card, .../redemptions/:rid/release, GET .../export, /members.csv', 'loyalty_members manage (adjust and rewards refuse an account only, 409)'],
+          ['POST /members/:id/join-loyalty', 'loyalty_members manage: { agreed: true }, an account only joins the programme (422 while it is off)'],
           ['POST /members/:id/erase', 'loyalty_members manage + owner or admin'],
           ['PUT /wallet/:kind', 'loyalty manage + owner or admin'],
           ['/platform/wallet[/:kind]', 'platform admin'],

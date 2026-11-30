@@ -125,6 +125,16 @@ export function Section() {
         They get an email with their card. Staff with access to Members can also add someone in
         the Members tab.
       </P>
+      <P>
+        Someone who has an account only (see Guest accounts and gift vouchers, below) shows in the
+        search with <strong>Account only: tap to join</strong>. Tapping them opens the join form
+        with their name and email filled in: read the words to them and, if they say yes, tick and
+        tap <strong>Join and add to the check</strong>. They join the programme with the welcome
+        points, and this check earns once it is closed. A phone number you type, a name you
+        correct and a newsletter yes they ask for are saved on their account; leaving the
+        newsletter box empty never takes them off a newsletter they said yes to before. The same
+        goes for <strong>Add a member</strong> in Members with an account only&apos;s email.
+      </P>
 
       <H3>Loyalty on the till</H3>
       <P>
@@ -231,13 +241,63 @@ export function Section() {
           ['Give a reward', 'Gives them a reward to hold, with a note. A given reward can be taken back while unused.'],
           ['Put it back', 'For a reward taken out on a till or kiosk but never used: the points or reward return.'],
           ['New card code', 'The old QR code stops working. Use it when someone else has a photo of theirs.'],
-          ['Close membership', 'Their card stops working on tills and kiosks and they are signed out of the web app. Open again undoes it.'],
+          ['Close membership', 'Their card stops working on tills and kiosks and they are signed out of the web app. Open again undoes it. If they come back on the web, joining gives them their card back; making an account for gift vouchers only gives them an account only.'],
         ]}
       />
       <P>
         Two permissions in Modules &amp; Roles control this: <strong>Loyalty</strong> (programme,
         rewards, stamp cards, wallet) and <strong>Loyalty members</strong> (the members list, which
         holds personal data).
+      </P>
+
+      <H3>Guest accounts and gift vouchers</H3>
+      <P>
+        A guest&apos;s loyalty card is also their account with you. Gift vouchers will use the same
+        account, so guests can keep and check their vouchers with it. Vouchers can open guest
+        accounts while the loyalty programme is off: guests then sign in with the same emailed
+        code and make an <strong>account only</strong>, agreeing to the words in{' '}
+        <strong>What guests agree to for an account only</strong> (Programme, Joining). The{' '}
+        <Mono>{'{brand}'}</Mono> in those words becomes your brand&apos;s name.
+      </P>
+      <P>
+        An account only has no card, no QR code and no points: their account page shows their
+        details, their data download and Delete my account. It is at{' '}
+        <Mono>loyalty.macaroonie.com/your-web-address</Mono>, and works without a published
+        website. Your website&apos;s own <Mono>/loyalty</Mono> page stays the programme&apos;s, and
+        is closed while the programme is off. With the programme off, tills don&apos;t look anyone
+        up.
+      </P>
+      <P>
+        When the programme is on, someone with an account only is asked to join when they sign
+        in (<strong>Join</strong>, on the programme&apos;s own words), at the till when staff find
+        them, or in Members. They earn nothing until they join, and nothing for anything they
+        bought before joining: a check closed (or an online order placed) before they joined
+        gives no points, even if it is refunded or changed later. Joining gives the welcome points
+        once. To earn for today&apos;s visit, join them before the check is closed, or put them on
+        the check after joining.
+      </P>
+      <P>
+        In <strong>Members</strong>, they carry an <strong>Account only</strong> badge, and the{' '}
+        <strong>Members and accounts</strong> filter shows In the programme or Account only. The
+        Overview&apos;s member figures and the Members joined report count people in the
+        programme only. Open one to see when they made the account and what they agreed to, and{' '}
+        <strong>Join</strong> them once they agree in person (you tick that they agreed). Points
+        and rewards can&apos;t be given to an account only until they join.
+      </P>
+      <P>
+        The Overview says how many guests have an account only; <strong>See them in Members</strong>{' '}
+        opens the list on Account only. The list&apos;s count tells members and accounts only
+        apart. A report on Loyalty members counts the same way: <strong>Members</strong>,{' '}
+        <strong>Points held</strong> and the other member figures count people in the programme,
+        and <strong>Accounts only</strong> counts the rest. The rows behind a Members joined by
+        week bar show when each joined the programme, the day the bar counts them by.
+      </P>
+      <P>
+        A closed membership that makes an account again on the account&apos;s words (for gift
+        vouchers) is an account only, like anyone else: no card, nothing earned, and it is asked
+        to join. The points of the old membership wait on the account, out of sight, and come back
+        if they join again. A refund on a check from the old membership still takes its points
+        back.
       </P>
 
       <H3>Members&apos; data and GDPR</H3>

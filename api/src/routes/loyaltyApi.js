@@ -5,11 +5,16 @@
 // slug (system mode), a member by their sign-in (Authorization: Loyalty
 // <session>), a pass by its serial and token.
 //
-//   GET  /t/:slug                      the programme as guests see it
+// It is also the guest's account (migration 325): sign-in is open while the
+// programme is on or accounts are open for gift vouchers (accountsOf()). An
+// account only has no card, points or rewards until it joins the programme.
+//
+//   GET  /t/:slug                      the programme as guests see it, and account { loyalty, vouchers }
 //   POST /t/:slug/code                 { email } email a 6-digit sign-in code
 //   POST /t/:slug/verify               { email, code } -> { session, member } | { join_ticket }
-//   POST /t/:slug/join                 { join_ticket, email, name, phone, agreed, marketing } -> { session, member }
-//   GET  /t/:slug/me                   the member's card, points, stamps, rewards, history
+//   POST /t/:slug/join                 { join_ticket, email, name, phone, agreed, loyalty, marketing } -> { session, member }
+//   GET  /t/:slug/me                   the member's card, points, stamps, rewards, history (an account only: who they are, parts)
+//   POST /t/:slug/me/join-loyalty      { agreed } an account joins the programme (while it is on)
 //   PATCH /t/:slug/me                  { name, phone, marketing }
 //   POST /t/:slug/me/new-card          a new card code (the old one stops working)
 //   GET  /t/:slug/me/export            everything kept about me (GDPR)
@@ -29,9 +34,11 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { systemSql, withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
-import { rewardSummary, earnText, cardColours, cardTheme, themeColours } from '../../../shared/loyalty.js'
 import {
-  ensureProgramme, loadRewards, loadStampCards, joinMember, memberSummary, requestSignInCode, verifySignInCode,
+  rewardSummary, earnText, cardColours, cardTheme, themeColours, accountParts, accountTerms, inProgramme,
+} from '../../../shared/loyalty.js'
+import {
+  ensureProgramme, loadRewards, loadStampCards, joinMember, joinLoyalty, memberSummary, requestSignInCode, verifySignInCode,
   readJoinTicket, newSession, sessionMember, endSession, exportMember, eraseMember, newToken, emailHash, looksLikeEmail,
   tenantSite, loadMember, ensureWalletToken, walletToken,
 } from '../services/loyaltySvc.js'
@@ -56,11 +63,17 @@ export async function tenantBySlug(slug) {
   return row.tenant_id
 }
 
-async function programmeOf(tenantId, { requireWebApp = true } = {}) {
+/**
+ * The programme, while guests may use their accounts here, else 404. With the
+ * programme on, signing in is for the web app, and for the online ordering
+ * page when online orders earn or spend. With it off, only while accounts are
+ * open for gift vouchers (accounts_open).
+ */
+async function accountsOf(tenantId, { requireWebApp = true } = {}) {
   const p = await withTenant(tenantId, tx => ensureProgramme(tx, tenantId))
-  // Signing in is for the web app, and for the online ordering page when online orders earn or spend.
   const online = p.settings.channels.online.earn || p.settings.channels.online.redeem
-  if (!p.enabled || (requireWebApp && !p.settings.features.web_app && !online)) throw httpError(404, 'Loyalty isn\'t open here')
+  const loyalty = p.enabled && (!requireWebApp || p.settings.features.web_app || online)
+  if (!loyalty && !p.accounts_open) throw httpError(404, 'Loyalty isn\'t open here')
   return p
 }
 
@@ -75,8 +88,19 @@ async function itemNames(tx, tenantId) {
   return Object.fromEntries((await tx`SELECT id, name FROM menu_items WHERE tenant_id = ${tenantId}`).map(r => [r.id, r.name]))
 }
 
-/** What the member's own pages show (their card code included). */
+/**
+ * What the member's own pages show (their card code included), with the parts
+ * of the account they see (shared/loyalty.js accountParts()). Without the
+ * card (an account only, or the programme off): who they are and no more.
+ */
 async function meView(tx, member, programme) {
+  const parts = accountParts(programme, member, { vouchers: programme.accounts_open })
+  if (!parts.card) {
+    return {
+      id: member.id, name: member.name, email: member.email, phone: member.phone, marketing_opt_in: member.marketing_opt_in,
+      joined_at: member.joined_at, in_programme: inProgramme(member), account_only: true, parts, history: [],
+    }
+  }
   const names = await itemNames(tx, member.tenant_id)
   const summary = await memberSummary(tx, member, programme, { withToken: true, names })
   const history = await tx`
@@ -86,7 +110,7 @@ async function meView(tx, member, programme) {
       LEFT JOIN loyalty_stamp_cards sc ON sc.id = l.stamp_card_id
      WHERE l.tenant_id = ${member.tenant_id} AND l.member_id = ${member.id} AND (l.points <> 0 OR l.stamps <> 0)
      ORDER BY l.created_at DESC LIMIT 50`
-  return { ...summary, history }
+  return { ...summary, account_only: false, parts, history }
 }
 
 const EmailBody = z.object({ email: z.string().trim().min(3).max(200) })
@@ -104,10 +128,12 @@ export default async function loyaltyApiRoutes(app) {
   // ── The programme as guests see it ──────────────────────────────────────
   app.get('/t/:slug', async (req, reply) => {
     const tenantId = await tenantBySlug(req.params.slug)
-    const programme = await programmeOf(tenantId, { requireWebApp: false })
+    const programme = await accountsOf(tenantId, { requireWebApp: false })
     reply.header('Cache-Control', 'no-store')
     return withTenant(tenantId, async tx => {
       const s = programme.settings
+      // With the programme off (accounts open for vouchers) nothing of it is shown.
+      const on = programme.enabled
       const [rewards, cards, names, site, wallet] = await Promise.all([
         loadRewards(tx, tenantId, { activeOnly: true }), loadStampCards(tx, tenantId, { activeOnly: true }),
         itemNames(tx, tenantId), tenantSite(tx, tenantId), walletStatus(tx, tenantId),
@@ -115,13 +141,20 @@ export default async function loyaltyApiRoutes(app) {
       return {
         name: s.name,
         web_app: s.features.web_app,
-        points: s.features.points ? { label: s.points.label, per_pound: s.points.per_pound, welcome: s.points.welcome, expiry_months: s.points.expiry_months } : null,
-        how: s.features.points ? earnText(s) : '',
-        rewards: s.features.rewards ? rewards.filter(r => r.points_cost).map(r => ({ id: r.id, name: r.name, description: r.description, image_url: r.image_url, summary: rewardSummary(r, names), points_cost: r.points_cost })) : [],
-        stamp_cards: s.features.stamps ? cards.map(c => ({ id: c.id, name: c.name, description: c.description, stamps_needed: c.stamps_needed })) : [],
-        signup: { ask_phone: s.signup.ask_phone, terms_text: s.signup.terms_text, marketing_text: s.signup.marketing_text, welcome_text: s.signup.welcome_text },
+        // The guest's account (migration 325): loyalty = the points programme
+        // is on (the card, or Join for an account only); vouchers = accounts
+        // are open for gift vouchers.
+        account: { loyalty: on, vouchers: !!programme.accounts_open },
+        points: on && s.features.points ? { label: s.points.label, per_pound: s.points.per_pound, welcome: s.points.welcome, expiry_months: s.points.expiry_months } : null,
+        how: on && s.features.points ? earnText(s) : '',
+        rewards: on && s.features.rewards ? rewards.filter(r => r.points_cost).map(r => ({ id: r.id, name: r.name, description: r.description, image_url: r.image_url, summary: rewardSummary(r, names), points_cost: r.points_cost })) : [],
+        stamp_cards: on && s.features.stamps ? cards.map(c => ({ id: c.id, name: c.name, description: c.description, stamps_needed: c.stamps_needed })) : [],
+        signup: {
+          ask_phone: s.signup.ask_phone, terms_text: s.signup.terms_text, marketing_text: s.signup.marketing_text, welcome_text: s.signup.welcome_text,
+          account_terms_text: accountTerms(s, site?.name),
+        },
         brand: { name: site?.name || null, logo_url: site?.logo_url || null },
-        wallet: { apple: s.features.wallet_apple && wallet.apple.available, google: s.features.wallet_google && wallet.google.available },
+        wallet: { apple: on && s.features.wallet_apple && wallet.apple.available, google: on && s.features.wallet_google && wallet.google.available },
         // The card's standard look and the looks a member can pick (22 Nov 2026), colours worked out in full.
         card: {
           standard: cardColours(s, site?.colors || {}),
@@ -134,7 +167,7 @@ export default async function loyaltyApiRoutes(app) {
   // ── Sign in with an emailed code ────────────────────────────────────────
   app.post('/t/:slug/code', { config: { rateLimit: { max: 6, timeWindow: '1 minute' } } }, async req => {
     const tenantId = await tenantBySlug(req.params.slug)
-    await programmeOf(tenantId)
+    await accountsOf(tenantId)
     const { email } = EmailBody.parse(req.body || {})
     if (!looksLikeEmail(email)) throw httpError(400, 'Enter a valid email address')
     const site = await withTenant(tenantId, tx => tenantSite(tx, tenantId))
@@ -145,7 +178,7 @@ export default async function loyaltyApiRoutes(app) {
 
   app.post('/t/:slug/verify', { config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async req => {
     const tenantId = await tenantBySlug(req.params.slug)
-    const programme = await programmeOf(tenantId)
+    const programme = await accountsOf(tenantId)
     const body = z.object({ email: z.string().trim().max(200), code: z.string().trim().max(12) }).parse(req.body || {})
     const out = await verifySignInCode({ tenantId, email: body.email, code: body.code })
     if (out.join_ticket) return { join_ticket: out.join_ticket }
@@ -154,21 +187,25 @@ export default async function loyaltyApiRoutes(app) {
 
   app.post('/t/:slug/join', { config: { rateLimit: { max: 6, timeWindow: '1 minute' } } }, async (req, reply) => {
     const tenantId = await tenantBySlug(req.params.slug)
-    const programme = await programmeOf(tenantId)
+    const programme = await accountsOf(tenantId)
     const body = z.object({
       join_ticket: z.string().max(800),
       email: z.string().trim().max(200),
       name: z.string().trim().min(1, 'Enter your name').max(120),
       phone: z.string().trim().max(30).nullable().optional(),
       agreed: z.literal(true, { errorMap: () => ({ message: 'Tick the box to agree to join' }) }),
+      // The programme tick: the words agreed to were the programme's (it joins
+      // them while it is on), not the account's. Left out: the programme's.
+      loyalty: z.boolean().default(true),
       marketing: z.boolean().default(false),
     }).parse(req.body || {})
     const hash = await readJoinTicket(tenantId, body.join_ticket)
     if (!hash || hash !== emailHash(body.email)) throw httpError(422, 'That sign-in has run out: ask for a new code')
     const out = await withTenant(tenantId, async tx => {
+      const site = await tenantSite(tx, tenantId)
       const { member } = await joinMember(tx, {
         tenantId, programme, name: body.name, email: body.email, phone: programme.settings.signup.ask_phone ? body.phone : null,
-        marketing: body.marketing, channel: 'web',
+        marketing: body.marketing, channel: 'web', loyalty: body.loyalty, brandName: site?.name,
       })
       return { session: await newSession(tx, member), member: await meView(tx, member, programme) }
     })
@@ -178,28 +215,45 @@ export default async function loyaltyApiRoutes(app) {
   // ── The member's own pages ──────────────────────────────────────────────
   app.get('/t/:slug/me', async (req, reply) => {
     const tenantId = await tenantBySlug(req.params.slug)
-    const programme = await programmeOf(tenantId, { requireWebApp: false })
+    const programme = await accountsOf(tenantId, { requireWebApp: false })
     const { member } = await signedIn(req, tenantId)
     reply.header('Cache-Control', 'no-store')
     return withTenant(tenantId, tx => meView(tx, member, programme))
   })
 
+  // An account joins the points programme (the Join prompt), on its words.
+  app.post('/t/:slug/me/join-loyalty', { config: { rateLimit: { max: 6, timeWindow: '1 minute' } } }, async req => {
+    const tenantId = await tenantBySlug(req.params.slug)
+    const programme = await accountsOf(tenantId, { requireWebApp: false })
+    const { member } = await signedIn(req, tenantId)
+    z.object({ agreed: z.literal(true, { errorMap: () => ({ message: 'Tick the box to agree to join' }) }) }).parse(req.body || {})
+    if (!programme.enabled) throw httpError(422, 'Loyalty isn\'t switched on here')
+    return withTenant(tenantId, async tx => {
+      const joined = await joinLoyalty(tx, member, { programme, channel: 'web' })
+      return meView(tx, joined, programme)
+    })
+  })
+
   // Rewards to spend online (the ordering page) at a venue.
   app.get('/t/:slug/me/rewards', async (req, reply) => {
     const tenantId = await tenantBySlug(req.params.slug)
-    const programme = await programmeOf(tenantId, { requireWebApp: false })
+    const programme = await accountsOf(tenantId, { requireWebApp: false })
     const { member } = await signedIn(req, tenantId)
     reply.header('Cache-Control', 'no-store')
     return withTenant(tenantId, async tx => {
       const s = await memberSummary(tx, member, programme, { channel: 'online', names: await itemNames(tx, tenantId) })
-      // The member's own name, email and phone fill the ordering page's details.
-      return { member: { id: s.id, name: s.name, email: s.email, phone: s.phone, member_no: s.member_no, points: s.points }, rewards: s.rewards, points_label: programme.settings.points.label }
+      // The member's own name, email and phone fill the ordering page's
+      // details. An account only (not in the programme) has no points or rewards.
+      return {
+        member: { id: s.id, name: s.name, email: s.email, phone: s.phone, member_no: s.member_no, points: s.points ?? 0, in_programme: s.in_programme },
+        rewards: s.rewards || [], points_label: programme.settings.points.label,
+      }
     })
   })
 
   app.patch('/t/:slug/me', async req => {
     const tenantId = await tenantBySlug(req.params.slug)
-    const programme = await programmeOf(tenantId, { requireWebApp: false })
+    const programme = await accountsOf(tenantId, { requireWebApp: false })
     const { member } = await signedIn(req, tenantId)
     const body = z.object({
       name: z.string().trim().min(1).max(120).optional(),
@@ -229,7 +283,7 @@ export default async function loyaltyApiRoutes(app) {
 
   app.post('/t/:slug/me/new-card', async req => {
     const tenantId = await tenantBySlug(req.params.slug)
-    const programme = await programmeOf(tenantId, { requireWebApp: false })
+    const programme = await accountsOf(tenantId, { requireWebApp: false })
     const { member } = await signedIn(req, tenantId)
     return withTenant(tenantId, async tx => {
       await tx`UPDATE loyalty_members SET card_token = ${newToken()}, wallet_updated_at = now(), updated_at = now() WHERE id = ${member.id} AND tenant_id = ${tenantId}`
@@ -269,9 +323,10 @@ export default async function loyaltyApiRoutes(app) {
   // ── Wallet cards ────────────────────────────────────────────────────────
   app.post('/t/:slug/me/wallet/apple', async req => {
     const tenantId = await tenantBySlug(req.params.slug)
-    const programme = await programmeOf(tenantId, { requireWebApp: false })
-    if (!programme.settings.features.wallet_apple) throw httpError(404, 'Apple Wallet isn\'t switched on')
+    const programme = await accountsOf(tenantId, { requireWebApp: false })
+    if (!programme.enabled || !programme.settings.features.wallet_apple) throw httpError(404, 'Apple Wallet isn\'t switched on')
     const { member } = await signedIn(req, tenantId)
+    if (!inProgramme(member)) throw httpError(409, 'Join ' + programme.settings.name + ' first: an account has no card')
     const ok = await withTenant(tenantId, tx => appleAccount(tx, tenantId))
     if (!ok) throw httpError(422, 'Apple Wallet isn\'t set up yet')
     const link = await makeLink('loyalty_pass', { t: tenantId, m: member.id }, 0.25)
@@ -301,9 +356,10 @@ export default async function loyaltyApiRoutes(app) {
 
   app.post('/t/:slug/me/wallet/google', async req => {
     const tenantId = await tenantBySlug(req.params.slug)
-    const programme = await programmeOf(tenantId, { requireWebApp: false })
-    if (!programme.settings.features.wallet_google) throw httpError(404, 'Google Wallet isn\'t switched on')
+    const programme = await accountsOf(tenantId, { requireWebApp: false })
+    if (!programme.enabled || !programme.settings.features.wallet_google) throw httpError(404, 'Google Wallet isn\'t switched on')
     const { member } = await signedIn(req, tenantId)
+    if (!inProgramme(member)) throw httpError(409, 'Join ' + programme.settings.name + ' first: an account has no card')
     return withTenant(tenantId, async tx => {
       const site = await tenantSite(tx, tenantId)
       const url = await googleSaveUrl(tx, member, programme, site)

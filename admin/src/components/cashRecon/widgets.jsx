@@ -33,7 +33,7 @@ import {
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
-  fmt, parseNum, getMonday, isoWeekDates, StatusBadge, CardBadge, ScEffectBadge,
+  fmt, parseNum, getMonday, isoWeekDates, StatusBadge, CardBadge, ScEffectBadge, SourceTag,
   SpreadsheetView, DayView, useReconWeek,
 } from '@/pages/CashRecon'
 import { PettyCashPanel } from '@/pages/mobile/MobileExpenses'
@@ -469,6 +469,7 @@ function DayBalanceWidget({ venueId, ctx }) {
       ) : (
         <>
           <Row label="Total income" value={calc.dayTotal(date, 'income')} />
+          {calc.otherSources.length > 0 && <Row label="Other money in" value={calc.dayTotal(date, 'other')} />}
           {calc.activeSc.length > 0 && <Row label="Service charges" value={calc.dayTotal(date, 'sc')} />}
           <Row label="Total takings" value={calc.dayTotal(date, 'takings')} />
           <Row label="Expenses (cash)" value={calc.dayExpenses(date)} />
@@ -496,6 +497,7 @@ function WeekBalanceWidget({ venueId, ctx }) {
         {submitted}/{calc.visibleDates.length} open days submitted
       </div>
       <Row label="Total income" value={calc.weekDayTotal('income')} />
+      {calc.otherSources.length > 0 && <Row label="Other money in" value={calc.weekDayTotal('other')} />}
       <Row label="Total takings" value={calc.weekDayTotal('takings')} />
       <Row label="Expenses (cash)" value={calc.weekExpenses()} />
       {card > 0 && <Row label="Paid by card (not in recon)" value={card} muted />}
@@ -584,10 +586,11 @@ function WeekSummaryGridWidget({ venueId, ctx }) {
         <SummarySection label="Income" />
         {activeSources.map(s => (
           <SummaryRow key={s.id} label={s.name} value={weekTotal('income', s.id)}>
-            {s.exclude_from_recon && <span className="text-[10px] text-muted-foreground shrink-0">(excl.)</span>}
+            <SourceTag source={s} />
           </SummaryRow>
         ))}
         <SummaryRow label="Total Income" value={weekDayTotal('income')} strong />
+        {calc.otherSources.length > 0 && <SummaryRow label="Other money in" value={weekDayTotal('other')} strong />}
 
         {activeSc.length > 0 && <>
           <SummarySection label="Service Charges" />

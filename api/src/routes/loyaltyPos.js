@@ -5,12 +5,18 @@
 //
 //   POST /pos-api/loyalty/lookup                 { code } a scanned / typed card, or { q } (tills only)
 //   POST /pos-api/loyalty/members                { name, email, phone, marketing, agreed } join at the till
+//                                                (an account only with that email joins the programme)
 //   POST /pos-api/loyalty/redemptions            { member_id, reward_id | member_reward_id, check_id, staff_id }
 //   POST /pos-api/loyalty/redemptions/:id/release  put a reward back that never went on the check
 //
 // The device then puts the member on the check (check.member_set) and the
 // reward's discount on it (discount.applied with loyalty_redemption_id); the
 // sequencer checks the redemption (shared/loyalty.js loyaltyProblem()).
+//
+// Guest accounts (migration 325): while the programme is off the till looks
+// nobody up (accounts made for vouchers are found later by their email). While
+// it is on, a till also finds people with an account only (in_programme
+// false), whom it offers to join; a kiosk finds programme members only.
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
@@ -19,7 +25,7 @@ import {
   ensureProgramme, memberByCode, searchMembers, memberSummary, joinMember, reserveReward, releaseRedemption,
   redemptionView, loadMember, looksLikeEmail,
 } from '../services/loyaltySvc.js'
-import { channelOn } from '../../../shared/loyalty.js'
+import { channelOn, inProgramme } from '../../../shared/loyalty.js'
 
 const uuid = z.string().uuid()
 const channelOf = d => (d.kind === 'kiosk' ? 'kiosk' : 'till')
@@ -46,7 +52,8 @@ export function loyaltyDeviceRoutes(scoped) {
       if (!earn && !redeem) throw httpError(422, 'Loyalty isn\'t used at this venue')
       const found = body.code ? [await memberByCode(tx, d.tenant_id, body.code)].filter(Boolean) : await searchMembers(tx, d.tenant_id, body.q || '')
       const members = []
-      for (const m of found) members.push(forDevice(await memberSummary(tx, m, programme, { channel }), d))
+      // A kiosk can't join anyone: an account only isn't a card it can take.
+      for (const m of found) if (d.kind !== 'kiosk' || inProgramme(m)) members.push(forDevice(await memberSummary(tx, m, programme, { channel }), d))
       return { members, earn, redeem }
     })
   })
@@ -63,11 +70,13 @@ export function loyaltyDeviceRoutes(scoped) {
     if (!looksLikeEmail(body.email)) throw httpError(400, 'Enter a valid email address')
     const out = await withTenant(d.tenant_id, async tx => {
       const programme = await ensureProgramme(tx, d.tenant_id)
-      const { member, created } = await joinMember(tx, {
+      if (!programme.enabled) throw httpError(422, 'Loyalty isn\'t switched on')
+      const { member, created, joined } = await joinMember(tx, {
         tenantId: d.tenant_id, programme, name: body.name, email: body.email, phone: body.phone, marketing: body.marketing,
         channel: 'till', venueId: d.venue_id, by: 'device:' + d.id,
       })
-      return { created, member: await memberSummary(tx, member, programme, { channel: 'till' }) }
+      // joined without created: an account only that joined the programme now.
+      return { created, joined, member: await memberSummary(tx, member, programme, { channel: 'till' }) }
     })
     return reply.code(out.created ? 201 : 200).send(out)
   })
