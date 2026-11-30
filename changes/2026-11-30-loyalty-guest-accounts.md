@@ -1,0 +1,8 @@
+# Guest accounts apart from the loyalty programme (gift vouchers, step A1)
+
+- A guest's loyalty card is now also their account with you, ready for gift vouchers. An account can exist without the points programme: Vouchers will be able to open guest accounts while loyalty is off (nothing switches this on yet).
+- With accounts open and the programme off, guests sign in with the emailed code and make an **account only**, agreeing to **What guests agree to for an account only** (Loyalty, Programme, Joining; {brand} becomes your brand's name). Their page at loyalty.macaroonie.com/your-web-address shows their details, their data download and Delete my account, with no card or points, and needs no published website. Your website's own /loyalty page stays the programme's.
+- With the programme on, someone with an account only is asked to **Join** when they sign in, is shown as **Account only: tap to join** on the till (the join form opens with their name and email), and can be joined by staff in Members once they agree. Joining gives the welcome points, once.
+- They earn nothing until they join, and nothing for a check closed (or an online order placed) before they joined, even if it is refunded or changed afterwards. To earn for today's visit, join them before closing the check, or put them on it after joining.
+- Members has an **Account only** badge and a **Members and accounts** filter; the Overview and the Members joined report count people in the programme only. Reports have **In the programme** and **Joined the programme at** on members.
+- Migration 325 (`loyalty_programmes.accounts_open`; `loyalty_members.loyalty_joined_at`, every existing member in the programme from when they joined; `joined_channel` 'voucher').

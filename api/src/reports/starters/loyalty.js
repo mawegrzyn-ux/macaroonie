@@ -4,6 +4,10 @@
 // Members are the group's, not a venue's, so the members starter doesn't ask
 // for venues. The points starters do, and say what a venue picked leaves
 // out: staff changes, expired points and filled cards belong to no venue.
+// The members starter counts people in the programme only (In the programme,
+// migration 325): an account only, made for gift vouchers, isn't a member.
+// The others read the ledger and the rewards used, which an account only
+// never has rows in.
 
 import { starter, m } from './define.js'
 
@@ -21,6 +25,7 @@ export const starters = [
       subject: 'loyalty.members',
       rows: [{ field: 'date', bucket: 'week' }],
       values: m('joined', 'members'),
+      filters: [{ field: 'in_programme', op: 'is', value: true }],
       sort: [{ by: 'date:week', dir: 'asc' }],
       drill: { down: ['joined_through', 'joined_venue.name'], rows: ['joined_at', 'member_no', 'joined_through', 'joined_venue.name', 'status', 'points'] },
       view: { kind: 'bar', x: 'date:week', y: ['joined'] },

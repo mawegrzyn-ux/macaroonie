@@ -6,7 +6,9 @@
 // are shared/loyalty.js; this file only applies them.
 //
 //   ensureProgramme(tx, tenantId)       the tenant's programme (made on first use)
-//   joinMember(tx, ...)                 a new member (or the existing one for that email)
+//   setAccountsOpen(tx, tenantId, on)   guest accounts open with the programme off (Vouchers)
+//   joinMember(tx, ...)                 a new account, in the programme or not (or the existing one for that email)
+//   joinLoyalty(tx, member, ...)        an account joins the programme later
 //   memberView() / memberSummary()      what the web app, tills and the admin show
 //   addPoints(tx, ...)                  every points change goes through here
 //   settleCheck(tenantId, venueId, id)  a till check's points, stamps and rewards,
@@ -17,6 +19,12 @@
 //                                       sales to settle, points past their expiry
 //   requestSignInCode() / verifySignInCode() / sessionMember()  the web app's sign-in
 //   exportMember() / eraseMember()      GDPR
+//
+// Guest accounts (migration 325, docs/VOUCHERS.md section 3): a member row
+// is the guest's account. It is in the points programme once
+// loyalty_joined_at is set; an account only (made for gift vouchers, or not
+// joined yet) earns nothing, holds no rewards and shows no card. Sign-in is
+// open while accountsOpen(): the programme on, or accounts_open.
 
 import crypto from 'node:crypto'
 import { withTenant, systemSql } from '../config/db.js'
@@ -25,6 +33,7 @@ import { httpError } from '../middleware/error.js'
 import {
   normaliseProgramme, normaliseReward, normaliseStampCard, pointsFor, stampsFor, stampProgress,
   memberNo, parseCardCode, cardCode, channelOn, rewardSummary, earnText, LOYALTY_CHANNELS, cardTheme,
+  accountsOpen, inProgramme, accountTerms,
 } from '../../../shared/loyalty.js'
 import { checkTotals, isActiveLine } from '../../../shared/pos/pricing.js'
 import { upsertCustomer } from '../routes/customers.js'
@@ -49,7 +58,7 @@ export const looksLikeEmail = e => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e
 
 export function programmeView(row) {
   if (!row) return null
-  return { id: row.id, enabled: !!row.enabled, settings: normaliseProgramme(row.settings), updated_at: row.updated_at }
+  return { id: row.id, enabled: !!row.enabled, accounts_open: !!row.accounts_open, settings: normaliseProgramme(row.settings), updated_at: row.updated_at }
 }
 
 /** The tenant's programme row (made switched off on first use). */
@@ -62,6 +71,19 @@ export async function ensureProgramme(tx, tenantId) {
     ON CONFLICT DO NOTHING`
   const [made] = await tx`SELECT * FROM loyalty_programmes WHERE tenant_id = ${tenantId} AND scope = 'tenant'`
   return programmeView(made)
+}
+
+/**
+ * Open or close guest accounts while the points programme is off (only
+ * Vouchers calls this, when its settings offer guest accounts). With the
+ * programme on, accounts are open whatever this says. Returns the programme.
+ */
+export async function setAccountsOpen(tx, tenantId, on) {
+  const programme = await ensureProgramme(tx, tenantId)
+  const [row] = await tx`
+    UPDATE loyalty_programmes SET accounts_open = ${!!on}, updated_at = now()
+     WHERE id = ${programme.id} AND tenant_id = ${tenantId} RETURNING *`
+  return programmeView(row)
 }
 
 export const rewardView = r => ({ id: r.id, ...normaliseReward(r.data), is_active: !!r.is_active, sort_order: r.sort_order })
@@ -84,7 +106,7 @@ export async function loadStampCards(tx, tenantId, { activeOnly = false } = {}) 
 // ── Members ─────────────────────────────────────────────────────────────────
 
 const MEMBER_COLS = ['id', 'member_no', 'card_token', 'status', 'name', 'email', 'phone', 'points', 'points_earned', 'points_spent',
-  'joined_at', 'joined_venue_id', 'joined_channel', 'last_activity_at', 'last_visit_at', 'visits', 'spend_pence',
+  'joined_at', 'loyalty_joined_at', 'joined_venue_id', 'joined_channel', 'last_activity_at', 'last_visit_at', 'visits', 'spend_pence',
   'marketing_opt_in', 'marketing_opt_in_at', 'consent', 'notes', 'tags', 'customer_id', 'card_theme', 'created_at', 'updated_at']
 
 async function loadMember(tx, tenantId, id, { lock = false } = {}) {
@@ -134,19 +156,36 @@ async function ensureIdentity(tx, hash) {
 }
 
 /**
- * A new member, or the active member with that email (returned as is).
- * consent: { terms: true (required), marketing: bool }; the words agreed to
- * are stored with the time.
+ * A new account, or the active account with that email.
+ *   loyalty   the guest agreed to the programme's words (the default): they
+ *             join the points programme, with its welcome points, when it is
+ *             on. False, or the programme off: an account only, on the
+ *             account words (accountTerms()). An account only that comes
+ *             back with loyalty while the programme is on joins it then.
+ * Refused only while accounts are closed (the programme off and accounts_open
+ * off). consent: { terms (the programme's) | account, marketing }; the words
+ * agreed to are stored with the time.
+ * -> { member, created, joined } (joined: in the programme from this call)
  */
-export async function joinMember(tx, { tenantId, programme, name, email, phone = null, marketing = false, channel = 'web', venueId = null, by = null }) {
-  if (!programme?.enabled) throw httpError(422, 'Loyalty isn\'t switched on here')
+export async function joinMember(tx, {
+  tenantId, programme, name, email, phone = null, marketing = false, channel = 'web', venueId = null, by = null,
+  loyalty = true, brandName = null,
+}) {
+  if (!accountsOpen(programme)) throw httpError(422, 'Loyalty isn\'t switched on here')
   const mail = cleanEmail(email)
   if (!looksLikeEmail(mail)) throw httpError(400, 'Enter a valid email address')
   const nm = String(name || '').trim().slice(0, 120)
   if (!nm) throw httpError(400, 'Enter a name')
+  const joining = !!programme.enabled && loyalty !== false
   const hash = emailHash(mail)
   const [existing] = await tx`SELECT * FROM loyalty_members WHERE tenant_id = ${tenantId} AND email_hash = ${hash}`
-  if (existing && existing.status === 'active') return { member: existing, created: false }
+  if (existing && existing.status === 'active') {
+    if (joining && !inProgramme(existing)) {
+      const member = await joinLoyalty(tx, existing, { programme, channel, venueId, by })
+      return { member, created: false, joined: true }
+    }
+    return { member: existing, created: false, joined: false }
+  }
   const s = programme.settings
   const [{ member_seq: seq }] = await tx`
     UPDATE loyalty_programmes SET member_seq = member_seq + 1, updated_at = now()
@@ -155,7 +194,9 @@ export async function joinMember(tx, { tenantId, programme, name, email, phone =
   const customerId = await upsertCustomer(tx, tenantId, { name: nm, email: mail, phone: phone || null })
   const now = new Date().toISOString()
   const consent = {
-    terms: { text: s.signup.terms_text, at: now },
+    // A closed membership coming back keeps what it agreed to before.
+    ...(existing?.consent || {}),
+    ...(joining ? { terms: { text: s.signup.terms_text, at: now } } : { account: { text: accountTerms(s, brandName), at: now } }),
     marketing: marketing ? { text: s.signup.marketing_text, at: now } : null,
     channel, by: by || null,
   }
@@ -165,14 +206,17 @@ export async function joinMember(tx, { tenantId, programme, name, email, phone =
     name: nm, email: mail, email_hash: hash, phone: phone ? String(phone).trim().slice(0, 30) : null,
     joined_venue_id: venueId, joined_channel: channel,
     marketing_opt_in: !!marketing, marketing_opt_in_at: marketing ? now : null, consent: tx.json(consent),
-    wallet_token: seal(newToken(24)),
+    wallet_token: seal(newToken(24)), loyalty_joined_at: joining ? now : null,
   }
   let member
   if (existing) {
-    // A closed membership comes back (same number, its old points stay gone).
+    // A closed membership comes back (same number, its old points stay
+    // gone). Once in the programme it stays in from its first join, so a
+    // sale of that time worked out again keeps what it gave.
     ;[member] = await tx`
       UPDATE loyalty_members SET ${tx(values, 'identity_id', 'customer_id', 'card_token', 'status', 'name', 'email', 'phone',
-        'marketing_opt_in', 'marketing_opt_in_at', 'consent', 'wallet_token')}, joined_at = now(), updated_at = now()
+        'marketing_opt_in', 'marketing_opt_in_at', 'consent', 'wallet_token')}, joined_at = now(),
+             loyalty_joined_at = COALESCE(loyalty_joined_at, ${values.loyalty_joined_at}::timestamptz), updated_at = now()
        WHERE id = ${existing.id} AND tenant_id = ${tenantId} RETURNING *`
   } else {
     ;[member] = await tx`INSERT INTO loyalty_members ${tx(values)} RETURNING *`
@@ -182,10 +226,37 @@ export async function joinMember(tx, { tenantId, programme, name, email, phone =
       UPDATE customers SET marketing_opt_in = true, marketing_opt_in_at = now(), marketing_opt_in_source = 'loyalty', updated_at = now()
        WHERE id = ${customerId} AND tenant_id = ${tenantId}`
   }
-  if (!existing && s.features.points && s.points.welcome > 0) {
-    member = await addPoints(tx, member, { kind: 'welcome', points: s.points.welcome, source_kind: 'join', source_id: member.id, venue_id: venueId, channel, note: 'Welcome' })
-  }
-  return { member, created: true }
+  if (joining) member = await giveWelcome(tx, member, programme, { venueId, channel })
+  return { member, created: true, joined: joining }
+}
+
+/**
+ * An account joins the points programme later (the guest's Join, the till's
+ * or staff's): loyalty_joined_at set, the programme's words recorded with
+ * the time, welcome points given once. Only while the programme is on.
+ * Already in it: returned as is.
+ */
+export async function joinLoyalty(tx, member, { programme, channel = 'web', venueId = null, by = null }) {
+  if (!programme?.enabled) throw httpError(422, 'Loyalty isn\'t switched on here')
+  const m = await loadMember(tx, member.tenant_id, member.id, { lock: true })
+  if (!m || m.status !== 'active') throw httpError(404, 'Member not found')
+  if (inProgramme(m)) return m
+  const terms = { text: programme.settings.signup.terms_text, at: new Date().toISOString(), channel, by: by || null }
+  const [joined] = await tx`
+    UPDATE loyalty_members
+       SET loyalty_joined_at = now(), consent = jsonb_set(consent, '{terms}', ${tx.json(terms)}),
+           last_activity_at = now(), wallet_updated_at = now(), updated_at = now()
+     WHERE id = ${m.id} AND tenant_id = ${m.tenant_id} RETURNING *`
+  return giveWelcome(tx, joined, programme, { venueId, channel })
+}
+
+/** The programme's welcome points, once per member (on joining the programme). */
+async function giveWelcome(tx, member, programme, { venueId = null, channel = null } = {}) {
+  const s = programme.settings
+  if (!s.features.points || !(s.points.welcome > 0)) return member
+  const [had] = await tx`SELECT 1 FROM loyalty_ledger WHERE tenant_id = ${member.tenant_id} AND member_id = ${member.id} AND kind = 'welcome' LIMIT 1`
+  if (had) return member
+  return addPoints(tx, member, { kind: 'welcome', points: s.points.welcome, source_kind: 'join', source_id: member.id, venue_id: venueId, channel, note: 'Welcome' })
 }
 
 /**
@@ -244,6 +315,8 @@ export async function heldRewards(tx, member) {
  * on offer for points (with can_afford). [{ key, reward, member_reward_id, points_cost, can_afford, expires_at }]
  */
 export async function spendableRewards(tx, member, programme, channel = null) {
+  // An account only holds no rewards and spends no points.
+  if (!inProgramme(member)) return []
   const s = programme.settings
   const rewards = await loadRewards(tx, member.tenant_id, { activeOnly: true })
   const byId = Object.fromEntries(rewards.map(r => [r.id, r]))
@@ -262,8 +335,19 @@ export async function spendableRewards(tx, member, programme, channel = null) {
   return out
 }
 
-/** A member in the shape every screen uses (no card token unless asked). */
+/**
+ * A member in the shape every screen uses (no card token unless asked). An
+ * account only has its own shape: who they are, no card token, points,
+ * stamps or rewards (account_only: true).
+ */
 export async function memberSummary(tx, member, programme, { channel = null, withToken = false, names = {} } = {}) {
+  if (!inProgramme(member)) {
+    return {
+      id: member.id, member_no: member.member_no, name: member.name, email: member.email, phone: member.phone,
+      status: member.status, joined_at: member.joined_at, marketing_opt_in: member.marketing_opt_in,
+      in_programme: false, account_only: true, loyalty_joined_at: null,
+    }
+  }
   const cards = programme.settings.features.stamps ? await loadStampCards(tx, member.tenant_id, { activeOnly: true }) : []
   const stamps = await memberStamps(tx, member, cards)
   const rewards = await spendableRewards(tx, member, programme, channel)
@@ -276,6 +360,8 @@ export async function memberSummary(tx, member, programme, { channel = null, wit
     status: member.status,
     points: member.points,
     joined_at: member.joined_at,
+    loyalty_joined_at: member.loyalty_joined_at,
+    in_programme: true,
     marketing_opt_in: member.marketing_opt_in,
     // The look they picked for their card, while the programme still offers it (null = the standard look).
     card_theme: cardTheme(programme.settings, member.card_theme)?.id ?? null,
@@ -306,6 +392,7 @@ function allowedDiscount(r) {
  */
 export async function reserveReward(tx, { member, programme, want, where }) {
   if (!member || member.status !== 'active') throw httpError(404, 'Member not found')
+  if (!inProgramme(member)) throw httpError(422, 'They have an account only: join them to ' + programme.settings.name + ' first')
   if (!channelOn(programme, where.channel, 'redeem', where.venue_id)) throw httpError(422, 'Rewards can\'t be used here')
   const s = programme.settings
   let reward
@@ -475,6 +562,35 @@ function saleTarget(programme, cards, sale, channel, venueId) {
 const lockSource = (tx, key) => tx`SELECT pg_advisory_xact_lock(hashtextextended(${'loyalty:' + key}, 0))`
 
 /**
+ * Does a sale earn for this member? Only a member in the programme earns,
+ * and only for a sale that became theirs after they joined it (migration
+ * 325): an account only earns nothing, and a sale worked out again after a
+ * late join (a refund, the sweep) gives nothing for the time before.
+ *   countedAt  when the sale became the member's, by the server's clock
+ */
+function earnsFor(member, countedAt) {
+  if (!member || !inProgramme(member)) return false
+  return !countedAt || new Date(countedAt) >= new Date(member.loyalty_joined_at)
+}
+
+/**
+ * When a till check became this member's sale, by the server's clock: the
+ * later of its first close and the member being put on it (a guest who
+ * shows their card after paying still earns). The till's own clock can be
+ * out, so the times the events reached the server are used.
+ */
+async function checkCountedAt(tx, tenantId, venueId, checkId, memberId, fallback) {
+  const [t] = await tx`
+    SELECT min(created_at) FILTER (WHERE type = 'check.closed') AS closed_at,
+           max(created_at) FILTER (WHERE type = 'check.member_set' AND payload->'member'->>'id' = ${memberId}) AS member_at
+      FROM pos_events
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND check_id = ${checkId}
+       AND type IN ('check.closed', 'check.member_set')`
+  const times = [t?.closed_at || fallback, t?.member_at].filter(Boolean).map(v => new Date(v).getTime())
+  return times.length ? new Date(Math.max(...times)) : null
+}
+
+/**
  * A till check's loyalty, after any change (and from the sweep): rewards on
  * it marked used, rewards that came off put back, and its member's points
  * and stamps worked out from what was paid (after discounts, without tips
@@ -484,7 +600,7 @@ export async function settleCheck(tenantId, venueId, checkId) {
   return withTenant(tenantId, async tx => {
     await lockSource(tx, 'check:' + checkId)
     const [row] = await tx`
-      SELECT id, venue_id, status, state, last_seq, loyalty_member_id FROM pos_checks
+      SELECT id, venue_id, status, state, last_seq, loyalty_member_id, closed_at FROM pos_checks
        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND id = ${checkId}`
     if (!row) return null
     const c = row.state || {}
@@ -513,7 +629,10 @@ export async function settleCheck(tenantId, venueId, checkId) {
     }
     const memberId = c.loyalty?.member_id || null
     const targets = {}
-    if (memberId && row.status === 'closed') {
+    const member = memberId && row.status === 'closed' ? await loadMember(tx, tenantId, memberId) : null
+    const earns = member && earnsFor(member, inProgramme(member)
+      ? await checkCountedAt(tx, tenantId, venueId, checkId, memberId, row.closed_at || c.closed_at) : null)
+    if (earns) {
       const cards = programme.settings.features.stamps ? await loadStampCards(tx, tenantId, { activeOnly: true }) : []
       const spend = Math.max(0, t.net - (t.refunded || 0))
       const fullyRefunded = t.paid > 0 && t.refunded >= t.paid
@@ -544,7 +663,8 @@ export async function settleOrder(tenantId, orderId) {
   return withTenant(tenantId, async tx => {
     await lockSource(tx, 'order:' + orderId)
     const [o] = await tx`
-      SELECT id, venue_id, status, payment_status, subtotal_pence, discount_pence, refunded_pence, paid_pence, loyalty_member_id
+      SELECT id, venue_id, status, payment_status, subtotal_pence, discount_pence, refunded_pence, paid_pence, loyalty_member_id,
+             placed_at, created_at
         FROM orders WHERE tenant_id = ${tenantId} AND id = ${orderId}`
     if (!o) return null
     const programme = await ensureProgramme(tx, tenantId)
@@ -557,7 +677,10 @@ export async function settleOrder(tenantId, orderId) {
     const counts = live && (['paid', 'partially_refunded'].includes(o.payment_status) || o.status === 'completed')
     const targets = {}
     let cards = []
-    if (o.loyalty_member_id && counts) {
+    // The member is fixed when the order is placed (and paid, for an online
+    // payment): a member in the programme from before then earns.
+    const member = o.loyalty_member_id && counts ? await loadMember(tx, tenantId, o.loyalty_member_id) : null
+    if (member && earnsFor(member, o.placed_at || o.created_at)) {
       cards = programme.settings.features.stamps ? await loadStampCards(tx, tenantId, { activeOnly: true }) : []
       const items = await tx`
         SELECT menu_item_id, qty, parts, (SELECT section_id FROM menu_items mi WHERE mi.id = oi.menu_item_id AND mi.tenant_id = oi.tenant_id) AS section_id
@@ -669,6 +792,7 @@ function esc(s) {
 /**
  * Email a sign-in code. The reply is the same whether or not the email is a
  * member (joining needs the code too). At most a few codes an hour per address.
+ * Open while accounts are (the programme on, or accounts_open for vouchers).
  */
 export async function requestSignInCode({ tenantId, brandName, email, log }) {
   const mail = cleanEmail(email)
@@ -677,26 +801,29 @@ export async function requestSignInCode({ tenantId, brandName, email, log }) {
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
   const mailParts = await withTenant(tenantId, async tx => {
     const programme = await ensureProgramme(tx, tenantId)
-    if (!programme.enabled) throw httpError(422, 'Loyalty isn\'t switched on here')
+    if (!accountsOpen(programme)) throw httpError(422, 'Loyalty isn\'t switched on here')
     const [{ n }] = await tx`
       SELECT count(*)::int AS n FROM loyalty_codes WHERE tenant_id = ${tenantId} AND email_hash = ${hash} AND created_at > now() - interval '1 hour'`
     if (n >= MAX_CODES_PER_HOUR) return null
     await tx`
       INSERT INTO loyalty_codes (tenant_id, email_hash, code_hash, expires_at)
       VALUES (${tenantId}, ${hash}, ${sha256(hash + ':' + code)}, now() + make_interval(mins => ${CODE_MINUTES}))`
-    return { ...(await mailVenue(tx, tenantId)), name: programme.settings.name }
+    return { ...(await mailVenue(tx, tenantId)), name: programme.settings.name, loyalty: programme.enabled }
   })
   if (!mailParts) return { sent: false }
   const business = brandName || mailParts.venue?.name || 'us'
+  // With the programme off it is the guest's account (gift vouchers), not loyalty.
+  const what = mailParts.loyalty ? mailParts.name + ' at ' + business : 'your account at ' + business
+  const subjectName = mailParts.loyalty ? mailParts.name : business + ' account'
   const html =
     '<div style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1f2937">' +
-    '<p>Your code for ' + esc(mailParts.name) + ' at ' + esc(business) + ':</p>' +
+    '<p>Your code for ' + esc(what) + ':</p>' +
     '<p style="font-size:32px;font-weight:700;letter-spacing:6px;margin:24px 0">' + code + '</p>' +
     '<p>It works for ' + CODE_MINUTES + ' minutes. If you didn\'t ask for it, ignore this email: nothing happens without the code.</p>' +
     '</div>'
   const { provider, credentials } = emailCredentials(mailParts.settings, env)
   const from = { name: mailParts.settings?.from_name || business, email: mailParts.settings?.from_email || env.EMAIL_FROM }
-  sendEmail({ provider, credentials, from, to: mail, replyTo: mailParts.settings?.reply_to || null, subject: 'Your ' + mailParts.name + ' code: ' + code, html })
+  sendEmail({ provider, credentials, from, to: mail, replyTo: mailParts.settings?.reply_to || null, subject: 'Your ' + subjectName + ' code: ' + code, html })
     .catch(err => log?.warn({ err: err?.message }, 'loyalty code email failed'))
   return { sent: true }
 }
@@ -784,6 +911,13 @@ export async function exportMember(tx, member) {
   return {
     exported_at: new Date().toISOString(),
     member: Object.fromEntries(MEMBER_COLS.filter(k => !['card_token', 'customer_id'].includes(k)).map(k => [k, member[k]])),
+    // The account (gift vouchers) and the programme: what was agreed to for each, and when.
+    account: {
+      in_programme: inProgramme(member),
+      joined_programme_at: member.loyalty_joined_at || null,
+      account_consent: member.consent?.account || null,
+      programme_consent: member.consent?.terms || null,
+    },
     points_history: ledger,
     rewards,
     redemptions,

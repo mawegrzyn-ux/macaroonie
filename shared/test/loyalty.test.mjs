@@ -9,7 +9,7 @@ import {
   normaliseProgramme, normaliseReward, normaliseStampCard, rewardProblems, stampCardProblems,
   pointsFor, stampsFor, stampProgress, rewardDiscount, tillDiscount, channelOn, spread,
   memberNo, validMemberNo, parseCardCode, cardCode, formatMemberNo, pointsText, rewardSummary, earnText,
-  DEFAULT_TERMS, FEATURE_KEYS,
+  DEFAULT_TERMS, FEATURE_KEYS, DEFAULT_ACCOUNT_TERMS, accountsOpen, inProgramme, accountParts, accountTerms,
 } from '../loyalty.js'
 
 const uuid = () => globalThis.crypto.randomUUID()
@@ -196,3 +196,47 @@ test('card looks: kept valid, at most eight, ids unique; a member\'s colours fol
   assert.equal(readableOn('#000000'), '#ffffff')
   assert.deepEqual(normaliseProgramme({}).themes, [])
 })
+
+// Guest accounts apart from the points programme (migration 325, docs/VOUCHERS.md section 3).
+test('accounts: open while the programme is on or accounts are open; in the programme once joined', () => {
+  assert.equal(accountsOpen(null), false)
+  assert.equal(accountsOpen({ enabled: false, accounts_open: false }), false)
+  assert.equal(accountsOpen({ enabled: true, accounts_open: false }), true, 'the programme on: accounts are open')
+  assert.equal(accountsOpen({ enabled: false, accounts_open: true }), true, 'opened for vouchers with the programme off')
+  assert.equal(inProgramme(null), false)
+  assert.equal(inProgramme({ loyalty_joined_at: null }), false, 'an account only')
+  assert.equal(inProgramme({ loyalty_joined_at: '2026-11-30T10:00:00Z' }), true)
+})
+
+test('account terms: their own words, the brand filled in', () => {
+  const d = normaliseProgramme({})
+  assert.equal(d.signup.account_terms_text, DEFAULT_ACCOUNT_TERMS)
+  assert.match(DEFAULT_ACCOUNT_TERMS, /\{brand\}/)
+  assert.notEqual(d.signup.account_terms_text, d.signup.terms_text, 'not the programme\'s words')
+  assert.equal(normaliseProgramme({ signup: { account_terms_text: '  Keep my vouchers at {brand}.  ' } }).signup.account_terms_text, 'Keep my vouchers at {brand}.')
+  assert.equal(normaliseProgramme({ signup: { account_terms_text: 'x'.repeat(900) } }).signup.account_terms_text.length, 600)
+  assert.equal(accountTerms(d, 'Thai Kitchen'), 'I agree to make an account with Thai Kitchen. My name and email are used to keep my vouchers. I can delete my account at any time.')
+  assert.match(accountTerms(d, ''), /account with us\./, 'no brand: "us"')
+  assert.equal(accountTerms(normaliseProgramme({ signup: { account_terms_text: '{brand} and {brand}' } }), 'Ware'), 'Ware and Ware')
+})
+
+test('accountParts: the card, points and wallet only in the programme; Join while on and not in it; vouchers while accounts are open', () => {
+  const settings = normaliseProgramme({ features: { points: true, stamps: true, rewards: true, wallet_apple: true } })
+  const on = { enabled: true, accounts_open: false, settings }
+  const offOpen = { enabled: false, accounts_open: true, settings }
+  const joined = { loyalty_joined_at: '2026-11-01T00:00:00Z' }
+  const account = { loyalty_joined_at: null }
+  const a = accountParts(on, joined)
+  assert.deepEqual([a.card, a.points, a.stamps, a.rewards, a.wallet, a.join, a.vouchers], [true, true, true, true, true, false, false])
+  const b = accountParts(on, account, { vouchers: true })
+  assert.deepEqual([b.card, b.points, b.stamps, b.rewards, b.wallet, b.join], [false, false, false, false, false, true], 'an account only is asked to join')
+  assert.equal(b.vouchers, true, 'the programme on also opens accounts')
+  const c = accountParts(offOpen, joined, { vouchers: true })
+  assert.deepEqual([c.card, c.points, c.join, c.vouchers], [false, false, false, true], 'the programme off: an account for everyone, no Join')
+  assert.equal(accountParts(offOpen, account, { vouchers: false }).vouchers, false, 'vouchers off')
+  assert.equal(accountParts({ enabled: false, accounts_open: false, settings }, joined, { vouchers: true }).vouchers, false, 'accounts closed')
+  const noPoints = accountParts({ enabled: true, settings: normaliseProgramme({ features: { points: false, stamps: false } }) }, joined)
+  assert.deepEqual([noPoints.card, noPoints.points, noPoints.stamps, noPoints.wallet], [true, false, false, false])
+  assert.equal(accountParts(on, null).join, false, 'signed out: nothing to join yet')
+})
+

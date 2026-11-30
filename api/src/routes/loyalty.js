@@ -10,9 +10,10 @@
 //   GET    /catalog                   dishes, sections and venues for the pickers
 //   POST   /rewards  PUT /rewards/:id  DELETE /rewards/:id  PATCH /rewards/reorder
 //   POST   /stamp-cards  PUT /stamp-cards/:id  DELETE /stamp-cards/:id
-//   GET    /members                   ?q= &status= &marketing= &sort= &limit= &offset=  (loyalty_members view)
+//   GET    /members                   ?q= &status= &programme=in|account &marketing= &sort= &limit= &offset=  (loyalty_members view)
 //   GET    /members.csv               the list as a spreadsheet (loyalty_members manage)
-//   POST   /members                   staff add a member who agreed in person
+//   POST   /members                   staff add a member who agreed in person (an account only with that email joins)
+//   POST   /members/:id/join-loyalty  { agreed } an account only joins the programme, staff confirming the guest agreed
 //   GET    /members/:id               detail: profile, points, stamps, rewards, history
 //   PATCH  /members/:id               name, phone, email, notes, tags, marketing off, status
 //   POST   /members/:id/adjust        { points, note }
@@ -36,7 +37,7 @@ import {
   normaliseProgramme, normaliseReward, normaliseStampCard, rewardProblems, stampCardProblems, rewardSummary,
 } from '../../../shared/loyalty.js'
 import {
-  ensureProgramme, loadRewards, loadStampCards, rewardView, stampCardView, loadMember, joinMember, addPoints,
+  ensureProgramme, loadRewards, loadStampCards, rewardView, stampCardView, loadMember, joinMember, joinLoyalty, addPoints,
   memberSummary, exportMember, eraseMember, newToken, redemptionView, releaseRedemption, tenantSite, emailHash, looksLikeEmail,
   loyaltyTeaser,
 } from '../services/loyaltySvc.js'
@@ -63,6 +64,9 @@ const MemberPatch = z.object({
   marketing_opt_in: z.literal(false).optional(),
   status: z.enum(['active', 'closed']).optional(),
 })
+
+// Points and rewards are the programme's: an account only joins first.
+const ACCOUNT_ONLY = 'They have an account only: join them to the programme first'
 
 const csvCell = v => {
   let s = v == null ? '' : String(v)
@@ -95,6 +99,8 @@ function memberRow(m) {
     points_earned: m.points_earned, points_spent: m.points_spent, visits: m.visits, spend_pence: Number(m.spend_pence) || 0,
     joined_at: m.joined_at, joined_channel: m.joined_channel, last_activity_at: m.last_activity_at, last_visit_at: m.last_visit_at,
     marketing_opt_in: m.marketing_opt_in, tags: m.tags || [], erased_at: m.erased_at,
+    // In the points programme since, or null: an account only (gift vouchers, migration 325).
+    loyalty_joined_at: m.loyalty_joined_at || null, in_programme: !!m.loyalty_joined_at,
   }
 }
 
@@ -112,8 +118,9 @@ export default async function loyaltyRoutes(app) {
     const [rewards, cards, names, [figures], site, wallet] = await Promise.all([
       loadRewards(tx, req.tenantId), loadStampCards(tx, req.tenantId), itemNames(tx, req.tenantId),
       tx`
-        SELECT (SELECT count(*)::int FROM loyalty_members WHERE tenant_id = ${req.tenantId} AND status = 'active') AS members,
-               (SELECT count(*)::int FROM loyalty_members WHERE tenant_id = ${req.tenantId} AND status = 'active' AND joined_at > now() - interval '30 days') AS joined_30d,
+        SELECT (SELECT count(*)::int FROM loyalty_members WHERE tenant_id = ${req.tenantId} AND status = 'active' AND loyalty_joined_at IS NOT NULL) AS members,
+               (SELECT count(*)::int FROM loyalty_members WHERE tenant_id = ${req.tenantId} AND status = 'active' AND loyalty_joined_at > now() - interval '30 days') AS joined_30d,
+               (SELECT count(*)::int FROM loyalty_members WHERE tenant_id = ${req.tenantId} AND status = 'active' AND loyalty_joined_at IS NULL) AS accounts_only,
                (SELECT COALESCE(sum(points), 0)::int FROM loyalty_members WHERE tenant_id = ${req.tenantId} AND status = 'active') AS points_out,
                (SELECT COALESCE(sum(points), 0)::int FROM loyalty_ledger WHERE tenant_id = ${req.tenantId} AND kind = 'earn' AND created_at > now() - interval '30 days') AS earned_30d,
                (SELECT count(*)::int FROM loyalty_redemptions WHERE tenant_id = ${req.tenantId} AND status = 'used' AND used_at > now() - interval '30 days') AS redeemed_30d`,
@@ -121,6 +128,7 @@ export default async function loyaltyRoutes(app) {
       walletStatus(tx, req.tenantId),
     ])
     return {
+      // accounts_open is Vouchers' (setAccountsOpen()); the programme's PUT leaves it alone.
       programme,
       rewards: rewards.map(r => ({ ...r, summary: rewardSummary(r, names), problems: rewardProblems(r) })),
       stamp_cards: cards.map(c => ({ ...c, problems: stampCardProblems(c) })),
@@ -143,7 +151,7 @@ export default async function loyaltyRoutes(app) {
       const [row] = await tx`
         UPDATE loyalty_programmes SET enabled = ${body.enabled}, settings = ${tx.json(settings)}, updated_at = now()
          WHERE id = ${programme.id} AND tenant_id = ${req.tenantId} RETURNING *`
-      return { id: row.id, enabled: row.enabled, settings: normaliseProgramme(row.settings) }
+      return { id: row.id, enabled: row.enabled, accounts_open: !!row.accounts_open, settings: normaliseProgramme(row.settings) }
     })
   })
 
@@ -278,6 +286,8 @@ export default async function loyaltyRoutes(app) {
   const ListQuery = z.object({
     q: z.string().trim().max(100).optional(),
     status: z.enum(['active', 'closed', 'erased', 'all']).default('active'),
+    // in = in the points programme, account = an account only; left out = both.
+    programme: z.enum(['in', 'account']).optional(),
     marketing: z.enum(['1', '0']).optional(),
     tag: z.string().trim().max(30).optional(),
     sort: z.enum(['recent', 'joined', 'points', 'name', 'visits']).default('recent'),
@@ -291,6 +301,7 @@ export default async function loyaltyRoutes(app) {
     return tx`
       tenant_id = ${tenantId}
       ${q.status === 'all' ? tx`` : tx`AND status = ${q.status}`}
+      ${q.programme === 'in' ? tx`AND loyalty_joined_at IS NOT NULL` : q.programme === 'account' ? tx`AND loyalty_joined_at IS NULL` : tx``}
       ${q.marketing === '1' ? tx`AND marketing_opt_in` : q.marketing === '0' ? tx`AND NOT marketing_opt_in` : tx``}
       ${q.tag ? tx`AND ${q.tag} = ANY(tags)` : tx``}
       ${like ? tx`AND (name ILIKE ${like} OR email ILIKE ${like} OR member_no LIKE ${digits ? digits + '%' : '-'}
@@ -317,12 +328,13 @@ export default async function loyaltyRoutes(app) {
     const q = ListQuery.parse({ ...(req.query || {}), limit: 500 })
     const rows = await withTenant(req.tenantId, tx => tx`
       SELECT * FROM loyalty_members WHERE ${listWhere(tx, req.tenantId, q)} ORDER BY joined_at LIMIT 100000`)
-    const head = ['Member number', 'Name', 'Email', 'Phone', 'Status', 'Points', 'Points earned', 'Points spent', 'Visits',
-      'Spend', 'Joined', 'Last activity', 'Newsletter', 'Tags']
+    const head = ['Member number', 'Name', 'Email', 'Phone', 'Status', 'In the programme', 'Points', 'Points earned', 'Points spent', 'Visits',
+      'Spend', 'Joined', 'Joined the programme', 'Last activity', 'Newsletter', 'Tags']
     const lines = [head.join(',')]
     for (const m of rows) {
-      lines.push([m.member_no, m.name, m.email, m.phone, m.status, m.points, m.points_earned, m.points_spent, m.visits,
+      lines.push([m.member_no, m.name, m.email, m.phone, m.status, m.loyalty_joined_at ? 'yes' : 'no', m.points, m.points_earned, m.points_spent, m.visits,
         ((Number(m.spend_pence) || 0) / 100).toFixed(2), m.joined_at?.toISOString?.() || m.joined_at,
+        m.loyalty_joined_at?.toISOString?.() || m.loyalty_joined_at || '',
         m.last_activity_at?.toISOString?.() || m.last_activity_at, m.marketing_opt_in ? 'yes' : 'no', (m.tags || []).join(' ')].map(csvCell).join(','))
     }
     reply.header('Content-Type', 'text/csv; charset=utf-8')
@@ -342,11 +354,13 @@ export default async function loyaltyRoutes(app) {
     if (!looksLikeEmail(body.email)) throw httpError(400, 'Enter a valid email address')
     const out = await withTenant(req.tenantId, async tx => {
       const programme = await ensureProgramme(tx, req.tenantId)
-      const { member, created } = await joinMember(tx, {
+      // Staff add members of the programme (an account only is made by the guest).
+      if (!programme.enabled) throw httpError(422, 'Loyalty isn\'t switched on here')
+      const { member, created, joined } = await joinMember(tx, {
         tenantId: req.tenantId, programme, name: body.name, email: body.email, phone: body.phone, marketing: body.marketing,
         channel: 'staff', venueId: body.venue_id || null, by: req.user?.email || req.user?.sub || null,
       })
-      if (!created) throw httpError(409, 'That email is already a member (' + member.member_no + ')')
+      if (!created && !joined) throw httpError(409, 'That email is already a member (' + member.member_no + ')')
       return memberRow(member)
     })
     return reply.code(201).send(out)
@@ -413,11 +427,25 @@ export default async function loyaltyRoutes(app) {
     })
   })
 
+  // An account only (made for gift vouchers) joins the points programme: the
+  // guest agreed in person to the programme's words, which are recorded.
+  app.post('/members/:id/join-loyalty', { preHandler: PERM.membersManage }, async req => {
+    z.object({ agreed: z.literal(true, { errorMap: () => ({ message: 'The guest must agree to join' }) }) }).parse(req.body || {})
+    return withTenant(req.tenantId, async tx => {
+      const m = await ownMember(tx, req.tenantId, req.params.id)
+      if (m.status !== 'active') throw httpError(409, 'This member isn\'t active')
+      const programme = await ensureProgramme(tx, req.tenantId)
+      if (!programme.enabled) throw httpError(422, 'Switch the programme on first (Programme)')
+      return memberRow(await joinLoyalty(tx, m, { programme, channel: 'staff', by: req.user?.email || req.user?.sub || null }))
+    })
+  })
+
   app.post('/members/:id/adjust', { preHandler: PERM.membersManage }, async req => {
     const body = z.object({ points: z.number().int().min(-1_000_000).max(1_000_000).refine(n => n !== 0, 'Enter some points'), note: z.string().trim().min(1).max(200) }).parse(req.body || {})
     return withTenant(req.tenantId, async tx => {
       const m = await ownMember(tx, req.tenantId, req.params.id)
       if (m.status !== 'active') throw httpError(409, 'This member isn\'t active')
+      if (!m.loyalty_joined_at) throw httpError(409, ACCOUNT_ONLY)
       const locked = await loadMember(tx, req.tenantId, m.id, { lock: true })
       if (locked.points + body.points < 0) throw httpError(422, 'That would take the balance below 0 (it is ' + locked.points + ')')
       const after = await addPoints(tx, locked, { kind: 'adjust', points: body.points, source_kind: 'staff', source_id: null, note: body.note, created_by: req.user?.email || req.user?.sub })
@@ -430,6 +458,7 @@ export default async function loyaltyRoutes(app) {
     const row = await withTenant(req.tenantId, async tx => {
       const m = await ownMember(tx, req.tenantId, req.params.id)
       if (m.status !== 'active') throw httpError(409, 'This member isn\'t active')
+      if (!m.loyalty_joined_at) throw httpError(409, ACCOUNT_ONLY)
       const [r] = await tx`SELECT * FROM loyalty_rewards WHERE tenant_id = ${req.tenantId} AND id = ${body.reward_id}`
       if (!r) throw httpError(404, 'Reward not found')
       const days = body.valid_days ?? normaliseReward(r.data).valid_days

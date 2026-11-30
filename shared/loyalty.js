@@ -19,6 +19,8 @@
 //   loyaltyNeed() /       the sequencer's check of a check event that
 //   loyaltyProblem()      redeems a reward (like shared/pos/cards.js)
 //   memberNo() / parseCardCode()  the member number and the card's QR code
+//   accountsOpen() / inProgramme() / accountParts()  guest accounts apart
+//                         from the points programme (migration 325)
 //
 // Scope: a programme is a tenant's (scope 'tenant', earned and redeemed at
 // every venue taking part) or Macaroonie's own network programme (scope
@@ -128,6 +130,10 @@ export const DEFAULT_TERMS =
   'I agree to join the loyalty programme. My name, email and what I buy are used to keep my points, stamps and rewards. I can leave and delete my account at any time.'
 export const DEFAULT_MARKETING =
   'Send me occasional emails with offers and news. Optional. I can unsubscribe at any time.'
+// What a guest agrees to for an account without the points programme (gift
+// vouchers, migration 325). {brand} is the brand's name (accountTerms()).
+export const DEFAULT_ACCOUNT_TERMS =
+  'I agree to make an account with {brand}. My name and email are used to keep my vouchers. I can delete my account at any time.'
 
 /** A programme's settings, every field checked. Unknown keys are dropped. */
 export function normaliseProgramme(raw = {}) {
@@ -162,11 +168,52 @@ export function normaliseProgramme(raw = {}) {
       terms_text: text(s.terms_text, 600) || DEFAULT_TERMS,
       marketing_text: text(s.marketing_text, 400) || DEFAULT_MARKETING,
       welcome_text: text(s.welcome_text, 300),
+      // An account only (the programme off, accounts open for gift vouchers).
+      account_terms_text: text(s.account_terms_text, 600) || DEFAULT_ACCOUNT_TERMS,
     },
     // The card's colours; null = the brand's (tenant_site theme).
     card: { background: hex(card.background), text: hex(card.text), accent: hex(card.accent) },
     // Looks members can pick for their own card (see cardTheme()).
     themes: normaliseThemes(r.themes),
+  }
+}
+
+// ── Guest accounts (migration 325, docs/VOUCHERS.md section 3) ─────────────
+//
+// A guest account is a loyalty_members row. It is in the points programme
+// once loyalty_joined_at is set; without it, it is an account only (made for
+// gift vouchers while the programme is off, or not joined yet), which earns
+// nothing and has no card. programme: { enabled, accounts_open, settings }.
+
+/** Can guests sign in and make accounts? The programme on, or accounts opened (by Vouchers). */
+export const accountsOpen = p => !!(p && (p.enabled || p.accounts_open))
+
+/** Has this person joined the points programme (not an account only)? */
+export const inProgramme = m => !!m?.loyalty_joined_at
+
+/** The account words with the brand's name in them, as the guest sees and agrees to them. */
+export function accountTerms(settings, brand) {
+  const words = settings?.signup?.account_terms_text || DEFAULT_ACCOUNT_TERMS
+  return words.split('{brand}').join(String(brand || '').trim() || 'us')
+}
+
+/**
+ * What a guest's account shows: the QR card, points, stamps, rewards and
+ * wallet only while the programme is on and they are in it; Join while it is
+ * on and they aren't; vouchers while accounts are open and Vouchers says so.
+ */
+export function accountParts(programme, member, { vouchers = false } = {}) {
+  const on = !!programme?.enabled
+  const f = programme?.settings?.features || {}
+  const inIt = on && inProgramme(member)
+  return {
+    card: inIt,
+    points: inIt && !!f.points,
+    stamps: inIt && !!f.stamps,
+    rewards: inIt,
+    wallet: inIt && !!(f.wallet_apple || f.wallet_google),
+    join: on && !!member && !inProgramme(member),
+    vouchers: !!vouchers && accountsOpen(programme),
   }
 }
 
