@@ -64,10 +64,17 @@ then add a line here.
   and on most CI runs. The windows that cost a round trip:
   - a Monday before the trading day starts (00:00 to 04:00 London): the trading day is still
     Sunday, so a "this week" taken from the calendar date is a new, empty week while that
-    night's sales and waste are last week's (the food cost week line and the Overview's stock
-    tile, CI at 03:52 on 30 Nov 2026; `stock.md`, "This week is the trading day's week");
-  - a test pinned to one weekday (`lastWednesday()`) beside others in the file that use today:
-    on that weekday, or the day after, the two make rows on the same days.
+    night's sales and waste are last week's (the food cost week route with no `start` and the
+    Overview's stock tile, CI at 03:52 on 30 Nov 2026; `stock.md`, "This week is the trading
+    day's week");
+  - the other weekdays, never the pinned one, for a test that reads today's answer from rows
+    another test in the file made for a pinned weekday: `home-suggestions.test.mjs` opens
+    `/rota` on the last Wednesday (`lastWednesday()`), and the pin and dismiss tests asked for
+    today's feed and still expected `/rota`, so they failed on Monday, Tuesday and Thursday
+    runs (CI on PR #555 at 04:05 on Monday 30 Nov 2026) and passed on the Wednesday (and on a
+    Saturday, when the rota task falls due and suggests `/rota` anyway). Every read of rows
+    made for a pinned day asks for that same day (`onWed`). `infra.md`, "Tests that share rows
+    made for a pinned weekday".
 - [ ] **Reproduce any hour with the fake-clock scripts** (`scripts/` beside this file; root, Postgres
   16 and Redis; `apt-get install -y faketime` if libfaketime is missing):
   - `.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-run.sh <name> '2026-11-30 03:30:00' test/<file>.test.mjs`
@@ -79,7 +86,14 @@ then add a line here.
   - Try a clock-dependent change at Mon 03:30, Mon 04:30, Wed 12:00 and Sun 23:30 (and 00:02
     UTC), and show the failure on the branch before the fix.
   - Run one at a time, each with its own `<name>`: on a loaded machine the report tests time
-    out, which is load, not the clock.
+    out, which is load, not the clock. A run stops only a cluster its own name left behind
+    (`/tmp/fakeclock-pg-<name>`, through its `postmaster.pid`), never one of another run, so
+    names that start alike (`ck1`, `ck12`) are safe side by side. TMPDIR (the log) may be a
+    folder only root can open, such as the session scratchpad.
+  - After changing the scripts, run `fake-clock-selftest.sh` (seconds: a stub checkout, no
+    migrations): a run at the moment given, a shard, another run's cluster left alone, a
+    root-only TMPDIR, and a missing prerequisite said with exit 2. Point `FAKE_CLOCK_SCRIPT`
+    at an older copy to see a check fail before a fix.
 
 **Reports and Pepper's lists**
 - [ ] **Every starter runs for a role with only its subject's module.** Never group, break down

@@ -19,10 +19,15 @@
 #                     worktree needs api/node_modules linked from the main checkout)
 #
 # Needs: root (the cluster runs as the postgres user), Postgres 16's binaries, Redis
-# running, and libfaketime (apt-get install -y faketime). The cluster's port is
-# 5500 + a hash of the name, the next free one when that is taken. The cluster and
-# its upload folders are removed when the run ends; the log stays at
-# ${TMPDIR:-/tmp}/fakeclock-<name>.log. Exits 1 when a test failed.
+# running, and libfaketime (apt-get install -y faketime). The cluster is in
+# /tmp/fakeclock-pg-<name> whatever TMPDIR is (the postgres user must reach it, and a
+# session scratchpad is root's alone). A cluster an earlier run of the same name left
+# running is stopped first, through its own postmaster.pid; no other run's is touched.
+# The port is 5500 + a hash of the name, the next free one when that is taken. The
+# cluster and the upload folders are removed when the run ends; the log stays at
+# ${TMPDIR:-/tmp}/fakeclock-<name>.log. Exits 1 when a test (or a migration) failed, 2
+# when the run could not be set up (a prerequisite missing, the cluster not starting).
+# After changing this script, run fake-clock-selftest.sh beside it.
 #
 # The machine's load matters more than the clock for the report tests: run one at a
 # time (a report test that times out under load is not a clock failure).
@@ -43,9 +48,11 @@ else
 fi
 [ "$(id -u)" = 0 ] || { echo "run as root: the cluster is started as the postgres user" >&2; exit 2; }
 [ -d "$REPO/api/node_modules" ] || { echo "no $REPO/api/node_modules: link it from the main checkout" >&2; exit 2; }
-PGBIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)
+# `|| true` in each: under pipefail a glob that matches nothing fails the assignment, and
+# set -e would end the script before the message under it.
+PGBIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1 || true)
 [ -n "$PGBIN" ] || { echo "no Postgres binaries under /usr/lib/postgresql" >&2; exit 2; }
-LIB=$(ls /usr/lib/*/faketime/libfaketime.so.1 2>/dev/null | head -1)
+LIB=$(ls /usr/lib/*/faketime/libfaketime.so.1 2>/dev/null | head -1 || true)
 [ -n "$LIB" ] || { echo "libfaketime is missing: apt-get install -y faketime" >&2; exit 2; }
 redis-cli ping >/dev/null 2>&1 || { echo "Redis is not running: redis-server --daemonize yes" >&2; exit 2; }
 start=$(date -u -d "$at" +%s) || { echo "bad moment: $at" >&2; exit 2; }
@@ -53,24 +60,45 @@ offset=$(( start - $(date -u +%s) ))
 fake="${offset}s"; [ "$offset" -ge 0 ] && fake="+${offset}s"
 
 tmp="${TMPDIR:-/tmp}"
-dir="$tmp/fakeclock-pg-$name"
+# The cluster under /tmp, never TMPDIR: initdb and the server run as postgres, who can't get
+# into a folder only root can open, and the socket's path (-k) must stay short.
+dir="/tmp/fakeclock-pg-$name"
 log="$tmp/fakeclock-$name.log"
 port=$(( 5500 + $(printf '%s' "$name" | cksum | cut -d' ' -f1) % 300 ))
-pkill -f "postgres -D $dir" 2>/dev/null || true
+# True when $dir/postmaster.pid names a live server of exactly this folder: one an earlier run
+# of this name left running (stopped before its clean-up). Never a pattern over command lines:
+# /tmp/fakeclock-pg-ck1 is the start of ck12's folder, and stopping that ends another run.
+leftover() {
+  local pid arg prev=""
+  [ -f "$dir/postmaster.pid" ] || return 1
+  read -r pid < "$dir/postmaster.pid" || return 1
+  [[ "$pid" =~ ^[0-9]+$ ]] && [ -r "/proc/$pid/cmdline" ] || return 1
+  while IFS= read -r -d '' arg; do
+    [ "$prev" = "-D" ] && [ "$arg" = "$dir" ] && return 0
+    prev="$arg"
+  done < "/proc/$pid/cmdline"
+  return 1
+}
+# The postgres user's commands run from /tmp: the caller's folder may be one they can't open.
+cd /tmp
+if leftover; then su postgres -c "$PGBIN/pg_ctl -D $dir -m immediate stop >/dev/null 2>&1" || true; fi
 # Another run's cluster may hold this name's port: take the next free one.
 while (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; do port=$(( port + 1 )); done
 rm -rf "$dir"; mkdir -p "$dir"; chown postgres "$dir"
 uploads="$tmp/macaroonie-uploads-fc$name"; private="$tmp/macaroonie-private-fc$name"
 cleanup() {
+  cd /tmp
   su postgres -c "$PGBIN/pg_ctl -D $dir -m immediate stop >/dev/null 2>&1" || true
   rm -rf "$dir" "$uploads" "$private"
 }
 trap cleanup EXIT
-su postgres -c "$PGBIN/initdb -D $dir -A trust -U postgres >/dev/null"
-su postgres -c "FAKETIME='$fake' LD_PRELOAD=$LIB $PGBIN/pg_ctl -D $dir -o '-p $port -k $dir -c listen_addresses=localhost -c timezone=UTC' -w -l $dir/log start >/dev/null"
+su postgres -c "$PGBIN/initdb -D $dir -A trust -U postgres >/dev/null" || { echo "initdb failed in $dir" >&2; exit 2; }
+su postgres -c "FAKETIME='$fake' LD_PRELOAD=$LIB $PGBIN/pg_ctl -D $dir -o '-p $port -k $dir -c listen_addresses=localhost -c timezone=UTC' -w -l $dir/log start >/dev/null" \
+  || { tail -5 "$dir/log" >&2; echo "the cluster did not start (port $port)" >&2; exit 2; }
 # A role that isn't a superuser (superusers skip RLS: CLAUDE.md rule 27).
-psql -h localhost -p "$port" -U postgres -qAt -c "CREATE ROLE maca_app LOGIN PASSWORD 'maca_app'" >/dev/null
-psql -h localhost -p "$port" -U postgres -qAt -c "CREATE DATABASE macaroonie_test_fc$name OWNER maca_app" >/dev/null
+{ psql -h localhost -p "$port" -U postgres -qAt -c "CREATE ROLE maca_app LOGIN PASSWORD 'maca_app'" >/dev/null &&
+  psql -h localhost -p "$port" -U postgres -qAt -c "CREATE DATABASE macaroonie_test_fc$name OWNER maca_app" >/dev/null; } \
+  || { echo "could not make the run's role and database" >&2; exit 2; }
 
 redis_db=$(( $(printf '%s' "fc$name" | cksum | cut -d' ' -f1) % 15 + 1 ))
 export TEST_RUN="fc$name"
