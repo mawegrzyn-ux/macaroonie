@@ -7,8 +7,9 @@
 //   loadCashDays(tx, tenantId, { venueIds, ranges })
 //       every daily report of the venues (null = every venue) on a day in
 //       one of the ranges ([{ from, to }], null = every day), with its
-//       figures: income, takings, service charges and the adjustment,
-//       expenses, cash wages paid that day and the variance
+//       figures: income (sales), other money in, takings, service charges
+//       and the adjustment, expenses, cash wages paid that day and the
+//       variance
 //   loadCashWeeks(tx, tenantId, { venueIds, ranges })
 //       every week (Monday) in the ranges that has a daily report or a wage
 //       list, its reported days added up and the week's wages
@@ -47,7 +48,7 @@ const venueArrays = venueIds => ({ all: !Array.isArray(venueIds), ids: Array.isA
 // payment channels, active or not (reconSetup() keeps the active ones).
 async function setups(tx, tenantId, v) {
   const [sources, sc, channels] = await Promise.all([
-    tx`SELECT id::text, venue_id::text, is_active, exclude_from_recon
+    tx`SELECT id::text, venue_id::text, is_active, exclude_from_recon, counts_as_sales
          FROM cash_income_sources
         WHERE tenant_id = ${tenantId} AND (${v.all}::boolean OR venue_id = ANY(${v.ids}::uuid[]))`,
     tx`SELECT id::text, venue_id::text, is_active, takings_effect, income_effect

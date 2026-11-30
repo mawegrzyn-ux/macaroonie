@@ -14,7 +14,7 @@ import { fillCashWeek, CASH_MONDAY, addDays } from './support/cashWeek.mjs'
 import { runner, rowsOf, totalsRow, measures, refused } from './support/reports.mjs'
 import { STARTERS } from '../src/reports/starters/index.js'
 
-const FIGURES = ['income', 'income_left_out', 'takings', 'cash_takings', 'service_charges', 'sc_adjustment',
+const FIGURES = ['income', 'other_in', 'income_left_out', 'takings', 'cash_takings', 'service_charges', 'sc_adjustment',
   'expenses', 'card_expenses', 'wages_paid', 'expected', 'counted', 'variance']
 const SUNDAY = addDays(CASH_MONDAY, 6)
 const NEXT = addDays(CASH_MONDAY, 7)
@@ -78,14 +78,14 @@ test('a Cash day is the Cash Recon page\'s own figures, day by day', async () =>
   // Added up: Wednesday short by 10, Monday and Friday over.
   const sum = await run({
     subject: 'cash.days', rows: ['date'],
-    values: measures(['days', 'days_submitted', 'days_short', 'days_over', 'income_total', 'takings_total', 'expenses_total', 'card_expenses_total', 'wages_paid_total', 'variance_total', 'shortfall', 'surplus']),
+    values: measures(['days', 'days_submitted', 'days_short', 'days_over', 'income_total', 'other_in_total', 'takings_total', 'expenses_total', 'card_expenses_total', 'wages_paid_total', 'variance_total', 'shortfall', 'surplus']),
     filters: [inPeriod(CASH_MONDAY, SUNDAY), atVenue(V)],
     sort: [{ by: 'date', dir: 'asc' }],
   })
   assert.deepEqual(rowsOf(sum).map(r => [r.date, r.variance_total]), Object.entries(week.days).sort().map(([d, x]) => [d, x.variance]))
   assert.deepEqual(totalsRow(sum), {
     date: null, days: 4, days_submitted: 1, days_short: 1, days_over: 2,
-    income_total: 2100.3, takings_total: 2055.2, expenses_total: 17.5, card_expenses_total: 8, wages_paid_total: 60,
+    income_total: 2100.3, other_in_total: 50, takings_total: 2105.2, expenses_total: 17.5, card_expenses_total: 8, wages_paid_total: 60,
     variance_total: 42.4, shortfall: -10, surplus: 52.4,
   })
 })
@@ -122,12 +122,13 @@ test('a Cash week is its days added up, with cash wages paid on no reported day 
 test('the typed entries add up to the days\' figures, counting only what counts', async () => {
   const f = [inPeriod(CASH_MONDAY, SUNDAY), atVenue(V)]
   const byDay = async (subject, ms) => byKey(rowsOf(await run({ subject, rows: ['date'], values: measures(ms), filters: f })), 'date')
-  const income = await byDay('cash.income', ['income_counted', 'gross_total'])
+  const income = await byDay('cash.income', ['income_counted', 'other_in', 'gross_total'])
   const takings = await byDay('cash.takings', ['takings_counted', 'cash_takings', 'amount_total'])
   const sc = await byDay('cash.service_charges', ['counted', 'adjustment_total', 'amount_total'])
   const spent = await byDay('cash.expenses', ['cash_spend', 'card_spend', 'vat_total'])
   for (const [date, want] of Object.entries(week.days)) {
     assert.equal(income[date]?.income_counted ?? 0, want.income, date + ' income')
+    assert.equal(income[date]?.other_in ?? 0, want.other_in, date + ' other money in')
     assert.equal(takings[date]?.takings_counted ?? 0, want.takings, date + ' takings')
     assert.equal(takings[date]?.cash_takings ?? 0, want.cash_takings, date + ' cash takings')
     assert.equal(sc[date]?.counted ?? 0, want.service_charges, date + ' service charges')
@@ -137,16 +138,23 @@ test('the typed entries add up to the days\' figures, counting only what counts'
   }
   // What was typed, counted or not: the old till and the old cash tin were switched off later.
   const mon = week.dates.mon
-  assert.equal(income[mon].gross_total, 2249.3)
-  assert.equal(takings[mon].amount_total, 1237.2)
+  assert.equal(income[mon].gross_total, 2274.3)
+  assert.equal(takings[mon].amount_total, 1287.2)
   assert.equal(sc[mon].amount_total, 1075)
   assert.equal(spent[mon].vat_total, 2.08)
 
-  // By income source, and by whether it counts.
-  const sources = byKey(rowsOf(await run({ subject: 'cash.income', rows: ['source.name', 'counts'], values: measures(['gross_total']), filters: f })), 'source.name')
-  assert.deepEqual(Object.fromEntries(Object.entries(sources).map(([k, r]) => [k, [r.counts, r.gross_total]])), {
-    Food: [true, 1900.1], Drinks: [true, 200.2], 'Vouchers sold': [false, 50], 'Old till': [false, 999],
+  // By income source, by whether it counts and whether as sales: the
+  // vouchers count (their cash is in the till) but aren't sales.
+  const sources = byKey(rowsOf(await run({ subject: 'cash.income', rows: ['source.name', 'counts', 'counts_as_sales'], values: measures(['gross_total']), filters: f })), 'source.name')
+  assert.deepEqual(Object.fromEntries(Object.entries(sources).map(([k, r]) => [k, [r.counts, r.counts_as_sales, r.gross_total]])), {
+    Food: [true, true, 1900.1], Drinks: [true, true, 200.2], 'Vouchers sold': [true, false, 50],
+    Deliveroo: [false, false, 25], 'Old till': [false, false, 999],
   })
+  // The sources themselves: Counts as sales is the setting.
+  const set = rowsOf(await run({ kind: 'list', subject: 'cash.income_sources', rows: cols(['name', 'left_out', 'counts_as_sales']), filters: [atVenue(V)], sort: [{ by: 'name', dir: 'asc' }] }))
+  assert.deepEqual(set.map(r => [r.name, r.left_out, r.counts_as_sales]), [
+    ['Deliveroo', true, true], ['Drinks', false, true], ['Food', false, true], ['Old till', false, true], ['Vouchers sold', false, false],
+  ])
   // A day's report through its link: the submitted Friday.
   const [fri] = rowsOf(await run({ subject: 'cash.takings', rows: ['report.status'], values: measures(['amount_total']), filters: [...f, { field: 'report.status', op: 'is', value: 'submitted' }] }))
   assert.deepEqual(fri, { 'report.status': 'submitted', amount_total: 110 })

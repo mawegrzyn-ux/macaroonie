@@ -31,7 +31,7 @@ import { GloriaFoodSettings, GloriaFoodOrdersButton } from '@/components/cashRec
 import { RetrieveButton, RetrieveSettings } from '@/components/cashRecon/Retrieve'
 import { ReadReceiptButton, ReceiptNote, applyReceipt } from '@/components/cashRecon/ReceiptRead'
 import { splitPay } from '@shared/payMethod.js'
-import { reconSetup, cashDay, cashWeek } from '@shared/cashRecon.js'
+import { reconSetup, cashDay, cashWeek, isSales } from '@shared/cashRecon.js'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { photoCapture } from '../lib/officeApp'
@@ -126,6 +126,17 @@ export function ScEffectBadge({ effect, label, colourClass }) {
   if (effect === 'none') return null
   const sign = effect === 'add' ? '+' : '−'
   return <span className={cn('ml-1 text-[10px]', colourClass)}>↳ {label} {sign}</span>
+}
+
+/**
+ * How an income source counts, beside its name in the grids: left out of
+ * reconciliation, or counted but not sales (counts_as_sales false: other
+ * money in, never in Total Income). Nothing for a sales source.
+ */
+export function SourceTag({ source, className }) {
+  if (source.exclude_from_recon) return <span className={cn('text-[10px] text-muted-foreground shrink-0', className)}>(excl.)</span>
+  if (!isSales(source)) return <span className={cn('text-[10px] text-muted-foreground shrink-0', className)}>(not sales)</span>
+  return null
 }
 
 export function getMonday(date) {
@@ -248,6 +259,11 @@ export function StatusBadge({ status }) {
     return <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-green-100 text-green-700">Submitted</span>
   }
   return <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-muted text-muted-foreground">{status}</span>
+}
+
+// A setting worth seeing on a settings list row (an income source's "Not sales").
+function MetaPill({ children }) {
+  return <span className="rounded-full px-2 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">{children}</span>
 }
 
 function TypeBadge({ type }) {
@@ -482,9 +498,10 @@ export function reconCalc({ config, detail, weekStart, getCellVal }) {
   const visibleDates = detail?.open_dates ?? dates   // only days the venue is open
 
   // Active sources and channels only; card, voucher and online channels
-  // never become cash in the till (counts_as_cash).
+  // never become cash in the till (counts_as_cash). otherSources count in
+  // the cash-up but aren't sales (counts_as_sales false): other money in.
   const setup = reconSetup(config)
-  const { sources: activeSources, sc: activeSc, channels: activeChannels, cash: cashChannels } = setup
+  const { sources: activeSources, sc: activeSc, channels: activeChannels, cash: cashChannels, other: otherSources } = setup
 
   function cellNum(date, cat, id) { return parseNum(readCell(date, cat, id)) }
 
@@ -494,8 +511,8 @@ export function reconCalc({ config, detail, weekStart, getCellVal }) {
   function dayWages(date) { return parseNum(detail?.wages_cash_by_date?.[date] ?? 0) }
 
   // A day's figures: the one rule in shared/cashRecon.js (variance = takings
-  // + cash expenses + cash wages paid that day − (income + SC adjustment);
-  // positive = surplus, negative = shortfall).
+  // + cash expenses + cash wages paid that day − (income + other money in +
+  // SC adjustment); positive = surplus, negative = shortfall).
   function dayOf(date) {
     return cashDay(setup, {
       amount: (kind, id) => cellNum(date, kind, id),
@@ -508,6 +525,7 @@ export function reconCalc({ config, detail, weekStart, getCellVal }) {
   // Day totals
   function dayTotal(date, cat) {
     if (cat === 'income')  return dayOf(date).income
+    if (cat === 'other')   return dayOf(date).other_in
     if (cat === 'sc')      return dayOf(date).service_charges
     if (cat === 'takings') return dayOf(date).takings
     return 0
@@ -531,7 +549,7 @@ export function reconCalc({ config, detail, weekStart, getCellVal }) {
   function weekVariance()    { return weekOf().variance }
 
   return {
-    dates, visibleDates, activeSources, activeSc, activeChannels, cashChannels,
+    dates, visibleDates, activeSources, activeSc, activeChannels, cashChannels, otherSources,
     cellNum, dayTotal, dayExpenses, dayCardExpenses, dayWages, variance, cashTakingsTotal,
     weekTotal, weekDayTotal, weekExpenses, weekCardExpenses, weekCashTakings, weekVariance,
     weekCashWages, weekUnassignedWages,
@@ -653,7 +671,7 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
   }
 
   const {
-    visibleDates, activeSources, activeSc, activeChannels,
+    visibleDates, activeSources, activeSc, activeChannels, otherSources,
     cellNum, dayTotal, dayExpenses, dayCardExpenses, dayWages, variance,
     weekTotal, weekDayTotal, weekExpenses, weekCardExpenses, weekVariance, weekUnassignedWages,
   } = reconCalc({ config, detail, weekStart, getCellVal })
@@ -893,7 +911,7 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
               <tr key={s.id} className="border-b border-border/40 hover:bg-muted/20">
                 <td className="sticky left-0 bg-background px-3 py-1 text-xs border-r border-border/60 min-w-[150px] z-10 whitespace-nowrap">
                   <span className="font-medium">{s.name}</span>
-                  {s.exclude_from_recon && <span className="ml-1 text-[10px] text-muted-foreground">(excl.)</span>}
+                  <SourceTag source={s} className="ml-1" />
                 </td>
                 {visibleDates.map(date => <EditableCell key={date} date={date} cat="income" id={s.id} />)}
                 <td className="px-2 py-1 text-xs text-right font-semibold bg-muted/20 tabular-nums w-[86px] min-w-[86px]">
@@ -906,6 +924,14 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
               {visibleDates.map(d => <TotalCell key={d} value={dayTotal(d, 'income')} />)}
               <td className="px-2 py-1.5 text-xs text-right font-bold bg-muted/30 tabular-nums">{fmt(weekDayTotal('income'))}</td>
             </tr>
+            {otherSources.length > 0 && (
+              <tr className="border-b border-border bg-muted/10">
+                <td className="sticky left-0 bg-background px-3 py-1.5 text-xs font-semibold border-r border-border/60 min-w-[150px] z-10"
+                  title="Counted in the cash-up but not sales, so not in Total Income">Other money in</td>
+                {visibleDates.map(d => <TotalCell key={d} value={dayTotal(d, 'other')} />)}
+                <td className="px-2 py-1.5 text-xs text-right font-semibold bg-muted/30 tabular-nums">{fmt(weekDayTotal('other'))}</td>
+              </tr>
+            )}
 
             {/* ── SERVICE CHARGES ── */}
             {activeSc.length > 0 && <>
@@ -1280,16 +1306,20 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
   }
 
   // The day's figures, by the same rule as the week grid (shared/cashRecon.js):
-  // income leaves out excluded sources, the SC adjustment applies each
+  // income leaves out excluded sources and the ones that aren't sales (other
+  // money in, still expected in the till), the SC adjustment applies each
   // source's effect on Takings and Income, only till-paid expenses count, and
   // expenses and wages paid today come out of the till before the cash is
   // counted, so they are added back. Positive = surplus, negative = shortfall.
-  const figures = useMemo(() => cashDay(reconSetup(config), {
+  const setup = useMemo(() => reconSetup(config), [config])
+  const figures = useMemo(() => cashDay(setup, {
     amount: (kind, id) => parseNum((kind === 'income' ? incomeValues : kind === 'sc' ? scValues : takingsValues)[id] ?? 0),
     expenses: expenses.filter(e => !e.paid_by_card).reduce((sum, e) => sum + parseNum(e.amount ?? 0), 0),
     wagesPaid: wagesPaidToday,
-  }), [config, incomeValues, scValues, takingsValues, expenses, wagesPaidToday])
+  }), [setup, incomeValues, scValues, takingsValues, expenses, wagesPaidToday])
   const totalIncome   = figures.income
+  const otherIn       = figures.other_in
+  const hasOther      = setup.other.length > 0
   const scAdjustment  = figures.sc_adjustment
   const totalSc       = figures.service_charges
   const totalTakings  = figures.takings
@@ -1476,15 +1506,26 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
         <SectionCard
           title="Income"
           footer={
-            <>
-              <span className="flex items-center gap-1.5">
-                Total Income
-                {activeSources.some(s => s.exclude_from_recon) && (
-                  <span className="text-xs font-normal text-muted-foreground">(excl. excluded sources)</span>
-                )}
-              </span>
-              <span>{fmt(totalIncome)}</span>
-            </>
+            <div className="flex-1 min-w-0 space-y-1">
+              <div className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-1.5 flex-wrap">
+                  Total Income
+                  {activeSources.some(s => s.exclude_from_recon) && (
+                    <span className="text-xs font-normal text-muted-foreground">(excl. excluded sources)</span>
+                  )}
+                </span>
+                <span>{fmt(totalIncome)}</span>
+              </div>
+              {hasOther && (
+                <div className="flex items-center justify-between gap-3" data-figure="other-in">
+                  <span className="flex items-center gap-1.5 flex-wrap">
+                    Other money in
+                    <span className="text-xs font-normal text-muted-foreground">(counted, not sales)</span>
+                  </span>
+                  <span>{fmt(otherIn)}</span>
+                </div>
+              )}
+            </div>
           }
         >
           <div className="space-y-3">
@@ -1495,6 +1536,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
               const { net, vat } = computeVat(source, incomeValues[source.id] ?? '')
               const hasVat = source.vat_rate > 0
               const excluded = !!source.exclude_from_recon
+              const notSales = setup.other.includes(source)
               return (
                 <div key={source.id} className={cn('flex items-start gap-2', excluded && 'opacity-70')}>
                   <div className="flex-1 min-w-0">
@@ -1503,6 +1545,11 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
                       {excluded && (
                         <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-slate-100 text-slate-500 border border-slate-200">
                           Excluded from recon
+                        </span>
+                      )}
+                      {notSales && (
+                        <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                          Not sales
                         </span>
                       )}
                     </div>
@@ -1624,7 +1671,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
                 </div>
               </div>
             ))}
-            <p className="text-xs text-muted-foreground pt-2 border-t">Should balance with total income{totalScIncluded > 0 ? ', adjusted for service charges' : ''}.</p>
+            <p className="text-xs text-muted-foreground pt-2 border-t">Should balance with total income{hasOther ? ' and other money in' : ''}{totalScIncluded > 0 ? ', adjusted for service charges' : ''}.</p>
           </div>
         </SectionCard>
 
@@ -1676,7 +1723,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
             </span>
           </div>
           <p className="text-xs text-muted-foreground">
-            Takings plus cash expenses and wages paid from the till today, against income.
+            Takings plus cash expenses and wages paid from the till today, against income{hasOther ? ' and other money in' : ''}.
             {wagesPaidToday > 0 && ` Includes ${fmt(wagesPaidToday)} wages paid today.`}
           </p>
         </div>
@@ -2473,6 +2520,10 @@ function IncomeSourcesTab({ venueId, items, onRefetch, api, onOpenTab }) {
           <Toggle checked={!!vals.vat_inclusive} onChange={v => setVals(p => ({ ...p, vat_inclusive: v }))} label="VAT Inclusive (tax already in price)" />
         )}
         <Toggle checked={!!vals.exclude_from_recon} onChange={v => setVals(p => ({ ...p, exclude_from_recon: v }))} label="Exclude from reconciliation totals" />
+        {!vals.exclude_from_recon && <>
+          <Toggle checked={isSales(vals)} onChange={v => setVals(p => ({ ...p, counts_as_sales: v }))} label="Counts as sales" />
+          <p className="text-xs text-muted-foreground -mt-2">Turn off for money in that isn&apos;t a sale, such as gift vouchers sold. It still counts in the cash-up, so the day balances, but shows as Other money in and stays out of Total Income.</p>
+        </>}
         <div>
           <label className="text-xs text-muted-foreground block mb-1">Description / tooltip shown in daily view</label>
           <TextInput placeholder="e.g. Net sales from POS terminal" value={vals.tooltip ?? ''} onChange={v => setVals(p => ({ ...p, tooltip: v || null }))} />
@@ -2487,6 +2538,9 @@ function IncomeSourcesTab({ venueId, items, onRefetch, api, onOpenTab }) {
     <LinkedSystems links={links} group="income" onOpenTab={onOpenTab} />
     <SettingsListManager
       linksFor={item => links?.fields?.['income:' + item.id]}
+      renderMeta={item => item.exclude_from_recon
+        ? <MetaPill>Excluded from recon</MetaPill>
+        : !isSales(item) ? <MetaPill>Not sales</MetaPill> : null}
       items={localItems}
       onMove={handleMove}
       onToggleActive={handleToggleActive}

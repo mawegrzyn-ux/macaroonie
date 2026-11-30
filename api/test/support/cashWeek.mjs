@@ -3,8 +3,9 @@
 // give, worked out by hand. Used by the week route's test and the report
 // builder's Cash days and Cash weeks.
 //
-// The set-up: an income source left out of reconciliation and one switched
-// off, a card channel and a float counted as cash, a channel switched off,
+// The set-up: an income source that counts but isn't sales (vouchers sold,
+// migration 326), one left out of reconciliation and one switched off, a
+// card channel and a float counted as cash, a channel switched off,
 // service charge sources with every effect (one switched off), expenses in
 // cash and by card, and wages paid on a reported day, on a day with no
 // report, with no day, and by bank. Monday to Wednesday and Friday have a
@@ -21,7 +22,10 @@ export async function fillCashWeek(owner, V, monday = CASH_MONDAY) {
   const src = {
     food: await add('income-sources', { name: 'Food', type: 'pos' }),
     drinks: await add('income-sources', { name: 'Drinks', type: 'pos' }),
-    vouchers: await add('income-sources', { name: 'Vouchers sold', exclude_from_recon: true }),
+    // Counts in the cash-up (the voucher's cash is in the till) but isn't sales.
+    vouchers: await add('income-sources', { name: 'Vouchers sold', counts_as_sales: false }),
+    // Paid into the bank by the delivery company: shown, never counted.
+    deliveroo: await add('income-sources', { name: 'Deliveroo', type: 'delivery', exclude_from_recon: true }),
     old: await add('income-sources', { name: 'Old till' }),
   }
   const chan = {
@@ -42,8 +46,8 @@ export async function fillCashWeek(owner, V, monday = CASH_MONDAY) {
   const takings = (pairs) => pairs.map(([c, amount]) => ({ channel_id: c.id, amount }))
 
   await day(mon, {
-    income: income([[src.food, '1000.10'], [src.drinks, 200.2], [src.vouchers, 50], [src.old, 999]]),
-    takings: takings([[chan.cash, '300.05'], [chan.card, 850.15], [chan.float, 10], [chan.closed, 77]]),
+    income: income([[src.food, '1000.10'], [src.drinks, 200.2], [src.vouchers, 50], [src.deliveroo, 25], [src.old, 999]]),
+    takings: takings([[chan.cash, '350.05'], [chan.card, 850.15], [chan.float, 10], [chan.closed, 77]]),
     sc: [[sc.tips, 30], [sc.service, 40], [sc.both, 5], [sc.gone, 1000]].map(([s, amount]) => ({ source_id: s.id, amount })),
     expenses: [
       { description: 'Ice', amount: 12.5, vat_amount: 2.08 },
@@ -68,31 +72,34 @@ export async function fillCashWeek(owner, V, monday = CASH_MONDAY) {
     { name: 'Dee', total: 180, bank_amount: 180 },
   ] }), 'wages')
 
-  // By hand. Monday: income 1000.10 + 200.20 (vouchers and the old till left
-  // out); takings 300.05 + 850.15 + 10 (the old tin left out); cash in the
-  // till 310.05 (cash and the float, which isn't card); service charges
-  // 30 + 40 + 5 = 75; adjustment +30 (tips on takings) - 40 (service off
-  // income) - 5 + 5 (both sides) = -10; expenses 12.50 in cash (the gas
-  // was by card); wages 60 paid that day.
-  //   counted 1160.20 + 12.50 + 60 = 1232.70, expected 1200.30 - 10 = 1190.30
+  // By hand. Monday: income 1000.10 + 200.20 (sales only: the vouchers are
+  // other money in, Deliveroo and the old till left out); other money in 50,
+  // a voucher sold for cash; takings 350.05 + 850.15 + 10 (the old tin left
+  // out), the voucher's 50 in the cash; cash in the till 360.05 (cash and
+  // the float, which isn't card); service charges 30 + 40 + 5 = 75;
+  // adjustment +30 (tips on takings) - 40 (service off income) - 5 + 5 (both
+  // sides) = -10; expenses 12.50 in cash (the gas was by card); wages 60
+  // paid that day.
+  //   counted 1210.20 + 12.50 + 60 = 1282.70,
+  //   expected 1200.30 + 50 - 10 = 1240.30
   const days = {
     [mon]: {
-      income: 1200.3, income_left_out: 50, takings: 1160.2, cash_takings: 310.05, service_charges: 75,
+      income: 1200.3, other_in: 50, income_left_out: 25, takings: 1210.2, cash_takings: 360.05, service_charges: 75,
       sc_adjustment: -10, expenses: 12.5, card_expenses: 8, wages_paid: 60,
-      expected: 1190.3, counted: 1232.7, variance: 42.4, status: 'draft',
+      expected: 1240.3, counted: 1282.7, variance: 42.4, status: 'draft',
     },
     [tue]: {
-      income: 500, income_left_out: 0, takings: 495, cash_takings: 0, service_charges: 0,
+      income: 500, other_in: 0, income_left_out: 0, takings: 495, cash_takings: 0, service_charges: 0,
       sc_adjustment: 0, expenses: 5, card_expenses: 0, wages_paid: 0,
       expected: 500, counted: 500, variance: 0, status: 'draft',
     },
     [wed]: {
-      income: 300, income_left_out: 0, takings: 290, cash_takings: 290, service_charges: 0,
+      income: 300, other_in: 0, income_left_out: 0, takings: 290, cash_takings: 290, service_charges: 0,
       sc_adjustment: 0, expenses: 0, card_expenses: 0, wages_paid: 0,
       expected: 300, counted: 290, variance: -10, status: 'draft',
     },
     [fri]: {
-      income: 100, income_left_out: 0, takings: 110, cash_takings: 110, service_charges: 0,
+      income: 100, other_in: 0, income_left_out: 0, takings: 110, cash_takings: 110, service_charges: 0,
       sc_adjustment: 0, expenses: 0, card_expenses: 0, wages_paid: 0,
       expected: 100, counted: 110, variance: 10, status: 'submitted',
     },
@@ -102,9 +109,9 @@ export async function fillCashWeek(owner, V, monday = CASH_MONDAY) {
   // Thursday, which has no report, and Cal with no day) count once in the
   // week only: 42.40 + 60 = 102.40.
   const week = {
-    days: 4, income: 2100.3, takings: 2055.2, cash_takings: 710.05, service_charges: 75, sc_adjustment: -10,
+    days: 4, income: 2100.3, other_in: 50, income_left_out: 25, takings: 2105.2, cash_takings: 760.05, service_charges: 75, sc_adjustment: -10,
     expenses: 17.5, card_expenses: 8, wages_paid: 60, cash_wages: 120, wages_off_days: 60,
-    expected: 2090.3, counted: 2192.7, variance: 102.4,
+    expected: 2140.3, counted: 2242.7, variance: 102.4,
     wages: 300, bank_wages: 180, days_submitted: 1,
   }
   return { src, chan, sc, dates: { mon, tue, wed, thu, fri }, days, week }

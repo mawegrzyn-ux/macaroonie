@@ -9,7 +9,9 @@
 // The days' and weeks' figures read each venue's Cash Recon set-up as it is
 // now, as the page does: an income source switched off or left out of
 // reconciliation, a channel or a service charge source switched off, count
-// nothing. The typed entries keep every amount, and their figures say which
+// nothing. An income source that counts but isn't sales (gift vouchers
+// sold, migration 326) is other money in: expected in the till, never in
+// income. The typed entries keep every amount, and their figures say which
 // count. Cash Recon keeps money in pounds.
 
 import { subject, text, number, money, percent, yesno, choice, date, moment, sum, avg, count, one, many } from './define.js'
@@ -23,8 +25,11 @@ const BALANCE = "(CASE WHEN {t}.variance < 0 THEN 'short' WHEN {t}.variance > 0 
 const BALANCES = { short: 'Short', over: 'Over', balanced: 'Balanced' }
 const EFFECTS = { none: 'No effect', add: 'Added', subtract: 'Taken off' }
 
-// What counts in the reconciliation, as reconSetup() in shared/cashRecon.js has it.
+// What counts in the reconciliation, as reconSetup() in shared/cashRecon.js
+// has it: counted, and of those the sales (income) and the other money in.
 const INCOME_COUNTS = '({source}.is_active AND NOT COALESCE({source}.exclude_from_recon, false))'
+const INCOME_SALES = '(' + INCOME_COUNTS + ' AND COALESCE({source}.counts_as_sales, true))'
+const INCOME_OTHER = '(' + INCOME_COUNTS + ' AND NOT COALESCE({source}.counts_as_sales, true))'
 const CHANNEL_COUNTS = '{channel}.is_active'
 const CASH_CHANNEL = '({channel}.is_active AND COALESCE({channel}.counts_as_cash, true))'
 const SC_COUNTS = '{source}.is_active'
@@ -45,8 +50,9 @@ const WORK_TABLES = [
 
 /** The figures a Cash day and a Cash week both have. */
 const figureFields = period => ({
-  income: pounds('income', { label: 'Income', about: 'Income from the sources that count in reconciliation.' }),
-  income_left_out: pounds('income_left_out', { label: 'Income left out', about: 'Income typed against sources left out of reconciliation (vouchers sold, say).' }),
+  income: pounds('income', { label: 'Income', about: 'Sales: income from the sources that count in reconciliation and as sales.' }),
+  other_in: pounds('other_in', { label: 'Other money in', about: 'Money in that counts in the cash-up but isn\'t sales (gift vouchers sold, say): expected in the till, never in Income.' }),
+  income_left_out: pounds('income_left_out', { label: 'Income left out', about: 'Income typed against sources left out of reconciliation (a delivery company that pays the bank, say).' }),
   takings: pounds('takings', { label: 'Takings', about: 'What the payment channels took.' }),
   cash_takings: pounds('cash_takings', { label: 'Cash takings', about: 'Takings on the channels that count as cash.' }),
   service_charges: pounds('service_charges', { label: 'Service charges and tips' }),
@@ -54,7 +60,7 @@ const figureFields = period => ({
   expenses: pounds('expenses', { label: 'Cash expenses', about: 'Expenses paid out of the till.' }),
   card_expenses: pounds('card_expenses', { label: 'Card expenses', about: 'Expenses paid by card: kept for their receipts, never in the reconciliation.' }),
   wages_paid: pounds('wages_paid', { label: 'Cash wages paid', about: 'Cash wages paid out of the till ' + period + '.' }),
-  expected: pounds('expected', { label: 'Expected', about: 'Income and the service charge adjustment.' }),
+  expected: pounds('expected', { label: 'Expected', about: 'Income, other money in and the service charge adjustment.' }),
   counted: pounds('counted', { label: 'Counted', about: 'Takings and the cash paid out of the till.' }),
   variance: pounds('variance', { label: 'Variance', about: 'Counted less expected: a minus is short.',
     synonyms: ['over and short', 'overs and unders', 'cash difference', 'till difference'] }),
@@ -63,7 +69,8 @@ const figureFields = period => ({
 
 /** The totals a Cash day and a Cash week both have. */
 const figureMeasures = what => ({
-  income_total: total('income', { label: 'Income', about: 'Income from the sources that count in reconciliation.' }),
+  income_total: total('income', { label: 'Income', about: 'Sales: income from the sources that count in reconciliation and as sales.' }),
+  other_in_total: total('other_in', { label: 'Other money in', about: 'Money in that counts in the cash-up but isn\'t sales (gift vouchers sold, say).' }),
   income_left_out_total: total('income_left_out', { label: 'Income left out', about: 'Income typed against sources left out of reconciliation.' }),
   takings_total: total('takings', { label: 'Takings', synonyms: ['takings entered', 'z reading'],
     instructions: 'Takings as entered on the cash-up. For what the till took use Takings of Till payments.' }),
@@ -136,7 +143,7 @@ export const subjects = [
     one: 'cash day',
     area: 'cash',
     module: MODULE,
-    about: 'Each day with a Cash Recon report, with its figures worked out as the Cash Recon page works them out: what was expected (income and the service charge adjustment), what was counted (takings and the cash paid out of the till), and the variance.',
+    about: 'Each day with a Cash Recon report, with its figures worked out as the Cash Recon page works them out: what was expected (income, other money in and the service charge adjustment), what was counted (takings and the cash paid out of the till), and the variance.',
     from: { work: 'cash_days', tables: WORK_TABLES },
     venue: 'venue_id',
     date: { sql: '{t}.date', label: 'Day' },
@@ -206,7 +213,7 @@ export const subjects = [
     one: 'income entry',
     area: 'cash',
     module: MODULE,
-    about: 'Each amount typed against an income source on a day\'s Cash Recon. It counts in the reconciliation while its source is switched on and not left out.',
+    about: 'Each amount typed against an income source on a day\'s Cash Recon. It counts in the reconciliation while its source is switched on and not left out, as income when its source counts as sales and as other money in when it doesn\'t.',
     from: 'cash_income_entries',
     venue: { sql: '{report}.venue_id' },
     date: { sql: '{report}.report_date', label: 'Day' },
@@ -215,6 +222,7 @@ export const subjects = [
       vat: pounds('vat_amount', { label: 'VAT' }),
       net: pounds('net_amount', { label: 'Net' }),
       counts: yesno({ sql: INCOME_COUNTS }, { label: 'Counts in reconciliation' }),
+      counts_as_sales: yesno({ sql: INCOME_SALES }, { label: 'Counts as sales', about: 'Counts in reconciliation and as sales: in a day\'s Income. A counted entry that isn\'t sales is other money in.' }),
       notes: text('notes'),
     },
     measures: {
@@ -222,13 +230,14 @@ export const subjects = [
       gross_total: total('gross_amount', { label: 'Gross' }),
       vat_total: total('vat_amount', { label: 'VAT' }),
       net_total: total('net_amount', { label: 'Net' }),
-      income_counted: total('gross_amount', { label: 'Income counted', where: INCOME_COUNTS, about: 'Gross income on the sources that count in reconciliation: a day\'s Income on Cash days.' }),
+      income_counted: total('gross_amount', { label: 'Income counted', where: INCOME_SALES, about: 'Gross income on the sources that count in reconciliation and as sales: a day\'s Income on Cash days.' }),
+      other_in: total('gross_amount', { label: 'Other money in', where: INCOME_OTHER, about: 'Gross amounts on the sources that count in reconciliation but aren\'t sales (gift vouchers sold, say): a day\'s Other money in on Cash days.' }),
     },
     links: {
       report: one('cash.reports', 'report_id', { label: 'Day report' }),
       source: one('cash.income_sources', 'source_id', { label: 'Income source' }),
     },
-    list: ['date', 'venue.name', 'source.name', 'gross', 'vat', 'net', 'counts'],
+    list: ['date', 'venue.name', 'source.name', 'gross', 'vat', 'net', 'counts', 'counts_as_sales'],
     sort: [{ by: 'date', dir: 'desc' }],
   }),
 
@@ -389,6 +398,7 @@ export const subjects = [
       vat_inclusive: yesno('vat_inclusive', { label: 'Amounts include VAT' }),
       active: yesno('is_active', { label: 'Switched on' }),
       left_out: yesno('exclude_from_recon', { label: 'Left out of reconciliation' }),
+      counts_as_sales: yesno('counts_as_sales', { label: 'Counts as sales', about: 'Off for money in that counts in the cash-up but isn\'t sales (gift vouchers sold, say): other money in, never income.' }),
     },
     measures: {
       sources: count({ label: 'Income sources' }),
@@ -396,7 +406,7 @@ export const subjects = [
     links: {
       entries: many('cash.income', 'source_id', { label: 'Income entries' }),
     },
-    list: ['name', 'venue.name', 'type', 'active', 'left_out'],
+    list: ['name', 'venue.name', 'type', 'active', 'left_out', 'counts_as_sales'],
     sort: [{ by: 'name', dir: 'asc' }],
     skip: ['sort_order', 'created_at', 'tooltip'],
   }),
