@@ -17,16 +17,21 @@
 //   fill_cash_from_till  fill days from Loyverse or GloriaFood           use
 //
 // Figures come from the Cash Recon routes: variance is the /week route's
-// own per-day figure (Takings + cash paid out of the till - (Income + SC
-// adjustment)), never worked out here. Writes go through the routes too:
-// the whole-day PUT gets the day as it is with only the named fields
-// changed (every expense sent back with its VAT and card flag, the note
-// left alone unless one is given), the whole-week wages PUT gets every
-// entry back with only the cash paid / paid on changed.
+// own per-day figure (Takings + cash paid out of the till - (Income + Other
+// money in + SC adjustment), shared/cashRecon.js), never worked out here.
+// Income is sales only; other money in (total_other_in) is the counted
+// income sources that aren't sales (gift vouchers sold, migration 326), so
+// each answer that gives income gives it too, and the figures add up.
+// Writes go through the routes too: the whole-day PUT gets the day as it
+// is with only the named fields changed (every expense sent back with its
+// VAT and card flag, the note left alone unless one is given), the
+// whole-week wages PUT gets every entry back with only the cash paid /
+// paid on changed.
 
 import { z } from 'zod'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import { splitIncome } from '../../services/reconFill.js'
+import { isSales } from '../../../../shared/cashRecon.js'
 import {
   DateStr, VenueText, venueFor, venueToday, longDate, shortDate, mondayOf, addDays,
   money, plural, pickByName, audited,
@@ -42,6 +47,14 @@ const DayDate = DateStr.optional().describe('Defaults to today at the venue')
 const WeekDate = DateStr.optional().describe('Any date in the week (Monday to Sunday). Defaults to this week.')
 
 const base = venue => `/api/venues/${venue.id}/cash-recon`
+
+// How an income source counts (shared/cashRecon.js): left out of
+// reconciliation (in nothing), or counted and not sales (other money in,
+// expected in the till but never income). A plain source is sales.
+const incomeTag = s => s.exclude_from_recon ? { left_out: true } : !isSales(s) ? { not_sales: true } : {}
+
+/** Other money in, only when there is some: { other_money_in } or {}. */
+const otherIn = (amount, cur) => (Math.abs(num(amount)) >= 0.005 ? { other_money_in: money(num(amount), cur) } : {})
 
 /** The day's Cash Recon fields (active ones), named as on the day view. */
 function fieldsOf(config) {
@@ -246,7 +259,9 @@ export const promptLines = [
 // How to use them: a paragraph each, after the list.
 export const promptNotes = [
   'Cash reconciliation: variance = takings + cash paid out of the till (cash expenses, wages paid that day) - ' +
-    'expected (income, adjusted for service charge); negative means short. Read figures from cash_day and ' +
+    'expected (income + other money in, adjusted for service charge); negative means short. Income is sales only; ' +
+    'other money in is cash the till takes that isn\'t a sale (gift vouchers sold, deposits: an income source with ' +
+    'Counts as sales off, not_sales in cash_day), expected in the till but never income. Read figures from cash_day and ' +
     'cash_week, never add them up yourself. record_cash_day changes only the fields named; a submitted day can\'t ' +
     'change (an owner or admin unsubmits it on the Cash Recon page). Cash up often happens after closing, past ' +
     'midnight: before 06:00 at the venue (time_now from list_venues), "today\'s cash up" usually means the day that ' +
@@ -260,9 +275,10 @@ export const cashTools = [
     section: 'cash',
     title: 'Cash Recon day',
     description:
-      'A day\'s cash reconciliation at a venue (default today): status, income per source, takings per payment channel, ' +
-      'service charge and how it adjusts the figures, expenses (cash and card), wages paid from the till that day, ' +
-      'and the variance (takings + cash paid out - expected; negative = short). Lists fields not entered yet.',
+      'A day\'s cash reconciliation at a venue (default today): status, income per source (not_sales: other money in, ' +
+      'such as gift vouchers sold, expected in the till but not income; left_out: excluded from reconciliation), takings ' +
+      'per payment channel, service charge and how it adjusts the figures, expenses (cash and card), wages paid from the ' +
+      'till that day, and the variance (takings + cash paid out - expected; negative = short). Lists fields not entered yet.',
     input: z.object({ venue: VenueText, date: DayDate }),
     readOnly: true,
     async run(ctx, input) {
@@ -275,6 +291,7 @@ export const cashTools = [
       const fields = fieldsOf(config)
       const listOf = group => fields.filter(f => f.group === group && amounts[f.id] != null)
         .map(f => ({ name: f.name, amount: money(amounts[f.id], cur),
+          ...(group === 'income' ? incomeTag(f.source) : {}),
           ...(group === 'takings' && f.source.counts_as_cash === false ? { not_cash: true } : {}),
           ...(group === 'sc' ? { effect: [EFFECT[f.source.takings_effect] && EFFECT[f.source.takings_effect] + ' takings', EFFECT[f.source.income_effect] && EFFECT[f.source.income_effect] + ' income'].filter(Boolean).join(', ') || 'no effect' } : {}),
         }))
@@ -292,6 +309,7 @@ export const cashTools = [
         })),
         totals: report ? {
           income: money(summary.total_income, cur),
+          ...otherIn(summary.total_other_in, cur),
           takings: money(summary.total_takings, cur),
           cash_expenses: money(summary.total_expenses, cur),
           ...(summary.wages_cash ? { wages_paid_from_till: money(summary.wages_cash, cur) } : {}),
@@ -309,8 +327,8 @@ export const cashTools = [
     section: 'cash',
     title: 'Cash Recon week',
     description:
-      'A week of cash reconciliation (Monday to Sunday): each day\'s status, income, takings, cash expenses, wages paid ' +
-      'from the till and variance, cash wages with no day, and the week\'s variance. Says which days aren\'t started or submitted.',
+      'A week of cash reconciliation (Monday to Sunday): each day\'s status, income (sales), other money in, takings, cash ' +
+      'expenses, wages paid from the till and variance, cash wages with no day, and the week\'s variance. Says which days aren\'t started or submitted.',
     input: z.object({ venue: VenueText, week: WeekDate }),
     readOnly: true,
     async run(ctx, input) {
@@ -331,13 +349,14 @@ export const cashTools = [
         week: shortDate(monday) + ' to ' + shortDate(addDays(monday, 6)),
         days: week.days.map(d => d.status ? {
           day: shortDate(d.date), status: STATUS[d.status] || d.status,
-          income: money(d.total_income, cur), takings: money(d.total_takings, cur),
+          income: money(d.total_income, cur), ...otherIn(d.total_other_in, cur), takings: money(d.total_takings, cur),
           cash_expenses: money(d.total_expenses, cur),
           ...(d.wages_cash ? { wages_paid: money(d.wages_cash, cur) } : {}),
           variance: varianceText(d.variance, cur),
         } : { day: shortDate(d.date), status: open && !open.has(d.date) ? 'closed' : 'not started' }),
         totals: {
           income: money(sum('total_income'), cur),
+          ...otherIn(sum('total_other_in'), cur),
           takings: money(sum('total_takings'), cur),
           cash_expenses: money(sum('total_expenses'), cur),
           wages: money(week.wages.total_wages, cur),
@@ -454,6 +473,7 @@ export const cashTools = [
       await requireStaffPermission(ctx, 'cash_recon', 'use')
       const p = await submitPlan(ctx, input)
       const cur = p.venue.currency
+      const { other_money_in: other } = otherIn(p.summary.total_other_in, cur)
       const warnings = [
         ...(Math.abs(num(p.summary.variance)) >= 0.005 ? ['Variance ' + varianceText(p.summary.variance, cur) + '.'] : []),
         ...(p.missing.length ? ['Not entered: ' + p.missing.join(', ') + '.'] : []),
@@ -461,7 +481,8 @@ export const cashTools = [
       return {
         title: 'Submit ' + shortDate(p.date) + '?',
         lines: [p.venue.name + ', ' + longDate(p.date),
-          'Income ' + money(p.summary.total_income, cur) + ', takings ' + money(p.summary.total_takings, cur) +
+          'Income ' + money(p.summary.total_income, cur) + (other ? ', other money in ' + other : '') +
+          ', takings ' + money(p.summary.total_takings, cur) +
           ', cash expenses ' + money(p.summary.total_expenses, cur)],
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
         confirmLabel: 'Submit',

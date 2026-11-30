@@ -3,11 +3,15 @@
 // counts_as_sales false is expected in the till, so the day balances, but it
 // stays out of income (every Total income) and shows as other money in.
 // Through the settings routes and the week route the week cards, the phone's
-// Cash Up and Pepper read; the rule is shared/cashRecon.js.
+// Cash Up and Pepper read, and Pepper's cash_day, cash_week and
+// submit_cash_day card; the rule is shared/cashRecon.js.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { as, ok, closeApp } from './support/app.mjs'
+import { as, ok, closeApp, getApp } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
+import { makeContext } from '../src/ai/context.js'
+import { audienceTools, parseInput } from '../src/ai/tools/index.js'
+import { promptNotes } from '../src/ai/tools/cash.js'
 
 const MONDAY = '2026-11-16'
 let ids, owner, V, C, food, vouchers, cash
@@ -73,4 +77,56 @@ test('the setting is Manage, and another group can\'t change it', async () => {
   assert.equal(theirs.status, 404)
   const config = await ok(owner.get(`${C}/config`))
   assert.equal(config.income_sources.find(s => s.id === vouchers.id).counts_as_sales, false)
+})
+
+const quiet = { info() {}, warn() {}, error() {}, debug() {} }
+async function pepper(sub, name, input, { run = true } = {}) {
+  const app = await getApp()
+  const ctx = makeContext({
+    app, channel: 'staff_mcp', tenantId: ids.a, log: quiet,
+    auth: { authorization: 'Bearer test:' + sub }, principal: { sub, email: sub + '@test.local' }, actor: sub + '@test.local',
+  })
+  const tool = audienceTools('staff').find(t => t.name === name)
+  assert.ok(tool, name)
+  const parsed = parseInput(tool, input)
+  const card = tool.describe ? await tool.describe(ctx, parsed) : null
+  return { card, out: run ? await tool.run(ctx, parsed) : null }
+}
+
+test('Pepper: cash_day, cash_week and the submit card give other money in, so its figures add up', async () => {
+  // The day above: Food 100 (sales) and a 50 voucher (not sales), 150 cash.
+  const { out: day } = await pepper(A.owner, 'cash_day', { venue: 'Ware', date: MONDAY })
+  assert.deepEqual(day.totals, {
+    income: '£100.00', other_money_in: '£50.00', takings: '£150.00', cash_expenses: '£0.00', variance: '£0.00 (balances)',
+  })
+  const line = name => day.income.find(i => i.name === name)
+  assert.equal(line('Vouchers sold').not_sales, true, 'the voucher is marked as other money in')
+  assert.equal(line('Food').not_sales, undefined)
+
+  const { out: week } = await pepper(A.owner, 'cash_week', { venue: 'Ware', week: MONDAY })
+  const monday = week.days.find(d => d.status)
+  assert.equal(monday.income, '£100.00')
+  assert.equal(monday.other_money_in, '£50.00')
+  assert.equal(week.totals.income, '£100.00')
+  assert.equal(week.totals.other_money_in, '£50.00')
+
+  const { card } = await pepper(A.owner, 'submit_cash_day', { venue: 'Ware', date: MONDAY }, { run: false })
+  assert.ok(card.lines.includes('Income £100.00, other money in £50.00, takings £150.00, cash expenses £0.00'), card.lines.join(' | '))
+
+  // Left out of reconciliation, the source is neither income nor other money in.
+  await ok(owner.patch(`${C}/config/income-sources/${vouchers.id}`, { exclude_from_recon: true }))
+  try {
+    const { out: leftOut } = await pepper(A.owner, 'cash_day', { venue: 'Ware', date: MONDAY })
+    assert.equal(leftOut.totals.other_money_in, undefined, 'only when there is some')
+    assert.equal(leftOut.totals.variance, '£50.00 (more cash than expected)')
+    const v = leftOut.income.find(i => i.name === 'Vouchers sold')
+    assert.deepEqual([v.not_sales, v.left_out], [undefined, true])
+  } finally {
+    await ok(owner.patch(`${C}/config/income-sources/${vouchers.id}`, { exclude_from_recon: false }))
+  }
+
+  // What Pepper is told the variance is holds on these figures: takings 150 -
+  // expected (income 100 + other money in 50) = 0.
+  const note = promptNotes.find(n => n.startsWith('Cash reconciliation:'))
+  assert.match(note, /expected \(income \+ other money in, adjusted for service charge\)/)
 })

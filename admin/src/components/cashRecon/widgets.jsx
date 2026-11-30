@@ -469,7 +469,7 @@ function DayBalanceWidget({ venueId, ctx }) {
       ) : (
         <>
           <Row label="Total income" value={calc.dayTotal(date, 'income')} />
-          {calc.otherSources.length > 0 && <Row label="Other money in (not sales)" value={calc.dayTotal(date, 'other')} />}
+          {calc.otherSources.length > 0 && <Row label="Other money in" value={calc.dayTotal(date, 'other')} />}
           {calc.activeSc.length > 0 && <Row label="Service charges" value={calc.dayTotal(date, 'sc')} />}
           <Row label="Total takings" value={calc.dayTotal(date, 'takings')} />
           <Row label="Expenses (cash)" value={calc.dayExpenses(date)} />
@@ -497,7 +497,7 @@ function WeekBalanceWidget({ venueId, ctx }) {
         {submitted}/{calc.visibleDates.length} open days submitted
       </div>
       <Row label="Total income" value={calc.weekDayTotal('income')} />
-      {calc.otherSources.length > 0 && <Row label="Other money in (not sales)" value={calc.weekDayTotal('other')} />}
+      {calc.otherSources.length > 0 && <Row label="Other money in" value={calc.weekDayTotal('other')} />}
       <Row label="Total takings" value={calc.weekDayTotal('takings')} />
       <Row label="Expenses (cash)" value={calc.weekExpenses()} />
       {card > 0 && <Row label="Paid by card (not in recon)" value={card} muted />}

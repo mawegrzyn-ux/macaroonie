@@ -95,7 +95,8 @@ export function Section() {
         Income on the day, in the week grid and on the Cash Dashboard's Day balance, Week balance
         and Week summary. Total Income, and the cash reports' Income, are sales only. The source
         has a <strong>Not sales</strong> tag in the settings list and on the day, and{' '}
-        <em>(not sales)</em> beside its name in the grids.
+        <em>(not sales)</em> beside its name in the grids. Ask Pepper about a day or a week and its
+        answer gives Other money in beside Income too, so the figures add up to the variance.
       </P>
       <DataTable
         head={['How an income source is set', 'In the cash-up (expected in the till)', 'In Total Income']}
