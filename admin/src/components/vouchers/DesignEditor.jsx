@@ -9,6 +9,9 @@
 // how long it lasts, where it is spent, where it is sold and spent, and its
 // words. One Save sends the whole design (PUT /api/vouchers/designs/:id);
 // the card's look (layout) is kept as it is until the card designer (V3).
+// Unsaved changes are never lost without asking: Back asks, Copy waits for
+// Save (it copies the saved design), and onDirty tells the page, whose tab
+// buttons ask too (pages/Vouchers.jsx).
 
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -29,7 +32,7 @@ const KIND_OPTIONS = [{ value: 'money', label: 'Money' }, { value: 'item', label
 
 const toDraft = d => ({ name: d.name, kind: d.kind, status: d.status, product: d.product, layout: d.layout || {} })
 
-export default function DesignEditor({ id, catalog, canManage, onBack, onOpen }) {
+export default function DesignEditor({ id, catalog, canManage, onBack, onOpen, onDirty }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data: design, isLoading, error } = useQuery({ queryKey: ['vouchers', 'design', id], queryFn: () => api.get('/vouchers/designs/' + id) })
@@ -56,6 +59,9 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen })
   })
 
   const dirty = useMemo(() => !!(draft && design && JSON.stringify(draft) !== JSON.stringify(toDraft(design))), [draft, design])
+  // The page's tabs ask before closing an editor with changes not saved.
+  useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
+  useEffect(() => () => onDirty?.(false), [onDirty])
 
   if (isLoading || (!draft && !error)) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" />
   if (error) return <div className="space-y-3"><BackButton onClick={onBack} /><ErrorNote error={error} /></div>
@@ -91,7 +97,8 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen })
         {design.vouchers > 0 && <StatusChip>{design.vouchers + (design.vouchers === 1 ? ' voucher' : ' vouchers')}</StatusChip>}
         {canManage && (
           <>
-            <button type="button" className={btn} onClick={() => copy.mutate()} disabled={copy.isPending} data-testid="vch-copy">
+            {dirty && <span className="text-xs text-muted-foreground" data-testid="vch-copy-note">Save your changes to copy it</span>}
+            <button type="button" className={btn} onClick={() => copy.mutate()} disabled={copy.isPending || dirty} data-testid="vch-copy">
               <Copy className="w-4 h-4" /> Copy
             </button>
             {design.vouchers === 0 && <ConfirmDelete big onConfirm={() => remove.mutate()} label="Delete design" confirmLabel="Yes, delete it" />}
@@ -109,7 +116,7 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen })
             <Field label="Kind" group hint={locked ? 'It has vouchers, so it stays this kind: copy it to make the other.' : 'Money: a value spent over several visits. Item: a set dish or experience, used once.'}>
               <Segmented value={draft.kind} options={KIND_OPTIONS} onChange={setKind} disabled={!canManage || locked} testid="vch-ed-kind" />
             </Field>
-            <Field label="Status" group hint="On sale: offered where you sell it (from later steps). Retired: no longer sold; vouchers sold keep working.">
+            <Field label="Status" group hint="On sale: ready to sell. Selling isn't switched on yet: it comes in a later update. Retired: no longer sold; vouchers sold keep working.">
               <Segmented value={draft.status} options={STATUS_OPTIONS} onChange={status => set({ status })} disabled={!canManage} testid="vch-ed-status" />
             </Field>
           </div>

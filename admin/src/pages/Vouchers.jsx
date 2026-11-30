@@ -9,7 +9,12 @@
 // Module vouchers: View sees everything here, Manage changes it (the API's
 // gates are the real check). The rules are shared/vouchers.js; the API is
 // routes/vouchers.js.
+//
+// The open design editor and the Settings tab say when they have changes not
+// saved (onDirty); a tab button then asks "Leave without saving?" before it
+// closes them, as the editor's own Back button does.
 
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Ticket, Loader2, Settings2, LayoutGrid } from 'lucide-react'
@@ -21,7 +26,7 @@ import { PageHeader, ErrorNote } from '@/components/staff/shared'
 import DesignsTab from '@/components/vouchers/DesignsTab'
 import DesignEditor from '@/components/vouchers/DesignEditor'
 import SettingsTab from '@/components/vouchers/SettingsTab'
-import { Note, StatusChip } from '@/components/vouchers/parts'
+import { Note, StatusChip, btn } from '@/components/vouchers/parts'
 
 const TABS = [
   { value: 'designs', label: 'Designs', icon: LayoutGrid },
@@ -42,6 +47,18 @@ export default function Vouchers() {
   })
   const openDesign = id => setParams(p => { const n = new URLSearchParams(p); n.delete('tab'); n.set('design', id); return n })
   const closeDesign = () => setParams(p => { const n = new URLSearchParams(p); n.delete('design'); return n })
+  // Changes not saved in the open editor or the Settings tab, and the tab a
+  // tap is waiting to open until the person says what to do with them.
+  const [dirty, setDirty] = useState(false)
+  const [pendingTab, setPendingTab] = useState(null)
+  const goTab = t => {
+    if (t === tab && !designId) return
+    if (dirty) setPendingTab(t)
+    else setTab(t)
+  }
+  const discard = () => { const t = pendingTab; setPendingTab(null); setDirty(false); setTab(t) }
+  // Saved meanwhile: nothing left to ask about.
+  useEffect(() => { if (!dirty) setPendingTab(null) }, [dirty])
 
   const settings = useQuery({ queryKey: ['vouchers', 'settings'], queryFn: () => api.get('/vouchers/settings'), enabled: perm.canView })
   const designs = useQuery({ queryKey: ['vouchers', 'designs'], queryFn: () => api.get('/vouchers/designs'), enabled: perm.canView })
@@ -64,7 +81,7 @@ export default function Vouchers() {
               <div className="overflow-x-auto -mx-1 px-1">
                 <div className="inline-flex rounded-lg border overflow-hidden bg-background" role="tablist" aria-label="Gift vouchers">
                   {TABS.map(t => (
-                    <button key={t.value} type="button" role="tab" aria-selected={tab === t.value} onClick={() => setTab(t.value)}
+                    <button key={t.value} type="button" role="tab" aria-selected={tab === t.value} onClick={() => goTab(t.value)}
                       data-testid={'vch-tab-' + t.value}
                       className={cn('h-12 px-4 text-sm font-medium touch-manipulation inline-flex items-center gap-2 whitespace-nowrap',
                         tab === t.value ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}>
@@ -73,21 +90,30 @@ export default function Vouchers() {
                   ))}
                 </div>
               </div>
+              {pendingTab && (
+                <Note testId="vch-tab-leave">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="flex-1 min-w-0">Leave without saving? Your changes here aren&apos;t saved yet.</span>
+                    <button type="button" className={btn} onClick={discard} data-testid="vch-tab-discard">Discard changes</button>
+                    <button type="button" className={btn} onClick={() => setPendingTab(null)} data-testid="vch-tab-keep">Keep editing</button>
+                  </span>
+                </Note>
+              )}
               {!perm.canManage && <ReadOnlyNotice what="gift vouchers" />}
               <ErrorNote error={settings.error || designs.error} />
               {settings.data && !settings.data.enabled && tab === 'designs' && !designId && (
                 <Note tone="blue" testId="vch-off-note">
                   Gift vouchers are off: nothing reaches guests yet. Set up what you sell here, then switch them on in{' '}
-                  <button type="button" className="underline font-medium touch-manipulation" onClick={() => setTab('settings')}>Settings</button>.
+                  <button type="button" className="underline font-medium touch-manipulation" onClick={() => goTab('settings')}>Settings</button>.
                 </Note>
               )}
               {tab === 'designs' && !designId && designs.data && (
                 <DesignsTab designs={designs.data} canManage={perm.canManage} onOpen={openDesign} />
               )}
               {tab === 'designs' && designId && (
-                <DesignEditor key={designId} id={designId} catalog={catalog.data} canManage={perm.canManage} onBack={closeDesign} onOpen={openDesign} />
+                <DesignEditor key={designId} id={designId} catalog={catalog.data} canManage={perm.canManage} onBack={closeDesign} onOpen={openDesign} onDirty={setDirty} />
               )}
-              {tab === 'settings' && settings.data && <SettingsTab data={settings.data} canManage={perm.canManage} />}
+              {tab === 'settings' && settings.data && <SettingsTab data={settings.data} canManage={perm.canManage} onDirty={setDirty} />}
             </>
           )}
         </div>

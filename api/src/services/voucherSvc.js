@@ -10,7 +10,9 @@
 //   saveSettings(tx, tenantId, body, by)  { enabled, settings } whole; switching
 //                                       on needs the website address (a
 //                                       tenant_site row with a subdomain, D29);
-//                                       guest accounts follow (setAccountsOpen())
+//                                       a reply address that isn't one is refused
+//                                       (422 reply_to); guest accounts follow
+//                                       (setAccountsOpen())
 //   siteAddress(tx, tenantId)           the tenant's site address, or null
 //   loadDesigns / loadDesign / designView
 //   saveDesign(tx, tenantId, id, body, by)  whole: name, kind, status, product,
@@ -19,8 +21,8 @@
 //   orderDesigns(tx, tenantId, ids)     drag order: every design once
 //   copyDesign / deleteDesign           delete only with no vouchers, else retire
 //   itemVat(tx, tenantId, product)      the VAT rate an item design's dishes pay
-//                                       everywhere it can be spent, from the live
-//                                       menus and the tax rates (taxFor())
+//                                       everywhere it can be spent, as the till
+//                                       rings them (its menus, streams and posTax())
 //   newCode(tx, tenantId)               a code (75 random bits), retried on a hash clash
 //   nextVoucherNo(tx, tenantId)         the next voucher number
 //   codeHash(code)                      sha256 of a normalised code
@@ -31,12 +33,13 @@
 import crypto from 'node:crypto'
 import { httpError } from '../middleware/error.js'
 import {
-  normaliseVoucherSettings, normaliseProduct, productProblems, codeFrom, normaliseCode, codeHint, voucherNo,
+  normaliseVoucherSettings, voucherSettingsProblems, normaliseProduct, productProblems, codeFrom, normaliseCode, codeHint, voucherNo,
   KINDS, DESIGN_STATUSES,
 } from '../../../shared/vouchers.js'
-import { taxFor } from '../../../shared/tax.js'
+import { posTax } from '../../../shared/pos/pricing.js'
+import { streamMenus, streamTypes } from '../../../shared/pos/streams.js'
 import { loadTaxRates, loadOrderTypes, loadStreams, ensureTaxDefaults } from './taxSvc.js'
-import { tillMenus } from './posSvc.js'
+import { tillMenuData } from './posSvc.js'
 import { setAccountsOpen, ensureProgramme } from './loyaltySvc.js'
 
 export const MAX_DESIGNS = 100
@@ -78,6 +81,10 @@ export async function siteAddress(tx, tenantId) {
  */
 export async function saveSettings(tx, tenantId, { enabled, settings }, by = null) {
   const before = await ensureSettings(tx, tenantId)
+  // A value the cleaning would drop (a reply address that isn't one) is
+  // refused in words, never stored empty while the office sees Saved.
+  const problems = voucherSettingsProblems(settings)
+  if (problems.length) throw httpError(422, problems[0], { code: 'reply_to', problems })
   const clean = normaliseVoucherSettings(settings)
   if (enabled && !(await siteAddress(tx, tenantId))) {
     throw httpError(422, 'Gift vouchers need your website address first: set it in Website > Settings', { code: 'site' })
@@ -148,12 +155,15 @@ export async function checkProductIds(tx, tenantId, product) {
 }
 
 /**
- * The VAT an item design's dishes pay wherever it can be spent (D2): for
- * every venue it is spent at (its venue_ids, else every active venue), every
- * revenue stream of the venue's till (none: the venue's menus with no
- * stream) and every order type the stream offers and the design allows,
- * each covered dish on the menus the till shows there (tillMenus(): the
- * live versions, rule 14) is run through taxFor(). Returns
+ * The VAT an item design's dishes pay wherever it can be spent (D2), as the
+ * till rings them up: for every venue it is spent at (its venue_ids, else
+ * every active venue), the menus and dishes the venue's till carries (its
+ * config: tillMenuData() on the till channel, the live versions, rule 14),
+ * every revenue stream of the venue (none: no stream) with the menus and
+ * order types the till offers in it (shared/pos/streams.js, the till's own
+ * rule: a stream whose named menus aren't here shows every menu), the order
+ * types the design allows, and each covered dish's rate by posTax(), the
+ * till's. Returns
  *   { rate, rates: [{ rate, examples: ['Pad Thai, Take out at Ware (Bar)'] }], contexts }
  * rate is the one rate when every context agrees, else null (none found, or
  * more than one: productProblems() words that with itemVatText()).
@@ -169,28 +179,23 @@ export async function itemVat(tx, tenantId, product) {
          ${product.venue_ids ? tx`AND id = ANY(${product.venue_ids}::uuid[])` : tx``}
        ORDER BY name, id`,
   ])
-  const activeTypes = types.filter(t => t.is_active !== false)
-    .filter(t => !item.order_type_ids.length || item.order_type_ids.includes(t.id))
+  const allowed = t => !item.order_type_ids.length || item.order_type_ids.includes(t.id)
   const byRate = new Map()
   let contexts = 0
   for (const venue of venues) {
     const streams = await loadStreams(tx, tenantId, venue.id, { activeOnly: true })
-    const menus = await tillMenus(tx, tenantId, venue.id, streams)
-    // As the till offers them (pos/src/lib/checkOps.js streamTypes()): with
-    // no stream every active type; in a stream the types it has switched on.
-    const places = streams.length ? streams : [null]
-    for (const stream of places) {
-      const onStream = stream ? new Set((stream.order_types || []).filter(x => x.enabled).map(x => x.order_type_id)) : null
-      const typesHere = activeTypes.filter(t => !onStream || onStream.has(t.id))
-      const streamMenus = stream?.menu_ids?.length ? menus.filter(m => stream.menu_ids.includes(m.id)) : menus
-      for (const m of streamMenus) {
-        for (const s of m.sections || []) {
-          if ((s.visibility || 'show') === 'hidden') continue
-          for (const it of s.items || []) {
-            if (!item.item_ids.includes(it.id) && !item.section_ids.includes(s.id)) continue
+    const till = await tillMenuData(tx, tenantId, venue.id, streams, { channel: 'till' })
+    const config = { venue: { id: venue.id }, tax_rates: rates }
+    for (const stream of streams.length ? streams : [null]) {
+      const typesHere = streamTypes(types, stream).map(x => x.type).filter(allowed)
+      for (const m of streamMenus(till.menus, stream?.menu_ids)) {
+        for (const s of m.sections) {
+          for (const id of s.item_ids) {
+            if (!item.item_ids.includes(id) && !item.section_ids.includes(s.id)) continue
+            const it = till.items[id]
+            if (!it) continue
             for (const t of typesHere) {
-              const ctx = { venue_id: venue.id, order_type_id: t.id, revenue_stream_id: stream?.id || null }
-              const r = taxFor([it.tax, s.tax, m.tax], ctx, rates).vat_rate
+              const r = posTax(it, { order_type_id: t.id, revenue_stream_id: stream?.id || null }, config).vat_rate
               contexts++
               const where = it.name + ', ' + t.name + ' at ' + venue.name + (stream ? ' (' + stream.name + ')' : '')
               const got = byRate.get(r) || { rate: r, examples: [] }

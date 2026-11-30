@@ -24,15 +24,17 @@
 //   checkChar(body)  codeFrom(values)  normaliseCode(raw)  formatCode(code)
 //   codeHint(code)   qrText(code)      parseVoucherCode(raw)
 //   voucherNo(seq)   validVoucherNo(v) normaliseVoucherNo(v)
-//   normaliseVoucherSettings(raw)
+//   normaliseVoucherSettings(raw)  voucherSettingsProblems(raw)
 //   normaliseProduct(raw, kind, { validity })  productProblems(product, kind, { status, vat })
 //   itemVatText(vat)               the words for an item design whose dishes pay more than one VAT rate
 //   rulesAtIssue(design, settings, venue)   the design's rules a voucher keeps for life
-//   expiryFor(rules, activatedAt, deliverAt) addMonths(at, n)
+//   expiryFor(rules, activatedAt, deliverAt, { tz })  addMonths(at, n, tz)  (the venue's calendar)
 //   voucherState(v, at)  available(v, holds, at, { except })
 //   spendProblem(v, { channel, venue_id, currency, order_type_id, at, amount, holds, except })
 //   itemCoverProblem(rules, check, lineIds, value)
 //   voucherText(v)  STATUS_WORDS  DESIGN_STATUS_WORDS  money(pence)
+
+import { zonedInstant, localDateTime } from './localInfo.js'
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -207,6 +209,17 @@ export function normaliseVoucherSettings(raw) {
   }
 }
 
+/**
+ * What stops settings being saved, in words ([] = fine): a reply address
+ * that isn't an email (normaliseVoucherSettings() would store it empty, so
+ * the save refuses it rather than blank it quietly).
+ */
+export function voucherSettingsProblems(raw) {
+  const email = raw?.email && typeof raw.email === 'object' ? raw.email : {}
+  const replyTo = text(email.reply_to, 200).toLowerCase()
+  return replyTo && !EMAIL.test(replyTo) ? ['Replies go to isn\'t an email address: check it, or leave it empty'] : []
+}
+
 // ── A design's product ──────────────────────────────────────────────────────
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -343,27 +356,39 @@ export function rulesAtIssue(design, settings = {}, venue = null) {
 }
 
 const toDate = v => (v instanceof Date ? new Date(v.getTime()) : new Date(v))
+const pad2 = n => String(n).padStart(2, '0')
 
-/** n calendar months on, at the same time (UTC); the 31st becomes the month's last day. */
-export function addMonths(at, n) {
+/**
+ * n calendar months on, at the same local time, on the calendar of the time
+ * zone tz (the selling venue's): the 31st becomes the month's last day. A
+ * voucher sold at 00:30 on 1 May in London (still 30 Apr in UTC) runs to
+ * 1 Aug for 3 months, not 31 Jul. A local time the clocks skip is the one
+ * just after. An unknown zone counts in UTC.
+ */
+export function addMonths(at, n, tz = 'Europe/London') {
   const d = toDate(at)
-  const day = d.getUTCDate()
-  d.setUTCDate(1)
-  d.setUTCMonth(d.getUTCMonth() + n)
-  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()
-  d.setUTCDate(Math.min(day, last))
-  return d
+  let local
+  try { local = localDateTime(d, tz) } catch { local = null }
+  if (!local) return addMonths(d, n, 'UTC')
+  const [y, m, day] = local.date.split('-').map(Number)
+  const first = new Date(Date.UTC(y, m - 1 + n, 1))
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate()
+  const date = first.getUTCFullYear() + '-' + pad2(first.getUTCMonth() + 1) + '-' + pad2(Math.min(day, last))
+  // localDateTime() and zonedInstant() work in minutes: keep the seconds.
+  const within = ((d.getTime() % 60_000) + 60_000) % 60_000
+  return new Date(zonedInstant(date, local.time, tz).getTime() + within)
 }
 
 /**
  * When a voucher expires: its validity from the later of when it was
  * activated and when it is delivered (a gift sent later), so a gift never
- * arrives at the end of its life (D1).
+ * arrives at the end of its life (D1), in calendar months of the selling
+ * venue's time zone (tz, as spendProblem() words the date in).
  */
-export function expiryFor(rules, activatedAt, deliverAt = null) {
+export function expiryFor(rules, activatedAt, deliverAt = null, { tz = 'Europe/London' } = {}) {
   const a = toDate(activatedAt)
   const d = deliverAt ? toDate(deliverAt) : null
-  return addMonths(d && d > a ? d : a, rules?.validity_months || VALIDITY_DEFAULT)
+  return addMonths(d && d > a ? d : a, rules?.validity_months || VALIDITY_DEFAULT, tz)
 }
 
 // ── The one validity rule ───────────────────────────────────────────────────
@@ -440,17 +465,20 @@ export function spendProblem(v, { channel = 'till', venue_id = null, currency = 
 
 /**
  * Whether an item voucher may take `value` (pence) off these lines of a till
- * check: covered dishes (or dishes of covered sections), not voided, comped
- * or typed in at another price, at most rules.item.qty units (as many lines
- * as units at most), and at most those units' own dish price (options and
- * upgrades are paid extra, D22): the dearest units when more are picked.
- * Words, or null.
+ * check: each line once, covered dishes (or dishes of covered sections), not
+ * voided, comped or typed in at another price, at most rules.item.qty units
+ * (as many lines as units at most), and at most those units' own dish price
+ * (options and upgrades are paid extra, D22): the dearest units when more
+ * are picked. Words, or null.
  */
 export function itemCoverProblem(rules, check, lineIds, value) {
   const item = rules?.item
   if (!item) return 'This isn\'t an item voucher'
   const ids = Array.isArray(lineIds) ? lineIds : []
   if (!ids.length) return 'Pick the dishes the voucher is for'
+  // Each line once: a line counted again would let it pay for more units
+  // than the line has (and the discount would be spread over it twice).
+  if (new Set(ids).size !== ids.length) return 'Pick each dish once'
   if (!(Number(value) > 0)) return 'Take off more than ' + money(0)
   if (ids.length > item.qty) return 'This voucher covers ' + item.qty + ' dish' + (item.qty === 1 ? '' : 'es') + ' at most'
   const lines = check?.lines || []

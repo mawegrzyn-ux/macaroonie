@@ -239,7 +239,7 @@ Normalisers:
 - normaliseVoucherSettings();
 - normaliseProduct() and productProblems(): amounts within 1 to 100,000 pounds, min below max, an item cover for item vouchers, item spend at the till only, order types named on item designs where the VAT needs them;
 - rulesAtIssue(design, settings, venue): the snapshot;
-- expiryFor(rules, activatedAt, deliverAt): from the later of the two.
+- expiryFor(rules, activatedAt, deliverAt, { tz }): from the later of the two. (V1 review fixes: in calendar months of the selling venue's time zone, tz, so a voucher sold just after local midnight never loses a day; the plan had no time zone.)
 The one validity rule:
 - voucherState(v, at): the status, with 'expired' worked out from expires_at before the sweep writes it.
 - available(v, holds, at, { except }): the balance (or uses) less live reserved holds, leaving out the named hold; 0 when not spendable.
@@ -253,7 +253,7 @@ The one validity rule:
   - venue (rules.venue_ids);
   - an item voucher: the till only, and the check's order type in rules.item.order_type_ids;
   - amount <= available.
-- itemCoverProblem(rules, check, line_ids, value): the lines are covered dishes, at most rules.item.qty units, not comped, and the value is at most those units' own dish price.
+- itemCoverProblem(rules, check, line_ids, value): the lines are covered dishes, each once (V1 review fixes: a line id sent twice is refused), at most rules.item.qty units, not comped, and the value is at most those units' own dish price.
 The sequencer's check:
 - voucherNeed(event, checks) returns:
   - { kind: 'hold', id, payment | discount, check } for payment.added with tender gift_voucher, or discount.applied with voucher_hold_id;

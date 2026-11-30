@@ -4,7 +4,10 @@
 // or off (on needs the website address, D29), guest accounts, a new
 // design's validity, the terms, the till's word for the tender, the
 // website's words and the email sender. One Save sends the whole settings
-// (PUT /api/vouchers/settings).
+// (PUT /api/vouchers/settings). A reply address that isn't one is shown as a
+// problem under its box and stops Save (voucherSettingsProblems(), the rule
+// the API refuses it by). onDirty tells the page about changes not saved, so
+// its tab buttons ask before leaving.
 
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -13,13 +16,13 @@ import { Settings2, Users, Globe, Mail, Loader2, CircleCheck, Ticket } from 'luc
 import { useApi } from '@/lib/api'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { Field, ErrorNote, inputCls } from '@/components/staff/shared'
-import { DEFAULT_VOUCHER_TERMS, VALIDITY_MIN, VALIDITY_MAX } from '@shared/vouchers.js'
+import { DEFAULT_VOUCHER_TERMS, VALIDITY_MIN, VALIDITY_MAX, voucherSettingsProblems } from '@shared/vouchers.js'
 import { Card, Switch, Check, IntInput, Note, primaryBtn, textareaCls } from './parts'
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h)
 const hourText = h => String(h).padStart(2, '0') + ':00'
 
-export default function SettingsTab({ data, canManage }) {
+export default function SettingsTab({ data, canManage, onDirty }) {
   const api = useApi()
   const qc = useQueryClient()
   const [enabled, setEnabled] = useState(data.enabled)
@@ -39,6 +42,9 @@ export default function SettingsTab({ data, canManage }) {
   })
   const noSite = !data.site
   const dirty = enabled !== data.enabled || JSON.stringify(s) !== JSON.stringify(data.settings)
+  const problems = voucherSettingsProblems(s)
+  useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
+  useEffect(() => () => onDirty?.(false), [onDirty])
 
   return (
     <ReadOnlyFieldset disabled={!canManage} className="space-y-4">
@@ -109,7 +115,9 @@ export default function SettingsTab({ data, canManage }) {
             <input value={s.email.from_name} maxLength={80} onChange={e => setEmail({ from_name: e.target.value })} className={inputCls} data-testid="vch-from" />
           </Field>
           <Field label="Replies go to" hint="Optional. Empty: your venue's email settings.">
-            <input type="email" inputMode="email" value={s.email.reply_to} maxLength={200} onChange={e => setEmail({ reply_to: e.target.value })} className={inputCls} data-testid="vch-reply" />
+            <input type="email" inputMode="email" value={s.email.reply_to} maxLength={200} onChange={e => setEmail({ reply_to: e.target.value })} className={inputCls}
+              aria-invalid={problems.length > 0} data-testid="vch-reply" />
+            {problems.length > 0 && <span className="block text-xs text-amber-800 mt-1" data-testid="vch-reply-problem">{problems[0]}</span>}
           </Field>
         </div>
         <Field label="A gift sent later goes at" hint="On its send date, in the selling venue's time.">
@@ -122,11 +130,12 @@ export default function SettingsTab({ data, canManage }) {
 
       {canManage && (
         <div className="sticky bottom-0 bg-page/95 py-3 flex flex-wrap items-center gap-3 border-t">
-          <button type="button" className={primaryBtn} onClick={() => save.mutate()} disabled={save.isPending || !dirty} data-testid="vch-settings-save">
+          <button type="button" className={primaryBtn} onClick={() => save.mutate()} disabled={save.isPending || !dirty || problems.length > 0} data-testid="vch-settings-save">
             {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Save settings
           </button>
           {saved && !dirty && <span className="text-sm text-emerald-700 inline-flex items-center gap-1" data-testid="vch-settings-saved"><CircleCheck className="w-4 h-4" /> Saved</span>}
           {dirty && <span className="text-xs text-muted-foreground">Changes not saved yet</span>}
+          {problems.length > 0 && <span className="text-xs text-amber-800" data-testid="vch-settings-problem">{problems[0]}</span>}
           <div className="w-full"><ErrorNote error={save.error} /></div>
         </div>
       )}

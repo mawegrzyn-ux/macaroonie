@@ -16,6 +16,8 @@ import { resetAndSeed, A, B } from './support/seed.mjs'
 import { withTenant } from '../src/config/db.js'
 import { SEALED, seal, unseal, isSealed, sealStoredSecrets } from '../src/services/vault.js'
 import { newCode, nextVoucherNo, codeHash, itemVat } from '../src/services/voucherSvc.js'
+import { tillConfig } from '../src/services/posSvc.js'
+import { streamMenus, streamTypes } from '../../shared/pos/streams.js'
 import { normaliseCode, validVoucherNo, normaliseProduct, codeHint } from '../../shared/vouchers.js'
 
 let ids, owner, admin, operator, viewer, bOwner
@@ -132,6 +134,15 @@ test('settings: off at first; switching on needs the website address; guest acco
   await ok(owner.put('/api/vouchers/settings', { enabled: false, settings: saved.settings }))
   assert.equal((await ok(owner.get('/api/vouchers/settings'))).accounts_open, false, 'off closes them')
   await ok(owner.put('/api/vouchers/settings', { enabled: true, settings: saved.settings }))
+  // A reply address that isn't one is refused in words, never blanked while the page says Saved.
+  const badReply = await owner.put('/api/vouchers/settings', { enabled: true, settings: { ...saved.settings, email: { from_name: 'Tea', reply_to: 'bookings@teahouse' } } })
+  assert.equal(badReply.status, 422, badReply.body)
+  assert.equal(badReply.json.code, 'reply_to')
+  assert.match(badReply.json.error, /Replies go to isn't an email address/)
+  assert.equal((await ok(owner.get('/api/vouchers/settings'))).settings.email.from_name, '', 'nothing was saved')
+  const goodReply = await ok(owner.put('/api/vouchers/settings', { enabled: true, settings: { ...saved.settings, email: { from_name: '', reply_to: 'Bookings@Teahouse.example' } } }))
+  assert.equal(goodReply.settings.email.reply_to, 'bookings@teahouse.example')
+  await ok(owner.put('/api/vouchers/settings', { enabled: true, settings: saved.settings }))
   // Another tenant's settings are its own.
   assert.equal((await ok(bOwner.get('/api/vouchers/settings'))).enabled, false)
 })
@@ -230,6 +241,36 @@ test('an item design over dishes paying two VAT rates is refused, naming them; l
   const ghost = await owner.post('/api/vouchers/designs', itemDesign({ item_ids: [], section_ids: [] }))
   assert.equal(ghost.status, 422)
   assert.equal(ghost.json.error, 'Pick the dishes it covers')
+})
+
+test('a stream whose named menus aren\'t live at the venue sells every menu there, as the till does: its order types count for the VAT', async () => {
+  // Tea garden: Restaurant names the live Tea room menu and offers Eat in
+  // only; Takeaway names a menu not published yet and offers Take out only.
+  // The till falls back to every menu it has for Takeaway (streamMenus()),
+  // so afternoon tea is sold there taken out, at 0%.
+  const garden = (await ok(owner.post('/api/venues', { name: 'Tea garden', slug: 'tea-garden-v1', timezone: 'Europe/London', currency: 'GBP' }))).id
+  const soon = await ok(owner.post('/api/menus', { name: 'Takeaway soon', slug: 'takeaway-soon-v1' }))
+  const types = (await ok(owner.get('/api/tax-rates'))).order_types
+  const stream = (name, menuIds, on) => ok(owner.post(`/api/pos/venues/${garden}/revenue-streams`, {
+    name, menu_ids: menuIds, order_types: types.map(t => ({ order_type_id: t.id, enabled: t.id === on })),
+  }), 'stream ' + name)
+  await stream('Restaurant', [menu.id], eatIn)
+  await stream('Takeaway', [soon.id], takeOut)
+
+  const here = { venue_ids: [garden] }
+  const two = await owner.post('/api/vouchers/designs', itemDesign({}, here))
+  assert.equal(two.status, 422, 'refused, not saved at one rate: ' + two.body)
+  assert.match(two.json.error, /20% \(Afternoon tea, Eat in at Tea garden \(Restaurant\)\)/)
+  assert.match(two.json.error, /0% \(Afternoon tea, Take out at Tea garden \(Takeaway\)\)/)
+  const eatInOnly = await ok(owner.post('/api/vouchers/designs', itemDesign({ order_type_ids: [eatIn] }, here)))
+  assert.equal(eatInOnly.product.item.vat_rate, 20)
+  assert.deepEqual(await ok(owner.delete('/api/vouchers/designs/' + eatInOnly.id)), { ok: true })
+
+  // The same menus and order types as the till's config at the venue.
+  const till = await withTenant(ids.a, tx => tillConfig(tx, ids.a, garden))
+  const takeaway = till.revenue_streams.find(r => r.name === 'Takeaway')
+  assert.deepEqual(streamMenus(till.menus, takeaway.menu_ids).map(m => m.id), [menu.id], 'the till shows the Tea room menu for Takeaway')
+  assert.deepEqual(streamTypes(till.order_types, takeaway).map(x => x.type.id), [takeOut])
 })
 
 test('designs in the office\'s order: drag sends every one; copy; delete only without vouchers', async () => {

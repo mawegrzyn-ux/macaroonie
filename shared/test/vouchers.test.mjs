@@ -12,7 +12,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CODE_ALPHABET, CODE_PREFIX, checkChar, codeFrom, normaliseCode, formatCode, codeHint, qrText, parseVoucherCode,
-  voucherNo, validVoucherNo, normaliseVoucherNo, normaliseVoucherSettings, DEFAULT_VOUCHER_TERMS,
+  voucherNo, validVoucherNo, normaliseVoucherNo, normaliseVoucherSettings, voucherSettingsProblems, DEFAULT_VOUCHER_TERMS,
   normaliseProduct, productProblems, itemVatText, rulesAtIssue, expiryFor, addMonths, voucherState, available,
   spendProblem, itemCoverProblem, voucherText, STATUS_WORDS, MIN_PENCE, MAX_PENCE, MAX_AMOUNTS,
 } from '../vouchers.js'
@@ -134,6 +134,15 @@ test('settings: defaults, bounds and unknown keys dropped', () => {
   assert.equal(normaliseVoucherSettings({ email: { reply_to: ' Hi@Example.com ' } }).email.reply_to, 'hi@example.com')
 })
 
+test('settings: a reply address that isn\'t one is a problem in words, never dropped quietly', () => {
+  assert.deepEqual(voucherSettingsProblems({}), [])
+  assert.deepEqual(voucherSettingsProblems({ email: { reply_to: '' } }), [])
+  assert.deepEqual(voucherSettingsProblems({ email: { reply_to: ' Hi@Example.com ' } }), [])
+  for (const bad of ['bookings@thaihouse', 'not an email', 'a@b', '@example.com']) {
+    assert.deepEqual(voucherSettingsProblems({ email: { reply_to: bad } }), ['Replies go to isn\'t an email address: check it, or leave it empty'], bad)
+  }
+})
+
 test('a money design: amounts kept in their order, an open range, channels', () => {
   const p = normaliseProduct({ amounts: [5000, 2500, 2500, 10000, 'x', 1.5], open: { min: 1000, max: 20000 }, sell: { web: false }, venue_ids: [] }, 'money')
   assert.deepEqual(p.amounts, [5000, 2500, 10000], 'the order given, repeats and non-pence dropped')
@@ -226,6 +235,26 @@ test('expiry runs from the later of activation and delivery, in calendar months'
   assert.equal(addMonths('2027-01-31T12:00:00Z', 1).toISOString(), '2027-02-28T12:00:00.000Z', 'the month\'s last day, not March')
   assert.equal(addMonths('2028-01-31T12:00:00Z', 1).toISOString(), '2028-02-29T12:00:00.000Z')
   assert.equal(addMonths('2026-03-15T00:00:00Z', 60).toISOString(), '2031-03-15T00:00:00.000Z')
+})
+
+test('expiry months are counted on the selling venue\'s calendar, not UTC\'s', () => {
+  const london = { tz: 'Europe/London' }
+  // Bought at 00:30 on 1 May (BST), which is still 30 Apr in UTC: 3 months is 1 Aug 00:30, not 31 Jul.
+  assert.equal(expiryFor({ validity_months: 3 }, '2026-04-30T23:30:00Z', null, london).toISOString(), '2026-07-31T23:30:00.000Z')
+  assert.equal(expiryFor({ validity_months: 2 }, '2026-06-30T23:30:00Z', null, london).toISOString(), '2026-08-31T23:30:00.000Z', '1 Sep 00:30 BST')
+  // Across the clocks going back: 1 Jun 00:30 BST + 6 is 1 Dec 00:30 GMT.
+  assert.equal(expiryFor({ validity_months: 6 }, '2026-05-31T23:30:00Z', null, london).toISOString(), '2026-12-01T00:30:00.000Z')
+  // East of UTC: 1 Mar 00:30 in Berlin + 3 is 1 Jun 00:30 there.
+  assert.equal(expiryFor({ validity_months: 3 }, '2027-02-28T23:30:00Z', null, { tz: 'Europe/Berlin' }).toISOString(), '2027-05-31T22:30:00.000Z')
+  // A gift sent later counts from its local send time too.
+  assert.equal(expiryFor({ validity_months: 1 }, '2026-01-10T12:00:00Z', '2026-03-31T23:30:00Z', london).toISOString(), '2026-04-30T23:30:00.000Z', '1 Apr 00:30 BST + 1 is 1 May')
+  // The local month's last day: 31 Jan + 1 in London is 28 Feb; seconds are kept.
+  assert.equal(addMonths('2027-01-31T23:59:30.250Z', 1, 'Europe/London').toISOString(), '2027-02-28T23:59:30.250Z')
+  // London is the default, as for spendProblem(); UTC when asked.
+  assert.equal(expiryFor({ validity_months: 3 }, '2026-04-30T23:30:00Z').toISOString(), '2026-07-31T23:30:00.000Z')
+  assert.equal(addMonths('2026-04-30T23:30:00Z', 3, 'UTC').toISOString(), '2026-07-30T23:30:00.000Z')
+  // An unknown zone counts in UTC rather than failing.
+  assert.equal(addMonths('2026-04-30T23:30:00Z', 3, 'Nowhere/Atall').toISOString(), '2026-07-30T23:30:00.000Z')
 })
 
 // ── The one validity rule ───────────────────────────────────────────────────
@@ -354,6 +383,16 @@ test('an item voucher\'s cover: covered dishes, at most its units, not comped, a
   assert.equal(itemCoverProblem(rules, check, ['a'], 0), 'Take off more than £0.00')
   const compAll = { ...check, discounts: [{ id: 'all', scope: 'check', line_ids: [], comp: true }] }
   assert.equal(itemCoverProblem(rules, compAll, ['a'], 2250), 'That dish is comped: take the comp off first')
+})
+
+test('an item voucher counts each line once: a line id sent twice is refused, never counted again', () => {
+  // Coffee for two, and one coffee on the check: the voucher can't pay for it twice.
+  const rules = { item: { item_ids: ['d1'], section_ids: [], qty: 2, order_type_ids: [] } }
+  const check = { lines: [{ id: 'a', item_id: 'd1', section_id: 's1', qty: 1, unit_price: 300, modifiers: [], status: 'sent' }], discounts: [] }
+  assert.equal(itemCoverProblem(rules, check, ['a'], 600), 'The voucher takes off at most £3.00 here')
+  assert.equal(itemCoverProblem(rules, check, ['a', 'a'], 600), 'Pick each dish once')
+  assert.equal(itemCoverProblem(rules, check, ['a', 'a'], 300), 'Pick each dish once')
+  assert.equal(itemCoverProblem(rules, check, ['a'], 300), null)
 })
 
 test('the words: a voucher in a line, and every status', () => {

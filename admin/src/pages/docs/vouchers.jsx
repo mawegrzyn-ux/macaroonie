@@ -57,13 +57,18 @@ export function Section() {
       <P>
         <Mono>rulesAtIssue(design, settings, venue)</Mono> is the snapshot a voucher keeps for life (kind, venues,
         spend channels, item cover, vat mpv | spv with its rate, validity, terms, currency).{' '}
-        <Mono>expiryFor()</Mono> runs the validity from the later of activation and delivery.{' '}
+        <Mono>expiryFor(rules, activatedAt, deliverAt, {'{ tz }'})</Mono> runs the validity from the later of
+        activation and delivery, in calendar months of the selling venue&apos;s time zone (<Mono>addMonths(at, n, tz)</Mono>{' '}
+        on the local date, through <Mono>localDateTime()</Mono> and <Mono>zonedInstant()</Mono> of{' '}
+        <Mono>shared/localInfo.js</Mono>; London unless told), so a voucher sold just after local midnight never
+        loses a day.{' '}
         <Mono>voucherState()</Mono> works out expired from expires_at before the sweep writes it.{' '}
         <Mono>available(v, holds, at, {'{ except }'})</Mono> is the balance (or uses) less reserved holds, judged by
         status, leaving out the named hold. <Mono>spendProblem()</Mono> checks, in order: a card not sold, pending,
         frozen, used, expired, cancelled, the currency, a printed card or an item voucher off the till, the
         design&apos;s channels and venues, an item voucher&apos;s order types, then the amount.{' '}
-        <Mono>itemCoverProblem()</Mono> holds an item voucher to covered dishes, its units, not comped or typed in,
+        <Mono>itemCoverProblem()</Mono> holds an item voucher to covered dishes, each line once (a line id sent
+        twice is refused, or it would pay for units the line hasn&apos;t got), its units, not comped or typed in,
         and at most those units&apos; own price.
       </P>
 
@@ -72,11 +77,14 @@ export function Section() {
         <Mono>saveDesign()</Mono> is a whole-tree save (name, kind, status, product, layout). Every id the product
         names (dishes, sections, order types, venues) must be the tenant&apos;s, or 422 (venues 404 earlier, from{' '}
         <Mono>refuseOtherTenantsVenues</Mono>). <Mono>productProblems()</Mono> refuses wrong values always and what a
-        design lacks only when it goes on sale. For an item design <Mono>itemVat()</Mono> runs{' '}
-        <Mono>taxFor()</Mono> for every covered dish on the menus each venue&apos;s till shows (
-        <Mono>tillMenus()</Mono>, live versions), in each revenue stream and each order type the stream offers and
-        the design allows; one rate is stored in <Mono>product.item.vat_rate</Mono> (a sent rate is ignored), more
-        than one refuses the design with <Mono>itemVatText()</Mono> naming dishes and places. A design with vouchers
+        design lacks only when it goes on sale. For an item design <Mono>itemVat()</Mono> works the rate out as
+        the till rings it up: each venue&apos;s till menus and dishes (<Mono>tillMenuData()</Mono> on the till
+        channel, the live versions, as <Mono>tillConfig()</Mono> builds them), each revenue stream&apos;s menus and
+        order types by the till&apos;s own rule (<Mono>streamMenus()</Mono> and <Mono>streamTypes()</Mono> in{' '}
+        <Mono>shared/pos/streams.js</Mono>: a stream whose named menus aren&apos;t live there shows every menu), the
+        order types the design allows, and <Mono>posTax()</Mono> for every covered dish. One rate is stored in{' '}
+        <Mono>product.item.vat_rate</Mono> (a sent rate is ignored), more than one refuses the design with{' '}
+        <Mono>itemVatText()</Mono> naming dishes and places. A design with vouchers
         keeps its kind (409 kind_locked) and can&apos;t be deleted (409 has_vouchers).
       </P>
 
@@ -85,7 +93,7 @@ export function Section() {
         head={['Route', 'Level', 'What it does']}
         rows={[
           ['GET /api/vouchers/settings', 'view', 'The settings, the site address ({ slug } or null), accounts_open, programme_on.'],
-          ['PUT /api/vouchers/settings', 'manage', '{ enabled, settings }, whole. enabled needs a tenant_site row with a subdomain (422 code site). Sets loyalty_programmes.accounts_open to enabled && settings.accounts (setAccountsOpen()).'],
+          ['PUT /api/vouchers/settings', 'manage', '{ enabled, settings }, whole. enabled needs a tenant_site row with a subdomain (422 code site). A reply address that isn\'t an email is refused (422 code reply_to, voucherSettingsProblems()), never stored empty. Sets loyalty_programmes.accounts_open to enabled && settings.accounts (setAccountsOpen()).'],
           ['GET /api/vouchers/catalog', 'view', 'Dishes and sections (the DishPicker shape), active venues, active order types.'],
           ['GET /api/vouchers/designs', 'view', 'Every design in order, each with problems (what stops it going on sale) and its voucher count.'],
           ['POST /api/vouchers/designs', 'manage', '{ name, kind, status?, product?, layout? }: a new design, last.'],

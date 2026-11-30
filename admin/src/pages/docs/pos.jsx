@@ -1328,6 +1328,16 @@ export function Section() {
         <Mono>shared/promotions.js</Mono> and stored as a <Mono>promotions.set</Mono> event, so the server
         and reports never recompute them.
       </P>
+      <P>
+        What a revenue stream offers is <Mono>shared/pos/streams.js</Mono> (30 Nov 2026):{' '}
+        <Mono>streamMenus(menus, menuIds)</Mono> (the stream&apos;s named menus among the till&apos;s, else every menu
+        the till has, when it names none or none of its own is there: not published yet, or limited to another
+        venue) and <Mono>streamTypes(orderTypes, stream)</Mono> (the active order types it switches on, in the
+        tenant&apos;s order, with what each asks). The till&apos;s <Mono>streamMenus(config, ids)</Mono>{' '}
+        (<Mono>lib/tillMenus.js</Mono>) and <Mono>streamTypes(config, streamId)</Mono> (<Mono>lib/checkOps.js</Mono>)
+        call them, and so does an item voucher&apos;s VAT (<Mono>voucherSvc.itemVat()</Mono>), which must find the
+        rates the till rings up.
+      </P>
       <H3>Printing</H3>
       <P>
         Migration 191. Two sources of print jobs, both stored by the sequencer in{' '}
