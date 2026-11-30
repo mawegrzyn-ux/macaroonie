@@ -1,0 +1,87 @@
+// Menu print designs (menu_print_designs, migrations 121 and 135): the
+// grid a design is saved on and the page it prints. The save refuses a
+// block outside the page, on a flat or folded sheet, by the same geometry
+// the designer clamps to (layoutGeometry() on shared/printGrid.js since
+// 30 Nov 2026); the designed print page draws each block where the grid
+// puts it, in mm, at the paper's size.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { as, ok, closeApp } from './support/app.mjs'
+import { resetAndSeed, A, B } from './support/seed.mjs'
+
+let ids, owner, other, menu, section, dish
+
+const flat = blocks => ({ paper_size: 'A4', orientation: 'landscape', margin_mm: 10, cols: 12, row_mm: 5, pages: [{ id: 'p1', blocks }] })
+const text = (id, x, y, w, h) => ({ id, type: 'text', x, y, w, h, opts: { text: 'Zqp ' + id } })
+
+before(async () => {
+  ids = await resetAndSeed()
+  owner = as(A.owner, ids.a)
+  other = as(B.owner, ids.b)
+  menu = await ok(owner.post('/api/menus', { name: 'Zqp Lunch', slug: 'zqp-lunch' }))
+  const full = await ok(owner.get(`/api/menus/${menu.id}`))
+  await ok(owner.patch(`/api/menus/${menu.id}`, {
+    ...full,
+    sections: [{ title: 'Zqp Noodles', items: [{ name: 'Zqp Pad Thai', price_pence: 1250, is_orderable: true }] }],
+  }), 'menu tree')
+  await ok(owner.post(`/api/menus/${menu.id}/publish`, {}), 'publish')
+  const tree = await ok(owner.get(`/api/menus/${menu.id}`))
+  section = tree.sections[0]
+  dish = section.items[0]
+})
+after(closeApp)
+
+test('a flat A4 sheet: 12 x 38 cells; a block on the last row saves, one past the edge is refused', async () => {
+  const edge = await owner.post(`/api/menus/${menu.id}/designs`, { name: 'Zqp edge', layout: flat([text('a', 0, 37, 12, 1)]) })
+  assert.equal(edge.status, 201, edge.body)
+  for (const [what, b] of [['below the page', text('b', 0, 38, 12, 1)], ['right of the page', text('c', 11, 0, 2, 1)], ['taller than the page', text('d', 0, 0, 1, 39)]]) {
+    const res = await owner.post(`/api/menus/${menu.id}/designs`, { name: 'Zqp out', layout: flat([b]) })
+    assert.equal(res.status, 400, what + ': ' + res.body)
+  }
+  // Saving over a design checks it the same way, and leaves it as it was.
+  const out = await owner.put(`/api/menus/${menu.id}/designs/${edge.json.id}`, { layout: flat([text('e', 0, 38, 1, 1)]) })
+  assert.equal(out.status, 400, out.body)
+  const { designs } = await ok(owner.get(`/api/menus/${menu.id}/design`))
+  assert.equal(designs.find(d => d.id === edge.json.id).layout.pages[0].blocks[0].y, 37)
+})
+
+test('a sheet folded top and bottom has an even number of rows; a section or dish block needs its ref', async () => {
+  const folded = rows => ({ ...flat(rows), fold: 'horizontal', fold_gap_mm: 10 })
+  // (210 - 20 - 10) / 5 = 36 rows, even.
+  assert.equal((await owner.post(`/api/menus/${menu.id}/designs`, { name: 'Zqp fold', layout: folded([text('f', 0, 35, 1, 1)]) })).status, 201)
+  assert.equal((await owner.post(`/api/menus/${menu.id}/designs`, { name: 'Zqp fold out', layout: folded([text('g', 0, 36, 1, 1)]) })).status, 400)
+  const noRef = await owner.post(`/api/menus/${menu.id}/designs`, { name: 'Zqp no ref', layout: flat([{ id: 'h', type: 'item', x: 0, y: 0, w: 2, h: 2 }]) })
+  assert.equal(noRef.status, 400)
+})
+
+test('the designed print draws every block at its grid place in mm, on a flat and a folded sheet', async () => {
+  const design = await ok(owner.post(`/api/menus/${menu.id}/designs`, { name: 'Zqp print', layout: {
+    paper_size: 'A4', orientation: 'portrait', margin_mm: 10, cols: 12, row_mm: 5, fold: 'vertical', fold_gap_mm: 10, fold_line: true,
+    pages: [{ id: 'p1', blocks: [
+      { id: 's', type: 'section', ref: section.id, x: 0, y: 0, w: 6, h: 4, opts: { mode: 'full' } },
+      { id: 'i', type: 'item', ref: dish.id, x: 6, y: 2, w: 6, h: 4 },
+      text('t', 5, 10, 2, 2),
+    ] }],
+  } }))
+  const page = await as(null, null).get(`/api/menus/${menu.id}/print?design=${design.id}`)
+  assert.equal(page.status, 200)
+  assert.match(page.body, /data-w="210" data-h="297"/)
+  assert.match(page.body, /@page \{ size: A4 portrait; margin: 0; \}/)
+  // 12 columns of 15 mm, split 6 and 6 by the 10 mm fold gap.
+  const style = id => {
+    const at = page.body.indexOf(id === 't' ? 'Zqp t' : id === 'i' ? 'Zqp Pad Thai</span>' : 'Zqp Noodles')
+    const open = page.body.lastIndexOf('<div class="ml-block', at)
+    return page.body.slice(open, page.body.indexOf('>', open))
+  }
+  assert.match(style('s'), /left:0mm;top:0mm;width:90mm;height:20mm/)
+  assert.match(style('i'), /left:100mm;top:10mm;width:90mm;height:20mm/, 'right of the fold, after the gap')
+  assert.match(style('t'), /left:75mm;top:50mm;width:40mm;height:10mm/, 'across the fold: two columns and the gap')
+  assert.match(page.body, /class="ml-fold-line ml-fold-v" style="left:90mm;top:0mm;width:10mm;height:275mm"/)
+  assert.match(page.body, /class="ml-content" style="left:10mm;top:10mm;width:190mm;height:275mm"/)
+})
+
+test('another tenant can neither save to nor see the menu\'s designs', async () => {
+  const { designs } = await ok(owner.get(`/api/menus/${menu.id}/design`))
+  assert.equal((await other.put(`/api/menus/${menu.id}/designs/${designs[0].id}`, { layout: flat([]) })).status, 404)
+  assert.equal((await other.post(`/api/menus/${menu.id}/designs`, { name: 'Zqp theirs', layout: flat([]) })).status, 404)
+})

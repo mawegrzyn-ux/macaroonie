@@ -724,6 +724,7 @@
     "api/test/menu-delete.test.mjs",
     "api/test/menu-item-types.test.mjs",
     "api/test/menu-order.test.mjs",
+    "api/test/menu-print-designs.test.mjs",
     "api/test/menu-times.test.mjs",
     "api/test/variant-group-copy.test.mjs",
     "pos/src/components/MenusModal.jsx",
@@ -737,9 +738,12 @@
     "shared/menuTags.js",
     "shared/menuTimes.js",
     "shared/package.json",
+    "shared/printGrid.js",
     "shared/test/dealOptions.test.mjs",
     "shared/test/menuDiff.test.mjs",
-    "shared/test/menuTimes.test.mjs"
+    "shared/test/menuLayout.test.mjs",
+    "shared/test/menuTimes.test.mjs",
+    "shared/test/printGrid.test.mjs"
    ],
    "public": [
     "api/src/services/menuReleases.js",
@@ -755,7 +759,8 @@
     "shared/menuSchedule.js",
     "shared/menuTags.js",
     "shared/menuTimes.js",
-    "shared/nav/menus.js"
+    "shared/nav/menus.js",
+    "shared/printGrid.js"
    ]
   },
   "ordering": {
