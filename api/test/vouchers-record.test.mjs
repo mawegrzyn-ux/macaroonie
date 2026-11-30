@@ -28,6 +28,7 @@ import { ulid } from '../../shared/pos/ids.js'
 import { normaliseCode, validVoucherNo, codeHint, formatCode, spendProblem, monthWindow, dayEnd, localDay, CODE_ALPHABET } from '../../shared/vouchers.js'
 import { vatIncluded } from '../../shared/orderPricing.js'
 import { findByCode, liabilityAt, addHistory } from '../src/services/voucherSvc.js'
+import { unseal } from '../src/services/vault.js'
 
 const MANAGER = 'a-voucher-manager'
 let ids, mine, owner, admin, operator, viewer, manager, bOwner
@@ -395,16 +396,21 @@ test('extend: to a later day, recorded; an expired voucher gets its lapsed value
 
 test('a new code: shown once; the old code stops working and the page link goes', async () => {
   const v = await issueOne()
+  const [before] = await sql`SELECT page_token_hash FROM vouchers WHERE id = ${v.id}`
   const res = await ok(owner.post(`/api/vouchers/${v.id}/reissue`, {}))
+  // No address on file: the office sees the new code, once (V5 emails it when there is one).
   assert.ok(normaliseCode(res.code))
+  assert.equal(res.emailed, null)
   assert.notEqual(normaliseCode(res.code), normaliseCode(v.code))
   const [oldFound, newFound] = await withTenant(ids.a, tx => Promise.all([findByCode(tx, ids.a, v.code), findByCode(tx, ids.a, res.code)]))
   assert.equal(oldFound, null, 'the old code finds nothing')
   assert.equal(newFound.id, v.id)
   const d = await detail(v.id)
   assert.equal(d.code_hint, codeHint(res.code))
+  // V5: a new page token with the new code, so the old page link stops.
   const [row] = await sql`SELECT page_token_hash FROM vouchers WHERE id = ${v.id}`
-  assert.equal(row.page_token_hash, null)
+  assert.ok(before.page_token_hash && row.page_token_hash)
+  assert.notEqual(row.page_token_hash, before.page_token_hash)
   assert.ok(!JSON.stringify(d).includes(normaliseCode(res.code)), 'shown once: the detail has the hint only')
 })
 
@@ -455,8 +461,11 @@ test('forgetting the buyer leaves the recipient\'s details and the gift working;
   assert.ok(row.recipient_email_hash && row.recipient_email_secret)
   const [sale] = await sql`SELECT buyer_name, buyer_email_hash, buyer_email_hint, buyer_email_secret FROM voucher_sales WHERE id = ${saleId}`
   assert.deepEqual({ ...sale }, { buyer_name: null, buyer_email_hash: null, buyer_email_hint: null, buyer_email_secret: null })
-  // The gift still works: its code is found and it can be spent.
-  const found = await withTenant(ids.a, tx => findByCode(tx, ids.a, v.code))
+  // The gift still works: its code is found and it can be spent. (V5: the
+  // code went to the recipient's email, not to the office: read it sealed.)
+  assert.equal(v.code, null, 'emailed to the recipient, not shown')
+  const [{ code_secret: sealed }] = await sql`SELECT code_secret FROM vouchers WHERE id = ${v.id}`
+  const found = await withTenant(ids.a, tx => findByCode(tx, ids.a, unseal(sealed)))
   assert.equal(spendProblem(found, { channel: 'till', venue_id: mine.ids.venue }), null)
   assert.equal((await history(v.id)).at(-1).kind, 'forgotten')
 

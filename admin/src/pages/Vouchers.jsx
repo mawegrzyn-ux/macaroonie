@@ -11,10 +11,11 @@
 // tab=designs, so it lands on the Designs list, also when the design was
 // reached back from the designer.
 //
-// Module vouchers: View sees everything here, Manage changes it, and an
-// owner or admin with Manage also issues from the office, adjusts, holds,
-// cancels and forgets (the API's gates are the real check). The rules are
-// shared/vouchers.js; the API is routes/vouchers.js.
+// Module vouchers: View sees everything here, Use also sends a voucher again
+// (V5), Manage changes it, and an owner or admin with Manage also issues
+// from the office, adjusts, holds, cancels and forgets (the API's gates are
+// the real check). The rules are shared/vouchers.js; the API is
+// routes/vouchers.js.
 //
 // The open design editor and the Settings tab say when they have changes not
 // saved (onDirty); a tab button then asks "Open <tab> without saving?"
@@ -135,7 +136,10 @@ export default function Vouchers() {
                   </span>
                 </Note>
               )}
-              {!perm.canManage && <ReadOnlyNotice what="gift vouchers" />}
+              {/* View only for View; Use sends a voucher again from the Vouchers tab (V5), so only the other tabs are View only for it. */}
+              {!(tab === 'vouchers' ? perm.canUse : perm.canManage) && (
+                <ReadOnlyNotice what={tab === 'vouchers' ? 'gift vouchers' : tab === 'designs' ? 'the designs' : 'these settings'} />
+              )}
               <ErrorNote error={settings.error || designs.error} />
               {settings.data && !settings.data.enabled && tab !== 'settings' && !designId && (
                 <Note tone="blue" testId="vch-off-note">
@@ -152,7 +156,7 @@ export default function Vouchers() {
                   batchId={batchId} onOpen={openBatch} onBack={closeBatch} onOpenVoucher={openCard} />
               )}
               {(tab === 'vouchers' || tab === 'batches') && voucherId && (
-                <VoucherDrawer key={voucherId} id={voucherId} catalog={catalog.data} canManage={perm.canManage}
+                <VoucherDrawer key={voucherId} id={voucherId} catalog={catalog.data} canManage={perm.canManage} canUse={perm.canUse}
                   isOwnerOrAdmin={perm.isOwnerOrAdmin} onClose={closeVoucher} />
               )}
               {tab === 'designs' && !designId && designs.data && (

@@ -61,7 +61,16 @@
 //   POST   /batches/:batchId/cancel owner/admin: { reason, confirm: 'CANCEL' }: unsold cards cancelled
 //   GET    /batches/:batchId/print  owner/admin: ?format=pdf|sheet|csv&part= (parts of 100)
 //
-// Later steps add emails (V5) and website sales (W1) here.
+// Emails (step V5, migration 329). Office issue also takes deliver_on (a
+// send date for the recipient's email, D25) and copy_to_buyer; a voucher
+// emailed to its recipient comes back with code null and emailed { to_hint,
+// due_at } (the code goes in the email, not to the office), and a new code
+// is emailed to the holder on file (shown once only when there is none).
+//   GET    /:voucherId/emails       its emails: due, sent or failed with the reason (hints only)
+//   POST   /:voucherId/resend       use: the voucher again to the address on file, now;
+//                                   RESENDS_A_DAY in 24 hours (429 resend_cap)
+//
+// Later steps add website sales (W1) here.
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
@@ -74,6 +83,7 @@ import {
   officeIssue, searchVouchers, voucherDetail, voucherHistory, summary, loadSales, loadSale, otherVoucherPayments,
   extendVoucher, adjustVoucher, cancelVoucher, freezeVoucher, unfreezeVoucher, reissueCode, changeRecipient, forgetOnVoucher,
   makeBatch, loadBatches, loadBatch, cancelBatch, recordBatchDownload,
+  emailsOf, resendVoucher,
 } from '../services/voucherSvc.js'
 import { voucherPrintJob, recordVoucherPrint, batchPrintJob, printFile, NO_PDF, CSP } from '../services/voucherPrint.js'
 import { pdfAvailable } from '../services/pdfBrowser.js'
@@ -84,6 +94,7 @@ import {
 
 const PERM = {
   view: requirePermission('vouchers', 'view'),
+  use: requirePermission('vouchers', 'use'),
   manage: requirePermission('vouchers', 'manage'),
 }
 // Office issue, adjust, cancel, freeze, unfreeze and forget: Manage plus
@@ -136,6 +147,9 @@ export const IssueBody = z.object({
   recipient: Person.optional(),
   from_name: z.preprocess(blankToNull, z.string().trim().max(80).nullable()).optional(),
   message: z.preprocess(blankToNull, z.string().trim().max(MESSAGE_MAX).nullable()).optional(),
+  // V5: the recipient's email goes at the settings' send hour on this day (YYYY-MM-DD), else at once.
+  deliver_on: z.preprocess(blankToNull, z.string().max(10).nullable()).optional(),
+  copy_to_buyer: z.boolean().optional(),
 }).strict()
 const ListQuery = z.object({
   q: z.string().max(200).optional(),
@@ -348,6 +362,21 @@ export default async function voucherRoutes(app) {
       if (!(await voucherDetail(tx, req.tenantId, id))) throw httpError(404, 'Voucher not found')
       return voucherHistory(tx, req.tenantId, id)
     })
+  })
+
+  // ── Emails (V5) ─────────────────────────────────────────────────────────
+
+  app.get('/:voucherId/emails', { preHandler: PERM.view }, async req => {
+    const id = voucherId(req)
+    return withTenant(req.tenantId, async tx => {
+      if (!(await voucherDetail(tx, req.tenantId, id))) throw httpError(404, 'Voucher not found')
+      return emailsOf(tx, req.tenantId, id)
+    })
+  })
+
+  app.post('/:voucherId/resend', { preHandler: PERM.use }, async req => {
+    const id = voucherId(req)
+    return withTenant(req.tenantId, tx => resendVoucher(tx, req.tenantId, id, { by: whoDid(req) }))
   })
 
   app.post('/:voucherId/extend', { preHandler: PERM.manage }, async req => {

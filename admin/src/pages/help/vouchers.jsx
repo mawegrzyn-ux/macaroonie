@@ -20,9 +20,10 @@ export function Section() {
         Settings.
       </P>
       <InfoBox type="info">
-        You can set vouchers up, issue them from the office, print them and make printed cards, and look after each
-        one. Selling them on your website and at the till (printed cards are sold there), spending them at the till,
-        the kiosk and online, and emailing them come in the next updates.
+        You can set vouchers up, issue them from the office, print them and make printed cards, email them to their
+        recipients and look after each one; each voucher has its own page for the guest. Selling them on your website
+        and at the till (printed cards are sold there), and spending them at the till, the kiosk and online, come in
+        the next updates.
         Gift vouchers start switched off, and nothing reaches guests until you switch them on in Settings and press Save.
       </InfoBox>
 
@@ -60,16 +61,56 @@ export function Section() {
           ['Print', 'Gift vouchers Manage', 'Prints the voucher on A4 or A6 to hand over or post: each side on its own page with marks to cut along. Print opens your browser\'s print window (which can also save it as a PDF); Download PDF makes the file on the server. The printout shows the code, so give it only to the person the voucher is for. Each print is kept in the voucher\'s history. A printed card not sold yet isn\'t printed here: its batch\'s files print it.'],
           ['Extend', 'Gift vouchers Manage', 'Pick the last day it can be spent and give a reason. Extending an expired voucher puts back what was left on it when it expired, less any spend recorded on it since. A used voucher can be extended once its date has passed, so that a correction can be added to it.'],
           ['Change recipient', 'Gift vouchers Manage', 'A new name and, if you type one, a new email. Leave the email empty to keep the one on file, or tick Take their email off. Save recipient asks you to confirm.'],
-          ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, shown to you once, and the old code stops working at once. What is left stays. A printed card stops working too, and is left out of its batch\'s print files from then on, so the new code never goes to a print shop. The new code stays on screen until you tap I\'ve given it to them; closing the voucher before that asks first.'],
+          ['Send again', 'Gift vouchers Use', 'Emails the voucher, with its code, to the address on file again now (the recipient\'s, or the buyer\'s when there is no recipient email): never to an address typed here, so change the recipient first to send it elsewhere. 5 times in 24 hours at most. A gift waiting for its send date goes on that date. A gift that has gone to its recipient never goes to the buyer, even once the recipient\'s details are cleared: change the recipient to send it again.'],
+          ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, and the old code and the old link to its page stop working at once. What is left stays. A printed card stops working too, and is left out of its batch\'s print files from then on, so the new code never goes to a print shop. The new code is emailed to the address on file (a gift waiting for its send date takes the new code when it goes), and you don\'t see it. With no email address on file it is shown to you once instead: it stays on screen until you tap I\'ve given it to them, and closing the voucher before that asks first.'],
           ['Adjust', 'Owners and admins', 'Take value off or add it, with a reason: for a spend the till couldn\'t record or a correction. If you take off more than is left, it takes what is left and records the rest as lost. On an expired voucher, a spend found later comes out of what was left on it when it expired, so it is neither lost nor given back by a later extend. Nothing can be added to a voucher whose date has passed: extend it first. An item voucher can only be marked used, whole.'],
-          ['Put on hold / Take off hold', 'Owners and admins', 'A voucher on hold can\'t be spent anywhere until it is taken off hold, for example during a card dispute.'],
+          ['Put on hold / Take off hold', 'Owners and admins', 'A voucher on hold can\'t be spent anywhere until it is taken off hold, for example during a card dispute. Its emails wait too, and go once it is taken off hold.'],
           ['Cancel voucher', 'Owners and admins', 'Takes what is left off it for good. Type CANCEL to confirm. It can\'t be undone.'],
           ['Forget a person', 'Owners and admins', 'Clears the buyer\'s or the recipient\'s details (name, email, and the message) here and on any other voucher with the same email, and every reason written in those vouchers\' history, the cancel reason too. Forgetting the buyer also clears every voucher of the same purchase, even with no email. The other person\'s details stay, unless they have the same email: then they are the same person, and the panel says so. The voucher keeps working. Type FORGET to confirm.'],
         ]}
       />
       <P>
         Each action asks you to confirm before it is done. Anonymising a customer in Customers also clears their
-        details on any voucher they bought or were given, in the same way.
+        details on any voucher they bought or were given, in the same way, and their emails waiting to be sent.
+      </P>
+
+      <H3>Voucher emails</H3>
+      <P>
+        A voucher issued with its recipient&apos;s email is emailed to them, in your brand&apos;s colours: the value or
+        what it buys, who it is from, the message, the code, a QR code, a <strong>View your voucher</strong> button,
+        the last day it can be spent, where it can be spent and the terms. A gift with a send date goes at 09:00 (the
+        hour in Settings) on that day, in Head office&apos;s time; without one it goes straight away. The buyer can be
+        sent a copy: when the voucher is emailed to someone else, the copy is a receipt with the voucher number, the
+        value, the recipient&apos;s first name and the send date, but never the code, so a buyer can&apos;t spend a
+        gift. A buyer who has no recipient email on the voucher gets the voucher itself.
+      </P>
+      <P>
+        Open a voucher to see its emails under <strong>Emails</strong>: each one waiting (with when it goes), sent, or
+        not sent with the reason. A failed email is tried again over about ten hours, then left with its reason: fix
+        the email address (Change recipient) or your venue&apos;s email settings, then tap <strong>Send again</strong>.
+        A reason that names the email address shows it as s***@... only, and forgetting the person clears it.
+        Emails go through your venue&apos;s email settings (the selling venue&apos;s, else your website&apos;s default
+        venue&apos;s). The recipient&apos;s email is used only to deliver the voucher: they aren&apos;t added to your
+        customers or your mailing list.
+      </P>
+
+      <H3>The guest&apos;s voucher page</H3>
+      <P>
+        Each emailed voucher links to its own page on your website&apos;s address (yoursite/v/ and a long private
+        link), which works even if your website isn&apos;t published. It shows your logo and colours, the voucher as
+        you designed it, its code and QR code, what is left or what it buys, the last day it can be spent, where it
+        can be spent and a short history, with <strong>Print or save as PDF</strong> (one A4 sheet). Once a voucher is
+        used, expired or cancelled, the page says so and no longer shows the code; on hold, it says so until it is
+        taken off hold. A new code gives the voucher a new link. Search engines are told not to list these pages.
+      </P>
+      <P>
+        The emailed links use your live website address, so guests can open their voucher while your website is in
+        staging with a password: the page doesn&apos;t ask for it there. Only the staging address (staging- in front of
+        your site&apos;s name) asks for the password, as it does for every page.
+      </P>
+      <P>
+        The voucher&apos;s Emails section says whether its page has been opened, and how often. Treat this as
+        approximate: some email apps open links themselves to check them, before the guest does.
       </P>
 
       <H3>Settling an Other voucher payment</H3>
@@ -90,10 +131,16 @@ export function Section() {
         (on every voucher you issue) and, for one voucher, who it is for. Press Issue, then confirm. If the voucher
         can&apos;t be issued, the reason shows above the Issue button.
       </P>
+      <P>
+        For one voucher with the recipient&apos;s email, it is emailed to them with its code, and you don&apos;t see
+        the code. Pick <strong>Send it on</strong> to send it on a later day (from today to 12 months ahead): it goes
+        at the hour in Settings on that day, and its expiry runs from that day, so a gift never arrives near the end
+        of its life. With the buyer&apos;s email you can tick <strong>Email the buyer a copy</strong>.
+      </P>
       <InfoBox type="warn">
-        The codes are shown only once, straight after you issue them. Copy or print them then: afterwards the
-        vouchers show the last 4 characters only, and Close asks before it takes them away. Whoever has a code can
-        spend the voucher, like cash. Office sales
+        Vouchers without a recipient email show their codes once, straight after you issue them. Copy or print them
+        then: afterwards the vouchers show the last 4 characters only, and Close asks before it takes them away. Whoever
+        has a code can spend the voucher, like cash. Office sales
         count as sold by Head office and don&apos;t appear in a till day or Cash Recon. Item vouchers carry their
         VAT when sold; if a dish&apos;s VAT has changed since the design was saved, issuing asks you to open the design
         and save it again.
@@ -298,7 +345,7 @@ export function Section() {
       <P>
         Gift vouchers have their own permission in Access. View sees the vouchers, the designs, their cards and the
         settings, can open a card in the designer with Look at the card, and can&apos;t move or resize anything on a
-        card. Use will also re-send a voucher&apos;s email to
+        card. Use also sends a voucher&apos;s email again to
         the address on file. Manage changes designs, their cards and settings, can add pictures to the Media library
         for them, prints a voucher, makes batches of printed cards, and extends a voucher, changes its recipient or
         gives it a new code. Issuing from the office, adjusting, putting on hold, cancelling, forgetting a person,

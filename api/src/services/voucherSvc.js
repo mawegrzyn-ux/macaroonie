@@ -69,6 +69,21 @@
 //   cancelBatch(tx, tenantId, id, { reason, by })   unsold cards cancelled, sold ones stay
 //   recordBatchDownload(tx, tenantId, id, { what, part, by })
 //
+// Emails and the guest's page (step V5, migration 329):
+//   pageToken(v) / tokenHash(token)     the voucher page's token: worked out from the
+//                                       vault's key, the voucher and its code's hash
+//                                       (deriveKey()), so only its hash is stored and a
+//                                       new code gives a new token; the email job works
+//                                       it out again to put the link in an email
+//   queueEmail(tx, v, { kind, due_at }) one email in voucher_emails (the address sealed)
+//   resendVoucher(tx, tenantId, id)     Use: the voucher again to the address on file,
+//                                       RESENDS_A_DAY in 24 hours
+//   emailsOf(tx, tenantId, id)          a voucher's emails for the office (hints only)
+//   Office issue makes each voucher's page token and queues the recipient's email
+//   (at the send hour on its send date, D25, or now) and the buyer's copy if asked;
+//   a new code is emailed to the holder on file (shown once only when there is none).
+//   The emails are sent by services/voucherEmails.js (the minute job).
+//
 // Every query filters tenant_id itself.
 
 import crypto from 'node:crypto'
@@ -79,6 +94,7 @@ import {
   rulesAtIssue, expiryFor, voucherState, formatCode, parseVoucherCode, normaliseVoucherNo, itemVatText, money,
   saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, lapsedValue, searchText, dayEnd, localDay, monthWindow, dayWords,
   batchProblem, batchParts, partCards,
+  holderRole, deliverAt, sendDateProblem, resendProblem, RESENDS_A_DAY, EMAIL_HELD,
 } from '../../../shared/vouchers.js'
 import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures, layoutForKind, isCardFont, panelNotes } from '../../../shared/voucherLayout.js'
 import { posTax } from '../../../shared/pos/pricing.js'
@@ -87,7 +103,7 @@ import { vatIncluded } from '../../../shared/orderPricing.js'
 import { loadTaxRates, loadOrderTypes, loadStreams, ensureTaxDefaults } from './taxSvc.js'
 import { tillMenuData } from './posSvc.js'
 import { setAccountsOpen, ensureProgramme, emailHash as loyaltyEmailHash } from './loyaltySvc.js'
-import { seal } from './vault.js'
+import { seal, deriveKey } from './vault.js'
 import { brandColours } from './themeColours.js'
 
 const toDate = v => (v instanceof Date ? v : new Date(v))
@@ -414,6 +430,24 @@ export async function deleteDesign(tx, tenantId, id) {
 
 export const codeHash = code => crypto.createHash('sha256').update(String(code)).digest('hex')
 
+/** A voucher page's token: 32 characters of base64url. */
+export const PAGE_TOKEN = /^[A-Za-z0-9_-]{32}$/
+
+/**
+ * The guest's voucher page token (/v/<token>, V5): worked out from the
+ * vault's key, the tenant, the voucher and its code's hash (deriveKey()),
+ * so it is the same each time it is worked out and nothing but its hash is
+ * stored (page_token_hash); the email job works it out again to put the
+ * link and the QR in an email. A new code (reissueCode()) gives a new token:
+ * the old link stops with the old code.
+ */
+export function pageToken(v) {
+  return deriveKey('voucher-page:' + v.tenant_id + ':' + v.id + ':' + v.code_hash).slice(0, 32)
+}
+
+/** sha256 of a page token: how a page finds its voucher. */
+export const tokenHash = token => crypto.createHash('sha256').update(String(token)).digest('hex')
+
 /**
  * n new codes (the one code maker): each 15 random characters (75 bits) and
  * the check character, made again when it is digits only (never made, so a
@@ -545,10 +579,18 @@ export async function homeVenue(tx, tenantId) {
 
 const zoneOf = (v, home) => v?.sold_venue_tz || home?.timezone || 'Europe/London'
 
-/** Every column the office reads, with the design's and the selling venue's names. */
+/**
+ * Every column the office reads, with the design's and the selling venue's
+ * names, and sent_to_recipient: an email carrying the voucher went to a
+ * recipient's address (V5 review fixes), so the gift is theirs for good and
+ * never goes to the buyer (holderRole(), D15).
+ */
 const selectVoucher = tx => tx`
   SELECT v.*, v.deliver_on::text AS deliver_on_text, d.name AS design_name,
-         sv.name AS sold_venue_name, sv.timezone AS sold_venue_tz
+         sv.name AS sold_venue_name, sv.timezone AS sold_venue_tz,
+         EXISTS (SELECT 1 FROM voucher_emails ve
+                  WHERE ve.tenant_id = v.tenant_id AND ve.voucher_id = v.id AND ve.to_role = 'recipient' AND ve.sent_at IS NOT NULL)
+           AS sent_to_recipient
     FROM vouchers v
     LEFT JOIN voucher_designs d ON d.id = v.design_id AND d.tenant_id = v.tenant_id
     LEFT JOIN venues sv ON sv.id = v.sold_venue_id AND sv.tenant_id = v.tenant_id`
@@ -599,6 +641,7 @@ export function voucherView(r, { tz = 'Europe/London' } = {}) {
     same_person: !!((r.buyer_email_hash && r.buyer_email_hash === r.recipient_email_hash)
       || (r.buyer_account_id && r.buyer_account_id === r.holder_account_id)),
     deliver_on: r.deliver_on_text || null, deliver_at: r.deliver_at || null, delivered_at: r.delivered_at || null,
+    sent_to_recipient: !!r.sent_to_recipient,
     first_viewed_at: r.first_viewed_at || null, views: r.views || 0,
     holder_account_id: r.holder_account_id || null, buyer_account_id: r.buyer_account_id || null,
     activated_at: r.activated_at || null, expires_at: r.expires_at || null,
@@ -704,44 +747,52 @@ export async function addHistory(tx, voucher, row) {
 
 /**
  * Make a voucher and activate it: the only place a voucher becomes active.
- * A new code (75 bits; the caller shows it once), the next number, the
- * design's rules at this moment (rulesAtIssue(): later edits to the design
- * never change it), expiry from now on the selling venue's calendar, to the
- * end of the day it falls on (expiryFor() with its zone; Head office's for a
- * sale with no venue), the
- * people (emails hashed, hinted and sealed), then history issue (+face; an
- * item voucher +1 use) through addHistory(). Returns { voucher (row), code }.
+ * A new code (75 bits; the caller shows it once, or the emails carry it),
+ * the next number, the design's rules at this moment (rulesAtIssue(): later
+ * edits to the design never change it), the page token's hash (pageToken(),
+ * V5), a gift's send date and time (deliver_on at the settings' send hour on
+ * the selling venue's calendar, deliverAt(), D25), expiry from the later of
+ * now and the send time on that calendar, to the end of the day it falls on
+ * (expiryFor() with its zone; Head office's for a sale with no venue, D1),
+ * the people (emails hashed, hinted and sealed), then history issue (+face;
+ * an item voucher +1 use) through addHistory(). Returns { voucher (row), code }.
  *   design    designView() (on sale; the caller checks the amount and the channel)
  *   source    { kind, id }: what sold it (an office sale: { kind: 'sale', id })
  *   venue     the selling venue ({ id, timezone, currency }) or null (Head office)
  *   home      the home venue, for the zone and currency when venue is null
+ *   deliver_on  a gift's send date (YYYY-MM-DD) or null (sent at once)
  */
 export async function issueVoucher(tx, tenantId, {
   design, amount_pence, form = 'digital', channel, source, venue = null, home = null, sale_id = null, sold_by = null,
-  buyer = null, recipient = null, from_name = null, message = null, settings = {}, at = new Date(),
+  buyer = null, recipient = null, from_name = null, message = null, settings = {}, at = new Date(), deliver_on = null,
 }) {
   const isItem = design.kind === 'item'
   const face = isItem ? design.product.amounts[0] : amount_pence
   const where = venue || home
+  const tz = where?.timezone || 'Europe/London'
   const rules = rulesAtIssue(design, settings, where)
-  const expires = expiryFor(rules, at, null, { tz: where?.timezone || 'Europe/London' })
+  const sendAt = deliver_on ? deliverAt(deliver_on, normaliseVoucherSettings(settings).send_hour, tz) : null
+  const expires = expiryFor(rules, at, sendAt, { tz })
   const code = await newCode(tx, tenantId)
   const no = await nextVoucherNo(tx, tenantId)
+  const id = crypto.randomUUID()
+  const token = pageToken({ tenant_id: tenantId, id, code_hash: code.hash })
   const b = emailParts(buyer?.email)
   const r = emailParts(recipient?.email)
   const [made] = await tx`
-    INSERT INTO vouchers (tenant_id, voucher_no, design_id, sale_id, kind, form, status, code_hash, code_hint, code_secret,
+    INSERT INTO vouchers (id, tenant_id, voucher_no, design_id, sale_id, kind, form, status, code_hash, code_hint, code_secret, page_token_hash,
                           face_value_pence, balance_pence, uses_left, currency, rules, vat_kind, vat_rate,
                           sold_channel, sold_venue_id, sold_by,
                           buyer_name, from_name, buyer_email_hash, buyer_email_hint, buyer_email_secret,
                           recipient_name, recipient_email_hash, recipient_email_hint, recipient_email_secret, message,
-                          activated_at, expires_at)
-    VALUES (${tenantId}, ${no}, ${design.id}, ${sale_id}, ${design.kind}, ${form}, 'pending', ${code.hash}, ${code.hint}, ${seal(code.code)},
+                          deliver_on, deliver_at, activated_at, expires_at)
+    VALUES (${id}, ${tenantId}, ${no}, ${design.id}, ${sale_id}, ${design.kind}, ${form}, 'pending', ${code.hash}, ${code.hint}, ${seal(code.code)},
+            ${tokenHash(token)},
             ${face}, 0, ${isItem ? 0 : null}, ${rules.currency}, ${tx.json(rules)}, ${rules.vat.kind}, ${rules.vat.rate},
             ${channel}, ${venue?.id || null}, ${sold_by},
             ${buyer?.name || null}, ${from_name || null}, ${b.hash}, ${b.hint}, ${b.secret},
             ${recipient?.name || null}, ${r.hash}, ${r.hint}, ${r.secret}, ${message || null},
-            ${at}, ${expires})
+            ${deliver_on || null}, ${sendAt}, ${at}, ${expires})
     RETURNING id`
   const { voucher } = await addHistory(tx, { id: made.id, tenant_id: tenantId }, {
     kind: 'issue', amount_pence: face, uses: isItem ? 1 : 0, source_kind: source?.kind || null, source_id: source?.id ?? null,
@@ -758,10 +809,17 @@ export async function issueVoucher(tx, tenantId, {
  * sells for (saleAmountProblem()), Vouchers switched on; an item design's VAT
  * is worked out again from the live menus (itemVat()) and refused when it is
  * no longer the rate the design was saved with. A recipient is for one
- * voucher at a time. Returns { sale, vouchers: [{ id, voucher_no, code, ... }] }:
- * the codes, formatted, the one time the office sees them.
+ * voucher at a time.
+ * Emails (V5): a voucher with a recipient email is emailed to them, at the
+ * settings' send hour on deliver_on in Head office's time (D25), or at once;
+ * copy_to_buyer (one voucher, a buyer's email) sends the buyer a copy now: a
+ * receipt with no code when the recipient is emailed (D15), else the voucher
+ * itself. Returns { sale, vouchers: [{ id, voucher_no, code, emailed, copy, ... }] }:
+ * code is the formatted code, the one time the office sees it, for a
+ * voucher that isn't emailed to a recipient ("give me the codes"); an
+ * emailed one has code null and emailed { to_hint, due_at }.
  */
-export async function officeIssue(tx, tenantId, body, by = null) {
+export async function officeIssue(tx, tenantId, body, by = null, { at = new Date() } = {}) {
   const settings = await ensureSettings(tx, tenantId)
   if (!settings.enabled) throw httpError(409, 'Gift vouchers are off: switch them on in Settings first', { code: 'off' })
   const design = await loadDesign(tx, tenantId, body.design_id)
@@ -776,6 +834,8 @@ export async function officeIssue(tx, tenantId, body, by = null) {
   if (why) throw httpError(422, why, { code: 'amount' })
   const count = body.count
   if (body.recipient && count !== 1) throw httpError(422, 'A recipient is for one voucher at a time', { code: 'recipient' })
+  if (body.copy_to_buyer && count !== 1) throw httpError(422, 'A copy to the buyer is for one voucher at a time', { code: 'copy_to_buyer' })
+  if (body.copy_to_buyer && !body.buyer?.email) throw httpError(422, 'Add the buyer\'s email to send them a copy', { code: 'copy_to_buyer' })
   if (isItem) {
     // The rate was worked out when the design was saved; a menu or tax rate
     // changed since must not put the wrong VAT on the sale (outstanding 104).
@@ -787,12 +847,18 @@ export async function officeIssue(tx, tenantId, body, by = null) {
   }
   const home = await homeVenue(tx, tenantId)
   if (!home) throw httpError(422, 'Add a venue first', { code: 'venue' })
+  if (body.deliver_on) {
+    if (!body.recipient?.email) throw httpError(422, 'A send date is for a voucher emailed to its recipient: add their email', { code: 'deliver_on' })
+    const bad = sendDateProblem(body.deliver_on, { at, tz: home.timezone })
+    if (bad) throw httpError(422, bad, { code: 'deliver_on' })
+  }
   const vatEach = isItem ? vatIncluded(amount, design.product.item.vat_rate) : 0
   const b = emailParts(body.buyer?.email)
   const [sale] = await tx`
     INSERT INTO voucher_sales (tenant_id, channel, status, venue_id, items, total_pence, vat_pence, paid_at,
                                buyer_name, buyer_email_hash, buyer_email_hint, buyer_email_secret, paid_by, reference, created_by)
-    VALUES (${tenantId}, 'office', 'paid', ${home.id}, ${tx.json([{ design_id: design.id, amount_pence: amount, count }])},
+    VALUES (${tenantId}, 'office', 'paid', ${home.id},
+            ${tx.json([{ design_id: design.id, amount_pence: amount, count, deliver_on: body.deliver_on || null }])},
             ${amount * count}, ${vatEach * count}, now(),
             ${body.buyer?.name || null}, ${b.hash}, ${b.hint}, ${b.secret}, ${body.paid_by}, ${body.reference || null}, ${by})
     RETURNING *`
@@ -801,10 +867,17 @@ export async function officeIssue(tx, tenantId, body, by = null) {
     const { voucher, code } = await issueVoucher(tx, tenantId, {
       design, amount_pence: amount, channel: 'office', source: { kind: 'sale', id: sale.id }, home, sale_id: sale.id, sold_by: by,
       buyer: body.buyer, recipient: body.recipient, from_name: body.from_name, message: body.message, settings: settings.settings,
+      deliver_on: body.deliver_on || null, at,
     })
+    const toRecipient = voucher.recipient_email_secret
+      ? await queueEmail(tx, voucher, { kind: 'recipient', due_at: voucher.deliver_at, by, at })
+      : null
+    const copy = body.copy_to_buyer ? await queueEmail(tx, voucher, { kind: 'buyer', by, at }) : null
     out.push({
-      id: voucher.id, voucher_no: voucher.voucher_no, code: formatCode(code), code_hint: voucher.code_hint, kind: voucher.kind,
+      id: voucher.id, voucher_no: voucher.voucher_no, code: toRecipient ? null : formatCode(code), code_hint: voucher.code_hint, kind: voucher.kind,
       face_value_pence: voucher.face_value_pence, expires_at: voucher.expires_at, expires_on: localDay(voucher.expires_at, home.timezone),
+      emailed: toRecipient ? { to_hint: toRecipient.to_hint, due_at: toRecipient.due_at, deliver_on: body.deliver_on || null } : null,
+      copy: copy ? { to_hint: copy.to_hint } : null,
     })
   }
   return { sale: saleView(sale), vouchers: out }
@@ -1020,23 +1093,48 @@ const leftOn = v => (v.kind === 'item' ? Number(v.uses_left) || 0 : Number(v.bal
 export async function unfreezeVoucher(tx, tenantId, id, { reason, by = null, at = new Date() }) {
   const v = await lockedForAction(tx, tenantId, id, 'unfreeze', at)
   await addHistory(tx, v, { kind: 'unfrozen', source_kind: 'staff', created_by: by, note: reason, status: leftOn(v) > 0 ? 'active' : 'used' })
+  // Its emails the job held back while it was on hold (EMAIL_HELD) are due at once (V5 review fixes).
+  await tx`
+    UPDATE voucher_emails SET due_at = LEAST(due_at, now())
+     WHERE tenant_id = ${tenantId} AND voucher_id = ${v.id} AND sent_at IS NULL AND failed_at IS NULL AND last_error = ${EMAIL_HELD}`
   return viewOf(tx, tenantId, v.id)
 }
 
 /**
  * A new code (Manage), for a lost or exposed one: the old code and the page
- * token stop working at once (page_token_hash cleared: the voucher page,
- * from V5, makes a new one when it sends the code). Returns the new code,
- * formatted, the one time the office sees it, with the voucher.
+ * token stop working at once (a new page token, worked out from the new
+ * code, pageToken()). The new code is emailed to the holder on file (V5):
+ * an email to them still waiting (a gift's on its send date, or one being
+ * tried again) takes it, since the job reads the code when it sends; else
+ * one is queued now. Only with no address on file is it returned, formatted,
+ * the one time the office sees it. Returns { voucher, code, emailed }: code
+ * null and emailed { to_hint, due_at } when it is emailed.
  */
 export async function reissueCode(tx, tenantId, id, { by = null, at = new Date() } = {}) {
   const v = await lockedForAction(tx, tenantId, id, 'reissue', at)
   const code = await newCode(tx, tenantId)
+  const token = pageToken({ tenant_id: tenantId, id: v.id, code_hash: code.hash })
   await tx`
-    UPDATE vouchers SET code_hash = ${code.hash}, code_hint = ${code.hint}, code_secret = ${seal(code.code)}, page_token_hash = NULL, updated_at = now()
+    UPDATE vouchers SET code_hash = ${code.hash}, code_hint = ${code.hint}, code_secret = ${seal(code.code)},
+                        page_token_hash = ${tokenHash(token)}, updated_at = now()
      WHERE id = ${v.id} AND tenant_id = ${tenantId}`
   await addHistory(tx, v, { kind: 'reissue', source_kind: 'staff', created_by: by, note: 'The old code ...' + v.code_hint + ' stopped working' })
-  return { voucher: await viewOf(tx, tenantId, v.id), code: formatCode(code.code) }
+  const role = holderRole(v)
+  let emailed = null
+  if (role) {
+    // An email to the holder that carries the code and hasn't gone yet takes the new one.
+    const [waiting] = await tx`
+      SELECT to_hint, due_at FROM voucher_emails
+       WHERE tenant_id = ${tenantId} AND voucher_id = ${v.id} AND sent_at IS NULL AND failed_at IS NULL
+         AND to_role = ${role} AND (kind <> 'buyer' OR ${role === 'buyer'})
+       ORDER BY due_at LIMIT 1`
+    emailed = waiting || await queueEmail(tx, await loadVoucher(tx, tenantId, v.id), { kind: 'resend', by, at })
+  }
+  return {
+    voucher: await viewOf(tx, tenantId, v.id),
+    code: emailed ? null : formatCode(code.code),
+    emailed: emailed ? { to_hint: emailed.to_hint, due_at: emailed.due_at } : null,
+  }
 }
 
 /**
@@ -1059,6 +1157,16 @@ export async function changeRecipient(tx, tenantId, id, { name, email, by = null
            recipient_email_secret = ${r.secret},
            holder_account_id = CASE WHEN ${newEmail} THEN NULL ELSE holder_account_id END, updated_at = now()
      WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+  if (newEmail) {
+    // An email to the recipient not sent yet goes to the new address; with the
+    // address taken off it isn't sent (the office sends it again if it wants).
+    await tx`
+      UPDATE voucher_emails
+         SET to_secret = ${r.secret}, to_hint = ${r.hint},
+             failed_at = CASE WHEN ${!r.secret} THEN now() ELSE failed_at END,
+             last_error = CASE WHEN ${!r.secret} THEN ${'The recipient\'s email was taken off'} ELSE last_error END
+       WHERE tenant_id = ${tenantId} AND voucher_id = ${v.id} AND to_role = 'recipient' AND sent_at IS NULL AND failed_at IS NULL`
+  }
   await addHistory(tx, v, { kind: 'recipient', source_kind: 'staff', created_by: by })
   return viewOf(tx, tenantId, v.id)
 }
@@ -1124,6 +1232,19 @@ export async function forgetVoucherPerson(tx, tenantId, { role, email_hash = nul
                             recipient_email_secret = NULL, holder_account_id = NULL, message = NULL, cancel_reason = NULL, updated_at = now()
          WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`
     }
+    // That person's emails on those vouchers (V5): the address and its hint
+    // go; one not sent yet is never sent (a gift's own recipient email stays
+    // when the buyer is forgotten, so the gift still arrives). The reason on
+    // one given up already goes too: a provider's error is kept with the
+    // address's hint (V5 review fixes), which is that person's.
+    await tx`
+      UPDATE voucher_emails
+         SET to_secret = NULL, to_hint = NULL,
+             failed_at = CASE WHEN sent_at IS NULL AND failed_at IS NULL THEN now() ELSE failed_at END,
+             last_error = CASE WHEN sent_at IS NULL AND failed_at IS NULL THEN ${'The address was cleared'}
+                               WHEN sent_at IS NULL THEN ${'Its reason was cleared with the address'}
+                               ELSE NULL END
+       WHERE tenant_id = ${tenantId} AND voucher_id = ANY(${ids}::uuid[]) AND to_role = ${role}`
     // Every note but the forgotten rows' own words: a reason is typed by staff
     // whatever the row's source (an adjust settling a till's payment too).
     await tx`
@@ -1164,6 +1285,70 @@ export async function forgetOnVoucher(tx, tenantId, id, { role, by = null }) {
     await forgetVoucherPerson(tx, tenantId, { role: other, email_hash: hash, account_id: account, by })
   }
   return { ...(await viewOf(tx, tenantId, v.id)), forgotten: done }
+}
+
+// ── Emails (gift vouchers step V5) ──────────────────────────────────────────
+
+/** A voucher email as the office sees it: the address as a hint only. */
+export function emailView(e) {
+  return {
+    id: e.id, kind: e.kind, to_role: e.to_role, to_hint: e.to_hint || null,
+    due_at: e.due_at, sent_at: e.sent_at || null, tries: e.tries, last_error: e.last_error || null,
+    failed_at: e.failed_at || null, created_by: e.created_by || null, created_at: e.created_at,
+    state: e.sent_at ? 'sent' : e.failed_at ? 'failed' : 'due',
+  }
+}
+
+/**
+ * Queue one email for a voucher row (raw: with its sealed emails), due at
+ * due_at or now. kind buyer goes to the buyer, recipient to the recipient,
+ * resend to the holder on file (holderRole()). The address is copied sealed
+ * with its hint; null when that person has no email. The code isn't stored:
+ * the job reads it from the voucher when it sends (services/voucherEmails.js).
+ */
+export async function queueEmail(tx, v, { kind, due_at = null, by = null, at = new Date() }) {
+  const role = kind === 'buyer' ? 'buyer' : kind === 'recipient' ? 'recipient' : holderRole(v)
+  if (!role) return null
+  const secret = role === 'buyer' ? v.buyer_email_secret : v.recipient_email_secret
+  const hint = role === 'buyer' ? v.buyer_email_hint : v.recipient_email_hint
+  if (!secret) return null
+  const due = due_at && toDate(due_at) > toDate(at) ? toDate(due_at) : toDate(at)
+  const [row] = await tx`
+    INSERT INTO voucher_emails (tenant_id, voucher_id, sale_id, kind, to_role, to_secret, to_hint, due_at, created_by)
+    VALUES (${v.tenant_id}, ${v.id}, ${v.sale_id || null}, ${kind}, ${role}, ${secret}, ${hint}, ${due}, ${by})
+    RETURNING *`
+  return emailView(row)
+}
+
+/** A voucher's emails, newest first, for the office (hints only). */
+export async function emailsOf(tx, tenantId, voucherId) {
+  const rows = await tx`
+    SELECT * FROM voucher_emails WHERE tenant_id = ${tenantId} AND voucher_id = ${voucherId}
+     ORDER BY created_at DESC, id DESC`
+  return rows.map(emailView)
+}
+
+/**
+ * Send a voucher again (Use, docs/VOUCHERS.md 10): to the address on file
+ * (the recipient's, else the buyer's), now, never to an address typed here.
+ * resendProblem() says when (an active voucher, not a gift still waiting for
+ * its send date, an address on file: 409); at most RESENDS_A_DAY in 24
+ * hours (429). History resend. Returns { voucher, email }.
+ */
+export async function resendVoucher(tx, tenantId, id, { by = null, at = new Date() } = {}) {
+  const v = await loadVoucher(tx, tenantId, id, { lock: true })
+  if (!v) throw httpError(404, 'Voucher not found')
+  const why = resendProblem(v, at)
+  if (why) throw httpError(409, why, { code: holderRole(v) ? 'status' : 'no_email' })
+  const [{ n }] = await tx`
+    SELECT count(*)::int AS n FROM voucher_history
+     WHERE tenant_id = ${tenantId} AND voucher_id = ${v.id} AND kind = 'resend' AND created_at > ${toDate(at)}::timestamptz - interval '24 hours'`
+  if (n >= RESENDS_A_DAY) {
+    throw httpError(429, 'It has been sent again ' + RESENDS_A_DAY + ' times in the last 24 hours: try again tomorrow', { code: 'resend_cap' })
+  }
+  const email = await queueEmail(tx, v, { kind: 'resend', by, at })
+  await addHistory(tx, v, { kind: 'resend', source_kind: 'staff', created_by: by })
+  return { voucher: await viewOf(tx, tenantId, v.id), email }
 }
 
 /**

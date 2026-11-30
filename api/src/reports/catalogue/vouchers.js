@@ -20,6 +20,10 @@ export const decisions = {
     // (form card), reported with the vouchers; the run itself is how many
     // were made and who downloaded the files.
     'Print runs: their cards are reported as vouchers': ['voucher_batches'],
+    // The voucher emails' outbox (V5, migration 329): each email waiting, sent
+    // or given up, with its tries; a voucher's drawer lists them and Today
+    // (P2) the ones that couldn't be sent. Nothing to count.
+    'Working state that changes from minute to minute': ['voucher_emails'],
   },
   planned: {
     vouchers: {

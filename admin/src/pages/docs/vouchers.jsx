@@ -32,14 +32,16 @@ export function Section() {
           ['voucher_history', 'Every movement and note: kind (issue, redeem, credit, expire, reinstate, adjust, cancel move value; extend, resend, reissue, recipient, printed, viewed, shortfall, frozen, unfrozen, forgotten move nothing), amount_pence (the balance is their sum), uses, lost_pence (shortfall only), source_kind / source_id, venue, channel, created_by, note. A unique index on (voucher_id, kind, source_id) for hold, refund, check, order, sale, payment and dispute sources: each moves a voucher once.'],
           ['voucher_sales', 'A website or office purchase: channel, status, venue, items, money (total, VAT, platform fee, refunds, disputes, gateway_ref unique), the buyer (email sealed, customer_id, account_id), office paid_by and reference, consent.'],
           ['voucher_batches', 'Migration 328 (step V4): a run of printed cards. design_id (RESTRICT), name, count 1-1000, value_pence (null: set at the sale), status made | cancelled, made_by, made_at, downloads ([{ by, at, what: pdf | sheet | csv, part }]), cancelled_at, cancelled_by, cancel_reason. vouchers.batch_id has its foreign key (RESTRICT) and a check that only a form card has one; an index on (tenant_id, batch_id, voucher_no). Report decision: out (its cards are vouchers).'],
+          ['voucher_emails', 'Migration 329 (step V5): one email to send, or sent: kind buyer | recipient | resend, to_role buyer | recipient (whose address: a forget clears by it), to_secret (the address, sealed, cleared once sent, given up or forgotten), to_hint, due_at, sent_at, tries, last_error, failed_at (given up), sale_id, created_by. A partial index on due_at WHERE sent_at IS NULL. The code is never stored here.'],
         ]}
       />
       <P>
         Every table forces RLS with the standard policy. The sealed columns (<Mono>vouchers.code_secret</Mono>,{' '}
         <Mono>buyer_email_secret</Mono>, <Mono>recipient_email_secret</Mono>,{' '}
-        <Mono>voucher_sales.buyer_email_secret</Mono>) are in <Mono>vault.js</Mono> SEALED. Report decisions are in{' '}
-        <Mono>api/src/reports/catalogue/vouchers.js</Mono> (settings, and the rest planned for the vouchers area;
-        subjects come in P1). The menu link sits after Loyalty.
+        <Mono>voucher_sales.buyer_email_secret</Mono>, <Mono>voucher_emails.to_secret</Mono>) are in{' '}
+        <Mono>vault.js</Mono> SEALED. Report decisions are in <Mono>api/src/reports/catalogue/vouchers.js</Mono>{' '}
+        (settings; voucher_emails left out as working state; the rest planned for the vouchers area; subjects come in
+        P1). The menu link sits after Loyalty.
       </P>
 
       <H3>Codes and voucher numbers</H3>
@@ -323,6 +325,8 @@ export function Section() {
           ['POST /api/vouchers/:voucherId/cancel', 'manage + owner/admin', '{ reason, confirm: \'CANCEL\' }.'],
           ['POST /api/vouchers/:voucherId/freeze, /unfreeze', 'manage + owner/admin', '{ reason }.'],
           ['POST /api/vouchers/:voucherId/forget', 'manage + owner/admin', '{ role: buyer | recipient, confirm: \'FORGET\' }.'],
+          ['GET /api/vouchers/:voucherId/emails', 'view', 'Its emails, newest first (emailView(): kind, to_role, to_hint, due_at, sent_at, tries, last_error, failed_at, state due | sent | failed). Never an address.'],
+          ['POST /api/vouchers/:voucherId/resend', 'use', 'The voucher again to the address on file, now (queueEmail() kind resend; history resend). 409 from resendProblem() (code status, or no_email); 429 resend_cap after RESENDS_A_DAY (5) in 24 hours.'],
         ]}
       />
       <P>
@@ -350,12 +354,98 @@ export function Section() {
         (<Mono>BrowserRouter</Mono>), so the sidebar, the browser&apos;s Back and Ctrl K leave the page, a design or
         the card designer without asking.
       </P>
+      <H3>Voucher emails and the guest&apos;s page (step V5)</H3>
+      <P>
+        Migration 329 (<Mono>voucher_emails</Mono>). The page token: <Mono>voucherSvc.pageToken(v)</Mono> is 32
+        characters of <Mono>vault.deriveKey()</Mono> over the tenant, the voucher and its <Mono>code_hash</Mono>, so
+        only <Mono>page_token_hash</Mono> (sha256, <Mono>tokenHash()</Mono>) is stored and the email job works the
+        token out again when it sends; a new code (<Mono>reissueCode()</Mono>) gives a new token and the old link
+        stops. <Mono>issueVoucher()</Mono> makes it for every voucher it issues, with <Mono>deliver_on</Mono> and{' '}
+        <Mono>deliver_at</Mono> (<Mono>deliverAt(date, send_hour, tz)</Mono> of <Mono>shared/vouchers.js</Mono>: the
+        settings&apos; hour on the send date in the selling venue&apos;s zone, Head office&apos;s for an office sale;
+        D25) and expiry from the later of now and <Mono>deliver_at</Mono> (D1). Office issue takes{' '}
+        <Mono>deliver_on</Mono> (<Mono>sendDateProblem()</Mono>: today to 12 months; only with a recipient email) and{' '}
+        <Mono>copy_to_buyer</Mono> (one voucher, a buyer email), queues the recipient&apos;s email at{' '}
+        <Mono>deliver_at</Mono> or now and the buyer&apos;s copy now (<Mono>queueEmail()</Mono>: the sealed address
+        copied, to_role by kind, resend to <Mono>holderRole()</Mono>), and returns <Mono>code: null</Mono> with{' '}
+        <Mono>emailed &#123; to_hint, due_at &#125;</Mono> for a voucher emailed to its recipient. A new code is emailed to
+        the holder on file (an email to them still waiting takes it, since the job reads the code when it sends);
+        only with no address is it returned once. Changing the recipient&apos;s email re-addresses their waiting
+        emails; <Mono>forgetVoucherPerson()</Mono> clears the role&apos;s addresses and hints, gives up its
+        waiting emails and clears the reason on those given up already (a provider&apos;s error keeps the
+        address&apos;s hint). <Mono>loadVoucher()</Mono> and <Mono>voucherView()</Mono> carry{' '}
+        <Mono>sent_to_recipient</Mono> (a recipient email of the voucher was sent): <Mono>holderRole()</Mono> then
+        never falls back to the buyer, so with the recipient forgotten or their email taken off, Send again is refused
+        (<Mono>GIFT_SENT_WORDS</Mono>) and a new code is shown once rather than emailed to the buyer (D15).{' '}
+        <Mono>unfreezeVoucher()</Mono> makes the emails held back while it was on hold due at once.
+      </P>
+      <P>
+        <Mono>services/voucherEmails.js</Mono>: <Mono>voucherEmail(parts)</Mono> builds the HTML (inline styles in the
+        brand&apos;s colours from <Mono>brand()</Mono>, every value escaped, the words from <Mono>contextFor()</Mono>{' '}
+        of <Mono>shared/voucherLayout.js</Mono>): the voucher to its holder (value or what it buys, from, message, the
+        code as text, the hosted QR <Mono>/voucher-api/qr/&lt;token&gt;.png</Mono>, View your voucher{' '}
+        <Mono>/v/&lt;token&gt;</Mono> on <Mono>tenantSite().origin</Mono>, expiry, where valid,{' '}
+        <Mono>spendWords()</Mono>, terms) or, for the buyer of a gift emailed to someone else (<Mono>emailShowsCode()</Mono>{' '}
+        false, D15), a receipt with the number, value, recipient&apos;s first name and send date and no code, QR or
+        page. Subjects carry the brand only. <Mono>sendDueEmails(&#123; tenantId, log, at &#125;)</Mono> is the minute
+        job&apos;s (<Mono>api/src/jobs/vouchers.js</Mono>, every 60 s; V6 adds holds and expiry): in system mode it
+        claims due rows (<Mono>FOR UPDATE SKIP LOCKED</Mono>, moving <Mono>due_at</Mono> on by LEASE_MINUTES and
+        counting the try), so two processes never send one email; each is then read and sent as its tenant with{' '}
+        <Mono>sendEmail()</Mono> and the tenant&apos;s mail settings (the selling venue&apos;s, else the default widget
+        venue&apos;s, else any venue&apos;s; the vouchers settings&apos; from name and reply address first). Sent:{' '}
+        <Mono>sent_at</Mono>, the address cleared, <Mono>vouchers.delivered_at</Mono> when the voucher itself went.
+        Failed: <Mono>last_error</Mono> with the code, its formatted form and the token taken out and the address put
+        back as its hint, in any case (<Mono>scrub()</Mono>; providers name the address), tried again after{' '}
+        <Mono>retryMinutes(tries)</Mono> (5, 10, 20... up to 360) up to EMAIL_TRIES (8), then{' '}
+        <Mono>failed_at</Mono>. <Mono>emailProblem()</Mono> of <Mono>shared/vouchers.js</Mono> decides each claimed
+        email: one whose voucher was cancelled, not sold yet, used up or expired before it went, or whose address was
+        cleared, is given up with the reason; one whose voucher is on hold waits (<Mono>EMAIL_HELD</Mono> in{' '}
+        <Mono>last_error</Mono>, looked at again every HOLD_MINUTES (15), the claim&apos;s try given back). After a
+        send, <Mono>stillSame()</Mono> locks the voucher then the row: a code or an address changed while the provider
+        had it (the office&apos;s new code or new recipient email took the row as still waiting) keeps the row as what
+        went and queues the email again, due at once. Voucher emails aren&apos;t written to <Mono>email_log</Mono>.
+      </P>
+      <P>
+        The guest&apos;s page: <Mono>GET /v/:token</Mono> and <Mono>/v/:token/print</Mono> in{' '}
+        <Mono>routes/siteRenderer.js</Mono> (the staging password covers them on the staging- address only; the
+        emailed links use <Mono>tenantSite().origin</Mono>, the live address, so guests open them with no password):
+        the tenant from{' '}
+        <Mono>tenant_site</Mono> by the host in system mode (as <Mono>loyaltyApp()</Mono>), never the published
+        snapshot; <Mono>services/voucherPage.js</Mono> <Mono>serveVoucherPage()</Mono> finds the voucher by the
+        token&apos;s hash and that tenant (a wrong token, another tenant&apos;s, a pending or inactive voucher: a plain
+        404) and draws <Mono>views/site/voucher_app.eta</Mono> with the brand only: the faces from{' '}
+        <Mono>renderFaceHtml()</Mono> (fitted to the width by a small script; on the print page side by side at{' '}
+        <Mono>printScale()</Mono>, at most 110 mm high, with the code and the details side by side below, one A4
+        sheet; the screen gutter stays, only paper has no padding),
+        the code and its QR (inline <Mono>qrSvg()</Mono>) only while the voucher is active, the value or what it buys,
+        expiry, where valid, how to spend it, the last 8 value rows of its history in{' '}
+        <Mono>GUEST_HISTORY_WORDS</Mono>, and Print or save as PDF (the browser&apos;s). No public server PDF.{' '}
+        <Mono>Cache-Control: no-store</Mono>, noindex, <Mono>Referrer-Policy: no-referrer</Mono>. The page (not the
+        print page) stamps <Mono>views</Mono> and <Mono>first_viewed_at</Mono> and, the first time, history viewed;
+        the office shows it as opened (approximate). <Mono>GET /voucher-api/qr/:token.png</Mono>{' '}
+        (<Mono>routes/voucherApi.js</Mono>, <Mono>voucherQrPng()</Mono>: by the token&apos;s hash in system mode, only
+        while active; <Mono>qrBitmap()</Mono> and <Mono>bitmapPng()</Mono> of <Mono>shared/pos/ticketGraphics.js</Mono>;
+        never cached).
+      </P>
+      <P>
+        Admin: the drawer&apos;s Emails section (due, sent, failed with the reason, held back while on hold; hints
+        only), Send again for Use (and why not, also for a gift whose recipient was forgotten), the opened line and the
+        new code&apos;s words; the Issue modal&apos;s Send it on (DateButton) and Email the buyer a copy, and a done
+        screen that names where the voucher was emailed. The page&apos;s View only notice is for View on the Vouchers
+        tab (Use sends again there) and for View and Use on Designs and Settings.
+      </P>
       <P>
         Tests: <Mono>shared/test/vouchers.test.mjs</Mono>, <Mono>shared/test/voucherLayout.test.mjs</Mono>,{' '}
         <Mono>api/test/vouchers.test.mjs</Mono>, <Mono>api/test/vouchers-record.test.mjs</Mono> (V2),{' '}
-        <Mono>api/test/vouchers-designer.test.mjs</Mono> (V3), <Mono>api/test/vouchers-print.test.mjs</Mono> (V4); fixtures{' '}
+        <Mono>api/test/vouchers-designer.test.mjs</Mono> (V3), <Mono>api/test/vouchers-print.test.mjs</Mono> (V4), <Mono>api/test/vouchers-emails.test.mjs</Mono> (V5:
+        09:00 on the send date across the clock change and in another zone, the buyer&apos;s receipt with no code, Send
+        again&apos;s level and cap, a new code emailed, the page by token with no published site and behind the staging
+        password, a wrong or another tenant&apos;s token, the QR, no code in email_log or last_error, retries, two
+        runners send once, forget clears waiting addresses; review fixes: the address as its hint in last_error and
+        cleared by a forget, a new code or a new address while an email is in flight, a voucher on hold, a gift never
+        to the buyer once it went, Sending on, the print page&apos;s scale); fixtures{' '}
         <Mono>api/test/support/fixtures/vouchers.mjs</Mono> (vouchers on, a money and an item design, an office-issued
-        voucher extended and re-addressed, a batch of three £25 cards; kinds designId, voucherId, saleId, batchId).
+        voucher extended, re-addressed and sent again, a batch of three £25 cards; kinds designId, voucherId, saleId, batchId).
       </P>
     </section>
   )
