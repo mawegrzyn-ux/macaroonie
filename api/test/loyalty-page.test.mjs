@@ -182,7 +182,7 @@ test('the account\'s gift vouchers: the card is told while Gift vouchers are on;
     assert.equal(mine.status, 200, mine.body.slice(0, 200))
     assert.deepEqual(mine.json.held.map(v => v.id), [voucherId])
     const [held] = mine.json.held
-    assert.deepEqual([held.value_words, held.left_words, held.status_words, held.can_show_code], ['£25', 'left of £25', 'Active', true])
+    assert.deepEqual([held.value_words, held.left_words, held.status_words, held.can_show_code], ['£25', '', 'Active', true], 'untouched: nothing under the balance (web merge fixes)')
     assert.match(held.expiry_words, /^Can be spent until /)
     assert.ok(held.history.length >= 1, 'its history')
     assert.equal(held.code_hint.length, 4)

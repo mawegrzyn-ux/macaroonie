@@ -546,9 +546,11 @@ export default async function siteRendererRoutes(app) {
     const [row] = slug
       ? await systemSql`SELECT tenant_id, subdomain_slug FROM tenant_site WHERE subdomain_slug = ${slug} LIMIT 1`
       : await systemSql`SELECT tenant_id, subdomain_slug FROM tenant_site WHERE lower(custom_domain) = ${customDomain} AND custom_domain_verified = true LIMIT 1`
-    const out = row?.subdomain_slug ? await serveLoyaltyApp(reply, { tenantId: row.tenant_id, slug: row.subdomain_slug, base: '/loyalty', what }) : null
-    if (!out) return renderNotFound(reply, 'Loyalty isn\'t open here')
-    return out
+    if (row?.subdomain_slug) await serveLoyaltyApp(reply, { tenantId: row.tenant_id, slug: row.subdomain_slug, base: '/loyalty', what })
+    // A Fastify reply is a thenable that resolves to undefined: whether it went is reply.sent, never the
+    // awaited value (website steps' merge fixes: a not-found page was rendered after every page, "Reply was already sent").
+    if (reply.sent) return reply
+    return renderNotFound(reply, 'Loyalty isn\'t open here')
   }
   app.get('/loyalty/c/:token', (req, reply) => (req.siteHost ? reply.redirect('/loyalty', 302) : reply.callNotFound()))
   app.get('/loyalty/manifest.webmanifest', (req, reply) => loyaltyApp(req, reply, 'manifest'))
@@ -564,8 +566,9 @@ export default async function siteRendererRoutes(app) {
   async function voucherPage(req, reply, print) {
     if (!req.siteHost) return reply.callNotFound()
     const tenantId = await hostTenant(req)
-    const out = tenantId ? await serveVoucherPage(reply, { tenantId, token: req.params.token, print }) : null
-    if (out) return out
+    if (tenantId) await serveVoucherPage(reply, { tenantId, token: req.params.token, print })
+    // Sent or not is reply.sent: the awaited reply resolves to undefined (website steps' merge fixes).
+    if (reply.sent) return reply
     reply.header('X-Robots-Tag', 'noindex, nofollow')
     reply.header('Cache-Control', 'no-store')
     return renderNotFound(reply, 'Voucher not found')
@@ -599,8 +602,9 @@ export default async function siteRendererRoutes(app) {
       })
     }
     const tenantId = await hostTenant(req)
-    const out = tenantId ? await serveVoucherShop(reply, { tenantId }) : null
-    if (out) return out
+    if (tenantId) await serveVoucherShop(reply, { tenantId })
+    // Sent or not is reply.sent: the awaited reply resolves to undefined (website steps' merge fixes).
+    if (reply.sent) return reply
     return renderNotFound(reply, NOT_SOLD)
   })
 

@@ -194,7 +194,9 @@ export function Section() {
         <Mono>addHistory()</Mono> (wave 3 merge fixes); sold cards stay. A batch&apos;s <Mono>cards.unsold</Mono> counts
         inactive and pending cards, so its three counts add up to the batch. With neither q nor status,{' '}
         <Mono>searchVouchers()</Mono> leaves printed cards never
-        sold (a batch_id and no activated_at: inactive, or cancelled with their batch) out of the Vouchers list.
+        sold (a batch_id and no activated_at: inactive, or cancelled with their batch) out of the Vouchers list, and
+        from the website steps&apos; merge fixes every voucher cancelled before it was sold (status{' '}
+        <Mono>never_sold</Mono> lists those; <Mono>cancelled</Mono> lists vouchers that were sold).
       </P>
       <P>
         <Mono>api/src/services/voucherPrint.js</Mono>: <Mono>printHtml(layout, {'{ paper, pdf, cards, pictures, fontsCss, title, notes, label }'})</Mono>{' '}
@@ -751,10 +753,15 @@ export function Section() {
       />
       <P>
         Tries (D14, docs/VOUCHERS.md 13): <Mono>withLookupTries()</Mono> runs in one transaction: an advisory lock on
-        each key in one order (<Mono>addressKey(&apos;look-ip&apos;, req.ip)</Mono>, an HMAC under a key derived from
-        the vault&apos;s, never a plain sha256 anyone could work back; <Mono>look-code:&lt;code_hash&gt;</Mono>{' '}
-        when the text parses as a code, <Mono>look-tenant</Mono>), <Mono>triesLocked()</Mono> on each (429 while any is
-        locked), the look-up, and on nothing found <Mono>countFailure()</Mono> on each with{' '}
+        the address&apos;s key and then the code&apos;s (<Mono>addressKey(&apos;look-ip&apos;, req.ip)</Mono>, an HMAC
+        under a key derived from the vault&apos;s, never a plain sha256 anyone could work back;{' '}
+        <Mono>look-code:&lt;code_hash&gt;</Mono> when the text parses as a code), never on the site&apos;s{' '}
+        <Mono>look-tenant</Mono> (website steps&apos; merge fixes: every look-up of a site shares it, so its lock queued
+        them all behind the slowest, an Add a voucher waiting on a voucher the office was refunding through Stripe, and
+        their waiting connections emptied the pool for other tenants), <Mono>triesLocked()</Mono> on all three (429
+        while any is locked), the look-up, and on nothing found <Mono>countFailure()</Mono> on each, the site&apos;s
+        last (its row update counts exactly however many come at once; only look-ups past their check when the limit
+        is reached get through), with{' '}
         <Mono>LOOKUP_TRIES</Mono> (10 an hour per address, locked an hour; 5 in 24 hours per code, locked 24 hours; 200
         an hour per tenant, then a 15 minute pause: <Mono>countFailure()</Mono>&apos;s <Mono>lock_minutes</Mono>, added
         in W3, defaulting to the window). A lock ends its window (W3 review fixes), so after the pause the count starts
@@ -816,6 +823,52 @@ export function Section() {
         stand-alone page&apos;s and the block&apos;s mounts in <Mono>vouchers-shop.test.mjs</Mono>, the block&apos;s module
         in <Mono>browser-modules.test.mjs</Mono>. No new table and no new office id route, so no fixture row or report
         decision: the public routes are in the tenant sweep&apos;s PUBLIC list and test other tenants themselves.
+      </P>
+
+      <H3>The website steps&apos; merge fixes</H3>
+      <P>
+        A voucher that was never sold: <Mono>wasSold(v)</Mono> (<Mono>activated_at</Mono> set by{' '}
+        <Mono>activateVoucher()</Mono>, the only activation) and <Mono>neverSold(v)</Mono> (cancelled with no{' '}
+        <Mono>activated_at</Mono>: a website purchase given up, a till&apos;s sale taken off, a waiting voucher the office
+        cancelled, a card cancelled with its batch) in <Mono>shared/vouchers.js</Mono>. <Mono>searchVouchers()</Mono>{' '}
+        leaves them out with neither q nor status, <Mono>status=never_sold</Mono> (<Mono>LIST_STATUSES</Mono>) lists them
+        and <Mono>status=cancelled</Mono> lists only vouchers that were sold; <Mono>summary()</Mono>&apos;s statuses
+        count them as <Mono>never_sold</Mono>. <Mono>valueLine()</Mono> words them <Mono>NEVER_SOLD_WORDS</Mono>, and
+        the drawer says Never sold and where it was being sold, never &ldquo;£0 left of £50&rdquo;.{' '}
+        <Mono>lookupShows()</Mono> and <Mono>attachesTo()</Mono> answer nothing for a voucher not sold, and{' '}
+        <Mono>attachVouchers()</Mono> / <Mono>accountView()</Mono> read <Mono>activated_at IS NOT NULL</Mono>.
+      </P>
+      <P>
+        <Mono>clearNeverSold(tx, tenantId, id, reason)</Mono> (<Mono>voucherSvc.js</Mono>) is the one clearing of a
+        voucher never sold: the buyer&apos;s and recipient&apos;s names, emails and accounts, the from name and the
+        message, only while <Mono>activated_at</Mono> is null. <Mono>closeSale()</Mono>,{' '}
+        <Mono>releaseIssueRow()</Mono> and now <Mono>cancelVoucher()</Mono> of a voucher not activated call it (the
+        office&apos;s cancel kept them, and the buyer&apos;s account attached the cancelled voucher).{' '}
+        <Mono>settleVoucherSale()</Mono> words a refund by its cause (<Mono>UNSOLD_REFUND_WORDS</Mono> in{' '}
+        <Mono>voucherSales.js</Mono>: given up, its voucher cancelled in the office, an activation refused).{' '}
+        <Mono>PAID_SALES</Mono> (paid, refunded, part refunded, disputed) is a sale that was paid: the Sales tab and the
+        drawer say Paid and show the platform fee only for those. The Sales tab&apos;s refund reads the sale again and
+        puts the second tap away when the API refuses.
+      </P>
+      <P>
+        <Mono>withLookupTries()</Mono> locks the address&apos;s and the code&apos;s keys only (above).{' '}
+        <Mono>holderView()</Mono> words a money voucher with <Mono>balanceWords()</Mono>, as the guest&apos;s page and
+        the email do: nothing under an untouched one. <Mono>saleAmountProblem()</Mono> writes amounts with{' '}
+        <Mono>moneyShort()</Mono> and the last choice after or (&ldquo;Pick £25, £50 or an amount from £10 to
+        £200&rdquo;). In <Mono>voucherApp.js</Mono> the confirmation says Amount while the bank confirms, the Terms
+        summary is 48 px with its marker, and a purchase that goes through sends <Mono>mcrn-voucher-bought</Mono>{' '}
+        (<Mono>{'{ slug }'}</Mono>), on which a balance block on the same page lists the signed-in account&apos;s
+        vouchers again. <Mono>routes/siteRenderer.js</Mono>: <Mono>/vouchers</Mono>, <Mono>/v/:token</Mono> and the
+        site&apos;s loyalty manifest and worker test <Mono>reply.sent</Mono> after the page, never the awaited value (a
+        Fastify reply is a thenable that resolves to no value), so nothing is rendered or sent after the page.
+      </P>
+      <P>
+        Tests: the web merge fixes tests in <Mono>vouchers-web.test.mjs</Mono> (given-up purchases off the list,
+        Never sold and Cancelled; the office&apos;s cancel of a waiting voucher clearing its people and the refund&apos;s
+        reason), <Mono>vouchers-account.test.mjs</Mono> (a voucher never sold neither attached nor looked up nor added;
+        a look-up not held up by an Add a voucher waiting on a locked voucher), <Mono>vouchers-lookup.test.mjs</Mono>{' '}
+        (the site&apos;s count exact at once; an untouched voucher&apos;s words), <Mono>vouchers-shop.test.mjs</Mono>{' '}
+        (sent once, by the API&apos;s log) and <Mono>shared/test/vouchers.test.mjs</Mono>.
       </P>
     </section>
   )

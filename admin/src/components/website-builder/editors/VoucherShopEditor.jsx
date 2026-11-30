@@ -33,8 +33,8 @@ export function VoucherShopEditor({ data, onChange }) {
       )}
       {isError && <p className="text-xs text-destructive">Could not load your gift vouchers.</p>}
       <div className="flex flex-wrap gap-x-4 gap-y-1">
-        <Link to="/vouchers?tab=designs" className="text-xs text-primary underline inline-flex items-center min-h-[32px]">Gift voucher designs</Link>
-        <Link to="/vouchers?tab=settings" className="text-xs text-primary underline inline-flex items-center min-h-[32px]">Gift voucher settings</Link>
+        <Link to="/vouchers?tab=designs" className="text-xs text-primary underline inline-flex items-center min-h-[48px] touch-manipulation">Gift voucher designs</Link>
+        <Link to="/vouchers?tab=settings" className="text-xs text-primary underline inline-flex items-center min-h-[48px] touch-manipulation">Gift voucher settings</Link>
       </div>
       <FormRow label="Heading" hint="Blank: the title in Gift vouchers, Settings, Website.">
         <input value={data.heading || ''} onChange={e => set('heading')(e.target.value)} placeholder={shop?.site?.title || 'Gift vouchers'} className={input} data-testid="voucher-shop-heading" />
@@ -42,7 +42,7 @@ export function VoucherShopEditor({ data, onChange }) {
       <FormRow label="Words under it" hint="Blank: the line in Gift vouchers, Settings, Website.">
         <textarea rows={2} value={data.intro || ''} onChange={e => set('intro')(e.target.value)} placeholder={shop?.site?.intro || ''} className={input} data-testid="voucher-shop-intro" />
       </FormRow>
-      <label className="flex items-start gap-2 text-sm min-h-[36px] cursor-pointer">
+      <label className="flex items-center gap-2 text-sm min-h-[48px] cursor-pointer touch-manipulation">
         <input type="checkbox" className="mt-0.5" checked={data.show_face !== false} onChange={e => set('show_face')(e.target.checked)} data-testid="voucher-shop-show-face" />
         <span>Show the card<span className="block text-xs text-muted-foreground mt-0.5">Each design&apos;s card, and the chosen one drawn as the guest fills it in.</span></span>
       </label>
@@ -50,7 +50,7 @@ export function VoucherShopEditor({ data, onChange }) {
         <div className="grid grid-cols-3 gap-1.5">
           {[['narrow', 'Narrow'], ['boxed', 'Boxed'], ['wide', 'Wide']].map(([k, label]) => (
             <button key={k} type="button" onClick={() => set('container')(k)} aria-pressed={container === k}
-              className={'text-sm border rounded-md px-2 py-2 min-h-[44px] touch-manipulation ' + (container === k ? 'bg-primary/10 border-primary text-primary font-medium' : 'hover:bg-accent')}>
+              className={'text-sm border rounded-md px-2 py-2 min-h-[48px] touch-manipulation ' + (container === k ? 'bg-primary/10 border-primary text-primary font-medium' : 'hover:bg-accent')}>
               {label}
             </button>
           ))}
@@ -93,7 +93,7 @@ export function VoucherBalanceEditor({ data, onChange }) {
       <FormRow label="Words under it">
         <textarea rows={2} value={data.intro || ''} onChange={e => set('intro')(e.target.value)} className={input} data-testid="voucher-balance-intro" />
       </FormRow>
-      <label className="flex items-start gap-2 text-sm min-h-[36px] cursor-pointer">
+      <label className="flex items-center gap-2 text-sm min-h-[48px] cursor-pointer touch-manipulation">
         <input type="checkbox" className="mt-0.5" checked={data.show_account !== false} onChange={e => set('show_account')(e.target.checked)} data-testid="voucher-balance-show-account" />
         <span>My account tab<span className="block text-xs text-muted-foreground mt-0.5">Guests sign in with an emailed code to see their gift vouchers, show their codes and add one sent to another email.</span></span>
       </label>
@@ -103,13 +103,13 @@ export function VoucherBalanceEditor({ data, onChange }) {
         </p>
       )}
       <div className="flex flex-wrap gap-x-4 gap-y-1">
-        <Link to="/vouchers?tab=settings" className="text-xs text-primary underline inline-flex items-center min-h-[32px]">Gift voucher settings</Link>
+        <Link to="/vouchers?tab=settings" className="text-xs text-primary underline inline-flex items-center min-h-[48px] touch-manipulation">Gift voucher settings</Link>
       </div>
       <FormRow label="Width">
         <div className="grid grid-cols-3 gap-1.5">
           {[['narrow', 'Narrow'], ['boxed', 'Boxed'], ['wide', 'Wide']].map(([k, label]) => (
             <button key={k} type="button" onClick={() => set('container')(k)} aria-pressed={container === k}
-              className={'text-sm border rounded-md px-2 py-2 min-h-[44px] touch-manipulation ' + (container === k ? 'bg-primary/10 border-primary text-primary font-medium' : 'hover:bg-accent')}>
+              className={'text-sm border rounded-md px-2 py-2 min-h-[48px] touch-manipulation ' + (container === k ? 'bg-primary/10 border-primary text-primary font-medium' : 'hover:bg-accent')}>
               {label}
             </button>
           ))}

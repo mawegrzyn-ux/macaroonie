@@ -64,11 +64,12 @@ import { unseal } from './vault.js'
 import {
   ensureSettings, loadDesigns, loadDesign, brand, homeVenue, accountsState, itemVat, makeVoucher, activateVoucher,
   addHistory, queueEmail, emailParts, loadSale, loadVoucher, cancelVoucher, freezeVoucher, unfreezeVoucher,
-  triesLocked, countFailure, refundFacts, addressKey,
+  triesLocked, countFailure, refundFacts, addressKey, clearNeverSold,
 } from './voucherSvc.js'
 import {
   purchaseProblem, webRefundProblem, disputeOutcome, actionProblem, localDay, addMonths, SEND_AHEAD_MONTHS, MESSAGE_MAX,
   NAME_MAX, PURCHASE_TRIES, PENDING_SALE_MINUTES, SALE_STATUS_WORDS, NOT_PAID_WORDS, CHANGED_WORDS, DISPUTE_WORDS, normaliseVoucherSettings,
+  PAID_SALES,
 } from '../../../shared/vouchers.js'
 import { vatIncluded } from '../../../shared/orderPricing.js'
 import { accountsOpen } from '../../../shared/loyalty.js'
@@ -91,8 +92,22 @@ const NOT_ONLINE = 'Gift vouchers can\'t be bought online here just now: please 
 export const START_AGAIN_WORDS = 'The card payment couldn\'t be started just now: please try again'
 /** The answer of every public voucher route while Vouchers are off (404; W3's look-up and account routes too). */
 export const NOT_SOLD = 'Gift vouchers aren\'t sold here'
-// A sale that has been paid (whatever happened since).
-const PAID_ONCE = ['paid', 'refunded', 'partially_refunded', 'disputed']
+// A sale that has been paid (whatever happened since): shared/vouchers.js PAID_SALES.
+const PAID_ONCE = PAID_SALES
+/**
+ * Why a payment that couldn't become a voucher was refunded at once, by what
+ * settleVoucherSale() found (website steps' merge fixes: every refund said the
+ * sale was given up, an office cancel of its waiting voucher too). The Sales
+ * tab's Refunds and disputes shows it.
+ */
+export const UNSOLD_REFUND_WORDS = {
+  given_up: 'Paid after the sale was given up: refunded at once',
+  voucher_cancelled: 'Paid after its voucher was cancelled in the office: refunded at once',
+  activate: 'Paid, but its voucher couldn\'t be activated: refunded at once',
+  other: 'Paid, but its voucher couldn\'t be sold: refunded at once',
+}
+const unsoldWords = why => (why === 'expired' || why === 'failed' ? UNSOLD_REFUND_WORDS.given_up
+  : UNSOLD_REFUND_WORDS[why] || UNSOLD_REFUND_WORDS.other)
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const KEY = /^[A-Za-z0-9_-]{32}$/
@@ -668,7 +683,7 @@ export async function settleVoucherSale({ tenantId, pi, account = null, at = new
       if (!s || (Array.isArray(s.refunds) ? s.refunds : []).some(r => r.id === re.id)) return
       const entry = {
         id: re.id, amount_pence: Number(re.amount) || pi.amount, at: toDate(at).toISOString(), by: WEB_BY,
-        reason: 'Paid after the sale was given up: refunded at once', fee_back: true,
+        reason: unsoldWords(out.refund), fee_back: true,
       }
       await tx`
         UPDATE voucher_sales
@@ -701,17 +716,12 @@ async function closeSale(tx, tenantId, saleId, { status, reason, before = null, 
   if (!sale) return false
   const vouchers = await tx`SELECT * FROM vouchers WHERE tenant_id = ${tenantId} AND sale_id = ${sale.id} ORDER BY id FOR UPDATE`
   for (const v of vouchers) {
+    // One the office cancelled while it waited was cleared then (cancelVoucher(), merge fixes).
     if (v.status !== 'pending') continue
     await addHistory(tx, v, {
       kind: 'cancel', source_kind: 'sale', source_id: sale.id, channel: 'web', created_by: WEB_BY, note: reason, status: 'cancelled',
     })
-    await tx`
-      UPDATE vouchers
-         SET cancel_reason = ${reason}, buyer_name = NULL, from_name = NULL, message = NULL,
-             buyer_email_hash = NULL, buyer_email_hint = NULL, buyer_email_secret = NULL,
-             recipient_name = NULL, recipient_email_hash = NULL, recipient_email_hint = NULL, recipient_email_secret = NULL,
-             buyer_account_id = NULL, holder_account_id = NULL, updated_at = now()
-       WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+    await clearNeverSold(tx, tenantId, v.id, reason)
   }
   await tx`
     UPDATE voucher_sales

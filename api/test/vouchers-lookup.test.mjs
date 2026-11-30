@@ -92,7 +92,8 @@ test('the holder\'s email shows status, balance, expiry, where it is valid and i
   assert.match(r.json.expiry_words, /^Can be spent until /)
   assert.equal(r.json.valid_at, 'all our venues')
   assert.match(r.json.how_to, /till/)
-  assert.deepEqual(r.json.history.map(h => [h.words, h.amount]), [['Adjusted', '-£5.00'], ['Bought', '+£25.00']])
+  // signedMoney(), as the guest's page writes history (wave 3 merge fixes; this expectation predated it).
+  assert.deepEqual(r.json.history.map(h => [h.words, h.amount]), [['Adjusted', '−£5'], ['Bought', '+£25']])
   assert.ok(!('code' in r.json) && !('voucher_no' in r.json), 'nothing it doesn\'t need')
   noPeople(r.json)
   // The QR's text and a code typed in lower case with spaces find it too.
@@ -334,5 +335,30 @@ test('another tenant\'s code finds nothing on this site; Vouchers off answer not
   } finally {
     await ok(owner.put('/api/vouchers/settings', { enabled: true, settings: settings.settings }))
   }
+  await clearTries()
+})
+
+// ── The website steps' merge fixes (30 Nov 2026) ────────────────────────────
+
+test('the site\'s count is exact for wrong tries sent at once from many addresses, each with a code of its own (web merge fixes)', async () => {
+  await clearTries()
+  const n2 = 30
+  const guesses = Array.from({ length: n2 }, (_, i) => formatCode(codeFrom(Array.from({ length: 15 }, (_, j) => (i * 7 + j * 5 + 3) & 31))))
+  const wrong = await Promise.all(guesses.map(g => lookUp(g, 'nobody@lookup.test')))
+  assert.ok(wrong.every(r => r.status === 404), wrong.map(r => r.status).join())
+  const [row] = await sql`SELECT failures, locked_until FROM voucher_tries WHERE tenant_id = ${ids.a} AND key = 'look-tenant'`
+  assert.equal(row.failures, n2, 'every failure counted once')
+  assert.equal(row.locked_until, null)
+  await clearTries()
+})
+
+test('an untouched voucher reads as its page and its email word it: the balance, nothing under it (web merge fixes)', async () => {
+  const v = await issue(owner, money, gift())
+  const r = await lookUp(v.code, 'remy.recipient@lookup.test')
+  assert.equal(r.status, 200, r.body)
+  assert.deepEqual([r.json.value_words, r.json.left_words], ['£25', ''])
+  await ok(owner.post(`/api/vouchers/${v.id}/adjust`, { amount_pence: -500, reason: 'Spent offline' }))
+  const spent = await lookUp(v.code, 'remy.recipient@lookup.test')
+  assert.deepEqual([spent.json.value_words, spent.json.left_words], ['£20', 'left of £25'])
   await clearTries()
 })

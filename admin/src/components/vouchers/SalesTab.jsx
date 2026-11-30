@@ -15,14 +15,19 @@
 //   a sale       GET /api/vouchers/sales/:id: what was bought and for whom, the
 //                card payment (its Stripe reference, the platform's fee), the
 //                newsletter tick, its vouchers (the last 4 only), its refunds
-//                and card disputes
+//                and card disputes. A website sale never paid (waiting, or
+//                given up) says so: no Paid, no platform fee, no Bought
+//                (PAID_SALES; website steps' merge fixes)
 //   refund       owner or admin with Manage, a website sale only (D9): all of
 //                it back to the card, the platform's fee given back, while its
 //                voucher was never spent; a reason and a second tap (design
 //                rule 6). The sale comes with refund_problem, the words of
 //                webRefundProblem() (shared/vouchers.js) on the facts the
 //                refund reads: while it says why, there is no Refund button
-//                (W1 review fixes). The API decides again under its locks.
+//                (W1 review fixes). The API decides again under its locks;
+//                when it refuses, the sale is read again and the second tap
+//                put away (website steps' merge fixes), so the page shows
+//                what stopped it, never the balance from before.
 // The API's gates are the real check.
 
 import { useMemo, useState } from 'react'
@@ -31,7 +36,7 @@ import { Receipt, Loader2, ChevronLeft, ChevronRight, Undo2, ShieldAlert, Credit
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Field, ErrorNote } from '@/components/staff/shared'
-import { SALE_STATUS_WORDS, STATUS_WORDS, PAID_BY_WORDS, REASON_MAX, dayWords } from '@shared/vouchers.js'
+import { SALE_STATUS_WORDS, STATUS_WORDS, PAID_BY_WORDS, PAID_SALES, REASON_MAX, dayWords } from '@shared/vouchers.js'
 import { Card, StatusChip, Note, Segmented, btn, textareaCls, pounds } from './parts'
 import { STATE_TONE, valueLine } from './VouchersTab'
 
@@ -174,6 +179,12 @@ function SaleDetail({ id, designs, canManage, isOwnerOrAdmin, onBack, onOpenVouc
       setRefunding(false)
       setSure(false)
     },
+    // Refused (spent or held since the page was read): the sale again, with
+    // refund_problem saying why, and the armed second tap put away.
+    onError: () => {
+      setSure(false)
+      qc.invalidateQueries({ queryKey: ['vouchers', 'sale', id] })
+    },
   })
 
   const back = (
@@ -191,6 +202,8 @@ function SaleDetail({ id, designs, canManage, isOwnerOrAdmin, onBack, onOpenVouc
   // A website sale that was paid: the refund card says what it would do, or
   // why it can't (refund_problem: the API's words, webRefundProblem()).
   const paidOnline = web && !!s.paid_at
+  // Paid once (whatever happened since): before that a card payment was only asked for.
+  const paidOnce = PAID_SALES.includes(s.status)
   const canRefund = paidOnline && canManage && isOwnerOrAdmin
   const left = s.total_pence - s.refunded_pence
   const open = () => { setRefunding(true); setSure(false); setReason(''); refund.reset() }
@@ -207,7 +220,7 @@ function SaleDetail({ id, designs, canManage, isOwnerOrAdmin, onBack, onOpenVouc
 
       <Card title="This sale" icon={web ? Globe : Building2} testId="vch-sale-summary">
         <div className="rounded-xl border px-3">
-          <Row label="Bought" testId="vch-sale-bought">{designName(designs, s) || 'A gift voucher'}, {pounds(item.amount_pence || s.total_pence)}{item.count > 1 ? ' x ' + item.count : ''}</Row>
+          <Row label={paidOnce || !web ? 'Bought' : 'Chosen'} testId="vch-sale-bought">{designName(designs, s) || 'A gift voucher'}, {pounds(item.amount_pence || s.total_pence)}{item.count > 1 ? ' x ' + item.count : ''}</Row>
           <Row label="When">{when(s.created_at)}{s.paid_at && web ? ', paid ' + when(s.paid_at) : ''}</Row>
           <Row label="Bought by" testId="vch-sale-buyer">
             {[s.buyer_name, s.buyer_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">{noBuyer(s)}</span>}
@@ -217,11 +230,14 @@ function SaleDetail({ id, designs, canManage, isOwnerOrAdmin, onBack, onOpenVouc
           {item.deliver_on && <Row label="Send date">{dayWords(item.deliver_on)}</Row>}
           {web ? (
             <>
-              <Row label="Paid" testId="vch-sale-paid">
-                <span className="inline-flex items-center gap-1"><CreditCard className="w-3.5 h-3.5" /> Card, to your Stripe account</span>
+              <Row label={paidOnce ? 'Paid' : 'Payment'} testId="vch-sale-paid">
+                <span className="inline-flex items-center gap-1">
+                  <CreditCard className="w-3.5 h-3.5" /> {paidOnce ? 'Card, to your Stripe account' : 'By card, to your Stripe account: ' + (SALE_STATUS_WORDS[s.status] || s.status).toLowerCase()}
+                </span>
                 {s.payment_ref && <span className="block font-mono text-xs text-muted-foreground" data-testid="vch-sale-ref">{s.payment_ref}</span>}
               </Row>
-              {s.platform_fee_pence > 0 && <Row label="Platform fee">{pounds(s.platform_fee_pence)}</Row>}
+              {/* The fee is the platform's share of a payment: none until there was one. */}
+              {paidOnce && s.platform_fee_pence > 0 && <Row label="Platform fee">{pounds(s.platform_fee_pence)}</Row>}
               <Row label="Newsletter" testId="vch-sale-newsletter">{s.newsletter ? 'Ticked by the buyer' : 'Not ticked'}</Row>
             </>
           ) : (

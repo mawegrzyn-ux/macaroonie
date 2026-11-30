@@ -19,6 +19,15 @@ import { env } from '../src/config/env.js'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
 import { pageToken, tokenHash } from '../src/services/voucherSvc.js'
 
+/** The stream a pino logger writes to (Fastify's own copy of pino: its symbol is found by its name). */
+function logStream(logger) {
+  for (let o = logger; o; o = Object.getPrototypeOf(o)) {
+    const key = Object.getOwnPropertySymbols(o).find(s => s.description === 'pino.stream')
+    if (key) return logger[key]
+  }
+  return null
+}
+
 let ids, owner, bOwner, settings, page
 
 async function pub(method, url, { headers = {} } = {}) {
@@ -135,6 +144,39 @@ test('a deactivated tenant\'s /vouchers and voucher pages are not found, like th
     await sql`UPDATE tenants SET is_active = true WHERE id = ${ids.a}`
   }
   assert.equal((await pub('GET', '/vouchers', { headers: site })).status, 200, 'back once it is active again')
+})
+
+test('the stand-alone /vouchers and a voucher\'s page are sent once: nothing is rendered or sent after the page (web merge fixes)', async () => {
+  // The API's log at warn, captured: a second send logs "Reply was already sent" (FST_ERR_REP_ALREADY_SENT).
+  const app = await getApp()
+  const stream = logStream(app.log)
+  assert.ok(stream?.write, 'the API\'s log stream')
+  const level = app.log.level
+  const lines = []
+  const write = stream.write
+  stream.write = function (chunk, ...rest) { lines.push(String(chunk)); return write.call(this, chunk, ...rest) }
+  app.log.level = 'warn'
+  try {
+    const [v] = await sql`
+      SELECT id, tenant_id, code_hash FROM vouchers
+       WHERE tenant_id = ${ids.a} AND status = 'active' AND page_token_hash IS NOT NULL ORDER BY created_at, id LIMIT 1`
+    for (let i = 0; i < 3; i++) {
+      assert.equal((await pub('GET', '/vouchers', { headers: site })).status, 200)
+      assert.equal((await pub('GET', '/vouchers', { headers: bSite })).status, 200)
+      assert.equal((await pub('GET', '/v/' + pageToken(v), { headers: site })).status, 200)
+    }
+    // Not found still renders its page once; so do the site's loyalty web app files (the same pattern).
+    assert.equal((await pub('GET', '/v/' + 'x'.repeat(32), { headers: site })).status, 404)
+    for (const file of ['/loyalty/manifest.webmanifest', '/loyalty/sw.js']) {
+      assert.ok([200, 404].includes((await pub('GET', file, { headers: site })).status), file)
+    }
+    await new Promise(r => setTimeout(r, 200))
+  } finally {
+    stream.write = write
+    app.log.level = level
+  }
+  const sentTwice = lines.filter(l => /already sent|FST_ERR_REP_ALREADY_SENT/.test(l))
+  assert.equal(sentTwice.length, 0, 'sent once: ' + (sentTwice[0] || '').slice(0, 300))
 })
 
 test('published: /vouchers is the Gift vouchers page from the snapshot, with the blocks round the shop', async () => {

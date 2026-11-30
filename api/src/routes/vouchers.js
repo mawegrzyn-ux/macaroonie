@@ -31,7 +31,7 @@
 // The voucher record (step V2). No reply carries a code, its hash, the page
 // token or an email (the hints only), except the two that show a code once.
 //   GET    /                        { rows, more }: q (number, last 4, name, whole email),
-//                                   status, design, kind, form, channel, venue, expiring
+//                                   status (or never_sold), design, kind, form, channel, venue, expiring
 //   GET    /summary                 outstanding, sold and redeemed this month, expiring in 30 days
 //   GET    /sales  /sales/:saleId   office (and, from W1, website) purchases
 //   GET    /other-payments          the tills' Other voucher payments no adjust has settled
@@ -109,7 +109,7 @@ import { voucherPrintJob, recordVoucherPrint, batchPrintJob, printFile, NO_PDF, 
 import { refundSale, builderShop } from '../services/voucherSales.js'
 import { pdfAvailable } from '../services/pdfBrowser.js'
 import {
-  KINDS, FORMS, STATUSES, DESIGN_STATUSES, SELL_CHANNELS, PAID_BY, MAX_ISSUE, MESSAGE_MAX, REASON_MAX,
+  KINDS, FORMS, LIST_STATUSES, DESIGN_STATUSES, SELL_CHANNELS, PAID_BY, MAX_ISSUE, MESSAGE_MAX, REASON_MAX,
   CANCEL_WORD, FORGET_WORD, FORGET_ROLES, BATCH_MAX, PRINT_PAPERS, BATCH_FORMATS, SALE_FILTERS,
 } from '../../../shared/vouchers.js'
 
@@ -174,7 +174,8 @@ export const IssueBody = z.object({
 }).strict()
 const ListQuery = z.object({
   q: z.string().max(200).optional(),
-  status: z.enum(STATUSES).optional(),
+  // A status, or never_sold (cancelled before it was ever sold; website steps' merge fixes).
+  status: z.enum(LIST_STATUSES).optional(),
   design: Id.optional(),
   kind: z.enum(KINDS).optional(),
   form: z.enum(FORMS).optional(),
