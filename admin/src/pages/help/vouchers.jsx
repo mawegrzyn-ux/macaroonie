@@ -58,7 +58,7 @@ export function Section() {
           ['Print', 'Gift vouchers Manage', 'Prints the voucher on A4 or A6 to hand over or post: each side on its own page with marks to cut along. Print opens your browser\'s print window (which can also save it as a PDF); Download PDF makes the file on the server. The printout shows the code, so give it only to the person the voucher is for. Each print is kept in the voucher\'s history. A printed card not sold yet isn\'t printed here: its batch\'s files print it.'],
           ['Extend', 'Gift vouchers Manage', 'Pick the last day it can be spent and give a reason. Extending an expired voucher puts back what was left on it when it expired, less any spend recorded on it since. A used voucher can be extended once its date has passed, so that a correction can be added to it.'],
           ['Change recipient', 'Gift vouchers Manage', 'A new name and, if you type one, a new email. Leave the email empty to keep the one on file, or tick Take their email off. Save recipient asks you to confirm.'],
-          ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, shown to you once, and the old code stops working at once. What is left stays. A printed card stops working too. The new code stays on screen until you tap I\'ve given it to them; closing the voucher before that asks first.'],
+          ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, shown to you once, and the old code stops working at once. What is left stays. A printed card stops working too, and is left out of its batch\'s print files from then on, so the new code never goes to a print shop. The new code stays on screen until you tap I\'ve given it to them; closing the voucher before that asks first.'],
           ['Adjust', 'Owners and admins', 'Take value off or add it, with a reason: for a spend the till couldn\'t record or a correction. If you take off more than is left, it takes what is left and records the rest as lost. On an expired voucher, a spend found later comes out of what was left on it when it expired, so it is neither lost nor given back by a later extend. Nothing can be added to a voucher whose date has passed: extend it first. An item voucher can only be marked used, whole.'],
           ['Put on hold / Take off hold', 'Owners and admins', 'A voucher on hold can\'t be spent anywhere until it is taken off hold, for example during a card dispute.'],
           ['Cancel voucher', 'Owners and admins', 'Takes what is left off it for good. Type CANCEL to confirm. It can\'t be undone.'],
@@ -203,7 +203,8 @@ export function Section() {
         Pick a design that is sold and spent at the till, give the batch a name (for you and the print shop, for example
         Christmas cards 2026), say how many cards (1 to 1,000) and whether the value is <strong>set at the sale</strong>{' '}
         (the till picks one of the design&apos;s amounts when it sells a card, and no value is printed) or{' '}
-        <strong>printed on the card</strong> (one of the design&apos;s amounts). Each card gets its own code, QR code and
+        <strong>printed on the card</strong> (one of the design&apos;s amounts, or one typed in the Other box when the
+        design lets buyers type one: pick it before you make the cards). Each card gets its own code, QR code and
         voucher number, printed on the design&apos;s card. A batch can be made from a draft design, before it goes on
         sale; a retired design can&apos;t have new cards.
       </P>
@@ -217,7 +218,7 @@ export function Section() {
         rows={[
           ['Print-shop PDF', 'For a print shop: a first page of print notes (not a card), then each side of each card on its own page at its trimmed size plus 3 mm of bleed, the front then the back, card by card. In parts of 100 cards. The notes tell the shop the size, the page order and where each scratch-off panel goes.'],
           ['CSV of the codes', 'For a print shop that prints the codes itself (a variable data run): each card\'s number, code, QR code text and value, one line a card.'],
-          ['A4 sheets', 'For your own printer: 10 cards to an A4 sheet (2 across, 5 down) with crop marks to cut along, the backs on the next page so they land behind the fronts. Print at actual size, on both sides, flipping on the long edge. In parts of 100 cards.'],
+          ['A4 sheets', 'For your own printer: as many cards as fit on an A4 sheet, with crop marks to cut along, and the backs on the next page so they land behind the fronts. How many depends on the card\'s size and which way it is turned: a standard card on its side fits 10 to an upright sheet (2 across, 5 down), an upright card fits 10 to a sheet on its side (5 across, 2 down), and a bigger card fewer. Print at actual size, on both sides, flipping on the side edge: the long edge for an upright sheet, the short edge for a sheet on its side. In parts of 100 cards.'],
         ]}
       />
       <InfoBox type="warn">
@@ -231,8 +232,10 @@ export function Section() {
         nobody can read a card on the shelf; the notes say where it goes. If cards are lost or stolen, or a file went
         where it shouldn&apos;t, open the batch and tap <strong>Cancel the unsold cards</strong> (owners and admins, with a
         reason and the word CANCEL): every card not sold yet stops working for good, and the files can&apos;t be
-        downloaded again. Cards already sold keep working. The files are made from the design&apos;s card as it is when
-        you download them, so don&apos;t change the card while a print shop is working on a batch.
+        downloaded again; the list of downloads stays on the batch. Cards already sold keep working. The files are made
+        from the design&apos;s card as it is when you download them, so don&apos;t change the card while a print shop is
+        working on a batch. Pictures on the card go into the files at the size they print at, so a photo straight from a
+        phone is fine. A sold card given a new code is left out of the files, and the print notes say which.
       </P>
 
       <H3>Item vouchers and VAT</H3>

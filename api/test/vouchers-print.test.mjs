@@ -29,9 +29,10 @@ import { withTenant } from '../src/config/db.js'
 import { forgetPdfBrowser } from '../src/services/pdfBrowser.js'
 import { unseal } from '../src/services/vault.js'
 import { addHistory } from '../src/services/voucherSvc.js'
-import { fontsAsData, forgetFonts, fontCacheDir } from '../src/services/voucherPrint.js'
+import * as voucherPrint from '../src/services/voucherPrint.js'
 import { formatCode, qrText, normaliseCode, validVoucherNo, voucherNo } from '../../shared/vouchers.js'
 
+const { fontsAsData, forgetFonts, fontCacheDir, pictureTargets, PRINT_PIXELS } = voucherPrint
 const MANAGER = 'a-print-manager'
 const hadPath = process.env.PDF_BROWSER_PATH
 const realFetch = globalThis.fetch
@@ -67,12 +68,12 @@ function fetchesNothing(html) {
   for (const bad of ['<script', '<link', 'src="http', 'src="/', 'url(http', 'url(/', '@import']) assert.ok(!html.includes(bad), 'nothing fetched: ' + bad)
 }
 
-/** One picture into a tenant's Media library. */
-async function upload(sub, tenantId, name, colour = '#a03050') {
-  const data = await sharp({ create: { width: 60, height: 40, channels: 3, background: colour } }).png().toBuffer()
+/** One picture into a tenant's Media library (a small PNG unless `data` is given). */
+async function upload(sub, tenantId, name, colour = '#a03050', { data = null, type = 'image/png' } = {}) {
+  data = data || await sharp({ create: { width: 60, height: 40, channels: 3, background: colour } }).png().toBuffer()
   const boundary = '----print' + Math.random().toString(16).slice(2)
   const payload = Buffer.concat([
-    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: image/png\r\n\r\n`),
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: ${type}\r\n\r\n`),
     data, Buffer.from(`\r\n--${boundary}--\r\n`),
   ])
   const app = await getApp()
@@ -360,6 +361,71 @@ test('a picture goes into a PDF once, however many cards show it, and only from 
   assert.equal(count(page.text, 'src="data:image/png;base64,' + data + '"'), 1)
 })
 
+/** The pictures a print page holds, decoded: [{ format, width, height, orientation, bytes }]. */
+async function picturesIn(html) {
+  const out = []
+  for (const [, b64] of html.matchAll(/data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)/g)) {
+    const bytes = Buffer.from(b64, 'base64')
+    const m = await sharp(bytes).metadata()
+    out.push({ format: m.format, width: m.width, height: m.height, orientation: m.orientation, bytes: bytes.length })
+  }
+  return out
+}
+
+test('a picture goes in at the size it prints at: a phone photo is made smaller and turned upright, and one over 7 MB still prints', async () => {
+  // A phone photo: 4032 x 3024 taken on its side (EXIF orientation 6), over
+  // 7 MB (the Media library takes 12 MB). In full on every card, 100 cards
+  // took a real browser past pdfBrowser's 30 seconds.
+  const photo = await sharp({ create: { width: 4032, height: 3024, channels: 3, background: '#808080', noise: { type: 'gaussian', mean: 128, sigma: 40 } } })
+    .jpeg({ quality: 90 }).withMetadata({ orientation: 6 }).toBuffer()
+  assert.ok(photo.length > 7 * 1024 * 1024, 'over 7 MB: ' + photo.length)
+  const pic = await upload(A.owner, ids.a, 'phone.jpg', null, { data: photo, type: 'image/jpeg' })
+  const layout = { ...money.layout, front: { ...money.layout.front, background: { color: '#ffffff', picture: { media_id: pic.row.id, url: pic.row.url }, fit: 'cover' } } }
+  const design = await ok(owner.post('/api/vouchers/designs', { name: 'Phone photo', kind: 'money', status: 'on_sale', product: { amounts: [3000] }, layout }), 'phone design')
+
+  // One voucher's print page: printed, not refused for the photo's size.
+  const v = (await ok(owner.post('/api/vouchers/issue', { design_id: design.id, amount_pence: 3000, count: 1, paid_by: 'cash' }))).vouchers[0]
+  const page = await raw(A.owner, ids.a, '/api/vouchers/' + v.id + '/print')
+  assert.equal(page.status, 200, page.text)
+  // The card with its 3 mm of bleed is 91.6 mm across: 1082 px at 300 dpi.
+  // The photo covers it, upright (portrait, as the phone held it), its turn
+  // made in the pixels so nothing reads the tag again.
+  const [one, ...more] = await picturesIn(page.text)
+  assert.equal(more.length, 0, 'one picture')
+  assert.deepEqual([one.format, one.width, one.height], ['jpeg', 1082, 1443])
+  assert.ok(!one.orientation || one.orientation === 1, 'no turn left to make: ' + one.orientation)
+  assert.ok(one.bytes < photo.length / 5, 'smaller: ' + one.bytes)
+
+  // A batch's print-shop PDF and sheets: the same picture, once each.
+  const batch = await ok(makeBatch(owner, { design_id: design.id, name: 'Phones', count: 3, value_pence: 3000 }))
+  for (const format of ['pdf', 'sheet']) {
+    const res = await raw(A.owner, ids.a, '/api/vouchers/batches/' + batch.id + '/print?format=' + format)
+    assert.equal(res.status, 200, res.text)
+    const html = pageOf(res.bytes)
+    const pics = await picturesIn(html)
+    assert.deepEqual(pics.map(p => [p.format, p.width, p.height]), [['jpeg', 1082, 1443]], format)
+    assert.equal(count(html, ' data-vp="0"'), 3, format + ': drawn on each front')
+  }
+})
+
+test('the size each picture is made: 300 dpi of where it is drawn, all smaller together when a file would draw too much', () => {
+  // The standard card's front background with a print shop's bleed: 91.6 x 60 mm.
+  const card = [{ url: '/uploads/a.jpg', w_mm: 91.6, h_mm: 60, draws: 1 }]
+  assert.deepEqual(pictureTargets(card, 1), { '/uploads/a.jpg': { width: 1082, height: 709 } })
+  // 100 cards of it stay at 300 dpi (about 77 million pixels drawn).
+  assert.deepEqual(pictureTargets(card, 100), { '/uploads/a.jpg': { width: 1082, height: 709 } })
+  // Drawn front and back, or a bigger card: a part of 100 would draw more
+  // than PRINT_PIXELS, so every picture is made smaller by the same step.
+  const twice = pictureTargets([{ ...card[0], draws: 2 }], 100)['/uploads/a.jpg']
+  assert.ok(twice.width < 1082 && twice.width > 800, JSON.stringify(twice))
+  const a4 = [{ url: '/uploads/b.jpg', w_mm: 216, h_mm: 303, draws: 1 }, { url: '/uploads/logo.png', w_mm: 40, h_mm: 20, draws: 2 }]
+  const big = pictureTargets(a4, 100)
+  const drawn = (big['/uploads/b.jpg'].width * big['/uploads/b.jpg'].height + 2 * big['/uploads/logo.png'].width * big['/uploads/logo.png'].height) * 100
+  assert.ok(drawn <= PRINT_PIXELS * 1.01, 'inside the budget: ' + drawn)
+  // One voucher of the same A4 card prints at 300 dpi.
+  assert.deepEqual(pictureTargets(a4, 1)['/uploads/b.jpg'], { width: 2552, height: 3579 })
+})
+
 test('cancelling a batch: owner or admin, typed CANCEL; its unsold cards are cancelled for good, the sold ones stay', async () => {
   const run = await ok(makeBatch(owner, { name: 'To cancel', count: 3, value_pence: 5000 }))
   const [sold, ...unsold] = await cardsOf(run.id)
@@ -393,6 +459,35 @@ test('cancelling a batch: owner or admin, typed CANCEL; its unsold cards are can
   assert.ok(unsold.every(c => cancelledList.includes(c.id)))
   const files = await raw(A.owner, ids.a, '/api/vouchers/batches/' + run.id + '/print?format=csv')
   assert.equal(files.status, 409, 'a cancelled batch\'s files can\'t be downloaded')
+})
+
+test('a sold card given a new code is left out of its batch\'s files: the print shop never gets the new code', async () => {
+  const run = await ok(makeBatch(owner, { name: 'New codes', count: 3, value_pence: 2500 }))
+  const [sold, ...rest] = await cardsOf(run.id)
+  // Sold at a till (V6 as it will be), then its code was lost or seen: a new one.
+  await sql`UPDATE vouchers SET activated_at = now(), expires_at = now() + interval '1 year', sold_channel = 'till' WHERE id = ${sold.id}`
+  await withTenant(ids.a, tx => addHistory(tx, { id: sold.id, tenant_id: ids.a }, {
+    kind: 'issue', amount_pence: 2500, source_kind: 'check', source_id: 'print-test-reissue', channel: 'till', status: 'active',
+  }))
+  const re = await ok(owner.post('/api/vouchers/' + sold.id + '/reissue'), 'reissue')
+  const fresh = normaliseCode(re.code)
+  assert.ok(fresh && fresh !== normaliseCode(unseal(sold.code_secret)), 'a new code')
+  const shows = (text, code) => text.includes(code) || text.includes(formatCode(code)) || text.includes(qrText(code))
+
+  const csv = await raw(A.owner, ids.a, '/api/vouchers/batches/' + run.id + '/print?format=csv')
+  assert.equal(csv.status, 200, csv.text)
+  assert.ok(!shows(csv.text, fresh), 'the new code isn\'t in the CSV')
+  assert.ok(!csv.text.includes(sold.voucher_no), 'nor the card')
+  assert.deepEqual(csv.text.slice(1).trim().split('\r\n').slice(1).map(l => l.split(',')[0]), rest.map(r => '"' + r.voucher_no + '"'), 'the other cards as they were made')
+  for (const r of rest) assert.ok(shows(csv.text, unseal(r.code_secret)))
+
+  const shop = pageOf((await raw(A.owner, ids.a, '/api/vouchers/batches/' + run.id + '/print?format=pdf')).bytes)
+  assert.ok(!shows(shop, fresh), 'the new code isn\'t in the print shop\'s PDF')
+  assert.equal(count(shop, 'class="vp-page'), 1 + 2 * 2, 'the notes, then the two other cards')
+  assert.ok(shop.includes('Left out: ' + sold.voucher_no + ', given a new code after it was sold. Its printed card no longer works: don&#39;t print it again.'), 'the notes say why')
+  const sheets = pageOf((await raw(A.owner, ids.a, '/api/vouchers/batches/' + run.id + '/print?format=sheet')).bytes)
+  assert.ok(!shows(sheets, fresh), 'nor in the sheets')
+  for (const r of rest) assert.ok(shows(sheets, unseal(r.code_secret)))
 })
 
 test('another tenant\'s batch, design or voucher is refused', async () => {

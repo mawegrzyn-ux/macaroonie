@@ -24,7 +24,7 @@ import {
   layoutFonts, layoutFontsUrl, layoutPictures, mapPictures, contextFor, sampleContext, fillPlaceholders,
   faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, renderFaceHtml, panelNotes,
   VOUCHER_LAYOUT_CSS, BLOCK_TYPES, BLOCK_LABELS, MAX_BLOCKS, SAMPLE_CODE, standardBack, layoutForKind,
-  voucherPage, sheetFor, backCell, cropMarks, SHEET_MARGIN_MM, CROP_MARK,
+  voucherPage, sheetFor, backCell, cropMarks, SHEET_MARGIN_MM, CROP_MARK, pictureBoxes,
 } from '../voucherLayout.js'
 import { pageSizeMm, pageGeometry, blockBox, fitsGrid, mm } from '../printGrid.js'
 import { parseVoucherCode, normaliseCode, codeFrom, formatCode } from '../vouchers.js'
@@ -610,4 +610,36 @@ test('one voucher on A4 or A6: turned as the card is, centred, made smaller only
   assert.ok(inside(big, big.card_w, big.card_h, 105, 148, SHEET_MARGIN_MM - 1e-6))
   assert.ok(Math.abs(big.card_w - (105 - 2 * SHEET_MARGIN_MM)) < 1e-9, 'as big as fits')
   assert.equal(voucherPage(l, 'letter').paper, 'a4', 'an unknown paper is A4')
+})
+
+test('where a card draws each picture, for a print to size it: the largest box, and how often one card draws it', () => {
+  const l = defaultVoucherLayout('money')
+  assert.deepEqual(pictureBoxes(l), [], 'the standard card draws no picture')
+  // The brand's logo is drawn by the standard front's logo block, in its box.
+  const logo = l.front.blocks.find(b => b.type === 'logo')
+  const lb = blockBox(logo, cardGeometry(l))
+  assert.deepEqual(pictureBoxes(l, { logo_url: '/uploads/logo.png' }), [{ url: '/uploads/logo.png', w_mm: lb.width, h_mm: lb.height, draws: 1 }])
+  const photo = { media_id: '11111111-1111-4111-8111-111111111111', url: '/uploads/photo.jpg' }
+  const withPhoto = {
+    ...l,
+    front: { ...l.front, background: { color: '#ffffff', picture: photo, fit: 'cover' } },
+    back: {
+      ...l.back,
+      background: { color: '#ffffff', picture: photo, fit: 'contain' },
+      blocks: [...l.back.blocks.filter(b => b.y >= 16), { id: 'pic', type: 'image', x: 0, y: 0, w: 3, h: 3, opts: { picture: { media_id: '22222222-2222-4222-8222-222222222222', url: '/uploads/small.png' } } }],
+    },
+  }
+  assert.deepEqual(layoutProblems(withPhoto), [])
+  const boxes = pictureBoxes(withPhoto)
+  // Cover fills the sheet with its bleed (3 mm a side), contain only the
+  // trim: the larger is kept, and the photo is drawn twice a card.
+  const at = boxes.find(b => b.url === photo.url)
+  assert.ok(Math.abs(at.w_mm - (85.6 + 6)) < 1e-9 && Math.abs(at.h_mm - (54 + 6)) < 1e-9, JSON.stringify(at))
+  assert.equal(at.draws, 2)
+  const small = boxes.find(b => b.url === '/uploads/small.png')
+  const sb = blockBox({ x: 0, y: 0, w: 3, h: 3 }, cardGeometry(withPhoto))
+  assert.deepEqual([small.w_mm, small.h_mm, small.draws], [sb.width, sb.height, 1])
+  // Without the bleed, a cover background fills the trim.
+  const flat = pictureBoxes({ ...withPhoto, bleed_mm: 0 }).find(b => b.url === photo.url)
+  assert.ok(Math.abs(flat.w_mm - 85.6) < 1e-9 && flat.h_mm === 54, JSON.stringify(flat))
 })

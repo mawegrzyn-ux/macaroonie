@@ -47,6 +47,7 @@
 //   standardBack(layout, kind)  layoutForKind(layout, from, to)  isCardFont(name)
 //   cardGeometry(layout)  newBlockSize(type, layout)  regridLayout(layout, next)
 //   layoutFonts(layout)  layoutFontsUrl(layout)  layoutPictures(layout)  mapPictures(layout, fn)
+//   pictureBoxes(layout, { logo_url })  where a card draws each picture, for a print file to size it
 //   contextFor(voucher, design, site, { tz, value_pence })  sampleContext(design, site, { amount, at, tz })
 //   faceStyle()  contentStyle()  blockStyle()  blockClass()  renderBlockInner()
 //   backgroundHtml(face, layout, { bleed, pictures })
@@ -508,6 +509,44 @@ export function mapPictures(layout, fn) {
     blocks: f.blocks.map(b => (b.type === 'image' && b.opts.picture ? { ...b, opts: { ...b.opts, picture: fn(b.opts.picture) } } : b)),
   }
   return { ...l, front: face(l.front), back: face(l.back) }
+}
+
+/**
+ * Where one card draws each picture, for a print file to size it (V4
+ * review fixes, services/voucherPrint.js): for each address, the largest
+ * box it is drawn in, in mm, and how many times one card draws it, front
+ * and back. A background that covers fills the sheet with the layout's
+ * bleed, one fitted inside the trimmed card; an image block and a logo
+ * block their own box (logo_url: the brand's logo, which every logo block
+ * draws). A picture the card doesn't draw isn't listed.
+ *   [{ url, w_mm, h_mm, draws }]
+ */
+export function pictureBoxes(layout, { logo_url = null } = {}) {
+  const l = normaliseVoucherLayout(layout)
+  const g = cardGeometry(l)
+  const out = new Map()
+  const add = (url, w, h) => {
+    if (!url) return
+    const had = out.get(url)
+    out.set(url, had
+      ? { url, w_mm: Math.max(had.w_mm, w), h_mm: Math.max(had.h_mm, h), draws: had.draws + 1 }
+      : { url, w_mm: w, h_mm: h, draws: 1 })
+  }
+  for (const which of FACES) {
+    const f = l[which]
+    if (!f) continue
+    const p = f.background.picture
+    if (p) {
+      if (f.background.fit === 'contain') add(p.url, g.pageW, g.pageH)
+      else add(p.url, g.pageW + 2 * g.bleed, g.pageH + 2 * g.bleed)
+    }
+    for (const b of f.blocks) {
+      const box = blockBox(b, g)
+      if (b.type === 'image' && b.opts.picture) add(b.opts.picture.url, box.width, box.height)
+      else if (b.type === 'logo' && logo_url) add(logo_url, box.width, box.height)
+    }
+  }
+  return [...out.values()]
 }
 
 // ── The words on a card ─────────────────────────────────────────────────────

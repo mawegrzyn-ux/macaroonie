@@ -151,6 +151,12 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
     qc.invalidateQueries({ queryKey: ['vouchers', 'list'] })
     qc.invalidateQueries({ queryKey: ['vouchers', 'summary'] })
     qc.invalidateQueries({ queryKey: ['vouchers', 'other-payments'] })
+    // A printed card: its batch counts its cards by status, and stays open under the drawer.
+    const batchId = row?.batch_id || v?.batch_id
+    if (batchId) {
+      qc.invalidateQueries({ queryKey: ['vouchers', 'batch', batchId] })
+      qc.invalidateQueries({ queryKey: ['vouchers', 'batches'] })
+    }
   }
   const act = useMutation({
     mutationFn: ({ method = 'post', path, body }) => api[method]('/vouchers/' + id + '/' + path, body),

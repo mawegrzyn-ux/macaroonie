@@ -19,7 +19,8 @@
 //                each download is kept on the batch. The files are as
 //                valuable as the cards: the page says so beside them.
 //   cancel       owner or admin with Manage, a reason and the typed CANCEL:
-//                the unsold cards stop for good, sold ones stay
+//                the unsold cards stop for good, sold ones stay; the files
+//                stop, and the record of their downloads stays on show
 // The API's gates are the real check.
 
 import { useMemo, useState } from 'react'
@@ -117,7 +118,10 @@ function MakeBatchModal({ designs, onClose, onMade }) {
   const [value, setValue] = useState(usable?.product.amounts[0] ?? null)
   const isItem = design?.kind === 'item'
   const valuePence = !isItem && fixed ? value : null
-  const why = design ? batchProblem(design, { value_pence: valuePence }) : 'Pick a design'
+  // Printed on the card needs a value picked: none would make cards whose
+  // value is set at the sale, the other choice (the API reads null so).
+  const why = !design ? 'Pick a design'
+    : batchProblem(design) || (valuePence == null && fixed && !isItem ? 'Pick the value to print' : batchProblem(design, { value_pence: valuePence }))
 
   const pick = id => {
     const d = offered.find(x => x.id === id)
@@ -284,9 +288,14 @@ function BatchDetail({ id, canManage, isOwnerOrAdmin, onBack, onOpenVoucher }) {
         )}
       </Card>
 
-      {made && (
+      {/* A cancelled batch keeps its record of downloads: who took which file is what a cancel for a leaked file needs. */}
+      {(made || b.downloads.length > 0) && (
         <Card title="Print files" icon={Download} testId="vch-batch-files">
-          {canFiles ? (
+          {!made ? (
+            <p className="text-sm text-muted-foreground" data-testid="vch-batch-files-cancelled">
+              This batch was cancelled, so its files can&apos;t be downloaded again. The downloads made before are kept below.
+            </p>
+          ) : canFiles ? (
             <>
               <Note testId="vch-batch-files-warning">
                 <span className="inline-flex items-start gap-2">

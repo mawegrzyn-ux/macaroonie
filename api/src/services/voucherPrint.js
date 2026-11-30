@@ -35,16 +35,22 @@
 //   mediaRowsFor(tx, tenantId, layout, logoUrl)  the tenant's own Media
 //       library rows for the card's pictures (by media_id) and the brand's
 //       logo (by its address, as printDesignSvc's logoBitmap() finds one)
-//   picturesAsData(rows)   { address: data URI } from printDesignSvc's
-//       mediaBytes() (local or S3 storage, T0); a picture that can't be read
-//       is left off the card
+//   picturesAsData(rows, { boxes, cards, cap })   { address: data URI } from
+//       printDesignSvc's mediaBytes() (local or S3 storage, T0), each picture
+//       made the size it prints at with sharp (pictureTargets(): 300 dpi of
+//       the largest box it is drawn in, shared/voucherLayout.js
+//       pictureBoxes(), all smaller together past PRINT_PIXELS a file, so a
+//       part of 100 cards with a phone photo stays inside the browser's 30
+//       seconds; V4 review fixes); a picture that can't be read is left off
+//       the card
 //   cardSite(tx, tenantId)  the words a card takes from the group: name,
 //       logo, terms, venues (contextFor()'s site)
 //   voucherPrintJob(tx, tenantId, id, { paper })  one voucher (actionProblem()
 //       print: sold and not cancelled), its code unsealed
 //   recordVoucherPrint(tx, tenantId, id, { paper, format, by })  history printed
 //   batchPrintJob(tx, tenantId, id, { format, part })  a batch's cards as they
-//       were made (never a sold card's names, message or expiry), 100 a part
+//       were made (never a sold card's names, message or expiry), 100 a part;
+//       a card given a new code since is left out (the notes name it)
 //   batchCsv(job)         number, formatted code, QR text and value, every cell
 //       quoted and made safe for a spreadsheet (shared/reports/format.js safeText())
 //   printFile(job, { format })  { body, type, filename }: html, a PDF through
@@ -67,7 +73,7 @@ import { mm } from '../../../shared/printGrid.js'
 import { safeText } from '../../../shared/reports/format.js'
 import {
   normaliseVoucherLayout, renderFaceHtml, cardGeometry, contextFor, layoutPictures, layoutFonts, isCardFont, panelNotes,
-  voucherPage, sheetFor, backCell, cropMarks, esc, VOUCHER_LAYOUT_CSS,
+  pictureBoxes, voucherPage, sheetFor, backCell, cropMarks, esc, VOUCHER_LAYOUT_CSS,
 } from '../../../shared/voucherLayout.js'
 import { actionProblem, partCards, batchParts, PAPER_WORDS } from '../../../shared/vouchers.js'
 import { loadVoucher, loadDesign, addHistory, homeVenue, brand, batchRow } from './voucherSvc.js'
@@ -218,18 +224,101 @@ export async function mediaRowsFor(tx, tenantId, layout, logoUrl = null) {
   return logo && !rows.some(r => r.id === logo.id) ? [...rows, logo] : rows
 }
 
-/** { address: data URI } for the rows' pictures (mediaBytes()); one that can't be read is left out. */
-export async function picturesAsData(rows) {
+// sharp is loaded when a picture is sized: a native module that may be
+// missing on a small container (printDesignSvc.js and routes/media.js do the
+// same). Without it pictures go in as they are.
+let sharpLib = null
+async function loadSharp() {
+  if (sharpLib !== null) return sharpLib
+  try {
+    const mod = await import('sharp')
+    sharpLib = mod.default || mod
+  } catch {
+    sharpLib = false
+  }
+  return sharpLib
+}
+
+/** Pictures print at 300 dpi of the largest box they are drawn in. */
+const PRINT_DPI = 300
+/**
+ * The most picture pixels one file draws: each picture's pixels times the
+ * times it is drawn, for every card in the file. The server's browser takes
+ * about 0.08 s a million when it makes a PDF (a phone photo of 12 million
+ * pixels on 100 cards ran past pdfBrowser's 30 seconds), so a part of 100
+ * standard cards (about 77 million at 300 dpi) stays well inside it. A
+ * bigger card, or a picture on both faces, is drawn a little under 300 dpi.
+ */
+export const PRINT_PIXELS = 100_000_000
+// A picture of more pixels isn't opened (memory): it goes in as it is. A
+// 48 megapixel phone photo is under it; the Media library takes 12 MB.
+const MAX_SOURCE_PIXELS = 50_000_000
+
+/**
+ * The size in pixels each picture is made for a file of `cards` cards, from
+ * pictureBoxes(): 300 dpi of the largest box it is drawn in, then all made
+ * smaller by the same step when the file would draw more than PRINT_PIXELS.
+ *   { address: { width, height } }
+ */
+export function pictureTargets(boxes, cards = 1) {
+  const px = (mmv, k) => Math.max(1, Math.ceil((mmv / 25.4) * PRINT_DPI * k - 1e-9))
+  const n = Math.max(1, Number(cards) || 1)
+  const drawn = (boxes || []).reduce((s, b) => s + px(b.w_mm, 1) * px(b.h_mm, 1) * (b.draws || 1), 0) * n
+  const k = drawn > PRINT_PIXELS ? Math.sqrt(PRINT_PIXELS / drawn) : 1
+  return Object.fromEntries((boxes || []).map(b => [b.url, { width: px(b.w_mm, k), height: px(b.h_mm, k) }]))
+}
+
+/**
+ * One picture the size it prints at: turned as its camera tag says, then
+ * made smaller until it just covers `target` (so a picture that fills its
+ * box by cropping keeps 300 dpi), never bigger; a JPEG, or a PNG when it has
+ * see-through parts. As it is when it is no bigger than that, is an SVG, or
+ * can't be sized (no sharp, a file sharp can't read).
+ */
+async function sizedPicture(bytes, type, target) {
+  if (!target || type === 'svg+xml') return { bytes, type }
+  const sharp = await loadSharp()
+  if (!sharp) return { bytes, type }
+  try {
+    const meta = await sharp(bytes, { limitInputPixels: MAX_SOURCE_PIXELS }).metadata()
+    const turned = (meta.orientation || 1) >= 5
+    const w = turned ? meta.height : meta.width
+    const h = turned ? meta.width : meta.height
+    if (!w || !h || w <= target.width || h <= target.height) return { bytes, type }
+    const img = sharp(bytes, { limitInputPixels: MAX_SOURCE_PIXELS })
+      .rotate()
+      .resize({ width: target.width, height: target.height, fit: 'outside', withoutEnlargement: true })
+    return meta.hasAlpha
+      ? { bytes: await img.png().toBuffer(), type: 'png' }
+      : { bytes: await img.jpeg({ quality: 90 }).toBuffer(), type: 'jpeg' }
+  } catch {
+    return { bytes, type }
+  }
+}
+
+/**
+ * { address: data URI } for the rows' pictures (mediaBytes()); one that
+ * can't be read is left out. With `boxes` (pictureBoxes() of the layout as
+ * printed) each picture is made the size it prints at for a file of `cards`
+ * cards (pictureTargets()), and one the card doesn't draw isn't read: a
+ * phone photo in full on every card ran a PDF of 100 past the browser's 30
+ * seconds. `cap`: the most bytes in all (a PDF's page has pdfBrowser's 12
+ * MB; a browser's print page of one voucher has no such limit).
+ */
+export async function picturesAsData(rows, { boxes = null, cards = 1, cap = PICTURES_MAX } = {}) {
+  const targets = boxes ? pictureTargets(boxes, cards) : null
   const out = {}
   let total = 0
   for (const r of rows || []) {
     const type = PICTURE_TYPES[r.mimetype]
     if (!type || out[r.url]) continue
+    if (targets && !targets[r.url]) continue
     const bytes = await mediaBytes(r).catch(() => null)
     if (!bytes) continue
-    total += bytes.length
-    if (total > PICTURES_MAX) throw httpError(422, 'The card\'s pictures are too big to print together: use smaller ones (7 MB at most in all)', { code: 'pictures' })
-    out[r.url] = 'data:image/' + type + ';base64,' + bytes.toString('base64')
+    const pic = await sizedPicture(bytes, type, targets?.[r.url])
+    total += pic.bytes.length
+    if (cap && total > cap) throw httpError(422, 'The card\'s pictures are too big to print together: use smaller ones (7 MB at most in all)', { code: 'pictures' })
+    out[r.url] = 'data:image/' + pic.type + ';base64,' + pic.bytes.toString('base64')
   }
   return out
 }
@@ -269,6 +358,11 @@ function marksSvg(marks, w, h) {
 
 const at = (left, top, html) => '<div class="vp-at" style="left:' + mm(left) + ';top:' + mm(top) + '">' + html + '</div>'
 
+/** The layout as a print draws it: a print shop's file always has 3 mm of bleed. */
+export function printLayout(layout, paper = 'a4', kind = 'money') {
+  return normaliseVoucherLayout(paper === 'shop' ? { ...normaliseVoucherLayout(layout, kind), bleed_mm: SHOP_BLEED_MM } : layout, kind)
+}
+
 /**
  * A whole print document (see the header): paper a4 | a6 | sheet | shop;
  * cards the contexts (contextFor()) in order; pictures { address: data URI };
@@ -279,7 +373,7 @@ const at = (left, top, html) => '<div class="vp-at" style="left:' + mm(left) + '
 export function printHtml(layout, { paper = 'a4', pdf = false, cards = [], pictures = {}, fontsCss = '', title = 'Gift voucher', notes = null, label = '' } = {}) {
   const kind = cards[0]?.kind || 'money'
   const shop = paper === 'shop'
-  const l = normaliseVoucherLayout(shop ? { ...normaliseVoucherLayout(layout, kind), bleed_mm: SHOP_BLEED_MM } : layout, kind)
+  const l = printLayout(layout, paper, kind)
   const faces = l.back ? ['front', 'back'] : ['front']
 
   // A PDF puts each picture in once: every place it is drawn names a short
@@ -405,6 +499,10 @@ export async function recordVoucherPrint(tx, tenantId, id, { paper = 'a4', forma
  * its cards in number order as they were made, whatever has happened to them
  * since (the batch's value or none, no names, message or expiry), part
  * `part` of them (BATCH_PART a part) for the PDFs, every card for the CSV.
+ * A card given a new code since (reissueCode(), history reissue: a sold
+ * card's code lost or seen) is left out, and the print shop's notes name
+ * it: the code it was made with is gone, and its new code must never reach
+ * a print shop (V4 review fixes). The parts keep their places in the batch.
  */
 export async function batchPrintJob(tx, tenantId, id, { format = 'pdf', part = 1 } = {}) {
   const b = await batchRow(tx, tenantId, id)
@@ -413,21 +511,27 @@ export async function batchPrintJob(tx, tenantId, id, { format = 'pdf', part = 1
   const parts = batchParts(b.count)
   const span = format === 'csv' ? { from: 1, to: b.count } : partCards(b.count, part)
   if (!span) throw httpError(422, 'This batch has ' + parts + ' part' + (parts === 1 ? '' : 's'), { code: 'part' })
-  const [rows, design, site] = await Promise.all([
-    tx`SELECT id, voucher_no, kind, code_secret FROM vouchers
-        WHERE tenant_id = ${tenantId} AND batch_id = ${id}
-        ORDER BY voucher_no, id LIMIT ${span.to - span.from + 1} OFFSET ${span.from - 1}`,
+  const [all, design, site] = await Promise.all([
+    tx`SELECT v.id, v.voucher_no, v.kind, v.code_secret,
+              EXISTS (SELECT 1 FROM voucher_history h
+                       WHERE h.tenant_id = v.tenant_id AND h.voucher_id = v.id AND h.kind = 'reissue') AS new_code
+         FROM vouchers v
+        WHERE v.tenant_id = ${tenantId} AND v.batch_id = ${id}
+        ORDER BY v.voucher_no, v.id LIMIT ${span.to - span.from + 1} OFFSET ${span.from - 1}`,
     loadDesign(tx, tenantId, b.design_id),
     cardSite(tx, tenantId),
   ])
   if (!design) throw httpError(404, 'Design not found')
+  const rows = all.filter(r => !r.new_code)
+  const left = all.filter(r => r.new_code).map(r => r.voucher_no)
   const cards = rows.map(r => contextFor({ kind: r.kind, status: 'inactive', voucher_no: r.voucher_no, code: unseal(r.code_secret) }, design, site, { value_pence: b.value_pence }))
   const g = cardGeometry(design.layout)
   const n = rows.length
-  const first = rows[0]?.voucher_no || ''
-  const last = rows[n - 1]?.voucher_no || ''
+  const first = all[0]?.voucher_no || ''
+  const last = all[all.length - 1]?.voucher_no || ''
   const notes = format === 'pdf' ? [
     'Batch ' + b.name + ' of the design ' + design.name + '. Part ' + part + ' of ' + parts + ': ' + n + ' card' + (n === 1 ? '' : 's') + ', numbers ' + first + ' to ' + last + '.',
+    ...(left.length ? ['Left out: ' + left.join(', ') + ', given a new code after ' + (left.length === 1 ? 'it was' : 'they were') + ' sold. ' + (left.length === 1 ? 'Its printed card no longer works' : 'Their printed cards no longer work') + ': don\'t print ' + (left.length === 1 ? 'it' : 'them') + ' again.'] : []),
     'Each page after this one is one face of a card: ' + (design.layout.back ? 'the front, then the back, card by card (' + 2 * n + ' pages)' : 'the front only (' + n + ' pages)') + '.',
     'The card is ' + g.pageW + ' x ' + g.pageH + ' mm when trimmed. Each page is ' + (g.pageW + 2 * SHOP_BLEED_MM) + ' x ' + (g.pageH + 2 * SHOP_BLEED_MM) + ' mm, with ' + SHOP_BLEED_MM + ' mm of bleed on every side. Print at 100%, with no scaling. The colours are RGB.',
     ...(panelNotes(design.layout).map(p => p.words + '.')),
@@ -468,7 +572,12 @@ export async function printFile(job, { format }) {
   }
   const pdf = format !== 'html'
   if (pdf && !pdfAvailable()) throw httpError(422, NO_PDF[job.kind] || NO_PDF.voucher, { code: 'no_pdf' })
-  const [pictures, fontsCss] = await Promise.all([picturesAsData(job.media), fontsAsData(layoutFonts(job.layout))])
+  // Each picture the size it prints at, for this many cards (pictureTargets()).
+  const boxes = pictureBoxes(printLayout(job.layout, job.paper, job.cards[0]?.kind), { logo_url: job.cards[0]?.brand?.logo_url })
+  const [pictures, fontsCss] = await Promise.all([
+    picturesAsData(job.media, { boxes, cards: job.cards.length, cap: pdf ? PICTURES_MAX : null }),
+    fontsAsData(layoutFonts(job.layout)),
+  ])
   const html = printHtml(job.layout, { paper: job.paper, pdf, cards: job.cards, pictures, fontsCss, title: job.title, notes: job.notes, label: job.label })
   if (!pdf) return { body: html, type: 'text/html; charset=utf-8', filename: null }
   if (Buffer.byteLength(html) > MAX_DOC) throw httpError(422, TOO_BIG, { code: 'too_big' })

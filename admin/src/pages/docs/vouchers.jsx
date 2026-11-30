@@ -195,13 +195,24 @@ export function Section() {
         <Mono>PRIVATE_DIR/cache/fonts</Mono> and in memory; on a failure the card prints in system fonts (tried again
         after 10 minutes). <Mono>mediaRowsFor()</Mono> and <Mono>picturesAsData()</Mono> read the card&apos;s pictures
         (by <Mono>media_id</Mono>) and the logo (by <Mono>tenant_site.logo_url</Mono>) from the tenant&apos;s{' '}
-        <Mono>media_items</Mono> with <Mono>printDesignSvc.mediaBytes()</Mono>. <Mono>printFile()</Mono> makes the file
+        <Mono>media_items</Mono> with <Mono>printDesignSvc.mediaBytes()</Mono>, and make each the size it prints at
+        with sharp (V4 review fixes): <Mono>pictureBoxes()</Mono> of <Mono>shared/voucherLayout.js</Mono> gives the
+        largest box each picture is drawn in on the layout as printed (<Mono>printLayout()</Mono>: a print shop&apos;s
+        with 3 mm of bleed) and how often a card draws it; <Mono>pictureTargets()</Mono> turns that into pixels at
+        300 dpi, all smaller together when a file would draw more than <Mono>PRINT_PIXELS</Mono> (100 million: the
+        server&apos;s Chrome takes about 0.08 s a million, so a part of 100 cards stays well inside its 30 seconds);
+        the picture is turned by its EXIF tag, then made just big enough to cover that, a JPEG (a PNG with see-through
+        parts). A picture the card doesn&apos;t draw isn&apos;t read; one already small enough, an SVG, or any without
+        sharp goes in as uploaded. The 7 MB cap on pictures in all (422 code pictures) is for PDFs only.{' '}
+        <Mono>printFile()</Mono> makes the file
         outside the transaction: html, a PDF through <Mono>pdfBrowser.htmlToPdf()</Mono> (refused first with 422 code
         no_pdf when the server has no browser, and 422 too_big over 11.5 MB), or the CSV (<Mono>batchCsv()</Mono>:
         number, formatted code, QR text, value; every cell quoted, safeText() of <Mono>shared/reports/format.js</Mono>,
         a byte order mark). One voucher&apos;s context is <Mono>contextFor()</Mono> with its code unsealed; a
         batch&apos;s cards are drawn as made (status inactive, the batch&apos;s <Mono>value_pence</Mono>, no names or
-        expiry), whatever has happened to them since.
+        expiry), whatever has happened to them since. A card given a new code after its sale (a reissue in its
+        history) is left out of every file, and the print shop&apos;s notes name it: the code it was made with is gone,
+        and its new one must never reach a print shop.
       </P>
       <DataTable
         head={['Route', 'Level', 'What it does']}
@@ -217,11 +228,13 @@ export function Section() {
       <P>
         Admin: the Printed cards tab (<Mono>components/vouchers/BatchesTab.jsx</Mono>, <Mono>?tab=batches</Mono>,{' '}
         <Mono>?batch=&lt;id&gt;</Mono>; a card opens the voucher drawer on the same tab): the list, Make a batch, a
-        batch&apos;s counts, files with the warning and the downloads, its cards (All, Not sold, Sold), cancel with the
-        typed word. The drawer&apos;s Print (A4 or A6) fetches the print page with <Mono>api.blob()</Mono> and prints
+        batch&apos;s counts, files with the warning and the downloads (still listed once the batch is cancelled), its
+        cards (All, Not sold, Sold), cancel with the typed word. Make a batch keeps Make off with Printed on the card
+        and no value picked (the API reads a null value as set at the sale). The drawer refreshes a card&apos;s batch
+        (<Mono>[&apos;vouchers&apos;, &apos;batch&apos;, id]</Mono> and the list) after each action. The drawer&apos;s Print (A4 or A6) fetches the print page with <Mono>api.blob()</Mono> and prints
         it from a hidden frame (<Mono>srcdoc</Mono>, after its fonts are ready), or downloads the PDF; a printed card
         shows its batch. Tests: <Mono>api/test/vouchers-print.test.mjs</Mono> (with a stand-in browser and a
-        stand-in Google Fonts), the batch rules in <Mono>shared/test/vouchers.test.mjs</Mono> and the paper in{' '}
+        stand-in Google Fonts; a phone photo sized and turned upright, a reissued card left out), the batch rules in <Mono>shared/test/vouchers.test.mjs</Mono> and the paper in{' '}
         <Mono>shared/test/voucherLayout.test.mjs</Mono> (an A4 sheet of 10 cards fits the print grid without bleed).
       </P>
 
