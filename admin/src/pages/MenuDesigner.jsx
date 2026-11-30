@@ -23,7 +23,8 @@
 //
 // The grid (page size, margin, snap cells, folds, bounds and pointer maths)
 // is shared/printGrid.js through layoutGeometry(): the same geometry the
-// print page draws with and the API's save checks (LayoutBody fitsGrid()).
+// print page draws with and the API's save checks (LayoutBody: whole cells
+// in its schema, endsInGrid() for the edges; together they are fitsGrid()).
 //
 // Dragging uses plain pointer events rather than @dnd-kit: this is a free
 // 2D canvas with snap-to-grid, drag between pages and corner resizing, not

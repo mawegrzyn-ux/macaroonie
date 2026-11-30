@@ -45,6 +45,22 @@ test('a flat A4 sheet: 12 x 38 cells; a block on the last row saves, one past th
   assert.equal(designs.find(d => d.id === edge.json.id).layout.pages[0].blocks[0].y, 37)
 })
 
+test('a block that is not whole cells gets the schema\'s message alone; one past the edge as well gets both', async () => {
+  // The schema holds each block to whole cells (int, x and y >= 0, w and h
+  // >= 1); those failures don't stop the parse, so the bounds check runs
+  // after them and checks only the right and bottom edges, as it always did.
+  const issues = async b => {
+    const res = await owner.post(`/api/menus/${menu.id}/designs`, { name: 'Zqp bad', layout: flat([b]) })
+    assert.equal(res.status, 400, res.body)
+    return res.json.issues.layout
+  }
+  assert.deepEqual(await issues(text('a', 1.5, 0, 2, 1)), ['Expected integer, received float'])
+  assert.deepEqual(await issues(text('a', -1, 0, 2, 1)), ['Number must be greater than or equal to 0'])
+  assert.deepEqual(await issues(text('a', 0, 0, 0, 1)), ['Number must be greater than or equal to 1'])
+  assert.deepEqual(await issues(text('a', 1.5, 0, 11, 1)), ['Expected integer, received float', 'Block a is outside the page'])
+  assert.deepEqual(await issues(text('a', 11, 0, 2, 1)), ['Block a is outside the page'])
+})
+
 test('a sheet folded top and bottom has an even number of rows; a section or dish block needs its ref', async () => {
   const folded = rows => ({ ...flat(rows), fold: 'horizontal', fold_gap_mm: 10 })
   // (210 - 20 - 10) / 5 = 36 rows, even.

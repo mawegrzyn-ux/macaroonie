@@ -9,7 +9,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   PAGE_SIZES_MM, PX_PER_MM, pageSizeMm, pageGeometry, colStart, colEnd, rowStart, rowEnd,
-  colAtMm, rowAtMm, crossesFold, blockBox, fitsGrid, clampToGrid, gridAreas, foldGap, cardSheet,
+  colAtMm, rowAtMm, crossesFold, blockBox, endsInGrid, fitsGrid, clampToGrid, gridAreas, foldGap, cardSheet,
   mm, styleToString, toReactStyle,
 } from '../printGrid.js'
 import { layoutGeometry, PAPER_MM } from '../menuLayout.js'
@@ -109,6 +109,21 @@ test('bounds: what a save refuses is what the designer clamps back in', () => {
   }
   assert.deepEqual(clampToGrid({ x: 10, y: 18, w: 5, h: 3 }, g), { x: 7, y: 16, w: 5, h: 3 }, 'moved in, its size kept')
   assert.deepEqual(clampToGrid({ x: 0, y: 0, w: 30, h: 1 }, g), { x: 0, y: 0, w: 12, h: 1 }, 'wider than the page: as wide as it')
+})
+
+test('the edges alone: endsInGrid() checks only the right and bottom edges, fitsGrid() whole cells as well', () => {
+  // A save whose schema already holds blocks to whole cells (the menus
+  // LayoutBody) checks only the edges, so a bad block gets one message.
+  const g = pageGeometry({ w_mm: 85.6, h_mm: 54, margin_mm: 3, cols: 12, row_mm: 2.5 })
+  for (const b of [{ x: 1.5, y: 0, w: 2, h: 1 }, { x: -1, y: 0, w: 2, h: 1 }, { x: 0, y: 0, w: 0, h: 1 }]) {
+    assert.ok(endsInGrid(b, g), 'inside the edges: ' + JSON.stringify(b))
+    assert.ok(!fitsGrid(b, g), 'not whole cells: ' + JSON.stringify(b))
+  }
+  for (const b of [{ x: 11, y: 0, w: 2, h: 1 }, { x: 0, y: 19, w: 1, h: 1 }, { x: 1.5, y: 0, w: 11, h: 1 }]) {
+    assert.ok(!endsInGrid(b, g), 'past an edge: ' + JSON.stringify(b))
+    assert.ok(!fitsGrid(b, g), JSON.stringify(b))
+  }
+  assert.ok(endsInGrid({ x: 11, y: 18, w: 1, h: 1 }, g) && fitsGrid({ x: 11, y: 18, w: 1, h: 1 }, g), 'the last cell')
 })
 
 test('cards on a sheet: 2 x 5 on A4 fit without bleed, not with 3 mm of it', () => {

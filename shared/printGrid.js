@@ -102,11 +102,21 @@ export function blockBox(b, g) {
   return { left, top, width: colEnd(b.x + b.w, g) - left, height: rowEnd(b.y + b.h, g) - top }
 }
 
+/**
+ * Whether a block's right and bottom edges are inside the grid. A save
+ * whose schema already holds each block to whole cells (the menus
+ * LayoutBody) checks only this, so a block that breaks a schema rule is
+ * told that once, not also that it is outside the page.
+ */
+export function endsInGrid(b, g) {
+  return b.x + b.w <= g.cols && b.y + b.h <= g.rows
+}
+
 /** Whether a block is whole cells inside the grid: what a save accepts. */
 export function fitsGrid(b, g) {
   return [b.x, b.y, b.w, b.h].every(Number.isInteger) &&
     b.x >= 0 && b.y >= 0 && b.w >= 1 && b.h >= 1 &&
-    b.x + b.w <= g.cols && b.y + b.h <= g.rows
+    endsInGrid(b, g)
 }
 
 /** The block moved (and if need be shrunk) back inside the grid: what a designer does before a save. */
