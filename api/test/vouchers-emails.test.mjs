@@ -1,0 +1,411 @@
+// Voucher emails and the guest's voucher page (gift vouchers step V5,
+// migration 329; docs/VOUCHERS.md 6.4, 6.9, 6.10, 8, 10, 13, D15, D25):
+// office issue makes each voucher's page token and queues the recipient's
+// email at the send hour on its send date in Head office's time (across a
+// clock change too), or at once, and the buyer's copy if asked; the buyer's
+// copy of a gift has no code; Send again is Use, to the address on file, 5
+// in 24 hours; a new code is emailed to the holder on file; the page by
+// token on the tenant's site (also with no published site), behind the
+// staging password, a wrong or another tenant's token refused, opened
+// counted; the hosted QR picture; the code is never in email_log or
+// last_error; the minute job sends each email once with two runners; a
+// forget clears the queued addresses. SendGrid is a stand-in (fetch).
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
+import { resetAndSeed, A, B } from './support/seed.mjs'
+import { fillTenant } from './support/fixtures.mjs'
+import { env } from '../src/config/env.js'
+import { unseal } from '../src/services/vault.js'
+import { pageToken, tokenHash } from '../src/services/voucherSvc.js'
+import { sendDueEmails, EMAIL_TRIES } from '../src/services/voucherEmails.js'
+import { formatCode, normaliseCode, localDay, addMonths, dayEnd, RESENDS_A_DAY } from '../../shared/vouchers.js'
+
+const LOOKER = 'a-voucher-looker'
+let ids, mine, owner, operator, viewer, looker, bOwner
+let money, bMoney, siteA, siteB
+const sent = []
+let failWith = null        // a function (mail) -> Response to fail a send
+let delayMs = 0
+const realFetch = globalThis.fetch
+
+const host = slug => slug + '.' + env.PUBLIC_ROOT_DOMAIN
+async function page(url, slug) {
+  const app = await getApp()
+  const res = await app.inject({ method: 'GET', url, headers: { host: host(slug) } })
+  return { status: res.statusCode, headers: res.headers, body: res.body, raw: res.rawPayload }
+}
+const issueBody = (extra = {}) => ({ design_id: money.id, amount_pence: 5000, count: 1, paid_by: 'bank_transfer', ...extra })
+const emailsOf = id => sql`SELECT * FROM voucher_emails WHERE voucher_id = ${id} ORDER BY created_at, id`
+async function codeOf(id) {
+  const [v] = await sql`SELECT code_secret FROM vouchers WHERE id = ${id}`
+  return unseal(v.code_secret)
+}
+async function tokenOf(id) {
+  const [v] = await sql`SELECT id, tenant_id, code_hash, page_token_hash FROM vouchers WHERE id = ${id}`
+  const token = pageToken(v)
+  assert.equal(tokenHash(token), v.page_token_hash, 'only the token\'s hash is stored, and it is the one the page finds')
+  return token
+}
+/** Send everything due now (or at `at`) for tenant A, and return what went out since. */
+async function flush(at = null, tenantId = ids.a) {
+  const from = sent.length
+  await sendDueEmails({ tenantId, at })
+  return sent.slice(from)
+}
+const plusDays = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 86_400_000).toISOString().slice(0, 10)
+/** The next day the UK's clocks go forward (the last Sunday of March), at least 3 days ahead. */
+function nextClockChange(today) {
+  for (let y = Number(today.slice(0, 4)); ; y++) {
+    const last = new Date(Date.UTC(y, 2, 31))
+    last.setUTCDate(31 - last.getUTCDay())
+    const day = last.toISOString().slice(0, 10)
+    if (day > plusDays(today, 2)) return day
+  }
+}
+const localParts = (at, tz) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+  timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+}).formatToParts(new Date(at)).map(p => [p.type, p.value]))
+
+before(async () => {
+  ids = await resetAndSeed()
+  mine = await fillTenant(A.owner, ids.a)
+  assert.deepEqual(mine.failed, [], 'fixtures')
+  owner = as(A.owner, ids.a)
+  operator = as(A.operator, ids.a)
+  viewer = as(A.viewer, ids.a)
+  bOwner = as(B.owner, ids.b)
+  // A role with Gift vouchers View only (the built-in viewer has none).
+  const lookRole = await ok(owner.post('/api/access/roles', { key: 'vlook5', label: 'Voucher looker', permissions: { vouchers: 'view' } }), 'looker role')
+  await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id)
+            VALUES (${ids.a}, ${LOOKER + '@test.local'}, 'operator', ${LOOKER}, ${lookRole.id})`
+  looker = as(LOOKER, ids.a)
+  money = (await ok(owner.get('/api/vouchers/designs'))).find(d => d.kind === 'money' && d.status === 'on_sale')
+  ;[{ subdomain_slug: siteA }] = await sql`SELECT subdomain_slug FROM tenant_site WHERE tenant_id = ${ids.a}`
+  // A's emails go through SendGrid, a stand-in: nothing leaves this process.
+  await ok(owner.post(`/api/email-templates/settings/${mine.ids.venue}`, { email_provider: 'sendgrid', provider_api_key: 'SG.voucher-test', from_name: 'Ware kitchen', from_email: 'hello@ware.example' }))
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).startsWith('https://api.sendgrid.com/')) {
+      const body = JSON.parse(opts.body)
+      const mail = { to: body.personalizations[0].to[0].email, subject: body.subject, html: body.content[0].value, from: body.from }
+      if (delayMs) await new Promise(r => setTimeout(r, delayMs))
+      if (failWith) return failWith(mail)
+      sent.push(mail)
+      return new Response('', { status: 202, headers: { 'x-message-id': 'sg' + sent.length } })
+    }
+    return realFetch(url, opts)
+  }
+  // Tenant B: one venue in Sydney, a site address but nothing published, Vouchers on, gifts sent at 07:00.
+  await ok(bOwner.post('/api/venues', { name: 'Harbour', slug: 'harbour-v5', timezone: 'Australia/Sydney', currency: 'GBP' }))
+  siteB = 'bqx-vemails'
+  await ok(bOwner.patch('/api/website/tenant-site', { subdomain_slug: siteB }))
+  const bs = await ok(bOwner.get('/api/vouchers/settings'))
+  await ok(bOwner.put('/api/vouchers/settings', { enabled: true, settings: { ...bs.settings, accounts: false, send_hour: 7 } }))
+  bMoney = await ok(bOwner.post('/api/vouchers/designs', { name: 'Theirs', kind: 'money', status: 'on_sale', product: { amounts: [1000] }, layout: {} }))
+  // The fixtures' own emails (an office issue and a resend) go first, so each test counts its own.
+  await flush()
+})
+after(async () => { globalThis.fetch = realFetch; await closeApp() })
+
+test('office issue: the recipient\'s email is due at 09:00 on the send date in Head office\'s time, across the clock change; the code isn\'t shown', async () => {
+  const today = localDay(new Date(), 'Europe/London')
+  const bst = nextClockChange(today)
+  const gmt = plusDays(bst, -1)
+  const gift = day => ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { name: 'Sam Smith', email: 'sam.' + day + '@zqx.test' }, deliver_on: day })))
+  const onBst = (await gift(bst)).vouchers[0]
+  const onGmt = (await gift(gmt)).vouchers[0]
+  assert.equal(onBst.code, null, 'emailed to the recipient: the office doesn\'t see the code')
+  assert.equal(onBst.emailed.to_hint, 's***@zqx.test')
+  assert.equal(new Date(onBst.emailed.due_at).toISOString(), bst + 'T08:00:00.000Z', 'the clocks went forward that night: 09:00 BST')
+  assert.equal(new Date(onGmt.emailed.due_at).toISOString(), gmt + 'T09:00:00.000Z', 'the day before: 09:00 GMT')
+  const [row] = await emailsOf(onBst.id)
+  assert.deepEqual([row.kind, row.to_role, row.to_hint, row.sent_at], ['recipient', 'recipient', 's***@zqx.test', null])
+  assert.ok(row.to_secret.startsWith('v1:'), 'the address is sealed')
+  assert.equal(unseal(row.to_secret), 'sam.' + bst + '@zqx.test')
+  const d = await ok(owner.get('/api/vouchers/' + onBst.id))
+  assert.equal(d.deliver_on, bst)
+  assert.equal(new Date(d.deliver_at).toISOString(), bst + 'T08:00:00.000Z')
+  // A gift never arrives at the end of its life: its 12 months run from the send date (D1).
+  assert.equal(d.expires_on, localDay(addMonths(new Date(bst + 'T08:00:00Z'), 12, 'Europe/London'), 'Europe/London'))
+  assert.equal(new Date(d.expires_at).toISOString(), dayEnd(d.expires_on, 'Europe/London').toISOString())
+  // Not sent before its time; sent at it, each on its own day.
+  assert.deepEqual(await flush(), [])
+  assert.deepEqual(await flush(gmt + 'T08:59:30Z'), [], 'not at 09:00 BST the day before: that day is GMT')
+  assert.deepEqual((await flush(gmt + 'T09:00:30Z')).map(m => m.to), ['sam.' + gmt + '@zqx.test'])
+  assert.deepEqual(await flush(bst + 'T07:59:30Z'), [])
+  assert.deepEqual((await flush(bst + 'T08:00:30Z')).map(m => m.to), ['sam.' + bst + '@zqx.test'])
+  // Without a send date: at once. A send date needs the recipient's email, today or later, within 12 months.
+  const now = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { name: 'Al', email: 'al.now@zqx.test' } })))).vouchers[0]
+  assert.ok(Math.abs(Date.parse(now.emailed.due_at) - Date.now()) < 60_000)
+  for (const [body, words] of [
+    [issueBody({ deliver_on: plusDays(today, 5) }), /send date is for a voucher emailed to its recipient/],
+    [issueBody({ recipient: { email: 'x@zqx.test' }, deliver_on: plusDays(today, -2) }), /today or a later day/],
+    [issueBody({ recipient: { email: 'x@zqx.test' }, deliver_on: plusDays(today, 400) }), /within 12 months/],
+    [issueBody({ recipient: { email: 'x@zqx.test' }, deliver_on: '2027-02-30' }), /Pick the day/],
+  ]) {
+    const res = await owner.post('/api/vouchers/issue', body)
+    assert.equal(res.status, 422, res.body)
+    assert.match(res.json.error, words)
+  }
+})
+
+test('the send hour and the zone are the selling venue\'s: Head office in Sydney sends at 07:00 there', async () => {
+  const day = plusDays(localDay(new Date(), 'Australia/Sydney'), 10)
+  const res = await ok(bOwner.post('/api/vouchers/issue', { design_id: bMoney.id, amount_pence: 1000, count: 1, paid_by: 'cash', recipient: { email: 'kim@bqx.test' }, deliver_on: day }))
+  const at = localParts(res.vouchers[0].emailed.due_at, 'Australia/Sydney')
+  assert.deepEqual([at.year + '-' + at.month + '-' + at.day, at.hour + ':' + at.minute], [day, '07:00'])
+})
+
+test('the buyer\'s copy of a gift has no code; bought for themselves it is the voucher itself; the recipient gets the code, the QR and the page', async () => {
+  const res = await ok(owner.post('/api/vouchers/issue', issueBody({
+    buyer: { name: 'Bea Buyer', email: 'bea.copy@zqx.test' }, recipient: { name: 'Ray Recipient', email: 'ray.copy@zqx.test' },
+    from_name: 'Bea', message: 'Happy birthday <script>alert(1)</script>', copy_to_buyer: true,
+  })))
+  const v = res.vouchers[0]
+  assert.deepEqual([v.code, v.emailed.to_hint, v.copy.to_hint], [null, 'r***@zqx.test', 'b***@zqx.test'])
+  const out = await flush()
+  const code = await codeOf(v.id)
+  const token = await tokenOf(v.id)
+  const toBuyer = out.find(m => m.to === 'bea.copy@zqx.test')
+  const toRay = out.find(m => m.to === 'ray.copy@zqx.test')
+  assert.ok(toBuyer && toRay, 'both sent: ' + out.map(m => m.to))
+  // The receipt: the number, the value, the recipient's first name; never the code, the QR or the page (D15).
+  for (const secret of [code, formatCode(code), token]) assert.ok(!toBuyer.html.includes(secret), 'no ' + secret + ' in the buyer\'s copy')
+  assert.match(toBuyer.html, new RegExp(v.voucher_no))
+  assert.match(toBuyer.html, /£50/)
+  assert.match(toBuyer.html, /Ray\b/)
+  assert.doesNotMatch(toBuyer.html, /Recipient/, 'the first name only')
+  assert.match(toBuyer.subject, /receipt/)
+  // The recipient's: the code as text, the hosted QR, the page, the message escaped.
+  assert.ok(toRay.html.includes(formatCode(code)))
+  assert.ok(toRay.html.includes('/voucher-api/qr/' + token + '.png'))
+  assert.ok(toRay.html.includes('/v/' + token))
+  assert.ok(toRay.html.includes('&lt;script&gt;'), 'every value escaped')
+  assert.ok(!toRay.html.includes('<script>'))
+  for (const m of [toBuyer, toRay]) {
+    assert.ok(!m.subject.includes(code) && !/Bea|Ray/.test(m.subject), 'no code and no names in a subject: ' + m.subject)
+    assert.equal(m.from.email, 'hello@ware.example', 'the tenant\'s mail settings')
+  }
+  const d = await ok(owner.get('/api/vouchers/' + v.id))
+  assert.ok(d.delivered_at, 'delivered when the voucher itself went')
+  // Bought for themselves (no recipient email): the buyer's copy is the voucher itself.
+  const own = (await ok(owner.post('/api/vouchers/issue', issueBody({ buyer: { email: 'own.copy@zqx.test' }, copy_to_buyer: true })))).vouchers[0]
+  assert.ok(normaliseCode(own.code), 'no recipient email: the office sees the code too')
+  const [mine2] = (await flush()).filter(m => m.to === 'own.copy@zqx.test')
+  assert.ok(mine2.html.includes(formatCode(await codeOf(own.id))))
+  // The recipient's address only delivers: no customer is made of it, and nobody is opted in.
+  const [{ n }] = await sql`SELECT count(*)::int AS n FROM customers WHERE tenant_id = ${ids.a} AND lower(email) IN ('ray.copy@zqx.test', 'bea.copy@zqx.test')`
+  assert.equal(n, 0)
+  // A copy is for one voucher, to a buyer with an email.
+  assert.equal((await owner.post('/api/vouchers/issue', issueBody({ count: 2, buyer: { email: 'x@zqx.test' }, copy_to_buyer: true }))).status, 422)
+  assert.equal((await owner.post('/api/vouchers/issue', issueBody({ copy_to_buyer: true }))).status, 422)
+})
+
+test('Send again: Use, to the address on file, 5 in 24 hours; not before a gift\'s send date; listed for View with hints only', async () => {
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { name: 'Ola', email: 'ola.again@zqx.test' } })))).vouchers[0]
+  assert.equal((await looker.post(`/api/vouchers/${v.id}/resend`, {})).status, 403, 'View can\'t send')
+  assert.equal((await viewer.post(`/api/vouchers/${v.id}/resend`, {})).status, 403, 'nor a role without Gift vouchers')
+  const first = await ok(operator.post(`/api/vouchers/${v.id}/resend`, {}), 'Use sends again')
+  assert.equal(first.email.kind, 'resend')
+  assert.equal(first.email.to_hint, 'o***@zqx.test')
+  for (let i = 1; i < RESENDS_A_DAY; i++) await ok(operator.post(`/api/vouchers/${v.id}/resend`, {}))
+  const capped = await operator.post(`/api/vouchers/${v.id}/resend`, {})
+  assert.equal(capped.status, 429, capped.body)
+  assert.equal(capped.json.code, 'resend_cap')
+  assert.equal((await viewer.get(`/api/vouchers/${v.id}/emails`)).status, 403)
+  const list = await ok(looker.get(`/api/vouchers/${v.id}/emails`), 'View lists them')
+  assert.equal(list.length, 1 + RESENDS_A_DAY)
+  assert.ok(list.every(e => e.to_hint === 'o***@zqx.test' && !('to_secret' in e)), 'hints only')
+  assert.ok(!JSON.stringify(list).includes('ola.again'))
+  const out = (await flush()).filter(m => m.to === 'ola.again@zqx.test')
+  assert.equal(out.length, 1 + RESENDS_A_DAY, 'each one sent once')
+  assert.equal((await ok(owner.get(`/api/vouchers/${v.id}/history`))).filter(h => h.kind === 'resend').length, RESENDS_A_DAY)
+  // No address on file; a gift still waiting for its send date.
+  const bare = (await ok(owner.post('/api/vouchers/issue', issueBody()))).vouchers[0]
+  const none = await operator.post(`/api/vouchers/${bare.id}/resend`, {})
+  assert.deepEqual([none.status, none.json.code], [409, 'no_email'])
+  const later = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'wait@zqx.test' }, deliver_on: plusDays(localDay(new Date()), 20) })))).vouchers[0]
+  const early = await operator.post(`/api/vouchers/${later.id}/resend`, {})
+  assert.equal(early.status, 409)
+  assert.match(early.json.error, /^It is emailed on /)
+})
+
+test('a new code is emailed to the holder on file, and a gift still waiting takes it; with no address the office sees it once', async () => {
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'nina.code@zqx.test' } })))).vouchers[0]
+  await flush()
+  const oldToken = await tokenOf(v.id)
+  const res = await ok(owner.post(`/api/vouchers/${v.id}/reissue`, {}))
+  assert.equal(res.code, null, 'emailed, not shown')
+  assert.equal(res.emailed.to_hint, 'n***@zqx.test')
+  const [mail] = (await flush()).filter(m => m.to === 'nina.code@zqx.test')
+  const code = await codeOf(v.id)
+  assert.ok(mail.html.includes(formatCode(code)), 'the new code')
+  const token = await tokenOf(v.id)
+  assert.notEqual(token, oldToken, 'a new page token with the new code')
+  assert.equal((await page('/v/' + oldToken, siteA)).status, 404, 'the old link stops')
+  assert.equal((await page('/v/' + token, siteA)).status, 200)
+  // A gift waiting for its send date: no second email; the waiting one carries the new code.
+  const day = plusDays(localDay(new Date()), 30)
+  const w = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'wanda.code@zqx.test' }, deliver_on: day })))).vouchers[0]
+  const again = await ok(owner.post(`/api/vouchers/${w.id}/reissue`, {}))
+  assert.equal(again.code, null)
+  assert.equal(new Date(again.emailed.due_at).toISOString(), new Date(w.emailed.due_at).toISOString())
+  assert.equal((await emailsOf(w.id)).length, 1)
+  const [late] = (await flush(new Date(Date.parse(w.emailed.due_at) + 1000))).filter(m => m.to === 'wanda.code@zqx.test')
+  assert.ok(late.html.includes(formatCode(await codeOf(w.id))))
+})
+
+test('the guest\'s page by token: on the site\'s address with no published site, noindex, opened counted; a wrong or another tenant\'s token is not found', async () => {
+  const [pub] = await sql`SELECT is_published, published_snapshot FROM tenant_site WHERE tenant_id = ${ids.b}`
+  assert.ok(!pub.is_published && !pub.published_snapshot, 'tenant B has never published a site')
+  const b = (await ok(bOwner.post('/api/vouchers/issue', { design_id: bMoney.id, amount_pence: 1000, count: 1, paid_by: 'cash', message: 'Enjoy <b>it</b>' }))).vouchers[0]
+  const token = await tokenOf(b.id)
+  const res = await page('/v/' + token, siteB)
+  assert.equal(res.status, 200, res.body.slice(0, 300))
+  assert.ok(res.body.includes(b.code), 'the code')
+  assert.match(res.body, /<svg[^>]+viewBox/, 'the QR, drawn in the page')
+  assert.match(res.body, /class="vl-face"/, 'the designed card, from the one renderer')
+  assert.match(res.body, /Enjoy &lt;b&gt;it&lt;\/b&gt;/)
+  assert.match(res.body, /<meta name="robots" content="noindex/)
+  assert.match(String(res.headers['x-robots-tag']), /noindex/)
+  assert.equal(res.headers['cache-control'], 'no-store')
+  assert.equal(res.headers['referrer-policy'], 'no-referrer')
+  let [row] = await sql`SELECT views, first_viewed_at FROM vouchers WHERE id = ${b.id}`
+  assert.equal(row.views, 1)
+  assert.ok(row.first_viewed_at)
+  await page('/v/' + token, siteB)
+  const print = await page('/v/' + token + '/print', siteB)
+  assert.equal(print.status, 200)
+  assert.match(print.body, /Print or save as PDF/)
+  ;[row] = await sql`SELECT views FROM vouchers WHERE id = ${b.id}`
+  assert.equal(row.views, 2, 'the print page isn\'t a view')
+  const opened = (await ok(bOwner.get(`/api/vouchers/${b.id}/history`))).filter(h => h.kind === 'viewed')
+  assert.equal(opened.length, 1, 'history viewed once')
+  const d = await ok(bOwner.get('/api/vouchers/' + b.id))
+  assert.equal(d.views, 2)
+  // A wrong token, a token that isn't one, another tenant's token on this site: a plain not found.
+  for (const [url, slug] of [['/v/' + 'x'.repeat(32), siteB], ['/v/abc', siteB], ['/v/' + token, siteA], ['/v/' + token + '/print', siteA]]) {
+    const r = await page(url, slug)
+    assert.equal(r.status, 404, url + ' on ' + slug)
+    assert.ok(!r.body.includes(b.code))
+  }
+  // The hosted QR the emails show: a PNG while it can be spent; anything else 404.
+  const qr = await page('/voucher-api/qr/' + token + '.png', siteB)
+  assert.equal(qr.status, 200)
+  assert.equal(qr.headers['content-type'], 'image/png')
+  assert.deepEqual([...qr.raw.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47])
+  assert.equal((await page('/voucher-api/qr/' + 'y'.repeat(32) + '.png', siteB)).status, 404)
+  // Cancelled: the page says so and shows no code; the QR is gone.
+  await ok(bOwner.post(`/api/vouchers/${b.id}/cancel`, { reason: 'Test', confirm: 'CANCEL' }))
+  const gone = await page('/v/' + token, siteB)
+  assert.equal(gone.status, 200)
+  assert.match(gone.body, /This voucher was cancelled/)
+  assert.ok(!gone.body.includes(b.code))
+  assert.equal((await page('/voucher-api/qr/' + token + '.png', siteB)).status, 404)
+})
+
+test('the page is behind the staging password on the staging address', async () => {
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody()))).vouchers[0]
+  const token = await tokenOf(v.id)
+  assert.equal((await page('/v/' + token, siteA)).status, 200)
+  const staged = await page('/v/' + token, 'staging-' + siteA)
+  assert.equal(staged.status, 401, 'the staging password is asked for')
+  assert.ok(!staged.body.includes(v.code))
+})
+
+test('the code is never in email_log or last_error; a failed send is tried again later, then given up', async () => {
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'flaky@zqx.test' } })))).vouchers[0]
+  const code = await codeOf(v.id)
+  const token = await tokenOf(v.id)
+  // A provider that refuses and echoes what it was sent (the code and the page link) in its error.
+  failWith = mail => {
+    const at = mail.html.indexOf('Your code')
+    const near = mail.html.slice(at, at + 160).replace(/<[^>]+>/g, ' ')
+    const link = (mail.html.match(/https?:\/\/[^"]+\/v\/[A-Za-z0-9_-]+/) || [''])[0]
+    return new Response(JSON.stringify({ errors: [{ message: 'Rejected near ' + near + ' and ' + link }] }), { status: 400 })
+  }
+  try {
+    assert.deepEqual(await flush(), [])
+  } finally { failWith = null }
+  let [e] = await emailsOf(v.id)
+  assert.equal(e.tries, 1)
+  assert.equal(e.sent_at, null)
+  assert.match(e.last_error, /Rejected near .*\[hidden\].*\/v\/\[hidden\]/, 'the reason is kept, the code and the link taken out: ' + e.last_error)
+  for (const secret of [code, formatCode(code), token]) assert.ok(!e.last_error.includes(secret), 'no secret in last_error')
+  assert.ok(Date.parse(e.due_at) > Date.now() + 60_000, 'tried again later')
+  const logged = await sql`SELECT * FROM email_log WHERE tenant_id = ${ids.a}`
+  const text = JSON.stringify(logged)
+  for (const secret of [code, formatCode(code), token]) assert.ok(!text.includes(secret), 'nothing of the code in email_log')
+  const all = JSON.stringify(await sql`SELECT * FROM voucher_emails WHERE tenant_id = ${ids.a}`)
+  assert.ok(!all.includes(code) && !all.includes(formatCode(code)), 'voucher_emails never holds the code')
+  // Its next try works.
+  const [retried] = (await flush(new Date(Date.parse(e.due_at) + 1000))).filter(m => m.to === 'flaky@zqx.test')
+  assert.ok(retried)
+  ;[e] = await emailsOf(v.id)
+  assert.deepEqual([e.tries, !!e.sent_at, e.to_secret, e.to_hint], [2, true, null, 'f***@zqx.test'], 'sent: the address goes, the hint stays')
+  // One that keeps failing is given up after EMAIL_TRIES, its address cleared; the drawer shows why.
+  const g = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'never@zqx.test' } })))).vouchers[0]
+  await sql`UPDATE voucher_emails SET tries = ${EMAIL_TRIES - 1} WHERE voucher_id = ${g.id}`
+  failWith = () => new Response('{"errors":[{"message":"Mailbox full"}]}', { status: 400 })
+  try { await flush() } finally { failWith = null }
+  const [given] = await ok(owner.get(`/api/vouchers/${g.id}/emails`))
+  assert.deepEqual([given.state, given.tries], ['failed', EMAIL_TRIES])
+  assert.match(given.last_error, /Mailbox full/)
+  const [raw] = await emailsOf(g.id)
+  assert.equal(raw.to_secret, null)
+  assert.deepEqual((await flush(new Date(Date.now() + 86_400_000))).filter(m => m.to === 'never@zqx.test'), [], 'never tried again')
+})
+
+test('the job sends each email once, with two runners at the same time', async () => {
+  const made = []
+  for (let i = 0; i < 4; i++) {
+    made.push((await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'twice' + i + '@zqx.test' } })))).vouchers[0])
+  }
+  delayMs = 40
+  const from = sent.length
+  try {
+    await Promise.all([sendDueEmails({ tenantId: ids.a }), sendDueEmails({ tenantId: ids.a }), sendDueEmails({ tenantId: ids.a })])
+  } finally { delayMs = 0 }
+  const out = sent.slice(from).map(m => m.to).filter(t => t.startsWith('twice')).sort()
+  assert.deepEqual(out, ['twice0@zqx.test', 'twice1@zqx.test', 'twice2@zqx.test', 'twice3@zqx.test'], 'each once')
+  for (const v of made) {
+    const [e] = await emailsOf(v.id)
+    assert.ok(e.sent_at)
+    assert.equal(e.tries, 1)
+  }
+})
+
+test('forget clears the person\'s queued addresses; a gift\'s own email still goes when the buyer is forgotten', async () => {
+  const day = plusDays(localDay(new Date()), 14)
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody({
+    buyer: { name: 'Fay', email: 'fay.forget@zqx.test' }, recipient: { name: 'Gus', email: 'gus.forget@zqx.test' }, deliver_on: day, copy_to_buyer: true,
+  })))).vouchers[0]
+  // Changing the recipient's email re-addresses their waiting email.
+  await ok(owner.patch(`/api/vouchers/${v.id}/recipient`, { email: 'gus.new@zqx.test' }))
+  let rows = await emailsOf(v.id)
+  const toGus = rows.find(e => e.to_role === 'recipient')
+  assert.deepEqual([unseal(toGus.to_secret), toGus.to_hint], ['gus.new@zqx.test', 'g***@zqx.test'])
+  await ok(owner.post(`/api/vouchers/${v.id}/forget`, { role: 'buyer', confirm: 'FORGET' }))
+  rows = await emailsOf(v.id)
+  const toFay = rows.find(e => e.to_role === 'buyer')
+  assert.deepEqual([toFay.to_secret, toFay.to_hint, !!toFay.failed_at, toFay.last_error], [null, null, true, 'The address was cleared'])
+  assert.ok(rows.find(e => e.to_role === 'recipient').to_secret, 'the gift still goes to its recipient')
+  const out = await flush(new Date(Date.parse(day + 'T12:00:00Z')))
+  assert.deepEqual(out.filter(m => /forget|gus/.test(m.to)).map(m => m.to), ['gus.new@zqx.test'])
+  // Then the recipient: their (sent) email's hint goes too.
+  await ok(owner.post(`/api/vouchers/${v.id}/forget`, { role: 'recipient', confirm: 'FORGET' }))
+  rows = await emailsOf(v.id)
+  assert.ok(rows.every(e => e.to_secret == null && e.to_hint == null), 'no address or hint left')
+})
+
+test('a voucher used up or cancelled before its email went: the email is given up, never sent', async () => {
+  const used = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'late.used@zqx.test' } })))).vouchers[0]
+  await ok(owner.post(`/api/vouchers/${used.id}/adjust`, { amount_pence: -5000, reason: 'Spent while the till was offline' }))
+  const gone = (await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { email: 'late.cancel@zqx.test' } })))).vouchers[0]
+  await ok(owner.post(`/api/vouchers/${gone.id}/cancel`, { reason: 'Refunded', confirm: 'CANCEL' }))
+  assert.deepEqual((await flush()).filter(m => m.to.startsWith('late.')), [])
+  const [u] = await ok(owner.get(`/api/vouchers/${used.id}/emails`))
+  const [c] = await ok(owner.get(`/api/vouchers/${gone.id}/emails`))
+  assert.deepEqual([u.state, u.last_error], ['failed', 'The voucher was used before the email went'])
+  assert.deepEqual([c.state, c.last_error], ['failed', 'The voucher was cancelled'])
+})

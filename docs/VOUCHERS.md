@@ -206,7 +206,7 @@ Every tenant table enables and forces RLS in its own migration, with the standar
 
 328_vouchers_batches.sql (V4): voucher_batches (id, tenant_id, design_id, name, count 1 to 1000, value_pence (null = the value is set at sale within the design's amounts), status made | cancelled, made_by, made_at, downloads jsonb [{ by, at, what }], cancelled_at), and the vouchers.batch_id foreign key.
 
-329_vouchers_emails.sql (V5): voucher_emails (id, tenant_id, voucher_id, sale_id, kind buyer | recipient | resend, to_secret, to_hint, due_at, sent_at, tries, last_error, created_at), with a partial index on due_at WHERE sent_at IS NULL.
+329_vouchers_emails.sql (V5): voucher_emails (id, tenant_id, voucher_id, sale_id, kind buyer | recipient | resend, to_secret, to_hint, due_at, sent_at, tries, last_error, created_at), with a partial index on due_at WHERE sent_at IS NULL. (V5: also to_role buyer | recipient, so a forget clears the right person's emails; failed_at, an email given up after its tries; created_by. The code is never stored there: the job reads it from the voucher when it sends.)
 
 330_vouchers_holds.sql (V6):
 - voucher_holds: id, tenant_id, voucher_id, kind money | item, amount_pence, uses, channel till | kiosk | online, venue_id, check_id, payment_id, line_ids jsonb, order_id, device_id, staff_id, status reserved | used | released, used_event_id, reserved_at, expires_at, kept_at, used_at, released_at, release_reason. expires_at is 2 hours for the till; 30 minutes for the kiosk, kept to 24 hours once the order is paid; for online orders, the order's expiry plus 15 minutes.
@@ -390,7 +390,7 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
 - The office refunds a website sale while it is unused, to the stripe_account it was paid to (the deposit pattern), with refund_application_fee.
 
 6.9 Office issue (V2)
-- POST /api/vouchers/issue (Manage plus owner or admin): a design, an amount, 1 to 50 vouchers, each to a recipient (emailed once V5 lands) or "give me the codes", which shows them once with Copy and Print.
+- POST /api/vouchers/issue (Manage plus owner or admin): a design, an amount, 1 to 50 vouchers, each to a recipient (emailed once V5 lands) or "give me the codes", which shows them once with Copy and Print. (V5: a voucher with a recipient email is emailed, at the send hour on deliver_on or at once, and its code isn't returned; copy_to_buyer sends the buyer a copy, for one voucher; with no recipient email the codes are shown once, as in V2.)
 - paid_by and reference are recorded on a voucher_sales row (channel office, paid). The vouchers are active at once. (V2: with no emails until V5, every issue shows the codes once; a recipient's name and email are recorded for one voucher at a time.)
 
 6.10 Expiry, extend, adjust, cancel, freeze, new code, forget
@@ -398,7 +398,7 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
 - adjust (Manage plus owner or admin; a signed amount, a reason, and optionally the Other voucher payment it settles). It is for an offline spend or a correction. A minus adjust larger than the balance takes the balance and records the rest as lost (history shortfall, lost_pence). Naming a payment makes it happen once (source 'payment:<id>') and takes it off Today. (V2 review fixes: on an expired voucher a minus comes out of what expired first, history reinstate of that much then the adjust, so it is neither lost nor given back by a later extend; nothing is added to a voucher past its expiry, whatever its status.)
 - cancel (Manage plus owner or admin, typed CANCEL, a reason) writes history cancel -balance.
 - freeze and unfreeze (Manage plus owner or admin, a reason), also used for disputes.
-- reissue (Manage) makes a new code and page token, for a lost or exposed code. The old ones stop working, and the new code is emailed to the holder on file. (V2: with no emails yet, the new code is shown once to the office, as at office issue; the page token is cleared, and V5 makes a new one when it sends the code. Office issue leaves it empty too.)
+- reissue (Manage) makes a new code and page token, for a lost or exposed code. The old ones stop working, and the new code is emailed to the holder on file. (V2: with no emails yet, the new code is shown once to the office, as at office issue; the page token is cleared, and V5 makes a new one when it sends the code. Office issue leaves it empty too. V5: the new code is emailed to the holder on file, or taken by an email to them still waiting; it is shown once to the office only when there is no address on file.)
 - forget (Manage plus owner or admin, typed): clears the buyer's or the recipient's details on one voucher (D21). (V2: and that same person, found by their email or account, wherever else they are a buyer or a recipient; the other person on the voucher keeps theirs. Staff reasons in those vouchers' history are cleared too. V2 review fixes: for the buyer, every voucher of the same purchase too; every note in those vouchers' history whatever its source, and the cancel reason; a recipient with the buyer's email or account is the same person and is cleared with them.)
 
 7. TOTALS, VAT, X/Z, CASH RECON, LOYALTY
@@ -460,12 +460,12 @@ The guest's voucher page (/v/:token, V5):
 - It is drawn by views/site/voucher_app.eta through voucherPage.js, with the brand only (logo, colours, name).
 - It shows: the designed faces scaled to the screen, the code and QR, the balance (or what it buys), expiry, where valid, a short history, and the browser's Print / Save as PDF.
 - There is no public server PDF. pdfBrowser makes one PDF at a time per machine (pdfBrowser.js:48-53), so a public route would let anyone with a link, or a mail link scanner, hold up reports and batches.
-- It is found by a 32-character token whose hash is stored. It stamps first_viewed_at and views. The screens call this "opened (approximate)", because mail link scanners open links too. No email pixels.
+- It is found by a 32-character token whose hash is stored. It stamps first_viewed_at and views. The screens call this "opened (approximate)", because mail link scanners open links too. No email pixels. (V5: the token is worked out with vault.js deriveKey() from the tenant, the voucher and its code_hash, pageToken(), so it is never stored and the email job can work it out again; a new code gives a new token. The print page isn't counted as a view.)
 Emails (voucherEmails.js, V5):
 - Built-in HTML in the brand's colours: the buyer's receipt (for a gift with no code, D15), the recipient's voucher, and resend. The designed face isn't drawn in email; mail apps can't render it reliably.
 - The value or what it buys, from, the message, the code as text, a hosted QR picture (GET /voucher-api/qr/:token.png from qrBitmap() and bitmapPng(); mail apps block data pictures), a View your voucher button, expiry, where valid and terms.
 - The recipient's email goes at 09:00 local on the send date (D25).
-- Sent with emailSvc sendEmail() and the tenant's mail venue settings, from voucher_emails rows, with retries and the last error. The code is never logged.
+- Sent with emailSvc sendEmail() and the tenant's mail venue settings, from voucher_emails rows, with retries and the last error. The code is never logged. (V5: voucher emails are not written to email_log, which is bookings' log and report subject; voucher_emails is their record. The code, its formatted form and the page token are taken out of a provider's error before it becomes last_error.)
 - The recipient's email is used only to deliver. They are never opted in.
 
 9. WEBSITE: BLOCKS, PAGES, BALANCE LOOK-UP
@@ -492,7 +492,7 @@ Emails (voucherEmails.js, V5):
 Every preHandler guard is async, and every id is checked to be the caller's tenant's.
 Office, /api/vouchers (routes/vouchers.js):
 - view: GET /settings; GET /catalog (V1: dishes, venues and order types for the design form); GET /designs; GET /designs/:id (V1: the parameter is :designId everywhere, the tenant sweep's id kind); GET /brand; GET / (list: q, status, design, kind, form, channel, venue, expiring); GET /summary; GET /:id; GET /:id/history; GET /batches; GET /batches/:id; GET /sales; GET /sales/:id. (V2: the parameters are :voucherId and :saleId, the tenant sweep's id kinds; also GET /other-payments, the tills' Other voucher payments no adjust has settled, for the adjust's picker.)
-- use: POST /:id/resend (5 a day, to the address on file).
+- use: POST /:id/resend (5 a day, to the address on file). (V5: the parameter is :voucherId; 5 in 24 hours, 429 resend_cap; also GET /:voucherId/emails at view, the voucher's emails for the drawer, hints only.)
 - manage: PUT /settings (whole; also sets accounts_open; enabling needs a tenant_site); POST /designs; PUT /designs/:id (whole: product and layout; itemVat()); POST /designs/:id/copy; PUT /designs/order (drag); DELETE /designs/:id (only with no vouchers, else retire); GET /:id/print?paper=a4|a6&format=pdf|html (recorded); PATCH /:id/recipient; POST /:id/extend; POST /:id/reissue; POST /batches.
 - manage plus owner or admin: POST /issue; POST /:id/adjust; POST /:id/cancel (typed CANCEL); POST /:id/freeze; POST /:id/unfreeze; POST /:id/forget (typed); GET /batches/:id/print?format=pdf|csv|sheet&part= (recorded); POST /batches/:id/cancel; POST /sales/:id/refund.
 Device, /pos-api/vouchers (routes/voucherPos.js, inside posApi.js's device scope; 60 a minute, plus Postgres tries per device; the code always in the body):
@@ -544,7 +544,7 @@ Codes:
 - 75 random bits plus a check character.
 - Stored as a sha256 hash (unique per tenant), a sealed copy and a 4-character hint.
 - Never in a list route, a URL (the page has its own token), a log, Pepper's input, kiosk journeys, email_log, or an Other voucher payment (its box refuses codes).
-- The full code appears only on the guest's page and account, in the emails (not the buyer's receipt for a gift), at office issue (shown once), in print files (Manage, recorded) and in batch files (owner or admin, recorded). (V2: also at a new code, shown once to Manage, until V5 emails it.)
+- The full code appears only on the guest's page and account, in the emails (not the buyer's receipt for a gift), at office issue (shown once), in print files (Manage, recorded) and in batch files (owner or admin, recorded). (V2: also at a new code, shown once to Manage, until V5 emails it. V5: office issue shows it only for a voucher not emailed to a recipient, and a new code only when there is no address on file.)
 Printed cards (D24):
 - worthless until activated;
 - spent at the till only;

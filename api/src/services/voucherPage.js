@@ -1,0 +1,174 @@
+// src/services/voucherPage.js
+//
+// The guest's voucher page (gift vouchers step V5; docs/VOUCHERS.md 8, "The
+// guest's voucher page"): /v/<token> and /v/<token>/print on the tenant's
+// site (routes/siteRenderer.js, behind the staging password, noindex), drawn
+// by views/site/voucher_app.eta with the brand only (logo, colours, name):
+// the designed faces (shared/voucherLayout.js renderFaceHtml(), the card's
+// one renderer) scaled to the screen, the code and its QR (inline SVG, no
+// fetch), the balance or what it buys, expiry, where it is valid, how to
+// spend it, a short history and the browser's Print / Save as PDF (the print
+// page). There is no public server PDF: pdfBrowser makes one at a time, so a
+// link anyone can open (or a mail scanner) mustn't start one.
+//
+//   serveVoucherPage(reply, { tenantId, token, print })   the page, or null (not found)
+//   voucherPageData(tenantId, token, { print, at })        what the page shows, or null
+//   voucherQrPng(token)                                     the hosted QR picture the emails
+//                                                           show (GET /voucher-api/qr/<token>.png)
+//
+// The tenant is found by the caller from the host (tenant_site, system mode,
+// as the loyalty app is), never from the published snapshot, so it works for
+// a tenant that has never published a site (D29); the voucher by its page
+// token's hash and that tenant. A token that is wrong, another tenant's, or a
+// voucher not sold yet is a plain not found. Opening the page stamps
+// first_viewed_at and views (the office shows "opened (approximate)": mail
+// apps' link scanners open links too) and, the first time, history viewed.
+// The code is shown only while the voucher can be spent.
+
+import { withTenant, systemSql } from '../config/db.js'
+import { unseal } from './vault.js'
+import { loadDesign, brand, homeVenue, tokenHash, PAGE_TOKEN, addHistory } from './voucherSvc.js'
+import { renderFaceHtml, contextFor, layoutFontsUrl, cardGeometry, normaliseVoucherLayout, VOUCHER_LAYOUT_CSS } from '../../../shared/voucherLayout.js'
+import { qrSvg } from '../../../shared/qr.js'
+import { qrBitmap, bitmapPng } from '../../../shared/pos/ticketGraphics.js'
+import {
+  voucherState, qrText, formatCode, moneyShort, money, dayText, spendWords, GUEST_HISTORY_WORDS, VALUE_KINDS,
+} from '../../../shared/vouchers.js'
+
+const HEX = /^#[0-9a-f]{6}$/i
+const hex = (v, d) => (typeof v === 'string' && HEX.test(v) ? v : d)
+function lum(h) {
+  const n = parseInt(h.slice(1), 16)
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(x => { const c = x / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
+}
+const signed = p => (p > 0 ? '+' : p < 0 ? '-' : '') + money(Math.abs(p))
+
+/** The words for a voucher that can't be spent now, or '' while it can. */
+function stateWords(state, v, tz) {
+  if (state === 'frozen') return 'This voucher is on hold: ask the venue'
+  if (state === 'used') return 'This voucher has been used'
+  if (state === 'expired') return 'This voucher expired on ' + dayText(v.expires_at, tz)
+  if (state === 'cancelled') return 'This voucher was cancelled'
+  return ''
+}
+
+/**
+ * What the page shows for a token on this tenant's site, or null (not
+ * found). print: the print page (no view is counted). at: now, for tests.
+ */
+export async function voucherPageData(tenantId, token, { print = false, at = new Date() } = {}) {
+  if (!tenantId || !PAGE_TOKEN.test(String(token || ''))) return null
+  return withTenant(tenantId, async tx => {
+    const [v] = await tx`
+      SELECT v.*, sv.timezone AS sold_venue_tz FROM vouchers v
+        LEFT JOIN venues sv ON sv.id = v.sold_venue_id AND sv.tenant_id = v.tenant_id
+       WHERE v.tenant_id = ${tenantId} AND v.page_token_hash = ${tokenHash(token)}`
+    if (!v || v.status === 'pending' || v.status === 'inactive') return null
+    if (!print) {
+      // Opened: approximate, since a mail app's link scanner opens links too.
+      const [seen] = await tx`
+        UPDATE vouchers SET views = views + 1, first_viewed_at = COALESCE(first_viewed_at, now())
+         WHERE id = ${v.id} AND tenant_id = ${tenantId} RETURNING views`
+      if (seen?.views === 1) await addHistory(tx, v, { kind: 'viewed' })
+    }
+    const [home, b, design, venues, history] = await Promise.all([
+      homeVenue(tx, tenantId),
+      brand(tx, tenantId),
+      loadDesign(tx, tenantId, v.design_id),
+      tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId} ORDER BY name, id`,
+      tx`SELECT h.kind, h.amount_pence, h.uses, h.created_at, ve.name AS venue_name
+           FROM voucher_history h
+           LEFT JOIN venues ve ON ve.id = h.venue_id AND ve.tenant_id = h.tenant_id
+          WHERE h.tenant_id = ${tenantId} AND h.voucher_id = ${v.id} AND h.kind = ANY(${VALUE_KINDS})
+          ORDER BY h.created_at DESC, h.id DESC LIMIT 8`,
+    ])
+    const tz = v.sold_venue_tz || home?.timezone || 'Europe/London'
+    const state = voucherState(v, at)
+    const live = state === 'active'
+    const code = live ? (unseal(v.code_secret) || '') : ''
+    const ctx = contextFor({ ...v, code }, design, { name: b.name, logo_url: b.logo_url, venues, terms: b.terms }, { tz })
+    const layout = design?.layout || normaliseVoucherLayout(null, v.kind)
+    const g = cardGeometry(layout)
+    // On the print page each face fits beside the details on an A4 page (a
+    // card prints at its own size); on screen a script fits it to the width.
+    const scale = print ? Math.min(1, 180 / g.pageW, 120 / g.pageH) : 1
+    const faces = ['front', 'back']
+      .map(which => ({ which, label: which === 'front' ? 'Front' : 'Back', html: renderFaceHtml(layout, ctx, which, { scale }) }))
+      .filter(f => f.html)
+    const isItem = v.kind === 'item'
+    const c = b.colours || {}
+    const primary = hex(c.primary, '#630812')
+    return {
+      print,
+      title: (b.name ? b.name + ' gift voucher' : 'Gift voucher'),
+      brandName: b.name || '',
+      logoUrl: b.logo_url || null,
+      colors: {
+        primary, onPrimary: lum(primary) > 0.45 ? '#111111' : '#ffffff',
+        bg: hex(c.surface, '#f5f5f4'), surface: '#ffffff', text: hex(c.text, '#1f2937'),
+        muted: hex(c.muted, '#6b7280'), border: hex(c.border, '#e5e7eb'), accent: hex(c.accent, primary),
+      },
+      fontsUrl: layoutFontsUrl(layout) || '',
+      layoutCss: VOUCHER_LAYOUT_CSS,
+      faces,
+      live,
+      state,
+      stateWords: stateWords(state, v, tz),
+      value: isItem ? ctx.item : (live && v.balance_pence < v.face_value_pence ? moneyShort(v.balance_pence) : ctx.value),
+      valueSub: isItem
+        ? (Number(v.rules?.item?.qty) > 1 ? 'For ' + v.rules.item.qty : '')
+        : (live && v.balance_pence < v.face_value_pence ? 'left of ' + ctx.value : ''),
+      code: live ? formatCode(code) : '',
+      qr: live && code ? qrSvg(qrText(code), { title: 'QR code for your voucher' }) : '',
+      number: v.voucher_no,
+      expiry: ctx.expiry,
+      validAt: ctx.valid_at ? ctx.valid_at[0].toUpperCase() + ctx.valid_at.slice(1) : '',
+      howTo: live ? spendWords(v) : '',
+      from: ctx.from,
+      recipient: ctx.recipient,
+      message: ctx.message,
+      terms: ctx.terms,
+      history: history.map(h => ({
+        words: GUEST_HISTORY_WORDS[h.kind] || h.kind,
+        amount: isItem ? '' : (h.amount_pence ? signed(h.amount_pence) : ''),
+        day: dayText(h.created_at, tz),
+        venue: h.venue_name || '',
+      })),
+      pageUrl: '/v/' + token,
+      printUrl: '/v/' + token + '/print',
+    }
+  })
+}
+
+/**
+ * The page (or its print page), or null when the token finds nothing here:
+ * the caller answers a plain not found. Never cached (it carries the code),
+ * noindex, and no referrer, so the token in its address goes nowhere else.
+ */
+export async function serveVoucherPage(reply, { tenantId, token, print = false }) {
+  const data = await voucherPageData(tenantId, token, { print })
+  if (!data) return null
+  reply.header('Cache-Control', 'no-store')
+  reply.header('X-Robots-Tag', 'noindex, nofollow')
+  reply.header('Referrer-Policy', 'no-referrer')
+  reply.header('X-Frame-Options', 'SAMEORIGIN')
+  return reply.view('site/voucher_app.eta', data)
+}
+
+/**
+ * The QR code of a voucher's code as a PNG, for the emails (mail apps block
+ * data pictures, so the QR is a hosted picture). Found by the page token's
+ * hash in system mode (the token is the key, like the page); only while the
+ * voucher can be spent; null otherwise.
+ */
+export async function voucherQrPng(token) {
+  if (!PAGE_TOKEN.test(String(token || ''))) return null
+  const [v] = await systemSql`
+    SELECT id, tenant_id, status, expires_at, code_secret FROM vouchers WHERE page_token_hash = ${tokenHash(token)}`
+  if (!v || voucherState(v) !== 'active') return null
+  const code = unseal(v.code_secret)
+  if (!code) return null
+  const qr = qrBitmap(qrText(code), { widthDots: 330, maxDots: 660 })
+  return qr ? bitmapPng(qr.bitmap) : null
+}

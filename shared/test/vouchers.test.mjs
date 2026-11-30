@@ -23,6 +23,7 @@ import {
   spendProblem, itemCoverProblem, voucherText, STATUS_WORDS, MIN_PENCE, MAX_PENCE, MAX_AMOUNTS,
   saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, dayEnd, localDay, monthWindow, dayWords,
   HISTORY_WORDS, VALUE_KINDS, NOTE_KINDS, ACTIONS, lapsedValue, looksLikeCode, searchText,
+  holderRole, emailShowsCode, deliverAt, sendDateProblem, resendProblem, EMAIL_KINDS, EMAIL_KIND_WORDS,
 } from '../vouchers.js'
 import { parseCardCode, cardCode } from '../loyalty.js'
 
@@ -430,7 +431,7 @@ test('the amount a design sells for: one of its amounts or in its open range; an
 
 test('which office actions each status allows: cancelled allows only forget; pending only cancel, recipient and forget', () => {
   const allowed = v => ACTIONS.filter(a => !actionProblem(v, a, AT))
-  assert.deepEqual(allowed(moneyVoucher()), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'forget'])
+  assert.deepEqual(allowed(moneyVoucher()), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'forget', 'resend'])
   assert.deepEqual(allowed(moneyVoucher({ status: 'frozen' })), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'unfreeze', 'forget'])
   assert.deepEqual(allowed(moneyVoucher({ status: 'used', balance_pence: 0 })), ['recipient', 'adjust', 'cancel', 'forget'])
   assert.deepEqual(allowed(moneyVoucher({ status: 'expired', balance_pence: 0 })), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'forget'])
@@ -614,4 +615,53 @@ test('a value as a card shows it, and a day on the venue\'s calendar', async () 
   assert.equal(dayText('2027-06-30T23:30:00Z'), '1 Jul 2027', 'London by default')
   assert.equal(dayText('2027-06-30T23:30:00Z', 'UTC'), '30 Jun 2027')
   assert.equal(dayText('2027-06-30T23:30:00Z', 'Not/AZone'), '30 Jun 2027', 'an unknown zone counts in UTC')
+})
+
+test('emails (V5): whose address a voucher goes to, and a gift\'s buyer gets no code', () => {
+  assert.deepEqual(EMAIL_KINDS, ['buyer', 'recipient', 'resend'])
+  for (const k of EMAIL_KINDS) assert.ok(EMAIL_KIND_WORDS[k], k)
+  const gift = moneyVoucher({ buyer_email_hash: 'b', recipient_email_hash: 'r' })
+  const forMe = moneyVoucher({ buyer_email_hash: 'b' })
+  const handed = moneyVoucher({ buyer_email_hint: 'b***@x.test', recipient_name: 'Sam' })
+  assert.equal(holderRole(gift), 'recipient')
+  assert.equal(holderRole(forMe), 'buyer')
+  assert.equal(holderRole(handed), 'buyer', 'the office\'s view (hints) too: a gift with no recipient email is handed over by the buyer')
+  assert.equal(holderRole(moneyVoucher()), null)
+  assert.equal(emailShowsCode(gift, 'recipient'), true)
+  assert.equal(emailShowsCode(gift, 'buyer'), false, 'D15: the buyer of a gift emailed to someone else gets a receipt')
+  assert.equal(emailShowsCode(forMe, 'buyer'), true, 'bought for themselves: the voucher itself')
+  assert.equal(emailShowsCode(handed, 'buyer'), true)
+})
+
+test('a gift goes at the send hour on its send date in the selling venue\'s time, across the clock change', () => {
+  assert.equal(deliverAt('2027-03-27', 9, 'Europe/London').toISOString(), '2027-03-27T09:00:00.000Z', 'GMT')
+  assert.equal(deliverAt('2027-03-28', 9, 'Europe/London').toISOString(), '2027-03-28T08:00:00.000Z', 'the clocks went forward that night: 09:00 BST')
+  assert.equal(deliverAt('2026-10-25', 9, 'Europe/London').toISOString(), '2026-10-25T09:00:00.000Z', 'back to GMT that night')
+  assert.equal(deliverAt('2026-12-24', 7, 'Australia/Sydney').toISOString(), '2026-12-23T20:00:00.000Z', 'another zone, another hour')
+  assert.equal(deliverAt('2026-12-24', 9, 'Not/AZone').toISOString(), '2026-12-24T09:00:00.000Z', 'an unknown zone counts in UTC')
+})
+
+test('a send date: a real day from today to 12 months ahead, on the venue\'s calendar', () => {
+  const at = '2026-11-30T23:30:00Z'          // already 1 Dec in Sydney
+  assert.equal(sendDateProblem('2026-11-30', { at }), null, 'today in London')
+  assert.equal(sendDateProblem('2026-11-29', { at }), 'Pick today or a later day')
+  assert.equal(sendDateProblem('2026-11-30', { at, tz: 'Australia/Sydney' }), 'Pick today or a later day', 'yesterday in Sydney')
+  assert.equal(sendDateProblem('2027-11-30', { at }), null)
+  assert.equal(sendDateProblem('2027-12-01', { at }), 'Pick a day within 12 months')
+  for (const bad of ['2027-02-30', '30/11/2026', '', null]) assert.equal(sendDateProblem(bad, { at }), 'Pick the day to send it', String(bad))
+})
+
+test('send again (Use): an active voucher with an address on file, not before a gift\'s send date', () => {
+  const v = (over = {}) => moneyVoucher({ recipient_email_hash: 'r', ...over })
+  assert.equal(resendProblem(v(), AT), null)
+  assert.equal(resendProblem(moneyVoucher(), AT), 'There is no email address on file for this voucher')
+  assert.equal(resendProblem(v({ status: 'frozen' }), AT), 'This voucher is on hold')
+  assert.equal(resendProblem(v({ status: 'used', balance_pence: 0 }), AT), 'This voucher has been used')
+  assert.equal(resendProblem(v({ expires_at: '2027-01-01T00:00:00Z' }), AT), 'This voucher has expired', 'past its expiry before the sweep wrote it')
+  assert.equal(resendProblem(v({ status: 'cancelled' }), AT), 'This voucher was cancelled')
+  assert.equal(resendProblem(v({ status: 'pending' }), AT), 'This voucher isn\'t active yet')
+  const later = v({ deliver_on: '2027-02-14', deliver_at: '2027-02-14T09:00:00Z' })
+  assert.equal(resendProblem(later, AT), 'It is emailed on 14 Feb 2027: it can be sent again after that')
+  assert.equal(resendProblem({ ...later, delivered_at: '2027-01-09T09:00:00Z' }, AT), null, 'delivered early: it can go again')
+  assert.equal(resendProblem(later, '2027-02-14T09:00:01Z'), null, 'once its time has come')
 })

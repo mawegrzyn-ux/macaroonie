@@ -194,7 +194,7 @@ export default function VouchersTab({ designs, settings, canManage, isOwnerOrAdm
           : <p className="text-xs text-muted-foreground">Showing the newest {MAX_ROWS}: search or filter to find older vouchers.</p>)}
       </Card>
 
-      {issuing && <IssueModal designs={designs || []} onClose={() => setIssuing(false)} onIssued={showAll} />}
+      {issuing && <IssueModal designs={designs || []} settings={settings} onClose={() => setIssuing(false)} onIssued={showAll} />}
     </div>
   )
 }

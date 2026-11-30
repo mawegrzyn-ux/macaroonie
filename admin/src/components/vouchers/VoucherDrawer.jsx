@@ -18,11 +18,18 @@
 //                    the recipient
 // Which ones a voucher allows is actionProblem() (shared/vouchers.js), the
 // API's own rule; the API's gates are the real check.
+//
+// Emails (step V5): the voucher's emails (GET /api/vouchers/:id/emails), each
+// due, sent or failed with the reason, addresses as hints; Send again (Use,
+// to the address on file, resendProblem(); 5 in 24 hours); whether its page
+// was opened (approximate: a mail app's link scanner opens links too). A new
+// code is emailed to the holder on file, and shown once only when there is
+// no address.
 
 import { useCallback, useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  X, Loader2, CalendarClock, UserRound, KeyRound, Scale, Snowflake, Sun, Ban, Eraser, Copy, History, Store, MapPin,
+  X, Loader2, CalendarClock, UserRound, KeyRound, Scale, Snowflake, Sun, Ban, Eraser, Copy, History, Store, MapPin, Mail, Send, Eye,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -31,6 +38,7 @@ import { PriceInput } from '@/components/menus/shared'
 import {
   STATUS_WORDS, HISTORY_WORDS, KIND_WORDS, SPEND_WORDS, PAID_BY_WORDS, CANCEL_WORD, FORGET_WORD, REASON_MAX,
   actionProblem, adjustProblem, adjustSplit, extendProblem, lapsedValue, addMonths, localDay, dayWords,
+  resendProblem, holderRole, EMAIL_KIND_WORDS, RESENDS_A_DAY,
 } from '@shared/vouchers.js'
 import { StatusChip, Note, Segmented, Check, btn, primaryBtn, textareaCls, pounds } from './parts'
 import { STATE_TONE, LIVE, valueLine, soldLine } from './VouchersTab'
@@ -82,11 +90,34 @@ function Confirm({ asking, onAsk, onYes, onBack, ready, busy, label, question, y
   )
 }
 
-export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, onClose }) {
+/** One email's line: what it is, to whom (a hint), and where it is up to. */
+function EmailRow({ e }) {
+  const to = e.to_hint || 'an address since cleared'
+  const what = EMAIL_KIND_WORDS[e.kind] || e.kind
+  const state = e.state === 'sent' ? 'Sent ' + when(e.sent_at)
+    : e.state === 'failed' ? 'Not sent'
+    : e.tries > 0 ? 'Not sent yet: tries again ' + when(e.due_at)
+    : new Date(e.due_at) > new Date(Date.now() + 60_000) ? 'Goes ' + when(e.due_at) : 'Going now'
+  return (
+    <li className="py-2" data-testid={'vch-email-' + e.state}>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span className="text-sm font-medium">{what}</span>
+        <span className="text-sm text-muted-foreground break-all">to {to}</span>
+      </div>
+      <p className={cn('text-xs', e.state === 'failed' ? 'text-red-700' : 'text-muted-foreground')}>
+        {state}{e.created_by ? ' · asked by ' + e.created_by : ''}
+      </p>
+      {e.last_error && e.state !== 'sent' && <p className="text-xs text-red-700 break-words" data-testid="vch-email-error">{e.last_error}</p>}
+    </li>
+  )
+}
+
+export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerOrAdmin, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const one = useQuery({ queryKey: ['vouchers', 'one', id], queryFn: () => api.get('/vouchers/' + id) })
   const history = useQuery({ queryKey: ['vouchers', 'history', id], queryFn: () => api.get('/vouchers/' + id + '/history') })
+  const emails = useQuery({ queryKey: ['vouchers', 'emails', id], queryFn: () => api.get('/vouchers/' + id + '/emails') })
   const [panel, setPanel] = useState(null)
   const [asking, setAsking] = useState(false)
   const [reason, setReason] = useState('')
@@ -98,6 +129,7 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   const [forgetRole, setForgetRole] = useState('buyer')
   const [recipient, setRecipient] = useState({ name: '', email: '' })
   const [newCode, setNewCode] = useState(null)
+  const [emailedTo, setEmailedTo] = useState(null)
   const [copied, setCopied] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const payments = useQuery({
@@ -118,6 +150,7 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
     if (row?.id) qc.setQueryData(['vouchers', 'one', id], row)
     qc.invalidateQueries({ queryKey: ['vouchers', 'one', id] })
     qc.invalidateQueries({ queryKey: ['vouchers', 'history', id] })
+    qc.invalidateQueries({ queryKey: ['vouchers', 'emails', id] })
     qc.invalidateQueries({ queryKey: ['vouchers', 'list'] })
     qc.invalidateQueries({ queryKey: ['vouchers', 'summary'] })
     qc.invalidateQueries({ queryKey: ['vouchers', 'other-payments'] })
@@ -125,7 +158,12 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   const act = useMutation({
     mutationFn: ({ method = 'post', path, body }) => api[method]('/vouchers/' + id + '/' + path, body),
     onSuccess: (res, vars) => {
-      if (vars.path === 'reissue') { setNewCode(res.code); setCopied(false); refresh(res.voucher) } else refresh(res)
+      // A new code goes to the holder by email; only with no address on file is it shown here, once.
+      if (vars.path === 'reissue') {
+        setNewCode(res.code || null); setCopied(false); setEmailedTo(res.emailed || null); refresh(res.voucher)
+      } else if (vars.path === 'resend') {
+        setEmailedTo(res.email ? { to_hint: res.email.to_hint, due_at: res.email.due_at } : null); refresh(res.voucher)
+      } else refresh(res)
       setPanel(null)
       setAsking(false)
     },
@@ -204,7 +242,11 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   const extendWhy = extendProblem(v, expiresOn, { tz })
   const needReason = !reason.trim()
 
+  const holder = holderRole(v)
+  const holderHint = holder === 'recipient' ? v.recipient_email_hint : holder === 'buyer' ? v.buyer_email_hint : null
+  const resendWhy = resendProblem(v)
   const actions = [
+    canUse && !resendWhy && { key: 'resend', label: 'Send again', icon: Send },
     canManage && allowed('extend') && { key: 'extend', label: 'Extend', icon: CalendarClock },
     canManage && allowed('recipient') && { key: 'recipient', label: 'Change recipient', icon: UserRound },
     canManage && allowed('reissue') && { key: 'reissue', label: 'New code', icon: KeyRound },
@@ -242,9 +284,28 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
         <Row label="Bought by" testId="vch-drawer-buyer">{[v.buyer_name, v.buyer_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">Not recorded</span>}</Row>
         {v.from_name && <Row label="From">{v.from_name}</Row>}
         <Row label="For" testId="vch-drawer-recipient">{[v.recipient_name, v.recipient_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">Not recorded</span>}</Row>
+        {v.deliver_on && (
+          <Row label="Send date" testId="vch-drawer-deliver">
+            {dayWords(v.deliver_on)}{v.delivered_at ? ', delivered ' + when(v.delivered_at) : ''}
+          </Row>
+        )}
         {v.message && <Row label="Message">{v.message}</Row>}
         {v.vat_kind === 'spv' && <Row label="VAT">{v.vat_rate}%, paid when it was sold</Row>}
       </section>
+
+      {emailedTo && (
+        <section className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 space-y-2" data-testid="vch-emailed-box">
+          <p className="text-sm text-emerald-900 inline-flex items-start gap-2">
+            <Mail className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              {new Date(emailedTo.due_at) > new Date(Date.now() + 60_000)
+                ? 'It goes to ' + emailedTo.to_hint + ' on ' + when(emailedTo.due_at) + ', with the code as it is then.'
+                : 'Sending to ' + emailedTo.to_hint + ' now: it is listed under Emails below.'}
+            </span>
+          </p>
+          <button type="button" className={btn} onClick={() => setEmailedTo(null)} data-testid="vch-emailed-ok">OK</button>
+        </section>
+      )}
 
       {newCode && (
         <section className="rounded-xl border border-amber-300 p-3 space-y-3" data-testid="vch-new-code-box">
@@ -274,6 +335,19 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
           </div>
           {canManage && !isOwnerOrAdmin && (
             <p className="text-xs text-muted-foreground">Owners and admins can also adjust, hold, cancel and forget a person.</p>
+          )}
+
+          {panel === 'resend' && (
+            <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-resend">
+              <p className="text-sm">
+                Sends the voucher, with its code, to {holderHint} again now: the address on file. To send it somewhere
+                else, change the recipient first. {RESENDS_A_DAY} times in 24 hours at most.
+              </p>
+              <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy} ready
+                label="Send again" yes="Yes, send it" testId="vch-resend"
+                question={'Send the voucher to ' + holderHint + ' again now?'}
+                onYes={() => act.mutate({ path: 'resend', body: {} })} />
+            </div>
           )}
 
           {panel === 'extend' && (
@@ -326,6 +400,11 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
           {panel === 'reissue' && (
             <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-reissue">
               <p className="text-sm">For a lost or exposed code: the voucher gets a new code and the old one stops working at once{v.form === 'card' ? ', so the printed card no longer works' : ''}. What is left on it stays.</p>
+              <p className="text-sm" data-testid="vch-reissue-where">
+                {holderHint
+                  ? 'The new code is emailed to ' + holderHint + ', with a new link to the voucher\'s page: you won\'t see it here.'
+                  : 'There is no email address on file, so the new code is shown here, once, to give to them.'}
+              </p>
               <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy} ready
                 label="Make a new code" yes="Yes, new code" testId="vch-reissue"
                 question={newCode ? 'Make another new code? The one on show stops working too.' : 'Make a new code? The old one stops working now.'}
@@ -423,6 +502,27 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
           <ErrorNote error={act.error} />
         </section>
       )}
+
+      <section className="space-y-2" data-testid="vch-emails">
+        <h3 className="text-sm font-semibold inline-flex items-center gap-2"><Mail className="w-4 h-4" /> Emails</h3>
+        <p className="text-xs text-muted-foreground flex items-center gap-1.5" data-testid="vch-opened">
+          <Eye className="w-3.5 h-3.5 shrink-0" />
+          {v.first_viewed_at
+            ? 'Its page was opened (approximate): first ' + when(v.first_viewed_at) + ', ' + v.views + (v.views === 1 ? ' time' : ' times')
+            : 'Its page hasn\'t been opened yet (approximate)'}
+        </p>
+        <ErrorNote error={emails.error} />
+        {(emails.data || []).length ? (
+          <ul className="divide-y rounded-xl border px-3" data-testid="vch-email-list">{emails.data.map(e => <EmailRow key={e.id} e={e} />)}</ul>
+        ) : emails.data && (
+          <p className="text-sm text-muted-foreground" data-testid="vch-emails-none">
+            {holderHint ? 'No emails yet.' : 'No emails: there is no email address on file for it.'}
+          </p>
+        )}
+        {canUse && resendWhy && holderHint && LIVE.includes(v.state) && (
+          <p className="text-xs text-muted-foreground" data-testid="vch-resend-why">{resendWhy}</p>
+        )}
+      </section>
 
       <section className="space-y-2" data-testid="vch-history">
         <h3 className="text-sm font-semibold inline-flex items-center gap-2"><History className="w-4 h-4" /> History</h3>

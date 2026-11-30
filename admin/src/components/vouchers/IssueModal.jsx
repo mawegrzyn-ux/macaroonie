@@ -12,6 +12,11 @@
 // the header's Close asks first. A refusal shows in the footer, beside the
 // button that was pressed. Owner or admin with Manage; the API's gate is the
 // real check.
+//
+// Emails (step V5): a voucher with the recipient's email is emailed to them
+// (at the settings' send hour on a send date, or at once), and its code isn't
+// shown here; with one voucher and the buyer's email, a copy can go to the
+// buyer (a receipt with no code when the recipient is emailed, D15).
 
 import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -20,8 +25,9 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Modal, Field, ErrorNote, inputCls } from '@/components/staff/shared'
 import { PriceInput } from '@/components/menus/shared'
-import { saleAmountProblem, PAID_BY, PAID_BY_WORDS, MAX_ISSUE, MESSAGE_MAX, dayWords } from '@shared/vouchers.js'
-import { IntInput, Note, btn, primaryBtn, textareaCls, pounds } from './parts'
+import { saleAmountProblem, sendDateProblem, PAID_BY, PAID_BY_WORDS, MAX_ISSUE, MESSAGE_MAX, dayWords } from '@shared/vouchers.js'
+import { DateButton } from '@/components/staff/shared'
+import { IntInput, Note, Check, btn, primaryBtn, textareaCls, pounds } from './parts'
 import { priceLine } from './DesignsTab'
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -48,7 +54,15 @@ function printCodes(rows, title) {
   setTimeout(() => frame.remove(), 60_000)
 }
 
-export default function IssueModal({ designs, onClose, onIssued }) {
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const hourWords = h => String(h ?? 9).padStart(2, '0') + ':00'
+const whenWords = at => {
+  try {
+    return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(at))
+  } catch { return String(at) }
+}
+
+export default function IssueModal({ designs, settings, onClose, onIssued }) {
   const api = useApi()
   const qc = useQueryClient()
   const offered = useMemo(() => designs.filter(d => d.status === 'on_sale' && d.product.sell.office), [designs])
@@ -62,6 +76,8 @@ export default function IssueModal({ designs, onClose, onIssued }) {
   const [recipient, setRecipient] = useState({ name: '', email: '' })
   const [fromName, setFromName] = useState('')
   const [message, setMessage] = useState('')
+  const [deliverOn, setDeliverOn] = useState('')
+  const [copyToBuyer, setCopyToBuyer] = useState(false)
   const [asking, setAsking] = useState(false)
   const [copied, setCopied] = useState(false)
   const [leaving, setLeaving] = useState(false)
@@ -76,10 +92,17 @@ export default function IssueModal({ designs, onClose, onIssued }) {
   const isItem = design?.kind === 'item'
   const pence = isItem ? design.product.amounts[0] : amount
   const amountProblem = design ? saleAmountProblem(design.product, design.kind, pence) : 'Pick a design'
+  // Who is emailed: the recipient (one voucher, their email), and the buyer's copy if asked.
+  const toRecipient = count === 1 && EMAIL_RE.test(recipient.email.trim())
+  const canCopy = count === 1 && EMAIL_RE.test(buyer.email.trim())
+  const sendWhy = toRecipient && deliverOn ? sendDateProblem(deliverOn) : null
+  const sendHour = hourWords(settings?.settings?.send_hour)
   const issue = useMutation({
     mutationFn: () => api.post('/vouchers/issue', {
       design_id: design.id, amount_pence: pence, count, paid_by: paidBy, reference,
       buyer, ...(count === 1 ? { recipient } : {}), from_name: fromName, message,
+      ...(toRecipient && deliverOn ? { deliver_on: deliverOn } : {}),
+      ...(canCopy && copyToBuyer ? { copy_to_buyer: true } : {}),
     }),
     onSuccess: () => {
       onIssued?.()
@@ -90,10 +113,13 @@ export default function IssueModal({ designs, onClose, onIssued }) {
     onSettled: () => setAsking(false),
   })
   const done = issue.data
-  const title = done ? (done.vouchers.length === 1 ? 'Your voucher\'s code' : 'Your ' + done.vouchers.length + ' vouchers\' codes') : 'Issue vouchers'
+  const shown = done ? done.vouchers.filter(v => v.code) : []
+  const title = !done ? 'Issue vouchers'
+    : !shown.length ? 'Voucher issued'
+    : done.vouchers.length === 1 ? 'Your voucher\'s code' : 'Your ' + done.vouchers.length + ' vouchers\' codes'
 
   const copy = async () => {
-    const text = done.vouchers.map(v => v.voucher_no + '  ' + v.code + '  ' + pounds(v.face_value_pence)).join('\n')
+    const text = shown.map(v => v.voucher_no + '  ' + v.code + '  ' + pounds(v.face_value_pence)).join('\n')
     try {
       await navigator.clipboard.writeText(text)
       setCopied(true)
@@ -105,6 +131,26 @@ export default function IssueModal({ designs, onClose, onIssued }) {
       sel.removeAllRanges()
       sel.addRange(r)
     }
+  }
+
+  if (done && !shown.length) {
+    // Emailed to its recipient: no code on show here, so nothing to lose by closing.
+    const v = done.vouchers[0]
+    return (
+      <Modal title={title} onClose={onClose} footer={(
+        <button type="button" className={cn(primaryBtn, 'ml-auto')} onClick={onClose} data-testid="vch-issued-done">Done</button>
+      )}>
+        <p className="text-sm inline-flex items-start gap-2" data-testid="vch-issued-emailed">
+          <CircleCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+          <span>
+            {v.voucher_no} issued, {pounds(done.sale.total_pence)} paid by {PAID_BY_WORDS[done.sale.paid_by].toLowerCase()}.
+            {' '}It is emailed to {v.emailed.to_hint}{v.emailed.deliver_on ? ' on ' + whenWords(v.emailed.due_at) : ' now'}, with its code:
+            {' '}you won&apos;t see the code here.{v.copy ? ' A receipt goes to ' + v.copy.to_hint + ' now.' : ''}
+          </span>
+        </p>
+        <p className="text-xs text-muted-foreground">Open the voucher to see its emails, or to send it again.</p>
+      </Modal>
+    )
   }
 
   if (done) {
@@ -121,7 +167,7 @@ export default function IssueModal({ designs, onClose, onIssued }) {
       ) : (
         <>
           <button type="button" className={btn} onClick={copy} data-testid="vch-codes-copy"><Copy className="w-4 h-4" /> {copied ? 'Copied' : 'Copy codes'}</button>
-          <button type="button" className={btn} onClick={() => printCodes(done.vouchers, 'Gift vouchers')} data-testid="vch-codes-print"><Printer className="w-4 h-4" /> Print</button>
+          <button type="button" className={btn} onClick={() => printCodes(shown, 'Gift vouchers')} data-testid="vch-codes-print"><Printer className="w-4 h-4" /> Print</button>
           <button type="button" className={cn(primaryBtn, 'ml-auto')} onClick={onClose} data-testid="vch-codes-done">I&apos;ve kept them: close</button>
         </>
       )}>
@@ -137,12 +183,14 @@ export default function IssueModal({ designs, onClose, onIssued }) {
           They can be spent now.
         </p>
         <div ref={codesRef} className="rounded-xl border divide-y" data-testid="vch-codes">
-          {done.vouchers.map(v => (
+          {shown.map(v => (
             <div key={v.id} className="px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-mono text-xs text-muted-foreground">{v.voucher_no}</span>
               <span className="font-mono text-base font-semibold tracking-wider select-all" data-testid="vch-code">{v.code}</span>
               <span className="text-sm tabular-nums ml-auto">{pounds(v.face_value_pence)}</span>
-              <span className="w-full text-xs text-muted-foreground">Can be spent until {dayWords(v.expires_on)}</span>
+              <span className="w-full text-xs text-muted-foreground">
+                Can be spent until {dayWords(v.expires_on)}{v.copy ? '. The voucher is emailed to ' + v.copy.to_hint + ' too.' : ''}
+              </span>
             </div>
           ))}
         </div>
@@ -166,7 +214,7 @@ export default function IssueModal({ designs, onClose, onIssued }) {
             <button type="button" className={btn} onClick={() => setAsking(false)} data-testid="vch-issue-back">Back</button>
           </>
         ) : (
-          <button type="button" className={primaryBtn} onClick={() => setAsking(true)} disabled={!!amountProblem || !design}
+          <button type="button" className={primaryBtn} onClick={() => setAsking(true)} disabled={!!amountProblem || !design || !!sendWhy}
             data-testid="vch-issue-go">Issue</button>
         )}
       </>
@@ -230,12 +278,27 @@ export default function IssueModal({ designs, onClose, onIssued }) {
               <Field label="Who it is for" hint="Optional.">
                 <input value={recipient.name} maxLength={120} onChange={e => setRecipient(r => ({ ...r, name: e.target.value }))} className={cn(inputCls, 'h-12')} data-testid="vch-issue-recipient" />
               </Field>
-              <Field label="Their email" hint="Optional: for checking the balance later.">
+              <Field label="Their email" hint="Optional: the voucher is emailed to them, with its code.">
                 <input type="email" inputMode="email" value={recipient.email} maxLength={200} onChange={e => setRecipient(r => ({ ...r, email: e.target.value }))} className={cn(inputCls, 'h-12')} data-testid="vch-issue-recipient-email" />
               </Field>
             </div>
           ) : (
             <p className="text-xs text-muted-foreground" data-testid="vch-issue-many">With more than one voucher, you get the codes to hand out; a recipient is for one voucher at a time.</p>
+          )}
+          {toRecipient && (
+            <Field label="Send it on" hint={'Optional: it goes at ' + sendHour + ' (your Settings) on that day, in Head office\'s time; empty: as soon as it is issued. Its expiry runs from that day.'}>
+              <div className="flex flex-wrap items-center gap-2">
+                <DateButton value={deliverOn} onChange={d => { setDeliverOn(d); setAsking(false) }} label="Send date" placeholder="As soon as it is issued" className="h-12" />
+                {deliverOn && <button type="button" className={btn} onClick={() => setDeliverOn('')} data-testid="vch-issue-send-now">Send now instead</button>}
+              </div>
+              {sendWhy && <p className="text-xs text-amber-800 mt-1" data-testid="vch-issue-send-problem">{sendWhy}</p>}
+            </Field>
+          )}
+          {canCopy && (
+            <Check checked={copyToBuyer} onChange={setCopyToBuyer} testId="vch-issue-copy"
+              hint={toRecipient ? 'A receipt with the voucher number, value and send date, without the code.' : 'The voucher itself, with its code.'}>
+              Email the buyer a copy
+            </Check>
           )}
           <Field label="From" hint={count === 1 ? 'Optional: the name on the gift.' : 'Optional: the name on every one of these vouchers.'}>
             <input value={fromName} maxLength={80} onChange={e => setFromName(e.target.value)} className={cn(inputCls, 'h-12')} data-testid="vch-issue-from" />
@@ -243,7 +306,13 @@ export default function IssueModal({ designs, onClose, onIssued }) {
           <Field label="Message" hint={(count === 1 ? 'Optional' : 'Optional, on every one of these vouchers') + ', up to ' + MESSAGE_MAX + ' characters.'}>
             <textarea value={message} maxLength={MESSAGE_MAX} rows={2} onChange={e => setMessage(e.target.value)} className={textareaCls} data-testid="vch-issue-message" />
           </Field>
-          <Note tone="blue">Nothing is emailed yet: once they are issued you see the codes, once, to copy or print.</Note>
+          <Note tone="blue" testId="vch-issue-how">
+            {toRecipient
+              ? 'The voucher is emailed to its recipient' + (deliverOn && !sendWhy ? ' on ' + dayWords(deliverOn) + ' at ' + sendHour : ' as soon as it is issued') + ', with its code: you won\'t see the code here.'
+              : count === 1
+                ? 'Add the recipient\'s email and the voucher is emailed to them. Without it you see the code, once, to copy or print.'
+                : 'You see the codes, once, to copy or print. To email a voucher to someone, issue it on its own with their email.'}
+          </Note>
         </>
       )}
     </Modal>

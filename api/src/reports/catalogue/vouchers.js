@@ -15,6 +15,12 @@ export const order = 95
 export const decisions = {
   // How the group sells vouchers: on or off, guest accounts, words, the send hour.
   settings: ['voucher_settings'],
+  out: {
+    // The voucher emails' outbox (V5, migration 329): each email waiting, sent
+    // or given up, with its tries; a voucher's drawer lists them and Today
+    // (P2) the ones that couldn't be sent. Nothing to count.
+    'Working state that changes from minute to minute': ['voucher_emails'],
+  },
   planned: {
     vouchers: {
       // Movements of value and money: what was sold, redeemed, expired (P1).

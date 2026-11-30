@@ -42,6 +42,13 @@
 //   lapsedValue(history)                       what the latest expiry took and isn't put back yet
 //   extendProblem(v, expiresOn, { at, tz })    dayEnd(date, tz)  localDay(at, tz)  monthWindow(at, tz)  dayWords(v, tz)
 //   looksLikeCode(raw)  searchText(raw)        the office's search never sends a code, whole or mistyped
+// Emails and the guest's page (step V5):
+//   EMAIL_KINDS  EMAIL_KIND_WORDS  RESENDS_A_DAY  SEND_AHEAD_MONTHS
+//   holderRole(v)                              whose address the voucher goes to now
+//   emailShowsCode(v, role)                    a gift's buyer gets a receipt with no code (D15)
+//   deliverAt(date, hour, tz)  sendDateProblem(date, { at, tz })   a gift's send date and time (D8, D25)
+//   resendProblem(v, at)                       actionProblem(v, 'resend') and an address on file
+//   spendWords(v)  GUEST_HISTORY_WORDS         how the holder spends it, and its history, in the guest's words
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -590,7 +597,7 @@ export const CANCEL_WORD = 'CANCEL'
 export const FORGET_WORD = 'FORGET'
 /** The two people on a voucher: whose details a forget clears (D21). */
 export const FORGET_ROLES = ['buyer', 'recipient']
-export const ACTIONS = ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'unfreeze', 'forget']
+export const ACTIONS = ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'unfreeze', 'forget', 'resend']
 
 /**
  * Why a sale of this design for this amount (pence) can't be made, or null:
@@ -622,6 +629,8 @@ const NOT_YET = 'This voucher isn\'t active yet'
  *   cancel     anything not cancelled
  *   freeze     active and not past its expiry; unfreeze: frozen
  *   forget     always (clearing a person's details is never refused)
+ *   resend     (Use, step V5) active and not past its expiry, and not a gift still waiting
+ *              for its send date (it goes then, with the code as it is then)
  */
 export function actionProblem(v, action, at = new Date()) {
   const s = v?.status
@@ -630,6 +639,19 @@ export function actionProblem(v, action, at = new Date()) {
   if (s === 'cancelled') return 'This voucher was cancelled'
   const notYet = s === 'pending' || s === 'inactive'
   if (action === 'cancel' || action === 'recipient') return null
+  if (action === 'resend') {
+    if (notYet) return NOT_YET
+    if (s === 'frozen') return 'This voucher is on hold'
+    const now = voucherState(v, at)
+    if (now === 'used') return 'This voucher has been used'
+    if (now === 'expired') return 'This voucher has expired'
+    if (v.deliver_at && !v.delivered_at && toDate(v.deliver_at) > toDate(at)) {
+      const day = typeof v.deliver_on === 'string' ? v.deliver_on : v.deliver_on_text
+      return 'It is emailed on ' + (day ? dayWords(day) : dayWords(v.deliver_at, v.time_zone || v.sold_venue_tz || 'Europe/London'))
+        + ': it can be sent again after that'
+    }
+    return null
+  }
   if (action === 'adjust') return notYet ? NOT_YET : null
   if (action === 'extend' || action === 'reissue') {
     if (notYet) return NOT_YET
@@ -726,6 +748,10 @@ export function localDay(at, tz = 'Europe/London') {
 }
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+/** Whether a value is a real calendar day written YYYY-MM-DD. */
+const realDay = d => typeof d === 'string' && DAY_RE.test(d)
+  && !Number.isNaN(Date.parse(d + 'T12:00:00Z'))
+  && new Date(d + 'T12:00:00Z').toISOString().slice(0, 10) === d
 const nextDay = d => new Date(Date.parse(d + 'T12:00:00Z') + 86_400_000).toISOString().slice(0, 10)
 const zoned = (date, tz) => {
   try { return zonedInstant(date, '00:00', tz) } catch { return new Date(date + 'T00:00:00Z') }
@@ -758,14 +784,97 @@ export function dayWords(v, tz = 'Europe/London') {
 export function extendProblem(v, expiresOn, { at = new Date(), tz = 'Europe/London' } = {}) {
   const why = actionProblem(v, 'extend', at)
   if (why) return why
-  const real = typeof expiresOn === 'string' && DAY_RE.test(expiresOn)
-    && !Number.isNaN(Date.parse(expiresOn + 'T12:00:00Z'))
-    && new Date(expiresOn + 'T12:00:00Z').toISOString().slice(0, 10) === expiresOn
-  if (!real) return 'Pick the new expiry date'
+  if (!realDay(expiresOn)) return 'Pick the new expiry date'
   if (expiresOn <= localDay(at, tz)) return 'Pick a date after today'
   if (v.expires_at && expiresOn <= localDay(v.expires_at, tz)) {
     return 'It lasts until ' + dayWords(v.expires_at, tz) + ' now: pick a later date'
   }
   if (expiresOn > localDay(addMonths(at, VALIDITY_MAX, tz), tz)) return 'Pick a date within ' + (VALIDITY_MAX / 12) + ' years of today'
   return null
+}
+
+// ── Emails and the guest's page (gift vouchers step V5) ─────────────────────
+
+/**
+ * The voucher emails (voucher_emails.kind): the buyer's copy, the voucher
+ * delivered to its holder, and the voucher sent again (Use, or a new code).
+ */
+export const EMAIL_KINDS = ['buyer', 'recipient', 'resend']
+export const EMAIL_KIND_WORDS = { buyer: 'The buyer\'s copy', recipient: 'The voucher', resend: 'Sent again' }
+/** Use sends a voucher again to the address on file at most this many times in 24 hours (docs/VOUCHERS.md 10). */
+export const RESENDS_A_DAY = 5
+/** How far ahead a gift's send date can be (D8). */
+export const SEND_AHEAD_MONTHS = 12
+
+/**
+ * Whose email a voucher goes to now, the holder on file: the recipient's,
+ * else the buyer's (a voucher for themselves, or a gift they hand over
+ * themselves), else null. Works on a row (the hashes) and on the office's
+ * view (the hints).
+ */
+export function holderRole(v) {
+  if (v?.recipient_email_hash || v?.recipient_email_hint) return 'recipient'
+  if (v?.buyer_email_hash || v?.buyer_email_hint) return 'buyer'
+  return null
+}
+
+/**
+ * Whether an email to `role` carries the code. The holder's always does; the
+ * buyer's copy of a gift emailed to someone else is a receipt with no code
+ * (the number, the value, the recipient's first name and the send date, D15),
+ * so a buyer can't take a gift over; a buyer who is the holder (no recipient
+ * email) gets the voucher itself.
+ */
+export function emailShowsCode(v, role) {
+  return role === 'recipient' || holderRole(v) === 'buyer'
+}
+
+/**
+ * When a gift is sent: hour:00 on its send date (YYYY-MM-DD) in the selling
+ * venue's time zone tz (D25), so a clock change that day is the zone's own
+ * (09:00 BST is 08:00 UTC). An unknown zone counts in UTC.
+ */
+export function deliverAt(date, hour = 9, tz = 'Europe/London') {
+  const h = pad2(Math.min(23, Math.max(0, Math.round(Number(hour) || 0))))
+  try { return zonedInstant(date, h + ':00', tz) } catch { return new Date(date + 'T' + h + ':00:00Z') }
+}
+
+/**
+ * Why a gift can't be sent on `date` (YYYY-MM-DD), or null: a real day from
+ * today to SEND_AHEAD_MONTHS ahead, on the selling venue's calendar (tz).
+ */
+export function sendDateProblem(date, { at = new Date(), tz = 'Europe/London' } = {}) {
+  if (!realDay(date)) return 'Pick the day to send it'
+  if (date < localDay(at, tz)) return 'Pick today or a later day'
+  if (date > localDay(addMonths(at, SEND_AHEAD_MONTHS, tz), tz)) return 'Pick a day within ' + SEND_AHEAD_MONTHS + ' months'
+  return null
+}
+
+/** Why Use can't send this voucher again now, or null: its status (actionProblem()), then an address on file. */
+export function resendProblem(v, at = new Date()) {
+  return actionProblem(v, 'resend', at) || (holderRole(v) ? null : 'There is no email address on file for this voucher')
+}
+
+/**
+ * How the holder spends a voucher, in a sentence, from the rules it was sold
+ * with: the till (a printed card and an item voucher there only, D7, D24),
+ * a self-order kiosk, online ordering. '' when none.
+ */
+export function spendWords(v) {
+  const spend = v?.rules?.spend || {}
+  const ways = []
+  if (spend.till || v?.form === 'card') ways.push('show the code or the QR code at the till')
+  if (v?.form !== 'card' && v?.kind !== 'item') {
+    if (spend.kiosk) ways.push('scan it at a self-order kiosk')
+    if (spend.online) ways.push('type the code at checkout when you order online')
+  }
+  if (!ways.length) return ''
+  const s = ways.length === 1 ? ways[0] : ways.slice(0, -1).join(', ') + ' or ' + ways[ways.length - 1]
+  return s[0].toUpperCase() + s.slice(1) + '.'
+}
+
+/** A voucher's history as its holder reads it (the guest's page, from V5): value rows only, never staff notes. */
+export const GUEST_HISTORY_WORDS = {
+  issue: 'Bought', redeem: 'Spent', credit: 'Given back', expire: 'Expired', reinstate: 'Put back',
+  adjust: 'Adjusted', cancel: 'Cancelled',
 }

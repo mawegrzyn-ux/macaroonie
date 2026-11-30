@@ -122,7 +122,7 @@ export default function Vouchers() {
                   isOwnerOrAdmin={perm.isOwnerOrAdmin} onOpen={openVoucher} />
               )}
               {tab === 'vouchers' && voucherId && (
-                <VoucherDrawer key={voucherId} id={voucherId} catalog={catalog.data} canManage={perm.canManage}
+                <VoucherDrawer key={voucherId} id={voucherId} catalog={catalog.data} canManage={perm.canManage} canUse={perm.canUse}
                   isOwnerOrAdmin={perm.isOwnerOrAdmin} onClose={closeVoucher} />
               )}
               {tab === 'designs' && !designId && designs.data && (

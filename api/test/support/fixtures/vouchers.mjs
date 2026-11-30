@@ -1,9 +1,11 @@
 // Gift vouchers (migration 327): Vouchers on (the website fixture gave the
 // tenant its site address), a money design on sale and an item design on
 // sale for the menus fixture's dish, eaten in, and (step V2) a voucher
-// issued from the office with a buyer and a recipient, then extended. Later
-// steps add a batch (V4), an email (V5), a hold and an issue (V6) and a
-// website sale (W1). Hands on made.voucherDesigns and made.voucher.
+// issued from the office with a buyer and a recipient, then extended, and
+// (step V5) emailed again through Send again: its recipient's email and the
+// resend wait in voucher_emails (nothing sends them in the tests). Later
+// steps add a batch (V4), a hold and an issue (V6) and a website sale (W1).
+// Hands on made.voucherDesigns and made.voucher.
 export const order = 205
 
 // The tenant sweep's id kinds for this area's named id parameters.
@@ -50,6 +52,8 @@ export async function fill(ctx) {
   if (voucher) {
     await step('voucher extend', () => post(`/api/vouchers/${voucher.id}/extend`, { expires_on: laterDay(voucher.expires_on, 31), reason: mark + ' goodwill' }))
     await step('voucher recipient', () => patch(`/api/vouchers/${voucher.id}/recipient`, { name: mark + ' Recipient', email: 'recipient@' + ctx.slug + '.test' }))
+    // V5: emailed to the recipient at issue; Send again queues one more.
+    await step('voucher resend', () => post(`/api/vouchers/${voucher.id}/resend`, {}))
     made.voucher = { id: voucher.id, sale_id: issued.sale.id }
     ids.voucher = voucher.id
     ids.voucherSale = issued.sale.id
