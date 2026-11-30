@@ -391,15 +391,15 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
 
 6.9 Office issue (V2)
 - POST /api/vouchers/issue (Manage plus owner or admin): a design, an amount, 1 to 50 vouchers, each to a recipient (emailed once V5 lands) or "give me the codes", which shows them once with Copy and Print.
-- paid_by and reference are recorded on a voucher_sales row (channel office, paid). The vouchers are active at once.
+- paid_by and reference are recorded on a voucher_sales row (channel office, paid). The vouchers are active at once. (V2: with no emails until V5, every issue shows the codes once; a recipient's name and email are recorded for one voucher at a time.)
 
 6.10 Expiry, extend, adjust, cancel, freeze, new code, forget
 - extend (Manage, with a reason) writes history extend. On an expired voucher, also reinstate +balance.
 - adjust (Manage plus owner or admin; a signed amount, a reason, and optionally the Other voucher payment it settles). It is for an offline spend or a correction. A minus adjust larger than the balance takes the balance and records the rest as lost (history shortfall, lost_pence). Naming a payment makes it happen once (source 'payment:<id>') and takes it off Today.
 - cancel (Manage plus owner or admin, typed CANCEL, a reason) writes history cancel -balance.
 - freeze and unfreeze (Manage plus owner or admin, a reason), also used for disputes.
-- reissue (Manage) makes a new code and page token, for a lost or exposed code. The old ones stop working, and the new code is emailed to the holder on file.
-- forget (Manage plus owner or admin, typed): clears the buyer's or the recipient's details on one voucher (D21).
+- reissue (Manage) makes a new code and page token, for a lost or exposed code. The old ones stop working, and the new code is emailed to the holder on file. (V2: with no emails yet, the new code is shown once to the office, as at office issue; the page token is cleared, and V5 makes a new one when it sends the code. Office issue leaves it empty too.)
+- forget (Manage plus owner or admin, typed): clears the buyer's or the recipient's details on one voucher (D21). (V2: and that same person, found by their email or account, wherever else they are a buyer or a recipient; the other person on the voucher keeps theirs. Staff reasons in those vouchers' history are cleared too.)
 
 7. TOTALS, VAT, X/Z, CASH RECON, LOYALTY
 checkTotals() (shared/pos/pricing.js):
@@ -491,7 +491,7 @@ Emails (voucherEmails.js, V5):
 10. ROUTES AND GUARDS
 Every preHandler guard is async, and every id is checked to be the caller's tenant's.
 Office, /api/vouchers (routes/vouchers.js):
-- view: GET /settings; GET /catalog (V1: dishes, venues and order types for the design form); GET /designs; GET /designs/:id (V1: the parameter is :designId everywhere, the tenant sweep's id kind); GET /brand; GET / (list: q, status, design, kind, form, channel, venue, expiring); GET /summary; GET /:id; GET /:id/history; GET /batches; GET /batches/:id; GET /sales; GET /sales/:id.
+- view: GET /settings; GET /catalog (V1: dishes, venues and order types for the design form); GET /designs; GET /designs/:id (V1: the parameter is :designId everywhere, the tenant sweep's id kind); GET /brand; GET / (list: q, status, design, kind, form, channel, venue, expiring); GET /summary; GET /:id; GET /:id/history; GET /batches; GET /batches/:id; GET /sales; GET /sales/:id. (V2: the parameters are :voucherId and :saleId, the tenant sweep's id kinds; also GET /other-payments, the tills' Other voucher payments no adjust has settled, for the adjust's picker.)
 - use: POST /:id/resend (5 a day, to the address on file).
 - manage: PUT /settings (whole; also sets accounts_open; enabling needs a tenant_site); POST /designs; PUT /designs/:id (whole: product and layout; itemVat()); POST /designs/:id/copy; PUT /designs/order (drag); DELETE /designs/:id (only with no vouchers, else retire); GET /:id/print?paper=a4|a6&format=pdf|html (recorded); PATCH /:id/recipient; POST /:id/extend; POST /:id/reissue; POST /batches.
 - manage plus owner or admin: POST /issue; POST /:id/adjust; POST /:id/cancel (typed CANCEL); POST /:id/freeze; POST /:id/unfreeze; POST /:id/forget (typed); GET /batches/:id/print?format=pdf|csv|sheet&part= (recorded); POST /batches/:id/cancel; POST /sales/:id/refund.
@@ -544,7 +544,7 @@ Codes:
 - 75 random bits plus a check character.
 - Stored as a sha256 hash (unique per tenant), a sealed copy and a 4-character hint.
 - Never in a list route, a URL (the page has its own token), a log, Pepper's input, kiosk journeys, email_log, or an Other voucher payment (its box refuses codes).
-- The full code appears only on the guest's page and account, in the emails (not the buyer's receipt for a gift), at office issue (shown once), in print files (Manage, recorded) and in batch files (owner or admin, recorded).
+- The full code appears only on the guest's page and account, in the emails (not the buyer's receipt for a gift), at office issue (shown once), in print files (Manage, recorded) and in batch files (owner or admin, recorded). (V2: also at a new code, shown once to Manage, until V5 emails it.)
 Printed cards (D24):
 - worthless until activated;
 - spent at the till only;

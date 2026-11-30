@@ -33,6 +33,12 @@
 //   spendProblem(v, { channel, venue_id, currency, order_type_id, at, amount, holds, except })
 //   itemCoverProblem(rules, check, lineIds, value)
 //   voucherText(v)  STATUS_WORDS  DESIGN_STATUS_WORDS  money(pence)
+// The voucher record in the office (step V2):
+//   VALUE_KINDS  NOTE_KINDS  HISTORY_WORDS  PAID_BY  PAID_BY_WORDS  CANCEL_WORD  FORGET_WORD  FORGET_ROLES
+//   saleAmountProblem(product, kind, amount)   an amount a design sells for
+//   actionProblem(v, action, at)               extend, recipient, reissue, adjust, cancel, freeze, unfreeze, forget
+//   adjustSplit(v, amount)  adjustProblem(v, amount, { at })   a minus past the balance: the rest is lost
+//   extendProblem(v, expiresOn, { at, tz })    dayEnd(date, tz)  localDay(at, tz)  monthWindow(at, tz)  dayWords(v, tz)
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -509,4 +515,169 @@ export function voucherText(v) {
     return 'Gift voucher ' + which + ': ' + what + (Number(v.uses_left) > 0 ? '' : ' (used)')
   }
   return 'Gift voucher ' + which + ', ' + money(v?.balance_pence) + ' left'
+}
+
+// ── The voucher record in the office (gift vouchers step V2) ────────────────
+
+/** History kinds that move value (the balance is the sum of their amounts); the rest are notes. */
+export const VALUE_KINDS = ['issue', 'redeem', 'credit', 'expire', 'reinstate', 'adjust', 'cancel']
+export const NOTE_KINDS = ['extend', 'resend', 'reissue', 'recipient', 'printed', 'viewed', 'shortfall', 'frozen', 'unfrozen', 'forgotten']
+export const HISTORY_WORDS = {
+  issue: 'Sold', redeem: 'Spent', credit: 'Given back', expire: 'Expired', reinstate: 'Put back', adjust: 'Adjusted',
+  cancel: 'Cancelled', extend: 'Expiry extended', resend: 'Email sent again', reissue: 'New code', recipient: 'Recipient changed',
+  printed: 'Printed', viewed: 'Opened', shortfall: 'Couldn\'t be taken', frozen: 'Put on hold', unfrozen: 'Taken off hold',
+  forgotten: 'Details cleared',
+}
+
+/** An office issue, paid outside Macaroonie (D20): how it was paid. */
+export const PAID_BY = ['bank_transfer', 'invoice', 'card_terminal', 'cash', 'other']
+export const PAID_BY_WORDS = { bank_transfer: 'Bank transfer', invoice: 'Invoice', card_terminal: 'Card terminal', cash: 'Cash at the office', other: 'Other' }
+export const MAX_ISSUE = 50
+export const REASON_MAX = 300
+/** The typed words for the office's cancel and forget (design rule 6). */
+export const CANCEL_WORD = 'CANCEL'
+export const FORGET_WORD = 'FORGET'
+/** The two people on a voucher: whose details a forget clears (D21). */
+export const FORGET_ROLES = ['buyer', 'recipient']
+export const ACTIONS = ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'unfreeze', 'forget']
+
+/**
+ * Why a sale of this design for this amount (pence) can't be made, or null:
+ * a money voucher takes one of its amounts or one in its open range; an
+ * item voucher sells at its price.
+ */
+export function saleAmountProblem(product, kind, amount) {
+  const p = product || {}
+  const amounts = Array.isArray(p.amounts) ? p.amounts : []
+  if (kind === 'item') return amounts.length && amount === amounts[0] ? null : 'An item voucher sells at its price, ' + money(amounts[0])
+  if (!Number.isInteger(amount) || amount <= 0) return 'Pick an amount'
+  if (amounts.includes(amount)) return null
+  if (p.open && amount >= p.open.min && amount <= p.open.max) return null
+  const choices = amounts.map(a => money(a))
+  if (p.open) choices.push('an amount from ' + money(p.open.min) + ' to ' + money(p.open.max))
+  return choices.length ? 'Pick ' + choices.join(', ') : 'This design has no amounts yet'
+}
+
+const NOT_YET = 'This voucher isn\'t active yet'
+
+/**
+ * Why an office action can't be done to this voucher now, in words, or
+ * null. One rule for the API's refusal (409) and the office's buttons.
+ *   extend     active, frozen or expired (extending an expired one puts its lapsed value back)
+ *   recipient  anything not cancelled
+ *   reissue    a new code: active, frozen or expired
+ *   adjust     active, frozen, used or expired (adjustProblem() says which amounts)
+ *   cancel     anything not cancelled
+ *   freeze     active and not past its expiry; unfreeze: frozen
+ *   forget     always (clearing a person's details is never refused)
+ */
+export function actionProblem(v, action, at = new Date()) {
+  const s = v?.status
+  if (!ACTIONS.includes(action)) return 'Unknown action'
+  if (action === 'forget') return null
+  if (s === 'cancelled') return 'This voucher was cancelled'
+  const notYet = s === 'pending' || s === 'inactive'
+  if (action === 'cancel' || action === 'recipient') return null
+  if (action === 'adjust') return notYet ? NOT_YET : null
+  if (action === 'extend' || action === 'reissue') {
+    if (notYet) return NOT_YET
+    if (s === 'used') return action === 'extend' ? 'This voucher has been used: nothing is left to extend' : 'This voucher has been used'
+    return null
+  }
+  if (action === 'unfreeze') return s === 'frozen' ? null : 'This voucher isn\'t on hold'
+  // freeze
+  if (s === 'frozen') return 'This voucher is on hold already'
+  const state = voucherState(v, at)
+  if (state === 'active') return null
+  if (state === 'used') return 'This voucher has been used'
+  if (state === 'expired') return 'This voucher has expired'
+  return NOT_YET
+}
+
+/**
+ * What an adjust of `amount` (signed pence) does to this voucher: a minus
+ * larger than what is left takes what is left and records the rest as lost
+ * (history shortfall), so an offline spend found later is still recorded.
+ * An item voucher is used whole: its use goes with its value.
+ *   { amount (what moves, signed), lost (pence), after (the balance), uses (signed) }
+ */
+export function adjustSplit(v, amount) {
+  const bal = Number(v?.balance_pence) || 0
+  const a = Math.round(Number(amount) || 0)
+  if (a >= 0) return { amount: a, lost: 0, after: bal + a, uses: 0 }
+  const take = Math.min(-a, bal)
+  const uses = v?.kind === 'item' && take > 0 ? -(Number(v.uses_left) || 0) : 0
+  return { amount: take ? -take : 0, lost: -a - take, after: bal - take, uses }
+}
+
+/**
+ * Why this adjust can't be made, or null: the action's own rule, then the
+ * amount (whole pence, not 0; an item voucher only as its whole value taken
+ * off; nothing added to a voucher past its expiry, which is extended
+ * first; at most MAX_PENCE on a voucher).
+ */
+export function adjustProblem(v, amount, { at = new Date() } = {}) {
+  const why = actionProblem(v, 'adjust', at)
+  if (why) return why
+  if (!Number.isInteger(amount) || amount === 0) return 'Say how much to add or take off'
+  if (v.kind === 'item') {
+    if (amount > 0) return 'An item voucher is used whole: nothing can be added to it'
+    if (amount !== -(Number(v.face_value_pence) || 0)) return 'An item voucher is used whole: take off its whole value, ' + money(v.face_value_pence)
+    return null
+  }
+  if (amount > 0) {
+    if (voucherState(v, at) === 'expired') return 'This voucher has expired: extend it first'
+    if ((Number(v.balance_pence) || 0) + amount > MAX_PENCE) return 'A voucher holds ' + poundsWhole(MAX_PENCE) + ' at most'
+  }
+  return null
+}
+
+/** The day (YYYY-MM-DD) an instant falls on in a time zone (UTC when the zone is unknown). */
+export function localDay(at, tz = 'Europe/London') {
+  try { return localDateTime(toDate(at), tz).date } catch { return toDate(at).toISOString().slice(0, 10) }
+}
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+const nextDay = d => new Date(Date.parse(d + 'T12:00:00Z') + 86_400_000).toISOString().slice(0, 10)
+const zoned = (date, tz) => {
+  try { return zonedInstant(date, '00:00', tz) } catch { return new Date(date + 'T00:00:00Z') }
+}
+
+/** The last second of a local day: what an extended voucher's expires_at is set to. */
+export function dayEnd(date, tz = 'Europe/London') {
+  return new Date(zoned(nextDay(date), tz).getTime() - 1000)
+}
+
+/** The local calendar month an instant is in, as instants: { from, to } (to is the next month's start). */
+export function monthWindow(at = new Date(), tz = 'Europe/London') {
+  const [y, m] = localDay(at, tz).split('-').map(Number)
+  const first = (yy, mm) => yy + '-' + pad2(mm) + '-01'
+  return { from: zoned(first(y, m), tz), to: zoned(m === 12 ? first(y + 1, 1) : first(y, m + 1), tz) }
+}
+
+/** "30 Nov 2027": a day (YYYY-MM-DD) or an instant in tz, in words. */
+export function dayWords(v, tz = 'Europe/London') {
+  if (typeof v === 'string' && DAY_RE.test(v)) return dayText(v + 'T12:00:00Z', 'UTC')
+  return dayText(v, tz)
+}
+
+/**
+ * Why a voucher can't be extended to `expiresOn` (YYYY-MM-DD, the last day
+ * it can be spent, in the time zone tz), or null: the action's own rule, a
+ * real date, after today, after the day it expires now, and within
+ * VALIDITY_MAX months of today.
+ */
+export function extendProblem(v, expiresOn, { at = new Date(), tz = 'Europe/London' } = {}) {
+  const why = actionProblem(v, 'extend', at)
+  if (why) return why
+  const real = typeof expiresOn === 'string' && DAY_RE.test(expiresOn)
+    && !Number.isNaN(Date.parse(expiresOn + 'T12:00:00Z'))
+    && new Date(expiresOn + 'T12:00:00Z').toISOString().slice(0, 10) === expiresOn
+  if (!real) return 'Pick the new expiry date'
+  if (expiresOn <= localDay(at, tz)) return 'Pick a date after today'
+  if (v.expires_at && expiresOn <= localDay(v.expires_at, tz)) {
+    return 'It lasts until ' + dayWords(v.expires_at, tz) + ' now: pick a later date'
+  }
+  if (expiresOn > localDay(addMonths(at, VALIDITY_MAX, tz), tz)) return 'Pick a date within ' + (VALIDITY_MAX / 12) + ' years of today'
+  return null
 }

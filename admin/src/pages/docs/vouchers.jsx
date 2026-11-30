@@ -16,7 +16,7 @@ export function Section() {
         Money vouchers (a value, spent over several visits, multi-purpose: no VAT at sale) and item vouchers (a set
         dish or experience, used once, single-purpose: VAT at sale). The rules are <Mono>shared/vouchers.js</Mono>{' '}
         (no I/O); the service is <Mono>api/src/services/voucherSvc.js</Mono>, which from V2 is the only place a
-        balance changes. Admin: <Mono>pages/Vouchers.jsx</Mono> (<Mono>/vouchers</Mono>, tabs Designs and Settings;{' '}
+        balance changes. Admin: <Mono>pages/Vouchers.jsx</Mono> (<Mono>/vouchers</Mono>, tabs Vouchers, Designs and Settings;{' '}
         <Mono>components/vouchers/</Mono>). Module <Mono>vouchers</Mono> (view, use, manage; group{' '}
         <Mono>vouchers</Mono>; owner and admin manage, operator use, viewer none; migration 327 gave custom roles
         their loyalty level).
@@ -104,9 +104,89 @@ export function Section() {
           ['DELETE /api/vouchers/designs/:designId', 'manage', 'Only while it has no vouchers.'],
         ]}
       />
+      <H3>The voucher record (step V2)</H3>
       <P>
-        Tests: <Mono>shared/test/vouchers.test.mjs</Mono>, <Mono>api/test/vouchers.test.mjs</Mono>; fixtures{' '}
-        <Mono>api/test/support/fixtures/vouchers.mjs</Mono> (vouchers on, a money and an item design; kind designId).
+        No migration. <Mono>voucherSvc.addHistory(tx, voucher, row)</Mono> is the only place a balance changes: it
+        locks the voucher, inserts the history row (<Mono>ON CONFLICT DO NOTHING</Mono>: a source that already moved
+        the voucher changes nothing and returns history null), then writes the balance, uses and status together.
+        Value kinds move <Mono>amount_pence</Mono> and <Mono>uses</Mono>; notes move nothing. Without a status of its
+        own, a voucher with nothing left becomes used, and a used one given value is active again; ending stamps{' '}
+        <Mono>ended_at</Mono>. Rows are stamped with <Mono>clock_timestamp()</Mono> so two in one transaction keep
+        their order. <Mono>issueVoucher()</Mono> is the only place a voucher becomes active: a new code, the next
+        number, <Mono>rulesAtIssue()</Mono>, <Mono>expiryFor()</Mono> on the selling venue&apos;s calendar (Head
+        office: the home venue, <Mono>homeVenue()</Mono>, the default widget venue or the first active one), the
+        people (emails hashed with loyalty&apos;s <Mono>emailHash()</Mono>, hinted <Mono>s***@domain</Mono> and
+        sealed), then history issue. <Mono>findByCode()</Mono> looks a code up by its hash; routes never send a raw
+        row, only <Mono>voucherView()</Mono>, <Mono>listView()</Mono> and <Mono>saleView()</Mono> (the code&apos;s last
+        4, email hints).
+      </P>
+      <P>
+        Office issue (<Mono>officeIssue()</Mono>, D20): Vouchers on (409 off), the design on sale (409
+        not_on_sale) and sold from the office (409 not_office), the amount by <Mono>saleAmountProblem()</Mono> (422
+        amount), an item design&apos;s VAT worked out again by <Mono>itemVat()</Mono> and refused when it differs
+        from the saved rate (409 vat_changed), a recipient only for one voucher. A <Mono>voucher_sales</Mono> row on
+        channel office, status paid, with <Mono>paid_by</Mono>, <Mono>reference</Mono>, the buyer and the VAT of SPV
+        vouchers; each voucher&apos;s history issue has source sale. The reply carries the codes, formatted, once.
+      </P>
+      <P>
+        The rules for the office&apos;s actions are in <Mono>shared/vouchers.js</Mono>, for the API&apos;s refusals
+        and the drawer&apos;s buttons alike: <Mono>actionProblem(v, action)</Mono> (409 when a status doesn&apos;t
+        allow it), <Mono>extendProblem()</Mono>, <Mono>adjustProblem()</Mono> and <Mono>adjustSplit()</Mono> (a
+        minus past the balance takes the balance as history adjust and records the rest as history shortfall with{' '}
+        <Mono>lost_pence</Mono>; an item voucher only as its whole value taken off), <Mono>dayEnd()</Mono> (an
+        extended voucher&apos;s <Mono>expires_at</Mono> is the last second of the chosen day on its venue&apos;s
+        calendar), <Mono>monthWindow()</Mono>. Extend on an expired voucher writes history reinstate with the latest
+        expire row&apos;s value and uses. An adjust naming <Mono>payment_id</Mono> settles a{' '}
+        <Mono>pos_payments</Mono> row of the tenant&apos;s, tender voucher (Other voucher), not voided, once across
+        every voucher (an advisory lock per payment, source payment, 409 payment_used), for its amount by default.
+        Reissue writes a new code hash, hint and sealed copy and clears <Mono>page_token_hash</Mono>.
+      </P>
+      <P>
+        <Mono>forgetVoucherPerson(tx, tenantId, {'{ role, email_hash, account_id, voucher_id }'})</Mono> clears one
+        person&apos;s own fields (buyer: name, from name, email, buyer account and the message, and their{' '}
+        <Mono>voucher_sales</Mono> buyer fields and consent; recipient: name, email, holder account and the message)
+        on the vouchers matching any of those, clears the notes of staff rows in those vouchers&apos; history and
+        writes history forgotten. The office&apos;s forget runs it for the role on that voucher and, by the
+        person&apos;s email and account, in both roles. Customers &gt; Anonymise (<Mono>routes/customers.js</Mono>)
+        runs it for both roles by the hashes of the customer&apos;s own and linked booking and order emails.
+      </P>
+      <P>
+        <Mono>liabilityAt(tx, tenantId, at, by)</Mono> is the one balance function: each voucher&apos;s history summed
+        to <Mono>at</Mono>, those with value left; gross, the SPV VAT already paid (<Mono>vatIncluded()</Mono> of{' '}
+        <Mono>shared/orderPricing.js</Mono> at the voucher&apos;s rate) and net, in total and by design, kind, channel
+        or selling venue (Head office for none). <Mono>summary()</Mono> counts outstanding from the vouchers&apos;
+        own balances, so the two reconcile (tested); sold and redeemed are the home venue&apos;s calendar month.
+      </P>
+      <DataTable
+        head={['Route', 'Level', 'What it does']}
+        rows={[
+          ['GET /api/vouchers', 'view', '{ rows, more }: q (number, last 4, name, whole email by hash; a whole code is searched by its last 4), status (the state), design, kind, form, channel, venue (or head_office), expiring (days), limit, offset.'],
+          ['GET /api/vouchers/summary', 'view', 'outstanding { count, gross, spv_vat, net }, sold and redeemed this month, expiring in 30 days, counts by status.'],
+          ['GET /api/vouchers/sales, /sales/:saleId', 'view', 'Office (and from W1 website) purchases; one with its vouchers.'],
+          ['GET /api/vouchers/other-payments', 'view', 'The tills\' Other voucher payments of the last 60 days (days=) no adjust has settled; test sales left out.'],
+          ['GET /api/vouchers/:voucherId', 'view', 'voucherView with its sale.'],
+          ['GET /api/vouchers/:voucherId/history', 'view', 'Oldest first, balance_after and uses_after on each row.'],
+          ['POST /api/vouchers/issue', 'manage + owner/admin', '{ design_id, amount_pence, count 1-50, paid_by, reference, buyer, recipient, from_name, message }: 201 { sale, vouchers } with the codes once.'],
+          ['POST /api/vouchers/:voucherId/extend', 'manage', '{ expires_on, reason }.'],
+          ['PATCH /api/vouchers/:voucherId/recipient', 'manage', '{ name, email }: each left out keeps what is on file; email null takes it off.'],
+          ['POST /api/vouchers/:voucherId/reissue', 'manage', '{ voucher, code }: the new code once.'],
+          ['POST /api/vouchers/:voucherId/adjust', 'manage + owner/admin', '{ amount_pence, reason, payment_id }.'],
+          ['POST /api/vouchers/:voucherId/cancel', 'manage + owner/admin', '{ reason, confirm: \'CANCEL\' }.'],
+          ['POST /api/vouchers/:voucherId/freeze, /unfreeze', 'manage + owner/admin', '{ reason }.'],
+          ['POST /api/vouchers/:voucherId/forget', 'manage + owner/admin', '{ role: buyer | recipient, confirm: \'FORGET\' }.'],
+        ]}
+      />
+      <P>
+        Admin: the Vouchers tab (<Mono>components/vouchers/VouchersTab.jsx</Mono>, the first tab; a whole code typed
+        in the search is turned into its last 4 before any request), the drawer (<Mono>VoucherDrawer.jsx</Mono>,{' '}
+        <Mono>?voucher=&lt;id&gt;</Mono>) and <Mono>IssueModal.jsx</Mono> (the codes shown once, Copy and Print from a
+        hidden frame). The registry has <Mono>vouchers.vouchers</Mono>.
+      </P>
+      <P>
+        Tests: <Mono>shared/test/vouchers.test.mjs</Mono>, <Mono>api/test/vouchers.test.mjs</Mono>,{' '}
+        <Mono>api/test/vouchers-record.test.mjs</Mono> (V2); fixtures{' '}
+        <Mono>api/test/support/fixtures/vouchers.mjs</Mono> (vouchers on, a money and an item design, an office-issued
+        voucher extended and re-addressed; kinds designId, voucherId, saleId).
       </P>
     </section>
   )

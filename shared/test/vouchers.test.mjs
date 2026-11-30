@@ -5,7 +5,10 @@
 // from the later of activation and delivery, the one validity rule
 // (voucherState, available leaving out a named hold, spendProblem in its
 // order: frozen, printed cards at the till only, item order types), the
-// item voucher's cover and the words.
+// item voucher's cover and the words. From step V2, the office's record: the
+// amount a design sells for, which action each status allows, an adjust past
+// the balance taking what is left and recording the rest as lost, an
+// extend's date, the last second of a local day and a local month.
 // Run: node --test shared/test/
 
 import test from 'node:test'
@@ -15,6 +18,8 @@ import {
   voucherNo, validVoucherNo, normaliseVoucherNo, normaliseVoucherSettings, voucherSettingsProblems, DEFAULT_VOUCHER_TERMS,
   normaliseProduct, productProblems, itemVatText, rulesAtIssue, expiryFor, addMonths, voucherState, available,
   spendProblem, itemCoverProblem, voucherText, STATUS_WORDS, MIN_PENCE, MAX_PENCE, MAX_AMOUNTS,
+  saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, dayEnd, localDay, monthWindow, dayWords,
+  HISTORY_WORDS, VALUE_KINDS, NOTE_KINDS, ACTIONS,
 } from '../vouchers.js'
 import { parseCardCode, cardCode } from '../loyalty.js'
 
@@ -401,4 +406,99 @@ test('the words: a voucher in a line, and every status', () => {
   assert.equal(voucherText(itemVoucher({ uses_left: 0 })), 'Gift voucher ...8RWC: Tea for two (used)')
   assert.equal(voucherText(moneyVoucher({ code_hint: null, voucher_no: 'V00000018' })), 'Gift voucher V00000018, £30.00 left')
   for (const s of ['inactive', 'pending', 'active', 'frozen', 'used', 'expired', 'cancelled']) assert.ok(STATUS_WORDS[s], s)
+})
+
+// ── The voucher record in the office (V2) ───────────────────────────────────
+
+test('the amount a design sells for: one of its amounts or in its open range; an item voucher at its price', () => {
+  const money = normaliseProduct({ amounts: [2500, 5000], open: { min: 1000, max: 20000 } }, 'money')
+  assert.equal(saleAmountProblem(money, 'money', 2500), null)
+  assert.equal(saleAmountProblem(money, 'money', 1234), null, 'in the open range')
+  assert.equal(saleAmountProblem(money, 'money', 20001), 'Pick £25.00, £50.00, an amount from £10.00 to £200.00')
+  assert.equal(saleAmountProblem(money, 'money', 0), 'Pick an amount')
+  assert.equal(saleAmountProblem(money, 'money', 12.5), 'Pick an amount')
+  const fixed = normaliseProduct({ amounts: [2500] }, 'money')
+  assert.equal(saleAmountProblem(fixed, 'money', 3000), 'Pick £25.00')
+  assert.equal(saleAmountProblem(normaliseProduct({}, 'money'), 'money', 3000), 'This design has no amounts yet')
+  const item = normaliseProduct({ amounts: [4500], item: { label: 'Tea', item_ids: [uuid()] } }, 'item')
+  assert.equal(saleAmountProblem(item, 'item', 4500), null)
+  assert.equal(saleAmountProblem(item, 'item', 5000), 'An item voucher sells at its price, £45.00')
+})
+
+test('which office actions each status allows: cancelled allows only forget; pending only cancel, recipient and forget', () => {
+  const allowed = v => ACTIONS.filter(a => !actionProblem(v, a, AT))
+  assert.deepEqual(allowed(moneyVoucher()), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'forget'])
+  assert.deepEqual(allowed(moneyVoucher({ status: 'frozen' })), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'unfreeze', 'forget'])
+  assert.deepEqual(allowed(moneyVoucher({ status: 'used', balance_pence: 0 })), ['recipient', 'adjust', 'cancel', 'forget'])
+  assert.deepEqual(allowed(moneyVoucher({ status: 'expired', balance_pence: 0 })), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'forget'])
+  // Past its expiry before the sweep wrote it: no hold, but extend puts it right.
+  assert.deepEqual(allowed(moneyVoucher({ expires_at: '2027-01-01T00:00:00Z' })), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'forget'])
+  assert.deepEqual(allowed(moneyVoucher({ status: 'cancelled' })), ['forget'])
+  assert.deepEqual(allowed(moneyVoucher({ status: 'pending' })), ['recipient', 'cancel', 'forget'])
+  assert.equal(actionProblem(moneyVoucher({ status: 'cancelled' }), 'extend', AT), 'This voucher was cancelled')
+  assert.equal(actionProblem(moneyVoucher({ status: 'frozen' }), 'freeze', AT), 'This voucher is on hold already')
+  assert.equal(actionProblem(moneyVoucher(), 'unfreeze', AT), 'This voucher isn\'t on hold')
+  assert.equal(actionProblem(moneyVoucher(), 'unicorn', AT), 'Unknown action')
+})
+
+test('an adjust past the balance takes what is left and records the rest as lost; an item voucher is used whole', () => {
+  const v = moneyVoucher()                    // £30.00 left of £50
+  assert.deepEqual(adjustSplit(v, -1000), { amount: -1000, lost: 0, after: 2000, uses: 0 })
+  assert.deepEqual(adjustSplit(v, -3000), { amount: -3000, lost: 0, after: 0, uses: 0 })
+  assert.deepEqual(adjustSplit(v, -4500), { amount: -3000, lost: 1500, after: 0, uses: 0 }, 'an offline spend of £45 found later')
+  assert.deepEqual(adjustSplit(moneyVoucher({ balance_pence: 0 }), -2000), { amount: 0, lost: 2000, after: 0, uses: 0 })
+  assert.deepEqual(adjustSplit(v, 500), { amount: 500, lost: 0, after: 3500, uses: 0 })
+  const item = itemVoucher()
+  assert.deepEqual(adjustSplit(item, -4500), { amount: -4500, lost: 0, after: 0, uses: -1 })
+  assert.deepEqual(adjustSplit(itemVoucher({ balance_pence: 0, uses_left: 0 }), -4500), { amount: 0, lost: 4500, after: 0, uses: 0 })
+
+  assert.equal(adjustProblem(v, -4500, { at: AT }), null, 'past the balance is allowed: the rest is recorded as lost')
+  assert.equal(adjustProblem(v, 0, { at: AT }), 'Say how much to add or take off')
+  assert.equal(adjustProblem(v, 1.5, { at: AT }), 'Say how much to add or take off')
+  assert.equal(adjustProblem(v, MAX_PENCE, { at: AT }), 'A voucher holds £100,000 at most')
+  assert.equal(adjustProblem(moneyVoucher({ expires_at: '2027-01-01T00:00:00Z' }), 500, { at: AT }), 'This voucher has expired: extend it first')
+  assert.equal(adjustProblem(moneyVoucher({ status: 'expired', balance_pence: 0 }), -500, { at: AT }), null, 'a late offline spend on an expired voucher is recorded')
+  assert.equal(adjustProblem(moneyVoucher({ status: 'used', balance_pence: 0 }), 500, { at: AT }), null, 'a correction on a used voucher')
+  assert.equal(adjustProblem(moneyVoucher({ status: 'cancelled' }), -500, { at: AT }), 'This voucher was cancelled')
+  assert.equal(adjustProblem(item, 500, { at: AT }), 'An item voucher is used whole: nothing can be added to it')
+  assert.equal(adjustProblem(item, -2000, { at: AT }), 'An item voucher is used whole: take off its whole value, £45.00')
+  assert.equal(adjustProblem(item, -4500, { at: AT }), null)
+})
+
+test('extend: a real date after today and after the expiry it has, within 5 years, on the venue\'s calendar', () => {
+  const v = moneyVoucher({ expires_at: '2027-11-30T10:00:00Z' })
+  const at = '2027-01-10T12:00:00Z'
+  assert.equal(extendProblem(v, '2028-02-29', { at }), null)
+  assert.equal(extendProblem(v, '2027-02-30', { at }), 'Pick the new expiry date')
+  assert.equal(extendProblem(v, '30/11/2028', { at }), 'Pick the new expiry date')
+  assert.equal(extendProblem(v, '2027-11-30', { at }), 'It lasts until 30 Nov 2027 now: pick a later date')
+  assert.equal(extendProblem(v, '2032-01-11', { at }), 'Pick a date within 5 years of today')
+  assert.equal(extendProblem(v, '2032-01-10', { at }), null)
+  // Expired: any date after today puts it back.
+  const lapsed = moneyVoucher({ status: 'expired', balance_pence: 0, expires_at: '2026-12-01T10:00:00Z' })
+  assert.equal(extendProblem(lapsed, '2027-01-10', { at }), 'Pick a date after today')
+  assert.equal(extendProblem(lapsed, '2027-01-11', { at }), null)
+  assert.equal(extendProblem(moneyVoucher({ status: 'used', balance_pence: 0 }), '2028-01-01', { at }), 'This voucher has been used: nothing is left to extend')
+  // Today on the venue's calendar: 23:30 UTC on 10 Jan is 11 Jan in Tokyo.
+  assert.equal(extendProblem(lapsed, '2027-01-11', { at: '2027-01-10T23:30:00Z', tz: 'Asia/Tokyo' }), 'Pick a date after today')
+})
+
+test('the last second of a local day, a local month and the day an instant falls on', () => {
+  assert.equal(dayEnd('2027-06-30', 'Europe/London').toISOString(), '2027-06-30T22:59:59.000Z', 'BST')
+  assert.equal(dayEnd('2027-12-31', 'Europe/London').toISOString(), '2027-12-31T23:59:59.000Z')
+  assert.equal(localDay(dayEnd('2027-06-30', 'Europe/London'), 'Europe/London'), '2027-06-30')
+  assert.equal(localDay('2026-04-30T23:30:00Z', 'Europe/London'), '2026-05-01')
+  assert.equal(localDay('2026-04-30T23:30:00Z', 'Nowhere/Atall'), '2026-04-30', 'an unknown zone counts in UTC')
+  const may = monthWindow('2026-05-01T00:30:00+01:00', 'Europe/London')
+  assert.equal(may.from.toISOString(), '2026-04-30T23:00:00.000Z')
+  assert.equal(may.to.toISOString(), '2026-05-31T23:00:00.000Z')
+  const dec = monthWindow('2026-12-15T12:00:00Z', 'Europe/London')
+  assert.equal(dec.to.toISOString(), '2027-01-01T00:00:00.000Z', 'December runs to the new year')
+  assert.equal(dayWords('2027-11-30'), '30 Nov 2027')
+  assert.equal(dayWords('2027-06-30T23:30:00Z', 'Europe/London'), '1 Jul 2027')
+})
+
+test('every history kind has its words, and value kinds and notes are apart', () => {
+  for (const k of [...VALUE_KINDS, ...NOTE_KINDS]) assert.ok(HISTORY_WORDS[k], k)
+  assert.equal(VALUE_KINDS.filter(k => NOTE_KINDS.includes(k)).length, 0)
 })

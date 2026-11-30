@@ -1,14 +1,15 @@
 // src/pages/Vouchers.jsx
 //
 // Gift vouchers (/vouchers; gift vouchers step V1, migration 327;
-// docs/VOUCHERS.md). Tabs in the address (?tab=): Designs (what is sold;
-// ?design=<id> opens one) and Settings. Later steps add the vouchers
-// themselves (V2), the card designer (V3), printed card batches (V4) and
-// sales.
+// docs/VOUCHERS.md). Tabs in the address (?tab=): Vouchers (the record of
+// every voucher, step V2; ?voucher=<id> opens one in a drawer), Designs
+// (what is sold; ?design=<id> opens one) and Settings. Later steps add the
+// card designer (V3), printed card batches (V4) and sales.
 //
-// Module vouchers: View sees everything here, Manage changes it (the API's
-// gates are the real check). The rules are shared/vouchers.js; the API is
-// routes/vouchers.js.
+// Module vouchers: View sees everything here, Manage changes it, and an
+// owner or admin with Manage also issues from the office, adjusts, holds,
+// cancels and forgets (the API's gates are the real check). The rules are
+// shared/vouchers.js; the API is routes/vouchers.js.
 //
 // The open design editor and the Settings tab say when they have changes not
 // saved (onDirty); a tab button then asks "Leave without saving?" before it
@@ -17,18 +18,21 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Ticket, Loader2, Settings2, LayoutGrid } from 'lucide-react'
+import { Ticket, Loader2, Settings2, LayoutGrid, Wallet } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { PageHeader, ErrorNote } from '@/components/staff/shared'
+import VouchersTab from '@/components/vouchers/VouchersTab'
+import VoucherDrawer from '@/components/vouchers/VoucherDrawer'
 import DesignsTab from '@/components/vouchers/DesignsTab'
 import DesignEditor from '@/components/vouchers/DesignEditor'
 import SettingsTab from '@/components/vouchers/SettingsTab'
 import { Note, StatusChip, btn } from '@/components/vouchers/parts'
 
 const TABS = [
+  { value: 'vouchers', label: 'Vouchers', icon: Wallet },
   { value: 'designs', label: 'Designs', icon: LayoutGrid },
   { value: 'settings', label: 'Settings', icon: Settings2 },
 ]
@@ -37,22 +41,28 @@ export default function Vouchers() {
   const api = useApi()
   const perm = usePermission('vouchers')
   const [params, setParams] = useSearchParams()
-  const tab = TABS.some(t => t.value === params.get('tab')) ? params.get('tab') : 'designs'
+  // ?design=<id> opens the Designs tab with it; no tab is Vouchers.
+  const asked = TABS.some(t => t.value === params.get('tab')) ? params.get('tab') : null
+  const tab = asked || (params.get('design') ? 'designs' : 'vouchers')
   const designId = tab === 'designs' ? params.get('design') : null
+  const voucherId = tab === 'vouchers' ? params.get('voucher') : null
   const setTab = t => setParams(p => {
     const n = new URLSearchParams(p)
     n.delete('design')
-    if (t === 'designs') n.delete('tab'); else n.set('tab', t)
+    n.delete('voucher')
+    if (t === 'vouchers') n.delete('tab'); else n.set('tab', t)
     return n
   })
-  const openDesign = id => setParams(p => { const n = new URLSearchParams(p); n.delete('tab'); n.set('design', id); return n })
+  const openDesign = id => setParams(p => { const n = new URLSearchParams(p); n.set('tab', 'designs'); n.set('design', id); return n })
   const closeDesign = () => setParams(p => { const n = new URLSearchParams(p); n.delete('design'); return n })
+  const openVoucher = id => setParams(p => { const n = new URLSearchParams(p); n.delete('tab'); n.set('voucher', id); return n })
+  const closeVoucher = () => setParams(p => { const n = new URLSearchParams(p); n.delete('voucher'); return n })
   // Changes not saved in the open editor or the Settings tab, and the tab a
   // tap is waiting to open until the person says what to do with them.
   const [dirty, setDirty] = useState(false)
   const [pendingTab, setPendingTab] = useState(null)
   const goTab = t => {
-    if (t === tab && !designId) return
+    if (t === tab && !designId && !voucherId) return
     if (dirty) setPendingTab(t)
     else setTab(t)
   }
@@ -101,11 +111,19 @@ export default function Vouchers() {
               )}
               {!perm.canManage && <ReadOnlyNotice what="gift vouchers" />}
               <ErrorNote error={settings.error || designs.error} />
-              {settings.data && !settings.data.enabled && tab === 'designs' && !designId && (
+              {settings.data && !settings.data.enabled && tab !== 'settings' && !designId && (
                 <Note tone="blue" testId="vch-off-note">
-                  Gift vouchers are off: nothing reaches guests yet. Set up what you sell here, then switch them on in{' '}
+                  Gift vouchers are off: nothing reaches guests yet. Set up what you sell in Designs, then switch them on in{' '}
                   <button type="button" className="underline font-medium touch-manipulation" onClick={() => goTab('settings')}>Settings</button>.
                 </Note>
+              )}
+              {tab === 'vouchers' && (
+                <VouchersTab designs={designs.data} settings={settings.data} canManage={perm.canManage}
+                  isOwnerOrAdmin={perm.isOwnerOrAdmin} onOpen={openVoucher} />
+              )}
+              {tab === 'vouchers' && voucherId && (
+                <VoucherDrawer key={voucherId} id={voucherId} catalog={catalog.data} canManage={perm.canManage}
+                  isOwnerOrAdmin={perm.isOwnerOrAdmin} onClose={closeVoucher} />
               )}
               {tab === 'designs' && !designId && designs.data && (
                 <DesignsTab designs={designs.data} canManage={perm.canManage} onOpen={openDesign} />

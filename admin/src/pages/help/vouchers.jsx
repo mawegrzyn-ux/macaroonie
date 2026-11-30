@@ -15,12 +15,78 @@ export function Section() {
         Gift vouchers let guests give a meal with you. A <strong>money</strong> voucher holds a value (for example
         £50) that is spent over one or more visits, with what is left kept for next time. An <strong>item</strong>{' '}
         voucher buys a set dish or experience (for example Afternoon tea for two) and is used once. Open{' '}
-        <strong>Gift vouchers</strong> in the main menu (under Loyalty). It has two tabs: Designs and Settings.
+        <strong>Gift vouchers</strong> in the main menu (under Loyalty). It has three tabs: Vouchers (every voucher
+        and what is owed on them), Designs (what you sell) and Settings.
       </P>
       <InfoBox type="info">
-        This first part sets vouchers up. Selling them on your website, at the till and from the office, and
-        spending them at the till, the kiosk and online, come in the next updates. Gift vouchers start switched
-        off, and nothing reaches guests until you switch them on in Settings and press Save.
+        You can set vouchers up, issue them from the office and look after each one. Selling them on your website and
+        at the till, spending them at the till, the kiosk and online, and emailing them come in the next updates.
+        Gift vouchers start switched off, and nothing reaches guests until you switch them on in Settings and press Save.
+      </InfoBox>
+
+      <H3>The Vouchers tab</H3>
+      <P>
+        At the top are four totals: <strong>Outstanding</strong> (what is left on every voucher, which your group
+        owes; on item vouchers the VAT was already paid when they were sold), <strong>Sold this month</strong>,{' '}
+        <strong>Redeemed this month</strong> and <strong>Expiring in 30 days</strong> (tap it to see those
+        vouchers). Below is the list, newest first. Each voucher shows its number (V and 8 digits), the last 4
+        characters of its code, its status, what is left, its design, where it was sold, who it is for and until when
+        it can be spent.
+      </P>
+      <P>
+        Search by the voucher number, the last 4 characters of the code, a buyer&apos;s or recipient&apos;s name, or
+        a whole email address. If you type or scan a whole code, the page searches by its last 4 characters only, so
+        the code never ends up anywhere it could be read later. Filter by status, design, kind and where it was sold.
+        Tap a voucher to open it.
+      </P>
+
+      <H3>One voucher</H3>
+      <P>
+        A voucher shows what is left and until when it can be spent, where it can be spent, how it was sold (and for
+        an office sale how it was paid), who bought it and who it is for (emails show only their first letter and
+        their domain), and its history: every sale, spend, change and note, with what was left after each. The code
+        itself is never shown here.
+      </P>
+      <DataTable
+        head={['Action', 'Who', 'What it does']}
+        rows={[
+          ['Extend', 'Gift vouchers Manage', 'Pick the last day it can be spent and give a reason. Extending an expired voucher puts back what was left on it when it expired.'],
+          ['Change recipient', 'Gift vouchers Manage', 'A new name and, if you type one, a new email. Leave the email empty to keep the one on file, or tick Take their email off.'],
+          ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, shown to you once, and the old code stops working at once. What is left stays. A printed card stops working too.'],
+          ['Adjust', 'Owners and admins', 'Take value off or add it, with a reason: for a spend the till couldn\'t record or a correction. If you take off more than is left, it takes what is left and records the rest as lost. An item voucher can only be marked used, whole.'],
+          ['Put on hold / Take off hold', 'Owners and admins', 'A voucher on hold can\'t be spent anywhere until it is taken off hold, for example during a card dispute.'],
+          ['Cancel voucher', 'Owners and admins', 'Takes what is left off it for good. Type CANCEL to confirm. It can\'t be undone.'],
+          ['Forget a person', 'Owners and admins', 'Clears the buyer\'s or the recipient\'s details (name, email, and the message) here and on any other voucher with the same email, and the reasons written in its history. The other person\'s details stay and the voucher keeps working. Type FORGET to confirm.'],
+        ]}
+      />
+      <P>
+        Each action asks you to confirm before it is done. Anonymising a customer in Customers also clears their
+        details on any voucher they bought or were given, in the same way.
+      </P>
+
+      <H3>Settling an Other voucher payment</H3>
+      <P>
+        If the till couldn&apos;t reach the internet, staff can take one of your vouchers as an Other voucher payment.
+        That spend isn&apos;t on the voucher yet, so it could be spent again elsewhere. Open the voucher, tap{' '}
+        <strong>Adjust</strong> and pick the till&apos;s payment under <strong>Settles a till&apos;s Other voucher
+        payment</strong>: its amount is taken off, and a payment can only be settled once. The list shows Other voucher
+        payments from the last 60 days that haven&apos;t been settled.
+      </P>
+
+      <H3>Issuing vouchers from the office</H3>
+      <P>
+        For vouchers paid for outside Macaroonie (a bank transfer, an invoice, a card terminal Macaroonie doesn&apos;t
+        run, or cash at the office), tap <strong>Issue vouchers</strong> on the Vouchers tab. Owners and admins with
+        Gift vouchers Manage can do this. Pick a design that is on sale and sold from the office, an amount it sells for,
+        how many (1 to 50), how it was paid and a reference. You can note who paid and, for one voucher, who it is for,
+        the name it is from and a message. Press Issue, then confirm.
+      </P>
+      <InfoBox type="warn">
+        The codes are shown only once, straight after you issue them. Copy or print them then: afterwards the
+        vouchers show the last 4 characters only. Whoever has a code can spend the voucher, like cash. Office sales
+        count as sold by Head office and don&apos;t appear in a till day or Cash Recon. Item vouchers carry their
+        VAT when sold; if a dish&apos;s VAT has changed since the design was saved, issuing asks you to open the design
+        and save it again.
       </InfoBox>
 
       <H3>Gift voucher designs</H3>
@@ -98,10 +164,11 @@ export function Section() {
 
       <H3>Who can do what with gift vouchers</H3>
       <P>
-        Gift vouchers have their own permission in Access. View sees the designs and settings. Use will also re-send
-        a voucher&apos;s email to the address on file. Manage changes designs and settings. Owners and admins manage
-        by default, operators use, viewers have none. A role your group made itself starts with what it has on
-        Loyalty.
+        Gift vouchers have their own permission in Access. View sees the vouchers, designs and settings. Use will also
+        re-send a voucher&apos;s email to the address on file. Manage changes designs and settings, and extends a
+        voucher, changes its recipient or gives it a new code. Issuing from the office, adjusting, putting on hold,
+        cancelling and forgetting a person also need the owner or admin role. Owners and admins manage by default,
+        operators use, viewers have none. A role your group made itself starts with what it has on Loyalty.
       </P>
     </section>
   )
