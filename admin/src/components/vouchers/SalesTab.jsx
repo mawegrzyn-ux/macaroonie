@@ -6,8 +6,12 @@
 // group's own Stripe account (services/voucherSales.js), and the office's,
 // paid outside Macaroonie (office issue, V2).
 //
-//   the list     GET /api/vouchers/sales?channel=: newest first, where it was
-//                bought, its state (SALE_STATUS_WORDS), the amount, the buyer
+//   the list     GET /api/vouchers/sales?channel=&status=&before=: newest first,
+//                a page at a time (Show more), where it was bought, its state
+//                (SALE_STATUS_WORDS), the amount, the buyer. Sales given up
+//                before they were paid (abandoned purchases) are left off
+//                unless Show asks for them (W1 review fixes); an older sale is
+//                also reached from its voucher (the drawer's Open its sale).
 //   a sale       GET /api/vouchers/sales/:id: what was bought and for whom, the
 //                card payment (its Stripe reference, the platform's fee), the
 //                newsletter tick, its vouchers (the last 4 only), its refunds
@@ -15,12 +19,14 @@
 //   refund       owner or admin with Manage, a website sale only (D9): all of
 //                it back to the card, the platform's fee given back, while its
 //                voucher was never spent; a reason and a second tap (design
-//                rule 6). The API decides (409 with its words): this page only
-//                says what it will do.
+//                rule 6). The sale comes with refund_problem, the words of
+//                webRefundProblem() (shared/vouchers.js) on the facts the
+//                refund reads: while it says why, there is no Refund button
+//                (W1 review fixes). The API decides again under its locks.
 // The API's gates are the real check.
 
-import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Receipt, Loader2, ChevronLeft, ChevronRight, Undo2, ShieldAlert, CreditCard, Globe, Building2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -41,6 +47,20 @@ const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many)
 const channelWords = s => (s.channel === 'web' ? 'Website' : 'Office')
 // No buyer on a sale: given up (their details cleared at once, D21), or none on file (none noted at the office, or forgotten).
 const noBuyer = s => (s.status === 'expired' || s.status === 'failed' ? 'Cleared when it was given up' : 'No buyer on file')
+// What the list shows (the API's status filter, SALE_FILTERS): '' every sale but those given up.
+const SHOW = [
+  { value: '', label: 'All but given up' },
+  { value: 'pending', label: SALE_STATUS_WORDS.pending },
+  { value: 'paid', label: SALE_STATUS_WORDS.paid },
+  { value: 'refunded', label: SALE_STATUS_WORDS.refunded },
+  { value: 'disputed', label: SALE_STATUS_WORDS.disputed },
+  { value: 'given_up', label: 'Given up, never paid' },
+  { value: 'all', label: 'Every sale' },
+]
+const EMPTY = {
+  '': { '': 'No sales yet.', web: 'No website sales yet.', office: 'No office sales yet.' },
+  given_up: 'No purchases given up.',
+}
 
 export default function SalesTab({ designs, canManage, isOwnerOrAdmin, saleId, onOpen, onBack, onOpenVoucher }) {
   if (saleId) {
@@ -57,12 +77,20 @@ function designName(designs, s) {
 function SaleList({ designs, onOpen }) {
   const api = useApi()
   const [channel, setChannel] = useState('')
-  const list = useQuery({
-    queryKey: ['vouchers', 'sales', channel],
-    queryFn: () => api.get('/vouchers/sales' + (channel ? '?channel=' + channel : '')),
+  const [status, setStatus] = useState('')
+  // A page at a time, newest first; Show more asks for the page after the last row.
+  const list = useInfiniteQuery({
+    queryKey: ['vouchers', 'sales', channel, status],
+    queryFn: ({ pageParam }) => {
+      const qs = new URLSearchParams(Object.entries({ channel, status, before: pageParam || '' }).filter(([, v]) => v)).toString()
+      return api.get('/vouchers/sales' + (qs ? '?' + qs : ''))
+    },
+    initialPageParam: null,
+    getNextPageParam: last => last.next || undefined,
     placeholderData: p => p,
   })
-  const rows = list.data || []
+  const rows = useMemo(() => list.data?.pages.flatMap(p => p.rows) ?? [], [list.data])
+  const empty = status === '' ? EMPTY[''][channel] : EMPTY[status] || 'No sales with this status.'
   return (
     <div className="space-y-4" data-testid="vch-sales">
       <Card title="Sales" icon={Receipt} testId="vch-sales-card"
@@ -72,13 +100,19 @@ function SaleList({ designs, onOpen }) {
         )}>
         <p className="text-sm text-muted-foreground">
           Gift vouchers bought on your website, paid by card to your own Stripe account, and those issued from the office and paid
-          outside Macaroonie. One voucher per website purchase; a sale not paid within 30 minutes is given up.
+          outside Macaroonie. One voucher per website purchase; a sale not paid within 30 minutes is given up, and given-up purchases
+          stay off this list unless you show them. To find an older sale, open its voucher from the Vouchers tab.
         </p>
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Show</span>
+          <select value={status} onChange={e => setStatus(e.target.value)} data-testid="vch-sales-status"
+            className="h-12 rounded-lg border bg-background px-3 text-sm touch-manipulation min-w-0">
+            {SHOW.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </label>
         <ErrorNote error={list.error} />
         {list.isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-6" /> : !rows.length ? (
-          <p className="text-sm text-muted-foreground py-6 text-center" data-testid="vch-sales-empty">
-            {channel === 'web' ? 'No website sales yet.' : channel === 'office' ? 'No office sales yet.' : 'No sales yet.'}
-          </p>
+          <p className="text-sm text-muted-foreground py-6 text-center" data-testid="vch-sales-empty">{empty}</p>
         ) : (
           <div className="rounded-xl border divide-y overflow-hidden" data-testid="vch-sale-list">
             {rows.map(s => (
@@ -99,6 +133,11 @@ function SaleList({ designs, onOpen }) {
               </button>
             ))}
           </div>
+        )}
+        {list.hasNextPage && (
+          <button type="button" className={btn} onClick={() => list.fetchNextPage()} disabled={list.isFetchingNextPage} data-testid="vch-sales-more">
+            {list.isFetchingNextPage && <Loader2 className="w-4 h-4 animate-spin" />} Show more
+          </button>
         )}
       </Card>
     </div>
@@ -149,7 +188,10 @@ function SaleDetail({ id, designs, canManage, isOwnerOrAdmin, onBack, onOpenVouc
   const web = s.channel === 'web'
   const first = s.vouchers?.[0]
   const forWhom = item.for_me ? 'The buyer, for themselves' : first?.recipient_name || null
-  const canRefund = web && s.status === 'paid' && canManage && isOwnerOrAdmin
+  // A website sale that was paid: the refund card says what it would do, or
+  // why it can't (refund_problem: the API's words, webRefundProblem()).
+  const paidOnline = web && !!s.paid_at
+  const canRefund = paidOnline && canManage && isOwnerOrAdmin
   const left = s.total_pence - s.refunded_pence
   const open = () => { setRefunding(true); setSure(false); setReason(''); refund.reset() }
 
@@ -240,7 +282,15 @@ function SaleDetail({ id, designs, canManage, isOwnerOrAdmin, onBack, onOpenVouc
 
       {canRefund && (
         <Card title="Refund this sale" icon={Undo2} testId="vch-sale-refund-card">
-          {!refunding ? (
+          {s.refund_problem ? (
+            <>
+              <Note testId="vch-sale-refund-problem">{s.refund_problem}</Note>
+              <p className="text-sm text-muted-foreground">
+                Only a voucher that was never spent can be refunded from here. Otherwise give the money back in your Stripe dashboard,
+                then cancel the voucher.
+              </p>
+            </>
+          ) : !refunding ? (
             <>
               <p className="text-sm">
                 All of it goes back to the card it was paid with ({pounds(left)}), and your platform fee is given back too. Its voucher is
@@ -278,7 +328,7 @@ function SaleDetail({ id, designs, canManage, isOwnerOrAdmin, onBack, onOpenVouc
           )}
         </Card>
       )}
-      {web && s.status === 'paid' && !(canManage && isOwnerOrAdmin) && (
+      {paidOnline && !s.refund_problem && !(canManage && isOwnerOrAdmin) && (
         <p className={cn('text-sm text-muted-foreground')} data-testid="vch-sale-refund-owner">
           Owners and admins with Gift vouchers Manage can refund a website sale while its voucher is unused.
         </p>

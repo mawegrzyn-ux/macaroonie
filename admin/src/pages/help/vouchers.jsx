@@ -201,22 +201,34 @@ export function Section() {
         after that, it is given straight back. Your platform fee is taken as on online orders.
       </P>
       <P>
-        To stop card fraud, one address can try to buy 5 times an hour, and one email can buy 3 vouchers a day; after
-        that the guest is asked to try again later.
+        To stop card fraud, one address can try to buy 5 times an hour, and one email can start 3 purchases in 24
+        hours, paid or not (a declined card or a page left before paying counts too); after that the guest is asked to
+        try again later. If Stripe refuses to start the payment (for example the platform&apos;s Stripe key has changed),
+        the guest is told vouchers can&apos;t be bought online just now, and the reason is kept on the cancelled voucher
+        for you to see.
       </P>
 
       <H3>The Sales tab</H3>
       <P>
-        Every purchase, newest first: the website&apos;s and the office&apos;s. Tap <strong>Website</strong> or{' '}
+        Purchases, newest first: the website&apos;s and the office&apos;s. Tap <strong>Website</strong> or{' '}
         <strong>Office</strong> to see only those. Each shows the amount, its state (Waiting for payment, Paid,
-        Payment failed, Not paid in time, Refunded or Disputed) and the buyer. Open one to see what was bought and for
-        whom, the card payment&apos;s Stripe reference (search for it in your Stripe dashboard), your platform fee,
-        whether the buyer ticked the newsletter, its voucher (tap it to open it) and its refunds and card disputes.
+        Payment failed, Not paid in time, Refunded or Disputed) and the buyer. Purchases given up before they were paid
+        (Payment failed, Not paid in time) are left off so they don&apos;t push your paid sales down: choose{' '}
+        <strong>Given up, never paid</strong> or <strong>Every sale</strong> in <strong>Show</strong> to see them, or one
+        state only. The list shows 50 at a time; tap <strong>Show more</strong> for older ones. Open one to see what was
+        bought and for whom, the card payment&apos;s Stripe reference (search for it in your Stripe dashboard), your
+        platform fee, whether the buyer ticked the newsletter, its voucher (tap it to open it) and its refunds and card
+        disputes.
+      </P>
+      <P>
+        To find an older sale quickly, search for its voucher on the Vouchers tab (by its number, name or email), open it
+        and tap <strong>Open its sale</strong>. A change made in the voucher&apos;s drawer (a hold, a cancel) shows on its
+        sale straight away.
       </P>
       <DataTable
         head={['Action', 'Who', 'What it does']}
         rows={[
-          ['Refund', 'Owners and admins with Gift vouchers Manage', 'A website sale whose voucher was never spent: all of it goes back to the card it was paid with, your platform fee is given back too, and the voucher is cancelled. Give a reason, then tap again to confirm. A voucher that has been spent from can\'t be refunded; an office sale was paid outside Macaroonie, so give that money back the way it was paid and cancel its voucher.'],
+          ['Refund', 'Owners and admins with Gift vouchers Manage', 'A website sale whose voucher was never spent: all of it goes back to the card it was paid with, your platform fee is given back too, and the voucher is cancelled. Give a reason, then tap again to confirm. A voucher that has been spent from can\'t be refunded: the sale says so in place of the Refund button (give the money back in your Stripe dashboard and cancel the voucher instead); an office sale was paid outside Macaroonie, so give that money back the way it was paid and cancel its voucher.'],
         ]}
       />
       <InfoBox type="warn">

@@ -62,6 +62,7 @@
 //   saleProblem(design, { channel, venue_id, form, amount })   a design sold at the till (and, from W1, the website)
 // Selling on the website (step W1, no migration):
 //   PURCHASE_TRIES  PENDING_SALE_MINUTES  SALE_STATUSES  SALE_STATUS_WORDS  NAME_MAX
+//   GIVEN_UP_SALES  SALE_FILTERS            the Sales tab's list: given-up sales only when asked for (review fixes)
 //   purchaseProblem(design, purchase, { at, tz })   what stops a website purchase: { field, words } or null
 //   webRefundProblem(sale, vouchers)        the office's refund: a website sale, paid, its voucher never spent (D9)
 //   disputeOutcome(status)                  a card dispute closed: won (the voucher back on) or lost (what is left cancelled)
@@ -1179,6 +1180,14 @@ export const SALE_STATUS_WORDS = {
   pending: 'Waiting for payment', paid: 'Paid', failed: 'Payment failed', expired: 'Not paid in time',
   refunded: 'Refunded', partially_refunded: 'Part refunded', disputed: 'Disputed',
 }
+/**
+ * Sales given up before they were paid (a card payment that failed or never
+ * came): left off the Sales tab's list unless its filter asks for them, as
+ * printed cards never sold are left off the Vouchers list (W1 review fixes).
+ */
+export const GIVEN_UP_SALES = ['failed', 'expired']
+/** The Sales tab's status filter: none (every sale but those given up), one status, given_up (failed or expired) or all. */
+export const SALE_FILTERS = [...SALE_STATUSES, 'given_up', 'all']
 /** What a voucher's history says when its website sale is given up before it is paid. */
 export const NOT_PAID_WORDS = 'Not paid in time'
 /** What a voucher's history says about a card dispute (D27). */

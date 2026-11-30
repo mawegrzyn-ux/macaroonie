@@ -33,6 +33,7 @@ import {
   emailProblem, EMAIL_HELD, GIFT_SENT_WORDS,
   voucherNeed, voucherProblem, saleProblem, GIFT_TENDER,
   purchaseProblem, webRefundProblem, disputeOutcome, PURCHASE_TRIES, PENDING_SALE_MINUTES, SALE_STATUSES, SALE_STATUS_WORDS, NAME_MAX, MESSAGE_MAX,
+  GIVEN_UP_SALES, SALE_FILTERS,
 } from '../vouchers.js'
 import { parseCardCode, cardCode } from '../loyalty.js'
 
@@ -966,6 +967,15 @@ test('webRefundProblem: a paid website sale whose voucher was never spent, nothi
   assert.equal(webRefundProblem(sale(), [v({ spent: true })]), 'Voucher ...8RWC has been spent from: only an unused voucher is refunded')
   assert.equal(webRefundProblem(sale(), [v({ status: 'used', spent: true })]), 'Voucher ...8RWC has been spent from: only an unused voucher is refunded')
   assert.match(webRefundProblem(sale(), [v({ live_holds: 1 })]), /being spent at a till or kiosk right now/)
+})
+
+test('the Sales tab\'s filter: given-up sales are the never-paid statuses, and every status can be asked for (review fixes)', () => {
+  assert.deepEqual(GIVEN_UP_SALES, ['failed', 'expired'])
+  for (const st of GIVEN_UP_SALES) assert.ok(SALE_STATUSES.includes(st))
+  for (const st of SALE_STATUSES) assert.ok(SALE_FILTERS.includes(st), st)
+  assert.ok(SALE_FILTERS.includes('given_up') && SALE_FILTERS.includes('all'))
+  // A sale that was ever paid is never given up: the default list keeps it.
+  for (const st of ['paid', 'refunded', 'partially_refunded', 'disputed', 'pending']) assert.ok(!GIVEN_UP_SALES.includes(st), st)
 })
 
 test('disputeOutcome: lost cancels, won or an inquiry closed puts the voucher back, open waits', () => {

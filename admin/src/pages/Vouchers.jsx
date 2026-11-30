@@ -8,7 +8,8 @@
 // cards to print, step V4; ?batch=<id> opens one, and one of its cards opens
 // in the voucher drawer on that tab), Sales (website and office purchases,
 // step W1; ?sale=<id> opens one, its vouchers open in the drawer on that tab,
-// and an owner or admin refunds a website sale there) and Settings.
+// and an owner or admin refunds a website sale there; from the W1 review
+// fixes a voucher's drawer opens its sale, Open its sale) and Settings.
 // Closing a design (its Designs button, Discard changes, Delete) keeps
 // tab=designs, so it lands on the Designs list, also when the design was
 // reached back from the designer.
@@ -86,6 +87,16 @@ export default function Vouchers() {
   const openCard = id => setParams(p => { const n = new URLSearchParams(p); n.set('voucher', id); return n })
   const openSale = id => setParams(p => { const n = new URLSearchParams(p); n.set('tab', 'sales'); n.set('sale', id); return n })
   const closeSale = () => setParams(p => { const n = new URLSearchParams(p); n.delete('sale'); n.delete('voucher'); return n })
+  // From the voucher drawer (W1 review fixes): its sale on the Sales tab, the drawer closed.
+  const saleOfVoucher = id => setParams(p => {
+    const n = new URLSearchParams(p)
+    n.delete('voucher')
+    n.delete('batch')
+    n.delete('design')
+    n.set('tab', 'sales')
+    n.set('sale', id)
+    return n
+  })
   // Changes not saved in the open editor or the Settings tab, and the tab a
   // tap is waiting to open until the person says what to do with them.
   const [dirty, setDirty] = useState(false)
@@ -170,7 +181,7 @@ export default function Vouchers() {
               )}
               {(tab === 'vouchers' || tab === 'batches' || tab === 'sales') && voucherId && (
                 <VoucherDrawer key={voucherId} id={voucherId} catalog={catalog.data} canManage={perm.canManage} canUse={perm.canUse}
-                  isOwnerOrAdmin={perm.isOwnerOrAdmin} onClose={closeVoucher} />
+                  isOwnerOrAdmin={perm.isOwnerOrAdmin} onClose={closeVoucher} onOpenSale={saleOfVoucher} saleOpen={saleId} />
               )}
               {tab === 'designs' && !designId && designs.data && (
                 <DesignsTab designs={designs.data} canManage={perm.canManage} onOpen={openDesign} />

@@ -22,11 +22,11 @@ import { resetAndSeed, A, B, PLATFORM } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { startFakeStripe, PLATFORM_KEY } from './support/fake-stripe-connect.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
-import { signPayload } from '../src/services/stripeConnect.js'
+import { signPayload, forgetPlatformKeys } from '../src/services/stripeConnect.js'
 import { withTenant } from '../src/config/db.js'
 import { env } from '../src/config/env.js'
-import { unseal } from '../src/services/vault.js'
-import { expireSales, PurchaseBody } from '../src/services/voucherSales.js'
+import { seal, unseal } from '../src/services/vault.js'
+import { expireSales, PurchaseBody, EMAIL_LIMIT_WORDS } from '../src/services/voucherSales.js'
 import { ensureProgramme, joinMember, newSession } from '../src/services/loyaltySvc.js'
 import { expiryFor, localDay, addMonths, formatCode, PURCHASE_TRIES, DISPUTE_WORDS, NOT_PAID_WORDS } from '../../shared/vouchers.js'
 import { ulid } from '../../shared/pos/ids.js'
@@ -453,10 +453,14 @@ test('the minute job gives up a sale not paid in 30 minutes (voucher cancelled w
 test('the office refunds a website sale only while its voucher is unused: to the account it was paid to, the fee back, the voucher cancelled; owner or admin', async () => {
   const spent = await bought()
   await ok(owner.post(`/api/vouchers/${spent.voucher.id}/adjust`, { amount_pence: -500, reason: 'Spent offline' }))
+  // The sale's page is told why before anyone types a reason: the same words the refund answers with (review fixes).
+  const spentView = await ok(owner.get(`/api/vouchers/sales/${spent.b.sale_id}`))
   const no = await owner.post(`/api/vouchers/sales/${spent.b.sale_id}/refund`, { reason: 'Changed their mind' })
   assert.equal(no.status, 409, no.body)
   assert.match(no.json.error, /has been spent from/)
+  assert.equal(spentView.refund_problem, no.json.error, 'the page and the refund say the same')
   const unused = await bought()
+  assert.equal((await ok(owner.get(`/api/vouchers/sales/${unused.b.sale_id}`))).refund_problem, null, 'an unused voucher\'s sale can be refunded')
   assert.equal((await operator.post(`/api/vouchers/sales/${unused.b.sale_id}/refund`, { reason: 'x' })).status, 403, 'Use isn\'t enough')
   assert.equal((await viewer.post(`/api/vouchers/sales/${unused.b.sale_id}/refund`, { reason: 'x' })).status, 403)
   assert.equal((await bOwner.post(`/api/vouchers/sales/${unused.b.sale_id}/refund`, { reason: 'x' })).status, 404, 'another tenant\'s sale')
@@ -481,13 +485,14 @@ test('the office refunds a website sale only while its voucher is unused: to the
   const again = await owner.post(`/api/vouchers/sales/${unused.b.sale_id}/refund`, { reason: 'Again' })
   assert.equal(again.status, 409)
   assert.equal(again.json.error, 'This sale has been refunded already')
+  assert.equal(done.json.refund_problem, again.json.error)
   // An office sale was paid outside Macaroonie.
   const [office] = await sql`SELECT id FROM voucher_sales WHERE tenant_id = ${ids.a} AND channel = 'office' LIMIT 1`
   const out = await owner.post(`/api/vouchers/sales/${office.id}/refund`, { reason: 'x' })
   assert.equal(out.status, 409)
   assert.match(out.json.error, /paid outside Macaroonie/)
   // The Sales tab's list: website sales only, with their refunds.
-  const web = await ok(owner.get('/api/vouchers/sales?channel=web'))
+  const web = (await ok(owner.get('/api/vouchers/sales?channel=web'))).rows
   assert.ok(web.every(s => s.channel === 'web'))
   assert.equal(web.find(s => s.id === unused.b.sale_id).refunds[0].amount_pence, 5000)
   assert.equal(web.find(s => s.id === unused.b.sale_id).payment_ref, unused.pi.id)
@@ -576,8 +581,130 @@ test('purchase limits in Postgres: 5 attempts an hour from one address, 3 purcha
   const fourth = await buy(gift({ buyer: { name: 'Often', email: 'OFTEN@web.test' } }))
   assert.equal(fourth.status, 429, fourth.body)
   assert.equal(fourth.json.code, 'email_tries', 'the same email in any case')
+  // None of them was paid: the words count purchases started, never ones bought (review fixes).
+  assert.equal(fourth.json.error, EMAIL_LIMIT_WORDS)
+  assert.doesNotMatch(fourth.json.error, /bought/)
+  assert.match(fourth.json.error, /started 3 gift voucher purchases/)
   const [{ n: sales }] = await sql`SELECT count(*)::int AS n FROM voucher_sales WHERE tenant_id = ${ids.a} AND buyer_email_hint = 'o***@web.test'`
   assert.equal(sales, PURCHASE_TRIES.email)
+})
+
+test('the address limit counts the address nginx saw, never one the client wrote into X-Forwarded-For; so does the route\'s own limit (review fixes)', async () => {
+  // nginx appends the address it saw to whatever the client sent ($proxy_add_x_forwarded_for).
+  const spoofed = []
+  for (let i = 0; i < PURCHASE_TRIES.ip + 2; i++) spoofed.push((await buy({ nonsense: true }, { ip: '6.6.6.' + i + ', 10.3.3.3' })).status)
+  assert.deepEqual(spoofed, [...Array(PURCHASE_TRIES.ip).fill(400), 429, 429], 'a new left-most address each time is still 10.3.3.3')
+  // The route's 10 a minute, without the in-process call's pass: the 11th from one address is refused by the route.
+  const app = await getApp()
+  const seen = []
+  for (let i = 0; i < 11; i++) {
+    const res = await app.inject({
+      method: 'POST', url: `/voucher-api/t/${SLUG}/purchases`, payload: '{}',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '7.7.7.' + i + ', 10.3.4.4' },
+    })
+    seen.push(res.statusCode !== 429 ? res.statusCode : res.json().code === 'tries' ? 'tries' : 'route')
+  }
+  assert.deepEqual(seen, [400, 400, 400, 400, 400, 'tries', 'tries', 'tries', 'tries', 'tries', 'route'])
+})
+
+test('a burst of purchases from one address at once gets past the address limit only 5 times (review fixes)', async () => {
+  const ip = '10.2.2.2'
+  const all = await Promise.all(Array.from({ length: 10 }, () => buy({ nonsense: true }, { ip })))
+  assert.deepEqual(all.map(r => r.status).sort(), [...Array(PURCHASE_TRIES.ip).fill(400), ...Array(10 - PURCHASE_TRIES.ip).fill(429)])
+  const [t] = await sql`SELECT failures FROM voucher_tries WHERE tenant_id = ${ids.a} AND key = ${'buy-ip:' + sha256(ip)}`
+  assert.equal(t.failures, PURCHASE_TRIES.ip, 'attempts refused while locked aren\'t counted')
+})
+
+test('a Stripe refusal when a purchase starts reaches the guest in the shop\'s words; the sale is given up with Stripe\'s words kept for the office (review fixes)', async () => {
+  const lastWeb = () => sql`SELECT * FROM voucher_sales WHERE tenant_id = ${ids.a} AND channel = 'web' ORDER BY created_at DESC, id DESC LIMIT 1`.then(r => r[0])
+  const NOT_ONLINE = 'Gift vouchers can\'t be bought online here just now: please ask the restaurant'
+  // The platform's key revoked at Stripe before a new one is saved: Stripe answers 401.
+  // (Written straight in: the Platform page checks a key with Stripe before saving it.)
+  const [saved] = await sql`SELECT value FROM platform_secrets WHERE name = 'stripe_secret_key'`
+  await sql`UPDATE platform_secrets SET value = ${seal('sk_test_revoked_key_0000')} WHERE name = 'stripe_secret_key'`
+  forgetPlatformKeys()
+  try {
+    const r = await buy(gift())
+    assert.equal(r.status, 409, r.body)
+    assert.deepEqual([r.json.code, r.json.error], ['payments', NOT_ONLINE])
+    const sale = await lastWeb()
+    assert.equal(sale.status, 'failed')
+    const v = await voucherOf(sale.id)
+    assert.equal(v.status, 'cancelled')
+    assert.match(v.cancel_reason, /couldn't be started: Stripe refused the platform's key/, 'the office sees why')
+  } finally {
+    await sql`UPDATE platform_secrets SET value = ${saved.value} WHERE name = 'stripe_secret_key'`
+    forgetPlatformKeys()
+  }
+  // Stripe's own refusal, in its developer's words.
+  const acct = fake.st.accounts[account]
+  delete fake.st.accounts[account]
+  try {
+    const r = await buy(gift())
+    assert.equal(r.status, 409, r.body)
+    assert.deepEqual([r.json.code, r.json.error], ['payments', NOT_ONLINE])
+    assert.match((await voucherOf((await lastWeb()).id)).cancel_reason, /does not have access to account/)
+  } finally {
+    fake.st.accounts[account] = acct
+  }
+  // Stripe can't be reached: the guest may try again.
+  const url = env.STRIPE_API_URL
+  env.STRIPE_API_URL = 'http://127.0.0.1:9'
+  try {
+    const r = await buy(gift())
+    assert.equal(r.status, 502, r.body)
+    assert.equal(r.json.code, 'payment_start')
+    assert.doesNotMatch(r.json.error, /Stripe|Platform/)
+    assert.equal((await lastWeb()).status, 'failed')
+  } finally {
+    env.STRIPE_API_URL = url
+  }
+  assert.equal((await buy(gift())).status, 201, 'Stripe back: purchases start again')
+})
+
+test('the Sales tab reaches every sale: given-up sales only when asked for, older ones page by page, never another tenant\'s (review fixes)', async () => {
+  const p = await bought()
+  // 120 purchases given up after it (abandoned carts), as the minute job leaves them.
+  const made = await sql`
+    INSERT INTO voucher_sales (tenant_id, channel, status, total_pence, created_by, created_at)
+    SELECT ${ids.a}, 'web', CASE WHEN g % 2 = 0 THEN 'expired' ELSE 'failed' END, 5000, 'Website',
+           (SELECT created_at FROM voucher_sales WHERE id = ${p.b.sale_id}) + make_interval(secs => g * 0.001)
+      FROM generate_series(1, 120) g
+    RETURNING id`
+  try {
+    // Every sale but those given up, newest first: the paid sale is on the first page.
+    const first = await ok(owner.get('/api/vouchers/sales?channel=web'))
+    assert.ok(first.rows.some(s => s.id === p.b.sale_id), 'the paid sale is on the first page')
+    assert.ok(first.rows.every(s => !['failed', 'expired'].includes(s.status)), 'given-up sales left out')
+    // Given up, when asked for.
+    const gone = await ok(owner.get('/api/vouchers/sales?channel=web&status=given_up'))
+    assert.ok(gone.rows.length && gone.rows.every(s => ['failed', 'expired'].includes(s.status)))
+    assert.ok(gone.next, 'more than a page of them')
+    // Every sale, page by page: the paid sale is reached past the given-up ones.
+    let before = null
+    let pages = 0
+    let found = false
+    const seen = new Set()
+    do {
+      const page = await ok(owner.get('/api/vouchers/sales?channel=web&status=all' + (before ? '&before=' + before : '')))
+      pages++
+      for (const s of page.rows) { assert.ok(!seen.has(s.id), 'no sale twice'); seen.add(s.id) }
+      if (page.rows.some(s => s.id === p.b.sale_id)) found = true
+      before = page.next
+    } while (before && !found && pages < 20)
+    assert.ok(found, 'the paid sale reached')
+    assert.ok(pages >= 3, 'past two pages of given-up sales')
+    // Another tenant's sale as the cursor finds nothing; a limit past 100 is refused.
+    const [bSale] = await sql`SELECT id FROM voucher_sales WHERE tenant_id = ${ids.b} LIMIT 1`
+    assert.ok(bSale, 'B has a sale (its fixture)')
+    assert.deepEqual((await ok(owner.get('/api/vouchers/sales?status=all&before=' + bSale.id))).rows, [])
+    assert.equal((await owner.get('/api/vouchers/sales?before=not-an-id')).status, 400)
+    assert.equal((await owner.get('/api/vouchers/sales?limit=500')).status, 400)
+    // The voucher's own record names its sale, for the drawer's way back to it.
+    assert.equal((await ok(owner.get('/api/vouchers/' + p.voucher.id))).sale.id, p.b.sale_id)
+  } finally {
+    await sql`DELETE FROM voucher_sales WHERE id = ANY(${made.map(r => r.id)})`
+  }
 })
 
 test('the buyer becomes a customer and keeps the phone on file; a buyer signed in to a guest account bought it, and holds what they bought for themselves', async () => {
@@ -636,7 +763,7 @@ test('another tenant\'s slug never reaches a sale, and the office\'s list never 
   assert.equal((await confirm(p.b, { slug: B_SLUG })).status, 404)
   assert.equal((await status(p.b, { slug: B_SLUG })).status, 404)
   assert.equal((await call('GET', `/voucher-api/t/${SLUG}/purchases/not-an-id?k=${p.b.k}`)).status, 404)
-  const list = await owner.get('/api/vouchers/sales')
+  const list = await owner.get('/api/vouchers/sales?status=all')
   const one = await owner.get('/api/vouchers/sales/' + p.b.sale_id)
   const code = unseal(p.voucher.code_secret)
   for (const res of [list, one]) {

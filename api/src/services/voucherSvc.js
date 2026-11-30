@@ -114,7 +114,7 @@ import {
   rulesAtIssue, expiryFor, voucherState, formatCode, parseVoucherCode, normaliseVoucherNo, itemVatText, money,
   saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, lapsedValue, searchText, dayEnd, localDay, monthWindow, dayWords,
   batchProblem, batchParts, partCards,
-  holderRole, deliverAt, sendDateProblem, resendProblem, RESENDS_A_DAY, EMAIL_HELD,
+  holderRole, deliverAt, sendDateProblem, resendProblem, RESENDS_A_DAY, EMAIL_HELD, webRefundProblem, GIVEN_UP_SALES,
 } from '../../../shared/vouchers.js'
 import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures, layoutForKind, isCardFont, panelNotes } from '../../../shared/voucherLayout.js'
 import { posTax } from '../../../shared/pos/pricing.js'
@@ -693,7 +693,7 @@ export function listView(r, { tz = 'Europe/London' } = {}) {
  * id, which Stripe's dashboard finds), its refunds and card disputes, whether
  * the buyer was signed in to an account, and their own newsletter tick.
  */
-export function saleView(s, { vouchers = null } = {}) {
+export function saleView(s, { vouchers = null, refund_problem } = {}) {
   return {
     id: s.id, channel: s.channel, status: s.status, venue_id: s.venue_id || null, items: s.items || [],
     total_pence: s.total_pence, vat_pence: s.vat_pence, platform_fee_pence: s.platform_fee_pence,
@@ -712,6 +712,8 @@ export function saleView(s, { vouchers = null } = {}) {
     created_by: s.created_by || null, created_at: s.created_at,
     ...(s.voucher_count != null ? { voucher_count: s.voucher_count } : {}),
     ...(vouchers ? { vouchers } : {}),
+    // One sale's page (loadSale()): what stops the office's refund, in the words its 409 would say, or null.
+    ...(refund_problem !== undefined ? { refund_problem } : {}),
   }
 }
 
@@ -1547,28 +1549,58 @@ export async function summary(tx, tenantId, { at = new Date() } = {}) {
 
 /**
  * Office and website purchases, newest first, each with how many vouchers it
- * made. channel: web or office only (W1's Sales tab); status: one status.
+ * made, a page at a time: { rows, next } (next: the last row's id while there
+ * are more, sent back as `before`). channel: web or office only (W1's Sales
+ * tab). status (SALE_FILTERS): none leaves out the sales given up before they
+ * were paid (GIVEN_UP_SALES: abandoned purchases would push every paid sale
+ * off the page, W1 review fixes); one status; given_up; or all. before: a sale
+ * of this tenant's, the page starts after it (another tenant's finds nothing).
  */
-export async function loadSales(tx, tenantId, { limit = 100, channel = null, status = null } = {}) {
+export async function loadSales(tx, tenantId, { limit = 50, channel = null, status = null, before = null } = {}) {
   const rows = await tx`
     SELECT s.*, (SELECT count(*)::int FROM vouchers v WHERE v.sale_id = s.id AND v.tenant_id = s.tenant_id) AS voucher_count
       FROM voucher_sales s
      WHERE s.tenant_id = ${tenantId}
        ${channel ? tx`AND s.channel = ${channel}` : tx``}
-       ${status ? tx`AND s.status = ${status}` : tx``}
-     ORDER BY s.created_at DESC, s.id DESC LIMIT ${limit}`
-  return rows.map(s => saleView(s))
+       ${status === 'all' ? tx``
+         : status === 'given_up' ? tx`AND s.status IN ${tx(GIVEN_UP_SALES)}`
+         : status ? tx`AND s.status = ${status}`
+         : tx`AND s.status NOT IN ${tx(GIVEN_UP_SALES)}`}
+       ${before ? tx`AND (s.created_at, s.id) < (SELECT b.created_at, b.id FROM voucher_sales b WHERE b.id = ${before} AND b.tenant_id = ${tenantId})` : tx``}
+     ORDER BY s.created_at DESC, s.id DESC LIMIT ${limit + 1}`
+  const page = rows.slice(0, limit).map(s => saleView(s))
+  return { rows: page, next: rows.length > limit ? page.at(-1).id : null }
 }
 
-/** One purchase with its vouchers (the hint only), or null. */
+/**
+ * What the office's refund asks of each voucher of a sale (webRefundProblem(),
+ * D9), read the same way by the refund (under its locks) and by the sale's
+ * page: spent (a redeem or a minus adjust in its history, ever: a credit back
+ * doesn't undo it) and live_holds (its reserved holds). A select-list
+ * fragment over `vouchers v`.
+ */
+export const refundFacts = tx => tx`
+  EXISTS (SELECT 1 FROM voucher_history h
+           WHERE h.tenant_id = v.tenant_id AND h.voucher_id = v.id
+             AND (h.kind = 'redeem' OR (h.kind = 'adjust' AND h.amount_pence < 0))) AS spent,
+  (SELECT count(*)::int FROM voucher_holds x
+    WHERE x.tenant_id = v.tenant_id AND x.voucher_id = v.id AND x.status = 'reserved') AS live_holds`
+
+/**
+ * One purchase with its vouchers (the hint only), or null. refund_problem:
+ * what stops the office's refund (webRefundProblem() on the same facts as
+ * refundSale(), in the order it checks them), or null, so the Sales tab says
+ * why before anyone types a reason (W1 review fixes).
+ */
 export async function loadSale(tx, tenantId, id) {
   const [s] = await tx`SELECT * FROM voucher_sales WHERE id = ${id} AND tenant_id = ${tenantId}`
   if (!s) return null
-  const [rows, home] = await Promise.all([
+  const [rows, facts, home] = await Promise.all([
     tx`${selectVoucher(tx)} WHERE v.tenant_id = ${tenantId} AND v.sale_id = ${id} ORDER BY v.voucher_no`,
+    tx`SELECT v.id, v.status, v.code_hint, ${refundFacts(tx)} FROM vouchers v WHERE v.tenant_id = ${tenantId} AND v.sale_id = ${id} ORDER BY v.id`,
     homeVenue(tx, tenantId),
   ])
-  return saleView(s, { vouchers: rows.map(r => listView(r, { tz: home?.timezone })) })
+  return saleView(s, { vouchers: rows.map(r => listView(r, { tz: home?.timezone })), refund_problem: webRefundProblem(s, facts) })
 }
 
 /**

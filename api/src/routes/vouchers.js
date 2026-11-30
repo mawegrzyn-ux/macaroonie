@@ -73,7 +73,12 @@
 // Website sales (step W1, no migration; services/voucherSales.js): the Sales
 // tab lists them with the office's, with their card payment, refunds and
 // card disputes.
-//   GET    /sales                   ?channel=web|office&status=: newest first
+//   GET    /sales                   ?channel=web|office&status=&before=&limit=: newest first, a
+//                                   page at a time ({ rows, next }; next goes back as before);
+//                                   no status leaves out sales given up (failed, expired),
+//                                   status=given_up lists only them, status=all every sale
+//   GET    /sales/:saleId           one with its vouchers and refund_problem (null, or the
+//                                   words the refund would answer 409 with)
 //   POST   /sales/:saleId/refund    owner/admin: { reason }: a website sale whose voucher
 //                                   was never spent, all of it back to the card on the
 //                                   Stripe account it was paid to, the platform's fee given
@@ -97,7 +102,7 @@ import { refundSale } from '../services/voucherSales.js'
 import { pdfAvailable } from '../services/pdfBrowser.js'
 import {
   KINDS, FORMS, STATUSES, DESIGN_STATUSES, SELL_CHANNELS, PAID_BY, MAX_ISSUE, MESSAGE_MAX, REASON_MAX,
-  CANCEL_WORD, FORGET_WORD, FORGET_ROLES, BATCH_MAX, PRINT_PAPERS, BATCH_FORMATS, SALE_STATUSES,
+  CANCEL_WORD, FORGET_WORD, FORGET_ROLES, BATCH_MAX, PRINT_PAPERS, BATCH_FORMATS, SALE_FILTERS,
 } from '../../../shared/vouchers.js'
 
 const PERM = {
@@ -182,9 +187,12 @@ const ReasonBody = z.object({ reason: Reason }).strict()
 const ForgetBody = z.object({ role: z.enum(FORGET_ROLES), confirm: z.literal(FORGET_WORD) }).strict()
 const RecipientBody = Person
 const PaymentsQuery = z.object({ days: z.coerce.number().int().min(1).max(366).default(60) }).strict()
+// W1 review fixes: a page at a time, given-up sales only when asked for (voucherSvc loadSales()).
 const SalesQuery = z.object({
   channel: z.enum(['web', 'office']).optional(),
-  status: z.enum(SALE_STATUSES).optional(),
+  status: z.enum(SALE_FILTERS).optional(),
+  before: Id.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
 }).strict()
 const RefundBody = z.object({ reason: Reason }).strict()
 

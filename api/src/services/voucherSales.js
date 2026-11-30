@@ -58,7 +58,7 @@ import { unseal } from './vault.js'
 import {
   ensureSettings, loadDesigns, loadDesign, brand, homeVenue, accountsState, itemVat, makeVoucher, activateVoucher,
   addHistory, queueEmail, emailParts, loadSale, loadVoucher, cancelVoucher, freezeVoucher, unfreezeVoucher,
-  triesLocked, countFailure,
+  triesLocked, countFailure, refundFacts,
 } from './voucherSvc.js'
 import {
   purchaseProblem, webRefundProblem, disputeOutcome, actionProblem, localDay, addMonths, SEND_AHEAD_MONTHS, MESSAGE_MAX,
@@ -72,9 +72,16 @@ export const WEB_BY = 'Website'
 export const DISPUTE_BY = 'Card dispute'
 /** The one answer for too many purchase attempts from one address. */
 export const TOO_MANY_WORDS = 'Too many tries from here: please try again in an hour'
-/** The one answer for too many purchases with one email. */
-export const EMAIL_LIMIT_WORDS = 'This email has bought ' + PURCHASE_TRIES.email + ' gift vouchers today: please try again tomorrow'
+/**
+ * The one answer for too many purchases with one email: every website sale
+ * started for it in 24 hours counts, paid or not (a card declined, a page
+ * left on 3D Secure), so the words never say it bought them (review fixes).
+ */
+export const EMAIL_LIMIT_WORDS = 'This email has started ' + PURCHASE_TRIES.email
+  + ' gift voucher purchases in the last 24 hours, paid or not: please try again tomorrow'
 const NOT_ONLINE = 'Gift vouchers can\'t be bought online here just now: please ask the restaurant'
+/** A purchase whose card payment couldn't be started because Stripe couldn't be reached or failed: the guest may try again. */
+export const START_AGAIN_WORDS = 'The card payment couldn\'t be started just now: please try again'
 const NOT_SOLD = 'Gift vouchers aren\'t sold here'
 // A sale that has been paid (whatever happened since).
 const PAID_ONCE = ['paid', 'refunded', 'partially_refunded', 'disputed']
@@ -199,14 +206,25 @@ async function cancelIntent(id, account) {
  * it: card testers retry) in a transaction of its own, so a refusal later
  * never rolls it back. Throws 429 once PURCHASE_TRIES.ip were made within
  * the hour (voucher_tries, so every API process counts together, D27).
+ * `ip` is req.ip: the address nginx saw (app.js trusts X-Forwarded-For from
+ * loopback only), never one the client wrote into the header.
+ *
+ * One attempt per address at a time (an advisory lock on the key, held to
+ * the commit): the lock check and the count are one decision. Without it a
+ * burst read "not locked" before any attempt's lock was written, and every
+ * one went on to a PaymentIntent (review fixes). An attempt refused while
+ * locked isn't counted, so the lock runs an hour from the attempt that
+ * reached the limit.
  */
 async function countAttempt(tenantId, ip) {
   const key = 'buy-ip:' + sha256(String(ip || 'unknown'))
   const locked = await withTenant(tenantId, async tx => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${'voucher-tries:' + tenantId + ':' + key}, 0))`
     const until = await triesLocked(tx, tenantId, key)
     if (until) return until
-    await countFailure(tx, tenantId, key, { max: PURCHASE_TRIES.ip, minutes: PURCHASE_TRIES.ip_minutes })
-    return null
+    const t = await countFailure(tx, tenantId, key, { max: PURCHASE_TRIES.ip, minutes: PURCHASE_TRIES.ip_minutes })
+    // Under the lock this attempt is at most the limit's; anything past it is refused all the same.
+    return t.failures > PURCHASE_TRIES.ip ? t.locked_until : null
   })
   if (locked) throw httpError(429, TOO_MANY_WORDS, { code: 'tries', retry_at: locked })
 }
@@ -329,9 +347,20 @@ export async function startPurchase({ tenantId, body: raw, ip = '', session = nu
     })
     pi = stripeMust(r, 'the payment')
   } catch (err) {
-    // No payment to take: the sale is given up now, its voucher cancelled and its people cleared.
-    await withTenant(tenantId, tx => closeSale(tx, tenantId, sale.id, { status: 'failed', reason: 'The card payment couldn\'t be started' }))
-    throw err
+    // No payment to take: the sale is given up now, its voucher cancelled and
+    // its people cleared. Stripe's words (or the office's: the platform's key)
+    // stay with the office, in the voucher's cancel reason and the log; the
+    // guest gets the shop's words (review fixes).
+    const why = String(err?.message || '').slice(0, 300)
+    await withTenant(tenantId, tx => closeSale(tx, tenantId, sale.id, {
+      status: 'failed', reason: 'The card payment couldn\'t be started' + (why ? ': ' + why : ''),
+    }))
+    if (!err?.statusCode) throw err
+    console.warn('[vouchers] a website purchase\'s payment couldn\'t be started', tenantId, sale.id, err.statusCode, why)
+    // Stripe can't be reached or had a fault (502): the guest may try again.
+    // A refusal (the key, the account, the request): not online here just now.
+    if (err.statusCode === 502) throw httpError(502, START_AGAIN_WORDS, { code: 'payment_start' })
+    throw httpError(409, NOT_ONLINE, { code: 'payments' })
   }
   await withTenant(tenantId, tx => tx`
     UPDATE voucher_sales SET gateway_ref = ${pi.id}, updated_at = now()
@@ -730,13 +759,9 @@ export async function refundSale(tenantId, saleId, { reason, by = null, at = new
   return withTenant(tenantId, async tx => {
     const [sale] = await tx`SELECT * FROM voucher_sales WHERE id = ${saleId} AND tenant_id = ${tenantId} FOR UPDATE`
     if (!sale) throw httpError(404, 'Sale not found')
+    // The facts the sale's page reads too (voucherSvc refundFacts()), here under the locks.
     const vouchers = await tx`
-      SELECT v.*,
-             EXISTS (SELECT 1 FROM voucher_history h
-                      WHERE h.tenant_id = v.tenant_id AND h.voucher_id = v.id
-                        AND (h.kind = 'redeem' OR (h.kind = 'adjust' AND h.amount_pence < 0))) AS spent,
-             (SELECT count(*)::int FROM voucher_holds x
-               WHERE x.tenant_id = v.tenant_id AND x.voucher_id = v.id AND x.status = 'reserved') AS live_holds
+      SELECT v.*, ${refundFacts(tx)}
         FROM vouchers v
        WHERE v.tenant_id = ${tenantId} AND v.sale_id = ${sale.id}
        ORDER BY v.id
