@@ -20,7 +20,7 @@ The design for gift vouchers: money and item vouchers, digital and physical, sol
 | V4 | Print files: one voucher at home or the venue, printed card batches for a print shop (vouchers) | vouchers | 328_vouchers_batches.sql | V2, V3, T0 | 150 |
 | V5 | Voucher emails and the guest's voucher page (vouchers) | vouchers | 329_vouchers_emails.sql | V2, V3 | 140 |
 | V6 | Holds, issues and the sequencer's voucher check: the device side (vouchers) | vouchers | 330_vouchers_holds.sql | V2, V5 | 170 |
-| T1 | Till: vouchers on a check, the rules and the totals (till) | till | 331_till_vouchers.sql | V6 | 300 |
+| T1 | Till: vouchers on a check, the rules and the totals (till) | till | 333_till_vouchers.sql | V6 | 300 |
 | H1 | Hub: voucher events go through the cloud, and old hubs are kept off hub first (hub) | hub | - | T1 | 90 |
 | T2 | Till screens: sell, pay, scan, refund and receipts, waiting for the cloud's answer (till) | till | - | T1, H1, V4, V5 | 190 |
 | C1 | Cash Recon: money in that counts in the cash-up but isn't sales (cash) | cash | 326_cash_income_not_sales.sql | - | 60 |
@@ -28,13 +28,15 @@ The design for gift vouchers: money and item vouchers, digital and physical, sol
 | K1 | Kiosk: pay by gift voucher, part or whole (kiosk) | kiosk | - | T1, H1 | 160 |
 | O1 | Online ordering: a gift voucher box at checkout (ordering) | ordering | 332_ordering_vouchers.sql | V6 | 200 |
 | W1 | Selling vouchers on the website: the public API, Stripe, fraud limits and disputes (vouchers) | vouchers | - | V5 | 190 |
-| W2 | The voucher shop block and the /vouchers page (website, vouchers) | vouchers, website | 333_website_vouchers_page.sql | W1, A1 | 190 |
+| W2 | The voucher shop block and the /vouchers page (website, vouchers) | vouchers, website | 331_website_vouchers_page.sql | W1, A1 | 190 |
 | W3 | Balance look-up block and vouchers on the guest's account (vouchers) | vouchers | - | W2 | 150 |
 | A2 | Your vouchers on the loyalty card and the account page (loyalty) | loyalty | - | W3 | 90 |
 | P1 | Reports: vouchers, history, sales and the liability (reports, vouchers) | reports | - | T1, R1, O1, W1 | 130 |
 | P2 | Pepper and Today for vouchers (vouchers, pepper, shell) | vouchers | - | V2, V5, T1, W1 | 120 |
 
 Migration numbers are given at merge time (the next after the highest on main), so they can differ from the ones in the plan text below.
+
+Order changed on 30 Nov 2026 at the owner's request: selling on the website first (W1, W2); spending anywhere (the till, the kiosk, online checkout) and selling at the till wait for the week after. The migration numbers above and in section 17 follow the new order (W2 331, O1 332, T1 333, given again at merge time); the plan text below keeps the old numbers in places.
 
 ## The plan
 
@@ -92,7 +94,7 @@ D14 Brute force is limited in Postgres (voucher_tries) on every route that takes
 D15 The look-up rule, one rule everywhere:
 - The code is a bearer credential for spending, like cash. The till, the kiosk and checkout take it on its own. The till shows the balance, expiry, where it is valid and the recipient's first name. The kiosk shows what it takes off and what is left. Checkout shows only what it would take off this order. Help says this.
 - The public balance look-up never answers on a code alone. With the code and the holder's email (the recipient's; the buyer's when they bought it for themselves; or the email given for a card at the till) it shows status, balance or uses, expiry, where valid and history. With the code and the buyer's email on a gift: the value and "Sending on 12 Dec" before delivery, then status and expiry only, never the balance or history. A wrong code and a wrong email get the same answer.
-- The buyer's receipt for a gift carries no code: it has the number, the value, the recipient's first name and the send date. A buyer who bought for themselves gets the voucher itself.
+- The buyer's receipt for a gift carries no code: it has the number, the value, the recipient's first name and the send date. A buyer who bought for themselves gets the voucher itself. (V5 review fixes: a gift whose email went to its recipient stays a gift once the recipient is forgotten or their email taken off: loadVoucher() and voucherView() carry sent_to_recipient and holderRole() then names nobody, never the buyer, so Send again is refused and a new code is shown once to the office. W3's look-up and Add a voucher treat it as a gift too.)
 - The account shows held vouchers in full, with Show code. Gifts sent show the recipient's first name, the value, the delivery state, the status and the expiry, never the balance.
 - Add a voucher (signed in) needs the code and the holder's email. It moves the holder to this account, recorded in history. The buyer's email on a gift doesn't work, so a buyer can't take over a gift. Vouchers sent to the account's own email attach by themselves.
 D16 Platform fee: on website voucher sales at tenants.ordering_fee_percent, like online orders. On an online order paid partly by voucher, only on the card part. Refunds give the fee back.
@@ -204,14 +206,14 @@ Every tenant table enables and forces RLS in its own migration, with the standar
   - consent jsonb, created_by, created_at, updated_at.
 - Also: the tenant_modules rows, the custom role levels and the nav link after /loyalty.
 
-328_vouchers_batches.sql (V4): voucher_batches (id, tenant_id, design_id, name, count 1 to 1000, value_pence (null = the value is set at sale within the design's amounts), status made | cancelled, made_by, made_at, downloads jsonb [{ by, at, what }], cancelled_at), and the vouchers.batch_id foreign key.
+328_vouchers_batches.sql (V4): voucher_batches (id, tenant_id, design_id, name, count 1 to 1000, value_pence (null = the value is set at sale within the design's amounts), status made | cancelled, made_by, made_at, downloads jsonb [{ by, at, what }], cancelled_at), and the vouchers.batch_id foreign key. (V4: also cancelled_by and cancel_reason, for the record; each download is { by, at, what: pdf | sheet | csv, part }; a check that only a form card has a batch_id. A card is made inactive with face value 0 or the batch's value, nothing on it and no rules, by voucherSvc.makeCards(), the one maker of inactive cards; its rules are taken when the till sells it.)
 
-329_vouchers_emails.sql (V5): voucher_emails (id, tenant_id, voucher_id, sale_id, kind buyer | recipient | resend, to_secret, to_hint, due_at, sent_at, tries, last_error, created_at), with a partial index on due_at WHERE sent_at IS NULL.
+329_vouchers_emails.sql (V5): voucher_emails (id, tenant_id, voucher_id, sale_id, kind buyer | recipient | resend, to_secret, to_hint, due_at, sent_at, tries, last_error, created_at), with a partial index on due_at WHERE sent_at IS NULL. (V5: also to_role buyer | recipient, so a forget clears the right person's emails; failed_at, an email given up after its tries; created_by. The code is never stored there: the job reads it from the voucher when it sends.)
 
 330_vouchers_holds.sql (V6):
 - voucher_holds: id, tenant_id, voucher_id, kind money | item, amount_pence, uses, channel till | kiosk | online, venue_id, check_id, payment_id, line_ids jsonb, order_id, device_id, staff_id, status reserved | used | released, used_event_id, reserved_at, expires_at, kept_at, used_at, released_at, release_reason. expires_at is 2 hours for the till; 30 minutes for the kiosk, kept to 24 hours once the order is paid; for online orders, the order's expiry plus 15 minutes.
-- voucher_issues (a sale reserved on a till check): id, tenant_id, voucher_id, kind, form, amount_pence, vat_rate (copied from the voucher; the projection takes them from here), venue_id, check_id, device_id, staff_id, status reserved | on_check | done | released, event_id, expires_at, reserved_at, done_at, released_at, release_reason.
-- voucher_tries: primary key (tenant_id, key); failures, window_from, locked_until.
+- voucher_issues (a sale reserved on a till check): id, tenant_id, voucher_id, kind, form, amount_pence, vat_rate (copied from the voucher; the projection takes them from here), venue_id, check_id, device_id, staff_id, status reserved | on_check | done | released, event_id, expires_at, reserved_at, done_at, released_at, release_reason. (V6: also copy_to_buyer, the buyer's copy asked for at the till, queued when the sale activates at the close (T1); updated_at on all three tables; expires_at 2 hours, as a till's hold.)
+- voucher_tries: primary key (tenant_id, key); failures, window_from, locked_until. (V6: devices count under the key 'device:<id>'.)
 
 331_till_vouchers.sql (T1, till):
 - pos_checks.vouchers_pence (the projection of what was sold on the check) and voucher_settled_key, with a partial index for the sweep's query (like loyalty's);
@@ -265,7 +267,7 @@ The sequencer's check:
   - payment id or line ids match;
   - the amount is exact. For an issue, the kind, form and VAT rate equal the issue row's, so a wrong till payload can't put wrong VAT on the Z;
   - the status is reserved (or used / on_check by this same event id, for replay);
-  - for a sale refund: each voucher active, sold on this check, balance equal to its face value (uses full), and no live holds.
+  - for a sale refund: each voucher active, sold on this check, balance equal to its face value (uses full), and no live holds. (V6: also each voucher named once and the refund's amount the vouchers' face value; a voucher this same event cancelled, refund_event_id from its history, is the event's replay. An issue's need also checks the design when the event names one. saleProblem(design, { channel, venue_id, form, amount }) joins the rules: the designs the till sells, used by the issue route.)
 Words: voucherText(v) ("Gift voucher ...8RWC, £12.50 left") and the status words.
 Unit tests: shared/test/vouchers.test.mjs, plus shared/pos/test/vouchers.test.mjs for the check rules.
 
@@ -275,7 +277,7 @@ Unit tests: shared/test/vouchers.test.mjs, plus shared/pos/test/vouchers.test.mj
 - The sheet lists the designs on sale at the till at this venue (tillConfig's vouchers block, deviceVouchers()). The amount is a chip, or typed within the open range.
 - Digital: recipient name and email (or the buyer's own email), message, send date, copy to the buyer.
 - Printed card: scan its QR or type its code. The look-up says it is an inactive card of design X, with the batch's fixed value if it has one. An optional email for balance checks.
-- The till sends the check's waiting events first (sendCheck, as cardStart does). POST /pos-api/vouchers/issues then reserves the sale: a digital voucher row with status pending and its code, or the card taken from inactive. It returns { issue_id, voucher_no, hint, kind, form, amount, vat_rate }.
+- The till sends the check's waiting events first (sendCheck, as cardStart does). POST /pos-api/vouchers/issues then reserves the sale: a digital voucher row with status pending and its code, or the card taken from inactive. It returns { issue_id, voucher_no, hint, kind, form, amount, vat_rate }. (V6: also design_id, name, for (the recipient's first name), status and expires_at. A digital voucher is made pending by makeVoucher(), split out of issueVoucher(), with no expiry until it is activated; a card keeps its face value as its batch made it and the issue holds the amount, which T1's activation puts on. A sale taken off before it is on the check cancels a digital voucher with nothing on it and clears its people at once; a card goes back to inactive with no rules, sale or email. Wave 3 merge fixes: a card with a fixed value sells at that value whatever amounts the design offers now, and only at a venue in the card's own currency (saleProblem() with card and currency); the card's page token is set when the sale is reserved and cleared when it is taken off; cancelling a batch also cancels its cards on a till's sale (pending), taking the sale off first.)
 - The till dispatches voucher.added { voucher: { id: issue_id, design_id, kind, form, amount, vat_rate, name, for, hint } } and waits for the cloud's answer (D28):
   - accepted: the sheet closes;
   - refused: the sheet shows why and releases the issue;
@@ -329,9 +331,9 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
   - an issue becomes on_check;
   - a sale refund cancels its vouchers (history cancel -face).
 - After each batch, posApi.js calls settleChangedVoucherChecks() beside settleChangedChecks(). It is fire and forget and idempotent; the unique history index stops doubles.
-- Office cancel, freeze and reissue release the voucher's reserved holds first. The device's event is then refused, and the till, waiting for its answer, shows it.
+- Office cancel, freeze and reissue release the voucher's reserved holds first. The device's event is then refused, and the till, waiting for its answer, shows it. (V6: cancel also takes a reserved sale off, so nothing activates a cancelled voucher. V6 review fixes, a departure: an adjust releases them too when a minus would leave less than they hold, heldOn(), since their redeem through addHistory() can't go below 0; one that leaves enough keeps them.)
 - The minute job (api/src/jobs/vouchers.js) runs in system mode, filtered by the tenant found. It:
-  - releases reserved holds and issues past expires_at that no cloud check or order names. The till can't close a check with an unconfirmed voucher event, so a hold released this way belongs to a check that never reached the cloud and was never closed;
+  - releases reserved holds and issues past expires_at that no cloud check or order names. The till can't close a check with an unconfirmed voucher event, so a hold released this way belongs to a check that never reached the cloud and was never closed; (V6: named means the hold's check_id is a pos_checks row or its order_id an orders row; a hold on a check the cloud has waits for its event or T1's close. Each row is acted on in its tenant's transaction under the voucher's row lock and looked at again there, rather than claimed with a lease as the emails are: nothing slow happens between, so a second run finds it done.)
   - settles checks and orders whose voucher_settled_key differs;
   - expires vouchers past expires_at (history expire -balance: breakage), but not while a hold is live;
   - expires pending website sales after 30 minutes: their pending vouchers are cancelled with no value and their people cleared;
@@ -348,7 +350,7 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
 6.6 Kiosk (K1)
 - payMethods() offers Gift voucher where deviceVouchers() says this kiosk's venue spends money vouchers and the design's pay_voucher is on.
 - The guest scans with QrScan, or types the code inside data-jprivate, out of journeys. The kiosk shows what it takes off and what will be left; no names. A printed card is refused: "Use this card at the counter".
-- The hold is reserved for the check id the kiosk makes in advance (as loyalty does), for the lesser of what is available and the total, for 30 minutes. It is kept to 24 hours, so a paid order waiting in the outbox isn't refused when resent, in two cases: when the card attempt for that check is approved (cardSvc), and, for an order the voucher pays in full, when the guest presses Pay (POST /pos-api/vouchers/holds/:id/keep).
+- The hold is reserved for the check id the kiosk makes in advance (as loyalty does), for the lesser of what is available and the total, for 30 minutes. It is kept to 24 hours (V6: from when it was reserved, never longer, however often it is kept), so a paid order waiting in the outbox isn't refused when resent, in two cases: when the card attempt for that check is approved (cardSvc), and, for an order the voucher pays in full, when the guest presses Pay (POST /pos-api/vouchers/holds/:id/keep).
 - The voucher alone, or with a card for the rest. cardSvc's amount check allows the total less the kiosk's holds.
 - With Pay at the counter the kiosk takes no hold. It says "Show your voucher at the counter", and the counter's till takes it.
 - kioskOrder() adds payment.added gift_voucher, then the card payment. kioskProblem() allows gift_voucher with voucher_hold_id and no tip.
@@ -390,7 +392,7 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
 - The office refunds a website sale while it is unused, to the stripe_account it was paid to (the deposit pattern), with refund_application_fee.
 
 6.9 Office issue (V2)
-- POST /api/vouchers/issue (Manage plus owner or admin): a design, an amount, 1 to 50 vouchers, each to a recipient (emailed once V5 lands) or "give me the codes", which shows them once with Copy and Print.
+- POST /api/vouchers/issue (Manage plus owner or admin): a design, an amount, 1 to 50 vouchers, each to a recipient (emailed once V5 lands) or "give me the codes", which shows them once with Copy and Print. (V5: a voucher with a recipient email is emailed, at the send hour on deliver_on or at once, and its code isn't returned; copy_to_buyer sends the buyer a copy, for one voucher; with no recipient email the codes are shown once, as in V2.)
 - paid_by and reference are recorded on a voucher_sales row (channel office, paid). The vouchers are active at once. (V2: with no emails until V5, every issue shows the codes once; a recipient's name and email are recorded for one voucher at a time.)
 
 6.10 Expiry, extend, adjust, cancel, freeze, new code, forget
@@ -398,7 +400,7 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
 - adjust (Manage plus owner or admin; a signed amount, a reason, and optionally the Other voucher payment it settles). It is for an offline spend or a correction. A minus adjust larger than the balance takes the balance and records the rest as lost (history shortfall, lost_pence). Naming a payment makes it happen once (source 'payment:<id>') and takes it off Today. (V2 review fixes: on an expired voucher a minus comes out of what expired first, history reinstate of that much then the adjust, so it is neither lost nor given back by a later extend; nothing is added to a voucher past its expiry, whatever its status.)
 - cancel (Manage plus owner or admin, typed CANCEL, a reason) writes history cancel -balance.
 - freeze and unfreeze (Manage plus owner or admin, a reason), also used for disputes.
-- reissue (Manage) makes a new code and page token, for a lost or exposed code. The old ones stop working, and the new code is emailed to the holder on file. (V2: with no emails yet, the new code is shown once to the office, as at office issue; the page token is cleared, and V5 makes a new one when it sends the code. Office issue leaves it empty too.)
+- reissue (Manage) makes a new code and page token, for a lost or exposed code. The old ones stop working, and the new code is emailed to the holder on file. (V2: with no emails yet, the new code is shown once to the office, as at office issue; the page token is cleared, and V5 makes a new one when it sends the code. Office issue leaves it empty too. V5: the new code is emailed to the holder on file, or taken by an email to them still waiting; it is shown once to the office only when there is no address on file. Wave 3 merge fixes: also when no email can go now, an expired voucher or one on hold past its date, reissueRole().)
 - forget (Manage plus owner or admin, typed): clears the buyer's or the recipient's details on one voucher (D21). (V2: and that same person, found by their email or account, wherever else they are a buyer or a recipient; the other person on the voucher keeps theirs. Staff reasons in those vouchers' history are cleared too. V2 review fixes: for the buyer, every voucher of the same purchase too; every note in those vouchers' history whatever its source, and the cancel reason; a recipient with the buyer's email or account is the same person and is cleared with them.)
 
 7. TOTALS, VAT, X/Z, CASH RECON, LOYALTY
@@ -445,27 +447,27 @@ VoucherDesigner.jsx (/vouchers/designs/:id):
 - default layouts for money and item designs.
 - media.js's upload permission list gains vouchers (a website file, named in the PR). The theme maker target is left for later.
 Print and PDF (voucherPrint.js, V4):
-- printHtml(layout, { paper: a4 | a6 | sheet | shop, bleed, pdf }) on renderFaceHtml, with page boxes of 100vw x 100vh and the content shifted, as menu_print_designed.eta does, so real printers don't add blank sheets.
-- One voucher on A4 or A6, from the office only (Manage, recorded in history): the print page (the browser's Print / Save as PDF), or a server PDF through pdfBrowser htmlToPdf() (reports, public).
-- fontsAsData(fonts): the server fetches the chosen Google Fonts' files once, caches them on disk and inlines them as data, so the PDF page fetches nothing (CSP font-src data:, img-src data:). If the fetch fails it uses system fonts and the PDF is still made.
-- Pictures go in once per document as data, read from local or S3 storage through printDesignSvc's mediaBytes(), which T0 exports.
+- printHtml(layout, { paper: a4 | a6 | sheet | shop, bleed, pdf }) on renderFaceHtml, with page boxes of 100vw x 100vh and the content shifted, as menu_print_designed.eta does, so real printers don't add blank sheets. (V4: the boxes are for a browser's print only. A server PDF has its pages at their exact size: its browser has no margins, and the print shop's file starts with an A4 page of notes, a named page that viewport units can't follow. The shop always gets 3 mm bleed, whatever the card's bleed setting. The paper is voucherPage(), sheetFor(), backCell() and cropMarks() in shared/voucherLayout.js.)
+- One voucher on A4 or A6, from the office only (Manage, recorded in history): the print page (the browser's Print / Save as PDF), or a server PDF through pdfBrowser htmlToPdf() (reports, public). (V4: each side on its own page, centred, made smaller only when it doesn't fit, with crop marks; the office prints the page from a hidden frame. Never a printed card not sold yet, nor a pending or cancelled voucher (actionProblem() print): a card's codes are its batch's files, for an owner or admin.)
+- fontsAsData(fonts): the server fetches the chosen Google Fonts' files once, caches them on disk and inlines them as data, so the PDF page fetches nothing (CSP font-src data:, img-src data:). If the fetch fails it uses system fonts and the PDF is still made. (V4: latin and latin-ext only, each @font-face rebuilt from its parts, kept in PRIVATE_DIR/cache/fonts and in memory; a failure is tried again after 10 minutes.)
+- Pictures go in once per document as data, read from local or S3 storage through printDesignSvc's mediaBytes(), which T0 exports. (V4: in a PDF each place a picture is drawn names a see-through dot and one CSS rule, img[data-vp] { content: url(data) }, draws it, which the server's Chrome does; a browser's print page holds one voucher and keeps the data on each img. The logo is the Media library row at tenant_site.logo_url, else left off. V4 review fixes: once per document wasn't enough. The server's browser takes time for a picture's pixels on every card that draws it, so a phone photo in full ran a part of 100 cards past 30 seconds; each picture is first made the size it prints at with sharp, 300 dpi of the largest box it is drawn in (pictureBoxes()), all smaller together past 100 million pixels a file (PRINT_PIXELS), turned by its EXIF tag.)
 - Printed card batches:
-  - a print-shop PDF: one face per page at trim plus 3 mm bleed (front, then back), in parts of 100 cards to stay inside pdfBrowser's 30 seconds and 12 MB, with the panel notes;
-  - A4 sheets of 10 cards (2 x 5) without bleed and with crop marks, for venue printers. With bleed, 10 don't fit: 5 x 60 mm = 300 mm, more than A4's 297;
-  - a CSV of number, formatted code, QR text and value, for a print house's variable-data run.
-- 422 when the server has no browser; the HTML print path still works.
+  - a print-shop PDF: one face per page at trim plus 3 mm bleed (front, then back), in parts of 100 cards to stay inside pdfBrowser's 30 seconds and 12 MB, with the panel notes; (V4: the notes are a first A4 page, not a card, so the cards start on page 2; each card is drawn as it was made, the batch's value or none, never a sold card's details; V4 review fixes: the parts of 100 hold those limits only with the pictures sized (above), and a card given a new code since it was made is left out of every file, named in the notes, so a reissued code never reaches a print shop;)
+  - A4 sheets of 10 cards (2 x 5) without bleed and with crop marks, for venue printers. With bleed, 10 don't fit: 5 x 60 mm = 300 mm, more than A4's 297; (V4: in parts of 100 cards too; each sheet's backs on the next page with the columns turned, so they land behind the fronts printed on both sides; crop marks on the fronts only; other sizes as many as fit on A4 inside a 5 mm margin;)
+  - a CSV of number, formatted code, QR text and value, for a print house's variable-data run. (V4: every card in one file, every cell quoted and made safe for a spreadsheet; an item card's value is what it buys.)
+- 422 when the server has no browser; the HTML print path still works. (V4: code no_pdf, in words for a voucher or a batch, checked before pdfBrowser, whose own words are a report's; the file is made outside the transaction and the print or download recorded after it. The Vouchers list leaves printed cards never sold, not sold yet or cancelled with their batch, out unless searched for or filtered by their status.)
 The guest's voucher page (/v/:token, V5):
-- It is in siteRenderer.js, so it sits behind the staging password, and it is noindex.
+- It is in siteRenderer.js, so it sits behind the staging password, and it is noindex. (V5 review fixes: the password covers it on the staging- address only; the emails link to tenantSite().origin, the live address or a verified custom domain, which never asks, so guests open their voucher while the site is in staging.)
 - The tenant is found from tenant_site by the host in system mode, as loyaltyApp() does (siteRenderer.js:497-505), never from the published snapshot. So it works for a tenant that has never published a site; in production loadTenantBundle returns null without a snapshot (siteDataSvc.js:294).
 - It is drawn by views/site/voucher_app.eta through voucherPage.js, with the brand only (logo, colours, name).
-- It shows: the designed faces scaled to the screen, the code and QR, the balance (or what it buys), expiry, where valid, a short history, and the browser's Print / Save as PDF.
+- It shows: the designed faces scaled to the screen, the code and QR, the balance (or what it buys), expiry, where valid, a short history, and the browser's Print / Save as PDF. (V5 review fixes: the print page is one A4 sheet, the faces side by side at most 110 mm high with the code and the details side by side below.)
 - There is no public server PDF. pdfBrowser makes one PDF at a time per machine (pdfBrowser.js:48-53), so a public route would let anyone with a link, or a mail link scanner, hold up reports and batches.
-- It is found by a 32-character token whose hash is stored. It stamps first_viewed_at and views. The screens call this "opened (approximate)", because mail link scanners open links too. No email pixels.
+- It is found by a 32-character token whose hash is stored. It stamps first_viewed_at and views. The screens call this "opened (approximate)", because mail link scanners open links too. No email pixels. (V5: the token is worked out with vault.js deriveKey() from the tenant, the voucher and its code_hash, pageToken(), so it is never stored and the email job can work it out again; a new code gives a new token. The print page isn't counted as a view.)
 Emails (voucherEmails.js, V5):
 - Built-in HTML in the brand's colours: the buyer's receipt (for a gift with no code, D15), the recipient's voucher, and resend. The designed face isn't drawn in email; mail apps can't render it reliably.
 - The value or what it buys, from, the message, the code as text, a hosted QR picture (GET /voucher-api/qr/:token.png from qrBitmap() and bitmapPng(); mail apps block data pictures), a View your voucher button, expiry, where valid and terms.
 - The recipient's email goes at 09:00 local on the send date (D25).
-- Sent with emailSvc sendEmail() and the tenant's mail venue settings, from voucher_emails rows, with retries and the last error. The code is never logged.
+- Sent with emailSvc sendEmail() and the tenant's mail venue settings, from voucher_emails rows, with retries and the last error. The code is never logged. (V5: voucher emails are not written to email_log, which is bookings' log and report subject; voucher_emails is their record. The code, its formatted form and the page token are taken out of a provider's error before it becomes last_error. V5 review fixes: so is the address, put back as its hint, and a forget clears the reason on that person's emails given up already; an email for a voucher on hold waits until it is taken off hold; a code or an address changed while an email was with the provider sends it again.)
 - The recipient's email is used only to deliver. They are never opted in.
 
 9. WEBSITE: BLOCKS, PAGES, BALANCE LOOK-UP
@@ -492,12 +494,12 @@ Emails (voucherEmails.js, V5):
 Every preHandler guard is async, and every id is checked to be the caller's tenant's.
 Office, /api/vouchers (routes/vouchers.js):
 - view: GET /settings; GET /catalog (V1: dishes, venues and order types for the design form); GET /designs; GET /designs/:id (V1: the parameter is :designId everywhere, the tenant sweep's id kind); GET /brand; GET / (list: q, status, design, kind, form, channel, venue, expiring); GET /summary; GET /:id; GET /:id/history; GET /batches; GET /batches/:id; GET /sales; GET /sales/:id. (V2: the parameters are :voucherId and :saleId, the tenant sweep's id kinds; also GET /other-payments, the tills' Other voucher payments no adjust has settled, for the adjust's picker.)
-- use: POST /:id/resend (5 a day, to the address on file).
+- use: POST /:id/resend (5 a day, to the address on file). (V5: the parameter is :voucherId; 5 in 24 hours, 429 resend_cap; also GET /:voucherId/emails at view, the voucher's emails for the drawer, hints only.)
 - manage: PUT /settings (whole; also sets accounts_open; enabling needs a tenant_site); POST /designs; PUT /designs/:id (whole: product and layout; itemVat()); POST /designs/:id/copy; PUT /designs/order (drag); DELETE /designs/:id (only with no vouchers, else retire); GET /:id/print?paper=a4|a6&format=pdf|html (recorded); PATCH /:id/recipient; POST /:id/extend; POST /:id/reissue; POST /batches.
-- manage plus owner or admin: POST /issue; POST /:id/adjust; POST /:id/cancel (typed CANCEL); POST /:id/freeze; POST /:id/unfreeze; POST /:id/forget (typed); GET /batches/:id/print?format=pdf|csv|sheet&part= (recorded); POST /batches/:id/cancel; POST /sales/:id/refund.
+- manage plus owner or admin: POST /issue; POST /:id/adjust; POST /:id/cancel (typed CANCEL); POST /:id/freeze; POST /:id/unfreeze; POST /:id/forget (typed); GET /batches/:id/print?format=pdf|csv|sheet&part= (recorded); POST /batches/:id/cancel; POST /sales/:id/refund. (V4: the parameter is :batchId, the tenant sweep's id kind; a voucher's print defaults to format html, a batch's to pdf, part 1 to 10; batch cancel takes { reason, confirm: 'CANCEL' }.)
 Device, /pos-api/vouchers (routes/voucherPos.js, inside posApi.js's device scope; 60 a minute, plus Postgres tries per device; the code always in the body):
 - POST /lookup (terminal, kiosk): a kiosk sees spendable facts only; a till also sees the recipient's first name;
-- POST /holds, POST /holds/:id/release, POST /holds/:id/keep (terminal, kiosk; the kiosk ones go into KIOSK_ROUTES in K1);
+- POST /holds, POST /holds/:id/release, POST /holds/:id/keep (terminal, kiosk; the kiosk ones go into KIOSK_ROUTES in K1); (V6: the kiosk's look-up, hold, release and keep are in KIOSK_ROUTES from V6, so its spendable-facts view and its 30-minute hold and keep are tested now; the kiosk app sends nothing until K1. The parameters are :holdId and :issueId, the fixtures' id kinds. A release or keep is the device's own: another device's hold answers 404.)
 - POST /issues and POST /issues/:id/release (terminal only).
 - The device's venue and check id are recorded, and the sequencer checks them again. Nothing goes in HUB_PATHS.
 Public, /voucher-api (routes/voucherApi.js): the tenant is found by slug in system mode, then withTenant. It is added to the tenant sweep's PUBLIC list, so these routes get cross-tenant tests of their own.
@@ -544,7 +546,7 @@ Codes:
 - 75 random bits plus a check character.
 - Stored as a sha256 hash (unique per tenant), a sealed copy and a 4-character hint.
 - Never in a list route, a URL (the page has its own token), a log, Pepper's input, kiosk journeys, email_log, or an Other voucher payment (its box refuses codes).
-- The full code appears only on the guest's page and account, in the emails (not the buyer's receipt for a gift), at office issue (shown once), in print files (Manage, recorded) and in batch files (owner or admin, recorded). (V2: also at a new code, shown once to Manage, until V5 emails it.)
+- The full code appears only on the guest's page and account, in the emails (not the buyer's receipt for a gift), at office issue (shown once), in print files (Manage, recorded) and in batch files (owner or admin, recorded). (V2: also at a new code, shown once to Manage, until V5 emails it. V5: office issue shows it only for a voucher not emailed to a recipient, and a new code only when there is no address on file or no email can go now.)
 Printed cards (D24):
 - worthless until activated;
 - spent at the till only;
@@ -555,7 +557,7 @@ Tries (voucher_tries, in Postgres, so they hold across PM2 processes):
 - public look-up: 10 failures an hour per IP hash, then locked an hour; 5 failures in 24 hours per code, then that code's online look-up is locked 24 hours (spending still works); 200 failures an hour per tenant, then online look-ups pause 15 minutes;
 - the checkout box and order placement: 10 an hour per IP;
 - purchases: 5 attempts an hour per IP, 3 purchases a day per buyer email;
-- devices: a kiosk 10 in 10 minutes, a till 30 in 10 minutes.
+- devices: a kiosk 10 in 10 minutes, a till 30 in 10 minutes. (V6: then locked 10 minutes from the failure that reaches it; a card's code at the till's sale counts too. V6 review fixes: the lock-out check and the count are one step in one transaction under the key's advisory lock, behindTries(), so codes sent at once can't pass the limit.)
 - Unknown and wrong get the same answer. Successful look-ups don't count.
 Tenancy:
 - Every public look-up finds the tenant by slug, host, venue or device, then filters tenant_id itself. A code typed on tenant A's site never finds tenant B's voucher (tested).
@@ -631,7 +633,7 @@ Browser checks: the designer (1280, 1015); till selling and paying, also with th
 - Counting unused balances as income (an accountant's question for the reports).
 
 17. STEP ORDER AND KEEPING MAIN GREEN
-Merged in this order: A1 (325), M1, T0, C1 (326) in wave 1 (30 Nov 2026), then V1 (327), V2, V3, V4 (328), V5 (329), V6 (330), T1 (331), H1, T2, R1, K1, O1 (332), W1, W2 (333), W3, A2, P1, P2. M1, T0 and C1 can be built beside the others; C1 only has to merge before R1.
+Merged in this order: A1 (325), M1, T0, C1 (326) in wave 1 (30 Nov 2026), then V1 (327), V2, V3, V4 (328), V5 (329), V6 (330), then selling on the website first at the owner's request (30 Nov 2026): W1, W2 (331), then the balance look-up and the account (W3, A2), then spending and selling at the till the week after: O1 (332), T1 (333), H1, T2, R1, K1, P1, P2. (Planned before the change: T1 (331), H1, T2, R1, K1, O1 (332), W1, W2 (333), W3, A2, P1, P2.) M1, T0 and C1 can be built beside the others; C1 only has to merge before R1.
 Each step leaves CI green:
 - every table gets its report decision in the step that adds it, in catalogue/vouchers.js (V1 makes the file with decisions only; P1 adds subjects);
 - every table and id route gets a fixture row through the API in its step: V2 an office-issued voucher, V4 a batch, V5 an email through resend, V6 a hold and an issue through the device routes, W1 a sale through the stand-in Stripe;

@@ -19,14 +19,32 @@
 //                    lost; it can settle a till's Other voucher payment),
 //                    put on hold / take off hold, cancel, forget the buyer or
 //                    the recipient
+//   Manage, step V4  Print on A4 or A6 (GET /api/vouchers/:id/print): the
+//                    print page in a hidden frame and the browser's print
+//                    dialog (which can save a PDF), or a PDF from the server;
+//                    the printout shows the code, and each print is kept in
+//                    the voucher's history
 // Which ones a voucher allows is actionProblem() (shared/vouchers.js), the
-// API's own rule; the API's gates are the real check.
+// API's own rule; the API's gates are the real check. A printed card shows
+// its batch (Printed cards, ?batch=).
+//
+// Emails (step V5): the voucher's emails (GET /api/vouchers/:id/emails), each
+// due, sent or failed with the reason, addresses as hints; Send again (Use,
+// to the address on file, resendProblem(); 5 in 24 hours); whether its page
+// was opened (approximate: a mail app's link scanner opens links too). A new
+// code is emailed to the holder on file, and shown once only when there is
+// no address or no email can go now (expired, or on hold past its date:
+// reissueRole(), the API's rule).
+//
+// A sale not paid yet (pending: a till's, V6) reads as one: its value "when
+// paid", "Being sold" with the till, and no history until it is paid (wave 3
+// merge fixes; never "£0 left of £25" or "cancelled before it was sold").
 
 import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  X, Loader2, CalendarClock, UserRound, KeyRound, Scale, Snowflake, Sun, Ban, Eraser, Copy, History, Store, MapPin,
+  X, Loader2, CalendarClock, UserRound, KeyRound, Scale, Snowflake, Sun, Ban, Eraser, Copy, History, Store, MapPin, Printer, FileText, Mail, Send, Eye,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -35,16 +53,39 @@ import { PriceInput } from '@/components/menus/shared'
 import {
   STATUS_WORDS, HISTORY_WORDS, KIND_WORDS, SPEND_WORDS, PAID_BY_WORDS, CANCEL_WORD, FORGET_WORD, REASON_MAX,
   actionProblem, adjustProblem, adjustSplit, extendProblem, lapsedValue, addMonths, localDay, dayWords, leftWords,
+  resendProblem, holderRole, reissueRole, signedMoney, EMAIL_KIND_WORDS, RESENDS_A_DAY, EMAIL_HELD,
 } from '@shared/vouchers.js'
 import { StatusChip, Note, Segmented, Check, btn, primaryBtn, textareaCls, pounds } from './parts'
 import { STATE_TONE, LIVE, valueLine, soldLine } from './VouchersTab'
 
-const signed = p => (p > 0 ? '+' : p < 0 ? '−' : '') + pounds(Math.abs(p))
+// An amount with its sign as the guest's page writes it too (+£50, a true minus for −£25).
+const signed = signedMoney
 const when = at => {
   try {
     return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(at))
   } catch { return String(at) }
 }
+/**
+ * Print a page from a hidden frame (the page itself stays as it is), once
+ * its fonts and pictures, all inside it as data, are ready.
+ */
+function printPage(html) {
+  return new Promise(resolve => {
+    const frame = document.createElement('iframe')
+    frame.setAttribute('aria-hidden', 'true')
+    frame.setAttribute('data-testid', 'vch-print-frame')
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+    frame.onload = () => {
+      const w = frame.contentWindow
+      const go = () => { w.focus(); w.print(); resolve(); setTimeout(() => frame.remove(), 60_000) }
+      if (w.document.fonts?.ready) w.document.fonts.ready.then(go, go)
+      else go()
+    }
+    frame.srcdoc = html
+    document.body.appendChild(frame)
+  })
+}
+
 const dangerBtn = 'inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-40'
 
 function Row({ label, children, testId }) {
@@ -86,11 +127,39 @@ function Confirm({ asking, onAsk, onYes, onBack, ready, busy, label, question, y
   )
 }
 
-export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, onClose }) {
+/** One email's line: what it is, to whom (a hint), and where it is up to. */
+function EmailRow({ e }) {
+  const to = e.to_hint || 'an address since cleared'
+  const what = EMAIL_KIND_WORDS[e.kind] || e.kind
+  // Held back while the voucher is on hold (the job's EMAIL_HELD): it goes once it is taken off hold.
+  const held = e.state === 'due' && e.last_error === EMAIL_HELD
+  const state = e.state === 'sent' ? 'Sent ' + when(e.sent_at)
+    : e.state === 'failed' ? 'Not sent'
+    : held ? 'Not sent yet'
+    : e.tries > 0 ? 'Not sent yet: tries again ' + when(e.due_at)
+    : new Date(e.due_at) > new Date(Date.now() + 60_000) ? 'Goes ' + when(e.due_at) : 'Going now'
+  return (
+    <li className="py-2" data-testid={'vch-email-' + e.state}>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span className="text-sm font-medium">{what}</span>
+        <span className="text-sm text-muted-foreground break-all">to {to}</span>
+      </div>
+      <p className={cn('text-xs', e.state === 'failed' ? 'text-red-700' : 'text-muted-foreground')}>
+        {state}{e.created_by ? ' · asked by ' + e.created_by : ''}
+      </p>
+      {e.last_error && e.state !== 'sent' && (
+        <p className={cn('text-xs break-words', held ? 'text-amber-800' : 'text-red-700')} data-testid={held ? 'vch-email-held' : 'vch-email-error'}>{e.last_error}</p>
+      )}
+    </li>
+  )
+}
+
+export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerOrAdmin, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const one = useQuery({ queryKey: ['vouchers', 'one', id], queryFn: () => api.get('/vouchers/' + id) })
   const history = useQuery({ queryKey: ['vouchers', 'history', id], queryFn: () => api.get('/vouchers/' + id + '/history') })
+  const emails = useQuery({ queryKey: ['vouchers', 'emails', id], queryFn: () => api.get('/vouchers/' + id + '/emails') })
   const [panel, setPanel] = useState(null)
   const [asking, setAsking] = useState(false)
   const [reason, setReason] = useState('')
@@ -102,8 +171,12 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   const [forgetRole, setForgetRole] = useState('buyer')
   const [recipient, setRecipient] = useState({ name: '', email: '' })
   const [newCode, setNewCode] = useState(null)
+  const [emailedTo, setEmailedTo] = useState(null)
   const [copied, setCopied] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  const [paper, setPaper] = useState('a4')
+  const [printing, setPrinting] = useState(null)
+  const [printError, setPrintError] = useState(null)
   const payments = useQuery({
     queryKey: ['vouchers', 'other-payments'], queryFn: () => api.get('/vouchers/other-payments'),
     enabled: panel === 'adjust', staleTime: 0, gcTime: 0,
@@ -122,14 +195,26 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
     if (row?.id) qc.setQueryData(['vouchers', 'one', id], row)
     qc.invalidateQueries({ queryKey: ['vouchers', 'one', id] })
     qc.invalidateQueries({ queryKey: ['vouchers', 'history', id] })
+    qc.invalidateQueries({ queryKey: ['vouchers', 'emails', id] })
     qc.invalidateQueries({ queryKey: ['vouchers', 'list'] })
     qc.invalidateQueries({ queryKey: ['vouchers', 'summary'] })
     qc.invalidateQueries({ queryKey: ['vouchers', 'other-payments'] })
+    // A printed card: its batch counts its cards by status, and stays open under the drawer.
+    const batchId = row?.batch_id || v?.batch_id
+    if (batchId) {
+      qc.invalidateQueries({ queryKey: ['vouchers', 'batch', batchId] })
+      qc.invalidateQueries({ queryKey: ['vouchers', 'batches'] })
+    }
   }
   const act = useMutation({
     mutationFn: ({ method = 'post', path, body }) => api[method]('/vouchers/' + id + '/' + path, body),
     onSuccess: (res, vars) => {
-      if (vars.path === 'reissue') { setNewCode(res.code); setCopied(false); refresh(res.voucher) } else refresh(res)
+      // A new code goes to the holder by email; only with no address on file is it shown here, once.
+      if (vars.path === 'reissue') {
+        setNewCode(res.code || null); setCopied(false); setEmailedTo(res.emailed || null); refresh(res.voucher)
+      } else if (vars.path === 'resend') {
+        setEmailedTo(res.email ? { to_hint: res.email.to_hint, due_at: res.email.due_at } : null); refresh(res.voucher)
+      } else refresh(res)
       setPanel(null)
       setAsking(false)
     },
@@ -150,6 +235,22 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
     }
     if (name === 'adjust') { setDirection('off'); setAmount(null); setPaymentId('') }
     if (name === 'recipient' && v) setRecipient({ name: v.recipient_name || '', email: '', remove: false })
+    if (name === 'print') setPrintError(null)
+  }
+  // The print page or a PDF; either way the API keeps the print in the history.
+  const print = async format => {
+    setPrinting(format)
+    setPrintError(null)
+    const path = '/vouchers/' + id + '/print?paper=' + paper + '&format=' + format
+    try {
+      if (format === 'pdf') await api.download(path, 'gift-voucher-' + (v?.voucher_no || id) + '.pdf')
+      else await printPage(await (await api.blob(path)).text())
+    } catch (e) {
+      setPrintError(e)
+    } finally {
+      setPrinting(null)
+      qc.invalidateQueries({ queryKey: ['vouchers', 'history', id] })
+    }
   }
 
   // Drawn into document.body: inside the page's space-y-4 column the fixed
@@ -198,6 +299,17 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   const where = Array.isArray(rules.venue_ids) ? rules.venue_ids.map(x => venueNames[x] || 'a venue').join(', ') : 'Every venue'
   const spendOn = Object.entries(rules.spend || {}).filter(([, on]) => on).map(([k]) => SPEND_WORDS[k]).join(', ')
   const allowed = a => !actionProblem(v, a)
+  // A printed card no till has sold (V4): nothing on it, whatever its face says.
+  const unsoldCard = v.form === 'card' && !v.activated_at
+  // A sale not paid yet (a till's, V6): nothing on it until the check is paid (wave 3 merge fixes).
+  const selling = v.status === 'pending'
+  const sellingWords = v.form === 'card' ? 'A printed card a till is selling: nothing is on it until the check is paid'
+    : v.sold_channel === 'till' ? 'A till is selling it: nothing is on it until the check is paid'
+    : 'Being sold: nothing is on it until it is paid'
+  const valueWords = unsoldCard
+    ? [v.status === 'inactive' ? 'A printed card, worth nothing until a till sells it' : selling ? sellingWords : 'A printed card, cancelled before it was sold']
+    : selling ? [v.kind === 'item' ? valueLine(v) : null, sellingWords]
+    : [v.kind === 'item' ? valueLine(v) : leftWords(v.balance_pence, v.face_value_pence)]
   const busy = act.isPending
 
   // What adjust would do, from the rule the API applies (on an expired
@@ -212,7 +324,12 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   const extendWhy = extendProblem(v, expiresOn, { tz })
   const needReason = !reason.trim()
 
+  const holder = holderRole(v)
+  const holderHint = holder === 'recipient' ? v.recipient_email_hint : holder === 'buyer' ? v.buyer_email_hint : null
+  const resendWhy = resendProblem(v)
   const actions = [
+    canManage && allowed('print') && { key: 'print', label: 'Print', icon: Printer },
+    canUse && !resendWhy && { key: 'resend', label: 'Send again', icon: Send },
     canManage && allowed('extend') && { key: 'extend', label: 'Extend', icon: CalendarClock },
     canManage && allowed('recipient') && { key: 'recipient', label: 'Change recipient', icon: UserRound },
     canManage && allowed('reissue') && { key: 'reissue', label: 'New code', icon: KeyRound },
@@ -226,9 +343,9 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   return drawer(
     <>
       <section className="space-y-1" data-testid="vch-drawer-value">
-        <p className="text-2xl font-semibold tabular-nums">{v.kind === 'item' ? (rules.item?.label || v.design_name) : pounds(v.balance_pence)}</p>
-        <p className="text-sm text-muted-foreground">
-          {[v.kind === 'item' ? valueLine(v) : leftWords(v.balance_pence, v.face_value_pence), KIND_WORDS[v.kind] + ' voucher',
+        <p className="text-2xl font-semibold tabular-nums" data-testid="vch-drawer-big">{v.kind === 'item' ? (rules.item?.label || v.design_name) : unsoldCard || selling ? valueLine(v) : pounds(v.balance_pence)}</p>
+        <p className="text-sm text-muted-foreground" data-testid="vch-drawer-sub">
+          {[...valueWords, KIND_WORDS[v.kind] + ' voucher',
             v.kind === 'item' && rules.item?.label === v.design_name ? null : v.design_name].filter(Boolean).join(' · ')}
         </p>
         {v.expires_on && LIVE.includes(v.state) && (
@@ -243,16 +360,36 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
 
       <section className="rounded-xl border p-3" data-testid="vch-drawer-facts">
         <Row label="Spent at"><span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> {where}</span>{spendOn ? ' · ' + spendOn : ''}</Row>
-        <Row label="Sold"><span className="inline-flex items-center gap-1"><Store className="w-3.5 h-3.5" /> {soldLine(v)}</span>{v.activated_at ? ', ' + dayWords(v.activated_at, tz) : ''}{v.sold_by ? ' by ' + v.sold_by : ''}</Row>
+        <Row label={selling ? 'Being sold' : 'Sold'} testId="vch-drawer-sold"><span className="inline-flex items-center gap-1"><Store className="w-3.5 h-3.5" /> {soldLine(v)}</span>{v.activated_at ? ', ' + dayWords(v.activated_at, tz) : ''}{v.sold_by ? ' by ' + v.sold_by : ''}{selling ? ': not paid yet' : ''}</Row>
         {v.sale && v.sale.channel === 'office' && (
           <Row label="Paid" testId="vch-drawer-paid">{PAID_BY_WORDS[v.sale.paid_by] || 'Outside Macaroonie'}{v.sale.reference ? ', ' + v.sale.reference : ''}</Row>
         )}
         <Row label="Bought by" testId="vch-drawer-buyer">{[v.buyer_name, v.buyer_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">Not recorded</span>}</Row>
         {v.from_name && <Row label="From">{v.from_name}</Row>}
         <Row label="For" testId="vch-drawer-recipient">{[v.recipient_name, v.recipient_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">Not recorded</span>}</Row>
+        {v.deliver_on && (
+          <Row label="Send date" testId="vch-drawer-deliver">
+            {dayWords(v.deliver_on)}{v.delivered_at ? ', delivered ' + when(v.delivered_at) : ''}
+          </Row>
+        )}
         {v.message && <Row label="Message">{v.message}</Row>}
         {v.vat_kind === 'spv' && <Row label="VAT">{v.vat_rate}%, paid when it was sold</Row>}
+        {v.batch && <Row label="Printed card" testId="vch-drawer-batch">Batch {v.batch.name}{v.batch.status === 'cancelled' ? ' (cancelled)' : ''}</Row>}
       </section>
+
+      {emailedTo && (
+        <section className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 space-y-2" data-testid="vch-emailed-box">
+          <p className="text-sm text-emerald-900 inline-flex items-start gap-2">
+            <Mail className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              {new Date(emailedTo.due_at) > new Date(Date.now() + 60_000)
+                ? 'It goes to ' + emailedTo.to_hint + ' on ' + when(emailedTo.due_at) + ', with the code as it is then.'
+                : 'Sending to ' + emailedTo.to_hint + ' now: it is listed under Emails below.'}
+            </span>
+          </p>
+          <button type="button" className={btn} onClick={() => setEmailedTo(null)} data-testid="vch-emailed-ok">OK</button>
+        </section>
+      )}
 
       {newCode && (
         <section className="rounded-xl border border-amber-300 p-3 space-y-3" data-testid="vch-new-code-box">
@@ -282,6 +419,42 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
           </div>
           {canManage && !isOwnerOrAdmin && (
             <p className="text-xs text-muted-foreground">Owners and admins can also adjust, hold, cancel and forget a person.</p>
+          )}
+
+          {panel === 'print' && (
+            <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-print">
+              <p className="text-sm">
+                The printout shows the voucher&apos;s code, so whoever has it can spend the voucher: hand it only to its holder.
+                Each print is kept in the voucher&apos;s history.
+              </p>
+              <Field label="Paper" group>
+                <Segmented value={paper} onChange={setPaper} testid="vch-print-paper"
+                  options={[{ value: 'a4', label: 'A4' }, { value: 'a6', label: 'A6' }]} />
+              </Field>
+              <p className="text-xs text-muted-foreground">Each side on its own page, with marks to cut along. Print at actual size.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={primaryBtn} onClick={() => print('html')} disabled={!!printing} data-testid="vch-print-go">
+                  {printing === 'html' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />} Print
+                </button>
+                <button type="button" className={btn} onClick={() => print('pdf')} disabled={!!printing} data-testid="vch-print-pdf">
+                  {printing === 'pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />} Download PDF
+                </button>
+              </div>
+              <ErrorNote error={printError} />
+            </div>
+          )}
+
+          {panel === 'resend' && (
+            <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-resend">
+              <p className="text-sm">
+                Sends the voucher, with its code, to {holderHint} again now: the address on file. To send it somewhere
+                else, change the recipient first. {RESENDS_A_DAY} times in 24 hours at most.
+              </p>
+              <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy} ready
+                label="Send again" yes="Yes, send it" testId="vch-resend"
+                question={'Send the voucher to ' + holderHint + ' again now?'}
+                onYes={() => act.mutate({ path: 'resend', body: {} })} />
+            </div>
           )}
 
           {panel === 'extend' && (
@@ -334,6 +507,15 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
           {panel === 'reissue' && (
             <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-reissue">
               <p className="text-sm">For a lost or exposed code: the voucher gets a new code and the old one stops working at once{v.form === 'card' ? ', so the printed card no longer works' : ''}. What is left on it stays.</p>
+              <p className="text-sm" data-testid="vch-reissue-where">
+                {holderHint && reissueRole(v)
+                  ? 'The new code is emailed to ' + holderHint + ', with a new link to the voucher\'s page: you won\'t see it here.'
+                  : holderHint
+                    ? 'It has expired, so nothing is emailed: the new code is shown here, once, to give to them. To have it emailed to ' + holderHint + ' instead, extend the voucher first.'
+                  : v.sent_to_recipient
+                    ? 'It went to its recipient, whose email isn\'t on file any more (never to the buyer), so the new code is shown here, once, to give to them.'
+                    : 'There is no email address on file, so the new code is shown here, once, to give to them.'}
+              </p>
               <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy} ready
                 label="Make a new code" yes="Yes, new code" testId="vch-reissue"
                 question={newCode ? 'Make another new code? The one on show stops working too.' : 'Make a new code? The old one stops working now.'}
@@ -432,9 +614,35 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
         </section>
       )}
 
+      <section className="space-y-2" data-testid="vch-emails">
+        <h3 className="text-sm font-semibold inline-flex items-center gap-2"><Mail className="w-4 h-4" /> Emails</h3>
+        <p className="text-xs text-muted-foreground flex items-center gap-1.5" data-testid="vch-opened">
+          <Eye className="w-3.5 h-3.5 shrink-0" />
+          {v.first_viewed_at
+            ? 'Its page was opened (approximate): first ' + when(v.first_viewed_at) + ', ' + v.views + (v.views === 1 ? ' time' : ' times')
+            : 'Its page hasn\'t been opened yet (approximate)'}
+        </p>
+        <ErrorNote error={emails.error} />
+        {(emails.data || []).length ? (
+          <ul className="divide-y rounded-xl border px-3" data-testid="vch-email-list">{emails.data.map(e => <EmailRow key={e.id} e={e} />)}</ul>
+        ) : emails.data && (
+          <p className="text-sm text-muted-foreground" data-testid="vch-emails-none">
+            {holderHint ? 'No emails yet.' : 'No emails: there is no email address on file for it.'}
+          </p>
+        )}
+        {canUse && resendWhy && (holderHint || v.sent_to_recipient) && LIVE.includes(v.state) && (
+          <p className="text-xs text-muted-foreground" data-testid="vch-resend-why">{resendWhy}</p>
+        )}
+      </section>
+
       <section className="space-y-2" data-testid="vch-history">
         <h3 className="text-sm font-semibold inline-flex items-center gap-2"><History className="w-4 h-4" /> History</h3>
         <ErrorNote error={history.error} />
+        {history.data && !history.data.length && (
+          <p className="text-sm text-muted-foreground" data-testid="vch-history-none">
+            {selling ? 'Nothing yet: its history starts when the sale is paid.' : 'Nothing has happened to it yet.'}
+          </p>
+        )}
         <ol className="relative border-l pl-4 space-y-3 ml-2">
           {(history.data || []).map(h => (
             <li key={h.id} className="relative" data-testid={'vch-history-' + h.kind}>

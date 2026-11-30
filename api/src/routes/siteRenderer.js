@@ -16,6 +16,7 @@
 //   GET /p/:pageSlug               — tenant-level custom CMS page
 //   GET /locations/:venueSlug/p/:pageSlug — venue-level custom CMS page
 //   GET /sitemap.xml, /robots.txt
+//   GET /v/:token, /v/:token/print — the guest's gift voucher (services/voucherPage.js)
 //
 // Plus the embeddable booking widget (no host gate):
 //   GET /widget/:venueId           — venue-direct widget (deep-link)
@@ -34,6 +35,7 @@ import { env }            from '../config/env.js'
 import { ORDER_PAGE_KEY, DEFAULT_ORDER_PAGE, LOYALTY_PAGE_KEY, DEFAULT_LOYALTY_PAGE } from '../services/systemPages.js'
 import { pagePath, SYSTEM_PAGES } from '../../../shared/sitePages.js'
 import { serveLoyaltyApp } from '../services/loyaltyPage.js'
+import { serveVoucherPage } from '../services/voucherPage.js'
 import { loyaltyTeaser } from '../services/loyaltySvc.js'
 import {
   loadStagingAccess, checkPassword, cookieValue, cookieOk, previewKeyOk,
@@ -507,6 +509,28 @@ export default async function siteRendererRoutes(app) {
   app.get('/loyalty/c/:token', (req, reply) => (req.siteHost ? reply.redirect('/loyalty', 302) : reply.callNotFound()))
   app.get('/loyalty/manifest.webmanifest', (req, reply) => loyaltyApp(req, reply, 'manifest'))
   app.get('/loyalty/sw.js', (req, reply) => loyaltyApp(req, reply, 'sw'))
+
+  // ── The guest's gift voucher (gift vouchers step V5) ────
+  // /v/<token>: the voucher its email links to, /v/<token>/print its print
+  // page. The tenant comes from tenant_site by the host (system mode), as the
+  // loyalty app's does, never from the published snapshot, so it works with
+  // no published site (D29); here, so the staging password covers it.
+  // services/voucherPage.js finds the voucher by the token's hash and this
+  // tenant: a wrong token, or another tenant's, is a plain not found.
+  async function voucherPage(req, reply, print) {
+    if (!req.siteHost) return reply.callNotFound()
+    const { slug, customDomain } = req.siteHost
+    const [row] = slug
+      ? await systemSql`SELECT tenant_id FROM tenant_site WHERE subdomain_slug = ${slug} LIMIT 1`
+      : await systemSql`SELECT tenant_id FROM tenant_site WHERE lower(custom_domain) = ${customDomain} AND custom_domain_verified = true LIMIT 1`
+    const out = row ? await serveVoucherPage(reply, { tenantId: row.tenant_id, token: req.params.token, print }) : null
+    if (out) return out
+    reply.header('X-Robots-Tag', 'noindex, nofollow')
+    reply.header('Cache-Control', 'no-store')
+    return renderNotFound(reply, 'Voucher not found')
+  }
+  app.get('/v/:token', (req, reply) => voucherPage(req, reply, false))
+  app.get('/v/:token/print', (req, reply) => voucherPage(req, reply, true))
 
   app.get('/order/status/:token', async (req, reply) => {
     if (!req.siteHost) return reply.callNotFound()

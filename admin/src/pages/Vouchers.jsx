@@ -4,15 +4,18 @@
 // docs/VOUCHERS.md). Tabs in the address (?tab=): Vouchers (the record of
 // every voucher, step V2; ?voucher=<id> opens one in a drawer), Designs
 // (what is sold; ?design=<id> opens one, whose The card opens the card
-// designer, pages/VoucherDesigner.jsx, step V3) and Settings. Later steps
-// add printed card batches (V4) and sales. Closing a design (its Designs
-// button, Discard changes, Delete) keeps tab=designs, so it lands on the
-// Designs list, also when the design was reached back from the designer.
+// designer, pages/VoucherDesigner.jsx, step V3), Printed cards (batches of
+// cards to print, step V4; ?batch=<id> opens one, and one of its cards opens
+// in the voucher drawer on that tab) and Settings. Later steps add sales.
+// Closing a design (its Designs button, Discard changes, Delete) keeps
+// tab=designs, so it lands on the Designs list, also when the design was
+// reached back from the designer.
 //
-// Module vouchers: View sees everything here, Manage changes it, and an
-// owner or admin with Manage also issues from the office, adjusts, holds,
-// cancels and forgets (the API's gates are the real check). The rules are
-// shared/vouchers.js; the API is routes/vouchers.js.
+// Module vouchers: View sees everything here, Use also sends a voucher again
+// (V5), Manage changes it, and an owner or admin with Manage also issues
+// from the office, adjusts, holds, cancels and forgets (the API's gates are
+// the real check). The rules are shared/vouchers.js; the API is
+// routes/vouchers.js.
 //
 // The open design editor and the Settings tab say when they have changes not
 // saved (onDirty); a tab button then asks "Open <tab> without saving?"
@@ -25,7 +28,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Ticket, Loader2, Settings2, LayoutGrid, Wallet } from 'lucide-react'
+import { Ticket, Loader2, Settings2, LayoutGrid, Wallet, Layers } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
@@ -36,13 +39,17 @@ import VoucherDrawer from '@/components/vouchers/VoucherDrawer'
 import DesignsTab from '@/components/vouchers/DesignsTab'
 import DesignEditor from '@/components/vouchers/DesignEditor'
 import SettingsTab from '@/components/vouchers/SettingsTab'
+import BatchesTab from '@/components/vouchers/BatchesTab'
 import { Note, StatusChip, btn } from '@/components/vouchers/parts'
 
 const TABS = [
   { value: 'vouchers', label: 'Vouchers', icon: Wallet },
   { value: 'designs', label: 'Designs', icon: LayoutGrid },
+  { value: 'batches', label: 'Printed cards', icon: Layers },
   { value: 'settings', label: 'Settings', icon: Settings2 },
 ]
+/** What each tab's View only bar says the role can see (ReadOnlyNotice): every tab names its own. */
+const TAB_WORDS = { vouchers: 'gift vouchers', designs: 'the designs', batches: 'the printed cards', settings: 'these settings' }
 
 export default function Vouchers() {
   const api = useApi()
@@ -52,11 +59,14 @@ export default function Vouchers() {
   const asked = TABS.some(t => t.value === params.get('tab')) ? params.get('tab') : null
   const tab = asked || (params.get('design') ? 'designs' : 'vouchers')
   const designId = tab === 'designs' ? params.get('design') : null
-  const voucherId = tab === 'vouchers' ? params.get('voucher') : null
+  // A voucher opens in its drawer on the Vouchers tab, or on Printed cards from a batch's cards.
+  const voucherId = tab === 'vouchers' || tab === 'batches' ? params.get('voucher') : null
+  const batchId = tab === 'batches' ? params.get('batch') : null
   const setTab = t => setParams(p => {
     const n = new URLSearchParams(p)
     n.delete('design')
     n.delete('voucher')
+    n.delete('batch')
     if (t === 'vouchers') n.delete('tab'); else n.set('tab', t)
     return n
   })
@@ -66,12 +76,15 @@ export default function Vouchers() {
   const closeDesign = () => setParams(p => { const n = new URLSearchParams(p); n.delete('design'); n.set('tab', 'designs'); return n })
   const openVoucher = id => setParams(p => { const n = new URLSearchParams(p); n.delete('tab'); n.set('voucher', id); return n })
   const closeVoucher = () => setParams(p => { const n = new URLSearchParams(p); n.delete('voucher'); return n })
+  const openBatch = id => setParams(p => { const n = new URLSearchParams(p); n.set('tab', 'batches'); n.set('batch', id); return n })
+  const closeBatch = () => setParams(p => { const n = new URLSearchParams(p); n.delete('batch'); n.delete('voucher'); return n })
+  const openCard = id => setParams(p => { const n = new URLSearchParams(p); n.set('voucher', id); return n })
   // Changes not saved in the open editor or the Settings tab, and the tab a
   // tap is waiting to open until the person says what to do with them.
   const [dirty, setDirty] = useState(false)
   const [pendingTab, setPendingTab] = useState(null)
   const goTab = t => {
-    if (t === tab && !designId && !voucherId) return
+    if (t === tab && !designId && !voucherId && !batchId) return
     if (dirty) setPendingTab(t)
     else setTab(t)
   }
@@ -125,7 +138,10 @@ export default function Vouchers() {
                   </span>
                 </Note>
               )}
-              {!perm.canManage && <ReadOnlyNotice what="gift vouchers" />}
+              {/* View only for View; Use sends a voucher again from the Vouchers tab (V5), so only the other tabs are View only for it. */}
+              {!(tab === 'vouchers' ? perm.canUse : perm.canManage) && (
+                <ReadOnlyNotice what={TAB_WORDS[tab] || 'these settings'} />
+              )}
               <ErrorNote error={settings.error || designs.error} />
               {settings.data && !settings.data.enabled && tab !== 'settings' && !designId && (
                 <Note tone="blue" testId="vch-off-note">
@@ -137,8 +153,12 @@ export default function Vouchers() {
                 <VouchersTab designs={designs.data} settings={settings.data} canManage={perm.canManage}
                   isOwnerOrAdmin={perm.isOwnerOrAdmin} onOpen={openVoucher} />
               )}
-              {tab === 'vouchers' && voucherId && (
-                <VoucherDrawer key={voucherId} id={voucherId} catalog={catalog.data} canManage={perm.canManage}
+              {tab === 'batches' && (
+                <BatchesTab designs={designs.data} canManage={perm.canManage} isOwnerOrAdmin={perm.isOwnerOrAdmin}
+                  batchId={batchId} onOpen={openBatch} onBack={closeBatch} onOpenVoucher={openCard} />
+              )}
+              {(tab === 'vouchers' || tab === 'batches') && voucherId && (
+                <VoucherDrawer key={voucherId} id={voucherId} catalog={catalog.data} canManage={perm.canManage} canUse={perm.canUse}
                   isOwnerOrAdmin={perm.isOwnerOrAdmin} onClose={closeVoucher} />
               )}
               {tab === 'designs' && !designId && designs.data && (

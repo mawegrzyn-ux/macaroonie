@@ -1,0 +1,58 @@
+// src/jobs/vouchers.js
+//
+// One background job (docs/PARALLEL_WORK.md 3.9): its queue, its row on the
+// Platform page's Status (services/platformStatus.js JOBS), and start(),
+// which server.js calls once per API process for its worker and repeat.
+// Gathered from this folder by loadJobs() (jobs/queues.js).
+
+import { Queue, Worker } from 'bullmq'
+import { connection, prefix } from './connection.js'
+
+export const name  = 'vouchers'
+export const label = 'Gift vouchers'
+// How often it repeats (ms): every minute, so a gift goes within a minute of
+// its send time.
+export const every = 60_000
+// Its place on the Status (lowest first).
+export const order = 15
+export const queue = new Queue(name, { connection, prefix })
+
+// ── Gift vouchers' minute job (docs/VOUCHERS.md 6.4) ──────────────────────────
+// Step V5 (migration 329) starts it with the voucher emails that are due
+// (services/voucherEmails.js sendDueEmails()): in system mode, each email
+// claimed under a row lock (FOR UPDATE SKIP LOCKED) so it is sent once across
+// the PM2 processes, then sent as its tenant, every query filtered by it.
+// Step V6 (migration 330) adds services/voucherSvc.js sweepVouchers(), first:
+// reserved holds and till sales past their time whose check (or order) never
+// reached the cloud are released, then vouchers past their expiry are expired
+// (history expire of what is left), never one with a live hold. Each row is
+// acted on in its tenant's transaction under the voucher's row lock and
+// looked at again there, so a second run never does it twice.
+
+export function start(log) {
+  const worker = new Worker(name, async () => {
+    try {
+      const { sweepVouchers } = await import('../services/voucherSvc.js')
+      const swept = await sweepVouchers({ log })
+      if (swept.holds || swept.issues || swept.expired) log.info(swept, 'Gift vouchers swept')
+    } catch (err) {
+      // The emails still go.
+      log.warn({ err: err?.message }, 'Gift vouchers not swept')
+    }
+    const { sendDueEmails } = await import('../services/voucherEmails.js')
+    const sent = await sendDueEmails({ log })
+    if (sent) log.info({ sent }, 'Gift voucher emails sent')
+  }, { connection, prefix })
+
+  worker.on('failed', (job, err) => {
+    log.error({ jobId: job?.id, err }, 'Gift vouchers job failed')
+  })
+
+  queue.add('minute', {}, {
+    repeat: { every },
+    removeOnComplete: true,
+    removeOnFail: 20,
+  }).catch(err => log.warn({ err: err?.message }, 'Gift vouchers job not scheduled (Redis?)'))
+
+  return worker
+}

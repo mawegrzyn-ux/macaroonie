@@ -26,7 +26,9 @@
 // web address, migration 256), push_devices.token (a browser's push
 // subscription or the Office app's push token, migration 262),
 // vouchers.code_secret / buyer_email_secret / recipient_email_secret and
-// voucher_sales.buyer_email_secret (gift vouchers, migration 327).
+// voucher_sales.buyer_email_secret (gift vouchers, migration 327),
+// voucher_emails.to_secret (a voucher email's address until it is sent,
+// migration 329).
 // Hints (last 4 characters) are kept beside them in plain text for display.
 
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto'
@@ -54,6 +56,8 @@ export const SEALED = [
   { table: 'vouchers',              column: 'buyer_email_secret', key: 'id' },
   { table: 'vouchers',              column: 'recipient_email_secret', key: 'id' },
   { table: 'voucher_sales',         column: 'buyer_email_secret', key: 'id' },
+  // A voucher email's address until it is sent (migration 329).
+  { table: 'voucher_emails',        column: 'to_secret',        key: 'id' },
 ]
 
 /** The master key from SECRETS_KEY (base64 or hex of 32 bytes), or null when unset. */

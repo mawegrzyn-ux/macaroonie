@@ -48,8 +48,30 @@
 //   POST   /:voucherId/freeze       owner/admin: { reason }; /unfreeze likewise
 //   POST   /:voucherId/forget       owner/admin: { role: buyer | recipient, confirm: 'FORGET' }
 //
-// Later steps add batches and print files (V4), emails (V5) and website
-// sales (W1) here.
+// Print files and printed card batches (step V4, migration 328; the files
+// are services/voucherPrint.js). The files show codes: one voucher needs
+// Manage and is recorded in its history, a batch's files need Manage plus
+// owner or admin and every download is kept on the batch. The batch list
+// and detail carry the cards' last 4 only.
+//   GET    /:voucherId/print        manage: ?paper=a4|a6&format=html|pdf (sold and not
+//                                   cancelled; 422 code no_pdf with no browser: html works)
+//   GET    /batches                 every batch, newest first, with its cards sold and unsold
+//   POST   /batches                 manage: { design_id, name, count 1-1000, value_pence | null }
+//   GET    /batches/:batchId        one batch with its cards (last 4 only), files, panel notes
+//   POST   /batches/:batchId/cancel owner/admin: { reason, confirm: 'CANCEL' }: unsold cards cancelled
+//   GET    /batches/:batchId/print  owner/admin: ?format=pdf|sheet|csv&part= (parts of 100)
+//
+// Emails (step V5, migration 329). Office issue also takes deliver_on (a
+// send date for the recipient's email, D25) and copy_to_buyer; a voucher
+// emailed to its recipient comes back with code null and emailed { to_hint,
+// due_at } (the code goes in the email, not to the office), and a new code
+// is emailed to the holder on file (shown once when there is none, or when no
+// email can go now: reissueRole()).
+//   GET    /:voucherId/emails       its emails: due, sent or failed with the reason (hints only)
+//   POST   /:voucherId/resend       use: the voucher again to the address on file, now;
+//                                   RESENDS_A_DAY in 24 hours (429 resend_cap)
+//
+// Later steps add website sales (W1) here.
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
@@ -61,14 +83,19 @@ import {
   catalog, accountsState, brand,
   officeIssue, searchVouchers, voucherDetail, voucherHistory, summary, loadSales, loadSale, otherVoucherPayments,
   extendVoucher, adjustVoucher, cancelVoucher, freezeVoucher, unfreezeVoucher, reissueCode, changeRecipient, forgetOnVoucher,
+  makeBatch, loadBatches, loadBatch, cancelBatch, recordBatchDownload,
+  emailsOf, resendVoucher,
 } from '../services/voucherSvc.js'
+import { voucherPrintJob, recordVoucherPrint, batchPrintJob, printFile, NO_PDF, CSP } from '../services/voucherPrint.js'
+import { pdfAvailable } from '../services/pdfBrowser.js'
 import {
   KINDS, FORMS, STATUSES, DESIGN_STATUSES, SELL_CHANNELS, PAID_BY, MAX_ISSUE, MESSAGE_MAX, REASON_MAX,
-  CANCEL_WORD, FORGET_WORD, FORGET_ROLES,
+  CANCEL_WORD, FORGET_WORD, FORGET_ROLES, BATCH_MAX, PRINT_PAPERS, BATCH_FORMATS,
 } from '../../../shared/vouchers.js'
 
 const PERM = {
   view: requirePermission('vouchers', 'view'),
+  use: requirePermission('vouchers', 'use'),
   manage: requirePermission('vouchers', 'manage'),
 }
 // Office issue, adjust, cancel, freeze, unfreeze and forget: Manage plus
@@ -121,6 +148,9 @@ export const IssueBody = z.object({
   recipient: Person.optional(),
   from_name: z.preprocess(blankToNull, z.string().trim().max(80).nullable()).optional(),
   message: z.preprocess(blankToNull, z.string().trim().max(MESSAGE_MAX).nullable()).optional(),
+  // V5: the recipient's email goes at the settings' send hour on this day (YYYY-MM-DD), else at once.
+  deliver_on: z.preprocess(blankToNull, z.string().max(10).nullable()).optional(),
+  copy_to_buyer: z.boolean().optional(),
 }).strict()
 const ListQuery = z.object({
   q: z.string().max(200).optional(),
@@ -145,6 +175,37 @@ const ReasonBody = z.object({ reason: Reason }).strict()
 const ForgetBody = z.object({ role: z.enum(FORGET_ROLES), confirm: z.literal(FORGET_WORD) }).strict()
 const RecipientBody = Person
 const PaymentsQuery = z.object({ days: z.coerce.number().int().min(1).max(366).default(60) }).strict()
+
+// ── Print files and printed card batches (step V4) ──────────────────────────
+
+const PrintQuery = z.object({
+  paper: z.enum(PRINT_PAPERS).default('a4'),
+  format: z.enum(['html', 'pdf']).default('html'),
+}).strict()
+export const BatchBody = z.object({
+  design_id: Id,
+  name: z.string().trim().min(1).max(80),
+  count: z.number().int().min(1).max(BATCH_MAX),
+  value_pence: z.number().int().positive().nullable().optional(),
+}).strict()
+const BatchPrintQuery = z.object({
+  format: z.enum(BATCH_FORMATS).default('pdf'),
+  part: z.coerce.number().int().min(1).max(Math.ceil(BATCH_MAX / 100)).default(1),
+}).strict()
+
+function batchId(req) {
+  const p = Id.safeParse(req.params.batchId)
+  if (!p.success) throw httpError(404, 'Batch not found')
+  return p.data
+}
+
+/** A print file: never kept by a browser or a proxy (it shows codes); a page fetches nothing. */
+function sendFile(reply, file) {
+  reply.header('Cache-Control', 'no-store, private').header('Content-Type', file.type)
+  if (file.type.startsWith('text/html')) reply.header('Content-Security-Policy', CSP)
+  if (file.filename) reply.header('Content-Disposition', 'attachment; filename="' + file.filename + '"')
+  return reply.send(file.body)
+}
 
 export default async function voucherRoutes(app) {
   app.addHook('preHandler', requireAuth)
@@ -241,6 +302,54 @@ export default async function voucherRoutes(app) {
     return reply.code(201).send(out)
   })
 
+  // ── Printed card batches (V4) ───────────────────────────────────────────
+
+  app.get('/batches', { preHandler: PERM.view }, async req => withTenant(req.tenantId, tx => loadBatches(tx, req.tenantId)))
+
+  app.post('/batches', { preHandler: PERM.manage }, async (req, reply) => {
+    const body = BatchBody.parse(req.body || {})
+    const made = await withTenant(req.tenantId, tx => makeBatch(tx, req.tenantId, body, whoDid(req)))
+    return reply.code(201).send(made)
+  })
+
+  app.get('/batches/:batchId', { preHandler: PERM.view }, async req => {
+    const id = batchId(req)
+    const b = await withTenant(req.tenantId, tx => loadBatch(tx, req.tenantId, id))
+    if (!b) throw httpError(404, 'Batch not found')
+    return b
+  })
+
+  app.post('/batches/:batchId/cancel', { preHandler: OWNER_ADMIN }, async req => {
+    const id = batchId(req)
+    const { reason } = CancelBody.parse(req.body || {})
+    return withTenant(req.tenantId, tx => cancelBatch(tx, req.tenantId, id, { reason, by: whoDid(req) }))
+  })
+
+  // A batch's file holds every card's code: owner or admin, each download
+  // kept on the batch. The file is made outside the transaction (a browser
+  // makes a PDF), then the download recorded.
+  app.get('/batches/:batchId/print', { preHandler: OWNER_ADMIN }, async (req, reply) => {
+    const id = batchId(req)
+    const { format, part } = BatchPrintQuery.parse(req.query || {})
+    if (format !== 'csv' && !pdfAvailable()) throw httpError(422, NO_PDF.batch, { code: 'no_pdf' })
+    const job = await withTenant(req.tenantId, tx => batchPrintJob(tx, req.tenantId, id, { format, part }))
+    const file = await printFile(job, { format })
+    await withTenant(req.tenantId, tx => recordBatchDownload(tx, req.tenantId, id, { what: format, part: format === 'csv' ? null : part, by: whoDid(req) }))
+    return sendFile(reply, file)
+  })
+
+  // One voucher to print at home or at the venue: its code is on it, so
+  // Manage, and the print kept in its history.
+  app.get('/:voucherId/print', { preHandler: PERM.manage }, async (req, reply) => {
+    const id = voucherId(req)
+    const { paper, format } = PrintQuery.parse(req.query || {})
+    if (format === 'pdf' && !pdfAvailable()) throw httpError(422, NO_PDF.voucher, { code: 'no_pdf' })
+    const job = await withTenant(req.tenantId, tx => voucherPrintJob(tx, req.tenantId, id, { paper }))
+    const file = await printFile(job, { format })
+    await withTenant(req.tenantId, tx => recordVoucherPrint(tx, req.tenantId, id, { paper, format, by: whoDid(req) }))
+    return sendFile(reply, file)
+  })
+
   app.get('/:voucherId', { preHandler: PERM.view }, async req => {
     const id = voucherId(req)
     const v = await withTenant(req.tenantId, tx => voucherDetail(tx, req.tenantId, id))
@@ -254,6 +363,21 @@ export default async function voucherRoutes(app) {
       if (!(await voucherDetail(tx, req.tenantId, id))) throw httpError(404, 'Voucher not found')
       return voucherHistory(tx, req.tenantId, id)
     })
+  })
+
+  // ── Emails (V5) ─────────────────────────────────────────────────────────
+
+  app.get('/:voucherId/emails', { preHandler: PERM.view }, async req => {
+    const id = voucherId(req)
+    return withTenant(req.tenantId, async tx => {
+      if (!(await voucherDetail(tx, req.tenantId, id))) throw httpError(404, 'Voucher not found')
+      return emailsOf(tx, req.tenantId, id)
+    })
+  })
+
+  app.post('/:voucherId/resend', { preHandler: PERM.use }, async req => {
+    const id = voucherId(req)
+    return withTenant(req.tenantId, tx => resendVoucher(tx, req.tenantId, id, { by: whoDid(req) }))
   })
 
   app.post('/:voucherId/extend', { preHandler: PERM.manage }, async req => {

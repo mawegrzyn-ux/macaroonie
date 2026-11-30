@@ -82,6 +82,9 @@
 //   POST /card/payments/:id/cancel | /signature { accepted } | /test { result: approve | decline }
 //   POST /card/refunds          { sale_id, check_id, refund_id, amount, staff_id, approved_by?, purpose }
 //                               money back to the card (role permission refund, or void to take it off)
+//   POST /vouchers/lookup | /vouchers/holds[/:holdId/release | /keep] | /vouchers/issues[/:issueId/release]
+//                               gift vouchers (migration 330, routes/voucherPos.js): a code looked up, a
+//                               spend held, a voucher sale reserved on a check (the code in the body)
 //
 // The cloud sequences every venue's events until a venue hub is installed;
 // the hub will serve this same API on the LAN (the till's transport picks
@@ -110,6 +113,7 @@ import { kioskReceipt, sendWaitingReceipts } from '../services/receiptSvc.js'
 import { settleChangedChecks } from '../services/loyaltySvc.js'
 import { hubFor, hubContext, hubSync, hubTime, HUB_DEVICE_KINDS } from '../services/hubFirstSvc.js'
 import { loyaltyDeviceRoutes } from './loyaltyPos.js'
+import { voucherDeviceRoutes } from './voucherPos.js'
 import { setSoldOut, soldOutItemIds, announceSoldOut } from '../services/soldOut.js'
 import { kdsConfig, kitchenSync, onlineMoves, switchFlow, readKitchenTestToken, kitchenTestData, readKitchenLiveToken, kitchenLiveData } from '../services/kitchenSvc.js'
 import { changeStatus } from '../services/orderSvc.js'
@@ -167,6 +171,9 @@ const lastPending = new Map()
 const KIOSK_ROUTES = new Set(['GET /pos-api/me', 'GET /pos-api/config', 'GET /pos-api/live', 'POST /pos-api/events', 'POST /pos-api/disconnect', 'POST /pos-api/move',
   'POST /pos-api/kiosk/journeys', 'POST /pos-api/kiosk/receipts',
   'POST /pos-api/loyalty/lookup', 'POST /pos-api/loyalty/redemptions', 'POST /pos-api/loyalty/redemptions/:id/release',
+  // Gift vouchers (migration 330): a kiosk looks a code up and holds a money voucher for its order.
+  'POST /pos-api/vouchers/lookup', 'POST /pos-api/vouchers/holds', 'POST /pos-api/vouchers/holds/:holdId/release',
+  'POST /pos-api/vouchers/holds/:holdId/keep',
   'POST /pos-api/card/payments', 'GET /pos-api/card/payments/:id', 'POST /pos-api/card/payments/:id/cancel', 'POST /pos-api/card/payments/:id/test'])
 // A venue hub (hub/) prints and reports, and at a hub-first location keeps a
 // copy of the venue (migration 218): its context, the cloud's log, its events.
@@ -626,6 +633,9 @@ export default async function posApiRoutes(app) {
     // an order paid at the counter, sent once the till takes payment).
     // Loyalty (migration 211): look members up, take rewards out, put them back.
     loyaltyDeviceRoutes(scoped)
+    // Gift vouchers (migration 330, routes/voucherPos.js): look a code up, hold
+    // a spend, keep or put it back; a till reserves a voucher sale.
+    voucherDeviceRoutes(scoped)
 
     scoped.post('/kiosk/receipts', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async req => {
       const d = req.posDevice

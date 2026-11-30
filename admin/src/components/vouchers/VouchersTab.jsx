@@ -33,9 +33,16 @@ const MAX_ROWS = 200
  * for £25)" once an adjust added more than it sold for (leftWords(), the
  * drawer's rule too), "Unused, £45", "Used". An item voucher cancelled or
  * expired shows its value only: nothing on the row says whether it was used
- * before, and its status says what happened.
+ * before, and its status says what happened. A sale not paid yet (pending:
+ * a till's, V6) has nothing on it: "£25 when paid", never "£0 left of £25"
+ * (wave 3 merge fixes).
  */
 export function valueLine(v) {
+  // A printed card not sold yet (V4): nothing on it; its batch's value, if it has one, comes with the sale.
+  if (v.status === 'inactive') return v.kind !== 'item' && v.face_value_pence ? pounds(v.face_value_pence) + ' when sold' : 'Not sold yet'
+  // Being sold: the value goes on when the sale is paid (a card with no value printed has none until then).
+  if (v.status === 'pending') return v.face_value_pence ? pounds(v.face_value_pence) + ' when paid' : 'Not paid yet'
+  if (v.status === 'cancelled' && v.form === 'card' && !v.activated_at) return 'Never sold'
   if (v.kind === 'item') {
     if (Number(v.uses_left) > 0) return 'Unused, ' + pounds(v.face_value_pence)
     return v.state === 'used' ? 'Used' : pounds(v.face_value_pence)
@@ -196,7 +203,7 @@ export default function VouchersTab({ designs, settings, canManage, isOwnerOrAdm
           : <p className="text-xs text-muted-foreground">Showing the newest {MAX_ROWS}: search or filter to find older vouchers.</p>)}
       </Card>
 
-      {issuing && <IssueModal designs={designs || []} onClose={() => setIssuing(false)} onIssued={showAll} />}
+      {issuing && <IssueModal designs={designs || []} settings={settings} onClose={() => setIssuing(false)} onIssued={showAll} />}
     </div>
   )
 }

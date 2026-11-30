@@ -29,7 +29,7 @@
 //   itemVatText(vat)               the words for an item design whose dishes pay more than one VAT rate
 //   rulesAtIssue(design, settings, venue)   the design's rules a voucher keeps for life
 //   expiryFor(rules, activatedAt, deliverAt, { tz })  addMonths(at, n, tz)  (the venue's calendar)
-//   voucherState(v, at)  available(v, holds, at, { except })
+//   voucherState(v, at)  available(v, holds, at, { except })  heldOn(v, holds, { except })
 //   spendProblem(v, { channel, venue_id, currency, order_type_id, at, amount, holds, except })
 //   itemCoverProblem(rules, check, lineIds, value)
 //   voucherText(v)  STATUS_WORDS  DESIGN_STATUS_WORDS  money(pence)  moneyShort(pence)
@@ -42,6 +42,25 @@
 //   lapsedValue(history)                       what the latest expiry took and isn't put back yet
 //   extendProblem(v, expiresOn, { at, tz })    dayEnd(date, tz)  localDay(at, tz)  monthWindow(at, tz)  dayWords(v, tz)
 //   looksLikeCode(raw)  searchText(raw)        the office's search never sends a code, whole or mistyped
+// Print files and printed card batches (step V4, migration 328):
+//   actionProblem(v, 'print')                  one voucher printed: sold and not cancelled
+//   BATCH_MAX  BATCH_PART  batchParts(count)  partCards(count, part)   1 to 1000 cards, files of 100
+//   batchProblem(design, { value_pence })      which designs can have printed cards, and their fixed value
+//   PRINT_PAPERS  BATCH_FORMATS  BATCH_FORMAT_WORDS  BATCH_STATUS_WORDS  PAPER_WORDS
+// Emails and the guest's page (step V5):
+//   EMAIL_KINDS  EMAIL_KIND_WORDS  RESENDS_A_DAY  SEND_AHEAD_MONTHS
+//   holderRole(v)                              whose address the voucher goes to now
+//   emailShowsCode(v, role)                    a gift's buyer gets a receipt with no code (D15)
+//   deliverAt(date, hour, tz)  sendDateProblem(date, { at, tz })   a gift's send date and time (D8, D25)
+//   resendProblem(v, at)                       actionProblem(v, 'resend') and an address on file
+//   emailProblem(v, at)  EMAIL_HELD            whether a queued email goes now, waits (on hold) or is given up
+//   spendWords(v)  GUEST_HISTORY_WORDS         how the holder spends it, and its history, in the guest's words
+// Holds, issues and the sequencer's check (step V6, migration 330):
+//   GIFT_TENDER  HOLD_STATUSES  ISSUE_STATUSES
+//   voucherNeed(event, checks)                 what a till event needs: a hold, an issue or a sale refund
+//   voucherProblem(event, need, row)           the reservation judged by ids, amounts and status, never the clock
+//   saleProblem(design, { channel, venue_id, currency, form, amount, card })   a design sold at the till (and, from W1,
+//                                              the website); a printed card at its own value and currency
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -103,6 +122,22 @@ export function leftWords(balancePence, facePence) {
   const face = Math.round(Number(facePence) || 0)
   return Math.round(Number(balancePence) || 0) > face ? 'left (sold for ' + moneyShort(face) + ')' : 'left of ' + moneyShort(face)
 }
+
+/**
+ * What is on a money voucher as its holder is shown it (the guest's page
+ * and the emails, wave 3 merge fixes): its balance, never its face value,
+ * with leftWords() under it once the two differ ("£60", "left (sold for
+ * £50)"; a used or cancelled one "£0", "left of £50"); nothing under it
+ * while it is untouched. { value, sub }.
+ */
+export function balanceWords(v) {
+  const balance = Math.round(Number(v?.balance_pence) || 0)
+  const face = Math.round(Number(v?.face_value_pence) || 0)
+  return { value: moneyShort(balance), sub: balance === face ? '' : leftWords(balance, face) }
+}
+
+/** An amount with its sign, as a voucher's history shows it everywhere: +£50, −£25 (a true minus), £0. */
+export const signedMoney = p => (p > 0 ? '+' : p < 0 ? '−' : '') + moneyShort(Math.abs(Number(p) || 0))
 
 // ── Codes ───────────────────────────────────────────────────────────────────
 
@@ -475,9 +510,23 @@ export function voucherState(v, at = new Date()) {
  */
 export function available(v, holds = [], at = new Date(), { except = null } = {}) {
   if (voucherState(v, at) !== 'active') return 0
-  const live = (holds || []).filter(h => h && h.status === 'reserved' && h.id !== except && (!h.voucher_id || h.voucher_id === v.id))
-  if (v.kind === 'item') return Math.max(0, (Number(v.uses_left) || 0) - live.reduce((s, h) => s + (Number(h.uses) || 0), 0))
-  return Math.max(0, (Number(v.balance_pence) || 0) - live.reduce((s, h) => s + (Number(h.amount_pence) || 0), 0))
+  const left = v.kind === 'item' ? Number(v.uses_left) || 0 : Number(v.balance_pence) || 0
+  return Math.max(0, left - heldOn(v, holds, { except }))
+}
+
+/**
+ * What the holds still reserved on a voucher hold, judged by status: pence
+ * for a money voucher, uses for an item voucher, leaving out the hold named
+ * in `except`. available() is what is left over them. Every hold's payment or
+ * discount redeems through the service's addHistory(), which never goes
+ * below 0, so what is left must always cover this: an office adjust that
+ * would leave less frees the holds first (V6 review fixes).
+ */
+export function heldOn(v, holds = [], { except = null } = {}) {
+  const live = (holds || []).filter(h => h && h.status === 'reserved' && h.id !== except && (!h.voucher_id || h.voucher_id === v?.id))
+  return v?.kind === 'item'
+    ? live.reduce((s, h) => s + (Number(h.uses) || 0), 0)
+    : live.reduce((s, h) => s + (Number(h.amount_pence) || 0), 0)
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -602,7 +651,8 @@ export const CANCEL_WORD = 'CANCEL'
 export const FORGET_WORD = 'FORGET'
 /** The two people on a voucher: whose details a forget clears (D21). */
 export const FORGET_ROLES = ['buyer', 'recipient']
-export const ACTIONS = ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'unfreeze', 'forget']
+// print (step V4): one voucher on A4 or A6, with its code (Manage, recorded in its history).
+export const ACTIONS = ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'unfreeze', 'forget', 'print', 'resend']
 
 /**
  * Why a sale of this design for this amount (pence) can't be made, or null:
@@ -622,6 +672,7 @@ export function saleAmountProblem(product, kind, amount) {
 }
 
 const NOT_YET = 'This voucher isn\'t active yet'
+const CARD_NOT_SOLD = 'This card hasn\'t been sold yet: its batch\'s print files print it'
 
 /**
  * Why an office action can't be done to this voucher now, in words, or
@@ -634,6 +685,11 @@ const NOT_YET = 'This voucher isn\'t active yet'
  *   cancel     anything not cancelled
  *   freeze     active and not past its expiry; unfreeze: frozen
  *   forget     always (clearing a person's details is never refused)
+ *   print      (V4) anything sold and not cancelled: never a printed card not
+ *              sold yet (its batch's files print it, for an owner or admin),
+ *              so Manage alone can't print a batch's codes one card at a time
+ *   resend     (Use, step V5) active and not past its expiry, and not a gift still waiting
+ *              for its send date (it goes then, with the code as it is then)
  */
 export function actionProblem(v, action, at = new Date()) {
   const s = v?.status
@@ -641,7 +697,21 @@ export function actionProblem(v, action, at = new Date()) {
   if (action === 'forget') return null
   if (s === 'cancelled') return 'This voucher was cancelled'
   const notYet = s === 'pending' || s === 'inactive'
+  if (action === 'print') return s === 'inactive' ? CARD_NOT_SOLD : notYet ? NOT_YET : null
   if (action === 'cancel' || action === 'recipient') return null
+  if (action === 'resend') {
+    if (notYet) return NOT_YET
+    if (s === 'frozen') return 'This voucher is on hold'
+    const now = voucherState(v, at)
+    if (now === 'used') return 'This voucher has been used'
+    if (now === 'expired') return 'This voucher has expired'
+    if (v.deliver_at && !v.delivered_at && toDate(v.deliver_at) > toDate(at)) {
+      const day = typeof v.deliver_on === 'string' ? v.deliver_on : v.deliver_on_text
+      return 'It is emailed on ' + (day ? dayWords(day) : dayWords(v.deliver_at, v.time_zone || v.sold_venue_tz || 'Europe/London'))
+        + ': it can be sent again after that'
+    }
+    return null
+  }
   if (action === 'adjust') return notYet ? NOT_YET : null
   if (action === 'extend' || action === 'reissue') {
     if (notYet) return NOT_YET
@@ -738,6 +808,10 @@ export function localDay(at, tz = 'Europe/London') {
 }
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+/** Whether a value is a real calendar day written YYYY-MM-DD. */
+const realDay = d => typeof d === 'string' && DAY_RE.test(d)
+  && !Number.isNaN(Date.parse(d + 'T12:00:00Z'))
+  && new Date(d + 'T12:00:00Z').toISOString().slice(0, 10) === d
 const nextDay = d => new Date(Date.parse(d + 'T12:00:00Z') + 86_400_000).toISOString().slice(0, 10)
 const zoned = (date, tz) => {
   try { return zonedInstant(date, '00:00', tz) } catch { return new Date(date + 'T00:00:00Z') }
@@ -770,14 +844,362 @@ export function dayWords(v, tz = 'Europe/London') {
 export function extendProblem(v, expiresOn, { at = new Date(), tz = 'Europe/London' } = {}) {
   const why = actionProblem(v, 'extend', at)
   if (why) return why
-  const real = typeof expiresOn === 'string' && DAY_RE.test(expiresOn)
-    && !Number.isNaN(Date.parse(expiresOn + 'T12:00:00Z'))
-    && new Date(expiresOn + 'T12:00:00Z').toISOString().slice(0, 10) === expiresOn
-  if (!real) return 'Pick the new expiry date'
+  if (!realDay(expiresOn)) return 'Pick the new expiry date'
   if (expiresOn <= localDay(at, tz)) return 'Pick a date after today'
   if (v.expires_at && expiresOn <= localDay(v.expires_at, tz)) {
     return 'It lasts until ' + dayWords(v.expires_at, tz) + ' now: pick a later date'
   }
   if (expiresOn > localDay(addMonths(at, VALIDITY_MAX, tz), tz)) return 'Pick a date within ' + (VALIDITY_MAX / 12) + ' years of today'
   return null
+}
+
+// ── Printed card batches and print files (gift vouchers step V4) ────────────
+
+/** How many cards one batch makes, and how many go in one print file (a PDF part, inside pdfBrowser's 30 s and 12 MB). */
+export const BATCH_MAX = 1000
+export const BATCH_PART = 100
+export const BATCH_STATUS_WORDS = { made: 'Made', cancelled: 'Cancelled' }
+/** One voucher printed at home or at the venue: the paper. */
+export const PRINT_PAPERS = ['a4', 'a6']
+export const PAPER_WORDS = { a4: 'A4', a6: 'A6' }
+/**
+ * A batch's files: the print shop's PDF (one face a page at trim plus 3 mm
+ * bleed), A4 sheets of cards with crop marks for a venue's own printer, and
+ * a CSV of number, code, QR text and value for a print house's own run.
+ */
+export const BATCH_FORMATS = ['pdf', 'sheet', 'csv']
+export const BATCH_FORMAT_WORDS = { pdf: 'Print-shop PDF', sheet: 'A4 sheets', csv: 'CSV of the codes' }
+
+/** How many files a batch's PDFs come in: BATCH_PART cards each. */
+export const batchParts = count => Math.max(1, Math.ceil((Number(count) || 0) / BATCH_PART))
+
+/**
+ * The cards part `part` (from 1) of a batch of `count` holds, by their place
+ * in the batch's number order (from 1, both ends in): { from, to }, or null
+ * for a part it hasn't got.
+ */
+export function partCards(count, part) {
+  const n = Number(count) || 0
+  const p = Number(part)
+  if (!Number.isInteger(p) || p < 1 || p > batchParts(n) || n < 1) return null
+  return { from: (p - 1) * BATCH_PART + 1, to: Math.min(n, p * BATCH_PART) }
+}
+
+/**
+ * Why printed cards of this design can't be made, with the fixed value
+ * value_pence (or null: the value is set at the sale, within the design's
+ * amounts), in words, or null. design: { kind, status, product } as the
+ * office reads it. A printed card is sold and spent at the till only (D24),
+ * so the design isn't retired, is sold at the till and is spent there. A
+ * draft design may have cards made ahead of going on sale. An item card
+ * shows what it buys and sells at the design's price: it has no value of its
+ * own. A money card's fixed value is one the design sells for
+ * (saleAmountProblem()); set at the sale, the design needs an amount the
+ * till can offer.
+ */
+export function batchProblem(design, { value_pence = null } = {}) {
+  if (!design) return 'Pick a design'
+  if (design.status === 'retired') return 'This design is retired: put it back on sale, or pick another'
+  const p = normaliseProduct(design.product, design.kind)
+  if (!p.sell.till) return 'Printed cards are sold at the till: tick Till under where this design is sold'
+  if (!p.spend.till) return 'Printed cards are spent at the till: tick Till under where this design can be spent'
+  if (design.kind === 'item') return value_pence == null ? null : 'An item voucher\'s cards show what they buy: they have no value of their own'
+  if (value_pence == null) return p.amounts.length || p.open ? null : 'Add an amount to the design first, or let buyers type one'
+  return saleAmountProblem(p, 'money', value_pence)
+}
+
+// ── Emails and the guest's page (gift vouchers step V5) ─────────────────────
+
+/**
+ * The voucher emails (voucher_emails.kind): the buyer's copy, the voucher
+ * delivered to its holder, and the voucher sent again (Use, or a new code).
+ */
+export const EMAIL_KINDS = ['buyer', 'recipient', 'resend']
+export const EMAIL_KIND_WORDS = { buyer: 'The buyer\'s copy', recipient: 'The voucher', resend: 'Sent again' }
+/** Use sends a voucher again to the address on file at most this many times in 24 hours (docs/VOUCHERS.md 10). */
+export const RESENDS_A_DAY = 5
+/** How far ahead a gift's send date can be (D8). */
+export const SEND_AHEAD_MONTHS = 12
+
+/**
+ * Whose email a voucher goes to now, the holder on file: the recipient's,
+ * else the buyer's (a voucher for themselves, or a gift they hand over
+ * themselves), else null. Works on a row (the hashes) and on the office's
+ * view (the hints). A gift that has gone to its recipient (sent_to_recipient:
+ * an email carrying the code was sent to a recipient's address, which
+ * loadVoucher() and voucherView() read from voucher_emails) is theirs for
+ * good: with the recipient's email cleared since (forgotten, or taken off)
+ * it goes to nobody, never to the buyer, so the buyer can't take the gift
+ * over (D15, D21; V5 review fixes).
+ */
+export function holderRole(v) {
+  if (v?.recipient_email_hash || v?.recipient_email_hint) return 'recipient'
+  if (v?.sent_to_recipient) return null
+  if (v?.buyer_email_hash || v?.buyer_email_hint) return 'buyer'
+  return null
+}
+
+/**
+ * Whether an email to `role` carries the code. The holder's always does; the
+ * buyer's copy of a gift emailed to someone else is a receipt with no code
+ * (the number, the value, the recipient's first name and the send date, D15),
+ * so a buyer can't take a gift over; a buyer who is the holder (no recipient
+ * email) gets the voucher itself.
+ */
+export function emailShowsCode(v, role) {
+  return role === 'recipient' || holderRole(v) === 'buyer'
+}
+
+/**
+ * When a gift is sent: hour:00 on its send date (YYYY-MM-DD) in the selling
+ * venue's time zone tz (D25), so a clock change that day is the zone's own
+ * (09:00 BST is 08:00 UTC). An unknown zone counts in UTC.
+ */
+export function deliverAt(date, hour = 9, tz = 'Europe/London') {
+  const h = pad2(Math.min(23, Math.max(0, Math.round(Number(hour) || 0))))
+  try { return zonedInstant(date, h + ':00', tz) } catch { return new Date(date + 'T' + h + ':00:00Z') }
+}
+
+/**
+ * Why a gift can't be sent on `date` (YYYY-MM-DD), or null: a real day from
+ * today to SEND_AHEAD_MONTHS ahead, on the selling venue's calendar (tz).
+ */
+export function sendDateProblem(date, { at = new Date(), tz = 'Europe/London' } = {}) {
+  if (!realDay(date)) return 'Pick the day to send it'
+  if (date < localDay(at, tz)) return 'Pick today or a later day'
+  if (date > localDay(addMonths(at, SEND_AHEAD_MONTHS, tz), tz)) return 'Pick a day within ' + SEND_AHEAD_MONTHS + ' months'
+  return null
+}
+
+/** Why a gift that went to its recipient isn't sent again once their email is cleared (holderRole()). */
+export const GIFT_SENT_WORDS = 'It went to its recipient, whose email isn\'t on file any more: change the recipient to send it again'
+
+/** Why Use can't send this voucher again now, or null: its status (actionProblem()), then an address on file. */
+export function resendProblem(v, at = new Date()) {
+  return actionProblem(v, 'resend', at)
+    || (holderRole(v) ? null : v?.sent_to_recipient ? GIFT_SENT_WORDS : 'There is no email address on file for this voucher')
+}
+
+/** What an email waiting for a voucher on hold says (voucher_emails.last_error) until it goes. */
+export const EMAIL_HELD = 'Waiting: the voucher is on hold, and it goes once it is taken off hold'
+
+/**
+ * Whether a queued voucher email can go now (the email job): null when it
+ * can; { wait: words } while the voucher is on hold (frozen: an email then
+ * would carry a code that can't be spent, a QR picture that doesn't load and
+ * a page that says on hold, and a disputed sale freezes it, D27), so the job
+ * holds it back without counting a try and it goes once the voucher is taken
+ * off hold; { give_up: words } when it never will (cancelled, not sold yet,
+ * used up or past its date before it went). The same statuses as Send again
+ * (actionProblem(v, 'resend')), so the job and the office agree.
+ */
+export function emailProblem(v, at = new Date()) {
+  if (!v) return { give_up: 'The voucher is gone' }
+  if (v.status === 'cancelled') return { give_up: 'The voucher was cancelled' }
+  if (v.status === 'pending' || v.status === 'inactive') return { give_up: 'The voucher isn\'t active' }
+  const state = voucherState(v, at)
+  if (state === 'frozen') return { wait: EMAIL_HELD }
+  if (state === 'used') return { give_up: 'The voucher was used before the email went' }
+  if (state === 'expired') return { give_up: 'The voucher expired before the email went' }
+  return null
+}
+
+/**
+ * Whom a new code is emailed to (reissueCode(), and the drawer's words for
+ * it): the holder on file (holderRole()) while an email to them can still
+ * go, or waits to (on hold), else null and the office is shown the code
+ * once. An expired voucher's email would be given up (emailProblem()), so
+ * its new code is shown, never reported as emailed (wave 3 merge fixes). A
+ * voucher on hold past its date is the same: its email would wait for the
+ * hold to come off and then be given up as expired.
+ */
+export function reissueRole(v, at = new Date()) {
+  if (emailProblem(v, at)?.give_up) return null
+  if (v?.status === 'frozen' && voucherState({ ...v, status: 'active' }, at) === 'expired') return null
+  return holderRole(v)
+}
+
+/**
+ * How the holder spends a voucher, in a sentence, from the rules it was sold
+ * with: the till (a printed card and an item voucher there only, D7, D24),
+ * a self-order kiosk, online ordering. '' when none.
+ */
+export function spendWords(v) {
+  const spend = v?.rules?.spend || {}
+  const ways = []
+  if (spend.till || v?.form === 'card') ways.push('show the code or the QR code at the till')
+  if (v?.form !== 'card' && v?.kind !== 'item') {
+    if (spend.kiosk) ways.push('scan it at a self-order kiosk')
+    if (spend.online) ways.push('type the code at checkout when you order online')
+  }
+  if (!ways.length) return ''
+  const s = ways.length === 1 ? ways[0] : ways.slice(0, -1).join(', ') + ' or ' + ways[ways.length - 1]
+  return s[0].toUpperCase() + s.slice(1) + '.'
+}
+
+/** A voucher's history as its holder reads it (the guest's page, from V5): value rows only, never staff notes. */
+export const GUEST_HISTORY_WORDS = {
+  issue: 'Bought', redeem: 'Spent', credit: 'Given back', expire: 'Expired', reinstate: 'Put back',
+  adjust: 'Adjusted', cancel: 'Cancelled',
+}
+
+// ── Holds, issues and the sequencer's check (gift vouchers step V6) ─────────
+//
+// A till or kiosk reserves what it is about to put on a check (a hold on a
+// voucher, or a voucher sale: an issue), then sends the event that names it.
+// The sequencer (shared/pos/sequencer.js, from step T1) finds the
+// reservation with voucherNeed() and judges it with voucherProblem(): by its
+// ids, amounts and status only, never by the clock and never by
+// spendProblem(). Whether the voucher could be spent was checked when the
+// hold was reserved, under the voucher's row lock; releasing late
+// reservations is the minute job's, so a till that comes back online after
+// its hold's time but before the job ran is still accepted (D28).
+
+/** The till's tender for a gift voucher payment (T1 adds it to the tenders). */
+export const GIFT_TENDER = 'gift_voucher'
+export const HOLD_STATUSES = ['reserved', 'used', 'released']
+export const ISSUE_STATUSES = ['reserved', 'on_check', 'done', 'released']
+
+/**
+ * What a check event needs from the voucher side, or null:
+ *   { kind: 'hold', id, payment, check }   payment.added with tender gift_voucher (its voucher_hold_id)
+ *   { kind: 'hold', id, discount, check }  discount.applied with voucher_hold_id (an item voucher)
+ *   { kind: 'issue', id, voucher, check }  voucher.added (its voucher.id is the issue's id)
+ *   { kind: 'sale_refund', voucher_ids, refund, check }  refund.added naming voucher_ids
+ * checks: the checks before the event ({ [id]: check }), as the sequencer has them.
+ * A gift voucher payment without a hold still needs one (id null: not found).
+ */
+export function voucherNeed(event, checks) {
+  const p = event?.payload || {}
+  const check = checks?.[event?.check_id] || null
+  if (event?.type === 'payment.added' && p.payment?.tender === GIFT_TENDER) {
+    return { kind: 'hold', id: p.payment.voucher_hold_id || null, payment: p.payment, check }
+  }
+  if (event?.type === 'discount.applied' && p.discount?.voucher_hold_id) {
+    return { kind: 'hold', id: p.discount.voucher_hold_id, discount: p.discount, check }
+  }
+  if (event?.type === 'voucher.added' && p.voucher) {
+    return { kind: 'issue', id: p.voucher.id || null, voucher: p.voucher, check }
+  }
+  if (event?.type === 'refund.added' && Array.isArray(p.refund?.voucher_ids) && p.refund.voucher_ids.length) {
+    return { kind: 'sale_refund', voucher_ids: [...p.refund.voucher_ids], refund: p.refund, check }
+  }
+  return null
+}
+
+const sameIds = (a, b) => {
+  const x = Array.isArray(a) ? a : []
+  const y = Array.isArray(b) ? b : []
+  if (x.length !== y.length || new Set(x).size !== x.length) return false
+  const ys = new Set(y)
+  return x.every(id => ys.has(id))
+}
+const rateOf = r => (r == null || r === '' ? null : Number(r))
+const hintOf = v => (v?.code_hint ? '...' + v.code_hint : (v?.voucher_no || ''))
+
+/**
+ * What is wrong with the reservation for this event, in words, or null.
+ * row is what voucherSvc.loadForEvent() found for the need (the loader
+ * filters by the tenant): a voucher_holds row, a voucher_issues row (with
+ * its voucher's design_id), or for a sale refund { vouchers: [{ id, status,
+ * kind, face_value_pence, balance_pence, uses_left, sold_check_id,
+ * code_hint, live_holds, refund_event_id }] }. Judged by ids, amounts and
+ * status, never the clock: a hold past its expires_at that the minute job
+ * hasn't released is still good, and an event sent again with the same id
+ * finds its own reservation used (or on the check) by itself.
+ */
+export function voucherProblem(event, need, row) {
+  if (!need) return null
+  if (need.kind === 'sale_refund') return saleRefundProblem(event, need, row)
+  const isHold = need.kind === 'hold'
+  const what = isHold ? 'gift voucher' : 'voucher sale'
+  if (!row) return isHold ? 'This gift voucher wasn\'t found: scan it again' : 'This voucher sale wasn\'t found: sell it again'
+  if (row.venue_id && event.venue_id && row.venue_id !== event.venue_id) return 'This ' + what + ' was taken out at another venue'
+  if (row.check_id !== event.check_id) return 'This ' + what + ' was taken out for another check'
+  const usedBy = isHold ? row.used_event_id : row.event_id
+  if (usedBy && usedBy !== event.id) return isHold ? 'This gift voucher has already been used' : 'This voucher is on the check already'
+  const doneStatus = isHold ? 'used' : 'on_check'
+  if (row.status !== 'reserved' && !(row.status === doneStatus && usedBy === event.id)) {
+    if (row.status === 'released') return isHold ? 'This gift voucher was put back: scan it again' : 'This voucher sale was taken off: sell it again'
+    return isHold ? 'This gift voucher can\'t be used now' : 'This voucher sale can\'t be put on the check now'
+  }
+  if (!isHold) {
+    const v = need.voucher || {}
+    if (v.design_id && row.design_id && v.design_id !== row.design_id) return 'The voucher sale is for another design'
+    if (v.kind !== row.kind || v.form !== row.form) return 'The voucher doesn\'t match the sale that was taken out'
+    if (v.amount !== row.amount_pence) return 'The voucher sale is ' + money(row.amount_pence) + ', not ' + money(v.amount)
+    if (rateOf(v.vat_rate) !== rateOf(row.vat_rate)) return 'The voucher\'s VAT doesn\'t match its sale'
+    return null
+  }
+  if (need.payment) {
+    const p = need.payment
+    if (row.kind !== 'money') return 'This gift voucher is for a dish: take it off the dish, not as a payment'
+    if (row.payment_id !== p.id) return 'This gift voucher was taken out for another payment'
+    if (Number(p.tip) || 0) return 'A gift voucher takes no tip'
+    if (p.amount !== row.amount_pence) return 'The gift voucher holds ' + money(row.amount_pence) + ', not ' + money(p.amount)
+    return null
+  }
+  const d = need.discount || {}
+  if (row.kind !== 'item') return 'This gift voucher is money: take it as a payment'
+  if (d.comp || d.scope !== 'line' || d.type !== 'amount') return 'The discount doesn\'t match the gift voucher'
+  if (!sameIds(d.line_ids, row.line_ids)) return 'The gift voucher was taken out for other dishes'
+  if (d.value !== row.amount_pence) return 'The gift voucher takes off ' + money(row.amount_pence) + ', not ' + money(d.value)
+  return null
+}
+
+/**
+ * A sale refund (D9): each voucher named once, sold on this check, active
+ * and unused (its whole value left), with nothing reserved on it, and the
+ * refund the vouchers' face value. A voucher this same event cancelled
+ * (refund_event_id) is its replay.
+ */
+function saleRefundProblem(event, need, row) {
+  const ids = need.voucher_ids || []
+  if (new Set(ids).size !== ids.length) return 'Name each voucher once'
+  const list = row?.vouchers || []
+  let face = 0
+  for (const id of ids) {
+    const v = list.find(x => x.id === id)
+    if (!v) return 'A voucher on this refund wasn\'t found'
+    const which = 'Voucher ' + hintOf(v)
+    if (v.sold_check_id !== event.check_id) return which + ' wasn\'t sold on this check'
+    face += Number(v.face_value_pence) || 0
+    if (v.status === 'cancelled' && v.refund_event_id && v.refund_event_id === event.id) continue
+    if (v.status === 'cancelled') return which + ' was cancelled already'
+    if (v.status !== 'active') return which + ' isn\'t active, so it can\'t be refunded'
+    const full = v.kind === 'item' ? Number(v.uses_left) >= 1 : v.balance_pence === v.face_value_pence
+    if (!full) return which + ' has been spent from: it can\'t be refunded'
+    if (Number(v.live_holds) > 0) return which + ' is being used on a check: take it off first'
+  }
+  if ((Number(need.refund?.amount) || 0) !== face) return 'The refund must be ' + money(face) + ', what the vouchers were sold for'
+  return null
+}
+
+/**
+ * Why this design can't be sold on `channel` (the till from V6; the website
+ * from W1) at this venue, as this form, for this amount, in words, or null:
+ * on sale, sold there, valid at this venue (the till's sheet lists the
+ * designs that can be spent there, docs/VOUCHERS.md 6.1), a printed card
+ * spent at the till (D24), and an amount it sells for (saleAmountProblem()).
+ * card: the printed card being sold (its row), which keeps what its batch
+ * made it (6.1; wave 3 merge fixes): its currency, which must be the venue's
+ * (`currency`, D23), and a fixed value (face_value_pence above 0), checked
+ * against the design when the batch was made (batchProblem()) and sold at
+ * that value whatever amounts the design offers now; a card with no value
+ * printed sells at an amount the design offers.
+ */
+export function saleProblem(design, { channel = 'till', venue_id = null, currency = null, form = 'digital', amount = null, card = null } = {}) {
+  if (!design) return 'Pick a design'
+  if (design.status !== 'on_sale') return 'This design isn\'t on sale'
+  const p = normaliseProduct(design.product, design.kind)
+  if (!p.sell[channel]) return 'This design isn\'t sold ' + (CHANNEL_PLACE[channel] || 'here')
+  if (venue_id && Array.isArray(p.venue_ids) && !p.venue_ids.includes(venue_id)) return 'This design can\'t be used at this venue, so it isn\'t sold here'
+  if (form === 'card' && !p.spend.till) return 'Printed cards are spent at the till: tick Till under where this design can be spent'
+  if (card) {
+    const cur = String(card.currency || 'GBP').trim().toUpperCase()
+    if (currency != null && cur !== String(currency).trim().toUpperCase()) return 'This card is in ' + cur + ' and can\'t be sold here'
+    const fixed = design.kind !== 'item' && Number(card.face_value_pence) > 0 ? Number(card.face_value_pence) : null
+    if (fixed != null) return amount === fixed ? null : 'This card is for ' + money(fixed) + ': sell it for that'
+  }
+  return saleAmountProblem(p, design.kind, amount)
 }
