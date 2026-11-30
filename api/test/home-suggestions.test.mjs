@@ -150,9 +150,12 @@ const lastWednesday = () => {
   while (d.getUTCDay() !== 3) d.setUTCDate(d.getUTCDate() + 1)
   return d.toISOString().slice(0, 10)
 }
+// The pin and dismiss tests ask for the same Wednesday: /rota is a habit only on the weekday it was
+// opened, so a feed on the real day missed it on a Monday or Tuesday (failed 30 Nov: nothing else
+// suggests /rota then).
+const onWed = '&time=06:00&date=' + lastWednesday()
 
 test('the feed carries the suggestions; a habit from the person\'s own record only', async () => {
-  const onWed = '&time=06:00&date=' + lastWednesday()
   const d = await feed(owner, V, onWed)
   assert.ok(Array.isArray(d.suggestions))
   const hour = d.now.slice(0, 5)
@@ -171,18 +174,18 @@ test('the feed carries the suggestions; a habit from the person\'s own record on
 })
 
 test('never a page the person can\'t open, and never one they pinned', async () => {
-  const d = await feed(viewer)
+  const d = await feed(viewer, V, onWed)
   for (const n of [7, 14, 21]) await openAt(A.viewer, '/team', back(d.date, n), d.now.slice(0, 5))
-  assert.ok(!(await feed(viewer)).suggestions.some(s => s.path === '/team'), 'Team isn\'t in a viewer\'s menu')
+  assert.ok(!(await feed(viewer, V, onWed)).suggestions.some(s => s.path === '/team'), 'Team isn\'t in a viewer\'s menu')
   await ok(owner.put('/api/pins', { pins: [{ path: '/rota' }] }))
-  assert.ok(!(await feed(owner)).suggestions.some(s => s.path === '/rota'), 'pinned')
+  assert.ok(!(await feed(owner, V, onWed)).suggestions.some(s => s.path === '/rota'), 'pinned')
   await ok(owner.put('/api/pins', { pins: [] }))
-  assert.ok((await feed(owner)).suggestions.some(s => s.path === '/rota'), 'back once unpinned')
+  assert.ok((await feed(owner, V, onWed)).suggestions.some(s => s.path === '/rota'), 'back once unpinned')
 })
 
 test('dismiss: off for 14 days, then back; only the person\'s own; refused shapes', async () => {
   assert.equal((await owner.post('/api/suggestions/hide', { key: '/rota' })).status, 204)
-  assert.ok(!keysOf(await feed(owner)).includes('/rota'))
+  assert.ok(!keysOf(await feed(owner, V, onWed)).includes('/rota'))
   const [h] = await sql`SELECT hidden_until FROM home_suggestion_hides WHERE tenant_id = ${ids.a} AND user_sub = ${A.owner} AND key = '/rota'`
   const days = (Date.parse(h.hidden_until) - Date.now()) / 86400000
   assert.ok(days > 13.9 && days <= 14, 'for 14 days: ' + days)
@@ -190,7 +193,7 @@ test('dismiss: off for 14 days, then back; only the person\'s own; refused shape
   assert.equal((await sql`SELECT count(*)::int AS n FROM home_suggestion_hides WHERE user_sub <> ${A.owner}`)[0].n, 0)
   // Its time up: back, and the clean-up clears the row.
   await sql`UPDATE home_suggestion_hides SET hidden_until = now() - interval '1 minute' WHERE tenant_id = ${ids.a} AND key = '/rota'`
-  assert.ok(keysOf(await feed(owner)).includes('/rota'), 'back')
+  assert.ok(keysOf(await feed(owner, V, onWed)).includes('/rota'), 'back')
   const { hides } = await cleanUpUsage()
   assert.ok(hides >= 1)
   assert.equal((await sql`SELECT count(*)::int AS n FROM home_suggestion_hides WHERE tenant_id = ${ids.a}`)[0].n, 0)
@@ -199,7 +202,7 @@ test('dismiss: off for 14 days, then back; only the person\'s own; refused shape
   }
   assert.equal((await as(null, null).post('/api/suggestions/hide', { key: '/rota' })).status, 401)
   assert.equal((await as(B.owner, ids.b).post('/api/suggestions/hide', { key: '/rota' })).status, 204, 'their own, in their group')
-  assert.ok(keysOf(await feed(owner)).includes('/rota'), 'not the owner\'s in group A')
+  assert.ok(keysOf(await feed(owner, V, onWed)).includes('/rota'), 'not the owner\'s in group A')
 })
 
 test('due: late tasks point at their page; a set-up gap for whoever manages it', async () => {
