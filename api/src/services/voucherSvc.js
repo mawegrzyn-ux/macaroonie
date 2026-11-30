@@ -81,7 +81,8 @@
 //   emailsOf(tx, tenantId, id)          a voucher's emails for the office (hints only)
 //   Office issue makes each voucher's page token and queues the recipient's email
 //   (at the send hour on its send date, D25, or now) and the buyer's copy if asked;
-//   a new code is emailed to the holder on file (shown once only when there is none).
+//   a new code is emailed to the holder on file (shown once when there is none, or
+//   when no email can go now: reissueRole()).
 //   The emails are sent by services/voucherEmails.js (the minute job).
 //
 // Holds, issues and tries: the device side (step V6, migration 330):

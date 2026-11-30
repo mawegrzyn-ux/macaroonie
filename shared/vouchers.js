@@ -59,7 +59,8 @@
 //   GIFT_TENDER  HOLD_STATUSES  ISSUE_STATUSES
 //   voucherNeed(event, checks)                 what a till event needs: a hold, an issue or a sale refund
 //   voucherProblem(event, need, row)           the reservation judged by ids, amounts and status, never the clock
-//   saleProblem(design, { channel, venue_id, form, amount })   a design sold at the till (and, from W1, the website)
+//   saleProblem(design, { channel, venue_id, currency, form, amount, card })   a design sold at the till (and, from W1,
+//                                              the website); a printed card at its own value and currency
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -1008,10 +1009,14 @@ export function emailProblem(v, at = new Date()) {
  * it): the holder on file (holderRole()) while an email to them can still
  * go, or waits to (on hold), else null and the office is shown the code
  * once. An expired voucher's email would be given up (emailProblem()), so
- * its new code is shown, never reported as emailed (wave 3 merge fixes).
+ * its new code is shown, never reported as emailed (wave 3 merge fixes). A
+ * voucher on hold past its date is the same: its email would wait for the
+ * hold to come off and then be given up as expired.
  */
 export function reissueRole(v, at = new Date()) {
-  return emailProblem(v, at)?.give_up ? null : holderRole(v)
+  if (emailProblem(v, at)?.give_up) return null
+  if (v?.status === 'frozen' && voucherState({ ...v, status: 'active' }, at) === 'expired') return null
+  return holderRole(v)
 }
 
 /**

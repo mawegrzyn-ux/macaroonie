@@ -65,7 +65,8 @@
 // send date for the recipient's email, D25) and copy_to_buyer; a voucher
 // emailed to its recipient comes back with code null and emailed { to_hint,
 // due_at } (the code goes in the email, not to the office), and a new code
-// is emailed to the holder on file (shown once only when there is none).
+// is emailed to the holder on file (shown once when there is none, or when no
+// email can go now: reissueRole()).
 //   GET    /:voucherId/emails       its emails: due, sent or failed with the reason (hints only)
 //   POST   /:voucherId/resend       use: the voucher again to the address on file, now;
 //                                   RESENDS_A_DAY in 24 hours (429 resend_cap)

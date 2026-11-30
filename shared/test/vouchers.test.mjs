@@ -958,4 +958,6 @@ test('a new code goes to the holder\'s email only while an email can still go: a
   assert.equal(reissueRole(moneyVoucher({ status: 'expired', balance_pence: 0, recipient_email_hash: 'r' }), AT), null)
   assert.equal(reissueRole(moneyVoucher({ expires_at: '2027-01-01T00:00:00Z', recipient_email_hash: 'r' }), AT), null, 'past its date before the sweep')
   assert.equal(reissueRole(moneyVoucher(), AT), null, 'no address on file')
+  // On hold past its date: the email would wait, then be given up as expired once the hold came off.
+  assert.equal(reissueRole(moneyVoucher({ status: 'frozen', expires_at: '2027-01-01T00:00:00Z', recipient_email_hash: 'r' }), AT), null, 'on hold past its date')
 })

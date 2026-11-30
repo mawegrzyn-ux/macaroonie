@@ -396,7 +396,7 @@ function BatchDetail({ id, canManage, isOwnerOrAdmin, onBack, onOpenVoucher }) {
             <>
               <p className="text-sm">
                 For cards lost, stolen or never to be used, or a print file that went where it shouldn&apos;t: the {plural(b.cards.unsold, 'card', 'cards')} not
-                sold yet stop working for good, a card a till is selling now (not paid yet) too. Cards already sold stay as they are.
+                sold yet stop working for good, including any a till is selling now (not paid yet). Cards already sold stay as they are.
               </p>
               <button type="button" className={btn} onClick={() => { setCancelling(true); setReason(''); setTyped(''); cancel.reset() }} data-testid="vch-batch-cancel-open">
                 <Ban className="w-4 h-4" /> Cancel the unsold cards

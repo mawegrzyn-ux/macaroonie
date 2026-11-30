@@ -33,7 +33,8 @@
 // to the address on file, resendProblem(); 5 in 24 hours); whether its page
 // was opened (approximate: a mail app's link scanner opens links too). A new
 // code is emailed to the holder on file, and shown once only when there is
-// no address or no email can go now (expired: reissueRole(), the API's rule).
+// no address or no email can go now (expired, or on hold past its date:
+// reissueRole(), the API's rule).
 //
 // A sale not paid yet (pending: a till's, V6) reads as one: its value "when
 // paid", "Being sold" with the till, and no history until it is paid (wave 3
