@@ -47,7 +47,8 @@ export function Section() {
         missing or extra: the page says so, and if the voucher isn&apos;t found, check the code and type its last 4
         characters. Filter by status, design, kind and where it was sold. Tap a voucher to open it. Printed cards that
         were never sold (not sold yet, or cancelled with their batch) are on the Printed cards tab: the list shows them
-        when you search for one or filter by their status.
+        when you search for one, or filter by Not sold yet (a card waiting to be sold) or Never sold (one cancelled with
+        its batch).
       </P>
       <P>
         A voucher that was <strong>never sold</strong> is left off the list too. Every time a guest presses Continue

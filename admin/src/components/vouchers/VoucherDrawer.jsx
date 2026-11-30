@@ -617,7 +617,11 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
 
           {panel === 'cancel' && (
             <div className="rounded-xl border border-red-200 p-3 space-y-3" data-testid="vch-panel-cancel">
-              <p className="text-sm">Cancelling takes what is left off it ({v.kind === 'item' ? valueLine(v) : pounds(v.balance_pence)}) for good. It can&apos;t be undone.</p>
+              {!v.activated_at && v.status === 'pending' ? (
+                <p className="text-sm" data-testid="vch-cancel-unpaid">Nobody has paid for it yet, so nothing is on it. Cancelling it also clears the names, emails and message typed for it now, and a website payment that still comes in is refunded. It can&apos;t be undone.</p>
+              ) : (
+                <p className="text-sm">Cancelling takes what is left off it ({v.kind === 'item' ? valueLine(v) : pounds(v.balance_pence)}) for good. It can&apos;t be undone.</p>
+              )}
               <Reason value={reason} onChange={setReason} testId="vch-cancel-reason" />
               <Field label={'Type ' + CANCEL_WORD + ' to confirm'}>
                 <input value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" className={cn(inputCls, 'h-12 font-mono')} data-testid="vch-cancel-typed" />

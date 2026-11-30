@@ -1157,7 +1157,7 @@ test('a printed card sells at what its batch made it: its fixed value whatever t
   const now = design({ amounts: [5000], open: null })
   assert.equal(saleProblem(now, { venue_id: VENUE, form: 'card', amount: 2500 }), 'Pick £50', 'a £25 sale of the design is gone')
   assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 2500, card: card() }), null, 'the printed £25 card still sells at £25')
-  assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 5000, card: card() }), 'This card is for £25.00: sell it for that')
+  assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 5000, card: card() }), 'This card is for £25: sell it for that')
   // A card with no value printed sells at an amount the design offers now.
   assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 2500, card: card({ face_value_pence: 0 }) }), 'Pick £50')
   assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 5000, card: card({ face_value_pence: 0 }) }), null)

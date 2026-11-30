@@ -360,7 +360,7 @@ test('a till sells a printed card: taken from inactive by its code, at its fixed
   // A card with a fixed value sells at it; another amount is refused.
   const fixed = await newCard(5000)
   const wrong = await call(till, 'POST', '/pos-api/vouchers/issues', { form: 'card', code: fixed.code, amount: 2500, check_id: ulid() })
-  assert.deepEqual([wrong.status, wrong.json.error], [422, 'This card is for £50.00: sell it for that'])
+  assert.deepEqual([wrong.status, wrong.json.error], [422, 'This card is for £50: sell it for that'])
   const right = await call(till, 'POST', '/pos-api/vouchers/issues', { form: 'card', code: fixed.code, check_id: ulid() })
   assert.deepEqual([right.status, right.json.amount], [201, 5000])
   // A voucher's code isn't a card to sell.
@@ -654,7 +654,7 @@ test('a printed card with a value on it sells at that value after the design sto
   assert.equal(sold.status, 201, JSON.stringify(sold.json))
   assert.equal(sold.json.amount, 2500)
   const other = await call(till, 'POST', '/pos-api/vouchers/issues', { form: 'card', code: (await cardsOf((await ok(owner.post('/api/vouchers/batches', { design_id: mine2.id, name: 'Fifties', count: 1, value_pence: 5000 }))).id))[0].code, amount: 2500, check_id: ulid() })
-  assert.deepEqual([other.status, other.json.error], [422, 'This card is for £50.00: sell it for that'], 'never another amount')
+  assert.deepEqual([other.status, other.json.error], [422, 'This card is for £50: sell it for that'], 'never another amount')
 })
 
 test('a printed card is sold in its own currency only; a digital sale takes the venue\'s', async () => {

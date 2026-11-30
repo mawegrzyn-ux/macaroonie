@@ -1249,7 +1249,7 @@ export function saleProblem(design, { channel = 'till', venue_id = null, currenc
     const cur = String(card.currency || 'GBP').trim().toUpperCase()
     if (currency != null && cur !== String(currency).trim().toUpperCase()) return 'This card is in ' + cur + ' and can\'t be sold here'
     const fixed = design.kind !== 'item' && Number(card.face_value_pence) > 0 ? Number(card.face_value_pence) : null
-    if (fixed != null) return amount === fixed ? null : 'This card is for ' + money(fixed) + ': sell it for that'
+    if (fixed != null) return amount === fixed ? null : 'This card is for ' + moneyShort(fixed) + ': sell it for that'
   }
   return saleAmountProblem(p, design.kind, amount)
 }

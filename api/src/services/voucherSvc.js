@@ -2353,8 +2353,8 @@ export async function reserveIssue(tx, tenantId, body, { venue, device_id = null
   const isItem = design.kind === 'item'
   const fixed = card && card.face_value_pence > 0 ? card.face_value_pence : null
   const amount = isItem ? design.product.amounts[0] : (body.amount ?? fixed)
-  if (fixed != null && amount !== fixed) throw httpError(422, 'This card is for ' + money(fixed) + ': sell it for that', { code: 'amount' })
-  // A card keeps what its batch made it: its currency and a fixed value (saleProblem() with the card).
+  // A card keeps what its batch made it: its currency and a fixed value (saleProblem() with the card: the
+  // one check of a card's value, which says "This card is for £25: sell it for that").
   const why = saleProblem(design, { channel: 'till', venue_id: venue.id, currency: venue.currency, form: isCard ? 'card' : 'digital', amount, card })
   if (why) throw httpError(422, why, { code: 'sale' })
   if (isItem) {

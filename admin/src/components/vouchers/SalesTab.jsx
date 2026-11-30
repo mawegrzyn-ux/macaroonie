@@ -222,7 +222,7 @@ function SaleDetail({ id, designs, canManage, isOwnerOrAdmin, onBack, onOpenVouc
         <div className="rounded-xl border px-3">
           <Row label={paidOnce || !web ? 'Bought' : 'Chosen'} testId="vch-sale-bought">{designName(designs, s) || 'A gift voucher'}, {pounds(item.amount_pence || s.total_pence)}{item.count > 1 ? ' x ' + item.count : ''}</Row>
           <Row label="When">{when(s.created_at)}{s.paid_at && web ? ', paid ' + when(s.paid_at) : ''}</Row>
-          <Row label="Bought by" testId="vch-sale-buyer">
+          <Row label={paidOnce || !web ? 'Bought by' : 'Buyer'} testId="vch-sale-buyer">
             {[s.buyer_name, s.buyer_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">{noBuyer(s)}</span>}
             {web && s.with_account ? ' · signed in to their account' : ''}
           </Row>
