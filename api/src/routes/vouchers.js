@@ -10,13 +10,18 @@
 //   PUT    /settings               { enabled, settings } (whole; switching on needs the
 //                                  website address, 422 code site; sets guest accounts)
 //   GET    /catalog                dishes and sections (DishPicker), venues, order types
+//   GET    /brand                  the card designer's "Use the brand" (V3): name, logo,
+//                                  brand colours, the website's fonts, the terms
 //   GET    /designs                every design in the office's order, with what stops
 //                                  each going on sale and how many vouchers it has
 //   POST   /designs                { name, kind, status, product, layout } (product and
 //                                  layout may be left out: a new draft)
 //   GET    /designs/:designId
 //   PUT    /designs/:designId      the whole design; an item design's VAT is worked out
-//                                  (itemVat()) and one with dishes at two rates refused
+//                                  (itemVat()) and one with dishes at two rates refused;
+//                                  the card (layout, V3) refused when a block is outside
+//                                  it (422 code layout) or a picture isn't the tenant's
+//                                  (422 code picture)
 //   POST   /designs/:designId/copy a draft copy, last
 //   PUT    /designs/order          { ids }: every design once, in the new order (drag)
 //   DELETE /designs/:designId      only while it has no vouchers (409 has_vouchers: retire it)
@@ -31,7 +36,7 @@ import { httpError } from '../middleware/error.js'
 import { whoDid } from '../middleware/sharedDevice.js'
 import {
   ensureSettings, saveSettings, siteAddress, loadDesigns, loadDesign, saveDesign, orderDesigns, copyDesign, deleteDesign,
-  catalog, accountsState,
+  catalog, accountsState, brand,
 } from '../services/voucherSvc.js'
 import { KINDS, DESIGN_STATUSES } from '../../../shared/vouchers.js'
 
@@ -85,6 +90,8 @@ export default async function voucherRoutes(app) {
   })
 
   app.get('/catalog', { preHandler: PERM.view }, async req => withTenant(req.tenantId, tx => catalog(tx, req.tenantId)))
+
+  app.get('/brand', { preHandler: PERM.view }, async req => withTenant(req.tenantId, tx => brand(tx, req.tenantId)))
 
   // ── Designs ─────────────────────────────────────────────────────────────
 

@@ -433,14 +433,14 @@ shared/voucherLayout.js (public) is the one renderer:
 - Faces: a front and an optional back. Each has a background (a colour, or a Media picture with fit) and blocks { id, type, x, y, w, h, opts }.
 - Block types: logo, image, text (with {value} {recipient} {from} {message} {expiry} {number} {valid_at} {item}), value, item, code, qr, number, expiry, recipient, from, message, valid_at, terms, line, and panel. A panel is a scratch-off area: a dashed outline on proofs and in the designer, left out of print-shop files, and listed in the batch's print notes.
 - normaliseVoucherLayout() and layoutProblems(), with bounds from printGrid. The API refuses what the designer clamps, on the same geometry.
-- contextFor(voucher, design, site) and sampleContext(design, site): the real brand, marked Sample.
-- renderFaceHtml(layout, ctx, face, { bleed, scale }), with the QR as inline SVG from shared/qr.js (no fetch).
+- contextFor(voucher, design, site) and sampleContext(design, site): the real brand, marked Sample. (V3: contextFor(voucher, design, site, { tz }) words the expiry on the selling venue's calendar, site is { name, logo_url, venues, terms }, and the caller unseals the code into voucher.code; sampleContext(design, site, { amount, at }) uses a digits-only sample code that is never a voucher.)
+- renderFaceHtml(layout, ctx, face, { bleed, scale }), with the QR as inline SVG from shared/qr.js (no fetch). (V3: also { shop, pictures }: shop leaves the panels out of a print shop's file; pictures, each picture's address to a data URI, draws pictures from that map only, so a print file fetches nothing. A panel is drawn only for a sample context, never on a real voucher printed at home; panelNotes() gives the print shop its place.)
 - VOUCHER_LAYOUT_CSS sets every property explicitly with strong selectors, because Tailwind's preflight is in the designer and not on the print page. print-color-adjust: exact, in both forms.
 VoucherDesigner.jsx (/vouchers/designs/:id):
 - MenuDesigner's UX on printGrid: pointer drag on the snap grid, a tray, an inspector, size and grid setup, a Front/Back switch;
-- the background from MediaLibraryModal (taking the row as its second argument; a picture must be the tenant's);
-- fonts from shared/fonts.js;
-- "Use the brand" (GET /api/vouchers/brand: tenant_site logo, brandColours() from themeColours.js);
+- the background from MediaLibraryModal (taking the row as its second argument; a picture must be the tenant's); (V3: kept as { media_id, url } on a face's background and on image blocks; the API refuses a media_id that isn't the tenant's picture, 422 code picture, and stores the library's own address)
+- fonts from shared/fonts.js; (V3: a plain list of FONT_OPTIONS, since the website's FontPicker is a private website file)
+- "Use the brand" (GET /api/vouchers/brand: tenant_site logo, brandColours() from themeColours.js); (V3: it also gives the website's heading and body fonts when shared/fonts.js has them, and the settings' terms)
 - a preview with a sample amount, an explicit Save (whole design), 48 px targets, usable at 1015 px;
 - default layouts for money and item designs.
 - media.js's upload permission list gains vouchers (a website file, named in the PR). The theme maker target is left for later.
@@ -469,7 +469,7 @@ Emails (voucherEmails.js, V5):
 - The recipient's email is used only to deliver. They are never opted in.
 
 9. WEBSITE: BLOCKS, PAGES, BALANCE LOOK-UP
-- api/src/assets/voucherApp.js (CSS scoped to .mvch) is served at /voucher-api/app.js with voucherLayout.js and its whole import tree (printGrid.js, fonts.js, qr.js; the browser-modules test). It uses mountSignIn() from /loyalty-api/app.js.
+- api/src/assets/voucherApp.js (CSS scoped to .mvch) is served at /voucher-api/app.js with voucherLayout.js and its whole import tree (printGrid.js, fonts.js, qr.js; the browser-modules test). It uses mountSignIn() from /loyalty-api/app.js. (V3: voucherLayout.js also imports vouchers.js, for the code, QR text, money and day words and the expiry, and so localInfo.js and links.js: serve those too.)
 - Shop block (voucher_shop):
   - pick a design, then an amount;
   - For me, or For someone else (name, email, message, send date, copy to me);

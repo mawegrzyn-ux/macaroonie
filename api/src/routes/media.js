@@ -41,10 +41,11 @@ import { httpError } from '../middleware/error.js'
 import { getStorage } from '../services/storageSvc.js'
 import { ICON_MIME, mayBeIcon, isIcon, iconSize } from '../utils/icon.js'
 
-// The website, menus, menu screens and kiosk designs (Store tech) all build
-// with Media pictures (and videos): changes need manage on any of them.
+// The website, menus, menu screens, kiosk designs (Store tech) and gift
+// voucher cards (the card designer, docs/VOUCHERS.md 8) all build with Media
+// pictures (and videos): changes need manage on any of them.
 // Browsing stays open to every member of the tenant.
-const PERM = { manage: requireAnyPermission(['website', 'menus', 'screens', 'pos_setup'], 'manage') }
+const PERM = { manage: requireAnyPermission(['website', 'menus', 'screens', 'pos_setup', 'vouchers'], 'manage') }
 
 const IMAGE_MIMES = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/svg+xml',

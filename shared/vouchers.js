@@ -32,7 +32,8 @@
 //   voucherState(v, at)  available(v, holds, at, { except })
 //   spendProblem(v, { channel, venue_id, currency, order_type_id, at, amount, holds, except })
 //   itemCoverProblem(rules, check, lineIds, value)
-//   voucherText(v)  STATUS_WORDS  DESIGN_STATUS_WORDS  money(pence)
+//   voucherText(v)  STATUS_WORDS  DESIGN_STATUS_WORDS  money(pence)  moneyShort(pence)
+//   dayText(at, tz)  a day in words on the venue's calendar (the card designer's expiry too)
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -76,6 +77,11 @@ export const DEFAULT_VOUCHER_TERMS = 'Gift vouchers can be spent at the venues s
   + 'Keep the code safe: whoever has it can spend the voucher.'
 
 export const money = p => '£' + ((Number(p) || 0) / 100).toFixed(2)
+/** A value as a card shows it: £50 when whole pounds (£1,000), else £12.50. */
+export function moneyShort(p) {
+  const n = Math.round(Number(p) || 0)
+  return n % 100 === 0 ? '£' + (n / 100).toLocaleString('en-GB') : money(n)
+}
 const poundsWhole = p => '£' + Math.round((Number(p) || 0) / 100).toLocaleString('en-GB')
 
 // ── Codes ───────────────────────────────────────────────────────────────────
@@ -413,7 +419,8 @@ export function available(v, holds = [], at = new Date(), { except = null } = {}
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-function dayText(at, tz) {
+/** A day in words on the calendar of tz (the selling venue's): 31 Dec 2027. Also the card's expiry (shared/voucherLayout.js). */
+export function dayText(at, tz = 'Europe/London') {
   try {
     const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric' })
       .formatToParts(toDate(at)).map(x => [x.type, x.value]))

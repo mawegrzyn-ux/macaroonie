@@ -7,15 +7,18 @@
 // (dishes picked with DishPicker, how many, the order types it is spent on
 // and the VAT rate the API works out from the live menus when it is saved),
 // how long it lasts, where it is spent, where it is sold and spent, and its
-// words. One Save sends the whole design (PUT /api/vouchers/designs/:id);
-// the card's look (layout) is kept as it is until the card designer (V3).
+// words. One Save sends the whole design (PUT /api/vouchers/designs/:id),
+// the card (layout) as it was loaded: the card is designed in the card
+// designer (pages/VoucherDesigner.jsx, /vouchers/designs/:id; step V3),
+// which The card here previews and opens once the changes are saved.
 // Unsaved changes are never lost without asking: Back asks, Copy waits for
 // Save (it copies the saved design), and onDirty tells the page, whose tab
 // buttons ask too (pages/Vouchers.jsx).
 
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Loader2, Copy, CircleCheck, Plus, X, Banknote, Gift, CalendarClock, MapPin, Store, FileText, Receipt } from 'lucide-react'
+import { ArrowLeft, Loader2, Copy, CircleCheck, Plus, X, Banknote, Gift, CalendarClock, MapPin, Store, FileText, Receipt, Palette } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
@@ -26,6 +29,7 @@ import {
   normaliseProduct, MAX_AMOUNTS, MAX_ITEM_QTY, VALIDITY_MIN, VALIDITY_MAX, SELL_WORDS, SPEND_WORDS, MIN_PENCE, MAX_PENCE,
 } from '@shared/vouchers.js'
 import { Card, Check, IntInput, Note, Segmented, StatusChip, btn, primaryBtn, textareaCls, pounds } from './parts'
+import { CardPreview, useVoucherBrand } from './CardFace'
 
 const STATUS_OPTIONS = [{ value: 'draft', label: 'Draft' }, { value: 'on_sale', label: 'On sale' }, { value: 'retired', label: 'Retired' }]
 const KIND_OPTIONS = [{ value: 'money', label: 'Money' }, { value: 'item', label: 'Item' }]
@@ -157,6 +161,8 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen, o
 
         {isItem && <ItemCover item={p.item} setItem={setItem} catalog={catalog} savedRate={design.kind === 'item' ? design.product.item?.vat_rate : null} />}
 
+        <TheCard id={id} design={design} catalog={catalog} dirty={dirty} canManage={canManage} />
+
         <Card title="How long it lasts" icon={CalendarClock} testId="vch-ed-validity">
           <Field label="Months" hint={'From ' + VALIDITY_MIN + ' to ' + VALIDITY_MAX + ', from when it is sold, or from the day a gift is sent if that is later.'}>
             <IntInput value={p.validity_months} min={VALIDITY_MIN} max={VALIDITY_MAX} onChange={v => setProduct({ validity_months: v })}
@@ -229,6 +235,27 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen, o
         </div>
       )}
     </div>
+  )
+}
+
+/** The card as saved, with sample words, and the way into the card designer (once changes here are saved). */
+function TheCard({ id, design, catalog, dirty, canManage }) {
+  const navigate = useNavigate()
+  const brand = useVoucherBrand()
+  return (
+    <Card title="The card" icon={Palette} testId="vch-ed-card"
+      actions={(
+        <button type="button" className={btn} onClick={() => navigate('/vouchers/designs/' + id)} disabled={dirty} data-testid="vch-ed-design-card">
+          <Palette className="w-4 h-4" /> {canManage ? 'Design the card' : 'Look at the card'}
+        </button>
+      )}>
+      {dirty && <p className="text-xs text-muted-foreground" data-testid="vch-ed-card-note">Save your changes to design the card.</p>}
+      <CardPreview design={design} brand={brand.data} venues={catalog?.venues} widthPx={280} testId="vch-ed-card-preview" />
+      <p className="text-xs text-muted-foreground">
+        A sample: the brand from Website &gt; Brand, the first amount, and a sample code and names. Each voucher shows its own.
+        The same card is printed and shown on the guest&apos;s voucher page.
+      </p>
+    </Card>
   )
 }
 

@@ -17,7 +17,13 @@
 //   loadDesigns / loadDesign / designView
 //   saveDesign(tx, tenantId, id, body, by)  whole: name, kind, status, product,
 //                                       layout; ids checked as the tenant's; an
-//                                       item design's VAT worked out (itemVat())
+//                                       item design's VAT worked out (itemVat());
+//                                       the card (layout) refused by layoutProblems()
+//                                       and its pictures the tenant's own (V3)
+//   cardPictures(tx, tenantId, layout)  every picture on a card from the tenant's
+//                                       Media library, with the library's address
+//   brand(tx, tenantId)                 the card designer's "Use the brand": name,
+//                                       logo, brandColours(), the site's fonts, the terms
 //   orderDesigns(tx, tenantId, ids)     drag order: every design once
 //   copyDesign / deleteDesign           delete only with no vouchers, else retire
 //   itemVat(tx, tenantId, product)      the VAT rate an item design's dishes pay
@@ -36,11 +42,14 @@ import {
   normaliseVoucherSettings, voucherSettingsProblems, normaliseProduct, productProblems, codeFrom, normaliseCode, codeHint, voucherNo,
   KINDS, DESIGN_STATUSES,
 } from '../../../shared/vouchers.js'
+import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures } from '../../../shared/voucherLayout.js'
+import { FONT_WEIGHTS } from '../../../shared/fonts.js'
 import { posTax } from '../../../shared/pos/pricing.js'
 import { streamMenus, streamTypes } from '../../../shared/pos/streams.js'
 import { loadTaxRates, loadOrderTypes, loadStreams, ensureTaxDefaults } from './taxSvc.js'
 import { tillMenuData } from './posSvc.js'
 import { setAccountsOpen, ensureProgramme } from './loyaltySvc.js'
+import { brandColours } from './themeColours.js'
 
 export const MAX_DESIGNS = 100
 export const MAX_LAYOUT_BYTES = 200_000
@@ -103,7 +112,8 @@ export function designView(row, { vouchers = 0 } = {}) {
   const product = normaliseProduct(row.product, row.kind)
   return {
     id: row.id, name: row.name, kind: row.kind, status: row.status,
-    product, layout: row.layout || {}, sort_order: row.sort_order,
+    // The card in its full shape: a design made before the designer has the standard card for its kind.
+    product, layout: normaliseVoucherLayout(row.layout, row.kind), sort_order: row.sort_order,
     created_by: row.created_by || null, created_at: row.created_at, updated_at: row.updated_at,
     vouchers: Number(vouchers) || 0,
     // What would stop it going on sale now (an on-sale design has none).
@@ -212,10 +222,32 @@ export async function itemVat(tx, tenantId, product) {
 }
 
 /**
+ * Every picture on a card (a face's background, an image block) must be one
+ * of the tenant's own Media library pictures: refused (422 code picture) when
+ * its id isn't, and stored with the library's own address, whatever address
+ * was sent with it, so a card never draws a picture from somewhere else.
+ */
+export async function cardPictures(tx, tenantId, layout) {
+  const ids = [...new Set(layoutPictures(layout).map(p => p.picture.media_id))]
+  if (!ids.length) return layout
+  const rows = await tx`
+    SELECT id, url FROM media_items
+     WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[]) AND mimetype LIKE 'image/%'`
+  const urlOf = Object.fromEntries(rows.map(r => [r.id, r.url]))
+  if (ids.some(id => !urlOf[id])) {
+    throw httpError(422, 'A picture on the card isn\'t in your Media library: pick it again', { code: 'picture' })
+  }
+  return mapPictures(layout, p => ({ media_id: p.media_id, url: urlOf[p.media_id] }))
+}
+
+/**
  * A design from a request, cleaned and checked: name, kind, status, product
  * (normaliseProduct(), ids the tenant's, an item design's VAT worked out and
- * stored, never typed) and layout (kept as sent until the card designer, V3,
- * gives it its own rule). Throws 422 with the first problem.
+ * stored, never typed) and layout (the card: refused by layoutProblems()
+ * when a block is outside the card or not whole grid cells, or names
+ * something the card doesn't have, as the designer clamps on the same grid;
+ * its pictures the tenant's own; stored normalised). Throws 422 with the
+ * first problem.
  */
 async function cleanDesign(tx, tenantId, body) {
   const settings = await ensureSettings(tx, tenantId)
@@ -228,8 +260,10 @@ async function cleanDesign(tx, tenantId, body) {
   }
   const problems = productProblems(product, body.kind, { status: body.status, vat })
   if (problems.length) throw httpError(422, problems[0], { code: 'product', problems })
-  const layout = body.layout && typeof body.layout === 'object' && !Array.isArray(body.layout) ? body.layout : {}
-  if (JSON.stringify(layout).length > MAX_LAYOUT_BYTES) throw httpError(422, 'The card\'s layout is too big', { code: 'layout' })
+  if (JSON.stringify(body.layout ?? {}).length > MAX_LAYOUT_BYTES) throw httpError(422, 'The card\'s layout is too big', { code: 'layout' })
+  const layoutWrong = layoutProblems(body.layout)
+  if (layoutWrong.length) throw httpError(422, layoutWrong[0], { code: 'layout', problems: layoutWrong })
+  const layout = await cardPictures(tx, tenantId, normaliseVoucherLayout(body.layout, body.kind))
   return { name: body.name, kind: body.kind, status: body.status, product, layout }
 }
 
@@ -341,6 +375,33 @@ export async function catalog(tx, tenantId) {
     menus: menus.map(m => ({ id: m.id, name: m.name, sections: byMenu[m.id] || [] })),
     venues: venues.map(v => ({ id: v.id, name: v.name, currency: String(v.currency || 'GBP').trim() })),
     order_types: types.filter(t => t.is_active !== false).map(t => ({ id: t.id, name: t.name })),
+  }
+}
+
+/**
+ * What the card designer's "Use the brand" and its samples take: the group's
+ * name and logo (Website > Brand, tenant_site), its brand colours
+ * (brandColours(), with the defaults), the website's heading and text fonts
+ * when the card can load them (shared/fonts.js; else null) and the terms a
+ * design without its own shows.
+ */
+export async function brand(tx, tenantId) {
+  const [[row], colours, settings] = await Promise.all([
+    tx`SELECT t.name AS tenant_name, ts.brand_name, ts.site_name, ts.logo_url,
+              ts.theme->'typography'->>'heading_font' AS heading_font,
+              ts.theme->'typography'->>'body_font' AS body_font
+         FROM tenants t LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
+        WHERE t.id = ${tenantId}`,
+    brandColours(tx, tenantId),
+    ensureSettings(tx, tenantId),
+  ])
+  const font = f => (f && FONT_WEIGHTS[f] ? f : null)
+  return {
+    name: row?.brand_name || row?.site_name || row?.tenant_name || '',
+    logo_url: row?.logo_url || null,
+    colours,
+    fonts: { heading: font(row?.heading_font), body: font(row?.body_font) },
+    terms: settings.settings.terms_text,
   }
 }
 

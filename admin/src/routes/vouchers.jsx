@@ -6,10 +6,13 @@
 
 import { lazy, Suspense } from 'react'
 
-// Gift vouchers (step V1): loaded on demand, kept out of the main bundle.
+// Gift vouchers (step V1) and the card designer (step V3): loaded on demand,
+// kept out of the main bundle.
 const Vouchers = lazy(() => import('@/pages/Vouchers'))
+const VoucherDesigner = lazy(() => import('@/pages/VoucherDesigner'))
 const Loading = () => <div className="p-6 text-sm text-muted-foreground">Loading...</div>
 
 export const routes = [
   { path: 'vouchers', shell: 'office', element: <Suspense fallback={<Loading />}><Vouchers /></Suspense> },
+  { path: 'vouchers/designs/:id', shell: 'office', element: <Suspense fallback={<Loading />}><VoucherDesigner /></Suspense> },
 ]
