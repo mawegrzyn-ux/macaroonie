@@ -60,6 +60,15 @@
 //   otherVoucherPayments                the tills' Other voucher payments not settled yet
 //   homeVenue / emailHash / emailHint
 //
+// Printed card batches (step V4, migration 328; the print files are
+// services/voucherPrint.js):
+//   makeCodes(tx, tenantId, n)          the one code maker (newCode() is one of them)
+//   makeCards(tx, tenantId, opts)       the one maker of inactive cards: form card, a code
+//                                       and number each, face 0 or the batch's value, no history
+//   makeBatch / loadBatches / loadBatch / batchView / batchRow
+//   cancelBatch(tx, tenantId, id, { reason, by })   unsold cards cancelled, sold ones stay
+//   recordBatchDownload(tx, tenantId, id, { what, part, by })
+//
 // Every query filters tenant_id itself.
 
 import crypto from 'node:crypto'
@@ -69,8 +78,9 @@ import {
   KINDS, DESIGN_STATUSES, CODE_ALPHABET, KIND_WORDS, SELL_WORDS, VALUE_KINDS, NOTE_KINDS, FORGET_ROLES,
   rulesAtIssue, expiryFor, voucherState, formatCode, parseVoucherCode, normaliseVoucherNo, itemVatText, money,
   saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, lapsedValue, searchText, dayEnd, localDay, monthWindow, dayWords,
+  batchProblem, batchParts, partCards,
 } from '../../../shared/vouchers.js'
-import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures, layoutForKind, isCardFont } from '../../../shared/voucherLayout.js'
+import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures, layoutForKind, isCardFont, panelNotes } from '../../../shared/voucherLayout.js'
 import { posTax } from '../../../shared/pos/pricing.js'
 import { streamMenus, streamTypes } from '../../../shared/pos/streams.js'
 import { vatIncluded } from '../../../shared/orderPricing.js'
@@ -405,20 +415,33 @@ export async function deleteDesign(tx, tenantId, id) {
 export const codeHash = code => crypto.createHash('sha256').update(String(code)).digest('hex')
 
 /**
- * A new code: 15 random characters (75 bits) and the check character, made
- * again when it is digits only (never made, so a barcode can't pass for one)
- * or its hash is already one of the tenant's. Returns { code, hash, hint }:
- * the caller stores the hash, the hint and seal(code).
+ * n new codes (the one code maker): each 15 random characters (75 bits) and
+ * the check character, made again when it is digits only (never made, so a
+ * barcode can't pass for one), the same as another in this lot, or its hash
+ * is already one of the tenant's (one look-up for the lot). Returns
+ * [{ code, hash, hint }]: the caller stores the hash, the hint and seal(code).
  */
-export async function newCode(tx, tenantId) {
-  for (let i = 0; i < 8; i++) {
-    const code = codeFrom([...crypto.randomBytes(15)].map(b => b & 31))
-    if (!normaliseCode(code)) continue
-    const hash = codeHash(code)
-    const [taken] = await tx`SELECT 1 FROM vouchers WHERE tenant_id = ${tenantId} AND code_hash = ${hash}`
-    if (!taken) return { code, hash, hint: codeHint(code) }
+export async function makeCodes(tx, tenantId, n) {
+  const made = new Map()
+  for (let round = 0; round < 8 && made.size < n; round++) {
+    const fresh = new Map()
+    while (made.size + fresh.size < n) {
+      const code = codeFrom([...crypto.randomBytes(15)].map(b => b & 31))
+      if (!normaliseCode(code)) continue
+      const hash = codeHash(code)
+      if (!made.has(hash)) fresh.set(hash, { code, hash, hint: codeHint(code) })
+    }
+    const taken = await tx`SELECT code_hash FROM vouchers WHERE tenant_id = ${tenantId} AND code_hash = ANY(${[...fresh.keys()]}::text[])`
+    for (const t of taken) fresh.delete(t.code_hash)
+    for (const [hash, c] of fresh) made.set(hash, c)
   }
-  throw httpError(500, 'Could not make a voucher code')
+  if (made.size < n) throw httpError(500, 'Could not make voucher codes')
+  return [...made.values()]
+}
+
+/** One new code ({ code, hash, hint }), from the one code maker. */
+export async function newCode(tx, tenantId) {
+  return (await makeCodes(tx, tenantId, 1))[0]
 }
 
 /** The tenant's next voucher number (V + 7 digits + a check digit). */
@@ -613,15 +636,17 @@ export function saleView(s, { vouchers = null } = {}) {
   }
 }
 
-/** One voucher for the office (voucherView with its sale), or null. */
+/** One voucher for the office (voucherView with its sale, and a printed card's batch), or null. */
 export async function voucherDetail(tx, tenantId, id) {
   const r = await loadVoucher(tx, tenantId, id)
   if (!r) return null
-  const [home, [sale]] = await Promise.all([
+  const [home, [sale], [batch]] = await Promise.all([
     homeVenue(tx, tenantId),
-    r.sale_id ? tx`SELECT * FROM voucher_sales WHERE id = ${r.sale_id} AND tenant_id = ${tenantId}` : [[]],
+    // No row: [] (a voucher with no sale used to get an empty sale, [[]]'s first element).
+    r.sale_id ? tx`SELECT * FROM voucher_sales WHERE id = ${r.sale_id} AND tenant_id = ${tenantId}` : [],
+    r.batch_id ? tx`SELECT id, name, status FROM voucher_batches WHERE id = ${r.batch_id} AND tenant_id = ${tenantId}` : [],
   ])
-  return { ...voucherView(r, { tz: home?.timezone }), sale: sale ? saleView(sale) : null }
+  return { ...voucherView(r, { tz: home?.timezone }), sale: sale ? saleView(sale) : null, batch: batch ? { ...batch } : null }
 }
 
 /**
@@ -796,7 +821,9 @@ const orAll = (tx, parts) => parts.reduce((acc, f) => (acc ? tx`${acc} OR ${f}` 
  * is never looked up from a list), a buyer's, recipient's or from name, or a whole email (by its
  * hash: emails aren't stored in plain text). A q that is none of these finds
  * nothing. status is the state (an active voucher past its expiry is
- * expired); expiring: value left and ending within that many days.
+ * expired); expiring: value left and ending within that many days. With
+ * neither q nor status, printed cards never sold are left out (V4: a
+ * batch's, on Printed cards).
  */
 export async function searchVouchers(tx, tenantId, { q = '', status, design, kind, form, channel, venue, expiring, limit = 50, offset = 0 } = {}) {
   const conds = [tx`v.tenant_id = ${tenantId}`]
@@ -824,6 +851,10 @@ export async function searchVouchers(tx, tenantId, { q = '', status, design, kin
     conds.push(tx`(${orAll(tx, ors)})`)
   }
   if (status) conds.push(tx`(CASE WHEN v.status = 'active' AND v.expires_at <= now() THEN 'expired' ELSE v.status END) = ${status}`)
+  // Printed cards never sold (V4: not sold yet, or cancelled with their batch
+  // before a sale) are a batch's, listed on Printed cards: the list shows them
+  // only when searched for or asked for by their status.
+  else if (!text) conds.push(tx`NOT (v.batch_id IS NOT NULL AND v.activated_at IS NULL)`)
   if (design) conds.push(tx`v.design_id = ${design}`)
   if (kind) conds.push(tx`v.kind = ${kind}`)
   if (form) conds.push(tx`v.form = ${form}`)
@@ -1258,4 +1289,172 @@ export async function otherVoucherPayments(tx, tenantId, { days = 60 } = {}) {
      ORDER BY COALESCE(p.at, c.closed_at) DESC NULLS LAST, p.id DESC
      LIMIT 100`
   return rows.map(r => ({ ...r, check_number: r.check_number ?? null }))
+}
+
+// ── Printed card batches (gift vouchers step V4, migration 328) ─────────────
+
+/**
+ * Make printed cards: the one maker of inactive cards (issueVoucher() stays
+ * the only place a voucher becomes active). Each is a voucher of form card,
+ * status inactive, with a new code (makeCodes(): hash, last 4, sealed copy)
+ * and the next voucher number (a batch's numbers run on, one sequence
+ * update), face value 0 or the batch's fixed value, nothing on it (balance
+ * 0, no history: the till's sale puts the value on through
+ * issueVoucher()'s activation, V6) and no rules yet (the design's are taken
+ * when it is sold, rulesAtIssue()). An item card has no use on it until it
+ * is sold (uses_left 0). Returns the new ids in number order.
+ */
+export async function makeCards(tx, tenantId, { design, batch_id, count, value_pence = null, currency = 'GBP' }) {
+  await ensureSettings(tx, tenantId)
+  const [{ voucher_seq: last }] = await tx`
+    UPDATE voucher_settings SET voucher_seq = voucher_seq + ${count} WHERE tenant_id = ${tenantId} RETURNING voucher_seq`
+  const first = Number(last) - count + 1
+  const codes = await makeCodes(tx, tenantId, count)
+  const rows = codes.map((c, i) => ({
+    tenant_id: tenantId, voucher_no: voucherNo(first + i), design_id: design.id, batch_id, kind: design.kind, form: 'card',
+    status: 'inactive', code_hash: c.hash, code_hint: c.hint, code_secret: seal(c.code),
+    face_value_pence: value_pence || 0, balance_pence: 0, uses_left: design.kind === 'item' ? 0 : null, currency,
+  }))
+  const ids = []
+  for (let i = 0; i < rows.length; i += 250) {
+    const made = await tx`INSERT INTO vouchers ${tx(rows.slice(i, i + 250))} RETURNING id`
+    ids.push(...made.map(r => r.id))
+  }
+  return ids
+}
+
+const batchCounts = (tx, tenantId, ids) => tx`
+  SELECT batch_id,
+         count(*) FILTER (WHERE status = 'inactive')::int AS unsold,
+         count(*) FILTER (WHERE activated_at IS NOT NULL)::int AS sold,
+         count(*) FILTER (WHERE status = 'cancelled' AND activated_at IS NULL)::int AS cancelled
+    FROM vouchers
+   WHERE tenant_id = ${tenantId} AND batch_id = ANY(${ids}::uuid[])
+   GROUP BY batch_id`
+
+/**
+ * A batch as the office sees it: never a code (its cards' last 4 only, in
+ * loadBatch()). cards: how many are unsold (inactive), sold (activated at a
+ * till) and cancelled before they were sold; parts: how many print files
+ * its PDFs come in (BATCH_PART cards each).
+ */
+export function batchView(b, counts = {}) {
+  return {
+    id: b.id, design_id: b.design_id, design_name: b.design_name ?? null, kind: b.design_kind ?? null,
+    name: b.name, count: b.count, value_pence: b.value_pence ?? null, status: b.status,
+    made_by: b.made_by || null, made_at: b.made_at,
+    cancelled_at: b.cancelled_at || null, cancelled_by: b.cancelled_by || null, cancel_reason: b.cancel_reason || null,
+    downloads: Array.isArray(b.downloads) ? b.downloads : [],
+    cards: { unsold: counts.unsold || 0, sold: counts.sold || 0, cancelled: counts.cancelled || 0 },
+    parts: batchParts(b.count),
+  }
+}
+
+const selectBatch = tx => tx`
+  SELECT b.*, d.name AS design_name, d.kind AS design_kind
+    FROM voucher_batches b
+    LEFT JOIN voucher_designs d ON d.id = b.design_id AND d.tenant_id = b.tenant_id`
+
+/** Every batch, newest first, with how many of its cards are sold. */
+export async function loadBatches(tx, tenantId) {
+  const rows = await tx`${selectBatch(tx)} WHERE b.tenant_id = ${tenantId} ORDER BY b.made_at DESC, b.id DESC`
+  if (!rows.length) return []
+  const counts = Object.fromEntries((await batchCounts(tx, tenantId, rows.map(r => r.id))).map(c => [c.batch_id, c]))
+  return rows.map(r => batchView(r, counts[r.id]))
+}
+
+/** One batch row with its design's name and kind (lock: FOR UPDATE), or null. */
+export async function batchRow(tx, tenantId, id, { lock = false } = {}) {
+  const [row] = lock
+    ? await tx`${selectBatch(tx)} WHERE b.id = ${id} AND b.tenant_id = ${tenantId} FOR UPDATE OF b`
+    : await tx`${selectBatch(tx)} WHERE b.id = ${id} AND b.tenant_id = ${tenantId}`
+  return row || null
+}
+
+/**
+ * One batch with its cards in number order (the code's last 4 only), what
+ * each print file holds (files: { part, from_no, to_no, count }) and the
+ * print shop's notes on the design's scratch-off panels (panelNotes()), or
+ * null.
+ */
+export async function loadBatch(tx, tenantId, id) {
+  const b = await batchRow(tx, tenantId, id)
+  if (!b) return null
+  const [cards, [counts], home, design] = await Promise.all([
+    tx`${selectVoucher(tx)} WHERE v.tenant_id = ${tenantId} AND v.batch_id = ${id} ORDER BY v.voucher_no, v.id`,
+    batchCounts(tx, tenantId, [id]),
+    homeVenue(tx, tenantId),
+    loadDesign(tx, tenantId, b.design_id),
+  ])
+  const list = cards.map(r => listView(r, { tz: home?.timezone }))
+  const files = []
+  for (let part = 1; part <= batchParts(list.length); part++) {
+    const p = partCards(list.length, part)
+    if (p) files.push({ part, from_no: list[p.from - 1].voucher_no, to_no: list[p.to - 1].voucher_no, count: p.to - p.from + 1 })
+  }
+  return {
+    ...batchView(b, counts), files,
+    panel_notes: design ? panelNotes(design.layout).map(n => n.words) : [],
+    has_back: !!design?.layout?.back,
+    vouchers: list,
+  }
+}
+
+/**
+ * Make a batch (Manage): `count` printed cards of a design (batchProblem():
+ * not retired, sold and spent at the till; a fixed value one the design
+ * sells for, or none: set at the sale), each an inactive card from
+ * makeCards(), in the home venue's currency. Returns loadBatch().
+ */
+export async function makeBatch(tx, tenantId, { design_id, name, count, value_pence = null }, by = null) {
+  const design = await loadDesign(tx, tenantId, design_id, { lock: true })
+  if (!design) throw httpError(404, 'Design not found')
+  const designWrong = batchProblem(design)
+  if (designWrong) throw httpError(422, designWrong, { code: 'design' })
+  const valueWrong = batchProblem(design, { value_pence })
+  if (valueWrong) throw httpError(422, valueWrong, { code: 'value_pence' })
+  const home = await homeVenue(tx, tenantId)
+  const [b] = await tx`
+    INSERT INTO voucher_batches (tenant_id, design_id, name, count, value_pence, made_by)
+    VALUES (${tenantId}, ${design.id}, ${name}, ${count}, ${value_pence}, ${by})
+    RETURNING id`
+  await makeCards(tx, tenantId, { design, batch_id: b.id, count, value_pence, currency: home?.currency || 'GBP' })
+  return loadBatch(tx, tenantId, b.id)
+}
+
+/**
+ * Cancel a batch (Manage plus owner or admin, typed CANCEL, a reason): its
+ * cards not sold yet are cancelled for good (history cancel with nothing on
+ * them, through addHistory(), each under its own row lock taken after the
+ * batch's), so a leaked print file opens nothing; cards already sold are
+ * vouchers like any other and stay. A batch is cancelled once (409).
+ * Returns loadBatch() with cancelled_cards.
+ */
+export async function cancelBatch(tx, tenantId, id, { reason, by = null }) {
+  const b = await batchRow(tx, tenantId, id, { lock: true })
+  if (!b) throw httpError(404, 'Batch not found')
+  if (b.status === 'cancelled') throw httpError(409, 'This batch was cancelled already', { code: 'cancelled' })
+  const cards = await tx`
+    SELECT id FROM vouchers WHERE tenant_id = ${tenantId} AND batch_id = ${id} AND status = 'inactive'
+     ORDER BY voucher_no, id FOR UPDATE`
+  const note = 'Batch ' + b.name + ' cancelled: ' + reason
+  for (const c of cards) {
+    await addHistory(tx, { id: c.id, tenant_id: tenantId }, {
+      kind: 'cancel', source_kind: 'batch', source_id: id, created_by: by, note, status: 'cancelled',
+    })
+  }
+  if (cards.length) {
+    await tx`UPDATE vouchers SET cancel_reason = ${note}, updated_at = now() WHERE tenant_id = ${tenantId} AND id = ANY(${cards.map(c => c.id)}::uuid[])`
+  }
+  await tx`
+    UPDATE voucher_batches SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${by}, cancel_reason = ${reason}
+     WHERE id = ${id} AND tenant_id = ${tenantId}`
+  return { ...(await loadBatch(tx, tenantId, id)), cancelled_cards: cards.length }
+}
+
+/** A download of a batch's print file, kept on the batch: { by, at, what: pdf | sheet | csv, part }. */
+export async function recordBatchDownload(tx, tenantId, id, { what, part = null, by = null }) {
+  await tx`
+    UPDATE voucher_batches SET downloads = downloads || ${tx.json([{ by, at: new Date().toISOString(), what, part }])}
+     WHERE id = ${id} AND tenant_id = ${tenantId}`
 }

@@ -12,6 +12,9 @@
 // card's own names (never constructor or __proto__), a contain background
 // fits the trim with or without the bleed, the standard back fits any grid,
 // a kind change swaps the headline block, and the panel's look is fixed.
+// From step V4, paper for the print files: an A4 sheet of 10 cards (2 x 5)
+// fits on the print grid without bleed, backs land behind their fronts,
+// crop marks stay off the cards, and one voucher's page on A4 or A6.
 // Run: node --test shared/test/
 
 import test from 'node:test'
@@ -21,6 +24,7 @@ import {
   layoutFonts, layoutFontsUrl, layoutPictures, mapPictures, contextFor, sampleContext, fillPlaceholders,
   faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, renderFaceHtml, panelNotes,
   VOUCHER_LAYOUT_CSS, BLOCK_TYPES, BLOCK_LABELS, MAX_BLOCKS, SAMPLE_CODE, standardBack, layoutForKind,
+  voucherPage, sheetFor, backCell, cropMarks, SHEET_MARGIN_MM, CROP_MARK,
 } from '../voucherLayout.js'
 import { pageSizeMm, pageGeometry, blockBox, fitsGrid, mm } from '../printGrid.js'
 import { parseVoucherCode, normaliseCode, codeFrom, formatCode } from '../vouchers.js'
@@ -525,4 +529,85 @@ test('the scratch-off panel keeps only its words and text size: its look is fixe
   assert.equal(s['font-size'], '8pt')
   for (const k of ['font-family', 'font-weight', 'color', 'text-align']) assert.equal(s[k], undefined, k + ' is the panel\'s own')
   assert.deepEqual(layoutFonts(card(face([{ id: 'p', type: 'panel', x: 0, y: 0, w: 6, h: 4, opts: { font: 'Caveat' } }]))).sort(), ['Fraunces', 'Inter'])
+})
+
+// ── Paper for the print files (step V4) ─────────────────────────────────────
+
+const inside = (c, w, h, paper_w, paper_h, margin = 0) =>
+  c.left >= margin - 1e-9 && c.top >= margin - 1e-9 && c.left + w <= paper_w - margin + 1e-9 && c.top + h <= paper_h - margin + 1e-9
+
+test('an A4 sheet of 10 cards (2 x 5) fits on the print grid, upright, without bleed, inside the printer\'s margin', () => {
+  // The standard card has 3 mm bleed for a print shop: a sheet uses the trim only.
+  const l = defaultVoucherLayout('money')
+  assert.equal(l.bleed_mm, 3)
+  const s = sheetFor(l)
+  assert.equal(s.orientation, 'portrait')
+  assert.deepEqual([s.paper_w, s.paper_h], pageSizeMm('A4', 'portrait'))
+  assert.deepEqual([s.across, s.down, s.cells.length, s.fits], [2, 5, 10, true])
+  assert.deepEqual([s.card_w, s.card_h], [85.6, 54])
+  for (const c of s.cells) assert.ok(inside(c, s.card_w, s.card_h, s.paper_w, s.paper_h, SHEET_MARGIN_MM), JSON.stringify(c))
+  // Butted together and centred: one cut parts two cards.
+  assert.ok(Math.abs(s.cells[1].left - (s.cells[0].left + 85.6)) < 1e-9)
+  assert.ok(Math.abs(s.cells[2].top - (s.cells[0].top + 54)) < 1e-9)
+  assert.ok(Math.abs(s.left - (210 - 171.2) / 2) < 1e-9)
+  assert.equal(s.top, 13.5)
+  // A card on its end goes on A4 on its side, 5 x 2.
+  const tall = sheetFor({ ...l, orientation: 'portrait' })
+  assert.deepEqual([tall.orientation, tall.across, tall.down, tall.cells.length], ['landscape', 5, 2, 10])
+  // A6 cards: 2 a sheet. An A4 card: one, edge to edge.
+  assert.equal(sheetFor({ ...l, size: 'A6' }).cells.length, 2)
+  const big = sheetFor({ ...l, size: 'A4', orientation: 'portrait' })
+  assert.deepEqual([big.orientation, big.cells.length, big.left, big.top], ['portrait', 1, 0, 0])
+})
+
+test('printed on both sides, each card\'s back lands behind its front', () => {
+  const s = sheetFor(defaultVoucherLayout('money'))
+  for (const c of s.cells) {
+    const b = backCell(s, c)
+    assert.equal(b.row, c.row)
+    assert.equal(b.col, s.across - 1 - c.col)
+    // Turned over on its side edge, a place at x is at paper_w - x - card_w on the back.
+    assert.ok(Math.abs(b.left - (s.paper_w - c.left - s.card_w)) < 1e-9, JSON.stringify({ c, b }))
+    assert.equal(b.top, c.top)
+  }
+})
+
+test('crop marks line up with every cut and stay off the cards and the paper\'s edge', () => {
+  const s = sheetFor(defaultVoucherLayout('money'))
+  const marks = cropMarks(s)
+  // 3 cuts across (top and bottom), 6 down (left and right).
+  assert.equal(marks.length, 3 * 2 + 6 * 2)
+  const R = s.left + 2 * s.card_w
+  const B = s.top + 5 * s.card_h
+  for (const m of marks) {
+    for (const [x, y] of [[m.x1, m.y1], [m.x2, m.y2]]) {
+      assert.ok(x >= 0 && x <= s.paper_w && y >= 0 && y <= s.paper_h, 'on the paper: ' + JSON.stringify(m))
+      const onCards = x > s.left + 1e-6 && x < R - 1e-6 && y > s.top + 1e-6 && y < B - 1e-6
+      assert.ok(!onCards, 'off the cards: ' + JSON.stringify(m))
+    }
+    const len = Math.hypot(m.x2 - m.x1, m.y2 - m.y1)
+    assert.ok(Math.abs(len - CROP_MARK.length_mm) < 1e-6)
+  }
+  assert.deepEqual([...new Set(marks.filter(m => m.x1 === m.x2).map(m => m.x1))].sort((a, b) => a - b),
+    [s.left, s.left + 85.6, R].map(n => Math.round(n * 1000) / 1000))
+  // An A4 card edge to edge has no room for any.
+  assert.deepEqual(cropMarks(sheetFor({ ...defaultVoucherLayout('money'), size: 'A4', orientation: 'portrait' })), [])
+})
+
+test('one voucher on A4 or A6: turned as the card is, centred, made smaller only when it doesn\'t fit', () => {
+  const l = defaultVoucherLayout('money')
+  const a4 = voucherPage(l, 'a4')
+  assert.deepEqual([a4.orientation, a4.paper_w, a4.paper_h, a4.scale], ['landscape', 297, 210, 1])
+  assert.ok(Math.abs(a4.left - (297 - 85.6) / 2) < 1e-9)
+  assert.equal(a4.top, (210 - 54) / 2)
+  assert.equal(cropMarks(a4).length, 8, 'two marks at each corner')
+  const a6 = voucherPage(l, 'a6')
+  assert.deepEqual([a6.paper_w, a6.paper_h, a6.scale], [148, 105, 1])
+  // An A4 card on A6 is made smaller to fit inside the margin.
+  const big = voucherPage({ ...l, size: 'A4', orientation: 'portrait' }, 'a6')
+  assert.deepEqual([big.orientation, big.paper_w, big.paper_h], ['portrait', 105, 148])
+  assert.ok(big.scale < 1)
+  assert.ok(inside(big, big.card_w, big.card_h, 105, 148, SHEET_MARGIN_MM - 1e-6))
+  assert.ok(Math.abs(big.card_w - (105 - 2 * SHEET_MARGIN_MM)) < 1e-9, 'as big as fits')
+  assert.equal(voucherPage(l, 'letter').paper, 'a4', 'an unknown paper is A4')
 })

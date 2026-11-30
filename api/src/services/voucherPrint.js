@@ -1,0 +1,487 @@
+// src/services/voucherPrint.js
+//
+// Gift voucher print files (gift vouchers step V4, migration 328;
+// docs/VOUCHERS.md section 8). Every card is drawn by shared/voucherLayout.js
+// renderFaceHtml(), the designer's own renderer, so what is designed is what
+// prints; this file only puts faces on paper and makes the files.
+//
+//   printHtml(layout, { paper, pdf, cards, pictures, fontsCss, title, notes, label })
+//       a whole print document, fetching nothing (a Content-Security-Policy
+//       of its own: styles inline, pictures and fonts only as data):
+//         a4 | a6  one voucher, each face on its own page, centred, with crop
+//                  marks (voucherPage()): a print at home or at the venue
+//         sheet    A4 sheets of cards for a venue's own printer, 2 x 5 cards
+//                  without bleed, crop marks in line with every cut, each
+//                  sheet's backs on the next page with the columns turned
+//                  so they land behind their fronts (sheetFor(), backCell())
+//         shop     a print shop's file: a first page of print notes (A4, the
+//                  panel notes), then one face a page at trim plus 3 mm
+//                  bleed, the front then the back of each card
+//       A browser's print (pdf false) has page boxes of 100vw x 100vh with
+//       the paper shifted back by half the difference, as
+//       views/menu_print_designed.eta does, so printers that keep their own
+//       margins add no blank sheets. A server PDF (pdf true) has its pages at
+//       their exact size: the browser on the server has no margins, and the
+//       shop's first page is another size (a named page), which viewport
+//       units can't follow. In a PDF each picture is put in once (a CSS rule
+//       on every place it is drawn, content: url(), which the server's
+//       Chrome draws), so 100 cards with a photo stay inside pdfBrowser's
+//       12 MB; a browser's print draws them from their data as they are.
+//   fontsAsData(fonts, { fetch, dir })  the card's Google Fonts as @font-face
+//       rules with the files inside them as data (latin and latin-ext only),
+//       fetched once, then kept on disk (PRIVATE_DIR/cache/fonts) and in
+//       memory; '' when they can't be fetched (system fonts, the PDF is still
+//       made; a failure is tried again after 10 minutes)
+//   mediaRowsFor(tx, tenantId, layout, logoUrl)  the tenant's own Media
+//       library rows for the card's pictures (by media_id) and the brand's
+//       logo (by its address, as printDesignSvc's logoBitmap() finds one)
+//   picturesAsData(rows)   { address: data URI } from printDesignSvc's
+//       mediaBytes() (local or S3 storage, T0); a picture that can't be read
+//       is left off the card
+//   cardSite(tx, tenantId)  the words a card takes from the group: name,
+//       logo, terms, venues (contextFor()'s site)
+//   voucherPrintJob(tx, tenantId, id, { paper })  one voucher (actionProblem()
+//       print: sold and not cancelled), its code unsealed
+//   recordVoucherPrint(tx, tenantId, id, { paper, format, by })  history printed
+//   batchPrintJob(tx, tenantId, id, { format, part })  a batch's cards as they
+//       were made (never a sold card's names, message or expiry), 100 a part
+//   batchCsv(job)         number, formatted code, QR text and value, every cell
+//       quoted and made safe for a spreadsheet (shared/reports/format.js safeText())
+//   printFile(job, { format })  { body, type, filename }: html, a PDF through
+//       pdfBrowser htmlToPdf() (422 code no_pdf when this server has no
+//       browser), or csv
+//
+// The files show codes: one voucher needs Gift vouchers Manage and is
+// recorded in its history; a batch's files need Manage plus owner or admin
+// and every download is kept on the batch (routes/vouchers.js). Nothing here
+// logs a code. The work that waits on files, fonts or a browser runs
+// outside the database transaction.
+
+import crypto from 'node:crypto'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { env } from '../config/env.js'
+import { httpError } from '../middleware/error.js'
+import { googleFontsUrl } from '../../../shared/fonts.js'
+import { mm } from '../../../shared/printGrid.js'
+import { safeText } from '../../../shared/reports/format.js'
+import {
+  normaliseVoucherLayout, renderFaceHtml, cardGeometry, contextFor, layoutPictures, layoutFonts, isCardFont, panelNotes,
+  voucherPage, sheetFor, backCell, cropMarks, esc, VOUCHER_LAYOUT_CSS,
+} from '../../../shared/voucherLayout.js'
+import { actionProblem, partCards, batchParts, PAPER_WORDS } from '../../../shared/vouchers.js'
+import { loadVoucher, loadDesign, addHistory, homeVenue, brand, batchRow } from './voucherSvc.js'
+import { unseal } from './vault.js'
+import { mediaBytes } from './printDesignSvc.js'
+import { pdfAvailable, htmlToPdf } from './pdfBrowser.js'
+
+export const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"
+// pdfBrowser refuses a page over 12 MB with a report's words: refuse before it, with ours.
+const MAX_DOC = 11_500_000
+const PICTURES_MAX = 7 * 1024 * 1024
+const SHOP_BLEED_MM = 3
+// A see-through dot: each place a picture is drawn in a PDF, the picture itself in one CSS rule.
+const DOT = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+
+export const NO_PDF = {
+  voucher: 'This server can\'t make PDFs yet: use Print, and your browser can save the page as a PDF',
+  batch: 'This server can\'t make PDFs yet: download the CSV for a print shop\'s own run, or ask Macaroonie to set PDFs up',
+}
+const PDF_FAILED = 'The PDF couldn\'t be made. Try again in a moment'
+const TOO_BIG = 'This file is too big for a PDF: use smaller pictures on the card'
+
+// ── Fonts ───────────────────────────────────────────────────────────────────
+
+const FONT_SUBSETS = new Set(['latin', 'latin-ext'])
+const FONT_FILE_MAX = 1_000_000
+const FONTS_MAX = 4_000_000
+const FONT_RETRY_MS = 10 * 60_000
+const FONT_TIMEOUT_MS = 8_000
+// A browser Google Fonts answers with WOFF2 files.
+const FONT_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+const fontMemo = new Map()
+
+export const fontCacheDir = () => path.join(env.PRIVATE_DIR, 'cache', 'fonts')
+
+/** One @font-face of Google's in parts (nothing else of the answer goes in the page), or null. */
+function faceParts(block) {
+  const pick = re => (block.match(re) || [])[1]
+  const family = pick(/font-family:\s*'([^']+)'/)
+  if (!isCardFont(family)) return null
+  const weight = (pick(/font-weight:\s*(\d{3}(?: \d{3})?)\s*;/) || '400').split(' ').map(Number)
+  return {
+    family, weight,
+    style: pick(/font-style:\s*(normal|italic)\s*;/) || 'normal',
+    range: (pick(/unicode-range:\s*([U+0-9A-Fa-f?,\s-]+);/) || '').trim(),
+    stretch: pick(/font-stretch:\s*(\d{1,3}%(?: \d{1,3}%)?)\s*;/) || '',
+    src: pick(/url\((https:\/\/fonts\.gstatic\.com\/[A-Za-z0-9._~/-]+\.woff2)\)/),
+  }
+}
+
+/**
+ * The card's fonts from Google's answer, latin and latin-ext only, each file
+ * fetched once and put in as data. A variable font answers one file for
+ * every weight asked for: its rules are joined into one with the weights as
+ * a range, so the file goes in the page once.
+ */
+async function fetchFontsCss(url, fetchFn) {
+  const res = await fetchFn(url, { headers: { 'user-agent': FONT_AGENT }, signal: AbortSignal.timeout(FONT_TIMEOUT_MS) })
+  if (!res.ok) throw new Error('Google Fonts answered ' + res.status)
+  const css = await res.text()
+  const faces = new Map()
+  for (const [, subset, block] of css.matchAll(/\/\*\s*([a-z-]+)\s*\*\/\s*(@font-face\s*\{[^}]*\})/g)) {
+    if (!FONT_SUBSETS.has(subset)) continue
+    const f = faceParts(block)
+    if (!f?.src) continue
+    const key = [f.family, f.style, f.stretch, f.range, f.src].join('|')
+    const had = faces.get(key)
+    if (had) had.weight = [Math.min(had.weight[0], ...f.weight), Math.max(had.weight.at(-1), ...f.weight)]
+    else faces.set(key, f)
+  }
+  if (!faces.size) throw new Error('No fonts in the answer')
+  const files = new Map()
+  let total = 0
+  const out = []
+  for (const f of faces.values()) {
+    let data = files.get(f.src)
+    if (!data) {
+      const r = await fetchFn(f.src, { signal: AbortSignal.timeout(FONT_TIMEOUT_MS) })
+      if (!r.ok) throw new Error('A font file answered ' + r.status)
+      const buf = Buffer.from(await r.arrayBuffer())
+      total += buf.length
+      if (buf.length > FONT_FILE_MAX || total > FONTS_MAX) throw new Error('The fonts are too big')
+      data = 'data:font/woff2;base64,' + buf.toString('base64')
+      files.set(f.src, data)
+    }
+    const weight = f.weight[0] === f.weight.at(-1) ? String(f.weight[0]) : f.weight[0] + ' ' + f.weight.at(-1)
+    out.push('@font-face{font-family:\'' + f.family + '\';font-style:' + f.style + ';font-weight:' + weight + ';'
+      + (f.stretch ? 'font-stretch:' + f.stretch + ';' : '') + 'font-display:block;src:url(' + data + ') format(\'woff2\');'
+      + (f.range ? 'unicode-range:' + f.range + ';' : '') + '}')
+  }
+  return out.join('\n')
+}
+
+/**
+ * The card's Google Fonts (names checked with isCardFont()) as @font-face
+ * rules holding their files as data, for a page that fetches nothing.
+ * Fetched once, kept on disk and in memory; '' when they can't be had (the
+ * card then prints in the system's fonts).
+ */
+export async function fontsAsData(fonts, { fetch: fetchFn = globalThis.fetch, dir = fontCacheDir() } = {}) {
+  const url = googleFontsUrl((fonts || []).filter(isCardFont))
+  if (!url) return ''
+  const hit = fontMemo.get(url)
+  if (hit && (!hit.failed || Date.now() - hit.at < FONT_RETRY_MS)) return hit.css
+  const file = path.join(dir, crypto.createHash('sha256').update(url).digest('hex').slice(0, 32) + '.css')
+  const kept = await fsp.readFile(file, 'utf8').catch(() => null)
+  if (kept) {
+    fontMemo.set(url, { css: kept, at: Date.now() })
+    return kept
+  }
+  let css
+  try {
+    css = await fetchFontsCss(url, fetchFn)
+  } catch {
+    fontMemo.set(url, { css: '', at: Date.now(), failed: true })
+    return ''
+  }
+  fontMemo.set(url, { css, at: Date.now() })
+  try {
+    await fsp.mkdir(dir, { recursive: true })
+    const tmp = file + '.' + process.pid + '.tmp'
+    await fsp.writeFile(tmp, css)
+    await fsp.rename(tmp, file)
+  } catch { /* kept in memory only */ }
+  return css
+}
+
+/** Forget the fonts held in memory (tests). */
+export const forgetFonts = () => fontMemo.clear()
+
+// ── Pictures and the group's words ──────────────────────────────────────────
+
+const PICTURE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/jpg': 'jpeg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg+xml' }
+
+/**
+ * The Media library rows of the card's pictures (by media_id) and of the
+ * brand's logo (by its address: tenant_site.logo_url isn't kept as an id),
+ * the tenant's own pictures only.
+ */
+export async function mediaRowsFor(tx, tenantId, layout, logoUrl = null) {
+  const ids = [...new Set(layoutPictures(layout).map(p => p.picture.media_id))]
+  const rows = ids.length
+    ? await tx`SELECT id, url, mimetype FROM media_items WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[]) AND mimetype LIKE 'image/%' ORDER BY id`
+    : []
+  const [logo] = logoUrl
+    ? await tx`SELECT id, url, mimetype FROM media_items WHERE tenant_id = ${tenantId} AND url = ${logoUrl} AND mimetype LIKE 'image/%' ORDER BY id LIMIT 1`
+    : []
+  return logo && !rows.some(r => r.id === logo.id) ? [...rows, logo] : rows
+}
+
+/** { address: data URI } for the rows' pictures (mediaBytes()); one that can't be read is left out. */
+export async function picturesAsData(rows) {
+  const out = {}
+  let total = 0
+  for (const r of rows || []) {
+    const type = PICTURE_TYPES[r.mimetype]
+    if (!type || out[r.url]) continue
+    const bytes = await mediaBytes(r).catch(() => null)
+    if (!bytes) continue
+    total += bytes.length
+    if (total > PICTURES_MAX) throw httpError(422, 'The card\'s pictures are too big to print together: use smaller ones (7 MB at most in all)', { code: 'pictures' })
+    out[r.url] = 'data:image/' + type + ';base64,' + bytes.toString('base64')
+  }
+  return out
+}
+
+/** contextFor()'s site: the group's name and logo (Brand & theme), the terms, and its venues for "where it can be used". */
+export async function cardSite(tx, tenantId) {
+  const [b, venues] = await Promise.all([
+    brand(tx, tenantId),
+    tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId} ORDER BY name, id`,
+  ])
+  return { name: b.name, logo_url: b.logo_url, terms: b.terms, venues: venues.map(v => ({ id: v.id, name: v.name })) }
+}
+
+// ── The document ────────────────────────────────────────────────────────────
+
+const PRINT_CSS = `
+html, body { margin: 0; padding: 0; }
+body { background: #e9e6e1; color: #1a1a1a; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; }
+.vp-page { position: relative; overflow: hidden; background: #ffffff; margin: 12px auto; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.16); }
+.vp-paper { position: absolute; left: 0; top: 0; }
+.vp-at { position: absolute; }
+.vp-marks { position: absolute; left: 0; top: 0; display: block; overflow: visible; }
+.vp-label { position: absolute; left: 0; right: 0; text-align: center; font: 6pt/1.2 Arial, sans-serif; color: #555555; white-space: nowrap; }
+.vp-notes-in { position: absolute; left: 20mm; top: 20mm; right: 20mm; font: 10.5pt/1.45 Arial, sans-serif; color: #1a1a1a; }
+.vp-notes-in h1 { font-size: 16pt; margin: 0 0 2mm; }
+.vp-notes-in .vp-lead { font-weight: 700; margin: 0 0 6mm; }
+.vp-notes-in ul { margin: 0; padding: 0 0 0 5mm; }
+.vp-notes-in li { margin: 0 0 2.5mm; }
+`
+
+function marksSvg(marks, w, h) {
+  if (!marks.length) return ''
+  return '<svg class="vp-marks" xmlns="http://www.w3.org/2000/svg" width="' + mm(w) + '" height="' + mm(h) + '" viewBox="0 0 ' + w + ' ' + h + '">'
+    + marks.map(m => '<line x1="' + m.x1 + '" y1="' + m.y1 + '" x2="' + m.x2 + '" y2="' + m.y2 + '" stroke="#000000" stroke-width="0.2"/>').join('')
+    + '</svg>'
+}
+
+const at = (left, top, html) => '<div class="vp-at" style="left:' + mm(left) + ';top:' + mm(top) + '">' + html + '</div>'
+
+/**
+ * A whole print document (see the header): paper a4 | a6 | sheet | shop;
+ * cards the contexts (contextFor()) in order; pictures { address: data URI };
+ * fontsCss from fontsAsData(); notes the print shop's lines (shop); label
+ * the words before each sheet's own (sheet). pdf: for the browser on the
+ * server.
+ */
+export function printHtml(layout, { paper = 'a4', pdf = false, cards = [], pictures = {}, fontsCss = '', title = 'Gift voucher', notes = null, label = '' } = {}) {
+  const kind = cards[0]?.kind || 'money'
+  const shop = paper === 'shop'
+  const l = normaliseVoucherLayout(shop ? { ...normaliseVoucherLayout(layout, kind), bleed_mm: SHOP_BLEED_MM } : layout, kind)
+  const faces = l.back ? ['front', 'back'] : ['front']
+
+  // A PDF puts each picture in once: every place it is drawn names a short
+  // stand-in, then shows the picture by a CSS rule.
+  let pics = pictures || {}
+  const once = []
+  if (pdf) {
+    pics = {}
+    Object.entries(pictures || {}).forEach(([url, data], i) => {
+      const token = 'data:image/png;base64,' + Buffer.from('voucher-picture-' + i + '-').toString('base64')
+      pics[url] = token
+      once.push({ token, i, data })
+    })
+  }
+  const face = (ctx, which, opts = {}) => renderFaceHtml(l, ctx, which, { pictures: pics, shop: paper !== 'a4' && paper !== 'a6', ...opts })
+
+  const pages = []
+  if (paper === 'sheet') {
+    const s = sheetFor(l)
+    const per = s.cells.length
+    const sheets = Math.max(1, Math.ceil(cards.length / per))
+    for (let i = 0; i < sheets; i++) {
+      const group = cards.slice(i * per, (i + 1) * per)
+      for (const which of faces) {
+        let html = group.map((ctx, j) => {
+          const cell = which === 'back' ? backCell(s, s.cells[j]) : s.cells[j]
+          return at(cell.left, cell.top, face(ctx, which))
+        }).join('')
+        // Marks on the fronts only: a back printed a little off would mislead the cut.
+        if (which === 'front') html += marksSvg(cropMarks(s), s.paper_w, s.paper_h)
+        const words = [label, 'sheet ' + (i + 1) + ' of ' + sheets, which === 'back' ? 'backs' : 'fronts'].filter(Boolean).join(' · ')
+        html += '<div class="vp-label" style="top:' + mm(Math.max(2, s.top / 2 - 3.5)) + '">' + esc(words) + '</div>'
+        pages.push({ w: s.paper_w, h: s.paper_h, html })
+      }
+    }
+  } else if (shop) {
+    const g = cardGeometry(l)
+    if (notes) {
+      pages.push({
+        w: 210, h: 297, notes: true,
+        html: '<div class="vp-notes-in"><h1>' + esc(title) + '</h1><p class="vp-lead">Print notes: not a card. The cards start on page 2.</p><ul>'
+          + notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></div>',
+      })
+    }
+    for (const ctx of cards) for (const which of faces) pages.push({ w: g.sheetW, h: g.sheetH, html: face(ctx, which, { bleed: true }) })
+  } else {
+    const p = voucherPage(l, paper)
+    for (const ctx of cards) {
+      for (const which of faces) {
+        pages.push({ w: p.paper_w, h: p.paper_h, html: at(p.left, p.top, face(ctx, which, { scale: p.scale })) + marksSvg(cropMarks(p), p.paper_w, p.paper_h) })
+      }
+    }
+  }
+
+  let body = pages.map(pg => '<section class="vp-page' + (pg.notes ? ' vp-notes' : '') + '" style="width:' + mm(pg.w) + ';height:' + mm(pg.h) + '">'
+    + '<div class="vp-paper" style="width:' + mm(pg.w) + ';height:' + mm(pg.h) + '">' + pg.html + '</div></section>').join('\n')
+  let pictureCss = ''
+  for (const o of once) {
+    if (!body.includes(o.token)) continue
+    body = body.split('src="' + o.token + '"').join('src="' + DOT + '" data-vp="' + o.i + '"')
+    pictureCss += 'img[data-vp="' + o.i + '"]{content:url("' + o.data + '")}\n'
+  }
+
+  const main = pages.find(pg => !pg.notes) || pages[0] || { w: 210, h: 297 }
+  const size = mm(main.w) + ' ' + mm(main.h)
+  const pageCss = pdf
+    ? '@page{size:' + size + ';margin:0}@page vpnotes{size:210mm 297mm;margin:0}'
+      + 'html,body{background:#ffffff}.vp-page{margin:0;box-shadow:none;break-after:page}.vp-page:last-child{break-after:auto}.vp-notes{page:vpnotes}'
+    // A browser's print: each page box is the printable area, the paper
+    // shifted back by half the difference so it lands where it was placed.
+    : '@media print{html,body{background:#ffffff}'
+      + '.vp-page{margin:0;box-shadow:none;width:100vw !important;height:calc(100vh - 0.5mm) !important;break-after:page}'
+      + '.vp-page:last-child{break-after:auto}'
+      + '.vp-paper{transform:translate(calc((100vw - ' + mm(main.w) + ') / 2),calc((100vh - ' + mm(main.h) + ') / 2))}'
+      + '@page{size:' + size + ';margin:0}}'
+  return '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
+    + '<meta http-equiv="Content-Security-Policy" content="' + CSP + '">'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    + '<meta name="robots" content="noindex, nofollow">'
+    + '<title>' + esc(title) + '</title>'
+    + '<style>' + fontsCss + '\n' + VOUCHER_LAYOUT_CSS + PRINT_CSS + pageCss + '\n' + pictureCss + '</style></head>'
+    + '<body class="vp-' + esc(paper) + '" data-pages="' + pages.length + '">\n' + body + '\n</body></html>'
+}
+
+// ── Jobs: what a file shows, read in the transaction ────────────────────────
+
+const fileName = s => String(s || 'vouchers').normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'vouchers'
+
+/**
+ * One voucher to print (Manage): sold and not cancelled (actionProblem()
+ * print: a printed card not sold yet is printed by its batch's files), on
+ * its design's card with its own words and code.
+ */
+export async function voucherPrintJob(tx, tenantId, id, { paper = 'a4' } = {}) {
+  const v = await loadVoucher(tx, tenantId, id)
+  if (!v) throw httpError(404, 'Voucher not found')
+  const why = actionProblem(v, 'print')
+  if (why) throw httpError(409, why, { code: 'status' })
+  const [design, site, home] = await Promise.all([loadDesign(tx, tenantId, v.design_id), cardSite(tx, tenantId), homeVenue(tx, tenantId)])
+  if (!design) throw httpError(404, 'Design not found')
+  const tz = v.sold_venue_tz || home?.timezone || 'Europe/London'
+  const ctx = contextFor({ ...v, code: unseal(v.code_secret) }, design, site, { tz })
+  return {
+    kind: 'voucher', paper, layout: design.layout, cards: [ctx],
+    media: await mediaRowsFor(tx, tenantId, design.layout, site.logo_url),
+    title: 'Gift voucher ' + v.voucher_no,
+    filename: 'gift-voucher-' + v.voucher_no,
+  }
+}
+
+/** A print of one voucher in its history (note printed): which paper and how. */
+export async function recordVoucherPrint(tx, tenantId, id, { paper = 'a4', format = 'html', by = null } = {}) {
+  const v = await loadVoucher(tx, tenantId, id)
+  if (!v) return
+  await addHistory(tx, v, {
+    kind: 'printed', source_kind: 'staff', created_by: by,
+    note: (PAPER_WORDS[paper] || 'A4') + ', ' + (format === 'pdf' ? 'PDF' : 'print page'),
+  })
+}
+
+/**
+ * A batch's file (Manage plus owner or admin; never a cancelled batch's):
+ * its cards in number order as they were made, whatever has happened to them
+ * since (the batch's value or none, no names, message or expiry), part
+ * `part` of them (BATCH_PART a part) for the PDFs, every card for the CSV.
+ */
+export async function batchPrintJob(tx, tenantId, id, { format = 'pdf', part = 1 } = {}) {
+  const b = await batchRow(tx, tenantId, id)
+  if (!b) throw httpError(404, 'Batch not found')
+  if (b.status === 'cancelled') throw httpError(409, 'This batch was cancelled: its files can\'t be downloaded', { code: 'cancelled' })
+  const parts = batchParts(b.count)
+  const span = format === 'csv' ? { from: 1, to: b.count } : partCards(b.count, part)
+  if (!span) throw httpError(422, 'This batch has ' + parts + ' part' + (parts === 1 ? '' : 's'), { code: 'part' })
+  const [rows, design, site] = await Promise.all([
+    tx`SELECT id, voucher_no, kind, code_secret FROM vouchers
+        WHERE tenant_id = ${tenantId} AND batch_id = ${id}
+        ORDER BY voucher_no, id LIMIT ${span.to - span.from + 1} OFFSET ${span.from - 1}`,
+    loadDesign(tx, tenantId, b.design_id),
+    cardSite(tx, tenantId),
+  ])
+  if (!design) throw httpError(404, 'Design not found')
+  const cards = rows.map(r => contextFor({ kind: r.kind, status: 'inactive', voucher_no: r.voucher_no, code: unseal(r.code_secret) }, design, site, { value_pence: b.value_pence }))
+  const g = cardGeometry(design.layout)
+  const n = rows.length
+  const first = rows[0]?.voucher_no || ''
+  const last = rows[n - 1]?.voucher_no || ''
+  const notes = format === 'pdf' ? [
+    'Batch ' + b.name + ' of the design ' + design.name + '. Part ' + part + ' of ' + parts + ': ' + n + ' card' + (n === 1 ? '' : 's') + ', numbers ' + first + ' to ' + last + '.',
+    'Each page after this one is one face of a card: ' + (design.layout.back ? 'the front, then the back, card by card (' + 2 * n + ' pages)' : 'the front only (' + n + ' pages)') + '.',
+    'The card is ' + g.pageW + ' x ' + g.pageH + ' mm when trimmed. Each page is ' + (g.pageW + 2 * SHOP_BLEED_MM) + ' x ' + (g.pageH + 2 * SHOP_BLEED_MM) + ' mm, with ' + SHOP_BLEED_MM + ' mm of bleed on every side. Print at 100%, with no scaling. The colours are RGB.',
+    ...(panelNotes(design.layout).map(p => p.words + '.')),
+    ...(panelNotes(design.layout).length ? ['Put a scratch-off label over each panel, so the code and QR code stay covered until the card is bought.'] : ['The card has no scratch-off panel.']),
+    'Every card carries its own code and QR code, and can be spent once a venue sells it. Keep these files safe, use them only for this print run and delete them once the cards are printed.',
+  ] : null
+  const base = fileName(b.name)
+  return {
+    kind: 'batch', paper: format === 'sheet' ? 'sheet' : 'shop', layout: design.layout, cards,
+    media: format === 'csv' ? [] : await mediaRowsFor(tx, tenantId, design.layout, site.logo_url),
+    title: 'Gift vouchers: ' + b.name + (format === 'csv' ? '' : ', part ' + part + ' of ' + parts),
+    notes,
+    label: b.name + ', part ' + part + ' of ' + parts,
+    filename: base + (format === 'csv' ? '-codes' : (format === 'sheet' ? '-sheets' : '-print-shop') + '-part-' + part + '-of-' + parts),
+  }
+}
+
+/**
+ * A batch's codes for a print house's own variable-data run: number,
+ * formatted code, QR text and value (the batch's value, or what an item card
+ * buys; empty when set at the sale), every cell quoted, and one that starts
+ * like a formula made safe (safeText()).
+ */
+export function batchCsv(job) {
+  const cell = v => '"' + safeText(v).replace(/"/g, '""') + '"'
+  const lines = [['Number', 'Code', 'QR text', 'Value'], ...job.cards.map(c => [c.number, c.code, c.qr, c.kind === 'item' ? c.item : c.value])]
+  return lines.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n'
+}
+
+/**
+ * The file for a job, outside the transaction: { body, type, filename }.
+ * format html | pdf (one voucher), pdf | sheet | csv (a batch). A PDF needs
+ * this server's browser (422 code no_pdf, in words for the file asked for).
+ */
+export async function printFile(job, { format }) {
+  if (format === 'csv') {
+    return { body: '\ufeff' + batchCsv(job), type: 'text/csv; charset=utf-8', filename: job.filename + '.csv' }
+  }
+  const pdf = format !== 'html'
+  if (pdf && !pdfAvailable()) throw httpError(422, NO_PDF[job.kind] || NO_PDF.voucher, { code: 'no_pdf' })
+  const [pictures, fontsCss] = await Promise.all([picturesAsData(job.media), fontsAsData(layoutFonts(job.layout))])
+  const html = printHtml(job.layout, { paper: job.paper, pdf, cards: job.cards, pictures, fontsCss, title: job.title, notes: job.notes, label: job.label })
+  if (!pdf) return { body: html, type: 'text/html; charset=utf-8', filename: null }
+  if (Buffer.byteLength(html) > MAX_DOC) throw httpError(422, TOO_BIG, { code: 'too_big' })
+  let buffer
+  try {
+    buffer = await htmlToPdf(html)
+  } catch (e) {
+    // pdfBrowser's own words are a report's: say it for a voucher. Its 422 is
+    // no browser (the size was checked above); a 503 is busy or failed.
+    if (e?.statusCode === 422) throw httpError(422, NO_PDF[job.kind] || NO_PDF.voucher, { code: 'no_pdf' })
+    if (e?.statusCode === 503 && /Another PDF/.test(e.message || '')) throw e
+    if (e?.statusCode) throw httpError(e.statusCode, PDF_FAILED)
+    throw e
+  }
+  return { body: buffer, type: 'application/pdf', filename: job.filename + '.pdf' }
+}

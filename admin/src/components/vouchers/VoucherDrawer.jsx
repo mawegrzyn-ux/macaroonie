@@ -16,13 +16,19 @@
 //                    lost; it can settle a till's Other voucher payment),
 //                    put on hold / take off hold, cancel, forget the buyer or
 //                    the recipient
+//   Manage, step V4  Print on A4 or A6 (GET /api/vouchers/:id/print): the
+//                    print page in a hidden frame and the browser's print
+//                    dialog (which can save a PDF), or a PDF from the server;
+//                    the printout shows the code, and each print is kept in
+//                    the voucher's history
 // Which ones a voucher allows is actionProblem() (shared/vouchers.js), the
-// API's own rule; the API's gates are the real check.
+// API's own rule; the API's gates are the real check. A printed card shows
+// its batch (Printed cards, ?batch=).
 
 import { useCallback, useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  X, Loader2, CalendarClock, UserRound, KeyRound, Scale, Snowflake, Sun, Ban, Eraser, Copy, History, Store, MapPin,
+  X, Loader2, CalendarClock, UserRound, KeyRound, Scale, Snowflake, Sun, Ban, Eraser, Copy, History, Store, MapPin, Printer, FileText,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -41,6 +47,27 @@ const when = at => {
     return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(at))
   } catch { return String(at) }
 }
+/**
+ * Print a page from a hidden frame (the page itself stays as it is), once
+ * its fonts and pictures, all inside it as data, are ready.
+ */
+function printPage(html) {
+  return new Promise(resolve => {
+    const frame = document.createElement('iframe')
+    frame.setAttribute('aria-hidden', 'true')
+    frame.setAttribute('data-testid', 'vch-print-frame')
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+    frame.onload = () => {
+      const w = frame.contentWindow
+      const go = () => { w.focus(); w.print(); resolve(); setTimeout(() => frame.remove(), 60_000) }
+      if (w.document.fonts?.ready) w.document.fonts.ready.then(go, go)
+      else go()
+    }
+    frame.srcdoc = html
+    document.body.appendChild(frame)
+  })
+}
+
 const dangerBtn = 'inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-40'
 
 function Row({ label, children, testId }) {
@@ -100,6 +127,9 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   const [newCode, setNewCode] = useState(null)
   const [copied, setCopied] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  const [paper, setPaper] = useState('a4')
+  const [printing, setPrinting] = useState(null)
+  const [printError, setPrintError] = useState(null)
   const payments = useQuery({
     queryKey: ['vouchers', 'other-payments'], queryFn: () => api.get('/vouchers/other-payments'),
     enabled: panel === 'adjust', staleTime: 0, gcTime: 0,
@@ -146,6 +176,22 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
     }
     if (name === 'adjust') { setDirection('off'); setAmount(null); setPaymentId('') }
     if (name === 'recipient' && v) setRecipient({ name: v.recipient_name || '', email: '', remove: false })
+    if (name === 'print') setPrintError(null)
+  }
+  // The print page or a PDF; either way the API keeps the print in the history.
+  const print = async format => {
+    setPrinting(format)
+    setPrintError(null)
+    const path = '/vouchers/' + id + '/print?paper=' + paper + '&format=' + format
+    try {
+      if (format === 'pdf') await api.download(path, 'gift-voucher-' + (v?.voucher_no || id) + '.pdf')
+      else await printPage(await (await api.blob(path)).text())
+    } catch (e) {
+      setPrintError(e)
+    } finally {
+      setPrinting(null)
+      qc.invalidateQueries({ queryKey: ['vouchers', 'history', id] })
+    }
   }
 
   const drawer = (body) => (
@@ -190,6 +236,8 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   const where = Array.isArray(rules.venue_ids) ? rules.venue_ids.map(x => venueNames[x] || 'a venue').join(', ') : 'Every venue'
   const spendOn = Object.entries(rules.spend || {}).filter(([, on]) => on).map(([k]) => SPEND_WORDS[k]).join(', ')
   const allowed = a => !actionProblem(v, a)
+  // A printed card no till has sold (V4): nothing on it, whatever its face says.
+  const unsoldCard = v.form === 'card' && !v.activated_at
   const busy = act.isPending
 
   // What adjust would do, from the rule the API applies (on an expired
@@ -205,6 +253,7 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   const needReason = !reason.trim()
 
   const actions = [
+    canManage && allowed('print') && { key: 'print', label: 'Print', icon: Printer },
     canManage && allowed('extend') && { key: 'extend', label: 'Extend', icon: CalendarClock },
     canManage && allowed('recipient') && { key: 'recipient', label: 'Change recipient', icon: UserRound },
     canManage && allowed('reissue') && { key: 'reissue', label: 'New code', icon: KeyRound },
@@ -218,9 +267,10 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   return drawer(
     <>
       <section className="space-y-1" data-testid="vch-drawer-value">
-        <p className="text-2xl font-semibold tabular-nums">{v.kind === 'item' ? (rules.item?.label || v.design_name) : pounds(v.balance_pence)}</p>
+        <p className="text-2xl font-semibold tabular-nums">{v.kind === 'item' ? (rules.item?.label || v.design_name) : unsoldCard ? valueLine(v) : pounds(v.balance_pence)}</p>
         <p className="text-sm text-muted-foreground">
-          {[v.kind === 'item' ? valueLine(v) : 'left of ' + pounds(v.face_value_pence), KIND_WORDS[v.kind] + ' voucher',
+          {[unsoldCard ? (v.status === 'inactive' ? 'A printed card, worth nothing until a till sells it' : 'A printed card, cancelled before it was sold')
+            : v.kind === 'item' ? valueLine(v) : 'left of ' + pounds(v.face_value_pence), KIND_WORDS[v.kind] + ' voucher',
             v.kind === 'item' && rules.item?.label === v.design_name ? null : v.design_name].filter(Boolean).join(' · ')}
         </p>
         {v.expires_on && LIVE.includes(v.state) && (
@@ -244,6 +294,7 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
         <Row label="For" testId="vch-drawer-recipient">{[v.recipient_name, v.recipient_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">Not recorded</span>}</Row>
         {v.message && <Row label="Message">{v.message}</Row>}
         {v.vat_kind === 'spv' && <Row label="VAT">{v.vat_rate}%, paid when it was sold</Row>}
+        {v.batch && <Row label="Printed card" testId="vch-drawer-batch">Batch {v.batch.name}{v.batch.status === 'cancelled' ? ' (cancelled)' : ''}</Row>}
       </section>
 
       {newCode && (
@@ -274,6 +325,29 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
           </div>
           {canManage && !isOwnerOrAdmin && (
             <p className="text-xs text-muted-foreground">Owners and admins can also adjust, hold, cancel and forget a person.</p>
+          )}
+
+          {panel === 'print' && (
+            <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-print">
+              <p className="text-sm">
+                The printout shows the voucher&apos;s code, so whoever has it can spend the voucher: hand it only to its holder.
+                Each print is kept in the voucher&apos;s history.
+              </p>
+              <Field label="Paper" group>
+                <Segmented value={paper} onChange={setPaper} testid="vch-print-paper"
+                  options={[{ value: 'a4', label: 'A4' }, { value: 'a6', label: 'A6' }]} />
+              </Field>
+              <p className="text-xs text-muted-foreground">Each side on its own page, with marks to cut along. Print at actual size.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={primaryBtn} onClick={() => print('html')} disabled={!!printing} data-testid="vch-print-go">
+                  {printing === 'html' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />} Print
+                </button>
+                <button type="button" className={btn} onClick={() => print('pdf')} disabled={!!printing} data-testid="vch-print-pdf">
+                  {printing === 'pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />} Download PDF
+                </button>
+              </div>
+              <ErrorNote error={printError} />
+            </div>
           )}
 
           {panel === 'extend' && (
