@@ -15,12 +15,14 @@ export function Section() {
         Gift vouchers let guests give a meal with you. A <strong>money</strong> voucher holds a value (for example
         £50) that is spent over one or more visits, with what is left kept for next time. An <strong>item</strong>{' '}
         voucher buys a set dish or experience (for example Afternoon tea for two) and is used once. Open{' '}
-        <strong>Gift vouchers</strong> in the main menu (under Loyalty). It has three tabs: Vouchers (every voucher
-        and what is owed on them), Designs (what you sell) and Settings.
+        <strong>Gift vouchers</strong> in the main menu (under Loyalty). It has four tabs: Vouchers (every voucher
+        and what is owed on them), Designs (what you sell), Printed cards (cards to print, made in batches) and
+        Settings.
       </P>
       <InfoBox type="info">
-        You can set vouchers up, issue them from the office and look after each one. Selling them on your website and
-        at the till, spending them at the till, the kiosk and online, and emailing them come in the next updates.
+        You can set vouchers up, issue them from the office, print them and make printed cards, and look after each
+        one. Selling them on your website and at the till (printed cards are sold there), spending them at the till,
+        the kiosk and online, and emailing them come in the next updates.
         Gift vouchers start switched off, and nothing reaches guests until you switch them on in Settings and press Save.
       </InfoBox>
 
@@ -40,7 +42,9 @@ export function Section() {
         a whole email address. If you type or scan a code, the page searches by its last 4 characters only, so the
         code never ends up anywhere it could be read later. That is also true of a code with a character wrong,
         missing or extra: the page says so, and if the voucher isn&apos;t found, check the code and type its last 4
-        characters. Filter by status, design, kind and where it was sold. Tap a voucher to open it.
+        characters. Filter by status, design, kind and where it was sold. Tap a voucher to open it. Printed cards that
+        were never sold (not sold yet, or cancelled with their batch) are on the Printed cards tab: the list shows them
+        when you search for one or filter by their status.
       </P>
 
       <H3>One voucher</H3>
@@ -53,9 +57,10 @@ export function Section() {
       <DataTable
         head={['Action', 'Who', 'What it does']}
         rows={[
+          ['Print', 'Gift vouchers Manage', 'Prints the voucher on A4 or A6 to hand over or post: each side on its own page with marks to cut along. Print opens your browser\'s print window (which can also save it as a PDF); Download PDF makes the file on the server. The printout shows the code, so give it only to the person the voucher is for. Each print is kept in the voucher\'s history. A printed card not sold yet isn\'t printed here: its batch\'s files print it.'],
           ['Extend', 'Gift vouchers Manage', 'Pick the last day it can be spent and give a reason. Extending an expired voucher puts back what was left on it when it expired, less any spend recorded on it since. A used voucher can be extended once its date has passed, so that a correction can be added to it.'],
           ['Change recipient', 'Gift vouchers Manage', 'A new name and, if you type one, a new email. Leave the email empty to keep the one on file, or tick Take their email off. Save recipient asks you to confirm.'],
-          ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, shown to you once, and the old code stops working at once. What is left stays. A printed card stops working too. The new code stays on screen until you tap I\'ve given it to them; closing the voucher before that asks first.'],
+          ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, shown to you once, and the old code stops working at once. What is left stays. A printed card stops working too, and is left out of its batch\'s print files from then on, so the new code never goes to a print shop. The new code stays on screen until you tap I\'ve given it to them; closing the voucher before that asks first.'],
           ['Adjust', 'Owners and admins', 'Take value off or add it, with a reason: for a spend the till couldn\'t record or a correction. If you take off more than is left, it takes what is left and records the rest as lost. On an expired voucher, a spend found later comes out of what was left on it when it expired, so it is neither lost nor given back by a later extend. Nothing can be added to a voucher whose date has passed: extend it first. An item voucher can only be marked used, whole.'],
           ['Put on hold / Take off hold', 'Owners and admins', 'A voucher on hold can\'t be spent anywhere until it is taken off hold, for example during a card dispute.'],
           ['Cancel voucher', 'Owners and admins', 'Takes what is left off it for good. Type CANCEL to confirm. It can\'t be undone.'],
@@ -205,6 +210,48 @@ export function Section() {
         are spent at the till only, where staff see the card.
       </P>
 
+      <H3>Printed cards</H3>
+      <P>
+        Printed cards are gift cards you have printed, to sell at the till: a stack by the till, or cards in a gift
+        shop. Open the <strong>Printed cards</strong> tab and tap <strong>Make a batch</strong> (Gift vouchers Manage).
+        Pick a design that is sold and spent at the till, give the batch a name (for you and the print shop, for example
+        Christmas cards 2026), say how many cards (1 to 1,000) and whether the value is <strong>set at the sale</strong>{' '}
+        (the till picks one of the design&apos;s amounts when it sells a card, and no value is printed) or{' '}
+        <strong>printed on the card</strong> (one of the design&apos;s amounts, or one typed in the Other box when the
+        design lets buyers type one: pick it before you make the cards). Each card gets its own code, QR code and
+        voucher number, printed on the design&apos;s card. A batch can be made from a draft design, before it goes on
+        sale; a retired design can&apos;t have new cards.
+      </P>
+      <P>
+        A card is worth nothing until a till sells it: until then it is Not sold yet, owes nothing and can&apos;t be
+        spent. Printed cards are sold and spent at the till only, where staff see the card, never online or on the kiosk.
+        Tap a batch to see its cards, sold and not sold; tap a card to open it.
+      </P>
+      <DataTable
+        head={['File', 'What it is for']}
+        rows={[
+          ['Print-shop PDF', 'For a print shop: a first page of print notes (not a card), then each side of each card on its own page at its trimmed size plus 3 mm of bleed, the front then the back, card by card. In parts of 100 cards. The notes tell the shop the size, the page order and where each scratch-off panel goes.'],
+          ['CSV of the codes', 'For a print shop that prints the codes itself (a variable data run): each card\'s number, code, QR code text and value, one line a card.'],
+          ['A4 sheets', 'For your own printer: as many cards as fit on an A4 sheet, with crop marks to cut along, and the backs on the next page so they land behind the fronts. How many depends on the card\'s size and which way it is turned: a standard card on its side fits 10 to an upright sheet (2 across, 5 down), an upright card fits 10 to a sheet on its side (5 across, 2 down), and a bigger card fewer. Print at actual size, on both sides, flipping on the side edge: the long edge for an upright sheet, the short edge for a sheet on its side. In parts of 100 cards.'],
+        ]}
+      />
+      <InfoBox type="warn">
+        The print files hold every card&apos;s code, so they are as valuable as the cards themselves: whoever has a code
+        can spend the card once a till sells it. Only owners and admins with Gift vouchers Manage can download them, and
+        every download is kept on the batch. Send them only to a print shop you have a contract with, and ask them to
+        delete the files once the cards are printed.
+      </InfoBox>
+      <P>
+        If your design has a scratch-off panel, the print shop covers the code and QR code with a scratch-off label, so
+        nobody can read a card on the shelf; the notes say where it goes. If cards are lost or stolen, or a file went
+        where it shouldn&apos;t, open the batch and tap <strong>Cancel the unsold cards</strong> (owners and admins, with a
+        reason and the word CANCEL): every card not sold yet stops working for good, and the files can&apos;t be
+        downloaded again; the list of downloads stays on the batch. Cards already sold keep working. The files are made
+        from the design&apos;s card as it is when you download them, so don&apos;t change the card while a print shop is
+        working on a batch. Pictures on the card go into the files at the size they print at, so a photo straight from a
+        phone is fine. A sold card given a new code is left out of the files, and the print notes say which.
+      </P>
+
       <H3>Item vouchers and VAT</H3>
       <P>
         An item voucher covers chosen dishes: pick them (or whole sections, which also cover dishes added to them
@@ -253,8 +300,9 @@ export function Section() {
         settings, can open a card in the designer with Look at the card, and can&apos;t move or resize anything on a
         card. Use will also re-send a voucher&apos;s email to
         the address on file. Manage changes designs, their cards and settings, can add pictures to the Media library
-        for them, and extends a voucher, changes its recipient or gives it a new code. Issuing from the office,
-        adjusting, putting on hold, cancelling and forgetting a person also need the owner or admin role. Owners and
+        for them, prints a voucher, makes batches of printed cards, and extends a voucher, changes its recipient or
+        gives it a new code. Issuing from the office, adjusting, putting on hold, cancelling, forgetting a person,
+        downloading a batch&apos;s print files and cancelling a batch also need the owner or admin role. Owners and
         admins manage by default, operators use, viewers have none. A role your group made itself starts with what it
         has on Loyalty.
       </P>

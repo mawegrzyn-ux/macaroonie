@@ -1,13 +1,14 @@
 // Gift vouchers (migration 327): Vouchers on (the website fixture gave the
 // tenant its site address), a money design on sale and an item design on
 // sale for the menus fixture's dish, eaten in, and (step V2) a voucher
-// issued from the office with a buyer and a recipient, then extended. Later
-// steps add a batch (V4), an email (V5), a hold and an issue (V6) and a
-// website sale (W1). Hands on made.voucherDesigns and made.voucher.
+// issued from the office with a buyer and a recipient, then extended, and
+// (step V4) a batch of three printed cards at a fixed value. Later steps add
+// an email (V5), a hold and an issue (V6) and a website sale (W1). Hands on
+// made.voucherDesigns, made.voucher and made.voucherBatch.
 export const order = 205
 
 // The tenant sweep's id kinds for this area's named id parameters.
-export const kinds = { designId: ['voucher_designs'], voucherId: ['vouchers'], saleId: ['voucher_sales'] }
+export const kinds = { designId: ['voucher_designs'], voucherId: ['vouchers'], saleId: ['voucher_sales'], batchId: ['voucher_batches'] }
 
 const laterDay = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 86_400_000).toISOString().slice(0, 10)
 
@@ -53,5 +54,15 @@ export async function fill(ctx) {
     made.voucher = { id: voucher.id, sale_id: issued.sale.id }
     ids.voucher = voucher.id
     ids.voucherSale = issued.sale.id
+  }
+
+  // A batch of printed cards (V4): three inactive cards at £25, so the
+  // batch's id routes have a row to try.
+  const batch = giftCard ? await step('voucher batch', () => post('/api/vouchers/batches', {
+    design_id: giftCard.id, name: mark + ' Christmas cards', count: 3, value_pence: 2500,
+  })) : null
+  if (batch) {
+    made.voucherBatch = { id: batch.id, card_ids: batch.vouchers.map(v => v.id) }
+    ids.voucherBatch = batch.id
   }
 }

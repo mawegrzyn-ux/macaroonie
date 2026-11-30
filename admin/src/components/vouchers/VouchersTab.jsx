@@ -36,6 +36,9 @@ const MAX_ROWS = 200
  * before, and its status says what happened.
  */
 export function valueLine(v) {
+  // A printed card not sold yet (V4): nothing on it; its batch's value, if it has one, comes with the sale.
+  if (v.status === 'inactive') return v.kind !== 'item' && v.face_value_pence ? pounds(v.face_value_pence) + ' when sold' : 'Not sold yet'
+  if (v.status === 'cancelled' && v.form === 'card' && !v.activated_at) return 'Never sold'
   if (v.kind === 'item') {
     if (Number(v.uses_left) > 0) return 'Unused, ' + pounds(v.face_value_pence)
     return v.state === 'used' ? 'Used' : pounds(v.face_value_pence)

@@ -1,0 +1,8 @@
+# Gift vouchers: print a voucher, and printed cards for a print shop
+
+- **Print** on a voucher (Gift vouchers Manage): A4 or A6, each side on its own page with marks to cut along. **Print** opens your browser's print window, which can also save a PDF; **Download PDF** makes the file on the server. The printout shows the code, and every print is kept in the voucher's history.
+- A new **Printed cards** tab on the Gift vouchers page. **Make a batch** of 1 to 1,000 cards of a design that is sold and spent at the till, with the value printed on the card or set by the till when it sells one. Each card has its own code, QR code and number, and is worth nothing until a till sells it. Printed cards are sold and spent at the till only.
+- A batch shows its cards sold and not sold, and opens any card. Owners and admins download its files: a **print-shop PDF** (a page of print notes, with where the scratch-off panels go, then each side of each card with 3 mm of bleed, in parts of 100 cards), **A4 sheets** with crop marks for your own printer (10 standard cards a sheet) (the backs land behind the fronts when printed on both sides), and a **CSV of the codes** for a print shop's own run. The page warns that the files are as valuable as the cards, and every download is kept on the batch.
+- **Cancel the unsold cards** (owners and admins, with a reason and the word CANCEL) stops every card of a batch not sold yet, for lost cards or a file that went where it shouldn't. Sold cards keep working.
+- The Vouchers list leaves printed cards that were never sold (not sold yet, or cancelled with their batch) to the Printed cards tab; search for one, or filter by its status, to see them there.
+- Migration 328 (voucher_batches, and each printed card's batch).

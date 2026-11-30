@@ -16,7 +16,7 @@ export function Section() {
         Money vouchers (a value, spent over several visits, multi-purpose: no VAT at sale) and item vouchers (a set
         dish or experience, used once, single-purpose: VAT at sale). The rules are <Mono>shared/vouchers.js</Mono>{' '}
         (no I/O); the service is <Mono>api/src/services/voucherSvc.js</Mono>, which from V2 is the only place a
-        balance changes. Admin: <Mono>pages/Vouchers.jsx</Mono> (<Mono>/vouchers</Mono>, tabs Vouchers, Designs and Settings;{' '}
+        balance changes. Admin: <Mono>pages/Vouchers.jsx</Mono> (<Mono>/vouchers</Mono>, tabs Vouchers, Designs, Printed cards and Settings;{' '}
         <Mono>components/vouchers/</Mono>). Module <Mono>vouchers</Mono> (view, use, manage; group{' '}
         <Mono>vouchers</Mono>; owner and admin manage, operator use, viewer none; migration 327 gave custom roles
         their loyalty level).
@@ -31,6 +31,7 @@ export function Section() {
           ['vouchers', 'Each voucher: voucher_no, design_id (RESTRICT), kind, form digital | card, status inactive | pending | active | frozen | used | expired | cancelled, code_hash / code_hint / code_secret (sealed), page_token_hash, face and balance in pence, uses_left, currency, rules (rulesAtIssue()), vat_kind and vat_rate, the sale, the people (emails as hash, hint and sealed copy; from_name, message), deliver_on / deliver_at, guest accounts, dates.'],
           ['voucher_history', 'Every movement and note: kind (issue, redeem, credit, expire, reinstate, adjust, cancel move value; extend, resend, reissue, recipient, printed, viewed, shortfall, frozen, unfrozen, forgotten move nothing), amount_pence (the balance is their sum), uses, lost_pence (shortfall only), source_kind / source_id, venue, channel, created_by, note. A unique index on (voucher_id, kind, source_id) for hold, refund, check, order, sale, payment and dispute sources: each moves a voucher once.'],
           ['voucher_sales', 'A website or office purchase: channel, status, venue, items, money (total, VAT, platform fee, refunds, disputes, gateway_ref unique), the buyer (email sealed, customer_id, account_id), office paid_by and reference, consent.'],
+          ['voucher_batches', 'Migration 328 (step V4): a run of printed cards. design_id (RESTRICT), name, count 1-1000, value_pence (null: set at the sale), status made | cancelled, made_by, made_at, downloads ([{ by, at, what: pdf | sheet | csv, part }]), cancelled_at, cancelled_by, cancel_reason. vouchers.batch_id has its foreign key (RESTRICT) and a check that only a form card has one; an index on (tenant_id, batch_id, voucher_no). Report decision: out (its cards are vouchers).'],
         ]}
       />
       <P>
@@ -170,6 +171,80 @@ export function Section() {
           ['DELETE /api/vouchers/designs/:designId', 'manage', 'Only while it has no vouchers.'],
         ]}
       />
+      <H3>Print files and printed card batches (step V4)</H3>
+      <P>
+        Migration 328. <Mono>voucherSvc.makeCards()</Mono> is the one maker of inactive cards (
+        <Mono>issueVoucher()</Mono> stays the only place a voucher becomes active): one sequence update for a run of
+        voucher numbers, <Mono>makeCodes(tx, tenantId, n)</Mono> (the one code maker, one look-up for the lot;{' '}
+        <Mono>newCode()</Mono> is one of them), and rows of form card, status inactive, face value 0 or the
+        batch&apos;s value, balance 0, no history and no rules (the design&apos;s are taken at the sale), inserted 250
+        at a time. <Mono>makeBatch()</Mono> checks the design with <Mono>batchProblem()</Mono> of{' '}
+        <Mono>shared/vouchers.js</Mono> (not retired, sold and spent at the till, 422 code design; a fixed value one the
+        design sells for, never on an item design, 422 code value_pence). <Mono>cancelBatch()</Mono> locks the batch,
+        then each unsold card through <Mono>addHistory()</Mono> (history cancel of nothing, source batch, status
+        cancelled); sold cards stay. With neither q nor status, <Mono>searchVouchers()</Mono> leaves printed cards never
+        sold (a batch_id and no activated_at: inactive, or cancelled with their batch) out of the Vouchers list.
+      </P>
+      <P>
+        <Mono>api/src/services/voucherPrint.js</Mono>: <Mono>printHtml(layout, {'{ paper, pdf, cards, pictures, fontsCss, title, notes, label }'})</Mono>{' '}
+        draws every face with <Mono>renderFaceHtml()</Mono> and places it with <Mono>shared/voucherLayout.js</Mono>&apos;s
+        paper: <Mono>voucherPage()</Mono> (a4 | a6: one voucher, turned as the card is, centred, made smaller only when it
+        doesn&apos;t fit, crop marks), <Mono>sheetFor()</Mono> (sheet: A4 with 2 x 5 cards for the standard card,
+        no bleed, crop marks from <Mono>cropMarks()</Mono> on the fronts, the backs on the next page with{' '}
+        <Mono>backCell()</Mono>&apos;s columns turned) and shop (a first page of print notes on a named A4 page, then one
+        face a page at trim plus 3 mm bleed). The page fetches nothing: a Content-Security-Policy of default-src none,
+        styles inline, img-src and font-src data. A browser&apos;s print has page boxes of 100vw x 100vh with the paper
+        shifted back by half the difference (as <Mono>menu_print_designed.eta</Mono>); a server PDF has exact page sizes.
+        In a PDF each picture is put in once: every place it is drawn names a see-through dot and a CSS rule{' '}
+        <Mono>img[data-vp=&quot;n&quot;]</Mono> shows the picture with <Mono>content: url()</Mono>, which the
+        server&apos;s Chrome draws. <Mono>fontsAsData()</Mono> fetches the card&apos;s Google Fonts (latin and
+        latin-ext), rebuilds each @font-face with its file as data, and keeps the result in{' '}
+        <Mono>PRIVATE_DIR/cache/fonts</Mono> and in memory; on a failure the card prints in system fonts (tried again
+        after 10 minutes). <Mono>mediaRowsFor()</Mono> and <Mono>picturesAsData()</Mono> read the card&apos;s pictures
+        (by <Mono>media_id</Mono>) and the logo (by <Mono>tenant_site.logo_url</Mono>) from the tenant&apos;s{' '}
+        <Mono>media_items</Mono> with <Mono>printDesignSvc.mediaBytes()</Mono>, and make each the size it prints at
+        with sharp (V4 review fixes): <Mono>pictureBoxes()</Mono> of <Mono>shared/voucherLayout.js</Mono> gives the
+        largest box each picture is drawn in on the layout as printed (<Mono>printLayout()</Mono>: a print shop&apos;s
+        with 3 mm of bleed) and how often a card draws it; <Mono>pictureTargets()</Mono> turns that into pixels at
+        300 dpi, all smaller together when a file would draw more than <Mono>PRINT_PIXELS</Mono> (100 million: the
+        server&apos;s Chrome takes about 0.08 s a million, so a part of 100 cards stays well inside its 30 seconds);
+        the picture is turned by its EXIF tag, then made just big enough to cover that, a JPEG (a PNG with see-through
+        parts). A picture the card doesn&apos;t draw isn&apos;t read; one already small enough, an SVG, or any without
+        sharp goes in as uploaded. The 7 MB cap on pictures in all (422 code pictures) is for PDFs only.{' '}
+        <Mono>printFile()</Mono> makes the file
+        outside the transaction: html, a PDF through <Mono>pdfBrowser.htmlToPdf()</Mono> (refused first with 422 code
+        no_pdf when the server has no browser, and 422 too_big over 11.5 MB), or the CSV (<Mono>batchCsv()</Mono>:
+        number, formatted code, QR text, value; every cell quoted, safeText() of <Mono>shared/reports/format.js</Mono>,
+        a byte order mark). One voucher&apos;s context is <Mono>contextFor()</Mono> with its code unsealed; a
+        batch&apos;s cards are drawn as made (status inactive, the batch&apos;s <Mono>value_pence</Mono>, no names or
+        expiry), whatever has happened to them since. A card given a new code after its sale (a reissue in its
+        history) is left out of every file, and the print shop&apos;s notes name it: the code it was made with is gone,
+        and its new one must never reach a print shop.
+      </P>
+      <DataTable
+        head={['Route', 'Level', 'What it does']}
+        rows={[
+          ['GET /api/vouchers/:voucherId/print', 'manage', '?paper=a4|a6&format=html|pdf. Sold and not cancelled (actionProblem() print: 409; a card not sold yet is printed by its batch). The print page (text/html, no-store, its own CSP) or a PDF (attachment gift-voucher-<number>.pdf; 422 code no_pdf with no browser). History printed, note "A4, print page" or "A6, PDF", after the file is made.'],
+          ['GET /api/vouchers/batches', 'view', 'Every batch, newest first: cards { unsold, sold, cancelled }, parts, downloads. No codes.'],
+          ['POST /api/vouchers/batches', 'manage', '{ design_id, name, count 1-1000, value_pence | null }: 201, the batch as GET /batches/:batchId.'],
+          ['GET /api/vouchers/batches/:batchId', 'view', 'The batch with its cards in number order (listView, the last 4 only), files [{ part, from_no, to_no, count }], panel_notes, has_back.'],
+          ['POST /api/vouchers/batches/:batchId/cancel', 'manage + owner/admin', '{ reason, confirm: \'CANCEL\' }: the unsold cards cancelled; cancelled_cards; 409 when cancelled already.'],
+          ['GET /api/vouchers/batches/:batchId/print', 'manage + owner/admin', '?format=pdf|sheet|csv&part=1-10 (parts of 100; the CSV is every card). 409 for a cancelled batch, 422 code part for a part it hasn\'t got. Each download added to downloads.'],
+        ]}
+      />
+      <P>
+        Admin: the Printed cards tab (<Mono>components/vouchers/BatchesTab.jsx</Mono>, <Mono>?tab=batches</Mono>,{' '}
+        <Mono>?batch=&lt;id&gt;</Mono>; a card opens the voucher drawer on the same tab): the list, Make a batch, a
+        batch&apos;s counts, files with the warning and the downloads (still listed once the batch is cancelled), its
+        cards (All, Not sold, Sold), cancel with the typed word. Make a batch keeps Make off with Printed on the card
+        and no value picked (the API reads a null value as set at the sale). The drawer refreshes a card&apos;s batch
+        (<Mono>[&apos;vouchers&apos;, &apos;batch&apos;, id]</Mono> and the list) after each action. The drawer&apos;s Print (A4 or A6) fetches the print page with <Mono>api.blob()</Mono> and prints
+        it from a hidden frame (<Mono>srcdoc</Mono>, after its fonts are ready), or downloads the PDF; a printed card
+        shows its batch. Tests: <Mono>api/test/vouchers-print.test.mjs</Mono> (with a stand-in browser and a
+        stand-in Google Fonts; a phone photo sized and turned upright, a reissued card left out), the batch rules in <Mono>shared/test/vouchers.test.mjs</Mono> and the paper in{' '}
+        <Mono>shared/test/voucherLayout.test.mjs</Mono> (an A4 sheet of 10 cards fits the print grid without bleed).
+      </P>
+
       <H3>The voucher record (step V2)</H3>
       <P>
         No migration. <Mono>voucherSvc.addHistory(tx, voucher, row)</Mono> is the only place a balance changes: it
@@ -278,9 +353,9 @@ export function Section() {
       <P>
         Tests: <Mono>shared/test/vouchers.test.mjs</Mono>, <Mono>shared/test/voucherLayout.test.mjs</Mono>,{' '}
         <Mono>api/test/vouchers.test.mjs</Mono>, <Mono>api/test/vouchers-record.test.mjs</Mono> (V2),{' '}
-        <Mono>api/test/vouchers-designer.test.mjs</Mono> (V3); fixtures{' '}
+        <Mono>api/test/vouchers-designer.test.mjs</Mono> (V3), <Mono>api/test/vouchers-print.test.mjs</Mono> (V4); fixtures{' '}
         <Mono>api/test/support/fixtures/vouchers.mjs</Mono> (vouchers on, a money and an item design, an office-issued
-        voucher extended and re-addressed; kinds designId, voucherId, saleId).
+        voucher extended and re-addressed, a batch of three £25 cards; kinds designId, voucherId, saleId, batchId).
       </P>
     </section>
   )

@@ -23,6 +23,7 @@ import {
   spendProblem, itemCoverProblem, voucherText, STATUS_WORDS, MIN_PENCE, MAX_PENCE, MAX_AMOUNTS,
   saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, dayEnd, localDay, monthWindow, dayWords,
   HISTORY_WORDS, VALUE_KINDS, NOTE_KINDS, ACTIONS, lapsedValue, looksLikeCode, searchText,
+  BATCH_MAX, BATCH_PART, batchParts, partCards, batchProblem,
 } from '../vouchers.js'
 import { parseCardCode, cardCode } from '../loyalty.js'
 
@@ -428,20 +429,25 @@ test('the amount a design sells for: one of its amounts or in its open range; an
   assert.equal(saleAmountProblem(item, 'item', 5000), 'An item voucher sells at its price, £45.00')
 })
 
-test('which office actions each status allows: cancelled allows only forget; pending only cancel, recipient and forget', () => {
+test('which office actions each status allows: cancelled allows only forget; pending and a card not sold only cancel, recipient and forget; print once sold', () => {
   const allowed = v => ACTIONS.filter(a => !actionProblem(v, a, AT))
-  assert.deepEqual(allowed(moneyVoucher()), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'forget'])
-  assert.deepEqual(allowed(moneyVoucher({ status: 'frozen' })), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'unfreeze', 'forget'])
-  assert.deepEqual(allowed(moneyVoucher({ status: 'used', balance_pence: 0 })), ['recipient', 'adjust', 'cancel', 'forget'])
-  assert.deepEqual(allowed(moneyVoucher({ status: 'expired', balance_pence: 0 })), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'forget'])
+  assert.deepEqual(allowed(moneyVoucher()), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'forget', 'print'])
+  assert.deepEqual(allowed(moneyVoucher({ status: 'frozen' })), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'unfreeze', 'forget', 'print'])
+  assert.deepEqual(allowed(moneyVoucher({ status: 'used', balance_pence: 0 })), ['recipient', 'adjust', 'cancel', 'forget', 'print'])
+  assert.deepEqual(allowed(moneyVoucher({ status: 'expired', balance_pence: 0 })), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'forget', 'print'])
   // Past its expiry before the sweep wrote it: no hold, but extend puts it right.
-  assert.deepEqual(allowed(moneyVoucher({ expires_at: '2027-01-01T00:00:00Z' })), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'forget'])
+  assert.deepEqual(allowed(moneyVoucher({ expires_at: '2027-01-01T00:00:00Z' })), ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'forget', 'print'])
   assert.deepEqual(allowed(moneyVoucher({ status: 'cancelled' })), ['forget'])
   assert.deepEqual(allowed(moneyVoucher({ status: 'pending' })), ['recipient', 'cancel', 'forget'])
+  // A printed card not sold yet (V4): its batch's files print it, never one card from the office.
+  assert.deepEqual(allowed(moneyVoucher({ status: 'inactive', form: 'card', balance_pence: 0 })), ['recipient', 'cancel', 'forget'])
   assert.equal(actionProblem(moneyVoucher({ status: 'cancelled' }), 'extend', AT), 'This voucher was cancelled')
   assert.equal(actionProblem(moneyVoucher({ status: 'frozen' }), 'freeze', AT), 'This voucher is on hold already')
   assert.equal(actionProblem(moneyVoucher(), 'unfreeze', AT), 'This voucher isn\'t on hold')
   assert.equal(actionProblem(moneyVoucher(), 'unicorn', AT), 'Unknown action')
+  assert.equal(actionProblem(moneyVoucher({ status: 'inactive', form: 'card' }), 'print', AT), 'This card hasn\'t been sold yet: its batch\'s print files print it')
+  assert.equal(actionProblem(moneyVoucher({ status: 'pending' }), 'print', AT), 'This voucher isn\'t active yet')
+  assert.equal(actionProblem(moneyVoucher({ status: 'cancelled' }), 'print', AT), 'This voucher was cancelled')
 })
 
 test('an adjust past the balance takes what is left and records the rest as lost; an item voucher is used whole', () => {
@@ -629,4 +635,38 @@ test('what is left against what it sold for never contradicts itself (wave 2 mer
   assert.equal(leftWords(8500, 7500), 'left (sold for £75)')
   assert.equal(leftWords(100500, 100000), 'left (sold for £1,000)')
   assert.equal(leftWords(1300, 1250), 'left (sold for £12.50)')
+})
+
+// ── Printed card batches (step V4) ──────────────────────────────────────────
+
+test('a batch is 1 to 1000 cards, in files of 100: which cards each part holds', () => {
+  assert.equal(BATCH_MAX, 1000)
+  assert.equal(BATCH_PART, 100)
+  assert.equal(batchParts(1), 1)
+  assert.equal(batchParts(100), 1)
+  assert.equal(batchParts(101), 2)
+  assert.equal(batchParts(1000), 10)
+  assert.deepEqual(partCards(250, 1), { from: 1, to: 100 })
+  assert.deepEqual(partCards(250, 3), { from: 201, to: 250 })
+  assert.equal(partCards(250, 4), null, 'a part it hasn\'t got')
+  assert.equal(partCards(250, 0), null)
+  assert.equal(partCards(250, 1.5), null)
+  assert.deepEqual(partCards(7, 1), { from: 1, to: 7 })
+})
+
+test('which designs can have printed cards: sold and spent at the till, not retired; a fixed value is one it sells for', () => {
+  const design = (product = {}, extra = {}) => ({ kind: 'money', status: 'on_sale', product: { amounts: [2500, 5000], open: { min: 1000, max: 20000 }, ...product }, ...extra })
+  assert.equal(batchProblem(design()), null, 'the value set at the sale')
+  assert.equal(batchProblem(design(), { value_pence: 5000 }), null)
+  assert.equal(batchProblem(design(), { value_pence: 1500 }), null, 'inside its open range')
+  assert.equal(batchProblem(design(), { value_pence: 25000 }), 'Pick £25.00, £50.00, an amount from £10.00 to £200.00')
+  assert.equal(batchProblem(design({}, { status: 'draft' })), null, 'cards can be made before a design goes on sale')
+  assert.equal(batchProblem(design({}, { status: 'retired' })), 'This design is retired: put it back on sale, or pick another')
+  assert.equal(batchProblem(design({ sell: { web: true, till: false, office: true } })), 'Printed cards are sold at the till: tick Till under where this design is sold')
+  assert.equal(batchProblem(design({ spend: { till: false, kiosk: true, online: true } })), 'Printed cards are spent at the till: tick Till under where this design can be spent')
+  assert.equal(batchProblem(design({ amounts: [], open: null })), 'Add an amount to the design first, or let buyers type one')
+  assert.equal(batchProblem(null), 'Pick a design')
+  const item = { kind: 'item', status: 'on_sale', product: { amounts: [4500], item: { label: 'Tea', item_ids: [uuid()] } } }
+  assert.equal(batchProblem(item), null)
+  assert.equal(batchProblem(item, { value_pence: 4500 }), 'An item voucher\'s cards show what they buy: they have no value of their own')
 })

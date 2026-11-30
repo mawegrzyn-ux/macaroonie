@@ -48,15 +48,20 @@
 //   standardBack(layout, kind)  layoutForKind(layout, from, to)  isCardFont(name)
 //   cardGeometry(layout)  newBlockSize(type, layout)  regridLayout(layout, next)
 //   layoutFonts(layout)  layoutFontsUrl(layout)  layoutPictures(layout)  mapPictures(layout, fn)
+//   pictureBoxes(layout, { logo_url })  where a card draws each picture, for a print file to size it
 //   contextFor(voucher, design, site, { tz, value_pence })  sampleContext(design, site, { amount, at, tz })
 //   faceStyle()  contentStyle()  blockStyle()  blockClass()  renderBlockInner()
 //   backgroundHtml(face, layout, { bleed, pictures })
 //   renderFaceHtml(layout, ctx, face, { bleed, scale, shop, pictures })  panelNotes(layout)
 //   fillPlaceholders(text, ctx)  VOUCHER_LAYOUT_CSS
+// Paper, for the print files (step V4, services/voucherPrint.js):
+//   voucherPage(layout, paper)  one voucher on A4 or A6, centred, smaller only when it doesn't fit
+//   sheetFor(layout)            A4 sheets of cards for a venue's printer (2 x 5 cards on upright A4)
+//   backCell(sheet, cell)  cropMarks(paper)   the backs behind the fronts, and marks in line with every cut
 
 import { FONT_WEIGHTS, fontStack, googleFontsUrl } from './fonts.js'
 import { qrSvg } from './qr.js'
-import { pageSizeMm, pageGeometry, blockBox, fitsGrid, clampToGrid, mm, styleToString } from './printGrid.js'
+import { pageSizeMm, pageGeometry, blockBox, fitsGrid, clampToGrid, cardSheet, mm, styleToString } from './printGrid.js'
 import { formatCode, qrText, moneyShort, dayText, expiryFor, normaliseProduct, DEFAULT_VOUCHER_TERMS } from './vouchers.js'
 
 // ── Constants ───────────────────────────────────────────────────────────────
@@ -519,6 +524,44 @@ export function mapPictures(layout, fn) {
   return { ...l, front: face(l.front), back: face(l.back) }
 }
 
+/**
+ * Where one card draws each picture, for a print file to size it (V4
+ * review fixes, services/voucherPrint.js): for each address, the largest
+ * box it is drawn in, in mm, and how many times one card draws it, front
+ * and back. A background that covers fills the sheet with the layout's
+ * bleed, one fitted inside the trimmed card; an image block and a logo
+ * block their own box (logo_url: the brand's logo, which every logo block
+ * draws). A picture the card doesn't draw isn't listed.
+ *   [{ url, w_mm, h_mm, draws }]
+ */
+export function pictureBoxes(layout, { logo_url = null } = {}) {
+  const l = normaliseVoucherLayout(layout)
+  const g = cardGeometry(l)
+  const out = new Map()
+  const add = (url, w, h) => {
+    if (!url) return
+    const had = out.get(url)
+    out.set(url, had
+      ? { url, w_mm: Math.max(had.w_mm, w), h_mm: Math.max(had.h_mm, h), draws: had.draws + 1 }
+      : { url, w_mm: w, h_mm: h, draws: 1 })
+  }
+  for (const which of FACES) {
+    const f = l[which]
+    if (!f) continue
+    const p = f.background.picture
+    if (p) {
+      if (f.background.fit === 'contain') add(p.url, g.pageW, g.pageH)
+      else add(p.url, g.pageW + 2 * g.bleed, g.pageH + 2 * g.bleed)
+    }
+    for (const b of f.blocks) {
+      const box = blockBox(b, g)
+      if (b.type === 'image' && b.opts.picture) add(b.opts.picture.url, box.width, box.height)
+      else if (b.type === 'logo' && logo_url) add(logo_url, box.width, box.height)
+    }
+  }
+  return [...out.values()]
+}
+
 // ── The words on a card ─────────────────────────────────────────────────────
 
 function validAtWords(venueIds, venues) {
@@ -785,6 +828,105 @@ export function panelNotes(layout) {
       out.push({ ...n, words: FACE_WORDS[which] + ': a scratch-off panel ' + n.width_mm + ' x ' + n.height_mm + ' mm, ' + n.left_mm + ' mm from the left and ' + n.top_mm + ' mm from the top of the trimmed card' })
     }
   }
+  return out
+}
+
+// ── Paper: one voucher on A4 or A6, sheets of cards (gift vouchers step V4) ──
+// Where cards go on paper, for services/voucherPrint.js's print files. Plain
+// geometry in mm from the paper's top left corner; the faces themselves are
+// drawn by renderFaceHtml().
+
+/** Paper a printer can't reach, kept clear of cards on a sheet, and around one voucher on its page. */
+export const SHEET_MARGIN_MM = 5
+export const PRINT_PAPER_SIZES = { a4: 'A4', a6: 'A6' }
+/** Crop marks: a short line this far outside the trim, this long. */
+export const CROP_MARK = { offset_mm: 1.5, length_mm: 4 }
+
+/**
+ * One voucher's page (a print at home or at the venue): paper a4 or a6,
+ * turned as the card is, the card's trim centred on it, made smaller to fit
+ * inside the margin when it is bigger (an A4 card on A6), never bigger.
+ *   { paper, orientation, paper_w, paper_h, scale, left, top, card_w, card_h, across: 1, down: 1 }
+ * card_w / card_h are the card as drawn (its trim times scale).
+ */
+export function voucherPage(layout, paper = 'a4') {
+  const g = cardGeometry(layout)
+  const orientation = g.pageW > g.pageH ? 'landscape' : 'portrait'
+  const [w, h] = pageSizeMm(PRINT_PAPER_SIZES[paper] || 'A4', orientation)
+  const room = (n, of) => (of - 2 * SHEET_MARGIN_MM) / n
+  const scale = Math.min(1, room(g.pageW, w), room(g.pageH, h))
+  const cw = g.pageW * scale
+  const ch = g.pageH * scale
+  return {
+    paper: PRINT_PAPER_SIZES[paper] ? paper : 'a4', orientation, paper_w: w, paper_h: h, scale,
+    left: (w - cw) / 2, top: (h - ch) / 2, card_w: cw, card_h: ch, across: 1, down: 1,
+  }
+}
+
+/**
+ * A4 sheets of a design's cards for a venue's own printer (a batch's sheet
+ * file): as many trimmed cards as fit inside SHEET_MARGIN_MM, butted
+ * together so one cut parts two cards, centred, on A4 upright or on its side,
+ * whichever holds more (upright on a tie). A card (85.6 x 54 mm) gives 2 x 5
+ * = 10 on upright A4. Sheets have no bleed: with 3 mm of it 10 don't fit (5 x
+ * 60 mm = 300 mm, more than 297, shared/printGrid.js cardSheet()). A card too
+ * big for the margin (an A4 design) goes one to a sheet, edge to edge.
+ *   { orientation, paper_w, paper_h, card_w, card_h, across, down, cells: [{ col, row, left, top }], left, top, fits }
+ */
+export function sheetFor(layout) {
+  const g = cardGeometry(layout)
+  const card = { card_w_mm: g.pageW, card_h_mm: g.pageH }
+  const options = ['portrait', 'landscape'].map(orientation => {
+    const [w, h] = pageSizeMm('A4', orientation)
+    return { orientation, paper_w: w, paper_h: h, ...cardSheet({ sheet_w_mm: w, sheet_h_mm: h, ...card, margin_mm: SHEET_MARGIN_MM }) }
+  })
+  let best = options[1].cells.length > options[0].cells.length ? options[1] : options[0]
+  if (!best.cells.length) {
+    const orientation = g.pageW > g.pageH ? 'landscape' : 'portrait'
+    const [w, h] = pageSizeMm('A4', orientation)
+    best = { orientation, paper_w: w, paper_h: h, ...cardSheet({ sheet_w_mm: w, sheet_h_mm: h, ...card, across: 1, down: 1 }) }
+  }
+  return {
+    orientation: best.orientation, paper_w: best.paper_w, paper_h: best.paper_h, card_w: g.pageW, card_h: g.pageH,
+    across: best.across, down: best.down, cells: best.cells, left: best.cells[0]?.left ?? 0, top: best.cells[0]?.top ?? 0,
+    fits: best.fits,
+  }
+}
+
+/**
+ * Where a sheet's card goes on the back of the same sheet, printed on both
+ * sides and turned over on its side edge (left to right, as a book's page):
+ * the columns run the other way, so each back lands behind its front. The
+ * sheet is centred, so the places match exactly.
+ */
+export function backCell(sheet, cell) {
+  const col = sheet.across - 1 - cell.col
+  return { col, row: cell.row, left: sheet.left + col * sheet.card_w, top: cell.top }
+}
+
+/**
+ * Crop marks for cards on paper (voucherPage() or sheetFor()): a short line
+ * outside the block of cards in line with every cut, on each side with room
+ * for it (CROP_MARK), so a guillotine can follow them and nothing is drawn
+ * on a card. [{ x1, y1, x2, y2 }] in mm from the paper's top left corner.
+ */
+export function cropMarks(p, { offset_mm = CROP_MARK.offset_mm, length_mm = CROP_MARK.length_mm } = {}) {
+  const across = p.across || 1
+  const down = p.down || 1
+  const L = p.left
+  const T = p.top
+  const R = L + across * p.card_w
+  const B = T + down * p.card_h
+  const xs = Array.from({ length: across + 1 }, (_, i) => L + i * p.card_w)
+  const ys = Array.from({ length: down + 1 }, (_, i) => T + i * p.card_h)
+  const need = offset_mm + length_mm
+  const r = n => Math.round(n * 1000) / 1000
+  const out = []
+  const line = (x1, y1, x2, y2) => out.push({ x1: r(x1), y1: r(y1), x2: r(x2), y2: r(y2) })
+  if (T >= need) for (const x of xs) line(x, T - need, x, T - offset_mm)
+  if (p.paper_h - B >= need) for (const x of xs) line(x, B + offset_mm, x, B + need)
+  if (L >= need) for (const y of ys) line(L - need, y, L - offset_mm, y)
+  if (p.paper_w - R >= need) for (const y of ys) line(R + offset_mm, y, R + need, y)
   return out
 }
 

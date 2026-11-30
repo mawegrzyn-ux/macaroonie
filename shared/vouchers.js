@@ -42,6 +42,11 @@
 //   lapsedValue(history)                       what the latest expiry took and isn't put back yet
 //   extendProblem(v, expiresOn, { at, tz })    dayEnd(date, tz)  localDay(at, tz)  monthWindow(at, tz)  dayWords(v, tz)
 //   looksLikeCode(raw)  searchText(raw)        the office's search never sends a code, whole or mistyped
+// Print files and printed card batches (step V4, migration 328):
+//   actionProblem(v, 'print')                  one voucher printed: sold and not cancelled
+//   BATCH_MAX  BATCH_PART  batchParts(count)  partCards(count, part)   1 to 1000 cards, files of 100
+//   batchProblem(design, { value_pence })      which designs can have printed cards, and their fixed value
+//   PRINT_PAPERS  BATCH_FORMATS  BATCH_FORMAT_WORDS  BATCH_STATUS_WORDS  PAPER_WORDS
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -602,7 +607,8 @@ export const CANCEL_WORD = 'CANCEL'
 export const FORGET_WORD = 'FORGET'
 /** The two people on a voucher: whose details a forget clears (D21). */
 export const FORGET_ROLES = ['buyer', 'recipient']
-export const ACTIONS = ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'unfreeze', 'forget']
+// print (step V4): one voucher on A4 or A6, with its code (Manage, recorded in its history).
+export const ACTIONS = ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'unfreeze', 'forget', 'print']
 
 /**
  * Why a sale of this design for this amount (pence) can't be made, or null:
@@ -622,6 +628,7 @@ export function saleAmountProblem(product, kind, amount) {
 }
 
 const NOT_YET = 'This voucher isn\'t active yet'
+const CARD_NOT_SOLD = 'This card hasn\'t been sold yet: its batch\'s print files print it'
 
 /**
  * Why an office action can't be done to this voucher now, in words, or
@@ -634,6 +641,9 @@ const NOT_YET = 'This voucher isn\'t active yet'
  *   cancel     anything not cancelled
  *   freeze     active and not past its expiry; unfreeze: frozen
  *   forget     always (clearing a person's details is never refused)
+ *   print      (V4) anything sold and not cancelled: never a printed card not
+ *              sold yet (its batch's files print it, for an owner or admin),
+ *              so Manage alone can't print a batch's codes one card at a time
  */
 export function actionProblem(v, action, at = new Date()) {
   const s = v?.status
@@ -641,6 +651,7 @@ export function actionProblem(v, action, at = new Date()) {
   if (action === 'forget') return null
   if (s === 'cancelled') return 'This voucher was cancelled'
   const notYet = s === 'pending' || s === 'inactive'
+  if (action === 'print') return s === 'inactive' ? CARD_NOT_SOLD : notYet ? NOT_YET : null
   if (action === 'cancel' || action === 'recipient') return null
   if (action === 'adjust') return notYet ? NOT_YET : null
   if (action === 'extend' || action === 'reissue') {
@@ -780,4 +791,59 @@ export function extendProblem(v, expiresOn, { at = new Date(), tz = 'Europe/Lond
   }
   if (expiresOn > localDay(addMonths(at, VALIDITY_MAX, tz), tz)) return 'Pick a date within ' + (VALIDITY_MAX / 12) + ' years of today'
   return null
+}
+
+// ── Printed card batches and print files (gift vouchers step V4) ────────────
+
+/** How many cards one batch makes, and how many go in one print file (a PDF part, inside pdfBrowser's 30 s and 12 MB). */
+export const BATCH_MAX = 1000
+export const BATCH_PART = 100
+export const BATCH_STATUS_WORDS = { made: 'Made', cancelled: 'Cancelled' }
+/** One voucher printed at home or at the venue: the paper. */
+export const PRINT_PAPERS = ['a4', 'a6']
+export const PAPER_WORDS = { a4: 'A4', a6: 'A6' }
+/**
+ * A batch's files: the print shop's PDF (one face a page at trim plus 3 mm
+ * bleed), A4 sheets of cards with crop marks for a venue's own printer, and
+ * a CSV of number, code, QR text and value for a print house's own run.
+ */
+export const BATCH_FORMATS = ['pdf', 'sheet', 'csv']
+export const BATCH_FORMAT_WORDS = { pdf: 'Print-shop PDF', sheet: 'A4 sheets', csv: 'CSV of the codes' }
+
+/** How many files a batch's PDFs come in: BATCH_PART cards each. */
+export const batchParts = count => Math.max(1, Math.ceil((Number(count) || 0) / BATCH_PART))
+
+/**
+ * The cards part `part` (from 1) of a batch of `count` holds, by their place
+ * in the batch's number order (from 1, both ends in): { from, to }, or null
+ * for a part it hasn't got.
+ */
+export function partCards(count, part) {
+  const n = Number(count) || 0
+  const p = Number(part)
+  if (!Number.isInteger(p) || p < 1 || p > batchParts(n) || n < 1) return null
+  return { from: (p - 1) * BATCH_PART + 1, to: Math.min(n, p * BATCH_PART) }
+}
+
+/**
+ * Why printed cards of this design can't be made, with the fixed value
+ * value_pence (or null: the value is set at the sale, within the design's
+ * amounts), in words, or null. design: { kind, status, product } as the
+ * office reads it. A printed card is sold and spent at the till only (D24),
+ * so the design isn't retired, is sold at the till and is spent there. A
+ * draft design may have cards made ahead of going on sale. An item card
+ * shows what it buys and sells at the design's price: it has no value of its
+ * own. A money card's fixed value is one the design sells for
+ * (saleAmountProblem()); set at the sale, the design needs an amount the
+ * till can offer.
+ */
+export function batchProblem(design, { value_pence = null } = {}) {
+  if (!design) return 'Pick a design'
+  if (design.status === 'retired') return 'This design is retired: put it back on sale, or pick another'
+  const p = normaliseProduct(design.product, design.kind)
+  if (!p.sell.till) return 'Printed cards are sold at the till: tick Till under where this design is sold'
+  if (!p.spend.till) return 'Printed cards are spent at the till: tick Till under where this design can be spent'
+  if (design.kind === 'item') return value_pence == null ? null : 'An item voucher\'s cards show what they buy: they have no value of their own'
+  if (value_pence == null) return p.amounts.length || p.open ? null : 'Add an amount to the design first, or let buyers type one'
+  return saleAmountProblem(p, 'money', value_pence)
 }
