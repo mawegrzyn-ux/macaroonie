@@ -188,15 +188,17 @@ export function Section() {
         The <strong>Loyalty card</strong> block is the guest&apos;s own card on your website.
         Signed out, it shows the programme&apos;s name, how points and stamps are earned and the
         email sign-in or join. Signed in, it shows their QR card with their points and member
-        number, stamp cards, rewards, wallet buttons, and the History and Settings tabs. It is on
-        the Loyalty page and can go on any other page too. In its settings you can set a heading
-        (blank: the programme&apos;s name, shown until they sign in; a heading of your own shows on
-        the card too), the words above the sign-in, which parts show (How it works, Stamp cards,
-        Rewards, Wallet buttons, History tab, Settings tab), the width (Narrow, Boxed, Wide), the
-        button and box colours, and the card&apos;s colours (blank: the ones set in Programme). In
-        the builder, tap <strong>Signed out</strong> or <strong>Signed in</strong> above the
-        block to see a sample of each. Signing in on one block (or at checkout) signs the guest in
-        on every block on that browser.
+        number, stamp cards, rewards, wallet buttons, and the History, Vouchers and Settings tabs
+        (Vouchers while gift vouchers are switched on: see Gift vouchers on the guest&apos;s card,
+        below). It is on the Loyalty page and can go on any other page too. In its settings you can
+        set a heading (blank: the programme&apos;s name, shown until they sign in; a heading of your
+        own shows on the card too), the words above the sign-in, which parts show (How it works,
+        Stamp cards, Rewards, Wallet buttons, History tab, Vouchers tab, Settings tab), the width
+        (Narrow, Boxed, Wide), the button and box colours, and the card&apos;s colours (blank: the
+        ones set in Programme). In the builder, tap <strong>Signed out</strong>,{' '}
+        <strong>Signed in</strong> or <strong>Vouchers</strong> above the block to see a sample of
+        each. Signing in on one block (or at checkout) signs the guest in on every block on that
+        browser.
       </P>
 
       <H3>The Loyalty website block</H3>
@@ -252,16 +254,19 @@ export function Section() {
 
       <H3>Guest accounts and gift vouchers</H3>
       <P>
-        A guest&apos;s loyalty card is also their account with you. Gift vouchers will use the same
-        account, so guests can keep and check their vouchers with it. Vouchers can open guest
+        A guest&apos;s loyalty card is also their account with you. Gift vouchers use the same
+        account, so guests keep and check their vouchers with it (see Gift vouchers on the
+        guest&apos;s card, below). Vouchers can open guest
         accounts while the loyalty programme is off: guests then sign in with the same emailed
         code and make an <strong>account only</strong>, agreeing to the words in{' '}
         <strong>What guests agree to for an account only</strong> (Programme, Joining). The{' '}
         <Mono>{'{brand}'}</Mono> in those words becomes your brand&apos;s name.
       </P>
       <P>
-        An account only has no card, no QR code and no points: their account page shows their
-        details, their data download and Delete my account. It is at{' '}
+        An account only has no card, no QR code and no points: their account page has two tabs,{' '}
+        <strong>Vouchers</strong> (their gift vouchers, while gift vouchers are on) and{' '}
+        <strong>Settings</strong> (their details, their data download and Delete my account). It
+        is at{' '}
         <Mono>loyalty.macaroonie.com/your-web-address</Mono>, and works without a published
         website. Your website&apos;s own <Mono>/loyalty</Mono> page stays the programme&apos;s, and
         is closed while the programme is off. With the programme off, tills don&apos;t look anyone
@@ -298,6 +303,33 @@ export function Section() {
         to join. The points of the old membership wait on the account, out of sight, and come back
         if they join again. A refund on a check from the old membership still takes its points
         back.
+      </P>
+
+      <H3>Gift vouchers on the guest&apos;s card</H3>
+      <P>
+        While gift vouchers are switched on (Gift vouchers, Settings), a guest&apos;s card has a{' '}
+        <strong>Vouchers</strong> tab: on your website&apos;s Loyalty page and any Loyalty card
+        block (unless you untick <strong>Vouchers tab</strong> in the block&apos;s settings), and in
+        the web app at <Mono>loyalty.macaroonie.com/your-web-address</Mono>. Someone in the
+        programme sees My card, History, Vouchers and Settings; someone with an account only sees
+        Vouchers and Settings.
+      </P>
+      <P>
+        Vouchers lists every gift voucher sent to the email they signed in with (a gift once it has
+        been sent, never before its day) and those they bought for themselves: what is left (or
+        Ready to use for an item voucher), until when it can be spent, where, and its history
+        behind <strong>History</strong>. <strong>Show code</strong> shows the code and its QR code
+        to spend it at the till, with a link to the voucher&apos;s own page to print it; it hides
+        again when they leave the tab. <strong>Gifts you sent</strong> shows each gift they bought
+        for someone else on your website while signed in, with the person&apos;s first name, when it is sent, whether it is active and
+        until when, never what is left. <strong>Add a gift voucher</strong> takes a voucher sent to
+        another email of theirs, with its code and that email (wrong tries count against the same
+        limits as the balance check on your website). Names, emails and messages are never shown.
+      </P>
+      <P>
+        The same vouchers show on your Gift vouchers page&apos;s <strong>My account</strong>. With
+        the programme on but its web app off, there is no Loyalty page or web app, so guests see
+        their vouchers there.
       </P>
 
       <H3>Members&apos; data and GDPR</H3>

@@ -142,7 +142,7 @@ Restructure, migration 325 (A1):
 - consent gains an account entry ({ text, at }) for account-only joins. consent.terms stays the programme's terms.
 Rules, shared/loyalty.js:
 - accountsOpen(p) = p.enabled || p.accounts_open; inProgramme(m) = !!m.loyalty_joined_at.
-- accountParts(programme, member, { vouchers }): the QR card, points, stamps, rewards and wallet show only when the programme is on and the person is in it. "Join <programme>" shows when the programme is on and they aren't in it. Vouchers show when accounts are open.
+- accountParts(programme, member, { vouchers }): the QR card, points, stamps, rewards and wallet show only when the programme is on and the person is in it. "Join <programme>" shows when the programme is on and they aren't in it. Vouchers show when accounts are open. (A2, a departure: and the vouchers flag is Gift vouchers on, vouchersHere() in loyaltyApi.js from siteVouchers(), not accounts_open, which is false with the programme on and Offer guest accounts off although the account routes answer then.)
 - normaliseProgramme() gains signup.account_terms_text (DEFAULT_ACCOUNT_TERMS: "I agree to make an account with <brand>. My name and email are used to keep my vouchers. I can delete my account at any time.").
 Service, loyaltySvc.js:
 - joinMember({ loyalty }) refuses only when accounts are closed. It joins the programme, with welcome points, only when the programme is on.
@@ -161,7 +161,7 @@ Pages:
 - The /loyalty page on the tenant's site stays programme-only (features.web_app).
 Till: an account-only person found while the programme is on is offered Join, which sets loyalty_joined_at. While the programme is off the till doesn't look accounts up; a digital voucher's email then makes the link later (lazy attach).
 Card module, loyaltyApp.js:
-- an account-only mode: Your vouchers (added in A2), details, data download, delete;
+- an account-only mode: Your vouchers (added in A2), details, data download, delete; (A2: two tabs, Vouchers and Settings; a member in the programme gets a Vouchers tab beside My card, History and Settings. The tab is asked for by its host, parts.vouchers: the web app and the Loyalty card block, show_vouchers, ask, and the balance block, which lists the same vouchers itself, doesn't. A departure: the card also has Add a gift voucher, as the account below has, so loyalty.<root>/<slug> can add one.)
 - the Join prompt;
 - export mountSignIn(root, { slug, onSession }): the email, code, verify and join steps with the right terms. It goes through setSession() and the mcrn-loyalty-session event, so every card on the page follows. The voucher shop and balance blocks use it: one sign-in implementation.
 Reports: an 'In the programme' field in the loyalty catalogue, with the loyalty starters filtered on it, so member counts don't include account-only people.
@@ -488,7 +488,7 @@ Emails (voucherEmails.js, V5):
   - the page from the published snapshot;
   - DEFAULT_VOUCHERS_PAGE (the shop and balance blocks) when the site is published but the page is newer than the snapshot, as /loyalty uses DEFAULT_LOYALTY_PAGE;
   - with no published site, the stand-alone voucher_app.eta with the brand and both modules mounted. (W2: voucher_app.eta's shop view mounts the shop module; the balance module is added there by W3. The tenant is found from tenant_site by the host, as for /v/:token. The sitemap and llms.txt list /vouchers only while Vouchers are on.)
-- The guest's account is on /vouchers (My account) and at loyalty.<root>/<slug> in account mode (A1), so a vouchers-only account needs no published site either.
+- The guest's account is on /vouchers (My account) and at loyalty.<root>/<slug> in account mode (A1), so a vouchers-only account needs no published site either. (A2: the card's Vouchers tab calls /voucher-api there, passed through by routes/loyaltySite.js, and links a voucher's page to the site's own address, voucherSite. With the programme on but its web app off, the account's vouchers are on /vouchers' My account only.)
 
 10. ROUTES AND GUARDS
 Every preHandler guard is async, and every id is checked to be the caller's tenant's.
@@ -597,7 +597,7 @@ API:
 - vouchers-online: part card, part voucher; part voucher with pay at collection; whole; expiry releases; cancel credits; refund order; loyalty earns on food; wrong codes at placement lock out.
 - vouchers-web, with the stand-in Stripe: confirm and webhook settle once; a webhook-only settle reaches the recipient; an activation failure refunds; refund only unused, with the fee back; the fee; disputes freeze and a lost one cancels; purchase limits; the buyer becomes a customer and the recipient doesn't.
 - vouchers-lookup: the holder's email shows everything; the buyer's email on a delivered gift shows status and expiry only; generic answers; lockouts; cross-tenant.
-- vouchers-account: account-only with loyalty off (also at loyalty.<root>/<slug>); attach; a buyer can't add a gift; gifts show no balance; deleting the account forgets only that person's details and the gift still works.
+- vouchers-account: account-only with loyalty off (also at loyalty.<root>/<slug>: A2's, in loyalty-page.test.mjs, and system-paths.test.mjs for /voucher-api on the loyalty address); attach; a buyer can't add a gift; gifts show no balance; deleting the account forgets only that person's details and the gift still works.
 - loyalty.test.mjs: account-only rules; no points for a check closed before joining.
 - cash: the API tests with the new fixture.
 - The reports catalogue test, the reports reconciliation and the tenant sweep, green at every step.

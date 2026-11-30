@@ -5,6 +5,8 @@
 // services/loyaltyPage.js). A global onRequest hook (fastify-plugin), this
 // host only:
 //   /loyalty-api, /uploads, /api      pass through to their routes
+//   /voucher-api                       too (step A2): the account's Vouchers tab
+//                                      lists, shows and adds gift vouchers there
 //   http:// (X-Forwarded-Proto)        redirected to https://
 //   /                                  a short page about Macaroonie loyalty
 //   /<slug>, /<slug>/manifest.webmanifest, /<slug>/sw.js  the tenant's app, or
@@ -17,7 +19,7 @@ import { systemSql } from '../config/db.js'
 import { platformHostKind } from '../services/platformHost.js'
 import { serveLoyaltyApp } from '../services/loyaltyPage.js'
 
-const PASS_PREFIXES = ['/loyalty-api/', '/uploads/', '/api/']
+const PASS_PREFIXES = ['/loyalty-api/', '/voucher-api/', '/uploads/', '/api/']
 
 const HOME = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Loyalty</title><style>body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f5f5f4;color:#1f2937;padding:16px}
@@ -44,8 +46,12 @@ async function plugin(app) {
       SELECT ts.tenant_id FROM tenant_site ts JOIN tenants t ON t.id = ts.tenant_id AND t.is_active
        WHERE ts.subdomain_slug = ${m[1]} LIMIT 1`
     const what = m[2] === '/manifest.webmanifest' ? 'manifest' : m[2] === '/sw.js' ? 'sw' : 'page'
-    const out = row ? await serveLoyaltyApp(reply, { tenantId: row.tenant_id, slug: m[1], base: '/' + m[1], what, accounts: true }) : null
-    if (!out) { reply.code(404).type('text/html; charset=utf-8').send(HOME); return reply }
+    if (row) await serveLoyaltyApp(reply, { tenantId: row.tenant_id, slug: m[1], base: '/' + m[1], what, accounts: true })
+    // Sent or not, by the reply itself: serveLoyaltyApp() answers with the
+    // reply, which `await` unwraps (a Reply is thenable) to undefined, so its
+    // answer can't say whether the page went (step A2: every page load sent
+    // HOME again after the page, "Reply was already sent").
+    if (!reply.sent) { reply.code(404).type('text/html; charset=utf-8').send(HOME); return reply }
     return reply
   })
 }

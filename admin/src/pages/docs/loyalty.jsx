@@ -111,7 +111,9 @@ export function Section() {
         (<Mono>!!m.loyalty_joined_at</Mono>), <Mono>accountParts(programme, member, {'{ vouchers }'})</Mono>{' '}
         ({'{ card, points, stamps, rewards, wallet, join, vouchers }'}: the card and the rest only while the
         programme is on and they are in it, join while it is on and they aren&apos;t, vouchers while accounts are
-        open) and <Mono>accountTerms(settings, brand)</Mono> (<Mono>signup.account_terms_text</Mono>, default{' '}
+        open and the caller says Gift vouchers are on: from step A2 <Mono>routes/loyaltyApi.js</Mono> passes{' '}
+        <Mono>vouchersHere()</Mono>, vouchers&apos; <Mono>siteVouchers()</Mono> read live, not{' '}
+        <Mono>accounts_open</Mono>) and <Mono>accountTerms(settings, brand)</Mono> (<Mono>signup.account_terms_text</Mono>, default{' '}
         <Mono>DEFAULT_ACCOUNT_TERMS</Mono>, with <Mono>{'{brand}'}</Mono> filled in).
       </P>
       <DataTable
@@ -132,8 +134,9 @@ export function Section() {
         <Mono>loyalty.{'{root}'}/&lt;slug&gt;</Mono> (<Mono>routes/loyaltySite.js</Mono> passes{' '}
         <Mono>accounts: true</Mono>), so the guest&apos;s account needs no published site. The site&apos;s own{' '}
         <Mono>/loyalty</Mono> stays the programme&apos;s only. In <Mono>loyaltyApp.js</Mono>,{' '}
-        <Mono>mountLoyalty()</Mono> draws the account (details, data, delete; Join while the programme is on)
-        whenever <Mono>me.parts.card</Mono> is false, and <Mono>mountSignIn(root, {'{ slug, api, title, onSession }'})</Mono>{' '}
+        <Mono>mountLoyalty()</Mono> draws the account (details, data, delete; Join while the programme is on;
+        from step A2 two tabs, Vouchers and Settings, while it shows gift vouchers) whenever{' '}
+        <Mono>me.parts.card</Mono> is false, and <Mono>mountSignIn(root, {'{ slug, api, title, onSession }'})</Mono>{' '}
         is the sign-in steps on their own (one implementation, <Mono>signInFlow()</Mono>, through{' '}
         <Mono>setSession()</Mono> and the <Mono>mcrn-loyalty-session</Mono> event), for the voucher blocks.
         Till: while the programme is off, the till looks nobody up; while it is on, <Mono>lookup</Mono> returns
@@ -146,6 +149,47 @@ export function Section() {
         <Mono>points_balance</Mono>, <Mono>average_points</Mono>, <Mono>on_newsletter</Mono>,{' '}
         <Mono>in_wallets</Mono> all have <Mono>loyalty_joined_at IS NOT NULL</Mono>), as the Loyalty page&apos;s
         figures do, and <Mono>accounts_only</Mono> counts active accounts only.
+      </P>
+      <H3>Gift vouchers on the card (gift vouchers step A2, no migration)</H3>
+      <P>
+        The card&apos;s <Mono>Vouchers</Mono> tab is the guest account&apos;s gift vouchers (docs/VOUCHERS.md
+        section 3). It shows when the host asks for it (<Mono>opts.parts.vouchers</Mono>, off unless true: the web
+        app <Mono>views/site/loyalty.eta</Mono> asks, the <Mono>loyalty_card</Mono> block asks unless{' '}
+        <Mono>show_vouchers</Mono> is false; the voucher balance block mounts the account mode under its own
+        list and doesn&apos;t), and <Mono>GET /loyalty-api/t/:slug</Mono>&apos;s <Mono>account.vouchers</Mono> and
+        the member&apos;s <Mono>parts.vouchers</Mono> are true: Gift vouchers on with the site&apos;s address
+        (<Mono>vouchersHere()</Mono> in <Mono>routes/loyaltyApi.js</Mono>, vouchers&apos; public{' '}
+        <Mono>siteVouchers()</Mono>) and accounts open (<Mono>accountParts()</Mono>), which is when{' '}
+        <Mono>/voucher-api</Mono>&apos;s account routes answer. Tabs: in the programme My card, History, Vouchers,
+        Settings; an account only Vouchers (first) and Settings.
+      </P>
+      <P>
+        The tab calls vouchers&apos; routes with the same sign-in (<Mono>Authorization: Loyalty &lt;session&gt;</Mono>,{' '}
+        <Mono>vcall()</Mono>; a 401 signs the card out): <Mono>GET /voucher-api/t/:slug/me/vouchers</Mono> when the
+        tab opens (listed again each time: the lazy attach), <Mono>GET .../me/vouchers/:id/code</Mono> for Show code
+        (the code and <Mono>qrSvg()</Mono> of its QR text, hidden on leaving the tab), <Mono>POST .../me/vouchers</Mono>{' '}
+        for Add a gift voucher. The server decides and words everything shown (<Mono>voucherLookup.js</Mono>{' '}
+        <Mono>accountView()</Mono>: held vouchers in full, gifts sent without their balance, D15); the card only
+        draws it (<Mono>heldVoucherHtml()</Mono>, <Mono>giftHtml()</Mono>, <Mono>voucherHistoryHtml()</Mono>, CSS{' '}
+        <Mono>mloy-v-*</Mono>, <Mono>mloy-more</Mono> with its marker as <Mono>display: list-item</Mono>). A
+        voucher&apos;s heading is <Mono>voucherHeading()</Mono>, the same rule as <Mono>whatOf()</Mono> in{' '}
+        <Mono>voucherApp.js</Mono>. A voucher&apos;s page (<Mono>/v/&lt;token&gt;</Mono>) is on the tenant&apos;s site,
+        so on <Mono>loyalty.{'{root}'}</Mono> the page passes <Mono>voucherSite</Mono>, the site&apos;s address
+        (<Mono>loyaltyPageData()</Mono>&apos;s <Mono>siteOrigin</Mono> from <Mono>tenantSite().origin</Mono>), and the
+        card makes the link absolute; on the site it stays relative. <Mono>routes/loyaltySite.js</Mono> passes{' '}
+        <Mono>/voucher-api/</Mono> through on the loyalty address (beside <Mono>/loyalty-api/</Mono>), and answers
+        its 404 page only while the reply hasn&apos;t gone (<Mono>reply.sent</Mono>: <Mono>serveLoyaltyApp()</Mono>{' '}
+        answers with the reply, which <Mono>await</Mono> unwraps to undefined).
+      </P>
+      <P>
+        Builder: <Mono>editors/LoyaltyCardEditor.jsx</Mono> has the Vouchers tab option; the canvas{' '}
+        <Mono>LoyaltyCardCanvas</Mono> reads <Mono>GET /api/vouchers/shop</Mono> (<Mono>on</Mono>, under the voucher
+        blocks&apos; query key) and, while on, names the tab and offers a Vouchers sample worded by{' '}
+        <Mono>moneyShort()</Mono>, <Mono>leftWords()</Mono> and <Mono>expiryWords()</Mono> from{' '}
+        <Mono>shared/vouchers.js</Mono>. Tests: the A2 test in <Mono>api/test/loyalty-page.test.mjs</Mono> (the
+        block&apos;s option, <Mono>account.vouchers</Mono> with Gift vouchers on and off, the account page on{' '}
+        <Mono>loyalty.{'{root}'}/&lt;slug&gt;</Mono> with the programme off listing, showing and refusing through{' '}
+        <Mono>/voucher-api</Mono> there) and the loyalty test in <Mono>system-paths.test.mjs</Mono>.
       </P>
       <H3>Device routes (routes/loyaltyPos.js, inside the /pos-api device scope)</H3>
       <DataTable
@@ -173,7 +217,8 @@ export function Section() {
         served as <Mono>/loyalty-api/app.js</Mono>: <Mono>mountLoyalty(el, opts)</Mono> draws into any element
         (styles scoped to <Mono>.mloy</Mono>, coloured by <Mono>--mloy-*</Mono> variables the host sets; opts{' '}
         <Mono>slug</Mono>, <Mono>title</Mono>, <Mono>alwaysTitle</Mono>, <Mono>intro</Mono>, <Mono>titleTag</Mono>,{' '}
-        <Mono>parts</Mono> {'{ how, stamps, rewards, history, settings, wallet }'}, <Mono>autofocus</Mono>). Two
+        <Mono>parts</Mono> {'{ how, stamps, rewards, history, settings, wallet, vouchers }'}, <Mono>voucherApi</Mono>,{' '}
+        <Mono>voucherSite</Mono>, <Mono>autofocus</Mono>). Two
         hosts use it: the stand-alone web app <Mono>views/site/loyalty.eta</Mono> (served by{' '}
         <Mono>serveLoyaltyApp()</Mono> in <Mono>services/loyaltyPage.js</Mono> with its own manifest and a small
         service worker) at <Mono>loyalty.{'{root}'}/&lt;site slug&gt;</Mono> (<Mono>routes/loyaltySite.js</Mono>,
@@ -187,7 +232,7 @@ export function Section() {
       <DataTable
         head={['Route', 'Does']}
         rows={[
-          ['GET /t/:slug', 'The programme in public words: name, points (label, per pound, welcome), how (earnText()), rewards for points, stamp cards, the sign-up words (and account_terms_text, the brand filled in), web_app, which wallets are on, and account { loyalty (the programme on), vouchers (accounts open) }. With the programme off and accounts open, nothing of the programme. 404 while both are closed (accountsOf()). Signing in needs the web app on, or online ordering earning or spending, or accounts open.'],
+          ['GET /t/:slug', 'The programme in public words: name, points (label, per pound, welcome), how (earnText()), rewards for points, stamp cards, the sign-up words (and account_terms_text, the brand filled in), web_app, which wallets are on, and account { loyalty (the programme on), vouchers (Gift vouchers on and accounts open: the card\'s Vouchers tab, step A2) }. With the programme off and accounts open, nothing of the programme. 404 while both are closed (accountsOf()). Signing in needs the web app on, or online ordering earning or spending, or accounts open.'],
           ['POST /t/:slug/code', 'Email a six-digit code (15 minutes; the reply is the same for members and others; at most 4 an hour per address, 6 a minute per IP).'],
           ['POST /t/:slug/verify', 'A member gets { session, member }; anyone else a join ticket (30 minutes). Five wrong tries end the code.'],
           ['POST /t/:slug/join', 'With the join ticket, a name, agreed: true and loyalty (the programme tick: true = the programme\'s words, the default; false = the account\'s), optional phone and newsletter: 201. In the programme (with the welcome points) only while it is on and loyalty is true; otherwise an account only.'],
@@ -261,7 +306,8 @@ export function Section() {
         <Mono>mountLoyalty()</Mono> with its options as JSON (<Mono>&lt;</Mono> escaped); nothing while{' '}
         <Mono>site_loyalty</Mono> is null. Data: heading (blank: the programme name, signed out only; set:
         also on the card, <Mono>alwaysTitle</Mono>), intro, show_how / show_stamps / show_rewards /
-        show_wallet / show_history / show_settings (on unless false), container narrow | boxed | wide,
+        show_wallet / show_history / show_settings / show_vouchers (on unless false; show_vouchers is the Vouchers
+        tab, step A2, passed as <Mono>parts.vouchers</Mono>), container narrow | boxed | wide,
         boxed_step, accent (buttons) and panel (boxes) as theme roles or codes, card_bg / card_text (blank:
         the programme&apos;s card colours, <Mono>loyaltyTeaser().card</Mono> from <Mono>cardColours()</Mono>).
         Canvas <Mono>LoyaltyCardCanvas</Mono> in <Mono>canvas/dataBlocks.jsx</Mono> (a signed out / signed in
