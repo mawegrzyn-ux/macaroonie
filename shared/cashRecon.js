@@ -12,7 +12,7 @@
 // adds them back:
 //
 //   day   = takings + cash expenses + cash wages paid that day
-//           − (income + service charge adjustment)
+//           − (income + other money in + service charge adjustment)
 //   week  = the days' variances + the week's cash wages not paid on one of
 //           those days (no "paid on" day, or a day not counted)
 //
@@ -21,6 +21,12 @@
 // charge sources count, as set up now; an income source marked "exclude
 // from reconciliation" is shown but left out. Expenses paid by card never
 // left the till and don't count either.
+//
+// An income source that counts but isn't sales (counts_as_sales false,
+// migration 326: a gift voucher sold, a deposit taken) is money in the till
+// the day expects, so it balances the day, but it is no income: a voucher's
+// meal is the sale, when it is eaten. Its amounts are other money in
+// (other_in), never in income, so no Total income counts them twice.
 //
 // Money is in pounds; every figure comes back rounded to the penny.
 
@@ -49,22 +55,32 @@ export function pennies(n) {
   return x === 0 ? 0 : x // never -0
 }
 
+/** Whether a counted income source is sales: only false (counts_as_sales) says it isn't. */
+export const isSales = source => source?.counts_as_sales !== false
+
 /**
  * What a venue's Cash Recon set-up counts (the config route's
  * income_sources, sc_sources and payment_channels):
  *   sources   every active income source (the day view lists them all)
  *   counted   the ones the variance counts (not excluded from reconciliation)
+ *   sales     the counted ones that are sales: a day's income
+ *   other     the counted ones that aren't sales (counts_as_sales false):
+ *             a day's other money in, expected in the till but not income
  *   sc        active service charge sources
  *   channels  active payment channels
  *   cash      the channels that are cash in the till (counts_as_cash)
+ * A source left out of reconciliation is in neither sales nor other.
  */
 export function reconSetup(config) {
   const sources = (config?.income_sources ?? []).filter(s => s.is_active)
   const sc = (config?.sc_sources ?? []).filter(s => s.is_active)
   const channels = (config?.payment_channels ?? []).filter(c => c.is_active)
+  const counted = sources.filter(s => !s.exclude_from_recon)
   return {
     sources,
-    counted: sources.filter(s => !s.exclude_from_recon),
+    counted,
+    sales: counted.filter(isSales),
+    other: counted.filter(s => !isSales(s)),
     sc,
     channels,
     cash: channels.filter(c => c.counts_as_cash !== false),
@@ -82,12 +98,18 @@ export function reconSetup(config) {
  *   expenses      cash expenses that day (not paid by card)
  *   cardExpenses  expenses paid by card (shown, never in the variance)
  *   wagesPaid     cash wages paid out of the till that day
+ *
+ * income is the sales sources only (every Total income), other_in the
+ * counted sources that aren't sales, income_left_out the sources left out
+ * of reconciliation; expected is income + other_in + the service charge
+ * adjustment.
  */
 export function cashDay(setup, { amount, expenses = 0, cardExpenses = 0, wagesPaid = 0 } = {}) {
   const read = (kind, id) => amountOf(amount ? amount(kind, id) : 0)
   const sum = (list, kind) => list.reduce((s, r) => s + read(kind, r.id), 0)
-  const income = sum(setup.counted, 'income')
-  const incomeAll = sum(setup.sources, 'income')
+  const income = sum(setup.sales, 'income')
+  const otherIn = sum(setup.other, 'income')
+  const leftOut = sum(setup.sources.filter(s => s.exclude_from_recon), 'income')
   const takings = sum(setup.channels, 'takings')
   const cashTakings = sum(setup.cash, 'takings')
   const serviceCharges = sum(setup.sc, 'sc')
@@ -97,11 +119,12 @@ export function cashDay(setup, { amount, expenses = 0, cardExpenses = 0, wagesPa
   }, 0)
   const exp = amountOf(expenses)
   const wages = amountOf(wagesPaid)
-  const expected = income + scAdjustment
+  const expected = income + otherIn + scAdjustment
   const counted = takings + exp + wages
   return {
     income: pennies(income),
-    income_left_out: pennies(incomeAll - income),
+    other_in: pennies(otherIn),
+    income_left_out: pennies(leftOut),
     takings: pennies(takings),
     cash_takings: pennies(cashTakings),
     service_charges: pennies(serviceCharges),
@@ -115,7 +138,7 @@ export function cashDay(setup, { amount, expenses = 0, cardExpenses = 0, wagesPa
   }
 }
 
-const DAY_SUMS = ['income', 'income_left_out', 'takings', 'cash_takings', 'service_charges', 'sc_adjustment',
+const DAY_SUMS = ['income', 'other_in', 'income_left_out', 'takings', 'cash_takings', 'service_charges', 'sc_adjustment',
   'expenses', 'card_expenses', 'wages_paid', 'expected', 'counted', 'variance']
 
 /**

@@ -100,6 +100,33 @@ export function Section() {
         of each. Net Cash and Cash to bank were removed: the grid, the day view and the
         dashboard balance widgets end at the variance.
       </P>
+      <H3>Income that isn't sales: other money in (migration 326)</H3>
+      <P>
+        <Mono>cash_income_sources.counts_as_sales</Mono> (boolean, default <Mono>true</Mono>;
+        gift vouchers step C1, <Mono>docs/VOUCHERS.md</Mono> section 7). A source with it off is
+        money in the till that isn't a sale (a gift voucher sold for cash, a deposit): the day
+        expects it, so it balances, but it is never income, so a voucher and the meal it later
+        pays for aren't both in Total Income. The one rule is <Mono>shared/cashRecon.js</Mono>{' '}
+        (claimed by the cash area since this step, public): <Mono>reconSetup()</Mono> splits the
+        counted sources (<Mono>counted</Mono>, not <Mono>exclude_from_recon</Mono>) into{' '}
+        <Mono>sales</Mono> and <Mono>other</Mono> (<Mono>isSales(source)</Mono>: only{' '}
+        <Mono>counts_as_sales === false</Mono> is not sales); <Mono>cashDay()</Mono> gives{' '}
+        <Mono>income</Mono> (sales only), <Mono>other_in</Mono> and{' '}
+        <Mono>income_left_out</Mono> (the excluded sources), with{' '}
+        <Mono>expected = income + other_in + sc_adjustment</Mono>; <Mono>cashWeek()</Mono> adds{' '}
+        <Mono>other_in</Mono> up. A source left out of reconciliation counts in neither.
+      </P>
+      <DataTable
+        head={['Where', 'What changed']}
+        rows={[
+          ['Routes', 'POST /api/venues/:id/cash-recon/config/income-sources takes counts_as_sales (default true); PATCH / PUT .../income-sources/:id change it (Manage). GET .../config returns it (SELECT *). GET .../week/:week_start gives each reported day total_other_in beside total_income (sales only).'],
+          ['services/cashReconSvc.js', 'setups() reads counts_as_sales; loadCashDays() and loadCashWeeks() rows carry other_in.'],
+          ['Admin', 'reconCalc() returns otherSources and dayTotal(date, \'other\'); the week grid and the Week summary widget show an Other money in row under Total Income and (not sales) beside the source (SourceTag); DayView shows Other money in under Total Income and a Not sales pill; the Day balance and Week balance widgets show Other money in (the short label, so it isn\'t cut at one column of four); the settings form has a Counts as sales switch (hidden while the source is excluded) and the list a Not sales pill (MetaPill).'],
+          ['Reports', 'Cash days and Cash weeks: Other money in (other_in, other_in_total; work column in reports/work/index.js). Income entries: Counts as sales (INCOME_SALES) and Other money in (INCOME_OTHER); Income counted is sales only now. Income sources: Counts as sales. INCOME_SALES / INCOME_OTHER sit beside INCOME_COUNTS in catalogue/cash.js as the SQL twin of reconSetup().'],
+          ['Pepper', 'api/src/ai/tools/cash.js: cash_day gives other_money_in in its totals when it isn\'t 0 and tags each income source not_sales (counted, not sales: isSales() from shared/cashRecon.js) or left_out (excluded); cash_week gives other_money_in for each day and in the week\'s totals; the submit_cash_day card says other money in after Income. The prompt note (promptNotes) says variance = takings + cash paid out of the till - expected (income + other money in, adjusted for service charge).'],
+          ['Tests', 'shared/test/cashRecon.test.mjs (a not-sales source balances the day and stays out of income), api/test/cash-recon-not-sales.test.mjs (the routes, and Pepper\'s cash_day, cash_week and submit card), and the cash week fixture (api/test/support/cashWeek.mjs: Vouchers sold counted and not sales, sold for cash; Deliveroo left out) read by cash-recon-week and reports-cash.'],
+        ]}
+      />
       <H3>Net Cash / Cash to bank — cash-only channels (removed)</H3>
       <P>
         <Mono>cash_payment_channels.counts_as_cash</Mono> (migration 097, boolean, default{' '}

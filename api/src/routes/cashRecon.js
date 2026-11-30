@@ -91,6 +91,9 @@ const IncomeSourceBody = z.object({
   vat_rate:            z.coerce.number().min(0).max(100).default(0),
   vat_inclusive:       z.coerce.boolean().default(true),
   exclude_from_recon:  z.coerce.boolean().default(false),
+  // False: counts in the cash-up but isn't sales (gift vouchers sold,
+  // migration 326): other money in, never income (shared/cashRecon.js).
+  counts_as_sales:     z.coerce.boolean().default(true),
   tooltip:             z.string().max(500).nullable().optional(),
 })
 
@@ -100,6 +103,7 @@ const IncomeSourcePatch = z.object({
   vat_rate:            z.coerce.number().min(0).max(100).optional(),
   vat_inclusive:       z.coerce.boolean().optional(),
   exclude_from_recon:  z.coerce.boolean().optional(),
+  counts_as_sales:     z.coerce.boolean().optional(),
   tooltip:             z.string().max(500).nullable().optional(),
   is_active:           z.coerce.boolean().optional(),
   sort_order:          z.coerce.number().int().optional(),
@@ -610,9 +614,9 @@ export default async function cashReconRoutes(app) {
       await assertVenueOwnership(tx, req.tenantId, venueId)
       return tx`
         INSERT INTO cash_income_sources
-               (tenant_id, venue_id, name, type, vat_rate, vat_inclusive, exclude_from_recon, tooltip)
+               (tenant_id, venue_id, name, type, vat_rate, vat_inclusive, exclude_from_recon, counts_as_sales, tooltip)
         VALUES (${req.tenantId}, ${venueId}, ${body.name}, ${body.type},
-                ${body.vat_rate}, ${body.vat_inclusive}, ${body.exclude_from_recon}, ${body.tooltip ?? null})
+                ${body.vat_rate}, ${body.vat_inclusive}, ${body.exclude_from_recon}, ${body.counts_as_sales}, ${body.tooltip ?? null})
         RETURNING *
       `
     })
@@ -1077,7 +1081,9 @@ export default async function cashReconRoutes(app) {
       // The week's reported days, worked out by the one rule in
       // shared/cashRecon.js (services/cashReconSvc.js): day variance =
       // takings + cash paid out of the till that day (expenses and wages
-      // with that paid_date) − (income + SC adjustment). Staff pay these
+      // with that paid_date) − (income + other money in + SC adjustment).
+      // total_income is sales only; total_other_in is the counted sources
+      // that aren't sales (vouchers sold, migration 326). Staff pay these
       // before counting, so the counted takings are already short by them.
       const reported = await loadCashDays(tx, req.tenantId, {
         venueIds: [venueId], ranges: [{ from: weekDates[0], to: weekDates[6] }],
@@ -1090,6 +1096,7 @@ export default async function cashReconRoutes(app) {
           date,
           status:         r.status,
           total_income:   r.income,
+          total_other_in: r.other_in,
           total_takings:  r.takings,
           total_expenses: r.expenses,
           wages_cash:     r.wages_paid,

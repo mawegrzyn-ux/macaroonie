@@ -49,7 +49,7 @@ import { RECIPE_WORKS } from './recipes.js'
 const MONEY = 'numeric'
 
 const CASH_FIGURES = [
-  ['income', MONEY], ['income_left_out', MONEY], ['takings', MONEY], ['cash_takings', MONEY],
+  ['income', MONEY], ['other_in', MONEY], ['income_left_out', MONEY], ['takings', MONEY], ['cash_takings', MONEY],
   ['service_charges', MONEY], ['sc_adjustment', MONEY], ['expenses', MONEY], ['card_expenses', MONEY],
   ['wages_paid', MONEY], ['expected', MONEY], ['counted', MONEY], ['variance', MONEY],
 ]
