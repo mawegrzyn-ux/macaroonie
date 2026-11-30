@@ -449,3 +449,51 @@ test('gifts sent: where each is on its way, cancelled ones and emails that never
   await sentToRecipient(now.id)
   assert.equal((await gifts())[now.id][0], 'sent')
 })
+
+test('a voucher never sold is nobody\'s: the office\'s cancel while it waited for its payment leaves nothing to attach or look up (web merge fixes)', async () => {
+  const email = 'nia.never@account.test'
+  const r = await call('POST', `/voucher-api/t/${SLUG}/purchases`, {
+    body: purchase({ for_me: true, recipient: null, from_name: null, message: null, buyer: { name: 'Nia Never', email } }),
+  })
+  assert.equal(r.status, 201, r.body)
+  const [v] = await sql`SELECT * FROM vouchers WHERE sale_id = ${r.json.sale_id}`
+  const code = formatCode(unseal(v.code_secret))
+  await ok(owner.post(`/api/vouchers/${v.id}/cancel`, { reason: 'Asked us to stop it', confirm: 'CANCEL' }))
+  // The guest makes an account with the email they bought with: nothing attaches, nothing is held.
+  const nia = await account(email, 'Nia')
+  const m = await mine(nia.session)
+  assert.equal(m.status, 200, m.body)
+  assert.deepEqual([m.json.attached, m.json.held, m.json.gifts], [[], [], []])
+  assert.equal((await voucherRow(v.id)).holder_account_id, null)
+  // The look-up with its code and that email: the one answer.
+  const look = await lookUp(code, email)
+  assert.deepEqual([look.status, look.json?.error], [404, LOOKUP_WRONG])
+  // Nor can it be added to the account with them.
+  assert.equal((await add(nia.session, code, email)).status, 404)
+})
+
+test('Add a voucher waiting on that voucher (the office\'s refund holds it through Stripe) never holds up another guest\'s look-up (web merge fixes)', async () => {
+  const held = await issue({ buyer: { name: 'Hal Held', email: 'hal.held@account.test' } })
+  const other = await issue({ buyer: { name: 'Oli Other', email: 'oli.other@account.test' } })
+  const hal = await account('hal.held@account.test', 'Hal')
+  // The voucher's row held for 3 s, as refundSale() holds it while Stripe answers.
+  let locked
+  const gotLock = new Promise(r => { locked = r })
+  const holding = sql.begin(async tx => {
+    await tx`SELECT id FROM vouchers WHERE id = ${held.id} FOR UPDATE`
+    locked()
+    await new Promise(r => setTimeout(r, 3000))
+  })
+  await gotLock
+  const adding = add(hal.session, held.code, 'hal.held@account.test')
+  await new Promise(r => setTimeout(r, 300))
+  const t0 = Date.now()
+  const look = await lookUp(other.code, 'oli.other@account.test')
+  const took = Date.now() - t0
+  await holding
+  const added = await adding
+  assert.equal(look.status, 200, look.body)
+  assert.ok(took < 1500, 'another guest\'s look-up of another voucher waited ' + took + ' ms')
+  assert.equal(added.status, 200, added.body)
+  assert.deepEqual(added.json.held.map(v => v.id), [held.id], 'the add went through once the row was free')
+})

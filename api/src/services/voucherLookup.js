@@ -26,9 +26,17 @@
 // keyed hash the W3 review fixes put in place of a plain sha256), the
 // code (look-code:<code_hash>) and the whole site (look-tenant), with
 // LOOKUP_TRIES' limits. The locks are checked, the code looked up and a
-// failure counted in one transaction, under an advisory lock on each key
-// (always address, code, site: one order, no deadlock), so a burst is decided
-// one attempt at a time (the W1 review fixes' lesson). A look-up that finds
+// failure counted in one transaction, under an advisory lock on the address's
+// key and the code's (that order: no deadlock), so a burst from one address
+// or on one code is decided one attempt at a time (the W1 review fixes'
+// lesson). The site's key is never locked (website steps' merge fixes,
+// outstanding 109): every look-up of the site shares it, so its lock queued
+// them all behind the slowest (Add a voucher waiting on a voucher the office
+// was refunding through Stripe held every guest's check up, and their
+// waiting connections the API's other tenants). It is checked like the
+// others and counted last, by the count's own row update (exact however many
+// come at once); look-ups already past its check when the 200th failure
+// lands may still be answered, at most those in flight. A look-up that finds
 // something isn't counted; a wrong code, a wrong email and a buyer's email on
 // a gift they can't add are counted alike and answered alike.
 //
@@ -50,7 +58,7 @@ import { guestHistory } from './voucherPage.js'
 import { contextFor } from '../../../shared/voucherLayout.js'
 import {
   lookupShows, giftWaiting, giftDelivery, giftDeliveryWords, attachesTo, expiryWords, holderRole, voucherState,
-  parseVoucherCode, formatCode, qrText, localDay, leftWords, moneyShort, spendWords, STATUS_WORDS,
+  parseVoucherCode, formatCode, qrText, localDay, balanceWords, moneyShort, spendWords, STATUS_WORDS,
   LOOKUP_WRONG, LOOKUP_LOCKED_WORDS, LOOKUP_TRIES,
 } from '../../../shared/vouchers.js'
 
@@ -94,21 +102,23 @@ function roleOf(v, email) {
 }
 
 /**
- * fn(tx) behind the look-up's tries, in one transaction: the keys locked in
- * one order, refused (429) while any of them is locked; fn's null (nothing
- * this email may see: no voucher of the tenant has the code, the email isn't
- * the right one) counted against every key and answered with the one answer
- * (404 LOOKUP_WRONG). fn returns what to answer otherwise.
+ * fn(tx) behind the look-up's tries, in one transaction: the address's and
+ * the code's keys locked in that order (never the site's: see above),
+ * refused (429) while any of the three is locked; fn's null (nothing this
+ * email may see: no voucher of the tenant has the code, the email isn't the
+ * right one) counted against every key, the site's last, and answered with
+ * the one answer (404 LOOKUP_WRONG). fn returns what to answer otherwise.
  */
 async function withLookupTries(tenantId, { ip, code }, fn) {
   const parsed = parseVoucherCode(code)
   const keys = [
-    { key: addressKey('look-ip', ip), ...LOOKUP_TRIES.ip },
-    ...(parsed ? [{ key: 'look-code:' + codeHash(parsed), ...LOOKUP_TRIES.code }] : []),
-    { key: 'look-tenant', ...LOOKUP_TRIES.tenant },
+    { key: addressKey('look-ip', ip), lock: true, ...LOOKUP_TRIES.ip },
+    ...(parsed ? [{ key: 'look-code:' + codeHash(parsed), lock: true, ...LOOKUP_TRIES.code }] : []),
+    // Last: its count's row lock is held only from the count to the commit.
+    { key: 'look-tenant', lock: false, ...LOOKUP_TRIES.tenant },
   ]
   const out = await withTenant(tenantId, async tx => {
-    for (const k of keys) await tx`SELECT pg_advisory_xact_lock(hashtextextended(${'voucher-tries:' + tenantId + ':' + k.key}, 0))`
+    for (const k of keys.filter(x => x.lock)) await tx`SELECT pg_advisory_xact_lock(hashtextextended(${'voucher-tries:' + tenantId + ':' + k.key}, 0))`
     let until = null
     for (const k of keys) {
       const t = await triesLocked(tx, tenantId, k.key)
@@ -140,14 +150,16 @@ function holderView(v, { tz, venues, history, at }) {
   const isItem = v.kind === 'item'
   const live = LIVE.includes(state)
   const balance = live ? v.balance_pence : 0
+  const words = balanceWords({ balance_pence: balance, face_value_pence: v.face_value_pence })
   return {
     kind: v.kind, form: v.form, design_name: v.design_name ?? null, item_label: isItem ? ctx.item || null : null,
     state, status_words: STATUS_WORDS[state] || state,
     balance_pence: isItem ? null : balance, face_value_pence: v.face_value_pence,
     uses_left: isItem ? (live ? v.uses_left : 0) : null,
-    value_words: isItem ? (ctx.item || '') : moneyShort(balance),
+    value_words: isItem ? (ctx.item || '') : words.value,
     // Ready to use only while it can be used: on hold, the pill and the date's words say so (review fixes).
-    left_words: isItem ? (state === 'active' && v.uses_left > 0 ? 'Ready to use' : '') : leftWords(balance, v.face_value_pence),
+    // A money voucher's as its page and its email word it (balanceWords(): nothing under an untouched one; merge fixes).
+    left_words: isItem ? (state === 'active' && v.uses_left > 0 ? 'Ready to use' : '') : words.sub,
     expires_on: v.expires_at ? localDay(v.expires_at, tz) : null, expiry_words: expiryWords(v, at, tz),
     valid_at: ctx.valid_at || '',
     how_to: state === 'active' ? spendWords(v) : '',
@@ -245,8 +257,9 @@ export async function accountOf(tenantId, session) {
 /**
  * Attach the unclaimed vouchers sent to the account's email (docs/VOUCHERS.md
  * section 3, lazy attach) by attachesTo() (shared/vouchers.js): no account
- * holds them yet, they were sold (not pending, not a printed card not sold
- * yet), and the account's email is their holder's: the recipient's once the
+ * holds them yet, they were sold (wasSold(): activated, never one pending, a
+ * printed card not sold yet, or one cancelled before its sale was paid;
+ * website steps' merge fixes), and the account's email is their holder's: the recipient's once the
  * gift has gone (giftGone(): sent, or active with its send time come, so a
  * gift for a birthday never shows early, and one cancelled, used or expired
  * before it went never shows at all; W3 review fixes), or the buyer's for a
@@ -263,7 +276,7 @@ async function attachVouchers(tx, tenantId, member, at) {
   const h = member.email_hash
   const candidates = await tx`
     ${selectVoucher(tx)}
-     WHERE v.tenant_id = ${tenantId} AND v.holder_account_id IS NULL AND v.status NOT IN ('pending', 'inactive')
+     WHERE v.tenant_id = ${tenantId} AND v.holder_account_id IS NULL AND v.activated_at IS NOT NULL
        AND (v.recipient_email_hash = ${h} OR (v.recipient_email_hash IS NULL AND v.buyer_email_hash = ${h}))
      ORDER BY v.id
      FOR UPDATE OF v SKIP LOCKED`
@@ -288,9 +301,9 @@ function heldOrder(a, b, at) {
 /** What the account shows: its vouchers (held) and the gifts it bought for others (gifts). */
 async function accountView(tx, tenantId, member, { at, attached = [] }) {
   const [held, bought, home] = await Promise.all([
-    tx`${selectVoucher(tx)} WHERE v.tenant_id = ${tenantId} AND v.holder_account_id = ${member.id} AND v.status NOT IN ('pending', 'inactive')`,
+    tx`${selectVoucher(tx)} WHERE v.tenant_id = ${tenantId} AND v.holder_account_id = ${member.id} AND v.activated_at IS NOT NULL`,
     tx`${selectVoucher(tx)} WHERE v.tenant_id = ${tenantId} AND v.buyer_account_id = ${member.id}
-          AND v.holder_account_id IS DISTINCT FROM ${member.id} AND v.status NOT IN ('pending', 'inactive')
+          AND v.holder_account_id IS DISTINCT FROM ${member.id} AND v.activated_at IS NOT NULL
         ORDER BY v.created_at DESC, v.voucher_no DESC`,
     homeVenue(tx, tenantId),
   ])

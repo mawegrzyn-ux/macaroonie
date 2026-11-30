@@ -64,6 +64,7 @@
 // Selling on the website (step W1, no migration):
 //   PURCHASE_TRIES  PENDING_SALE_MINUTES  SALE_STATUSES  SALE_STATUS_WORDS  NAME_MAX
 //   GIVEN_UP_SALES  SALE_FILTERS            the Sales tab's list: given-up sales only when asked for (review fixes)
+//   PAID_SALES                              a sale paid, whatever happened since (merge fixes: never "Paid" otherwise)
 //   purchaseProblem(design, purchase, { at, tz })   what stops a website purchase: { field, words } or null
 //   webRefundProblem(sale, vouchers)        the office's refund: a website sale, paid, its voucher never spent (D9)
 //   disputeOutcome(status)                  a card dispute closed: won (the voucher back on) or lost (what is left cancelled)
@@ -79,6 +80,9 @@
 //   attachesTo(v, emailHash, at)            whether a voucher attaches by itself to the account with that email
 //   holderAccountIsOwn(v)                   the account holding a voucher is its holder's own (its email, or bought for itself)
 //   expiryWords(v, at, tz)                  a voucher's date in a guest's words, by its state
+// From the website steps' merge fixes:
+//   wasSold(v)  neverSold(v)  NEVER_SOLD_WORDS  LIST_STATUSES   a voucher ever activated; one cancelled before it
+//                                           was (off the Vouchers list unless asked for, "Never sold", nobody's)
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -521,6 +525,28 @@ export function voucherState(v, at = new Date()) {
 }
 
 /**
+ * Whether voucher `v` was ever sold: activated (activateVoucher(), the only
+ * activation, stamps activated_at). One being sold (pending), a printed card
+ * not sold yet (inactive) and one cancelled before its sale was paid never
+ * were: none had value on it, none is anyone's (the look-up, the attach to a
+ * guest account), none reads as spent (website steps' merge fixes).
+ */
+export const wasSold = v => !!v?.activated_at
+/**
+ * Cancelled before it was ever sold: a website purchase given up, a till's
+ * sale taken off, a voucher the office cancelled while it waited for its
+ * payment, a printed card cancelled with its batch. The office reads it as
+ * "Never sold", and the Vouchers list leaves it out unless asked for
+ * (searchVouchers()'s never_sold filter; Cancelled lists vouchers that were
+ * sold).
+ */
+export const neverSold = v => !!v && !v.activated_at && v.status === 'cancelled'
+/** The words for a voucher that was never sold (neverSold()): the list's filter and the value line. */
+export const NEVER_SOLD_WORDS = 'Never sold'
+/** The office's Vouchers list status filter: a status (voucherState()), or never_sold (neverSold()). */
+export const LIST_STATUSES = [...STATUSES, 'never_sold']
+
+/**
  * What can be spent now: the balance (pence) or, for an item voucher, the
  * uses, less the holds still reserved on it (judged by status, not their
  * clock: releasing late holds is the sweep's job), leaving out the hold
@@ -672,21 +698,27 @@ export const FORGET_ROLES = ['buyer', 'recipient']
 // print (step V4): one voucher on A4 or A6, with its code (Manage, recorded in its history).
 export const ACTIONS = ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'unfreeze', 'forget', 'print', 'resend']
 
+/** A list in words: "a", "a or b", "a, b or c". */
+const orList = parts => (parts.length > 1 ? parts.slice(0, -1).join(', ') + ' or ' + parts.at(-1) : parts[0] || '')
+
 /**
  * Why a sale of this design for this amount (pence) can't be made, or null:
  * a money voucher takes one of its amounts or one in its open range; an
- * item voucher sells at its price.
+ * item voucher sells at its price. Money in the words the shop and the
+ * office show it (moneyShort(): "Pick £25, £50 or an amount from £10 to
+ * £200"; website steps' merge fixes: it said £25.00 beside the shop's £25
+ * chips).
  */
 export function saleAmountProblem(product, kind, amount) {
   const p = product || {}
   const amounts = Array.isArray(p.amounts) ? p.amounts : []
-  if (kind === 'item') return amounts.length && amount === amounts[0] ? null : 'An item voucher sells at its price, ' + money(amounts[0])
+  if (kind === 'item') return amounts.length && amount === amounts[0] ? null : 'An item voucher sells at its price, ' + moneyShort(amounts[0])
   if (!Number.isInteger(amount) || amount <= 0) return 'Pick an amount'
   if (amounts.includes(amount)) return null
   if (p.open && amount >= p.open.min && amount <= p.open.max) return null
-  const choices = amounts.map(a => money(a))
-  if (p.open) choices.push('an amount from ' + money(p.open.min) + ' to ' + money(p.open.max))
-  return choices.length ? 'Pick ' + choices.join(', ') : 'This design has no amounts yet'
+  const choices = amounts.map(a => moneyShort(a))
+  if (p.open) choices.push('an amount from ' + moneyShort(p.open.min) + ' to ' + moneyShort(p.open.max))
+  return choices.length ? 'Pick ' + orList(choices) : 'This design has no amounts yet'
 }
 
 const NOT_YET = 'This voucher isn\'t active yet'
@@ -1255,6 +1287,13 @@ export const SALE_STATUS_WORDS = {
  * printed cards never sold are left off the Vouchers list (W1 review fixes).
  */
 export const GIVEN_UP_SALES = ['failed', 'expired']
+/**
+ * Sales that were paid, whatever happened since (refunded, disputed): the
+ * card was charged and the platform's fee taken. Anything else (waiting,
+ * given up) was never paid: the Sales tab and the voucher drawer never call
+ * it Paid nor show its fee (website steps' merge fixes).
+ */
+export const PAID_SALES = ['paid', 'refunded', 'partially_refunded', 'disputed']
 /** The Sales tab's status filter: none (every sale but those given up), one status, given_up (failed or expired) or all. */
 export const SALE_FILTERS = [...SALE_STATUSES, 'given_up', 'all']
 /** What a voucher's history says when its website sale is given up before it is paid. */
@@ -1474,7 +1513,8 @@ export function giftDeliveryWords(v, at = new Date(), tz = 'Europe/London') {
  * never went to a recipient.
  */
 export function attachesTo(v, emailHash, at = new Date()) {
-  if (!v || !emailHash || v.holder_account_id || v.status === 'pending' || v.status === 'inactive') return false
+  // Sold: activated (wasSold()), never one pending, a card not sold, or one cancelled before it was paid (merge fixes).
+  if (!v || !emailHash || v.holder_account_id || !wasSold(v)) return false
   if (v.recipient_email_hash) return v.recipient_email_hash === emailHash && giftGone(v, at)
   return v.buyer_email_hash === emailHash && holderRole(v) === 'buyer'
 }
@@ -1532,11 +1572,12 @@ export function expiryWords(v, at = new Date(), tz = 'Europe/London') {
  *   'gift_sent'     the buyer of a gift sent (or one that went to a recipient
  *                   forgotten since, holderRole() null): status and expiry only
  *   null            nothing: the one answer (LOOKUP_WRONG). Also a voucher not
- *                   sold (pending, a printed card not sold yet).
+ *                   sold (wasSold(): pending, a printed card not sold yet, or
+ *                   cancelled before its sale was paid; website steps' merge fixes).
  * Never names, emails or the message.
  */
 export function lookupShows(v, role, at = new Date()) {
-  if (!v || !role || v.status === 'pending' || v.status === 'inactive') return null
+  if (!v || !role || !wasSold(v)) return null
   const holder = holderRole(v)
   if (role === holder) return 'holder'
   if (role === 'buyer') return giftSent(v) ? 'gift_sent' : 'gift_waiting'

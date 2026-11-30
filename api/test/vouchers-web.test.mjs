@@ -844,3 +844,63 @@ test('another tenant\'s slug never reaches a sale, and the office\'s list never 
   assert.equal(one.json.vouchers[0].id, p.voucher.id)
   assert.equal((await bOwner.get('/api/vouchers/sales/' + p.b.sale_id)).status, 404)
 })
+
+// ── The website steps' merge fixes (30 Nov 2026) ────────────────────────────
+
+test('a purchase never paid isn\'t a voucher sold: the Vouchers list leaves it out unless asked for (Never sold), and Cancelled keeps to vouchers that were sold (web merge fixes)', async () => {
+  // Continue, then Change something; and another left unpaid past 30 minutes.
+  const changed = await buy(gift({ amount_pence: 2500 }))
+  assert.equal(changed.status, 201, changed.body)
+  const back = await call('POST', `/voucher-api/t/${SLUG}/purchases/${changed.json.sale_id}/cancel`, { body: { k: changed.json.k } })
+  assert.equal(back.json?.given_up, true, back.body)
+  const unpaid = await buy(gift({ amount_pence: 4000 }))
+  assert.equal(unpaid.status, 201, unpaid.body)
+  await expireSales({ tenantId: ids.a, at: new Date(Date.now() + 31 * 60_000) })
+  const never = [await voucherOf(changed.json.sale_id), await voucherOf(unpaid.json.sale_id)]
+  for (const v of never) assert.deepEqual([v.status, v.activated_at, v.balance_pence, v.sold_channel], ['cancelled', null, 0, 'web'])
+  // A voucher sold and then cancelled in the office is a cancelled voucher.
+  const { voucher: sold } = await bought(gift())
+  await ok(owner.post(`/api/vouchers/${sold.id}/cancel`, { reason: 'Changed their mind', confirm: 'CANCEL' }))
+  const ids2 = async q => (await ok(owner.get('/api/vouchers?limit=200' + q))).rows.map(r => r.id)
+  const listed = await ids2('')
+  assert.ok(!never.some(v => listed.includes(v.id)), 'never sold: off the list, as printed cards never sold are')
+  assert.ok(listed.includes(sold.id))
+  const cancelled = await ids2('&status=cancelled')
+  assert.ok(cancelled.includes(sold.id))
+  assert.ok(!never.some(v => cancelled.includes(v.id)), 'Cancelled lists vouchers that were sold')
+  const neverList = await ids2('&status=never_sold')
+  assert.ok(never.every(v => neverList.includes(v.id)), 'Never sold lists them')
+  assert.ok(!neverList.includes(sold.id))
+  // Its number still finds it, and the record says it was never sold.
+  assert.deepEqual(await ids2('&q=' + never[0].voucher_no), [never[0].id])
+  const one = await ok(owner.get('/api/vouchers/' + never[0].id))
+  assert.deepEqual([one.state, one.activated_at, one.sale.status], ['cancelled', null, 'expired'])
+  assert.equal((await owner.get('/api/vouchers?status=unicorn')).status, 400)
+})
+
+test('the office\'s cancel of a website voucher waiting for its payment clears its people at once, and a payment after it is refunded for that reason (web merge fixes)', async () => {
+  const r = await buy(gift({ recipient: { name: 'Sam Late', email: 'sam.late@recipient.test' }, message: 'Happy birthday Sam' }))
+  assert.equal(r.status, 201, r.body)
+  const v = await voucherOf(r.json.sale_id)
+  await ok(owner.post(`/api/vouchers/${v.id}/cancel`, { reason: 'Asked us to stop it', confirm: 'CANCEL' }))
+  // No sale happened: its people go now (D21), as a given-up sale's and a till sale taken off.
+  const after = await voucherOf(r.json.sale_id)
+  assert.equal(after.status, 'cancelled')
+  assert.equal(after.cancel_reason, 'Asked us to stop it')
+  for (const k of ['buyer_name', 'buyer_email_hash', 'buyer_email_hint', 'buyer_email_secret', 'from_name', 'message',
+    'recipient_name', 'recipient_email_hash', 'recipient_email_hint', 'recipient_email_secret', 'buyer_account_id', 'holder_account_id']) {
+    assert.equal(after[k], null, k)
+  }
+  // The buyer pays anyway: refunded at once, and the sale says why.
+  fake.succeed(r.json.payment.payment_intent)
+  const c = await confirm(r.json)
+  assert.equal(c.json.status, 'refunded', c.body)
+  const sale = await saleRow(r.json.sale_id)
+  assert.equal(sale.refunds[0].reason, 'Paid after its voucher was cancelled in the office: refunded at once')
+  // One the minute job gave up keeps its own words.
+  const late = await buy(gift())
+  await expireSales({ tenantId: ids.a, at: new Date(Date.now() + 31 * 60_000) })
+  fake.succeed(late.json.payment.payment_intent)
+  assert.equal((await hook(piEvent(fake.st.pis[late.json.payment.payment_intent]))).status, 200)
+  assert.equal((await saleRow(late.json.sale_id)).refunds[0].reason, 'Paid after the sale was given up: refunded at once')
+})

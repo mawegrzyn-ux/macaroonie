@@ -23,8 +23,9 @@ export function Section() {
         You can set vouchers up, issue them from the office, print them and make printed cards, email them to their
         recipients and look after each one; each voucher has its own page for the guest. Guests buy them on your
         website, on its Gift vouchers page or wherever you put the Gift voucher shop block, paid by card to your own
-        Stripe account. A balance check for guests, and selling and spending vouchers at the till, the kiosk and
-        online ordering, come in the next updates.
+        Stripe account, and check what is left on one, on its own or signed in to their guest account (see Checking
+        what is left on a gift voucher, below). Selling and spending vouchers at the till, the kiosk and online
+        ordering come in the next updates.
         Gift vouchers start switched off, and nothing reaches guests until you switch them on in Settings and press Save.
       </InfoBox>
 
@@ -47,6 +48,14 @@ export function Section() {
         characters. Filter by status, design, kind and where it was sold. Tap a voucher to open it. Printed cards that
         were never sold (not sold yet, or cancelled with their batch) are on the Printed cards tab: the list shows them
         when you search for one or filter by their status.
+      </P>
+      <P>
+        A voucher that was <strong>never sold</strong> is left off the list too. Every time a guest presses Continue
+        on your website a voucher is made, waiting for its payment; when they change something, their card is
+        declined and they give up, or they don&apos;t pay within 30 minutes, that voucher is cancelled with nothing
+        ever on it. The same goes for a waiting voucher you cancel yourself. These read <strong>Never sold</strong>,
+        never as money taken off. Pick <strong>Never sold</strong> in the status filter to see them, or search for
+        one by its number; <strong>Cancelled</strong> lists only vouchers that were sold and then cancelled.
       </P>
 
       <H3>One voucher</H3>
@@ -208,7 +217,9 @@ export function Section() {
         of your customers, joining your newsletter only if they ticked the box themselves. The person it is for never
         becomes a customer. A guest signed in to their account while buying keeps the voucher on their account. A
         purchase not paid within 30 minutes is given up and its details cleared; if its payment still comes through
-        after that, it is given straight back. Your platform fee is taken as on online orders.
+        after that, it is given straight back. If you cancel a voucher while it is still waiting for its payment, its
+        details are cleared at once too, and a payment that comes after is given straight back, with the reason
+        (its voucher was cancelled) on the sale. Your platform fee is taken as on online orders.
       </P>
       <P>
         To stop card fraud, one address can try to buy 5 times an hour, and one email can start 3 purchases in 24
@@ -305,9 +316,14 @@ export function Section() {
         what is left on them. A voucher sent to another email
         of theirs is added with <strong>Add a gift voucher</strong>: its code and the email it was sent to. One added
         that way comes off the account when you give the voucher a <strong>New code</strong>, and is added again with
-        the new code (sent to the email on file). The person who bought a gift can&apos;t add it to their own account. With your loyalty programme off, the guest&apos;s own
-        details, their data download, Sign out and Delete my account are under the vouchers too; with it on, those are
-        on the loyalty card.
+        the new code (sent to the email on file). The person who bought a gift can&apos;t add it to their own account. A voucher
+        that was never sold (its purchase was given up, or you cancelled it while it waited for its payment) never
+        shows on anyone&apos;s account or in the check. With your loyalty programme off, the guest&apos;s own details,
+        their data download, Sign out and Delete my account are under the vouchers too. With it on, those are on the
+        loyalty card, on your website&apos;s Loyalty page and the loyalty web app, as long as the Loyalty web app is on
+        in Loyalty settings. With the programme on and its web app off, a guest has nowhere to see their details or
+        delete their account themselves: if they ask, erase them in Loyalty, Members (or anonymise them in
+        Customers), as below.
       </P>
       <P>
         When a guest deletes their account (or you erase it in Loyalty, or anonymise them in Customers), their own
@@ -337,7 +353,10 @@ export function Section() {
         state only. The list shows 50 at a time; tap <strong>Show more</strong> for older ones. Open one to see what was
         bought and for whom, the card payment&apos;s Stripe reference (search for it in your Stripe dashboard), your
         platform fee, whether the buyer ticked the newsletter, its voucher (tap it to open it) and its refunds and card
-        disputes.
+        disputes. A sale that was never paid says so: its card payment reads Waiting for payment, Not paid or Payment
+        failed, with no platform fee (none is taken until a card is paid), and its voucher reads Never sold once it is
+        given up. A payment refunded straight away says why: it came after the sale was given up, after its voucher was
+        cancelled, or its voucher couldn&apos;t be made active.
       </P>
       <P>
         To find an older sale quickly, search for its voucher on the Vouchers tab (by its number, name or email), open it
@@ -347,7 +366,7 @@ export function Section() {
       <DataTable
         head={['Action', 'Who', 'What it does']}
         rows={[
-          ['Refund', 'Owners and admins with Gift vouchers Manage', 'A website sale whose voucher was never spent: all of it goes back to the card it was paid with, your platform fee is given back too, and the voucher is cancelled. Give a reason, then tap again to confirm. A voucher that has been spent from can\'t be refunded: the sale says so in place of the Refund button (give the money back in your Stripe dashboard and cancel the voucher instead); an office sale was paid outside Macaroonie, so give that money back the way it was paid and cancel its voucher.'],
+          ['Refund', 'Owners and admins with Gift vouchers Manage', 'A website sale whose voucher was never spent: all of it goes back to the card it was paid with, your platform fee is given back too, and the voucher is cancelled. Give a reason, then tap again to confirm. A voucher that has been spent from can\'t be refunded: the sale says so in place of the Refund button (give the money back in your Stripe dashboard and cancel the voucher instead), and if it was spent or held at a till after you opened the sale, the refund is refused and the sale is read again to show why; an office sale was paid outside Macaroonie, so give that money back the way it was paid and cancel its voucher.'],
         ]}
       />
       <InfoBox type="warn">
@@ -369,7 +388,7 @@ export function Section() {
         rows={[
           ['Name', 'For you and on the website, for example Gift card.'],
           ['Kind', 'Money or Item. Changing it changes the card too: the Value block becomes What it buys on an item voucher, and back, so the card always says what the voucher is worth. Once a design has vouchers it keeps its kind: copy it to make the other.'],
-          ['Status', 'Draft while you set it up, On sale when it can be sold, Retired when it is no longer sold. Vouchers already sold keep working. For now a design on sale is issued from the office (Issue vouchers); selling at the till and on your website comes in the next updates.'],
+          ['Status', 'Draft while you set it up, On sale when it can be sold, Retired when it is no longer sold. Vouchers already sold keep working. A design on sale is issued from the office (Issue vouchers) and sold on your website when Website is ticked under where it is sold; selling at the till comes in the next updates.'],
           ['Amounts', 'A money voucher: up to 8 fixed amounts (drag them into order), and if you like an amount the buyer types between a lowest and a highest. From £1 to £100,000.'],
           ['Price', 'An item voucher has one price.'],
           ['How long it lasts', 'From 1 to 60 months (12 unless you change it). It runs from when the voucher is sold, or from the day a gift is sent if that is later, so a gift never arrives near the end of its life. Months are counted on the selling venue\'s calendar: bought at 00:30 on 1 May, a 3-month voucher lasts to 1 August.'],

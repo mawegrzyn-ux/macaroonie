@@ -524,9 +524,11 @@ export function Section() {
       <P>
         And <strong>Gift vouchers</strong>, your gift voucher page at <Mono>/vouchers</Mono> (marked{' '}
         <em>Gift vouchers</em>), holding the <strong>Gift voucher shop</strong> block where guests buy a
-        voucher and pay by card. It works the same way, and shows only while gift vouchers are switched
-        on. It works before your website is published too, as a plain page with your logo and colours.
-        See Gift vouchers, The gift voucher shop on your website.
+        voucher and pay by card, and under it the <strong>Gift voucher balance</strong> block where they
+        check what is left on one and see the vouchers on their guest account. It works the same way, and
+        shows only while gift vouchers are switched on. It works before your website is published too, as
+        a plain page with your logo and colours. See Gift vouchers, The gift voucher shop on your website,
+        and Checking what is left on a gift voucher.
       </P>
 
       <H3>SEO &amp; Analytics</H3>

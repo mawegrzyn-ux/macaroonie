@@ -115,7 +115,7 @@ test('office issue: Manage plus owner or admin; a paid office sale; 1 to 50; the
   const wrong = await owner.post('/api/vouchers/issue', issueBody({ amount_pence: 999 }))
   assert.equal(wrong.status, 422, wrong.body)
   assert.equal(wrong.json.code, 'amount')
-  assert.match(wrong.json.error, /^Pick £25.00, £50.00, an amount from £10.00 to £200.00/)
+  assert.match(wrong.json.error, /^Pick £25, £50 or an amount from £10 to £200/)
 
   const res = await ok(admin.post('/api/vouchers/issue', issueBody({
     count: 3, buyer: { name: 'Acme Ltd', email: 'Accounts@Acme.test ' }, from_name: 'Everyone at Acme', message: 'Thank you',

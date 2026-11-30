@@ -998,9 +998,12 @@ const orAll = (tx, parts) => parts.reduce((acc, f) => (acc ? tx`${acc} OR ${f}` 
  * is never looked up from a list), a buyer's, recipient's or from name, or a whole email (by its
  * hash: emails aren't stored in plain text). A q that is none of these finds
  * nothing. status is the state (an active voucher past its expiry is
- * expired); expiring: value left and ending within that many days. With
- * neither q nor status, printed cards never sold are left out (V4: a
- * batch's, on Printed cards).
+ * expired), or never_sold (neverSold(): cancelled before it was ever sold;
+ * cancelled then lists vouchers that were sold); expiring: value left and
+ * ending within that many days. With neither q nor status, vouchers never
+ * sold are left out: printed cards not sold (V4: a batch's, on Printed
+ * cards) and vouchers cancelled before they were sold (website steps' merge
+ * fixes: a purchase given up on the website is one).
  */
 export async function searchVouchers(tx, tenantId, { q = '', status, design, kind, form, channel, venue, expiring, limit = 50, offset = 0 } = {}) {
   const conds = [tx`v.tenant_id = ${tenantId}`]
@@ -1027,11 +1030,21 @@ export async function searchVouchers(tx, tenantId, { q = '', status, design, kin
     if (!ors.length) return { rows: [], more: false }
     conds.push(tx`(${orAll(tx, ors)})`)
   }
-  if (status) conds.push(tx`(CASE WHEN v.status = 'active' AND v.expires_at <= now() THEN 'expired' ELSE v.status END) = ${status}`)
+  // Never sold (neverSold(): cancelled before it was ever activated, a website
+  // purchase given up, a till's sale taken off, a waiting voucher the office
+  // cancelled, a card cancelled with its batch) is a filter of its own, and
+  // Cancelled keeps to vouchers that were sold (website steps' merge fixes).
+  if (status === 'never_sold') conds.push(tx`v.status = 'cancelled' AND v.activated_at IS NULL`)
+  else if (status) {
+    conds.push(tx`(CASE WHEN v.status = 'active' AND v.expires_at <= now() THEN 'expired' ELSE v.status END) = ${status}`)
+    if (status === 'cancelled') conds.push(tx`v.activated_at IS NOT NULL`)
+  }
   // Printed cards never sold (V4: not sold yet, or cancelled with their batch
-  // before a sale) are a batch's, listed on Printed cards: the list shows them
-  // only when searched for or asked for by their status.
-  else if (!text) conds.push(tx`NOT (v.batch_id IS NOT NULL AND v.activated_at IS NULL)`)
+  // before a sale) are a batch's, listed on Printed cards, and vouchers
+  // cancelled before they were sold pile up with every purchase given up on
+  // the website (website steps' merge fixes): the list shows them only when
+  // searched for or asked for by their status (never_sold).
+  else if (!text) conds.push(tx`NOT (v.activated_at IS NULL AND (v.batch_id IS NOT NULL OR v.status = 'cancelled'))`)
   if (design) conds.push(tx`v.design_id = ${design}`)
   if (kind) conds.push(tx`v.kind = ${kind}`)
   if (form) conds.push(tx`v.form = ${form}`)
@@ -1200,8 +1213,33 @@ export async function cancelVoucher(tx, tenantId, id, { reason, by = null, at = 
     kind: 'cancel', amount_pence: -v.balance_pence, uses: v.uses_left == null ? 0 : -v.uses_left,
     source_kind: 'staff', ...(source || {}), created_by: by, note: reason, status: 'cancelled',
   })
-  await tx`UPDATE vouchers SET cancel_reason = ${reason}, updated_at = now() WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+  // Never sold (waiting for its website payment or a till's check): no sale
+  // happened, so its people go now, as a given-up sale's (website steps'
+  // merge fixes, D21). A payment that still comes is refunded (voucherSales.js).
+  if (!v.activated_at) await clearNeverSold(tx, tenantId, v.id, reason)
+  else await tx`UPDATE vouchers SET cancel_reason = ${reason}, updated_at = now() WHERE id = ${v.id} AND tenant_id = ${tenantId}`
   return viewOf(tx, tenantId, v.id)
+}
+
+/**
+ * A voucher cancelled before it was ever sold (never activated: no sale
+ * happened, D21): its people go at once, the buyer's and the recipient's
+ * names, emails and guest accounts, the name it was from and the message,
+ * with the reason kept. The one clearing for a website purchase given up
+ * (voucherSales.js closeSale()), a till's sale taken off (releaseIssueRow())
+ * and the office's cancel of a voucher still waiting for its sale
+ * (cancelVoucher(), website steps' merge fixes: it kept them, and the
+ * buyer's guest account then attached the cancelled voucher by its email).
+ * Only a voucher never activated is touched. Call it under the voucher's lock.
+ */
+export async function clearNeverSold(tx, tenantId, id, reason) {
+  await tx`
+    UPDATE vouchers
+       SET cancel_reason = ${reason}, buyer_name = NULL, from_name = NULL, message = NULL,
+           buyer_email_hash = NULL, buyer_email_hint = NULL, buyer_email_secret = NULL,
+           recipient_name = NULL, recipient_email_hash = NULL, recipient_email_hint = NULL, recipient_email_secret = NULL,
+           buyer_account_id = NULL, holder_account_id = NULL, updated_at = now()
+     WHERE id = ${id} AND tenant_id = ${tenantId} AND activated_at IS NULL`
 }
 
 /**
@@ -1602,7 +1640,9 @@ export async function summary(tx, tenantId, { at = new Date() } = {}) {
     tx`SELECT count(*)::int AS n, COALESCE(sum(balance_pence), 0)::int AS pence FROM vouchers
         WHERE tenant_id = ${tenantId} AND status IN ('active', 'frozen') AND balance_pence > 0
           AND expires_at > ${at} AND expires_at <= ${soon}`,
-    tx`SELECT status, count(*)::int AS n FROM vouchers WHERE tenant_id = ${tenantId} GROUP BY status`,
+    // Cancelled before it was ever sold is never_sold (neverSold(), website steps' merge fixes), not a cancelled voucher.
+    tx`SELECT CASE WHEN status = 'cancelled' AND activated_at IS NULL THEN 'never_sold' ELSE status END AS status, count(*)::int AS n
+         FROM vouchers WHERE tenant_id = ${tenantId} GROUP BY 1`,
   ])
   const outstanding = { count: 0, gross: 0, spv_vat: 0, net: 0 }
   for (const v of held) {
@@ -1937,7 +1977,7 @@ export async function behindTries(tx, tenantId, tries, fn) {
   return out
 }
 
-/** When `key` is locked until (a Date), or null when it isn't locked now. Read under the key's advisory lock (behindTries(), or a caller holding it: countFailure()). */
+/** When `key` is locked until (a Date), or null when it isn't locked now. Read under the key's advisory lock (behindTries(), or a caller holding it: countFailure()), except the look-up's look-tenant (see countFailure()). */
 export async function triesLocked(tx, tenantId, key) {
   const [t] = await tx`SELECT locked_until FROM voucher_tries WHERE tenant_id = ${tenantId} AND key = ${key} AND locked_until > now()`
   return t?.locked_until || null
@@ -1956,6 +1996,10 @@ export async function triesLocked(tx, tenantId, key) {
  * triesLocked()'s check: behindTries() does both (the devices'); the
  * website purchase's countAttempt() (W1) and the look-up's
  * withLookupTries() (W3) take the same lock themselves, for several keys.
+ * The one key counted without it is the look-up's look-tenant, which every
+ * look-up of a site shares (website steps' merge fixes, outstanding 109): the
+ * row's own update counts it exactly, last in its transaction, and only the
+ * look-ups past their check when its limit is reached can still get through.
  * The transaction must commit: its caller answers 404 or 429 after it.
  * { failures, locked_until }.
  */
@@ -2388,13 +2432,7 @@ async function releaseIssueRow(tx, tenantId, i, reason, by = null) {
       kind: 'cancel', source_kind: 'check', source_id: i.check_id, venue_id: i.venue_id, channel: 'till', created_by: by, note: reason,
       status: 'cancelled',
     })
-    await tx`
-      UPDATE vouchers
-         SET cancel_reason = ${reason}, buyer_name = NULL, from_name = NULL, message = NULL,
-             buyer_email_hash = NULL, buyer_email_hint = NULL, buyer_email_secret = NULL,
-             recipient_name = NULL, recipient_email_hash = NULL, recipient_email_hint = NULL, recipient_email_secret = NULL,
-             updated_at = now()
-       WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+    await clearNeverSold(tx, tenantId, v.id, reason)
   }
   const [out] = await tx`
     UPDATE voucher_issues SET status = 'released', released_at = now(), release_reason = ${reason}, updated_at = now()

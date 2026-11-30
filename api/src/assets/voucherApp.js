@@ -109,7 +109,7 @@ export const VOUCHER_CSS = `
 .mvch .mvch-sum { display: flex; justify-content: space-between; gap: 12px; font-weight: 700; font-size: 18px; margin: 0 0 4px; }
 .mvch .mvch-pay-el { min-height: 120px; margin: 12px 0 0; }
 .mvch details.mvch-terms { font-size: 13px; color: var(--mvch-muted, #6b7280); margin: 8px 0 0; }
-.mvch details.mvch-terms summary { cursor: pointer; min-height: 32px; }
+.mvch details.mvch-terms summary { cursor: pointer; display: list-item; min-height: 48px; box-sizing: border-box; padding: 13px 0; line-height: 22px; touch-action: manipulation; }
 .mvch dl.mvch-dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; font-size: 15px; }
 .mvch dl.mvch-dl dt { color: var(--mvch-muted, #6b7280); }
 .mvch dl.mvch-dl dd { margin: 0; overflow-wrap: anywhere; }
@@ -137,6 +137,14 @@ export const VOUCHER_CSS = `
 const API_DEFAULT = '/voucher-api'
 const PX_PER_MM = 96 / 25.4
 let mounted = 0
+/**
+ * The window event the shop sends once a purchase has gone through (paid, or
+ * the bank confirming it), with { slug }: a balance block on the same page
+ * lists the signed-in account's vouchers again, so Gifts you sent and Your
+ * gift vouchers never stay as they were before it (website steps' merge fixes).
+ */
+const BOUGHT_EVENT = 'mcrn-voucher-bought'
+const boughtHere = slug => { try { window.dispatchEvent(new CustomEvent(BOUGHT_EVENT, { detail: { slug } })) } catch { /* an old browser: a reload shows it */ } }
 
 function injectCss() {
   if (document.getElementById('mvch-css')) return
@@ -661,6 +669,8 @@ export function mountVoucherShop(root, opts = {}) {
       st.purchase = null
       render()
       root.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+      // The balance block on this page (My account) lists the account's vouchers again (merge fixes).
+      boughtHere(slug)
     } catch (e) {
       // The card went through: the webhook settles it even if this page never does.
       st.error = 'Your payment went through, but we couldn\'t finish here just now. Tap Try again. We email the voucher once the payment is confirmed, even if you leave this page.'
@@ -688,14 +698,15 @@ export function mountVoucherShop(root, opts = {}) {
     const v = o.voucher
     const rows = [
       ['Gift voucher', o.item_label || o.design_name || ''],
-      ['Paid', moneyShort(o.amount_pence)],
+      // Paid only once it is: while the bank confirms, it is the amount to pay (merge fixes).
+      [paid ? 'Paid' : 'Amount', moneyShort(o.amount_pence)],
       ...(v ? [['Voucher number', v.voucher_no]] : []),
       ...(v && v.expires_on ? [['Can be spent until', dayText(deliverAt(v.expires_on, 12, tz), tz)]] : []),
     ].filter(r => r[1])
     // Only a voucher for themselves joins an account made with this email (a gift is the recipient's, D15).
     const account = paid && o.for_me && shop.accounts.open && !st.member
     return '<div class="mvch-box" data-testid="mvch-done">' +
-      '<p class="mvch-ok" data-testid="mvch-done-words"><strong>' + (paid ? 'Thank you!' : 'Thank you') + '</strong> ' + esc(what) + '</p>' +
+      '<p class="mvch-ok" data-testid="mvch-done-words"><strong>' + (paid ? 'Thank you!' : 'Thank you.') + '</strong> ' + esc(what) + '</p>' +
       '<dl class="mvch-dl">' + rows.map(r => '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>').join('') + '</dl>' +
       (paid && !o.for_me ? '<p class="mvch-muted" style="margin:12px 0 0">The code is only in their email. Keep this page\'s voucher number if you need to ask us about it.</p>' : '') +
       '</div>' +
@@ -1163,5 +1174,11 @@ export function mountVoucherBalance(root, opts = {}) {
   }
 
   render()
+  // A purchase on this page's shop: the account's list again (it holds what was bought for themselves, and lists the gifts).
+  window.addEventListener(BOUGHT_EVENT, e => {
+    if (e.detail?.slug !== slug || !st.member) return
+    st.mine = null
+    loadMine()
+  })
   return { refresh: () => { st.mine = null; if (st.member) loadMine(); render() } }
 }

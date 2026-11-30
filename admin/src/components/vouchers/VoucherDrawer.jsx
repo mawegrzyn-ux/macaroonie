@@ -44,6 +44,11 @@
 // A sale not paid yet (pending: a till's, V6) reads as one: its value "when
 // paid", "Being sold" with the till, and no history until it is paid (wave 3
 // merge fixes; never "£0 left of £25" or "cancelled before it was sold").
+// One cancelled before it was ever sold (neverSold(): a website purchase
+// given up, a till's sale taken off, a waiting voucher the office cancelled)
+// reads as never sold: "Never sold", where it was being sold and that it was
+// never paid, never "£0 left of £50" or "Paid"; a website sale is Paid only
+// once it was (PAID_SALES), with its state (website steps' merge fixes).
 
 import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -59,6 +64,7 @@ import {
   STATUS_WORDS, HISTORY_WORDS, KIND_WORDS, SPEND_WORDS, PAID_BY_WORDS, CANCEL_WORD, FORGET_WORD, REASON_MAX,
   actionProblem, adjustProblem, adjustSplit, extendProblem, lapsedValue, addMonths, localDay, dayWords, leftWords,
   resendProblem, holderRole, reissueRole, signedMoney, EMAIL_KIND_WORDS, RESENDS_A_DAY, EMAIL_HELD, SALE_STATUS_WORDS,
+  neverSold, PAID_SALES,
 } from '@shared/vouchers.js'
 import { StatusChip, Note, Segmented, Check, btn, primaryBtn, textareaCls, pounds } from './parts'
 import { STATE_TONE, LIVE, valueLine, soldLine } from './VouchersTab'
@@ -320,13 +326,21 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
   const unsoldCard = v.form === 'card' && !v.activated_at
   // A sale not paid yet (a till's, V6): nothing on it until the check is paid (wave 3 merge fixes).
   const selling = v.status === 'pending'
+  // Cancelled before it was ever sold: never had anything on it (website steps' merge fixes).
+  const never = neverSold(v)
   const sellingWords = v.form === 'card' ? 'A printed card a till is selling: nothing is on it until the check is paid'
     : v.sold_channel === 'till' ? 'A till is selling it: nothing is on it until the check is paid'
     : 'Being sold: nothing is on it until it is paid'
+  const neverWords = v.sold_channel === 'web' ? 'Its website purchase was never paid: nothing was ever on it'
+    : v.sold_channel === 'till' ? 'Its till sale was taken off before it was paid: nothing was ever on it'
+    : 'Cancelled before it was paid for: nothing was ever on it'
   const valueWords = unsoldCard
     ? [v.status === 'inactive' ? 'A printed card, worth nothing until a till sells it' : selling ? sellingWords : 'A printed card, cancelled before it was sold']
     : selling ? [v.kind === 'item' ? valueLine(v) : null, sellingWords]
+    : never ? [neverWords]
     : [v.kind === 'item' ? valueLine(v) : leftWords(v.balance_pence, v.face_value_pence)]
+  // A website sale is Paid once it was (whatever happened since); before that its payment is only asked for.
+  const webPaid = v.sale && PAID_SALES.includes(v.sale.status)
   const busy = act.isPending
 
   // What adjust would do, from the rule the API applies (on an expired
@@ -360,7 +374,7 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
   return drawer(
     <>
       <section className="space-y-1" data-testid="vch-drawer-value">
-        <p className="text-2xl font-semibold tabular-nums" data-testid="vch-drawer-big">{v.kind === 'item' ? (rules.item?.label || v.design_name) : unsoldCard || selling ? valueLine(v) : pounds(v.balance_pence)}</p>
+        <p className="text-2xl font-semibold tabular-nums" data-testid="vch-drawer-big">{v.kind === 'item' && !never ? (rules.item?.label || v.design_name) : unsoldCard || selling || never ? valueLine(v) : pounds(v.balance_pence)}</p>
         <p className="text-sm text-muted-foreground" data-testid="vch-drawer-sub">
           {[...valueWords, KIND_WORDS[v.kind] + ' voucher',
             v.kind === 'item' && rules.item?.label === v.design_name ? null : v.design_name].filter(Boolean).join(' · ')}
@@ -377,13 +391,15 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
 
       <section className="rounded-xl border p-3" data-testid="vch-drawer-facts">
         <Row label="Spent at"><span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> {where}</span>{spendOn ? ' · ' + spendOn : ''}</Row>
-        <Row label={selling ? 'Being sold' : 'Sold'} testId="vch-drawer-sold"><span className="inline-flex items-center gap-1"><Store className="w-3.5 h-3.5" /> {soldLine(v)}</span>{v.activated_at ? ', ' + dayWords(v.activated_at, tz) : ''}{v.sold_by ? ' by ' + v.sold_by : ''}{selling ? ': not paid yet' : ''}</Row>
+        <Row label={selling ? 'Being sold' : never ? 'Never sold' : 'Sold'} testId="vch-drawer-sold"><span className="inline-flex items-center gap-1"><Store className="w-3.5 h-3.5" /> {never && !v.sold_channel ? 'Cancelled before a sale' : soldLine(v)}</span>{v.activated_at ? ', ' + dayWords(v.activated_at, tz) : ''}{v.sold_by ? ' by ' + v.sold_by : ''}{selling ? ': not paid yet' : never && v.sold_channel ? ': never paid' : ''}</Row>
         {v.sale && v.sale.channel === 'office' && (
           <Row label="Paid" testId="vch-drawer-paid">{PAID_BY_WORDS[v.sale.paid_by] || 'Outside Macaroonie'}{v.sale.reference ? ', ' + v.sale.reference : ''}</Row>
         )}
         {/* W1: a website sale, paid by card; its refunds and disputes are on the Sales tab. */}
         {v.sale && v.sale.channel === 'web' && (
-          <Row label="Paid" testId="vch-drawer-paid">Card, on the website{v.sale.status === 'paid' ? '' : ' (' + (SALE_STATUS_WORDS[v.sale.status] || v.sale.status).toLowerCase() + ')'}</Row>
+          <Row label={webPaid ? 'Paid' : 'Payment'} testId="vch-drawer-paid">
+            {webPaid ? 'Card, on the website' : 'By card on the website'}{v.sale.status === 'paid' ? '' : ': ' + (SALE_STATUS_WORDS[v.sale.status] || v.sale.status).toLowerCase()}
+          </Row>
         )}
         <Row label="Bought by" testId="vch-drawer-buyer">{[v.buyer_name, v.buyer_email_hint].filter(Boolean).join(', ') || <span className="text-muted-foreground">Not recorded</span>}</Row>
         {v.from_name && <Row label="From">{v.from_name}</Row>}
@@ -643,18 +659,21 @@ export default function VoucherDrawer({ id, catalog, canManage, canUse, isOwnerO
 
       <section className="space-y-2" data-testid="vch-emails">
         <h3 className="text-sm font-semibold inline-flex items-center gap-2"><Mail className="w-4 h-4" /> Emails</h3>
-        <p className="text-xs text-muted-foreground flex items-center gap-1.5" data-testid="vch-opened">
-          <Eye className="w-3.5 h-3.5 shrink-0" />
-          {v.first_viewed_at
-            ? 'Its page was opened (approximate): first ' + when(v.first_viewed_at) + ', ' + v.views + (v.views === 1 ? ' time' : ' times')
-            : 'Its page hasn\'t been opened yet (approximate)'}
-        </p>
+        {/* A voucher never sold was never emailed, so it has no page anyone could open (website steps' merge fixes). */}
+        {!never && (
+          <p className="text-xs text-muted-foreground flex items-center gap-1.5" data-testid="vch-opened">
+            <Eye className="w-3.5 h-3.5 shrink-0" />
+            {v.first_viewed_at
+              ? 'Its page was opened (approximate): first ' + when(v.first_viewed_at) + ', ' + v.views + (v.views === 1 ? ' time' : ' times')
+              : 'Its page hasn\'t been opened yet (approximate)'}
+          </p>
+        )}
         <ErrorNote error={emails.error} />
         {(emails.data || []).length ? (
           <ul className="divide-y rounded-xl border px-3" data-testid="vch-email-list">{emails.data.map(e => <EmailRow key={e.id} e={e} />)}</ul>
         ) : emails.data && (
           <p className="text-sm text-muted-foreground" data-testid="vch-emails-none">
-            {holderHint ? 'No emails yet.' : 'No emails: there is no email address on file for it.'}
+            {never ? 'None: it was never sold.' : holderHint ? 'No emails yet.' : 'No emails: there is no email address on file for it.'}
           </p>
         )}
         {canUse && resendWhy && (holderHint || v.sent_to_recipient) && LIVE.includes(v.state) && (

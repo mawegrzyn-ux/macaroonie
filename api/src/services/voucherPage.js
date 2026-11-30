@@ -206,9 +206,12 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
 }
 
 /**
- * The page (or its print page), or null when the token finds nothing here:
- * the caller answers a plain not found. Never cached (it carries the code),
- * noindex, and no referrer, so the token in its address goes nowhere else.
+ * The page (or its print page) sent, or null when the token finds nothing
+ * here: the caller answers a plain not found. Whether it went is
+ * reply.sent: awaited, the reply (a thenable) resolves to undefined, so the
+ * caller never tests what this returns (website steps' merge fixes). Never
+ * cached (it carries the code), noindex, and no referrer, so the token in
+ * its address goes nowhere else.
  */
 export async function serveVoucherPage(reply, { tenantId, token, print = false }) {
   const data = await voucherPageData(tenantId, token, { print })
@@ -269,8 +272,9 @@ export async function voucherShopData(tenantId) {
 }
 
 /**
- * The stand-alone /vouchers page for a site with no published snapshot, or
- * null while Vouchers are off. Not cached by a shared cache (it follows the
+ * The stand-alone /vouchers page for a site with no published snapshot sent,
+ * or null while Vouchers are off; whether it went is reply.sent, as
+ * serveVoucherPage(). Not cached by a shared cache (it follows the
  * settings), framed only by the site itself.
  */
 export async function serveVoucherShop(reply, { tenantId }) {
