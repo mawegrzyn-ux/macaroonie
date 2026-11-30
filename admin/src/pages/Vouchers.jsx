@@ -3,8 +3,11 @@
 // Gift vouchers (/vouchers; gift vouchers step V1, migration 327;
 // docs/VOUCHERS.md). Tabs in the address (?tab=): Vouchers (the record of
 // every voucher, step V2; ?voucher=<id> opens one in a drawer), Designs
-// (what is sold; ?design=<id> opens one) and Settings. Later steps add the
-// card designer (V3), printed card batches (V4) and sales.
+// (what is sold; ?design=<id> opens one, whose The card opens the card
+// designer, pages/VoucherDesigner.jsx, step V3) and Settings. Later steps
+// add printed card batches (V4) and sales. Closing a design (its Designs
+// button, Discard changes, Delete) keeps tab=designs, so it lands on the
+// Designs list, also when the design was reached back from the designer.
 //
 // Module vouchers: View sees everything here, Manage changes it, and an
 // owner or admin with Manage also issues from the office, adjusts, holds,
@@ -12,8 +15,12 @@
 // shared/vouchers.js; the API is routes/vouchers.js.
 //
 // The open design editor and the Settings tab say when they have changes not
-// saved (onDirty); a tab button then asks "Leave without saving?" before it
-// closes them, as the editor's own Back button does.
+// saved (onDirty); a tab button then asks "Open <tab> without saving?"
+// before it closes them, as the editor's own Back button does. One question
+// at a time: a tab's question closes the editor's (tabAsking), and the
+// editor's Back closes the tab's (onAsk). A reload or closing the browser tab
+// asks too (beforeunload). The sidebar, the browser's Back and Ctrl K leave
+// without asking (no router blocker in the app).
 
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -54,7 +61,9 @@ export default function Vouchers() {
     return n
   })
   const openDesign = id => setParams(p => { const n = new URLSearchParams(p); n.set('tab', 'designs'); n.set('design', id); return n })
-  const closeDesign = () => setParams(p => { const n = new URLSearchParams(p); n.delete('design'); return n })
+  // Back to the Designs list: tab=designs, or a design reached from the card
+  // designer (whose address had none) would close onto the Vouchers tab.
+  const closeDesign = () => setParams(p => { const n = new URLSearchParams(p); n.delete('design'); n.set('tab', 'designs'); return n })
   const openVoucher = id => setParams(p => { const n = new URLSearchParams(p); n.delete('tab'); n.set('voucher', id); return n })
   const closeVoucher = () => setParams(p => { const n = new URLSearchParams(p); n.delete('voucher'); return n })
   // Changes not saved in the open editor or the Settings tab, and the tab a
@@ -69,6 +78,13 @@ export default function Vouchers() {
   const discard = () => { const t = pendingTab; setPendingTab(null); setDirty(false); setTab(t) }
   // Saved meanwhile: nothing left to ask about.
   useEffect(() => { if (!dirty) setPendingTab(null) }, [dirty])
+  // A reload or a closed browser tab asks too, as in the card designer.
+  useEffect(() => {
+    if (!dirty) return
+    const warn = e => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
 
   const settings = useQuery({ queryKey: ['vouchers', 'settings'], queryFn: () => api.get('/vouchers/settings'), enabled: perm.canView })
   const designs = useQuery({ queryKey: ['vouchers', 'designs'], queryFn: () => api.get('/vouchers/designs'), enabled: perm.canView })
@@ -103,7 +119,7 @@ export default function Vouchers() {
               {pendingTab && (
                 <Note testId="vch-tab-leave">
                   <span className="flex flex-wrap items-center gap-2">
-                    <span className="flex-1 min-w-0">Leave without saving? Your changes here aren&apos;t saved yet.</span>
+                    <span className="flex-1 min-w-0">Open {TABS.find(t => t.value === pendingTab)?.label} without saving? Your changes here aren&apos;t saved yet.</span>
                     <button type="button" className={btn} onClick={discard} data-testid="vch-tab-discard">Discard changes</button>
                     <button type="button" className={btn} onClick={() => setPendingTab(null)} data-testid="vch-tab-keep">Keep editing</button>
                   </span>
@@ -129,7 +145,8 @@ export default function Vouchers() {
                 <DesignsTab designs={designs.data} canManage={perm.canManage} onOpen={openDesign} />
               )}
               {tab === 'designs' && designId && (
-                <DesignEditor key={designId} id={designId} catalog={catalog.data} canManage={perm.canManage} onBack={closeDesign} onOpen={openDesign} onDirty={setDirty} />
+                <DesignEditor key={designId} id={designId} catalog={catalog.data} canManage={perm.canManage} onBack={closeDesign} onOpen={openDesign} onDirty={setDirty}
+                  tabAsking={!!pendingTab} onAsk={() => setPendingTab(null)} />
               )}
               {tab === 'settings' && settings.data && <SettingsTab data={settings.data} canManage={perm.canManage} onDirty={setDirty} />}
             </>

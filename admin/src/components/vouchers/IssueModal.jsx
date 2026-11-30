@@ -9,11 +9,13 @@
 // voucher, who it is for. Issue asks once more, then POST
 // /api/vouchers/issue answers with the codes: shown here once, with Copy and
 // Print, and never again (the list and the voucher show the last 4 only), so
-// the header's Close asks first. A refusal shows in the footer, beside the
-// button that was pressed. Owner or admin with Manage; the API's gate is the
-// real check.
+// the header's Close asks first. One voucher's codes screen speaks of one
+// code. A refusal shows in the footer, beside the button that was pressed.
+// Drawn into document.body (createPortal), so the overlay covers the window
+// from the top. Owner or admin with Manage; the API's gate is the real check.
 
 import { useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Copy, Printer, CircleCheck, TriangleAlert } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -25,6 +27,9 @@ import { IntInput, Note, btn, primaryBtn, textareaCls, pounds } from './parts'
 import { priceLine } from './DesignsTab'
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+// The modal is drawn into document.body: inside the Vouchers tab's space-y-4
+// column its fixed overlay took a 16 px margin-top. The shared Modal is left as it is.
+const portal = node => createPortal(node, document.body)
 
 /** Print the codes from a hidden frame: the page itself stays as it is. */
 function printCodes(rows, title) {
@@ -39,7 +44,7 @@ function printCodes(rows, title) {
     body{font:14px/1.4 system-ui,sans-serif;margin:24px;color:#111}h1{font-size:18px;margin:0 0 4px}p{margin:0 0 16px;color:#444}
     table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:8px;text-align:left}
     .code{font:600 16px ui-monospace,monospace;letter-spacing:1px}</style></head><body>
-    <h1>${esc(title)}</h1><p>Keep these codes safe: whoever has a code can spend the voucher.</p>
+    <h1>${esc(title)}</h1><p>${rows.length === 1 ? 'Keep this code safe: whoever has it can spend the voucher.' : 'Keep these codes safe: whoever has a code can spend the voucher.'}</p>
     <table><thead><tr><th>Voucher</th><th>Code</th><th>Value</th><th>Can be spent until</th></tr></thead><tbody>${body}</tbody></table>
     </body></html>`)
   doc.close()
@@ -108,33 +113,39 @@ export default function IssueModal({ designs, onClose, onIssued }) {
   }
 
   if (done) {
-    // The header's Close asks first: the codes are never shown again.
-    return (
+    // The header's Close asks first: the codes are never shown again. One
+    // voucher's screen speaks of one code.
+    const one = done.vouchers.length === 1
+    return portal(
       <Modal title={title} onClose={() => setLeaving(true)} footer={leaving ? (
         <>
           <span className="text-sm flex-1 min-w-0 self-center text-amber-900" data-testid="vch-codes-leave-ask">
-            Close without keeping them? The codes aren&apos;t shown again.
+            {one ? 'Close without keeping it? The code isn\'t shown again.' : 'Close without keeping them? The codes aren\'t shown again.'}
           </span>
-          <button type="button" className={primaryBtn} onClick={() => setLeaving(false)} data-testid="vch-codes-leave-back">Keep them showing</button>
+          <button type="button" className={primaryBtn} onClick={() => setLeaving(false)} data-testid="vch-codes-leave-back">{one ? 'Keep it showing' : 'Keep them showing'}</button>
           <button type="button" className={btn} onClick={onClose} data-testid="vch-codes-leave-yes">Yes, close</button>
         </>
       ) : (
         <>
-          <button type="button" className={btn} onClick={copy} data-testid="vch-codes-copy"><Copy className="w-4 h-4" /> {copied ? 'Copied' : 'Copy codes'}</button>
-          <button type="button" className={btn} onClick={() => printCodes(done.vouchers, 'Gift vouchers')} data-testid="vch-codes-print"><Printer className="w-4 h-4" /> Print</button>
-          <button type="button" className={cn(primaryBtn, 'ml-auto')} onClick={onClose} data-testid="vch-codes-done">I&apos;ve kept them: close</button>
+          <button type="button" className={btn} onClick={copy} data-testid="vch-codes-copy"><Copy className="w-4 h-4" /> {copied ? 'Copied' : one ? 'Copy code' : 'Copy codes'}</button>
+          <button type="button" className={btn} onClick={() => printCodes(done.vouchers, one ? 'Gift voucher' : 'Gift vouchers')} data-testid="vch-codes-print"><Printer className="w-4 h-4" /> Print</button>
+          <button type="button" className={cn(primaryBtn, 'ml-auto')} onClick={onClose} data-testid="vch-codes-done">{one ? 'I\'ve kept it: close' : 'I\'ve kept them: close'}</button>
         </>
       )}>
         <Note testId="vch-codes-once">
           <span className="inline-flex items-start gap-2">
             <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>These codes are shown only this once. Copy or print them now: afterwards the vouchers show their last 4 characters only. Whoever has a code can spend the voucher.</span>
+            <span>
+              {one
+                ? 'This code is shown only this once. Copy or print it now: afterwards the voucher shows its last 4 characters only. Whoever has the code can spend the voucher.'
+                : 'These codes are shown only this once. Copy or print them now: afterwards the vouchers show their last 4 characters only. Whoever has a code can spend the voucher.'}
+            </span>
           </span>
         </Note>
         <p className="text-sm text-muted-foreground inline-flex items-center gap-2">
           <CircleCheck className="w-4 h-4 text-emerald-700" />
-          {done.vouchers.length === 1 ? 'Issued' : done.vouchers.length + ' issued'}, {pounds(done.sale.total_pence)} paid by {PAID_BY_WORDS[done.sale.paid_by].toLowerCase()}.
-          They can be spent now.
+          {one ? 'Issued' : done.vouchers.length + ' issued'}, {pounds(done.sale.total_pence)} paid by {PAID_BY_WORDS[done.sale.paid_by].toLowerCase()}.
+          {one ? ' It can be spent now.' : ' They can be spent now.'}
         </p>
         <div ref={codesRef} className="rounded-xl border divide-y" data-testid="vch-codes">
           {done.vouchers.map(v => (
@@ -150,7 +161,7 @@ export default function IssueModal({ designs, onClose, onIssued }) {
     )
   }
 
-  return (
+  return portal(
     <Modal title={title} onClose={onClose} footer={(
       <>
         {/* A refusal shows here, by the button: the form above can be scrolled away from it. */}
@@ -246,6 +257,6 @@ export default function IssueModal({ designs, onClose, onIssued }) {
           <Note tone="blue">Nothing is emailed yet: once they are issued you see the codes, once, to copy or print.</Note>
         </>
       )}
-    </Modal>
+    </Modal>,
   )
 }

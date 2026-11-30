@@ -526,3 +526,21 @@ test('the scratch-off panel keeps only its words and text size: its look is fixe
   for (const k of ['font-family', 'font-weight', 'color', 'text-align']) assert.equal(s[k], undefined, k + ' is the panel\'s own')
   assert.deepEqual(layoutFonts(card(face([{ id: 'p', type: 'panel', x: 0, y: 0, w: 6, h: 4, opts: { font: 'Caveat' } }]))).sort(), ['Fraunces', 'Inter'])
 })
+
+test('a design with no amounts: £50 stands in on the sample, and says so (wave 2 merge fixes)', async () => {
+  const { SAMPLE_PENCE } = await import('../voucherLayout.js')
+  assert.equal(SAMPLE_PENCE, 5000, 'the stand-in is named, so the editor and the designer can say it')
+  const none = sampleContext({ kind: 'money', product: { amounts: [], open: null } }, site, { at: AT })
+  assert.equal(none.sample, true, 'still marked Sample')
+  assert.equal(none.value, '£50')
+  assert.equal(none.amount_from, 'stand_in', 'what the £50 is: a stand-in, not the design\'s amount')
+  assert.equal(sampleContext(money, site, { at: AT }).amount_from, 'first')
+  assert.equal(sampleContext({ kind: 'money', product: { amounts: [], open: { min: 1000, max: 20000 } } }, site, { at: AT }).amount_from, 'lowest')
+  assert.equal(sampleContext(money, site, { amount: 7500, at: AT }).amount_from, 'picked')
+  assert.equal(sampleContext(item, site, { at: AT }).amount_from, 'first', 'an item voucher\'s price')
+  const noPrice = sampleContext({ kind: 'item', name: 'Tea', product: { amounts: [], item: { label: 'Tea' } } }, site, { at: AT })
+  assert.equal(noPrice.amount_from, 'stand_in')
+  assert.equal(noPrice.value, '£50')
+  // A real voucher's words have nothing standing in.
+  assert.equal(contextFor({ status: 'active', face_value_pence: 2500, kind: 'money' }, money, site).amount_from, undefined)
+})

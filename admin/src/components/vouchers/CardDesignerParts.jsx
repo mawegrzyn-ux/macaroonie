@@ -17,7 +17,7 @@ import { FONT_OPTIONS } from '@shared/fonts.js'
 import { PX_PER_MM, blockBox, pageSizeMm } from '@shared/printGrid.js'
 import {
   BLOCK_LABELS, PLACEHOLDERS, LINE_STYLES, GRID_COLS, ROW_MM, SIZES, DEFAULT_FONTS, DEFAULT_COLOURS, DEFAULT_PREFIX,
-  PANEL_TEXT, MARGIN_MAX, cardGeometry, normaliseVoucherLayout, renderFaceHtml, sampleContext,
+  PANEL_TEXT, MARGIN_MAX, SAMPLE_PENCE, cardGeometry, normaliseVoucherLayout, renderFaceHtml, sampleContext,
 } from '@shared/voucherLayout.js'
 import { moneyShort } from '@shared/vouchers.js'
 
@@ -358,7 +358,8 @@ export function FacePanel({ layout, face, onBackground, onUseBrand, brand, brand
             {brandNote || 'Takes the colours and fonts from Brand & theme. The logo block always shows your logo.'}
           </p>
         </PanelSection>
-        {face === 'back' && (
+        {/* Hidden for View, as Add a back is: a disabled red button next to the back read as if it weren't there. */}
+        {face === 'back' && !disabled && (
           <PanelSection>
             {confirmBack ? (
               <div className="space-y-2">
@@ -372,7 +373,7 @@ export function FacePanel({ layout, face, onBackground, onUseBrand, brand, brand
             ) : (
               <button type="button" onClick={() => (f.blocks.length ? setConfirmBack(true) : onRemoveBack())} data-testid="vd-back-remove"
                 className="w-full inline-flex items-center justify-center gap-1.5 text-sm border rounded-md min-h-[48px] text-destructive hover:bg-destructive/10 touch-manipulation">
-                <Trash2 className="w-4 h-4" /> No back on this card
+                <Trash2 className="w-4 h-4" /> Take the back off
               </button>
             )}
           </PanelSection>
@@ -517,7 +518,7 @@ export function PreviewModal({ layout, design, site, amount, amounts, onAmount, 
         </div>
         <div className="p-5 space-y-4">
           <div className="flex flex-wrap items-center gap-3">
-            <SampleAmounts amounts={amounts} value={amount} onChange={onAmount} />
+            <SampleAmounts amounts={amounts} value={amount} onChange={onAmount} kind={design.kind} />
             <Tick label="Show the bleed" checked={bleed} onChange={setBleed} hint="What a print shop's file has round the card" />
           </div>
           <div className="flex flex-wrap gap-6">
@@ -539,9 +540,19 @@ export function PreviewModal({ layout, design, site, amount, amounts, onAmount, 
   )
 }
 
-/** The design's amounts as chips, for the sample on the card. */
-export function SampleAmounts({ amounts, value, onChange }) {
-  if (!amounts.length) return null
+/**
+ * The design's amounts as chips, for the sample on the card. With none (no
+ * amounts, no typed range, no price yet), what the sample shows instead:
+ * SAMPLE_PENCE as a stand-in, said as such.
+ */
+export function SampleAmounts({ amounts, value, onChange, kind = 'money' }) {
+  if (!amounts.length) {
+    return (
+      <p className="text-xs text-muted-foreground" data-testid="vd-sample-stand-in">
+        Sample: {moneyShort(SAMPLE_PENCE)} stands in until the design has {kind === 'item' ? 'a price' : 'an amount'}.
+      </p>
+    )
+  }
   return (
     <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Sample amount" data-testid="vd-sample-amounts">
       <span className="text-xs text-muted-foreground mr-1">Sample</span>

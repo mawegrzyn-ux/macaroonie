@@ -15,9 +15,13 @@
 // layoutForKind()), and a picture deleted from the Media library is left off
 // the card when it is read (missing_pictures, noted under The card), so a save
 // of the card as loaded is never refused for it.
-// Unsaved changes are never lost without asking: Back asks, Copy waits for
-// Save (it copies the saved design), and onDirty tells the page, whose tab
-// buttons ask too (pages/Vouchers.jsx).
+// Unsaved changes are never lost to the page's own buttons without asking:
+// Back asks, Copy waits for Save (it copies the saved design), and onDirty
+// tells the page, whose tab buttons ask too (pages/Vouchers.jsx). One
+// question at a time: a tab's question closes this one (tabAsking), and Back
+// closes the tab's (onAsk). The sidebar and the browser's Back don't ask (no
+// router blocker in the app). The card is drawn outside the read-only
+// fieldset, so a Gift vouchers View role can still tap Look at the card.
 
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -30,8 +34,9 @@ import { SortableRows, ConfirmDelete, Field, ErrorNote, inputCls } from '@/compo
 import { PriceInput } from '@/components/menus/shared'
 import { DishPicker } from '@/components/menus/DishPicker'
 import {
-  normaliseProduct, MAX_AMOUNTS, MAX_ITEM_QTY, VALIDITY_MIN, VALIDITY_MAX, SELL_WORDS, SPEND_WORDS, MIN_PENCE, MAX_PENCE,
+  normaliseProduct, moneyShort, MAX_AMOUNTS, MAX_ITEM_QTY, VALIDITY_MIN, VALIDITY_MAX, SELL_WORDS, SPEND_WORDS, MIN_PENCE, MAX_PENCE,
 } from '@shared/vouchers.js'
+import { sampleContext, SAMPLE_PENCE } from '@shared/voucherLayout.js'
 import { Card, Check, IntInput, Note, Segmented, StatusChip, btn, primaryBtn, textareaCls, pounds } from './parts'
 import { CardPreview, useVoucherBrand } from './CardFace'
 
@@ -40,7 +45,7 @@ const KIND_OPTIONS = [{ value: 'money', label: 'Money' }, { value: 'item', label
 
 const toDraft = d => ({ name: d.name, kind: d.kind, status: d.status, product: d.product, layout: d.layout || {} })
 
-export default function DesignEditor({ id, catalog, canManage, onBack, onOpen, onDirty }) {
+export default function DesignEditor({ id, catalog, canManage, onBack, onOpen, onDirty, tabAsking = false, onAsk }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data: design, isLoading, error } = useQuery({ queryKey: ['vouchers', 'design', id], queryFn: () => api.get('/vouchers/designs/' + id) })
@@ -70,6 +75,8 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen, o
   // The page's tabs ask before closing an editor with changes not saved.
   useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
   useEffect(() => () => onDirty?.(false), [onDirty])
+  // The page's tabs asking "Open ... without saving?" close this editor's own question.
+  useEffect(() => { if (tabAsking) setLeaving(false) }, [tabAsking])
 
   if (isLoading || (!draft && !error)) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" />
   if (error) return <div className="space-y-3"><BackButton onClick={onBack} /><ErrorNote error={error} /></div>
@@ -88,7 +95,12 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen, o
       item: p.item || { label: draft.name },
     }, kind),
   })
-  const back = () => (dirty && !leaving ? setLeaving(true) : onBack())
+  // Back asks first with changes; asking closes the tab's question (one at a time).
+  const back = () => {
+    if (!dirty || leaving) { onBack(); return }
+    setLeaving(true)
+    onAsk?.()
+  }
 
   return (
     <div className="space-y-4" data-testid="vch-editor">
@@ -96,7 +108,7 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen, o
         <BackButton onClick={back} />
         {leaving && (
           <span className="inline-flex flex-wrap items-center gap-2" data-testid="vch-leave">
-            <span className="text-sm">Leave without saving?</span>
+            <span className="text-sm">Back to Designs without saving?</span>
             <button type="button" className={btn} onClick={onBack}>Discard changes</button>
             <button type="button" className={btn} onClick={() => setLeaving(false)}>Keep editing</button>
           </span>
@@ -124,7 +136,7 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen, o
             <Field label="Kind" group hint={locked ? 'It has vouchers, so it stays this kind: copy it to make the other.' : 'Money: a value spent over several visits. Item: a set dish or experience, used once.'}>
               <Segmented value={draft.kind} options={KIND_OPTIONS} onChange={setKind} disabled={!canManage || locked} testid="vch-ed-kind" />
             </Field>
-            <Field label="Status" group hint="On sale: ready to sell. Selling isn't switched on yet: it comes in a later update. Retired: no longer sold; vouchers sold keep working.">
+            <Field label="Status" group hint="On sale: ready to sell. Today it can be issued from the office (Issue vouchers on the Vouchers tab); selling at the till and on your website, and spending at the till, the kiosk and online, come in later updates. Retired: no longer sold; vouchers sold keep working.">
               <Segmented value={draft.status} options={STATUS_OPTIONS} onChange={status => set({ status })} disabled={!canManage} testid="vch-ed-status" />
             </Field>
           </div>
@@ -164,9 +176,13 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen, o
         </Card>
 
         {isItem && <ItemCover item={p.item} setItem={setItem} catalog={catalog} savedRate={design.kind === 'item' ? design.product.item?.vat_rate : null} />}
+      </ReadOnlyFieldset>
 
-        <TheCard id={id} design={design} catalog={catalog} dirty={dirty} canManage={canManage} />
+      {/* Outside the read-only fieldset: a disabled fieldset disables every
+          button in it, and View must still be able to tap Look at the card. */}
+      <TheCard id={id} design={design} catalog={catalog} dirty={dirty} canManage={canManage} />
 
+      <ReadOnlyFieldset disabled={!canManage} className="space-y-4">
         <Card title="How long it lasts" icon={CalendarClock} testId="vch-ed-validity">
           <Field label="Months" hint={'From ' + VALIDITY_MIN + ' to ' + VALIDITY_MAX + ', from when it is sold, or from the day a gift is sent if that is later.'}>
             <IntInput value={p.validity_months} min={VALIDITY_MIN} max={VALIDITY_MAX} onChange={v => setProduct({ validity_months: v })}
@@ -242,10 +258,21 @@ export default function DesignEditor({ id, catalog, canManage, onBack, onOpen, o
   )
 }
 
-/** The card as saved, with sample words, and the way into the card designer (once changes here are saved). */
+/**
+ * The card as saved, with sample words, and the way into the card designer
+ * (once changes here are saved). The caption names the amount the sample
+ * shows, from sampleContext()'s amount_from: a design with none yet shows
+ * SAMPLE_PENCE (£50) as a stand-in, and says so.
+ */
 function TheCard({ id, design, catalog, dirty, canManage }) {
   const navigate = useNavigate()
   const brand = useVoucherBrand()
+  const item = design.kind === 'item'
+  const amountWords = {
+    first: item ? 'its price' : 'the first amount',
+    lowest: 'the lowest amount a buyer can type',
+    stand_in: moneyShort(SAMPLE_PENCE) + ' as a stand-in (the design has ' + (item ? 'no price' : 'no amounts') + ' yet)',
+  }[sampleContext(design).amount_from]
   return (
     <Card title="The card" icon={Palette} testId="vch-ed-card"
       actions={(
@@ -262,9 +289,9 @@ function TheCard({ id, design, catalog, dirty, canManage }) {
         </Note>
       )}
       <CardPreview design={design} brand={brand.data} venues={catalog?.venues} widthPx={280} testId="vch-ed-card-preview" />
-      <p className="text-xs text-muted-foreground">
-        A sample: the brand from Brand &amp; theme, the first amount, and a sample code and names. Each voucher shows its own.
-        The same card is printed and shown on the guest&apos;s voucher page.
+      <p className="text-xs text-muted-foreground" data-testid="vch-ed-card-caption">
+        A sample, marked Sample: the brand from Brand &amp; theme, {amountWords}, and a sample code and names. Each voucher
+        shows its own. The same card is printed and shown on the guest&apos;s voucher page.
       </p>
     </Card>
   )

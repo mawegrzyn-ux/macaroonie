@@ -105,7 +105,7 @@ export function Section() {
           ['normaliseVoucherLayout(raw, kind)', 'The full shape. No front ({} or a design from before V3): defaultVoucherLayout(kind), the standard card (money shows the value, item what it buys). Unknown values go to their defaults and blocks are clamped inside the card: it only tidies what is drawn.'],
           ['layoutProblems(raw)', 'What a save refuses, in words, on what was sent: a block outside the card or not on whole cells (fitsGrid()), an unknown block, size, font or colour, an id twice, a picture without a Media library id. {} and null are the standard card.'],
           ['contextFor(voucher, design, site, { tz, value_pence })', 'The words for a real voucher (its code unsealed by the caller): value (moneyShort(); empty on an inactive card, whose face_value_pence is the column\'s 0, unless value_pence gives its batch\'s fixed value), item, code (formatCode()), qr (qrText()), number, expiry (dayText() on the venue\'s calendar), months, recipient, from (from_name, else buyer_name), message, valid_at (site.venues names), terms, brand.'],
-          ['sampleContext(design, site, { amount, at, tz })', 'The designer\'s and proofs\' words: the real brand, the amount picked (else the first amount, else the lowest typed amount), SAMPLE_CODE (digits only, never a voucher), sample names, sample: true.'],
+          ['sampleContext(design, site, { amount, at, tz })', 'The designer\'s and proofs\' words: the real brand, the amount picked (else the first amount or an item voucher\'s price, else the lowest typed amount, else SAMPLE_PENCE, 5000, as a stand-in), with amount_from picked | first | lowest | stand_in so the design editor\'s caption (The card) and the designer\'s sample chips can say when the £50 is only standing in; SAMPLE_CODE (digits only, never a voucher), sample names, sample: true.'],
           ['renderFaceHtml(layout, ctx, face, { bleed, scale, shop, pictures })', 'One face as HTML: background, blocks, a Sample mark on a sample. bleed draws the sheet with its bleed round the trim; scale wraps it smaller; shop leaves panels out (a real voucher never draws them; only a sample does); pictures ({ url: data URI }) draws pictures from that map only, so a print file fetches nothing (the QR is inline SVG from shared/qr.js). Built on faceStyle(), contentStyle(), blockStyle(), blockClass(), renderBlockInner(), backgroundHtml().'],
           ['layoutForKind(layout, from, to)', 'The card after a kind change: the standard card of the old kind becomes the new kind\'s, and on a designed card each face\'s Value block becomes What it buys (and back), in place, unless the face has one already. saveDesign() runs it whenever the kind changes.'],
           ['standardBack(layout, kind)', 'The standard back on this layout\'s page and grid (regridLayout() from the standard card), for the designer\'s Add a back.'],
@@ -143,7 +143,14 @@ export function Section() {
         Page setup, Preview, sample amounts) and <Mono>CardFace.jsx</Mono> (<Mono>CardFace</Mono>,{' '}
         <Mono>CardPreview</Mono>, <Mono>useCardStyles()</Mono>, <Mono>useCardFonts()</Mono>,{' '}
         <Mono>useVoucherBrand()</Mono>). Save sends the whole design (name, kind, status and product as loaded, with
-        the card) to <Mono>PUT /designs/:designId</Mono>.
+        the card) to <Mono>PUT /designs/:designId</Mono>. The designer&apos;s Back and Discard changes go to{' '}
+        <Mono>/vouchers?tab=designs&amp;design=&lt;id&gt;</Mono> and its not-found link to{' '}
+        <Mono>/vouchers?tab=designs</Mono>; the page&apos;s <Mono>closeDesign()</Mono> sets{' '}
+        <Mono>tab=designs</Mono> too, so closing, deleting or discarding a design reached back from the designer lands
+        on the Designs list. In <Mono>DesignEditor.jsx</Mono> The card (<Mono>TheCard</Mono>) sits between two{' '}
+        <Mono>ReadOnlyFieldset</Mono>s, not inside one: a disabled fieldset disables every button in it, and
+        Look at the card must stay live for View. The face panel&apos;s Take the back off is drawn only for a manager,
+        as Add a back is.
       </P>
 
       <H3>Voucher routes</H3>
@@ -248,8 +255,25 @@ export function Section() {
         the search, whole or with a character wrong, missing or extra, is turned into its last 4 before any request
         by <Mono>searchText()</Mono> and <Mono>looksLikeCode()</Mono> of <Mono>shared/vouchers.js</Mono>), the drawer
         (<Mono>VoucherDrawer.jsx</Mono>, <Mono>?voucher=&lt;id&gt;</Mono>; a new code stays until put away and closing
-        asks first) and <Mono>IssueModal.jsx</Mono> (the codes shown once, Copy and Print from a hidden frame, the
-        header&apos;s Close asks first; a refusal shows in the footer). The registry has <Mono>vouchers.vouchers</Mono>.
+        asks first) and <Mono>IssueModal.jsx</Mono> (the codes shown once, in the singular for one voucher, Copy and
+        Print from a hidden frame, the header&apos;s Close asks first; a refusal shows in the footer). The drawer and
+        the modal are drawn into <Mono>document.body</Mono> with <Mono>createPortal</Mono>: inside the page&apos;s{' '}
+        <Mono>space-y-4</Mono> column their fixed layers took a 16 px margin-top, and the shell&apos;s floating menu
+        button (fixed z-40, later in the DOM) stayed tappable above the drawer&apos;s backdrop; the shared{' '}
+        <Mono>Modal</Mono> is unchanged. The list row and the drawer word what is left with{' '}
+        <Mono>leftWords(balance, face)</Mono> of <Mono>shared/vouchers.js</Mono>: &ldquo;left of £50&rdquo;, or
+        &ldquo;left (sold for £25)&rdquo; once an adjust took the balance above the face value. The registry has{' '}
+        <Mono>vouchers.vouchers</Mono>.
+      </P>
+      <P>
+        Changes not saved: the design editor and the Settings tab report <Mono>onDirty</Mono> to{' '}
+        <Mono>pages/Vouchers.jsx</Mono>, whose tabs ask &ldquo;Open &lt;tab&gt; without saving?&rdquo;; the
+        editor&apos;s Back asks &ldquo;Back to Designs without saving?&rdquo;. One question at a time: the page passes{' '}
+        <Mono>tabAsking</Mono> (the editor closes its own question) and <Mono>onAsk</Mono> (the editor&apos;s Back
+        clears the page&apos;s). A reload or a closed browser tab asks through <Mono>beforeunload</Mono> while
+        there are changes, on the page and in the card designer. The admin has no router blocker
+        (<Mono>BrowserRouter</Mono>), so the sidebar, the browser&apos;s Back and Ctrl K leave the page, a design or
+        the card designer without asking.
       </P>
       <P>
         Tests: <Mono>shared/test/vouchers.test.mjs</Mono>, <Mono>shared/test/voucherLayout.test.mjs</Mono>,{' '}

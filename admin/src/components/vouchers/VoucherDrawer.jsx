@@ -4,7 +4,10 @@
 // page): what is left and until when, where it can be spent, how it was
 // sold, the people on it (emails as hints), what can be done to it now, and
 // its history (GET /api/vouchers/:id/history), oldest first with the balance
-// after each row. The code is never shown here: its last 4 only.
+// after each row. The code is never shown here: its last 4 only. What is
+// left reads as the list does (leftWords(): "left of £50", or "left (sold
+// for £25)" above its face value). Drawn into document.body (createPortal),
+// so it covers the window and the shell's menu button.
 //
 // Actions, each in its own panel with a second tap to confirm (design rule
 // 6), and the typed word for cancel and forget:
@@ -20,6 +23,7 @@
 // API's own rule; the API's gates are the real check.
 
 import { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   X, Loader2, CalendarClock, UserRound, KeyRound, Scale, Snowflake, Sun, Ban, Eraser, Copy, History, Store, MapPin,
@@ -30,7 +34,7 @@ import { Field, ErrorNote, DateButton, inputCls } from '@/components/staff/share
 import { PriceInput } from '@/components/menus/shared'
 import {
   STATUS_WORDS, HISTORY_WORDS, KIND_WORDS, SPEND_WORDS, PAID_BY_WORDS, CANCEL_WORD, FORGET_WORD, REASON_MAX,
-  actionProblem, adjustProblem, adjustSplit, extendProblem, lapsedValue, addMonths, localDay, dayWords,
+  actionProblem, adjustProblem, adjustSplit, extendProblem, lapsedValue, addMonths, localDay, dayWords, leftWords,
 } from '@shared/vouchers.js'
 import { StatusChip, Note, Segmented, Check, btn, primaryBtn, textareaCls, pounds } from './parts'
 import { STATE_TONE, LIVE, valueLine, soldLine } from './VouchersTab'
@@ -148,7 +152,10 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
     if (name === 'recipient' && v) setRecipient({ name: v.recipient_name || '', email: '', remove: false })
   }
 
-  const drawer = (body) => (
+  // Drawn into document.body: inside the page's space-y-4 column the fixed
+  // layers took its 16 px margin-top, and the shell's floating menu button
+  // (fixed z-40, later in the DOM) stayed tappable above the backdrop.
+  const drawer = (body) => createPortal(
     <>
       <div className="fixed inset-0 z-40 bg-black/30" onClick={tryClose} aria-hidden="true" />
       <aside className="fixed inset-y-0 right-0 z-50 w-full sm:max-w-md bg-background shadow-xl border-l flex flex-col" role="dialog" aria-modal="true"
@@ -178,7 +185,8 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
         )}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">{body}</div>
       </aside>
-    </>
+    </>,
+    document.body,
   )
 
   if (one.isLoading) return drawer(<Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" />)
@@ -220,7 +228,7 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
       <section className="space-y-1" data-testid="vch-drawer-value">
         <p className="text-2xl font-semibold tabular-nums">{v.kind === 'item' ? (rules.item?.label || v.design_name) : pounds(v.balance_pence)}</p>
         <p className="text-sm text-muted-foreground">
-          {[v.kind === 'item' ? valueLine(v) : 'left of ' + pounds(v.face_value_pence), KIND_WORDS[v.kind] + ' voucher',
+          {[v.kind === 'item' ? valueLine(v) : leftWords(v.balance_pence, v.face_value_pence), KIND_WORDS[v.kind] + ' voucher',
             v.kind === 'item' && rules.item?.label === v.design_name ? null : v.design_name].filter(Boolean).join(' · ')}
         </p>
         {v.expires_on && LIVE.includes(v.state) && (
