@@ -18,7 +18,7 @@ import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/au
 import crypto from 'node:crypto'
 import { unseal } from '../src/services/vault.js'
 import * as voucherSvc from '../src/services/voucherSvc.js'
-import { codeFrom, formatCode, localDay, LOOKUP_WRONG, LOOKUP_TRIES, LOOKUP_LOCKED_WORDS } from '../../shared/vouchers.js'
+import { codeFrom, formatCode, localDay, signedMoney, LOOKUP_WRONG, LOOKUP_TRIES, LOOKUP_LOCKED_WORDS } from '../../shared/vouchers.js'
 
 const SLUG = 'zqx-site'
 const B_SLUG = 'yyc-site'
@@ -92,7 +92,8 @@ test('the holder\'s email shows status, balance, expiry, where it is valid and i
   assert.match(r.json.expiry_words, /^Can be spent until /)
   assert.equal(r.json.valid_at, 'all our venues')
   assert.match(r.json.how_to, /till/)
-  assert.deepEqual(r.json.history.map(h => [h.words, h.amount]), [['Adjusted', '-£5.00'], ['Bought', '+£25.00']])
+  // The guest's money words are signedMoney()'s, as on the voucher's own page (wave 3 merge fixes).
+  assert.deepEqual(r.json.history.map(h => [h.words, h.amount]), [['Adjusted', signedMoney(-500)], ['Bought', signedMoney(2500)]])
   assert.ok(!('code' in r.json) && !('voucher_no' in r.json), 'nothing it doesn\'t need')
   noPeople(r.json)
   // The QR's text and a code typed in lower case with spaces find it too.
