@@ -36,7 +36,7 @@ The design for gift vouchers: money and item vouchers, digital and physical, sol
 
 Migration numbers are given at merge time (the next after the highest on main), so they can differ from the ones in the plan text below.
 
-Order changed on 30 Nov 2026 at the owner's request: website selling first, the till and the kiosk the week after. The migration numbers above and in section 17 follow the new order (W2 331, O1 332, T1 333); the plan text below keeps the old numbers in places.
+Order changed on 30 Nov 2026 at the owner's request: selling on the website first (W1, W2); spending anywhere (the till, the kiosk, online checkout) and selling at the till wait for the week after. The migration numbers above and in section 17 follow the new order (W2 331, O1 332, T1 333, given again at merge time); the plan text below keeps the old numbers in places.
 
 ## The plan
 
@@ -633,7 +633,7 @@ Browser checks: the designer (1280, 1015); till selling and paying, also with th
 - Counting unused balances as income (an accountant's question for the reports).
 
 17. STEP ORDER AND KEEPING MAIN GREEN
-Merged in this order: A1 (325), M1, T0, C1 (326) in wave 1 (30 Nov 2026), then V1 (327), V2, V3, V4 (328), V5 (329), V6 (330), then the website first at the owner's request (30 Nov 2026): W1, W2 (331), W3, A2 and online checkout O1 (332), then the till and the kiosk: T1 (333), H1, T2, R1, K1, P1, P2. (Planned before the change: T1 (331), H1, T2, R1, K1, O1 (332), W1, W2 (333), W3, A2, P1, P2.) M1, T0 and C1 can be built beside the others; C1 only has to merge before R1.
+Merged in this order: A1 (325), M1, T0, C1 (326) in wave 1 (30 Nov 2026), then V1 (327), V2, V3, V4 (328), V5 (329), V6 (330), then selling on the website first at the owner's request (30 Nov 2026): W1, W2 (331), then the balance look-up and the account (W3, A2), then spending and selling at the till the week after: O1 (332), T1 (333), H1, T2, R1, K1, P1, P2. (Planned before the change: T1 (331), H1, T2, R1, K1, O1 (332), W1, W2 (333), W3, A2, P1, P2.) M1, T0 and C1 can be built beside the others; C1 only has to merge before R1.
 Each step leaves CI green:
 - every table gets its report decision in the step that adds it, in catalogue/vouchers.js (V1 makes the file with decisions only; P1 adds subjects);
 - every table and id route gets a fixture row through the API in its step: V2 an office-issued voucher, V4 a batch, V5 an email through resend, V6 a hold and an issue through the device routes, W1 a sale through the stand-in Stripe;
