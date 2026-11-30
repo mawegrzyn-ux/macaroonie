@@ -210,8 +210,8 @@ Every tenant table enables and forces RLS in its own migration, with the standar
 
 330_vouchers_holds.sql (V6):
 - voucher_holds: id, tenant_id, voucher_id, kind money | item, amount_pence, uses, channel till | kiosk | online, venue_id, check_id, payment_id, line_ids jsonb, order_id, device_id, staff_id, status reserved | used | released, used_event_id, reserved_at, expires_at, kept_at, used_at, released_at, release_reason. expires_at is 2 hours for the till; 30 minutes for the kiosk, kept to 24 hours once the order is paid; for online orders, the order's expiry plus 15 minutes.
-- voucher_issues (a sale reserved on a till check): id, tenant_id, voucher_id, kind, form, amount_pence, vat_rate (copied from the voucher; the projection takes them from here), venue_id, check_id, device_id, staff_id, status reserved | on_check | done | released, event_id, expires_at, reserved_at, done_at, released_at, release_reason.
-- voucher_tries: primary key (tenant_id, key); failures, window_from, locked_until.
+- voucher_issues (a sale reserved on a till check): id, tenant_id, voucher_id, kind, form, amount_pence, vat_rate (copied from the voucher; the projection takes them from here), venue_id, check_id, device_id, staff_id, status reserved | on_check | done | released, event_id, expires_at, reserved_at, done_at, released_at, release_reason. (V6: also copy_to_buyer, the buyer's copy asked for at the till, queued when the sale activates at the close (T1); updated_at on all three tables; expires_at 2 hours, as a till's hold.)
+- voucher_tries: primary key (tenant_id, key); failures, window_from, locked_until. (V6: devices count under the key 'device:<id>'.)
 
 331_till_vouchers.sql (T1, till):
 - pos_checks.vouchers_pence (the projection of what was sold on the check) and voucher_settled_key, with a partial index for the sweep's query (like loyalty's);
@@ -265,7 +265,7 @@ The sequencer's check:
   - payment id or line ids match;
   - the amount is exact. For an issue, the kind, form and VAT rate equal the issue row's, so a wrong till payload can't put wrong VAT on the Z;
   - the status is reserved (or used / on_check by this same event id, for replay);
-  - for a sale refund: each voucher active, sold on this check, balance equal to its face value (uses full), and no live holds.
+  - for a sale refund: each voucher active, sold on this check, balance equal to its face value (uses full), and no live holds. (V6: also each voucher named once and the refund's amount the vouchers' face value; a voucher this same event cancelled, refund_event_id from its history, is the event's replay. An issue's need also checks the design when the event names one. saleProblem(design, { channel, venue_id, form, amount }) joins the rules: the designs the till sells, used by the issue route.)
 Words: voucherText(v) ("Gift voucher ...8RWC, £12.50 left") and the status words.
 Unit tests: shared/test/vouchers.test.mjs, plus shared/pos/test/vouchers.test.mjs for the check rules.
 
@@ -275,7 +275,7 @@ Unit tests: shared/test/vouchers.test.mjs, plus shared/pos/test/vouchers.test.mj
 - The sheet lists the designs on sale at the till at this venue (tillConfig's vouchers block, deviceVouchers()). The amount is a chip, or typed within the open range.
 - Digital: recipient name and email (or the buyer's own email), message, send date, copy to the buyer.
 - Printed card: scan its QR or type its code. The look-up says it is an inactive card of design X, with the batch's fixed value if it has one. An optional email for balance checks.
-- The till sends the check's waiting events first (sendCheck, as cardStart does). POST /pos-api/vouchers/issues then reserves the sale: a digital voucher row with status pending and its code, or the card taken from inactive. It returns { issue_id, voucher_no, hint, kind, form, amount, vat_rate }.
+- The till sends the check's waiting events first (sendCheck, as cardStart does). POST /pos-api/vouchers/issues then reserves the sale: a digital voucher row with status pending and its code, or the card taken from inactive. It returns { issue_id, voucher_no, hint, kind, form, amount, vat_rate }. (V6: also design_id, name, for (the recipient's first name), status and expires_at. A digital voucher is made pending by makeVoucher(), split out of issueVoucher(), with no expiry until it is activated; a card keeps its face value as its batch made it and the issue holds the amount, which T1's activation puts on. A sale taken off before it is on the check cancels a digital voucher with nothing on it and clears its people at once; a card goes back to inactive with no rules, sale or email.)
 - The till dispatches voucher.added { voucher: { id: issue_id, design_id, kind, form, amount, vat_rate, name, for, hint } } and waits for the cloud's answer (D28):
   - accepted: the sheet closes;
   - refused: the sheet shows why and releases the issue;
@@ -329,9 +329,9 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
   - an issue becomes on_check;
   - a sale refund cancels its vouchers (history cancel -face).
 - After each batch, posApi.js calls settleChangedVoucherChecks() beside settleChangedChecks(). It is fire and forget and idempotent; the unique history index stops doubles.
-- Office cancel, freeze and reissue release the voucher's reserved holds first. The device's event is then refused, and the till, waiting for its answer, shows it.
+- Office cancel, freeze and reissue release the voucher's reserved holds first. The device's event is then refused, and the till, waiting for its answer, shows it. (V6: cancel also takes a reserved sale off, so nothing activates a cancelled voucher.)
 - The minute job (api/src/jobs/vouchers.js) runs in system mode, filtered by the tenant found. It:
-  - releases reserved holds and issues past expires_at that no cloud check or order names. The till can't close a check with an unconfirmed voucher event, so a hold released this way belongs to a check that never reached the cloud and was never closed;
+  - releases reserved holds and issues past expires_at that no cloud check or order names. The till can't close a check with an unconfirmed voucher event, so a hold released this way belongs to a check that never reached the cloud and was never closed; (V6: named means the hold's check_id is a pos_checks row or its order_id an orders row; a hold on a check the cloud has waits for its event or T1's close. Each row is acted on in its tenant's transaction under the voucher's row lock and looked at again there, rather than claimed with a lease as the emails are: nothing slow happens between, so a second run finds it done.)
   - settles checks and orders whose voucher_settled_key differs;
   - expires vouchers past expires_at (history expire -balance: breakage), but not while a hold is live;
   - expires pending website sales after 30 minutes: their pending vouchers are cancelled with no value and their people cleared;
@@ -348,7 +348,7 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
 6.6 Kiosk (K1)
 - payMethods() offers Gift voucher where deviceVouchers() says this kiosk's venue spends money vouchers and the design's pay_voucher is on.
 - The guest scans with QrScan, or types the code inside data-jprivate, out of journeys. The kiosk shows what it takes off and what will be left; no names. A printed card is refused: "Use this card at the counter".
-- The hold is reserved for the check id the kiosk makes in advance (as loyalty does), for the lesser of what is available and the total, for 30 minutes. It is kept to 24 hours, so a paid order waiting in the outbox isn't refused when resent, in two cases: when the card attempt for that check is approved (cardSvc), and, for an order the voucher pays in full, when the guest presses Pay (POST /pos-api/vouchers/holds/:id/keep).
+- The hold is reserved for the check id the kiosk makes in advance (as loyalty does), for the lesser of what is available and the total, for 30 minutes. It is kept to 24 hours (V6: from when it was reserved, never longer, however often it is kept), so a paid order waiting in the outbox isn't refused when resent, in two cases: when the card attempt for that check is approved (cardSvc), and, for an order the voucher pays in full, when the guest presses Pay (POST /pos-api/vouchers/holds/:id/keep).
 - The voucher alone, or with a card for the rest. cardSvc's amount check allows the total less the kiosk's holds.
 - With Pay at the counter the kiosk takes no hold. It says "Show your voucher at the counter", and the counter's till takes it.
 - kioskOrder() adds payment.added gift_voucher, then the card payment. kioskProblem() allows gift_voucher with voucher_hold_id and no tip.
@@ -497,7 +497,7 @@ Office, /api/vouchers (routes/vouchers.js):
 - manage plus owner or admin: POST /issue; POST /:id/adjust; POST /:id/cancel (typed CANCEL); POST /:id/freeze; POST /:id/unfreeze; POST /:id/forget (typed); GET /batches/:id/print?format=pdf|csv|sheet&part= (recorded); POST /batches/:id/cancel; POST /sales/:id/refund. (V4: the parameter is :batchId, the tenant sweep's id kind; a voucher's print defaults to format html, a batch's to pdf, part 1 to 10; batch cancel takes { reason, confirm: 'CANCEL' }.)
 Device, /pos-api/vouchers (routes/voucherPos.js, inside posApi.js's device scope; 60 a minute, plus Postgres tries per device; the code always in the body):
 - POST /lookup (terminal, kiosk): a kiosk sees spendable facts only; a till also sees the recipient's first name;
-- POST /holds, POST /holds/:id/release, POST /holds/:id/keep (terminal, kiosk; the kiosk ones go into KIOSK_ROUTES in K1);
+- POST /holds, POST /holds/:id/release, POST /holds/:id/keep (terminal, kiosk; the kiosk ones go into KIOSK_ROUTES in K1); (V6: the kiosk's look-up, hold, release and keep are in KIOSK_ROUTES from V6, so its spendable-facts view and its 30-minute hold and keep are tested now; the kiosk app sends nothing until K1. The parameters are :holdId and :issueId, the fixtures' id kinds. A release or keep is the device's own: another device's hold answers 404.)
 - POST /issues and POST /issues/:id/release (terminal only).
 - The device's venue and check id are recorded, and the sequencer checks them again. Nothing goes in HUB_PATHS.
 Public, /voucher-api (routes/voucherApi.js): the tenant is found by slug in system mode, then withTenant. It is added to the tenant sweep's PUBLIC list, so these routes get cross-tenant tests of their own.
@@ -555,7 +555,7 @@ Tries (voucher_tries, in Postgres, so they hold across PM2 processes):
 - public look-up: 10 failures an hour per IP hash, then locked an hour; 5 failures in 24 hours per code, then that code's online look-up is locked 24 hours (spending still works); 200 failures an hour per tenant, then online look-ups pause 15 minutes;
 - the checkout box and order placement: 10 an hour per IP;
 - purchases: 5 attempts an hour per IP, 3 purchases a day per buyer email;
-- devices: a kiosk 10 in 10 minutes, a till 30 in 10 minutes.
+- devices: a kiosk 10 in 10 minutes, a till 30 in 10 minutes. (V6: then locked 10 minutes from the failure that reaches it; a card's code at the till's sale counts too.)
 - Unknown and wrong get the same answer. Successful look-ups don't count.
 Tenancy:
 - Every public look-up finds the tenant by slug, host, venue or device, then filters tenant_id itself. A code typed on tenant A's site never finds tenant B's voucher (tested).

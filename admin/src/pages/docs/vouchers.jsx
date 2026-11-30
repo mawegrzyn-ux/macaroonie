@@ -33,6 +33,9 @@ export function Section() {
           ['voucher_sales', 'A website or office purchase: channel, status, venue, items, money (total, VAT, platform fee, refunds, disputes, gateway_ref unique), the buyer (email sealed, customer_id, account_id), office paid_by and reference, consent.'],
           ['voucher_batches', 'Migration 328 (step V4): a run of printed cards. design_id (RESTRICT), name, count 1-1000, value_pence (null: set at the sale), status made | cancelled, made_by, made_at, downloads ([{ by, at, what: pdf | sheet | csv, part }]), cancelled_at, cancelled_by, cancel_reason. vouchers.batch_id has its foreign key (RESTRICT) and a check that only a form card has one; an index on (tenant_id, batch_id, voucher_no). Report decision: out (its cards are vouchers).'],
           ['voucher_emails', 'Migration 329 (step V5): one email to send, or sent: kind buyer | recipient | resend, to_role buyer | recipient (whose address: a forget clears by it), to_secret (the address, sealed, cleared once sent, given up or forgotten), to_hint, due_at, sent_at, tries, last_error, failed_at (given up), sale_id, created_by. A partial index on due_at WHERE sent_at IS NULL. The code is never stored here.'],
+          ['voucher_holds', 'Migration 330 (step V6): a spend reserved on a voucher for a device\'s event: kind money | item, amount_pence (money: the payment; item: what the discount takes off), uses (1 for item), channel till | kiosk | online, venue, check_id and payment_id (one live hold per payment of a check, a unique index), line_ids (item), order_id (O1), device_id, staff_id, status reserved | used | released, used_event_id, reserved_at, expires_at, kept_at, used_at, released_at, release_reason.'],
+          ['voucher_issues', 'Migration 330 (step V6): a voucher sale reserved on a till check: voucher_id (a digital voucher made pending, or a printed card taken from inactive), kind, form, amount_pence, vat_rate (the sale\'s; the till\'s voucher.added must match), venue, check_id, device_id, staff_id, copy_to_buyer, status reserved | on_check | done | released, event_id, expires_at, done_at, released_at, release_reason.'],
+          ['voucher_tries', 'Migration 330 (step V6): wrong or unknown codes, key (tenant_id, key): \'device:<id>\' for tills and kiosks (W1 and W3 add theirs), failures in the window from window_from, locked_until.'],
         ]}
       />
       <P>
@@ -40,8 +43,9 @@ export function Section() {
         <Mono>buyer_email_secret</Mono>, <Mono>recipient_email_secret</Mono>,{' '}
         <Mono>voucher_sales.buyer_email_secret</Mono>, <Mono>voucher_emails.to_secret</Mono>) are in{' '}
         <Mono>vault.js</Mono> SEALED. Report decisions are in <Mono>api/src/reports/catalogue/vouchers.js</Mono>{' '}
-        (settings; voucher_emails left out as working state; the rest planned for the vouchers area; subjects come in
-        P1). The menu link sits after Loyalty.
+        (settings; voucher_emails, voucher_holds and voucher_issues left out as working state, voucher_tries as
+        tokens and codes; the rest planned for the vouchers area; subjects come in P1). The menu link sits after
+        Loyalty.
       </P>
 
       <H3>Codes and voucher numbers</H3>
@@ -434,8 +438,75 @@ export function Section() {
         screen that names where the voucher was emailed. The page&apos;s View only notice is for View on the Vouchers
         tab (Use sends again there) and for View and Use on Designs and Settings.
       </P>
+      <H3>Holds, issues and the sequencer&apos;s check (step V6)</H3>
+      <P>
+        Migration 330 (<Mono>voucher_holds</Mono>, <Mono>voucher_issues</Mono>, <Mono>voucher_tries</Mono>). The
+        device side: a till or kiosk reserves what it is about to put on a check, then sends the event that names it;
+        from T1 the sequencer (<Mono>shared/pos/sequencer.js</Mono>) judges the event against that reservation and
+        nothing sends these events before then. Routes in <Mono>api/src/routes/voucherPos.js</Mono>, registered inside{' '}
+        <Mono>posApi.js</Mono>&apos;s device scope (<Mono>voucherDeviceRoutes(scoped)</Mono>, as loyalty&apos;s are);
+        the code is always in the body; 60 a minute each; nothing in the hub&apos;s HUB_PATHS. The kiosk&apos;s four
+        (look-up, hold, release, keep) are in <Mono>KIOSK_ROUTES</Mono>.
+      </P>
+      <DataTable
+        head={['Route', 'Devices', 'What it does']}
+        rows={[
+          ['POST /pos-api/vouchers/lookup', 'till, kiosk', 'code, order_type_id?, total?: deviceView(). Both: code_hint, kind, form, state, can_spend and problem (spendProblem() with the device\'s channel and venue, every live hold counted), available_pence or uses_available, take_pence and left_after_pence (money, with total). A kiosk nothing more. A till also voucher_no, design, status, balance, uses, face value, held_pence, expires_on (the venue\'s calendar), valid_at (venue names, null for every venue), item (label, qty, item_ids, section_ids, order_type_ids), recipient_first_name, and for a printed card not sold yet sale (design, fixed value or the amounts it sells for, saleProblem()).'],
+          ['POST /pos-api/vouchers/holds', 'till, kiosk', 'Money: code, check_id, payment_id, amount. Item (till only): code, check_id, line_ids, amount, check (order_type_id, lines, discounts as the till has them). reserveHold(): 201 with the hold and its label; the same payment sent again 200 with the same hold.'],
+          ['POST /pos-api/vouchers/holds/:holdId/release', 'till, kiosk', 'The device that took it: released (a release sent again is fine); used: 409.'],
+          ['POST /pos-api/vouchers/holds/:holdId/keep', 'till, kiosk', 'Kept to KEEP_HOURS (24) from when it was reserved, never longer; released: 409.'],
+          ['POST /pos-api/vouchers/issues', 'till', 'form digital: design_id, amount, check_id, staff_id, recipient, buyer, from_name, message, deliver_on, copy_to_buyer. form card: code, amount (or the card\'s fixed value), check_id, staff_id, email. reserveIssue(): 201 with issue_id, voucher_no, hint, kind, form, amount, vat_rate, design_id, name, for (the recipient\'s first name), status, expires_at.'],
+          ['POST /pos-api/vouchers/issues/:issueId/release', 'till', 'The till that reserved it, while reserved: a digital voucher cancelled with nothing on it and its people cleared, a card back to inactive; released already: as it is; on the check: 409.'],
+        ]}
+      />
+      <P>
+        <Mono>voucherSvc.reserveHold()</Mono> locks the voucher row FOR UPDATE first, then its reserved holds, and only
+        then runs <Mono>spendProblem()</Mono> with the channel, venue, order type and every live hold (an item voucher
+        also <Mono>itemCoverProblem()</Mono> against the lines the till sends, lines under no other live hold of the
+        check), so two holds never take more than the voucher has, across tills and venues. A money voucher needs a
+        payment (or an online order), an item voucher its lines (422 code kind). Holds last HOLD_MINUTES (a till 120, a
+        kiosk 30; O1 passes an order&apos;s own). <Mono>reserveIssue()</Mono> needs Vouchers on and{' '}
+        <Mono>saleProblem()</Mono> of <Mono>shared/vouchers.js</Mono> (on sale, sold at the till, valid at this venue,
+        a printed card spent at the till, an amount it sells for; 422 code sale), works an item design&apos;s VAT out
+        again (409 vat_changed, as office issue), and for a digital voucher needs an email (the recipient&apos;s, or
+        the buyer&apos;s for themselves, D17); <Mono>makeVoucher()</Mono> (split out of <Mono>issueVoucher()</Mono>)
+        makes it pending with its code, number, rules, page token and people, and no expiry until it is activated
+        (T1). A card is taken from inactive under its row lock with the design&apos;s rules at the sale and an
+        optional email for balance checks; its face value stays as its batch made it, and the issue holds the amount.
+        Wrong and unknown codes go through <Mono>countFailure()</Mono> in a transaction of their own (key{' '}
+        <Mono>device:&lt;id&gt;</Mono>, DEVICE_TRIES kiosk 10 and terminal 30 in TRIES_MINUTES, then locked that long;
+        404 code unknown, the same words for both; 429 code tries while locked).
+      </P>
+      <P>
+        The sequencer&apos;s check in <Mono>shared/vouchers.js</Mono>: <Mono>voucherNeed(event, checks)</Mono> (a hold
+        for payment.added with tender gift_voucher or discount.applied with voucher_hold_id, an issue for
+        voucher.added, the vouchers of refund.added with voucher_ids) and{' '}
+        <Mono>voucherProblem(event, need, row)</Mono>, which judges the row by venue, check, payment or lines, the exact
+        amount (and for an issue kind, form, design and VAT rate) and its status, never the clock (a hold past its time
+        the job hasn&apos;t released is accepted, D28) and never <Mono>spendProblem()</Mono>; the same event sent again
+        finds its own reservation used or on the check. A sale refund needs each voucher sold on the check, active and
+        whole, with no live hold, and the refund their face value. The store&apos;s side, for T1&apos;s{' '}
+        <Mono>posSvc.js</Mono>: <Mono>loadForEvent(tx, tenantId, need)</Mono> (the voucher locked first, then the hold
+        or issue; a sale refund&apos;s vouchers with live_holds and refund_event_id) and{' '}
+        <Mono>useForEvent(tx, tenantId, need, event)</Mono> (a hold used once with history redeem, source hold: money
+        its amount, an item voucher its face and its use; an issue on_check; a sale refund&apos;s vouchers cancelled,
+        source refund, the event&apos;s id). The office&apos;s cancel, freeze and new code release the voucher&apos;s
+        reserved holds first, and cancel takes a reserved sale off.
+      </P>
+      <P>
+        The minute job (<Mono>api/src/jobs/vouchers.js</Mono>) runs <Mono>sweepVouchers(&#123; tenantId, at &#125;)</Mono>{' '}
+        before the emails: in system mode it finds reserved holds past expires_at whose check isn&apos;t a cloud check
+        (pos_checks) and whose order isn&apos;t an order, reserved sales past expires_at whose check isn&apos;t a cloud
+        check, and active vouchers past expires_at with no reserved hold; each is done in its tenant&apos;s transaction
+        under the voucher&apos;s row lock and looked at again there (released Not used in time; taken off Not on a check
+        in time; history expire of what is left, source expiry), so a second run does nothing. A hold on a check the
+        cloud has waits for its event or the check&apos;s close (T1).
+      </P>
       <P>
         Tests: <Mono>shared/test/vouchers.test.mjs</Mono>, <Mono>shared/test/voucherLayout.test.mjs</Mono>,{' '}
+        <Mono>api/test/vouchers-holds.test.mjs</Mono> (V6: the look-up&apos;s two views, holds racing, an item
+        voucher&apos;s lines, keep, release, another device&apos;s and another tenant&apos;s hold and code, digital and
+        card sales and taking them off, the office&apos;s release, tries across processes, the store, the job),{' '}
         <Mono>api/test/vouchers.test.mjs</Mono>, <Mono>api/test/vouchers-record.test.mjs</Mono> (V2),{' '}
         <Mono>api/test/vouchers-designer.test.mjs</Mono> (V3), <Mono>api/test/vouchers-print.test.mjs</Mono> (V4), <Mono>api/test/vouchers-emails.test.mjs</Mono> (V5:
         09:00 on the send date across the clock change and in another zone, the buyer&apos;s receipt with no code, Send
@@ -445,7 +516,8 @@ export function Section() {
         cleared by a forget, a new code or a new address while an email is in flight, a voucher on hold, a gift never
         to the buyer once it went, Sending on, the print page&apos;s scale); fixtures{' '}
         <Mono>api/test/support/fixtures/vouchers.mjs</Mono> (vouchers on, a money and an item design, an office-issued
-        voucher extended, re-addressed and sent again, a batch of three £25 cards; kinds designId, voucherId, saleId, batchId).
+        voucher extended, re-addressed and sent again, a batch of three £25 cards; V6: a till of its own looking a code
+        up, holding £5 and reserving a sale; kinds designId, voucherId, saleId, batchId, holdId, issueId).
       </P>
     </section>
   )

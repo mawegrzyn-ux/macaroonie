@@ -84,6 +84,17 @@
 //   a new code is emailed to the holder on file (shown once only when there is none).
 //   The emails are sent by services/voucherEmails.js (the minute job).
 //
+// Holds, issues and tries: the device side (step V6, migration 330):
+//   makeVoucher(tx, tenantId, opts)     a voucher row made pending (issueVoucher() makes one and
+//                                       activates it; a till's sale stays pending until T1)
+//   lookupVoucher / deviceView          a code looked up by a till or kiosk (a kiosk: spendable facts only)
+//   reserveHold / releaseHold / keepHold / holdView   a spend reserved under the voucher's row lock
+//   reserveIssue / releaseIssue / issueView           a voucher sale reserved on a till check
+//   triesLocked / countFailure / deviceTries          wrong codes counted in Postgres (voucher_tries)
+//   loadForEvent / useForEvent          the sequencer's store (T1 calls them from posSvc.js)
+//   sweepVouchers({ tenantId, at })     the minute job's: late holds and sales released, vouchers expired
+//   Office cancel, freeze and a new code release the voucher's reserved holds first.
+//
 // Every query filters tenant_id itself.
 
 import crypto from 'node:crypto'
@@ -105,6 +116,8 @@ import { tillMenuData } from './posSvc.js'
 import { setAccountsOpen, ensureProgramme, emailHash as loyaltyEmailHash } from './loyaltySvc.js'
 import { seal, deriveKey } from './vault.js'
 import { brandColours } from './themeColours.js'
+import { systemSql, withTenant } from '../config/db.js'
+import { spendProblem, available, itemCoverProblem, saleProblem } from '../../../shared/vouchers.js'
 
 const toDate = v => (v instanceof Date ? v : new Date(v))
 
@@ -767,12 +780,41 @@ export async function issueVoucher(tx, tenantId, {
   buyer = null, recipient = null, from_name = null, message = null, settings = {}, at = new Date(), deliver_on = null,
 }) {
   const isItem = design.kind === 'item'
+  const { voucher: made, code } = await makeVoucher(tx, tenantId, {
+    design, amount_pence, form, channel, venue, home, sale_id, sold_by, buyer, recipient, from_name, message, settings, deliver_on,
+    activate_at: at,
+  })
+  const { voucher } = await addHistory(tx, { id: made.id, tenant_id: tenantId }, {
+    kind: 'issue', amount_pence: made.face_value_pence, uses: isItem ? 1 : 0, source_kind: source?.kind || null, source_id: source?.id ?? null,
+    venue_id: venue?.id || null, channel, created_by: sold_by, status: 'active',
+  })
+  return { voucher, code }
+}
+
+/**
+ * Make a voucher row, pending, with nothing on it (gift vouchers step V6
+ * split this out of issueVoucher(), which activates what it makes): a new
+ * code (75 bits), the next number, the design's rules at this moment
+ * (rulesAtIssue()), the page token's hash (pageToken()), a gift's send date
+ * and time (deliverAt() at the settings' send hour on the selling venue's
+ * calendar), the people (emails hashed, hinted and sealed), face value and
+ * no balance (an item voucher no use yet). With activate_at it is about to be
+ * activated then (issueVoucher()) and gets its expiry from the later of that
+ * and the send time; without (a till's sale reserved on a check,
+ * reserveIssue()) it has none until its sale activates it (T1).
+ * Returns { voucher (row), code }.
+ */
+export async function makeVoucher(tx, tenantId, {
+  design, amount_pence, form = 'digital', channel, venue = null, home = null, sale_id = null, sold_by = null, sold_check_id = null,
+  buyer = null, recipient = null, from_name = null, message = null, settings = {}, deliver_on = null, activate_at = null,
+}) {
+  const isItem = design.kind === 'item'
   const face = isItem ? design.product.amounts[0] : amount_pence
   const where = venue || home
   const tz = where?.timezone || 'Europe/London'
   const rules = rulesAtIssue(design, settings, where)
   const sendAt = deliver_on ? deliverAt(deliver_on, normaliseVoucherSettings(settings).send_hour, tz) : null
-  const expires = expiryFor(rules, at, sendAt, { tz })
+  const expires = activate_at ? expiryFor(rules, activate_at, sendAt, { tz }) : null
   const code = await newCode(tx, tenantId)
   const no = await nextVoucherNo(tx, tenantId)
   const id = crypto.randomUUID()
@@ -782,23 +824,19 @@ export async function issueVoucher(tx, tenantId, {
   const [made] = await tx`
     INSERT INTO vouchers (id, tenant_id, voucher_no, design_id, sale_id, kind, form, status, code_hash, code_hint, code_secret, page_token_hash,
                           face_value_pence, balance_pence, uses_left, currency, rules, vat_kind, vat_rate,
-                          sold_channel, sold_venue_id, sold_by,
+                          sold_channel, sold_venue_id, sold_check_id, sold_by,
                           buyer_name, from_name, buyer_email_hash, buyer_email_hint, buyer_email_secret,
                           recipient_name, recipient_email_hash, recipient_email_hint, recipient_email_secret, message,
                           deliver_on, deliver_at, activated_at, expires_at)
     VALUES (${id}, ${tenantId}, ${no}, ${design.id}, ${sale_id}, ${design.kind}, ${form}, 'pending', ${code.hash}, ${code.hint}, ${seal(code.code)},
             ${tokenHash(token)},
             ${face}, 0, ${isItem ? 0 : null}, ${rules.currency}, ${tx.json(rules)}, ${rules.vat.kind}, ${rules.vat.rate},
-            ${channel}, ${venue?.id || null}, ${sold_by},
+            ${channel}, ${venue?.id || null}, ${sold_check_id}, ${sold_by},
             ${buyer?.name || null}, ${from_name || null}, ${b.hash}, ${b.hint}, ${b.secret},
             ${recipient?.name || null}, ${r.hash}, ${r.hint}, ${r.secret}, ${message || null},
-            ${deliver_on || null}, ${sendAt}, ${at}, ${expires})
-    RETURNING id`
-  const { voucher } = await addHistory(tx, { id: made.id, tenant_id: tenantId }, {
-    kind: 'issue', amount_pence: face, uses: isItem ? 1 : 0, source_kind: source?.kind || null, source_id: source?.id ?? null,
-    venue_id: venue?.id || null, channel, created_by: sold_by, status: 'active',
-  })
-  return { voucher, code: code.code }
+            ${deliver_on || null}, ${sendAt}, ${activate_at}, ${expires})
+    RETURNING *`
+  return { voucher: made, code: code.code }
 }
 
 /**
@@ -1065,9 +1103,19 @@ export async function adjustVoucher(tx, tenantId, id, { amount_pence = null, rea
   return viewOf(tx, tenantId, v.id)
 }
 
-/** Cancel (Manage plus owner or admin, typed CANCEL, a reason): what is left goes (history cancel). */
+/**
+ * Cancel (Manage plus owner or admin, typed CANCEL, a reason): what is left
+ * goes (history cancel). Its reserved holds are released first (V6), so a
+ * till's payment waiting on one is refused; a till sale reserved on a check
+ * (a pending voucher's issue) is taken off too, so its voucher.added is
+ * refused and nothing activates a cancelled voucher.
+ */
 export async function cancelVoucher(tx, tenantId, id, { reason, by = null, at = new Date() }) {
   const v = await lockedForAction(tx, tenantId, id, 'cancel', at)
+  await releaseHoldsOn(tx, tenantId, v.id, 'The voucher was cancelled in the office')
+  await tx`
+    UPDATE voucher_issues SET status = 'released', released_at = now(), release_reason = 'The voucher was cancelled in the office', updated_at = now()
+     WHERE tenant_id = ${tenantId} AND voucher_id = ${v.id} AND status = 'reserved'`
   await addHistory(tx, v, {
     kind: 'cancel', amount_pence: -v.balance_pence, uses: v.uses_left == null ? 0 : -v.uses_left,
     source_kind: 'staff', created_by: by, note: reason, status: 'cancelled',
@@ -1076,9 +1124,13 @@ export async function cancelVoucher(tx, tenantId, id, { reason, by = null, at = 
   return viewOf(tx, tenantId, v.id)
 }
 
-/** Freeze (Manage plus owner or admin, a reason): nothing can be spent until it is unfrozen (spendProblem()). */
+/**
+ * Freeze (Manage plus owner or admin, a reason): nothing can be spent until
+ * it is unfrozen (spendProblem()); its reserved holds are released first (V6).
+ */
 export async function freezeVoucher(tx, tenantId, id, { reason, by = null, at = new Date() }) {
   const v = await lockedForAction(tx, tenantId, id, 'freeze', at)
+  await releaseHoldsOn(tx, tenantId, v.id, 'The voucher was put on hold in the office')
   await addHistory(tx, v, { kind: 'frozen', source_kind: 'staff', created_by: by, note: reason, status: 'frozen' })
   return viewOf(tx, tenantId, v.id)
 }
@@ -1108,10 +1160,13 @@ export async function unfreezeVoucher(tx, tenantId, id, { reason, by = null, at 
  * tried again) takes it, since the job reads the code when it sends; else
  * one is queued now. Only with no address on file is it returned, formatted,
  * the one time the office sees it. Returns { voucher, code, emailed }: code
- * null and emailed { to_hint, due_at } when it is emailed.
+ * null and emailed { to_hint, due_at } when it is emailed. Its reserved
+ * holds are released first (V6): one may have been taken with the old code.
  */
 export async function reissueCode(tx, tenantId, id, { by = null, at = new Date() } = {}) {
   const v = await lockedForAction(tx, tenantId, id, 'reissue', at)
+  // An exposed code may be what a reserved hold was taken with (V6).
+  await releaseHoldsOn(tx, tenantId, v.id, 'The voucher was given a new code in the office')
   const code = await newCode(tx, tenantId)
   const token = pageToken({ tenant_id: tenantId, id: v.id, code_hash: code.hash })
   await tx`
@@ -1642,4 +1697,662 @@ export async function recordBatchDownload(tx, tenantId, id, { what, part = null,
   await tx`
     UPDATE voucher_batches SET downloads = downloads || ${tx.json([{ by, at: new Date().toISOString(), what, part }])}
      WHERE id = ${id} AND tenant_id = ${tenantId}`
+}
+
+// ── Holds, issues and tries: the device side (gift vouchers step V6, migration 330) ──
+//
+// A till or kiosk reserves a spend on a voucher (a hold) or a voucher sale (an
+// issue) before it sends the event that names it; the sequencer (from T1)
+// checks the event against it by ids, amounts and status (voucherProblem()
+// in shared/vouchers.js) through loadForEvent(), and useForEvent() marks it
+// used in the event's transaction. Locks are taken in one order everywhere:
+// the voucher row FOR UPDATE first, then its holds or issues.
+
+/** How long a reserved hold lasts before the minute job may release it (docs/VOUCHERS.md 4, 6.6). */
+export const HOLD_MINUTES = { till: 120, kiosk: 30 }
+/** A kiosk's hold is kept this long once its order is paid, so the order waiting in its outbox is accepted when it arrives. */
+export const KEEP_HOURS = 24
+/** How long a voucher sale reserved on a till check lasts before the minute job may take it off. */
+export const ISSUE_MINUTES = 120
+/** Wrong or unknown codes a device may try in TRIES_MINUTES; then it is locked for TRIES_MINUTES (D14, docs/VOUCHERS.md 13). */
+export const DEVICE_TRIES = { kiosk: 10, terminal: 30 }
+export const TRIES_MINUTES = 10
+/** The one answer for a code no voucher of the tenant has and for one that isn't a code at all. */
+export const WRONG_CODE = 'No gift voucher has this code: check it and try again'
+export const TRIES_WORDS = 'Too many wrong codes on this device: try again in a few minutes'
+const CARD_TAKEN = {
+  pending: 'This card is on a check already',
+  active: 'This card has been sold already', frozen: 'This card has been sold already', used: 'This card has been sold already',
+  expired: 'This card has been sold already', cancelled: 'This card was cancelled',
+}
+
+/** A device's tries: its key in voucher_tries and its limit. */
+export const deviceTries = d => ({ key: 'device:' + d.id, max: DEVICE_TRIES[d.kind] || DEVICE_TRIES.kiosk, minutes: TRIES_MINUTES })
+
+/** When `key` is locked until (a Date), or null when it isn't locked now. */
+export async function triesLocked(tx, tenantId, key) {
+  const [t] = await tx`SELECT locked_until FROM voucher_tries WHERE tenant_id = ${tenantId} AND key = ${key} AND locked_until > now()`
+  return t?.locked_until || null
+}
+
+/**
+ * Count one wrong or unknown code for `key`, in Postgres so every API process
+ * counts together (D14): a new window once the last has passed, and locked
+ * for `minutes` from the failure that reaches `max`. Run it in a transaction
+ * of its own (the request's rolls back with its 404). { failures, locked_until }.
+ */
+export async function countFailure(tx, tenantId, key, { max, minutes }) {
+  const [t] = await tx`
+    INSERT INTO voucher_tries AS t (tenant_id, key, failures, window_from, locked_until, updated_at)
+    VALUES (${tenantId}, ${key}, 1, now(), CASE WHEN 1 >= ${max}::int THEN now() + make_interval(mins => ${minutes}) END, now())
+    ON CONFLICT (tenant_id, key) DO UPDATE SET
+      failures = CASE WHEN t.window_from <= now() - make_interval(mins => ${minutes}) THEN 1 ELSE t.failures + 1 END,
+      window_from = CASE WHEN t.window_from <= now() - make_interval(mins => ${minutes}) THEN now() ELSE t.window_from END,
+      locked_until = CASE
+        WHEN (CASE WHEN t.window_from <= now() - make_interval(mins => ${minutes}) THEN 1 ELSE t.failures + 1 END) >= ${max}::int
+          THEN now() + make_interval(mins => ${minutes})
+        ELSE t.locked_until END,
+      updated_at = now()
+    RETURNING failures, locked_until`
+  return t
+}
+
+
+/** The device's venue: { id, name, timezone, currency }. */
+export async function deviceVenue(tx, tenantId, venueId) {
+  const [v] = await tx`SELECT id, name, timezone, currency FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`
+  if (!v) throw httpError(404, 'Venue not found')
+  return { ...v, timezone: v.timezone || 'Europe/London', currency: String(v.currency || 'GBP').trim() }
+}
+
+/** A voucher's reserved holds (lock: FOR UPDATE, after its voucher row). */
+async function liveHolds(tx, tenantId, voucherId, { lock = false } = {}) {
+  return lock
+    ? tx`SELECT * FROM voucher_holds WHERE tenant_id = ${tenantId} AND voucher_id = ${voucherId} AND status = 'reserved' ORDER BY id FOR UPDATE`
+    : tx`SELECT * FROM voucher_holds WHERE tenant_id = ${tenantId} AND voucher_id = ${voucherId} AND status = 'reserved' ORDER BY id`
+}
+
+const firstName = name => String(name || '').trim().split(/\s+/)[0] || null
+
+/**
+ * What a till or kiosk is told about a voucher it looked up (D15). Both get
+ * the spendable facts: the code's last 4, kind, form, whether it can be spent
+ * here now and why not (spendProblem() with the device's channel, venue and
+ * the order type if sent, every live hold counted), what is available and,
+ * for a money voucher with the order's total, what it would take off and
+ * what is left after. A kiosk gets nothing more (no balance beyond that, no
+ * names). A till also gets the number, design, status, balance or uses, face
+ * value, expiry on the venue's calendar, where it is valid (null: every
+ * venue), what an item voucher covers, the recipient's first name and, for
+ * a printed card not sold yet, what it sells as (sale).
+ */
+export function deviceView(v, { holds = [], kind, venue, order_type_id = null, total = null, at = new Date(), design = null, venueNames = {} }) {
+  const channel = kind === 'kiosk' ? 'kiosk' : 'till'
+  const isItem = v.kind === 'item'
+  const problem = spendProblem(v, { channel, venue_id: venue.id, currency: venue.currency, order_type_id, at, holds, tz: venue.timezone })
+  const left = available(v, holds, at)
+  const take = !problem && !isItem && total != null ? Math.min(left, Math.max(0, Math.round(Number(total) || 0))) : null
+  const facts = {
+    code_hint: v.code_hint, kind: v.kind, form: v.form, state: voucherState(v, at), can_spend: !problem, problem,
+    available_pence: isItem ? null : left, uses_available: isItem ? left : null,
+    take_pence: take, left_after_pence: take == null ? null : left - take,
+  }
+  if (kind === 'kiosk') return facts
+  const rules = v.rules || {}
+  let sale = null
+  if (v.status === 'inactive' && v.form === 'card' && design) {
+    const fixed = v.face_value_pence > 0 ? v.face_value_pence : null
+    const p = design.product || {}
+    const price = design.kind === 'item' ? p.amounts?.[0] ?? null : fixed
+    // The design's own problem, not the amount's: an amount the till picks is checked when the sale is reserved.
+    const probe = price ?? p.amounts?.[0] ?? p.open?.min ?? null
+    sale = {
+      design_id: design.id, design_name: design.name, kind: design.kind, value_pence: price,
+      amounts: price == null ? p.amounts || [] : [], open: price == null ? p.open || null : null,
+      problem: saleProblem(design, { channel: 'till', venue_id: venue.id, form: 'card', amount: probe }),
+    }
+  }
+  return {
+    ...facts, voucher_no: v.voucher_no, design_id: v.design_id, design_name: v.design_name ?? null, status: v.status,
+    face_value_pence: v.face_value_pence, balance_pence: v.balance_pence, uses_left: v.uses_left,
+    held_pence: isItem ? null : holds.filter(h => h.status === 'reserved').reduce((t, h) => t + (Number(h.amount_pence) || 0), 0),
+    // The last day on the selling venue's calendar, as the office and the voucher show it.
+    expires_at: v.expires_at || null, expires_on: v.expires_at ? localDay(v.expires_at, v.sold_venue_tz || venue.timezone) : null,
+    valid_at: Array.isArray(rules.venue_ids) ? rules.venue_ids.map(id => venueNames[id]).filter(Boolean) : null,
+    item: isItem && rules.item ? {
+      label: rules.item.label || rules.name || null, qty: rules.item.qty, item_ids: rules.item.item_ids || [],
+      section_ids: rules.item.section_ids || [], order_type_ids: rules.item.order_type_ids || [],
+    } : null,
+    recipient_first_name: firstName(v.recipient_name),
+    sale,
+  }
+}
+
+/**
+ * Look a code up for a till or kiosk (POST /pos-api/vouchers/lookup):
+ * deviceView(), or null when no voucher of this tenant has the code (the
+ * route counts a failure; a wrong and an unknown code are answered alike).
+ */
+export async function lookupVoucher(tx, tenantId, { code, kind, venue, order_type_id = null, total = null, at = new Date() }) {
+  const v = await findByCode(tx, tenantId, code)
+  if (!v) return null
+  const holds = await liveHolds(tx, tenantId, v.id)
+  if (kind === 'kiosk') return deviceView(v, { holds, kind, venue, order_type_id, total, at })
+  const design = v.status === 'inactive' && v.form === 'card' ? await loadDesign(tx, tenantId, v.design_id) : null
+  const ids = Array.isArray(v.rules?.venue_ids) ? v.rules.venue_ids : []
+  const names = ids.length
+    ? Object.fromEntries((await tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`).map(r => [r.id, r.name]))
+    : {}
+  return deviceView(v, { holds, kind, venue, order_type_id, total, at, design, venueNames: names })
+}
+
+/**
+ * A hold as a device sees it, with the label for its payment or discount
+ * ("Gift voucher ...8RWC (£5.00 left)", what is left once it is spent; "Gift
+ * voucher: Pad Thai for two").
+ */
+export function holdView(h, v = null) {
+  const isItem = h.kind === 'item'
+  const which = v?.code_hint ? '...' + v.code_hint : ''
+  const label = !v ? null : isItem
+    ? 'Gift voucher: ' + (v.rules?.item?.label || v.rules?.name || 'item voucher')
+    : 'Gift voucher ' + which + ' (' + money(Math.max(0, (Number(v.balance_pence) || 0) - h.amount_pence)) + ' left)'
+  return {
+    id: h.id, kind: h.kind, amount: h.amount_pence, uses: h.uses, channel: h.channel, check_id: h.check_id || null,
+    payment_id: h.payment_id || null, line_ids: Array.isArray(h.line_ids) ? h.line_ids : [], order_id: h.order_id || null,
+    status: h.status, reserved_at: h.reserved_at, expires_at: h.expires_at, kept_at: h.kept_at || null,
+    used_at: h.used_at || null, released_at: h.released_at || null, release_reason: h.release_reason || null,
+    code_hint: v?.code_hint || null, label,
+  }
+}
+
+/**
+ * Reserve a spend on the voucher a code names (POST /pos-api/vouchers/holds;
+ * O1's createOrder() with channel online). The voucher's row is locked FOR
+ * UPDATE first, then its reserved holds, so two reserves (two tills, two
+ * venues) never take more than it has between them. Then spendProblem() with
+ * the channel, the venue, the order type and every live hold (available()
+ * leaving nothing out). Money: `amount` (pence) for the payment `payment_id`.
+ * Item: one use, `amount` the value taken off `line_ids`, checked by
+ * itemCoverProblem() against the check's lines as the device sends them
+ * (check { lines, discounts }), lines under no other live hold. A reserve sent
+ * again (the reply lost) finds its hold. Returns { hold (row), voucher (row) },
+ * or { unknown: true } when no voucher of the tenant has the code.
+ */
+export async function reserveHold(tx, tenantId, {
+  code, channel, venue, check_id = null, payment_id = null, line_ids = null, amount, order_type_id = null, check = null,
+  order_id = null, device_id = null, staff_id = null, expires_at = null, at = new Date(),
+}) {
+  const v = await findByCode(tx, tenantId, code, { lock: true })
+  if (!v) return { unknown: true }
+  const isItem = v.kind === 'item'
+  const lines = isItem ? [...(line_ids || [])] : []
+  // A money voucher pays (a payment, or an online order's part); an item voucher takes dishes off.
+  if (!isItem && !payment_id && !order_id) throw httpError(422, 'This is a money voucher: take it as a payment', { code: 'kind' })
+  if (isItem && !lines.length) throw httpError(422, 'This voucher is for a dish: pick the dishes it covers', { code: 'kind' })
+  // A reserve sent again: the same payment (money) or the same lines (item) of this check.
+  const mine = check_id ? await tx`
+    SELECT * FROM voucher_holds
+     WHERE tenant_id = ${tenantId} AND check_id = ${check_id} AND status <> 'released'
+     ORDER BY reserved_at, id` : []
+  if (!isItem && payment_id) {
+    const same = mine.find(h => h.payment_id === payment_id)
+    if (same) {
+      if (same.voucher_id === v.id && same.amount_pence === amount && same.status === 'reserved') return { hold: same, voucher: v, again: true }
+      throw httpError(409, 'This payment has a gift voucher on it already', { code: 'payment_taken' })
+    }
+  }
+  if (isItem) {
+    const same = mine.find(h => h.voucher_id === v.id && h.kind === 'item' && h.status === 'reserved'
+      && h.amount_pence === amount && sameLineSet(h.line_ids, lines))
+    if (same) return { hold: same, voucher: v, again: true }
+    if (mine.some(h => h.kind === 'item' && (h.line_ids || []).some(id => lines.includes(id)))) {
+      throw httpError(409, 'That dish has a gift voucher on it already', { code: 'lines_taken' })
+    }
+  }
+  const holds = await liveHolds(tx, tenantId, v.id, { lock: true })
+  const why = spendProblem(v, {
+    channel, venue_id: venue.id, currency: venue.currency, order_type_id, at, amount: isItem ? null : amount, holds, tz: venue.timezone,
+  })
+  if (why) throw httpError(409, why, { code: 'voucher' })
+  if (isItem) {
+    const cover = itemCoverProblem(v.rules, { lines: check?.lines || [], discounts: check?.discounts || [] }, lines, amount)
+    if (cover) throw httpError(422, cover, { code: 'lines' })
+  }
+  const minutes = HOLD_MINUTES[channel] || HOLD_MINUTES.till
+  const [h] = await tx`
+    INSERT INTO voucher_holds (tenant_id, voucher_id, kind, amount_pence, uses, channel, venue_id, check_id, payment_id, line_ids,
+                               order_id, device_id, staff_id, expires_at)
+    VALUES (${tenantId}, ${v.id}, ${v.kind}, ${amount}, ${isItem ? 1 : 0}, ${channel}, ${venue.id}, ${check_id}, ${isItem ? null : payment_id},
+            ${tx.json(lines)}, ${order_id}, ${device_id}, ${staff_id},
+            ${expires_at ? tx`${expires_at}::timestamptz` : tx`now() + make_interval(mins => ${minutes})`})
+    RETURNING *`
+  return { hold: h, voucher: v }
+}
+
+const sameLineSet = (a, b) => {
+  const x = Array.isArray(a) ? a : []
+  const y = Array.isArray(b) ? b : []
+  return x.length === y.length && x.every(id => y.includes(id))
+}
+
+/** A hold, its voucher's row locked first, then the hold (FOR UPDATE), or null. */
+async function lockHold(tx, tenantId, id) {
+  if (!UUID.test(String(id || ''))) return null
+  const [head] = await tx`SELECT voucher_id FROM voucher_holds WHERE id = ${id} AND tenant_id = ${tenantId}`
+  if (!head) return null
+  await tx`SELECT id FROM vouchers WHERE id = ${head.voucher_id} AND tenant_id = ${tenantId} FOR UPDATE`
+  const [h] = await tx`SELECT * FROM voucher_holds WHERE id = ${id} AND tenant_id = ${tenantId} FOR UPDATE`
+  return h || null
+}
+
+/** A voucher sale, its voucher's row locked first, then the issue (FOR UPDATE), or null. */
+async function lockIssue(tx, tenantId, id) {
+  if (!UUID.test(String(id || ''))) return null
+  const [head] = await tx`SELECT voucher_id FROM voucher_issues WHERE id = ${id} AND tenant_id = ${tenantId}`
+  if (!head) return null
+  await tx`SELECT id FROM vouchers WHERE id = ${head.voucher_id} AND tenant_id = ${tenantId} FOR UPDATE`
+  const [i] = await tx`SELECT * FROM voucher_issues WHERE id = ${id} AND tenant_id = ${tenantId} FOR UPDATE`
+  return i || null
+}
+
+/** A voucher's reserved holds released (its row already locked): the office's cancel, freeze and new code. */
+async function releaseHoldsOn(tx, tenantId, voucherId, reason) {
+  return tx`
+    UPDATE voucher_holds SET status = 'released', released_at = now(), release_reason = ${reason}, updated_at = now()
+     WHERE tenant_id = ${tenantId} AND voucher_id = ${voucherId} AND status = 'reserved'
+     RETURNING id`
+}
+
+/** A device's hold, or 404 when it is another device's (or another tenant's). */
+async function devicesHold(tx, tenantId, id, deviceId) {
+  const h = await lockHold(tx, tenantId, id)
+  if (!h || (deviceId && h.device_id !== deviceId)) throw httpError(404, 'Gift voucher hold not found')
+  return h
+}
+
+/**
+ * Put a hold back (POST /pos-api/vouchers/holds/:holdId/release): the device
+ * that reserved it, when the event was refused or the guest changed their
+ * mind. Released already: as it is (a release sent twice is fine). Used: 409,
+ * the payment or discount is on the check and comes off through its own event.
+ */
+export async function releaseHold(tx, tenantId, id, { device_id = null, reason = 'Put back' } = {}) {
+  const h = await devicesHold(tx, tenantId, id, device_id)
+  if (h.status === 'released') return h
+  if (h.status === 'used') throw httpError(409, 'This gift voucher is on the check: take its payment or discount off instead', { code: 'used' })
+  const [out] = await tx`
+    UPDATE voucher_holds SET status = 'released', released_at = now(), release_reason = ${reason}, updated_at = now()
+     WHERE id = ${h.id} AND tenant_id = ${tenantId}
+     RETURNING *`
+  return out
+}
+
+/**
+ * Keep a hold (POST /pos-api/vouchers/holds/:holdId/keep, docs/VOUCHERS.md
+ * 6.6): a kiosk's order is paid and may wait in its outbox, so its hold lasts
+ * to KEEP_HOURS from when it was reserved (never longer: keeping it again
+ * changes nothing). Released: 409. Used: as it is.
+ */
+export async function keepHold(tx, tenantId, id, { device_id = null } = {}) {
+  const h = await devicesHold(tx, tenantId, id, device_id)
+  if (h.status === 'released') throw httpError(409, 'This gift voucher was put back: scan it again', { code: 'released' })
+  if (h.status === 'used') return h
+  const [out] = await tx`
+    UPDATE voucher_holds
+       SET expires_at = GREATEST(expires_at, reserved_at + make_interval(hours => ${KEEP_HOURS})),
+           kept_at = COALESCE(kept_at, now()), updated_at = now()
+     WHERE id = ${h.id} AND tenant_id = ${tenantId}
+     RETURNING *`
+  return out
+}
+
+/** A voucher sale as the till sees it: what it puts in voucher.added (docs/VOUCHERS.md 6.1). */
+export function issueView(i, v, design = null) {
+  return {
+    issue_id: i.id, voucher_no: v?.voucher_no || null, hint: v?.code_hint || null, kind: i.kind, form: i.form,
+    amount: i.amount_pence, vat_rate: i.vat_rate == null ? null : Number(i.vat_rate),
+    design_id: v?.design_id || design?.id || null, name: design?.name || v?.rules?.name || null, for: firstName(v?.recipient_name),
+    status: i.status, expires_at: i.expires_at, released_at: i.released_at || null, release_reason: i.release_reason || null,
+  }
+}
+
+
+/**
+ * Reserve a voucher sale on a till check (POST /pos-api/vouchers/issues,
+ * docs/VOUCHERS.md 6.1). Vouchers must be on; the design on sale at the till
+ * and valid at this venue, for an amount it sells for (saleProblem()); an
+ * item design's VAT worked out again from the live menus (itemVat()), as
+ * office issue does. Digital: a voucher made pending with its code, number
+ * and the design's rules (makeVoucher()), with an email to reach its holder
+ * (the recipient's, or the buyer's for themselves, D17), a send date only
+ * with a recipient email, and copy_to_buyer only with the buyer's. Card: the
+ * printed card the code names, taken from inactive under its row lock (its
+ * batch's value if it has one, else the amount) with the design's rules and
+ * an optional email for balance checks (the recipient's, as on a card).
+ * Nothing activates it: the check's close does (T1). by: who sold it, as the
+ * office reads it (the staff member's name, else the till's). Returns
+ * issueView(), or { unknown: true } when no voucher of the tenant has a
+ * card's code.
+ */
+export async function reserveIssue(tx, tenantId, body, { venue, device_id = null, staff_id = null, by = null, at = new Date() }) {
+  const settings = await ensureSettings(tx, tenantId)
+  if (!settings.enabled) throw httpError(409, 'Gift vouchers are off: switch them on in Settings first', { code: 'off' })
+  const isCard = body.form === 'card'
+  let card = null
+  let design = null
+  if (isCard) {
+    card = await findByCode(tx, tenantId, body.code, { lock: true })
+    if (!card) return { unknown: true }
+    if (card.form !== 'card') throw httpError(409, 'This code is a voucher already sold, not a printed card: take it as a payment', { code: 'not_card' })
+    if (card.status !== 'inactive') throw httpError(409, CARD_TAKEN[card.status] || 'This card can\'t be sold', { code: 'card' })
+    if (body.design_id && body.design_id !== card.design_id) throw httpError(422, 'This card is of another design', { code: 'design' })
+    design = await loadDesign(tx, tenantId, card.design_id)
+  } else {
+    design = await loadDesign(tx, tenantId, body.design_id)
+  }
+  if (!design) throw httpError(404, 'Design not found')
+  const isItem = design.kind === 'item'
+  const fixed = card && card.face_value_pence > 0 ? card.face_value_pence : null
+  const amount = isItem ? design.product.amounts[0] : (body.amount ?? fixed)
+  if (fixed != null && amount !== fixed) throw httpError(422, 'This card is for ' + money(fixed) + ': sell it for that', { code: 'amount' })
+  const why = saleProblem(design, { channel: 'till', venue_id: venue.id, form: isCard ? 'card' : 'digital', amount })
+  if (why) throw httpError(422, why, { code: 'sale' })
+  if (isItem) {
+    const vat = await itemVat(tx, tenantId, design.product)
+    if (vat.rate == null || vat.rate !== design.product.item.vat_rate) {
+      throw httpError(409, itemVatText(vat) || ('The VAT of its dishes has changed since the design was saved'
+        + (vat.rate == null ? '' : ' (now ' + vat.rate + '%)') + ': ask the office to save the design again'), { code: 'vat_changed' })
+    }
+  }
+  const soldBy = by || null
+  let v
+  if (isCard) {
+    const email = String(body.email || '').trim()
+    if (email && !EMAIL_RE.test(email)) throw httpError(422, 'Enter a valid email address', { code: 'email' })
+    const e = emailParts(email)
+    const rules = rulesAtIssue(design, settings.settings, venue)
+    ;[v] = await tx`
+      UPDATE vouchers
+         SET status = 'pending', rules = ${tx.json(rules)}, vat_kind = ${rules.vat.kind}, vat_rate = ${rules.vat.rate},
+             sold_channel = 'till', sold_venue_id = ${venue.id}, sold_check_id = ${body.check_id}, sold_by = ${soldBy},
+             recipient_email_hash = ${e.hash}, recipient_email_hint = ${e.hint}, recipient_email_secret = ${e.secret},
+             updated_at = now()
+       WHERE id = ${card.id} AND tenant_id = ${tenantId} AND status = 'inactive'
+       RETURNING *`
+  } else {
+    const recipientEmail = String(body.recipient?.email || '').trim()
+    const buyerEmail = String(body.buyer?.email || '').trim()
+    if (!recipientEmail && !buyerEmail) {
+      throw httpError(422, 'A voucher sent by email needs an email: the recipient\'s, or the buyer\'s if it is for them', { code: 'email' })
+    }
+    for (const e of [recipientEmail, buyerEmail]) if (e && !EMAIL_RE.test(e)) throw httpError(422, 'Enter a valid email address', { code: 'email' })
+    if (body.deliver_on) {
+      if (!recipientEmail) throw httpError(422, 'A send date is for a voucher emailed to its recipient: add their email', { code: 'deliver_on' })
+      const bad = sendDateProblem(body.deliver_on, { at, tz: venue.timezone })
+      if (bad) throw httpError(422, bad, { code: 'deliver_on' })
+    }
+    if (body.copy_to_buyer && !buyerEmail) throw httpError(422, 'Add the buyer\'s email to send them a copy', { code: 'copy_to_buyer' })
+    ;({ voucher: v } = await makeVoucher(tx, tenantId, {
+      design, amount_pence: amount, form: 'digital', channel: 'till', venue, sold_by: soldBy, sold_check_id: body.check_id,
+      buyer: body.buyer || null, recipient: body.recipient || null, from_name: body.from_name || null, message: body.message || null,
+      settings: settings.settings, deliver_on: body.deliver_on || null,
+    }))
+  }
+  const [issue] = await tx`
+    INSERT INTO voucher_issues (tenant_id, voucher_id, kind, form, amount_pence, vat_rate, venue_id, check_id, device_id, staff_id,
+                                copy_to_buyer, expires_at)
+    VALUES (${tenantId}, ${v.id}, ${design.kind}, ${isCard ? 'card' : 'digital'}, ${amount}, ${v.vat_rate}, ${venue.id}, ${body.check_id},
+            ${device_id}, ${staff_id}, ${!isCard && !!body.copy_to_buyer}, now() + make_interval(mins => ${ISSUE_MINUTES}))
+    RETURNING *`
+  return issueView(issue, v, design)
+}
+
+/**
+ * Take a reserved sale off (its voucher locked): a digital voucher never sold
+ * is cancelled with nothing on it (history cancel of 0) and its people cleared
+ * at once (no sale happened); a printed card goes back to inactive, as its
+ * batch made it (no rules, no sale, no email). The issue is released with the
+ * reason. Returns the issue row.
+ */
+async function releaseIssueRow(tx, tenantId, i, reason, by = null) {
+  const [v] = await tx`SELECT * FROM vouchers WHERE id = ${i.voucher_id} AND tenant_id = ${tenantId} FOR UPDATE`
+  if (v?.form === 'card' && v.status === 'pending') {
+    await tx`
+      UPDATE vouchers
+         SET status = 'inactive', rules = '{}'::jsonb, vat_kind = NULL, vat_rate = NULL,
+             sold_channel = NULL, sold_venue_id = NULL, sold_check_id = NULL, sold_by = NULL,
+             recipient_name = NULL, recipient_email_hash = NULL, recipient_email_hint = NULL, recipient_email_secret = NULL,
+             updated_at = now()
+       WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+  } else if (v?.status === 'pending') {
+    await addHistory(tx, v, {
+      kind: 'cancel', source_kind: 'check', source_id: i.check_id, venue_id: i.venue_id, channel: 'till', created_by: by, note: reason,
+      status: 'cancelled',
+    })
+    await tx`
+      UPDATE vouchers
+         SET cancel_reason = ${reason}, buyer_name = NULL, from_name = NULL, message = NULL,
+             buyer_email_hash = NULL, buyer_email_hint = NULL, buyer_email_secret = NULL,
+             recipient_name = NULL, recipient_email_hash = NULL, recipient_email_hint = NULL, recipient_email_secret = NULL,
+             updated_at = now()
+       WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+  }
+  const [out] = await tx`
+    UPDATE voucher_issues SET status = 'released', released_at = now(), release_reason = ${reason}, updated_at = now()
+     WHERE id = ${i.id} AND tenant_id = ${tenantId}
+     RETURNING *`
+  return out
+}
+
+/**
+ * Take a reserved sale off (POST /pos-api/vouchers/issues/:issueId/release):
+ * the till that reserved it, when its voucher.added was refused or staff
+ * took it off before it went on the check. Released already: as it is. On
+ * the check: 409 (voucher.removed takes it off, T1).
+ */
+export async function releaseIssue(tx, tenantId, id, { device_id = null, by = null, reason = 'Taken off the check before it was paid' } = {}) {
+  const i = await lockIssue(tx, tenantId, id)
+  if (!i || (device_id && i.device_id !== device_id)) throw httpError(404, 'Voucher sale not found')
+  if (i.status === 'released') return issueView(i, await loadVoucher(tx, tenantId, i.voucher_id))
+  if (i.status !== 'reserved') throw httpError(409, 'This voucher is on the check: take it off the check instead', { code: 'on_check' })
+  const out = await releaseIssueRow(tx, tenantId, i, reason, by)
+  return issueView(out, await loadVoucher(tx, tenantId, i.voucher_id))
+}
+
+// ── The sequencer's store (T1 wires these into posSvc.js) ───────────────────
+
+/**
+ * What voucherProblem() judges for a need (voucherNeed()), in the event's
+ * transaction, the voucher rows locked first (FOR UPDATE), then the hold or
+ * issue: a voucher_holds row (line_ids an array), a voucher_issues row with
+ * its voucher's design_id, or for a sale refund { vouchers: [...] } with
+ * each voucher's reserved holds counted (live_holds) and the event that
+ * cancelled it by a refund (refund_event_id). Filtered by the tenant; an id
+ * that isn't a uuid finds nothing (null).
+ */
+export async function loadForEvent(tx, tenantId, need) {
+  if (!need) return null
+  if (need.kind === 'hold') {
+    const h = await lockHold(tx, tenantId, need.id)
+    return h ? { ...h, line_ids: Array.isArray(h.line_ids) ? h.line_ids : [] } : null
+  }
+  if (need.kind === 'issue') {
+    const i = await lockIssue(tx, tenantId, need.id)
+    if (!i) return null
+    const [v] = await tx`SELECT design_id FROM vouchers WHERE id = ${i.voucher_id} AND tenant_id = ${tenantId}`
+    return { ...i, design_id: v?.design_id || null }
+  }
+  if (need.kind === 'sale_refund') {
+    const ids = [...new Set((need.voucher_ids || []).filter(id => UUID.test(String(id))))].sort()
+    if (!ids.length) return { vouchers: [] }
+    const vouchers = await tx`
+      SELECT v.id, v.status, v.kind, v.form, v.face_value_pence, v.balance_pence, v.uses_left, v.sold_check_id, v.code_hint, v.voucher_no,
+             (SELECT count(*)::int FROM voucher_holds h WHERE h.tenant_id = v.tenant_id AND h.voucher_id = v.id AND h.status = 'reserved') AS live_holds,
+             (SELECT x.source_id FROM voucher_history x
+               WHERE x.tenant_id = v.tenant_id AND x.voucher_id = v.id AND x.kind = 'cancel' AND x.source_kind = 'refund' LIMIT 1) AS refund_event_id
+        FROM vouchers v
+       WHERE v.tenant_id = ${tenantId} AND v.id = ANY(${ids}::uuid[])
+       ORDER BY v.id
+         FOR UPDATE OF v`
+    return { vouchers: [...vouchers] }
+  }
+  return null
+}
+
+/**
+ * The need of an event the sequencer accepted, used in its transaction (after
+ * saveChecks): a hold becomes used by the event (history redeem: money its
+ * amount, an item voucher its whole face and its use; source hold, once), an
+ * issue goes on the check, a sale refund cancels its vouchers (history
+ * cancel of what is left, source refund, the event's id). Done already by
+ * this event: nothing again.
+ */
+export async function useForEvent(tx, tenantId, need, event) {
+  const by = await eventBy(tx, tenantId, event)
+  if (need.kind === 'hold') {
+    const h = await lockHold(tx, tenantId, need.id)
+    // Used by this event already (sent again), or not reserved (voucherProblem() refused it): nothing to do.
+    if (!h || h.status !== 'reserved') return
+    await tx`
+      UPDATE voucher_holds SET status = 'used', used_event_id = ${event.id}, used_at = now(), updated_at = now()
+       WHERE id = ${h.id} AND tenant_id = ${tenantId}`
+    const [v] = await tx`SELECT * FROM vouchers WHERE id = ${h.voucher_id} AND tenant_id = ${tenantId}`
+    const isItem = h.kind === 'item'
+    await addHistory(tx, v, {
+      kind: 'redeem', amount_pence: isItem ? -v.face_value_pence : -h.amount_pence, uses: isItem ? -1 : 0,
+      source_kind: 'hold', source_id: h.id, venue_id: h.venue_id, channel: h.channel, created_by: by,
+    })
+    return
+  }
+  if (need.kind === 'issue') {
+    await lockIssue(tx, tenantId, need.id)
+    await tx`
+      UPDATE voucher_issues SET status = 'on_check', event_id = ${event.id}, updated_at = now()
+       WHERE id = ${need.id} AND tenant_id = ${tenantId} AND status = 'reserved'`
+    return
+  }
+  if (need.kind === 'sale_refund') {
+    const { vouchers } = await loadForEvent(tx, tenantId, need)
+    for (const x of vouchers) {
+      if (x.status === 'cancelled') continue
+      const [v] = await tx`SELECT * FROM vouchers WHERE id = ${x.id} AND tenant_id = ${tenantId}`
+      await addHistory(tx, v, {
+        kind: 'cancel', amount_pence: -v.balance_pence, uses: v.uses_left == null ? 0 : -v.uses_left,
+        source_kind: 'refund', source_id: event.id, venue_id: event.venue_id || null, channel: 'till', created_by: by,
+        note: 'Refunded on the check', status: 'cancelled',
+      })
+      await tx`UPDATE vouchers SET cancel_reason = 'Refunded on the check', updated_at = now() WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+    }
+  }
+}
+
+/** Who an event's change is recorded under, as the office reads it: its staff member's name, else its device's. */
+async function eventBy(tx, tenantId, event) {
+  if (event.staff_id && UUID.test(String(event.staff_id))) {
+    const [s] = await tx`SELECT name FROM cash_staff WHERE id = ${event.staff_id} AND tenant_id = ${tenantId}`
+    if (s) return s.name
+  }
+  if (event.device_id && UUID.test(String(event.device_id))) {
+    const [d] = await tx`SELECT name FROM pos_devices WHERE id = ${event.device_id} AND tenant_id = ${tenantId}`
+    if (d) return d.name
+  }
+  return null
+}
+
+// ── The minute job's part (api/src/jobs/vouchers.js) ────────────────────────
+
+/**
+ * Release what has run out and expire vouchers past their date, in system
+ * mode (filtered by the tenant found; tenantId narrows it, the tests' way in)
+ * at `at` (now). Each row is acted on in its tenant's transaction under the
+ * voucher's row lock and looked at again there, so two runs never do it
+ * twice:
+ *   - reserved holds past expires_at that no cloud check or order names:
+ *     their check (check_id) never reached the cloud, or their order
+ *     (order_id) isn't there. A hold on a check the cloud has waits for the
+ *     check's close (T1's settle) or its event, judged by status (D28);
+ *   - reserved sales (issues) past expires_at whose check never reached the
+ *     cloud, taken off (releaseIssueRow());
+ *   - active vouchers past expires_at with no reserved hold: history expire
+ *     of what is left (breakage), source expiry. A voucher with a live hold
+ *     waits until it is used or released.
+ * Returns { holds, issues, expired }.
+ */
+export async function sweepVouchers({ tenantId = null, at = null, log = null, limit = 200 } = {}) {
+  const now = at ? new Date(at) : new Date()
+  const only = tenantId ? systemSql`AND x.tenant_id = ${tenantId}` : systemSql``
+  const out = { holds: 0, issues: 0, expired: 0 }
+  const lateHolds = await systemSql`
+    SELECT x.id, x.tenant_id FROM voucher_holds x
+     WHERE x.status = 'reserved' AND x.expires_at <= ${now} ${only}
+       AND NOT EXISTS (SELECT 1 FROM pos_checks c WHERE c.tenant_id = x.tenant_id AND c.id = x.check_id)
+       AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.tenant_id = x.tenant_id AND o.id = x.order_id)
+     ORDER BY x.expires_at, x.id
+     LIMIT ${limit}`
+  for (const r of lateHolds) {
+    try {
+      const done = await withTenant(r.tenant_id, async tx => {
+        const h = await lockHold(tx, r.tenant_id, r.id)
+        if (!h || h.status !== 'reserved' || new Date(h.expires_at) > now) return false
+        const [named] = await tx`
+          SELECT 1 FROM pos_checks c WHERE c.tenant_id = ${r.tenant_id} AND c.id = ${h.check_id}
+          UNION ALL SELECT 1 FROM orders o WHERE o.tenant_id = ${r.tenant_id} AND o.id = ${h.order_id}
+          LIMIT 1`
+        if (named) return false
+        await tx`
+          UPDATE voucher_holds SET status = 'released', released_at = now(), release_reason = 'Not used in time', updated_at = now()
+           WHERE id = ${h.id} AND tenant_id = ${r.tenant_id}`
+        return true
+      })
+      if (done) out.holds++
+    } catch (err) {
+      log?.warn({ err: err?.message, hold: r.id }, 'Gift voucher hold not released')
+    }
+  }
+  const lateIssues = await systemSql`
+    SELECT x.id, x.tenant_id FROM voucher_issues x
+     WHERE x.status = 'reserved' AND x.expires_at <= ${now} ${only}
+       AND NOT EXISTS (SELECT 1 FROM pos_checks c WHERE c.tenant_id = x.tenant_id AND c.id = x.check_id)
+     ORDER BY x.expires_at, x.id
+     LIMIT ${limit}`
+  for (const r of lateIssues) {
+    try {
+      const done = await withTenant(r.tenant_id, async tx => {
+        const i = await lockIssue(tx, r.tenant_id, r.id)
+        if (!i || i.status !== 'reserved' || new Date(i.expires_at) > now) return false
+        const [named] = await tx`SELECT 1 FROM pos_checks c WHERE c.tenant_id = ${r.tenant_id} AND c.id = ${i.check_id}`
+        if (named) return false
+        await releaseIssueRow(tx, r.tenant_id, i, 'Not on a check in time')
+        return true
+      })
+      if (done) out.issues++
+    } catch (err) {
+      log?.warn({ err: err?.message, issue: r.id }, 'Gift voucher sale not taken off')
+    }
+  }
+  const ended = await systemSql`
+    SELECT x.id, x.tenant_id FROM vouchers x
+     WHERE x.status = 'active' AND x.expires_at <= ${now} ${only}
+       AND NOT EXISTS (SELECT 1 FROM voucher_holds h WHERE h.tenant_id = x.tenant_id AND h.voucher_id = x.id AND h.status = 'reserved')
+     ORDER BY x.expires_at, x.id
+     LIMIT ${limit}`
+  for (const r of ended) {
+    try {
+      const done = await withTenant(r.tenant_id, async tx => {
+        const [v] = await tx`SELECT * FROM vouchers WHERE id = ${r.id} AND tenant_id = ${r.tenant_id} FOR UPDATE`
+        if (!v || v.status !== 'active' || !v.expires_at || new Date(v.expires_at) > now) return false
+        if ((await liveHolds(tx, r.tenant_id, v.id)).length) return false
+        await addHistory(tx, v, {
+          kind: 'expire', amount_pence: -v.balance_pence, uses: v.uses_left == null ? 0 : -v.uses_left,
+          source_kind: 'expiry', status: 'expired',
+        })
+        return true
+      })
+      if (done) out.expired++
+    } catch (err) {
+      log?.warn({ err: err?.message, voucher: r.id }, 'Gift voucher not expired')
+    }
+  }
+  return out
 }
