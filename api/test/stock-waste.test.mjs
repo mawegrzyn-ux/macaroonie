@@ -16,6 +16,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mondayOf, addDays } from '../../shared/reports/period.js'
 
 const { as, ok, sql, closeApp, getApp } = await import('./support/app.mjs')
 const { resetAndSeed, A, B } = await import('./support/seed.mjs')
@@ -504,7 +505,12 @@ test('the report subject Waste: logged entries and till voids by item, test sale
   assert.ok(rows.rows.some(r => /logged/i.test(r.cells[0]) && r.cells[1] === 'Chips' && r.cells[2] == null), 'a dish with no recipe is a row with no item')
   const byKind = await run({ subject: 'stock.waste', rows: ['kind'], values: [{ measure: 'entries' }, { measure: 'waste_value' }], ...period })
   assert.ok(byKind.rows.length >= 2)
-  const st = await ok(owner.post('/api/reports/starter:stock_waste_by_reason_week/run', {}))
+  // The starter's This week is the calendar week at the venue, while waste sits on its trading day
+  // (which starts at 04:00), so between midnight and 04:00 on a Monday today's entries are last
+  // week's. Run it on the week of the venue's trading day, so the test holds at any hour.
+  const { today: tradingDay } = await ok(owner.get(`/api/stock/venues/${soho}/waste/pickers`))
+  const week = mondayOf(tradingDay)
+  const st = await ok(owner.post('/api/reports/starter:stock_waste_by_reason_week/run', { params: { period: { from: week, to: addDays(week, 6) } } }))
   assert.ok(st.rows.length >= 1, 'this week\'s waste by reason')
   // Without Costing view the value is refused or left out.
   const v = await viewer.post('/api/reports/preview', { spec: { kind: 'list', subject: 'stock.waste', rows: ['name', 'value'], ...period } })
