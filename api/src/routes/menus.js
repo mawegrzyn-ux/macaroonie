@@ -33,6 +33,7 @@ import {
   BLOCK_TYPES, MAX_PAGES, MAX_BLOCKS, MENU_LAYOUT_CSS,
   normalizeLayout, layoutGeometry, buildContext, renderPageHtml, layoutFontsUrl,
 } from '../../../shared/menuLayout.js'
+import { endsInGrid } from '../../../shared/printGrid.js'
 import { FONT_OPTIONS } from '../../../shared/fonts.js'
 import { ALLERGEN_LEVELS, allergenKey, menuTags, noticeOf } from '../../../shared/menuTags.js'
 import { cleanTax } from '../../../shared/tax.js'
@@ -283,10 +284,14 @@ const LayoutBody = z.object({
     blocks:      z.array(LayoutBlock).max(MAX_BLOCKS).default([]),
   })).min(1).max(MAX_PAGES),
 }).superRefine((l, ctx) => {
+  // The grid the designer clamps blocks to (shared/printGrid.js).
+  // LayoutBlock holds each block to whole cells, and its failures don't
+  // stop the parse, so only the edges are checked here: the two together
+  // are fitsGrid(), what clampToGrid() gives.
   const g = layoutGeometry(l)
   const all = [...l.master, ...l.pages.flatMap(p => p.blocks)]
   for (const b of all) {
-    if (b.x + b.w > g.cols || b.y + b.h > g.rows) {
+    if (!endsInGrid(b, g)) {
       ctx.addIssue({ code: 'custom', message: `Block ${b.id} is outside the page` })
     }
     if ((b.type === 'section' || b.type === 'item') && !b.ref) {

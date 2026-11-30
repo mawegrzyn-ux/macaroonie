@@ -10,7 +10,10 @@
 //     renderBlockInner() and positions it with blockStyle()
 //
 // So what the operator sees while designing is exactly what prints. Plain
-// ESM, no dependencies, no DOM: it only builds strings.
+// ESM, no dependencies, no DOM: it only builds strings. The grid maths
+// (page sizes, the content area, folds, a block's box in mm, bounds) is
+// shared/printGrid.js, which the voucher card designer uses too; this file
+// turns a menu layout into that grid and keeps the menu's own blocks.
 //
 // Layout shape:
 //   {
@@ -36,12 +39,19 @@
 import { FONT_WEIGHTS, fontStack, googleFontsUrl } from './fonts.js'
 import { allergenKey, isRemovable } from './menuTags.js'
 import { comboMenuPrice } from './orderPricing.js'
+import {
+  PAGE_SIZES_MM, pageSizeMm, pageGeometry, blockBox, foldGap, mm, styleToString,
+} from './printGrid.js'
+
+// The grid helpers menus have always taken from this file.
+export { colAtMm, rowAtMm, crossesFold, styleToString, toReactStyle } from './printGrid.js'
 
 export const BLOCK_TYPES = [
   'header', 'intro', 'section', 'item', 'text', 'image',
   'divider', 'callouts', 'key', 'footer', 'page_number',
 ]
-export const PAPER_MM   = { A4: [210, 297], A3: [297, 420] }
+// The papers a menu prints on (portrait [w, h]), from printGrid's sizes.
+export const PAPER_MM   = { A4: PAGE_SIZES_MM.A4, A3: PAGE_SIZES_MM.A3 }
 export const GRID_COLS  = [6, 12, 24]
 export const ROW_MM     = [2.5, 5, 10]
 export const MAX_PAGES  = 20
@@ -142,71 +152,25 @@ export function normalizeLayout(layout) {
   }
 }
 
+// A menu layout's grid (shared/printGrid.js pageGeometry()) and its text
+// size. The API's LayoutBody bounds check, the designer's clamping and
+// pointer maths and every block's place on the printed page all start here.
 export function layoutGeometry(layout) {
   const l = normalizeLayout(layout)
-  const paper = PAPER_MM[l.paper_size]
-  const land = l.orientation === 'landscape'
-  const pageW = land ? paper[1] : paper[0]
-  const pageH = land ? paper[0] : paper[1]
-  const margin = l.margin_mm
-  const contentW = pageW - 2 * margin
-  /* Fold: the grid keeps the same number of columns (or an even number of
-     rows) but they split into two halves with the gap between them, so
-     the fold lands in the middle of the sheet. */
-  const foldV = l.fold === 'vertical'
-  const foldH = l.fold === 'horizontal'
-  const gapV = foldV ? l.fold_gap_mm : 0
-  const gapH = foldH ? l.fold_gap_mm : 0
-  let rows = Math.max(1, Math.floor((pageH - 2 * margin - gapH) / l.row_mm + 1e-6))
-  if (foldH) rows = Math.max(2, rows - (rows % 2))
-  const contentH = rows * l.row_mm + gapH
+  const [w_mm, h_mm] = pageSizeMm(l.paper_size, l.orientation)
   return {
-    pageW, pageH, margin, contentW, contentH,
-    contentLeft: margin,
-    contentTop: foldH ? (pageH - contentH) / 2 : margin,
-    cols: l.cols, rows, rowMm: l.row_mm, colMm: (contentW - gapV) / l.cols,
-    foldV, foldH, gapV, gapH, halfCol: l.cols / 2, halfRow: rows / 2,
+    ...pageGeometry({
+      w_mm, h_mm, margin_mm: l.margin_mm, cols: l.cols, row_mm: l.row_mm,
+      fold: l.fold, fold_gap_mm: l.fold_gap_mm,
+    }),
     fontScale: l.font_scale / 100,
   }
 }
 
-/* Grid lines to mm inside the content area. A block's left / top edge on
-   the fold line sits after the gap, its right / bottom edge before it. */
-function colStart(i, g) { return i * g.colMm + (g.foldV && i >= g.halfCol ? g.gapV : 0) }
-function colEnd(i, g)   { return i * g.colMm + (g.foldV && i > g.halfCol ? g.gapV : 0) }
-function rowStart(i, g) { return i * g.rowMm + (g.foldH && i >= g.halfRow ? g.gapH : 0) }
-function rowEnd(i, g)   { return i * g.rowMm + (g.foldH && i > g.halfRow ? g.gapH : 0) }
-
-// mm inside the content area to a fractional grid column / row, skipping
-// the fold gap (a point in the gap counts as the fold line). The designer
-// turns pointer positions into grid cells with these.
-export function colAtMm(x, g) {
-  if (!g.foldV) return x / g.colMm
-  const half = g.halfCol * g.colMm
-  if (x <= half) return x / g.colMm
-  if (x < half + g.gapV) return g.halfCol
-  return (x - g.gapV) / g.colMm
-}
-export function rowAtMm(y, g) {
-  if (!g.foldH) return y / g.rowMm
-  const half = g.halfRow * g.rowMm
-  if (y <= half) return y / g.rowMm
-  if (y < half + g.gapH) return g.halfRow
-  return (y - g.gapH) / g.rowMm
-}
-
-// Does a block of this size and position run across the fold?
-export function crossesFold(b, g) {
-  return (g.foldV && b.x < g.halfCol && b.x + b.w > g.halfCol) ||
-         (g.foldH && b.y < g.halfRow && b.y + b.h > g.halfRow)
-}
-
 // The fold gap as a box inside the content area (null without a fold).
 export function foldGapBox(layout) {
-  const g = layoutGeometry(layout)
-  if (g.foldV) return { left: mm(g.halfCol * g.colMm), top: '0mm', width: mm(g.gapV), height: mm(g.contentH), dir: 'v' }
-  if (g.foldH) return { left: '0mm', top: mm(g.halfRow * g.rowMm), width: mm(g.contentW), height: mm(g.gapH), dir: 'h' }
-  return null
+  const gap = foldGap(layoutGeometry(layout))
+  return gap && { left: mm(gap.left), top: mm(gap.top), width: mm(gap.width), height: mm(gap.height), dir: gap.dir }
 }
 
 // Blocks drawn on a page: the repeated (master) blocks first, so a page's
@@ -215,8 +179,6 @@ export function pageBlocks(layout, page) {
   const l = normalizeLayout(layout)
   return [...(page.hide_master ? [] : l.master), ...(page.blocks || [])]
 }
-
-function mm(n) { return (Math.round(n * 1000) / 1000) + 'mm' }
 
 export function pageStyle(layout, menu) {
   const l = normalizeLayout(layout)
@@ -242,10 +204,9 @@ export function contentStyle(layout) {
 export function blockStyle(block, layout) {
   const g = layoutGeometry(layout)
   const o = block.opts || {}
+  const box = blockBox(block, g)
   const s = {
-    left: mm(colStart(block.x, g)), top: mm(rowStart(block.y, g)),
-    width: mm(colEnd(block.x + block.w, g) - colStart(block.x, g)),
-    height: mm(rowEnd(block.y + block.h, g) - rowStart(block.y, g)),
+    left: mm(box.left), top: mm(box.top), width: mm(box.width), height: mm(box.height),
     '--bfs': String(num(o.font_scale, 50, 300, 100) / 100),
   }
   // A block's own font replaces all three roles inside it.
@@ -264,19 +225,6 @@ export function blockClass(block) {
   const o = block.opts || {}
   const box = o.box === 'tint' || o.box === 'outline' ? ' ml-box-' + o.box : ''
   return 'ml-block ml-t-' + block.type + box
-}
-
-export function styleToString(style) {
-  return Object.entries(style).map(([k, v]) => k + ':' + v).join(';')
-}
-
-// React style objects want camelCase names; custom properties stay as is.
-export function toReactStyle(style) {
-  const out = {}
-  for (const [k, v] of Object.entries(style)) {
-    out[k.startsWith('--') ? k : k.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v
-  }
-  return out
 }
 
 // ── Menu context ────────────────────────────────────────────
