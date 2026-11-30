@@ -14,13 +14,18 @@
 //
 // A member row is the guest's account (migration 325): in the programme
 // once loyalty_joined_at is set, else an account only (made for gift
-// vouchers), which earns nothing. 'In the programme' tells them apart, and
-// the members starter counts programme members only.
+// vouchers), which earns nothing. 'In the programme' tells them apart. The
+// members' measures count people in the programme, as the Loyalty page's
+// figures do (routes/loyalty.js GET /programme); Accounts only counts the
+// rest.
 
 import { subject, text, number, money, yesno, choice, moment, sum, avg, count, one, many } from './define.js'
 
 const MEMBERS = 'loyalty_members'
 const ACTIVE = "{t}.status = 'active'"
+// In the points programme (an account only isn't a member), and active.
+const IN = '{t}.loyalty_joined_at IS NOT NULL'
+const MEMBER = ACTIVE + ' AND ' + IN
 const CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online ordering', web: 'Web app', staff: 'Staff', voucher: 'Buying a gift voucher' }
 // The day someone joined: the programme's for a member, the account's for an account only.
 const JOINED = 'COALESCE({t}.loyalty_joined_at, {t}.joined_at)'
@@ -89,12 +94,13 @@ export const subjects = [
       erased_at: moment('erased_at', { label: 'Erased at' }),
     },
     measures: {
-      members: count({ label: 'Members', where: ACTIVE, about: 'Memberships that are active (not closed or erased).' }),
-      joined: count({ label: 'Joined', about: 'Everyone who joined, also memberships closed or erased since.' }),
-      points_balance: sum('points', { label: 'Points held', where: ACTIVE, about: 'The points active members hold now.' }),
-      average_points: avg('points', { label: 'Average points', where: ACTIVE }),
-      on_newsletter: count({ label: 'On the newsletter', where: ACTIVE + ' AND {t}.marketing_opt_in' }),
-      in_wallets: count({ label: 'Cards in phone wallets', where: ACTIVE + ' AND ({t}.apple_saved_at IS NOT NULL OR {t}.google_saved_at IS NOT NULL)' }),
+      members: count({ label: 'Members', where: MEMBER, about: 'People in the programme whose membership is active (not closed or erased). Guests with an account only aren\'t counted.' }),
+      joined: count({ label: 'Joined', where: IN, about: 'Everyone who joined the programme, also memberships closed or erased since. Guests with an account only aren\'t counted.' }),
+      accounts_only: count({ label: 'Accounts only', where: ACTIVE + ' AND {t}.loyalty_joined_at IS NULL', about: 'Guests with an active account who aren\'t in the programme (made for gift vouchers).' }),
+      points_balance: sum('points', { label: 'Points held', where: MEMBER, about: 'The points active members hold now.' }),
+      average_points: avg('points', { label: 'Average points', where: MEMBER }),
+      on_newsletter: count({ label: 'On the newsletter', where: MEMBER + ' AND {t}.marketing_opt_in', about: 'Active members who get the newsletter.' }),
+      in_wallets: count({ label: 'Cards in phone wallets', where: MEMBER + ' AND ({t}.apple_saved_at IS NOT NULL OR {t}.google_saved_at IS NOT NULL)' }),
     },
     links: {
       joined_venue: one('venue', 'joined_venue_id', { label: 'Venue joined at' }),

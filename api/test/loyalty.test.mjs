@@ -10,7 +10,12 @@
 // for gift vouchers, guests sign in and make an account only (no card, no
 // points, the account page on loyalty.<root>/<slug>); with it on, an account
 // only is found at the till and asked to join, earns nothing until it joins
-// and nothing for a sale before, and gets the welcome points on joining.
+// and nothing for a sale before, and gets the welcome points on joining; the
+// till's and staff's join keep the form's phone, name and newsletter yes; a
+// closed membership back on the account words is an account only whose
+// earlier sales keep what they gave, less refunds; the report's Members and
+// the Loyalty page count alike, and the members starter drills to the day
+// each joined the programme.
 import { test, before, after } from 'node:test'
 import crypto from 'node:crypto'
 import assert from 'node:assert/strict'
@@ -26,6 +31,10 @@ import { checkTotals } from '../../shared/pos/pricing.js'
 import { settleCheck, settleOrder, sweepLoyalty, setAccountsOpen } from '../src/services/loyaltySvc.js'
 import { withTenant } from '../src/config/db.js'
 import { env } from '../src/config/env.js'
+import { runner, rowsOf, measures, LEVELS } from './support/reports.mjs'
+import { STARTERS } from '../src/reports/starters/index.js'
+import { CATALOGUE, listColumns } from '../src/reports/catalogue/index.js'
+import { drillSpec } from '../../shared/reports/drill.js'
 
 let ids, owner, mine, till, kiosk, staffId, dish, menuDish2
 const sent = []
@@ -96,6 +105,7 @@ async function paidCheck(member, pence = 2000, item = menuDish2) {
   return id
 }
 const redemption = id => sql`SELECT * FROM loyalty_redemptions WHERE id = ${id}`.then(r => r[0])
+const addDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 86400_000).toISOString().slice(0, 10)
 
 before(async () => {
   ids = await resetAndSeed()
@@ -379,10 +389,26 @@ test('an account only with the programme on: asked to join; nothing earned until
   const jo = await joinByWeb('jo@zqx.test', 'Jo Park', { loyalty: false })
   assert.equal(jo.member.account_only, true, 'the account\'s words only: an account only, even with the programme on')
   assert.deepEqual(await ledgerOf(jo.member.id), [], 'no welcome points without joining')
-  const tillJoin = await device(till, 'POST', '/pos-api/loyalty/members', { name: 'Jo Park', email: 'jo@zqx.test', agreed: true })
+  // What the till's Join form gave is kept: the newsletter yes (with its words), the phone and the name typed.
+  const tillJoin = await device(till, 'POST', '/pos-api/loyalty/members', { name: 'Jo Parker', email: 'jo@zqx.test', phone: '07700 900111', marketing: true, agreed: true })
   assert.equal(tillJoin.status, 200, JSON.stringify(tillJoin.json))
   assert.deepEqual([tillJoin.json.created, tillJoin.json.joined, tillJoin.json.member.id, tillJoin.json.member.in_programme], [false, true, jo.member.id, true])
-  assert.equal((await memberRow(jo.member.id)).points, 50)
+  const joRow = await memberRow(jo.member.id)
+  assert.equal(joRow.points, 50)
+  assert.deepEqual([joRow.marketing_opt_in, joRow.phone, joRow.name], [true, '07700 900111', 'Jo Parker'])
+  assert.ok(joRow.marketing_opt_in_at)
+  assert.match(joRow.consent.marketing?.text || '', /\S/, 'the newsletter words agreed to are recorded')
+  assert.ok(joRow.consent.terms && joRow.consent.account, 'the programme\'s words and the account\'s')
+  const [joCustomer] = await sql`SELECT name, phone, marketing_opt_in FROM customers WHERE id = ${joRow.customer_id}`
+  assert.deepEqual([joCustomer.name, joCustomer.phone, joCustomer.marketing_opt_in], ['Jo Parker', '07700 900111', true])
+  // Staff's Add a member for an account only: joined, the phone kept; a newsletter no leaves the guest's earlier yes alone.
+  const kim = await joinByWeb('kim.acc@zqx.test', 'Kim Acc', { loyalty: false, marketing: true })
+  const added = await owner.post('/api/loyalty/members', { name: 'Kim Acc', email: 'kim.acc@zqx.test', phone: '07700 900222', marketing: false, agreed: true })
+  assert.equal(added.status, 201, added.body)
+  assert.equal(added.json.in_programme, true)
+  const kimRow = await memberRow(kim.member.id)
+  assert.deepEqual([kimRow.points, kimRow.phone, kimRow.marketing_opt_in], [50, '07700 900222', true])
+  assert.ok(kimRow.consent.marketing, 'the yes given on the web stays')
   // Staff join an account only, the guest agreeing in person.
   const lee = await joinByWeb('lee@zqx.test', 'Lee Ross', { loyalty: false })
   assert.equal((await owner.post(`/api/loyalty/members/${lee.member.id}/join-loyalty`, {})).status, 400, 'the guest must agree')
@@ -397,6 +423,97 @@ test('an account only with the programme on: asked to join; nothing earned until
   const prog = await ok(owner.get('/api/loyalty/programme'))
   assert.equal(prog.figures.accounts_only, 0)
   assert.equal((await ok(owner.get('/api/loyalty/members?programme=account'))).total, 0)
+})
+
+test('a closed membership coming back on the account words is an account only, the programme on or off; its earlier sales keep what they gave, less refunds', async () => {
+  const venue = mine.ids.venue
+  // Pat: in the programme, earns, then staff close the membership.
+  const pat = await joinByWeb('pat.back@zqx.test', 'Pat Back')
+  const patOld = await paidCheck(pat.member, 3000)
+  assert.equal((await memberRow(pat.member.id)).points, 50 + 300)
+  await ok(owner.patch('/api/loyalty/members/' + pat.member.id, { status: 'closed' }))
+  // The programme on, back on the account words only (the programme's tick off).
+  const back = await joinByWeb('pat.back@zqx.test', 'Pat Back', { loyalty: false })
+  assert.equal(back.member.id, pat.member.id, 'the same account')
+  assert.equal(back.member.account_only, true, 'not in the programme: they didn\'t agree to it this time')
+  assert.deepEqual([back.member.parts.card, back.member.parts.join], [false, true])
+  let row = await memberRow(pat.member.id)
+  assert.equal(row.loyalty_joined_at, null)
+  assert.equal(row.consent.terms, undefined, 'the earlier membership\'s words don\'t count now')
+  assert.match(row.consent.account.text, /make an account with/)
+  // The till finds an account only; a check earns nothing and counts no visit.
+  const found = await device(till, 'POST', '/pos-api/loyalty/lookup', { q: 'pat.back@zqx.test' })
+  assert.deepEqual([found.json.members[0].in_programme, found.json.members[0].points], [false, undefined])
+  const patNew = await paidCheck(back.member, 2000)
+  row = await memberRow(pat.member.id)
+  assert.deepEqual([row.points, row.visits], [350, 1], 'nothing for the check as an account only; the earlier points wait')
+  // The earlier membership's check refunded in part: its points come down, never up.
+  allOk(await tillDoes(patOld, [['refund.added', { refund: { id: ulid(), tender: 'cash', amount: 1000, reason: 'Cold' } }]]))
+  await settleCheck(ids.a, venue, patOld)
+  await sweepLoyalty()
+  assert.equal((await memberRow(pat.member.id)).points, 350 - 100)
+  // The Loyalty page and a report on the members count the programme's members only.
+  const prog = await ok(owner.get('/api/loyalty/programme'))
+  assert.equal(prog.figures.accounts_only, 1)
+  const [report] = rowsOf(await runner(ids.a)({ subject: 'loyalty.members', values: measures(['members', 'accounts_only', 'points_balance']) }))
+  assert.deepEqual([report.members, report.accounts_only, report.points_balance],
+    [prog.figures.members, prog.figures.accounts_only, prog.figures.points_out], 'the report\'s Members is the page\'s')
+  const list = await ok(owner.get('/api/loyalty/members'))
+  assert.equal(list.accounts_only, 1, 'the list says how many of its people have an account only')
+  // Joining again: no second welcome, the earlier membership's points back, nothing for the check as an account only.
+  const again = await guest(back.session, 'POST', '/me/join-loyalty', { agreed: true })
+  assert.equal(again.status, 200, JSON.stringify(again.json))
+  assert.equal(again.json.points, 250)
+  await settleCheck(ids.a, venue, patNew)
+  assert.equal((await memberRow(pat.member.id)).points, 250)
+  assert.equal((await ledgerOf(pat.member.id)).filter(l => l.kind === 'welcome').length, 1)
+
+  // The programme off and accounts open (Vouchers): Kay, closed, makes an account for gift vouchers.
+  const kay = await joinByWeb('kay.back@zqx.test', 'Kay Back')
+  await ok(owner.patch('/api/loyalty/members/' + kay.member.id, { status: 'closed' }))
+  const { programme } = await ok(owner.get('/api/loyalty/programme'))
+  await ok(owner.put('/api/loyalty/programme', { enabled: false, settings: programme.settings }))
+  await accounts(true)
+  const kayBack = await joinByWeb('kay.back@zqx.test', 'Kay Back')
+  assert.equal(kayBack.member.account_only, true)
+  row = await memberRow(kay.member.id)
+  assert.deepEqual([row.loyalty_joined_at, row.consent.terms], [null, undefined])
+  // The programme on again: Kay is asked to join, like any account only, and earns nothing until then.
+  await ok(owner.put('/api/loyalty/programme', { enabled: true, settings: programme.settings }))
+  await accounts(false)
+  const me = await guest(kayBack.session, 'GET', '/me')
+  assert.equal(me.status, 200)
+  assert.deepEqual([me.json.parts.card, me.json.parts.points, me.json.parts.join], [false, false, true])
+  await paidCheck(kayBack.member, 3000)
+  assert.equal((await memberRow(kay.member.id)).points, 50, 'nothing earned without joining again')
+  assert.equal((await guest(kayBack.session, 'POST', '/me/join-loyalty', { agreed: true })).status, 200)
+})
+
+test('Members joined by week: a bar\'s rows show when each joined the programme, the day the bar counts them by', async () => {
+  // Dee made an account a month before staff joined them to the programme
+  // (the account's date set back by hand: no route makes one in the past).
+  const dee = await joinByWeb('dee.drill@zqx.test', 'Dee Drill', { loyalty: false })
+  await sql`UPDATE loyalty_members SET joined_at = joined_at - interval '30 days' WHERE id = ${dee.member.id}`
+  await ok(owner.post(`/api/loyalty/members/${dee.member.id}/join-loyalty`, { agreed: true }))
+  const [deeRow] = await sql`SELECT id, member_no, joined_at, loyalty_joined_at FROM loyalty_members WHERE id = ${dee.member.id}`
+  assert.ok(deeRow.loyalty_joined_at - deeRow.joined_at > 20 * 86400_000, 'the account is older than the membership')
+  const starter = STARTERS.find(s => s.key === 'loyalty_members_joined')
+  const run = runner(ids.a)
+  const today = new Date().toISOString().slice(0, 10)
+  const given = { period: { from: addDays(today, -60), to: addDays(today, 14) } }
+  const weeks = rowsOf(await run(starter.spec, given))
+  const week = weeks.find(w => w['date:week'] && w.joined > 0)
+  assert.ok(week, 'a week with joins: ' + JSON.stringify(weeks))
+  const drilled = drillSpec(starter.spec, { at: [{ field: 'date', bucket: 'week', value: week['date:week'] }], to: 'rows' },
+    { catalogue: CATALOGUE, listColumns: subject => listColumns(subject, LEVELS) })
+  assert.equal(drilled.problem, undefined, drilled.problem)
+  const rows = rowsOf(await run(drilled.spec, given))
+  const found = rows.find(r => r.member_no === deeRow.member_no)
+  assert.ok(found, 'Dee counts in the week they joined the programme')
+  const first = Object.keys(found)[0]
+  assert.equal(first, 'joined_programme_at')
+  // A moment comes to the second.
+  assert.ok(Math.abs(new Date(found[first]) - deeRow.loyalty_joined_at) < 1000, 'the programme\'s join, not the account\'s: ' + found[first])
 })
 
 test('the till spends a reward: reserved, used once, put back when its discount comes off', async () => {

@@ -161,10 +161,12 @@ async function ensureIdentity(tx, hash) {
  *             join the points programme, with its welcome points, when it is
  *             on. False, or the programme off: an account only, on the
  *             account words (accountTerms()). An account only that comes
- *             back with loyalty while the programme is on joins it then.
+ *             back with loyalty while the programme is on joins it then,
+ *             and what the form gave is kept (joinAnswers()).
  * Refused only while accounts are closed (the programme off and accounts_open
  * off). consent: { terms (the programme's) | account, marketing }; the words
- * agreed to are stored with the time.
+ * agreed to are stored with the time. A closed membership coming back on
+ * the account words is an account only, whatever it was before (D18).
  * -> { member, created, joined } (joined: in the programme from this call)
  */
 export async function joinMember(tx, {
@@ -182,7 +184,7 @@ export async function joinMember(tx, {
   if (existing && existing.status === 'active') {
     if (joining && !inProgramme(existing)) {
       const member = await joinLoyalty(tx, existing, { programme, channel, venueId, by })
-      return { member, created: false, joined: true }
+      return { member: await joinAnswers(tx, member, { programme, name: nm, phone, marketing }), created: false, joined: true }
     }
     return { member: existing, created: false, joined: false }
   }
@@ -194,8 +196,10 @@ export async function joinMember(tx, {
   const customerId = await upsertCustomer(tx, tenantId, { name: nm, email: mail, phone: phone || null })
   const now = new Date().toISOString()
   const consent = {
-    // A closed membership coming back keeps what it agreed to before.
-    ...(existing?.consent || {}),
+    // A closed membership coming back keeps the account words it agreed to
+    // before. The programme's words count only when agreed to now: coming
+    // back on the account words, it is an account only.
+    ...(existing?.consent?.account ? { account: existing.consent.account } : {}),
     ...(joining ? { terms: { text: s.signup.terms_text, at: now } } : { account: { text: accountTerms(s, brandName), at: now } }),
     marketing: marketing ? { text: s.signup.marketing_text, at: now } : null,
     channel, by: by || null,
@@ -210,13 +214,17 @@ export async function joinMember(tx, {
   }
   let member
   if (existing) {
-    // A closed membership comes back (same number, its old points stay
-    // gone). Once in the programme it stays in from its first join, so a
-    // sale of that time worked out again keeps what it gave.
+    // A closed membership comes back (same number; Close membership kept
+    // its points). Joining the programme again, it keeps its first
+    // loyalty_joined_at. On the account words only, it is an account only
+    // (loyalty_joined_at NULL): no card, nothing earned, its old points kept
+    // hidden until it joins again. Either way a sale of the earlier
+    // membership worked out again keeps what it gave, less refunds
+    // (settleSource()'s upTo).
     ;[member] = await tx`
       UPDATE loyalty_members SET ${tx(values, 'identity_id', 'customer_id', 'card_token', 'status', 'name', 'email', 'phone',
         'marketing_opt_in', 'marketing_opt_in_at', 'consent', 'wallet_token')}, joined_at = now(),
-             loyalty_joined_at = COALESCE(loyalty_joined_at, ${values.loyalty_joined_at}::timestamptz), updated_at = now()
+             loyalty_joined_at = ${joining ? tx`COALESCE(loyalty_joined_at, ${now}::timestamptz)` : tx`NULL`}, updated_at = now()
        WHERE id = ${existing.id} AND tenant_id = ${tenantId} RETURNING *`
   } else {
     ;[member] = await tx`INSERT INTO loyalty_members ${tx(values)} RETURNING *`
@@ -248,6 +256,42 @@ export async function joinLoyalty(tx, member, { programme, channel = 'web', venu
            last_activity_at = now(), wallet_updated_at = now(), updated_at = now()
      WHERE id = ${m.id} AND tenant_id = ${m.tenant_id} RETURNING *`
   return giveWelcome(tx, joined, programme, { venueId, channel })
+}
+
+/**
+ * What a join form gave for an account that already exists (the till's
+ * Join, staff's Add a member): the name and phone typed, and a newsletter
+ * yes, with its words and time, on the account and its customer. A no
+ * leaves an earlier yes alone: not ticking the box isn't unsubscribing.
+ */
+async function joinAnswers(tx, member, { programme, name, phone, marketing }) {
+  const nm = String(name || '').trim().slice(0, 120) || member.name
+  const typed = phone ? String(phone).trim().slice(0, 30) || null : null
+  const ph = typed || member.phone || null
+  const optIn = !!marketing && !member.marketing_opt_in
+  if (nm === member.name && ph === (member.phone || null) && !optIn) return member
+  const words = { text: programme.settings.signup.marketing_text, at: new Date().toISOString() }
+  const [row] = await tx`
+    UPDATE loyalty_members
+       SET name = ${nm}, phone = ${ph},
+           marketing_opt_in = marketing_opt_in OR ${optIn},
+           marketing_opt_in_at = CASE WHEN ${optIn} THEN now() ELSE marketing_opt_in_at END,
+           consent = CASE WHEN ${optIn} THEN jsonb_set(consent, '{marketing}', ${tx.json(words)}) ELSE consent END,
+           wallet_updated_at = now(), updated_at = now()
+     WHERE id = ${member.id} AND tenant_id = ${member.tenant_id} RETURNING *`
+  // The customer record follows, as a new join's does (upsertCustomer());
+  // a phone left blank keeps the one it has.
+  if (row.customer_id) {
+    await tx`
+      UPDATE customers
+         SET name = ${nm}, phone = COALESCE(${typed}, phone),
+             marketing_opt_in = marketing_opt_in OR ${optIn},
+             marketing_opt_in_at = CASE WHEN ${optIn} AND NOT marketing_opt_in THEN now() ELSE marketing_opt_in_at END,
+             marketing_opt_in_source = CASE WHEN ${optIn} AND NOT marketing_opt_in THEN 'loyalty' ELSE marketing_opt_in_source END,
+             updated_at = now()
+       WHERE id = ${row.customer_id} AND tenant_id = ${member.tenant_id}`
+  }
+  return row
 }
 
 /** The programme's welcome points, once per member (on joining the programme). */
@@ -481,8 +525,12 @@ async function useRedemption(tx, red, { discount_pence = null } = {}) {
  * Bring a source's points and stamps to `targets` ({ [memberId]: { points,
  * stamps: { [cardId]: n }, spend } }): the difference from what the ledger
  * already holds for the source is added. Members no longer on it go to 0.
+ *   upTo  members on the sale who don't earn for it now (an account only, a
+ *         sale from before they joined): they keep no more than the ledger
+ *         already gave them for it (an earlier membership's sale), so a
+ *         refund still takes points back and nothing is ever added.
  */
-async function settleSource(tx, tenantId, { sourceKind, sourceId, venueId, channel, targets, programme, cards }) {
+async function settleSource(tx, tenantId, { sourceKind, sourceId, venueId, channel, targets, upTo = [], programme, cards }) {
   const rows = await tx`
     SELECT member_id, kind, stamp_card_id, COALESCE(sum(points), 0)::int AS points, COALESCE(sum(stamps), 0)::int AS stamps
       FROM loyalty_ledger
@@ -495,12 +543,14 @@ async function settleSource(tx, tenantId, { sourceKind, sourceId, venueId, chann
     else if (r.stamp_card_id) h.stamps[r.stamp_card_id] = (h.stamps[r.stamp_card_id] || 0) + r.stamps
   }
   const memberIds = new Set([...Object.keys(have), ...Object.keys(targets)])
+  const capped = new Set(upTo)
   for (const memberId of memberIds) {
-    const want = targets[memberId] || { points: 0, stamps: {}, spend: 0 }
     const got = have[memberId] || { points: 0, stamps: {} }
+    let want = targets[memberId] || { points: 0, stamps: {}, spend: 0 }
+    if (capped.has(memberId)) want = noMoreThan(want, got)
     let member = await loadMember(tx, tenantId, memberId, { lock: true })
     if (!member || member.status === 'erased') continue
-    const firstTime = !have[memberId] && targets[memberId]
+    const firstTime = !have[memberId] && targets[memberId] && !capped.has(memberId)
     const dp = want.points - got.points
     if (dp !== 0) {
       member = await addPoints(tx, member, { kind: 'earn', points: dp, source_kind: sourceKind, source_id: sourceId, venue_id: venueId, channel, spend_pence: want.spend ?? null })
@@ -519,6 +569,13 @@ async function settleSource(tx, tenantId, { sourceKind, sourceId, venueId, chann
          WHERE id = ${member.id} AND tenant_id = ${tenantId}`
     }
   }
+}
+
+/** A sale's target held to what the ledger already gave for it (settleSource()'s upTo). */
+function noMoreThan(want, got) {
+  const stamps = {}
+  for (const [cardId, n] of Object.entries(got.stamps)) stamps[cardId] = Math.min(Math.max(0, want.stamps?.[cardId] || 0), n)
+  return { points: Math.min(Math.max(0, want.points || 0), got.points), stamps, spend: want.spend }
 }
 
 /** A full card gives its reward and starts again (the rest carry on). */
@@ -565,7 +622,10 @@ const lockSource = (tx, key) => tx`SELECT pg_advisory_xact_lock(hashtextextended
  * Does a sale earn for this member? Only a member in the programme earns,
  * and only for a sale that became theirs after they joined it (migration
  * 325): an account only earns nothing, and a sale worked out again after a
- * late join (a refund, the sweep) gives nothing for the time before.
+ * late join (a refund, the sweep) gives nothing for the time before. A sale
+ * that doesn't earn keeps no more than the ledger already gave for it
+ * (settleSource()'s upTo): a sale of an earlier membership, before a closed
+ * member came back as an account only, keeps its points less refunds.
  *   countedAt  when the sale became the member's, by the server's clock
  */
 function earnsFor(member, countedAt) {
@@ -629,11 +689,13 @@ export async function settleCheck(tenantId, venueId, checkId) {
     }
     const memberId = c.loyalty?.member_id || null
     const targets = {}
+    const upTo = []
+    let cards = []
     const member = memberId && row.status === 'closed' ? await loadMember(tx, tenantId, memberId) : null
     const earns = member && earnsFor(member, inProgramme(member)
       ? await checkCountedAt(tx, tenantId, venueId, checkId, memberId, row.closed_at || c.closed_at) : null)
-    if (earns) {
-      const cards = programme.settings.features.stamps ? await loadStampCards(tx, tenantId, { activeOnly: true }) : []
+    if (member) {
+      cards = programme.settings.features.stamps ? await loadStampCards(tx, tenantId, { activeOnly: true }) : []
       const spend = Math.max(0, t.net - (t.refunded || 0))
       const fullyRefunded = t.paid > 0 && t.refunded >= t.paid
       const sale = {
@@ -643,12 +705,12 @@ export async function settleCheck(tenantId, venueId, checkId) {
           parts: (l.combo || []).map(p => ({ item_id: p.item_id || null, section_id: p.section_id || null, qty: p.qty || 1 })),
         })),
       }
-      const target = saleTarget(programme, cards, sale, channel, venueId)
-      targets[memberId] = target
-      await settleSource(tx, tenantId, { sourceKind: 'check', sourceId: checkId, venueId, channel, targets, programme, cards })
-    } else {
-      await settleSource(tx, tenantId, { sourceKind: 'check', sourceId: checkId, venueId, channel, targets, programme, cards: [] })
+      targets[memberId] = saleTarget(programme, cards, sale, channel, venueId)
+      // Not earning for it now (an account only, a sale from before they
+      // joined): no more than an earlier membership already got for it.
+      if (!earns) upTo.push(memberId)
     }
+    await settleSource(tx, tenantId, { sourceKind: 'check', sourceId: checkId, venueId, channel, targets, upTo, programme, cards })
     await tx`
       UPDATE pos_checks SET loyalty_settled_key = ${row.status + ':' + row.last_seq}
        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND id = ${checkId}`
@@ -676,11 +738,12 @@ export async function settleOrder(tenantId, orderId) {
     }
     const counts = live && (['paid', 'partially_refunded'].includes(o.payment_status) || o.status === 'completed')
     const targets = {}
+    const upTo = []
     let cards = []
     // The member is fixed when the order is placed (and paid, for an online
     // payment): a member in the programme from before then earns.
     const member = o.loyalty_member_id && counts ? await loadMember(tx, tenantId, o.loyalty_member_id) : null
-    if (member && earnsFor(member, o.placed_at || o.created_at)) {
+    if (member) {
       cards = programme.settings.features.stamps ? await loadStampCards(tx, tenantId, { activeOnly: true }) : []
       const items = await tx`
         SELECT menu_item_id, qty, parts, (SELECT section_id FROM menu_items mi WHERE mi.id = oi.menu_item_id AND mi.tenant_id = oi.tenant_id) AS section_id
@@ -695,8 +758,10 @@ export async function settleOrder(tenantId, orderId) {
         })),
       }
       targets[o.loyalty_member_id] = saleTarget(programme, cards, sale, 'online', o.venue_id)
+      // As settleCheck: not earning for it now, no more than it already got.
+      if (!earnsFor(member, o.placed_at || o.created_at)) upTo.push(o.loyalty_member_id)
     }
-    await settleSource(tx, tenantId, { sourceKind: 'order', sourceId: orderId, venueId: o.venue_id, channel: 'online', targets, programme, cards })
+    await settleSource(tx, tenantId, { sourceKind: 'order', sourceId: orderId, venueId: o.venue_id, channel: 'online', targets, upTo, programme, cards })
     await tx`
       UPDATE orders SET loyalty_settled_key = ${o.status + ':' + o.payment_status + ':' + (o.refunded_pence || 0)}
        WHERE tenant_id = ${tenantId} AND id = ${orderId}`

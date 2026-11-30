@@ -60,7 +60,17 @@ export default function Loyalty() {
   const tabs = TABS.filter(t => t.value !== 'members' || members.canView)
   const tab = tabs.some(t => t.value === params.get('tab')) ? params.get('tab') : 'overview'
   const memberId = tab === 'members' ? params.get('member') : null
-  const setTab = t => setParams(p => { const n = new URLSearchParams(p); n.delete('member'); if (t === 'overview') n.delete('tab'); else n.set('tab', t); return n })
+  // The Members list's In the programme filter lives in the address, so the
+  // Overview can open it on Account only and it holds while a member is open.
+  const programmeFilter = ['in', 'account'].includes(params.get('programme')) ? params.get('programme') : ''
+  const setProgrammeFilter = v => setParams(p => { const n = new URLSearchParams(p); if (v) n.set('programme', v); else n.delete('programme'); return n })
+  const setTab = (t, { programme } = {}) => setParams(p => {
+    const n = new URLSearchParams(p)
+    n.delete('member'); n.delete('programme')
+    if (programme) n.set('programme', programme)
+    if (t === 'overview') n.delete('tab'); else n.set('tab', t)
+    return n
+  })
   const openMember = id => setParams(p => { const n = new URLSearchParams(p); n.set('tab', 'members'); n.set('member', id); return n })
   const closeMember = () => setParams(p => { const n = new URLSearchParams(p); n.delete('member'); return n })
 
@@ -95,7 +105,7 @@ export default function Loyalty() {
               {data && tab === 'programme' && <ProgrammeTab data={data} catalog={catalog} canManage={perm.canManage} />}
               {data && tab === 'rewards' && <RewardsTab data={data} catalog={catalog} canManage={perm.canManage} />}
               {data && tab === 'stamps' && <StampCardsTab data={data} catalog={catalog} canManage={perm.canManage} />}
-              {data && tab === 'members' && !memberId && <MembersTab perm={members} onOpen={openMember} venues={catalog?.venues || []} />}
+              {data && tab === 'members' && !memberId && <MembersTab perm={members} onOpen={openMember} venues={catalog?.venues || []} programme={programmeFilter} onProgramme={setProgrammeFilter} />}
               {data && tab === 'members' && memberId && (
                 <MemberDetail key={memberId} id={memberId} onBack={closeMember} perm={members} data={data} />
               )}
@@ -222,7 +232,8 @@ function Overview({ data, onTab }) {
       {figures.accounts_only > 0 && (
         <p className="text-sm text-muted-foreground" data-testid="loy-accounts-only">
           {figures.accounts_only} {figures.accounts_only === 1 ? 'guest has' : 'guests have'} an account only (made for gift vouchers): they aren't in the programme and aren't counted as members.{' '}
-          <button type="button" className="underline underline-offset-2 touch-manipulation min-h-[44px]" onClick={() => onTab('members')}>See them in Members</button>
+          <button type="button" className="inline-flex items-center underline underline-offset-2 touch-manipulation min-h-[48px]"
+            onClick={() => onTab('members', { programme: 'account' })} data-testid="loy-accounts-only-open">See them in Members</button>
         </p>
       )}
       {problems.length > 0 && (
@@ -763,12 +774,21 @@ const SORTS = [
 ]
 const PAGE = 50
 
-function MembersTab({ perm, onOpen, venues }) {
+// What the list's count says: members and accounts only told apart (an
+// account only isn't a member; the API counts them among the matches).
+function membersCount(total, accounts, programme) {
+  const n = (k, one, many) => k + ' ' + (k === 1 ? one : many)
+  const acc = k => n(k, 'guest with an account only', 'guests with an account only')
+  if (programme === 'account') return acc(total)
+  if (programme === 'in' || !accounts) return n(total, 'member', 'members')
+  return n(total - accounts, 'member', 'members') + ' and ' + acc(accounts)
+}
+
+function MembersTab({ perm, onOpen, venues, programme, onProgramme }) {
   const api = useApi()
   const [q, setQ] = useState('')
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('active')
-  const [programme, setProgramme] = useState('')
   const [marketing, setMarketing] = useState('')
   const [tag, setTag] = useState('')
   const [sort, setSort] = useState('recent')
@@ -792,7 +812,7 @@ function MembersTab({ perm, onOpen, venues }) {
         <select value={status} onChange={e => filter(setStatus)(e.target.value)} className={selectCls} aria-label="Status" data-testid="loy-member-status">
           <option value="active">Active</option><option value="closed">Closed</option><option value="erased">Erased</option><option value="all">Everyone</option>
         </select>
-        <select value={programme} onChange={e => filter(setProgramme)(e.target.value)} className={selectCls} aria-label="In the programme" data-testid="loy-member-programme">
+        <select value={programme} onChange={e => filter(onProgramme)(e.target.value)} className={selectCls} aria-label="In the programme" data-testid="loy-member-programme">
           <option value="">Members and accounts</option><option value="in">In the programme</option><option value="account">Account only</option>
         </select>
         <select value={marketing} onChange={e => filter(setMarketing)(e.target.value)} className={selectCls} aria-label="Newsletter">
@@ -816,9 +836,12 @@ function MembersTab({ perm, onOpen, venues }) {
       <ErrorNote error={error || download.error} />
       {isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-6" /> : (
         <>
-          <div className="text-xs text-muted-foreground" data-testid="loy-member-count">{data?.total || 0} {programme === 'account' ? (data?.total === 1 ? 'account' : 'accounts') : data?.total === 1 ? 'member' : 'members'}</div>
+          <div className="text-xs text-muted-foreground" data-testid="loy-member-count">{membersCount(data?.total || 0, data?.accounts_only || 0, programme)}</div>
           {!data?.members?.length ? (
-            <div className="rounded-xl border bg-background p-6 text-center text-sm text-muted-foreground">{search ? 'Nobody matches.' : 'No members yet.'}</div>
+            <div className="rounded-xl border bg-background p-6 text-center text-sm text-muted-foreground" data-testid="loy-member-empty">
+              {search ? 'Nobody matches.' : status !== 'active' || marketing || tag ? 'Nobody matches these filters.'
+                : programme === 'account' ? 'Nobody has an account only.' : programme === 'in' ? 'Nobody is in the programme yet.' : 'No members yet.'}
+            </div>
           ) : (
             <div className="rounded-xl border bg-background divide-y" data-testid="loy-member-list">
               {data.members.map(m => (
@@ -935,7 +958,7 @@ function MemberDetail({ id, onBack, perm, data: programmeData }) {
         ))}
       </div>
       {!erased && !m.in_programme && m.status === 'active' && (
-        <JoinProgrammeCard m={m} on={programmeData.programme.enabled} name={programmeData.programme.settings.name} canChange={canChange} onDone={refresh} />
+        <JoinProgrammeCard m={m} on={programmeData.programme.enabled} name={programmeData.programme.settings.name} label={label} canChange={canChange} onDone={refresh} />
       )}
       {!erased && <MemberProfile m={m} canChange={canChange} onSaved={refresh} />}
       {!erased && data.summary && !data.summary.account_only && (
@@ -982,7 +1005,7 @@ function MemberDetail({ id, onBack, perm, data: programmeData }) {
 
 // An account only (gift vouchers) joins the programme: staff confirm the
 // guest agreed to its words in person (two steps, the words recorded).
-function JoinProgrammeCard({ m, on, name, canChange, onDone }) {
+function JoinProgrammeCard({ m, on, name, label, canChange, onDone }) {
   const api = useApi()
   const [agreed, setAgreed] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -993,6 +1016,11 @@ function JoinProgrammeCard({ m, on, name, canChange, onDone }) {
         {m.name} has an account with you (made for gift vouchers) but isn't in {name}: nothing they buy earns
         points or stamps, and they have no card. What they agreed to for the account is under Details.
       </p>
+      {m.points > 0 && (
+        <p className="text-sm" data-testid="loy-m-points-kept">
+          They keep the {m.points.toLocaleString()} {label} of a membership closed before, for when they join again.
+        </p>
+      )}
       {!on ? <p className="text-sm text-muted-foreground">The programme is off. Once it is on, they are asked to join when they sign in, and you can join them here.</p>
         : canChange && (!asking ? (
           <button type="button" className={primaryBtn} onClick={() => setAsking(true)} data-testid="loy-m-join">Join {name}</button>

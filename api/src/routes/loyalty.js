@@ -115,13 +115,16 @@ export default async function loyaltyRoutes(app) {
 
   app.get('/programme', { preHandler: PERM.view }, async req => withTenant(req.tenantId, async tx => {
     const programme = await ensureProgramme(tx, req.tenantId)
+    // The figures count the programme's members (an account only's points,
+    // from a membership closed before, wait until it joins again); the
+    // report measures on loyalty.members count the same way.
     const [rewards, cards, names, [figures], site, wallet] = await Promise.all([
       loadRewards(tx, req.tenantId), loadStampCards(tx, req.tenantId), itemNames(tx, req.tenantId),
       tx`
         SELECT (SELECT count(*)::int FROM loyalty_members WHERE tenant_id = ${req.tenantId} AND status = 'active' AND loyalty_joined_at IS NOT NULL) AS members,
                (SELECT count(*)::int FROM loyalty_members WHERE tenant_id = ${req.tenantId} AND status = 'active' AND loyalty_joined_at > now() - interval '30 days') AS joined_30d,
                (SELECT count(*)::int FROM loyalty_members WHERE tenant_id = ${req.tenantId} AND status = 'active' AND loyalty_joined_at IS NULL) AS accounts_only,
-               (SELECT COALESCE(sum(points), 0)::int FROM loyalty_members WHERE tenant_id = ${req.tenantId} AND status = 'active') AS points_out,
+               (SELECT COALESCE(sum(points), 0)::int FROM loyalty_members WHERE tenant_id = ${req.tenantId} AND status = 'active' AND loyalty_joined_at IS NOT NULL) AS points_out,
                (SELECT COALESCE(sum(points), 0)::int FROM loyalty_ledger WHERE tenant_id = ${req.tenantId} AND kind = 'earn' AND created_at > now() - interval '30 days') AS earned_30d,
                (SELECT count(*)::int FROM loyalty_redemptions WHERE tenant_id = ${req.tenantId} AND status = 'used' AND used_at > now() - interval '30 days') AS redeemed_30d`,
       tenantSite(tx, req.tenantId),
@@ -314,13 +317,19 @@ export default async function loyaltyRoutes(app) {
   app.get('/members', { preHandler: PERM.members }, async req => {
     const q = ListQuery.parse(req.query || {})
     return withTenant(req.tenantId, async tx => {
-      const rows = await tx`
-        SELECT *, count(*) OVER () AS total FROM loyalty_members
-         WHERE ${listWhere(tx, req.tenantId, q)}
-         ORDER BY ${tx.unsafe(ORDER[q.sort])}, id
-         LIMIT ${q.limit} OFFSET ${q.offset}`
-      const tags = await tx`SELECT DISTINCT unnest(tags) AS tag FROM loyalty_members WHERE tenant_id = ${req.tenantId} ORDER BY 1 LIMIT 200`
-      return { members: rows.map(memberRow), total: Number(rows[0]?.total || 0), tags: tags.map(t => t.tag) }
+      const [rows, [counts], tags] = await Promise.all([
+        tx`
+          SELECT * FROM loyalty_members
+           WHERE ${listWhere(tx, req.tenantId, q)}
+           ORDER BY ${tx.unsafe(ORDER[q.sort])}, id
+           LIMIT ${q.limit} OFFSET ${q.offset}`,
+        // How many match, and how many of them have an account only (the list's count line).
+        tx`
+          SELECT count(*)::int AS total, count(*) FILTER (WHERE loyalty_joined_at IS NULL AND status <> 'erased')::int AS accounts_only
+            FROM loyalty_members WHERE ${listWhere(tx, req.tenantId, q)}`,
+        tx`SELECT DISTINCT unnest(tags) AS tag FROM loyalty_members WHERE tenant_id = ${req.tenantId} ORDER BY 1 LIMIT 200`,
+      ])
+      return { members: rows.map(memberRow), total: counts.total, accounts_only: counts.accounts_only, tags: tags.map(t => t.tag) }
     })
   })
 

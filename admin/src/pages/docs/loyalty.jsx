@@ -118,9 +118,9 @@ export function Section() {
         head={['Function (services/loyaltySvc.js)', 'Does']}
         rows={[
           ['setAccountsOpen(tx, tenantId, on)', 'Public, for Vouchers: opens or closes accounts while the programme is off. Nothing else sets accounts_open; the programme\'s PUT leaves it alone.'],
-          ['joinMember(tx, { ..., loyalty, brandName })', 'Refused only while accounts are closed. loyalty (the programme tick, default true) joins the programme, with its welcome points, only while it is on; otherwise an account only, consent.account = the account words with the time. An active account only coming back with loyalty while the programme is on joins it ({ created: false, joined: true }). A closed membership opened again keeps its first loyalty_joined_at.'],
+          ['joinMember(tx, { ..., loyalty, brandName })', 'Refused only while accounts are closed. loyalty (the programme tick, default true) joins the programme, with its welcome points, only while it is on; otherwise an account only, consent.account = the account words with the time. An active account only coming back with loyalty while the programme is on joins it ({ created: false, joined: true }), and joinAnswers() keeps what the form gave: the name and phone typed (the customer row too; a blank phone keeps theirs) and a newsletter yes with consent.marketing (a no never unsubscribes). A closed membership coming back with loyalty keeps its first loyalty_joined_at; coming back on the account words (loyalty false or the programme off) it is an account only: loyalty_joined_at NULL, the old consent.terms dropped (consent.account kept), its points left on the row, hidden until it joins again (D18).'],
           ['joinLoyalty(tx, member, { programme, channel, by })', 'A later join (the guest\'s Join, the till, staff): loyalty_joined_at = now(), consent.terms recorded with the channel, welcome points once (giveWelcome() checks the ledger for a welcome row).'],
-          ['settleCheck() / settleOrder()', 'Earning targets only for a member inProgramme, and only for a sale that became theirs at or after loyalty_joined_at: a check by the later of its first check.closed event and the last check.member_set naming the member (pos_events.created_at, the server\'s clock, so a till\'s clock doesn\'t matter; a card shown after paying still counts); an order by placed_at. A sale settled again after a late join gives nothing for before it. Otherwise unchanged: what the sale should give now minus the ledger.'],
+          ['settleCheck() / settleOrder()', 'Earning targets only for a member inProgramme, and only for a sale that became theirs at or after loyalty_joined_at: a check by the later of its first check.closed event and the last check.member_set naming the member (pos_events.created_at, the server\'s clock, so a till\'s clock doesn\'t matter; a card shown after paying still counts); an order by placed_at. A sale settled again after a late join gives nothing for before it. A member on a sale who doesn\'t earn for it is passed to settleSource() in upTo: they keep no more than the ledger already gave for that source (a sale of a membership closed before keeps its points less refunds; nothing is ever added, and no visit is counted). Otherwise unchanged: what the sale should give now minus the ledger.'],
           ['memberSummary()', 'An account only: { id, member_no, name, email, phone, status, joined_at, marketing_opt_in, in_programme: false, account_only: true } (no card token, points, stamps or rewards). spendableRewards() is empty and reserveReward() refuses (422).'],
           ['exportMember()', 'Adds account { in_programme, joined_programme_at, account_consent, programme_consent } and the loyalty_joined_at column.'],
           ['requestSignInCode()', 'Open while accountsOpen(); with the programme off the email says "your account at <brand>".'],
@@ -141,7 +141,11 @@ export function Section() {
         <Mono>LoyaltyModal.jsx</Mono> opens Join with their name and email. Reports: the{' '}
         <Mono>loyalty.members</Mono> subject has <Mono>in_programme</Mono> and <Mono>joined_programme_at</Mono>,
         its day is the programme join (the account&apos;s for an account only), and the members starter is
-        filtered to In the programme.
+        filtered to In the programme, its drill rows starting with <Mono>joined_programme_at</Mono>. Its
+        measures count people in the programme (<Mono>members</Mono>, <Mono>joined</Mono>,{' '}
+        <Mono>points_balance</Mono>, <Mono>average_points</Mono>, <Mono>on_newsletter</Mono>,{' '}
+        <Mono>in_wallets</Mono> all have <Mono>loyalty_joined_at IS NOT NULL</Mono>), as the Loyalty page&apos;s
+        figures do, and <Mono>accounts_only</Mono> counts active accounts only.
       </P>
       <H3>Device routes (routes/loyaltyPos.js, inside the /pos-api device scope)</H3>
       <DataTable
@@ -227,7 +231,7 @@ export function Section() {
           ['GET /programme, /catalog, /wallet', 'loyalty view'],
           ['PUT /programme; POST / PUT / DELETE /rewards[/:id], PATCH /rewards/reorder; /stamp-cards', 'loyalty manage (a reward someone used can\'t be deleted: switch it off)'],
           ['GET /teaser', 'website or loyalty view (the Loyalty block\'s preview: loyaltyTeaser())'],
-          ['GET /members (?programme=in | account), /members/:id', 'loyalty_members view (rows carry in_programme and loyalty_joined_at; the programme\'s figures count members in it, accounts_only the rest)'],
+          ['GET /members (?programme=in | account), /members/:id', 'loyalty_members view (rows carry in_programme and loyalty_joined_at; the list also returns accounts_only, how many of the matches have an account only; the programme\'s figures, points_out too, count members in it, accounts_only the rest)'],
           ['POST /members, PATCH /members/:id, POST .../adjust, .../rewards, DELETE .../rewards/:rid, POST .../new-card, .../redemptions/:rid/release, GET .../export, /members.csv', 'loyalty_members manage (adjust and rewards refuse an account only, 409)'],
           ['POST /members/:id/join-loyalty', 'loyalty_members manage: { agreed: true }, an account only joins the programme (422 while it is off)'],
           ['POST /members/:id/erase', 'loyalty_members manage + owner or admin'],
