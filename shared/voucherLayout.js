@@ -1,0 +1,810 @@
+// shared/voucherLayout.js
+//
+// The gift voucher card (voucher_designs.layout; gift vouchers step V3, no
+// migration; docs/VOUCHERS.md section 8). ONE renderer for every place a card
+// is drawn: the card designer's canvas (admin/src/pages/VoucherDesigner.jsx,
+// which draws its own draggable wrappers and fills each with
+// renderBlockInner(), placed with blockStyle()), the design editor's preview,
+// and from later steps the print page and PDFs (V4, renderFaceHtml()), the
+// guest's voucher page (V5) and the shop block (W2). So what is designed is
+// what prints. Plain ESM, no dependencies, no DOM: it only builds strings.
+//
+// The grid is shared/printGrid.js (pageGeometry(), blockBox(), fitsGrid(),
+// clampToGrid()), the same geometry as the menu print designer: a block lands
+// in the same place everywhere, and the API refuses (layoutProblems()) exactly
+// what the designer clamps.
+//
+// Layout shape (normaliseVoucherLayout()):
+//   {
+//     size: 'card' | 'A6' | 'DL' | 'A4', orientation: 'landscape' | 'portrait',
+//     margin_mm: 0-20, cols: 6 | 12 | 24, row_mm: 2 | 2.5 | 5 | 10,
+//     bleed_mm: 0 | 3                  paper round the trim for a print shop (V4)
+//     font_body, font_heading: Google Font names (shared/fonts.js)
+//     ink_color, accent_color: '#rrggbb'
+//     front: face, back: face | null
+//   }
+//   face  = { background: { color: '#rrggbb', picture: { media_id, url } | null, fit: 'cover' | 'contain' }, blocks: [block] }
+//   block = { id, type, x, y, w, h, opts }: x / w in grid columns, y / h in rows, whole cells
+//
+// Pictures (a face's background, an image block) are the tenant's own Media
+// library pictures, kept as { media_id, url }: the API checks the id is the
+// tenant's and stores the library's address (layoutPictures(), mapPictures()).
+// The logo block draws the brand's logo (the context's brand.logo_url).
+//
+// The words on a card come from a context, never from the layout:
+// contextFor(voucher, design, site) for a real voucher and
+// sampleContext(design, site, { amount }) for the designer and proofs (the
+// real brand with a sample code, marked Sample). Text blocks take
+// placeholders: {value} {item} {recipient} {from} {message} {expiry}
+// {number} {valid_at}; every word is escaped.
+//
+// A panel block is a scratch-off area over the code and QR (D24): drawn as a
+// dashed outline only on proofs (a sample context) and in the designer, left
+// out of print-shop files ({ shop: true }) and of a real voucher, and listed
+// for the print shop by panelNotes().
+//
+//   normaliseVoucherLayout(raw, kind)  layoutProblems(raw)  defaultVoucherLayout(kind)
+//   standardBack(layout, kind)  layoutForKind(layout, from, to)  isCardFont(name)
+//   cardGeometry(layout)  newBlockSize(type, layout)  regridLayout(layout, next)
+//   layoutFonts(layout)  layoutFontsUrl(layout)  layoutPictures(layout)  mapPictures(layout, fn)
+//   contextFor(voucher, design, site, { tz, value_pence })  sampleContext(design, site, { amount, at, tz })
+//   faceStyle()  contentStyle()  blockStyle()  blockClass()  renderBlockInner()
+//   backgroundHtml(face, layout, { bleed, pictures })
+//   renderFaceHtml(layout, ctx, face, { bleed, scale, shop, pictures })  panelNotes(layout)
+//   fillPlaceholders(text, ctx)  VOUCHER_LAYOUT_CSS
+
+import { FONT_WEIGHTS, fontStack, googleFontsUrl } from './fonts.js'
+import { qrSvg } from './qr.js'
+import { pageSizeMm, pageGeometry, blockBox, fitsGrid, clampToGrid, mm, styleToString } from './printGrid.js'
+import { formatCode, qrText, moneyShort, dayText, expiryFor, normaliseProduct, DEFAULT_VOUCHER_TERMS } from './vouchers.js'
+
+// ── Constants ───────────────────────────────────────────────────────────────
+
+export const SIZES = ['card', 'A6', 'DL', 'A4']
+export const SIZE_WORDS = { card: 'Card', A6: 'A6', DL: 'DL', A4: 'A4' }
+export const ORIENTATIONS = ['landscape', 'portrait']
+export const GRID_COLS = [6, 12, 24]
+export const ROW_MM = [2, 2.5, 5, 10]
+export const BLEED_MM = [0, 3]
+export const MARGIN_MAX = 20
+export const MAX_BLOCKS = 60            // on each face
+export const FACES = ['front', 'back']
+export const FACE_WORDS = { front: 'Front', back: 'Back' }
+
+export const BLOCK_TYPES = [
+  'logo', 'image', 'text', 'value', 'item', 'code', 'qr', 'number', 'expiry',
+  'recipient', 'from', 'message', 'valid_at', 'terms', 'line', 'panel',
+]
+export const BLOCK_LABELS = {
+  logo: 'Logo', image: 'Picture', text: 'Text', value: 'Value', item: 'What it buys',
+  code: 'Code', qr: 'QR code', number: 'Voucher number', expiry: 'Expiry date',
+  recipient: 'Who it is for', from: 'Who it is from', message: 'Message',
+  valid_at: 'Where it can be used', terms: 'Terms', line: 'Line', panel: 'Scratch-off panel',
+}
+export const PLACEHOLDERS = ['value', 'item', 'recipient', 'from', 'message', 'expiry', 'number', 'valid_at']
+export const LINE_STYLES = ['thin', 'thick', 'dotted', 'dashed']
+export const LINE_DIRECTIONS = ['across', 'down']
+export const FITS = ['cover', 'contain']
+export const ALIGNS = ['left', 'center', 'right']
+export const WEIGHTS = ['normal', 'bold']
+export const SIZE_PT_MIN = 5
+export const SIZE_PT_MAX = 96
+export const TEXT_MAX = 500
+export const PREFIX_MAX = 40
+export const DEFAULT_FONTS = { body: 'Inter', heading: 'Fraunces' }
+export const DEFAULT_COLOURS = { ink: '#1a1a1a', accent: '#630812', background: '#ffffff' }
+export const PANEL_TEXT = 'Scratch-off panel'
+// A sample code that is never a voucher (digits only: normaliseCode() refuses it).
+export const SAMPLE_CODE = '0000000000000000'
+export const SAMPLE_NUMBER = 'V00000000'
+
+// Each type's look when its block sets none: text size in pt, the heading
+// font, the accent colour, bold, monospace; and where its words sit.
+const LOOK = {
+  logo: {}, image: {}, qr: {}, line: {},
+  panel: { pt: 6 },
+  text: { pt: 9 },
+  value: { pt: 24, heading: true, accent: true, bold: true },
+  item: { pt: 14, heading: true, accent: true, bold: true },
+  code: { pt: 8.5, mono: true, bold: true },
+  number: { pt: 6.5 },
+  expiry: { pt: 6.5 },
+  recipient: { pt: 9 },
+  from: { pt: 9 },
+  message: { pt: 8, top: true },
+  valid_at: { pt: 6.5 },
+  terms: { pt: 5.5, top: true },
+}
+// Blocks whose words take the card's look (font, size, colour, align, plain or
+// bold). A panel's look is fixed (VOUCHER_LAYOUT_CSS .vl-panel, a print shop's
+// marker): only its words and text size are its own.
+const TEXTUAL = new Set(['text', 'value', 'item', 'code', 'number', 'expiry', 'recipient', 'from', 'message', 'valid_at', 'terms'])
+const SIZED = new Set([...TEXTUAL, 'panel'])
+// The block that says what a voucher is worth on each kind's card.
+const HEADLINE = { money: 'value', item: 'item' }
+const HAS_PREFIX = new Set(['code', 'number', 'expiry', 'recipient', 'from', 'valid_at'])
+export const DEFAULT_PREFIX = { code: '', number: 'No.', expiry: 'Valid until', recipient: 'For', from: 'From', valid_at: 'Valid at' }
+const MONO = "ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', monospace"
+
+// A new block's size in mm, made into grid cells for the layout's grid.
+const BLOCK_SIZE_MM = {
+  logo: [24, 12], image: [26, 18], text: [44, 6], value: [44, 12], item: [50, 10], code: [50, 6],
+  qr: [24, 24], number: [30, 4], expiry: [40, 4], recipient: [40, 6], from: [40, 6], message: [60, 12],
+  valid_at: [60, 4], terms: [77, 14], line: [60, 2], panel: [50, 8],
+}
+
+// ── Small helpers ───────────────────────────────────────────────────────────
+
+const isObj = v => v != null && typeof v === 'object' && !Array.isArray(v)
+const hexOr = (v, dflt = null) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : dflt)
+const isHex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * A font the card can load (shared/fonts.js FONT_WEIGHTS' own names). Never
+ * FONT_WEIGHTS[name] alone: every object has constructor, toString and
+ * __proto__, and one of them in the Google Fonts address makes the whole
+ * stylesheet fail.
+ */
+export const isCardFont = name => typeof name === 'string' && Object.hasOwn(FONT_WEIGHTS, name)
+
+export function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+}
+
+// An address a picture may load from: our own (/uploads/...) or http(s).
+function safeUrl(u) {
+  const s = String(u || '').trim()
+  if (/^https?:\/\//i.test(s) || (s.startsWith('/') && !s.startsWith('//'))) return s
+  return ''
+}
+const DATA_PICTURE = /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,[a-z0-9+/=]+$/i
+
+/**
+ * Where a picture is drawn from. With `pictures` (a print file: { url: data
+ * URI }), only from that map, so the page fetches nothing; without, the
+ * picture's own address.
+ */
+function pictureSrc(url, pictures) {
+  if (pictures) {
+    const src = pictures[url]
+    return typeof src === 'string' && DATA_PICTURE.test(src) ? src : ''
+  }
+  return safeUrl(url)
+}
+
+function normalisePicture(p) {
+  if (!isObj(p) || typeof p.media_id !== 'string' || !p.media_id) return null
+  return { media_id: p.media_id.slice(0, 64), url: typeof p.url === 'string' ? p.url.slice(0, 2000) : '' }
+}
+
+// ── Layout and geometry ─────────────────────────────────────────────────────
+
+function settingsOf(l) {
+  const n = Number(l.margin_mm)
+  return {
+    size: SIZES.includes(l.size) ? l.size : 'card',
+    orientation: ORIENTATIONS.includes(l.orientation) ? l.orientation : 'landscape',
+    margin_mm: l.margin_mm != null && l.margin_mm !== '' && Number.isFinite(n) ? Math.min(MARGIN_MAX, Math.max(0, n)) : 4,
+    cols: GRID_COLS.includes(Number(l.cols)) ? Number(l.cols) : 12,
+    row_mm: ROW_MM.includes(Number(l.row_mm)) ? Number(l.row_mm) : 2,
+    bleed_mm: BLEED_MM.includes(Number(l.bleed_mm)) ? Number(l.bleed_mm) : 3,
+    font_body: isCardFont(l.font_body) ? l.font_body : DEFAULT_FONTS.body,
+    font_heading: isCardFont(l.font_heading) ? l.font_heading : DEFAULT_FONTS.heading,
+    ink_color: hexOr(l.ink_color, DEFAULT_COLOURS.ink),
+    accent_color: hexOr(l.accent_color, DEFAULT_COLOURS.accent),
+  }
+}
+
+/** The card's grid (shared/printGrid.js pageGeometry()): the API's bounds check, the designer's clamping and every block's place start here. */
+export function cardGeometry(layout) {
+  const s = settingsOf(isObj(layout) ? layout : {})
+  const [w_mm, h_mm] = pageSizeMm(s.size, s.orientation)
+  return pageGeometry({ w_mm, h_mm, margin_mm: s.margin_mm, cols: s.cols, row_mm: s.row_mm, bleed_mm: s.bleed_mm })
+}
+
+function normaliseOpts(type, raw) {
+  const o = isObj(raw) ? raw : {}
+  const out = {}
+  if (TEXTUAL.has(type) || type === 'logo' || type === 'image') {
+    if (ALIGNS.includes(o.align)) out.align = o.align
+  }
+  if (TEXTUAL.has(type) && isCardFont(o.font)) out.font = o.font
+  if (SIZED.has(type)) {
+    const pt = Number(o.size_pt)
+    if (o.size_pt != null && o.size_pt !== '' && Number.isFinite(pt)) out.size_pt = Math.round(Math.min(SIZE_PT_MAX, Math.max(SIZE_PT_MIN, pt)) * 2) / 2
+  }
+  if (TEXTUAL.has(type) && WEIGHTS.includes(o.weight)) out.weight = o.weight
+  if (TEXTUAL.has(type) || type === 'qr' || type === 'line') {
+    if (isHex(o.color)) out.color = o.color.toLowerCase()
+  }
+  if ((type === 'text' || type === 'panel') && typeof o.text === 'string') out.text = o.text.slice(0, TEXT_MAX)
+  if (HAS_PREFIX.has(type) && typeof o.prefix === 'string') out.prefix = o.prefix.trim().slice(0, PREFIX_MAX)
+  if (type === 'image') {
+    const p = normalisePicture(o.picture)
+    if (p) out.picture = p
+  }
+  if ((type === 'image' || type === 'logo') && FITS.includes(o.fit)) out.fit = o.fit
+  if (type === 'line') {
+    if (LINE_STYLES.includes(o.style)) out.style = o.style
+    if (LINE_DIRECTIONS.includes(o.direction)) out.direction = o.direction
+  }
+  return out
+}
+
+function normaliseFace(raw, g, seen, which) {
+  const f = isObj(raw) ? raw : {}
+  const bg = isObj(f.background) ? f.background : {}
+  const blocks = []
+  for (const [i, b] of (Array.isArray(f.blocks) ? f.blocks : []).entries()) {
+    if (!isObj(b) || !BLOCK_TYPES.includes(b.type) || blocks.length >= MAX_BLOCKS) continue
+    let id = typeof b.id === 'string' ? b.id.trim().slice(0, 64) : ''
+    if (!id || seen.has(id)) {
+      let n = i + 1
+      do { id = which[0] + n++ } while (seen.has(id))
+    }
+    seen.add(id)
+    const cell = v => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : 0)
+    const box = clampToGrid({ x: cell(b.x), y: cell(b.y), w: Math.max(1, cell(b.w)), h: Math.max(1, cell(b.h)) }, g)
+    blocks.push({ id, type: b.type, ...box, opts: normaliseOpts(b.type, b.opts) })
+  }
+  return {
+    background: {
+      color: hexOr(bg.color, DEFAULT_COLOURS.background),
+      picture: normalisePicture(bg.picture),
+      fit: FITS.includes(bg.fit) ? bg.fit : 'cover',
+    },
+    blocks,
+  }
+}
+
+/**
+ * A card layout in its full shape. A layout with no front (a design made
+ * before the designer, or with layout {}) is the standard card for its kind
+ * (defaultVoucherLayout()). Values it doesn't know go back to their defaults
+ * and blocks are moved inside the card: layoutProblems() is what refuses them
+ * on a save, so this only tidies what is drawn.
+ */
+export function normaliseVoucherLayout(raw, kind = 'money') {
+  const l = isObj(raw) ? raw : {}
+  if (!isObj(l.front)) return defaultVoucherLayout(kind)
+  const s = settingsOf(l)
+  const g = cardGeometry(s)
+  const seen = new Set()
+  return {
+    ...s,
+    front: normaliseFace(l.front, g, seen, 'front'),
+    back: isObj(l.back) ? normaliseFace(l.back, g, seen, 'back') : null,
+  }
+}
+
+/**
+ * What stops a layout being saved, in words ([] when none). Checked on what
+ * was sent, before normaliseVoucherLayout(): a value it would change or drop
+ * is refused here, never quietly changed (a block outside the card, half a
+ * grid square, an unknown block, size, font or colour, a picture without its
+ * Media library id). An empty layout ({} or null) is the standard card.
+ */
+export function layoutProblems(raw) {
+  if (raw == null || (isObj(raw) && !Object.keys(raw).length)) return []
+  if (!isObj(raw)) return ['The card\'s layout can\'t be read']
+  const out = []
+  const l = raw
+  if (l.size != null && !SIZES.includes(l.size)) out.push('Unknown card size: pick Card, A6, DL or A4')
+  if (l.orientation != null && !ORIENTATIONS.includes(l.orientation)) out.push('A card is landscape or portrait')
+  if (l.margin_mm != null && !(Number.isFinite(Number(l.margin_mm)) && Number(l.margin_mm) >= 0 && Number(l.margin_mm) <= MARGIN_MAX)) out.push('The margin is 0 to ' + MARGIN_MAX + ' mm')
+  if (l.cols != null && !GRID_COLS.includes(Number(l.cols))) out.push('The grid has 6, 12 or 24 columns')
+  if (l.row_mm != null && !ROW_MM.includes(Number(l.row_mm))) out.push('Grid rows are 2, 2.5, 5 or 10 mm')
+  if (l.bleed_mm != null && !BLEED_MM.includes(Number(l.bleed_mm))) out.push('Bleed is none or 3 mm')
+  for (const k of ['font_body', 'font_heading']) {
+    if (l[k] != null && !isCardFont(l[k])) out.push('Unknown font: ' + String(l[k]).slice(0, 40))
+  }
+  for (const k of ['ink_color', 'accent_color']) {
+    if (l[k] != null && !isHex(l[k])) out.push('A colour must be a colour code like #630812')
+  }
+  if (!isObj(l.front)) out.push('The card needs a front')
+  if (l.back != null && !isObj(l.back)) out.push('The back of the card can\'t be read')
+  const g = cardGeometry(l)
+  const seen = new Set()
+  for (const which of FACES) {
+    const f = l[which]
+    if (!isObj(f)) continue
+    const where = FACE_WORDS[which]
+    const bg = f.background
+    if (bg != null && !isObj(bg)) out.push(where + ': the background can\'t be read')
+    if (isObj(bg)) {
+      if (bg.color != null && !isHex(bg.color)) out.push(where + ': the background colour must be a colour code like #ffffff')
+      if (bg.fit != null && !FITS.includes(bg.fit)) out.push(where + ': a picture fills the card or fits inside it')
+      if (bg.picture != null && !pictureOk(bg.picture)) out.push(where + ': the background picture must come from your Media library')
+    }
+    if (f.blocks != null && !Array.isArray(f.blocks)) { out.push(where + ': the blocks can\'t be read'); continue }
+    const blocks = f.blocks || []
+    if (blocks.length > MAX_BLOCKS) out.push(where + ': ' + MAX_BLOCKS + ' blocks at most')
+    for (const b of blocks) {
+      if (!isObj(b) || !BLOCK_TYPES.includes(b.type)) { out.push(where + ': unknown block ' + String(isObj(b) ? b.type : b).slice(0, 30)); continue }
+      const name = where + ': the ' + BLOCK_LABELS[b.type] + ' block'
+      const id = typeof b.id === 'string' ? b.id.trim() : ''
+      if (!id || id.length > 64) out.push(name + ' needs an id')
+      else if (seen.has(id)) out.push(name + ' is on the card twice (' + id.slice(0, 20) + ')')
+      seen.add(id)
+      const cells = [b.x, b.y, b.w, b.h]
+      if (!cells.every(v => Number.isInteger(v))) out.push(name + ' must sit on whole grid squares')
+      else if (b.w < 1 || b.h < 1) out.push(name + ' must cover one or more whole grid squares')
+      else if (!fitsGrid(b, g)) out.push(name + ' is outside the card')
+      out.push(...optsProblems(b.type, b.opts, name))
+    }
+  }
+  return [...new Set(out)]
+}
+
+function pictureOk(p) {
+  return isObj(p) && typeof p.media_id === 'string' && UUID.test(p.media_id) && (p.url == null || typeof p.url === 'string')
+}
+
+function optsProblems(type, o, name) {
+  if (o == null) return []
+  if (!isObj(o)) return [name + ': its settings can\'t be read']
+  const out = []
+  if (o.align != null && !ALIGNS.includes(o.align)) out.push(name + ': align left, centre or right')
+  if (o.font != null && !isCardFont(o.font)) out.push(name + ': unknown font ' + String(o.font).slice(0, 40))
+  // Whole or half points, as the normaliser keeps them (never rounded quietly).
+  if (o.size_pt != null && !(typeof o.size_pt === 'number' && Number.isInteger(o.size_pt * 2) && o.size_pt >= SIZE_PT_MIN && o.size_pt <= SIZE_PT_MAX)) out.push(name + ': text size is ' + SIZE_PT_MIN + ' to ' + SIZE_PT_MAX + ' pt, in half points')
+  if (o.weight != null && !WEIGHTS.includes(o.weight)) out.push(name + ': text is plain or bold')
+  if (o.color != null && !isHex(o.color)) out.push(name + ': a colour must be a colour code like #630812')
+  if (o.text != null && (typeof o.text !== 'string' || o.text.length > TEXT_MAX)) out.push(name + ': ' + TEXT_MAX + ' characters at most')
+  if (o.prefix != null && (typeof o.prefix !== 'string' || o.prefix.trim().length > PREFIX_MAX)) out.push(name + ': the words before it are ' + PREFIX_MAX + ' characters at most')
+  if (o.picture != null && !pictureOk(o.picture)) out.push(name + ': the picture must come from your Media library')
+  if (o.fit != null && !FITS.includes(o.fit)) out.push(name + ': a picture fills its block or fits inside it')
+  if (o.style != null && type === 'line' && !LINE_STYLES.includes(o.style)) out.push(name + ': unknown line style')
+  if (o.direction != null && type === 'line' && !LINE_DIRECTIONS.includes(o.direction)) out.push(name + ': a line goes across or down')
+  return out
+}
+
+const block = (id, type, x, y, w, h, opts = {}) => ({ id, type, x, y, w, h, opts })
+
+/**
+ * The standard card for a kind, on a landscape card with 3 mm bleed: the
+ * logo, "Gift voucher", the value (money) or what it buys (item), the QR, the
+ * code and the expiry date on the front; the terms, where it can be used and
+ * the voucher number on the back. 12 columns of 2 mm rows inside 4 mm.
+ */
+export function defaultVoucherLayout(kind = 'money') {
+  const s = settingsOf({})
+  const head = kind === 'item'
+    ? block('item', 'item', 0, 10, 8, 6, {})
+    : block('value', 'value', 0, 10, 8, 6, {})
+  return {
+    ...s,
+    front: {
+      background: { color: DEFAULT_COLOURS.background, picture: null, fit: 'cover' },
+      blocks: [
+        block('logo', 'logo', 0, 0, 4, 6, { align: 'left' }),
+        block('title', 'text', 0, 7, 8, 3, { text: 'Gift voucher', size_pt: 8, weight: 'bold' }),
+        head,
+        block('qr', 'qr', 8, 0, 4, 13, {}),
+        block('code', 'code', 0, 17, 8, 3, {}),
+        block('expiry', 'expiry', 0, 20, 8, 3, {}),
+      ],
+    },
+    back: {
+      background: { color: DEFAULT_COLOURS.background, picture: null, fit: 'cover' },
+      blocks: [
+        block('terms', 'terms', 0, 0, 12, 15, {}),
+        block('valid_at', 'valid_at', 0, 16, 12, 3, {}),
+        block('number', 'number', 0, 20, 12, 3, {}),
+      ],
+    },
+  }
+}
+
+/** A new block's size in whole cells of the layout's grid. */
+export function newBlockSize(type, layout) {
+  const g = cardGeometry(layout)
+  const [w, h] = BLOCK_SIZE_MM[type] || [30, 6]
+  return {
+    w: Math.min(g.cols, Math.max(1, Math.round(w / g.colMm))),
+    h: Math.min(g.rows, Math.max(1, Math.round(h / g.rowMm))),
+  }
+}
+
+/**
+ * The layout with new page settings (`next`: size, orientation, margin,
+ * grid, bleed, fonts, colours), each block kept where it was in mm and moved
+ * back inside a smaller card.
+ */
+export function regridLayout(layout, next) {
+  const from = normaliseVoucherLayout(layout)
+  const to = normaliseVoucherLayout({ ...from, ...next, front: from.front, back: from.back })
+  const gf = cardGeometry(from)
+  const gt = cardGeometry(to)
+  const move = b => {
+    const box = blockBox(b, gf)
+    return clampToGrid({
+      ...b,
+      x: Math.round(box.left / gt.colMm), y: Math.round(box.top / gt.rowMm),
+      w: Math.max(1, Math.round(box.width / gt.colMm)), h: Math.max(1, Math.round(box.height / gt.rowMm)),
+    }, gt)
+  }
+  const face = f => f && { ...f, blocks: f.blocks.map(move) }
+  return { ...to, front: face(from.front), back: face(from.back) }
+}
+
+const PAGE_KEYS = ['size', 'orientation', 'margin_mm', 'cols', 'row_mm', 'bleed_mm']
+
+/**
+ * The standard card's back (the terms, where it can be used, the number) on
+ * this layout's page and grid: each block kept at its place in mm and moved
+ * inside a smaller card, as Page setup moves blocks (regridLayout()). The
+ * designer's Add a back starts from it, so its blocks are never off the card.
+ */
+export function standardBack(layout, kind = 'money') {
+  const l = normaliseVoucherLayout(layout, kind)
+  const page = Object.fromEntries(PAGE_KEYS.map(k => [k, l[k]]))
+  return regridLayout(defaultVoucherLayout(kind), page).back
+}
+
+// Two layouts the same, whatever the order of their keys.
+const canon = v => (Array.isArray(v) ? '[' + v.map(canon).join(',') + ']'
+  : isObj(v) ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}'
+    : JSON.stringify(v))
+
+/**
+ * The card for a design whose kind changes from `from` to `to`. A card still
+ * the standard card of the old kind (never designed) becomes the new kind's
+ * standard card; on a designed card, each face's headline block follows the
+ * kind (a Value block becomes What it buys on an item design, and back),
+ * keeping its place and look, unless the face already has the new kind's.
+ * saveDesign() runs it on every kind change, so an item voucher never keeps
+ * a money card that shows a price and not what it buys.
+ */
+export function layoutForKind(layout, from, to) {
+  const l = normaliseVoucherLayout(layout, from)
+  if (from === to || !HEADLINE[from] || !HEADLINE[to]) return l
+  if (canon(l) === canon(defaultVoucherLayout(from))) return defaultVoucherLayout(to)
+  const was = HEADLINE[from]
+  const now = HEADLINE[to]
+  const face = f => {
+    if (!f || f.blocks.some(b => b.type === now)) return f
+    return { ...f, blocks: f.blocks.map(b => (b.type === was ? { ...b, type: now, opts: normaliseOpts(now, b.opts) } : b)) }
+  }
+  return { ...l, front: face(l.front), back: face(l.back) }
+}
+
+/** Every font a layout uses, for its Google Fonts stylesheet. */
+export function layoutFonts(layout) {
+  const l = normaliseVoucherLayout(layout)
+  const out = new Set([l.font_body, l.font_heading])
+  for (const f of [l.front, l.back]) for (const b of f?.blocks || []) if (b.opts.font) out.add(b.opts.font)
+  return [...out]
+}
+
+export function layoutFontsUrl(layout) { return googleFontsUrl(layoutFonts(layout)) }
+
+/** Every picture a layout shows: [{ face, block_id (null for the background), picture }]. */
+export function layoutPictures(layout) {
+  const l = normaliseVoucherLayout(layout)
+  const out = []
+  for (const which of FACES) {
+    const f = l[which]
+    if (!f) continue
+    if (f.background.picture) out.push({ face: which, block_id: null, picture: f.background.picture })
+    for (const b of f.blocks) if (b.type === 'image' && b.opts.picture) out.push({ face: which, block_id: b.id, picture: b.opts.picture })
+  }
+  return out
+}
+
+/** The layout with each picture replaced by fn(picture): the API sets each address from the Media library. */
+export function mapPictures(layout, fn) {
+  const l = normaliseVoucherLayout(layout)
+  const face = f => f && {
+    ...f,
+    background: { ...f.background, picture: f.background.picture ? fn(f.background.picture) : null },
+    blocks: f.blocks.map(b => (b.type === 'image' && b.opts.picture ? { ...b, opts: { ...b.opts, picture: fn(b.opts.picture) } } : b)),
+  }
+  return { ...l, front: face(l.front), back: face(l.back) }
+}
+
+// ── The words on a card ─────────────────────────────────────────────────────
+
+function validAtWords(venueIds, venues) {
+  if (venueIds == null) return 'all our venues'
+  const names = (venues || []).filter(v => venueIds.includes(v.id)).map(v => v.name)
+  if (!names.length) return ''
+  return names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]
+}
+
+const plainCode = c => String(c || '').toUpperCase().replace(/[\s-]/g, '')
+
+/**
+ * The words a real voucher's card shows. voucher is a vouchers row with its
+ * code unsealed (voucher.code, by the caller); design its design; site
+ * { name, logo_url, venues: [{ id, name }], terms }. tz words the expiry on
+ * the selling venue's calendar. A printed card not sold yet (status
+ * inactive: its face_value_pence is the column's 0) shows no value, since the
+ * till sets it at the sale (D24), unless value_pence gives its batch's fixed
+ * value (V4).
+ */
+export function contextFor(voucher, design = null, site = {}, { tz = 'Europe/London', value_pence = null } = {}) {
+  const v = voucher || {}
+  const kind = v.kind || design?.kind || 'money'
+  const product = normaliseProduct(design?.product, kind)
+  const rules = isObj(v.rules) ? v.rules : {}
+  const code = plainCode(v.code)
+  const pence = v.status === 'inactive' ? value_pence : v.face_value_pence
+  return {
+    sample: false,
+    kind,
+    value: Number(pence) > 0 ? moneyShort(Number(pence)) : '',
+    item: kind === 'item' ? (rules.item?.label || product.item?.label || rules.name || design?.name || '') : '',
+    code: code ? formatCode(code) : '',
+    qr: code ? qrText(code) : '',
+    number: v.voucher_no || '',
+    expiry: v.expires_at ? dayText(v.expires_at, tz) : '',
+    months: rules.validity_months || product.validity_months,
+    recipient: v.recipient_name || '',
+    from: v.from_name || v.buyer_name || '',
+    message: v.message || '',
+    valid_at: validAtWords('venue_ids' in rules ? rules.venue_ids : product.venue_ids, site?.venues),
+    terms: rules.terms || product.terms || site?.terms || DEFAULT_VOUCHER_TERMS,
+    brand: { name: site?.name || '', logo_url: site?.logo_url || null },
+  }
+}
+
+/**
+ * The words for the designer and proofs: the real brand, the design's own
+ * value (the amount picked, else its first amount or lowest typed amount),
+ * a sample code that is never a voucher, sample names, marked Sample.
+ */
+export function sampleContext(design, site = {}, { amount = null, at = new Date(), tz = 'Europe/London' } = {}) {
+  const kind = design?.kind || 'money'
+  const product = normaliseProduct(design?.product, kind)
+  const pence = amount ?? product.amounts[0] ?? product.open?.min ?? 5000
+  const months = product.validity_months
+  return {
+    sample: true,
+    kind,
+    value: moneyShort(pence),
+    item: kind === 'item' ? (product.item?.label || design?.name || 'Afternoon tea for two') : '',
+    code: formatCode(SAMPLE_CODE),
+    qr: qrText(SAMPLE_CODE),
+    number: SAMPLE_NUMBER,
+    expiry: dayText(expiryFor({ validity_months: months }, at, null, { tz }), tz),
+    months,
+    recipient: 'Sam',
+    from: 'Alex',
+    message: 'Happy birthday! Have a lovely meal on us.',
+    valid_at: validAtWords(product.venue_ids, site?.venues),
+    terms: product.terms || site?.terms || DEFAULT_VOUCHER_TERMS,
+    brand: { name: site?.name || '', logo_url: site?.logo_url || null },
+  }
+}
+
+function placeholderWords(key, ctx) {
+  if (key === 'expiry') return ctx.expiry || (ctx.months ? ctx.months + ' months from purchase' : '')
+  return ctx[key] || ''
+}
+
+/** A text block's words with its placeholders filled in, escaped, line breaks kept. */
+export function fillPlaceholders(text, ctx = {}) {
+  const re = new RegExp('\\{(' + PLACEHOLDERS.join('|') + ')\\}', 'g')
+  return esc(text).replace(re, (_, key) => esc(placeholderWords(key, ctx))).replace(/\r?\n/g, '<br>')
+}
+
+// ── Drawing ─────────────────────────────────────────────────────────────────
+
+/** The face's own box: the trim, or the sheet with its bleed round it. */
+export function faceStyle(layout, which = 'front', { bleed = false } = {}) {
+  const l = normaliseVoucherLayout(layout)
+  const g = cardGeometry(l)
+  const f = (which === 'back' ? l.back : l.front) || l.front
+  const b = bleed ? g.bleed : 0
+  return {
+    width: mm(g.pageW + 2 * b), height: mm(g.pageH + 2 * b),
+    'background-color': f.background.color,
+    '--vl-ink': l.ink_color, '--vl-accent': l.accent_color,
+    '--vl-body': fontStack(l.font_body), '--vl-heading': fontStack(l.font_heading),
+  }
+}
+
+/** The content area (inside the margin) on the face, shifted by the bleed when it is drawn. */
+export function contentStyle(layout, { bleed = false } = {}) {
+  const g = cardGeometry(layout)
+  const b = bleed ? g.bleed : 0
+  return { left: mm(b + g.contentLeft), top: mm(b + g.contentTop), width: mm(g.contentW), height: mm(g.contentH) }
+}
+
+/** A block's place in the content area and its text look. */
+export function blockStyle(b, layout) {
+  const g = cardGeometry(layout)
+  const box = blockBox(b, g)
+  const o = b.opts || {}
+  const look = LOOK[b.type] || {}
+  const s = { left: mm(box.left), top: mm(box.top), width: mm(box.width), height: mm(box.height) }
+  if (TEXTUAL.has(b.type)) {
+    s['font-size'] = (o.size_pt ?? look.pt ?? 9) + 'pt'
+    s['font-family'] = isCardFont(o.font) ? fontStack(o.font) : look.mono ? MONO : look.heading ? 'var(--vl-heading)' : 'var(--vl-body)'
+    s['font-weight'] = (o.weight || (look.bold ? 'bold' : 'normal')) === 'bold' ? '700' : '400'
+    s.color = isHex(o.color) ? o.color : look.accent ? 'var(--vl-accent)' : 'var(--vl-ink)'
+    s['text-align'] = ALIGNS.includes(o.align) ? o.align : 'left'
+  } else if (b.type === 'panel') {
+    s['font-size'] = (o.size_pt ?? look.pt ?? 9) + 'pt'
+  }
+  if (b.type === 'line' || b.type === 'qr') s.color = isHex(o.color) ? o.color : b.type === 'qr' ? '#000000' : 'var(--vl-accent)'
+  return s
+}
+
+export function blockClass(b) {
+  return 'vl-block vl-t-' + b.type + ((LOOK[b.type] || {}).top ? ' vl-top' : '')
+}
+
+const prefixed = (b, words) => {
+  const p = typeof b.opts?.prefix === 'string' ? b.opts.prefix : DEFAULT_PREFIX[b.type]
+  return '<span class="vl-txt">' + (p ? esc(p) + ' ' : '') + esc(words) + '</span>'
+}
+const POSITION = { left: 'left center', center: 'center', right: 'right center' }
+
+function imgHtml(src, o, fallbackFit) {
+  if (!src) return ''
+  const fit = FITS.includes(o.fit) ? o.fit : fallbackFit
+  return '<img class="vl-img" alt="" src="' + esc(src) + '" style="object-fit:' + fit + ';object-position:' + (POSITION[o.align] || 'center') + '" />'
+}
+
+/**
+ * The inside of one block, from the context. '' = nothing to show (no logo,
+ * no recipient); the designer shows a placeholder there. proof draws a panel
+ * (a sample, or the designer); pictures as in renderFaceHtml().
+ */
+export function renderBlockInner(b, ctx = {}, { pictures = null, proof = false } = {}) {
+  const o = b.opts || {}
+  switch (b.type) {
+    case 'logo': return imgHtml(pictureSrc(ctx.brand?.logo_url, pictures), o, 'contain')
+    case 'image': return imgHtml(pictureSrc(o.picture?.url, pictures), o, 'cover')
+    case 'text': return o.text ? '<span class="vl-txt">' + fillPlaceholders(o.text, ctx) + '</span>' : ''
+    case 'value': return ctx.value ? '<span class="vl-txt">' + esc(ctx.value) + '</span>' : ''
+    case 'item': return ctx.item ? '<span class="vl-txt">' + esc(ctx.item) + '</span>' : ''
+    case 'code': return ctx.code ? '<span class="vl-txt vl-code">' + (o.prefix ? esc(o.prefix) + ' ' : '') + esc(ctx.code) + '</span>' : ''
+    case 'qr': {
+      if (!ctx.qr) return ''
+      const dark = isHex(o.color) ? o.color : '#000000'
+      return '<div class="vl-qr">' + qrSvg(ctx.qr, { margin: 2, dark, light: '#ffffff' }) + '</div>'
+    }
+    case 'number': return ctx.number ? prefixed(b, ctx.number) : ''
+    case 'expiry':
+      if (ctx.expiry) return prefixed(b, ctx.expiry)
+      return ctx.months ? '<span class="vl-txt">Valid for ' + esc(ctx.months) + ' months from purchase</span>' : ''
+    case 'recipient': return ctx.recipient ? prefixed(b, ctx.recipient) : ''
+    case 'from': return ctx.from ? prefixed(b, ctx.from) : ''
+    case 'message': return ctx.message ? '<span class="vl-txt">' + esc(ctx.message).replace(/\r?\n/g, '<br>') + '</span>' : ''
+    case 'valid_at': return ctx.valid_at ? prefixed(b, ctx.valid_at) : ''
+    case 'terms': return ctx.terms ? '<span class="vl-txt">' + esc(ctx.terms).replace(/\r?\n/g, '<br>') + '</span>' : ''
+    case 'line': {
+      const style = LINE_STYLES.includes(o.style) ? o.style : 'thin'
+      return '<div class="vl-line vl-line-' + style + (o.direction === 'down' ? ' vl-down' : '') + '"></div>'
+    }
+    case 'panel':
+      return proof ? '<div class="vl-panel"><span>' + esc(o.text || PANEL_TEXT) + '</span></div>' : ''
+    default: return ''
+  }
+}
+
+/**
+ * The face's background picture, placed for the face as drawn (bleed: the
+ * sheet with its bleed round the trim). Fit inside (contain) fits the
+ * trimmed card, so a print shop's trim never cuts it. Fill (cover) covers
+ * the sheet with its bleed; drawn without the bleed, that same box sits the
+ * bleed out past the edges (the face clips it), so the trimmed card shows the
+ * same crop in the designer, a print shop's file and a print at home.
+ */
+export function backgroundHtml(face, layout, { bleed = false, pictures = null } = {}) {
+  const p = face?.background?.picture
+  const src = p ? pictureSrc(p.url, pictures) : ''
+  if (!src) return ''
+  const g = cardGeometry(layout)
+  const contain = face.background.fit === 'contain'
+  const edge = bleed ? g.bleed : 0
+  const box = contain
+    ? { left: edge, top: edge, width: g.pageW, height: g.pageH }
+    : { left: edge - g.bleed, top: edge - g.bleed, width: g.pageW + 2 * g.bleed, height: g.pageH + 2 * g.bleed }
+  return '<img class="vl-bg" alt="" src="' + esc(src) + '" style="' + styleToString({
+    left: mm(box.left), top: mm(box.top), width: mm(box.width), height: mm(box.height), 'object-fit': contain ? 'contain' : 'cover',
+  }) + '" />'
+}
+
+/**
+ * One face of a card as HTML: its background, every block from the context,
+ * and a Sample mark on a sample. bleed draws the sheet with its bleed round
+ * the trim (a print shop's file); scale shrinks it for a screen; shop leaves
+ * the scratch-off panels out (a print-shop file), as a real voucher always
+ * does; pictures ({ url: data URI }) draws pictures from that map only, so a
+ * print file fetches nothing (the QR is inline SVG). '' for a back the card
+ * hasn't got.
+ */
+export function renderFaceHtml(layout, ctx = {}, which = 'front', { bleed = false, scale = 1, shop = false, pictures = null } = {}) {
+  const l = normaliseVoucherLayout(layout, ctx.kind)
+  const face = which === 'back' ? l.back : l.front
+  if (!face) return ''
+  const g = cardGeometry(l)
+  const proof = !shop && !!ctx.sample
+  let blocks = ''
+  for (const b of face.blocks) {
+    if (b.type === 'panel' && !proof) continue
+    const inner = renderBlockInner(b, ctx, { pictures, proof })
+    if (!inner) continue
+    blocks += '<div class="' + blockClass(b) + '" style="' + styleToString(blockStyle(b, l)) + '"><div class="vl-inner">' + inner + '</div></div>'
+  }
+  const edge = bleed ? g.bleed : 0
+  // Bottom right of the trim, where the standard card has room.
+  const mark = ctx.sample ? '<div class="vl-sample" style="right:' + mm(edge + 1.5) + ';bottom:' + mm(edge + 1.5) + '">Sample</div>' : ''
+  const style = faceStyle(l, which, { bleed })
+  const s = Number(scale) > 0 ? Number(scale) : 1
+  const html = '<div class="vl-face" data-face="' + (which === 'back' ? 'back' : 'front') + '" data-w="' + (g.pageW + 2 * edge) + '" data-h="' + (g.pageH + 2 * edge) + '" style="' +
+    styleToString(s === 1 ? style : { ...style, transform: 'scale(' + s + ')', 'transform-origin': '0 0' }) + '">' +
+    backgroundHtml(face, l, { bleed, pictures }) +
+    '<div class="vl-content" style="' + styleToString(contentStyle(l, { bleed })) + '">' + blocks + '</div>' + mark + '</div>'
+  if (s === 1) return html
+  return '<div class="vl-scaled" style="width:' + mm((g.pageW + 2 * edge) * s) + ';height:' + mm((g.pageH + 2 * edge) * s) + '">' + html + '</div>'
+}
+
+/**
+ * The scratch-off panels, for a print shop's notes: each one's face, its box
+ * in mm from the trimmed card's top left corner, and the words.
+ */
+export function panelNotes(layout) {
+  const l = normaliseVoucherLayout(layout)
+  const g = cardGeometry(l)
+  const r = n => Math.round(n * 10) / 10
+  const out = []
+  for (const which of FACES) {
+    for (const b of l[which]?.blocks || []) {
+      if (b.type !== 'panel') continue
+      const box = blockBox(b, g)
+      const n = { face: which, left_mm: r(g.contentLeft + box.left), top_mm: r(g.contentTop + box.top), width_mm: r(box.width), height_mm: r(box.height) }
+      out.push({ ...n, words: FACE_WORDS[which] + ': a scratch-off panel ' + n.width_mm + ' x ' + n.height_mm + ' mm, ' + n.left_mm + ' mm from the left and ' + n.top_mm + ' mm from the top of the trimmed card' })
+    }
+  }
+  return out
+}
+
+// ── Styles (the designer, the design editor's preview and every print) ─────
+// Tailwind's preflight is in the admin and not on a print page, so every
+// property a card relies on is set here, with at least two classes to beat
+// preflight's element rules (img max-width, svg display, borders).
+
+export const VOUCHER_LAYOUT_CSS = `
+.vl-face { position: relative; overflow: hidden; box-sizing: border-box; margin: 0; padding: 0; color: var(--vl-ink, #1a1a1a);
+  font-family: var(--vl-body, sans-serif); font-weight: 400; font-style: normal; line-height: 1.25; letter-spacing: normal; text-align: left;
+  -webkit-font-smoothing: antialiased; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.vl-face *, .vl-face *::before, .vl-face *::after { box-sizing: border-box; margin: 0; padding: 0; border-width: 0; border-style: solid; }
+.vl-face .vl-bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-width: none; max-height: none; display: block; object-position: center;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.vl-face .vl-content { position: absolute; }
+.vl-face .vl-block { position: absolute; overflow: hidden; }
+.vl-face .vl-inner { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: safe center; padding: 0 0.6mm; overflow: hidden; }
+.vl-face .vl-top > .vl-inner { justify-content: flex-start; }
+.vl-face .vl-t-logo > .vl-inner, .vl-face .vl-t-image > .vl-inner, .vl-face .vl-t-qr > .vl-inner,
+.vl-face .vl-t-line > .vl-inner, .vl-face .vl-t-panel > .vl-inner { padding: 0; }
+.vl-face .vl-txt { display: block; overflow-wrap: anywhere; font: inherit; color: inherit; }
+.vl-face .vl-code { font-variant-numeric: tabular-nums; letter-spacing: 0.06em; white-space: nowrap; }
+.vl-face .vl-img { display: block; width: 100%; height: 100%; max-width: none; max-height: none; }
+.vl-face .vl-qr { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+.vl-face .vl-qr svg { display: block; width: auto; height: 100%; max-width: 100%; max-height: 100%; }
+.vl-face .vl-t-line > .vl-inner { align-items: stretch; }
+.vl-face .vl-line { width: 100%; height: 0; border-top-width: 0.3mm; border-top-style: solid; border-color: currentColor; }
+.vl-face .vl-line-thick { border-top-width: 0.8mm; }
+.vl-face .vl-line-dotted { border-top-style: dotted; border-top-width: 0.5mm; }
+.vl-face .vl-line-dashed { border-top-style: dashed; }
+.vl-face .vl-line.vl-down { width: 0; height: 100%; margin: 0 auto; border-top-width: 0; border-left-width: 0.3mm; border-left-style: solid; }
+.vl-face .vl-line-thick.vl-down { border-left-width: 0.8mm; }
+.vl-face .vl-line-dotted.vl-down { border-left-style: dotted; border-left-width: 0.5mm; }
+.vl-face .vl-line-dashed.vl-down { border-left-style: dashed; }
+.vl-face .vl-panel { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; text-align: center;
+  border: 0.4mm dashed #6b7280; border-radius: 1.5mm; color: #4b5563; font-family: sans-serif; font-weight: 600;
+  background: repeating-linear-gradient(45deg, rgba(107, 114, 128, 0.14) 0 1.2mm, rgba(107, 114, 128, 0.05) 1.2mm 2.4mm);
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.vl-face .vl-sample { position: absolute; z-index: 3; padding: 0.4mm 1.6mm; border-radius: 1mm; background: rgba(185, 28, 28, 0.88); color: #ffffff;
+  font-family: sans-serif; font-size: 6pt; font-weight: 700; line-height: 1.2; letter-spacing: 0.08em; text-transform: uppercase;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.vl-scaled { position: relative; overflow: hidden; }
+`

@@ -604,3 +604,14 @@ test('a code is never searched for, whole or mistyped: only its last 4 are', () 
   }
   assert.deepEqual(searchText('  Bea  '), { q: 'Bea', code: null })
 })
+
+test('a value as a card shows it, and a day on the venue\'s calendar', async () => {
+  const { moneyShort, dayText } = await import('../vouchers.js')
+  assert.equal(moneyShort(5000), '£50')
+  assert.equal(moneyShort(100000), '£1,000')
+  assert.equal(moneyShort(1250), '£12.50')
+  assert.equal(moneyShort(null), '£0')
+  assert.equal(dayText('2027-06-30T23:30:00Z'), '1 Jul 2027', 'London by default')
+  assert.equal(dayText('2027-06-30T23:30:00Z', 'UTC'), '30 Jun 2027')
+  assert.equal(dayText('2027-06-30T23:30:00Z', 'Not/AZone'), '30 Jun 2027', 'an unknown zone counts in UTC')
+})

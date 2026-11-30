@@ -29,7 +29,9 @@ export function Section() {
         <Mono>routes/media.js</Mono> (<Mono>/api/media</Mono>).
       </P>
       <P>
-        Uploads need website, menus or screens manage. Pictures up to 12 MB; MP4 / WebM videos up
+        Uploads and changes need Website, Menus, Menu screens, Till setup or Gift vouchers manage
+        (<Mono>PERM.manage</Mono> in <Mono>routes/media.js</Mono>; the modal&apos;s <Mono>canEdit</Mono> is the
+        same list). Pictures up to 12 MB; MP4 / WebM videos up
         to 150 MB (migration 167, for menu screens): <Mono>req.parts()</Mono> gets a 150 MB limit
         per call and each part is checked against its own type&apos;s limit, and sharp only reads
         pictures. <Mono>GET /items?kind=image|video</Mono> filters; the picker takes a{' '}

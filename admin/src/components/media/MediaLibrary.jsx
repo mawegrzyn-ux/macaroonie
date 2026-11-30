@@ -55,13 +55,15 @@ export function MediaLibraryModal({
   const kind = kindProp || (mode === 'picker' ? 'image' : 'all')
   const api = useApi()
   const qc  = useQueryClient()
-  // Uploading and changing media needs Website, Menus, Menu screens or Till
-  // setup manage (the API's rule, routes/media.js); everyone else can browse.
+  // Uploading and changing media needs Website, Menus, Menu screens, Till
+  // setup or Gift vouchers manage (the API's rule, routes/media.js: the card
+  // designer picks its pictures here); everyone else can browse.
   const website = usePermission('website')
   const menus = usePermission('menus')
   const screens = usePermission('screens')
   const tills = usePermission('pos_setup')
-  const canEdit = website.canManage || menus.canManage || screens.canManage || tills.canManage
+  const vouchers = usePermission('vouchers')
+  const canEdit = website.canManage || menus.canManage || screens.canManage || tills.canManage || vouchers.canManage
 
   const [fullscreen, setFullscreen]   = useState(false)
   const [view, setView]               = useState('grid')           // 'grid' | 'list'

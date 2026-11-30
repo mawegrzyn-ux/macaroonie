@@ -103,7 +103,7 @@ export function Section() {
         head={['Part', 'What it does']}
         rows={[
           ['Name', 'For you and on the website, for example Gift card.'],
-          ['Kind', 'Money or Item. Once a design has vouchers it keeps its kind: copy it to make the other.'],
+          ['Kind', 'Money or Item. Changing it changes the card too: the Value block becomes What it buys on an item voucher, and back, so the card always says what the voucher is worth. Once a design has vouchers it keeps its kind: copy it to make the other.'],
           ['Status', 'Draft while you set it up, On sale when it can be sold, Retired when it is no longer sold. Vouchers already sold keep working.'],
           ['Amounts', 'A money voucher: up to 8 fixed amounts (drag them into order), and if you like an amount the buyer types between a lowest and a highest. From £1 to £100,000.'],
           ['Price', 'An item voucher has one price.'],
@@ -121,6 +121,74 @@ export function Section() {
         <strong>Copy</strong> makes a new draft from the design as it was last saved, so it waits until you have
         saved your changes. Leaving a design or the Settings tab with changes not saved (the Designs button, or
         the tabs at the top) asks first: <strong>Discard changes</strong> or <strong>Keep editing</strong>.
+      </P>
+
+      <H3>Designing the voucher card</H3>
+      <P>
+        Each design has its own card: the front, and a back if you want one. The card is what is printed (a printed
+        card, or a voucher printed at home or at the venue) and what the guest sees on their voucher&apos;s page. Open a
+        design and look at <strong>The card</strong>: it shows the front and back with sample words. Tap{' '}
+        <strong>Design the card</strong> to open the card designer (save your other changes first). A design you
+        made before the designer existed starts with the standard card: your logo, &ldquo;Gift voucher&rdquo;, the value
+        (or what an item voucher buys), the QR code, the code and the expiry date on the front, and the terms, where
+        it can be used and the voucher number on the back.
+      </P>
+      <P>
+        The designer works like the menu print designer. Drag a block from the left onto the card, or tap{' '}
+        <strong>+</strong> to add it. Tap a block to select it; then drag it to move it, or drag the blue corner to
+        resize it, and blocks snap to the grid. The panel on the right sets the selected block&apos;s place (the
+        Across, Down, Width and Height buttons are the easy way on a tablet), its font, size, colour, alignment and
+        words. With nothing selected it sets the background. <strong>Front</strong> and <strong>Back</strong> switch
+        sides; the chips beside them change the sample amount. Nothing is kept until you press{' '}
+        <strong>Save</strong>; leaving with changes asks first.
+      </P>
+      <DataTable
+        head={['Block', 'What it shows']}
+        rows={[
+          ['Value', 'The voucher\'s value, such as £50 (an item voucher\'s price). Empty on a printed card not sold yet, unless its batch has a fixed value: the till sets the value when it sells the card.'],
+          ['What it buys', 'What an item voucher buys, such as Afternoon tea for two. Empty on money vouchers.'],
+          ['Code and QR code', 'The voucher\'s own code and its QR, which the till scans. Whoever has the code can spend the voucher.'],
+          ['Expiry date', '"Valid until 30 Nov 2027". A printed card not sold yet says how long it lasts from purchase.'],
+          ['Where it can be used', 'All your venues, or the venues the design lists.'],
+          ['Voucher number', 'The number staff look a voucher up by. It can\'t be spent with.'],
+          ['Terms', 'The design\'s terms, else the terms in Settings.'],
+          ['Who it is for, who it is from, message', 'For gifts: the names and message the buyer gives. Empty when there are none (printed cards, vouchers bought for yourself).'],
+          ['Logo', 'Your logo from Brand & theme.'],
+          ['Picture', 'A picture from your Media library.'],
+          ['Text', 'Your own words. Tap the chips to add the voucher\'s own words: {value}, {item}, {recipient}, {from}, {message}, {expiry}, {number} and {valid_at}.'],
+          ['Line', 'A line across or down, thin, thick, dotted or dashed.'],
+          ['Scratch-off panel', 'Where a print shop puts a scratch-off panel over the code and QR on printed cards. Its look is fixed (a grey dashed box); only its words and text size change.'],
+        ]}
+      />
+      <P>
+        <strong>Page setup</strong> sets the size (Card, the size of a bank card, for printed cards; A6, DL or A4 for
+        vouchers printed at home or at the venue), landscape or portrait, the margin, the grid, the fonts and the
+        colours. <strong>Bleed</strong> (3 mm unless you change it) is extra background round the card that a print
+        shop cuts off, so the colour reaches the edge: keep it for printed cards, and take a background picture to the
+        edge. On the card the red dashed line is where it is cut and the dotted line is the margin. Changing the page
+        keeps blocks where they are and moves any that no longer fit back onto the card. <strong>Add a back</strong> puts
+        the standard back on the card&apos;s own size and grid.
+      </P>
+      <P>
+        <strong>Use the brand</strong> (with nothing selected) takes the colours and fonts from{' '}
+        <strong>Brand &amp; theme</strong>. Pictures come from your Media library: <strong>Pick a picture</strong> for a
+        background, or a Picture block; with Gift vouchers Manage you can upload new ones there. Only your own Media
+        library pictures can be used. A background set to <strong>Fill the card</strong> runs into the bleed, so keep
+        what matters in it away from the edges; <strong>Fit inside</strong> shows all of it inside the card, as printed.
+        A picture changed in the Media library&apos;s editor changes on the card too; one deleted from the library is
+        left off the card, which says so, until you pick another. <strong>Preview</strong> shows both sides as they print,
+        with the bleed if you like. The words are always a sample marked Sample: each voucher shows its own value,
+        code, names and dates.
+      </P>
+      <InfoBox type="tip">
+        Keep the QR code at least 15 mm across, dark on a light background, so tills and phones scan it easily. A red
+        line along the bottom of a block means its words are cut off: make it bigger or the text smaller. An orange
+        outline means two blocks overlap (a scratch-off panel is meant to).
+      </InfoBox>
+      <P>
+        A scratch-off panel shows as a dashed box in the designer and on samples. It is left out of the files sent
+        to a print shop, which are told where it goes, and never prints on a voucher printed at home. Printed cards
+        are spent at the till only, where staff see the card.
       </P>
 
       <H3>Item vouchers and VAT</H3>
@@ -167,11 +235,13 @@ export function Section() {
 
       <H3>Who can do what with gift vouchers</H3>
       <P>
-        Gift vouchers have their own permission in Access. View sees the vouchers, designs and settings. Use will also
-        re-send a voucher&apos;s email to the address on file. Manage changes designs and settings, and extends a
-        voucher, changes its recipient or gives it a new code. Issuing from the office, adjusting, putting on hold,
-        cancelling and forgetting a person also need the owner or admin role. Owners and admins manage by default,
-        operators use, viewers have none. A role your group made itself starts with what it has on Loyalty.
+        Gift vouchers have their own permission in Access. View sees the vouchers, the designs, their cards and the
+        settings, and can&apos;t move or resize anything on a card. Use will also re-send a voucher&apos;s email to
+        the address on file. Manage changes designs, their cards and settings, can add pictures to the Media library
+        for them, and extends a voucher, changes its recipient or gives it a new code. Issuing from the office,
+        adjusting, putting on hold, cancelling and forgetting a person also need the owner or admin role. Owners and
+        admins manage by default, operators use, viewers have none. A role your group made itself starts with what it
+        has on Loyalty.
       </P>
     </section>
   )
