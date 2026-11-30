@@ -49,7 +49,7 @@ lives in that area's file, which is read only when a task touches the area.
 | `docs/claude/outstanding/<area>.md` | What isn't built, known limits and follow-ups, one file per area (`OUTSTANDING.md` is only the index). |
 | `docs/claude/estimates.md` | Each feature step's estimate against what it took (build, merge, model, effort). Add a row for every step you build. |
 | `areas.json` | Which files belong to which area; checked by `scripts/check-areas.mjs` (see Working in parallel). |
-| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`. |
+| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`. |
 | `docs/claude/backup/` | The whole CLAUDE.md as it was on 21 Nov 2026, before it was split. Never loaded; searches skip it (the root `.ignore`). |
 | `.claude/skills/<name>/SKILL.md` | How-tos Claude Code loads when a task matches: `macaroonie-feature-step` (building a step end to end), `macaroonie-test-db`, `macaroonie-browser-check` (with the harness scripts), `macaroonie-ci-lessons` (before every push), `macaroonie-pr-merge`. They point to the notes, never copy them. |
 
@@ -68,6 +68,7 @@ The areas:
 | `docs/claude/areas/screens.md` | Menu screens, the board designer, playlists, walls, the player, order ready boards |
 | `docs/claude/areas/hub.md` | The venue hub and hub first, printers and print jobs, receipt and ticket designs, the Android app |
 | `docs/claude/areas/loyalty.md` | The loyalty programme, rewards, stamp cards, members, the loyalty web app and card block, wallet cards |
+| `docs/claude/areas/vouchers.md` | Gift vouchers, money and item, digital and printed: designs and the card designer, the voucher record and its history, print files and card batches, voucher emails and pages, holds for the till, kiosk and online checkout, website sales and blocks, the vouchers settings (`docs/VOUCHERS.md`) |
 | `docs/claude/areas/cash.md` | Cash Recon days and weeks, wages, expenses, the cash dashboard widgets, Loyverse and GloriaFood |
 | `docs/claude/areas/rota.md` | Staff, roles, the rota, pay, tip pots and tips |
 | `docs/claude/areas/hs.md` | Food safety logs, checklists, the H&S action log, H&S settings, H&S test data |

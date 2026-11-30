@@ -1,0 +1,8 @@
+# Gift vouchers: every voucher in the office, issuing from the office, and putting one right
+
+- Gift vouchers has a new first tab, **Vouchers**: what is outstanding (with the VAT already paid on item vouchers), sold and redeemed this month and expiring in the next 30 days, and every voucher, newest first. Search by the voucher number, the last 4 characters of its code, a name or a whole email; a whole code typed or scanned is searched by its last 4 only. Filter by status, design, kind and where it was sold.
+- A voucher opens with what is left and until when, where it can be spent, how it was sold and paid, who bought it and who it is for (emails as hints), and its full history with what was left after each step. The code itself is never shown.
+- Owners and admins can issue vouchers paid for outside Macaroonie (bank transfer, invoice, a card terminal, cash at the office): 1 to 50 at a time, recorded with how they were paid and a reference, sold by Head office, active at once. The codes are shown once, with Copy and Print.
+- Each voucher can be extended (an expired one gets its value back), given a new recipient or a new code (shown once; the old one stops working), and, by owners and admins, adjusted (taking off more than is left records the rest as lost; it can settle a till's Other voucher payment, once), put on hold and taken off it, cancelled (type CANCEL) or have a person forgotten (type FORGET: the other person's details stay and the voucher keeps working). Every action asks you to confirm.
+- Anonymising a customer in Customers also clears their details on any voucher they bought or were given.
+- No migration.

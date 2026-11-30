@@ -115,7 +115,7 @@ New area: vouchers.
 - areas.json: an entry for the vouchers paths. Loyalty's api/src/assets/** narrows to api/src/assets/loyalty*.js, so api/src/assets/voucherApp.js can belong to vouchers.
 - Public files: shared/vouchers.js, shared/voucherLayout.js, api/src/services/voucherSvc.js, api/src/services/voucherSales.js, shared/nav/vouchers.js.
 - Notes: docs/claude/areas/vouchers.md, history/vouchers.md, outstanding/vouchers.md, a row in CLAUDE.md's area table, and docs/VOUCHERS.md (this plan as the design document).
-- Template files: api/src/areas/vouchers.js (routes /api/vouchers and /voucher-api), admin/src/routes/vouchers.jsx, shared/nav/vouchers.js (added by hand to shared/nav/index.js's imports), shared/registry/vouchers.js (in registry files.js), api/src/forms/vouchers.js, api/test/support/fixtures/vouchers.mjs (order after loyalty), api/src/reports/catalogue/vouchers.js (decisions from V1, subjects in P1; in catalogue/files.js and AREAS).
+- Template files: api/src/areas/vouchers.js (routes /api/vouchers and /voucher-api), admin/src/routes/vouchers.jsx, shared/nav/vouchers.js (added by hand to shared/nav/index.js's imports), shared/registry/vouchers.js (in registry files.js), api/src/forms/vouchers.js, api/test/support/fixtures/vouchers.mjs (order after loyalty), api/src/reports/catalogue/vouchers.js (decisions from V1, subjects in P1; in catalogue/files.js and AREAS; V1: like every catalogue file it belongs to the reports area in areas.json, not vouchers).
 Other files:
 - Services: voucherSvc.js, voucherSales.js, voucherPrint.js, voucherEmails.js, voucherPage.js (the stand-alone pages).
 - Routes: vouchers.js (office), voucherApi.js (public), voucherPos.js (device routes, registered inside posApi.js's device scope like loyaltyPos.js).
@@ -178,7 +178,7 @@ Every tenant table enables and forces RLS in its own migration, with the standar
 327_vouchers_core.sql (V1):
 - voucher_settings: tenant_id (primary key); enabled (default false; switching it on needs a tenant_site row, D29); settings jsonb (normaliseVoucherSettings: accounts, validity_months 12, terms_text, tender_label, site words, email from_name and reply_to, send_hour 9); voucher_seq bigint; updated_by; updated_at.
 - voucher_designs: id, tenant_id, name, kind (money | item), status (draft | on_sale | retired), product jsonb, layout jsonb (normaliseVoucherLayout), sort_order, created_by, created_at, updated_at.
-  - product is normaliseProduct: amounts in pence (up to 8, ordered); open { min, max } or null; item { label, item_ids, section_ids, qty, order_type_ids (empty = any), vat_rate (worked out by itemVat(), never typed) } or null; validity_months; venue_ids (null = every venue); sell { web, till, office }; spend { till, kiosk, online } (item: till only); description; terms.
+  - product is normaliseProduct: amounts in pence (up to 8, ordered; V1: an item design has exactly one, its price); open { min, max } or null; item { label, item_ids, section_ids, qty, order_type_ids (empty = any), vat_rate (worked out by itemVat(), never typed) } or null; validity_months; venue_ids (null = every venue); sell { web, till, office }; spend { till, kiosk, online } (item: till only); description; terms.
 - vouchers:
   - who and what: id, tenant_id, voucher_no ('V' + 7 sequence digits + a Luhn digit; unique per tenant; for staff, receipts and Pepper; never accepted to spend or look up), design_id (RESTRICT), batch_id, sale_id, kind, form (digital | card);
   - status: inactive | pending | active | frozen | used | expired | cancelled;
@@ -191,7 +191,7 @@ Every tenant table enables and forces RLS in its own migration, with the standar
   - accounts: holder_account_id and buyer_account_id (loyalty_members, ON DELETE SET NULL; forgetVoucherPerson clears them itself because eraseMember anonymises the row in place);
   - dates: activated_at, expires_at, last_used_at, ended_at, cancel_reason, created_at, updated_at;
   - indexes: (tenant_id, status, expires_at), the email hashes, holder, and (tenant_id, sold_venue_id, activated_at).
-- voucher_history: id, tenant_id, voucher_id, kind, amount_pence (signed), uses (signed), lost_pence (default 0), source_kind (check | order | sale | hold | refund | payment | dispute | staff | expiry | batch), source_id, venue_id, channel, by, note, created_at.
+- voucher_history: id, tenant_id, voucher_id, kind, amount_pence (signed), uses (signed), lost_pence (default 0), source_kind (check | order | sale | hold | refund | payment | dispute | staff | expiry | batch), source_id, venue_id, channel, created_by (V1: named as loyalty_ledger names it; the plan said by), note, created_at.
   - kind is a value kind (issue, redeem, credit, expire, reinstate, adjust, cancel) or a note with amount 0 (extend, resend, reissue, recipient, printed, viewed, shortfall with lost_pence, frozen, unfrozen, forgotten).
   - The balance is the sum of amount_pence. An item voucher's use is redeem -face and -1 use, so its balance and the liability fall.
   - A unique index on (voucher_id, kind, source_id) WHERE source_kind IN ('hold', 'refund', 'check', 'order', 'sale', 'payment', 'dispute'): a hold takes once and gives back once.
@@ -239,7 +239,7 @@ Normalisers:
 - normaliseVoucherSettings();
 - normaliseProduct() and productProblems(): amounts within 1 to 100,000 pounds, min below max, an item cover for item vouchers, item spend at the till only, order types named on item designs where the VAT needs them;
 - rulesAtIssue(design, settings, venue): the snapshot;
-- expiryFor(rules, activatedAt, deliverAt): from the later of the two.
+- expiryFor(rules, activatedAt, deliverAt, { tz }): from the later of the two. (V1 review fixes: in calendar months of the selling venue's time zone, tz, so a voucher sold just after local midnight never loses a day; the plan had no time zone. V2 review fixes: to the end of that local day, dayEnd(), the day shown and printed as the last it can be spent, as an extend sets it.)
 The one validity rule:
 - voucherState(v, at): the status, with 'expired' worked out from expires_at before the sweep writes it.
 - available(v, holds, at, { except }): the balance (or uses) less live reserved holds, leaving out the named hold; 0 when not spendable.
@@ -253,7 +253,7 @@ The one validity rule:
   - venue (rules.venue_ids);
   - an item voucher: the till only, and the check's order type in rules.item.order_type_ids;
   - amount <= available.
-- itemCoverProblem(rules, check, line_ids, value): the lines are covered dishes, at most rules.item.qty units, not comped, and the value is at most those units' own dish price.
+- itemCoverProblem(rules, check, line_ids, value): the lines are covered dishes, each once (V1 review fixes: a line id sent twice is refused), at most rules.item.qty units, not comped, and the value is at most those units' own dish price.
 The sequencer's check:
 - voucherNeed(event, checks) returns:
   - { kind: 'hold', id, payment | discount, check } for payment.added with tender gift_voucher, or discount.applied with voucher_hold_id;
@@ -391,15 +391,15 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
 
 6.9 Office issue (V2)
 - POST /api/vouchers/issue (Manage plus owner or admin): a design, an amount, 1 to 50 vouchers, each to a recipient (emailed once V5 lands) or "give me the codes", which shows them once with Copy and Print.
-- paid_by and reference are recorded on a voucher_sales row (channel office, paid). The vouchers are active at once.
+- paid_by and reference are recorded on a voucher_sales row (channel office, paid). The vouchers are active at once. (V2: with no emails until V5, every issue shows the codes once; a recipient's name and email are recorded for one voucher at a time.)
 
 6.10 Expiry, extend, adjust, cancel, freeze, new code, forget
-- extend (Manage, with a reason) writes history extend. On an expired voucher, also reinstate +balance.
-- adjust (Manage plus owner or admin; a signed amount, a reason, and optionally the Other voucher payment it settles). It is for an offline spend or a correction. A minus adjust larger than the balance takes the balance and records the rest as lost (history shortfall, lost_pence). Naming a payment makes it happen once (source 'payment:<id>') and takes it off Today.
+- extend (Manage, with a reason) writes history extend. On an expired voucher, also reinstate +balance. (V2 review fixes: reinstate what the latest expire took less the reinstates since, lapsedValue(); a used voucher can be extended once its date has passed, so a correction can be added after.)
+- adjust (Manage plus owner or admin; a signed amount, a reason, and optionally the Other voucher payment it settles). It is for an offline spend or a correction. A minus adjust larger than the balance takes the balance and records the rest as lost (history shortfall, lost_pence). Naming a payment makes it happen once (source 'payment:<id>') and takes it off Today. (V2 review fixes: on an expired voucher a minus comes out of what expired first, history reinstate of that much then the adjust, so it is neither lost nor given back by a later extend; nothing is added to a voucher past its expiry, whatever its status.)
 - cancel (Manage plus owner or admin, typed CANCEL, a reason) writes history cancel -balance.
 - freeze and unfreeze (Manage plus owner or admin, a reason), also used for disputes.
-- reissue (Manage) makes a new code and page token, for a lost or exposed code. The old ones stop working, and the new code is emailed to the holder on file.
-- forget (Manage plus owner or admin, typed): clears the buyer's or the recipient's details on one voucher (D21).
+- reissue (Manage) makes a new code and page token, for a lost or exposed code. The old ones stop working, and the new code is emailed to the holder on file. (V2: with no emails yet, the new code is shown once to the office, as at office issue; the page token is cleared, and V5 makes a new one when it sends the code. Office issue leaves it empty too.)
+- forget (Manage plus owner or admin, typed): clears the buyer's or the recipient's details on one voucher (D21). (V2: and that same person, found by their email or account, wherever else they are a buyer or a recipient; the other person on the voucher keeps theirs. Staff reasons in those vouchers' history are cleared too. V2 review fixes: for the buyer, every voucher of the same purchase too; every note in those vouchers' history whatever its source, and the cancel reason; a recipient with the buyer's email or account is the same person and is cleared with them.)
 
 7. TOTALS, VAT, X/Z, CASH RECON, LOYALTY
 checkTotals() (shared/pos/pricing.js):
@@ -433,14 +433,14 @@ shared/voucherLayout.js (public) is the one renderer:
 - Faces: a front and an optional back. Each has a background (a colour, or a Media picture with fit) and blocks { id, type, x, y, w, h, opts }.
 - Block types: logo, image, text (with {value} {recipient} {from} {message} {expiry} {number} {valid_at} {item}), value, item, code, qr, number, expiry, recipient, from, message, valid_at, terms, line, and panel. A panel is a scratch-off area: a dashed outline on proofs and in the designer, left out of print-shop files, and listed in the batch's print notes.
 - normaliseVoucherLayout() and layoutProblems(), with bounds from printGrid. The API refuses what the designer clamps, on the same geometry.
-- contextFor(voucher, design, site) and sampleContext(design, site): the real brand, marked Sample.
-- renderFaceHtml(layout, ctx, face, { bleed, scale }), with the QR as inline SVG from shared/qr.js (no fetch).
+- contextFor(voucher, design, site) and sampleContext(design, site): the real brand, marked Sample. (V3: contextFor(voucher, design, site, { tz, value_pence }) words the expiry on the selling venue's calendar, shows no value on an inactive card (its face value is the column's 0) unless value_pence gives the batch's fixed value (V3 review fixes), site is { name, logo_url, venues, terms }, and the caller unseals the code into voucher.code; sampleContext(design, site, { amount, at }) uses a digits-only sample code that is never a voucher.)
+- renderFaceHtml(layout, ctx, face, { bleed, scale }), with the QR as inline SVG from shared/qr.js (no fetch). (V3: also { shop, pictures }: shop leaves the panels out of a print shop's file; pictures, each picture's address to a data URI, draws pictures from that map only, so a print file fetches nothing. A panel is drawn only for a sample context, never on a real voucher printed at home; panelNotes() gives the print shop its place.)
 - VOUCHER_LAYOUT_CSS sets every property explicitly with strong selectors, because Tailwind's preflight is in the designer and not on the print page. print-color-adjust: exact, in both forms.
 VoucherDesigner.jsx (/vouchers/designs/:id):
 - MenuDesigner's UX on printGrid: pointer drag on the snap grid, a tray, an inspector, size and grid setup, a Front/Back switch;
-- the background from MediaLibraryModal (taking the row as its second argument; a picture must be the tenant's);
-- fonts from shared/fonts.js;
-- "Use the brand" (GET /api/vouchers/brand: tenant_site logo, brandColours() from themeColours.js);
+- the background from MediaLibraryModal (taking the row as its second argument; a picture must be the tenant's); (V3: kept as { media_id, url } on a face's background and on image blocks; the API refuses a media_id that isn't the tenant's picture, 422 code picture, and stores the library's own address)
+- fonts from shared/fonts.js; (V3: a plain list of FONT_OPTIONS, since the website's FontPicker is a private website file)
+- "Use the brand" (GET /api/vouchers/brand: tenant_site logo, brandColours() from themeColours.js); (V3: it also gives the website's heading and body fonts when shared/fonts.js has them, and the settings' terms)
 - a preview with a sample amount, an explicit Save (whole design), 48 px targets, usable at 1015 px;
 - default layouts for money and item designs.
 - media.js's upload permission list gains vouchers (a website file, named in the PR). The theme maker target is left for later.
@@ -469,7 +469,7 @@ Emails (voucherEmails.js, V5):
 - The recipient's email is used only to deliver. They are never opted in.
 
 9. WEBSITE: BLOCKS, PAGES, BALANCE LOOK-UP
-- api/src/assets/voucherApp.js (CSS scoped to .mvch) is served at /voucher-api/app.js with voucherLayout.js and its whole import tree (printGrid.js, fonts.js, qr.js; the browser-modules test). It uses mountSignIn() from /loyalty-api/app.js.
+- api/src/assets/voucherApp.js (CSS scoped to .mvch) is served at /voucher-api/app.js with voucherLayout.js and its whole import tree (printGrid.js, fonts.js, qr.js; the browser-modules test). It uses mountSignIn() from /loyalty-api/app.js. (V3: voucherLayout.js also imports vouchers.js, for the code, QR text, money and day words and the expiry, and so localInfo.js and links.js: serve those too.)
 - Shop block (voucher_shop):
   - pick a design, then an amount;
   - For me, or For someone else (name, email, message, send date, copy to me);
@@ -491,7 +491,7 @@ Emails (voucherEmails.js, V5):
 10. ROUTES AND GUARDS
 Every preHandler guard is async, and every id is checked to be the caller's tenant's.
 Office, /api/vouchers (routes/vouchers.js):
-- view: GET /settings; GET /designs; GET /designs/:id; GET /brand; GET / (list: q, status, design, kind, form, channel, venue, expiring); GET /summary; GET /:id; GET /:id/history; GET /batches; GET /batches/:id; GET /sales; GET /sales/:id.
+- view: GET /settings; GET /catalog (V1: dishes, venues and order types for the design form); GET /designs; GET /designs/:id (V1: the parameter is :designId everywhere, the tenant sweep's id kind); GET /brand; GET / (list: q, status, design, kind, form, channel, venue, expiring); GET /summary; GET /:id; GET /:id/history; GET /batches; GET /batches/:id; GET /sales; GET /sales/:id. (V2: the parameters are :voucherId and :saleId, the tenant sweep's id kinds; also GET /other-payments, the tills' Other voucher payments no adjust has settled, for the adjust's picker.)
 - use: POST /:id/resend (5 a day, to the address on file).
 - manage: PUT /settings (whole; also sets accounts_open; enabling needs a tenant_site); POST /designs; PUT /designs/:id (whole: product and layout; itemVat()); POST /designs/:id/copy; PUT /designs/order (drag); DELETE /designs/:id (only with no vouchers, else retire); GET /:id/print?paper=a4|a6&format=pdf|html (recorded); PATCH /:id/recipient; POST /:id/extend; POST /:id/reissue; POST /batches.
 - manage plus owner or admin: POST /issue; POST /:id/adjust; POST /:id/cancel (typed CANCEL); POST /:id/freeze; POST /:id/unfreeze; POST /:id/forget (typed); GET /batches/:id/print?format=pdf|csv|sheet&part= (recorded); POST /batches/:id/cancel; POST /sales/:id/refund.
@@ -544,7 +544,7 @@ Codes:
 - 75 random bits plus a check character.
 - Stored as a sha256 hash (unique per tenant), a sealed copy and a 4-character hint.
 - Never in a list route, a URL (the page has its own token), a log, Pepper's input, kiosk journeys, email_log, or an Other voucher payment (its box refuses codes).
-- The full code appears only on the guest's page and account, in the emails (not the buyer's receipt for a gift), at office issue (shown once), in print files (Manage, recorded) and in batch files (owner or admin, recorded).
+- The full code appears only on the guest's page and account, in the emails (not the buyer's receipt for a gift), at office issue (shown once), in print files (Manage, recorded) and in batch files (owner or admin, recorded). (V2: also at a new code, shown once to Manage, until V5 emails it.)
 Printed cards (D24):
 - worthless until activated;
 - spent at the till only;

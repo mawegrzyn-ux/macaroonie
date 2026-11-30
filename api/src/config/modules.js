@@ -221,6 +221,20 @@ export const MODULES = [
     description: 'The members list (names, emails, points, history): look up, edit, adjust points, give rewards, export and erase.',
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'none' },
   },
+  // Gift vouchers (gift vouchers step V1, migration 327; docs/VOUCHERS.md 2,
+  // 12): money and item vouchers, their designs and settings. View looks
+  // vouchers up; Use also re-sends a voucher's email to the address on file
+  // (from V5); Manage changes designs and settings and prints vouchers (which
+  // shows their code). Issuing, adjusting, cancelling, freezing and
+  // forgetting a person also need owner or admin (requireRole).
+  {
+    key:    'vouchers',
+    label:  'Gift vouchers',
+    group:  'vouchers',
+    description: 'Gift vouchers: money and item vouchers sold on the website, at the till and from the office, spent at the till, the kiosk and online, their designs, settings, balances and history.',
+    use: 'Look vouchers up and re-send a voucher\'s email to the address on file. Designs, settings, printing a voucher (which shows its code), extending one and changing its recipient need Manage; issuing, adjusting, cancelling and freezing also need owner or admin.',
+    default: { owner: 'manage', admin: 'manage', operator: 'use', viewer: 'none' },
+  },
   {
     key:    'ai_assistant',
     label:  'Pepper (AI assistant)',
@@ -498,6 +512,12 @@ export const MODULE_GROUPS = [
     label:  'Loyalty',
     description: 'Points, stamp cards and rewards on the tills, kiosks and online ordering, a loyalty web app and wallet cards.',
     moduleKeys: ['loyalty', 'loyalty_members'],
+  },
+  {
+    key:    'vouchers',
+    label:  'Gift vouchers',
+    description: 'Money and item gift vouchers, digital and printed: sold on the website, at the till and from the office, spent at the till, the kiosk and online.',
+    moduleKeys: ['vouchers'],
   },
   {
     key:    'pepper',

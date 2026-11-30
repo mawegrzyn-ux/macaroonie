@@ -43,6 +43,7 @@ export const AREAS = [
   { key: 'kitchen', label: 'Kitchen' },
   { key: 'kiosks', label: 'Self-order kiosks' },
   { key: 'loyalty', label: 'Loyalty' },
+  { key: 'vouchers', label: 'Gift vouchers' },
   { key: 'purchasing', label: 'Purchasing' },
   { key: 'recipes', label: 'Recipes and costing' },
   { key: 'stock', label: 'Stock' },

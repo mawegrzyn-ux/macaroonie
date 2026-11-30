@@ -1,0 +1,1261 @@
+// src/services/voucherSvc.js
+//
+// Gift vouchers, the service (gift vouchers step V1, migration 327;
+// docs/VOUCHERS.md). The rules are shared/vouchers.js; this file reads and
+// writes the tables. From V2 it is also the only place a balance changes
+// (addHistory(), which writes the history row and the balance together, as
+// loyalty's addPoints() does).
+//
+//   ensureSettings(tx, tenantId)        the tenant's row, made on first read (Vouchers off)
+//   saveSettings(tx, tenantId, body, by)  { enabled, settings } whole; switching
+//                                       on needs the website address (a
+//                                       tenant_site row with a subdomain, D29);
+//                                       a reply address that isn't one is refused
+//                                       (422 reply_to); guest accounts follow
+//                                       (setAccountsOpen())
+//   siteAddress(tx, tenantId)           the tenant's site address, or null
+//   loadDesigns / loadDesign / designView
+//   saveDesign(tx, tenantId, id, body, by)  whole: name, kind, status, product,
+//                                       layout; ids checked as the tenant's; an
+//                                       item design's VAT worked out (itemVat());
+//                                       the card (layout) refused by layoutProblems()
+//                                       and its pictures the tenant's own (V3); a
+//                                       kind change swaps the card's headline
+//                                       block (layoutForKind())
+//   cardPictures(tx, tenantId, layout)  every picture on a card from the tenant's
+//                                       Media library, with the library's address
+//   libraryPictures(tx, tenantId, ids)  { media_id: url } for the tenant's pictures:
+//                                       a design read draws each picture from the
+//                                       library by id (a replaced file shows, a
+//                                       deleted picture is left off, missing_pictures)
+//   brand(tx, tenantId)                 the card designer's "Use the brand": name,
+//                                       logo, brandColours(), the site's fonts, the terms
+//   orderDesigns(tx, tenantId, ids)     drag order: every design once
+//   copyDesign / deleteDesign           delete only with no vouchers, else retire
+//   itemVat(tx, tenantId, product)      the VAT rate an item design's dishes pay
+//                                       everywhere it can be spent, as the till
+//                                       rings them (its menus, streams and posTax())
+//   newCode(tx, tenantId)               a code (75 random bits), retried on a hash clash
+//   nextVoucherNo(tx, tenantId)         the next voucher number
+//   codeHash(code)                      sha256 of a normalised code
+//   catalog(tx, tenantId)               dishes, venues and order types for the office's pickers
+//
+// The voucher record (step V2):
+//   addHistory(tx, voucher, row)        the only place a balance changes: history row,
+//                                       balance, uses and status together
+//   issueVoucher(tx, tenantId, opts)    the only place a voucher becomes active: code,
+//                                       number, rules snapshot, expiry, history issue
+//   officeIssue(tx, tenantId, body, by) a paid voucher_sales row on channel office, 1 to 50
+//                                       vouchers, the codes returned once
+//   loadVoucher / findByCode (by hash)  raw rows: never sent; voucherView / listView /
+//                                       saleView are what routes send (the hint only)
+//   voucherDetail / voucherHistory / searchVouchers / loadSales / loadSale
+//   extendVoucher (reinstates a lapsed value), adjustVoucher (past the balance: the rest
+//   lost, shortfall; an Other voucher payment once), cancelVoucher, freezeVoucher,
+//   unfreezeVoucher, reissueCode (new code, page token gone), changeRecipient
+//   forgetVoucherPerson(tx, tenantId, { role, email_hash, account_id, voucher_id })
+//   forgetOnVoucher                     the office's forget on one voucher
+//   liabilityAt(tx, tenantId, at, by)   the one balance function: gross, SPV VAT, net
+//   summary(tx, tenantId)               the Vouchers tab's totals
+//   otherVoucherPayments                the tills' Other voucher payments not settled yet
+//   homeVenue / emailHash / emailHint
+//
+// Every query filters tenant_id itself.
+
+import crypto from 'node:crypto'
+import { httpError } from '../middleware/error.js'
+import {
+  normaliseVoucherSettings, voucherSettingsProblems, normaliseProduct, productProblems, codeFrom, normaliseCode, codeHint, voucherNo,
+  KINDS, DESIGN_STATUSES, CODE_ALPHABET, KIND_WORDS, SELL_WORDS, VALUE_KINDS, NOTE_KINDS, FORGET_ROLES,
+  rulesAtIssue, expiryFor, voucherState, formatCode, parseVoucherCode, normaliseVoucherNo, itemVatText, money,
+  saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, lapsedValue, searchText, dayEnd, localDay, monthWindow, dayWords,
+} from '../../../shared/vouchers.js'
+import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures, layoutForKind, isCardFont } from '../../../shared/voucherLayout.js'
+import { posTax } from '../../../shared/pos/pricing.js'
+import { streamMenus, streamTypes } from '../../../shared/pos/streams.js'
+import { vatIncluded } from '../../../shared/orderPricing.js'
+import { loadTaxRates, loadOrderTypes, loadStreams, ensureTaxDefaults } from './taxSvc.js'
+import { tillMenuData } from './posSvc.js'
+import { setAccountsOpen, ensureProgramme, emailHash as loyaltyEmailHash } from './loyaltySvc.js'
+import { seal } from './vault.js'
+import { brandColours } from './themeColours.js'
+
+const toDate = v => (v instanceof Date ? v : new Date(v))
+
+export const MAX_DESIGNS = 100
+export const MAX_LAYOUT_BYTES = 200_000
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// ── Settings ────────────────────────────────────────────────────────────────
+
+function settingsView(row) {
+  return {
+    enabled: !!row.enabled,
+    settings: normaliseVoucherSettings(row.settings),
+    updated_at: row.updated_at,
+    updated_by: row.updated_by || null,
+  }
+}
+
+export async function ensureSettings(tx, tenantId) {
+  const [row] = await tx`SELECT * FROM voucher_settings WHERE tenant_id = ${tenantId}`
+  if (row) return settingsView(row)
+  await tx`
+    INSERT INTO voucher_settings (tenant_id, enabled, settings)
+    VALUES (${tenantId}, false, ${tx.json(normaliseVoucherSettings({}))})
+    ON CONFLICT (tenant_id) DO NOTHING`
+  const [made] = await tx`SELECT * FROM voucher_settings WHERE tenant_id = ${tenantId}`
+  return settingsView(made)
+}
+
+/** The tenant's website address ({ slug }), or null: Vouchers need it (D29), a published site they don't. */
+export async function siteAddress(tx, tenantId) {
+  const [s] = await tx`SELECT subdomain_slug FROM tenant_site WHERE tenant_id = ${tenantId}`
+  return s?.subdomain_slug ? { slug: s.subdomain_slug } : null
+}
+
+/**
+ * Save the settings (the whole of them). Switching Vouchers on needs the
+ * tenant's website address: the voucher page, the /vouchers page and the
+ * guest's account are served from it. Guest accounts stay open while the
+ * points programme is off only while Vouchers are on and offer them.
+ */
+export async function saveSettings(tx, tenantId, { enabled, settings }, by = null) {
+  const before = await ensureSettings(tx, tenantId)
+  // A value the cleaning would drop (a reply address that isn't one) is
+  // refused in words, never stored empty while the office sees Saved.
+  const problems = voucherSettingsProblems(settings)
+  if (problems.length) throw httpError(422, problems[0], { code: 'reply_to', problems })
+  const clean = normaliseVoucherSettings(settings)
+  if (enabled && !(await siteAddress(tx, tenantId))) {
+    throw httpError(422, 'Gift vouchers need your website address first: set it in Website > Settings', { code: 'site' })
+  }
+  const [row] = await tx`
+    UPDATE voucher_settings SET enabled = ${!!enabled}, settings = ${tx.json(clean)}, updated_by = ${by}, updated_at = now()
+     WHERE tenant_id = ${tenantId} RETURNING *`
+  const programme = await setAccountsOpen(tx, tenantId, !!enabled && clean.accounts)
+  return { ...settingsView(row), accounts_open: !!programme.accounts_open, was_enabled: before.enabled }
+}
+
+// ── Designs ─────────────────────────────────────────────────────────────────
+
+/**
+ * A design as the office gets it, with what stops it going on sale and how
+ * many vouchers it has. pictures ({ media_id: url }, libraryPictures()) draws
+ * each picture on the card from the Media library as it is now: a file
+ * replaced in the library's editor shows its new address, and a picture
+ * deleted from the library is left off the card (missing_pictures counts
+ * them), so the card never points at a file that is gone and a save of the
+ * design as loaded is never refused for it.
+ */
+export function designView(row, { vouchers = 0, pictures = null } = {}) {
+  const product = normaliseProduct(row.product, row.kind)
+  // The card in its full shape: a design made before the designer has the standard card for its kind.
+  let layout = normaliseVoucherLayout(row.layout, row.kind)
+  let missing = 0
+  if (pictures) {
+    layout = normaliseVoucherLayout(mapPictures(layout, p => {
+      const url = pictures[p.media_id]
+      if (!url) { missing++; return null }
+      return { media_id: p.media_id, url }
+    }), row.kind)
+  }
+  return {
+    id: row.id, name: row.name, kind: row.kind, status: row.status,
+    product, layout, sort_order: row.sort_order,
+    created_by: row.created_by || null, created_at: row.created_at, updated_at: row.updated_at,
+    vouchers: Number(vouchers) || 0,
+    missing_pictures: missing,
+    // What would stop it going on sale now (an on-sale design has none).
+    problems: productProblems(product, row.kind, { status: 'on_sale' }),
+  }
+}
+
+async function voucherCounts(tx, tenantId, ids = null) {
+  const rows = await tx`
+    SELECT design_id, count(*)::int AS n FROM vouchers
+     WHERE tenant_id = ${tenantId} ${ids ? tx`AND design_id = ANY(${ids}::uuid[])` : tx``}
+     GROUP BY design_id`
+  return Object.fromEntries(rows.map(r => [r.design_id, r.n]))
+}
+
+/**
+ * The tenant's own Media library pictures among ids, as { media_id: url }
+ * (images only). The one look-up behind a card's pictures: a save refuses an
+ * id that isn't here (cardPictures()), a read draws each picture from here
+ * (designView()).
+ */
+export async function libraryPictures(tx, tenantId, ids) {
+  const list = [...new Set(ids)].filter(id => typeof id === 'string' && UUID.test(id))
+  if (!list.length) return {}
+  const rows = await tx`
+    SELECT id, url FROM media_items
+     WHERE tenant_id = ${tenantId} AND id = ANY(${list}::uuid[]) AND mimetype LIKE 'image/%'`
+  return Object.fromEntries(rows.map(r => [r.id, r.url]))
+}
+
+const pictureIds = rows => rows.flatMap(r => layoutPictures(r.layout).map(p => p.picture.media_id))
+
+export async function loadDesigns(tx, tenantId) {
+  const [rows, counts] = await Promise.all([
+    tx`SELECT * FROM voucher_designs WHERE tenant_id = ${tenantId} ORDER BY sort_order, created_at, id`,
+    voucherCounts(tx, tenantId),
+  ])
+  const pictures = await libraryPictures(tx, tenantId, pictureIds(rows))
+  return rows.map(r => designView(r, { vouchers: counts[r.id], pictures }))
+}
+
+export async function loadDesign(tx, tenantId, id, { lock = false } = {}) {
+  const [row] = lock
+    ? await tx`SELECT * FROM voucher_designs WHERE id = ${id} AND tenant_id = ${tenantId} FOR UPDATE`
+    : await tx`SELECT * FROM voucher_designs WHERE id = ${id} AND tenant_id = ${tenantId}`
+  if (!row) return null
+  const [counts, pictures] = await Promise.all([
+    voucherCounts(tx, tenantId, [id]),
+    libraryPictures(tx, tenantId, pictureIds([row])),
+  ])
+  return designView(row, { vouchers: counts[id], pictures })
+}
+
+/**
+ * Every id a product names must be the tenant's: dishes, sections, order
+ * types and venues. Refused with the first that isn't (never dropped
+ * quietly, so the office sees what happened).
+ */
+export async function checkProductIds(tx, tenantId, product) {
+  const own = async (table, ids) => {
+    if (!ids.length) return true
+    const rows = await tx`SELECT id FROM ${tx(table)} WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`
+    return rows.length === ids.length
+  }
+  const item = product.item
+  if (item && !(await own('menu_items', item.item_ids))) throw httpError(422, 'A dish wasn\'t found: pick the dishes again', { code: 'item_ids' })
+  if (item && !(await own('menu_sections', item.section_ids))) throw httpError(422, 'A menu section wasn\'t found: pick the dishes again', { code: 'section_ids' })
+  if (item && !(await own('order_types', item.order_type_ids))) throw httpError(422, 'An order type wasn\'t found', { code: 'order_type_ids' })
+  if (product.venue_ids && !(await own('venues', product.venue_ids))) throw httpError(422, 'A venue wasn\'t found', { code: 'venue_ids' })
+}
+
+/**
+ * The VAT an item design's dishes pay wherever it can be spent (D2), as the
+ * till rings them up: for every venue it is spent at (its venue_ids, else
+ * every active venue), the menus and dishes the venue's till carries (its
+ * config: tillMenuData() on the till channel, the live versions, rule 14),
+ * every revenue stream of the venue (none: no stream) with the menus and
+ * order types the till offers in it (shared/pos/streams.js, the till's own
+ * rule: a stream whose named menus aren't here shows every menu), the order
+ * types the design allows, and each covered dish's rate by posTax(), the
+ * till's. Returns
+ *   { rate, rates: [{ rate, examples: ['Pad Thai, Take out at Ware (Bar)'] }], contexts }
+ * rate is the one rate when every context agrees, else null (none found, or
+ * more than one: productProblems() words that with itemVatText()).
+ */
+export async function itemVat(tx, tenantId, product) {
+  const item = product.item
+  if (!item || (!item.item_ids.length && !item.section_ids.length)) return { rate: null, rates: [], contexts: 0 }
+  await ensureTaxDefaults(tx, tenantId)
+  const [rates, types, venues] = await Promise.all([
+    loadTaxRates(tx, tenantId),
+    loadOrderTypes(tx, tenantId),
+    tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId} AND is_active
+         ${product.venue_ids ? tx`AND id = ANY(${product.venue_ids}::uuid[])` : tx``}
+       ORDER BY name, id`,
+  ])
+  const allowed = t => !item.order_type_ids.length || item.order_type_ids.includes(t.id)
+  const byRate = new Map()
+  let contexts = 0
+  for (const venue of venues) {
+    const streams = await loadStreams(tx, tenantId, venue.id, { activeOnly: true })
+    const till = await tillMenuData(tx, tenantId, venue.id, streams, { channel: 'till' })
+    const config = { venue: { id: venue.id }, tax_rates: rates }
+    for (const stream of streams.length ? streams : [null]) {
+      const typesHere = streamTypes(types, stream).map(x => x.type).filter(allowed)
+      for (const m of streamMenus(till.menus, stream?.menu_ids)) {
+        for (const s of m.sections) {
+          for (const id of s.item_ids) {
+            if (!item.item_ids.includes(id) && !item.section_ids.includes(s.id)) continue
+            const it = till.items[id]
+            if (!it) continue
+            for (const t of typesHere) {
+              const r = posTax(it, { order_type_id: t.id, revenue_stream_id: stream?.id || null }, config).vat_rate
+              contexts++
+              const where = it.name + ', ' + t.name + ' at ' + venue.name + (stream ? ' (' + stream.name + ')' : '')
+              const got = byRate.get(r) || { rate: r, examples: [] }
+              if (got.examples.length < 3 && !got.examples.includes(where)) got.examples.push(where)
+              byRate.set(r, got)
+            }
+          }
+        }
+      }
+    }
+  }
+  const list = [...byRate.values()].sort((a, b) => b.rate - a.rate)
+  return { rate: list.length === 1 ? list[0].rate : null, rates: list, contexts }
+}
+
+/**
+ * Every picture on a card (a face's background, an image block) must be one
+ * of the tenant's own Media library pictures: refused (422 code picture) when
+ * its id isn't, and stored with the library's own address, whatever address
+ * was sent with it, so a card never draws a picture from somewhere else.
+ */
+export async function cardPictures(tx, tenantId, layout) {
+  const ids = [...new Set(layoutPictures(layout).map(p => p.picture.media_id))]
+  if (!ids.length) return layout
+  const urlOf = await libraryPictures(tx, tenantId, ids)
+  if (ids.some(id => !urlOf[id])) {
+    throw httpError(422, 'A picture on the card isn\'t in your Media library: pick it again', { code: 'picture' })
+  }
+  return mapPictures(layout, p => ({ media_id: p.media_id, url: urlOf[p.media_id] }))
+}
+
+/**
+ * A design from a request, cleaned and checked: name, kind, status, product
+ * (normaliseProduct(), ids the tenant's, an item design's VAT worked out and
+ * stored, never typed) and layout (the card: refused by layoutProblems()
+ * when a block is outside the card or not whole grid cells, or names
+ * something the card doesn't have, as the designer clamps on the same grid;
+ * its pictures the tenant's own; stored normalised). fromKind is the kind it
+ * had: on a kind change the card's headline block follows the kind
+ * (layoutForKind(): the standard money card becomes the standard item card,
+ * a designed card's Value block becomes What it buys, and back). Throws 422
+ * with the first problem.
+ */
+async function cleanDesign(tx, tenantId, body, { fromKind = null } = {}) {
+  const settings = await ensureSettings(tx, tenantId)
+  const product = normaliseProduct(body.product, body.kind, { validity: settings.settings.validity_months })
+  await checkProductIds(tx, tenantId, product)
+  let vat = null
+  if (body.kind === 'item') {
+    vat = await itemVat(tx, tenantId, product)
+    product.item.vat_rate = vat.rate
+  }
+  const problems = productProblems(product, body.kind, { status: body.status, vat })
+  if (problems.length) throw httpError(422, problems[0], { code: 'product', problems })
+  if (JSON.stringify(body.layout ?? {}).length > MAX_LAYOUT_BYTES) throw httpError(422, 'The card\'s layout is too big', { code: 'layout' })
+  const layoutWrong = layoutProblems(body.layout)
+  if (layoutWrong.length) throw httpError(422, layoutWrong[0], { code: 'layout', problems: layoutWrong })
+  const card = fromKind && fromKind !== body.kind
+    ? layoutForKind(body.layout, fromKind, body.kind)
+    : normaliseVoucherLayout(body.layout, body.kind)
+  const layout = await cardPictures(tx, tenantId, card)
+  return { name: body.name, kind: body.kind, status: body.status, product, layout }
+}
+
+/** Make (id null) or replace a design: the whole of it. */
+export async function saveDesign(tx, tenantId, id, body, by = null) {
+  if (!KINDS.includes(body.kind)) throw httpError(422, 'A design is money or item', { code: 'kind' })
+  if (!DESIGN_STATUSES.includes(body.status)) throw httpError(422, 'Unknown status', { code: 'status' })
+  if (!id) {
+    const [{ n }] = await tx`SELECT count(*)::int AS n FROM voucher_designs WHERE tenant_id = ${tenantId}`
+    if (n >= MAX_DESIGNS) throw httpError(422, 'A group can have ' + MAX_DESIGNS + ' designs at most: retire or delete one first', { code: 'max' })
+    const d = await cleanDesign(tx, tenantId, body)
+    const [{ next }] = await tx`SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM voucher_designs WHERE tenant_id = ${tenantId}`
+    const [row] = await tx`
+      INSERT INTO voucher_designs (tenant_id, name, kind, status, product, layout, sort_order, created_by)
+      VALUES (${tenantId}, ${d.name}, ${d.kind}, ${d.status}, ${tx.json(d.product)}, ${tx.json(d.layout)}, ${next}, ${by})
+      RETURNING id`
+    return loadDesign(tx, tenantId, row.id)
+  }
+  const before = await loadDesign(tx, tenantId, id, { lock: true })
+  if (!before) throw httpError(404, 'Design not found')
+  if (before.kind !== body.kind && before.vouchers > 0) {
+    throw httpError(409, 'This design has vouchers, so it stays a ' + before.kind + ' voucher: copy it to make the other kind', { code: 'kind_locked' })
+  }
+  const d = await cleanDesign(tx, tenantId, body, { fromKind: before.kind })
+  await tx`
+    UPDATE voucher_designs
+       SET name = ${d.name}, kind = ${d.kind}, status = ${d.status}, product = ${tx.json(d.product)}, layout = ${tx.json(d.layout)}, updated_at = now()
+     WHERE id = ${id} AND tenant_id = ${tenantId}`
+  return loadDesign(tx, tenantId, id)
+}
+
+/** The designs in a new order: every one of the tenant's, once. */
+export async function orderDesigns(tx, tenantId, ids) {
+  const have = await tx`SELECT id FROM voucher_designs WHERE tenant_id = ${tenantId}`
+  const known = new Set(have.map(r => r.id))
+  if (ids.length !== have.length || new Set(ids).size !== ids.length || ids.some(id => !known.has(id))) {
+    throw httpError(422, 'Send every design once, in the new order', { code: 'order' })
+  }
+  for (const [i, id] of ids.entries()) {
+    await tx`UPDATE voucher_designs SET sort_order = ${i}, updated_at = now() WHERE id = ${id} AND tenant_id = ${tenantId}`
+  }
+  return loadDesigns(tx, tenantId)
+}
+
+/** A copy, as a draft, last in the list. */
+export async function copyDesign(tx, tenantId, id, by = null) {
+  const src = await loadDesign(tx, tenantId, id)
+  if (!src) throw httpError(404, 'Design not found')
+  return saveDesign(tx, tenantId, null, {
+    name: (src.name + ' (copy)').slice(0, 80), kind: src.kind, status: 'draft', product: src.product, layout: src.layout,
+  }, by)
+}
+
+/** Delete a design that has no vouchers; one that has is retired instead (409). */
+export async function deleteDesign(tx, tenantId, id) {
+  const d = await loadDesign(tx, tenantId, id, { lock: true })
+  if (!d) throw httpError(404, 'Design not found')
+  if (d.vouchers > 0) throw httpError(409, 'This design has vouchers: retire it instead, so they keep working', { code: 'has_vouchers' })
+  await tx`DELETE FROM voucher_designs WHERE id = ${id} AND tenant_id = ${tenantId}`
+  return { ok: true }
+}
+
+// ── Codes and numbers ───────────────────────────────────────────────────────
+
+export const codeHash = code => crypto.createHash('sha256').update(String(code)).digest('hex')
+
+/**
+ * A new code: 15 random characters (75 bits) and the check character, made
+ * again when it is digits only (never made, so a barcode can't pass for one)
+ * or its hash is already one of the tenant's. Returns { code, hash, hint }:
+ * the caller stores the hash, the hint and seal(code).
+ */
+export async function newCode(tx, tenantId) {
+  for (let i = 0; i < 8; i++) {
+    const code = codeFrom([...crypto.randomBytes(15)].map(b => b & 31))
+    if (!normaliseCode(code)) continue
+    const hash = codeHash(code)
+    const [taken] = await tx`SELECT 1 FROM vouchers WHERE tenant_id = ${tenantId} AND code_hash = ${hash}`
+    if (!taken) return { code, hash, hint: codeHint(code) }
+  }
+  throw httpError(500, 'Could not make a voucher code')
+}
+
+/** The tenant's next voucher number (V + 7 digits + a check digit). */
+export async function nextVoucherNo(tx, tenantId) {
+  await ensureSettings(tx, tenantId)
+  const [row] = await tx`
+    UPDATE voucher_settings SET voucher_seq = voucher_seq + 1 WHERE tenant_id = ${tenantId} RETURNING voucher_seq`
+  return voucherNo(Number(row.voucher_seq))
+}
+
+// ── The office's pickers ────────────────────────────────────────────────────
+
+/** Dishes and sections (DishPicker's shape), active venues and order types. */
+export async function catalog(tx, tenantId) {
+  await ensureTaxDefaults(tx, tenantId)
+  const [menus, sections, items, venues, types] = await Promise.all([
+    tx`SELECT id, name FROM menus WHERE tenant_id = ${tenantId} ORDER BY sort_order, name`,
+    tx`SELECT id, menu_id, title FROM menu_sections WHERE tenant_id = ${tenantId} ORDER BY menu_id, sort_order`,
+    tx`SELECT id, section_id, name FROM menu_items WHERE tenant_id = ${tenantId} ORDER BY section_id, sort_order`,
+    tx`SELECT id, name, currency FROM venues WHERE tenant_id = ${tenantId} AND is_active ORDER BY name`,
+    loadOrderTypes(tx, tenantId),
+  ])
+  const bySection = {}
+  for (const i of items) (bySection[i.section_id] ||= []).push({ id: i.id, name: i.name })
+  const byMenu = {}
+  for (const s of sections) (byMenu[s.menu_id] ||= []).push({ id: s.id, title: s.title, items: bySection[s.id] || [] })
+  return {
+    menus: menus.map(m => ({ id: m.id, name: m.name, sections: byMenu[m.id] || [] })),
+    venues: venues.map(v => ({ id: v.id, name: v.name, currency: String(v.currency || 'GBP').trim() })),
+    order_types: types.filter(t => t.is_active !== false).map(t => ({ id: t.id, name: t.name })),
+  }
+}
+
+/**
+ * What the card designer's "Use the brand" and its samples take: the group's
+ * name and logo (Brand & theme, tenant_site), its brand colours
+ * (brandColours(), with the defaults), the website's heading and text fonts
+ * when the card can load them (shared/fonts.js; else null) and the terms a
+ * design without its own shows.
+ */
+export async function brand(tx, tenantId) {
+  const [[row], colours, settings] = await Promise.all([
+    tx`SELECT t.name AS tenant_name, ts.brand_name, ts.site_name, ts.logo_url,
+              ts.theme->'typography'->>'heading_font' AS heading_font,
+              ts.theme->'typography'->>'body_font' AS body_font
+         FROM tenants t LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
+        WHERE t.id = ${tenantId}`,
+    brandColours(tx, tenantId),
+    ensureSettings(tx, tenantId),
+  ])
+  const font = f => (isCardFont(f) ? f : null)
+  return {
+    name: row?.brand_name || row?.site_name || row?.tenant_name || '',
+    logo_url: row?.logo_url || null,
+    colours,
+    fonts: { heading: font(row?.heading_font), body: font(row?.body_font) },
+    terms: settings.settings.terms_text,
+  }
+}
+
+/** Whether guest accounts are open now (the programme on, or Vouchers' accounts_open). */
+export async function accountsState(tx, tenantId) {
+  const p = await ensureProgramme(tx, tenantId)
+  return { programme_on: !!p.enabled, accounts_open: !!p.accounts_open }
+}
+
+// ── The voucher record (gift vouchers step V2) ──────────────────────────────
+
+/** One hash for an email everywhere (loyalty's identities and accounts too), so vouchers attach to accounts by it. */
+export const emailHash = loyaltyEmailHash
+
+/** "s***@example.com": all a list or a detail ever shows of an email. */
+export function emailHint(email) {
+  const e = String(email || '').trim().toLowerCase()
+  const at = e.lastIndexOf('@')
+  if (at < 1) return null
+  return e[0] + '***' + e.slice(at)
+}
+
+/** An email as stored: its hash (look-up), hint (display) and sealed copy; all null without one. */
+function emailParts(email) {
+  const e = String(email || '').trim().toLowerCase()
+  if (!e) return { hash: null, hint: null, secret: null }
+  return { hash: emailHash(e), hint: emailHint(e), secret: seal(e) }
+}
+
+/**
+ * The tenant's home venue, for what has no venue of its own (office and
+ * website sales: Head office, D12, D25): the default widget venue, else the
+ * first active venue. { id, name, timezone, currency } or null.
+ */
+export async function homeVenue(tx, tenantId) {
+  const [v] = await tx`
+    SELECT v.id, v.name, v.timezone, v.currency FROM venues v
+      LEFT JOIN tenant_site ts ON ts.tenant_id = v.tenant_id
+     WHERE v.tenant_id = ${tenantId} AND v.is_active
+     ORDER BY (v.id = ts.default_widget_venue_id) DESC NULLS LAST, v.created_at, v.id
+     LIMIT 1`
+  return v ? { ...v, timezone: v.timezone || 'Europe/London', currency: String(v.currency || 'GBP').trim() } : null
+}
+
+const zoneOf = (v, home) => v?.sold_venue_tz || home?.timezone || 'Europe/London'
+
+/** Every column the office reads, with the design's and the selling venue's names. */
+const selectVoucher = tx => tx`
+  SELECT v.*, v.deliver_on::text AS deliver_on_text, d.name AS design_name,
+         sv.name AS sold_venue_name, sv.timezone AS sold_venue_tz
+    FROM vouchers v
+    LEFT JOIN voucher_designs d ON d.id = v.design_id AND d.tenant_id = v.tenant_id
+    LEFT JOIN venues sv ON sv.id = v.sold_venue_id AND sv.tenant_id = v.tenant_id`
+
+/**
+ * One voucher row (every column, the code's hash and sealed copy included:
+ * never send it, send voucherView()), or null. lock takes the row (FOR
+ * UPDATE): every change to a voucher locks it first, the order holds use too.
+ */
+export async function loadVoucher(tx, tenantId, id, { lock = false } = {}) {
+  const [row] = lock
+    ? await tx`${selectVoucher(tx)} WHERE v.id = ${id} AND v.tenant_id = ${tenantId} FOR UPDATE OF v`
+    : await tx`${selectVoucher(tx)} WHERE v.id = ${id} AND v.tenant_id = ${tenantId}`
+  return row || null
+}
+
+/** The voucher a typed or scanned code names (by its hash), or null: a raw row, as loadVoucher(). */
+export async function findByCode(tx, tenantId, raw, { lock = false } = {}) {
+  const code = parseVoucherCode(raw)
+  if (!code) return null
+  const hash = codeHash(code)
+  const [row] = lock
+    ? await tx`${selectVoucher(tx)} WHERE v.tenant_id = ${tenantId} AND v.code_hash = ${hash} FOR UPDATE OF v`
+    : await tx`${selectVoucher(tx)} WHERE v.tenant_id = ${tenantId} AND v.code_hash = ${hash}`
+  return row || null
+}
+
+/**
+ * A voucher as the office sees it: the code's last 4 (code_hint) only,
+ * never the code, its hash or the page token; emails as hints only. tz:
+ * the home venue's zone, for a voucher sold without a venue (expires_on is
+ * the last day it can be spent, on the selling venue's calendar).
+ */
+export function voucherView(r, { tz = 'Europe/London' } = {}) {
+  const zone = r.sold_venue_tz || tz
+  return {
+    id: r.id, voucher_no: r.voucher_no, code_hint: r.code_hint,
+    design_id: r.design_id, design_name: r.design_name ?? null, batch_id: r.batch_id || null, sale_id: r.sale_id || null,
+    kind: r.kind, form: r.form, status: r.status, state: voucherState(r),
+    face_value_pence: r.face_value_pence, balance_pence: r.balance_pence, uses_left: r.uses_left, currency: r.currency,
+    rules: r.rules || {}, vat_kind: r.vat_kind || null, vat_rate: r.vat_rate == null ? null : Number(r.vat_rate),
+    sold_channel: r.sold_channel || null, sold_venue_id: r.sold_venue_id || null, sold_venue_name: r.sold_venue_name || null,
+    sold_check_id: r.sold_check_id || null, sold_by: r.sold_by || null,
+    buyer_name: r.buyer_name || null, from_name: r.from_name || null, buyer_email_hint: r.buyer_email_hint || null,
+    recipient_name: r.recipient_name || null, recipient_email_hint: r.recipient_email_hint || null, message: r.message || null,
+    // The buyer and the recipient are one person (the same email or account):
+    // forgetting either clears both (forgetOnVoucher()), and the drawer says so.
+    same_person: !!((r.buyer_email_hash && r.buyer_email_hash === r.recipient_email_hash)
+      || (r.buyer_account_id && r.buyer_account_id === r.holder_account_id)),
+    deliver_on: r.deliver_on_text || null, deliver_at: r.deliver_at || null, delivered_at: r.delivered_at || null,
+    first_viewed_at: r.first_viewed_at || null, views: r.views || 0,
+    holder_account_id: r.holder_account_id || null, buyer_account_id: r.buyer_account_id || null,
+    activated_at: r.activated_at || null, expires_at: r.expires_at || null,
+    expires_on: r.expires_at ? localDay(r.expires_at, zone) : null, time_zone: zone,
+    last_used_at: r.last_used_at || null, ended_at: r.ended_at || null, cancel_reason: r.cancel_reason || null,
+    created_at: r.created_at, updated_at: r.updated_at,
+  }
+}
+
+/** A row of the office's list: the hint only. */
+export function listView(r, { tz = 'Europe/London' } = {}) {
+  const zone = r.sold_venue_tz || tz
+  return {
+    id: r.id, voucher_no: r.voucher_no, code_hint: r.code_hint, design_id: r.design_id, design_name: r.design_name ?? null,
+    kind: r.kind, form: r.form, status: r.status, state: voucherState(r),
+    face_value_pence: r.face_value_pence, balance_pence: r.balance_pence, uses_left: r.uses_left, currency: r.currency,
+    sold_channel: r.sold_channel || null, sold_venue_id: r.sold_venue_id || null, sold_venue_name: r.sold_venue_name || null,
+    buyer_name: r.buyer_name || null, recipient_name: r.recipient_name || null,
+    activated_at: r.activated_at || null, expires_at: r.expires_at || null,
+    expires_on: r.expires_at ? localDay(r.expires_at, zone) : null, created_at: r.created_at,
+  }
+}
+
+/** A website or office purchase as the office sees it: the buyer's email as a hint. */
+export function saleView(s, { vouchers = null } = {}) {
+  return {
+    id: s.id, channel: s.channel, status: s.status, venue_id: s.venue_id || null, items: s.items || [],
+    total_pence: s.total_pence, vat_pence: s.vat_pence, platform_fee_pence: s.platform_fee_pence,
+    paid_at: s.paid_at || null, refunded_pence: s.refunded_pence,
+    paid_by: s.paid_by || null, reference: s.reference || null,
+    buyer_name: s.buyer_name || null, buyer_email_hint: s.buyer_email_hint || null,
+    created_by: s.created_by || null, created_at: s.created_at,
+    ...(s.voucher_count != null ? { voucher_count: s.voucher_count } : {}),
+    ...(vouchers ? { vouchers } : {}),
+  }
+}
+
+/** One voucher for the office (voucherView with its sale), or null. */
+export async function voucherDetail(tx, tenantId, id) {
+  const r = await loadVoucher(tx, tenantId, id)
+  if (!r) return null
+  const [home, [sale]] = await Promise.all([
+    homeVenue(tx, tenantId),
+    r.sale_id ? tx`SELECT * FROM voucher_sales WHERE id = ${r.sale_id} AND tenant_id = ${tenantId}` : [[]],
+  ])
+  return { ...voucherView(r, { tz: home?.timezone }), sale: sale ? saleView(sale) : null }
+}
+
+/**
+ * The only place a balance changes: the history row and the voucher's
+ * balance, uses and status together (as loyalty's addPoints()). row:
+ *   { kind, amount_pence, uses, lost_pence, source_kind, source_id, venue_id, channel, created_by, note, status }
+ * A value kind moves amount_pence (signed) and uses; a note moves nothing
+ * (thrown otherwise). The balance never goes below 0 (409). A row whose
+ * source already moved this voucher (the unique index: a hold, check,
+ * order, sale, payment, refund or dispute moves it once) changes nothing
+ * and returns history null. status sets the status; without it a voucher
+ * with nothing left becomes used, and a used one given value is active
+ * again. Ending (used, expired, cancelled) stamps ended_at; active clears it.
+ */
+export async function addHistory(tx, voucher, row) {
+  const kind = row.kind
+  const amount = Math.round(Number(row.amount_pence) || 0)
+  const uses = Math.round(Number(row.uses) || 0)
+  const isValue = VALUE_KINDS.includes(kind)
+  if (!isValue && !NOTE_KINDS.includes(kind)) throw new Error('Unknown voucher history kind ' + kind)
+  if (!isValue && (amount || uses)) throw new Error('A voucher note moves nothing: ' + kind)
+  const [v] = await tx`SELECT * FROM vouchers WHERE id = ${voucher.id} AND tenant_id = ${voucher.tenant_id} FOR UPDATE`
+  if (!v) throw httpError(404, 'Voucher not found')
+  const balance = v.balance_pence + amount
+  const usesLeft = v.uses_left == null ? null : v.uses_left + uses
+  if (balance < 0 || (usesLeft != null && usesLeft < 0)) throw httpError(409, 'Not enough is left on this voucher', { code: 'balance' })
+  const [h] = await tx`
+    INSERT INTO voucher_history (tenant_id, voucher_id, kind, amount_pence, uses, lost_pence, source_kind, source_id,
+                                 venue_id, channel, created_by, note, created_at)
+    VALUES (${v.tenant_id}, ${v.id}, ${kind}, ${amount}, ${uses}, ${Math.max(0, Math.round(Number(row.lost_pence) || 0))},
+            ${row.source_kind || null}, ${row.source_id == null ? null : String(row.source_id)}, ${row.venue_id || null},
+            ${row.channel || null}, ${row.created_by || null}, ${row.note || null}, clock_timestamp())
+    ON CONFLICT DO NOTHING
+    RETURNING *`
+  if (!h) return { voucher: v, history: null }
+  let status = row.status || v.status
+  if (!row.status && isValue) {
+    const left = v.kind === 'item' ? usesLeft : balance
+    if (v.status === 'active' && left <= 0) status = 'used'
+    else if (v.status === 'used' && left > 0) status = 'active'
+  }
+  const ENDED = ['used', 'expired', 'cancelled']
+  const endsNow = ENDED.includes(status) && !ENDED.includes(v.status)
+  const reopens = status === 'active'
+  const [after] = await tx`
+    UPDATE vouchers
+       SET balance_pence = ${balance}, uses_left = ${usesLeft}, status = ${status},
+           ended_at = CASE WHEN ${endsNow} THEN now() WHEN ${reopens} THEN NULL ELSE ended_at END,
+           last_used_at = CASE WHEN ${kind === 'redeem'} THEN now() ELSE last_used_at END,
+           updated_at = now()
+     WHERE id = ${v.id} AND tenant_id = ${v.tenant_id}
+     RETURNING *`
+  return { voucher: after, history: h }
+}
+
+/**
+ * Make a voucher and activate it: the only place a voucher becomes active.
+ * A new code (75 bits; the caller shows it once), the next number, the
+ * design's rules at this moment (rulesAtIssue(): later edits to the design
+ * never change it), expiry from now on the selling venue's calendar, to the
+ * end of the day it falls on (expiryFor() with its zone; Head office's for a
+ * sale with no venue), the
+ * people (emails hashed, hinted and sealed), then history issue (+face; an
+ * item voucher +1 use) through addHistory(). Returns { voucher (row), code }.
+ *   design    designView() (on sale; the caller checks the amount and the channel)
+ *   source    { kind, id }: what sold it (an office sale: { kind: 'sale', id })
+ *   venue     the selling venue ({ id, timezone, currency }) or null (Head office)
+ *   home      the home venue, for the zone and currency when venue is null
+ */
+export async function issueVoucher(tx, tenantId, {
+  design, amount_pence, form = 'digital', channel, source, venue = null, home = null, sale_id = null, sold_by = null,
+  buyer = null, recipient = null, from_name = null, message = null, settings = {}, at = new Date(),
+}) {
+  const isItem = design.kind === 'item'
+  const face = isItem ? design.product.amounts[0] : amount_pence
+  const where = venue || home
+  const rules = rulesAtIssue(design, settings, where)
+  const expires = expiryFor(rules, at, null, { tz: where?.timezone || 'Europe/London' })
+  const code = await newCode(tx, tenantId)
+  const no = await nextVoucherNo(tx, tenantId)
+  const b = emailParts(buyer?.email)
+  const r = emailParts(recipient?.email)
+  const [made] = await tx`
+    INSERT INTO vouchers (tenant_id, voucher_no, design_id, sale_id, kind, form, status, code_hash, code_hint, code_secret,
+                          face_value_pence, balance_pence, uses_left, currency, rules, vat_kind, vat_rate,
+                          sold_channel, sold_venue_id, sold_by,
+                          buyer_name, from_name, buyer_email_hash, buyer_email_hint, buyer_email_secret,
+                          recipient_name, recipient_email_hash, recipient_email_hint, recipient_email_secret, message,
+                          activated_at, expires_at)
+    VALUES (${tenantId}, ${no}, ${design.id}, ${sale_id}, ${design.kind}, ${form}, 'pending', ${code.hash}, ${code.hint}, ${seal(code.code)},
+            ${face}, 0, ${isItem ? 0 : null}, ${rules.currency}, ${tx.json(rules)}, ${rules.vat.kind}, ${rules.vat.rate},
+            ${channel}, ${venue?.id || null}, ${sold_by},
+            ${buyer?.name || null}, ${from_name || null}, ${b.hash}, ${b.hint}, ${b.secret},
+            ${recipient?.name || null}, ${r.hash}, ${r.hint}, ${r.secret}, ${message || null},
+            ${at}, ${expires})
+    RETURNING id`
+  const { voucher } = await addHistory(tx, { id: made.id, tenant_id: tenantId }, {
+    kind: 'issue', amount_pence: face, uses: isItem ? 1 : 0, source_kind: source?.kind || null, source_id: source?.id ?? null,
+    venue_id: venue?.id || null, channel, created_by: sold_by, status: 'active',
+  })
+  return { voucher, code: code.code }
+}
+
+/**
+ * Office issue (D20; docs/VOUCHERS.md 6.9): vouchers paid for outside
+ * Macaroonie, recorded as a paid voucher_sales row on channel office (paid_by,
+ * reference, the buyer), each voucher active at once, sold at Head office.
+ * The design must be on sale and sold from the office, the amount one it
+ * sells for (saleAmountProblem()), Vouchers switched on; an item design's VAT
+ * is worked out again from the live menus (itemVat()) and refused when it is
+ * no longer the rate the design was saved with. A recipient is for one
+ * voucher at a time. Returns { sale, vouchers: [{ id, voucher_no, code, ... }] }:
+ * the codes, formatted, the one time the office sees them.
+ */
+export async function officeIssue(tx, tenantId, body, by = null) {
+  const settings = await ensureSettings(tx, tenantId)
+  if (!settings.enabled) throw httpError(409, 'Gift vouchers are off: switch them on in Settings first', { code: 'off' })
+  const design = await loadDesign(tx, tenantId, body.design_id)
+  if (!design) throw httpError(404, 'Design not found')
+  if (design.status !== 'on_sale') throw httpError(409, 'This design isn\'t on sale: put it on sale first', { code: 'not_on_sale' })
+  if (!design.product.sell.office) {
+    throw httpError(409, 'This design isn\'t sold from the office: tick Office under where it is sold', { code: 'not_office' })
+  }
+  const isItem = design.kind === 'item'
+  const amount = isItem ? (body.amount_pence ?? design.product.amounts[0]) : body.amount_pence
+  const why = saleAmountProblem(design.product, design.kind, amount)
+  if (why) throw httpError(422, why, { code: 'amount' })
+  const count = body.count
+  if (body.recipient && count !== 1) throw httpError(422, 'A recipient is for one voucher at a time', { code: 'recipient' })
+  if (isItem) {
+    // The rate was worked out when the design was saved; a menu or tax rate
+    // changed since must not put the wrong VAT on the sale (outstanding 104).
+    const vat = await itemVat(tx, tenantId, design.product)
+    if (vat.rate == null || vat.rate !== design.product.item.vat_rate) {
+      throw httpError(409, itemVatText(vat) || ('The VAT of its dishes has changed since the design was saved'
+        + (vat.rate == null ? '' : ' (now ' + vat.rate + '%)') + ': open the design and save it again'), { code: 'vat_changed' })
+    }
+  }
+  const home = await homeVenue(tx, tenantId)
+  if (!home) throw httpError(422, 'Add a venue first', { code: 'venue' })
+  const vatEach = isItem ? vatIncluded(amount, design.product.item.vat_rate) : 0
+  const b = emailParts(body.buyer?.email)
+  const [sale] = await tx`
+    INSERT INTO voucher_sales (tenant_id, channel, status, venue_id, items, total_pence, vat_pence, paid_at,
+                               buyer_name, buyer_email_hash, buyer_email_hint, buyer_email_secret, paid_by, reference, created_by)
+    VALUES (${tenantId}, 'office', 'paid', ${home.id}, ${tx.json([{ design_id: design.id, amount_pence: amount, count }])},
+            ${amount * count}, ${vatEach * count}, now(),
+            ${body.buyer?.name || null}, ${b.hash}, ${b.hint}, ${b.secret}, ${body.paid_by}, ${body.reference || null}, ${by})
+    RETURNING *`
+  const out = []
+  for (let i = 0; i < count; i++) {
+    const { voucher, code } = await issueVoucher(tx, tenantId, {
+      design, amount_pence: amount, channel: 'office', source: { kind: 'sale', id: sale.id }, home, sale_id: sale.id, sold_by: by,
+      buyer: body.buyer, recipient: body.recipient, from_name: body.from_name, message: body.message, settings: settings.settings,
+    })
+    out.push({
+      id: voucher.id, voucher_no: voucher.voucher_no, code: formatCode(code), code_hint: voucher.code_hint, kind: voucher.kind,
+      face_value_pence: voucher.face_value_pence, expires_at: voucher.expires_at, expires_on: localDay(voucher.expires_at, home.timezone),
+    })
+  }
+  return { sale: saleView(sale), vouchers: out }
+}
+
+const likeText = s => '%' + String(s).replace(/[\\%_]/g, c => '\\' + c) + '%'
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const orAll = (tx, parts) => parts.reduce((acc, f) => (acc ? tx`${acc} OR ${f}` : f), null)
+
+/**
+ * The office's list: newest first, `limit` at a time ({ rows, more }). q
+ * finds a voucher by its number, its last 4 (a code typed or scanned, whole
+ * or with a character wrong, is searched by its last 4 only: the code itself
+ * is never looked up from a list), a buyer's, recipient's or from name, or a whole email (by its
+ * hash: emails aren't stored in plain text). A q that is none of these finds
+ * nothing. status is the state (an active voucher past its expiry is
+ * expired); expiring: value left and ending within that many days.
+ */
+export async function searchVouchers(tx, tenantId, { q = '', status, design, kind, form, channel, venue, expiring, limit = 50, offset = 0 } = {}) {
+  const conds = [tx`v.tenant_id = ${tenantId}`]
+  const text = String(q || '').trim()
+  if (text) {
+    const ors = []
+    // A code, whole or mistyped, is searched by its last 4 only (searchText(), as the Vouchers tab sends it).
+    const asked = searchText(text)
+    const code = asked.code
+    const hint = code ? asked.q : text.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1')
+    if (hint.length === 4 && [...hint].every(c => CODE_ALPHABET.includes(c))) ors.push(tx`v.code_hint = ${hint}`)
+    if (!code) {
+      const no = normaliseVoucherNo(text)
+      if (no) ors.push(tx`v.voucher_no = ${no}`)
+      else if (/^v?\d{3,8}$/i.test(text)) ors.push(tx`v.voucher_no LIKE ${likeText(text.replace(/^v/i, ''))}`)
+      if (EMAIL_RE.test(text)) {
+        const h = emailHash(text)
+        ors.push(tx`(v.buyer_email_hash = ${h} OR v.recipient_email_hash = ${h})`)
+      } else if (/\p{L}/u.test(text) && text.length >= 2 && !text.includes('@')) {
+        const like = likeText(text)
+        ors.push(tx`(v.buyer_name ILIKE ${like} OR v.recipient_name ILIKE ${like} OR v.from_name ILIKE ${like})`)
+      }
+    }
+    if (!ors.length) return { rows: [], more: false }
+    conds.push(tx`(${orAll(tx, ors)})`)
+  }
+  if (status) conds.push(tx`(CASE WHEN v.status = 'active' AND v.expires_at <= now() THEN 'expired' ELSE v.status END) = ${status}`)
+  if (design) conds.push(tx`v.design_id = ${design}`)
+  if (kind) conds.push(tx`v.kind = ${kind}`)
+  if (form) conds.push(tx`v.form = ${form}`)
+  if (channel) conds.push(tx`v.sold_channel = ${channel}`)
+  if (venue === 'head_office') conds.push(tx`v.sold_venue_id IS NULL AND v.sold_channel IS NOT NULL`)
+  else if (venue) conds.push(tx`v.sold_venue_id = ${venue}`)
+  if (expiring) {
+    conds.push(tx`v.status IN ('active', 'frozen') AND v.balance_pence > 0
+                  AND v.expires_at > now() AND v.expires_at <= now() + make_interval(days => ${expiring})`)
+  }
+  const where = conds.reduce((acc, f) => tx`${acc} AND ${f}`)
+  const [rows, home] = await Promise.all([
+    // One issue's vouchers share created_at (one transaction): their numbers keep them in order.
+    tx`${selectVoucher(tx)} WHERE ${where} ORDER BY v.created_at DESC, v.voucher_no DESC, v.id DESC LIMIT ${limit + 1} OFFSET ${offset}`,
+    homeVenue(tx, tenantId),
+  ])
+  return { rows: rows.slice(0, limit).map(r => listView(r, { tz: home?.timezone })), more: rows.length > limit }
+}
+
+/** A voucher's history, oldest first, with the balance and uses after each row. */
+export async function voucherHistory(tx, tenantId, id) {
+  const rows = await tx`
+    SELECT h.id, h.kind, h.amount_pence, h.uses, h.lost_pence, h.source_kind, h.source_id, h.venue_id, ve.name AS venue_name,
+           h.channel, h.created_by, h.note, h.created_at
+      FROM voucher_history h
+      LEFT JOIN venues ve ON ve.id = h.venue_id AND ve.tenant_id = h.tenant_id
+     WHERE h.tenant_id = ${tenantId} AND h.voucher_id = ${id}
+     ORDER BY h.created_at, h.id`
+  let balance = 0
+  let uses = 0
+  return rows.map(r => {
+    balance += r.amount_pence
+    uses += r.uses
+    return { ...r, venue_name: r.venue_name || null, balance_after: balance, uses_after: uses }
+  })
+}
+
+async function lockedForAction(tx, tenantId, id, action, at) {
+  const v = await loadVoucher(tx, tenantId, id, { lock: true })
+  if (!v) throw httpError(404, 'Voucher not found')
+  const why = actionProblem(v, action, at)
+  if (why) throw httpError(409, why, { code: 'status' })
+  return v
+}
+
+async function viewOf(tx, tenantId, id) {
+  return voucherDetail(tx, tenantId, id)
+}
+
+/** What the latest expiry took off this voucher and hasn't been put back yet (lapsedValue() of its history). */
+async function lapsedOn(tx, tenantId, voucherId) {
+  const rows = await tx`
+    SELECT kind, amount_pence, uses FROM voucher_history
+     WHERE tenant_id = ${tenantId} AND voucher_id = ${voucherId} AND kind IN ('expire', 'reinstate')
+     ORDER BY created_at, id`
+  return lapsedValue(rows)
+}
+
+/**
+ * Extend (Manage; a reason): the voucher can be spent to the end of
+ * expires_on (YYYY-MM-DD) on its selling venue's calendar (Head office's
+ * for one sold without a venue). An expired voucher also gets back what
+ * expired and hasn't been put back since (history reinstate of lapsedValue():
+ * a spend found later and adjusted while it was expired came out of that
+ * already) and is active again. History extend records it.
+ */
+export async function extendVoucher(tx, tenantId, id, { expires_on, reason, by = null, at = new Date() }) {
+  const v = await lockedForAction(tx, tenantId, id, 'extend', at)
+  const tz = zoneOf(v, await homeVenue(tx, tenantId))
+  const bad = extendProblem(v, expires_on, { at, tz })
+  if (bad) throw httpError(422, bad, { code: 'expires_on' })
+  if (v.status === 'expired') {
+    const back = await lapsedOn(tx, tenantId, v.id)
+    const left = v.kind === 'item' ? (Number(v.uses_left) || 0) + back.uses : v.balance_pence + back.amount
+    await addHistory(tx, v, {
+      kind: 'reinstate', amount_pence: back.amount, uses: back.uses,
+      source_kind: 'staff', created_by: by, note: reason, status: left > 0 ? 'active' : 'used',
+    })
+  }
+  await tx`UPDATE vouchers SET expires_at = ${dayEnd(expires_on, tz)}, updated_at = now() WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+  await addHistory(tx, v, { kind: 'extend', source_kind: 'staff', created_by: by, note: 'To ' + dayWords(expires_on) + ': ' + reason })
+  return viewOf(tx, tenantId, v.id)
+}
+
+/**
+ * Adjust (Manage plus owner or admin; a signed amount and a reason): an
+ * offline spend or a correction. A minus past what is left takes what is
+ * left (history adjust) and records the rest as lost (history shortfall,
+ * lost_pence). On an expired voucher a minus comes out of what expired
+ * first (adjustSplit() with lapsedValue(): history reinstate of that much,
+ * then the adjust), so it is neither lost nor given back by a later extend.
+ * payment_id names the till's Other voucher payment it
+ * settles (a payment of this tenant's tills, tender voucher, not voided):
+ * its amount by default (an item voucher: its whole value), and once
+ * (source payment: a payment settled on any voucher is refused, 409
+ * payment_used).
+ */
+export async function adjustVoucher(tx, tenantId, id, { amount_pence = null, reason, payment_id = null, by = null, at = new Date() }) {
+  const v = await lockedForAction(tx, tenantId, id, 'adjust', at)
+  let amount = amount_pence
+  let payment = null
+  if (payment_id) {
+    // One adjust at a time per payment, whichever voucher it names.
+    await tx`SELECT pg_advisory_xact_lock(hashtext(${'voucher-payment:' + tenantId + ':' + payment_id}))`
+    ;[payment] = await tx`
+      SELECT id, venue_id, kind, tender, amount, voided FROM pos_payments WHERE id = ${payment_id} AND tenant_id = ${tenantId}`
+    if (!payment || payment.kind !== 'payment' || payment.tender !== 'voucher' || payment.voided) {
+      throw httpError(422, 'That isn\'t one of your tills\' Other voucher payments', { code: 'payment' })
+    }
+    const [settled] = await tx`
+      SELECT 1 FROM voucher_history
+       WHERE tenant_id = ${tenantId} AND source_kind = 'payment' AND source_id = ${payment.id} AND kind = 'adjust' LIMIT 1`
+    if (settled) throw httpError(409, 'That Other voucher payment has been settled already', { code: 'payment_used' })
+    const want = v.kind === 'item' ? -v.face_value_pence : -payment.amount
+    if (amount == null) amount = want
+    else if (v.kind !== 'item' && amount !== want) {
+      throw httpError(422, 'The payment was ' + money(payment.amount) + ': take off ' + money(payment.amount), { code: 'payment_amount' })
+    }
+  }
+  if (amount == null) throw httpError(422, 'Say how much to add or take off', { code: 'amount' })
+  const bad = adjustProblem(v, amount, { at })
+  if (bad) throw httpError(422, bad, { code: 'amount' })
+  const lapsed = v.status === 'expired' && amount < 0 ? await lapsedOn(tx, tenantId, v.id) : null
+  const split = adjustSplit(v, amount, { lapsed })
+  const source = payment ? { source_kind: 'payment', source_id: payment.id, venue_id: payment.venue_id } : { source_kind: 'staff' }
+  if (split.back || split.back_uses) {
+    await addHistory(tx, v, {
+      kind: 'reinstate', amount_pence: split.back, uses: split.back_uses, ...source, created_by: by,
+      note: 'Taken from what expired: ' + reason,
+    })
+  }
+  const { history } = await addHistory(tx, v, { kind: 'adjust', amount_pence: split.amount, uses: split.uses, ...source, created_by: by, note: reason })
+  if (!history) throw httpError(409, 'That Other voucher payment has been settled already', { code: 'payment_used' })
+  if (split.lost) await addHistory(tx, v, { kind: 'shortfall', lost_pence: split.lost, ...source, created_by: by, note: reason })
+  return viewOf(tx, tenantId, v.id)
+}
+
+/** Cancel (Manage plus owner or admin, typed CANCEL, a reason): what is left goes (history cancel). */
+export async function cancelVoucher(tx, tenantId, id, { reason, by = null, at = new Date() }) {
+  const v = await lockedForAction(tx, tenantId, id, 'cancel', at)
+  await addHistory(tx, v, {
+    kind: 'cancel', amount_pence: -v.balance_pence, uses: v.uses_left == null ? 0 : -v.uses_left,
+    source_kind: 'staff', created_by: by, note: reason, status: 'cancelled',
+  })
+  await tx`UPDATE vouchers SET cancel_reason = ${reason}, updated_at = now() WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+  return viewOf(tx, tenantId, v.id)
+}
+
+/** Freeze (Manage plus owner or admin, a reason): nothing can be spent until it is unfrozen (spendProblem()). */
+export async function freezeVoucher(tx, tenantId, id, { reason, by = null, at = new Date() }) {
+  const v = await lockedForAction(tx, tenantId, id, 'freeze', at)
+  await addHistory(tx, v, { kind: 'frozen', source_kind: 'staff', created_by: by, note: reason, status: 'frozen' })
+  return viewOf(tx, tenantId, v.id)
+}
+
+/** What is left on a voucher row: its uses for an item voucher, else its balance. */
+const leftOn = v => (v.kind === 'item' ? Number(v.uses_left) || 0 : Number(v.balance_pence) || 0)
+
+/**
+ * Unfreeze: active again (past its expiry it shows as expired until
+ * extended); used when an adjust while it was on hold took everything.
+ */
+export async function unfreezeVoucher(tx, tenantId, id, { reason, by = null, at = new Date() }) {
+  const v = await lockedForAction(tx, tenantId, id, 'unfreeze', at)
+  await addHistory(tx, v, { kind: 'unfrozen', source_kind: 'staff', created_by: by, note: reason, status: leftOn(v) > 0 ? 'active' : 'used' })
+  return viewOf(tx, tenantId, v.id)
+}
+
+/**
+ * A new code (Manage), for a lost or exposed one: the old code and the page
+ * token stop working at once (page_token_hash cleared: the voucher page,
+ * from V5, makes a new one when it sends the code). Returns the new code,
+ * formatted, the one time the office sees it, with the voucher.
+ */
+export async function reissueCode(tx, tenantId, id, { by = null, at = new Date() } = {}) {
+  const v = await lockedForAction(tx, tenantId, id, 'reissue', at)
+  const code = await newCode(tx, tenantId)
+  await tx`
+    UPDATE vouchers SET code_hash = ${code.hash}, code_hint = ${code.hint}, code_secret = ${seal(code.code)}, page_token_hash = NULL, updated_at = now()
+     WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+  await addHistory(tx, v, { kind: 'reissue', source_kind: 'staff', created_by: by, note: 'The old code ...' + v.code_hint + ' stopped working' })
+  return { voucher: await viewOf(tx, tenantId, v.id), code: formatCode(code.code) }
+}
+
+/**
+ * Change the recipient (Manage): the name and the email, each when sent
+ * (left out keeps what is on file: the office sees the email as a hint
+ * only and can't send it back; null takes it off). A new email detaches the
+ * guest account that held it (the new holder's attaches by its email
+ * later). History recipient, with no details in its note.
+ */
+export async function changeRecipient(tx, tenantId, id, { name, email, by = null, at = new Date() }) {
+  const v = await lockedForAction(tx, tenantId, id, 'recipient', at)
+  if (name === undefined) name = v.recipient_name
+  const r = email === undefined
+    ? { hash: v.recipient_email_hash, hint: v.recipient_email_hint, secret: v.recipient_email_secret }
+    : emailParts(email)
+  const newEmail = r.hash !== v.recipient_email_hash
+  await tx`
+    UPDATE vouchers
+       SET recipient_name = ${name || null}, recipient_email_hash = ${r.hash}, recipient_email_hint = ${r.hint},
+           recipient_email_secret = ${r.secret},
+           holder_account_id = CASE WHEN ${newEmail} THEN NULL ELSE holder_account_id END, updated_at = now()
+     WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+  await addHistory(tx, v, { kind: 'recipient', source_kind: 'staff', created_by: by })
+  return viewOf(tx, tenantId, v.id)
+}
+
+const FORGOTTEN_WORDS = { buyer: 'The buyer\'s details were cleared', recipient: 'The recipient\'s details were cleared' }
+
+/**
+ * Forget one person's own details on vouchers (D21; docs/VOUCHERS.md 13),
+ * leaving the other person's, the figures and the gift working:
+ *   buyer      buyer_name, from_name, the buyer's email, buyer_account_id and
+ *              the message; and the buyer on their voucher_sales rows
+ *   recipient  recipient_name, the recipient's email, holder_account_id and
+ *              the message
+ * Which vouchers: those whose `role` email hash is email_hash, whose
+ * account for the role is account_id (the account links are detached here,
+ * because eraseMember() anonymises the member row in place), and the voucher
+ * voucher_id (the office's forget on one voucher, which may have no email).
+ * For the buyer, also every voucher their purchases made (the sales of those
+ * vouchers and those naming them), which carry a copy of the buyer's details
+ * even with no email to find them by. Every free-text note on those
+ * vouchers' history goes too (staff reasons, whatever their source, may name
+ * them), and the cancel reason; a history note 'forgotten' says what was
+ * cleared. Returns { vouchers, sales } (how many rows changed).
+ */
+export async function forgetVoucherPerson(tx, tenantId, { role, email_hash = null, account_id = null, voucher_id = null, by = null }) {
+  if (!FORGET_ROLES.includes(role)) throw new Error('forgetVoucherPerson: role is buyer or recipient')
+  if (!email_hash && !account_id && !voucher_id) return { vouchers: 0, sales: 0 }
+  const buyer = role === 'buyer'
+  const match = buyer
+    ? tx`(v.id = ${voucher_id}::uuid OR v.buyer_email_hash = ${email_hash}::text OR v.buyer_account_id = ${account_id}::uuid)`
+    : tx`(v.id = ${voucher_id}::uuid OR v.recipient_email_hash = ${email_hash}::text OR v.holder_account_id = ${account_id}::uuid)`
+  const hit = await tx`SELECT v.id, v.sale_id FROM vouchers v WHERE v.tenant_id = ${tenantId} AND ${match} ORDER BY v.id FOR UPDATE`
+  let saleIds = []
+  if (buyer) {
+    // The buyer's purchases: the sales of the vouchers found, and those naming
+    // them. Each voucher a purchase made has the buyer's copy (office issue
+    // makes up to 50, with or without an email): all of them are cleared.
+    const found = [...new Set(hit.map(r => r.sale_id).filter(Boolean))]
+    const sales = await tx`
+      SELECT id FROM voucher_sales
+       WHERE tenant_id = ${tenantId}
+         AND (id = ANY(${found}::uuid[]) OR buyer_email_hash = ${email_hash}::text OR account_id = ${account_id}::uuid)
+       ORDER BY id`
+    saleIds = sales.map(r => r.id)
+    if (saleIds.length) {
+      const more = await tx`
+        SELECT v.id, v.sale_id FROM vouchers v
+         WHERE v.tenant_id = ${tenantId} AND v.sale_id = ANY(${saleIds}::uuid[]) AND NOT (v.id = ANY(${hit.map(r => r.id)}::uuid[]))
+         ORDER BY v.id FOR UPDATE`
+      hit.push(...more)
+    }
+  }
+  const ids = hit.map(r => r.id)
+  if (ids.length) {
+    if (buyer) {
+      await tx`
+        UPDATE vouchers SET buyer_name = NULL, from_name = NULL, buyer_email_hash = NULL, buyer_email_hint = NULL,
+                            buyer_email_secret = NULL, buyer_account_id = NULL, message = NULL, cancel_reason = NULL, updated_at = now()
+         WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`
+    } else {
+      await tx`
+        UPDATE vouchers SET recipient_name = NULL, recipient_email_hash = NULL, recipient_email_hint = NULL,
+                            recipient_email_secret = NULL, holder_account_id = NULL, message = NULL, cancel_reason = NULL, updated_at = now()
+         WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`
+    }
+    // Every note but the forgotten rows' own words: a reason is typed by staff
+    // whatever the row's source (an adjust settling a till's payment too).
+    await tx`
+      UPDATE voucher_history SET note = NULL
+       WHERE tenant_id = ${tenantId} AND voucher_id = ANY(${ids}::uuid[]) AND note IS NOT NULL AND kind <> 'forgotten'`
+    for (const id of ids) {
+      await addHistory(tx, { id, tenant_id: tenantId }, { kind: 'forgotten', created_by: by, note: FORGOTTEN_WORDS[role] })
+    }
+  }
+  let sales = 0
+  if (saleIds.length) {
+    const changed = await tx`
+      UPDATE voucher_sales SET buyer_name = NULL, buyer_email_hash = NULL, buyer_email_hint = NULL, buyer_email_secret = NULL,
+                               account_id = NULL, consent = '{}'::jsonb, updated_at = now()
+       WHERE tenant_id = ${tenantId} AND id = ANY(${saleIds}::uuid[])
+       RETURNING id`
+    sales = changed.length
+  }
+  return { vouchers: ids.length, sales }
+}
+
+/**
+ * The office's forget on one voucher (Manage plus owner or admin, typed
+ * FORGET): the person in `role` there, cleared on this voucher (for the
+ * buyer, every voucher of the same purchase) and, by their email and
+ * account, wherever else they are a buyer or a recipient (the same person,
+ * D21). The other person on this voucher is kept, unless they have the same
+ * email or account (voucherView()'s same_person): then they are that person.
+ */
+export async function forgetOnVoucher(tx, tenantId, id, { role, by = null }) {
+  const v = await loadVoucher(tx, tenantId, id, { lock: true })
+  if (!v) throw httpError(404, 'Voucher not found')
+  const hash = role === 'buyer' ? v.buyer_email_hash : v.recipient_email_hash
+  const account = role === 'buyer' ? v.buyer_account_id : v.holder_account_id
+  const done = await forgetVoucherPerson(tx, tenantId, { role, email_hash: hash, account_id: account, voucher_id: v.id, by })
+  if (hash || account) {
+    const other = role === 'buyer' ? 'recipient' : 'buyer'
+    await forgetVoucherPerson(tx, tenantId, { role: other, email_hash: hash, account_id: account, by })
+  }
+  return { ...(await viewOf(tx, tenantId, v.id)), forgotten: done }
+}
+
+/**
+ * What the tenant owes on its vouchers at an instant (the one balance
+ * function: reports' voucher_balances work from P1 reads it too): each
+ * voucher's history summed up to `at`, those with value left counted.
+ *   gross    what is left on them
+ *   spv_vat  the VAT already paid at sale on item vouchers' value left (SPV, D2)
+ *   net      gross less spv_vat
+ * by: null (the total, rows []), 'design', 'kind', 'channel' or 'venue'
+ * (the selling venue; website and office sales are Head office, D12), each
+ * row { key, label, count, gross, spv_vat, net }, largest first.
+ */
+export async function liabilityAt(tx, tenantId, at = new Date(), by = null) {
+  const rows = await tx`
+    SELECT v.id, v.kind, v.vat_kind, v.vat_rate, v.design_id, d.name AS design_name, v.sold_channel, v.sold_venue_id,
+           sv.name AS venue_name, sum(h.amount_pence)::int AS balance
+      FROM voucher_history h
+      JOIN vouchers v ON v.id = h.voucher_id AND v.tenant_id = h.tenant_id
+      LEFT JOIN voucher_designs d ON d.id = v.design_id AND d.tenant_id = v.tenant_id
+      LEFT JOIN venues sv ON sv.id = v.sold_venue_id AND sv.tenant_id = v.tenant_id
+     WHERE h.tenant_id = ${tenantId} AND h.created_at <= ${at}
+     GROUP BY v.id, d.name, sv.name
+    HAVING sum(h.amount_pence) > 0`
+  const keyOf = {
+    design: r => [r.design_id, r.design_name || 'A design'],
+    kind: r => [r.kind, KIND_WORDS[r.kind]],
+    channel: r => [r.sold_channel || 'none', SELL_WORDS[r.sold_channel] || 'Not sold'],
+    venue: r => [r.sold_venue_id || 'head_office', r.venue_name || 'Head office'],
+  }[by] || null
+  const total = { count: 0, gross: 0, spv_vat: 0, net: 0 }
+  const groups = new Map()
+  const add = (t, gross, vat) => { t.count += 1; t.gross += gross; t.spv_vat += vat; t.net += gross - vat }
+  for (const r of rows) {
+    const vat = r.vat_kind === 'spv' ? vatIncluded(r.balance, Number(r.vat_rate) || 0) : 0
+    add(total, r.balance, vat)
+    if (!keyOf) continue
+    const [key, label] = keyOf(r)
+    if (!groups.has(key)) groups.set(key, { key, label, count: 0, gross: 0, spv_vat: 0, net: 0 })
+    add(groups.get(key), r.balance, vat)
+  }
+  const list = [...groups.values()].sort((a, b) => b.gross - a.gross || String(a.label).localeCompare(String(b.label)))
+  return { at, ...total, rows: list }
+}
+
+/**
+ * The Vouchers tab's totals: outstanding (from the vouchers' own balances,
+ * which liabilityAt() reconciles from the history), sold and redeemed this
+ * month (the home venue's calendar month; redeemed net of value given
+ * back), and value expiring in the next 30 days.
+ */
+export async function summary(tx, tenantId, { at = new Date() } = {}) {
+  const home = await homeVenue(tx, tenantId)
+  const tz = home?.timezone || 'Europe/London'
+  const { from, to } = monthWindow(at, tz)
+  const soon = new Date(toDate(at).getTime() + 30 * 86_400_000)
+  const [held, month, expiring, statuses] = await Promise.all([
+    tx`SELECT balance_pence, vat_kind, vat_rate FROM vouchers WHERE tenant_id = ${tenantId} AND balance_pence > 0`,
+    tx`SELECT kind, count(*)::int AS n, COALESCE(sum(amount_pence), 0)::int AS pence FROM voucher_history
+        WHERE tenant_id = ${tenantId} AND kind IN ('issue', 'redeem', 'credit') AND created_at >= ${from} AND created_at < ${to}
+        GROUP BY kind`,
+    tx`SELECT count(*)::int AS n, COALESCE(sum(balance_pence), 0)::int AS pence FROM vouchers
+        WHERE tenant_id = ${tenantId} AND status IN ('active', 'frozen') AND balance_pence > 0
+          AND expires_at > ${at} AND expires_at <= ${soon}`,
+    tx`SELECT status, count(*)::int AS n FROM vouchers WHERE tenant_id = ${tenantId} GROUP BY status`,
+  ])
+  const outstanding = { count: 0, gross: 0, spv_vat: 0, net: 0 }
+  for (const v of held) {
+    const vat = v.vat_kind === 'spv' ? vatIncluded(v.balance_pence, Number(v.vat_rate) || 0) : 0
+    outstanding.count += 1
+    outstanding.gross += v.balance_pence
+    outstanding.spv_vat += vat
+    outstanding.net += v.balance_pence - vat
+  }
+  const byKind = Object.fromEntries(month.map(r => [r.kind, r]))
+  return {
+    at, time_zone: tz, month: { from, to },
+    outstanding,
+    sold: { count: byKind.issue?.n || 0, pence: byKind.issue?.pence || 0 },
+    redeemed: { count: byKind.redeem?.n || 0, pence: -((byKind.redeem?.pence || 0) + (byKind.credit?.pence || 0)) },
+    expiring: { days: 30, count: expiring[0].n, pence: expiring[0].pence },
+    statuses: Object.fromEntries(statuses.map(r => [r.status, r.n])),
+  }
+}
+
+/** Office and website purchases, newest first, each with how many vouchers it made. */
+export async function loadSales(tx, tenantId, { limit = 100 } = {}) {
+  const rows = await tx`
+    SELECT s.*, (SELECT count(*)::int FROM vouchers v WHERE v.sale_id = s.id AND v.tenant_id = s.tenant_id) AS voucher_count
+      FROM voucher_sales s WHERE s.tenant_id = ${tenantId}
+     ORDER BY s.created_at DESC, s.id DESC LIMIT ${limit}`
+  return rows.map(s => saleView(s))
+}
+
+/** One purchase with its vouchers (the hint only), or null. */
+export async function loadSale(tx, tenantId, id) {
+  const [s] = await tx`SELECT * FROM voucher_sales WHERE id = ${id} AND tenant_id = ${tenantId}`
+  if (!s) return null
+  const [rows, home] = await Promise.all([
+    tx`${selectVoucher(tx)} WHERE v.tenant_id = ${tenantId} AND v.sale_id = ${id} ORDER BY v.voucher_no`,
+    homeVenue(tx, tenantId),
+  ])
+  return saleView(s, { vouchers: rows.map(r => listView(r, { tz: home?.timezone })) })
+}
+
+/**
+ * The tills' Other voucher payments (the untracked tender, D3) of the last
+ * `days` that no adjust has settled yet, newest first: what the office's
+ * adjust can name. Test sales are left out.
+ */
+export async function otherVoucherPayments(tx, tenantId, { days = 60 } = {}) {
+  const rows = await tx`
+    SELECT p.id, p.venue_id, ve.name AS venue_name, p.check_id, c.number AS check_number, p.amount,
+           COALESCE(p.at, c.closed_at) AS at
+      FROM pos_payments p
+      JOIN venues ve ON ve.id = p.venue_id AND ve.tenant_id = p.tenant_id
+      LEFT JOIN pos_checks c ON c.id = p.check_id AND c.tenant_id = p.tenant_id
+     WHERE p.tenant_id = ${tenantId} AND p.kind = 'payment' AND p.tender = 'voucher' AND NOT p.voided
+       AND NOT COALESCE(c.is_generated, false)
+       AND COALESCE(p.at, c.closed_at, now()) >= now() - make_interval(days => ${days})
+       AND NOT EXISTS (SELECT 1 FROM voucher_history h
+                        WHERE h.tenant_id = p.tenant_id AND h.source_kind = 'payment' AND h.source_id = p.id AND h.kind = 'adjust')
+     ORDER BY COALESCE(p.at, c.closed_at) DESC NULLS LAST, p.id DESC
+     LIMIT 100`
+  return rows.map(r => ({ ...r, check_number: r.check_number ?? null }))
+}

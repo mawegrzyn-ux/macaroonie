@@ -30,6 +30,7 @@ import * as stock from './stock.js'
 import * as till from './till.js'
 import * as today from './today.js'
 import * as usage from './usage.js'
+import * as vouchers from './vouchers.js'
 import * as website from './website.js'
 
 export const FILES = [
@@ -55,5 +56,6 @@ export const FILES = [
   ['till.js', till],
   ['today.js', today],
   ['usage.js', usage],
+  ['vouchers.js', vouchers],
   ['website.js', website],
 ]

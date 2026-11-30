@@ -648,7 +648,7 @@
     "admin/src/pages/Loyalty.jsx",
     "admin/src/pages/docs/loyalty.jsx",
     "admin/src/pages/help/loyalty.jsx",
-    "api/src/assets/**",
+    "api/src/assets/loyalty*.js",
     "api/src/routes/loyalty.js",
     "api/src/routes/loyaltyApi.js",
     "api/src/routes/loyaltyPos.js",
@@ -674,6 +674,7 @@
     "shared/test/loyalty.test.mjs"
    ],
    "public": [
+    "admin/src/components/menus/DishPicker.jsx",
     "api/src/services/loyaltyPage.js",
     "api/src/services/loyaltySvc.js",
     "api/src/services/systemPages.js",
@@ -1616,6 +1617,7 @@
     "shared/pos/pricing.js",
     "shared/pos/pullTimes.js",
     "shared/pos/sequencer.js",
+    "shared/pos/streams.js",
     "shared/pos/tables.js",
     "shared/pos/test/allergy.test.mjs",
     "shared/pos/test/approvals.test.mjs",
@@ -1628,6 +1630,7 @@
     "shared/pos/test/promptLook.test.mjs",
     "shared/pos/test/pullTimes.test.mjs",
     "shared/pos/test/splitPicks.test.mjs",
+    "shared/pos/test/streams.test.mjs",
     "shared/pos/test/tables.test.mjs",
     "shared/pos/test/ticketGraphics.test.mjs",
     "shared/pos/test/tickets.test.mjs",
@@ -1710,6 +1713,7 @@
     "shared/pos/pricing.js",
     "shared/pos/pullTimes.js",
     "shared/pos/sequencer.js",
+    "shared/pos/streams.js",
     "shared/pos/tables.js",
     "shared/pos/ticketGraphics.js",
     "shared/pos/ticketHtml.js",
@@ -1722,6 +1726,37 @@
     "shared/tax.js",
     "shared/techBoard.js",
     "shared/techHex.js"
+   ]
+  },
+  "vouchers": {
+   "paths": [
+    "admin/src/components/vouchers/**",
+    "admin/src/pages/VoucherDesigner.jsx",
+    "admin/src/pages/Vouchers.jsx",
+    "admin/src/pages/docs/vouchers.jsx",
+    "admin/src/pages/help/vouchers.jsx",
+    "api/src/assets/voucher*.js",
+    "api/src/jobs/vouchers.js",
+    "api/src/routes/voucherApi.js",
+    "api/src/routes/voucherPos.js",
+    "api/src/routes/vouchers.js",
+    "api/src/services/voucher*.js",
+    "api/src/views/site/blocks/voucher_*.eta",
+    "api/src/views/site/voucher_app.eta",
+    "api/src/views/voucher_print.eta",
+    "api/test/vouchers*.test.mjs",
+    "docs/VOUCHERS.md",
+    "shared/pos/test/vouchers.test.mjs",
+    "shared/test/voucher*.test.mjs",
+    "shared/voucherLayout.js",
+    "shared/vouchers.js"
+   ],
+   "public": [
+    "api/src/services/voucherSales.js",
+    "api/src/services/voucherSvc.js",
+    "shared/nav/vouchers.js",
+    "shared/voucherLayout.js",
+    "shared/vouchers.js"
    ]
   },
   "website": {

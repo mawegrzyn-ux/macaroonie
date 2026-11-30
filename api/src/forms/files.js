@@ -13,6 +13,7 @@ import * as purchasing from './purchasing.js'
 import * as recipes from './recipes.js'
 import * as rota from './rota.js'
 import * as stock from './stock.js'
+import * as vouchers from './vouchers.js'
 
 export const FILES = [
   ['bookings', bookings],
@@ -21,4 +22,5 @@ export const FILES = [
   ['recipes', recipes],
   ['rota', rota],
   ['stock', stock],
+  ['vouchers', vouchers],
 ]

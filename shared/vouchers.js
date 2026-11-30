@@ -1,0 +1,783 @@
+// shared/vouchers.js
+//
+// Gift vouchers (gift vouchers step V1, migration 327; docs/VOUCHERS.md 5):
+// the one set of rules for codes, voucher numbers, a design's product, the
+// rules a voucher keeps from its design, expiry and whether a voucher can be
+// spent. Used by the API (services/voucherSvc.js), the office (pages/
+// Vouchers.jsx) and, from later steps, the till, the kiosk, the hub's
+// refusal, the ordering page and the website blocks. No I/O.
+//
+// Codes. 16 characters of Crockford base32 (0-9 A-Z without I L O U): 15
+// random (75 bits, made with crypto by voucherSvc.newCode()) and a Luhn mod
+// 32 check character, so a mistyped code is caught before any look-up. Shown
+// in groups of four (K7QD-2M9X-HV4T-8RWC); typed in any case, with spaces or
+// dashes, O read as 0 and I or L as 1. A code is a bearer credential: the
+// database keeps its sha256 (look-up), a sealed copy (display) and its last
+// 4 characters (lists); never the code in a list, a URL or a log. A QR
+// carries CODE_PREFIX + the code. A code of digits only is never made, so a
+// product barcode can't pass for one, and loyalty's ML1. cards and 9-digit
+// member numbers never read as a voucher.
+//
+// Voucher numbers. 'V' + 7 sequence digits + a Luhn digit (V00000018): for
+// staff, receipts and Pepper. Never accepted to spend or to look a voucher up.
+//
+//   checkChar(body)  codeFrom(values)  normaliseCode(raw)  formatCode(code)
+//   codeHint(code)   qrText(code)      parseVoucherCode(raw)
+//   voucherNo(seq)   validVoucherNo(v) normaliseVoucherNo(v)
+//   normaliseVoucherSettings(raw)  voucherSettingsProblems(raw)
+//   normaliseProduct(raw, kind, { validity })  productProblems(product, kind, { status, vat })
+//   itemVatText(vat)               the words for an item design whose dishes pay more than one VAT rate
+//   rulesAtIssue(design, settings, venue)   the design's rules a voucher keeps for life
+//   expiryFor(rules, activatedAt, deliverAt, { tz })  addMonths(at, n, tz)  (the venue's calendar)
+//   voucherState(v, at)  available(v, holds, at, { except })
+//   spendProblem(v, { channel, venue_id, currency, order_type_id, at, amount, holds, except })
+//   itemCoverProblem(rules, check, lineIds, value)
+//   voucherText(v)  STATUS_WORDS  DESIGN_STATUS_WORDS  money(pence)  moneyShort(pence)
+//   dayText(at, tz)  a day in words on the venue's calendar (the card designer's expiry too)
+// The voucher record in the office (step V2):
+//   VALUE_KINDS  NOTE_KINDS  HISTORY_WORDS  PAID_BY  PAID_BY_WORDS  CANCEL_WORD  FORGET_WORD  FORGET_ROLES
+//   saleAmountProblem(product, kind, amount)   an amount a design sells for
+//   actionProblem(v, action, at)               extend, recipient, reissue, adjust, cancel, freeze, unfreeze, forget
+//   adjustSplit(v, amount, { lapsed })  adjustProblem(v, amount, { at })   a minus past the balance: the rest is lost
+//   lapsedValue(history)                       what the latest expiry took and isn't put back yet
+//   extendProblem(v, expiresOn, { at, tz })    dayEnd(date, tz)  localDay(at, tz)  monthWindow(at, tz)  dayWords(v, tz)
+//   looksLikeCode(raw)  searchText(raw)        the office's search never sends a code, whole or mistyped
+
+import { zonedInstant, localDateTime } from './localInfo.js'
+
+// ── Constants ───────────────────────────────────────────────────────────────
+
+export const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+export const CODE_BODY = 15
+export const CODE_LENGTH = 16
+export const CODE_PREFIX = 'MV1.'
+
+export const KINDS = ['money', 'item']
+export const FORMS = ['digital', 'card']
+export const STATUSES = ['inactive', 'pending', 'active', 'frozen', 'used', 'expired', 'cancelled']
+export const DESIGN_STATUSES = ['draft', 'on_sale', 'retired']
+export const SELL_CHANNELS = ['web', 'till', 'office']
+export const SPEND_CHANNELS = ['till', 'kiosk', 'online']
+
+export const MIN_PENCE = 100            // £1
+export const MAX_PENCE = 10_000_000     // £100,000
+export const MAX_AMOUNTS = 8
+export const VALIDITY_MIN = 1
+export const VALIDITY_MAX = 60
+export const VALIDITY_DEFAULT = 12
+export const MAX_ITEM_QTY = 20
+export const MESSAGE_MAX = 300
+export const MAX_VENUES = 200
+export const MAX_COVER = 200
+
+export const STATUS_WORDS = {
+  inactive: 'Not sold yet', pending: 'Waiting', active: 'Active', frozen: 'On hold',
+  used: 'Used', expired: 'Expired', cancelled: 'Cancelled',
+}
+export const DESIGN_STATUS_WORDS = { draft: 'Draft', on_sale: 'On sale', retired: 'Retired' }
+export const KIND_WORDS = { money: 'Money', item: 'Item' }
+export const SELL_WORDS = { web: 'Website', till: 'Till', office: 'Office' }
+export const SPEND_WORDS = { till: 'Till', kiosk: 'Kiosk', online: 'Online ordering' }
+const CHANNEL_PLACE = { till: 'at the till', kiosk: 'on the kiosk', online: 'online' }
+
+export const DEFAULT_VOUCHER_TERMS = 'Gift vouchers can be spent at the venues shown on the voucher until the date it expires. '
+  + 'They can\'t be exchanged for cash and no change is given; what is left on a money voucher stays on it for next time. '
+  + 'Keep the code safe: whoever has it can spend the voucher.'
+
+export const money = p => '£' + ((Number(p) || 0) / 100).toFixed(2)
+/** A value as a card and the office show it: £50 when whole pounds (£1,000), else £12.50 (£1,612.50). */
+export function moneyShort(p) {
+  const n = Math.round(Number(p) || 0)
+  return '£' + (n / 100).toLocaleString('en-GB', n % 100 === 0 ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+const poundsWhole = p => '£' + Math.round((Number(p) || 0) / 100).toLocaleString('en-GB')
+
+/**
+ * What is left on a money voucher against what it sold for, the words after
+ * its balance: "left of £50", or "left (sold for £25)" once an adjust has
+ * added more than it sold for, so it never reads "£30 left of £25". The
+ * office's list ("£30 left (sold for £25)") and the voucher's drawer (the
+ * balance, then this) both word it here.
+ */
+export function leftWords(balancePence, facePence) {
+  const face = Math.round(Number(facePence) || 0)
+  return Math.round(Number(balancePence) || 0) > face ? 'left (sold for ' + moneyShort(face) + ')' : 'left of ' + moneyShort(face)
+}
+
+// ── Codes ───────────────────────────────────────────────────────────────────
+
+const VALUE = Object.fromEntries([...CODE_ALPHABET].map((c, i) => [c, i]))
+const N = CODE_ALPHABET.length
+
+/** The Luhn mod 32 check character for a 15-character body. */
+export function checkChar(body) {
+  let factor = 2
+  let sum = 0
+  for (let i = body.length - 1; i >= 0; i--) {
+    let addend = factor * VALUE[body[i]]
+    factor = factor === 2 ? 1 : 2
+    addend = Math.floor(addend / N) + (addend % N)
+    sum += addend
+  }
+  return CODE_ALPHABET[(N - (sum % N)) % N]
+}
+
+/** A code from 15 values of 0 to 31 (voucherSvc.newCode() takes them from crypto). */
+export function codeFrom(values) {
+  if (!Array.isArray(values) || values.length !== CODE_BODY || !values.every(v => Number.isInteger(v) && v >= 0 && v < N)) {
+    throw new Error('A code needs ' + CODE_BODY + ' values of 0 to ' + (N - 1))
+  }
+  const body = values.map(v => CODE_ALPHABET[v]).join('')
+  return body + checkChar(body)
+}
+
+/** A typed code as stored (16 characters, upper case), or null when it isn't one. */
+export function normaliseCode(raw) {
+  if (raw == null) return null
+  const s = String(raw).toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1')
+  if (s.length !== CODE_LENGTH || ![...s].every(c => c in VALUE)) return null
+  if (/^\d+$/.test(s)) return null
+  return checkChar(s.slice(0, CODE_BODY)) === s[CODE_BODY] ? s : null
+}
+
+/** K7QD-2M9X-HV4T-8RWC. */
+export function formatCode(code) {
+  const s = String(code || '').toUpperCase().replace(/[\s-]/g, '')
+  return (s.match(/.{1,4}/g) || []).join('-')
+}
+
+/** The last 4 characters: all a list or a receipt ever shows of a code. */
+export const codeHint = code => String(code || '').toUpperCase().replace(/[\s-]/g, '').slice(-4)
+
+/** What a voucher's QR code carries. */
+export const qrText = code => CODE_PREFIX + code
+
+/**
+ * What a scan or a typed code is: the voucher's code (normalised), or null.
+ * Takes the QR's MV1. text or a code with a valid check character; never a
+ * loyalty card (ML1.), a member number or a product barcode.
+ */
+export function parseVoucherCode(raw) {
+  const s = String(raw ?? '').trim()
+  if (!s) return null
+  if (s.toUpperCase().startsWith(CODE_PREFIX)) return normaliseCode(s.slice(CODE_PREFIX.length))
+  if (/^ML1\./i.test(s)) return null
+  return normaliseCode(s)
+}
+
+/**
+ * Whether typed or scanned text is (or was meant to be) a voucher code, also
+ * when it isn't a whole one: a character wrong, missing or extra leaves the
+ * real code a handful of guesses away, so such text is never sent anywhere
+ * either (V2 review fixes). A scanned MV1. text; or 8 or more letters and
+ * digits mixed, with spaces or dashes or none (a name has no digits, a
+ * voucher number and an email are told apart first); or one word of 14 to 18
+ * letters (a code with no digit). Never a loyalty ML1. card.
+ */
+export function looksLikeCode(raw) {
+  const s = String(raw ?? '').trim()
+  if (!s || /^ML1\./i.test(s)) return false
+  if (s.toUpperCase().startsWith(CODE_PREFIX)) return true
+  if (s.includes('@') || normaliseVoucherNo(s) || /^v?\d{3,8}$/i.test(s)) return false
+  const compact = s.replace(/[\s-]+/g, '')
+  if (compact.length < 8 || !/^[A-Za-z0-9]+$/.test(compact)) return false
+  if (/\d/.test(compact) && /[A-Za-z]/.test(compact)) return true
+  return /^[A-Za-z]+$/.test(compact) && compact.length >= 14 && compact.length <= 18 && !/\s/.test(s)
+}
+
+/**
+ * What the office's voucher search sends for what was typed or scanned (q
+ * goes into an address, and addresses end up in logs): a code, whole or not
+ * (looksLikeCode()), as its last 4 only; anything else as it was typed.
+ *   { q, code: 'whole' | 'partial' | null }
+ */
+export function searchText(raw) {
+  const s = String(raw ?? '').trim()
+  const code = parseVoucherCode(s)
+  if (code) return { q: codeHint(code), code: 'whole' }
+  if (!looksLikeCode(s)) return { q: s, code: null }
+  const tail = s.slice(s.toUpperCase().startsWith(CODE_PREFIX) ? CODE_PREFIX.length : 0).replace(/[\s-]+/g, '')
+  return { q: tail.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').slice(-4), code: 'partial' }
+}
+
+// ── Voucher numbers ─────────────────────────────────────────────────────────
+
+function luhnDigit(digits) {
+  let sum = 0
+  for (let i = 0; i < digits.length; i++) {
+    let d = Number(digits[digits.length - 1 - i])
+    if (i % 2 === 0) { d *= 2; if (d > 9) d -= 9 }
+    sum += d
+  }
+  return String((10 - (sum % 10)) % 10)
+}
+
+/** V + 7 digits of the tenant's sequence + a Luhn digit. */
+export function voucherNo(seq) {
+  const body = String(Math.max(1, Math.floor(Number(seq) || 1)) % 10_000_000).padStart(7, '0')
+  return 'V' + body + luhnDigit(body)
+}
+
+/** The number as stored (V and 8 digits), or null. */
+export function normaliseVoucherNo(v) {
+  const s = String(v ?? '').toUpperCase().replace(/[\s-]/g, '')
+  if (!/^V\d{8}$/.test(s)) return null
+  return luhnDigit(s.slice(1, 8)) === s[8] ? s : null
+}
+
+export const validVoucherNo = v => normaliseVoucherNo(v) !== null
+
+// ── Settings ────────────────────────────────────────────────────────────────
+
+const text = (v, max, dflt = '') => (typeof v === 'string' ? v.trim().slice(0, max) : dflt)
+const bool = (v, dflt) => (typeof v === 'boolean' ? v : dflt)
+const int = (v, min, max, dflt) => {
+  const n = Number(v)
+  if (v === null || v === '' || !Number.isFinite(n)) return dflt
+  return Math.min(max, Math.max(min, Math.round(n)))
+}
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/**
+ * voucher_settings.settings in its full shape:
+ *   accounts         offer guest accounts (loyalty_programmes.accounts_open while vouchers are on)
+ *   validity_months  a new design's validity (1 to 60, default 12)
+ *   terms_text       the terms a design without its own shows
+ *   tender_label     the till's name for the tracked tender (from T2)
+ *   site             { title, intro }: the website's words (from W2)
+ *   email            { from_name, reply_to } for voucher emails (from V5)
+ *   send_hour        the hour a gift is sent on its send date, in the selling venue's time (D25)
+ */
+export function normaliseVoucherSettings(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {}
+  const site = s.site && typeof s.site === 'object' ? s.site : {}
+  const email = s.email && typeof s.email === 'object' ? s.email : {}
+  const replyTo = text(email.reply_to, 200).toLowerCase()
+  return {
+    accounts: bool(s.accounts, true),
+    validity_months: int(s.validity_months, VALIDITY_MIN, VALIDITY_MAX, VALIDITY_DEFAULT),
+    terms_text: text(s.terms_text, 2000, DEFAULT_VOUCHER_TERMS) || DEFAULT_VOUCHER_TERMS,
+    tender_label: text(s.tender_label, 30, 'Gift voucher') || 'Gift voucher',
+    site: {
+      title: text(site.title, 80, 'Gift vouchers') || 'Gift vouchers',
+      intro: text(site.intro, 500),
+    },
+    email: {
+      from_name: text(email.from_name, 80),
+      reply_to: EMAIL.test(replyTo) ? replyTo : '',
+    },
+    send_hour: int(s.send_hour, 0, 23, 9),
+  }
+}
+
+/**
+ * What stops settings being saved, in words ([] = fine): a reply address
+ * that isn't an email (normaliseVoucherSettings() would store it empty, so
+ * the save refuses it rather than blank it quietly).
+ */
+export function voucherSettingsProblems(raw) {
+  const email = raw?.email && typeof raw.email === 'object' ? raw.email : {}
+  const replyTo = text(email.reply_to, 200).toLowerCase()
+  return replyTo && !EMAIL.test(replyTo) ? ['Replies go to isn\'t an email address: check it, or leave it empty'] : []
+}
+
+// ── A design's product ──────────────────────────────────────────────────────
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const idList = (list, max) => [...new Set((Array.isArray(list) ? list : []).filter(v => typeof v === 'string' && UUID.test(v)))].slice(0, max)
+const pence = v => (Number.isInteger(v) ? v : null)
+
+/**
+ * voucher_designs.product in its full shape (kind 'money' | 'item'):
+ *   amounts          prices in pence, in the order buyers see them (up to 8).
+ *                    An item voucher has one: its price.
+ *   open             { min, max } (money only): the buyer types an amount, or null
+ *   item             { label, item_ids, section_ids, qty, order_type_ids, vat_rate } (item only):
+ *                    what it buys, the dishes it covers (a section covers dishes
+ *                    added to it later), how many units, the order types it is
+ *                    spent on ([] = any), and the VAT rate voucherSvc.itemVat()
+ *                    worked out when the design was saved (never typed)
+ *   validity_months  1 to 60
+ *   venue_ids        where it is spent: null = every venue
+ *   sell             { web, till, office }
+ *   spend            { till, kiosk, online }; an item voucher: the till only
+ *   description, terms ('' = the settings' terms_text)
+ */
+export function normaliseProduct(raw, kind, { validity = VALIDITY_DEFAULT } = {}) {
+  const p = raw && typeof raw === 'object' ? raw : {}
+  const isItem = kind === 'item'
+  const amounts = []
+  for (const a of Array.isArray(p.amounts) ? p.amounts : []) {
+    const v = pence(a)
+    if (v != null && !amounts.includes(v)) amounts.push(v)
+  }
+  const open = !isItem && p.open && typeof p.open === 'object' && pence(p.open.min) != null && pence(p.open.max) != null
+    ? { min: p.open.min, max: p.open.max } : null
+  const it = p.item && typeof p.item === 'object' ? p.item : {}
+  const rate = Number(it.vat_rate)
+  const item = isItem ? {
+    label: text(it.label, 80),
+    item_ids: idList(it.item_ids, MAX_COVER),
+    section_ids: idList(it.section_ids, MAX_COVER),
+    qty: int(it.qty, 1, MAX_ITEM_QTY, 1),
+    order_type_ids: idList(it.order_type_ids, 50),
+    vat_rate: it.vat_rate != null && Number.isFinite(rate) && rate >= 0 && rate <= 100 ? rate : null,
+  } : null
+  const sell = p.sell && typeof p.sell === 'object' ? p.sell : {}
+  const spend = p.spend && typeof p.spend === 'object' ? p.spend : {}
+  return {
+    amounts: amounts.slice(0, MAX_AMOUNTS),
+    open,
+    item,
+    validity_months: int(p.validity_months, VALIDITY_MIN, VALIDITY_MAX, int(validity, VALIDITY_MIN, VALIDITY_MAX, VALIDITY_DEFAULT)),
+    venue_ids: Array.isArray(p.venue_ids) ? idList(p.venue_ids, MAX_VENUES) : null,
+    sell: { web: bool(sell.web, true), till: bool(sell.till, true), office: bool(sell.office, true) },
+    spend: isItem
+      ? { till: bool(spend.till, true), kiosk: false, online: false }
+      : { till: bool(spend.till, true), kiosk: bool(spend.kiosk, true), online: bool(spend.online, true) },
+    description: text(p.description, 500),
+    terms: text(p.terms, 2000),
+  }
+}
+
+/**
+ * The words for an item design whose dishes don't pay one VAT rate wherever
+ * it can be spent, or null. vat: what voucherSvc.itemVat() found,
+ * { rates: [{ rate, examples: ['Pad Thai, Take out at Ware', ...] }] }.
+ */
+export function itemVatText(vat) {
+  const rates = vat?.rates || []
+  if (rates.length < 2) return null
+  const parts = rates.map(r => r.rate + '% (' + (r.examples || []).slice(0, 3).join('; ') + ')')
+  return 'Its dishes don\'t pay one VAT rate everywhere it can be spent: ' + parts.join(' and ')
+    + '. Limit its order types (for example to Eat in), its venues or its dishes until they pay one rate.'
+}
+
+/**
+ * What stops a product being saved, in words ([] = fine). Values that are
+ * wrong are refused always; what a design needs before it goes on sale
+ * (an amount, the dishes, where it is sold, a known VAT rate) only when
+ * status is 'on_sale'. vat: voucherSvc.itemVat()'s finding for an item
+ * design; more than one rate is refused even for a draft.
+ */
+export function productProblems(product, kind, { status = 'draft', vat = null } = {}) {
+  const p = product
+  const out = []
+  const onSale = status === 'on_sale'
+  const inRange = v => v >= MIN_PENCE && v <= MAX_PENCE
+  if (p.amounts.some(a => !inRange(a)) || (p.open && (!inRange(p.open.min) || !inRange(p.open.max)))) {
+    out.push('Amounts are from ' + poundsWhole(MIN_PENCE) + ' to ' + poundsWhole(MAX_PENCE))
+  }
+  if (p.open && p.open.min >= p.open.max) out.push('The lowest amount must be below the highest')
+  if (kind === 'item') {
+    if (p.amounts.length > 1) out.push('An item voucher has one price')
+    else if (onSale && !p.amounts.length) out.push('Give the voucher its price')
+    if (onSale && !p.item.label) out.push('Say what it buys, for example Afternoon tea for two')
+    if (onSale && !p.item.item_ids.length && !p.item.section_ids.length) out.push('Pick the dishes it covers')
+    if (!p.spend.till) out.push('An item voucher is spent at the till: switch the till on')
+    const many = itemVatText(vat)
+    if (many) out.push(many)
+    else if (onSale && p.item.vat_rate == null) {
+      out.push('The VAT of its dishes isn\'t known yet: none of them is on a live till menu where it can be spent')
+    }
+  } else {
+    if (onSale && !p.amounts.length && !p.open) out.push('Add an amount, or let buyers type one')
+    if (!SPEND_CHANNELS.some(c => p.spend[c])) out.push('Pick where it can be spent')
+  }
+  if (Array.isArray(p.venue_ids) && !p.venue_ids.length) out.push('Pick at least one venue, or Every venue')
+  if (onSale && !SELL_CHANNELS.some(c => p.sell[c])) out.push('Pick where it is sold')
+  return out
+}
+
+// ── The rules a voucher keeps ───────────────────────────────────────────────
+
+/**
+ * The design's rules at the moment a voucher is issued (vouchers.rules).
+ * Later edits to the design never change a voucher sold before them.
+ *   { kind, name, venue_ids, spend, item, vat { kind mpv | spv, rate }, validity_months, terms, currency }
+ * Money vouchers are multi-purpose (MPV: no VAT at sale, the dishes they pay
+ * for carry theirs); item vouchers single-purpose (SPV: VAT at sale, at the
+ * design's worked-out rate). An accountant must confirm (docs/VOUCHERS.md D2).
+ */
+export function rulesAtIssue(design, settings = {}, venue = null) {
+  const p = normaliseProduct(design.product, design.kind)
+  const s = normaliseVoucherSettings(settings)
+  const isItem = design.kind === 'item'
+  return {
+    kind: design.kind,
+    name: String(design.name || ''),
+    venue_ids: p.venue_ids ? [...p.venue_ids] : null,
+    spend: { ...p.spend },
+    item: isItem ? { ...p.item, item_ids: [...p.item.item_ids], section_ids: [...p.item.section_ids], order_type_ids: [...p.item.order_type_ids] } : null,
+    vat: isItem ? { kind: 'spv', rate: p.item.vat_rate } : { kind: 'mpv', rate: null },
+    validity_months: p.validity_months,
+    terms: p.terms || s.terms_text,
+    currency: String(venue?.currency || 'GBP').trim().toUpperCase() || 'GBP',
+  }
+}
+
+const toDate = v => (v instanceof Date ? new Date(v.getTime()) : new Date(v))
+const pad2 = n => String(n).padStart(2, '0')
+
+/**
+ * n calendar months on, at the same local time, on the calendar of the time
+ * zone tz (the selling venue's): the 31st becomes the month's last day. A
+ * voucher sold at 00:30 on 1 May in London (still 30 Apr in UTC) runs to
+ * 1 Aug for 3 months, not 31 Jul. A local time the clocks skip is the one
+ * just after. An unknown zone counts in UTC.
+ */
+export function addMonths(at, n, tz = 'Europe/London') {
+  const d = toDate(at)
+  let local
+  try { local = localDateTime(d, tz) } catch { local = null }
+  if (!local) return addMonths(d, n, 'UTC')
+  const [y, m, day] = local.date.split('-').map(Number)
+  const first = new Date(Date.UTC(y, m - 1 + n, 1))
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate()
+  const date = first.getUTCFullYear() + '-' + pad2(first.getUTCMonth() + 1) + '-' + pad2(Math.min(day, last))
+  // localDateTime() and zonedInstant() work in minutes: keep the seconds.
+  const within = ((d.getTime() % 60_000) + 60_000) % 60_000
+  return new Date(zonedInstant(date, local.time, tz).getTime() + within)
+}
+
+/**
+ * When a voucher expires: its validity from the later of when it was
+ * activated and when it is delivered (a gift sent later), so a gift never
+ * arrives at the end of its life (D1), in calendar months of the selling
+ * venue's time zone (tz, as spendProblem() words the date in). It runs to
+ * the end of that day there (dayEnd()), the day the office shows and prints
+ * as the last it can be spent, as an extended voucher does: never from the
+ * time of day it was sold (V2 review fixes).
+ */
+export function expiryFor(rules, activatedAt, deliverAt = null, { tz = 'Europe/London' } = {}) {
+  const a = toDate(activatedAt)
+  const d = deliverAt ? toDate(deliverAt) : null
+  const last = addMonths(d && d > a ? d : a, rules?.validity_months || VALIDITY_DEFAULT, tz)
+  return dayEnd(localDay(last, tz), tz)
+}
+
+// ── The one validity rule ───────────────────────────────────────────────────
+
+/** Whether a voucher's expiry has passed at `at`, whatever its status. */
+const pastExpiry = (v, at) => !!v?.expires_at && toDate(v.expires_at) <= toDate(at)
+
+/** The status, with 'expired' worked out from expires_at before the sweep writes it. */
+export function voucherState(v, at = new Date()) {
+  if (v?.status === 'active' && pastExpiry(v, at)) return 'expired'
+  return v?.status || null
+}
+
+/**
+ * What can be spent now: the balance (pence) or, for an item voucher, the
+ * uses, less the holds still reserved on it (judged by status, not their
+ * clock: releasing late holds is the sweep's job), leaving out the hold
+ * named in `except` (the event's own). 0 when the voucher can't be spent.
+ */
+export function available(v, holds = [], at = new Date(), { except = null } = {}) {
+  if (voucherState(v, at) !== 'active') return 0
+  const live = (holds || []).filter(h => h && h.status === 'reserved' && h.id !== except && (!h.voucher_id || h.voucher_id === v.id))
+  if (v.kind === 'item') return Math.max(0, (Number(v.uses_left) || 0) - live.reduce((s, h) => s + (Number(h.uses) || 0), 0))
+  return Math.max(0, (Number(v.balance_pence) || 0) - live.reduce((s, h) => s + (Number(h.amount_pence) || 0), 0))
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** A day in words on the calendar of tz (the selling venue's): 31 Dec 2027. Also the card's expiry (shared/voucherLayout.js). */
+export function dayText(at, tz = 'Europe/London') {
+  try {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric' })
+      .formatToParts(toDate(at)).map(x => [x.type, x.value]))
+    return Number(parts.day) + ' ' + MONTHS[Number(parts.month) - 1] + ' ' + parts.year
+  } catch {
+    const d = toDate(at)
+    return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear()
+  }
+}
+
+/**
+ * Why a voucher can't be spent here, in words, or null. Checked in this
+ * order: a card not sold yet, pending, frozen, used, expired, cancelled, the
+ * currency, the channel (the design's spend; a printed card: the till only,
+ * D24), the venue, an item voucher's till-only rule and order types, then
+ * the amount against what is available (amount in pence for money; an item
+ * voucher needs one use). holds are the voucher's holds; except the event's own.
+ */
+export function spendProblem(v, { channel = 'till', venue_id = null, currency = 'GBP', order_type_id = null, at = new Date(), amount = null, holds = [], except = null, tz = 'Europe/London' } = {}) {
+  const state = voucherState(v, at)
+  if (state === 'inactive') return 'This card hasn\'t been sold yet'
+  if (state === 'pending') return 'This voucher isn\'t ready to use yet'
+  if (state === 'frozen') return 'This voucher is on hold: ask the venue'
+  if (state === 'used') return 'This voucher has been used'
+  if (state === 'expired') return 'This voucher expired on ' + dayText(v.expires_at, tz)
+  if (state === 'cancelled') return 'This voucher was cancelled'
+  if (state !== 'active') return 'This voucher can\'t be used'
+  const cur = String(v.currency || 'GBP').trim().toUpperCase()
+  if (cur !== String(currency || 'GBP').trim().toUpperCase()) return 'This voucher is in ' + cur + ' and can\'t be spent here'
+  const rules = v.rules || {}
+  if (v.form === 'card' && channel !== 'till') return channel === 'kiosk' ? 'Use this card at the counter' : 'Printed cards can be used at the till only'
+  if (v.kind === 'item' && channel !== 'till') return 'Item vouchers can be used at the till only'
+  if (!rules.spend?.[channel]) return 'This voucher can\'t be used ' + (CHANNEL_PLACE[channel] || 'here')
+  if (Array.isArray(rules.venue_ids) && !rules.venue_ids.includes(venue_id)) return 'This voucher can\'t be used at this venue'
+  if (v.kind === 'item') {
+    const types = rules.item?.order_type_ids || []
+    if (types.length && !types.includes(order_type_id)) return 'This voucher can\'t be used for this order type'
+    if (available(v, holds, at, { except }) < 1) return 'This voucher is being used on another order'
+    return null
+  }
+  const left = available(v, holds, at, { except })
+  if (left <= 0) return (Number(v.balance_pence) || 0) > 0 ? 'This voucher is being used on another order' : 'This voucher has been used'
+  if (amount != null) {
+    if (!(Number(amount) > 0)) return 'Take off more than ' + money(0)
+    if (amount > left) return 'Only ' + money(left) + ' is left on this voucher'
+  }
+  return null
+}
+
+/**
+ * Whether an item voucher may take `value` (pence) off these lines of a till
+ * check: each line once, covered dishes (or dishes of covered sections), not
+ * voided, comped or typed in at another price, at most rules.item.qty units
+ * (as many lines as units at most), and at most those units' own dish price
+ * (options and upgrades are paid extra, D22): the dearest units when more
+ * are picked. Words, or null.
+ */
+export function itemCoverProblem(rules, check, lineIds, value) {
+  const item = rules?.item
+  if (!item) return 'This isn\'t an item voucher'
+  const ids = Array.isArray(lineIds) ? lineIds : []
+  if (!ids.length) return 'Pick the dishes the voucher is for'
+  // Each line once: a line counted again would let it pay for more units
+  // than the line has (and the discount would be spread over it twice).
+  if (new Set(ids).size !== ids.length) return 'Pick each dish once'
+  if (!(Number(value) > 0)) return 'Take off more than ' + money(0)
+  if (ids.length > item.qty) return 'This voucher covers ' + item.qty + ' dish' + (item.qty === 1 ? '' : 'es') + ' at most'
+  const lines = check?.lines || []
+  const discounts = check?.discounts || []
+  const units = []
+  for (const id of ids) {
+    const l = lines.find(x => x.id === id)
+    if (!l) return 'That dish isn\'t on the check'
+    if (l.status === 'voided' || l.voided) return 'That dish was voided'
+    const covered = (l.item_id && (item.item_ids || []).includes(l.item_id)) || (l.section_id && (item.section_ids || []).includes(l.section_id))
+    if (!covered) return 'This voucher doesn\'t cover the dish you picked'
+    if (discounts.some(d => d.comp && (d.scope === 'check' || (d.line_ids || []).includes(l.id)))) return 'That dish is comped: take the comp off first'
+    if (l.price_override) return 'That dish has a typed price: ring it up at the menu price'
+    for (let i = 0; i < (Number(l.qty) || 1); i++) units.push(Number(l.unit_price) || 0)
+  }
+  const most = units.sort((a, b) => b - a).slice(0, item.qty).reduce((s, x) => s + x, 0)
+  if (value > most) return 'The voucher takes off at most ' + money(most) + ' here'
+  return null
+}
+
+// ── Words ───────────────────────────────────────────────────────────────────
+
+/** "Gift voucher ...8RWC, £12.50 left" or "Gift voucher ...8RWC: Afternoon tea for two". */
+export function voucherText(v) {
+  const which = v?.code_hint ? '...' + v.code_hint : (v?.voucher_no || '')
+  if (v?.kind === 'item') {
+    const what = v.rules?.item?.label || v.rules?.name || 'item voucher'
+    return 'Gift voucher ' + which + ': ' + what + (Number(v.uses_left) > 0 ? '' : ' (used)')
+  }
+  return 'Gift voucher ' + which + ', ' + money(v?.balance_pence) + ' left'
+}
+
+// ── The voucher record in the office (gift vouchers step V2) ────────────────
+
+/** History kinds that move value (the balance is the sum of their amounts); the rest are notes. */
+export const VALUE_KINDS = ['issue', 'redeem', 'credit', 'expire', 'reinstate', 'adjust', 'cancel']
+export const NOTE_KINDS = ['extend', 'resend', 'reissue', 'recipient', 'printed', 'viewed', 'shortfall', 'frozen', 'unfrozen', 'forgotten']
+export const HISTORY_WORDS = {
+  issue: 'Sold', redeem: 'Spent', credit: 'Given back', expire: 'Expired', reinstate: 'Put back', adjust: 'Adjusted',
+  cancel: 'Cancelled', extend: 'Expiry extended', resend: 'Email sent again', reissue: 'New code', recipient: 'Recipient changed',
+  printed: 'Printed', viewed: 'Opened', shortfall: 'Couldn\'t be taken', frozen: 'Put on hold', unfrozen: 'Taken off hold',
+  forgotten: 'Details cleared',
+}
+
+/** An office issue, paid outside Macaroonie (D20): how it was paid. */
+export const PAID_BY = ['bank_transfer', 'invoice', 'card_terminal', 'cash', 'other']
+export const PAID_BY_WORDS = { bank_transfer: 'Bank transfer', invoice: 'Invoice', card_terminal: 'Card terminal', cash: 'Cash at the office', other: 'Other' }
+export const MAX_ISSUE = 50
+export const REASON_MAX = 300
+/** The typed words for the office's cancel and forget (design rule 6). */
+export const CANCEL_WORD = 'CANCEL'
+export const FORGET_WORD = 'FORGET'
+/** The two people on a voucher: whose details a forget clears (D21). */
+export const FORGET_ROLES = ['buyer', 'recipient']
+export const ACTIONS = ['extend', 'recipient', 'reissue', 'adjust', 'cancel', 'freeze', 'unfreeze', 'forget']
+
+/**
+ * Why a sale of this design for this amount (pence) can't be made, or null:
+ * a money voucher takes one of its amounts or one in its open range; an
+ * item voucher sells at its price.
+ */
+export function saleAmountProblem(product, kind, amount) {
+  const p = product || {}
+  const amounts = Array.isArray(p.amounts) ? p.amounts : []
+  if (kind === 'item') return amounts.length && amount === amounts[0] ? null : 'An item voucher sells at its price, ' + money(amounts[0])
+  if (!Number.isInteger(amount) || amount <= 0) return 'Pick an amount'
+  if (amounts.includes(amount)) return null
+  if (p.open && amount >= p.open.min && amount <= p.open.max) return null
+  const choices = amounts.map(a => money(a))
+  if (p.open) choices.push('an amount from ' + money(p.open.min) + ' to ' + money(p.open.max))
+  return choices.length ? 'Pick ' + choices.join(', ') : 'This design has no amounts yet'
+}
+
+const NOT_YET = 'This voucher isn\'t active yet'
+
+/**
+ * Why an office action can't be done to this voucher now, in words, or
+ * null. One rule for the API's refusal (409) and the office's buttons.
+ *   extend     active, frozen or expired (extending an expired one puts its lapsed value back);
+ *              used only once past its expiry, so a correction can be added after (adjustProblem())
+ *   recipient  anything not cancelled
+ *   reissue    a new code: active, frozen or expired
+ *   adjust     active, frozen, used or expired (adjustProblem() says which amounts)
+ *   cancel     anything not cancelled
+ *   freeze     active and not past its expiry; unfreeze: frozen
+ *   forget     always (clearing a person's details is never refused)
+ */
+export function actionProblem(v, action, at = new Date()) {
+  const s = v?.status
+  if (!ACTIONS.includes(action)) return 'Unknown action'
+  if (action === 'forget') return null
+  if (s === 'cancelled') return 'This voucher was cancelled'
+  const notYet = s === 'pending' || s === 'inactive'
+  if (action === 'cancel' || action === 'recipient') return null
+  if (action === 'adjust') return notYet ? NOT_YET : null
+  if (action === 'extend' || action === 'reissue') {
+    if (notYet) return NOT_YET
+    if (s === 'used') {
+      if (action === 'extend' && pastExpiry(v, at)) return null
+      return action === 'extend' ? 'This voucher has been used: nothing is left to extend' : 'This voucher has been used'
+    }
+    return null
+  }
+  if (action === 'unfreeze') return s === 'frozen' ? null : 'This voucher isn\'t on hold'
+  // freeze
+  if (s === 'frozen') return 'This voucher is on hold already'
+  const state = voucherState(v, at)
+  if (state === 'active') return null
+  if (state === 'used') return 'This voucher has been used'
+  if (state === 'expired') return 'This voucher has expired'
+  return NOT_YET
+}
+
+/**
+ * What the latest expiry took off a voucher and hasn't been put back since,
+ * from its history oldest first (rows { kind, amount_pence, uses }): the
+ * expire row's value less the reinstate rows after it. { amount (pence),
+ * uses }, both 0 when it never expired. Extend puts this back; an adjust
+ * on an expired voucher takes a spend found later out of it first.
+ */
+export function lapsedValue(history) {
+  let amount = 0
+  let uses = 0
+  for (const h of history || []) {
+    if (h.kind === 'expire') { amount = -(Number(h.amount_pence) || 0); uses = -(Number(h.uses) || 0) }
+    else if (h.kind === 'reinstate') { amount -= Number(h.amount_pence) || 0; uses -= Number(h.uses) || 0 }
+  }
+  return { amount: Math.max(0, amount), uses: Math.max(0, uses) }
+}
+
+/**
+ * What an adjust of `amount` (signed pence) does to this voucher: a minus
+ * larger than what is left takes what is left and records the rest as lost
+ * (history shortfall), so an offline spend found later is still recorded.
+ * On a voucher the sweep expired (status expired), a minus comes out of what
+ * expired first (lapsed: lapsedValue() of its history), put back for it as
+ * history reinstate: a spend taken before it lapsed (or by a till that
+ * didn't know) was the guest's value, so it is never counted as lost as well
+ * as expired, and a later extend never gives it back (V2 review fixes). An
+ * item voucher is used whole: its use goes with its value.
+ *   { amount (what moves, signed), lost (pence), after (the balance), uses (signed),
+ *     back (pence put back from what expired first), back_uses }
+ */
+export function adjustSplit(v, amount, { lapsed = null } = {}) {
+  const bal = Number(v?.balance_pence) || 0
+  const a = Math.round(Number(amount) || 0)
+  if (a >= 0) return { amount: a, lost: 0, after: bal + a, uses: 0, back: 0, back_uses: 0 }
+  let back = 0
+  let backUses = 0
+  if (v?.status === 'expired' && lapsed) {
+    if (v.kind === 'item') {
+      if ((Number(lapsed.uses) || 0) > 0) { back = Number(lapsed.amount) || 0; backUses = Number(lapsed.uses) || 0 }
+    } else back = Math.max(0, Math.min(-a - bal, Number(lapsed.amount) || 0))
+  }
+  const have = bal + back
+  const take = Math.min(-a, have)
+  const uses = v?.kind === 'item' && take > 0 ? -((Number(v.uses_left) || 0) + backUses) : 0
+  return { amount: take ? -take : 0, lost: -a - take, after: have - take, uses, back, back_uses: backUses }
+}
+
+/**
+ * Why this adjust can't be made, or null: the action's own rule, then the
+ * amount (whole pence, not 0; an item voucher only as its whole value taken
+ * off; nothing added to a voucher past its expiry, whatever its status,
+ * which is extended first; at most MAX_PENCE on a voucher).
+ */
+export function adjustProblem(v, amount, { at = new Date() } = {}) {
+  const why = actionProblem(v, 'adjust', at)
+  if (why) return why
+  if (!Number.isInteger(amount) || amount === 0) return 'Say how much to add or take off'
+  if (v.kind === 'item') {
+    if (amount > 0) return 'An item voucher is used whole: nothing can be added to it'
+    if (amount !== -(Number(v.face_value_pence) || 0)) return 'An item voucher is used whole: take off its whole value, ' + money(v.face_value_pence)
+    return null
+  }
+  if (amount > 0) {
+    // Value on a voucher past its expiry can't be spent (a used or frozen one
+    // too, which voucherState() leaves as it is): extend it first.
+    if (voucherState(v, at) === 'expired' || pastExpiry(v, at)) return 'This voucher has expired: extend it first'
+    if ((Number(v.balance_pence) || 0) + amount > MAX_PENCE) return 'A voucher holds ' + poundsWhole(MAX_PENCE) + ' at most'
+  }
+  return null
+}
+
+/** The day (YYYY-MM-DD) an instant falls on in a time zone (UTC when the zone is unknown). */
+export function localDay(at, tz = 'Europe/London') {
+  try { return localDateTime(toDate(at), tz).date } catch { return toDate(at).toISOString().slice(0, 10) }
+}
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+const nextDay = d => new Date(Date.parse(d + 'T12:00:00Z') + 86_400_000).toISOString().slice(0, 10)
+const zoned = (date, tz) => {
+  try { return zonedInstant(date, '00:00', tz) } catch { return new Date(date + 'T00:00:00Z') }
+}
+
+/** The last second of a local day: what an extended voucher's expires_at is set to. */
+export function dayEnd(date, tz = 'Europe/London') {
+  return new Date(zoned(nextDay(date), tz).getTime() - 1000)
+}
+
+/** The local calendar month an instant is in, as instants: { from, to } (to is the next month's start). */
+export function monthWindow(at = new Date(), tz = 'Europe/London') {
+  const [y, m] = localDay(at, tz).split('-').map(Number)
+  const first = (yy, mm) => yy + '-' + pad2(mm) + '-01'
+  return { from: zoned(first(y, m), tz), to: zoned(m === 12 ? first(y + 1, 1) : first(y, m + 1), tz) }
+}
+
+/** "30 Nov 2027": a day (YYYY-MM-DD) or an instant in tz, in words. */
+export function dayWords(v, tz = 'Europe/London') {
+  if (typeof v === 'string' && DAY_RE.test(v)) return dayText(v + 'T12:00:00Z', 'UTC')
+  return dayText(v, tz)
+}
+
+/**
+ * Why a voucher can't be extended to `expiresOn` (YYYY-MM-DD, the last day
+ * it can be spent, in the time zone tz), or null: the action's own rule, a
+ * real date, after today, after the day it expires now, and within
+ * VALIDITY_MAX months of today.
+ */
+export function extendProblem(v, expiresOn, { at = new Date(), tz = 'Europe/London' } = {}) {
+  const why = actionProblem(v, 'extend', at)
+  if (why) return why
+  const real = typeof expiresOn === 'string' && DAY_RE.test(expiresOn)
+    && !Number.isNaN(Date.parse(expiresOn + 'T12:00:00Z'))
+    && new Date(expiresOn + 'T12:00:00Z').toISOString().slice(0, 10) === expiresOn
+  if (!real) return 'Pick the new expiry date'
+  if (expiresOn <= localDay(at, tz)) return 'Pick a date after today'
+  if (v.expires_at && expiresOn <= localDay(v.expires_at, tz)) {
+    return 'It lasts until ' + dayWords(v.expires_at, tz) + ' now: pick a later date'
+  }
+  if (expiresOn > localDay(addMonths(at, VALIDITY_MAX, tz), tz)) return 'Pick a date within ' + (VALIDITY_MAX / 12) + ' years of today'
+  return null
+}
