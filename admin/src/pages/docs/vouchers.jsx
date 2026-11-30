@@ -61,7 +61,8 @@ export function Section() {
         activation and delivery, in calendar months of the selling venue&apos;s time zone (<Mono>addMonths(at, n, tz)</Mono>{' '}
         on the local date, through <Mono>localDateTime()</Mono> and <Mono>zonedInstant()</Mono> of{' '}
         <Mono>shared/localInfo.js</Mono>; London unless told), so a voucher sold just after local midnight never
-        loses a day.{' '}
+        loses a day. It runs to the end of that local day (<Mono>dayEnd()</Mono>), the day the office shows and prints
+        as the last it can be spent, as an extended voucher does (V2 review fixes).{' '}
         <Mono>voucherState()</Mono> works out expired from expires_at before the sweep writes it.{' '}
         <Mono>available(v, holds, at, {'{ except }'})</Mono> is the balance (or uses) less reserved holds, judged by
         status, leaving out the named hold. <Mono>spendProblem()</Mono> checks, in order: a card not sold, pending,
@@ -135,8 +136,13 @@ export function Section() {
         minus past the balance takes the balance as history adjust and records the rest as history shortfall with{' '}
         <Mono>lost_pence</Mono>; an item voucher only as its whole value taken off), <Mono>dayEnd()</Mono> (an
         extended voucher&apos;s <Mono>expires_at</Mono> is the last second of the chosen day on its venue&apos;s
-        calendar), <Mono>monthWindow()</Mono>. Extend on an expired voucher writes history reinstate with the latest
-        expire row&apos;s value and uses. An adjust naming <Mono>payment_id</Mono> settles a{' '}
+        calendar), <Mono>monthWindow()</Mono>. <Mono>lapsedValue(history)</Mono> is what the latest expire row took
+        less the reinstate rows after it. Extend on an expired voucher writes history reinstate of that. A minus
+        adjust on an expired voucher comes out of it first (<Mono>adjustSplit(v, amount, {'{ lapsed }'})</Mono>:
+        history reinstate of that much, then the adjust, shortfall only past it), so a spend found later is neither
+        lost as well as expired nor given back by a later extend, in either order. A plus adjust is refused on a
+        voucher past its <Mono>expires_at</Mono> whatever its status; extend allows a used voucher once past it, so
+        the correction can follow. An adjust naming <Mono>payment_id</Mono> settles a{' '}
         <Mono>pos_payments</Mono> row of the tenant&apos;s, tender voucher (Other voucher), not voided, once across
         every voucher (an advisory lock per payment, source payment, 409 payment_used), for its amount by default.
         Reissue writes a new code hash, hint and sealed copy and clears <Mono>page_token_hash</Mono>.
@@ -145,9 +151,12 @@ export function Section() {
         <Mono>forgetVoucherPerson(tx, tenantId, {'{ role, email_hash, account_id, voucher_id }'})</Mono> clears one
         person&apos;s own fields (buyer: name, from name, email, buyer account and the message, and their{' '}
         <Mono>voucher_sales</Mono> buyer fields and consent; recipient: name, email, holder account and the message)
-        on the vouchers matching any of those, clears the notes of staff rows in those vouchers&apos; history and
-        writes history forgotten. The office&apos;s forget runs it for the role on that voucher and, by the
-        person&apos;s email and account, in both roles. Customers &gt; Anonymise (<Mono>routes/customers.js</Mono>)
+        on the vouchers matching any of those (for the buyer, also every voucher of their purchases: the sales of
+        those vouchers and those naming them), clears every note in those vouchers&apos; history but the forgotten
+        rows&apos; own words, whatever the row&apos;s source, and <Mono>cancel_reason</Mono>, and writes history
+        forgotten. The office&apos;s forget runs it for the role on that voucher and, by the person&apos;s email and
+        account, in both roles: a buyer and recipient with one email or account are one person, which{' '}
+        <Mono>voucherView()</Mono>&apos;s <Mono>same_person</Mono> tells the drawer. Customers &gt; Anonymise (<Mono>routes/customers.js</Mono>)
         runs it for both roles by the hashes of the customer&apos;s own and linked booking and order emails.
       </P>
       <P>
@@ -160,7 +169,7 @@ export function Section() {
       <DataTable
         head={['Route', 'Level', 'What it does']}
         rows={[
-          ['GET /api/vouchers', 'view', '{ rows, more }: q (number, last 4, name, whole email by hash; a whole code is searched by its last 4), status (the state), design, kind, form, channel, venue (or head_office), expiring (days), limit, offset.'],
+          ['GET /api/vouchers', 'view', '{ rows, more }: q (number, last 4, name, whole email by hash; a code, whole or mistyped, is searched by its last 4: searchText()), status (the state), design, kind, form, channel, venue (or head_office), expiring (days), limit, offset. Newest first; one issue\'s vouchers by number.'],
           ['GET /api/vouchers/summary', 'view', 'outstanding { count, gross, spv_vat, net }, sold and redeemed this month, expiring in 30 days, counts by status.'],
           ['GET /api/vouchers/sales, /sales/:saleId', 'view', 'Office (and from W1 website) purchases; one with its vouchers.'],
           ['GET /api/vouchers/other-payments', 'view', 'The tills\' Other voucher payments of the last 60 days (days=) no adjust has settled; test sales left out.'],
@@ -177,10 +186,12 @@ export function Section() {
         ]}
       />
       <P>
-        Admin: the Vouchers tab (<Mono>components/vouchers/VouchersTab.jsx</Mono>, the first tab; a whole code typed
-        in the search is turned into its last 4 before any request), the drawer (<Mono>VoucherDrawer.jsx</Mono>,{' '}
-        <Mono>?voucher=&lt;id&gt;</Mono>) and <Mono>IssueModal.jsx</Mono> (the codes shown once, Copy and Print from a
-        hidden frame). The registry has <Mono>vouchers.vouchers</Mono>.
+        Admin: the Vouchers tab (<Mono>components/vouchers/VouchersTab.jsx</Mono>, the first tab; a code typed in
+        the search, whole or with a character wrong, missing or extra, is turned into its last 4 before any request
+        by <Mono>searchText()</Mono> and <Mono>looksLikeCode()</Mono> of <Mono>shared/vouchers.js</Mono>), the drawer
+        (<Mono>VoucherDrawer.jsx</Mono>, <Mono>?voucher=&lt;id&gt;</Mono>; a new code stays until put away and closing
+        asks first) and <Mono>IssueModal.jsx</Mono> (the codes shown once, Copy and Print from a hidden frame, the
+        header&apos;s Close asks first; a refusal shows in the footer). The registry has <Mono>vouchers.vouchers</Mono>.
       </P>
       <P>
         Tests: <Mono>shared/test/vouchers.test.mjs</Mono>, <Mono>api/test/vouchers.test.mjs</Mono>,{' '}

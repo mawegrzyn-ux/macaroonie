@@ -10,7 +10,12 @@
 // liabilityAt() equals the summary; adjust, cancel, freeze and forget need
 // owner or admin; forgetting the buyer leaves the recipient's details and
 // the gift working; Customers > Anonymise forgets by the customer's emails;
-// another tenant's voucher, sale and payment ids are refused.
+// another tenant's voucher, sale and payment ids are refused. From the V2
+// review fixes: a voucher runs to the end of its last day; a spend found on
+// an expired voucher comes out of what expired, so an extend never gives it
+// back; nothing is added past the expiry; forget clears the whole purchase,
+// every reason and the cancel reason; a mistyped code is searched by its
+// last 4; one issue's vouchers list in number order.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -20,7 +25,7 @@ import { linkDevice } from './support/devices.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
 import { withTenant } from '../src/config/db.js'
 import { ulid } from '../../shared/pos/ids.js'
-import { normaliseCode, validVoucherNo, codeHint, formatCode, spendProblem, monthWindow } from '../../shared/vouchers.js'
+import { normaliseCode, validVoucherNo, codeHint, formatCode, spendProblem, monthWindow, dayEnd, localDay, CODE_ALPHABET } from '../../shared/vouchers.js'
 import { vatIncluded } from '../../shared/orderPricing.js'
 import { findByCode, liabilityAt, addHistory } from '../src/services/voucherSvc.js'
 
@@ -144,6 +149,10 @@ test('office issue: Manage plus owner or admin; a paid office sale; 1 to 50; the
   assert.equal(d.rules.vat.kind, 'mpv')
   const months = (Date.parse(d.expires_at) - Date.parse(d.activated_at)) / (30.44 * 86400_000)
   assert.ok(months > 11.5 && months < 12.5, 'the design\'s 12 months: ' + months)
+  // It can be spent all through the day it shows and prints as its last (to its end on the London calendar).
+  assert.equal(d.expires_on, localDay(d.expires_at, 'Europe/London'))
+  assert.equal(new Date(d.expires_at).toISOString(), dayEnd(d.expires_on, 'Europe/London').toISOString())
+  assert.equal(first.expires_on, d.expires_on, 'the codes list shows the same day')
   // The code finds it (by hash); its history starts with the sale.
   const found = await withTenant(ids.a, tx => findByCode(tx, ids.a, first.code.toLowerCase()))
   assert.equal(found.id, first.id)
@@ -214,6 +223,11 @@ test('search: the voucher number, the last 4, a name, a whole email (by hash); a
   assert.deepEqual(await find('quentin@zqx'), [], 'part of an email finds nothing')
   assert.deepEqual(await find('%'), [], 'a wildcard is just a character')
   assert.ok((await find(v.code)).includes(v.id), 'a whole code finds it by its last 4')
+  // A code with a character wrong is searched by its last 4 too, never as a name.
+  const raw = normaliseCode(v.code)
+  const typo = CODE_ALPHABET[(CODE_ALPHABET.indexOf(raw[0]) + 1) % 32] + raw.slice(1)
+  assert.equal(normaliseCode(typo), null)
+  assert.ok((await find(formatCode(typo))).includes(v.id), 'a mistyped code finds it by its last 4')
   // Filters.
   const list = async qs => (await ok(owner.get('/api/vouchers?' + qs))).rows
   assert.ok((await list('status=active')).every(r => r.state === 'active'))
@@ -488,4 +502,129 @@ test('another tenant\'s voucher, sale and payment ids are refused; nothing of A\
   assert.equal(theirs.status, 422, theirs.body)
   assert.ok(!(await ok(bOwner.get('/api/vouchers/other-payments'))).some(p => p.id === paymentId))
   assert.equal((await bOwner.get('/api/vouchers/not-a-uuid')).status, 404)
+})
+
+// ── V2 review fixes ─────────────────────────────────────────────────────────
+
+/** What the sweep (a later step) does to a voucher past its expiry: what is left goes, as breakage. */
+async function expireNow(id, pence) {
+  await withTenant(ids.a, async tx => {
+    await tx`UPDATE vouchers SET expires_at = now() - interval '1 day' WHERE id = ${id} AND tenant_id = ${ids.a}`
+    await addHistory(tx, { id, tenant_id: ids.a }, { kind: 'expire', amount_pence: -pence, source_kind: 'expiry', status: 'expired' })
+  })
+}
+const inDays = n => localDay(new Date(Date.now() + n * 86400_000), 'Europe/London')
+
+test('a spend found on an expired voucher comes out of what expired: never lost as well, never given back by an extend, in either order', async () => {
+  // £20 taken as Other voucher on an offline till the day before a £50 voucher expired.
+  const a = await issueOne()
+  const paymentId = await otherVoucherPayment(2000)
+  await expireNow(a.id, 5000)
+  const adjusted = await ok(owner.post(`/api/vouchers/${a.id}/adjust`, { reason: 'Taken offline the day before', payment_id: paymentId }))
+  assert.deepEqual([adjusted.status, adjusted.balance_pence], ['expired', 0])
+  const extended = await ok(owner.post(`/api/vouchers/${a.id}/extend`, { expires_on: inDays(90), reason: 'Goodwill' }))
+  assert.deepEqual([extended.status, extended.balance_pence], ['active', 3000], 'only the £30 really left comes back')
+  const h = await history(a.id)
+  assert.deepEqual(h.map(r => [r.kind, r.amount_pence, r.lost_pence]),
+    [['issue', 5000, 0], ['expire', -5000, 0], ['reinstate', 2000, 0], ['adjust', -2000, 0], ['reinstate', 3000, 0], ['extend', 0, 0]])
+  assert.ok(h.every(r => r.kind !== 'shortfall'), 'nothing recorded as lost')
+  assert.equal(historySum(h), 3000)
+  assert.deepEqual([h[2].source_kind, h[2].source_id], ['payment', paymentId])
+  assert.ok(!(await ok(owner.get('/api/vouchers/other-payments'))).some(p => p.id === paymentId), 'the payment is settled')
+
+  // The other way round: extend first, then the spend found later. The same £30.
+  const b = await issueOne()
+  await expireNow(b.id, 5000)
+  await ok(owner.post(`/api/vouchers/${b.id}/extend`, { expires_on: inDays(90), reason: 'Goodwill' }))
+  const after = await ok(owner.post(`/api/vouchers/${b.id}/adjust`, { amount_pence: -2000, reason: 'Taken offline the day before' }))
+  assert.deepEqual([after.status, after.balance_pence], ['active', 3000])
+
+  // More than what expired: that much is covered, the rest is lost; an extend then has nothing to put back.
+  const c = await issueOne()
+  await expireNow(c.id, 5000)
+  await ok(owner.post(`/api/vouchers/${c.id}/adjust`, { amount_pence: -7000, reason: 'A big table offline' }))
+  const hc = await history(c.id)
+  assert.deepEqual(hc.slice(2).map(r => [r.kind, r.amount_pence, r.lost_pence]), [['reinstate', 5000, 0], ['adjust', -5000, 0], ['shortfall', 0, 2000]])
+  const none = await ok(owner.post(`/api/vouchers/${c.id}/extend`, { expires_on: inDays(90), reason: 'Goodwill' }))
+  assert.equal(none.balance_pence, 0)
+})
+
+test('nothing is added to a voucher past its expiry, used or on hold too: it is extended first', async () => {
+  const v = await issueOne()
+  await ok(owner.post(`/api/vouchers/${v.id}/adjust`, { amount_pence: -5000, reason: 'Spent offline' }))
+  await sql`UPDATE vouchers SET expires_at = now() - interval '1 day' WHERE id = ${v.id}`
+  const refused = await owner.post(`/api/vouchers/${v.id}/adjust`, { amount_pence: 1000, reason: 'Correction' })
+  assert.equal(refused.status, 422, refused.body)
+  assert.equal(refused.json.error, 'This voucher has expired: extend it first')
+  const used = await detail(v.id)
+  assert.deepEqual([used.status, used.balance_pence], ['used', 0], 'nothing went on')
+  // The advice can be followed: extend the used voucher, then the correction goes on and can be spent.
+  const ext = await ok(owner.post(`/api/vouchers/${v.id}/extend`, { expires_on: inDays(30), reason: 'For the correction' }))
+  assert.equal(ext.status, 'used')
+  const fixed = await ok(owner.post(`/api/vouchers/${v.id}/adjust`, { amount_pence: 1000, reason: 'Correction' }))
+  assert.deepEqual([fixed.status, fixed.state, fixed.balance_pence], ['active', 'active', 1000])
+  // On hold past its expiry: the same.
+  const f = await issueOne()
+  await ok(owner.post(`/api/vouchers/${f.id}/freeze`, { reason: 'Dispute' }))
+  await sql`UPDATE vouchers SET expires_at = now() - interval '1 day' WHERE id = ${f.id}`
+  assert.equal((await owner.post(`/api/vouchers/${f.id}/adjust`, { amount_pence: 1000, reason: 'x' })).status, 422)
+})
+
+test('forget clears every reason in the history, an adjust settling a till payment and the cancel reason included', async () => {
+  const v = await issueOne({ buyer: { name: 'Zed Probe', email: 'zed@zqx.test' } })
+  const paymentId = await otherVoucherPayment(6000)
+  await ok(owner.post(`/api/vouchers/${v.id}/adjust`, { reason: 'Spent by Zed Probe, phone 07700900123', payment_id: paymentId }))
+  const before = await history(v.id)
+  assert.deepEqual(before.slice(1).map(r => [r.kind, r.source_kind, r.note]),
+    [['adjust', 'payment', 'Spent by Zed Probe, phone 07700900123'], ['shortfall', 'payment', 'Spent by Zed Probe, phone 07700900123']])
+  await ok(owner.post(`/api/vouchers/${v.id}/forget`, { role: 'buyer', confirm: 'FORGET' }))
+  const h = await history(v.id)
+  assert.ok(h.filter(r => r.kind !== 'forgotten').every(r => r.note === null), JSON.stringify(h.map(r => [r.kind, r.note])))
+  assert.equal(h.at(-1).note, 'The buyer\'s details were cleared')
+
+  const c = await issueOne({ buyer: { name: 'Yan Probe', email: 'yan@zqx.test' } })
+  await ok(owner.post(`/api/vouchers/${c.id}/cancel`, { reason: 'Refunded to Yan Probe by bank', confirm: 'CANCEL' }))
+  assert.equal((await detail(c.id)).cancel_reason, 'Refunded to Yan Probe by bank')
+  const gone = await ok(owner.post(`/api/vouchers/${c.id}/forget`, { role: 'buyer', confirm: 'FORGET' }))
+  assert.deepEqual([gone.buyer_name, gone.cancel_reason, gone.status], [null, null, 'cancelled'])
+  assert.equal((await detail(c.id)).cancel_reason, null)
+  const [row] = await sql`SELECT cancel_reason FROM vouchers WHERE id = ${c.id}`
+  assert.equal(row.cancel_reason, null)
+  assert.ok((await history(c.id)).filter(r => r.kind !== 'forgotten').every(r => r.note === null))
+})
+
+test('forgetting a buyer with no email clears every voucher of that purchase', async () => {
+  const res = await ok(owner.post('/api/vouchers/issue', issueBody({ count: 3, buyer: { name: 'Xia NoEmail' }, from_name: 'Xia', message: 'from Xia' })))
+  const other = await issueOne({ buyer: { name: 'Xia Other' }, from_name: 'Xia' })
+  const done = await ok(owner.post(`/api/vouchers/${res.vouchers[0].id}/forget`, { role: 'buyer', confirm: 'FORGET' }))
+  assert.deepEqual(done.forgotten, { vouchers: 3, sales: 1 })
+  for (const v of res.vouchers) {
+    const d = await detail(v.id)
+    assert.deepEqual([d.buyer_name, d.from_name, d.message, d.status], [null, null, null, 'active'], v.voucher_no)
+    assert.equal((await history(v.id)).at(-1).kind, 'forgotten')
+  }
+  const [sale] = await sql`SELECT buyer_name FROM voucher_sales WHERE id = ${res.sale.id}`
+  assert.equal(sale.buyer_name, null)
+  const found = (await ok(owner.get('/api/vouchers?q=Xia'))).rows.map(r => r.id)
+  assert.deepEqual(found, [other.id], 'only another purchase with the name is found')
+  assert.equal((await detail(other.id)).buyer_name, 'Xia Other', 'another purchase is someone else\'s')
+})
+
+test('a buyer and recipient with one email are one person: the detail says so, and forgetting either clears both', async () => {
+  const same = await issueOne({ buyer: { name: 'Sam Smith', email: 'sam@zqx.test' }, recipient: { name: 'Alex Jones', email: 'SAM@zqx.test' } })
+  const apart = await issueOne({ buyer: { name: 'Bo B', email: 'bo@zqx.test' }, recipient: { name: 'Cy C', email: 'cy@zqx.test' } })
+  assert.equal((await detail(same.id)).same_person, true)
+  assert.equal((await detail(apart.id)).same_person, false)
+  assert.equal((await detail(first.id)).same_person, false, 'no recipient email')
+  const s = await ok(owner.post(`/api/vouchers/${same.id}/forget`, { role: 'buyer', confirm: 'FORGET' }))
+  assert.deepEqual([s.buyer_name, s.recipient_name, s.recipient_email_hint], [null, null, null], 'the same person in both roles')
+  const a = await ok(owner.post(`/api/vouchers/${apart.id}/forget`, { role: 'buyer', confirm: 'FORGET' }))
+  assert.deepEqual([a.buyer_name, a.recipient_name, a.recipient_email_hint], [null, 'Cy C', 'c***@zqx.test'], 'another person keeps theirs')
+})
+
+test('one issue\'s vouchers list in their number order, newest first', async () => {
+  const res = await ok(owner.post('/api/vouchers/issue', issueBody({ count: 8 })))
+  const issued = res.vouchers.map(v => v.voucher_no)
+  const rows = (await ok(owner.get('/api/vouchers?limit=8'))).rows.map(r => r.voucher_no)
+  assert.deepEqual(rows, [...issued].reverse())
 })

@@ -3,8 +3,9 @@
 // The Gift vouchers page's Vouchers tab (gift vouchers step V2): the record
 // of every voucher. Totals (outstanding, sold and redeemed this month,
 // expiring in 30 days; GET /api/vouchers/summary), a search (number, last 4
-// characters, a name or a whole email: a whole code typed or scanned is
-// searched by its last 4 only, so it never goes into an address), filters,
+// characters, a name or a whole email: a code typed or scanned, whole or with
+// a character wrong, is searched by its last 4 only, searchText(), so it
+// never goes into an address), filters,
 // the list (GET /api/vouchers, the code's last 4 only) and, for an owner or
 // admin with Manage, Issue vouchers (components/vouchers/IssueModal.jsx).
 // A row opens the voucher's drawer (components/vouchers/VoucherDrawer.jsx,
@@ -16,7 +17,7 @@ import { Search, Plus, Loader2, Wallet, TrendingUp, TrendingDown, CalendarClock,
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ErrorNote, inputCls } from '@/components/staff/shared'
-import { parseVoucherCode, codeHint, STATUS_WORDS, KIND_WORDS, SELL_WORDS, dayWords } from '@shared/vouchers.js'
+import { searchText, STATUS_WORDS, KIND_WORDS, SELL_WORDS, dayWords } from '@shared/vouchers.js'
 import { Card, StatusChip, Note, btn, primaryBtn, pounds } from './parts'
 import IssueModal from './IssueModal'
 
@@ -27,9 +28,16 @@ export const LIVE = ['active', 'frozen', 'expired']
 const PAGE = 50
 const MAX_ROWS = 200
 
-/** What is left on a voucher, in a line: "£30 of £50", "Unused", "Used". */
+/**
+ * What is left on a voucher, in a line: "£30 of £50", "Unused, £45", "Used".
+ * An item voucher cancelled or expired shows its value only: nothing on the
+ * row says whether it was used before, and its status says what happened.
+ */
 export function valueLine(v) {
-  if (v.kind === 'item') return Number(v.uses_left) > 0 ? 'Unused, ' + pounds(v.face_value_pence) : 'Used'
+  if (v.kind === 'item') {
+    if (Number(v.uses_left) > 0) return 'Unused, ' + pounds(v.face_value_pence)
+    return v.state === 'used' ? 'Used' : pounds(v.face_value_pence)
+  }
   return pounds(v.balance_pence) + ' of ' + pounds(v.face_value_pence)
 }
 
@@ -74,18 +82,13 @@ export default function VouchersTab({ designs, settings, canManage, isOwnerOrAdm
 
   const search = e => {
     e?.preventDefault?.()
-    const text = typed.trim()
-    // A whole code is never sent in an address: search by its last 4 only.
-    const code = parseVoucherCode(text)
-    if (code) {
-      const hint = codeHint(code)
-      setCodeNote(hint)
-      setTyped(hint)
-      setQ(hint)
-    } else {
-      setCodeNote(null)
-      setQ(text)
-    }
+    // A code, whole or mistyped, is never sent in an address: search by its last 4 only.
+    const asked = searchText(typed)
+    if (asked.code) {
+      setCodeNote({ hint: asked.q, whole: asked.code === 'whole' })
+      setTyped(asked.q)
+    } else setCodeNote(null)
+    setQ(asked.q)
     setLimit(PAGE)
   }
   const clear = () => { setTyped(''); setQ(''); setCodeNote(null); setLimit(PAGE) }
@@ -130,7 +133,9 @@ export default function VouchersTab({ designs, settings, canManage, isOwnerOrAdm
         </form>
         {codeNote && (
           <Note tone="blue" testId="vch-code-note">
-            That was a whole code. A code is never searched for, so it can&apos;t end up in a log: showing vouchers ending ...{codeNote}.
+            {codeNote.whole ? 'That was a whole code.' : 'That looks like a code with a character wrong, missing or extra.'}{' '}
+            A code is never searched for, so it can&apos;t end up in a log: showing vouchers ending ...{codeNote.hint}.
+            {!codeNote.whole && ' If the voucher isn\'t here, check the code and type its last 4 characters.'}
           </Note>
         )}
         <div className="grid gap-2 grid-cols-2 md:grid-cols-4">

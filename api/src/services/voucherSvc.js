@@ -56,7 +56,7 @@ import {
   normaliseVoucherSettings, voucherSettingsProblems, normaliseProduct, productProblems, codeFrom, normaliseCode, codeHint, voucherNo,
   KINDS, DESIGN_STATUSES, CODE_ALPHABET, KIND_WORDS, SELL_WORDS, VALUE_KINDS, NOTE_KINDS, FORGET_ROLES,
   rulesAtIssue, expiryFor, voucherState, formatCode, parseVoucherCode, normaliseVoucherNo, itemVatText, money,
-  saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, dayEnd, localDay, monthWindow, dayWords,
+  saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, lapsedValue, searchText, dayEnd, localDay, monthWindow, dayWords,
 } from '../../../shared/vouchers.js'
 import { posTax } from '../../../shared/pos/pricing.js'
 import { streamMenus, streamTypes } from '../../../shared/pos/streams.js'
@@ -462,6 +462,10 @@ export function voucherView(r, { tz = 'Europe/London' } = {}) {
     sold_check_id: r.sold_check_id || null, sold_by: r.sold_by || null,
     buyer_name: r.buyer_name || null, from_name: r.from_name || null, buyer_email_hint: r.buyer_email_hint || null,
     recipient_name: r.recipient_name || null, recipient_email_hint: r.recipient_email_hint || null, message: r.message || null,
+    // The buyer and the recipient are one person (the same email or account):
+    // forgetting either clears both (forgetOnVoucher()), and the drawer says so.
+    same_person: !!((r.buyer_email_hash && r.buyer_email_hash === r.recipient_email_hash)
+      || (r.buyer_account_id && r.buyer_account_id === r.holder_account_id)),
     deliver_on: r.deliver_on_text || null, deliver_at: r.deliver_at || null, delivered_at: r.delivered_at || null,
     first_viewed_at: r.first_viewed_at || null, views: r.views || 0,
     holder_account_id: r.holder_account_id || null, buyer_account_id: r.buyer_account_id || null,
@@ -568,8 +572,9 @@ export async function addHistory(tx, voucher, row) {
  * Make a voucher and activate it: the only place a voucher becomes active.
  * A new code (75 bits; the caller shows it once), the next number, the
  * design's rules at this moment (rulesAtIssue(): later edits to the design
- * never change it), expiry from now on the selling venue's calendar
- * (expiryFor() with its zone; Head office's for a sale with no venue), the
+ * never change it), expiry from now on the selling venue's calendar, to the
+ * end of the day it falls on (expiryFor() with its zone; Head office's for a
+ * sale with no venue), the
  * people (emails hashed, hinted and sealed), then history issue (+face; an
  * item voucher +1 use) through addHistory(). Returns { voucher (row), code }.
  *   design    designView() (on sale; the caller checks the amount and the channel)
@@ -677,9 +682,9 @@ const orAll = (tx, parts) => parts.reduce((acc, f) => (acc ? tx`${acc} OR ${f}` 
 
 /**
  * The office's list: newest first, `limit` at a time ({ rows, more }). q
- * finds a voucher by its number, its last 4 (a whole code typed or scanned
- * is searched by its last 4 only: the code itself is never looked up from a
- * list), a buyer's, recipient's or from name, or a whole email (by its
+ * finds a voucher by its number, its last 4 (a code typed or scanned, whole
+ * or with a character wrong, is searched by its last 4 only: the code itself
+ * is never looked up from a list), a buyer's, recipient's or from name, or a whole email (by its
  * hash: emails aren't stored in plain text). A q that is none of these finds
  * nothing. status is the state (an active voucher past its expiry is
  * expired); expiring: value left and ending within that many days.
@@ -689,8 +694,10 @@ export async function searchVouchers(tx, tenantId, { q = '', status, design, kin
   const text = String(q || '').trim()
   if (text) {
     const ors = []
-    const code = parseVoucherCode(text)
-    const hint = code ? codeHint(code) : text.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1')
+    // A code, whole or mistyped, is searched by its last 4 only (searchText(), as the Vouchers tab sends it).
+    const asked = searchText(text)
+    const code = asked.code
+    const hint = code ? asked.q : text.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1')
     if (hint.length === 4 && [...hint].every(c => CODE_ALPHABET.includes(c))) ors.push(tx`v.code_hint = ${hint}`)
     if (!code) {
       const no = normaliseVoucherNo(text)
@@ -720,7 +727,8 @@ export async function searchVouchers(tx, tenantId, { q = '', status, design, kin
   }
   const where = conds.reduce((acc, f) => tx`${acc} AND ${f}`)
   const [rows, home] = await Promise.all([
-    tx`${selectVoucher(tx)} WHERE ${where} ORDER BY v.created_at DESC, v.id DESC LIMIT ${limit + 1} OFFSET ${offset}`,
+    // One issue's vouchers share created_at (one transaction): their numbers keep them in order.
+    tx`${selectVoucher(tx)} WHERE ${where} ORDER BY v.created_at DESC, v.voucher_no DESC, v.id DESC LIMIT ${limit + 1} OFFSET ${offset}`,
     homeVenue(tx, tenantId),
   ])
   return { rows: rows.slice(0, limit).map(r => listView(r, { tz: home?.timezone })), more: rows.length > limit }
@@ -756,12 +764,22 @@ async function viewOf(tx, tenantId, id) {
   return voucherDetail(tx, tenantId, id)
 }
 
+/** What the latest expiry took off this voucher and hasn't been put back yet (lapsedValue() of its history). */
+async function lapsedOn(tx, tenantId, voucherId) {
+  const rows = await tx`
+    SELECT kind, amount_pence, uses FROM voucher_history
+     WHERE tenant_id = ${tenantId} AND voucher_id = ${voucherId} AND kind IN ('expire', 'reinstate')
+     ORDER BY created_at, id`
+  return lapsedValue(rows)
+}
+
 /**
  * Extend (Manage; a reason): the voucher can be spent to the end of
  * expires_on (YYYY-MM-DD) on its selling venue's calendar (Head office's
  * for one sold without a venue). An expired voucher also gets back what
- * expired (history reinstate, the latest expire row's value and uses) and is
- * active again. History extend records it.
+ * expired and hasn't been put back since (history reinstate of lapsedValue():
+ * a spend found later and adjusted while it was expired came out of that
+ * already) and is active again. History extend records it.
  */
 export async function extendVoucher(tx, tenantId, id, { expires_on, reason, by = null, at = new Date() }) {
   const v = await lockedForAction(tx, tenantId, id, 'extend', at)
@@ -769,11 +787,7 @@ export async function extendVoucher(tx, tenantId, id, { expires_on, reason, by =
   const bad = extendProblem(v, expires_on, { at, tz })
   if (bad) throw httpError(422, bad, { code: 'expires_on' })
   if (v.status === 'expired') {
-    const [lapsed] = await tx`
-      SELECT amount_pence, uses FROM voucher_history
-       WHERE tenant_id = ${tenantId} AND voucher_id = ${v.id} AND kind = 'expire'
-       ORDER BY created_at DESC, id DESC LIMIT 1`
-    const back = { amount: -(lapsed?.amount_pence || 0), uses: -(lapsed?.uses || 0) }
+    const back = await lapsedOn(tx, tenantId, v.id)
     const left = v.kind === 'item' ? (Number(v.uses_left) || 0) + back.uses : v.balance_pence + back.amount
     await addHistory(tx, v, {
       kind: 'reinstate', amount_pence: back.amount, uses: back.uses,
@@ -789,7 +803,10 @@ export async function extendVoucher(tx, tenantId, id, { expires_on, reason, by =
  * Adjust (Manage plus owner or admin; a signed amount and a reason): an
  * offline spend or a correction. A minus past what is left takes what is
  * left (history adjust) and records the rest as lost (history shortfall,
- * lost_pence). payment_id names the till's Other voucher payment it
+ * lost_pence). On an expired voucher a minus comes out of what expired
+ * first (adjustSplit() with lapsedValue(): history reinstate of that much,
+ * then the adjust), so it is neither lost nor given back by a later extend.
+ * payment_id names the till's Other voucher payment it
  * settles (a payment of this tenant's tills, tender voucher, not voided):
  * its amount by default (an item voucher: its whole value), and once
  * (source payment: a payment settled on any voucher is refused, 409
@@ -820,8 +837,15 @@ export async function adjustVoucher(tx, tenantId, id, { amount_pence = null, rea
   if (amount == null) throw httpError(422, 'Say how much to add or take off', { code: 'amount' })
   const bad = adjustProblem(v, amount, { at })
   if (bad) throw httpError(422, bad, { code: 'amount' })
-  const split = adjustSplit(v, amount)
+  const lapsed = v.status === 'expired' && amount < 0 ? await lapsedOn(tx, tenantId, v.id) : null
+  const split = adjustSplit(v, amount, { lapsed })
   const source = payment ? { source_kind: 'payment', source_id: payment.id, venue_id: payment.venue_id } : { source_kind: 'staff' }
+  if (split.back || split.back_uses) {
+    await addHistory(tx, v, {
+      kind: 'reinstate', amount_pence: split.back, uses: split.back_uses, ...source, created_by: by,
+      note: 'Taken from what expired: ' + reason,
+    })
+  }
   const { history } = await addHistory(tx, v, { kind: 'adjust', amount_pence: split.amount, uses: split.uses, ...source, created_by: by, note: reason })
   if (!history) throw httpError(409, 'That Other voucher payment has been settled already', { code: 'payment_used' })
   if (split.lost) await addHistory(tx, v, { kind: 'shortfall', lost_pence: split.lost, ...source, created_by: by, note: reason })
@@ -912,9 +936,12 @@ const FORGOTTEN_WORDS = { buyer: 'The buyer\'s details were cleared', recipient:
  * account for the role is account_id (the account links are detached here,
  * because eraseMember() anonymises the member row in place), and the voucher
  * voucher_id (the office's forget on one voucher, which may have no email).
- * Staff notes on those vouchers' history go too (free text that may name
- * them); a history note 'forgotten' says what was cleared. Returns
- * { vouchers, sales } (how many rows changed).
+ * For the buyer, also every voucher their purchases made (the sales of those
+ * vouchers and those naming them), which carry a copy of the buyer's details
+ * even with no email to find them by. Every free-text note on those
+ * vouchers' history goes too (staff reasons, whatever their source, may name
+ * them), and the cancel reason; a history note 'forgotten' says what was
+ * cleared. Returns { vouchers, sales } (how many rows changed).
  */
 export async function forgetVoucherPerson(tx, tenantId, { role, email_hash = null, account_id = null, voucher_id = null, by = null }) {
   if (!FORGET_ROLES.includes(role)) throw new Error('forgetVoucherPerson: role is buyer or recipient')
@@ -924,34 +951,54 @@ export async function forgetVoucherPerson(tx, tenantId, { role, email_hash = nul
     ? tx`(v.id = ${voucher_id}::uuid OR v.buyer_email_hash = ${email_hash}::text OR v.buyer_account_id = ${account_id}::uuid)`
     : tx`(v.id = ${voucher_id}::uuid OR v.recipient_email_hash = ${email_hash}::text OR v.holder_account_id = ${account_id}::uuid)`
   const hit = await tx`SELECT v.id, v.sale_id FROM vouchers v WHERE v.tenant_id = ${tenantId} AND ${match} ORDER BY v.id FOR UPDATE`
+  let saleIds = []
+  if (buyer) {
+    // The buyer's purchases: the sales of the vouchers found, and those naming
+    // them. Each voucher a purchase made has the buyer's copy (office issue
+    // makes up to 50, with or without an email): all of them are cleared.
+    const found = [...new Set(hit.map(r => r.sale_id).filter(Boolean))]
+    const sales = await tx`
+      SELECT id FROM voucher_sales
+       WHERE tenant_id = ${tenantId}
+         AND (id = ANY(${found}::uuid[]) OR buyer_email_hash = ${email_hash}::text OR account_id = ${account_id}::uuid)
+       ORDER BY id`
+    saleIds = sales.map(r => r.id)
+    if (saleIds.length) {
+      const more = await tx`
+        SELECT v.id, v.sale_id FROM vouchers v
+         WHERE v.tenant_id = ${tenantId} AND v.sale_id = ANY(${saleIds}::uuid[]) AND NOT (v.id = ANY(${hit.map(r => r.id)}::uuid[]))
+         ORDER BY v.id FOR UPDATE`
+      hit.push(...more)
+    }
+  }
   const ids = hit.map(r => r.id)
   if (ids.length) {
     if (buyer) {
       await tx`
         UPDATE vouchers SET buyer_name = NULL, from_name = NULL, buyer_email_hash = NULL, buyer_email_hint = NULL,
-                            buyer_email_secret = NULL, buyer_account_id = NULL, message = NULL, updated_at = now()
+                            buyer_email_secret = NULL, buyer_account_id = NULL, message = NULL, cancel_reason = NULL, updated_at = now()
          WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`
     } else {
       await tx`
         UPDATE vouchers SET recipient_name = NULL, recipient_email_hash = NULL, recipient_email_hint = NULL,
-                            recipient_email_secret = NULL, holder_account_id = NULL, message = NULL, updated_at = now()
+                            recipient_email_secret = NULL, holder_account_id = NULL, message = NULL, cancel_reason = NULL, updated_at = now()
          WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`
     }
+    // Every note but the forgotten rows' own words: a reason is typed by staff
+    // whatever the row's source (an adjust settling a till's payment too).
     await tx`
       UPDATE voucher_history SET note = NULL
-       WHERE tenant_id = ${tenantId} AND voucher_id = ANY(${ids}::uuid[]) AND source_kind = 'staff' AND note IS NOT NULL`
+       WHERE tenant_id = ${tenantId} AND voucher_id = ANY(${ids}::uuid[]) AND note IS NOT NULL AND kind <> 'forgotten'`
     for (const id of ids) {
       await addHistory(tx, { id, tenant_id: tenantId }, { kind: 'forgotten', created_by: by, note: FORGOTTEN_WORDS[role] })
     }
   }
   let sales = 0
-  if (buyer) {
-    const own = voucher_id ? hit.filter(r => r.id === voucher_id && r.sale_id).map(r => r.sale_id) : []
+  if (saleIds.length) {
     const changed = await tx`
       UPDATE voucher_sales SET buyer_name = NULL, buyer_email_hash = NULL, buyer_email_hint = NULL, buyer_email_secret = NULL,
                                account_id = NULL, consent = '{}'::jsonb, updated_at = now()
-       WHERE tenant_id = ${tenantId}
-         AND (id = ANY(${own}::uuid[]) OR buyer_email_hash = ${email_hash}::text OR account_id = ${account_id}::uuid)
+       WHERE tenant_id = ${tenantId} AND id = ANY(${saleIds}::uuid[])
        RETURNING id`
     sales = changed.length
   }
@@ -960,9 +1007,11 @@ export async function forgetVoucherPerson(tx, tenantId, { role, email_hash = nul
 
 /**
  * The office's forget on one voucher (Manage plus owner or admin, typed
- * FORGET): the person in `role` there, cleared on this voucher and, by
- * their email and account, wherever else they are a buyer or a recipient
- * (the same person, D21). The other person on this voucher is kept.
+ * FORGET): the person in `role` there, cleared on this voucher (for the
+ * buyer, every voucher of the same purchase) and, by their email and
+ * account, wherever else they are a buyer or a recipient (the same person,
+ * D21). The other person on this voucher is kept, unless they have the same
+ * email or account (voucherView()'s same_person): then they are that person.
  */
 export async function forgetOnVoucher(tx, tenantId, id, { role, by = null }) {
   const v = await loadVoucher(tx, tenantId, id, { lock: true })

@@ -37,8 +37,10 @@
 //   VALUE_KINDS  NOTE_KINDS  HISTORY_WORDS  PAID_BY  PAID_BY_WORDS  CANCEL_WORD  FORGET_WORD  FORGET_ROLES
 //   saleAmountProblem(product, kind, amount)   an amount a design sells for
 //   actionProblem(v, action, at)               extend, recipient, reissue, adjust, cancel, freeze, unfreeze, forget
-//   adjustSplit(v, amount)  adjustProblem(v, amount, { at })   a minus past the balance: the rest is lost
+//   adjustSplit(v, amount, { lapsed })  adjustProblem(v, amount, { at })   a minus past the balance: the rest is lost
+//   lapsedValue(history)                       what the latest expiry took and isn't put back yet
 //   extendProblem(v, expiresOn, { at, tz })    dayEnd(date, tz)  localDay(at, tz)  monthWindow(at, tz)  dayWords(v, tz)
+//   looksLikeCode(raw)  searchText(raw)        the office's search never sends a code, whole or mistyped
 
 import { zonedInstant, localDateTime } from './localInfo.js'
 
@@ -143,6 +145,41 @@ export function parseVoucherCode(raw) {
   if (s.toUpperCase().startsWith(CODE_PREFIX)) return normaliseCode(s.slice(CODE_PREFIX.length))
   if (/^ML1\./i.test(s)) return null
   return normaliseCode(s)
+}
+
+/**
+ * Whether typed or scanned text is (or was meant to be) a voucher code, also
+ * when it isn't a whole one: a character wrong, missing or extra leaves the
+ * real code a handful of guesses away, so such text is never sent anywhere
+ * either (V2 review fixes). A scanned MV1. text; or 8 or more letters and
+ * digits mixed, with spaces or dashes or none (a name has no digits, a
+ * voucher number and an email are told apart first); or one word of 14 to 18
+ * letters (a code with no digit). Never a loyalty ML1. card.
+ */
+export function looksLikeCode(raw) {
+  const s = String(raw ?? '').trim()
+  if (!s || /^ML1\./i.test(s)) return false
+  if (s.toUpperCase().startsWith(CODE_PREFIX)) return true
+  if (s.includes('@') || normaliseVoucherNo(s) || /^v?\d{3,8}$/i.test(s)) return false
+  const compact = s.replace(/[\s-]+/g, '')
+  if (compact.length < 8 || !/^[A-Za-z0-9]+$/.test(compact)) return false
+  if (/\d/.test(compact) && /[A-Za-z]/.test(compact)) return true
+  return /^[A-Za-z]+$/.test(compact) && compact.length >= 14 && compact.length <= 18 && !/\s/.test(s)
+}
+
+/**
+ * What the office's voucher search sends for what was typed or scanned (q
+ * goes into an address, and addresses end up in logs): a code, whole or not
+ * (looksLikeCode()), as its last 4 only; anything else as it was typed.
+ *   { q, code: 'whole' | 'partial' | null }
+ */
+export function searchText(raw) {
+  const s = String(raw ?? '').trim()
+  const code = parseVoucherCode(s)
+  if (code) return { q: codeHint(code), code: 'whole' }
+  if (!looksLikeCode(s)) return { q: s, code: null }
+  const tail = s.slice(s.toUpperCase().startsWith(CODE_PREFIX) ? CODE_PREFIX.length : 0).replace(/[\s-]+/g, '')
+  return { q: tail.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').slice(-4), code: 'partial' }
 }
 
 // ── Voucher numbers ─────────────────────────────────────────────────────────
@@ -389,19 +426,26 @@ export function addMonths(at, n, tz = 'Europe/London') {
  * When a voucher expires: its validity from the later of when it was
  * activated and when it is delivered (a gift sent later), so a gift never
  * arrives at the end of its life (D1), in calendar months of the selling
- * venue's time zone (tz, as spendProblem() words the date in).
+ * venue's time zone (tz, as spendProblem() words the date in). It runs to
+ * the end of that day there (dayEnd()), the day the office shows and prints
+ * as the last it can be spent, as an extended voucher does: never from the
+ * time of day it was sold (V2 review fixes).
  */
 export function expiryFor(rules, activatedAt, deliverAt = null, { tz = 'Europe/London' } = {}) {
   const a = toDate(activatedAt)
   const d = deliverAt ? toDate(deliverAt) : null
-  return addMonths(d && d > a ? d : a, rules?.validity_months || VALIDITY_DEFAULT, tz)
+  const last = addMonths(d && d > a ? d : a, rules?.validity_months || VALIDITY_DEFAULT, tz)
+  return dayEnd(localDay(last, tz), tz)
 }
 
 // ── The one validity rule ───────────────────────────────────────────────────
 
+/** Whether a voucher's expiry has passed at `at`, whatever its status. */
+const pastExpiry = (v, at) => !!v?.expires_at && toDate(v.expires_at) <= toDate(at)
+
 /** The status, with 'expired' worked out from expires_at before the sweep writes it. */
 export function voucherState(v, at = new Date()) {
-  if (v?.status === 'active' && v.expires_at && toDate(v.expires_at) <= toDate(at)) return 'expired'
+  if (v?.status === 'active' && pastExpiry(v, at)) return 'expired'
   return v?.status || null
 }
 
@@ -563,7 +607,8 @@ const NOT_YET = 'This voucher isn\'t active yet'
 /**
  * Why an office action can't be done to this voucher now, in words, or
  * null. One rule for the API's refusal (409) and the office's buttons.
- *   extend     active, frozen or expired (extending an expired one puts its lapsed value back)
+ *   extend     active, frozen or expired (extending an expired one puts its lapsed value back);
+ *              used only once past its expiry, so a correction can be added after (adjustProblem())
  *   recipient  anything not cancelled
  *   reissue    a new code: active, frozen or expired
  *   adjust     active, frozen, used or expired (adjustProblem() says which amounts)
@@ -581,7 +626,10 @@ export function actionProblem(v, action, at = new Date()) {
   if (action === 'adjust') return notYet ? NOT_YET : null
   if (action === 'extend' || action === 'reissue') {
     if (notYet) return NOT_YET
-    if (s === 'used') return action === 'extend' ? 'This voucher has been used: nothing is left to extend' : 'This voucher has been used'
+    if (s === 'used') {
+      if (action === 'extend' && pastExpiry(v, at)) return null
+      return action === 'extend' ? 'This voucher has been used: nothing is left to extend' : 'This voucher has been used'
+    }
     return null
   }
   if (action === 'unfreeze') return s === 'frozen' ? null : 'This voucher isn\'t on hold'
@@ -595,26 +643,57 @@ export function actionProblem(v, action, at = new Date()) {
 }
 
 /**
+ * What the latest expiry took off a voucher and hasn't been put back since,
+ * from its history oldest first (rows { kind, amount_pence, uses }): the
+ * expire row's value less the reinstate rows after it. { amount (pence),
+ * uses }, both 0 when it never expired. Extend puts this back; an adjust
+ * on an expired voucher takes a spend found later out of it first.
+ */
+export function lapsedValue(history) {
+  let amount = 0
+  let uses = 0
+  for (const h of history || []) {
+    if (h.kind === 'expire') { amount = -(Number(h.amount_pence) || 0); uses = -(Number(h.uses) || 0) }
+    else if (h.kind === 'reinstate') { amount -= Number(h.amount_pence) || 0; uses -= Number(h.uses) || 0 }
+  }
+  return { amount: Math.max(0, amount), uses: Math.max(0, uses) }
+}
+
+/**
  * What an adjust of `amount` (signed pence) does to this voucher: a minus
  * larger than what is left takes what is left and records the rest as lost
  * (history shortfall), so an offline spend found later is still recorded.
- * An item voucher is used whole: its use goes with its value.
- *   { amount (what moves, signed), lost (pence), after (the balance), uses (signed) }
+ * On a voucher the sweep expired (status expired), a minus comes out of what
+ * expired first (lapsed: lapsedValue() of its history), put back for it as
+ * history reinstate: a spend taken before it lapsed (or by a till that
+ * didn't know) was the guest's value, so it is never counted as lost as well
+ * as expired, and a later extend never gives it back (V2 review fixes). An
+ * item voucher is used whole: its use goes with its value.
+ *   { amount (what moves, signed), lost (pence), after (the balance), uses (signed),
+ *     back (pence put back from what expired first), back_uses }
  */
-export function adjustSplit(v, amount) {
+export function adjustSplit(v, amount, { lapsed = null } = {}) {
   const bal = Number(v?.balance_pence) || 0
   const a = Math.round(Number(amount) || 0)
-  if (a >= 0) return { amount: a, lost: 0, after: bal + a, uses: 0 }
-  const take = Math.min(-a, bal)
-  const uses = v?.kind === 'item' && take > 0 ? -(Number(v.uses_left) || 0) : 0
-  return { amount: take ? -take : 0, lost: -a - take, after: bal - take, uses }
+  if (a >= 0) return { amount: a, lost: 0, after: bal + a, uses: 0, back: 0, back_uses: 0 }
+  let back = 0
+  let backUses = 0
+  if (v?.status === 'expired' && lapsed) {
+    if (v.kind === 'item') {
+      if ((Number(lapsed.uses) || 0) > 0) { back = Number(lapsed.amount) || 0; backUses = Number(lapsed.uses) || 0 }
+    } else back = Math.max(0, Math.min(-a - bal, Number(lapsed.amount) || 0))
+  }
+  const have = bal + back
+  const take = Math.min(-a, have)
+  const uses = v?.kind === 'item' && take > 0 ? -((Number(v.uses_left) || 0) + backUses) : 0
+  return { amount: take ? -take : 0, lost: -a - take, after: have - take, uses, back, back_uses: backUses }
 }
 
 /**
  * Why this adjust can't be made, or null: the action's own rule, then the
  * amount (whole pence, not 0; an item voucher only as its whole value taken
- * off; nothing added to a voucher past its expiry, which is extended
- * first; at most MAX_PENCE on a voucher).
+ * off; nothing added to a voucher past its expiry, whatever its status,
+ * which is extended first; at most MAX_PENCE on a voucher).
  */
 export function adjustProblem(v, amount, { at = new Date() } = {}) {
   const why = actionProblem(v, 'adjust', at)
@@ -626,7 +705,9 @@ export function adjustProblem(v, amount, { at = new Date() } = {}) {
     return null
   }
   if (amount > 0) {
-    if (voucherState(v, at) === 'expired') return 'This voucher has expired: extend it first'
+    // Value on a voucher past its expiry can't be spent (a used or frozen one
+    // too, which voucherState() leaves as it is): extend it first.
+    if (voucherState(v, at) === 'expired' || pastExpiry(v, at)) return 'This voucher has expired: extend it first'
     if ((Number(v.balance_pence) || 0) + amount > MAX_PENCE) return 'A voucher holds ' + poundsWhole(MAX_PENCE) + ' at most'
   }
   return null

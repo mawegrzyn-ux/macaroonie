@@ -8,7 +8,10 @@
 // item voucher's cover and the words. From step V2, the office's record: the
 // amount a design sells for, which action each status allows, an adjust past
 // the balance taking what is left and recording the rest as lost, an
-// extend's date, the last second of a local day and a local month.
+// extend's date, the last second of a local day and a local month. From
+// the V2 review fixes: a voucher runs to the end of its last day, a spend
+// found on an expired voucher comes out of what expired, nothing is added to
+// a voucher past its expiry, and a mistyped code is never searched for.
 // Run: node --test shared/test/
 
 import test from 'node:test'
@@ -19,7 +22,7 @@ import {
   normaliseProduct, productProblems, itemVatText, rulesAtIssue, expiryFor, addMonths, voucherState, available,
   spendProblem, itemCoverProblem, voucherText, STATUS_WORDS, MIN_PENCE, MAX_PENCE, MAX_AMOUNTS,
   saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, dayEnd, localDay, monthWindow, dayWords,
-  HISTORY_WORDS, VALUE_KINDS, NOTE_KINDS, ACTIONS,
+  HISTORY_WORDS, VALUE_KINDS, NOTE_KINDS, ACTIONS, lapsedValue, looksLikeCode, searchText,
 } from '../vouchers.js'
 import { parseCardCode, cardCode } from '../loyalty.js'
 
@@ -232,11 +235,11 @@ test('the rules a voucher keeps: a snapshot of its design, money MPV and item SP
   assert.equal(r.validity_months, 6)
 })
 
-test('expiry runs from the later of activation and delivery, in calendar months', () => {
+test('expiry runs from the later of activation and delivery, in calendar months, to the end of that day', () => {
   const rules = { validity_months: 12 }
-  assert.equal(expiryFor(rules, '2026-11-30T10:00:00Z').toISOString(), '2027-11-30T10:00:00.000Z')
-  assert.equal(expiryFor(rules, '2026-11-30T10:00:00Z', '2026-12-12T09:00:00Z').toISOString(), '2027-12-12T09:00:00.000Z', 'a gift sent later')
-  assert.equal(expiryFor(rules, '2026-12-20T10:00:00Z', '2026-12-12T09:00:00Z').toISOString(), '2027-12-20T10:00:00.000Z', 'activated after the send date')
+  assert.equal(expiryFor(rules, '2026-11-30T10:00:00Z').toISOString(), '2027-11-30T23:59:59.000Z')
+  assert.equal(expiryFor(rules, '2026-11-30T10:00:00Z', '2026-12-12T09:00:00Z').toISOString(), '2027-12-12T23:59:59.000Z', 'a gift sent later')
+  assert.equal(expiryFor(rules, '2026-12-20T10:00:00Z', '2026-12-12T09:00:00Z').toISOString(), '2027-12-20T23:59:59.000Z', 'activated after the send date')
   assert.equal(addMonths('2027-01-31T12:00:00Z', 1).toISOString(), '2027-02-28T12:00:00.000Z', 'the month\'s last day, not March')
   assert.equal(addMonths('2028-01-31T12:00:00Z', 1).toISOString(), '2028-02-29T12:00:00.000Z')
   assert.equal(addMonths('2026-03-15T00:00:00Z', 60).toISOString(), '2031-03-15T00:00:00.000Z')
@@ -244,19 +247,19 @@ test('expiry runs from the later of activation and delivery, in calendar months'
 
 test('expiry months are counted on the selling venue\'s calendar, not UTC\'s', () => {
   const london = { tz: 'Europe/London' }
-  // Bought at 00:30 on 1 May (BST), which is still 30 Apr in UTC: 3 months is 1 Aug 00:30, not 31 Jul.
-  assert.equal(expiryFor({ validity_months: 3 }, '2026-04-30T23:30:00Z', null, london).toISOString(), '2026-07-31T23:30:00.000Z')
-  assert.equal(expiryFor({ validity_months: 2 }, '2026-06-30T23:30:00Z', null, london).toISOString(), '2026-08-31T23:30:00.000Z', '1 Sep 00:30 BST')
-  // Across the clocks going back: 1 Jun 00:30 BST + 6 is 1 Dec 00:30 GMT.
-  assert.equal(expiryFor({ validity_months: 6 }, '2026-05-31T23:30:00Z', null, london).toISOString(), '2026-12-01T00:30:00.000Z')
-  // East of UTC: 1 Mar 00:30 in Berlin + 3 is 1 Jun 00:30 there.
-  assert.equal(expiryFor({ validity_months: 3 }, '2027-02-28T23:30:00Z', null, { tz: 'Europe/Berlin' }).toISOString(), '2027-05-31T22:30:00.000Z')
+  // Bought at 00:30 on 1 May (BST), which is still 30 Apr in UTC: 3 months is the end of 1 Aug there, not 31 Jul.
+  assert.equal(expiryFor({ validity_months: 3 }, '2026-04-30T23:30:00Z', null, london).toISOString(), '2026-08-01T22:59:59.000Z')
+  assert.equal(expiryFor({ validity_months: 2 }, '2026-06-30T23:30:00Z', null, london).toISOString(), '2026-09-01T22:59:59.000Z', '1 Sep, BST')
+  // Across the clocks going back: 1 Jun 00:30 BST + 6 is the end of 1 Dec, GMT.
+  assert.equal(expiryFor({ validity_months: 6 }, '2026-05-31T23:30:00Z', null, london).toISOString(), '2026-12-01T23:59:59.000Z')
+  // East of UTC: 1 Mar 00:30 in Berlin + 3 is the end of 1 Jun there.
+  assert.equal(expiryFor({ validity_months: 3 }, '2027-02-28T23:30:00Z', null, { tz: 'Europe/Berlin' }).toISOString(), '2027-06-01T21:59:59.000Z')
   // A gift sent later counts from its local send time too.
-  assert.equal(expiryFor({ validity_months: 1 }, '2026-01-10T12:00:00Z', '2026-03-31T23:30:00Z', london).toISOString(), '2026-04-30T23:30:00.000Z', '1 Apr 00:30 BST + 1 is 1 May')
+  assert.equal(expiryFor({ validity_months: 1 }, '2026-01-10T12:00:00Z', '2026-03-31T23:30:00Z', london).toISOString(), '2026-05-01T22:59:59.000Z', '1 Apr 00:30 BST + 1 is 1 May')
   // The local month's last day: 31 Jan + 1 in London is 28 Feb; seconds are kept.
   assert.equal(addMonths('2027-01-31T23:59:30.250Z', 1, 'Europe/London').toISOString(), '2027-02-28T23:59:30.250Z')
   // London is the default, as for spendProblem(); UTC when asked.
-  assert.equal(expiryFor({ validity_months: 3 }, '2026-04-30T23:30:00Z').toISOString(), '2026-07-31T23:30:00.000Z')
+  assert.equal(expiryFor({ validity_months: 3 }, '2026-04-30T23:30:00Z').toISOString(), '2026-08-01T22:59:59.000Z')
   assert.equal(addMonths('2026-04-30T23:30:00Z', 3, 'UTC').toISOString(), '2026-07-30T23:30:00.000Z')
   // An unknown zone counts in UTC rather than failing.
   assert.equal(addMonths('2026-04-30T23:30:00Z', 3, 'Nowhere/Atall').toISOString(), '2026-07-30T23:30:00.000Z')
@@ -443,14 +446,14 @@ test('which office actions each status allows: cancelled allows only forget; pen
 
 test('an adjust past the balance takes what is left and records the rest as lost; an item voucher is used whole', () => {
   const v = moneyVoucher()                    // £30.00 left of £50
-  assert.deepEqual(adjustSplit(v, -1000), { amount: -1000, lost: 0, after: 2000, uses: 0 })
-  assert.deepEqual(adjustSplit(v, -3000), { amount: -3000, lost: 0, after: 0, uses: 0 })
-  assert.deepEqual(adjustSplit(v, -4500), { amount: -3000, lost: 1500, after: 0, uses: 0 }, 'an offline spend of £45 found later')
-  assert.deepEqual(adjustSplit(moneyVoucher({ balance_pence: 0 }), -2000), { amount: 0, lost: 2000, after: 0, uses: 0 })
-  assert.deepEqual(adjustSplit(v, 500), { amount: 500, lost: 0, after: 3500, uses: 0 })
+  assert.deepEqual(adjustSplit(v, -1000), { amount: -1000, lost: 0, after: 2000, uses: 0, back: 0, back_uses: 0 })
+  assert.deepEqual(adjustSplit(v, -3000), { amount: -3000, lost: 0, after: 0, uses: 0, back: 0, back_uses: 0 })
+  assert.deepEqual(adjustSplit(v, -4500), { amount: -3000, lost: 1500, after: 0, uses: 0, back: 0, back_uses: 0 }, 'an offline spend of £45 found later')
+  assert.deepEqual(adjustSplit(moneyVoucher({ balance_pence: 0 }), -2000), { amount: 0, lost: 2000, after: 0, uses: 0, back: 0, back_uses: 0 })
+  assert.deepEqual(adjustSplit(v, 500), { amount: 500, lost: 0, after: 3500, uses: 0, back: 0, back_uses: 0 })
   const item = itemVoucher()
-  assert.deepEqual(adjustSplit(item, -4500), { amount: -4500, lost: 0, after: 0, uses: -1 })
-  assert.deepEqual(adjustSplit(itemVoucher({ balance_pence: 0, uses_left: 0 }), -4500), { amount: 0, lost: 4500, after: 0, uses: 0 })
+  assert.deepEqual(adjustSplit(item, -4500), { amount: -4500, lost: 0, after: 0, uses: -1, back: 0, back_uses: 0 })
+  assert.deepEqual(adjustSplit(itemVoucher({ balance_pence: 0, uses_left: 0 }), -4500), { amount: 0, lost: 4500, after: 0, uses: 0, back: 0, back_uses: 0 })
 
   assert.equal(adjustProblem(v, -4500, { at: AT }), null, 'past the balance is allowed: the rest is recorded as lost')
   assert.equal(adjustProblem(v, 0, { at: AT }), 'Say how much to add or take off')
@@ -501,4 +504,103 @@ test('the last second of a local day, a local month and the day an instant falls
 test('every history kind has its words, and value kinds and notes are apart', () => {
   for (const k of [...VALUE_KINDS, ...NOTE_KINDS]) assert.ok(HISTORY_WORDS[k], k)
   assert.equal(VALUE_KINDS.filter(k => NOTE_KINDS.includes(k)).length, 0)
+})
+
+// ── V2 review fixes ─────────────────────────────────────────────────────────
+
+test('a voucher can be spent all through the last day it shows, as an extended one is', () => {
+  // Sold at 14:05 in London: the office prints 30 Nov 2027 as the last day it can be spent.
+  const expires = expiryFor({ validity_months: 12 }, '2026-11-30T14:05:00Z', null, { tz: 'Europe/London' })
+  assert.equal(localDay(expires, 'Europe/London'), '2027-11-30')
+  assert.equal(expires.toISOString(), dayEnd('2027-11-30', 'Europe/London').toISOString(), 'the same instant as an extend to that day')
+  const v = moneyVoucher({ expires_at: expires.toISOString() })
+  const dinner = '2027-11-30T19:00:00Z'
+  assert.equal(voucherState(v, dinner), 'active', 'dinner on the last day')
+  assert.equal(spendProblem(v, { channel: 'till', at: dinner }), null)
+  assert.equal(voucherState(v, '2027-12-01T00:00:00Z'), 'expired', 'the next day')
+  assert.equal(spendProblem(v, { channel: 'till', at: '2027-12-01T00:00:00Z' }), 'This voucher expired on 30 Nov 2027')
+  // Moving it to the end of the day it shows is no extension at all.
+  assert.equal(extendProblem(v, '2027-11-30', { at: '2027-01-10T12:00:00Z' }), 'It lasts until 30 Nov 2027 now: pick a later date')
+})
+
+test('a spend found on an expired voucher comes out of what expired, so an extend never gives it back', () => {
+  const issue = { kind: 'issue', amount_pence: 5000, uses: 0 }
+  const expire = { kind: 'expire', amount_pence: -5000, uses: 0 }
+  assert.deepEqual(lapsedValue([issue]), { amount: 0, uses: 0 }, 'never expired')
+  assert.deepEqual(lapsedValue([issue, expire]), { amount: 5000, uses: 0 })
+  assert.deepEqual(lapsedValue([issue, expire, { kind: 'reinstate', amount_pence: 2000, uses: 0 }]), { amount: 3000, uses: 0 })
+  assert.deepEqual(lapsedValue([issue, expire, { kind: 'reinstate', amount_pence: 5000, uses: 0 }, { kind: 'adjust', amount_pence: -1000, uses: 0 }]),
+    { amount: 0, uses: 0 }, 'put back whole')
+  // Expired again after an extend: only the latest expiry counts.
+  assert.deepEqual(lapsedValue([issue, expire, { kind: 'reinstate', amount_pence: 5000 }, { kind: 'expire', amount_pence: -1500 }]), { amount: 1500, uses: 0 })
+
+  const lapsed = moneyVoucher({ status: 'expired', balance_pence: 0, expires_at: '2027-01-01T00:00:00Z' })
+  // £20 taken on an offline till the day before it expired with £50 on it.
+  assert.deepEqual(adjustSplit(lapsed, -2000, { lapsed: { amount: 5000, uses: 0 } }),
+    { amount: -2000, lost: 0, after: 0, uses: 0, back: 2000, back_uses: 0 })
+  // More than expired: what expired covers part, the rest is lost.
+  assert.deepEqual(adjustSplit(lapsed, -7000, { lapsed: { amount: 5000, uses: 0 } }),
+    { amount: -5000, lost: 2000, after: 0, uses: 0, back: 5000, back_uses: 0 })
+  // Nothing of it left to cover: all lost, as before.
+  assert.deepEqual(adjustSplit(lapsed, -2000, { lapsed: { amount: 0, uses: 0 } }),
+    { amount: 0, lost: 2000, after: 0, uses: 0, back: 0, back_uses: 0 })
+  // An active voucher never takes from an expiry; a plus never does.
+  assert.deepEqual(adjustSplit(moneyVoucher(), -4500, { lapsed: { amount: 5000, uses: 0 } }),
+    { amount: -3000, lost: 1500, after: 0, uses: 0, back: 0, back_uses: 0 })
+  assert.equal(adjustSplit(lapsed, 500, { lapsed: { amount: 5000, uses: 0 } }).back, 0)
+  // An item voucher used offline before it expired: its use comes back for it, then goes.
+  const item = itemVoucher({ status: 'expired', balance_pence: 0, uses_left: 0, expires_at: '2027-01-01T00:00:00Z' })
+  assert.deepEqual(adjustSplit(item, -4500, { lapsed: { amount: 4500, uses: 1 } }),
+    { amount: -4500, lost: 0, after: 0, uses: -1, back: 4500, back_uses: 1 })
+})
+
+test('nothing is added to a voucher past its expiry, whatever its status; a used one can then be extended first', () => {
+  const past = { expires_at: '2027-01-01T00:00:00Z' }      // AT is 10 Jan 2027
+  const words = 'This voucher has expired: extend it first'
+  assert.equal(adjustProblem(moneyVoucher({ ...past, status: 'used', balance_pence: 0 }), 1000, { at: AT }), words)
+  assert.equal(adjustProblem(moneyVoucher({ ...past, status: 'frozen', balance_pence: 2000 }), 1000, { at: AT }), words)
+  assert.equal(adjustProblem(moneyVoucher({ ...past, status: 'expired', balance_pence: 0 }), 1000, { at: AT }), words)
+  assert.equal(adjustProblem(moneyVoucher({ ...past, status: 'used', balance_pence: 0 }), -1000, { at: AT }), null, 'a spend found later still is')
+  // The advice can be followed: a used voucher past its expiry can be extended, one still in date can't.
+  assert.equal(actionProblem(moneyVoucher({ ...past, status: 'used', balance_pence: 0 }), 'extend', AT), null)
+  assert.equal(extendProblem(moneyVoucher({ ...past, status: 'used', balance_pence: 0 }), '2027-03-01', { at: AT }), null)
+  assert.equal(actionProblem(moneyVoucher({ status: 'used', balance_pence: 0 }), 'extend', AT), 'This voucher has been used: nothing is left to extend')
+  assert.equal(actionProblem(moneyVoucher({ ...past, status: 'used', balance_pence: 0 }), 'reissue', AT), 'This voucher has been used')
+  // Once extended, the correction goes on.
+  assert.equal(adjustProblem(moneyVoucher({ status: 'used', balance_pence: 0, expires_at: '2027-03-01T23:59:59Z' }), 1000, { at: AT }), null)
+})
+
+test('a code is never searched for, whole or mistyped: only its last 4 are', () => {
+  const code = codeFrom(values(5))
+  const shown = formatCode(code)
+  assert.deepEqual(searchText(shown), { q: codeHint(code), code: 'whole' })
+  assert.deepEqual(searchText(qrText(code)), { q: codeHint(code), code: 'whole' })
+  // One character wrong: the check character fails, and the text is still never sent.
+  const wrong = (code[0] === 'X' ? 'Y' : 'X') + code.slice(1)
+  assert.equal(parseVoucherCode(wrong), null)
+  assert.deepEqual(searchText(formatCode(wrong)), { q: codeHint(code), code: 'partial' })
+  assert.deepEqual(searchText(wrong.toLowerCase()), { q: codeHint(code), code: 'partial' })
+  // The check character left off, or one character more: still a code.
+  assert.equal(searchText(code.slice(0, 15)).code, 'partial')
+  assert.equal(searchText(code.slice(0, 15)).q, code.slice(11, 15))
+  assert.equal(searchText(code + '7').code, 'partial')
+  assert.equal(searchText(formatCode(code.slice(0, 12))).code, 'partial')
+  assert.equal(searchText(qrText(wrong)).code, 'partial', 'a QR read wrong')
+  // Every mistyped code of a batch, with or without dashes or spaces, goes as its last 4 only.
+  for (let seed = 0; seed < 300; seed++) {
+    const c = codeFrom(values(seed))
+    const at = seed % 16
+    const typo = c.slice(0, at) + CODE_ALPHABET[(CODE_ALPHABET.indexOf(c[at]) + 1 + (seed % 31)) % 32] + c.slice(at + 1)
+    for (const typed of [typo, formatCode(typo), typo.replace(/(.{4})/g, '$1 ').trim()]) {
+      const s = searchText(typed)
+      assert.ok(s.code, typed)
+      assert.equal(s.q.length, 4, typed)
+    }
+  }
+  // Not codes: sent as typed.
+  for (const text of ['Bea Buyer', 'Bartholomew Smith', 'O\'Neill', 'V00000133', 'v0000013', '133', 'bea@zqx.test', '8RWC', 'Anne-Marie Smith-Jones', 'ML1.123456789']) {
+    assert.deepEqual(searchText(text), { q: text, code: null }, text)
+    assert.equal(looksLikeCode(text), false, text)
+  }
+  assert.deepEqual(searchText('  Bea  '), { q: 'Bea', code: null })
 })

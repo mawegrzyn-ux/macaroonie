@@ -8,8 +8,10 @@
 //
 // Actions, each in its own panel with a second tap to confirm (design rule
 // 6), and the typed word for cancel and forget:
-//   Manage           extend (a later day; an expired voucher gets its value
-//                    back), change the recipient, a new code (shown once)
+//   Manage           extend (a later day; an expired voucher gets back what
+//                    expired and hasn't been spent since), change the
+//                    recipient, a new code (shown once: it stays on screen
+//                    until it is put away, and closing the drawer asks first)
 //   owner or admin   adjust (a minus past what is left records the rest as
 //                    lost; it can settle a till's Other voucher payment),
 //                    put on hold / take off hold, cancel, forget the buyer or
@@ -17,7 +19,7 @@
 // Which ones a voucher allows is actionProblem() (shared/vouchers.js), the
 // API's own rule; the API's gates are the real check.
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   X, Loader2, CalendarClock, UserRound, KeyRound, Scale, Snowflake, Sun, Ban, Eraser, Copy, History, Store, MapPin,
@@ -28,7 +30,7 @@ import { Field, ErrorNote, DateButton, inputCls } from '@/components/staff/share
 import { PriceInput } from '@/components/menus/shared'
 import {
   STATUS_WORDS, HISTORY_WORDS, KIND_WORDS, SPEND_WORDS, PAID_BY_WORDS, CANCEL_WORD, FORGET_WORD, REASON_MAX,
-  actionProblem, adjustProblem, adjustSplit, extendProblem, addMonths, localDay, dayWords,
+  actionProblem, adjustProblem, adjustSplit, extendProblem, lapsedValue, addMonths, localDay, dayWords,
 } from '@shared/vouchers.js'
 import { StatusChip, Note, Segmented, Check, btn, primaryBtn, textareaCls, pounds } from './parts'
 import { STATE_TONE, LIVE, valueLine, soldLine } from './VouchersTab'
@@ -97,18 +99,20 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   const [recipient, setRecipient] = useState({ name: '', email: '' })
   const [newCode, setNewCode] = useState(null)
   const [copied, setCopied] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const payments = useQuery({
     queryKey: ['vouchers', 'other-payments'], queryFn: () => api.get('/vouchers/other-payments'),
     enabled: panel === 'adjust', staleTime: 0, gcTime: 0,
   })
 
   const v = one.data
-  // Escape closes the drawer.
+  // A new code is shown only once: closing (the backdrop, Escape, Close) asks first while it shows.
+  const tryClose = useCallback(() => { if (newCode) setLeaving(true); else onClose() }, [newCode, onClose])
   useEffect(() => {
-    const k = e => { if (e.key === 'Escape') onClose() }
+    const k = e => { if (e.key === 'Escape') tryClose() }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [onClose])
+  }, [tryClose])
 
   const refresh = row => {
     if (row?.id) qc.setQueryData(['vouchers', 'one', id], row)
@@ -121,23 +125,23 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   const act = useMutation({
     mutationFn: ({ method = 'post', path, body }) => api[method]('/vouchers/' + id + '/' + path, body),
     onSuccess: (res, vars) => {
-      if (vars.path === 'reissue') { setNewCode(res.code); refresh(res.voucher) } else refresh(res)
-      if (vars.path !== 'reissue') setPanel(null)
+      if (vars.path === 'reissue') { setNewCode(res.code); setCopied(false); refresh(res.voucher) } else refresh(res)
+      setPanel(null)
       setAsking(false)
     },
     onError: () => setAsking(false),
   })
   // A panel opens empty, set up for this voucher (never left over from another).
+  // A new code on show stays until it is put away.
   const open = name => {
     act.reset()
     setAsking(false)
     setReason('')
     setTyped('')
-    setNewCode(null)
-    setCopied(false)
     setPanel(p => (p === name ? null : name))
     if (name === 'extend' && v) {
-      const base = v.state === 'expired' || !v.expires_at ? new Date() : new Date(v.expires_at)
+      // From today when its expiry has passed (expired, or used and past it), else from its expiry.
+      const base = !v.expires_at || new Date(v.expires_at) <= new Date() ? new Date() : new Date(v.expires_at)
       setExpiresOn(localDay(addMonths(base, 3, v.time_zone), v.time_zone))
     }
     if (name === 'adjust') { setDirection('off'); setAmount(null); setPaymentId('') }
@@ -146,7 +150,7 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
 
   const drawer = (body) => (
     <>
-      <div className="fixed inset-0 z-40 bg-black/30" onClick={onClose} aria-hidden="true" />
+      <div className="fixed inset-0 z-40 bg-black/30" onClick={tryClose} aria-hidden="true" />
       <aside className="fixed inset-y-0 right-0 z-50 w-full sm:max-w-md bg-background shadow-xl border-l flex flex-col" role="dialog" aria-modal="true"
         aria-label={v ? 'Voucher ' + v.voucher_no : 'Voucher'} data-testid="vch-drawer">
         <div className="flex items-center gap-2 px-4 py-3 border-b min-h-[56px]">
@@ -159,10 +163,19 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
               </span>
             ) : <span className="text-sm">Voucher</span>}
           </div>
-          <button type="button" onClick={onClose} className="h-12 min-w-[48px] px-3 rounded-lg text-sm text-muted-foreground hover:bg-muted touch-manipulation inline-flex items-center gap-1" data-testid="vch-drawer-close">
+          <button type="button" onClick={tryClose} className="h-12 min-w-[48px] px-3 rounded-lg text-sm text-muted-foreground hover:bg-muted touch-manipulation inline-flex items-center gap-1" data-testid="vch-drawer-close">
             <X className="w-4 h-4" /> Close
           </button>
         </div>
+        {leaving && (
+          <div className="px-4 py-3 border-b bg-amber-50 space-y-2" data-testid="vch-drawer-leave-ask">
+            <p className="text-sm text-amber-900">Close without the new code? It isn&apos;t shown again: you would need another new code.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={primaryBtn} onClick={() => setLeaving(false)} data-testid="vch-drawer-leave-back">Keep it showing</button>
+              <button type="button" className={btn} onClick={onClose} data-testid="vch-drawer-leave-yes">Yes, close</button>
+            </div>
+          </div>
+        )}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">{body}</div>
       </aside>
     </>
@@ -179,13 +192,15 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
   const allowed = a => !actionProblem(v, a)
   const busy = act.isPending
 
-  // What adjust would do, from the rule the API applies.
+  // What adjust would do, from the rule the API applies (on an expired
+  // voucher, a spend comes out of what expired first: lapsedValue()).
   const payment = (payments.data || []).find(p => p.id === paymentId) || null
+  const lapsed = v.status === 'expired' ? lapsedValue(history.data || []) : null
   const adjustAmount = v.kind === 'item' ? -v.face_value_pence
     : payment ? -payment.amount
     : amount == null ? null : (direction === 'off' ? -amount : amount)
   const adjustWhy = adjustAmount == null ? 'Say how much to add or take off' : adjustProblem(v, adjustAmount)
-  const split = adjustAmount == null ? null : adjustSplit(v, adjustAmount)
+  const split = adjustAmount == null ? null : adjustSplit(v, adjustAmount, { lapsed })
   const extendWhy = extendProblem(v, expiresOn, { tz })
   const needReason = !reason.trim()
 
@@ -231,6 +246,22 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
         {v.vat_kind === 'spv' && <Row label="VAT">{v.vat_rate}%, paid when it was sold</Row>}
       </section>
 
+      {newCode && (
+        <section className="rounded-xl border border-amber-300 p-3 space-y-3" data-testid="vch-new-code-box">
+          <Note testId="vch-new-code-once">The new code is shown only this once. Give it to the holder now; the old code no longer works.</Note>
+          <p className="font-mono text-lg font-semibold tracking-wider select-all" data-testid="vch-new-code">{newCode}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={btn} data-testid="vch-new-code-copy"
+              onClick={() => navigator.clipboard?.writeText(newCode).then(() => setCopied(true), () => {})}>
+              <Copy className="w-4 h-4" /> {copied ? 'Copied' : 'Copy code'}
+            </button>
+            <button type="button" className={primaryBtn} onClick={() => { setNewCode(null); setLeaving(false) }} data-testid="vch-new-code-done">
+              I&apos;ve given it to them: hide it
+            </button>
+          </div>
+        </section>
+      )}
+
       {actions.length > 0 && (
         <section className="space-y-3" data-testid="vch-drawer-actions">
           <div className="flex flex-wrap gap-2">
@@ -250,7 +281,14 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
               <Field label="Can be spent until">
                 <DateButton value={expiresOn} onChange={setExpiresOn} label="New expiry date" className="h-12" />
               </Field>
-              {v.status === 'expired' && <p className="text-sm">It expired: extending puts back what was left on it when it expired.</p>}
+              {v.status === 'expired' && (
+                <p className="text-sm" data-testid="vch-extend-back">
+                  It expired: extending puts back {v.kind === 'item'
+                    ? (lapsed?.uses ? 'its use' : 'nothing, as it was used')
+                    : pounds(lapsed?.amount || 0)}, what was left on it when it expired less any spend recorded since.
+                </p>
+              )}
+              {v.status === 'used' && <p className="text-sm">It has been used and its expiry has passed: extend it first if you are putting value back on it.</p>}
               {extendWhy && <p className="text-xs text-amber-800" data-testid="vch-extend-problem">{extendWhy}</p>}
               <Reason value={reason} onChange={setReason} testId="vch-extend-reason" />
               <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy}
@@ -274,34 +312,24 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
                   Take their email off
                 </Check>
               )}
-              <button type="button" className={primaryBtn} disabled={busy} data-testid="vch-recipient-save"
-                onClick={() => act.mutate({ method: 'patch', path: 'recipient', body: {
+              <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy} ready
+                label="Save recipient" yes="Yes, save" testId="vch-recipient-save" danger={!!recipient.remove}
+                question={(recipient.name.trim() ? 'Save ' + recipient.name.trim() + ' as the recipient' : 'Save the recipient with no name')
+                  + (recipient.remove ? ' and take their email off? It can\'t be put back from here, and a guest account holding it is unlinked.'
+                    : recipient.email.trim() ? ' with the new email? A guest account holding the old one is unlinked.' : '?')}
+                onYes={() => act.mutate({ method: 'patch', path: 'recipient', body: {
                   name: recipient.name, ...(recipient.remove ? { email: null } : recipient.email.trim() ? { email: recipient.email.trim() } : {}),
-                } })}>
-                {busy && <Loader2 className="w-4 h-4 animate-spin" />} Save recipient
-              </button>
+                } })} />
             </div>
           )}
 
           {panel === 'reissue' && (
             <div className="rounded-xl border p-3 space-y-3" data-testid="vch-panel-reissue">
-              {newCode ? (
-                <>
-                  <Note testId="vch-new-code-once">The new code is shown only this once. Give it to the holder now; the old code no longer works.</Note>
-                  <p className="font-mono text-lg font-semibold tracking-wider select-all" data-testid="vch-new-code">{newCode}</p>
-                  <button type="button" className={btn} data-testid="vch-new-code-copy"
-                    onClick={() => navigator.clipboard?.writeText(newCode).then(() => setCopied(true), () => {})}>
-                    <Copy className="w-4 h-4" /> {copied ? 'Copied' : 'Copy code'}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm">For a lost or exposed code: the voucher gets a new code and the old one stops working at once{v.form === 'card' ? ', so the printed card no longer works' : ''}. What is left on it stays.</p>
-                  <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy} ready
-                    label="Make a new code" yes="Yes, new code" testId="vch-reissue" question="Make a new code? The old one stops working now."
-                    onYes={() => act.mutate({ path: 'reissue', body: {} })} />
-                </>
-              )}
+              <p className="text-sm">For a lost or exposed code: the voucher gets a new code and the old one stops working at once{v.form === 'card' ? ', so the printed card no longer works' : ''}. What is left on it stays.</p>
+              <Confirm asking={asking} onAsk={() => setAsking(true)} onBack={() => setAsking(false)} busy={busy} ready
+                label="Make a new code" yes="Yes, new code" testId="vch-reissue"
+                question={newCode ? 'Make another new code? The one on show stops working too.' : 'Make a new code? The old one stops working now.'}
+                onYes={() => act.mutate({ path: 'reissue', body: {} })} />
             </div>
           )}
 
@@ -329,7 +357,8 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
               )}
               {split && !adjustWhy && (
                 <p className="text-sm" data-testid="vch-adjust-preview">
-                  {split.amount ? signed(split.amount) + ', leaving ' + pounds(split.after) + '.' : 'Nothing is left to take.'}
+                  {split.amount ? signed(split.amount) + (split.back ? ', out of what was left on it when it expired' : ', leaving ' + pounds(split.after)) + '.' : 'Nothing is left to take.'}
+                  {split.back > 0 && v.kind !== 'item' && ' Extending it later puts back what is left of that, ' + pounds(Math.max(0, (lapsed?.amount || 0) - split.back)) + '.'}
                   {split.lost > 0 && ' ' + pounds(split.lost) + ' more couldn\'t be taken: it is recorded as lost.'}
                 </p>
               )}
@@ -373,11 +402,14 @@ export default function VoucherDrawer({ id, catalog, canManage, isOwnerOrAdmin, 
                 <Segmented value={forgetRole} onChange={setForgetRole} testid="vch-forget-role"
                   options={[{ value: 'buyer', label: 'The buyer' }, { value: 'recipient', label: 'The recipient' }]} />
               </Field>
-              <p className="text-sm">
+              <p className="text-sm" data-testid="vch-forget-words">
                 {forgetRole === 'buyer'
-                  ? 'Clears the buyer\'s name, email, the from name and the message, here and on any other voucher with the same email. The recipient\'s details stay, and the voucher keeps working.'
-                  : 'Clears the recipient\'s name, email and the message, here and wherever else they have that email. The buyer\'s details stay, and the voucher keeps working.'}
-                {' '}Reasons written in the history are cleared too. It can&apos;t be undone.
+                  ? 'Clears the buyer\'s name, email, the from name and the message on this voucher and every other voucher from the same purchase, and wherever else they bought or were given one with that email.'
+                  : 'Clears the recipient\'s name, email and the message here, and wherever else they were given or bought one with that email.'}
+                {' '}{v.same_person
+                  ? 'The ' + (forgetRole === 'buyer' ? 'recipient' : 'buyer') + ' here has the same email, so is the same person: their details are cleared too.'
+                  : 'The ' + (forgetRole === 'buyer' ? 'recipient' : 'buyer') + '\'s details stay.'}
+                {' '}The voucher keeps working. Reasons written in the history are cleared too. It can&apos;t be undone.
               </p>
               <Field label={'Type ' + FORGET_WORD + ' to confirm'}>
                 <input value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" className={cn(inputCls, 'h-12 font-mono')} data-testid="vch-forget-typed" />

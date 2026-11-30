@@ -4,11 +4,14 @@
 // for outside Macaroonie (a bank transfer, an invoice, a card terminal
 // Macaroonie doesn't run, cash at the office). A design on sale and sold
 // from the office, an amount it sells for (saleAmountProblem(), the API's
-// own rule), 1 to 50 vouchers, how it was paid and a reference, who paid and,
-// for one voucher, who it is for. Issue asks once more, then POST
+// own rule), 1 to 50 vouchers, how it was paid and a reference, who paid,
+// the name it is from and a message (on every voucher issued) and, for one
+// voucher, who it is for. Issue asks once more, then POST
 // /api/vouchers/issue answers with the codes: shown here once, with Copy and
-// Print, and never again (the list and the voucher show the last 4 only).
-// Owner or admin with Manage; the API's gate is the real check.
+// Print, and never again (the list and the voucher show the last 4 only), so
+// the header's Close asks first. A refusal shows in the footer, beside the
+// button that was pressed. Owner or admin with Manage; the API's gate is the
+// real check.
 
 import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -61,6 +64,7 @@ export default function IssueModal({ designs, onClose, onIssued }) {
   const [message, setMessage] = useState('')
   const [asking, setAsking] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const codesRef = useRef(null)
 
   const pickDesign = id => {
@@ -104,8 +108,17 @@ export default function IssueModal({ designs, onClose, onIssued }) {
   }
 
   if (done) {
+    // The header's Close asks first: the codes are never shown again.
     return (
-      <Modal title={title} onClose={onClose} footer={(
+      <Modal title={title} onClose={() => setLeaving(true)} footer={leaving ? (
+        <>
+          <span className="text-sm flex-1 min-w-0 self-center text-amber-900" data-testid="vch-codes-leave-ask">
+            Close without keeping them? The codes aren&apos;t shown again.
+          </span>
+          <button type="button" className={primaryBtn} onClick={() => setLeaving(false)} data-testid="vch-codes-leave-back">Keep them showing</button>
+          <button type="button" className={btn} onClick={onClose} data-testid="vch-codes-leave-yes">Yes, close</button>
+        </>
+      ) : (
         <>
           <button type="button" className={btn} onClick={copy} data-testid="vch-codes-copy"><Copy className="w-4 h-4" /> {copied ? 'Copied' : 'Copy codes'}</button>
           <button type="button" className={btn} onClick={() => printCodes(done.vouchers, 'Gift vouchers')} data-testid="vch-codes-print"><Printer className="w-4 h-4" /> Print</button>
@@ -138,19 +151,25 @@ export default function IssueModal({ designs, onClose, onIssued }) {
   }
 
   return (
-    <Modal title={title} onClose={onClose} footer={asking ? (
+    <Modal title={title} onClose={onClose} footer={(
       <>
-        <span className="text-sm flex-1 min-w-0 self-center" data-testid="vch-issue-ask">
-          Issue {count === 1 ? 'a voucher' : count + ' vouchers'} of {pounds(pence)} ({pounds(pence * count)})?
-        </span>
-        <button type="button" className={primaryBtn} onClick={() => issue.mutate()} disabled={issue.isPending} data-testid="vch-issue-yes">
-          {issue.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Yes, issue
-        </button>
-        <button type="button" className={btn} onClick={() => setAsking(false)} data-testid="vch-issue-back">Back</button>
+        {/* A refusal shows here, by the button: the form above can be scrolled away from it. */}
+        {issue.error && <div className="w-full" data-testid="vch-issue-error"><ErrorNote error={issue.error} /></div>}
+        {asking ? (
+          <>
+            <span className="text-sm flex-1 min-w-0 self-center" data-testid="vch-issue-ask">
+              Issue {count === 1 ? 'a voucher' : count + ' vouchers'} of {pounds(pence)} ({pounds(pence * count)})?
+            </span>
+            <button type="button" className={primaryBtn} onClick={() => issue.mutate()} disabled={issue.isPending} data-testid="vch-issue-yes">
+              {issue.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Yes, issue
+            </button>
+            <button type="button" className={btn} onClick={() => setAsking(false)} data-testid="vch-issue-back">Back</button>
+          </>
+        ) : (
+          <button type="button" className={primaryBtn} onClick={() => setAsking(true)} disabled={!!amountProblem || !design}
+            data-testid="vch-issue-go">Issue</button>
+        )}
       </>
-    ) : (
-      <button type="button" className={primaryBtn} onClick={() => setAsking(true)} disabled={!!amountProblem || !design}
-        data-testid="vch-issue-go">Issue</button>
     )}>
       {!offered.length ? (
         <Note testId="vch-issue-none">No design is on sale from the office. Open a design, put it on sale and tick Office under where it is sold.</Note>
@@ -207,27 +226,24 @@ export default function IssueModal({ designs, onClose, onIssued }) {
             </Field>
           </div>
           {count === 1 ? (
-            <>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Who it is for" hint="Optional.">
-                  <input value={recipient.name} maxLength={120} onChange={e => setRecipient(r => ({ ...r, name: e.target.value }))} className={cn(inputCls, 'h-12')} data-testid="vch-issue-recipient" />
-                </Field>
-                <Field label="Their email" hint="Optional: for checking the balance later.">
-                  <input type="email" inputMode="email" value={recipient.email} maxLength={200} onChange={e => setRecipient(r => ({ ...r, email: e.target.value }))} className={cn(inputCls, 'h-12')} data-testid="vch-issue-recipient-email" />
-                </Field>
-              </div>
-              <Field label="From" hint="Optional: the name on the gift.">
-                <input value={fromName} maxLength={80} onChange={e => setFromName(e.target.value)} className={cn(inputCls, 'h-12')} data-testid="vch-issue-from" />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Who it is for" hint="Optional.">
+                <input value={recipient.name} maxLength={120} onChange={e => setRecipient(r => ({ ...r, name: e.target.value }))} className={cn(inputCls, 'h-12')} data-testid="vch-issue-recipient" />
               </Field>
-              <Field label="Message" hint={'Optional, up to ' + MESSAGE_MAX + ' characters.'}>
-                <textarea value={message} maxLength={MESSAGE_MAX} rows={2} onChange={e => setMessage(e.target.value)} className={textareaCls} data-testid="vch-issue-message" />
+              <Field label="Their email" hint="Optional: for checking the balance later.">
+                <input type="email" inputMode="email" value={recipient.email} maxLength={200} onChange={e => setRecipient(r => ({ ...r, email: e.target.value }))} className={cn(inputCls, 'h-12')} data-testid="vch-issue-recipient-email" />
               </Field>
-            </>
+            </div>
           ) : (
-            <p className="text-xs text-muted-foreground">With more than one voucher, you get the codes to hand out; a recipient is for one voucher at a time.</p>
+            <p className="text-xs text-muted-foreground" data-testid="vch-issue-many">With more than one voucher, you get the codes to hand out; a recipient is for one voucher at a time.</p>
           )}
+          <Field label="From" hint={count === 1 ? 'Optional: the name on the gift.' : 'Optional: the name on every one of these vouchers.'}>
+            <input value={fromName} maxLength={80} onChange={e => setFromName(e.target.value)} className={cn(inputCls, 'h-12')} data-testid="vch-issue-from" />
+          </Field>
+          <Field label="Message" hint={(count === 1 ? 'Optional' : 'Optional, on every one of these vouchers') + ', up to ' + MESSAGE_MAX + ' characters.'}>
+            <textarea value={message} maxLength={MESSAGE_MAX} rows={2} onChange={e => setMessage(e.target.value)} className={textareaCls} data-testid="vch-issue-message" />
+          </Field>
           <Note tone="blue">Nothing is emailed yet: once they are issued you see the codes, once, to copy or print.</Note>
-          <ErrorNote error={issue.error} />
         </>
       )}
     </Modal>

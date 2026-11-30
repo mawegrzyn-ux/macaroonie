@@ -239,7 +239,7 @@ Normalisers:
 - normaliseVoucherSettings();
 - normaliseProduct() and productProblems(): amounts within 1 to 100,000 pounds, min below max, an item cover for item vouchers, item spend at the till only, order types named on item designs where the VAT needs them;
 - rulesAtIssue(design, settings, venue): the snapshot;
-- expiryFor(rules, activatedAt, deliverAt, { tz }): from the later of the two. (V1 review fixes: in calendar months of the selling venue's time zone, tz, so a voucher sold just after local midnight never loses a day; the plan had no time zone.)
+- expiryFor(rules, activatedAt, deliverAt, { tz }): from the later of the two. (V1 review fixes: in calendar months of the selling venue's time zone, tz, so a voucher sold just after local midnight never loses a day; the plan had no time zone. V2 review fixes: to the end of that local day, dayEnd(), the day shown and printed as the last it can be spent, as an extend sets it.)
 The one validity rule:
 - voucherState(v, at): the status, with 'expired' worked out from expires_at before the sweep writes it.
 - available(v, holds, at, { except }): the balance (or uses) less live reserved holds, leaving out the named hold; 0 when not spendable.
@@ -394,12 +394,12 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
 - paid_by and reference are recorded on a voucher_sales row (channel office, paid). The vouchers are active at once. (V2: with no emails until V5, every issue shows the codes once; a recipient's name and email are recorded for one voucher at a time.)
 
 6.10 Expiry, extend, adjust, cancel, freeze, new code, forget
-- extend (Manage, with a reason) writes history extend. On an expired voucher, also reinstate +balance.
-- adjust (Manage plus owner or admin; a signed amount, a reason, and optionally the Other voucher payment it settles). It is for an offline spend or a correction. A minus adjust larger than the balance takes the balance and records the rest as lost (history shortfall, lost_pence). Naming a payment makes it happen once (source 'payment:<id>') and takes it off Today.
+- extend (Manage, with a reason) writes history extend. On an expired voucher, also reinstate +balance. (V2 review fixes: reinstate what the latest expire took less the reinstates since, lapsedValue(); a used voucher can be extended once its date has passed, so a correction can be added after.)
+- adjust (Manage plus owner or admin; a signed amount, a reason, and optionally the Other voucher payment it settles). It is for an offline spend or a correction. A minus adjust larger than the balance takes the balance and records the rest as lost (history shortfall, lost_pence). Naming a payment makes it happen once (source 'payment:<id>') and takes it off Today. (V2 review fixes: on an expired voucher a minus comes out of what expired first, history reinstate of that much then the adjust, so it is neither lost nor given back by a later extend; nothing is added to a voucher past its expiry, whatever its status.)
 - cancel (Manage plus owner or admin, typed CANCEL, a reason) writes history cancel -balance.
 - freeze and unfreeze (Manage plus owner or admin, a reason), also used for disputes.
 - reissue (Manage) makes a new code and page token, for a lost or exposed code. The old ones stop working, and the new code is emailed to the holder on file. (V2: with no emails yet, the new code is shown once to the office, as at office issue; the page token is cleared, and V5 makes a new one when it sends the code. Office issue leaves it empty too.)
-- forget (Manage plus owner or admin, typed): clears the buyer's or the recipient's details on one voucher (D21). (V2: and that same person, found by their email or account, wherever else they are a buyer or a recipient; the other person on the voucher keeps theirs. Staff reasons in those vouchers' history are cleared too.)
+- forget (Manage plus owner or admin, typed): clears the buyer's or the recipient's details on one voucher (D21). (V2: and that same person, found by their email or account, wherever else they are a buyer or a recipient; the other person on the voucher keeps theirs. Staff reasons in those vouchers' history are cleared too. V2 review fixes: for the buyer, every voucher of the same purchase too; every note in those vouchers' history whatever its source, and the cancel reason; a recipient with the buyer's email or account is the same person and is cleared with them.)
 
 7. TOTALS, VAT, X/Z, CASH RECON, LOYALTY
 checkTotals() (shared/pos/pricing.js):
