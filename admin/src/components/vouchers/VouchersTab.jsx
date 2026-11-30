@@ -17,12 +17,14 @@ import { Search, Plus, Loader2, Wallet, TrendingUp, TrendingDown, CalendarClock,
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ErrorNote, inputCls } from '@/components/staff/shared'
-import { searchText, leftWords, STATUS_WORDS, KIND_WORDS, SELL_WORDS, dayWords } from '@shared/vouchers.js'
+import { searchText, leftWords, neverSold, NEVER_SOLD_WORDS, STATUS_WORDS, KIND_WORDS, SELL_WORDS, dayWords } from '@shared/vouchers.js'
 import { Card, StatusChip, Note, btn, primaryBtn, pounds } from './parts'
 import IssueModal from './IssueModal'
 
 export const STATE_TONE = { active: 'green', frozen: 'amber', pending: 'blue', inactive: 'muted', used: 'muted', expired: 'muted', cancelled: 'muted' }
-const STATUS_FILTERS = ['active', 'frozen', 'used', 'expired', 'cancelled', 'pending', 'inactive']
+// never_sold: cancelled before it was ever sold (neverSold()); Cancelled then lists vouchers that were sold (web merge fixes).
+const STATUS_FILTERS = ['active', 'frozen', 'used', 'expired', 'cancelled', 'pending', 'inactive', 'never_sold']
+const FILTER_WORDS = { ...STATUS_WORDS, never_sold: NEVER_SOLD_WORDS }
 /** The states whose expiry date means something: until when it can be spent, or when it lapsed. */
 export const LIVE = ['active', 'frozen', 'expired']
 const PAGE = 50
@@ -35,14 +37,17 @@ const MAX_ROWS = 200
  * expired shows its value only: nothing on the row says whether it was used
  * before, and its status says what happened. A sale not paid yet (pending:
  * a till's, V6) has nothing on it: "£25 when paid", never "£0 left of £25"
- * (wave 3 merge fixes).
+ * (wave 3 merge fixes). One cancelled before it was ever sold (neverSold():
+ * a website purchase given up, a till's sale taken off, a printed card
+ * cancelled with its batch) is "Never sold", whatever its form (website
+ * steps' merge fixes: a given-up website purchase read "£0 left of £50").
  */
 export function valueLine(v) {
   // A printed card not sold yet (V4): nothing on it; its batch's value, if it has one, comes with the sale.
   if (v.status === 'inactive') return v.kind !== 'item' && v.face_value_pence ? pounds(v.face_value_pence) + ' when sold' : 'Not sold yet'
   // Being sold: the value goes on when the sale is paid (a card with no value printed has none until then).
   if (v.status === 'pending') return v.face_value_pence ? pounds(v.face_value_pence) + ' when paid' : 'Not paid yet'
-  if (v.status === 'cancelled' && v.form === 'card' && !v.activated_at) return 'Never sold'
+  if (neverSold(v)) return NEVER_SOLD_WORDS
   if (v.kind === 'item') {
     if (Number(v.uses_left) > 0) return 'Unused, ' + pounds(v.face_value_pence)
     return v.state === 'used' ? 'Used' : pounds(v.face_value_pence)
@@ -151,7 +156,7 @@ export default function VouchersTab({ designs, settings, canManage, isOwnerOrAdm
           <select value={status} onChange={e => set(setStatus)(e.target.value)} aria-label="Status" data-testid="vch-filter-status"
             className="h-12 rounded-lg border bg-background px-3 text-sm touch-manipulation min-w-0">
             <option value="">Any status</option>
-            {STATUS_FILTERS.map(s => <option key={s} value={s}>{STATUS_WORDS[s]}</option>)}
+            {STATUS_FILTERS.map(s => <option key={s} value={s}>{FILTER_WORDS[s]}</option>)}
           </select>
           <select value={design} onChange={e => set(setDesign)(e.target.value)} aria-label="Design" data-testid="vch-filter-design"
             className="h-12 rounded-lg border bg-background px-3 text-sm touch-manipulation min-w-0">

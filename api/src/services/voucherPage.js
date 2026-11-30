@@ -15,6 +15,17 @@
 //   voucherPageData(tenantId, token, { print, at })        what the page shows, or null
 //   voucherQrPng(token)                                     the hosted QR picture the emails
 //                                                           show (GET /voucher-api/qr/<token>.png)
+//   serveVoucherShop(reply, { tenantId })                   the stand-alone /vouchers page (W2), or null
+//   voucherShopData(tenantId)                               what it shows, or null while Vouchers are off
+//   guestHistory(tx, tenantId, vouchers, { limit })         vouchers' histories in the holder's words
+//                                                           (this page, and W3's look-up and account)
+//
+// The stand-alone /vouchers page (gift vouchers step W2; docs/VOUCHERS.md 9):
+// for a site with no published snapshot (D29), siteRenderer.js draws
+// views/site/voucher_app.eta in its shop view, with the brand only (logo,
+// colours, name), the shop's module (assets/voucherApp.js mountVoucherShop())
+// and under it, from step W3, the balance look-up's (mountVoucherBalance()).
+// A published site renders its own Gift vouchers page instead (page.eta).
 //
 // The tenant is found by the caller from the host (tenant_site, system mode,
 // as the loyalty app is), never from the published snapshot, so it works for
@@ -28,6 +39,7 @@
 import { withTenant, systemSql } from '../config/db.js'
 import { unseal } from './vault.js'
 import { loadDesign, brand, homeVenue, tokenHash, PAGE_TOKEN, addHistory } from './voucherSvc.js'
+import { siteVouchers } from './voucherSales.js'
 import { renderFaceHtml, contextFor, layoutFontsUrl, cardGeometry, normaliseVoucherLayout, VOUCHER_LAYOUT_CSS } from '../../../shared/voucherLayout.js'
 import { qrSvg } from '../../../shared/qr.js'
 import { qrBitmap, bitmapPng } from '../../../shared/pos/ticketGraphics.js'
@@ -41,6 +53,17 @@ function lum(h) {
   const n = parseInt(h.slice(1), 16)
   const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(x => { const c = x / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
   return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
+}
+
+/** The page's colours from the brand's (brandColours()): one look for the voucher's page and the shop's. */
+function pageColours(b) {
+  const c = b.colours || {}
+  const primary = hex(c.primary, '#630812')
+  return {
+    primary, onPrimary: lum(primary) > 0.45 ? '#111111' : '#ffffff',
+    bg: hex(c.surface, '#f5f5f4'), surface: '#ffffff', text: hex(c.text, '#1f2937'),
+    muted: hex(c.muted, '#6b7280'), border: hex(c.border, '#e5e7eb'), accent: hex(c.accent, primary),
+  }
 }
 
 /**
@@ -71,6 +94,43 @@ function stateWords(state, v, tz) {
 }
 
 /**
+ * Vouchers' histories as their holder reads them (the guest's page, and from
+ * step W3 the balance look-up and the guest's account): value rows only
+ * (GUEST_HISTORY_WORDS: bought, spent, given back, expired...; never a staff
+ * note or who did it), newest first, at most `limit` a voucher. vouchers:
+ * [{ id, kind, tz }] (tz: the selling venue's zone, for the day). Returns a
+ * Map of voucher id to [{ kind, words, amount_pence, uses, amount, day,
+ * venue }]: amount is the signed money words, '' for an item voucher or a
+ * row that moved nothing.
+ */
+export async function guestHistory(tx, tenantId, vouchers, { limit = 8 } = {}) {
+  const out = new Map(vouchers.map(v => [v.id, []]))
+  if (!vouchers.length) return out
+  const byId = new Map(vouchers.map(v => [v.id, v]))
+  const rows = await tx`
+    SELECT h.voucher_id, h.kind, h.amount_pence, h.uses, h.created_at, ve.name AS venue_name
+      FROM voucher_history h
+      LEFT JOIN venues ve ON ve.id = h.venue_id AND ve.tenant_id = h.tenant_id
+     WHERE h.tenant_id = ${tenantId} AND h.voucher_id = ANY(${vouchers.map(v => v.id)}::uuid[]) AND h.kind = ANY(${VALUE_KINDS})
+     ORDER BY h.created_at DESC, h.id DESC`
+  for (const h of rows) {
+    const list = out.get(h.voucher_id)
+    if (!list || list.length >= limit) continue
+    const v = byId.get(h.voucher_id)
+    list.push({
+      kind: h.kind,
+      words: GUEST_HISTORY_WORDS[h.kind] || h.kind,
+      amount_pence: h.amount_pence,
+      uses: h.uses,
+      amount: v.kind === 'item' ? '' : (h.amount_pence ? signedMoney(h.amount_pence) : ''),
+      day: dayText(h.created_at, v.tz || 'Europe/London'),
+      venue: h.venue_name || '',
+    })
+  }
+  return out
+}
+
+/**
  * What the page shows for a token on this tenant's site, or null (not
  * found). print: the print page (no view is counted). at: now, for tests.
  */
@@ -89,18 +149,14 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
          WHERE id = ${v.id} AND tenant_id = ${tenantId} RETURNING views`
       if (seen?.views === 1) await addHistory(tx, v, { kind: 'viewed' })
     }
-    const [home, b, design, venues, history] = await Promise.all([
+    const [home, b, design, venues] = await Promise.all([
       homeVenue(tx, tenantId),
       brand(tx, tenantId),
       loadDesign(tx, tenantId, v.design_id),
       tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId} ORDER BY name, id`,
-      tx`SELECT h.kind, h.amount_pence, h.uses, h.created_at, ve.name AS venue_name
-           FROM voucher_history h
-           LEFT JOIN venues ve ON ve.id = h.venue_id AND ve.tenant_id = h.tenant_id
-          WHERE h.tenant_id = ${tenantId} AND h.voucher_id = ${v.id} AND h.kind = ANY(${VALUE_KINDS})
-          ORDER BY h.created_at DESC, h.id DESC LIMIT 8`,
     ])
     const tz = v.sold_venue_tz || home?.timezone || 'Europe/London'
+    const history = (await guestHistory(tx, tenantId, [{ ...v, tz }], { limit: 8 })).get(v.id) || []
     const state = voucherState(v, at)
     const live = state === 'active'
     const code = live ? (unseal(v.code_secret) || '') : ''
@@ -117,18 +173,13 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
     const isItem = v.kind === 'item'
     // What is on it now, never the face value (wave 3 merge fixes): "£60" "left (sold for £50)", a used one "£0".
     const left = isItem ? null : balanceWords(v)
-    const c = b.colours || {}
-    const primary = hex(c.primary, '#630812')
     return {
+      view: 'voucher',
       print,
       title: (b.name ? b.name + ' gift voucher' : 'Gift voucher'),
       brandName: b.name || '',
       logoUrl: b.logo_url || null,
-      colors: {
-        primary, onPrimary: lum(primary) > 0.45 ? '#111111' : '#ffffff',
-        bg: hex(c.surface, '#f5f5f4'), surface: '#ffffff', text: hex(c.text, '#1f2937'),
-        muted: hex(c.muted, '#6b7280'), border: hex(c.border, '#e5e7eb'), accent: hex(c.accent, primary),
-      },
+      colors: pageColours(b),
       fontsUrl: layoutFontsUrl(layout) || '',
       layoutCss: VOUCHER_LAYOUT_CSS,
       faces,
@@ -147,12 +198,7 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
       recipient: ctx.recipient,
       message: ctx.message,
       terms: ctx.terms,
-      history: history.map(h => ({
-        words: GUEST_HISTORY_WORDS[h.kind] || h.kind,
-        amount: isItem ? '' : (h.amount_pence ? signedMoney(h.amount_pence) : ''),
-        day: dayText(h.created_at, tz),
-        venue: h.venue_name || '',
-      })),
+      history,
       pageUrl: '/v/' + token,
       printUrl: '/v/' + token + '/print',
     }
@@ -160,9 +206,12 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
 }
 
 /**
- * The page (or its print page), or null when the token finds nothing here:
- * the caller answers a plain not found. Never cached (it carries the code),
- * noindex, and no referrer, so the token in its address goes nowhere else.
+ * The page (or its print page) sent, or null when the token finds nothing
+ * here: the caller answers a plain not found. Whether it went is
+ * reply.sent: awaited, the reply (a thenable) resolves to undefined, so the
+ * caller never tests what this returns (website steps' merge fixes). Never
+ * cached (it carries the code), noindex, and no referrer, so the token in
+ * its address goes nowhere else.
  */
 export async function serveVoucherPage(reply, { tenantId, token, print = false }) {
   const data = await voucherPageData(tenantId, token, { print })
@@ -189,4 +238,49 @@ export async function voucherQrPng(token) {
   if (!code) return null
   const qr = qrBitmap(qrText(code), { widthDots: 330, maxDots: 660 })
   return qr ? bitmapPng(qr.bitmap) : null
+}
+
+/**
+ * What the stand-alone /vouchers page shows (W2): the brand and the shop's
+ * module options, or null while Vouchers are off (siteVouchers(): the
+ * caller answers a plain not found). Nothing about a voucher: the shop's
+ * script reads the designs from /voucher-api/t/<slug>.
+ */
+export async function voucherShopData(tenantId) {
+  if (!tenantId) return null
+  return withTenant(tenantId, async tx => {
+    const site = await siteVouchers(tx, tenantId)
+    if (!site) return null
+    const b = await brand(tx, tenantId)
+    return {
+      view: 'shop',
+      print: false,
+      title: site.title + (b.name ? ' - ' + b.name : ''),
+      brandName: b.name || '',
+      logoUrl: b.logo_url || null,
+      colors: pageColours(b),
+      fontsUrl: '',
+      layoutCss: '',
+      shopJson: JSON.stringify({ slug: site.slug, api: '/voucher-api', titleTag: 'h1', title: '', intro: '', showFace: true }).replace(/</g, '\\u003c'),
+      // The balance look-up under the shop (step W3), as the page's balance block draws it.
+      balanceJson: JSON.stringify({
+        slug: site.slug, api: '/voucher-api', loyaltyApi: '/loyalty-api', titleTag: 'h2', title: '', intro: '',
+        accounts: site.accounts, showAccount: true,
+      }).replace(/</g, '\\u003c'),
+    }
+  })
+}
+
+/**
+ * The stand-alone /vouchers page for a site with no published snapshot sent,
+ * or null while Vouchers are off; whether it went is reply.sent, as
+ * serveVoucherPage(). Not cached by a shared cache (it follows the
+ * settings), framed only by the site itself.
+ */
+export async function serveVoucherShop(reply, { tenantId }) {
+  const data = await voucherShopData(tenantId)
+  if (!data) return null
+  reply.header('Cache-Control', 'public, max-age=0, must-revalidate')
+  reply.header('X-Frame-Options', 'SAMEORIGIN')
+  return reply.view('site/voucher_app.eta', data)
 }

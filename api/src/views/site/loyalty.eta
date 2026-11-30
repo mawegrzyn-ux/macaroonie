@@ -40,9 +40,10 @@
   <p class="foot"><%= it.brandName %> · <%= it.programmeName %></p>
 </div>
 <script type="module">
-/* The card, sign-in and join: assets/loyaltyApp.js, shared with the website's Loyalty card block. */
+/* The card, sign-in and join: assets/loyaltyApp.js, shared with the website's Loyalty card block.
+   The account's gift vouchers too (step A2), their pages on the site's own address. */
 import { mountLoyalty } from '<%= it.apiBase %>/app.js'
-mountLoyalty(document.getElementById('view'), { slug: '<%= it.slug %>', api: '<%= it.apiBase %>', titleTag: 'h1', autofocus: true })
+mountLoyalty(document.getElementById('view'), { slug: '<%= it.slug %>', api: '<%= it.apiBase %>', titleTag: 'h1', autofocus: true, parts: { vouchers: true }, voucherSite: '<%= it.siteOrigin || '' %>' })
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('<%= it.base %>/sw.js', { scope: '<%= it.base %>/' }).catch(() => {})
 </script>
 </body>

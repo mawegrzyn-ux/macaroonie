@@ -43,8 +43,11 @@
 // The voucher record (step V2):
 //   addHistory(tx, voucher, row)        the only place a balance changes: history row,
 //                                       balance, uses and status together
-//   issueVoucher(tx, tenantId, opts)    the only place a voucher becomes active: code,
-//                                       number, rules snapshot, expiry, history issue
+//   issueVoucher(tx, tenantId, opts)    makeVoucher() then activateVoucher(): code, number,
+//                                       rules snapshot, expiry, history issue
+//   activateVoucher(tx, tenantId, id, opts)  the only place a voucher becomes active (W1 split
+//                                       it out): a pending voucher, its expiry from the later
+//                                       of now and its send time, history issue
 //   officeIssue(tx, tenantId, body, by) a paid voucher_sales row on channel office, 1 to 50
 //                                       vouchers, the codes returned once
 //   loadVoucher / findByCode (by hash)  raw rows: never sent; voucherView / listView /
@@ -92,10 +95,20 @@
 //   reserveHold / releaseHold / keepHold / holdView   a spend reserved under the voucher's row lock
 //   reserveIssue / releaseIssue / issueView           a voucher sale reserved on a till check
 //   behindTries / deviceTries          wrong codes checked and counted in one step in Postgres (voucher_tries)
+//   triesLocked / countFailure          the two halves, for callers that take the key's lock themselves
+//                                       (W1's purchase limit, W3's look-up: several keys at once)
+//   addressKey(kind, ip) / sweepTries() / TRIES_KEEP_HOURS   (W3 review fixes) a client's address as a
+//                                       keyed hash, and spent tries rows swept by the minute job
 //   loadForEvent / useForEvent          the sequencer's store (T1 calls them from posSvc.js)
 //   sweepVouchers({ tenantId, at })     the minute job's: late holds and sales released, vouchers expired
 //   Office cancel, freeze and a new code release the voucher's reserved holds first; an adjust
 //   does when what is left would no longer cover them.
+//
+// Selling on the website (step W1, no migration) is services/voucherSales.js:
+// it makes the voucher pending (makeVoucher()) and activates it once paid
+// (activateVoucher()); a card dispute and a refund cancel or put a voucher on
+// hold through cancelVoucher() / freezeVoucher() / unfreezeVoucher() with a
+// source of their own ({ source_kind: 'dispute' | 'refund', source_id }).
 //
 // Every query filters tenant_id itself.
 
@@ -107,7 +120,8 @@ import {
   rulesAtIssue, expiryFor, voucherState, formatCode, parseVoucherCode, normaliseVoucherNo, itemVatText, money,
   saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, lapsedValue, searchText, dayEnd, localDay, monthWindow, dayWords,
   batchProblem, batchParts, partCards,
-  holderRole, reissueRole, deliverAt, sendDateProblem, resendProblem, RESENDS_A_DAY, EMAIL_HELD,
+  holderRole, reissueRole, deliverAt, sendDateProblem, resendProblem, RESENDS_A_DAY, EMAIL_HELD, webRefundProblem, GIVEN_UP_SALES,
+  holderAccountIsOwn,
 } from '../../../shared/vouchers.js'
 import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures, layoutForKind, isCardFont, panelNotes } from '../../../shared/voucherLayout.js'
 import { posTax } from '../../../shared/pos/pricing.js'
@@ -570,8 +584,8 @@ export function emailHint(email) {
   return e[0] + '***' + e.slice(at)
 }
 
-/** An email as stored: its hash (look-up), hint (display) and sealed copy; all null without one. */
-function emailParts(email) {
+/** An email as stored: its hash (look-up), hint (display) and sealed copy; all null without one (W1: the website sale's buyer too). */
+export function emailParts(email) {
   const e = String(email || '').trim().toLowerCase()
   if (!e) return { hash: null, hint: null, secret: null }
   return { hash: emailHash(e), hint: emailHint(e), secret: seal(e) }
@@ -598,14 +612,20 @@ const zoneOf = (v, home) => v?.sold_venue_tz || home?.timezone || 'Europe/London
  * Every column the office reads, with the design's and the selling venue's
  * names, and sent_to_recipient: an email carrying the voucher went to a
  * recipient's address (V5 review fixes), so the gift is theirs for good and
- * never goes to the buyer (holderRole(), D15).
+ * never goes to the buyer (holderRole(), D15). Exported for W3's look-up
+ * and the guest's account (voucherLookup.js), which read rows for
+ * holderRole() and lookupShows() through it (never a select of their own).
+ * holder_email_hash (W3 review fixes): the email hash of the guest account
+ * holding it, for holderAccountIsOwn(); never sent.
  */
-const selectVoucher = tx => tx`
+export const selectVoucher = tx => tx`
   SELECT v.*, v.deliver_on::text AS deliver_on_text, d.name AS design_name,
          sv.name AS sold_venue_name, sv.timezone AS sold_venue_tz,
          EXISTS (SELECT 1 FROM voucher_emails ve
                   WHERE ve.tenant_id = v.tenant_id AND ve.voucher_id = v.id AND ve.to_role = 'recipient' AND ve.sent_at IS NOT NULL)
-           AS sent_to_recipient
+           AS sent_to_recipient,
+         (SELECT m.email_hash FROM loyalty_members m WHERE m.tenant_id = v.tenant_id AND m.id = v.holder_account_id)
+           AS holder_email_hash
     FROM vouchers v
     LEFT JOIN voucher_designs d ON d.id = v.design_id AND d.tenant_id = v.tenant_id
     LEFT JOIN venues sv ON sv.id = v.sold_venue_id AND sv.tenant_id = v.tenant_id`
@@ -651,10 +671,13 @@ export function voucherView(r, { tz = 'Europe/London' } = {}) {
     sold_check_id: r.sold_check_id || null, sold_by: r.sold_by || null,
     buyer_name: r.buyer_name || null, from_name: r.from_name || null, buyer_email_hint: r.buyer_email_hint || null,
     recipient_name: r.recipient_name || null, recipient_email_hint: r.recipient_email_hint || null, message: r.message || null,
-    // The buyer and the recipient are one person (the same email or account):
-    // forgetting either clears both (forgetOnVoucher()), and the drawer says so.
+    // The buyer and the recipient are one person (the same email, or the
+    // buyer's account holds it as its holder's own: bought for itself, or its
+    // email is the recipient's): forgetting either clears both
+    // (forgetOnVoucher()), and the drawer says so. An account that added the
+    // gift with the recipient's email isn't that person (W3 review fixes).
     same_person: !!((r.buyer_email_hash && r.buyer_email_hash === r.recipient_email_hash)
-      || (r.buyer_account_id && r.buyer_account_id === r.holder_account_id)),
+      || (r.buyer_account_id && r.buyer_account_id === r.holder_account_id && holderAccountIsOwn(r))),
     deliver_on: r.deliver_on_text || null, deliver_at: r.deliver_at || null, delivered_at: r.delivered_at || null,
     sent_to_recipient: !!r.sent_to_recipient,
     first_viewed_at: r.first_viewed_at || null, views: r.views || 0,
@@ -680,17 +703,33 @@ export function listView(r, { tz = 'Europe/London' } = {}) {
   }
 }
 
-/** A website or office purchase as the office sees it: the buyer's email as a hint. */
-export function saleView(s, { vouchers = null } = {}) {
+/**
+ * A website or office purchase as the office sees it: the buyer's email as a
+ * hint. A website sale (W1) also has its card payment (the PaymentIntent's
+ * id, which Stripe's dashboard finds), its refunds and card disputes, whether
+ * the buyer was signed in to an account, and their own newsletter tick.
+ */
+export function saleView(s, { vouchers = null, refund_problem } = {}) {
   return {
     id: s.id, channel: s.channel, status: s.status, venue_id: s.venue_id || null, items: s.items || [],
     total_pence: s.total_pence, vat_pence: s.vat_pence, platform_fee_pence: s.platform_fee_pence,
     paid_at: s.paid_at || null, refunded_pence: s.refunded_pence,
     paid_by: s.paid_by || null, reference: s.reference || null,
     buyer_name: s.buyer_name || null, buyer_email_hint: s.buyer_email_hint || null,
+    payment_ref: s.gateway_ref || null,
+    refunds: (Array.isArray(s.refunds) ? s.refunds : []).map(r => ({
+      id: r.id || null, amount_pence: r.amount_pence || 0, at: r.at || null, by: r.by || null, reason: r.reason || null, fee_back: !!r.fee_back,
+    })),
+    disputes: (Array.isArray(s.disputes) ? s.disputes : []).map(d => ({
+      id: d.id || null, status: d.status || null, reason: d.reason || null, amount_pence: d.amount_pence || 0,
+      outcome: d.outcome || null, opened_at: d.opened_at || null, closed_at: d.closed_at || null,
+    })),
+    customer_id: s.customer_id || null, with_account: !!s.account_id, newsletter: !!s.consent?.marketing,
     created_by: s.created_by || null, created_at: s.created_at,
     ...(s.voucher_count != null ? { voucher_count: s.voucher_count } : {}),
     ...(vouchers ? { vouchers } : {}),
+    // One sale's page (loadSale()): what stops the office's refund, in the words its 409 would say, or null.
+    ...(refund_problem !== undefined ? { refund_problem } : {}),
   }
 }
 
@@ -781,34 +820,60 @@ export async function issueVoucher(tx, tenantId, {
   design, amount_pence, form = 'digital', channel, source, venue = null, home = null, sale_id = null, sold_by = null,
   buyer = null, recipient = null, from_name = null, message = null, settings = {}, at = new Date(), deliver_on = null,
 }) {
-  const isItem = design.kind === 'item'
   const { voucher: made, code } = await makeVoucher(tx, tenantId, {
     design, amount_pence, form, channel, venue, home, sale_id, sold_by, buyer, recipient, from_name, message, settings, deliver_on,
-    activate_at: at,
   })
-  const { voucher } = await addHistory(tx, { id: made.id, tenant_id: tenantId }, {
-    kind: 'issue', amount_pence: made.face_value_pence, uses: isItem ? 1 : 0, source_kind: source?.kind || null, source_id: source?.id ?? null,
-    venue_id: venue?.id || null, channel, created_by: sold_by, status: 'active',
-  })
+  const voucher = await activateVoucher(tx, tenantId, made.id, { source, channel, venue, home, by: sold_by, at })
   return { voucher, code }
 }
 
 /**
+ * Activate a pending voucher: the only place a voucher becomes active (gift
+ * vouchers step W1 split it out of issueVoucher(), which makes a voucher and
+ * activates it at once). The office's issue (issueVoucher()), a website sale
+ * once it is paid (voucherSales.js settleVoucherSale()) and, from T1, a
+ * till's sale at its check's close activate through here. Under the
+ * voucher's row lock: refused (409 not_pending) unless it is pending; its
+ * expiry from the later of `at` and its send time (deliver_at), on the
+ * selling venue's calendar (expiryFor() with the rules it was made with;
+ * Head office's zone for a sale with no venue, D1, D25); then history issue
+ * (+face; an item voucher +1 use) through addHistory(), status active.
+ * Returns the voucher row.
+ *   source  { kind, id }: what sold it (a sale: { kind: 'sale', id })
+ *   venue   the selling venue ({ id, timezone }) or null (Head office: home's zone)
+ */
+export async function activateVoucher(tx, tenantId, voucherId, { source = null, channel, venue = null, home = null, by = null, at = new Date() }) {
+  const [v] = await tx`SELECT * FROM vouchers WHERE id = ${voucherId} AND tenant_id = ${tenantId} FOR UPDATE`
+  if (!v) throw httpError(404, 'Voucher not found')
+  if (v.status !== 'pending') throw httpError(409, 'Only a voucher waiting for its sale can be activated', { code: 'not_pending' })
+  const tz = (venue || home)?.timezone || 'Europe/London'
+  const expires = expiryFor(v.rules || {}, at, v.deliver_at, { tz })
+  await tx`UPDATE vouchers SET activated_at = ${at}, expires_at = ${expires}, updated_at = now() WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+  const { voucher, history } = await addHistory(tx, v, {
+    kind: 'issue', amount_pence: v.face_value_pence, uses: v.kind === 'item' ? 1 : 0, source_kind: source?.kind || null, source_id: source?.id ?? null,
+    venue_id: venue?.id || null, channel, created_by: by, status: 'active',
+  })
+  // Its sale moved it already (the history's unique index): never twice.
+  if (!history) throw httpError(409, 'This voucher was activated already', { code: 'not_pending' })
+  return voucher
+}
+
+/**
  * Make a voucher row, pending, with nothing on it (gift vouchers step V6
- * split this out of issueVoucher(), which activates what it makes): a new
- * code (75 bits), the next number, the design's rules at this moment
- * (rulesAtIssue()), the page token's hash (pageToken()), a gift's send date
- * and time (deliverAt() at the settings' send hour on the selling venue's
- * calendar), the people (emails hashed, hinted and sealed), face value and
- * no balance (an item voucher no use yet). With activate_at it is about to be
- * activated then (issueVoucher()) and gets its expiry from the later of that
- * and the send time; without (a till's sale reserved on a check,
- * reserveIssue()) it has none until its sale activates it (T1).
- * Returns { voucher (row), code }.
+ * split this out of issueVoucher()): a new code (75 bits), the next number,
+ * the design's rules at this moment (rulesAtIssue()), the page token's hash
+ * (pageToken()), a gift's send date and time (deliverAt() at the settings'
+ * send hour on the selling venue's calendar), the people (emails hashed,
+ * hinted and sealed), face value and no balance (an item voucher no use
+ * yet), and no expiry: activateVoucher() gives it one, from the later of
+ * its activation and the send time (W1: makeVoucher() no longer takes
+ * activate_at, so a voucher's expiry is set in one place). A till's sale
+ * (reserveIssue()) and a website purchase (voucherSales.js) stay pending
+ * until their sale activates them. Returns { voucher (row), code }.
  */
 export async function makeVoucher(tx, tenantId, {
   design, amount_pence, form = 'digital', channel, venue = null, home = null, sale_id = null, sold_by = null, sold_check_id = null,
-  buyer = null, recipient = null, from_name = null, message = null, settings = {}, deliver_on = null, activate_at = null,
+  buyer = null, recipient = null, from_name = null, message = null, settings = {}, deliver_on = null,
 }) {
   const isItem = design.kind === 'item'
   const face = isItem ? design.product.amounts[0] : amount_pence
@@ -816,7 +881,6 @@ export async function makeVoucher(tx, tenantId, {
   const tz = where?.timezone || 'Europe/London'
   const rules = rulesAtIssue(design, settings, where)
   const sendAt = deliver_on ? deliverAt(deliver_on, normaliseVoucherSettings(settings).send_hour, tz) : null
-  const expires = activate_at ? expiryFor(rules, activate_at, sendAt, { tz }) : null
   const code = await newCode(tx, tenantId)
   const no = await nextVoucherNo(tx, tenantId)
   const id = crypto.randomUUID()
@@ -829,14 +893,14 @@ export async function makeVoucher(tx, tenantId, {
                           sold_channel, sold_venue_id, sold_check_id, sold_by,
                           buyer_name, from_name, buyer_email_hash, buyer_email_hint, buyer_email_secret,
                           recipient_name, recipient_email_hash, recipient_email_hint, recipient_email_secret, message,
-                          deliver_on, deliver_at, activated_at, expires_at)
+                          deliver_on, deliver_at)
     VALUES (${id}, ${tenantId}, ${no}, ${design.id}, ${sale_id}, ${design.kind}, ${form}, 'pending', ${code.hash}, ${code.hint}, ${seal(code.code)},
             ${tokenHash(token)},
             ${face}, 0, ${isItem ? 0 : null}, ${rules.currency}, ${tx.json(rules)}, ${rules.vat.kind}, ${rules.vat.rate},
             ${channel}, ${venue?.id || null}, ${sold_check_id}, ${sold_by},
             ${buyer?.name || null}, ${from_name || null}, ${b.hash}, ${b.hint}, ${b.secret},
             ${recipient?.name || null}, ${r.hash}, ${r.hint}, ${r.secret}, ${message || null},
-            ${deliver_on || null}, ${sendAt}, ${activate_at}, ${expires})
+            ${deliver_on || null}, ${sendAt})
     RETURNING *`
   return { voucher: made, code: code.code }
 }
@@ -934,9 +998,12 @@ const orAll = (tx, parts) => parts.reduce((acc, f) => (acc ? tx`${acc} OR ${f}` 
  * is never looked up from a list), a buyer's, recipient's or from name, or a whole email (by its
  * hash: emails aren't stored in plain text). A q that is none of these finds
  * nothing. status is the state (an active voucher past its expiry is
- * expired); expiring: value left and ending within that many days. With
- * neither q nor status, printed cards never sold are left out (V4: a
- * batch's, on Printed cards).
+ * expired), or never_sold (neverSold(): cancelled before it was ever sold;
+ * cancelled then lists vouchers that were sold); expiring: value left and
+ * ending within that many days. With neither q nor status, vouchers never
+ * sold are left out: printed cards not sold (V4: a batch's, on Printed
+ * cards) and vouchers cancelled before they were sold (website steps' merge
+ * fixes: a purchase given up on the website is one).
  */
 export async function searchVouchers(tx, tenantId, { q = '', status, design, kind, form, channel, venue, expiring, limit = 50, offset = 0 } = {}) {
   const conds = [tx`v.tenant_id = ${tenantId}`]
@@ -963,11 +1030,21 @@ export async function searchVouchers(tx, tenantId, { q = '', status, design, kin
     if (!ors.length) return { rows: [], more: false }
     conds.push(tx`(${orAll(tx, ors)})`)
   }
-  if (status) conds.push(tx`(CASE WHEN v.status = 'active' AND v.expires_at <= now() THEN 'expired' ELSE v.status END) = ${status}`)
+  // Never sold (neverSold(): cancelled before it was ever activated, a website
+  // purchase given up, a till's sale taken off, a waiting voucher the office
+  // cancelled, a card cancelled with its batch) is a filter of its own, and
+  // Cancelled keeps to vouchers that were sold (website steps' merge fixes).
+  if (status === 'never_sold') conds.push(tx`v.status = 'cancelled' AND v.activated_at IS NULL`)
+  else if (status) {
+    conds.push(tx`(CASE WHEN v.status = 'active' AND v.expires_at <= now() THEN 'expired' ELSE v.status END) = ${status}`)
+    if (status === 'cancelled') conds.push(tx`v.activated_at IS NOT NULL`)
+  }
   // Printed cards never sold (V4: not sold yet, or cancelled with their batch
-  // before a sale) are a batch's, listed on Printed cards: the list shows them
-  // only when searched for or asked for by their status.
-  else if (!text) conds.push(tx`NOT (v.batch_id IS NOT NULL AND v.activated_at IS NULL)`)
+  // before a sale) are a batch's, listed on Printed cards, and vouchers
+  // cancelled before they were sold pile up with every purchase given up on
+  // the website (website steps' merge fixes): the list shows them only when
+  // searched for or asked for by their status (never_sold).
+  else if (!text) conds.push(tx`NOT (v.activated_at IS NULL AND (v.batch_id IS NOT NULL OR v.status = 'cancelled'))`)
   if (design) conds.push(tx`v.design_id = ${design}`)
   if (kind) conds.push(tx`v.kind = ${kind}`)
   if (form) conds.push(tx`v.form = ${form}`)
@@ -1121,9 +1198,12 @@ export async function adjustVoucher(tx, tenantId, id, { amount_pence = null, rea
  * goes (history cancel). Its reserved holds are released first (V6), so a
  * till's payment waiting on one is refused; a till sale reserved on a check
  * (a pending voucher's issue) is taken off too, so its voucher.added is
- * refused and nothing activates a cancelled voucher.
+ * refused and nothing activates a cancelled voucher. source (W1): what
+ * cancelled it, { source_kind, source_id }: the staff by default, a
+ * website sale's refund or a card dispute lost (each once, the history's
+ * unique index).
  */
-export async function cancelVoucher(tx, tenantId, id, { reason, by = null, at = new Date() }) {
+export async function cancelVoucher(tx, tenantId, id, { reason, by = null, at = new Date(), source = null }) {
   const v = await lockedForAction(tx, tenantId, id, 'cancel', at)
   await releaseHoldsOn(tx, tenantId, v.id, 'The voucher was cancelled in the office')
   await tx`
@@ -1131,20 +1211,48 @@ export async function cancelVoucher(tx, tenantId, id, { reason, by = null, at = 
      WHERE tenant_id = ${tenantId} AND voucher_id = ${v.id} AND status = 'reserved'`
   await addHistory(tx, v, {
     kind: 'cancel', amount_pence: -v.balance_pence, uses: v.uses_left == null ? 0 : -v.uses_left,
-    source_kind: 'staff', created_by: by, note: reason, status: 'cancelled',
+    source_kind: 'staff', ...(source || {}), created_by: by, note: reason, status: 'cancelled',
   })
-  await tx`UPDATE vouchers SET cancel_reason = ${reason}, updated_at = now() WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+  // Never sold (waiting for its website payment or a till's check): no sale
+  // happened, so its people go now, as a given-up sale's (website steps'
+  // merge fixes, D21). A payment that still comes is refunded (voucherSales.js).
+  if (!v.activated_at) await clearNeverSold(tx, tenantId, v.id, reason)
+  else await tx`UPDATE vouchers SET cancel_reason = ${reason}, updated_at = now() WHERE id = ${v.id} AND tenant_id = ${tenantId}`
   return viewOf(tx, tenantId, v.id)
+}
+
+/**
+ * A voucher cancelled before it was ever sold (never activated: no sale
+ * happened, D21): its people go at once, the buyer's and the recipient's
+ * names, emails and guest accounts, the name it was from and the message,
+ * with the reason kept. The one clearing for a website purchase given up
+ * (voucherSales.js closeSale()), a till's sale taken off (releaseIssueRow())
+ * and the office's cancel of a voucher still waiting for its sale
+ * (cancelVoucher(), website steps' merge fixes: it kept them, and the
+ * buyer's guest account then attached the cancelled voucher by its email).
+ * Only a voucher never activated is touched. Call it under the voucher's lock.
+ */
+export async function clearNeverSold(tx, tenantId, id, reason) {
+  await tx`
+    UPDATE vouchers
+       SET cancel_reason = ${reason}, buyer_name = NULL, from_name = NULL, message = NULL,
+           buyer_email_hash = NULL, buyer_email_hint = NULL, buyer_email_secret = NULL,
+           recipient_name = NULL, recipient_email_hash = NULL, recipient_email_hint = NULL, recipient_email_secret = NULL,
+           buyer_account_id = NULL, holder_account_id = NULL, updated_at = now()
+     WHERE id = ${id} AND tenant_id = ${tenantId} AND activated_at IS NULL`
 }
 
 /**
  * Freeze (Manage plus owner or admin, a reason): nothing can be spent until
  * it is unfrozen (spendProblem()); its reserved holds are released first (V6).
+ * source (W1): { source_kind, source_id }, a card dispute's freeze (D27);
+ * the staff by default.
  */
-export async function freezeVoucher(tx, tenantId, id, { reason, by = null, at = new Date() }) {
+export async function freezeVoucher(tx, tenantId, id, { reason, by = null, at = new Date(), source = null }) {
   const v = await lockedForAction(tx, tenantId, id, 'freeze', at)
-  await releaseHoldsOn(tx, tenantId, v.id, 'The voucher was put on hold in the office')
-  await addHistory(tx, v, { kind: 'frozen', source_kind: 'staff', created_by: by, note: reason, status: 'frozen' })
+  await releaseHoldsOn(tx, tenantId, v.id, source?.source_kind === 'dispute'
+    ? 'The card payment for the voucher is disputed' : 'The voucher was put on hold in the office')
+  await addHistory(tx, v, { kind: 'frozen', source_kind: 'staff', ...(source || {}), created_by: by, note: reason, status: 'frozen' })
   return viewOf(tx, tenantId, v.id)
 }
 
@@ -1154,10 +1262,12 @@ const leftOn = v => (v.kind === 'item' ? Number(v.uses_left) || 0 : Number(v.bal
 /**
  * Unfreeze: active again (past its expiry it shows as expired until
  * extended); used when an adjust while it was on hold took everything.
+ * source (W1): { source_kind, source_id }, a card dispute won (D27); the
+ * staff by default.
  */
-export async function unfreezeVoucher(tx, tenantId, id, { reason, by = null, at = new Date() }) {
+export async function unfreezeVoucher(tx, tenantId, id, { reason, by = null, at = new Date(), source = null }) {
   const v = await lockedForAction(tx, tenantId, id, 'unfreeze', at)
-  await addHistory(tx, v, { kind: 'unfrozen', source_kind: 'staff', created_by: by, note: reason, status: leftOn(v) > 0 ? 'active' : 'used' })
+  await addHistory(tx, v, { kind: 'unfrozen', source_kind: 'staff', ...(source || {}), created_by: by, note: reason, status: leftOn(v) > 0 ? 'active' : 'used' })
   // Its emails the job held back while it was on hold (EMAIL_HELD) are due at once (V5 review fixes).
   await tx`
     UPDATE voucher_emails SET due_at = LEAST(due_at, now())
@@ -1177,6 +1287,11 @@ export async function unfreezeVoucher(tx, tenantId, id, { reason, by = null, at 
  * Returns { voucher, code, emailed }: code null and emailed { to_hint,
  * due_at } when it is emailed. Its reserved holds are released first (V6):
  * one may have been taken with the old code.
+ * A guest account that holds it without being its holder's own (one that
+ * added it with the code and the holder's email from another email,
+ * holderAccountIsOwn()) no longer holds it (W3 review fixes): whoever took it
+ * with the exposed code never sees the new one, and the holder's own account
+ * attaches it again, or the holder adds it with the new code.
  */
 export async function reissueCode(tx, tenantId, id, { by = null, at = new Date() } = {}) {
   const v = await lockedForAction(tx, tenantId, id, 'reissue', at)
@@ -1184,11 +1299,16 @@ export async function reissueCode(tx, tenantId, id, { by = null, at = new Date()
   await releaseHoldsOn(tx, tenantId, v.id, 'The voucher was given a new code in the office')
   const code = await newCode(tx, tenantId)
   const token = pageToken({ tenant_id: tenantId, id: v.id, code_hash: code.hash })
+  const detach = !!v.holder_account_id && !holderAccountIsOwn(v)
   await tx`
     UPDATE vouchers SET code_hash = ${code.hash}, code_hint = ${code.hint}, code_secret = ${seal(code.code)},
-                        page_token_hash = ${tokenHash(token)}, updated_at = now()
+                        page_token_hash = ${tokenHash(token)},
+                        holder_account_id = CASE WHEN ${detach} THEN NULL ELSE holder_account_id END, updated_at = now()
      WHERE id = ${v.id} AND tenant_id = ${tenantId}`
-  await addHistory(tx, v, { kind: 'reissue', source_kind: 'staff', created_by: by, note: 'The old code ...' + v.code_hint + ' stopped working' })
+  await addHistory(tx, v, {
+    kind: 'reissue', source_kind: 'staff', created_by: by,
+    note: 'The old code ...' + v.code_hint + ' stopped working' + (detach ? REISSUE_DETACHED : ''),
+  })
   const role = reissueRole(v, at)
   let emailed = null
   if (role) {
@@ -1206,6 +1326,9 @@ export async function reissueCode(tx, tenantId, id, { by = null, at = new Date()
     emailed: emailed ? { to_hint: emailed.to_hint, due_at: emailed.due_at } : null,
   }
 }
+
+/** The reissue's history note when the voucher came off an account that added it with the old code (W3 review fixes). */
+export const REISSUE_DETACHED = '; the guest account that added it with a code and email no longer holds it'
 
 /**
  * Change the recipient (Manage): the name and the email, each when sent
@@ -1248,12 +1371,19 @@ const FORGOTTEN_WORDS = { buyer: 'The buyer\'s details were cleared', recipient:
  * leaving the other person's, the figures and the gift working:
  *   buyer      buyer_name, from_name, the buyer's email, buyer_account_id and
  *              the message; and the buyer on their voucher_sales rows
- *   recipient  recipient_name, the recipient's email, holder_account_id and
- *              the message
- * Which vouchers: those whose `role` email hash is email_hash, whose
- * account for the role is account_id (the account links are detached here,
- * because eraseMember() anonymises the member row in place), and the voucher
- * voucher_id (the office's forget on one voucher, which may have no email).
+ *   recipient  recipient_name, the recipient's email and the message
+ * Which vouchers: those whose `role` email hash is the person's (email_hash,
+ * and the email of their account account_id, which its sign-in proved), the
+ * buyer's whose buyer_account_id is account_id (the account bought it), and
+ * the voucher voucher_id (the office's forget on one voucher, which may have
+ * no email). The account links are detached here, because eraseMember()
+ * anonymises the member row in place: buyer_account_id with the buyer; for
+ * the recipient, holder_account_id where it is account_id, and on the
+ * vouchers cleared where the holding account is the person's (its email is
+ * theirs). W3 review fixes: a voucher held by account_id but sent to someone
+ * else's email (Add a voucher: the account proved only the code and that
+ * email) only comes off the account, and keeps that other person's details;
+ * an account that added the person's voucher from another email keeps it.
  * For the buyer, also every voucher their purchases made (the sales of those
  * vouchers and those naming them), which carry a copy of the buyer's details
  * even with no email to find them by. Every free-text note on those
@@ -1265,10 +1395,22 @@ export async function forgetVoucherPerson(tx, tenantId, { role, email_hash = nul
   if (!FORGET_ROLES.includes(role)) throw new Error('forgetVoucherPerson: role is buyer or recipient')
   if (!email_hash && !account_id && !voucher_id) return { vouchers: 0, sales: 0 }
   const buyer = role === 'buyer'
-  const match = buyer
-    ? tx`(v.id = ${voucher_id}::uuid OR v.buyer_email_hash = ${email_hash}::text OR v.buyer_account_id = ${account_id}::uuid)`
-    : tx`(v.id = ${voucher_id}::uuid OR v.recipient_email_hash = ${email_hash}::text OR v.holder_account_id = ${account_id}::uuid)`
-  const hit = await tx`SELECT v.id, v.sale_id FROM vouchers v WHERE v.tenant_id = ${tenantId} AND ${match} ORDER BY v.id FOR UPDATE`
+  // The person's emails: the one given, and their account's own.
+  const [acct] = account_id
+    ? await tx`SELECT email_hash FROM loyalty_members WHERE tenant_id = ${tenantId} AND id = ${account_id}::uuid`
+    : []
+  const emails = [...new Set([email_hash, acct?.email_hash].filter(Boolean))]
+  const clears = () => (buyer
+    ? tx`(v.id = ${voucher_id}::uuid OR v.buyer_email_hash = ANY(${emails}::text[]) OR v.buyer_account_id = ${account_id}::uuid)`
+    : tx`(v.id = ${voucher_id}::uuid OR v.recipient_email_hash = ANY(${emails}::text[]))`)
+  // For the recipient, also the vouchers the account holds (its links), locked in the same id order.
+  const linked = () => (buyer ? tx`false` : tx`v.holder_account_id = ${account_id}::uuid`)
+  const rows = await tx`
+    SELECT v.id, v.sale_id, COALESCE(${clears()}, false) AS clears FROM vouchers v
+     WHERE v.tenant_id = ${tenantId} AND (${clears()} OR ${linked()})
+     ORDER BY v.id FOR UPDATE`
+  const hit = rows.filter(r => r.clears).map(r => ({ id: r.id, sale_id: r.sale_id }))
+  const linkOnly = rows.filter(r => !r.clears).map(r => r.id)
   let saleIds = []
   if (buyer) {
     // The buyer's purchases: the sales of the vouchers found, and those naming
@@ -1278,7 +1420,7 @@ export async function forgetVoucherPerson(tx, tenantId, { role, email_hash = nul
     const sales = await tx`
       SELECT id FROM voucher_sales
        WHERE tenant_id = ${tenantId}
-         AND (id = ANY(${found}::uuid[]) OR buyer_email_hash = ${email_hash}::text OR account_id = ${account_id}::uuid)
+         AND (id = ANY(${found}::uuid[]) OR buyer_email_hash = ANY(${emails}::text[]) OR account_id = ${account_id}::uuid)
        ORDER BY id`
     saleIds = sales.map(r => r.id)
     if (saleIds.length) {
@@ -1299,7 +1441,7 @@ export async function forgetVoucherPerson(tx, tenantId, { role, email_hash = nul
     } else {
       await tx`
         UPDATE vouchers SET recipient_name = NULL, recipient_email_hash = NULL, recipient_email_hint = NULL,
-                            recipient_email_secret = NULL, holder_account_id = NULL, message = NULL, cancel_reason = NULL, updated_at = now()
+                            recipient_email_secret = NULL, message = NULL, cancel_reason = NULL, updated_at = now()
          WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`
     }
     // That person's emails on those vouchers (V5): the address and its hint
@@ -1324,6 +1466,17 @@ export async function forgetVoucherPerson(tx, tenantId, { role, email_hash = nul
       await addHistory(tx, { id, tenant_id: tenantId }, { kind: 'forgotten', created_by: by, note: FORGOTTEN_WORDS[role] })
     }
   }
+  if (!buyer && (ids.length || linkOnly.length)) {
+    // The person's account links: the account forgotten, and on the vouchers
+    // cleared an account whose email is theirs. Another account (one that
+    // added the voucher with its code and email) keeps it.
+    await tx`
+      UPDATE vouchers v SET holder_account_id = NULL, updated_at = now()
+       WHERE v.tenant_id = ${tenantId} AND v.id = ANY(${[...ids, ...linkOnly]}::uuid[]) AND v.holder_account_id IS NOT NULL
+         AND (v.holder_account_id = ${account_id}::uuid
+              OR v.holder_account_id IN (SELECT m.id FROM loyalty_members m
+                                          WHERE m.tenant_id = ${tenantId} AND m.email_hash = ANY(${emails}::text[])))`
+  }
   let sales = 0
   if (saleIds.length) {
     const changed = await tx`
@@ -1343,12 +1496,16 @@ export async function forgetVoucherPerson(tx, tenantId, { role, email_hash = nul
  * account, wherever else they are a buyer or a recipient (the same person,
  * D21). The other person on this voucher is kept, unless they have the same
  * email or account (voucherView()'s same_person): then they are that person.
+ * The recipient's account is the one holding it only when it is the
+ * holder's own (holderAccountIsOwn(), W3 review fixes): an account that
+ * added it from another email is someone who knew the code and the email,
+ * so neither it nor what it bought is forgotten with the recipient.
  */
 export async function forgetOnVoucher(tx, tenantId, id, { role, by = null }) {
   const v = await loadVoucher(tx, tenantId, id, { lock: true })
   if (!v) throw httpError(404, 'Voucher not found')
   const hash = role === 'buyer' ? v.buyer_email_hash : v.recipient_email_hash
-  const account = role === 'buyer' ? v.buyer_account_id : v.holder_account_id
+  const account = role === 'buyer' ? v.buyer_account_id : (holderAccountIsOwn(v) ? v.holder_account_id : null)
   const done = await forgetVoucherPerson(tx, tenantId, { role, email_hash: hash, account_id: account, voucher_id: v.id, by })
   if (hash || account) {
     const other = role === 'buyer' ? 'recipient' : 'buyer'
@@ -1483,7 +1640,9 @@ export async function summary(tx, tenantId, { at = new Date() } = {}) {
     tx`SELECT count(*)::int AS n, COALESCE(sum(balance_pence), 0)::int AS pence FROM vouchers
         WHERE tenant_id = ${tenantId} AND status IN ('active', 'frozen') AND balance_pence > 0
           AND expires_at > ${at} AND expires_at <= ${soon}`,
-    tx`SELECT status, count(*)::int AS n FROM vouchers WHERE tenant_id = ${tenantId} GROUP BY status`,
+    // Cancelled before it was ever sold is never_sold (neverSold(), website steps' merge fixes), not a cancelled voucher.
+    tx`SELECT CASE WHEN status = 'cancelled' AND activated_at IS NULL THEN 'never_sold' ELSE status END AS status, count(*)::int AS n
+         FROM vouchers WHERE tenant_id = ${tenantId} GROUP BY 1`,
   ])
   const outstanding = { count: 0, gross: 0, spv_vat: 0, net: 0 }
   for (const v of held) {
@@ -1504,24 +1663,60 @@ export async function summary(tx, tenantId, { at = new Date() } = {}) {
   }
 }
 
-/** Office and website purchases, newest first, each with how many vouchers it made. */
-export async function loadSales(tx, tenantId, { limit = 100 } = {}) {
+/**
+ * Office and website purchases, newest first, each with how many vouchers it
+ * made, a page at a time: { rows, next } (next: the last row's id while there
+ * are more, sent back as `before`). channel: web or office only (W1's Sales
+ * tab). status (SALE_FILTERS): none leaves out the sales given up before they
+ * were paid (GIVEN_UP_SALES: abandoned purchases would push every paid sale
+ * off the page, W1 review fixes); one status; given_up; or all. before: a sale
+ * of this tenant's, the page starts after it (another tenant's finds nothing).
+ */
+export async function loadSales(tx, tenantId, { limit = 50, channel = null, status = null, before = null } = {}) {
   const rows = await tx`
     SELECT s.*, (SELECT count(*)::int FROM vouchers v WHERE v.sale_id = s.id AND v.tenant_id = s.tenant_id) AS voucher_count
-      FROM voucher_sales s WHERE s.tenant_id = ${tenantId}
-     ORDER BY s.created_at DESC, s.id DESC LIMIT ${limit}`
-  return rows.map(s => saleView(s))
+      FROM voucher_sales s
+     WHERE s.tenant_id = ${tenantId}
+       ${channel ? tx`AND s.channel = ${channel}` : tx``}
+       ${status === 'all' ? tx``
+         : status === 'given_up' ? tx`AND s.status IN ${tx(GIVEN_UP_SALES)}`
+         : status ? tx`AND s.status = ${status}`
+         : tx`AND s.status NOT IN ${tx(GIVEN_UP_SALES)}`}
+       ${before ? tx`AND (s.created_at, s.id) < (SELECT b.created_at, b.id FROM voucher_sales b WHERE b.id = ${before} AND b.tenant_id = ${tenantId})` : tx``}
+     ORDER BY s.created_at DESC, s.id DESC LIMIT ${limit + 1}`
+  const page = rows.slice(0, limit).map(s => saleView(s))
+  return { rows: page, next: rows.length > limit ? page.at(-1).id : null }
 }
 
-/** One purchase with its vouchers (the hint only), or null. */
+/**
+ * What the office's refund asks of each voucher of a sale (webRefundProblem(),
+ * D9), read the same way by the refund (under its locks) and by the sale's
+ * page: spent (a redeem or a minus adjust in its history, ever: a credit back
+ * doesn't undo it) and live_holds (its reserved holds). A select-list
+ * fragment over `vouchers v`.
+ */
+export const refundFacts = tx => tx`
+  EXISTS (SELECT 1 FROM voucher_history h
+           WHERE h.tenant_id = v.tenant_id AND h.voucher_id = v.id
+             AND (h.kind = 'redeem' OR (h.kind = 'adjust' AND h.amount_pence < 0))) AS spent,
+  (SELECT count(*)::int FROM voucher_holds x
+    WHERE x.tenant_id = v.tenant_id AND x.voucher_id = v.id AND x.status = 'reserved') AS live_holds`
+
+/**
+ * One purchase with its vouchers (the hint only), or null. refund_problem:
+ * what stops the office's refund (webRefundProblem() on the same facts as
+ * refundSale(), in the order it checks them), or null, so the Sales tab says
+ * why before anyone types a reason (W1 review fixes).
+ */
 export async function loadSale(tx, tenantId, id) {
   const [s] = await tx`SELECT * FROM voucher_sales WHERE id = ${id} AND tenant_id = ${tenantId}`
   if (!s) return null
-  const [rows, home] = await Promise.all([
+  const [rows, facts, home] = await Promise.all([
     tx`${selectVoucher(tx)} WHERE v.tenant_id = ${tenantId} AND v.sale_id = ${id} ORDER BY v.voucher_no`,
+    tx`SELECT v.id, v.status, v.code_hint, ${refundFacts(tx)} FROM vouchers v WHERE v.tenant_id = ${tenantId} AND v.sale_id = ${id} ORDER BY v.id`,
     homeVenue(tx, tenantId),
   ])
-  return saleView(s, { vouchers: rows.map(r => listView(r, { tz: home?.timezone })) })
+  return saleView(s, { vouchers: rows.map(r => listView(r, { tz: home?.timezone })), refund_problem: webRefundProblem(s, facts) })
 }
 
 /**
@@ -1782,32 +1977,81 @@ export async function behindTries(tx, tenantId, tries, fn) {
   return out
 }
 
-/** When `key` is locked until (a Date), or null when it isn't locked now. Only behindTries() reads it, under the key's lock. */
-async function triesLocked(tx, tenantId, key) {
+/** When `key` is locked until (a Date), or null when it isn't locked now. Read under the key's advisory lock (behindTries(), or a caller holding it: countFailure()), except the look-up's look-tenant (see countFailure()). */
+export async function triesLocked(tx, tenantId, key) {
   const [t] = await tx`SELECT locked_until FROM voucher_tries WHERE tenant_id = ${tenantId} AND key = ${key} AND locked_until > now()`
   return t?.locked_until || null
 }
 
 /**
  * Count one wrong or unknown code for `key`, in Postgres so every API process
- * counts together (D14): a new window once the last has passed, and locked
- * for `minutes` from the failure that reaches `max`. Only behindTries() calls
- * it, under the key's lock and after its check. { failures, locked_until }.
+ * counts together (D14): a new window once the last has passed or its lock
+ * is over, and locked for `minutes` from the failure that reaches `max`
+ * (lock_minutes when the lock is shorter than the window: the balance
+ * look-up's per-tenant pause, W3). A lock ends its window: without that, a
+ * lock shorter than its window started again on every failure after it (the
+ * site's 15 minute pause on any typo for the rest of the hour; W3 review
+ * fixes). A lock as long as its window (the devices', V6) ends with the
+ * window anyway. Call it under the key's advisory lock and after
+ * triesLocked()'s check: behindTries() does both (the devices'); the
+ * website purchase's countAttempt() (W1) and the look-up's
+ * withLookupTries() (W3) take the same lock themselves, for several keys.
+ * The one key counted without it is the look-up's look-tenant, which every
+ * look-up of a site shares (website steps' merge fixes, outstanding 109): the
+ * row's own update counts it exactly, last in its transaction, and only the
+ * look-ups past their check when its limit is reached can still get through.
+ * The transaction must commit: its caller answers 404 or 429 after it.
+ * { failures, locked_until }.
  */
-async function countFailure(tx, tenantId, key, { max, minutes }) {
+export async function countFailure(tx, tenantId, key, { max, minutes, lock_minutes = minutes }) {
+  const fresh = () => tx`(t.window_from <= now() - make_interval(mins => ${minutes}) OR COALESCE(t.locked_until <= now(), false))`
   const [t] = await tx`
     INSERT INTO voucher_tries AS t (tenant_id, key, failures, window_from, locked_until, updated_at)
-    VALUES (${tenantId}, ${key}, 1, now(), CASE WHEN 1 >= ${max}::int THEN now() + make_interval(mins => ${minutes}) END, now())
+    VALUES (${tenantId}, ${key}, 1, now(), CASE WHEN 1 >= ${max}::int THEN now() + make_interval(mins => ${lock_minutes}) END, now())
     ON CONFLICT (tenant_id, key) DO UPDATE SET
-      failures = CASE WHEN t.window_from <= now() - make_interval(mins => ${minutes}) THEN 1 ELSE t.failures + 1 END,
-      window_from = CASE WHEN t.window_from <= now() - make_interval(mins => ${minutes}) THEN now() ELSE t.window_from END,
+      failures = CASE WHEN ${fresh()} THEN 1 ELSE t.failures + 1 END,
+      window_from = CASE WHEN ${fresh()} THEN now() ELSE t.window_from END,
       locked_until = CASE
-        WHEN (CASE WHEN t.window_from <= now() - make_interval(mins => ${minutes}) THEN 1 ELSE t.failures + 1 END) >= ${max}::int
-          THEN now() + make_interval(mins => ${minutes})
+        WHEN (CASE WHEN ${fresh()} THEN 1 ELSE t.failures + 1 END) >= ${max}::int
+          THEN now() + make_interval(mins => ${lock_minutes})
+        WHEN ${fresh()} THEN NULL
         ELSE t.locked_until END,
       updated_at = now()
     RETURNING failures, locked_until`
   return t
+}
+
+/** How long after its window started a tries row with no live lock is kept (the longest window, a code's day). */
+export const TRIES_KEEP_HOURS = 24
+
+let addressSecret = null
+/**
+ * A client's address as a tries key (W3 review fixes): `kind:` and an HMAC
+ * of the address under a key derived from the vault's (deriveKey()), so
+ * every API process makes the same key, but it can't be worked back to the
+ * address by hashing every IPv4 address, as a plain sha256 can. The
+ * look-up's look-ip and the website purchase's buy-ip.
+ */
+export function addressKey(kind, ip) {
+  addressSecret ||= deriveKey('voucher-tries-address')
+  return kind + ':' + crypto.createHmac('sha256', addressSecret).update(String(ip || 'unknown')).digest('hex')
+}
+
+/**
+ * The minute job's (W3 review fixes): tries rows with no live lock whose
+ * window started over TRIES_KEEP_HOURS ago are deleted, every tenant's
+ * (system mode), so a guest's mistyped look-up leaves no lasting row. A row past
+ * its window with no live lock counts from 1 again anyway (countFailure()),
+ * so no limit changes. { deleted }.
+ */
+export async function sweepTries({ tenantId = null } = {}) {
+  const only = tenantId ? systemSql`AND tenant_id = ${tenantId}` : systemSql``
+  const gone = await systemSql`
+    DELETE FROM voucher_tries
+     WHERE window_from < now() - make_interval(hours => ${TRIES_KEEP_HOURS})
+       AND (locked_until IS NULL OR locked_until <= now()) ${only}
+    RETURNING tenant_id`
+  return { deleted: gone.length }
 }
 
 
@@ -2109,8 +2353,8 @@ export async function reserveIssue(tx, tenantId, body, { venue, device_id = null
   const isItem = design.kind === 'item'
   const fixed = card && card.face_value_pence > 0 ? card.face_value_pence : null
   const amount = isItem ? design.product.amounts[0] : (body.amount ?? fixed)
-  if (fixed != null && amount !== fixed) throw httpError(422, 'This card is for ' + money(fixed) + ': sell it for that', { code: 'amount' })
-  // A card keeps what its batch made it: its currency and a fixed value (saleProblem() with the card).
+  // A card keeps what its batch made it: its currency and a fixed value (saleProblem() with the card: the
+  // one check of a card's value, which says "This card is for £25: sell it for that").
   const why = saleProblem(design, { channel: 'till', venue_id: venue.id, currency: venue.currency, form: isCard ? 'card' : 'digital', amount, card })
   if (why) throw httpError(422, why, { code: 'sale' })
   if (isItem) {
@@ -2188,13 +2432,7 @@ async function releaseIssueRow(tx, tenantId, i, reason, by = null) {
       kind: 'cancel', source_kind: 'check', source_id: i.check_id, venue_id: i.venue_id, channel: 'till', created_by: by, note: reason,
       status: 'cancelled',
     })
-    await tx`
-      UPDATE vouchers
-         SET cancel_reason = ${reason}, buyer_name = NULL, from_name = NULL, message = NULL,
-             buyer_email_hash = NULL, buyer_email_hint = NULL, buyer_email_secret = NULL,
-             recipient_name = NULL, recipient_email_hash = NULL, recipient_email_hint = NULL, recipient_email_secret = NULL,
-             updated_at = now()
-       WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+    await clearNeverSold(tx, tenantId, v.id, reason)
   }
   const [out] = await tx`
     UPDATE voucher_issues SET status = 'released', released_at = now(), release_reason = ${reason}, updated_at = now()

@@ -61,12 +61,17 @@ export function useVoucherBrand() {
   return useQuery({ queryKey: ['vouchers', 'brand'], queryFn: () => api.get('/vouchers/brand'), staleTime: 60_000 })
 }
 
-/** One face of a card, widthPx wide (bleed off: the card as it is cut). */
-export function CardFace({ layout, ctx, face = 'front', widthPx = 320, testId }) {
+/**
+ * One face of a card, widthPx wide (bleed off: the card as it is cut). shop:
+ * no scratch-off panel, as on a real voucher (the website shop's sample,
+ * W2's page builder canvas, which draws it through this file: public in
+ * areas.json).
+ */
+export function CardFace({ layout, ctx, face = 'front', widthPx = 320, shop = false, testId }) {
   useCardStyles()
   const g = cardGeometry(layout)
   const scale = widthPx / (g.pageW * PX_PER_MM)
-  const html = useMemo(() => renderFaceHtml(layout, ctx, face, { scale }), [layout, ctx, face, scale])
+  const html = useMemo(() => renderFaceHtml(layout, ctx, face, { scale, shop }), [layout, ctx, face, scale, shop])
   if (!html) return null
   return (
     <div data-testid={testId} className="shadow-sm rounded-sm overflow-hidden border bg-white" style={{ width: widthPx, height: g.pageH * PX_PER_MM * scale }}

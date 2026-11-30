@@ -17,6 +17,19 @@
 // with no card or points. mountSignIn() is the sign-in steps on their own,
 // for other blocks (the voucher shop and balance blocks): one sign-in.
 //
+// Your vouchers (gift vouchers step A2, docs/VOUCHERS.md section 3): while
+// Gift vouchers are on (GET /t/<slug> account.vouchers, the member's
+// parts.vouchers), a Vouchers tab lists the account's gift vouchers from
+// /voucher-api/t/<slug>/me/vouchers with the same sign-in: what is left,
+// the expiry, Show code (the code and its QR, to spend it), each one's
+// history, Gifts you sent (where each is, its status and expiry, never its
+// balance) and Add a gift voucher. The server decides what each shows (D15,
+// voucherLookup.js) and words it; this only draws it. An account only then
+// has two tabs, Vouchers and Settings. The tab is off unless the host asks
+// for it (opts.parts.vouchers): the web app and the Loyalty card block do;
+// the voucher balance block, which mounts the account's own page under its
+// own list of vouchers, doesn't.
+//
 // Plain browser JavaScript, no build step. Styles are scoped to .mloy and
 // coloured by CSS variables the host page sets on an ancestor:
 //   --mloy-primary --mloy-on-primary --mloy-bg --mloy-surface --mloy-text
@@ -84,9 +97,17 @@ export const LOYALTY_CSS = `
 .mloy .mloy-hist li:first-child { border-top: 0; }
 .mloy .mloy-plus { color: #047857; font-weight: 700; } .mloy .mloy-minus { color: #b91c1c; font-weight: 700; }
 .mloy .mloy-tabs { display: flex; gap: 6px; margin: 14px 0 0; }
-.mloy .mloy-tabs .mloy-btn { margin: 0; background: transparent; color: inherit; border: 1px solid var(--mloy-border, #e5e7eb); }
+.mloy .mloy-tabs .mloy-btn { margin: 0; background: transparent; color: inherit; border: 1px solid var(--mloy-border, #e5e7eb); flex: 1 1 0; min-width: 0; padding: 0 6px; font-size: 14px; }
 .mloy .mloy-tabs .mloy-btn[aria-pressed="true"] { background: var(--mloy-primary, #630812); color: var(--mloy-on-primary, #fff); border-color: var(--mloy-primary, #630812); }
 .mloy .mloy-hidden { display: none !important; }
+.mloy .mloy-v-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.mloy .mloy-v-name { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.mloy .mloy-v-big { font-size: 28px; font-weight: 800; line-height: 1.1; margin: 8px 0 2px; overflow-wrap: anywhere; }
+.mloy .mloy-box .mloy-qr { border: 1px solid var(--mloy-border, #e5e7eb); }
+.mloy .mloy-vcode { text-align: center; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 20px; font-weight: 700; letter-spacing: 1px; margin: 6px 0 0; overflow-wrap: anywhere; }
+.mloy .mloy-more { margin: 10px 0 0; border-top: 1px solid var(--mloy-border, #e5e7eb); }
+.mloy .mloy-more > summary { display: list-item; min-height: 48px; padding: 13px 0; cursor: pointer; font-size: 14px; font-weight: 600; line-height: 22px; touch-action: manipulation; }
+.mloy .mloy-a { display: flex; align-items: center; justify-content: center; min-height: 48px; color: inherit; text-decoration: underline; font-size: 14px; touch-action: manipulation; }
 `
 
 const EVT = 'mcrn-loyalty-session'
@@ -103,6 +124,19 @@ function injectCss() {
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const money = p => '£' + ((Number(p) || 0) / 100).toFixed(2).replace(/\.00$/, '')
 const memberNo = n => String(n || '').replace(/^(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3')
+
+/**
+ * A gift voucher's heading on the account (step A2): its design's name (an
+ * item voucher's dish when it has none), never the words of the big value
+ * line under it (an item voucher's value is what it buys, often its
+ * design's name too), else Gift voucher. The same rule as whatOf() in
+ * assets/voucherApp.js (vouchers.md, "A heading never repeats the big line
+ * under it"): a change to one is a change to both (outstanding 113).
+ */
+const voucherHeading = v => {
+  const name = v.design_name || v.item_label || ''
+  return name && name !== v.value_words ? name : 'Gift voucher'
+}
 
 /**
  * The guest's sign-in for a site, shared by every copy on a page: the session
@@ -230,7 +264,11 @@ function signInFlow(o) {
  *   opts.title      the heading; blank = the programme's name ("Your account" while it is off)
  *   opts.alwaysTitle  show the heading when signed in too
  *   opts.intro      words above the sign-in; blank = how points and stamps are earned
- *   opts.parts      { how, stamps, rewards, history, settings, wallet } (each on unless false)
+ *   opts.parts      { how, stamps, rewards, history, settings, wallet } (each on unless false),
+ *                   and vouchers (the Vouchers tab, step A2: off unless true)
+ *   opts.voucherApi '/voucher-api' (the account's gift vouchers)
+ *   opts.voucherSite where a voucher's own page (/v/<token>) is: blank = this
+ *                   site; the web app on loyalty.<root> passes the site's address
  *   opts.autofocus  focus the email box straight away (the web app; not a block)
  */
 export function mountLoyalty(root, opts = {}) {
@@ -239,20 +277,38 @@ export function mountLoyalty(root, opts = {}) {
   const id = ++mounted
   const slug = String(opts.slug || '')
   const parts = { how: true, stamps: true, rewards: true, history: true, settings: true, wallet: true, ...(opts.parts || {}) }
+  // The Vouchers tab only when asked for (the balance block mounts this under its own list).
+  parts.vouchers = opts.parts?.vouchers === true
+  const VAPI = (opts.voucherApi || '/voucher-api') + '/t/' + encodeURIComponent(slug)
+  const voucherSite = String(opts.voucherSite || '').replace(/\/+$/, '')
   const tag = opts.titleTag === 'h2' ? 'h2' : 'h1'
   let info = null
   let me = null
   let tab = 'card'
   const st = { email: '', ticket: null }
+  // The account's gift vouchers (step A2): loaded when the Vouchers tab opens,
+  // listed again each time it is opened (vouchers sent since attach then).
+  // shown: the codes on show, by voucher id (hidden again on leaving the tab);
+  // open: the History boxes open, by voucher id; addCode / addEmail: what is
+  // in Add a gift voucher's boxes, kept as the guest types (every redraw of
+  // the tab draws the form again from them); addError / addMsg: Add's words,
+  // which belong to the add just made and go with the next action.
+  const vs = {}
+  const resetVouchers = () => Object.assign(vs, {
+    data: null, loading: false, error: '', shown: {}, open: {}, addCode: '', addEmail: '', addMsg: '', addError: '', adding: false,
+  })
+  resetVouchers()
   // Focus the first box only after the guest did something (a block lower
   // down a page must not pull the page to it while it loads).
   let acted = false
   root.addEventListener('click', () => { acted = true })
   root.addEventListener('submit', () => { acted = true })
-  const g = guestApi(slug, opts.api, id, () => { me = null })
+  const g = guestApi(slug, opts.api, id, () => { me = null; resetVouchers() })
   const { call, session, setSession } = g
 
   const loyaltyOn = () => !!info.account?.loyalty
+  // Gift vouchers on the account: asked for here, on at the site (account.vouchers) and for this account.
+  const vouchersOn = () => parts.vouchers && !!info?.account?.vouchers && !!me?.parts?.vouchers
   const pointsWord = () => info.points?.label || 'points'
   const titleText = () => String(opts.title || '').trim() || (loyaltyOn() ? info.name : 'Your account')
   const titleHtml = () => '<' + tag + ' class="mloy-title" data-testid="loy-title">' + esc(titleText()) + '</' + tag + '>'
@@ -263,15 +319,19 @@ export function mountLoyalty(root, opts = {}) {
     if (info.points) howBits.push('<li>' + esc(info.how) + '</li>')
     for (const c of info.stamp_cards) howBits.push('<li>' + esc(c.name) + ': ' + c.stamps_needed + ' stamps fill a card' + (c.description ? ' (' + esc(c.description) + ')' : '') + '.</li>')
     if (info.rewards.length) howBits.push('<li>Swap ' + esc(pointsWord()) + ' for rewards like ' + info.rewards.slice(0, 3).map(r => esc(r.name)).join(', ') + '.</li>')
+    const withVouchers = parts.vouchers && !!info.account?.vouchers
+    if (withVouchers && howBits.length) howBits.push('<li>Your gift vouchers are here too.</li>')
     return titleHtml() +
       (intro ? '<p class="mloy-p mloy-muted" data-testid="loy-intro">' + esc(intro) + '</p>'
-        : parts.how && howBits.length ? '<ul class="mloy-how mloy-muted" data-testid="loy-how">' + howBits.join('') + '</ul>' : '')
+        : parts.how && howBits.length ? '<ul class="mloy-how mloy-muted" data-testid="loy-how">' + howBits.join('') + '</ul>'
+        : withVouchers ? '<p class="mloy-p mloy-muted" data-testid="loy-vouchers-why">Sign in to see your gift vouchers, check what is left on them and show their codes.</p>' : '')
   }
   const flow = signInFlow({
     root, g, id, st, info: () => info, head: headHtml, focus: () => acted || !!opts.autofocus,
     done: out => {
       me = out.member
       tab = 'card'
+      resetVouchers()
       setSession(out.session)
       render(out.joined ? (loyaltyOn() && me.parts?.card ? info.signup.welcome_text || 'Welcome! Your card is ready.' : 'Your account is ready.') : '')
     },
@@ -374,6 +434,208 @@ export function mountLoyalty(root, opts = {}) {
       </form>`
   }
 
+  // ── Your vouchers (gift vouchers step A2) ─────────────────────────────
+  // /voucher-api/t/<slug>/me/vouchers with this sign-in. The server decides
+  // what the account sees and words it (voucherLookup.js: held vouchers in
+  // full, gifts sent without their balance, D15); this draws it.
+
+  /** A call to the account's voucher routes; a sign-in that has gone signs the card out. */
+  async function vcall(path, { method = 'GET', body } = {}) {
+    const headers = { accept: 'application/json' }
+    if (body !== undefined) headers['content-type'] = 'application/json'
+    const s = session()
+    if (s) headers.authorization = 'Loyalty ' + s
+    const res = await fetch(VAPI + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined })
+    const data = await res.json().catch(() => null)
+    if (res.status === 401) {
+      me = null
+      resetVouchers()
+      setSession(null)
+      render()
+      const e = new Error('Please sign in again')
+      e.signedOut = true
+      throw e
+    }
+    if (!res.ok) {
+      const e = new Error(data?.error || 'Something went wrong. Please try again.')
+      e.status = res.status
+      throw e
+    }
+    return data
+  }
+
+  async function loadVouchers() {
+    if (vs.loading) return
+    const who = me?.id
+    vs.loading = true
+    vs.error = ''
+    let out = null
+    let error = ''
+    try { out = await vcall('/me/vouchers') } catch (e) { if (e.signedOut) return; error = e.message }
+    // Signed out, or another account signed in, meanwhile: this answer isn't theirs.
+    if (!me || me.id !== who) return
+    vs.loading = false
+    vs.data = out
+    vs.error = error
+    if (tab === 'vouchers') render()
+  }
+
+  function voucherHistoryHtml(v) {
+    if (!v.history || !v.history.length) return ''
+    return '<details class="mloy-more" data-hist="' + esc(v.id) + '"' + (vs.open[v.id] ? ' open' : '') + '><summary>History</summary><ul class="mloy-hist">' +
+      v.history.map(h => '<li><span>' + esc(h.words) + (h.venue ? ' <span class="mloy-muted">at ' + esc(h.venue) + '</span>' : '') +
+        '<br><span class="mloy-muted">' + esc(h.day) + '</span></span><span>' + esc(h.amount || '') + '</span></li>').join('') +
+      '</ul></details>'
+  }
+
+  /** A voucher the account holds: what is left, its state, expiry, where and how to spend it, Show code, history. */
+  function heldVoucherHtml(v) {
+    const live = v.state === 'active'
+    const shown = vs.shown[v.id]
+    let code = ''
+    if (v.can_show_code) {
+      code = shown && shown.code
+        ? '<div data-testid="loy-voucher-code"><div class="mloy-qr">' + qrSvg(shown.qr, { margin: 2, title: 'QR code for your gift voucher' }) + '</div>' +
+          '<p class="mloy-vcode">' + esc(shown.code) + '</p>' +
+          '<p class="mloy-muted" style="text-align:center;margin:4px 0 0">Show this at the till. Keep it safe: whoever has the code can spend it.</p>' +
+          (shown.page_url ? '<a class="mloy-a" href="' + esc(voucherSite + shown.page_url) + '" target="_blank" rel="noopener" data-testid="loy-voucher-page">Open your gift voucher to print it</a>' : '') +
+          '<button type="button" class="mloy-btn mloy-ghost" data-hide-code="' + esc(v.id) + '" data-testid="loy-hide-code">Hide the code</button></div>'
+        : '<button type="button" class="mloy-btn" data-show-code="' + esc(v.id) + '" data-testid="loy-show-code">Show code</button>' +
+          (shown && shown.error ? '<p class="mloy-err" role="alert">' + esc(shown.error) + '</p>' : '')
+    }
+    return '<div class="mloy-box" data-testid="loy-voucher" data-state="' + esc(v.state) + '">' +
+      '<div class="mloy-v-top"><span class="mloy-v-name">' + esc(voucherHeading(v)) + '</span>' +
+        '<span class="mloy-pill' + (live ? ' mloy-ready' : '') + '" data-testid="loy-voucher-status">' + esc(v.status_words) + '</span></div>' +
+      '<p class="mloy-v-big" data-testid="loy-voucher-value">' + esc(v.value_words) + '</p>' +
+      (v.left_words ? '<p class="mloy-muted" style="margin:0 0 8px" data-testid="loy-voucher-left">' + esc(v.left_words) + '</p>' : '') +
+      (v.expiry_words ? '<p class="mloy-p" style="margin:8px 0 4px" data-testid="loy-voucher-expiry">' + esc(v.expiry_words) + '</p>' : '') +
+      (v.valid_at && live ? '<p class="mloy-muted" style="margin:0 0 4px">Can be spent at ' + esc(v.valid_at) + '.</p>' : '') +
+      (v.how_to ? '<p class="mloy-muted" style="margin:0 0 4px">' + esc(v.how_to) + '</p>' : '') +
+      code + voucherHistoryHtml(v) + '</div>'
+  }
+
+  /** A gift the account bought for someone else (D15): where it is, its status and expiry, never its balance. */
+  function giftHtml(gv) {
+    return '<div class="mloy-box" data-testid="loy-gift">' +
+      '<div class="mloy-v-top"><span class="mloy-v-name">' + esc(gv.value_words) + (gv.recipient_first_name ? ' for ' + esc(gv.recipient_first_name) : '') + '</span>' +
+        '<span class="mloy-pill' + (gv.state === 'active' ? ' mloy-ready' : '') + '">' + esc(gv.status_words) + '</span></div>' +
+      '<p class="mloy-muted" style="margin:2px 0">' + esc(voucherHeading(gv)) + '</p>' +
+      '<p class="mloy-p" style="margin:4px 0" data-testid="loy-gift-delivery">' + esc(gv.delivery_words) + '</p>' +
+      (gv.expiry_words ? '<p class="mloy-muted" style="margin:0">' + esc(gv.expiry_words) + '</p>' : '') + '</div>'
+  }
+
+  function vouchersHtml() {
+    if (vs.error) {
+      return '<div class="mloy-box" data-testid="loy-vouchers"><p class="mloy-err" role="alert" style="margin:0" data-testid="loy-vouchers-error">' + esc(vs.error) + '</p>' +
+        '<button type="button" class="mloy-btn mloy-ghost" data-act="v-reload">Try again</button></div>'
+    }
+    if (!vs.data) return '<div class="mloy-box" data-testid="loy-vouchers"><p class="mloy-p mloy-muted" style="margin:0">Loading your gift vouchers…</p></div>'
+    const held = vs.data.held || []
+    const gifts = vs.data.gifts || []
+    const heldPart = held.length ? held.map(heldVoucherHtml).join('')
+      : '<div class="mloy-box" data-testid="loy-vouchers-none"><p class="mloy-p" style="margin:0">No gift vouchers here yet. Gift vouchers sent to ' + esc(me.email || 'your email') + ' show here by themselves; add one sent to another email of yours with its code below.</p></div>'
+    const giftPart = gifts.length ? '<h2 class="mloy-h2" style="margin-top:18px">Gifts you sent</h2>' + gifts.map(giftHtml).join('') : ''
+    const addPart = '<form class="mloy-box" data-form="v-add" novalidate><h2 class="mloy-h2">Add a gift voucher</h2>' +
+      '<p class="mloy-p mloy-muted">For one sent to another email of yours: its code and the email it was sent to.</p>' +
+      '<label class="mloy-label" for="mloy-vc-' + id + '">Gift voucher code</label>' +
+      '<input class="mloy-input" id="mloy-vc-' + id + '" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="XXXX-XXXX-XXXX-XXXX" value="' + esc(vs.addCode) + '" data-testid="loy-add-code" />' +
+      '<label class="mloy-label" for="mloy-ve-' + id + '">The email it was sent to</label>' +
+      '<input class="mloy-input" id="mloy-ve-' + id + '" name="email" type="email" inputmode="email" autocomplete="off" value="' + esc(vs.addEmail) + '" data-testid="loy-add-email" />' +
+      '<button type="submit" class="mloy-btn" ' + (vs.adding ? 'disabled' : '') + ' data-testid="loy-add-go">' + (vs.adding ? 'One moment…' : 'Add it to my account') + '</button>' +
+      (vs.addError ? '<p class="mloy-err" role="alert" data-testid="loy-add-error">' + esc(vs.addError) + '</p>' : '') +
+      (vs.addMsg ? '<p class="mloy-ok" data-testid="loy-add-ok">' + esc(vs.addMsg) + '</p>' : '') + '</form>'
+    return '<div data-testid="loy-vouchers"><h2 class="mloy-h2" style="margin-top:16px">Your gift vouchers</h2>' + heldPart + giftPart + addPart + '</div>'
+  }
+
+  /** Add's words (a refusal, or Added) are about the add just made: another action on the tab, or a tab, clears them. */
+  const clearAddWords = () => { vs.addError = ''; vs.addMsg = '' }
+
+  /**
+   * Redraw the tab, keeping the guest's place in Add a gift voucher: the whole
+   * tab is drawn again (render()), and Show code answers while they may be
+   * typing there. What they typed is in vs (the input listener below).
+   */
+  function redrawVouchers() {
+    const a = document.activeElement
+    const at = a && root.contains(a) && a.name && a.closest('[data-form=v-add]') ? { name: a.name, from: a.selectionStart, to: a.selectionEnd } : null
+    render()
+    if (!at) return
+    const el = root.querySelector('[data-form=v-add] [name="' + at.name + '"]')
+    if (!el) return
+    el.focus({ preventScroll: true })
+    // An email box has no caret position to put back (selectionStart is null there).
+    if (at.from != null) { try { el.setSelectionRange(at.from, at.to) } catch { /* not a text box */ } }
+  }
+
+  function bindVouchers() {
+    for (const b of root.querySelectorAll('[data-show-code]')) {
+      b.addEventListener('click', async () => {
+        const vid = b.dataset.showCode
+        b.disabled = true
+        clearAddWords()
+        try { vs.shown[vid] = await vcall('/me/vouchers/' + encodeURIComponent(vid) + '/code') } catch (e) { if (e.signedOut) return; vs.shown[vid] = { error: e.message } }
+        redrawVouchers()
+      })
+    }
+    for (const b of root.querySelectorAll('[data-hide-code]')) b.addEventListener('click', () => { delete vs.shown[b.dataset.hideCode]; clearAddWords(); redrawVouchers() })
+    for (const d of root.querySelectorAll('details[data-hist]')) d.addEventListener('toggle', () => { vs.open[d.dataset.hist] = d.open })
+    root.querySelector('[data-act=v-reload]')?.addEventListener('click', () => { vs.error = ''; render() })
+    const f = root.querySelector('[data-form=v-add]')
+    // What is typed is kept as it is typed, so no redraw loses it (review fixes).
+    f?.addEventListener('input', () => { vs.addCode = f.code.value; vs.addEmail = f.email.value })
+    f?.addEventListener('submit', async e => {
+      e.preventDefault()
+      vs.addCode = f.code.value.trim()
+      vs.addEmail = f.email.value.trim()
+      vs.addMsg = ''
+      if (!vs.addCode || !vs.addEmail) {
+        vs.addError = !vs.addCode ? 'Type the code from the gift voucher' : 'Type the email it was sent to'
+        render()
+        root.querySelector('[data-form=v-add] [name=' + (!vs.addCode ? 'code' : 'email') + ']')?.focus()
+        return
+      }
+      vs.adding = true
+      vs.addError = ''
+      render()
+      try {
+        vs.data = await vcall('/me/vouchers', { method: 'POST', body: { code: vs.addCode, email: vs.addEmail } })
+        vs.addCode = ''
+        vs.addEmail = ''
+        vs.addMsg = 'Added to your account.'
+      } catch (err) {
+        if (err.signedOut) return
+        vs.addError = err.message
+      }
+      vs.adding = false
+      render()
+    })
+    // Listed when the tab opens (and after Try again).
+    if (!vs.data && !vs.loading && !vs.error) loadVouchers()
+  }
+
+  /**
+   * The tab row, and switching: a code on show is hidden on leaving the
+   * Vouchers tab, which lists afresh when opened, without Add's old words
+   * (what was typed in Add stays until it is added or the guest signs out).
+   */
+  function tabsHtml(tabs) {
+    if (tabs.length < 2) return ''
+    return '<div class="mloy-tabs" role="group">' + tabs.map(([k, l]) =>
+      '<button type="button" class="mloy-btn" data-tab="' + k + '" aria-pressed="' + (tab === k) + '" data-testid="loy-tab-' + k + '">' + l + '</button>').join('') + '</div>'
+  }
+  function bindTabs() {
+    for (const b of root.querySelectorAll('[data-tab]')) {
+      b.addEventListener('click', () => {
+        if (tab === b.dataset.tab) return
+        tab = b.dataset.tab
+        vs.shown = {}
+        clearAddWords()
+        if (tab === 'vouchers' && !vs.loading) { vs.data = null; vs.error = '' }
+        render()
+      })
+    }
+  }
+
   function bindSettings() {
     const act = (name, fn) => root.querySelector('[data-act="' + name + '"]')?.addEventListener('click', fn)
     const fm = root.querySelector('[data-form=me]')
@@ -399,24 +661,28 @@ export function mountLoyalty(root, opts = {}) {
       a.download = 'my-loyalty-data.json'
       a.click()
     })
-    act('signout', async () => { await call('/me/signout', { method: 'POST' }).catch(() => {}); me = null; setSession(null); render() })
+    act('signout', async () => { await call('/me/signout', { method: 'POST' }).catch(() => {}); me = null; resetVouchers(); setSession(null); render() })
     act('delete', () => root.querySelector('[data-del-confirm]').classList.remove('mloy-hidden'))
     act('del-go', async () => {
       try {
         await call('/me/delete', { method: 'POST', body: { confirm: root.querySelector('[name=del_text]').value.trim() } })
-        me = null; setSession(null); renderSignedOut('email')
+        me = null; resetVouchers(); setSession(null); renderSignedOut('email')
         root.insertAdjacentHTML('afterbegin', '<p class="mloy-ok">Your account has been deleted.</p>')
       } catch (e) { root.querySelector('[data-del-confirm]')?.insertAdjacentHTML('beforeend', '<p class="mloy-err">' + esc(e.message) + '</p>') }
     })
   }
 
-  // An account only: their details and data, and Join while the programme is on.
+  // An account only: their details and data, and Join while the programme is
+  // on. With gift vouchers (step A2), two tabs: Vouchers (first) and Settings.
   function renderAccount(msg = '', joinMsg = '') {
+    const withVouchers = vouchersOn()
+    if (withVouchers && tab !== 'vouchers' && tab !== 'me') tab = 'vouchers'
     root.innerHTML = titleHtml() +
       (msg ? '<p class="mloy-ok">' + esc(msg) + '</p>' : '') +
       '<div data-testid="loy-account">' +
       (me.parts?.join ? joinHtml(joinMsg) : '') +
-      settingsHtml('', { account: true }) + '</div>'
+      (withVouchers ? tabsHtml([['vouchers', 'Vouchers'], ['me', 'Settings']]) + (tab === 'vouchers' ? vouchersHtml() : settingsHtml('', { account: true }))
+        : settingsHtml('', { account: true })) + '</div>'
     const fj = root.querySelector('[data-form=join-loyalty]')
     fj?.addEventListener('submit', async e => {
       e.preventDefault()
@@ -428,13 +694,15 @@ export function mountLoyalty(root, opts = {}) {
       } catch (err) { renderAccount('', err.message) }
     })
     bindSettings()
+    bindTabs()
+    if (withVouchers && tab === 'vouchers') bindVouchers()
   }
 
   function render(msg = '') {
     if (!info) return
     if (!me) return renderSignedOut('email')
     if (!me.parts?.card) return renderAccount(msg)
-    const tabs = [['card', 'My card'], ...(parts.history ? [['history', 'History']] : []), ...(parts.settings ? [['me', 'Settings']] : [])]
+    const tabs = [['card', 'My card'], ...(parts.history ? [['history', 'History']] : []), ...(vouchersOn() ? [['vouchers', 'Vouchers']] : []), ...(parts.settings ? [['me', 'Settings']] : [])]
     if (!tabs.some(t => t[0] === tab)) tab = 'card'
     const walletBtns = parts.wallet && (info.wallet.apple || info.wallet.google) ? `<div class="mloy-wallets">
         ${info.wallet.apple ? '<button type="button" class="mloy-btn" data-act="apple" data-testid="loy-apple">Add to Apple Wallet</button>' : ''}
@@ -451,10 +719,10 @@ export function mountLoyalty(root, opts = {}) {
       </div>`
     root.innerHTML = (opts.alwaysTitle ? titleHtml() : '') +
       (msg ? '<p class="mloy-ok">' + esc(msg) + '</p>' : '') +
-      (tabs.length > 1 ? '<div class="mloy-tabs" role="group">' + tabs.map(([k, l]) =>
-        '<button type="button" class="mloy-btn" data-tab="' + k + '" aria-pressed="' + (tab === k) + '" data-testid="loy-tab-' + k + '">' + l + '</button>').join('') + '</div>' : '') +
-      (tab === 'card' ? card + walletBtns + stampsHtml() + rewardsHtml() : tab === 'history' ? historyHtml() : settingsHtml())
-    root.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; render() }))
+      tabsHtml(tabs) +
+      (tab === 'card' ? card + walletBtns + stampsHtml() + rewardsHtml() : tab === 'history' ? historyHtml() : tab === 'vouchers' ? vouchersHtml() : settingsHtml())
+    bindTabs()
+    if (tab === 'vouchers') bindVouchers()
     const act = (name, fn) => root.querySelector('[data-act="' + name + '"]')?.addEventListener('click', fn)
     act('apple', async () => { try { const r = await call('/me/wallet/apple', { method: 'POST' }); location.href = r.url } catch (e) { render(e.message) } })
     act('google', async () => { try { const r = await call('/me/wallet/google', { method: 'POST' }); location.href = r.url } catch (e) { render(e.message) } })
@@ -464,7 +732,9 @@ export function mountLoyalty(root, opts = {}) {
   // Another copy on this page (or another tab) signed in or out.
   async function refresh() {
     if (!info) return
+    const was = me?.id || null
     if (session()) { try { me = await call('/me') } catch { me = null } } else me = null
+    if ((me?.id || null) !== was) resetVouchers()
     render()
   }
   g.follow(refresh)

@@ -108,7 +108,7 @@ D23 A voucher can't be spent at a venue whose currency differs from its own (eve
 D24 Printed cards: the full code and QR are on the card and in the print shop's files, so anyone who copied them could spend a card once it is sold. In v1 printed cards are spent at the till only, where staff see the card, and their online balance look-up needs the email given at the sale. A design can mark a scratch-off panel over the code and QR (a 'panel' block the print shop is told about). A PIN for spending cards online and on the kiosk is left for later. Other choices the owner may prefer: a PIN under the panel now, or cards spendable everywhere with the risk accepted.
 D25 A gift is sent at 09:00 on its send date in the selling venue's time zone. For website sales that is the tenant's default widget venue.
 D26 A website buyer becomes a customer (the customers upsert online orders use, with the buyer's own marketing tick), so Customers > Anonymise finds them. The recipient never becomes one.
-D27 Card fraud on the shop: purchase attempts are counted in Postgres (5 an hour per IP, 3 purchases a day per buyer email). The PaymentIntent asks for 3D Secure. A chargeback (charge.dispute.created) freezes what is left on the voucher. If the dispute is won the voucher is active again; if it is lost, what is left is cancelled.
+D27 Card fraud on the shop: purchase attempts are counted in Postgres (5 an hour per IP, 3 purchases a day per buyer email; W2 review fixes: a purchase the buyer gives up before a card is tried on it, Change something, is not counted against the email). The PaymentIntent asks for 3D Secure. A chargeback (charge.dispute.created) freezes what is left on the voucher. If the dispute is won the voucher is active again; if it is lost, what is left is cancelled.
 D28 Every voucher event on the till (a voucher sold, a gift voucher payment, an item voucher discount) is sent at once, and the till waits for the cloud's answer. A check can't close while one is unconfirmed. The sequencer judges a hold by its status, not its clock.
 D29 Vouchers need the tenant's website address (a tenant_site row), not a published website. The voucher page, the stand-alone /vouchers page and the guest's account all work without a published site.
 
@@ -142,7 +142,7 @@ Restructure, migration 325 (A1):
 - consent gains an account entry ({ text, at }) for account-only joins. consent.terms stays the programme's terms.
 Rules, shared/loyalty.js:
 - accountsOpen(p) = p.enabled || p.accounts_open; inProgramme(m) = !!m.loyalty_joined_at.
-- accountParts(programme, member, { vouchers }): the QR card, points, stamps, rewards and wallet show only when the programme is on and the person is in it. "Join <programme>" shows when the programme is on and they aren't in it. Vouchers show when accounts are open.
+- accountParts(programme, member, { vouchers }): the QR card, points, stamps, rewards and wallet show only when the programme is on and the person is in it. "Join <programme>" shows when the programme is on and they aren't in it. Vouchers show when accounts are open. (A2, a departure: and the vouchers flag is Gift vouchers on, vouchersHere() in loyaltyApi.js from siteVouchers(), not accounts_open, which is false with the programme on and Offer guest accounts off although the account routes answer then.)
 - normaliseProgramme() gains signup.account_terms_text (DEFAULT_ACCOUNT_TERMS: "I agree to make an account with <brand>. My name and email are used to keep my vouchers. I can delete my account at any time.").
 Service, loyaltySvc.js:
 - joinMember({ loyalty }) refuses only when accounts are closed. It joins the programme, with welcome points, only when the programme is on.
@@ -150,7 +150,7 @@ Service, loyaltySvc.js:
 - requestSignInCode, verifySignInCode and sessionMember open whenever accountsOpen.
 - settleCheck and settleOrder build earning targets only for members inProgramme, and only from sales closed or paid after loyalty_joined_at. A check settled again after a late join gives nothing for visits before it. Their rule is otherwise unchanged: what a sale should give now, minus the ledger.
 - memberSummary has an account-only shape (no card token, no points).
-- eraseMember, the identity clean-up and forDevice() are unchanged; a device never sees more than today. From W3, eraseMember also calls voucherSvc.forgetVoucherPerson() (section 13).
+- eraseMember, the identity clean-up and forDevice() are unchanged; a device never sees more than today. From W3, eraseMember also calls voucherSvc.forgetVoucherPerson() (section 13). (W3: done, for both roles by the member's email hash and id, before the row is anonymised; a dynamic import, since voucherSvc.js imports loyaltySvc.js.)
 Routes, loyaltyApi.js:
 - programmeOf() becomes accountsOf().
 - GET /t/:slug adds account { loyalty, vouchers } and the account terms.
@@ -161,14 +161,14 @@ Pages:
 - The /loyalty page on the tenant's site stays programme-only (features.web_app).
 Till: an account-only person found while the programme is on is offered Join, which sets loyalty_joined_at. While the programme is off the till doesn't look accounts up; a digital voucher's email then makes the link later (lazy attach).
 Card module, loyaltyApp.js:
-- an account-only mode: Your vouchers (added in A2), details, data download, delete;
+- an account-only mode: Your vouchers (added in A2), details, data download, delete; (A2: two tabs, Vouchers and Settings; a member in the programme gets a Vouchers tab beside My card, History and Settings. The tab is asked for by its host, parts.vouchers: the web app and the Loyalty card block, show_vouchers, ask, and the balance block, which lists the same vouchers itself, doesn't. A departure: the card also has Add a gift voucher, as the account below has, so loyalty.<root>/<slug> can add one.)
 - the Join prompt;
 - export mountSignIn(root, { slug, onSession }): the email, code, verify and join steps with the right terms. It goes through setSession() and the mcrn-loyalty-session event, so every card on the page follows. The voucher shop and balance blocks use it: one sign-in implementation.
 Reports: an 'In the programme' field in the loyalty catalogue, with the loyalty starters filtered on it, so member counts don't include account-only people.
 Vouchers on the account:
 - vouchers.holder_account_id (whose it is) and vouchers.buyer_account_id (who bought it). A buyer signed in on the website is the buyer, and also the holder when buying for themselves; a gift shows under Gifts you sent. A loyalty member on a till check that sells a voucher becomes its buyer.
-- Attaching is lazy, when the account lists its vouchers: unclaimed vouchers whose holder email hash (the recipient's, or the buyer's for themselves) equals the account's email hash attach. The sign-in code proves the account's email, so whoever controls that inbox owns what was sent to it.
-- Add a voucher: the code plus the holder's email (D15).
+- Attaching is lazy, when the account lists its vouchers: unclaimed vouchers whose holder email hash (the recipient's, or the buyer's for themselves) equals the account's email hash attach. The sign-in code proves the account's email, so whoever controls that inbox owns what was sent to it. (W3, a departure: a gift attaches only once it has gone, delivered or its send time passed, so a gift for a later day never shows early with its code; sold vouchers only; each attach writes history recipient. W3 review fixes: "gone" is sent, or active with its send time come (giftGone()); a gift cancelled, used or expired before it went never attaches.)
+- Add a voucher: the code plus the holder's email (D15). (W3: it moves holder_account_id only, never buyer_account_id, and counts its failures in the look-up's tries. W3 review fixes, a departure: an account that added it from another email isn't the holder's own (holderAccountIsOwn()): a new code takes the voucher off it, and erasing either person never clears the other's details.)
 - Held vouchers show balance, expiry, history and Show code (the code and QR, to spend it). Gifts sent show the recipient's first name, the value, the delivery state, the status and the expiry, never the balance.
 - A tenant without the points programme: Vouchers settings "Offer guest accounts" (default on) sets accounts_open. The account is the balance block's My account tab and loyalty.<root>/<slug> in account mode.
 
@@ -225,7 +225,7 @@ Every tenant table enables and forces RLS in its own migration, with the standar
 
 332_ordering_vouchers.sql (O1, ordering): orders.voucher_pence and orders.voucher_settled_key. order_payments.gateway is free text, so no constraint changes.
 
-333_website_vouchers_page.sql (W2): the website_pages system_key CHECK becomes ('order', 'loyalty', 'vouchers'), and a /vouchers page with the shop and balance blocks is seeded for every tenant with a site ('gift-vouchers' where 'vouchers' is taken).
+333_website_vouchers_page.sql (W2): the website_pages system_key CHECK becomes ('order', 'loyalty', 'vouchers'), and a /vouchers page with the shop and balance blocks is seeded for every tenant with a site ('gift-vouchers' where 'vouchers' is taken). (W2: merged as 331_website_vouchers_page.sql. Both blocks are seeded now, so W3 needs no migration; the balance block has no renderer until W3, so it draws nothing on the site, and the builder shows a placeholder and never offers it.)
 
 The numbers are in merge order, each one above main's highest when its branch starts. If another branch merges first, renumber.
 
@@ -336,7 +336,7 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
   - releases reserved holds and issues past expires_at that no cloud check or order names. The till can't close a check with an unconfirmed voucher event, so a hold released this way belongs to a check that never reached the cloud and was never closed; (V6: named means the hold's check_id is a pos_checks row or its order_id an orders row; a hold on a check the cloud has waits for its event or T1's close. Each row is acted on in its tenant's transaction under the voucher's row lock and looked at again there, rather than claimed with a lease as the emails are: nothing slow happens between, so a second run finds it done.)
   - settles checks and orders whose voucher_settled_key differs;
   - expires vouchers past expires_at (history expire -balance: breakage), but not while a hold is live;
-  - expires pending website sales after 30 minutes: their pending vouchers are cancelled with no value and their people cleared;
+  - expires pending website sales after 30 minutes: their pending vouchers are cancelled with no value and their people cleared; (W1: voucherSales.js expireSales(), after sweepVouchers(); the PaymentIntent is read first and one Stripe has paid is settled instead; the buyer's email hash stays a day, for the purchase limit)
   - sends due emails;
   - clears personal details 24 months after a voucher ends.
 
@@ -379,7 +379,7 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
   - a PaymentIntent on the tenant's Connect account, from the tenant's default widget venue's context: metadata kind 'voucher', voucher_sale_id and tenant_id; the application fee; an idempotency key per sale; redirects off; 3D Secure requested.
   Everything the sale needs is stored before payment, so a sale settled only by the webhook still reaches the recipient.
 - settleVoucherSale() settles it once, under an advisory lock per PaymentIntent, from either:
-  - POST /purchases/:id/confirm, which reads the PaymentIntent from Stripe, never the browser;
+  - POST /purchases/:id/confirm, which reads the PaymentIntent from Stripe, never the browser; (W1: with the purchase's key k in its body, as GET /purchases/:id takes ?k=, so only the buyer reaches it)
   - the webhook: a parseWebhook branch in paymentGateways/stripe.js and a dispatch in orderApi.js's webhook route, returning 500 on error so Stripe retries.
 - Settling:
   - activates the voucher: history issue on channel web with no venue; expires_at from the later of now and deliver_at;
@@ -388,8 +388,8 @@ The rules are in shared/pos/checks.js, so the till, the hub and the cloud agree.
   - queues the emails;
   - marks the sale paid.
 - If activating fails, the payment is refunded at once with a fixed idempotency key.
-- Disputes. charge.dispute.created for a voucher PaymentIntent freezes the voucher (status frozen, holds released, history frozen) and puts it on Today. charge.dispute.closed: if won, the voucher is active again; if lost, what is left is cancelled (history cancel, source 'dispute:<id>'). The Connect webhook endpoint must have the dispute events switched on in Stripe (an infra note in outstanding).
-- The office refunds a website sale while it is unused, to the stripe_account it was paid to (the deposit pattern), with refund_application_fee.
+- Disputes. charge.dispute.created for a voucher PaymentIntent freezes the voucher (status frozen, holds released, history frozen) and puts it on Today (W1: the freeze, the release of its holds and the history are built; the Today item is P2's, outstanding 110; a won dispute takes off hold only what that dispute put on hold). charge.dispute.closed: if won, the voucher is active again; if lost, what is left is cancelled (history cancel, source 'dispute:<id>'). The Connect webhook endpoint must have the dispute events switched on in Stripe (an infra note in outstanding).
+- The office refunds a website sale while it is unused, to the stripe_account it was paid to (the deposit pattern), with refund_application_fee. (W1: unused means never spent from, no redeem and no minus adjust, whatever its status now; the voucher stays locked through the call to Stripe and is cancelled in the same transaction.)
 
 6.9 Office issue (V2)
 - POST /api/vouchers/issue (Manage plus owner or admin): a design, an amount, 1 to 50 vouchers, each to a recipient (emailed once V5 lands) or "give me the codes", which shows them once with Copy and Print. (V5: a voucher with a recipient email is emailed, at the send hour on deliver_on or at once, and its code isn't returned; copy_to_buyer sends the buyer a copy, for one voucher; with no recipient email the codes are shown once, as in V2.)
@@ -455,7 +455,7 @@ Print and PDF (voucherPrint.js, V4):
   - a print-shop PDF: one face per page at trim plus 3 mm bleed (front, then back), in parts of 100 cards to stay inside pdfBrowser's 30 seconds and 12 MB, with the panel notes; (V4: the notes are a first A4 page, not a card, so the cards start on page 2; each card is drawn as it was made, the batch's value or none, never a sold card's details; V4 review fixes: the parts of 100 hold those limits only with the pictures sized (above), and a card given a new code since it was made is left out of every file, named in the notes, so a reissued code never reaches a print shop;)
   - A4 sheets of 10 cards (2 x 5) without bleed and with crop marks, for venue printers. With bleed, 10 don't fit: 5 x 60 mm = 300 mm, more than A4's 297; (V4: in parts of 100 cards too; each sheet's backs on the next page with the columns turned, so they land behind the fronts printed on both sides; crop marks on the fronts only; other sizes as many as fit on A4 inside a 5 mm margin;)
   - a CSV of number, formatted code, QR text and value, for a print house's variable-data run. (V4: every card in one file, every cell quoted and made safe for a spreadsheet; an item card's value is what it buys.)
-- 422 when the server has no browser; the HTML print path still works. (V4: code no_pdf, in words for a voucher or a batch, checked before pdfBrowser, whose own words are a report's; the file is made outside the transaction and the print or download recorded after it. The Vouchers list leaves printed cards never sold, not sold yet or cancelled with their batch, out unless searched for or filtered by their status.)
+- 422 when the server has no browser; the HTML print path still works. (V4: code no_pdf, in words for a voucher or a batch, checked before pdfBrowser, whose own words are a report's; the file is made outside the transaction and the print or download recorded after it. The Vouchers list leaves printed cards never sold, not sold yet or cancelled with their batch, out unless searched for or filtered by their status; from the website steps' merge fixes every voucher cancelled before it was sold, a website purchase given up too, with a Never sold filter.)
 The guest's voucher page (/v/:token, V5):
 - It is in siteRenderer.js, so it sits behind the staging password, and it is noindex. (V5 review fixes: the password covers it on the staging- address only; the emails link to tenantSite().origin, the live address or a verified custom domain, which never asks, so guests open their voucher while the site is in staging.)
 - The tenant is found from tenant_site by the host in system mode, as loyaltyApp() does (siteRenderer.js:497-505), never from the published snapshot. So it works for a tenant that has never published a site; in production loadTenantBundle returns null without a snapshot (siteDataSvc.js:294).
@@ -471,24 +471,24 @@ Emails (voucherEmails.js, V5):
 - The recipient's email is used only to deliver. They are never opted in.
 
 9. WEBSITE: BLOCKS, PAGES, BALANCE LOOK-UP
-- api/src/assets/voucherApp.js (CSS scoped to .mvch) is served at /voucher-api/app.js with voucherLayout.js and its whole import tree (printGrid.js, fonts.js, qr.js; the browser-modules test). It uses mountSignIn() from /loyalty-api/app.js. (V3: voucherLayout.js also imports vouchers.js, for the code, QR text, money and day words and the expiry, and so localInfo.js and links.js: serve those too.)
+- api/src/assets/voucherApp.js (CSS scoped to .mvch) is served at /voucher-api/app.js with voucherLayout.js and its whole import tree (printGrid.js, fonts.js, qr.js; the browser-modules test). It uses mountSignIn() from /loyalty-api/app.js. (V3: voucherLayout.js also imports vouchers.js, for the code, QR text, money and day words and the expiry, and so localInfo.js and links.js: serve those too. W2: the files are listed by hand, SHOP_FILES in routes/voucherApi.js, since utils/importClosure.js is the screens area's private file; mountSignIn() is loaded with a dynamic import only when the guest asks to sign in; the live face is shared/voucherLayout.js shopContext(), always a sample with SAMPLE_CODE, and the shop checks a purchase with purchaseProblem() in the browser before starting one, on a product the shop view now sends for each design.)
 - Shop block (voucher_shop):
   - pick a design, then an amount;
   - For me, or For someone else (name, email, message, send date, copy to me);
   - the face drawn live with the amount and name;
   - your details: from the account when signed in; otherwise "Sign in or create an account" (mountSignIn) or "Continue as a guest";
   - the Stripe Payment Element, mounted once;
-  - a confirmation with what happens next, and "Make an account to keep it".
+  - a confirmation with what happens next, and "Make an account to keep it". (W2 review fixes: offered only for a voucher bought for the buyer: a gift attaches to its recipient's account, never the buyer's, section 3. Change something on the Pay step gives the purchase up on the server, its PaymentIntent cancelled; once Stripe has taken the card the page only asks the server again.)
 - Balance block (voucher_balance), with two tabs:
   - Code and email: POST /voucher-api/t/:slug/balance, by the D15 rule, with one answer for a wrong code or email ("We couldn't find a voucher with that code and email"). It never shows names, emails or the message;
-  - My account: mountSignIn when signed out; signed in, the account's vouchers and Add a voucher; with the programme off, the loyalty card module's account mode.
-- Each block takes: a registry entry, a canvas mirror (canvas/voucherBlocks.jsx, drawing real faces with voucherLayout), an Eta partial with its renderer.eta line, and an editor of display options only. Each is offered only while vouchers are on and renders nothing when off.
-- Live data comes from bundle.site_vouchers (siteVouchers(), a vouchers public function) per request, never from the publish snapshot.
+  - My account: mountSignIn when signed out; signed in, the account's vouchers and Add a voucher; with the programme off, the loyalty card module's account mode. (W3: mountVoucherBalance() in voucherApp.js; the tab shows while accounts are open, siteVouchers() accounts; with the programme on, the sign-in's own box and Sign out stay and the account's details are the loyalty card's.)
+- Each block takes: a registry entry, a canvas mirror (canvas/voucherBlocks.jsx, drawing real faces with voucherLayout), an Eta partial with its renderer.eta line, and an editor of display options only. Each is offered only while vouchers are on and renders nothing when off. (W2: the canvas and the editor, editors/VoucherShopEditor.jsx, are website files in areas.json, because they need the website's private ThemeColourPicker and boxedLayout; they draw cards through vouchers' CardFace.jsx, made public. The page builder reads GET /api/vouchers/shop, Website or Gift vouchers View, to know whether Vouchers are on and to draw the designs.)
+- Live data comes from bundle.site_vouchers (siteVouchers(), a vouchers public function) per request, never from the publish snapshot. (W2: siteVouchers() is in services/voucherSales.js, read only; siteRenderer.js fills it with the other live data in addLiveData().)
 - The built-in /vouchers page needs all five parts: SYSTEM_PAGES and pagePath in shared/sitePages.js; ensurePage in systemPages.js (both loyalty files, named); the CHECK in migration 333; the route in siteRenderer.js; the guards in routes/website.js. The route answers 404 while vouchers are off, then, in order:
   - the page from the published snapshot;
   - DEFAULT_VOUCHERS_PAGE (the shop and balance blocks) when the site is published but the page is newer than the snapshot, as /loyalty uses DEFAULT_LOYALTY_PAGE;
-  - with no published site, the stand-alone voucher_app.eta with the brand and both modules mounted.
-- The guest's account is on /vouchers (My account) and at loyalty.<root>/<slug> in account mode (A1), so a vouchers-only account needs no published site either.
+  - with no published site, the stand-alone voucher_app.eta with the brand and both modules mounted. (W2: voucher_app.eta's shop view mounts the shop module; the balance module is added there by W3. The tenant is found from tenant_site by the host, as for /v/:token. The sitemap and llms.txt list /vouchers only while Vouchers are on.)
+- The guest's account is on /vouchers (My account) and at loyalty.<root>/<slug> in account mode (A1), so a vouchers-only account needs no published site either. (A2: the card's Vouchers tab calls /voucher-api there, passed through by routes/loyaltySite.js, and links a voucher's page to the site's own address, voucherSite. With the programme on but its web app off, the account's vouchers are on /vouchers' My account only.)
 
 10. ROUTES AND GUARDS
 Every preHandler guard is async, and every id is checked to be the caller's tenant's.
@@ -503,11 +503,11 @@ Device, /pos-api/vouchers (routes/voucherPos.js, inside posApi.js's device scope
 - POST /issues and POST /issues/:id/release (terminal only).
 - The device's venue and check id are recorded, and the sequencer checks them again. Nothing goes in HUB_PATHS.
 Public, /voucher-api (routes/voucherApi.js): the tenant is found by slug in system mode, then withTenant. It is added to the tenant sweep's PUBLIC list, so these routes get cross-tenant tests of their own.
-- GET /app.js and the shared files; GET /qr/:token.png;
+- GET /app.js and the shared files; GET /qr/:token.png; (W2: and, for the office, GET /api/vouchers/shop: the page builder's preview, Website or Gift vouchers View, { on: false } while off;)
 - GET /t/:slug;
 - POST /t/:slug/purchases (10 a minute, plus purchase tries); POST /t/:slug/purchases/:id/confirm; GET /t/:slug/purchases/:id?k=;
 - POST /t/:slug/balance (20 a minute, plus tries);
-- GET /t/:slug/me/vouchers, POST /t/:slug/me/vouchers, GET /t/:slug/me/vouchers/:id/code (Authorization: Loyalty <session>, through loyaltySvc.sessionMember).
+- GET /t/:slug/me/vouchers, POST /t/:slug/me/vouchers, GET /t/:slug/me/vouchers/:id/code (Authorization: Loyalty <session>, through loyaltySvc.sessionMember). (W3: the parameter is :voucherId; the code route also gives the voucher page's link; services/voucherLookup.js.)
 Site, siteRenderer.js: GET /vouchers, GET /v/:token, GET /v/:token/print.
 Ordering: POST /order-api/venues/:id/voucher. The Stripe webhook is the existing POST /webhooks/payments/:gateway.
 
@@ -554,9 +554,9 @@ Printed cards (D24):
 - batch files are as valuable as the cards: Help says to send them only to a print shop under contract;
 - the panel block marks a scratch-off area.
 Tries (voucher_tries, in Postgres, so they hold across PM2 processes):
-- public look-up: 10 failures an hour per IP hash, then locked an hour; 5 failures in 24 hours per code, then that code's online look-up is locked 24 hours (spending still works); 200 failures an hour per tenant, then online look-ups pause 15 minutes;
+- public look-up: 10 failures an hour per IP hash, then locked an hour; 5 failures in 24 hours per code, then that code's online look-up is locked 24 hours (spending still works); 200 failures an hour per tenant, then online look-ups pause 15 minutes; (W3: keys look-ip:<sha256>, look-code:<code_hash>, look-tenant, decided under advisory locks in that order; the tenant's pause shorter than its window through countFailure()'s lock_minutes, an option W3 added to V6's function; Add a voucher counts in the same keys. W3 review fixes: the address key is addressKey(), an HMAC under a vault-derived key, not a plain sha256; a lock ends its window, so the count starts again after the pause; rows with no live lock are swept a day after their window started. Website steps' merge fixes: only the address's and the code's keys are locked; look-tenant, which every look-up of a site shares, is checked and counted last without a lock, so one slow look-up never queues the site)
 - the checkout box and order placement: 10 an hour per IP;
-- purchases: 5 attempts an hour per IP, 3 purchases a day per buyer email;
+- purchases: 5 attempts an hour per IP, 3 purchases a day per buyer email; (W1: the attempts in voucher_tries under buy-ip:<a keyed hash of the address, addressKey() from the W3 review fixes>, counted before the body is read; the purchases per email counted from voucher_sales, the website sales made for it in 24 hours, under an advisory lock per email)
 - devices: a kiosk 10 in 10 minutes, a till 30 in 10 minutes. (V6: then locked 10 minutes from the failure that reaches it; a card's code at the till's sale counts too. V6 review fixes: the lock-out check and the count are one step in one transaction under the key's advisory lock, behindTries(), so codes sent at once can't pass the limit.)
 - Unknown and wrong get the same answer. Successful look-ups don't count.
 Tenancy:
@@ -567,7 +567,7 @@ Stripe:
 - refunds go to the account the money was paid to, with refund_application_fee;
 - disputes freeze; the webhook returns 500 on error.
 GDPR:
-- forgetVoucherPerson() clears only the erased person's own fields (D21) and detaches the account links itself. It runs on Customers > Anonymise, on eraseMember() (account deletion and staff erasure), from the office's forget, and 24 months after a voucher ends;
+- forgetVoucherPerson() clears only the erased person's own fields (D21) and detaches the account links itself. (W3 review fixes: a person's fields are found by their emails, the one given and their account's own; an account that only holds a voucher sent to someone else's email is detached from it, never taken for that person.) It runs on Customers > Anonymise, on eraseMember() (account deletion and staff erasure), from the office's forget, and 24 months after a voucher ends;
 - a pending sale that expires clears its people at once;
 - the recipient is never opted in and never becomes a customer; only the buyer's own tick counts;
 - loyalty_identities stays global with hashes only.
@@ -597,7 +597,7 @@ API:
 - vouchers-online: part card, part voucher; part voucher with pay at collection; whole; expiry releases; cancel credits; refund order; loyalty earns on food; wrong codes at placement lock out.
 - vouchers-web, with the stand-in Stripe: confirm and webhook settle once; a webhook-only settle reaches the recipient; an activation failure refunds; refund only unused, with the fee back; the fee; disputes freeze and a lost one cancels; purchase limits; the buyer becomes a customer and the recipient doesn't.
 - vouchers-lookup: the holder's email shows everything; the buyer's email on a delivered gift shows status and expiry only; generic answers; lockouts; cross-tenant.
-- vouchers-account: account-only with loyalty off (also at loyalty.<root>/<slug>); attach; a buyer can't add a gift; gifts show no balance; deleting the account forgets only that person's details and the gift still works.
+- vouchers-account: account-only with loyalty off (also at loyalty.<root>/<slug>: A2's, in loyalty-page.test.mjs, and system-paths.test.mjs for /voucher-api on the loyalty address); attach; a buyer can't add a gift; gifts show no balance; deleting the account forgets only that person's details and the gift still works.
 - loyalty.test.mjs: account-only rules; no points for a check closed before joining.
 - cash: the API tests with the new fixture.
 - The reports catalogue test, the reports reconciliation and the tenant sweep, green at every step.

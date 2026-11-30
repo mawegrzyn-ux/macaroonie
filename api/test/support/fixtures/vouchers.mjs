@@ -9,11 +9,15 @@
 // payment on a check and reserving a voucher sale on that check
 // (voucher_holds, voucher_issues; the device routes are /pos-api, which the
 // sweep leaves out, so their ids are only reached here), then removed (an
-// extra till changed other areas' device counts). A later step adds a
-// website sale (W1). Hands on made.voucherDesigns, made.voucher and
-// made.voucherBatch.
+// extra till changed other areas' device counts), and (step W1) a website
+// sale through the stand-in Stripe (webSale() below): a gift bought on the
+// shop and paid, its voucher active and its emails queued. Hands on
+// made.voucherDesigns, made.voucher, made.voucherBatch and made.voucherWebSale.
 import { ok, getApp } from '../app.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../../../src/middleware/auth.js'
+import { env } from '../../../src/config/env.js'
+import { forgetPlatformKeys } from '../../../src/services/stripeConnect.js'
+import { startFakeStripe, PLATFORM_KEY } from '../fake-stripe-connect.mjs'
 import { ulid } from '../../../../shared/pos/ids.js'
 
 export const order = 205
@@ -37,6 +41,56 @@ async function asDevice(d, method, url, body) {
 }
 
 const laterDay = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 86_400_000).toISOString().slice(0, 10)
+
+/**
+ * A website sale (W1) through the stand-in Stripe the ordering tests use,
+ * started for this one sale: the platform's keys (the .env's, in this
+ * process only) and the tenant's Stripe account (connected through
+ * /api/stripe) last as long as the sale, and are put back after it, so other
+ * areas' tests find Stripe as they left it (keys from the .env, no account
+ * linked). A tenant that has an account of its own already (a test's own
+ * Stripe) is left alone. The purchase and its confirm are the shop's public
+ * calls, not kept as writes: the sweep leaves /voucher-api out (PUBLIC) and
+ * vouchers-web.test.mjs tests them across tenants. Returns { sale_id, k }.
+ */
+async function webSale(ctx, design) {
+  const { c, mark, slug } = ctx
+  const stripe = await ok(c.get('/api/stripe'), 'Stripe')
+  if (stripe.connected) return null
+  const fake = await startFakeStripe()
+  // Its ids (acct_n, pi_n) start far from a test's own stand-in's, which also
+  // start at 1: a PaymentIntent's id is one sale's for good (gateway_ref is unique).
+  fake.st.n = 900_000_000 + Math.floor(Math.random() * 99_000_000)
+  const was ={ url: env.STRIPE_API_URL, secret: env.STRIPE_SECRET_KEY, publishable: env.STRIPE_PUBLISHABLE_KEY }
+  env.STRIPE_API_URL = fake.base
+  env.STRIPE_SECRET_KEY = PLATFORM_KEY
+  env.STRIPE_PUBLISHABLE_KEY = 'pk_test_fixture_1234'
+  forgetPlatformKeys()
+  try {
+    const link = await ok(c.post('/api/stripe/connect', { return_url: 'https://office.macaroonie.com/vouchers' }), 'connect Stripe')
+    fake.enable(link.url.split('/').at(-1))
+    await ok(c.post('/api/stripe/refresh', {}), 'Stripe refresh')
+    const bought = await ok(c.post(`/voucher-api/t/${slug}-site/purchases`, {
+      design_id: design.id, amount_pence: 5000, for_me: false,
+      recipient: { name: mark + ' Web Recipient', email: 'web.recipient@' + slug + '.test' },
+      from_name: mark + ' Web Buyer', message: mark + ' bought online',
+      buyer: { name: mark + ' Web Buyer', email: 'web.buyer@' + slug + '.test' },
+      consent: { terms: true, marketing: false },
+    }), 'website purchase')
+    fake.succeed(bought.payment.payment_intent)
+    const paid = await ok(c.post(`/voucher-api/t/${slug}-site/purchases/${bought.sale_id}/confirm`, { k: bought.k }), 'confirm the purchase')
+    if (paid.status !== 'paid') throw new Error('website purchase not paid: ' + paid.status)
+    return { sale_id: bought.sale_id, k: bought.k }
+  } finally {
+    // Unlinked again, as it was; the sale keeps the account it was paid to.
+    await c.delete('/api/stripe')
+    env.STRIPE_API_URL = was.url
+    env.STRIPE_SECRET_KEY = was.secret
+    env.STRIPE_PUBLISHABLE_KEY = was.publishable
+    forgetPlatformKeys()
+    await fake.close()
+  }
+}
 
 export async function fill(ctx) {
   const { mark, made, ids, step, put, post, patch, get, c } = ctx
@@ -120,5 +174,14 @@ export async function fill(ctx) {
     // Removed again (Store tech's Remove: revoked, its rows kept), so the
     // venue's tills are the ones other areas' tests count on.
     await step('voucher till removed', () => ok(c.delete('/api/pos/devices/' + till.id), 'remove the voucher till'))
+  }
+
+  // W1: a £50 gift bought on the website and paid (a voucher_sales row on
+  // channel web, its voucher active, the buyer a customer), so the sale's id
+  // routes (saleId, the office's refund) have a website sale to try.
+  const web = giftCard ? await step('voucher website sale', () => webSale(ctx, giftCard)) : null
+  if (web) {
+    made.voucherWebSale = web
+    ids.voucherWebSale = web.sale_id
   }
 }

@@ -1,0 +1,9 @@
+# Gift vouchers: a shop on your website and a Gift vouchers page
+
+- Your website has a new built-in **Gift vouchers** page at /vouchers where guests buy gift vouchers. It works as soon as gift vouchers are switched on, even before your website is published (as a plain page with your logo and colours). Once your website is published it uses your website's look, and you can design it in Website, Page builder, Pages & modals like any other page: change its title and add anything around the shop. It can't be deleted, unpublished or moved, and shows nothing while gift vouchers are off.
+- A new **Gift voucher shop** block, on that page and available for any other page while gift vouchers are on. Guests pick a design and an amount, choose For someone else (their name and email, a message, now or a day to send it, a receipt for themselves) or For me, and see the card change as they type. They sign in to their account, make one, or carry on as a guest, then pay by card on the same page, and are told when and where the voucher goes. The card they see is marked Sample: the real code is only ever in the voucher's email.
+- The block's settings: its heading and words (blank for the ones in Gift vouchers, Settings), whether to show the cards, its width, and its button and box colours. The page builder shows your real designs in it.
+- The page also holds a Gift voucher balance block, for guests to check what is left on a voucher. It comes in the next update and shows nothing until then.
+- The toolbar's Add block after no longer offers blocks the page can't use (PDF menus while they are off, the gift voucher shop while gift vouchers are off), as the + buttons already didn't.
+- Searching the main menu for "vouchers" now finds Gift vouchers rather than Promotions.
+- Migration 331 (website_vouchers_page).

@@ -272,6 +272,29 @@ GET /menu/:id          → templates/{key}/menu.eta   (active PDF)
 GET /p/:pageSlug       → templates/{key}/page.eta
 GET /sitemap.xml
 GET /robots.txt`}</Code>
+      <P>
+        The built-in pages (<Mono>website_pages.system_key</Mono>, <Mono>SYSTEM_PAGES</Mono> in{' '}
+        <Mono>shared/sitePages.js</Mono>): <Mono>/order</Mono> (migration 126), <Mono>/loyalty</Mono> (214) and{' '}
+        <Mono>/vouchers</Mono> (331, gift vouchers step W2), each rendered with page.eta from the bundle&apos;s page,
+        else its <Mono>DEFAULT_*</Mono> copy for a site published before the page existed. <Mono>/vouchers</Mono> is
+        not found while Vouchers are off, and with no published site it is the stand-alone shop page
+        (voucher_app.eta, see Gift vouchers). Blocks that read live data on every request, never the snapshot, are
+        filled by <Mono>addLiveData()</Mono>: <Mono>ordering_venues</Mono>, <Mono>site_promotions</Mono>,{' '}
+        <Mono>site_loyalty</Mono> and <Mono>site_vouchers</Mono>. The sitemap leaves the Loyalty page out and lists{' '}
+        <Mono>/vouchers</Mono> (and llms.txt) only while it is open.
+      </P>
+      <P>
+        The block inspector&apos;s Container width row (Boxed, Wide, Full bleed) writes <Mono>data.container</Mono>.
+        A block whose own editor sets its width is listed in <Mono>OWN_WIDTH_BLOCKS</Mono>{' '}
+        (<Mono>blockRegistry.js</Mono>; the gift voucher shop, Narrow, Boxed or Wide): the inspector leaves the row
+        out for it, so two rows never write the same field and Full bleed (which its partial doesn&apos;t draw) is never
+        offered, and keeps its Boxed inset. <Mono>NO_CONTAINER_BLOCKS</Mono> leaves out both. Shared helpers the
+        partials call reach them as <Mono>it.siteBlocks</Mono> (<Mono>SITE_BLOCKS</Mono> in{' '}
+        <Mono>siteRenderer.js</Mono>), so a partial and its canvas share one rule: the shop&apos;s button words are{' '}
+        <Mono>shopInk()</Mono> (<Mono>shared/voucherLayout.js</Mono>) in both. <Mono>/vouchers</Mono> and{' '}
+        <Mono>/v/:token</Mono> find a site with no published snapshot by <Mono>hostTenant()</Mono>, an active tenant
+        only, as <Mono>resolveTenantSite()</Mono> does for the rest of the site.
+      </P>
 
       <H3>Template &amp; theme structure</H3>
       <Code>{`api/src/views/site/

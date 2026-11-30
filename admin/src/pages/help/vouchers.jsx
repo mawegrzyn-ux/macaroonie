@@ -15,15 +15,17 @@ export function Section() {
         Gift vouchers let guests give a meal with you. A <strong>money</strong> voucher holds a value (for example
         £50) that is spent over one or more visits, with what is left kept for next time. An <strong>item</strong>{' '}
         voucher buys a set dish or experience (for example Afternoon tea for two) and is used once. Open{' '}
-        <strong>Gift vouchers</strong> in the main menu (under Loyalty). It has four tabs: Vouchers (every voucher
-        and what is owed on them), Designs (what you sell), Printed cards (cards to print, made in batches) and
-        Settings.
+        <strong>Gift vouchers</strong> in the main menu (under Loyalty). It has five tabs: Vouchers (every voucher
+        and what is owed on them), Sales (what was bought on your website and issued from the office), Designs (what
+        you sell), Printed cards (cards to print, made in batches) and Settings.
       </P>
       <InfoBox type="info">
         You can set vouchers up, issue them from the office, print them and make printed cards, email them to their
-        recipients and look after each one; each voucher has its own page for the guest. Selling them on your website
-        and at the till (printed cards are sold there), and spending them at the till, the kiosk and online, come in
-        the next updates.
+        recipients and look after each one; each voucher has its own page for the guest. Guests buy them on your
+        website, on its Gift vouchers page or wherever you put the Gift voucher shop block, paid by card to your own
+        Stripe account, and check what is left on one, on its own or signed in to their guest account (see Checking
+        what is left on a gift voucher, below). Selling and spending vouchers at the till, the kiosk and online
+        ordering come in the next updates.
         Gift vouchers start switched off, and nothing reaches guests until you switch them on in Settings and press Save.
       </InfoBox>
 
@@ -45,7 +47,16 @@ export function Section() {
         missing or extra: the page says so, and if the voucher isn&apos;t found, check the code and type its last 4
         characters. Filter by status, design, kind and where it was sold. Tap a voucher to open it. Printed cards that
         were never sold (not sold yet, or cancelled with their batch) are on the Printed cards tab: the list shows them
-        when you search for one or filter by their status.
+        when you search for one, or filter by Not sold yet (a card waiting to be sold) or Never sold (one cancelled with
+        its batch).
+      </P>
+      <P>
+        A voucher that was <strong>never sold</strong> is left off the list too. Every time a guest presses Continue
+        on your website a voucher is made, waiting for its payment; when they change something, their card is
+        declined and they give up, or they don&apos;t pay within 30 minutes, that voucher is cancelled with nothing
+        ever on it. The same goes for a waiting voucher you cancel yourself. These read <strong>Never sold</strong>,
+        never as money taken off. Pick <strong>Never sold</strong> in the status filter to see them, or search for
+        one by its number; <strong>Cancelled</strong> lists only vouchers that were sold and then cancelled.
       </P>
 
       <H3>One voucher</H3>
@@ -62,7 +73,7 @@ export function Section() {
           ['Extend', 'Gift vouchers Manage', 'Pick the last day it can be spent and give a reason. Extending an expired voucher puts back what was left on it when it expired, less any spend recorded on it since. A used voucher can be extended once its date has passed, so that a correction can be added to it.'],
           ['Change recipient', 'Gift vouchers Manage', 'A new name and, if you type one, a new email. Leave the email empty to keep the one on file, or tick Take their email off. Save recipient asks you to confirm.'],
           ['Send again', 'Gift vouchers Use', 'Emails the voucher, with its code, to the address on file again now (the recipient\'s, or the buyer\'s when there is no recipient email): never to an address typed here, so change the recipient first to send it elsewhere. 5 times in 24 hours at most. A gift waiting for its send date goes on that date. A gift that has gone to its recipient never goes to the buyer, even once the recipient\'s details are cleared: change the recipient to send it again.'],
-          ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, and the old code and the old link to its page stop working at once. What is left stays. A printed card stops working too, and is left out of its batch\'s print files from then on, so the new code never goes to a print shop. The new code is emailed to the address on file (a gift waiting for its send date takes the new code when it goes; a voucher on hold sends it once it is taken off hold, unless its date has passed), and you don\'t see it. With no email address on file, or once the voucher has expired (no email goes for an expired voucher), it is shown to you once instead: it stays on screen until you tap I\'ve given it to them, and closing the voucher before that asks first. To have an expired voucher\'s new code emailed, extend it first.'],
+          ['New code', 'Gift vouchers Manage', 'For a lost or exposed code: the voucher gets a new code, and the old code and the old link to its page stop working at once. What is left stays. A printed card stops working too, and is left out of its batch\'s print files from then on, so the new code never goes to a print shop. The new code is emailed to the address on file (a gift waiting for its send date takes the new code when it goes; a voucher on hold sends it once it is taken off hold, unless its date has passed), and you don\'t see it. With no email address on file, or once the voucher has expired (no email goes for an expired voucher), it is shown to you once instead: it stays on screen until you tap I\'ve given it to them, and closing the voucher before that asks first. To have an expired voucher\'s new code emailed, extend it first. If someone added the voucher to their guest account on your website with its code from another email address, it comes off that account, so the new code never reaches whoever saw the old one; the person it is for sees it in their own account again, or adds it with the new code.'],
           ['Adjust', 'Owners and admins', 'Take value off or add it, with a reason: for a spend the till couldn\'t record or a correction. If you take off more than is left, it takes what is left and records the rest as lost. On an expired voucher, a spend found later comes out of what was left on it when it expired, so it is neither lost nor given back by a later extend. Nothing can be added to a voucher whose date has passed: extend it first. An item voucher can only be marked used, whole.'],
           ['Put on hold / Take off hold', 'Owners and admins', 'A voucher on hold can\'t be spent anywhere until it is taken off hold, for example during a card dispute. Its emails wait too, and go once it is taken off hold.'],
           ['Cancel voucher', 'Owners and admins', 'Takes what is left off it for good. Type CANCEL to confirm. It can\'t be undone.'],
@@ -191,6 +202,181 @@ export function Section() {
         and save it again.
       </InfoBox>
 
+      <H3>Selling gift vouchers on your website</H3>
+      <P>
+        Guests buy a gift voucher on your website and pay by card (with Apple Pay or Google Pay where your Stripe account
+        offers them) to your own Stripe account, as online orders are paid. Connect Stripe first in Ordering setup.
+        Each design ticked <strong>Website</strong> under where it is sold, and on sale, is offered there, for one of its
+        amounts or an amount the guest types in its range. One voucher per purchase: for the guest themselves, or for
+        someone else with their name and email, a message, and a day to send it, from today to 12 months ahead (it goes
+        at the hour in Settings on that day, and its expiry runs from that day). The guest can ask for a copy for
+        themselves too: a receipt with the voucher number, the value and who it is for, never the code.
+      </P>
+      <P>
+        Nothing is sold until the card payment goes through. The guest&apos;s bank may ask them to confirm it (3D Secure).
+        Once it is paid the voucher is active, emailed to the person it is for (on its day), and the buyer becomes one
+        of your customers, joining your newsletter only if they ticked the box themselves. The person it is for never
+        becomes a customer. A guest signed in to their account while buying keeps the voucher on their account. A
+        purchase not paid within 30 minutes is given up and its details cleared; if its payment still comes through
+        after that, it is given straight back. If you cancel a voucher while it is still waiting for its payment, its
+        details are cleared at once too, and a payment that comes after is given straight back, with the reason
+        (its voucher was cancelled) on the sale. Your platform fee is taken as on online orders.
+      </P>
+      <P>
+        To stop card fraud, one address can try to buy 5 times an hour, and one email can start 3 purchases in 24
+        hours, paid or not (a declined card or a page left before paying counts too); after that the guest is asked to
+        try again later. A purchase the guest gives up with <strong>Change something</strong> before trying a card on it
+        doesn&apos;t count towards the 3, so fixing a typo on the Pay step never locks them out. If Stripe refuses to start the payment (for example the platform&apos;s Stripe key has changed),
+        the guest is told vouchers can&apos;t be bought online just now, and the reason is kept on the cancelled voucher
+        for you to see.
+      </P>
+
+      <H3>The gift voucher shop on your website</H3>
+      <P>
+        Your website has a built-in <strong>Gift vouchers</strong> page at <strong>/vouchers</strong> (for example
+        yourname.macaroonie.com/vouchers). It works as soon as gift vouchers are switched on, even if your website isn&apos;t
+        published yet: until it is, the page shows your logo and colours with the shop on its own. Once your website is
+        published, the page uses your website&apos;s look, and you can design it like any other page in{' '}
+        <strong>Website, Page builder, Pages &amp; modals</strong>: change its title and add anything around the shop. It
+        can&apos;t be deleted, unpublished or moved, and it shows nothing while gift vouchers are switched off. Link to it
+        from your menu or a button like any page. A website published before this update shows the standard page until
+        you publish again.
+      </P>
+      <P>
+        The <strong>Gift voucher shop</strong> block is on that page, and you can add it to any other page too (it is
+        offered only while gift vouchers are on). The guest picks a design and an amount, chooses <strong>For someone
+        else</strong> (their name and email, a message, and Now or a day to send it, with a receipt for themselves if
+        they like) or <strong>For me</strong>, and sees the card change as they type. They sign in to their account,
+        make one, or carry on as a guest, tick the terms (and the newsletter if they want it), then pay by card on the
+        same page. A day to send it must be picked once <strong>On a day</strong> is chosen: a gift is never sent at
+        once because its date was cleared. The confirmation says when and where the voucher goes (a gift for today
+        bought before the sending hour says it goes at that hour); a guest who bought a voucher for themselves without
+        an account is offered one with the same email, to keep it (a gift belongs to the person it is for, so it
+        isn&apos;t offered then). The card they see is marked Sample, with a code of zeros: the real code is only ever in
+        the voucher&apos;s email.
+      </P>
+      <P>
+        On the Pay step, <strong>Change something</strong> gives that purchase up at once (its card payment is
+        cancelled, so it can never be taken afterwards) and opens the form again; the next Continue starts a new one.
+        If the card has gone through but the page loses touch with us before the confirmation, the guest sees that
+        their payment went through and a <strong>Try again</strong> button, which only asks us again and never charges
+        the card twice; Change something is gone by then. The voucher is emailed once the payment is confirmed either
+        way, even if they close the page.
+      </P>
+      <DataTable
+        head={['Block setting', 'What it does']}
+        rows={[
+          ['Heading', 'The title above the shop. Leave it blank for the title in Gift vouchers, Settings, Website.'],
+          ['Words under it', 'A line under the title. Leave it blank for the line in Settings.'],
+          ['Show the card', 'Each design\'s card, and the chosen one drawn as the guest fills the form in. Off: names and prices only.'],
+          ['Width', 'Narrow, Boxed or Wide (the block\'s own setting: its Layout section keeps only the Boxed inset). From about 760 px across, the card sits beside the steps.'],
+          ['Buttons and Boxes', 'The colours of the buttons and of the boxes round each step, from your website\'s colours. The words on a button are dark on a light colour and white on a dark one, in the page builder as on your website.'],
+        ]}
+      />
+      <InfoBox type="info">
+        The page also holds a <strong>Gift voucher balance</strong> block under the shop (below). What is sold, the
+        cards and the prices are your designs (Designs tab, with Website ticked under where it is sold). Until Stripe is
+        connected (Ordering setup), guests see your vouchers with a note that they can&apos;t be bought online just now.
+      </InfoBox>
+
+      <H3>Checking what is left on a gift voucher</H3>
+      <P>
+        The <strong>Gift voucher balance</strong> block sits under the shop on the Gift vouchers page (on the page shown
+        before your website is published too), and you can add it to any other page while gift vouchers are on. It has
+        two tabs. <strong>Code and email</strong>: the guest types the voucher&apos;s code and the email it was sent to
+        (their own if they bought it for themselves, or the email given for a printed card at the till) and sees what is
+        left on it, until when it can be spent, where, and what it was spent on. A code on its own shows nothing: the
+        code is what pays, like cash, so on the website it needs its email as well.
+      </P>
+      <P>
+        Someone who bought a gift for another person can check it with their own email too, but sees less: until it
+        has been sent, its value and where it is (the day it goes, on its way, or not sent, for example because it was
+        cancelled or the email to them didn&apos;t go through: they are told to ask you to send it again); once sent,
+        only whether it is active and until when, never what is left on it or where it was spent. A wrong code, a wrong email or a voucher not sold yet all get the same answer,
+        &ldquo;We couldn&apos;t find a voucher with that code and email&rdquo;, so the page never tells anyone that a
+        code is real. Names, emails and the message are never shown there.
+      </P>
+      <P>
+        Guessing is stopped: after 10 wrong tries in an hour from one address, that address waits an hour; after 5
+        wrong tries in a day on one code, that code can&apos;t be checked online for a day (it can still be spent);
+        and after 200 wrong tries in an hour across your whole site, checking pauses for 15 minutes for everyone, and
+        counting starts again after the pause. An address is kept only as a scrambled code, and cleared after a day. A
+        guest who is told to try again later can ask you: the Vouchers tab finds a voucher by its number, the last 4
+        characters of its code, or a name or email.
+      </P>
+      <P>
+        <strong>My account</strong> (shown while guest accounts are open: your loyalty programme is on, or Offer guest
+        accounts is ticked in Gift vouchers, Settings): the guest signs in with a code we email them, the same sign-in
+        as the loyalty card and the shop. Their vouchers are there by themselves: every voucher sent to their email
+        (a gift once it has been sent, never before its day, and never one cancelled before it went) and every one
+        they bought for themselves. Each shows what
+        is left, its expiry, where it can be spent and its history, with <strong>Show code</strong> for the code and QR
+        to spend it at the till (while it can be spent) and a link to its page to print it. Gifts they bought for
+        others, signed in, are listed under <strong>Gifts you sent</strong> with who they were for, the value, whether
+        they have been sent (the day it goes, on its way, sent, or not sent and why), and whether they are active, never
+        what is left on them. A voucher sent to another email
+        of theirs is added with <strong>Add a gift voucher</strong>: its code and the email it was sent to. One added
+        that way comes off the account when you give the voucher a <strong>New code</strong>, and is added again with
+        the new code (sent to the email on file). The person who bought a gift can&apos;t add it to their own account. A voucher
+        that was never sold (its purchase was given up, or you cancelled it while it waited for its payment) never
+        shows on anyone&apos;s account or in the check. With your loyalty programme off, the guest&apos;s own details,
+        their data download, Sign out and Delete my account are under the vouchers too. With it on, those are on the
+        loyalty card, on your website&apos;s Loyalty page and the loyalty web app, as long as the Loyalty web app is on
+        in Loyalty settings. With the programme on and its web app off, a guest has nowhere to see their details or
+        delete their account themselves: if they ask, erase them in Loyalty, Members (or anonymise them in
+        Customers), as below.
+      </P>
+      <P>
+        When a guest deletes their account (or you erase it in Loyalty, or anonymise them in Customers), their own
+        details come off their vouchers: as a buyer, their name, email and the message; as the person a voucher is
+        for, their name and email. The other person on each voucher keeps theirs, so a gift they bought still reaches
+        the person it is for and still works. A voucher they added with someone else&apos;s email only comes off their
+        account: the name and email of the person it is for stay, and that person can still check it and add it.
+      </P>
+      <DataTable
+        head={['Block setting', 'What it does']}
+        rows={[
+          ['Heading', 'The title above it. Leave it blank for Check a gift voucher.'],
+          ['Words under it', 'A line under the title.'],
+          ['My account tab', 'Off: only Code and email. It also shows only while guest accounts are open.'],
+          ['Width', 'Narrow (the standard), Boxed or Wide.'],
+          ['Buttons and Boxes', 'The colours of the buttons and the boxes, from your website\'s colours, the sign-in\'s too.'],
+        ]}
+      />
+
+      <H3>The Sales tab</H3>
+      <P>
+        Purchases, newest first: the website&apos;s and the office&apos;s. Tap <strong>Website</strong> or{' '}
+        <strong>Office</strong> to see only those. Each shows the amount, its state (Waiting for payment, Paid,
+        Payment failed, Not paid, Refunded or Disputed) and the buyer. Purchases given up before they were paid
+        (Payment failed, or Not paid: not paid in 30 minutes, or changed by the guest before paying) are left off so they don&apos;t push your paid sales down: choose{' '}
+        <strong>Given up, never paid</strong> or <strong>Every sale</strong> in <strong>Show</strong> to see them, or one
+        state only. The list shows 50 at a time; tap <strong>Show more</strong> for older ones. Open one to see what was
+        bought and for whom, the card payment&apos;s Stripe reference (search for it in your Stripe dashboard), your
+        platform fee, whether the buyer ticked the newsletter, its voucher (tap it to open it) and its refunds and card
+        disputes. A sale that was never paid says so: its card payment reads Waiting for payment, Not paid or Payment
+        failed, with no platform fee (none is taken until a card is paid), and its voucher reads Never sold once it is
+        given up. A payment refunded straight away says why: it came after the sale was given up, after its voucher was
+        cancelled, or its voucher couldn&apos;t be made active.
+      </P>
+      <P>
+        To find an older sale quickly, search for its voucher on the Vouchers tab (by its number, name or email), open it
+        and tap <strong>Open its sale</strong>. A change made in the voucher&apos;s drawer (a hold, a cancel) shows on its
+        sale straight away.
+      </P>
+      <DataTable
+        head={['Action', 'Who', 'What it does']}
+        rows={[
+          ['Refund', 'Owners and admins with Gift vouchers Manage', 'A website sale whose voucher was never spent: all of it goes back to the card it was paid with, your platform fee is given back too, and the voucher is cancelled. Give a reason, then tap again to confirm. A voucher that has been spent from can\'t be refunded: the sale says so in place of the Refund button (give the money back in your Stripe dashboard and cancel the voucher instead), and if it was spent or held at a till after you opened the sale, the refund is refused and the sale is read again to show why; an office sale was paid outside Macaroonie, so give that money back the way it was paid and cancel its voucher.'],
+        ]}
+      />
+      <InfoBox type="warn">
+        If a buyer disputes the card payment with their bank (a chargeback), the voucher is put on hold straight away:
+        it can&apos;t be spent and its emails wait. Answer the dispute in your Stripe dashboard. If you win it, the
+        voucher can be spent again; if you lose it, what is left on it is cancelled. Stripe has to send dispute events
+        to Macaroonie for this: ask your platform admin if disputes don&apos;t show here.
+      </InfoBox>
+
       <H3>Gift voucher designs</H3>
       <P>
         A design is something you sell. Tap <strong>New money voucher</strong> or <strong>New item voucher</strong>:
@@ -203,7 +389,7 @@ export function Section() {
         rows={[
           ['Name', 'For you and on the website, for example Gift card.'],
           ['Kind', 'Money or Item. Changing it changes the card too: the Value block becomes What it buys on an item voucher, and back, so the card always says what the voucher is worth. Once a design has vouchers it keeps its kind: copy it to make the other.'],
-          ['Status', 'Draft while you set it up, On sale when it can be sold, Retired when it is no longer sold. Vouchers already sold keep working. For now a design on sale is issued from the office (Issue vouchers); selling at the till and on your website comes in the next updates.'],
+          ['Status', 'Draft while you set it up, On sale when it can be sold, Retired when it is no longer sold. Vouchers already sold keep working. A design on sale is issued from the office (Issue vouchers) and sold on your website when Website is ticked under where it is sold; selling at the till comes in the next updates.'],
           ['Amounts', 'A money voucher: up to 8 fixed amounts (drag them into order), and if you like an amount the buyer types between a lowest and a highest. From £1 to £100,000.'],
           ['Price', 'An item voucher has one price.'],
           ['How long it lasts', 'From 1 to 60 months (12 unless you change it). It runs from when the voucher is sold, or from the day a gift is sent if that is later, so a gift never arrives near the end of its life. Months are counted on the selling venue\'s calendar: bought at 00:30 on 1 May, a 3-month voucher lasts to 1 August.'],
@@ -395,7 +581,8 @@ export function Section() {
         the address on file. Manage changes designs, their cards and settings, can add pictures to the Media library
         for them, prints a voucher, makes batches of printed cards, and extends a voucher, changes its recipient or
         gives it a new code. Issuing from the office, adjusting, putting on hold, cancelling, forgetting a person,
-        downloading a batch&apos;s print files and cancelling a batch also need the owner or admin role. Owners and
+        downloading a batch&apos;s print files, cancelling a batch and refunding a website sale also need the owner or
+        admin role. Owners and
         admins manage by default, operators use, viewers have none. A role your group made itself starts with what it
         has on Loyalty.
       </P>

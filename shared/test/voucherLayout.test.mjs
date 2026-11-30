@@ -15,6 +15,9 @@
 // From step V4, paper for the print files: an A4 sheet of 10 cards (2 x 5)
 // fits on the print grid without bleed, backs land behind their fronts,
 // crop marks stay off the cards, and one voucher's page on A4 or A6.
+// From step W2, the website shop's live face and the page builder's sample of
+// it (shopContext()): what the buyer typed, as the voucher will show it, the
+// expiry from the send date, always a sample code that never scans, no panel.
 // Run: node --test shared/test/
 
 import test from 'node:test'
@@ -24,10 +27,10 @@ import {
   layoutFonts, layoutFontsUrl, layoutPictures, mapPictures, contextFor, sampleContext, fillPlaceholders,
   faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, renderFaceHtml, panelNotes,
   VOUCHER_LAYOUT_CSS, BLOCK_TYPES, BLOCK_LABELS, MAX_BLOCKS, SAMPLE_CODE, standardBack, layoutForKind,
-  voucherPage, sheetFor, backCell, cropMarks, SHEET_MARGIN_MM, CROP_MARK, pictureBoxes,
+  voucherPage, sheetFor, backCell, cropMarks, SHEET_MARGIN_MM, CROP_MARK, pictureBoxes, shopContext, SHOP_STAND_INS, shopInk,
 } from '../voucherLayout.js'
 import { pageSizeMm, pageGeometry, blockBox, fitsGrid, mm } from '../printGrid.js'
-import { parseVoucherCode, normaliseCode, codeFrom, formatCode } from '../vouchers.js'
+import { parseVoucherCode, normaliseCode, codeFrom, formatCode, expiryFor, deliverAt, dayText, MESSAGE_MAX, NAME_MAX } from '../vouchers.js'
 
 const PIC = '11111111-2222-4333-8444-555555555555'
 const face = (blocks = [], background = {}) => ({ background: { color: '#ffffff', picture: null, fit: 'cover', ...background }, blocks })
@@ -670,4 +673,68 @@ test('where a card draws each picture, for a print to size it: the largest box, 
   // Without the bleed, a cover background fills the trim.
   const flat = pictureBoxes({ ...withPhoto, bleed_mm: 0 }).find(b => b.url === photo.url)
   assert.ok(Math.abs(flat.w_mm - 85.6) < 1e-9 && flat.h_mm === 54, JSON.stringify(flat))
+})
+
+test('the shop\'s live face: what the buyer typed, as the voucher will show it, and never a real code (W2)', () => {
+  const l = card(face([
+    { id: 'v', type: 'value', x: 0, y: 0, w: 6, h: 4, opts: {} },
+    { id: 'r', type: 'recipient', x: 0, y: 5, w: 6, h: 2, opts: {} },
+    { id: 'f', type: 'from', x: 0, y: 7, w: 6, h: 2, opts: {} },
+    { id: 'm', type: 'message', x: 0, y: 9, w: 12, h: 3, opts: {} },
+    { id: 'e', type: 'expiry', x: 0, y: 12, w: 12, h: 2, opts: {} },
+    { id: 'c', type: 'code', x: 0, y: 14, w: 8, h: 2, opts: {} },
+    { id: 'q', type: 'qr', x: 8, y: 12, w: 4, h: 8, opts: {} },
+    { id: 'p', type: 'panel', x: 0, y: 16, w: 8, h: 4, opts: {} },
+  ]))
+  // A gift: the amount picked, their names and message as typed.
+  const gift = shopContext(money, site, { amount: 3500, for_me: false, recipient: '  Sam Lee ', from: 'Alex', buyer: 'Alex Kay', message: 'Happy <birthday>', at: AT })
+  assert.equal(gift.sample, true, 'marked Sample: nothing is sold yet')
+  assert.equal(gift.value, '£35')
+  assert.equal(gift.recipient, 'Sam Lee')
+  assert.equal(gift.from, 'Alex')
+  assert.equal(gift.message, 'Happy <birthday>')
+  const html = renderFaceHtml(l, gift, 'front', { shop: true })
+  assert.ok(html.includes('£35') && html.includes('Sam Lee') && html.includes('Happy &lt;birthday&gt;'))
+  assert.ok(html.includes('vl-sample'), 'the Sample mark')
+  assert.ok(!html.includes('vl-panel'), 'no scratch-off box: a website voucher is digital')
+  // The code and QR are the sample's, which no till or look-up takes.
+  assert.equal(gift.code, formatCode(SAMPLE_CODE))
+  assert.equal(normaliseCode(gift.code), null)
+  assert.equal(parseVoucherCode(gift.qr), null)
+  // From the buyer when no other name is given, as the sale stores it; stand-ins before anything is typed, never a gap.
+  assert.equal(shopContext(money, site, { recipient: 'Sam', buyer: 'Alex Kay', at: AT }).from, 'Alex Kay')
+  const blank = shopContext(money, site, { at: AT })
+  assert.equal(blank.recipient, SHOP_STAND_INS.recipient)
+  assert.equal(blank.from, SHOP_STAND_INS.from)
+  assert.equal(blank.message, '')
+  assert.equal(fillPlaceholders('For {recipient}, from {from}', blank), 'For their name, from your name')
+  assert.equal(shopContext(money, site, { for_me: true, at: AT }).recipient, '', 'for the buyer: no recipient, as on the voucher')
+  assert.equal(blank.value, '£25', 'the design\'s first amount until one is picked')
+  // For the buyer: no recipient, from their own name (contextFor() falls back to the buyer), no message or send date.
+  const mine = shopContext(money, site, { for_me: true, recipient: 'Sam', from: 'Someone', buyer: 'Alex Kay', message: 'x', deliver_on: '2027-01-05', at: AT })
+  assert.equal(mine.recipient, '')
+  assert.equal(mine.from, 'Alex Kay')
+  assert.equal(mine.message, '')
+  assert.equal(mine.expiry, dayText(expiryFor({ validity_months: 12 }, AT, null), 'Europe/London'))
+  // A gift sent later runs from its send date (D1): 12 months from 5 Jan 2027.
+  const later = shopContext(money, site, { recipient: 'Sam', deliver_on: '2027-01-05', hour: 9, at: AT })
+  assert.equal(later.expiry, dayText(expiryFor({ validity_months: 12 }, AT, deliverAt('2027-01-05', 9, 'Europe/London')), 'Europe/London'))
+  assert.match(later.expiry, /2028/)
+  // Names and the message are cut to what a sale stores.
+  const long = shopContext(money, site, { recipient: 'x'.repeat(200), message: 'y'.repeat(900), at: AT })
+  assert.equal(long.recipient.length, NAME_MAX)
+  assert.equal(long.message.length, MESSAGE_MAX)
+  // An item voucher shows what it buys, at its own price whatever is asked.
+  const tea = shopContext(item, site, { amount: 999, at: AT })
+  assert.equal(tea.item, 'Afternoon tea for two')
+  assert.equal(tea.value, '£45')
+})
+
+test('the shop\'s button words: dark on a light colour, white on a dark one, as the site and the builder both draw them (W2 review fixes)', () => {
+  assert.equal(shopInk('#630812'), '#ffffff', 'the default primary')
+  assert.equal(shopInk('#f4a7b9'), '#111111', 'the theme\'s pale pink accent')
+  assert.equal(shopInk('#ffeeaa'), '#111111', 'a pale custom colour')
+  assert.equal(shopInk('#FFFFFF'), '#111111', 'any case')
+  assert.equal(shopInk('#1f2937'), '#ffffff')
+  for (const bad of ['', null, undefined, 'primary', '#fff', 'rgb(255, 255, 255)']) assert.equal(shopInk(bad), '#ffffff', String(bad))
 })

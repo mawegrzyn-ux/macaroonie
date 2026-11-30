@@ -38,6 +38,7 @@ import { venuePromotions, publicPromotion, findByCode } from '../services/promoS
 import { loadAllergenNotice } from './menus.js'
 import { sessionMember, onlineRewardPicks, ensureProgramme, deviceLoyalty, tenantSite } from '../services/loyaltySvc.js'
 import { depositWebhook } from '../services/depositSvc.js'
+import { voucherWebhook, voucherDispute } from '../services/voucherSales.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // shared/orderPricing.js imports ./promotions.js, which imports
@@ -368,6 +369,20 @@ export async function paymentWebhookRoutes(app) {
     // error here is a 500, so Stripe sends the event again).
     if (event?.deposit) {
       await depositWebhook(event.deposit)
+      return { received: true }
+    }
+    // A gift voucher sale on the website (services/voucherSales.js): settled
+    // once (or refunded, when its voucher can't be activated), and a card
+    // dispute on one puts its voucher on hold or cancels what is left. An
+    // error answers 500, so Stripe sends the event again.
+    if (event?.voucher || event?.dispute) {
+      try {
+        if (event.voucher) await voucherWebhook(event.voucher)
+        else await voucherDispute(event.dispute)
+      } catch (err) {
+        req.log.error({ err: err?.message, gateway: gateway.key }, 'Gift voucher payment webhook not handled')
+        return reply.code(500).send({ error: 'Not handled' })
+      }
       return { received: true }
     }
     if (!event?.ref) return { received: true }

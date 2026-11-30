@@ -5,17 +5,19 @@
 // live at a fixed address, can't be deleted, unpublished or made a modal.
 //   order    /order    the Online ordering block (migration 126)
 //   loyalty  /loyalty  the Loyalty card block (migration 214)
+//   vouchers /vouchers the gift voucher shop and balance blocks (migration 331)
 // Used by the API (site routes, sitemap, llms.txt) and the admin (page list,
 // link picker), so a page's address is worked out in one place.
 
 export const SYSTEM_PAGES = Object.freeze({
   order:   Object.freeze({ path: '/order',   label: 'Ordering', title: 'Order online', what: 'the ordering page' }),
   loyalty: Object.freeze({ path: '/loyalty', label: 'Loyalty',  title: 'Loyalty',      what: 'the loyalty page' }),
+  vouchers: Object.freeze({ path: '/vouchers', label: 'Gift vouchers', title: 'Gift vouchers', what: 'the gift vouchers page' }),
 })
 
 export const SYSTEM_PAGE_KEYS = Object.freeze(Object.keys(SYSTEM_PAGES))
 
-/** A tenant-level page's address on the site: /order, /loyalty or /p/<slug>. */
+/** A tenant-level page's address on the site: /order, /loyalty, /vouchers or /p/<slug>. */
 export function pagePath(p, anchor) {
   const sys = p && p.system_key ? SYSTEM_PAGES[p.system_key] : null
   const base = sys ? sys.path : '/p/' + (p && p.slug)

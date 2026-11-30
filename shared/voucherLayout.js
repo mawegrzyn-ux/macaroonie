@@ -35,7 +35,9 @@
 // contextFor(voucher, design, site) for a real voucher and
 // sampleContext(design, site, { amount }) for the designer and proofs (the
 // real brand with a sample code, marked Sample; a design with no amount yet
-// shows SAMPLE_PENCE, £50, as a stand-in, amount_from 'stand_in'). Text blocks take
+// shows SAMPLE_PENCE, £50, as a stand-in, amount_from 'stand_in'), and
+// shopContext(design, site, { amount, recipient, from, ... }) for the website
+// shop's live face and the page builder's sample of it (W2). Text blocks take
 // placeholders: {value} {item} {recipient} {from} {message} {expiry}
 // {number} {valid_at}; every word is escaped.
 //
@@ -50,6 +52,7 @@
 //   layoutFonts(layout)  layoutFontsUrl(layout)  layoutPictures(layout)  mapPictures(layout, fn)
 //   pictureBoxes(layout, { logo_url })  where a card draws each picture, for a print file to size it
 //   contextFor(voucher, design, site, { tz, value_pence })  sampleContext(design, site, { amount, at, tz })
+//   shopContext(design, site, { amount, for_me, recipient, from, buyer, message, deliver_on, hour, at, tz })  shopInk(hex)
 //   faceStyle()  contentStyle()  blockStyle()  blockClass()  renderBlockInner()
 //   backgroundHtml(face, layout, { bleed, pictures })
 //   renderFaceHtml(layout, ctx, face, { bleed, scale, shop, pictures })  panelNotes(layout)
@@ -62,7 +65,9 @@
 import { FONT_WEIGHTS, fontStack, googleFontsUrl } from './fonts.js'
 import { qrSvg } from './qr.js'
 import { pageSizeMm, pageGeometry, blockBox, fitsGrid, clampToGrid, cardSheet, mm, styleToString } from './printGrid.js'
-import { formatCode, qrText, moneyShort, dayText, expiryFor, normaliseProduct, DEFAULT_VOUCHER_TERMS } from './vouchers.js'
+import {
+  formatCode, qrText, moneyShort, dayText, expiryFor, deliverAt, normaliseProduct, DEFAULT_VOUCHER_TERMS, MESSAGE_MAX, NAME_MAX,
+} from './vouchers.js'
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -643,6 +648,55 @@ export function sampleContext(design, site = {}, { amount = null, at = new Date(
     terms: product.terms || site?.terms || DEFAULT_VOUCHER_TERMS,
     brand: { name: site?.name || '', logo_url: site?.logo_url || null },
   }
+}
+
+/** What the shop's live face says for a name not typed yet (shopContext()). */
+export const SHOP_STAND_INS = Object.freeze({ recipient: 'their name', from: 'your name' })
+
+/**
+ * The words for the website shop's live face as the buyer fills the form in,
+ * and for the page builder's sample of the shop block (gift vouchers step
+ * W2): sampleContext() with the people as the sale will store them, so the
+ * face shows what the voucher will (contextFor()): a gift to `recipient`,
+ * from `from` or else the buyer; a voucher for the buyer has no recipient
+ * and is from the buyer, with no message. A name not typed yet reads as
+ * SHOP_STAND_INS ("their name", "your name"), so a card's text block ("For
+ * {recipient}") never shows a gap. A gift sent later (deliver_on,
+ * YYYY-MM-DD, at `hour` on the selling venue's calendar) runs from that day
+ * (D1). Always a sample: the Sample mark and SAMPLE_CODE, which no till or
+ * look-up takes (the real code is only emailed). Draw it with
+ * renderFaceHtml(..., { shop: true }) so a scratch-off panel isn't drawn, as
+ * on a real voucher. Names and the message are cut to what a sale keeps.
+ */
+export function shopContext(design, site = {}, {
+  amount = null, for_me = false, recipient = '', from = '', buyer = '', message = '', deliver_on = null, hour = 9,
+  at = new Date(), tz = 'Europe/London',
+} = {}) {
+  const ctx = sampleContext(design, site, { amount: design?.kind === 'item' ? null : amount, at, tz })
+  const clean = (v, max) => String(v ?? '').trim().slice(0, max)
+  const start = !for_me && /^\d{4}-\d{2}-\d{2}$/.test(String(deliver_on || '')) ? deliverAt(deliver_on, hour, tz) : null
+  return {
+    ...ctx,
+    recipient: for_me ? '' : (clean(recipient, NAME_MAX) || SHOP_STAND_INS.recipient),
+    from: (for_me ? '' : clean(from, NAME_MAX)) || clean(buyer, NAME_MAX) || SHOP_STAND_INS.from,
+    message: for_me ? '' : clean(message, MESSAGE_MAX),
+    expiry: dayText(expiryFor({ validity_months: ctx.months }, at, start, { tz }), tz),
+  }
+}
+
+/**
+ * The words' colour on the shop's buttons and pressed chips of colour `hex`
+ * (#rrggbb): #111111 on a light colour (luma over 0.6), #ffffff on a dark
+ * one or anything that isn't a colour code. One rule for the site's block
+ * (views/site/blocks/voucher_shop.eta, --mvch-on-primary, through
+ * siteRenderer.js's it.siteBlocks) and the page builder's canvas
+ * (canvas/voucherBlocks.jsx, on the theme colour it paints), so a pale
+ * Buttons colour previews as it shows (W2 review fixes).
+ */
+export function shopInk(hex) {
+  if (!/^#[0-9a-fA-F]{6}$/.test(String(hex || ''))) return '#ffffff'
+  const n = parseInt(hex.slice(1), 16)
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.6 ? '#111111' : '#ffffff'
 }
 
 function placeholderWords(key, ctx) {

@@ -24,6 +24,7 @@ import { InlineText } from './InlineText'
 import { innerContainerStyle } from '../boxedLayout'
 import { inkOn } from '@/components/ColourPicker'
 import { useLoyaltyTeaser, teaserText } from '../editors/LoyaltyCtaEditor'
+import { moneyShort, leftWords, expiryWords, STATUS_WORDS } from '@shared/vouchers.js'
 
 // ── Shared helpers ────────────────────────────────────────
 
@@ -810,9 +811,17 @@ export function LoyaltyCtaCanvas({ data, onChange }) {
 // ── Loyalty card ─────────────────────────────────────────
 // Mirrors blocks/loyalty_card.eta: the guest's card, drawn on the site by
 // /loyalty-api/app.js (api/src/assets/loyaltyApp.js). Here a sample shows
-// how it looks signed out and signed in (tap to switch).
+// how it looks signed out and signed in (tap to switch), and, while Gift
+// vouchers are on and the block shows them (gift vouchers step A2), the
+// Vouchers tab with a sample voucher worded by the vouchers' own rules.
 
 const SAMPLE_QR = qrSvg('MCRN-SAMPLE-CARD', { margin: 2, title: 'Sample card' })
+/** The sample voucher on the Vouchers tab: £32.50 left of £50, a year to go. */
+function sampleVoucher() {
+  const at = new Date()
+  const v = { status: 'active', expires_at: new Date(at.getTime() + 365 * 86_400_000) }
+  return { value: moneyShort(3250), left: leftWords(3250, 5000), expiry: expiryWords(v, at), status: STATUS_WORDS.active }
+}
 
 function hexLight(hex) {
   if (!/^#[0-9a-fA-F]{6}$/.test(hex || '')) return false
@@ -824,6 +833,9 @@ export function LoyaltyCardCanvas({ data }) {
   const api = useApi()
   const { data: res, isLoading } = useLoyaltyTeaser()
   const { data: site } = useQuery({ queryKey: ['tenant-site'], queryFn: () => api.get('/website/tenant-site'), staleTime: 60_000 })
+  // Whether Gift vouchers are on (the Vouchers tab shows on the site only then):
+  // GET /api/vouchers/shop, Website view is enough, under the voucher blocks' own key.
+  const { data: shop } = useQuery({ queryKey: ['vouchers', 'shop'], queryFn: () => api.get('/vouchers/shop'), staleTime: 30_000, retry: false })
   const [view, setView] = useState('out')
   const t = res?.teaser || null
   if (!t) {
@@ -849,22 +861,27 @@ export function LoyaltyCardCanvas({ data }) {
   const heading = (data.heading || '').trim()
   const intro = (data.intro || '').trim()
   const how = data.show_how !== false ? teaserText(t) : ''
-  const tabs = [['card', 'My card'], ...(data.show_history !== false ? [['h', 'History']] : []), ...(data.show_settings !== false ? [['s', 'Settings']] : [])]
+  // The Vouchers tab (gift vouchers step A2): on the site only while Gift vouchers are on.
+  const vouchers = data.show_vouchers !== false && !!shop?.on
+  const tabs = [['card', 'My card'], ...(data.show_history !== false ? [['h', 'History']] : []), ...(vouchers ? [['v', 'Vouchers']] : []), ...(data.show_settings !== false ? [['s', 'Settings']] : [])]
+  const shownView = view === 'v' && !vouchers ? 'in' : view
+  const onTab = shownView === 'v' ? 'v' : 'card'
+  const sample = vouchers ? sampleVoucher() : null
   return (
     <section className="block" style={{ padding: '40px 0' }} data-testid="loyalty-card-canvas">
       <div style={{ ...innerContainerStyle('boxed', data.boxed_step), maxWidth: max, fontFamily: 'var(--f-body)', color: 'var(--c-text)' }}>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginBottom: 6 }}>
-          {[['out', 'Signed out'], ['in', 'Signed in']].map(([k, l]) => (
-            <button key={k} type="button" onClick={() => setView(k)} aria-pressed={view === k} data-testid={'loyalty-card-view-' + k}
-              style={{ fontSize: 11, padding: '4px 10px', borderRadius: 999, border: '1px solid var(--c-border)', background: view === k ? 'var(--c-text)' : 'transparent', color: view === k ? 'var(--c-bg)' : 'inherit' }}>
+          {[['out', 'Signed out'], ['in', 'Signed in'], ...(vouchers ? [['v', 'Vouchers']] : [])].map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setView(k)} aria-pressed={shownView === k} data-testid={'loyalty-card-view-' + k} className="touch-manipulation"
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 48, minWidth: 48, fontSize: 13, padding: '0 14px', borderRadius: 999, border: '1px solid var(--c-border)', background: shownView === k ? 'var(--c-text)' : 'transparent', color: shownView === k ? 'var(--c-bg)' : 'inherit' }}>
               {l}
             </button>
           ))}
         </div>
-        {(view === 'out' || heading) && (
+        {(shownView === 'out' || heading) && (
           <h2 style={{ fontFamily: 'var(--f-heading)', fontSize: 'clamp(1.6rem, 4vw, 2.2rem)', margin: '12px 0 6px', color: 'inherit' }}>{heading || t.name}</h2>
         )}
-        {view === 'out' ? (
+        {shownView === 'out' ? (
           <>
             {intro ? <p style={{ color: 'var(--c-muted)', fontSize: 14 }}>{intro}</p> : how ? <p style={{ color: 'var(--c-muted)', fontSize: 14 }}>{how}</p> : null}
             <div style={box}>
@@ -880,10 +897,32 @@ export function LoyaltyCardCanvas({ data }) {
             {tabs.length > 1 && (
               <div style={{ display: 'flex', gap: 6, marginTop: 14 }}>
                 {tabs.map(([k, l]) => (
-                  <div key={k} style={{ ...btn, marginTop: 0, flex: 1, ...(k === 'card' ? {} : { background: 'transparent', color: 'inherit', border: '1px solid var(--c-border)' }) }}>{l}</div>
+                  <div key={k} style={{ ...btn, marginTop: 0, flex: 1, minWidth: 0, padding: '0 6px', fontSize: 14, ...(k === onTab ? {} : { background: 'transparent', color: 'inherit', border: '1px solid var(--c-border)' }) }}>{l}</div>
                 ))}
               </div>
             )}
+            {shownView === 'v' ? (
+              <div data-testid="loyalty-card-vouchers-sample">
+                <div style={{ fontWeight: 700, fontSize: 17, margin: '16px 0 0' }}>Your gift vouchers</div>
+                <div style={box}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                    <strong>Gift voucher</strong>
+                    <span style={{ fontSize: 12, fontWeight: 700, borderRadius: 999, padding: '3px 10px', background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46' }}>{sample.status}</span>
+                  </div>
+                  <div style={{ fontSize: 28, fontWeight: 800, lineHeight: 1.1, margin: '8px 0 2px' }}>{sample.value}</div>
+                  <div style={{ color: 'var(--c-muted)', fontSize: 14 }}>{sample.left}</div>
+                  <div style={{ fontSize: 15, margin: '8px 0 4px' }}>{sample.expiry}</div>
+                  <div style={btn}>Show code</div>
+                  <div style={{ borderTop: '1px solid var(--c-border)', marginTop: 10, padding: '13px 0 0', fontSize: 14, fontWeight: 600 }}>&#9656; History</div>
+                </div>
+                <div style={box}>
+                  <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 6 }}>Add a gift voucher</div>
+                  <div style={{ color: 'var(--c-muted)', fontSize: 14 }}>For one sent to another email of yours: its code and the email it was sent to.</div>
+                  <div style={btn}>Add it to my account</div>
+                </div>
+              </div>
+            ) : (
+            <>
             <div style={{ background: cardBg, color: cardText, borderRadius: 18, padding: 18, margin: '14px 0', boxShadow: '0 6px 22px rgba(0,0,0,.12)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                 <div><div style={{ fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: cardAccent, fontWeight: 700 }}>Member</div><div style={{ fontSize: 18, fontWeight: 700 }}>Sam Sample</div></div>
@@ -917,6 +956,8 @@ export function LoyaltyCardCanvas({ data }) {
                   </div>
                 ))}
               </div>
+            )}
+            </>
             )}
           </>
         )}

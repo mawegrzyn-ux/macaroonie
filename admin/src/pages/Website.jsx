@@ -3451,7 +3451,8 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
   })
 
   const editingPage = editing && editing !== 'new' ? pages.find(p => p.id === editing) : null
-  // The built-in pages (Order online, migration 126; Loyalty, migration 214):
+  // The built-in pages (Order online, migration 126; Loyalty, migration 214;
+  // Gift vouchers, migration 331):
   // always a published standalone page at their own address (shared/sitePages.js),
   // can't be deleted. Only their title and blocks change.
   const systemPage = editingPage?.system_key || null
@@ -3536,6 +3537,13 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
               <span className="font-mono"> /loyalty</span>, the address on receipts, kiosks and wallet cards. Keep
               the Loyalty card block on it; add anything you like around it. It shows only while loyalty and its
               web app are switched on (Loyalty, Programme).
+            </p>
+          ) : systemPage === 'vouchers' ? (
+            <p className="text-sm text-muted-foreground" data-testid="vouchers-page-note">
+              Your gift vouchers page, where guests buy gift vouchers and check what is left on one. It always
+              lives at <span className="font-mono"> /vouchers</span>, and works even before your website is published.
+              Keep the Gift voucher shop and Gift voucher balance blocks on it; add anything you like around them. It
+              shows only while gift vouchers are switched on (Gift vouchers, Settings).
             </p>
           ) : (<>
           <FormRow label="URL slug" hint={pathHint}>

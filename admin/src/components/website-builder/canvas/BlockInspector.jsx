@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { X } from 'lucide-react'
 import {
-  BLOCK_BY_KEY, CONTAINER_OPTIONS, NO_CONTAINER_BLOCKS, DEFAULT_CONTAINER,
+  BLOCK_BY_KEY, CONTAINER_OPTIONS, NO_CONTAINER_BLOCKS, OWN_WIDTH_BLOCKS, DEFAULT_CONTAINER,
   sanitizeAnchorId, ANCHOR_FALLBACK,
 } from '../blockRegistry'
 import { BOXED_STEPS, DEFAULT_BOXED_STEPS } from '../boxedLayout'
@@ -22,7 +22,9 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
   const def = BLOCK_BY_KEY[block.type]
   const Editor = def?.editor
   const Icon = def?.icon
-  const showContainer = !NO_CONTAINER_BLOCKS.has(block.type)
+  // A block with its own width row (OWN_WIDTH_BLOCKS) keeps the inset but not this row.
+  const ownWidth = OWN_WIDTH_BLOCKS.has(block.type)
+  const showContainer = !NO_CONTAINER_BLOCKS.has(block.type) && !ownWidth
   const containerValue = block.data?.container || DEFAULT_CONTAINER
   const boxedStep = block.data?.boxed_step || ''
 
@@ -39,7 +41,7 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
   }
 
   const fallbackAnchor = ANCHOR_FALLBACK[block.type] || ''
-  const showInset = showContainer && containerValue !== 'full'
+  const showInset = !NO_CONTAINER_BLOCKS.has(block.type) && (ownWidth || containerValue !== 'full')
 
   return (
     <aside className={`border-l bg-background flex flex-col w-[340px] shrink-0 ${fullHeight ? 'h-full rounded-lg border' : 'max-h-[calc(100vh-180px)] sticky top-0'}`}>
@@ -52,24 +54,26 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
         </button>
       </div>
       <div className="flex-1 overflow-y-auto p-4 space-y-5">
-        {showContainer && (
+        {(showContainer || showInset) && (
           <section>
             <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Layout</p>
-            <FormRow label="Container width" hint="Boxed stays within the site container; full bleed is edge-to-edge.">
-              <div className="grid grid-cols-3 gap-1.5">
-                {CONTAINER_OPTIONS.map(opt => (
-                  <button key={opt.value} type="button"
-                    onClick={() => setContainer(opt.value)}
-                    title={opt.hint}
-                    className={`text-sm border rounded-md py-2 min-h-[36px]
-                      ${containerValue === opt.value
-                        ? 'bg-primary/10 border-primary text-primary font-medium'
-                        : 'hover:bg-accent'}`}>
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </FormRow>
+            {showContainer && (
+              <FormRow label="Container width" hint="Boxed stays within the site container; full bleed is edge-to-edge.">
+                <div className="grid grid-cols-3 gap-1.5">
+                  {CONTAINER_OPTIONS.map(opt => (
+                    <button key={opt.value} type="button"
+                      onClick={() => setContainer(opt.value)}
+                      title={opt.hint}
+                      className={`text-sm border rounded-md py-2 min-h-[36px]
+                        ${containerValue === opt.value
+                          ? 'bg-primary/10 border-primary text-primary font-medium'
+                          : 'hover:bg-accent'}`}>
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </FormRow>
+            )}
             {showInset && (
               <FormRow label="Boxed inset" hint="Blank uses the theme default (Brand & theme).">
                 <div className="grid grid-cols-6 gap-1">
@@ -101,7 +105,7 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
         )}
 
         <section>
-          {!showContainer && (
+          {!showContainer && !showInset && (
             <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Layout</p>
           )}
           <FormRow label="Anchor ID"

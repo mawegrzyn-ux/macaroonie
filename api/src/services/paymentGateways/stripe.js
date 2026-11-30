@@ -13,8 +13,9 @@
 // back from Stripe. Webhooks (POST /webhooks/payments/stripe, the
 // platform's Connect endpoint) settle what the page never reported (a
 // closed tab, a payment that was still processing), hand booking deposits
-// to services/depositSvc.js and keep the group's account details fresh
-// (account.updated).
+// to services/depositSvc.js, gift voucher sales and card disputes to
+// services/voucherSales.js (metadata kind voucher; W1), and keep the group's
+// account details fresh (account.updated).
 
 import { randomUUID } from 'node:crypto'
 import { httpError } from '../../middleware/error.js'
@@ -107,6 +108,16 @@ export default {
     // Booking deposits (services/depositSvc.js): the route settles them.
     if (obj?.object === 'payment_intent' && obj.metadata?.kind === 'deposit') {
       return { deposit: { type: event.type, pi: obj, account: event.account || null } }
+    }
+    // Gift voucher sales on the website (services/voucherSales.js, gift
+    // vouchers step W1): the route settles them, or gives them up.
+    if (obj?.object === 'payment_intent' && obj.metadata?.kind === 'voucher') {
+      return { voucher: { type: event.type, pi: obj, account: event.account || null } }
+    }
+    // Card disputes: the route hands them to gift vouchers, which acts on a
+    // voucher sale's payment only (a dispute names no order or tenant).
+    if (obj?.object === 'dispute' && (event.type === 'charge.dispute.created' || event.type === 'charge.dispute.closed')) {
+      return { dispute: { type: event.type, dispute: obj, account: event.account || null } }
     }
     // Only online orders' payments (card machine ones come here too).
     if (!obj || obj.object !== 'payment_intent' || !obj.metadata?.order_id) return null

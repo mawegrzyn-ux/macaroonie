@@ -4,6 +4,10 @@
 // and publish; /p/<slug> sends to /loyalty; the block (on that page or any
 // other) hands its options to /loyalty-api/app.js and shows nothing while
 // loyalty or its web app is off; another tenant can't change the page.
+// Gift vouchers step A2: the block's Vouchers tab option, the card told when
+// the account shows gift vouchers (account.vouchers, parts.vouchers: Gift
+// vouchers on), and the account page at loyalty.<root>/<slug> with the
+// programme off listing the account's vouchers through /voucher-api there.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, ok, closeApp } from './support/app.mjs'
@@ -11,6 +15,8 @@ import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { env } from '../src/config/env.js'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
+import { withTenant } from '../src/config/db.js'
+import { ensureProgramme, joinMember, newSession, setAccountsOpen } from '../src/services/loyaltySvc.js'
 
 let ids, owner, page
 
@@ -65,7 +71,7 @@ test('the Loyalty page is listed and keeps its address; only its title and block
 
   const blocks = [
     { id: 'hello', type: 'heading', data: { heading: 'Hello members' } },
-    { id: 'card1', type: 'loyalty_card', data: { heading: 'Your card', intro: 'Sign in to see it.', show_history: false, show_wallet: false, container: 'wide' } },
+    { id: 'card1', type: 'loyalty_card', data: { heading: 'Your card', intro: 'Sign in to see it.', show_history: false, show_wallet: false, show_vouchers: false, container: 'wide' } },
   ]
   await ok(owner.patch('/api/website/pages/' + page.id, { blocks }))
   await ok(owner.post('/api/website/tenant-site/publish', {}))
@@ -84,6 +90,7 @@ test('the Loyalty page is listed and keeps its address; only its title and block
   assert.equal(opts.parts.history, false)
   assert.equal(opts.parts.wallet, false)
   assert.equal(opts.parts.settings, true)
+  assert.equal(opts.parts.vouchers, false, 'the Vouchers tab switched off')
   assert.match(res.body, /--mloy-card-bg:#/, 'the programme\'s card colour')
 
   const p = await pub('GET', '/p/loyalty', { headers: site })
@@ -103,6 +110,7 @@ test('the Loyalty card block on another page; nothing while the web app is off',
   const opts = mountOptions(home.body)
   assert.equal(opts.title, '', 'blank heading: the programme\'s name, signed out only')
   assert.equal(opts.alwaysTitle, false)
+  assert.equal(opts.parts.vouchers, true, 'the Vouchers tab is on unless switched off (the card shows it only while Gift vouchers are on)')
   assert.match(home.body, /--mloy-card-bg:#ffeeaa;--mloy-card-text:#111111/, 'dark words on a light card')
 
   const prog = (await ok(owner.get('/api/loyalty/programme'))).programme
@@ -113,6 +121,86 @@ test('the Loyalty card block on another page; nothing while the web app is off',
   assert.equal((await pub('GET', '/loyalty', { headers: site })).status, 404)
   await ok(owner.put('/api/loyalty/programme', { enabled: true, settings: prog.settings }))
   assert.equal((await pub('GET', '/loyalty', { headers: site })).status, 200)
+})
+
+/** A guest account and its session on tenant A, made as the sign-in would; an account only unless `loyalty`. */
+async function account(email, name, { loyalty = false } = {}) {
+  return withTenant(ids.a, async tx => {
+    const programme = await ensureProgramme(tx, ids.a)
+    const { member } = await joinMember(tx, { tenantId: ids.a, programme, name, email, channel: 'web', loyalty })
+    return { id: member.id, email, session: await newSession(tx, member) }
+  })
+}
+
+test('the account\'s gift vouchers: the card is told while Gift vouchers are on; the account page at loyalty.<root>/<slug> with the programme off', async () => {
+  const signedIn = s => ({ authorization: 'Loyalty ' + s })
+  const loyaltyHost = { host: 'loyalty.' + env.PUBLIC_ROOT_DOMAIN, 'x-forwarded-proto': 'https' }
+  // Gift vouchers on (the vouchers fixture) and the programme on: the card offers them, to a member and an account only.
+  const info = await pub('GET', '/loyalty-api/t/zqx-site')
+  assert.equal(info.status, 200, info.body)
+  assert.deepEqual(info.json.account, { loyalty: true, vouchers: true }, 'with the programme on, Offer guest accounts off doesn\'t matter')
+  const member = await account('mel.card@page.test', 'Mel Card', { loyalty: true })
+  const remy = await account('remy.card@page.test', 'Remy Card')
+  const meM = await pub('GET', '/loyalty-api/t/zqx-site/me', { headers: signedIn(member.session) })
+  assert.equal(meM.json.parts.card, true)
+  assert.equal(meM.json.parts.vouchers, true)
+  const meR = await pub('GET', '/loyalty-api/t/zqx-site/me', { headers: signedIn(remy.session) })
+  assert.deepEqual([meR.json.account_only, meR.json.parts.join, meR.json.parts.vouchers], [true, true, true])
+
+  // Gift vouchers off: nothing of them on the card.
+  const vset = await ok(owner.get('/api/vouchers/settings'))
+  await ok(owner.put('/api/vouchers/settings', { enabled: false, settings: vset.settings }))
+  assert.deepEqual((await pub('GET', '/loyalty-api/t/zqx-site')).json.account, { loyalty: true, vouchers: false })
+  assert.equal((await pub('GET', '/loyalty-api/t/zqx-site/me', { headers: signedIn(member.session) })).json.parts.vouchers, false)
+  await ok(owner.put('/api/vouchers/settings', { enabled: true, settings: vset.settings }))
+
+  // A gift voucher for Remy from the office.
+  const design = (await ok(owner.get('/api/vouchers/designs'))).find(d => d.kind === 'money' && d.status === 'on_sale')
+  assert.ok(design, 'the fixtures\' money design')
+  const issued = await ok(owner.post('/api/vouchers/issue', {
+    design_id: design.id, amount_pence: 2500, count: 1, paid_by: 'bank_transfer', recipient: { name: 'Remy Card', email: remy.email },
+  }))
+  const voucherId = issued.vouchers[0].id
+
+  // The programme off, guest accounts open for vouchers: loyalty.<root>/<slug> is the account page, its Vouchers tab on.
+  const prog = (await ok(owner.get('/api/loyalty/programme'))).programme
+  await ok(owner.put('/api/loyalty/programme', { enabled: false, settings: prog.settings }))
+  await withTenant(ids.a, tx => setAccountsOpen(tx, ids.a, true))
+  try {
+    const page = await pub('GET', '/zqx-site', { headers: loyaltyHost })
+    assert.equal(page.status, 200, page.body.slice(0, 200))
+    assert.match(page.body, /<title>Your account/)
+    assert.match(page.body, /parts: \{ vouchers: true \}/, 'the web app asks for the Vouchers tab')
+    assert.match(page.body, /voucherSite: 'https?:\/\/zqx-site\./, 'a voucher\'s own page is on the site\'s address')
+    const acct = await pub('GET', '/loyalty-api/t/zqx-site', { headers: loyaltyHost })
+    assert.deepEqual(acct.json.account, { loyalty: false, vouchers: true })
+    const meAcct = await pub('GET', '/loyalty-api/t/zqx-site/me', { headers: { ...loyaltyHost, ...signedIn(remy.session) } })
+    assert.deepEqual([meAcct.json.parts.card, meAcct.json.parts.join, meAcct.json.parts.vouchers], [false, false, true], 'vouchers and settings only')
+
+    // The Vouchers tab's calls on the loyalty address reach the voucher routes: Remy's gift attaches by its email.
+    const mine = await pub('GET', '/voucher-api/t/zqx-site/me/vouchers', { headers: { ...loyaltyHost, ...signedIn(remy.session) } })
+    assert.equal(mine.status, 200, mine.body.slice(0, 200))
+    assert.deepEqual(mine.json.held.map(v => v.id), [voucherId])
+    const [held] = mine.json.held
+    assert.deepEqual([held.value_words, held.left_words, held.status_words, held.can_show_code], ['£25', '', 'Active', true], 'untouched: nothing under the balance (web merge fixes)')
+    assert.match(held.expiry_words, /^Can be spent until /)
+    assert.ok(held.history.length >= 1, 'its history')
+    assert.equal(held.code_hint.length, 4)
+    assert.ok(!JSON.stringify(mine.json).includes(remy.email), 'no email in the list')
+    const code = await pub('GET', `/voucher-api/t/zqx-site/me/vouchers/${voucherId}/code`, { headers: { ...loyaltyHost, ...signedIn(remy.session) } })
+    assert.equal(code.status, 200, code.body)
+    assert.ok(code.json.code.replace(/-/g, '').endsWith(held.code_hint), 'the code shown is the voucher\'s')
+    assert.match(code.json.page_url || '', /^\/v\//, 'a link to its page, made absolute by the card')
+    // Signed out there: refused, as on the site.
+    assert.equal((await pub('GET', '/voucher-api/t/zqx-site/me/vouchers', { headers: loyaltyHost })).status, 401)
+    // The card's script draws the tab (the one card, loyaltyApp.js).
+    const appJs = await pub('GET', '/loyalty-api/app.js', { headers: loyaltyHost })
+    assert.match(appJs.body, /'\/me\/vouchers'/)
+    assert.match(appJs.body, /Gifts you sent/)
+  } finally {
+    await withTenant(ids.a, tx => setAccountsOpen(tx, ids.a, false))
+    await ok(owner.put('/api/loyalty/programme', { enabled: true, settings: prog.settings }))
+  }
 })
 
 test('another tenant can\'t see or change the page', async () => {

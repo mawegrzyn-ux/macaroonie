@@ -16,7 +16,7 @@ import { CSS } from '@dnd-kit/utilities'
 import {
   GripVertical, Copy, Trash2, ChevronUp, ChevronDown, Settings, Plus,
 } from 'lucide-react'
-import { Popover } from './BlockInserter'
+import { Popover, useBlockAvailability } from './BlockInserter'
 import { BLOCKS } from '../blockRegistry'
 
 export function BlockShell({
@@ -163,8 +163,12 @@ function ToolbarSep() {
 // Toolbar button that opens the same block-type picker as the between-block
 // "+" inserters, but inserts immediately after THIS block instead of at an
 // arbitrary index — handy when the hover strip below the block is easy to
-// miss or the block is nested inside a column.
+// miss or the block is nested inside a column. It offers what the "+"
+// inserters offer: never a block the page can't use (BlockAvailabilityContext:
+// PDF menus while they are off, the gift voucher shop and balance blocks
+// while Vouchers are off).
 function InsertAfterButton({ onPick }) {
+  const { hidden } = useBlockAvailability()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const wrapRef = useRef(null)
@@ -181,11 +185,12 @@ function InsertAfterButton({ onPick }) {
     }
   }, [open])
 
+  const offered = BLOCKS.filter(b => !hidden.includes(b.key))
   const filtered = query.trim()
-    ? BLOCKS.filter(b =>
+    ? offered.filter(b =>
         b.label.toLowerCase().includes(query.toLowerCase()) ||
         b.description.toLowerCase().includes(query.toLowerCase()))
-    : BLOCKS
+    : offered
 
   return (
     <div ref={wrapRef} style={{ position: 'relative', display: 'inline-flex' }}>

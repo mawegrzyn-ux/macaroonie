@@ -10,6 +10,11 @@
 // with the programme off and accounts open for gift vouchers it serves the
 // account-only mode (`accounts: true`), with no published site needed. The
 // site's own /loyalty stays the programme's only.
+//
+// Both modes offer the account's gift vouchers (step A2: the card's Vouchers
+// tab, while Gift vouchers are on). On loyalty.{root} a voucher's own page
+// (/v/<token>) is on the tenant's site, so the page passes the site's
+// address (siteOrigin, loyaltySvc.js tenantSite()) for the card's links.
 
 import { withTenant } from '../config/db.js'
 import { ensureProgramme, tenantSite } from './loyaltySvc.js'
@@ -41,6 +46,8 @@ export async function loyaltyPageData(tenantId, slug, base, { accounts = false }
     const card = cardColours(programme.settings, c)
     return {
       slug, base, apiBase: '/loyalty-api', mode,
+      // Where a voucher's page (/v/<token>) is: the site's own address (a custom domain once verified).
+      siteOrigin: site?.origin || '',
       programmeName: mode === 'account' ? 'Your account' : programme.settings.name,
       brandName: site?.name || programme.settings.name,
       logoUrl: site?.logo_url || null,

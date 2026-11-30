@@ -1,6 +1,7 @@
 // Editor for the Loyalty card block: the guest's own loyalty card on the
-// website (join or sign in, QR card, points, stamps, rewards, history). It
-// sits on the built-in Loyalty page (/loyalty) and can go on any page.
+// website (join or sign in, QR card, points, stamps, rewards, history, and
+// from gift vouchers step A2 their gift vouchers). It sits on the built-in
+// Loyalty page (/loyalty) and can go on any page.
 // See api/src/views/site/blocks/loyalty_card.eta.
 import { Link } from 'react-router-dom'
 import { FormRow } from '../shared'
@@ -15,6 +16,7 @@ export const LOYALTY_CARD_PARTS = [
   ['show_rewards', 'Rewards', 'Rewards ready to use and rewards for points.'],
   ['show_wallet', 'Wallet buttons', 'Add to Apple Wallet / Google Wallet, when set up.'],
   ['show_history', 'History tab', 'Points and stamps earned and spent.'],
+  ['show_vouchers', 'Vouchers tab', 'Their gift vouchers: what is left, Show code, each one\'s history, and the gifts they sent. Only while Gift vouchers are switched on.'],
   ['show_settings', 'Settings tab', 'Name, phone, newsletter, new card code, download my data, leave.'],
 ]
 

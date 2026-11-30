@@ -51,7 +51,12 @@ export async function buildApp() {
         ? { target: 'pino-pretty', options: { colorize: true } }
         : undefined,
     },
-    trustProxy: true,   // respect X-Forwarded-* from Nginx
+    // X-Forwarded-* only from nginx on this machine (upstream 127.0.0.1).
+    // nginx appends the address it saw to whatever the client sent, so
+    // trusting every hop let the client choose req.ip (the rate limits and
+    // the gift voucher purchase limit are keyed on it): from loopback only,
+    // req.ip is the address nginx appended.
+    trustProxy: 'loopback',
   })
 
   // Every route as it is added: the cross-tenant sweep in api/test calls

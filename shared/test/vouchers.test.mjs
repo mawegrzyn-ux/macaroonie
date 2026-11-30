@@ -32,6 +32,9 @@ import {
   holderRole, emailShowsCode, deliverAt, sendDateProblem, resendProblem, EMAIL_KINDS, EMAIL_KIND_WORDS,
   emailProblem, EMAIL_HELD, GIFT_SENT_WORDS,
   voucherNeed, voucherProblem, saleProblem, GIFT_TENDER,
+  purchaseProblem, webRefundProblem, disputeOutcome, PURCHASE_TRIES, PENDING_SALE_MINUTES, SALE_STATUSES, SALE_STATUS_WORDS, NAME_MAX, MESSAGE_MAX,
+  GIVEN_UP_SALES, SALE_FILTERS,
+  lookupShows, giftWaiting, LOOKUP_TRIES, LOOKUP_WRONG,
 } from '../vouchers.js'
 import { parseCardCode, cardCode } from '../loyalty.js'
 
@@ -445,15 +448,15 @@ test('the amount a design sells for: one of its amounts or in its open range; an
   const money = normaliseProduct({ amounts: [2500, 5000], open: { min: 1000, max: 20000 } }, 'money')
   assert.equal(saleAmountProblem(money, 'money', 2500), null)
   assert.equal(saleAmountProblem(money, 'money', 1234), null, 'in the open range')
-  assert.equal(saleAmountProblem(money, 'money', 20001), 'Pick £25.00, £50.00, an amount from £10.00 to £200.00')
+  assert.equal(saleAmountProblem(money, 'money', 20001), 'Pick £25, £50 or an amount from £10 to £200')
   assert.equal(saleAmountProblem(money, 'money', 0), 'Pick an amount')
   assert.equal(saleAmountProblem(money, 'money', 12.5), 'Pick an amount')
   const fixed = normaliseProduct({ amounts: [2500] }, 'money')
-  assert.equal(saleAmountProblem(fixed, 'money', 3000), 'Pick £25.00')
+  assert.equal(saleAmountProblem(fixed, 'money', 3000), 'Pick £25')
   assert.equal(saleAmountProblem(normaliseProduct({}, 'money'), 'money', 3000), 'This design has no amounts yet')
   const item = normaliseProduct({ amounts: [4500], item: { label: 'Tea', item_ids: [uuid()] } }, 'item')
   assert.equal(saleAmountProblem(item, 'item', 4500), null)
-  assert.equal(saleAmountProblem(item, 'item', 5000), 'An item voucher sells at its price, £45.00')
+  assert.equal(saleAmountProblem(item, 'item', 5000), 'An item voucher sells at its price, £45')
 })
 
 test('which office actions each status allows: cancelled allows only forget; pending and a card not sold only cancel, recipient and forget; print once sold', () => {
@@ -686,7 +689,7 @@ test('which designs can have printed cards: sold and spent at the till, not reti
   assert.equal(batchProblem(design()), null, 'the value set at the sale')
   assert.equal(batchProblem(design(), { value_pence: 5000 }), null)
   assert.equal(batchProblem(design(), { value_pence: 1500 }), null, 'inside its open range')
-  assert.equal(batchProblem(design(), { value_pence: 25000 }), 'Pick £25.00, £50.00, an amount from £10.00 to £200.00')
+  assert.equal(batchProblem(design(), { value_pence: 25000 }), 'Pick £25, £50 or an amount from £10 to £200')
   assert.equal(batchProblem(design({}, { status: 'draft' })), null, 'cards can be made before a design goes on sale')
   assert.equal(batchProblem(design({}, { status: 'retired' })), 'This design is retired: put it back on sale, or pick another')
   assert.equal(batchProblem(design({ sell: { web: true, till: false, office: true } })), 'Printed cards are sold at the till: tick Till under where this design is sold')
@@ -910,7 +913,234 @@ test('saleProblem: the till sells a design on sale there, valid at its venue, fo
   assert.equal(saleProblem(design({}, { spend: { till: false, kiosk: true, online: true } }), { form: 'digital', amount: 5000 }), null)
   const item = design({ kind: 'item' }, { amounts: [2500], open: null, item: { label: 'Pad Thai for two', item_ids: [uuid()], qty: 2 }, spend: { till: true } })
   assert.equal(saleProblem(item, { amount: 2500 }), null)
-  assert.equal(saleProblem(item, { amount: 2000 }), 'An item voucher sells at its price, £25.00')
+  assert.equal(saleProblem(item, { amount: 2000 }), 'An item voucher sells at its price, £25')
+  // W1: the website and the office are named places too (they were "here").
+  assert.equal(saleProblem(design({}, { sell: { web: false, till: true, office: true } }), { channel: 'web', amount: 5000 }), 'This design isn\'t sold on the website')
+  assert.equal(saleProblem(design({}, { sell: { web: true, till: true, office: false } }), { channel: 'office', amount: 5000 }), 'This design isn\'t sold from the office')
+})
+
+// ── Selling on the website (step W1) ────────────────────────────────────────
+
+const webDesign = (over = {}, product = {}) => ({
+  id: uuid(), kind: 'money', status: 'on_sale',
+  product: { amounts: [2500, 5000], open: { min: 1000, max: 20000 }, venue_ids: null, sell: { web: true, till: true, office: true }, spend: { till: true, kiosk: true, online: true }, ...product },
+  ...over,
+})
+const gift = (over = {}) => ({
+  amount_pence: 5000, for_me: false, recipient: { name: 'Sam Lee', email: 'sam@example.com' }, from_name: 'Alex', message: 'Happy birthday',
+  deliver_on: null, buyer: { name: 'Alex Kay', email: 'alex@example.com' }, consent: { terms: true, marketing: false }, ...over,
+})
+
+test('purchaseProblem: a website purchase in the order the shop asks, each with the field it is about', () => {
+  const d = webDesign()
+  const at = new Date('2026-11-30T12:00:00Z')
+  const tz = 'Europe/London'
+  const why = (design, p) => purchaseProblem(design, p, { at, tz })
+  assert.equal(why(d, gift()), null)
+  assert.equal(why(d, gift({ for_me: true, recipient: null })), null, 'for themselves: no recipient')
+  assert.equal(why(d, gift({ amount_pence: 1234 })), null, 'an amount in the open range')
+  assert.deepEqual(why(null, gift()), { field: 'design', words: 'Pick a gift voucher' })
+  assert.equal(why(webDesign({ status: 'draft' }), gift()).field, 'design')
+  assert.equal(why(webDesign({}, { sell: { web: false, till: true, office: true } }), gift()).words, 'This gift voucher isn\'t on sale on the website just now')
+  assert.deepEqual(why(d, gift({ amount_pence: 500 })), { field: 'amount', words: saleAmountProblem(d.product, 'money', 500) })
+  assert.equal(why(d, gift({ amount_pence: undefined })).field, 'amount')
+  assert.equal(why(d, gift({ recipient: { name: ' ', email: 'sam@example.com' } })).field, 'recipient_name')
+  assert.equal(why(d, gift({ recipient: { name: 'Sam', email: 'not an email' } })).field, 'recipient_email')
+  assert.equal(why(d, gift({ recipient: null })).field, 'recipient_name', 'a gift needs its recipient')
+  // A send date from today to 12 months ahead, on the selling venue's calendar (D8, D25).
+  assert.equal(why(d, gift({ deliver_on: '2026-11-30' })), null, 'today')
+  assert.equal(why(d, gift({ deliver_on: '2027-11-30' })), null, '12 months ahead')
+  assert.deepEqual(why(d, gift({ deliver_on: '2027-12-01' })), { field: 'deliver_on', words: 'Pick a day within 12 months' })
+  assert.deepEqual(why(d, gift({ deliver_on: '2026-11-29' })), { field: 'deliver_on', words: 'Pick today or a later day' })
+  assert.equal(why(d, gift({ deliver_on: '30/11/2026' })).field, 'deliver_on')
+  // On a day chosen and its date cleared: never sent at once (W2 review fixes). Null or left out is now.
+  assert.deepEqual(why(d, gift({ deliver_on: '' })), { field: 'deliver_on', words: 'Pick the day to send it' })
+  assert.equal(why(d, gift({ deliver_on: null })), null, 'now')
+  assert.equal(why(d, gift({ for_me: true, recipient: null, deliver_on: '' })), null, 'for themselves: no send date asked for')
+  assert.deepEqual(why(d, gift({ for_me: true, recipient: null, deliver_on: '2026-12-25' })),
+    { field: 'deliver_on', words: 'A send date is for a gift: a voucher for you is emailed to you straight away' })
+  assert.equal(why(d, gift({ from_name: 'x'.repeat(NAME_MAX + 1) })).field, 'from_name')
+  assert.equal(why(d, gift({ message: 'x'.repeat(MESSAGE_MAX) })), null)
+  assert.equal(why(d, gift({ message: 'x'.repeat(MESSAGE_MAX + 1) })).field, 'message')
+  assert.equal(why(d, gift({ buyer: { name: '', email: 'alex@example.com' } })).field, 'buyer_name')
+  assert.equal(why(d, gift({ buyer: { name: 'Alex', email: 'alex@' } })).field, 'buyer_email')
+  assert.equal(why(d, gift({ buyer: null })).field, 'buyer_name')
+  assert.deepEqual(why(d, gift({ consent: { terms: false, marketing: true } })), { field: 'terms', words: 'Tick the box to agree to the terms' })
+  assert.equal(why(d, gift({ consent: undefined })).field, 'terms')
+  // An item voucher sells at its price, whatever amount is sent.
+  const item = webDesign({ kind: 'item' }, { amounts: [2500], open: null, item: { label: 'Pad Thai for two', item_ids: [uuid()], qty: 2 }, spend: { till: true } })
+  assert.equal(why(item, gift({ amount_pence: undefined })), null)
+  assert.equal(why(item, gift({ amount_pence: 2000 })).field, 'amount')
+})
+
+test('webRefundProblem: a paid website sale whose voucher was never spent, nothing being spent from it now', () => {
+  const sale = (over = {}) => ({ channel: 'web', status: 'paid', gateway_ref: 'pi_1', stripe_account: 'acct_1', ...over })
+  const v = (over = {}) => ({ code_hint: '8RWC', status: 'active', spent: false, live_holds: 0, ...over })
+  assert.equal(webRefundProblem(sale(), [v()]), null)
+  assert.equal(webRefundProblem(sale(), [v({ status: 'frozen' })]), null, 'on hold')
+  assert.equal(webRefundProblem(sale(), [v({ status: 'expired' })]), null, 'expired unspent: the office may give it back')
+  assert.equal(webRefundProblem(sale(), [v({ status: 'cancelled' })]), null, 'cancelled unspent')
+  assert.equal(webRefundProblem(null, []), 'Sale not found')
+  assert.match(webRefundProblem(sale({ channel: 'office' }), [v()]), /paid outside Macaroonie/)
+  assert.equal(webRefundProblem(sale({ status: 'refunded' }), [v()]), 'This sale has been refunded already')
+  assert.match(webRefundProblem(sale({ status: 'disputed' }), [v()]), /dispute/)
+  assert.equal(webRefundProblem(sale({ status: 'pending' }), [v({ status: 'pending' })]), 'Only a paid sale can be refunded')
+  assert.equal(webRefundProblem(sale({ status: 'expired' }), [v({ status: 'cancelled' })]), 'Only a paid sale can be refunded')
+  assert.equal(webRefundProblem(sale({ stripe_account: null }), [v()]), 'This sale has no card payment to refund')
+  assert.equal(webRefundProblem(sale(), []), 'This sale has no voucher')
+  assert.equal(webRefundProblem(sale(), [v({ spent: true })]), 'Voucher ...8RWC has been spent from: only an unused voucher is refunded')
+  assert.equal(webRefundProblem(sale(), [v({ status: 'used', spent: true })]), 'Voucher ...8RWC has been spent from: only an unused voucher is refunded')
+  assert.match(webRefundProblem(sale(), [v({ live_holds: 1 })]), /being spent at a till or kiosk right now/)
+})
+
+test('the Sales tab\'s filter: given-up sales are the never-paid statuses, and every status can be asked for (review fixes)', () => {
+  assert.deepEqual(GIVEN_UP_SALES, ['failed', 'expired'])
+  for (const st of GIVEN_UP_SALES) assert.ok(SALE_STATUSES.includes(st))
+  for (const st of SALE_STATUSES) assert.ok(SALE_FILTERS.includes(st), st)
+  assert.ok(SALE_FILTERS.includes('given_up') && SALE_FILTERS.includes('all'))
+  // A sale that was ever paid is never given up: the default list keeps it.
+  for (const st of ['paid', 'refunded', 'partially_refunded', 'disputed', 'pending']) assert.ok(!GIVEN_UP_SALES.includes(st), st)
+})
+
+test('disputeOutcome: lost cancels, won or an inquiry closed puts the voucher back, open waits', () => {
+  assert.equal(disputeOutcome('lost'), 'lost')
+  assert.equal(disputeOutcome('won'), 'won')
+  assert.equal(disputeOutcome('warning_closed'), 'won')
+  for (const open of ['needs_response', 'under_review', 'warning_needs_response', 'warning_under_review', undefined]) assert.equal(disputeOutcome(open), null)
+})
+
+test('website sale limits and words', () => {
+  assert.deepEqual(PURCHASE_TRIES, { ip: 5, ip_minutes: 60, email: 3, email_hours: 24 }, 'D27')
+  assert.equal(PENDING_SALE_MINUTES, 30)
+  for (const s of SALE_STATUSES) assert.ok(SALE_STATUS_WORDS[s], s + ' has words')
+})
+
+// ── The balance look-up and the guest's account (step W3) ───────────────────
+
+test('the look-up rule (D15): the holder sees it all, a gift\'s buyer the value before it goes and the status after, nobody else anything', () => {
+  const at = new Date('2026-12-01T12:00:00Z')
+  const base = { status: 'active', activated_at: '2026-11-30T10:00:00Z', buyer_email_hash: 'b', recipient_email_hash: 'r', deliver_at: null, delivered_at: null, sent_to_recipient: false }
+  // A gift: the recipient is the holder; the buyer sees the status and expiry once it has gone, and
+  // until then the value and where it is (review fixes: "gone" is sent, never only its time come).
+  assert.equal(lookupShows(base, 'recipient', at), 'holder')
+  assert.equal(lookupShows(base, 'buyer', at), 'gift_waiting', 'no send date, its email not gone yet')
+  assert.equal(lookupShows({ ...base, delivered_at: '2026-12-01T10:00:00Z' }, 'buyer', at), 'gift_sent')
+  assert.equal(lookupShows(base, null, at), null, 'no email matched: the one answer')
+  // A gift for a day still to come: the buyer sees the value and the day; sent (or delivered) it is status only.
+  const later = { ...base, deliver_at: '2026-12-12T09:00:00Z' }
+  assert.equal(lookupShows(later, 'buyer', at), 'gift_waiting')
+  assert.equal(lookupShows({ ...later, delivered_at: '2026-12-01T10:00:00Z' }, 'buyer', at), 'gift_sent')
+  assert.equal(lookupShows({ ...later, sent_to_recipient: true }, 'buyer', at), 'gift_sent')
+  assert.equal(lookupShows(later, 'buyer', new Date('2026-12-12T09:00:00Z')), 'gift_waiting', 'the send time passed, the email not gone yet')
+  assert.equal(lookupShows({ ...later, status: 'cancelled' }, 'buyer', at), 'gift_waiting', 'cancelled before it went: never "it went"')
+  assert.equal(lookupShows(later, 'recipient', at), 'holder')
+  // Bought for themselves (no recipient email): the buyer is the holder.
+  const mine = { ...base, recipient_email_hash: null }
+  assert.equal(lookupShows(mine, 'buyer', at), 'holder')
+  // A gift that went to its recipient, whose email was cleared since: never the buyer's again (holderRole() null).
+  assert.equal(lookupShows({ ...mine, sent_to_recipient: true }, 'buyer', at), 'gift_sent')
+  // Not sold (never activated, as the table makes them): nothing, whoever asks.
+  for (const status of ['pending', 'inactive']) {
+    assert.equal(lookupShows({ ...base, status, activated_at: null }, 'recipient', at), null, status)
+    assert.equal(lookupShows({ ...mine, status, activated_at: null }, 'buyer', at), null, status)
+  }
+  // Ended vouchers still answer their holder (used, expired, cancelled, on hold).
+  for (const status of ['used', 'expired', 'cancelled', 'frozen']) assert.equal(lookupShows({ ...base, status }, 'recipient', at), 'holder', status)
+  assert.equal(lookupShows(null, 'buyer', at), null)
+})
+
+test('a gift waits for its send time only while it is live and not sent', () => {
+  const at = new Date('2026-12-01T12:00:00Z')
+  const v = { status: 'active', deliver_at: '2026-12-02T09:00:00Z' }
+  assert.equal(giftWaiting(v, at), true)
+  assert.equal(giftWaiting({ ...v, status: 'frozen' }, at), true, 'its email waits while it is on hold')
+  assert.equal(giftWaiting({ ...v, deliver_at: null }, at), false, 'no send date: sent when sold')
+  assert.equal(giftWaiting({ ...v, status: 'used' }, at), false)
+  assert.equal(giftWaiting({ ...v, delivered_at: at.toISOString() }, at), false)
+})
+
+test('look-up tries and words (docs/VOUCHERS.md 13)', () => {
+  assert.deepEqual(LOOKUP_TRIES.ip, { max: 10, minutes: 60 })
+  assert.deepEqual(LOOKUP_TRIES.code, { max: 5, minutes: 1440 })
+  assert.deepEqual(LOOKUP_TRIES.tenant, { max: 200, minutes: 60, lock_minutes: 15 })
+  assert.match(LOOKUP_WRONG, /code and email/)
+})
+
+// ── W3 review fixes (30 Nov 2026) ───────────────────────────────────────────
+// Read through the module object, so the rules above still run on a tree without these.
+import * as V from '../vouchers.js'
+
+test('a gift has gone only once its email went; where it is, for its buyer', () => {
+  const at = new Date('2026-12-01T12:00:00Z')
+  const gift = { status: 'active', activated_at: '2026-11-30T10:00:00Z', recipient_email_hash: 'r', buyer_email_hash: 'b', deliver_at: null, delivered_at: null, sent_to_recipient: false, expires_at: '2027-12-01T23:59:59Z' }
+  assert.equal(V.giftSent(gift), false)
+  assert.equal(V.giftSent({ ...gift, delivered_at: at.toISOString() }), true)
+  assert.equal(V.giftSent({ ...gift, sent_to_recipient: true }), true)
+  const later = { ...gift, deliver_at: '2026-12-12T09:00:00Z' }
+  assert.equal(V.giftDelivery(later, at), 'waiting')
+  assert.equal(V.giftDelivery(gift, at), 'sending', 'its time came, its email is going')
+  assert.equal(V.giftDelivery({ ...gift, status: 'frozen' }, at), 'held', 'its email waits while it is on hold')
+  assert.equal(V.giftDelivery({ ...gift, sent_to_recipient: true }, at), 'sent')
+  for (const status of ['cancelled', 'used']) assert.equal(V.giftDelivery({ ...later, status }, at), 'not_sent', status)
+  assert.equal(V.giftDelivery({ ...gift, expires_at: '2026-11-30T23:59:59Z' }, at), 'not_sent', 'past its date before it went')
+  assert.equal(V.giftDelivery({ ...gift, recipient_email_failed: true }, at), 'not_sent', 'its email gave up')
+  assert.equal(V.giftDelivery({ ...gift, recipient_email_failed: true, sent_to_recipient: true }, at), 'sent')
+  // The words.
+  const tz = 'Europe/London'
+  assert.equal(V.giftDeliveryWords(later, at, tz), 'Sending on 12 Dec 2026')
+  assert.equal(V.giftDeliveryWords(gift, at, tz), 'On its way')
+  assert.equal(V.giftDeliveryWords({ ...gift, delivered_at: '2026-11-29T09:00:00Z' }, at, tz), 'Sent on 29 Nov 2026')
+  assert.equal(V.giftDeliveryWords({ ...later, status: 'cancelled' }, at, tz), 'Not sent: it was cancelled')
+  assert.match(V.giftDeliveryWords({ ...gift, recipient_email_failed: true }, at, tz), /didn't go through/)
+  assert.match(V.giftDeliveryWords({ ...gift, status: 'frozen' }, at, tz), /on hold/)
+})
+
+test('a gift attaches to its recipient once it has gone, or is going; never one cancelled, used or expired before it went', () => {
+  const at = new Date('2026-12-01T12:00:00Z')
+  const gift = { status: 'active', activated_at: '2026-11-30T10:00:00Z', recipient_email_hash: 'r', buyer_email_hash: 'b', deliver_at: null, delivered_at: null, sent_to_recipient: false, expires_at: '2027-12-01T23:59:59Z' }
+  assert.equal(V.giftGone(gift, at), true, 'no send date: going now')
+  assert.equal(V.giftGone({ ...gift, deliver_at: '2026-12-12T09:00:00Z' }, at), false, 'a birthday one never early')
+  assert.equal(V.giftGone({ ...gift, deliver_at: '2026-11-30T09:00:00Z' }, at), true)
+  assert.equal(V.giftGone({ ...gift, status: 'frozen' }, at), false, 'on hold: its email waits, and so does the attach')
+  for (const status of ['cancelled', 'used', 'expired']) {
+    assert.equal(V.giftGone({ ...gift, status }, at), false, status + ' before it went')
+    assert.equal(V.giftGone({ ...gift, status, sent_to_recipient: true }, at), true, status + ' after it went')
+  }
+  assert.equal(V.giftGone({ ...gift, expires_at: '2026-11-30T23:59:59Z' }, at), false, 'past its date before it went')
+  // The account the voucher attaches to: the recipient's email once it has gone, the buyer's with no recipient.
+  assert.equal(V.attachesTo(gift, 'r', at), true)
+  assert.equal(V.attachesTo({ ...gift, status: 'cancelled' }, 'r', at), false)
+  assert.equal(V.attachesTo(gift, 'b', at), false, 'never a gift to its buyer')
+  const mine = { ...gift, recipient_email_hash: null }
+  assert.equal(V.attachesTo(mine, 'b', at), true)
+  assert.equal(V.attachesTo({ ...mine, sent_to_recipient: true }, 'b', at), false, 'it went to a recipient forgotten since')
+  assert.equal(V.attachesTo({ ...gift, holder_account_id: 'm1' }, 'r', at), false, 'held already')
+  for (const status of ['pending', 'inactive']) assert.equal(V.attachesTo({ ...gift, status, activated_at: null }, 'r', at), false, status)
+})
+
+test('the account holding a voucher is its holder\'s own only by the holder\'s email, or by buying it for itself', () => {
+  const gift = { recipient_email_hash: 'r', buyer_email_hash: 'b', holder_account_id: 'm1', buyer_account_id: null, holder_email_hash: 'r' }
+  assert.equal(V.holderAccountIsOwn(gift), true, 'its email is the recipient\'s')
+  assert.equal(V.holderAccountIsOwn({ ...gift, holder_email_hash: 'e' }), false, 'added with another email')
+  assert.equal(V.holderAccountIsOwn({ ...gift, holder_email_hash: 'e', buyer_account_id: 'm1' }), false, 'its buyer\'s account, added with the recipient\'s email')
+  const mine = { ...gift, recipient_email_hash: null, holder_email_hash: 'b' }
+  assert.equal(V.holderAccountIsOwn(mine), true, 'bought for themselves, the buyer\'s email')
+  assert.equal(V.holderAccountIsOwn({ ...mine, holder_email_hash: 'other', buyer_account_id: 'm1' }), true, 'bought for itself while signed in')
+  assert.equal(V.holderAccountIsOwn({ ...mine, holder_email_hash: 'other' }), false)
+  assert.equal(V.holderAccountIsOwn({ ...gift, holder_account_id: null }), false, 'nobody holds it')
+  assert.equal(V.holderAccountIsOwn({ ...gift, recipient_email_hash: null, buyer_email_hash: null, sent_to_recipient: true }), false, 'its holder was forgotten')
+})
+
+test('what a guest is told about a voucher\'s date follows its state', () => {
+  const at = new Date('2026-12-01T12:00:00Z')
+  const v = { status: 'active', expires_at: '2027-11-30T23:59:59Z' }
+  const tz = 'Europe/London'
+  assert.equal(V.expiryWords(v, at, tz), 'Can be spent until 30 Nov 2027')
+  assert.equal(V.expiryWords({ ...v, expires_at: '2026-11-30T23:59:59Z' }, at, tz), 'Expired on 30 Nov 2026')
+  assert.equal(V.expiryWords({ ...v, status: 'expired', expires_at: '2026-11-30T23:59:59Z' }, at, tz), 'Expired on 30 Nov 2026')
+  assert.equal(V.expiryWords({ ...v, status: 'frozen' }, at, tz), 'On hold: ask us about it. It runs until 30 Nov 2027')
+  for (const status of ['used', 'cancelled']) assert.equal(V.expiryWords({ ...v, status }, at, tz), '', status)
+  assert.equal(V.expiryWords({ status: 'active', expires_at: null }, at, tz), '')
 })
 
 // ── The wave 3 merge review fixes ───────────────────────────────────────────
@@ -925,11 +1155,11 @@ test('a printed card sells at what its batch made it: its fixed value whatever t
   assert.equal(saleProblem(was, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 2500, card: card() }), null)
   // The office drops £25 and the open range after the cards were printed with £25.
   const now = design({ amounts: [5000], open: null })
-  assert.equal(saleProblem(now, { venue_id: VENUE, form: 'card', amount: 2500 }), 'Pick £50.00', 'a £25 sale of the design is gone')
+  assert.equal(saleProblem(now, { venue_id: VENUE, form: 'card', amount: 2500 }), 'Pick £50', 'a £25 sale of the design is gone')
   assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 2500, card: card() }), null, 'the printed £25 card still sells at £25')
-  assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 5000, card: card() }), 'This card is for £25.00: sell it for that')
+  assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 5000, card: card() }), 'This card is for £25: sell it for that')
   // A card with no value printed sells at an amount the design offers now.
-  assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 2500, card: card({ face_value_pence: 0 }) }), 'Pick £50.00')
+  assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 2500, card: card({ face_value_pence: 0 }) }), 'Pick £50')
   assert.equal(saleProblem(now, { venue_id: VENUE, currency: 'GBP', form: 'card', amount: 5000, card: card({ face_value_pence: 0 }) }), null)
   // The design's own rules still apply to every card.
   assert.equal(saleProblem({ ...now, status: 'retired' }, { form: 'card', amount: 2500, card: card() }), 'This design isn\'t on sale')
@@ -960,4 +1190,37 @@ test('a new code goes to the holder\'s email only while an email can still go: a
   assert.equal(reissueRole(moneyVoucher(), AT), null, 'no address on file')
   // On hold past its date: the email would wait, then be given up as expired once the hold came off.
   assert.equal(reissueRole(moneyVoucher({ status: 'frozen', expires_at: '2027-01-01T00:00:00Z', recipient_email_hash: 'r' }), AT), null, 'on hold past its date')
+})
+
+// ── The website steps' merge fixes (30 Nov 2026) ────────────────────────────
+
+test('a voucher never sold (never activated) is nobody\'s and reads as never sold: the look-up and the attach know nothing of it (web merge fixes)', () => {
+  const at = new Date('2026-12-01T12:00:00Z')
+  const sold = { status: 'active', activated_at: '2026-11-30T10:00:00Z', buyer_email_hash: 'b', recipient_email_hash: null, deliver_at: null, delivered_at: null, sent_to_recipient: false, expires_at: '2027-12-01T23:59:59Z' }
+  assert.equal(V.wasSold(sold), true)
+  assert.equal(V.neverSold(sold), false)
+  // A website purchase given up, a till's sale taken off, a waiting voucher the office cancelled: cancelled, never activated.
+  const given = { ...sold, status: 'cancelled', activated_at: null }
+  assert.equal(V.wasSold(given), false)
+  assert.equal(V.neverSold(given), true)
+  assert.equal(V.neverSold({ ...sold, status: 'cancelled' }), false, 'cancelled after it was sold: a cancelled voucher')
+  assert.equal(V.neverSold({ ...given, status: 'pending' }), false, 'pending is being sold, not never sold')
+  for (const v of [given, { ...given, status: 'pending' }, { ...given, status: 'inactive' }]) {
+    assert.equal(lookupShows(v, 'buyer', at), null, v.status + ': the one answer')
+    assert.equal(V.attachesTo(v, 'b', at), false, v.status + ': never attaches')
+  }
+  assert.equal(lookupShows(sold, 'buyer', at), 'holder')
+  assert.equal(V.attachesTo(sold, 'b', at), true)
+  assert.equal(lookupShows({ ...sold, status: 'cancelled' }, 'buyer', at), 'holder', 'sold, then cancelled: still its holder\'s to see')
+})
+
+test('a wrong amount is worded as the shop and the office show money: £25, never £25.00, and the last choice after "or" (web merge fixes)', () => {
+  const money = normaliseProduct({ amounts: [2500, 5000], open: { min: 1000, max: 20000 } }, 'money')
+  assert.equal(saleAmountProblem(money, 'money', 500), 'Pick £25, £50 or an amount from £10 to £200')
+  assert.equal(saleAmountProblem(normaliseProduct({ amounts: [2500] }, 'money'), 'money', 3000), 'Pick £25')
+  assert.equal(saleAmountProblem(normaliseProduct({ amounts: [2500, 5000, 1250] }, 'money'), 'money', 3000), 'Pick £25, £50 or £12.50')
+  const item = normaliseProduct({ amounts: [4500], item: { label: 'Tea', item_ids: [uuid()] } }, 'item')
+  assert.equal(saleAmountProblem(item, 'item', 5000), 'An item voucher sells at its price, £45')
+  const design = { id: uuid(), kind: 'money', status: 'on_sale', product: { amounts: [2500, 5000], open: { min: 1000, max: 20000 }, sell: { web: true, till: true, office: true } } }
+  assert.deepEqual(purchaseProblem(design, { amount_pence: 500, for_me: true }), { field: 'amount', words: 'Pick £25, £50 or an amount from £10 to £200' })
 })

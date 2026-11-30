@@ -28,6 +28,15 @@ export const queue = new Queue(name, { connection, prefix })
 // (history expire of what is left), never one with a live hold. Each row is
 // acted on in its tenant's transaction under the voucher's row lock and
 // looked at again there, so a second run never does it twice.
+// Step W1 adds services/voucherSales.js expireSales(): website sales not paid
+// in 30 minutes are given up (their PaymentIntent read first: one paid whose
+// webhook hasn't come is settled instead), their vouchers cancelled with no
+// value and their people cleared; a day later the buyer's email hash kept
+// for the purchase limit goes too.
+// The W3 review fixes add services/voucherSvc.js sweepTries(): voucher_tries
+// rows (wrong codes, look-ups and purchase attempts) with no live lock whose
+// window started over a day ago are deleted, so a guest's mistyped look-up
+// leaves no lasting row.
 
 export function start(log) {
   const worker = new Worker(name, async () => {
@@ -38,6 +47,20 @@ export function start(log) {
     } catch (err) {
       // The emails still go.
       log.warn({ err: err?.message }, 'Gift vouchers not swept')
+    }
+    try {
+      const { expireSales } = await import('../services/voucherSales.js')
+      const sales = await expireSales({ log })
+      if (sales.expired || sales.settled || sales.hashes) log.info(sales, 'Gift voucher website sales swept')
+    } catch (err) {
+      log.warn({ err: err?.message }, 'Gift voucher website sales not swept')
+    }
+    try {
+      const { sweepTries } = await import('../services/voucherSvc.js')
+      const tries = await sweepTries()
+      if (tries.deleted) log.info(tries, 'Gift voucher tries swept')
+    } catch (err) {
+      log.warn({ err: err?.message }, 'Gift voucher tries not swept')
     }
     const { sendDueEmails } = await import('../services/voucherEmails.js')
     const sent = await sendDueEmails({ log })

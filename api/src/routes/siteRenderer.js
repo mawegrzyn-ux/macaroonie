@@ -17,6 +17,7 @@
 //   GET /locations/:venueSlug/p/:pageSlug — venue-level custom CMS page
 //   GET /sitemap.xml, /robots.txt
 //   GET /v/:token, /v/:token/print — the guest's gift voucher (services/voucherPage.js)
+//   GET /vouchers                  — the gift voucher shop (the built-in page, or stand-alone)
 //
 // Plus the embeddable booking widget (no host gate):
 //   GET /widget/:venueId           — venue-direct widget (deep-link)
@@ -31,11 +32,15 @@ import { googleFontsUrl } from '../../../shared/fonts.js'
 import { headingLayout, styleString } from '../../../shared/headingBlock.js'
 import { allergenKey } from '../../../shared/menuTags.js'
 import { comboMenuPrice } from '../../../shared/orderPricing.js'
+import { shopInk } from '../../../shared/voucherLayout.js'
 import { env }            from '../config/env.js'
-import { ORDER_PAGE_KEY, DEFAULT_ORDER_PAGE, LOYALTY_PAGE_KEY, DEFAULT_LOYALTY_PAGE } from '../services/systemPages.js'
+import {
+  ORDER_PAGE_KEY, DEFAULT_ORDER_PAGE, LOYALTY_PAGE_KEY, DEFAULT_LOYALTY_PAGE, VOUCHERS_PAGE_KEY, DEFAULT_VOUCHERS_PAGE,
+} from '../services/systemPages.js'
 import { pagePath, SYSTEM_PAGES } from '../../../shared/sitePages.js'
 import { serveLoyaltyApp } from '../services/loyaltyPage.js'
-import { serveVoucherPage } from '../services/voucherPage.js'
+import { serveVoucherPage, serveVoucherShop } from '../services/voucherPage.js'
+import { siteVouchers } from '../services/voucherSales.js'
 import { loyaltyTeaser } from '../services/loyaltySvc.js'
 import {
   loadStagingAccess, checkPassword, cookieValue, cookieOk, previewKeyOk,
@@ -259,7 +264,7 @@ export default async function siteRendererRoutes(app) {
 
   // Shared block renderers the Eta partials call (it.siteBlocks), so a
   // block's styles live in one file used by the site and the builder canvas.
-  const SITE_BLOCKS = { headingLayout, styleString, googleFontsUrl, allergenKey, comboMenuPrice }
+  const SITE_BLOCKS = { headingLayout, styleString, googleFontsUrl, allergenKey, comboMenuPrice, shopInk }
 
   const renderSite = async (reply, view, data) => {
     const tpl = templateOf(data.config)
@@ -314,13 +319,8 @@ export default async function siteRendererRoutes(app) {
     return out
   }
 
-  const loadOrRender404 = async (req, reply) => {
-    if (!req.siteHost) return null
-    const bundle = await loadTenantBundle(req.siteHost)
-    if (!bundle) {
-      await renderNotFound(reply)
-      return null
-    }
+  // What a page's blocks read live on every request, never from the publish snapshot.
+  const addLiveData = async bundle => {
     // Venues taking online orders, for the Online ordering block
     // (blocks/online_ordering.eta), which can sit on any page.
     bundle.ordering_venues = await orderingVenues(bundle)
@@ -328,7 +328,51 @@ export default async function siteRendererRoutes(app) {
     // The Loyalty block (blocks/loyalty_cta.eta): live, like promotions, so it
     // hides itself as soon as loyalty or its web app is switched off.
     bundle.site_loyalty = bundle.tenant_id ? await withTenant(bundle.tenant_id, tx => loyaltyTeaser(tx, bundle.tenant_id)) : null
+    // The gift voucher shop block (blocks/voucher_shop.eta, W2): null while
+    // Vouchers are off, so the block shows nothing and /vouchers is not found.
+    bundle.site_vouchers = bundle.tenant_id ? await withTenant(bundle.tenant_id, tx => siteVouchers(tx, bundle.tenant_id)) : null
     return bundle
+  }
+
+  const loadOrRender404 = async (req, reply) => {
+    if (!req.siteHost) return null
+    const bundle = await loadTenantBundle(req.siteHost)
+    if (!bundle) {
+      await renderNotFound(reply)
+      return null
+    }
+    return addLiveData(bundle)
+  }
+
+  /**
+   * The site's tenant from the host (tenant_site, system mode), published or
+   * not, as the voucher page finds it; or null. An active tenant only, as
+   * resolveTenantSite() (the rest of the site) and tenantOfSlug() (the shop's
+   * API) find it: a deactivated tenant's /vouchers and /v/<token> are not
+   * found, never a branded page whose API answers 404 (W2 review fixes).
+   */
+  async function hostTenant(req) {
+    const { slug, customDomain } = req.siteHost
+    const [row] = slug
+      ? await systemSql`
+          SELECT ts.tenant_id FROM tenant_site ts JOIN tenants t ON t.id = ts.tenant_id AND t.is_active
+           WHERE ts.subdomain_slug = ${slug} LIMIT 1`
+      : await systemSql`
+          SELECT ts.tenant_id FROM tenant_site ts JOIN tenants t ON t.id = ts.tenant_id AND t.is_active
+           WHERE lower(ts.custom_domain) = ${customDomain} AND ts.custom_domain_verified = true LIMIT 1`
+    return row?.tenant_id || null
+  }
+
+  /**
+   * The tenant pages the sitemap or llms.txt lists: the Gift vouchers page
+   * only while Vouchers are on (it is not found while they are off); the
+   * members' Loyalty page only where `loyalty` (llms.txt, not the sitemap).
+   */
+  const listedPages = async (bundle, { loyalty = false } = {}) => {
+    const vouchersOn = bundle.tenant_id && bundle.pages.some(p => p.system_key === VOUCHERS_PAGE_KEY)
+      ? !!(await withTenant(bundle.tenant_id, tx => siteVouchers(tx, bundle.tenant_id)))
+      : false
+    return bundle.pages.filter(p => (loyalty || p.system_key !== LOYALTY_PAGE_KEY) && (p.system_key !== VOUCHERS_PAGE_KEY || vouchersOn))
   }
 
   const baseCtx = (req, bundle) => {
@@ -502,9 +546,11 @@ export default async function siteRendererRoutes(app) {
     const [row] = slug
       ? await systemSql`SELECT tenant_id, subdomain_slug FROM tenant_site WHERE subdomain_slug = ${slug} LIMIT 1`
       : await systemSql`SELECT tenant_id, subdomain_slug FROM tenant_site WHERE lower(custom_domain) = ${customDomain} AND custom_domain_verified = true LIMIT 1`
-    const out = row?.subdomain_slug ? await serveLoyaltyApp(reply, { tenantId: row.tenant_id, slug: row.subdomain_slug, base: '/loyalty', what }) : null
-    if (!out) return renderNotFound(reply, 'Loyalty isn\'t open here')
-    return out
+    if (row?.subdomain_slug) await serveLoyaltyApp(reply, { tenantId: row.tenant_id, slug: row.subdomain_slug, base: '/loyalty', what })
+    // A Fastify reply is a thenable that resolves to undefined: whether it went is reply.sent, never the
+    // awaited value (website steps' merge fixes: a not-found page was rendered after every page, "Reply was already sent").
+    if (reply.sent) return reply
+    return renderNotFound(reply, 'Loyalty isn\'t open here')
   }
   app.get('/loyalty/c/:token', (req, reply) => (req.siteHost ? reply.redirect('/loyalty', 302) : reply.callNotFound()))
   app.get('/loyalty/manifest.webmanifest', (req, reply) => loyaltyApp(req, reply, 'manifest'))
@@ -519,18 +565,48 @@ export default async function siteRendererRoutes(app) {
   // tenant: a wrong token, or another tenant's, is a plain not found.
   async function voucherPage(req, reply, print) {
     if (!req.siteHost) return reply.callNotFound()
-    const { slug, customDomain } = req.siteHost
-    const [row] = slug
-      ? await systemSql`SELECT tenant_id FROM tenant_site WHERE subdomain_slug = ${slug} LIMIT 1`
-      : await systemSql`SELECT tenant_id FROM tenant_site WHERE lower(custom_domain) = ${customDomain} AND custom_domain_verified = true LIMIT 1`
-    const out = row ? await serveVoucherPage(reply, { tenantId: row.tenant_id, token: req.params.token, print }) : null
-    if (out) return out
+    const tenantId = await hostTenant(req)
+    if (tenantId) await serveVoucherPage(reply, { tenantId, token: req.params.token, print })
+    // Sent or not is reply.sent: the awaited reply resolves to undefined (website steps' merge fixes).
+    if (reply.sent) return reply
     reply.header('X-Robots-Tag', 'noindex, nofollow')
     reply.header('Cache-Control', 'no-store')
     return renderNotFound(reply, 'Voucher not found')
   }
   app.get('/v/:token', (req, reply) => voucherPage(req, reply, false))
   app.get('/v/:token/print', (req, reply) => voucherPage(req, reply, true))
+
+  // ── Gift vouchers (gift vouchers step W2, migration 331) ──
+  // /vouchers: the tenant's built-in Gift vouchers page (services/
+  // systemPages.js), whatever blocks the operator put round the shop block.
+  // Not found while Vouchers are off. Then, in order (docs/VOUCHERS.md 9):
+  //   1. the page from the bundle (the published snapshot; on staging, the draft);
+  //   2. DEFAULT_VOUCHERS_PAGE for a site published before the page existed
+  //      (newer than its snapshot), until it is published again, as /loyalty;
+  //   3. with no published site, the stand-alone page (voucher_app.eta's shop
+  //      view, services/voucherPage.js serveVoucherShop()): Vouchers need the
+  //      site's address, not a published site (D29). Found from tenant_site by
+  //      the host, as the voucher page is.
+  app.get('/vouchers', async (req, reply) => {
+    if (!req.siteHost) return reply.callNotFound()
+    const NOT_SOLD = 'Gift vouchers aren\'t sold here'
+    const found = await loadTenantBundle(req.siteHost)
+    if (found) {
+      const bundle = await addLiveData(found)
+      if (!bundle.site_vouchers) return renderNotFound(reply, NOT_SOLD)
+      const page = (bundle.pages || []).find(p => p.system_key === VOUCHERS_PAGE_KEY) || DEFAULT_VOUCHERS_PAGE
+      return renderSite(reply, 'page', {
+        ...baseCtx(req, bundle),
+        page: { kind: 'custom', ...page },
+        pageTitle: page.title + ' – ' + (bundle.config?.site_name || bundle.tenant_name || ''),
+      })
+    }
+    const tenantId = await hostTenant(req)
+    if (tenantId) await serveVoucherShop(reply, { tenantId })
+    // Sent or not is reply.sent: the awaited reply resolves to undefined (website steps' merge fixes).
+    if (reply.sent) return reply
+    return renderNotFound(reply, NOT_SOLD)
+  })
 
   app.get('/order/status/:token', async (req, reply) => {
     if (!req.siteHost) return reply.callNotFound()
@@ -548,7 +624,7 @@ export default async function siteRendererRoutes(app) {
     if (!bundle) return
     const page = bundle.pages.find(p => p.slug === req.params.pageSlug)
     if (!page) return renderNotFound(reply, 'Page not found')
-    // The built-in pages live at their own address (/order, /loyalty).
+    // The built-in pages live at their own address (/order, /loyalty, /vouchers).
     if (page.system_key && SYSTEM_PAGES[page.system_key]) return reply.redirect(SYSTEM_PAGES[page.system_key].path, 302)
     return renderSite(reply, 'page', {
       ...baseCtx(req, bundle),
@@ -587,7 +663,7 @@ export default async function siteRendererRoutes(app) {
       `${base}/`,
       ...((multiVenue && !bundle.tenant_site.hide_locations_index) ? [`${base}/locations`] : []),
       ...(multiVenue ? bundle.venues.map(v => `${base}/locations/${v.slug}`) : []),
-      ...bundle.pages.filter(p => p.system_key !== LOYALTY_PAGE_KEY).map(p => base + pagePath(p)),
+      ...(await listedPages(bundle)).map(p => base + pagePath(p)),
     ]
     const body =
       `<?xml version="1.0" encoding="UTF-8"?>\n` +
@@ -656,10 +732,11 @@ export default async function siteRendererRoutes(app) {
       lines.push('')
     }
 
-    if (bundle.pages.length) {
+    const pages = await listedPages(bundle, { loyalty: true })
+    if (pages.length) {
       lines.push('## Pages')
       lines.push('')
-      for (const p of bundle.pages) {
+      for (const p of pages) {
         lines.push('- [' + p.title + '](' + base + pagePath(p) + ')')
       }
       lines.push('')

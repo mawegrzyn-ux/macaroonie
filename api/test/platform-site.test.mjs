@@ -478,10 +478,12 @@ test('the delete-account page quotes what the screens say', async () => {
   assert.ok(settingsTab.includes('Your card and your data') && settingsTab.includes('Leave and delete my account'), 'Your card and your data is on the Settings tab')
   // The loyalty app on loyalty.<domain>/<slug> mounts the card with every
   // part, so its Settings tab is always there (a website's card block can
-  // hide it: show_settings).
+  // hide it: show_settings). Its parts may switch a part on (vouchers, A2)
+  // but never one off: each part is on unless false.
   const app = read('api/src/views/site/loyalty.eta')
   const mount = /mountLoyalty\(([^\n]*)\)/.exec(app)
-  assert.ok(mount && !mount[1].includes('parts'), 'the loyalty app shows every part, Settings included')
+  const parts = mount && /parts:\s*\{([^}]*)\}/.exec(mount[1])
+  assert.ok(mount && (!parts || !/\bfalse\b/.test(parts[1])), 'the loyalty app shows every part, Settings included')
   assert.ok(read('api/src/routes/loyaltySite.js').includes('serveLoyaltyApp('), 'loyalty.<domain>/<slug> is the loyalty app')
   // The page and Privacy section 9 say the Auth0 sign-in account stays until
   // the person asks us: true while the API never deletes an Auth0 user.
