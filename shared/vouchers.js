@@ -92,6 +92,18 @@ export function moneyShort(p) {
 }
 const poundsWhole = p => '£' + Math.round((Number(p) || 0) / 100).toLocaleString('en-GB')
 
+/**
+ * What is left on a money voucher against what it sold for, the words after
+ * its balance: "left of £50", or "left (sold for £25)" once an adjust has
+ * added more than it sold for, so it never reads "£30 left of £25". The
+ * office's list ("£30 left (sold for £25)") and the voucher's drawer (the
+ * balance, then this) both word it here.
+ */
+export function leftWords(balancePence, facePence) {
+  const face = Math.round(Number(facePence) || 0)
+  return Math.round(Number(balancePence) || 0) > face ? 'left (sold for ' + moneyShort(face) + ')' : 'left of ' + moneyShort(face)
+}
+
 // ── Codes ───────────────────────────────────────────────────────────────────
 
 const VALUE = Object.fromEntries([...CODE_ALPHABET].map((c, i) => [c, i]))

@@ -34,7 +34,8 @@
 // The words on a card come from a context, never from the layout:
 // contextFor(voucher, design, site) for a real voucher and
 // sampleContext(design, site, { amount }) for the designer and proofs (the
-// real brand with a sample code, marked Sample). Text blocks take
+// real brand with a sample code, marked Sample; a design with no amount yet
+// shows SAMPLE_PENCE, £50, as a stand-in, amount_from 'stand_in'). Text blocks take
 // placeholders: {value} {item} {recipient} {from} {message} {expiry}
 // {number} {valid_at}; every word is escaped.
 //
@@ -97,6 +98,8 @@ export const PANEL_TEXT = 'Scratch-off panel'
 // A sample code that is never a voucher (digits only: normaliseCode() refuses it).
 export const SAMPLE_CODE = '0000000000000000'
 export const SAMPLE_NUMBER = 'V00000000'
+/** The amount a sample shows for a design with no amount yet (no amounts, no typed range, no price): a stand-in, said as such. */
+export const SAMPLE_PENCE = 5000
 
 // Each type's look when its block sets none: text size in pt, the heading
 // font, the accent colour, bold, monospace; and where its words sit.
@@ -554,16 +557,24 @@ export function contextFor(voucher, design = null, site = {}, { tz = 'Europe/Lon
 
 /**
  * The words for the designer and proofs: the real brand, the design's own
- * value (the amount picked, else its first amount or lowest typed amount),
- * a sample code that is never a voucher, sample names, marked Sample.
+ * value (the amount picked, else its first amount or an item voucher's
+ * price, else the lowest typed amount; a design with none of these yet shows
+ * SAMPLE_PENCE, £50, as a stand-in), a sample code that is never a voucher,
+ * sample names, marked Sample. amount_from says which: picked | first |
+ * lowest | stand_in, so the design editor's caption and the designer can say
+ * when the £50 is only standing in.
  */
 export function sampleContext(design, site = {}, { amount = null, at = new Date(), tz = 'Europe/London' } = {}) {
   const kind = design?.kind || 'money'
   const product = normaliseProduct(design?.product, kind)
-  const pence = amount ?? product.amounts[0] ?? product.open?.min ?? 5000
+  const [pence, from] = amount != null ? [amount, 'picked']
+    : product.amounts[0] != null ? [product.amounts[0], 'first']
+      : product.open?.min != null ? [product.open.min, 'lowest']
+        : [SAMPLE_PENCE, 'stand_in']
   const months = product.validity_months
   return {
     sample: true,
+    amount_from: from,
     kind,
     value: moneyShort(pence),
     item: kind === 'item' ? (product.item?.label || design?.name || 'Afternoon tea for two') : '',

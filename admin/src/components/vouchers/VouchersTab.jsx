@@ -17,7 +17,7 @@ import { Search, Plus, Loader2, Wallet, TrendingUp, TrendingDown, CalendarClock,
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ErrorNote, inputCls } from '@/components/staff/shared'
-import { searchText, STATUS_WORDS, KIND_WORDS, SELL_WORDS, dayWords } from '@shared/vouchers.js'
+import { searchText, leftWords, STATUS_WORDS, KIND_WORDS, SELL_WORDS, dayWords } from '@shared/vouchers.js'
 import { Card, StatusChip, Note, btn, primaryBtn, pounds } from './parts'
 import IssueModal from './IssueModal'
 
@@ -29,16 +29,18 @@ const PAGE = 50
 const MAX_ROWS = 200
 
 /**
- * What is left on a voucher, in a line: "£30 of £50", "Unused, £45", "Used".
- * An item voucher cancelled or expired shows its value only: nothing on the
- * row says whether it was used before, and its status says what happened.
+ * What is left on a voucher, in a line: "£30 left of £50", "£30 left (sold
+ * for £25)" once an adjust added more than it sold for (leftWords(), the
+ * drawer's rule too), "Unused, £45", "Used". An item voucher cancelled or
+ * expired shows its value only: nothing on the row says whether it was used
+ * before, and its status says what happened.
  */
 export function valueLine(v) {
   if (v.kind === 'item') {
     if (Number(v.uses_left) > 0) return 'Unused, ' + pounds(v.face_value_pence)
     return v.state === 'used' ? 'Used' : pounds(v.face_value_pence)
   }
-  return pounds(v.balance_pence) + ' of ' + pounds(v.face_value_pence)
+  return pounds(v.balance_pence) + ' ' + leftWords(v.balance_pence, v.face_value_pence)
 }
 
 /** Where it was sold: "Office", "Till at Ware", "Website". */

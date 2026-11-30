@@ -30,8 +30,10 @@ export function Section() {
         owes; on item vouchers the VAT was already paid when they were sold), <strong>Sold this month</strong>,{' '}
         <strong>Redeemed this month</strong> and <strong>Expiring in 30 days</strong> (tap it to see those
         vouchers). Below is the list, newest first (vouchers issued together in their number order). Each voucher
-        shows its number (V and 8 digits), the last 4 characters of its code, its status, what is left, its design,
-        where it was sold, who it is for and the last day it can be spent: it can be spent all through that day.
+        shows its number (V and 8 digits), the last 4 characters of its code, its status, what is left (for example
+        £30 left of £50), its design, where it was sold, who it is for and the last day it can be spent: it can be
+        spent all through that day. A voucher that has had more added than it sold for reads, for example, £30 left
+        (sold for £25), here and when you open it.
       </P>
       <P>
         Search by the voucher number, the last 4 characters of the code, a buyer&apos;s or recipient&apos;s name, or
@@ -104,7 +106,7 @@ export function Section() {
         rows={[
           ['Name', 'For you and on the website, for example Gift card.'],
           ['Kind', 'Money or Item. Changing it changes the card too: the Value block becomes What it buys on an item voucher, and back, so the card always says what the voucher is worth. Once a design has vouchers it keeps its kind: copy it to make the other.'],
-          ['Status', 'Draft while you set it up, On sale when it can be sold, Retired when it is no longer sold. Vouchers already sold keep working.'],
+          ['Status', 'Draft while you set it up, On sale when it can be sold, Retired when it is no longer sold. Vouchers already sold keep working. For now a design on sale is issued from the office (Issue vouchers); selling at the till and on your website comes in the next updates.'],
           ['Amounts', 'A money voucher: up to 8 fixed amounts (drag them into order), and if you like an amount the buyer types between a lowest and a highest. From £1 to £100,000.'],
           ['Price', 'An item voucher has one price.'],
           ['How long it lasts', 'From 1 to 60 months (12 unless you change it). It runs from when the voucher is sold, or from the day a gift is sent if that is later, so a gift never arrives near the end of its life. Months are counted on the selling venue\'s calendar: bought at 00:30 on 1 May, a 3-month voucher lasts to 1 August.'],
@@ -120,15 +122,24 @@ export function Section() {
       <P>
         <strong>Copy</strong> makes a new draft from the design as it was last saved, so it waits until you have
         saved your changes. Leaving a design or the Settings tab with changes not saved (the Designs button, or
-        the tabs at the top) asks first: <strong>Discard changes</strong> or <strong>Keep editing</strong>.
+        the tabs at the top) asks first: <strong>Discard changes</strong> or <strong>Keep editing</strong>. One
+        question shows at a time, and it says where Discard changes takes you: the Designs button goes back to the
+        Designs list, a tab opens that tab. Closing a design, deleting it or discarding its changes always goes
+        back to the Designs list. Reloading the page or closing the browser tab asks too.
       </P>
+      <InfoBox type="warn">
+        The sidebar, your browser&apos;s Back button and the search (Ctrl K) don&apos;t ask: leaving a design, the
+        Settings tab or the card designer that way drops changes not saved. Press Save first.
+      </InfoBox>
 
       <H3>Designing the voucher card</H3>
       <P>
         Each design has its own card: the front, and a back if you want one. The card is what is printed (a printed
         card, or a voucher printed at home or at the venue) and what the guest sees on their voucher&apos;s page. Open a
         design and look at <strong>The card</strong>: it shows the front and back with sample words. Tap{' '}
-        <strong>Design the card</strong> to open the card designer (save your other changes first). A design you
+        <strong>Design the card</strong> to open the card designer (save your other changes first); with Gift
+        vouchers View it reads <strong>Look at the card</strong>, and opens the designer to look only. The
+        designer&apos;s <strong>Design</strong> button takes you back to the design. A design you
         made before the designer existed starts with the standard card: your logo, &ldquo;Gift voucher&rdquo;, the value
         (or what an item voucher buys), the QR code, the code and the expiry date on the front, and the terms, where
         it can be used and the voucher number on the back.
@@ -167,7 +178,8 @@ export function Section() {
         shop cuts off, so the colour reaches the edge: keep it for printed cards, and take a background picture to the
         edge. On the card the red dashed line is where it is cut and the dotted line is the margin. Changing the page
         keeps blocks where they are and moves any that no longer fit back onto the card. <strong>Add a back</strong> puts
-        the standard back on the card&apos;s own size and grid.
+        the standard back on the card&apos;s own size and grid; <strong>Take the back off</strong> (on the back, with
+        nothing selected) removes it, asking first when it has blocks.
       </P>
       <P>
         <strong>Use the brand</strong> (with nothing selected) takes the colours and fonts from{' '}
@@ -178,7 +190,9 @@ export function Section() {
         A picture changed in the Media library&apos;s editor changes on the card too; one deleted from the library is
         left off the card, which says so, until you pick another. <strong>Preview</strong> shows both sides as they print,
         with the bleed if you like. The words are always a sample marked Sample: each voucher shows its own value,
-        code, names and dates.
+        code, names and dates. The sample shows the design&apos;s first amount (an item voucher&apos;s price, or the
+        lowest amount a buyer can type); a design with no amount yet shows £50 as a stand-in, and the design and the
+        designer say so.
       </P>
       <InfoBox type="tip">
         Keep the QR code at least 15 mm across, dark on a light background, so tills and phones scan it easily. A red
@@ -236,7 +250,8 @@ export function Section() {
       <H3>Who can do what with gift vouchers</H3>
       <P>
         Gift vouchers have their own permission in Access. View sees the vouchers, the designs, their cards and the
-        settings, and can&apos;t move or resize anything on a card. Use will also re-send a voucher&apos;s email to
+        settings, can open a card in the designer with Look at the card, and can&apos;t move or resize anything on a
+        card. Use will also re-send a voucher&apos;s email to
         the address on file. Manage changes designs, their cards and settings, can add pictures to the Media library
         for them, and extends a voucher, changes its recipient or gives it a new code. Issuing from the office,
         adjusting, putting on hold, cancelling and forgetting a person also need the owner or admin role. Owners and

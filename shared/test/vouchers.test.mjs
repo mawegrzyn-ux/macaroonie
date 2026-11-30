@@ -615,3 +615,16 @@ test('a value as a card shows it, and a day on the venue\'s calendar', async () 
   assert.equal(dayText('2027-06-30T23:30:00Z', 'UTC'), '30 Jun 2027')
   assert.equal(dayText('2027-06-30T23:30:00Z', 'Not/AZone'), '30 Jun 2027', 'an unknown zone counts in UTC')
 })
+
+test('what is left against what it sold for never contradicts itself (wave 2 merge fixes)', async () => {
+  const { leftWords } = await import('../vouchers.js')
+  assert.equal(typeof leftWords, 'function', 'one wording rule for the list and the drawer')
+  assert.equal(leftWords(3750, 5000), 'left of £50')
+  assert.equal(leftWords(5000, 5000), 'left of £50', 'all of it left')
+  assert.equal(leftWords(0, 2500), 'left of £25', 'used up')
+  // An adjust added past what it sold for: no "£30 left of £25".
+  assert.equal(leftWords(3000, 2500), 'left (sold for £25)')
+  assert.equal(leftWords(8500, 7500), 'left (sold for £75)')
+  assert.equal(leftWords(100500, 100000), 'left (sold for £1,000)')
+  assert.equal(leftWords(1300, 1250), 'left (sold for £12.50)')
+})

@@ -23,13 +23,17 @@
 // shared/voucherLayout.js (renderBlockInner(), blockStyle(), on the print grid
 // of shared/printGrid.js), the same code the print files and the guest's page
 // draw with, with sample words (sampleContext(): the brand from GET
-// /api/vouchers/brand, the design's amount, a sample code). The designer
+// /api/vouchers/brand, the design's amount, a sample code; a design with no
+// amount yet shows £50, SAMPLE_PENCE, and the sample chips say it stands in). The designer
 // clamps blocks inside the card (clampToGrid()); the API refuses a layout that
 // isn't (layoutProblems()).
 //
 // Nothing is kept until Save, which sends the whole design (rule 13: name,
 // kind, status and product as loaded, with the card) to PUT
-// /api/vouchers/designs/:designId. Back asks before leaving changes. Without
+// /api/vouchers/designs/:designId. Back asks before leaving changes, and Back
+// and Discard changes go to the design on the Designs tab
+// (/vouchers?tab=designs&design=<id>). The sidebar, the browser's Back and
+// Ctrl K leave without asking (an app-wide limit: no router blocker). Without
 // Gift vouchers manage the card can be looked at but not changed: every
 // change goes through mutate(), which does nothing then, and no block has a
 // corner to resize it.
@@ -346,14 +350,18 @@ export default function VoucherDesigner() {
   })
 
   // ── Render ──────────────────────────────────────────────────────────────
-  const back = () => (dirty && !leaving ? setLeaving(true) : navigate('/vouchers?design=' + id))
+  // Back and Discard go to the design on the Designs tab (tab=designs), so
+  // closing the design afterwards lands on the Designs list, not Vouchers.
+  const toDesign = () => navigate('/vouchers?tab=designs&design=' + id)
+  const back = () => (dirty && !leaving ? setLeaving(true) : toDesign())
   if (design.isLoading || !loaded) {
     return <div className="h-full flex items-center justify-center text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin" /></div>
   }
   if (design.isError || !design.data) {
     return (
       <div className="h-full overflow-y-auto p-6 space-y-3">
-        <button type="button" onClick={() => navigate('/vouchers')} className="inline-flex items-center gap-1.5 text-sm min-h-[48px] px-2 touch-manipulation"><ArrowLeft className="w-4 h-4" /> Gift vouchers</button>
+        <button type="button" onClick={() => navigate('/vouchers?tab=designs')} data-testid="vd-not-found-back"
+          className="inline-flex items-center gap-1.5 text-sm min-h-[48px] px-2 touch-manipulation"><ArrowLeft className="w-4 h-4" /> Gift voucher designs</button>
         <p className="text-sm text-destructive" data-testid="vd-not-found">{design.error?.body?.error || 'Design not found.'}</p>
       </div>
     )
@@ -406,7 +414,7 @@ export default function VoucherDesigner() {
       {leaving && dirty && (
         <div className="shrink-0 border-b bg-amber-50 text-amber-900 px-4 py-2 flex flex-wrap items-center gap-2 text-sm" data-testid="vd-leave">
           <span className="flex-1 min-w-0">Leave without saving? Your changes to the card aren&apos;t saved yet.</span>
-          <button type="button" onClick={() => navigate('/vouchers?design=' + id)} className="border rounded-md px-3 min-h-[48px] bg-background touch-manipulation">Discard changes</button>
+          <button type="button" onClick={toDesign} className="border rounded-md px-3 min-h-[48px] bg-background touch-manipulation">Discard changes</button>
           <button type="button" onClick={() => setLeaving(false)} className="border rounded-md px-3 min-h-[48px] bg-background touch-manipulation">Keep editing</button>
         </div>
       )}
@@ -429,7 +437,7 @@ export default function VoucherDesigner() {
         <div className="w-56">
           <Choice value={face} options={[['front', 'Front'], ['back', 'Back']]} onChange={switchFace} testId="vd-face" />
         </div>
-        <SampleAmounts amounts={amounts} value={amount} onChange={setAmount} />
+        <SampleAmounts amounts={amounts} value={amount} onChange={setAmount} kind={d.kind} />
       </div>
 
       <div className="flex-1 min-h-0 flex">
