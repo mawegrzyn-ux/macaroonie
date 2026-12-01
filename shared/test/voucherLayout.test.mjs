@@ -968,7 +968,7 @@ function longWay(b, texts, g, measure, others = []) {
     for (let h = b.h; h <= g.rows; h++) {
       if (!fits(pt, w, h)) continue
       const at = clampToGrid({ ...b, w, h }, g)
-      all.push({ w, h, covers: others.some(o => o.id !== b.id && hits(o, at)) })
+      all.push({ w, h, covers: b.type !== 'panel' && others.some(o => o.id !== b.id && o.type !== 'panel' && hits(o, at)) })
     }
   }
   // Every block that holds the words, taller ones too, so the rule is checked, not copied.
@@ -1237,6 +1237,25 @@ test('Make the block fit covers no other block wherever one that covers nothing 
   // Words no block on the card holds: nothing to cover.
   const none = blockFit({ ...at28, opts: { size_pt: 96 } }, pad, g, measure, { others })
   assert.deepEqual([none.can, none.need, none.covers], [false, null, false])
+})
+
+test('a scratch-off panel neither counts as covered nor covers anything in Make the block fit (D1 follow-ups)', () => {
+  const l = defaultVoucherLayout('money')
+  const g = cardGeometry(l)
+  const area = n => (html, { w, h }) => ({ across: false, down: h < Math.ceil(n / w), width: 0, height: Math.ceil(n / w) * g.rowMm })
+  // Words of 24 squares in a block 4 x 3 at row 0, a panel over the rows under it, and a line further down.
+  const words = { id: 't', type: 'text', x: 0, y: 0, w: 4, h: 3, opts: { text: 'x' } }
+  const panel = { id: 'p', type: 'panel', x: 0, y: 3, w: 4, h: 3, opts: {} }
+  const line = { id: 'l', type: 'line', x: 4, y: 0, w: 1, h: 6, opts: {} }
+  // Going down under the panel covers nothing that counts; going across covers the line.
+  const f = blockFit(words, ownWords('x'), g, area(24), { others: [panel, line] })
+  assert.deepEqual([f.need, f.covers], [{ w: 4, h: 6 }, false])
+  assert.deepEqual(f.need, longWay(words, ownWords('x'), g, area(24), [panel, line]).need)
+  // A panel that has to grow is meant to cover the code and the QR: nothing it covers counts.
+  const p2 = { ...panel, type: 'panel', w: 2, h: 2 }
+  const fp = blockFit(p2, ownWords('x'), g, area(12), { others: [words, line] })
+  assert.equal(fp.covers, false)
+  assert.deepEqual(fp.need, blockFit(p2, ownWords('x'), g, area(12)).need)
 })
 
 test('a card still the old standard item card counts as standard on a kind change (D1 third fixes)', () => {

@@ -838,7 +838,9 @@ export function blockFit(b, texts, g, measure, { sizes = TEXT_SIZES_PT, search =
   }
   const keeps = c => b.x + c.w <= g.cols && b.y + c.h <= g.rows
   // Where the designer puts a block w x h (clampToGrid()), and whether it covers another block on the face.
-  const near = (others || []).filter(o => o && o.id !== b.id)
+  // A scratch-off panel is meant to sit over the code and the QR, as the overlap outline and qrContrast()
+  // treat it: it covers nothing and nothing covers it here (D1 follow-ups).
+  const near = b.type === 'panel' ? [] : (others || []).filter(o => o && o.id !== b.id && o.type !== 'panel')
   const covers = (w, h) => {
     const x = Math.min(Math.max(0, b.x), g.cols - w)
     const y = Math.min(Math.max(0, b.y), g.rows - h)
