@@ -28,6 +28,21 @@
 // clamps blocks inside the card (clampToGrid()); the API refuses a layout that
 // isn't (layoutProblems()).
 //
+// The value (step D1): its text size is first in the inspector and, with
+// nothing selected, at the top of the face panel; every block is measured
+// whenever its look or box changes, a value at every amount the design can
+// show (cardAmounts()), and one that would be cut off is marked with the red
+// line and said in words, with Use N pt and Make the block fit, both
+// measured in a hidden copy of the block (blockFit(), D1 review fixes; Make
+// the block fit gives the smallest block at any width, D1 second fixes, and
+// one that covers no other block on the face wherever one holds the words,
+// D1 third fixes). A QR
+// block takes a background colour or See-through (transparent), and the
+// inspector warns when qrContrast() says it may not scan. The selected block
+// keeps its place in the drawing order, as the card prints it: its blue
+// outline is a box of its own over the card (vd-sel-outline), never the block
+// raised over the others.
+//
 // Nothing is kept until Save, which sends the whole design (rule 13: name,
 // kind, status and product as loaded, with the card) to PUT
 // /api/vouchers/designs/:designId. Back asks before leaving changes, and Back
@@ -55,16 +70,18 @@ import {
 } from '@shared/printGrid.js'
 import {
   BLOCK_LABELS, normaliseVoucherLayout, standardBack, cardGeometry, newBlockSize, regridLayout,
-  sampleContext, faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, backgroundHtml, esc, showsValue,
+  sampleContext, faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, backgroundHtml, esc, showsValue, cardAmounts,
+  fitTexts, blockFit,
 } from '@shared/voucherLayout.js'
 
 const DESIGNER_CSS = `
 .vd-block { outline: 1px dashed rgba(37, 99, 235, 0.35); outline-offset: -1px; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .vd-block img { -webkit-user-drag: none; }
-.vd-block.vd-sel { outline: 2px solid #2563eb; z-index: 5; touch-action: none; }
+.vd-block.vd-sel { touch-action: none; }
+.vd-sel-box { position: absolute; outline: 2px solid #2563eb; outline-offset: -1px; z-index: 5; touch-action: none; }
 .vd-block.vd-overlap:not(.vd-sel) { outline: 2px solid #f59e0b; }
 .vd-block.vd-cut { box-shadow: inset 0 -3px 0 #dc2626; }
-.vd-block.vd-dragging { opacity: 0.85; z-index: 10; cursor: grabbing; }
+.vd-block.vd-dragging { opacity: 0.85; z-index: 10; cursor: grabbing; outline: 2px solid #2563eb; }
 .vd-ph { font: 500 7pt/1.3 Inter, sans-serif; color: #6b7280; background: rgba(107, 114, 128, 0.1); padding: 1mm 1.5mm; border-radius: 1mm; text-align: left; }
 .vd-handle { position: absolute; background: #2563eb; border-radius: 6px 0 0 0; touch-action: none; cursor: nwse-resize; z-index: 6; }
 .vd-handle::after { content: ''; position: absolute; right: 25%; bottom: 25%; width: 40%; height: 40%; border-right: 2px solid #fff; border-bottom: 2px solid #fff; }
@@ -119,6 +136,9 @@ export default function VoucherDesigner() {
   const [leaving, setLeaving] = useState(false)
   const [brandNote, setBrandNote] = useState(null)
   const [fontsTick, setFontsTick] = useState(0)
+  // Whether each block's words fit it at its size (DesignBlock measures; the value at every amount the design sells).
+  const [fits, setFits] = useState({})
+  const onFit = useCallback((blockId, fit) => setFits(f => (JSON.stringify(f[blockId]) === JSON.stringify(fit) ? f : { ...f, [blockId]: fit })), [])
 
   const canvasRef = useRef(null)
   const contentRef = useRef(null)
@@ -152,6 +172,8 @@ export default function VoucherDesigner() {
   const geo = useMemo(() => (layout ? cardGeometry(layout) : null), [layout])
   const site = useMemo(() => ({ ...(brand.data || {}), venues: catalog.data?.venues || [] }), [brand.data, catalog.data])
   const ctx = useMemo(() => (design.data ? sampleContext(design.data, site, { amount }) : {}), [design.data, site, amount])
+  // Every amount the value can show (the highest, the open amount's most, one with pence): each must fit, not only the sample.
+  const valueAmounts = useMemo(() => (design.data ? cardAmounts(design.data) : []), [design.data])
   const scale = zoom ?? fitZoom
   live.current = { layout, geo, scale, face, canManage }
 
@@ -205,6 +227,14 @@ export default function VoucherDesigner() {
     }),
   }))
   const removeBlock = blockId => { mutateFace(f => ({ ...f, blocks: f.blocks.filter(b => b.id !== blockId) })); setSel(null) }
+  // Make the block fit: the smallest block its words fit at its size (measured, any width), never smaller; moved back onto the card if it would run off.
+  // It covers none of the face's other blocks wherever such a block holds the words (blockFit()'s need, D1 third fixes).
+  const fitBlock = blockId => {
+    const need = fits[blockId]?.need
+    const b = layout?.[face]?.blocks.find(x => x.id === blockId)
+    if (!need || !b) return
+    updateBlock(blockId, { w: Math.max(b.w, need.w), h: Math.max(b.h, need.h) })
+  }
 
   function addBlock(type, at = null) {
     if (!layout || !canManage) return
@@ -446,7 +476,7 @@ export default function VoucherDesigner() {
         {/* Canvas */}
         <div ref={canvasRef} className="flex-1 min-w-0 overflow-auto p-8" onPointerDown={() => setSel(null)} data-testid="vd-canvas">
           {faceObj ? (
-            <CardCanvas layout={layout} face={face} geo={geo} ctx={ctx} scale={scale} sel={sel} drag={drag} fontsTick={fontsTick}
+            <CardCanvas layout={layout} face={face} geo={geo} ctx={ctx} amounts={valueAmounts} onFit={onFit} scale={scale} sel={sel} drag={drag} fontsTick={fontsTick}
               canManage={canManage} contentRef={contentRef} onBlockPointerDown={onBlockPointerDown} onResizePointerDown={onResizePointerDown} />
           ) : (
             <div className="h-full flex items-center justify-center">
@@ -467,14 +497,16 @@ export default function VoucherDesigner() {
 
         <aside className="w-72 shrink-0 border-l bg-background overflow-y-auto" data-testid="vd-side">
           {selected ? (
-            <BlockInspector key={selected.id} block={selected} layout={layout} disabled={!canManage}
+            <BlockInspector key={selected.id} block={selected} layout={layout} face={faceObj} disabled={!canManage}
+              fit={fits[selected.id]} onFit={() => fitBlock(selected.id)}
               onUpdate={patch => updateBlock(selected.id, patch)}
               onOpts={patch => updateOpts(selected.id, patch)}
               onDuplicate={() => duplicateBlock(selected.id)}
               onRemove={() => removeBlock(selected.id)}
               onClose={() => setSel(null)} />
           ) : faceObj ? (
-            <FacePanel layout={layout} face={face} onBackground={setBackground} onUseBrand={takeBrand} brand={brand.data}
+            <FacePanel layout={layout} face={face} fits={fits} onHeadlineSize={(blockId, pt) => updateOpts(blockId, { size_pt: pt })}
+              onFit={fitBlock} onSelect={setSel} onBackground={setBackground} onUseBrand={takeBrand} brand={brand.data}
               brandNote={brandNote} onRemoveBack={removeBack} disabled={!canManage} />
           ) : null}
         </aside>
@@ -499,7 +531,7 @@ export default function VoucherDesigner() {
 
 // ── The card being designed ─────────────────────────────────────────────────
 
-function CardCanvas({ layout, face, geo, ctx, scale, sel, drag, fontsTick, canManage, contentRef, onBlockPointerDown, onResizePointerDown }) {
+function CardCanvas({ layout, face, geo, ctx, amounts, onFit, scale, sel, drag, fontsTick, canManage, contentRef, onBlockPointerDown, onResizePointerDown }) {
   const f = layout[face]
   // Blocks as drawn right now: one being moved or resized at its new place.
   const blocks = useMemo(() => f.blocks.map(b => {
@@ -523,7 +555,9 @@ function CardCanvas({ layout, face, geo, ctx, scale, sel, drag, fontsTick, canMa
   // It is drawn beside the block, at its bottom right corner and over it: inside the block it was
   // cut to the block's height (.vl-block hides what overflows), 10 px on a one-row Line.
   const handle = 32 / scale
-  const selDrawn = canManage && sel ? blocks.find(x => x.b.id === sel) : null
+  // The selected block stays at its place in the drawing order, as the card prints it (a block drawn after it
+  // still covers it); its outline is a box of its own over the card, which also takes the press that moves it.
+  const selDrawn = sel ? blocks.find(x => x.b.id === sel) : null
   const selBox = selDrawn ? blockBox(selDrawn.b, geo) : null
   const bleed = geo.bleed
   return (
@@ -536,10 +570,15 @@ function CardCanvas({ layout, face, geo, ctx, scale, sel, drag, fontsTick, canMa
             backgroundSize: `${geo.colMm}mm ${geo.rowMm}mm`,
           }} />
           {blocks.map(({ b, dragging }) => (
-            <DesignBlock key={b.id} block={b} layout={layout} ctx={ctx} selected={sel === b.id} dragging={dragging}
-              overlap={overlapIds.has(b.id)} fontsTick={fontsTick} onPointerDown={onBlockPointerDown} />
+            <DesignBlock key={b.id} block={b} layout={layout} ctx={ctx} amounts={amounts} onFit={dragging ? null : onFit} selected={sel === b.id} dragging={dragging}
+              others={f.blocks} overlap={overlapIds.has(b.id)} fontsTick={fontsTick} onPointerDown={onBlockPointerDown} />
           ))}
           {selBox && (
+            <div className="vd-sel-box" data-testid="vd-sel-outline"
+              style={{ left: selBox.left + 'mm', top: selBox.top + 'mm', width: selBox.width + 'mm', height: selBox.height + 'mm', cursor: canManage ? 'grab' : 'default' }}
+              onPointerDown={e => onBlockPointerDown(e, selDrawn.b)} />
+          )}
+          {selBox && canManage && (
             <div className="vd-handle" data-testid="vd-handle"
               style={{ width: handle, height: handle, left: `calc(${selBox.left + selBox.width}mm - ${handle}px)`, top: `calc(${selBox.top + selBox.height}mm - ${handle}px)` }}
               onPointerDown={e => onResizePointerDown(e, selDrawn.b)} />
@@ -556,23 +595,85 @@ function CardCanvas({ layout, face, geo, ctx, scale, sel, drag, fontsTick, canMa
   )
 }
 
-function DesignBlock({ block, layout, ctx, selected, dragging, overlap, fontsTick, onPointerDown }) {
-  const outerRef = useRef(null)
-  const innerRef = useRef(null)
+/**
+ * One block on the canvas, drawn by the shared renderer, with the fit check
+ * (D1; measured since the review fixes). fitTexts() lists what the block can
+ * show: its sample, and for a value (or a text block with {value}) every
+ * amount the design can show (cardAmounts()). blockFit() decides from this
+ * block's hidden copy alone, drawn at any size and any number of grid
+ * squares (a value on one line, since a wrapped amount reads wrong): what
+ * doesn't fit and whether it runs off the side (across) or is only too tall,
+ * the smallest block that holds it (need: every width to the grid's columns,
+ * so words that wrap are tried wider too, D1 second fixes; one that covers
+ * none of the face's other blocks first, D1 third fixes, so `others` is the
+ * face's blocks as saved in the layout, the ones being dragged at their old
+ * place until they land) and the largest listed size that fits the block
+ * as it is (fit_pt), never a guess from a ratio. It runs again whenever the
+ * look changes (size, font, weight: the block's style), the words, the box
+ * or another block's place, and tells the designer (onFit); while the block
+ * is dragged, only the red line.
+ */
+function DesignBlock({ block, layout, ctx, amounts = [], others = [], onFit, selected, dragging, overlap, fontsTick, onPointerDown }) {
+  const measureRef = useRef(null)
   const [cut, setCut] = useState(false)
   const inner = renderBlockInner(block, ctx, { proof: true })
   const html = inner || '<div class="vd-ph">' + esc(PLACEHOLDER[block.type] || BLOCK_LABELS[block.type]) + '</div>'
+  const style = blockStyle(block, layout)
+  const styleKey = JSON.stringify(style)
+  const texts = fitTexts(block, ctx, amounts)
+  const textsKey = texts.map(t => t.html).join('|')
+  // The other blocks' places and its own, for Make the block fit to keep clear of them. Its own counts only
+  // when it searches (onFit): a block being dragged is measured for the red line alone, wherever it is.
+  const near = others.filter(o => o.id !== block.id)
+  const othersKey = near.map(o => o.id + ':' + o.x + ',' + o.y + ',' + o.w + ',' + o.h).join(';')
+  const placeKey = onFit ? block.x + ',' + block.y : ''
   useLayoutEffect(() => {
-    const el = innerRef.current
-    if (!el) return
-    setCut(!!inner && el.scrollHeight > el.clientHeight + 1)
-  }, [html, block.w, block.h, fontsTick, layout.cols, layout.row_mm])
+    const m = measureRef.current
+    if (!m || !texts.length) {
+      setCut(false)
+      onFit?.(block.id, { ok: true })
+      return
+    }
+    const g = cardGeometry(layout)
+    let drawn = null
+    // The words at pt in a copy of this block w x h grid squares, measured with the red line's own test.
+    const measure = (words, { pt, w, h, one_line }) => {
+      const box = blockBox({ ...block, w, h }, g)
+      m.style.width = box.width + 'mm'
+      m.style.height = box.height + 'mm'
+      m.style.fontSize = pt + 'pt'
+      m.style.whiteSpace = one_line ? 'nowrap' : ''
+      if (drawn !== words) { m.innerHTML = words; drawn = words }
+      const r = {
+        across: m.scrollWidth > m.clientWidth + 1,
+        down: m.scrollHeight > m.clientHeight + 1,
+        width: Math.max(m.scrollWidth, m.clientWidth) / PX_PER_MM,
+        height: Math.max(m.scrollHeight, m.clientHeight) / PX_PER_MM,
+      }
+      if (one_line && !r.across) {
+        // The card lets words wrap: a line a fraction of a pixel wider than the box passes the test above
+        // but splits the amount there. Drawn as the card draws it, it must still be one line high.
+        const line = m.firstElementChild?.offsetHeight || 0
+        m.style.whiteSpace = ''
+        if ((m.firstElementChild?.offsetHeight || 0) > line + 1) r.across = true
+      }
+      return r
+    }
+    const fit = blockFit(block, texts, g, measure, { search: !!onFit, others: near })
+    m.innerHTML = ''
+    setCut(!fit.ok)
+    onFit?.(block.id, fit)
+  }, [styleKey, textsKey, othersKey, placeKey, block.id, block.type, block.w, block.h, fontsTick, layout.cols, layout.row_mm, layout.size, layout.orientation, layout.margin_mm, onFit]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div ref={outerRef} data-block-id={block.id} data-type={block.type}
+    <div data-block-id={block.id} data-type={block.type}
       className={cn(blockClass(block), 'vd-block', selected && 'vd-sel', overlap && 'vd-overlap', cut && 'vd-cut', dragging && 'vd-dragging')}
-      style={toReactStyle(blockStyle(block, layout))}
+      style={toReactStyle(style)}
       onPointerDown={e => onPointerDown(e, block)}>
-      <div ref={innerRef} className="vl-inner" dangerouslySetInnerHTML={{ __html: html }} />
+      <div className="vl-inner" dangerouslySetInnerHTML={{ __html: html }} />
+      {texts.length > 0 && (
+        <div ref={measureRef} className="vl-inner" aria-hidden="true" data-testid="vd-fit-measure"
+          style={{ position: 'absolute', left: 0, top: 0, visibility: 'hidden', pointerEvents: 'none' }} />
+      )}
     </div>
   )
 }

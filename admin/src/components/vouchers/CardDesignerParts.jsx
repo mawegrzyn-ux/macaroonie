@@ -4,11 +4,19 @@
 // gift vouchers step V3): the tray of blocks, the block inspector, the face
 // panel (background, Use the brand, the back), Page setup and the preview.
 // Every block's content and place come from shared/voucherLayout.js; these
-// only edit the layout. Touch first: 48 px targets.
+// only edit the layout. Touch first: 48 px targets. From step D1: TextSize
+// (the one size control, opts.size_pt), FitNote (what doesn't fit and the
+// ways out), the value's size first in the inspector and the face panel, and
+// the QR block's background (QrPanel, qrContrast()'s warnings). From the D1
+// second fixes every colour choice here is ColourPicker's touch size (48 px
+// swatches, custom colour box and code box), and FitNote says whether the
+// words run off the side or are only too tall (blockFit()'s across). From the
+// D1 third fixes it says the bigger block covers others only when it does
+// (blockFit()'s covers).
 
 import { useState } from 'react'
 import {
-  GripVertical, Plus, Minus, X, Copy, Trash2, Image as ImageIcon, Palette, Loader2,
+  GripVertical, Plus, Minus, X, Copy, Trash2, Image as ImageIcon, Palette, Loader2, AlertTriangle, Maximize2, MousePointerClick,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
@@ -17,7 +25,8 @@ import { FONT_OPTIONS } from '@shared/fonts.js'
 import { PX_PER_MM, blockBox, pageSizeMm } from '@shared/printGrid.js'
 import {
   BLOCK_LABELS, PLACEHOLDERS, LINE_STYLES, GRID_COLS, ROW_MM, SIZES, DEFAULT_FONTS, DEFAULT_COLOURS, DEFAULT_PREFIX,
-  PANEL_TEXT, MARGIN_MAX, SAMPLE_PENCE, cardGeometry, normaliseVoucherLayout, renderFaceHtml, sampleContext, showsValue,
+  PANEL_TEXT, MARGIN_MAX, SAMPLE_PENCE, TEXT_SIZES_PT, SIZE_PT_MIN, SIZE_PT_MAX, QR_CLEAR, CARD_AMOUNT_WORDS,
+  cardGeometry, normaliseVoucherLayout, renderFaceHtml, sampleContext, showsValue, standardSizePt, blockSizePt, qrContrast,
 } from '@shared/voucherLayout.js'
 import { moneyShort } from '@shared/vouchers.js'
 
@@ -69,10 +78,10 @@ function Tick({ label, checked, onChange, hint }) {
   )
 }
 
-function Select({ value, onChange, children, label, testId }) {
+function Select({ value, onChange, children, label, testId, disabled }) {
   return (
-    <select value={value} onChange={e => onChange(e.target.value)} aria-label={label} data-testid={testId}
-      className="w-full text-sm border rounded-md px-2 min-h-[48px] bg-background touch-manipulation">
+    <select value={value} onChange={e => onChange(e.target.value)} aria-label={label} data-testid={testId} disabled={disabled}
+      className="w-full text-sm border rounded-md px-2 min-h-[48px] bg-background touch-manipulation disabled:opacity-60">
       {children}
     </select>
   )
@@ -143,10 +152,90 @@ export function Tray({ face, onAdd, onDragStart, disabled }) {
 
 // ── Block inspector ─────────────────────────────────────────────────────────
 
-const SIZES_PT = [5, 5.5, 6, 6.5, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 42, 48, 60, 72]
 // Blocks whose words take a font, colour, alignment and weight (as shared/voucherLayout.js
 // draws them). A scratch-off panel's look is fixed: only its text size is offered.
 const TEXTUAL = new Set(['text', 'value', 'item', 'code', 'number', 'expiry', 'recipient', 'from', 'message', 'valid_at', 'terms'])
+// The blocks that say what a voucher is worth (the card's headline): their text size comes first.
+export const HEADLINE_TYPES = new Set(['value', 'item'])
+
+/**
+ * A block's text size: smaller and bigger a step at a time through
+ * TEXT_SIZES_PT (to SIZE_PT_MAX), or any size from the list, or the block's
+ * standard. One stored value, opts.size_pt (undefined = standard).
+ */
+export function TextSize({ block, onChange, disabled, testId = 'vd-size' }) {
+  const std = standardSizePt(block.type)
+  const own = block.opts?.size_pt ?? null
+  const now = blockSizePt(block)
+  const list = [...new Set([...TEXT_SIZES_PT, ...(own != null ? [own] : [])])].sort((a, b) => a - b)
+  const down = [...list].reverse().find(s => s < now)
+  const up = list.find(s => s > now)
+  const step = 'w-12 h-12 shrink-0 flex items-center justify-center border rounded-md hover:bg-accent disabled:opacity-30 touch-manipulation'
+  return (
+    <div>
+      <p className="text-[11px] text-muted-foreground mb-0.5">Text size</p>
+      <div className="flex items-center gap-1.5">
+        <button type="button" className={step} onClick={() => onChange(down)} disabled={disabled || down == null || now <= SIZE_PT_MIN}
+          aria-label="Smaller text" data-testid={testId + '-down'}><Minus className="w-4 h-4" /></button>
+        <div className="flex-1 min-w-0">
+          <Select value={own == null ? '' : String(own)} onChange={v => onChange(v === '' ? undefined : Number(v))} label="Text size" testId={testId} disabled={disabled}>
+            <option value="">Standard ({std} pt)</option>
+            {list.map(s => <option key={s} value={s}>{s} pt</option>)}
+          </Select>
+        </div>
+        <button type="button" className={step} onClick={() => onChange(up)} disabled={disabled || up == null || now >= SIZE_PT_MAX}
+          aria-label="Bigger text" data-testid={testId + '-up'}><Plus className="w-4 h-4" /></button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The designer's check that a block's words fit it (VoucherDesigner.jsx
+ * DesignBlock measures it with blockFit(), for a value every amount the
+ * design sells, cardAmounts(), on one line): which words don't fit at this
+ * size and how (a value that runs off the side doesn't fit on one line; one
+ * cut only at the bottom is too tall for the block: fit.across, D1 second
+ * fixes), then the two ways out, both measured: the largest listed size that
+ * fits the block where it is (nothing else moves), or Make the block fit
+ * when the card has room. Make the block fit covers no other block wherever
+ * one that covers nothing holds the words (D1 third fixes); only when it
+ * must (fit.covers) does the note say so, and the blocks it covers then show
+ * the orange outline. Nothing while they fit.
+ */
+export function FitNote({ block, fit, onFit, onSize, disabled, testId = 'vd-fit' }) {
+  if (!fit || fit.ok) return null
+  const pt = blockSizePt(block)
+  const what = fit.words
+    ? fit.words + ' (' + (CARD_AMOUNT_WORDS[fit.from] || 'an amount it sells') + ')'
+    : 'The words'
+  return (
+    <div className="rounded-md bg-amber-50 text-amber-900 border border-amber-200 p-2.5 space-y-2" data-testid={testId}>
+      <p className="text-xs flex gap-1.5">
+        <AlertTriangle className="w-4 h-4 shrink-0 mt-px" />
+        <span>
+          {fit.one_line && fit.across && <>{what} doesn&apos;t fit on one line in this block at {pt} pt, so the card cuts it off or splits it.{' '}</>}
+          {fit.one_line && !fit.across && <>{what} is too tall for this block at {pt} pt, so the card cuts it off.{' '}</>}
+          {!fit.one_line && <>{what} {fit.words ? 'doesn\'t' : 'don\'t'} fit this block at {pt} pt, so the card cuts {fit.words ? 'it' : 'them'} off.{' '}</>}
+          {fit.can ? 'Make the block bigger or the text smaller.' : 'The card hasn\'t room for a block that big: make the text smaller.'}
+        </span>
+      </p>
+      {fit.fit_pt != null && !disabled && onSize && (
+        <button type="button" onClick={() => onSize(fit.fit_pt)} className={cn(panelBtn, 'bg-background')} data-testid={testId + '-smaller'}>
+          <Minus className="w-4 h-4" /> Use {fit.fit_pt} pt, the largest that fits
+        </button>
+      )}
+      {fit.can && !disabled && (
+        <button type="button" onClick={onFit} className={cn(panelBtn, 'bg-background')} data-testid={testId + '-make'}>
+          <Maximize2 className="w-4 h-4" /> Make the block fit
+        </button>
+      )}
+      {fit.can && fit.covers && !disabled && (
+        <p className="text-[11px]" data-testid={testId + '-covers'}>The bigger block covers others on the card: they show an orange outline, so move them.</p>
+      )}
+    </div>
+  )
+}
 const FROM_WORDS = {
   value: 'The voucher\'s value: the amount bought (an item voucher\'s price). The designer shows the sample amount.',
   item: 'What an item voucher buys, from the design. Money vouchers leave it empty.',
@@ -161,7 +250,7 @@ const FROM_WORDS = {
   logo: 'Your logo from Brand & theme.',
 }
 
-export function BlockInspector({ block, layout, onUpdate, onOpts, onDuplicate, onRemove, onClose, disabled }) {
+export function BlockInspector({ block, layout, face, fit, onFit, onUpdate, onOpts, onDuplicate, onRemove, onClose, disabled }) {
   const o = block.opts || {}
   const g = cardGeometry(layout)
   const [mediaOpen, setMediaOpen] = useState(false)
@@ -169,6 +258,9 @@ export function BlockInspector({ block, layout, onUpdate, onOpts, onDuplicate, o
   const box = blockBox(block, g)
   const textual = TEXTUAL.has(block.type)
   const sized = textual || block.type === 'panel'
+  // The value and what it buys are the card's headline: their text size is the first thing here.
+  const headline = HEADLINE_TYPES.has(block.type)
+  const setSize = pt => onOpts({ size_pt: pt })
   return (
     <div onPointerDown={e => e.stopPropagation()} data-testid="vd-inspector">
       <div className="px-4 h-14 border-b flex items-center justify-between gap-2">
@@ -176,6 +268,12 @@ export function BlockInspector({ block, layout, onUpdate, onOpts, onDuplicate, o
         <button type="button" onClick={onClose} aria-label="Close" className="w-12 h-12 flex items-center justify-center rounded-md hover:bg-accent touch-manipulation"><X className="w-4 h-4" /></button>
       </div>
       <fieldset disabled={disabled} className="contents">
+        {headline && (
+          <PanelSection title={block.type === 'value' ? 'The value' : 'What it buys'} testId="vd-headline-size">
+            <TextSize block={block} onChange={setSize} disabled={disabled} />
+            <FitNote block={block} fit={fit} onFit={onFit} onSize={setSize} disabled={disabled} />
+          </PanelSection>
+        )}
         <PanelSection title="Position (grid squares)">
           <div className="grid grid-cols-2 gap-2">
             <Stepper label="Across" value={block.x} min={0} max={g.cols - block.w} onChange={v => onUpdate({ x: v })} />
@@ -199,16 +297,15 @@ export function BlockInspector({ block, layout, onUpdate, onOpts, onDuplicate, o
                 </Select>
               </div>
             )}
-            <div>
-              <p className="text-[11px] text-muted-foreground mb-0.5">Text size</p>
-              <Select value={o.size_pt == null ? '' : String(o.size_pt)} onChange={v => onOpts({ size_pt: v === '' ? undefined : Number(v) })} label="Text size" testId="vd-size">
-                <option value="">Standard for this block</option>
-                {SIZES_PT.map(s => <option key={s} value={s}>{s} pt</option>)}
-              </Select>
-            </div>
+            {!headline && (
+              <>
+                <TextSize block={block} onChange={setSize} disabled={disabled} />
+                <FitNote block={block} fit={fit} onFit={onFit} onSize={setSize} disabled={disabled} />
+              </>
+            )}
             {textual && (
               <>
-                <ColourPicker label="Colour" optional placeholder="The card's colours" value={o.color || null}
+                <ColourPicker size="touch" label="Colour" optional placeholder="The card's colours" value={o.color || null}
                   onChange={v => onOpts({ color: v || undefined })} disabled={disabled} />
                 <div>
                   <p className="text-[11px] text-muted-foreground mb-0.5">Align</p>
@@ -256,16 +353,7 @@ export function BlockInspector({ block, layout, onUpdate, onOpts, onDuplicate, o
           </PanelSection>
         )}
 
-        {block.type === 'qr' && (
-          <PanelSection title="QR code">
-            <ColourPicker label="Colour" value={o.color || '#000000'} onChange={v => onOpts({ color: v || undefined })} disabled={disabled} />
-            <p className={cn('text-[11px]', Math.min(box.width, box.height) < 15 ? 'text-amber-800' : 'text-muted-foreground')} data-testid="vd-qr-size">
-              {Math.min(box.width, box.height) < 15
-                ? 'Make it at least 15 mm across so phones and tills scan it easily.'
-                : 'It carries the voucher\'s code: the till opens the voucher when it is scanned. Keep it dark on a light background.'}
-            </p>
-          </PanelSection>
-        )}
+        {block.type === 'qr' && <QrPanel block={block} face={face} box={box} onOpts={onOpts} disabled={disabled} />}
 
         {block.type === 'line' && (
           <PanelSection title="Line">
@@ -273,7 +361,7 @@ export function BlockInspector({ block, layout, onUpdate, onOpts, onDuplicate, o
               {LINE_STYLES.map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
             </Select>
             <Choice value={o.direction || 'across'} options={[['across', 'Across'], ['down', 'Down']]} onChange={v => onOpts({ direction: v })} />
-            <ColourPicker label="Colour" optional placeholder="The accent colour" value={o.color || null} onChange={v => onOpts({ color: v || undefined })} disabled={disabled} />
+            <ColourPicker size="touch" label="Colour" optional placeholder="The accent colour" value={o.color || null} onChange={v => onOpts({ color: v || undefined })} disabled={disabled} />
           </PanelSection>
         )}
 
@@ -313,21 +401,80 @@ export function BlockInspector({ block, layout, onUpdate, onOpts, onDuplicate, o
   )
 }
 
+/**
+ * The QR block's colours: the code's, and its background (white unless set:
+ * a colour, or See-through, stored as 'transparent', the word the app's
+ * ColourPicker uses), with qrContrast()'s warnings when it may not scan.
+ * Saving is never stopped for them.
+ */
+function QrPanel({ block, face, box, onOpts, disabled }) {
+  const o = block.opts || {}
+  const clear = o.background === QR_CLEAR
+  const check = qrContrast(block, face)
+  const small = Math.min(box.width, box.height) < 15
+  return (
+    <PanelSection title="QR code">
+      <ColourPicker size="touch" label="Colour" value={o.color || '#000000'} onChange={v => onOpts({ color: v || undefined })} disabled={disabled} testId="vd-qr-colour" />
+      <div className="space-y-1.5">
+        <p className="text-[11px] text-muted-foreground">Background</p>
+        <Choice value={clear ? 'clear' : 'colour'} testId="vd-qr-bg"
+          options={[['colour', 'Colour'], ['clear', 'See-through']]}
+          onChange={v => onOpts({ background: v === 'clear' ? QR_CLEAR : clear ? undefined : o.background })} />
+        {clear ? (
+          <p className="text-[11px] text-muted-foreground" data-testid="vd-qr-clear-note">
+            Transparent: no square behind the code, the card shows through round it.
+          </p>
+        ) : (
+          <ColourPicker size="touch" value={o.background || '#ffffff'} onChange={v => onOpts({ background: !v || v === '#ffffff' ? undefined : v })}
+            disabled={disabled} testId="vd-qr-bg-colour" />
+        )}
+      </div>
+      {check.problems.length > 0 ? (
+        <div className="rounded-md bg-amber-50 text-amber-900 border border-amber-200 p-2.5 space-y-1.5" data-testid="vd-qr-scan">
+          {check.problems.map(p => (
+            <p key={p.code} className="text-xs flex gap-1.5" data-code={p.code}><AlertTriangle className="w-4 h-4 shrink-0 mt-px" /><span>{p.words}</span></p>
+          ))}
+          <p className="text-[11px]">You can still save it: check a printed proof scans with a phone first.</p>
+        </div>
+      ) : (
+        <p className="text-[11px] text-muted-foreground" data-testid="vd-qr-scan-ok">
+          It carries the voucher&apos;s code: the till opens the voucher when it is scanned. A dark code on a light background scans best.
+        </p>
+      )}
+      {small && (
+        <p className="text-[11px] text-amber-800" data-testid="vd-qr-size">Make it at least 15 mm across so phones and tills scan it easily.</p>
+      )}
+    </PanelSection>
+  )
+}
+
 // ── The face: background, the brand, the back ──────────────────────────────
 
-export function FacePanel({ layout, face, onBackground, onUseBrand, brand, brandNote, onRemoveBack, disabled }) {
+export function FacePanel({ layout, face, fits = {}, onHeadlineSize, onFit, onSelect, onBackground, onUseBrand, brand, brandNote, onRemoveBack, disabled }) {
   const f = layout[face]
   const bg = f.background
   const [mediaOpen, setMediaOpen] = useState(false)
   const [confirmBack, setConfirmBack] = useState(false)
+  // The card's headline (the value, or what an item voucher buys) first, its size changed here without hunting for it.
+  const headlines = f.blocks.filter(b => HEADLINE_TYPES.has(b.type))
   return (
     <div onPointerDown={e => e.stopPropagation()} data-testid="vd-face-panel">
       <div className="px-4 h-14 border-b flex items-center">
         <p className="text-sm font-semibold">{face === 'front' ? 'Front' : 'Back'} of the card</p>
       </div>
+      {/* Outside the fieldset: Select it is for View too (it only looks); the size control is off for View itself. */}
+      {headlines.map((b, i) => (
+        <PanelSection key={b.id} title={(b.type === 'value' ? 'The value' : 'What it buys') + (headlines.length > 1 ? ' (' + (i + 1) + ')' : '')} testId="vd-face-headline">
+          <TextSize block={b} onChange={pt => onHeadlineSize(b.id, pt)} disabled={disabled} testId="vd-head-size" />
+          <FitNote block={b} fit={fits[b.id]} onFit={() => onFit(b.id)} onSize={pt => onHeadlineSize(b.id, pt)} disabled={disabled} testId="vd-head-fit" />
+          <button type="button" className={panelBtn} onClick={() => onSelect(b.id)} data-testid="vd-head-select">
+            <MousePointerClick className="w-4 h-4" /> Select it for its font, colour and place
+          </button>
+        </PanelSection>
+      ))}
       <fieldset disabled={disabled} className="contents">
         <PanelSection title="Background">
-          <ColourPicker label="Colour" value={bg.color} onChange={v => onBackground({ color: v || DEFAULT_COLOURS.background })} disabled={disabled} testId="vd-bg-colour" />
+          <ColourPicker size="touch" label="Colour" value={bg.color} onChange={v => onBackground({ color: v || DEFAULT_COLOURS.background })} disabled={disabled} testId="vd-bg-colour" />
           <div className="space-y-2">
             <p className="text-[11px] text-muted-foreground">Picture</p>
             {bg.picture && (
@@ -385,7 +532,7 @@ export function FacePanel({ layout, face, onBackground, onUseBrand, brand, brand
           <li>Tap a block to select it, then drag it to move, or drag the blue corner to resize. Blocks snap to the grid.</li>
           <li>The dashed line is where the card is cut; the dotted line is the margin. Keep words inside the margin.</li>
           <li>The words shown are a sample. Each voucher shows its own value, code, names and dates.</li>
-          <li>A red line along the bottom of a block means its words are cut off: make it bigger or the text smaller.</li>
+          <li>A red line along the bottom of a block means its words are cut off, for the value at any amount the design sells: make it bigger (Make the block fit) or the text smaller.</li>
           <li>Nothing is kept until you press Save.</li>
         </ul>
       </PanelSection>
@@ -483,8 +630,8 @@ export function PageSetupModal({ layout, brand, onClose, onApply }) {
           </div>
           <div className="space-y-2">
             <p className="text-xs font-medium">Colours</p>
-            <ColourPicker label="Text" value={f.ink_color} onChange={v => set('ink_color', v || DEFAULT_COLOURS.ink)} />
-            <ColourPicker label="Value, headings and lines" value={f.accent_color} onChange={v => set('accent_color', v || DEFAULT_COLOURS.accent)} />
+            <ColourPicker size="touch" label="Text" value={f.ink_color} onChange={v => set('ink_color', v || DEFAULT_COLOURS.ink)} />
+            <ColourPicker size="touch" label="Value, headings and lines" value={f.accent_color} onChange={v => set('accent_color', v || DEFAULT_COLOURS.accent)} />
           </div>
           <p className="text-[11px] text-muted-foreground" data-testid="vd-setup-grid">
             Grid: {g.cols} columns x {g.rows} rows on {next.size === 'card' ? 'a card' : next.size} {next.orientation}. Changing it keeps blocks where

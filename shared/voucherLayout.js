@@ -48,6 +48,7 @@
 //
 //   normaliseVoucherLayout(raw, kind)  layoutProblems(raw)  defaultVoucherLayout(kind)
 //   standardBack(layout, kind)  layoutForKind(layout, from, to)  isCardFont(name)
+//   standardLayouts(kind)  isStandardLayout(layout, kind)   every standard card a kind has had (D1 third fixes)
 //   cardGeometry(layout)  newBlockSize(type, layout)  regridLayout(layout, next)
 //   layoutFonts(layout)  layoutFontsUrl(layout)  layoutPictures(layout)  mapPictures(layout, fn)
 //   pictureBoxes(layout, { logo_url })  where a card draws each picture, for a print file to size it
@@ -57,6 +58,19 @@
 //   backgroundHtml(face, layout, { bleed, pictures })
 //   renderFaceHtml(layout, ctx, face, { bleed, scale, shop, pictures })  panelNotes(layout)
 //   fillPlaceholders(text, ctx)  VOUCHER_LAYOUT_CSS
+// Step D1 (the value's text size and the QR's background):
+//   TEXT_SIZES_PT  standardSizePt(type)  blockSizePt(block)   the sizes the designer offers, up to SIZE_PT_MAX
+//   cardAmounts(design)   every amount a value can show, for the designer to check each fits its block
+//   fitTexts(block, ctx, amounts)  blockFit(block, texts, g, measure)   the designer's fit check: what
+//                         it measures, and from the measure alone whether it fits, the block that holds
+//                         it and the largest size that fits (D1 review fixes; a value on one line); from
+//                         the D1 second fixes the smallest block at any width (words that wrap tried
+//                         wider) and whether the words run off the side or are only too tall; from the
+//                         D1 third fixes blockFit(..., { others }) gives a block that covers none of the
+//                         face's other blocks wherever one holds the words
+//   qrLight(opts)  qrContrast(block, face)  contrastRatio(a, b)   a QR block's background
+//                         (opts.background: '#rrggbb' or 'transparent'; white when unset) and whether it
+//                         scans, judging the blocks round it in the order they are drawn
 // Paper, for the print files (step V4, services/voucherPrint.js):
 //   voucherPage(layout, paper)  one voucher on A4 or A6, centred, smaller only when it doesn't fit
 //   sheetFor(layout)            A4 sheets of cards for a venue's printer (2 x 5 cards on upright A4)
@@ -100,6 +114,12 @@ export const ALIGNS = ['left', 'center', 'right']
 export const WEIGHTS = ['normal', 'bold']
 export const SIZE_PT_MIN = 5
 export const SIZE_PT_MAX = 96
+/** The text sizes the designer lists, SIZE_PT_MIN to SIZE_PT_MAX (a block may hold any half point between, layoutProblems()). */
+export const TEXT_SIZES_PT = [5, 5.5, 6, 6.5, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 42, 48, 54, 60, 72, 84, 96]
+/** A QR block's background when the card shows through it (opts.background), the word the office's ColourPicker stores. */
+export const QR_CLEAR = 'transparent'
+/** The contrast (WCAG ratio) a QR's code needs against what is behind it before the designer stops warning. */
+export const QR_MIN_CONTRAST = 4.5
 export const TEXT_MAX = 500
 export const PREFIX_MAX = 40
 export const DEFAULT_FONTS = { body: 'Inter', heading: 'Fraunces' }
@@ -145,13 +165,25 @@ const TEXTUAL = new Set(['text', 'value', 'item', 'code', 'number', 'expiry', 'r
 const SIZED = new Set([...TEXTUAL, 'panel'])
 // The block that says what a voucher is worth on each kind's card.
 const HEADLINE = { money: 'value', item: 'item' }
+
+/** A block type's text size in pt when it sets none (the value 24, what it buys 14), or null for a block with no words. */
+export function standardSizePt(type) {
+  return SIZED.has(type) ? (LOOK[type]?.pt ?? 9) : null
+}
+
+/** The text size a block is drawn at, in pt: its own, else its type's standard (blockStyle() draws the same). */
+export function blockSizePt(b) {
+  const pt = b?.opts?.size_pt
+  return typeof pt === 'number' && Number.isFinite(pt) ? pt : standardSizePt(b?.type)
+}
 const HAS_PREFIX = new Set(['code', 'number', 'expiry', 'recipient', 'from', 'valid_at'])
 export const DEFAULT_PREFIX = { code: '', number: 'No.', expiry: 'Valid until', recipient: 'For', from: 'From', valid_at: 'Valid at' }
 const MONO = "ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', monospace"
 
-// A new block's size in mm, made into grid cells for the layout's grid.
+// A new block's size in mm, made into grid cells for the layout's grid. What it buys holds two lines at its
+// standard 14 pt (D1 second fixes), as the standard item card's does.
 const BLOCK_SIZE_MM = {
-  logo: [24, 12], image: [26, 18], text: [44, 6], value: [44, 12], item: [50, 10], code: [50, 6],
+  logo: [24, 12], image: [26, 18], text: [44, 6], value: [44, 12], item: [50, 14], code: [50, 6],
   qr: [24, 24], number: [30, 4], expiry: [40, 4], recipient: [40, 6], from: [40, 6], message: [60, 12],
   valid_at: [60, 4], terms: [77, 14], line: [60, 2], panel: [50, 8],
 }
@@ -242,6 +274,11 @@ function normaliseOpts(type, raw) {
   if (TEXTUAL.has(type) && WEIGHTS.includes(o.weight)) out.weight = o.weight
   if (TEXTUAL.has(type) || type === 'qr' || type === 'line') {
     if (isHex(o.color)) out.color = o.color.toLowerCase()
+  }
+  // A QR's own background (D1): a colour, or none so the card shows through; white when unset.
+  if (type === 'qr') {
+    if (isHex(o.background)) out.background = o.background.toLowerCase()
+    else if (o.background === QR_CLEAR) out.background = QR_CLEAR
   }
   if ((type === 'text' || type === 'panel') && typeof o.text === 'string') out.text = o.text.slice(0, TEXT_MAX)
   if (HAS_PREFIX.has(type) && typeof o.prefix === 'string') out.prefix = o.prefix.trim().slice(0, PREFIX_MAX)
@@ -376,6 +413,7 @@ function optsProblems(type, o, name) {
   if (o.size_pt != null && !(typeof o.size_pt === 'number' && Number.isInteger(o.size_pt * 2) && o.size_pt >= SIZE_PT_MIN && o.size_pt <= SIZE_PT_MAX)) out.push(name + ': text size is ' + SIZE_PT_MIN + ' to ' + SIZE_PT_MAX + ' pt, in half points')
   if (o.weight != null && !WEIGHTS.includes(o.weight)) out.push(name + ': text is plain or bold')
   if (o.color != null && !isHex(o.color)) out.push(name + ': a colour must be a colour code like #630812')
+  if (o.background != null && !(isHex(o.background) || o.background === QR_CLEAR)) out.push(name + ': its background must be a colour code like #ffffff, or ' + QR_CLEAR)
   if (o.text != null && (typeof o.text !== 'string' || o.text.length > TEXT_MAX)) out.push(name + ': ' + TEXT_MAX + ' characters at most')
   if (o.prefix != null && (typeof o.prefix !== 'string' || o.prefix.trim().length > PREFIX_MAX)) out.push(name + ': the words before it are ' + PREFIX_MAX + ' characters at most')
   if (o.picture != null && !pictureOk(o.picture)) out.push(name + ': the picture must come from your Media library')
@@ -395,8 +433,10 @@ const block = (id, type, x, y, w, h, opts = {}) => ({ id, type, x, y, w, h, opts
  */
 export function defaultVoucherLayout(kind = 'money') {
   const s = settingsOf({})
+  // What it buys is 7 rows (14 mm): two lines at its standard 14 pt (12.3 mm), as dishes' names often take
+  // (D1 second fixes); the value is one line at 24 pt (10.6 mm) in 6.
   const head = kind === 'item'
-    ? block('item', 'item', 0, 10, 8, 6, {})
+    ? block('item', 'item', 0, 10, 8, 7, {})
     : block('value', 'value', 0, 10, 8, 6, {})
   return {
     ...s,
@@ -474,18 +514,38 @@ const canon = v => (Array.isArray(v) ? '[' + v.map(canon).join(',') + ']'
     : JSON.stringify(v))
 
 /**
+ * Every standard card a kind has had, the current one first (D1 third
+ * fixes): a design stores its standard card in full, so one made before a
+ * standard changed still holds the old one. Before the D1 second fixes the
+ * standard item card's What it buys was 8 x 6 (now 8 x 7). A change to a
+ * standard card adds the card it replaces here.
+ */
+export function standardLayouts(kind = 'money') {
+  const now = defaultVoucherLayout(kind)
+  const withHead = patch => ({ ...now, front: { ...now.front, blocks: now.front.blocks.map(b => (b.type === HEADLINE[kind] ? { ...b, ...patch } : b)) } })
+  return kind === 'item' ? [now, withHead({ h: 6 })] : [now]
+}
+
+/** Whether a card is one of its kind's standard cards (standardLayouts()), never designed. */
+export function isStandardLayout(layout, kind = 'money') {
+  const c = canon(normaliseVoucherLayout(layout, kind))
+  return standardLayouts(kind).some(l => canon(l) === c)
+}
+
+/**
  * The card for a design whose kind changes from `from` to `to`. A card still
- * the standard card of the old kind (never designed) becomes the new kind's
- * standard card; on a designed card, each face's headline block follows the
- * kind (a Value block becomes What it buys on an item design, and back),
- * keeping its place and look, unless the face already has the new kind's.
- * saveDesign() runs it on every kind change, so an item voucher never keeps
- * a money card that shows a price and not what it buys.
+ * a standard card of the old kind (never designed; isStandardLayout(), the
+ * current standard or one before it) becomes the new kind's standard card;
+ * on a designed card, each face's headline block follows the kind (a Value
+ * block becomes What it buys on an item design, and back), keeping its place
+ * and look, unless the face already has the new kind's. saveDesign() runs it
+ * on every kind change, so an item voucher never keeps a money card that
+ * shows a price and not what it buys.
  */
 export function layoutForKind(layout, from, to) {
   const l = normaliseVoucherLayout(layout, from)
   if (from === to || !HEADLINE[from] || !HEADLINE[to]) return l
-  if (canon(l) === canon(defaultVoucherLayout(from))) return defaultVoucherLayout(to)
+  if (isStandardLayout(l, from)) return defaultVoucherLayout(to)
   const was = HEADLINE[from]
   const now = HEADLINE[to]
   const face = f => {
@@ -650,6 +710,170 @@ export function sampleContext(design, site = {}, { amount = null, at = new Date(
   }
 }
 
+/** How cardAmounts() names where an amount comes from, after the amount ("£1,000, one of its amounts"). */
+export const CARD_AMOUNT_WORDS = {
+  amount: 'one of its amounts',
+  open_max: 'the most a guest can choose',
+  open_pence: 'an amount a guest can type',
+  price: 'its price',
+  stand_in: 'the sample amount',
+}
+
+/**
+ * Every amount a card's value can show (D1), so the designer can check
+ * each fits its block at the size chosen, not only the sample: each fixed
+ * amount, and for an open amount its highest and the longest amount a
+ * guest can type below it (£199.99 under £200, wider than £200); an item
+ * design's price; SAMPLE_PENCE for a design with no amount yet. A printed
+ * card is sold at one of these (or shows none until it is). Highest first.
+ *   [{ pence, words, from }]  from: amount | open_max | open_pence | price | stand_in
+ */
+export function cardAmounts(design) {
+  const kind = design?.kind || 'money'
+  const p = normaliseProduct(design?.product, kind)
+  const out = new Map()
+  const add = (pence, from) => { if (Number.isInteger(pence) && pence > 0 && !out.has(pence)) out.set(pence, { pence, words: moneyShort(pence), from }) }
+  if (kind === 'item') add(p.amounts[0], 'price')
+  else {
+    for (const a of p.amounts) add(a, 'amount')
+    if (p.open) {
+      add(p.open.max, 'open_max')
+      if (p.open.max % 100 === 0 && p.open.max - 1 >= p.open.min) add(p.open.max - 1, 'open_pence')
+    }
+  }
+  if (!out.size) add(SAMPLE_PENCE, 'stand_in')
+  return [...out.values()].sort((a, b) => b.pence - a.pence)
+}
+
+/**
+ * What the designer's fit check measures for one block (D1 review fixes):
+ * each thing it can show, as renderBlockInner() draws it on a proof. A
+ * value, or a text block with {value}: every cardAmounts() amount, highest
+ * first, each naming itself (words, from); then its sample, unless it is
+ * one of them (a value's sample named by its own words). Any other block
+ * with words: its sample. The same html once; a block with no words (a
+ * picture, the QR, a line), none.
+ *   [{ html, words, from }]
+ */
+export function fitTexts(b, ctx = {}, amounts = []) {
+  if (!SIZED.has(b?.type)) return []
+  const out = []
+  const add = (html, words, from) => { if (html && !out.some(t => t.html === html)) out.push({ html, words, from }) }
+  const amountShows = b.type === 'value' || (b.type === 'text' && typeof b.opts?.text === 'string' && b.opts.text.includes('{value}'))
+  if (amountShows) for (const a of amounts) add(renderBlockInner(b, { ...ctx, value: a.words }, { proof: true }), a.words, a.from)
+  add(renderBlockInner(b, ctx, { proof: true }), b.type === 'value' ? (ctx.value || null) : null, null)
+  return out
+}
+
+/**
+ * The designer's fit check for one block (D1; measured, never estimated,
+ * since the review fixes): whether every text it can show (fitTexts())
+ * fits it at its size; the smallest block that holds them all, in whole
+ * grid squares, never smaller than it is; and the largest listed size that
+ * fits the block as it is, so nothing else on the card moves. A value is
+ * judged on one line, as a wrapped amount reads wrong. Every answer comes
+ * from `measure`, the designer's copy of the block drawn as the card draws
+ * it:
+ *   measure(html, { pt, w, h, one_line }) -> { across, down, width, height }
+ *     the words at pt in a block w x h grid squares (on one line when asked):
+ *     whether they run over across or down (the red line's test; on one line,
+ *     across also when the card, which lets words wrap, would split them) and
+ *     the mm they take (at least the box's).
+ * The smallest block (D1 second fixes): every width from the block's own to
+ * the grid's columns, each with the fewest rows that hold every text, so
+ * words that wrap are tried wider too (fewer lines) before the card is said
+ * to have no room. Each is judged where the designer puts it (clampToGrid():
+ * at the block's place, moved back onto the card if it would run off) against
+ * `others`, the face's other blocks in grid squares (D1 third fixes): first a
+ * block that covers none of them, then the fewest squares, then one that keeps
+ * the block's place (doesn't run off the card from where it is), then the
+ * narrower. Only when no block that covers nothing holds the words is one that
+ * covers others offered (covers: true; the designer then shows them with the
+ * orange outline). A taller block at the same width only covers more, so the
+ * fewest rows at each width is the one to judge. A value cut only at the
+ * bottom keeps its columns: wider is never fewer squares for one line, and
+ * covers at least as much.
+ * g is cardGeometry(layout). With { search: false } (a block being dragged)
+ * only ok, words, from, one_line and across are worked out.
+ *   -> { ok: true }
+ *    | { ok: false, words, from, one_line, across, need: { w, h } | null, covers, can, fit_pt }
+ *   words, from: the amount that runs furthest over (null: the block's own words), one
+ *   that runs off the side named first among equals; across: those words run off the
+ *   side (on one line: the card would cut or split them), else they are only too tall;
+ *   need: null and can false when no block on the card holds them; covers: the block
+ *   need gives covers another block on the face; fit_pt: null when no listed size fits.
+ */
+export function blockFit(b, texts, g, measure, { sizes = TEXT_SIZES_PT, search = true, others = [] } = {}) {
+  const one_line = b.type === 'value'
+  const pt = blockSizePt(b)
+  const seen = new Map()
+  const at = (i, size, w, h) => {
+    const k = i + '|' + size + '|' + w + '|' + h
+    if (!seen.has(k)) seen.set(k, measure(texts[i].html, { pt: size, w, h, one_line }))
+    return seen.get(k)
+  }
+  const runsOver = r => r.across || r.down
+  const all = texts.map((t, i) => i)
+  const box = blockBox(b, g)
+  const now = i => at(i, pt, b.w, b.h)
+  const by = r => Math.max(r.width - box.width, r.height - box.height)
+  const over = all.filter(i => runsOver(now(i))).sort((x, y) => by(now(y)) - by(now(x)) || (now(y).across ? 1 : 0) - (now(x).across ? 1 : 0))
+  if (!over.length) return { ok: true }
+  const named = over.find(i => texts[i].words)
+  const out = {
+    ok: false, words: named == null ? null : texts[named].words, from: named == null ? null : texts[named].from, one_line,
+    across: !!now(named ?? over[0]).across,
+  }
+  if (!search) return out
+
+  // The fewest grid squares that hold `mm`, a first guess the measure then settles either way.
+  const cells = (mm, cell) => Math.max(1, Math.ceil(mm / cell - 1e-6))
+  const fits = (w, h) => all.every(i => !runsOver(at(i, pt, w, h)))
+  // At width w, the fewest rows from the block's own that hold every text, or null when no height on the card does.
+  const rowsAt = w => {
+    let h = Math.min(g.rows, Math.max(b.h, cells(Math.max(...all.map(i => at(i, pt, w, b.h).height)), g.rowMm)))
+    while (h > b.h && fits(w, h - 1)) h--
+    while (h <= g.rows && !fits(w, h)) h++
+    return h <= g.rows ? h : null
+  }
+  const keeps = c => b.x + c.w <= g.cols && b.y + c.h <= g.rows
+  // Where the designer puts a block w x h (clampToGrid()), and whether it covers another block on the face.
+  // A scratch-off panel is meant to sit over the code and the QR, as the overlap outline and qrContrast()
+  // treat it: it covers nothing and nothing covers it here (D1 follow-ups).
+  const near = b.type === 'panel' ? [] : (others || []).filter(o => o && o.id !== b.id && o.type !== 'panel')
+  const covers = (w, h) => {
+    const x = Math.min(Math.max(0, b.x), g.cols - w)
+    const y = Math.min(Math.max(0, b.y), g.rows - h)
+    return near.some(o => o.x < x + w && x < o.x + o.w && o.y < y + h && y < o.y + o.h)
+  }
+  const area = c => c.w * c.h
+  const better = (c, d) => !d || (c.covers !== d.covers ? !c.covers
+    : area(c) !== area(d) ? area(c) < area(d)
+      : keeps(c) && !keeps(d))                            // equal squares: the narrower, found first, stays
+  let best = null
+  for (let w = b.w; w <= g.cols; w++) {
+    // Every block at this width has b.h rows or more and covers what w x b.h at the block's own rows does.
+    const clear = !covers(w, b.h)
+    if (best && w * b.h > area(best) && (!best.covers || !clear)) {
+      if (!best.covers) break                             // the best covers nothing and nothing wider has fewer squares
+      continue                                            // more squares than the best, and it can't cover nothing
+    }
+    if (best && !best.covers && !clear) continue          // a block that covers nothing is already found
+    if (all.some(i => at(i, pt, w, b.h).across)) continue // words still run off the side at this width
+    const h = rowsAt(w)
+    if (h == null) continue
+    const c = { w, h, covers: covers(w, h) }
+    if (better(c, best)) best = c
+  }
+  out.need = best && { w: best.w, h: best.h }
+  out.covers = !!best?.covers
+  out.can = !!best
+  // The largest listed size every text fits at, the worst first so a size that fails is told at once.
+  const order = [...over, ...all.filter(i => !over.includes(i))]
+  out.fit_pt = [...sizes].filter(s => s < pt).sort((x, y) => y - x).find(s => order.every(i => !runsOver(at(i, s, b.w, b.h)))) ?? null
+  return out
+}
+
 /** What the shop's live face says for a name not typed yet (shopContext()). */
 export const SHOP_STAND_INS = Object.freeze({ recipient: 'their name', from: 'your name' })
 
@@ -753,6 +977,82 @@ export function blockStyle(b, layout) {
   return s
 }
 
+// ── The QR's colours and whether it scans (D1) ─────────────────────────────
+
+/** A QR block's code colour: its own, else black. */
+export const qrDark = o => (isHex(o?.color) ? o.color.toLowerCase() : '#000000')
+
+/** A QR block's background: its own colour, 'transparent' (the card shows through), else white. */
+export function qrLight(o) {
+  if (o?.background === QR_CLEAR) return QR_CLEAR
+  return isHex(o?.background) ? o.background.toLowerCase() : '#ffffff'
+}
+
+// A colour's relative luminance (WCAG 2), 0 black to 1 white.
+function luminance(hex) {
+  const n = parseInt(hex.slice(1), 16)
+  const ch = c => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
+  return 0.2126 * ch(n >> 16) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255)
+}
+
+/** The contrast ratio of two #rrggbb colours (WCAG 2): 1 (the same) to 21 (black on white). */
+export function contrastRatio(a, b) {
+  if (!isHex(a) || !isHex(b)) return null
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+const QR_WORDS = {
+  picture: 'A picture is behind the code, so the designer can\'t tell whether phones and tills will read it. Give the code a background colour, or check a printed proof with a phone.',
+  covered: 'Another block overlaps the code. Keep the space round it clear, or phones and tills may not read it.',
+  inverted: 'The code is lighter than what is behind it. Many phones and tills can\'t read a code lighter than its background: make the code the darker colour.',
+}
+
+/**
+ * Whether a QR block will scan, judged on its face (D1): the code's colour
+ * against what it sits on, its own background or, for a transparent one, the
+ * face's background colour. Blocks are drawn in their order
+ * (renderFaceHtml(); the designer adds and duplicates at the end), so a
+ * block before the code is under it and one after it is over it (D1 review
+ * fixes). A picture behind a see-through code (the face's, or an image or
+ * logo block before it) can't be judged; a block drawn over the code, or
+ * words under a see-through one, may cover the code or its margin. Under its
+ * own square, a block is hidden and harms nothing. The designer warns with
+ * these words; a save is never refused for them.
+ *   { dark, behind (null under a picture), ratio, problems: [{ code, words }] }
+ *   codes: picture, covered, inverted (a light code on a darker background), low (under QR_MIN_CONTRAST)
+ */
+export function qrContrast(b, face) {
+  const o = b?.opts || {}
+  const dark = qrDark(o)
+  const light = qrLight(o)
+  const all = face?.blocks || []
+  // Its place in the drawing order; a block not on the face is judged as drawn last.
+  const at = all.findIndex(x => x === b || (b?.id != null && x.id === b.id))
+  const over = x => x.x < b.x + b.w && b.x < x.x + x.w && x.y < b.y + b.h && b.y < x.y + x.h
+  const near = list => list.filter(x => x !== b && x.id !== b?.id && x.type !== 'panel' && over(x))
+  const under = near(at < 0 ? all : all.slice(0, at))
+  const above = near(at < 0 ? [] : all.slice(at + 1))
+  const isPicture = x => x.type === 'image' || x.type === 'logo'
+  const problems = []
+  let behind = light
+  if (light === QR_CLEAR) {
+    const pictureUnder = !!face?.background?.picture || under.some(isPicture)
+    behind = pictureUnder ? null : hexOr(face?.background?.color, DEFAULT_COLOURS.background)
+    if (pictureUnder) problems.push({ code: 'picture', words: QR_WORDS.picture })
+  }
+  if (above.length || (light === QR_CLEAR && under.some(x => !isPicture(x)))) problems.push({ code: 'covered', words: QR_WORDS.covered })
+  const ratio = behind ? contrastRatio(dark, behind) : null
+  if (behind && luminance(dark) > luminance(behind)) problems.push({ code: 'inverted', words: QR_WORDS.inverted })
+  if (ratio != null && ratio < QR_MIN_CONTRAST) {
+    problems.push({
+      code: 'low',
+      words: 'The code and what is behind it are too close in colour (' + (Math.floor(ratio * 10) / 10) + ' to 1). Phones and tills may not read it: make the code darker or what is behind it lighter, to ' + QR_MIN_CONTRAST + ' to 1 or more.',
+    })
+  }
+  return { dark, behind, ratio: ratio == null ? null : Math.round(ratio * 100) / 100, problems }
+}
+
 export function blockClass(b) {
   return 'vl-block vl-t-' + b.type + ((LOOK[b.type] || {}).top ? ' vl-top' : '')
 }
@@ -785,8 +1085,7 @@ export function renderBlockInner(b, ctx = {}, { pictures = null, proof = false }
     case 'code': return ctx.code ? '<span class="vl-txt vl-code">' + (o.prefix ? esc(o.prefix) + ' ' : '') + esc(ctx.code) + '</span>' : ''
     case 'qr': {
       if (!ctx.qr) return ''
-      const dark = isHex(o.color) ? o.color : '#000000'
-      return '<div class="vl-qr">' + qrSvg(ctx.qr, { margin: 2, dark, light: '#ffffff' }) + '</div>'
+      return '<div class="vl-qr">' + qrSvg(ctx.qr, { margin: 2, dark: qrDark(o), light: qrLight(o) }) + '</div>'
     }
     case 'number': return ctx.number ? prefixed(b, ctx.number) : ''
     case 'expiry':
