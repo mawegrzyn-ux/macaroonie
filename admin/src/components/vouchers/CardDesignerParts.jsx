@@ -7,7 +7,10 @@
 // only edit the layout. Touch first: 48 px targets. From step D1: TextSize
 // (the one size control, opts.size_pt), FitNote (what doesn't fit and the
 // ways out), the value's size first in the inspector and the face panel, and
-// the QR block's background (QrPanel, qrContrast()'s warnings).
+// the QR block's background (QrPanel, qrContrast()'s warnings). From the D1
+// second fixes every colour choice here is ColourPicker's touch size (48 px
+// swatches, custom colour box and code box), and FitNote says whether the
+// words run off the side or are only too tall (blockFit()'s across).
 
 import { useState } from 'react'
 import {
@@ -189,7 +192,9 @@ export function TextSize({ block, onChange, disabled, testId = 'vd-size' }) {
  * The designer's check that a block's words fit it (VoucherDesigner.jsx
  * DesignBlock measures it with blockFit(), for a value every amount the
  * design sells, cardAmounts(), on one line): which words don't fit at this
- * size, then the two ways out, both measured: the largest listed size that
+ * size and how (a value that runs off the side doesn't fit on one line; one
+ * cut only at the bottom is too tall for the block: fit.across, D1 second
+ * fixes), then the two ways out, both measured: the largest listed size that
  * fits the block where it is (nothing else moves), or Make the block fit
  * when the card has room. Nothing while they fit.
  */
@@ -204,9 +209,9 @@ export function FitNote({ block, fit, onFit, onSize, disabled, testId = 'vd-fit'
       <p className="text-xs flex gap-1.5">
         <AlertTriangle className="w-4 h-4 shrink-0 mt-px" />
         <span>
-          {fit.one_line
-            ? <>{what} doesn&apos;t fit on one line in this block at {pt} pt, so the card cuts it off or splits it.{' '}</>
-            : <>{what} {fit.words ? 'doesn\'t' : 'don\'t'} fit this block at {pt} pt, so the card cuts {fit.words ? 'it' : 'them'} off.{' '}</>}
+          {fit.one_line && fit.across && <>{what} doesn&apos;t fit on one line in this block at {pt} pt, so the card cuts it off or splits it.{' '}</>}
+          {fit.one_line && !fit.across && <>{what} is too tall for this block at {pt} pt, so the card cuts it off.{' '}</>}
+          {!fit.one_line && <>{what} {fit.words ? 'doesn\'t' : 'don\'t'} fit this block at {pt} pt, so the card cuts {fit.words ? 'it' : 'them'} off.{' '}</>}
           {fit.can ? 'Make the block bigger or the text smaller.' : 'The card hasn\'t room for a block that big: make the text smaller.'}
         </span>
       </p>
@@ -295,7 +300,7 @@ export function BlockInspector({ block, layout, face, fit, onFit, onUpdate, onOp
             )}
             {textual && (
               <>
-                <ColourPicker label="Colour" optional placeholder="The card's colours" value={o.color || null}
+                <ColourPicker size="touch" label="Colour" optional placeholder="The card's colours" value={o.color || null}
                   onChange={v => onOpts({ color: v || undefined })} disabled={disabled} />
                 <div>
                   <p className="text-[11px] text-muted-foreground mb-0.5">Align</p>
@@ -351,7 +356,7 @@ export function BlockInspector({ block, layout, face, fit, onFit, onUpdate, onOp
               {LINE_STYLES.map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
             </Select>
             <Choice value={o.direction || 'across'} options={[['across', 'Across'], ['down', 'Down']]} onChange={v => onOpts({ direction: v })} />
-            <ColourPicker label="Colour" optional placeholder="The accent colour" value={o.color || null} onChange={v => onOpts({ color: v || undefined })} disabled={disabled} />
+            <ColourPicker size="touch" label="Colour" optional placeholder="The accent colour" value={o.color || null} onChange={v => onOpts({ color: v || undefined })} disabled={disabled} />
           </PanelSection>
         )}
 
@@ -404,7 +409,7 @@ function QrPanel({ block, face, box, onOpts, disabled }) {
   const small = Math.min(box.width, box.height) < 15
   return (
     <PanelSection title="QR code">
-      <ColourPicker label="Colour" value={o.color || '#000000'} onChange={v => onOpts({ color: v || undefined })} disabled={disabled} testId="vd-qr-colour" />
+      <ColourPicker size="touch" label="Colour" value={o.color || '#000000'} onChange={v => onOpts({ color: v || undefined })} disabled={disabled} testId="vd-qr-colour" />
       <div className="space-y-1.5">
         <p className="text-[11px] text-muted-foreground">Background</p>
         <Choice value={clear ? 'clear' : 'colour'} testId="vd-qr-bg"
@@ -415,7 +420,7 @@ function QrPanel({ block, face, box, onOpts, disabled }) {
             Transparent: no square behind the code, the card shows through round it.
           </p>
         ) : (
-          <ColourPicker value={o.background || '#ffffff'} onChange={v => onOpts({ background: !v || v === '#ffffff' ? undefined : v })}
+          <ColourPicker size="touch" value={o.background || '#ffffff'} onChange={v => onOpts({ background: !v || v === '#ffffff' ? undefined : v })}
             disabled={disabled} testId="vd-qr-bg-colour" />
         )}
       </div>
@@ -464,7 +469,7 @@ export function FacePanel({ layout, face, fits = {}, onHeadlineSize, onFit, onSe
       ))}
       <fieldset disabled={disabled} className="contents">
         <PanelSection title="Background">
-          <ColourPicker label="Colour" value={bg.color} onChange={v => onBackground({ color: v || DEFAULT_COLOURS.background })} disabled={disabled} testId="vd-bg-colour" />
+          <ColourPicker size="touch" label="Colour" value={bg.color} onChange={v => onBackground({ color: v || DEFAULT_COLOURS.background })} disabled={disabled} testId="vd-bg-colour" />
           <div className="space-y-2">
             <p className="text-[11px] text-muted-foreground">Picture</p>
             {bg.picture && (
@@ -620,8 +625,8 @@ export function PageSetupModal({ layout, brand, onClose, onApply }) {
           </div>
           <div className="space-y-2">
             <p className="text-xs font-medium">Colours</p>
-            <ColourPicker label="Text" value={f.ink_color} onChange={v => set('ink_color', v || DEFAULT_COLOURS.ink)} />
-            <ColourPicker label="Value, headings and lines" value={f.accent_color} onChange={v => set('accent_color', v || DEFAULT_COLOURS.accent)} />
+            <ColourPicker size="touch" label="Text" value={f.ink_color} onChange={v => set('ink_color', v || DEFAULT_COLOURS.ink)} />
+            <ColourPicker size="touch" label="Value, headings and lines" value={f.accent_color} onChange={v => set('accent_color', v || DEFAULT_COLOURS.accent)} />
           </div>
           <p className="text-[11px] text-muted-foreground" data-testid="vd-setup-grid">
             Grid: {g.cols} columns x {g.rows} rows on {next.size === 'card' ? 'a card' : next.size} {next.orientation}. Changing it keeps blocks where

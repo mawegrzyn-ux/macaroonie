@@ -485,13 +485,20 @@ export function Section() {
         buys). Tapping the value on the card shows the same control first. A bigger size needs a bigger block: the
         designer checks every amount the design can show, not only the sample (its highest amount, the most a guest can
         choose and the longest a guest can type, such as £199.99 under £200), and when one doesn&apos;t fit it says
-        which, marks the block with a red line and offers two ways out, both measured on the card itself:{' '}
-        <strong>Use 24 pt, the largest that fits</strong> (the biggest size in the list at which every amount fits the
-        block as it is; nothing else on the card moves) or <strong>Make the block fit</strong> (the block grows just
-        enough to hold it: taller, and wider only when the amount is wider than the block; move anything it then
-        covers, which shows an orange outline). The value must fit on one line, so an amount that would break over two
-        lines counts as not fitting. Without it the card would cut the value off when it is printed or shown to the
-        guest. Every other block with words is checked the same way, with the same two ways out under its text size.
+        which, marks the block with a red line and says how: an amount too wide <em>doesn&apos;t fit on one
+        line</em>, one cut off only at the bottom is <em>too tall for this block</em>. It offers two ways out, both
+        measured on the card itself: <strong>Use 24 pt, the largest that fits</strong> (the biggest size in the list at
+        which every amount fits the block as it is; nothing else on the card moves) or <strong>Make the block
+        fit</strong> (the smallest block that holds it, in grid squares: it tries every width up to the card&apos;s, so
+        words that wrap onto too many lines get a wider block with fewer lines when that is smaller, or when a taller
+        block wouldn&apos;t fit on the card; a block that would run off the card is moved back onto it; move anything
+        it then covers, which shows an orange outline). Only when no block on the card holds the words does it say the
+        card hasn&apos;t room, and then only a smaller size helps. The value must fit on one line, so an amount that
+        would break over two lines counts as not fitting. Without it the card would cut the value off when it is
+        printed or shown to the guest. Every other block with words is checked the same way, with the same two ways
+        out under its text size. The standard item card&apos;s What it buys block holds two lines at its standard
+        14 pt, as a dish&apos;s name such as &ldquo;Pad Thai for two&rdquo; often takes; a card saved before keeps its
+        block, and the red line shows when its words are cut.
         The size you save is the one every copy of the card uses: the design&apos;s preview, the print page and PDF,
         the print shop&apos;s files, the guest&apos;s page and the website shop.
       </P>
@@ -504,8 +511,10 @@ export function Section() {
         many phones and tills can&apos;t read it), when a picture is behind a see-through code (the designer can&apos;t
         judge a picture), or when another block covers it. Blocks are drawn in the order they were added: a picture or
         logo added before the QR code sits behind it, and one added after it sits on top and covers it, whatever the
-        code&apos;s background; a code with a background colour hides whatever is behind it. You can still save it;
-        print a proof and scan it with a phone first.
+        code&apos;s background; a code with a background colour hides whatever is behind it. A selected block keeps
+        its place too: its blue outline is drawn over the card, but a block on top of it still covers it, as it will
+        print, and you can still drag it by its outline. You can still save it; print a proof and scan it with a phone
+        first.
       </P>
       <InfoBox type="tip">
         Keep the QR code at least 15 mm across, dark on a light background, so tills and phones scan it easily. A red

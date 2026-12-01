@@ -62,7 +62,9 @@
 //   cardAmounts(design)   every amount a value can show, for the designer to check each fits its block
 //   fitTexts(block, ctx, amounts)  blockFit(block, texts, g, measure)   the designer's fit check: what
 //                         it measures, and from the measure alone whether it fits, the block that holds
-//                         it and the largest size that fits (D1 review fixes; a value on one line)
+//                         it and the largest size that fits (D1 review fixes; a value on one line); from
+//                         the D1 second fixes the smallest block at any width (words that wrap tried
+//                         wider) and whether the words run off the side or are only too tall
 //   qrLight(opts)  qrContrast(block, face)  contrastRatio(a, b)   a QR block's background
 //                         (opts.background: '#rrggbb' or 'transparent'; white when unset) and whether it
 //                         scans, judging the blocks round it in the order they are drawn
@@ -175,9 +177,10 @@ const HAS_PREFIX = new Set(['code', 'number', 'expiry', 'recipient', 'from', 'va
 export const DEFAULT_PREFIX = { code: '', number: 'No.', expiry: 'Valid until', recipient: 'For', from: 'From', valid_at: 'Valid at' }
 const MONO = "ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', monospace"
 
-// A new block's size in mm, made into grid cells for the layout's grid.
+// A new block's size in mm, made into grid cells for the layout's grid. What it buys holds two lines at its
+// standard 14 pt (D1 second fixes), as the standard item card's does.
 const BLOCK_SIZE_MM = {
-  logo: [24, 12], image: [26, 18], text: [44, 6], value: [44, 12], item: [50, 10], code: [50, 6],
+  logo: [24, 12], image: [26, 18], text: [44, 6], value: [44, 12], item: [50, 14], code: [50, 6],
   qr: [24, 24], number: [30, 4], expiry: [40, 4], recipient: [40, 6], from: [40, 6], message: [60, 12],
   valid_at: [60, 4], terms: [77, 14], line: [60, 2], panel: [50, 8],
 }
@@ -427,8 +430,10 @@ const block = (id, type, x, y, w, h, opts = {}) => ({ id, type, x, y, w, h, opts
  */
 export function defaultVoucherLayout(kind = 'money') {
   const s = settingsOf({})
+  // What it buys is 7 rows (14 mm): two lines at its standard 14 pt (12.3 mm), as dishes' names often take
+  // (D1 second fixes); the value is one line at 24 pt (10.6 mm) in 6.
   const head = kind === 'item'
-    ? block('item', 'item', 0, 10, 8, 6, {})
+    ? block('item', 'item', 0, 10, 8, 7, {})
     : block('value', 'value', 0, 10, 8, 6, {})
   return {
     ...s,
@@ -741,22 +746,32 @@ export function fitTexts(b, ctx = {}, amounts = []) {
  * The designer's fit check for one block (D1; measured, never estimated,
  * since the review fixes): whether every text it can show (fitTexts())
  * fits it at its size; the smallest block that holds them all, in whole
- * grid squares, never smaller than it is and wider only for words that run
- * off the side; and the largest listed size that fits the block as it is,
- * so nothing else on the card moves. A value is judged on one line, as a
- * wrapped amount reads wrong. Every answer comes from `measure`, the
- * designer's copy of the block drawn as the card draws it:
+ * grid squares, never smaller than it is; and the largest listed size that
+ * fits the block as it is, so nothing else on the card moves. A value is
+ * judged on one line, as a wrapped amount reads wrong. Every answer comes
+ * from `measure`, the designer's copy of the block drawn as the card draws
+ * it:
  *   measure(html, { pt, w, h, one_line }) -> { across, down, width, height }
  *     the words at pt in a block w x h grid squares (on one line when asked):
  *     whether they run over across or down (the red line's test; on one line,
  *     across also when the card, which lets words wrap, would split them) and
  *     the mm they take (at least the box's).
+ * The smallest block (D1 second fixes): every width from the block's own to
+ * the grid's columns, each with the fewest rows that hold every text, so
+ * words that wrap are tried wider too (fewer lines) before the card is said
+ * to have no room; the one of fewest squares, then one that keeps the
+ * block's place (doesn't run off the card from where it is), then the
+ * narrower. A value cut only at the bottom keeps its columns: wider is
+ * never fewer squares for one line.
  * g is cardGeometry(layout). With { search: false } (a block being dragged)
- * only ok, words and from are worked out.
+ * only ok, words, from, one_line and across are worked out.
  *   -> { ok: true }
- *    | { ok: false, words, from, one_line, need: { w, h }, can, fit_pt }
- *   words, from: the amount that runs furthest over (null: the block's own words);
- *   can: a block of need's size fits the card; fit_pt: null when no listed size fits.
+ *    | { ok: false, words, from, one_line, across, need: { w, h } | null, can, fit_pt }
+ *   words, from: the amount that runs furthest over (null: the block's own words), one
+ *   that runs off the side named first among equals; across: those words run off the
+ *   side (on one line: the card would cut or split them), else they are only too tall;
+ *   need: null and can false when no block on the card holds them; fit_pt: null when
+ *   no listed size fits.
  */
 export function blockFit(b, texts, g, measure, { sizes = TEXT_SIZES_PT, search = true } = {}) {
   const one_line = b.type === 'value'
@@ -770,35 +785,39 @@ export function blockFit(b, texts, g, measure, { sizes = TEXT_SIZES_PT, search =
   const runsOver = r => r.across || r.down
   const all = texts.map((t, i) => i)
   const box = blockBox(b, g)
+  const now = i => at(i, pt, b.w, b.h)
   const by = r => Math.max(r.width - box.width, r.height - box.height)
-  const over = all.filter(i => runsOver(at(i, pt, b.w, b.h))).sort((x, y) => by(at(y, pt, b.w, b.h)) - by(at(x, pt, b.w, b.h)))
+  const over = all.filter(i => runsOver(now(i))).sort((x, y) => by(now(y)) - by(now(x)) || (now(y).across ? 1 : 0) - (now(x).across ? 1 : 0))
   if (!over.length) return { ok: true }
   const named = over.find(i => texts[i].words)
-  const out = { ok: false, words: named == null ? null : texts[named].words, from: named == null ? null : texts[named].from, one_line }
+  const out = {
+    ok: false, words: named == null ? null : texts[named].words, from: named == null ? null : texts[named].from, one_line,
+    across: !!now(named ?? over[0]).across,
+  }
   if (!search) return out
 
   // The fewest grid squares that hold `mm`, a first guess the measure then settles either way.
   const cells = (mm, cell) => Math.max(1, Math.ceil(mm / cell - 1e-6))
-  let w = b.w
-  const across = n => all.some(i => at(i, pt, n, b.h).across)
-  if (over.some(i => at(i, pt, b.w, b.h).across)) {
-    w = Math.max(b.w, cells(Math.max(...over.map(i => at(i, pt, b.w, b.h).width)), g.colMm))
-    if (w <= g.cols) {
-      while (w > b.w && !across(w - 1)) w--
-      while (w <= g.cols && across(w)) w++
-    }
+  const fits = (w, h) => all.every(i => !runsOver(at(i, pt, w, h)))
+  // At width w, the fewest rows from the block's own that hold every text, or null when no height on the card does.
+  const rowsAt = w => {
+    let h = Math.min(g.rows, Math.max(b.h, cells(Math.max(...all.map(i => at(i, pt, w, b.h).height)), g.rowMm)))
+    while (h > b.h && fits(w, h - 1)) h--
+    while (h <= g.rows && !fits(w, h)) h++
+    return h <= g.rows ? h : null
   }
-  let h = b.h
-  const down = n => all.some(i => at(i, pt, w, n).down)
-  if (down(b.h)) {
-    h = Math.max(b.h, cells(Math.max(...all.map(i => at(i, pt, w, b.h).height)), g.rowMm))
-    if (h <= g.rows) {
-      while (h > b.h && !down(h - 1)) h--
-      while (h <= g.rows && down(h)) h++
-    }
+  const keeps = c => b.x + c.w <= g.cols && b.y + c.h <= g.rows
+  let best = null
+  for (let w = b.w; w <= g.cols; w++) {
+    if (best && w * b.h > best.w * best.h) break          // every block from here has more squares
+    if (all.some(i => at(i, pt, w, b.h).across)) continue // words still run off the side at this width
+    const h = rowsAt(w)
+    if (h == null) continue
+    const c = { w, h }
+    if (!best || w * h < best.w * best.h || (w * h === best.w * best.h && keeps(c) && !keeps(best))) best = c
   }
-  out.need = { w, h }
-  out.can = w <= g.cols && h <= g.rows
+  out.need = best
+  out.can = !!best
   // The largest listed size every text fits at, the worst first so a size that fails is told at once.
   const order = [...over, ...all.filter(i => !over.includes(i))]
   out.fit_pt = [...sizes].filter(s => s < pt).sort((x, y) => y - x).find(s => order.every(i => !runsOver(at(i, s, b.w, b.h)))) ?? null

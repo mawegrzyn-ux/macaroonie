@@ -33,9 +33,13 @@
 // whenever its look or box changes, a value at every amount the design can
 // show (cardAmounts()), and one that would be cut off is marked with the red
 // line and said in words, with Use N pt and Make the block fit, both
-// measured in a hidden copy of the block (blockFit(), D1 review fixes). A QR
+// measured in a hidden copy of the block (blockFit(), D1 review fixes; Make
+// the block fit gives the smallest block at any width, D1 second fixes). A QR
 // block takes a background colour or See-through (transparent), and the
-// inspector warns when qrContrast() says it may not scan.
+// inspector warns when qrContrast() says it may not scan. The selected block
+// keeps its place in the drawing order, as the card prints it: its blue
+// outline is a box of its own over the card (vd-sel-outline), never the block
+// raised over the others.
 //
 // Nothing is kept until Save, which sends the whole design (rule 13: name,
 // kind, status and product as loaded, with the card) to PUT
@@ -71,10 +75,11 @@ import {
 const DESIGNER_CSS = `
 .vd-block { outline: 1px dashed rgba(37, 99, 235, 0.35); outline-offset: -1px; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .vd-block img { -webkit-user-drag: none; }
-.vd-block.vd-sel { outline: 2px solid #2563eb; z-index: 5; touch-action: none; }
+.vd-block.vd-sel { touch-action: none; }
+.vd-sel-box { position: absolute; outline: 2px solid #2563eb; outline-offset: -1px; z-index: 5; touch-action: none; }
 .vd-block.vd-overlap:not(.vd-sel) { outline: 2px solid #f59e0b; }
 .vd-block.vd-cut { box-shadow: inset 0 -3px 0 #dc2626; }
-.vd-block.vd-dragging { opacity: 0.85; z-index: 10; cursor: grabbing; }
+.vd-block.vd-dragging { opacity: 0.85; z-index: 10; cursor: grabbing; outline: 2px solid #2563eb; }
 .vd-ph { font: 500 7pt/1.3 Inter, sans-serif; color: #6b7280; background: rgba(107, 114, 128, 0.1); padding: 1mm 1.5mm; border-radius: 1mm; text-align: left; }
 .vd-handle { position: absolute; background: #2563eb; border-radius: 6px 0 0 0; touch-action: none; cursor: nwse-resize; z-index: 6; }
 .vd-handle::after { content: ''; position: absolute; right: 25%; bottom: 25%; width: 40%; height: 40%; border-right: 2px solid #fff; border-bottom: 2px solid #fff; }
@@ -220,7 +225,7 @@ export default function VoucherDesigner() {
     }),
   }))
   const removeBlock = blockId => { mutateFace(f => ({ ...f, blocks: f.blocks.filter(b => b.id !== blockId) })); setSel(null) }
-  // Make the block fit: as big as its words need at its size (measured), never smaller; moved back onto the card if it would run off.
+  // Make the block fit: the smallest block its words fit at its size (measured, any width), never smaller; moved back onto the card if it would run off.
   const fitBlock = blockId => {
     const need = fits[blockId]?.need
     const b = layout?.[face]?.blocks.find(x => x.id === blockId)
@@ -547,7 +552,9 @@ function CardCanvas({ layout, face, geo, ctx, amounts, onFit, scale, sel, drag, 
   // It is drawn beside the block, at its bottom right corner and over it: inside the block it was
   // cut to the block's height (.vl-block hides what overflows), 10 px on a one-row Line.
   const handle = 32 / scale
-  const selDrawn = canManage && sel ? blocks.find(x => x.b.id === sel) : null
+  // The selected block stays at its place in the drawing order, as the card prints it (a block drawn after it
+  // still covers it); its outline is a box of its own over the card, which also takes the press that moves it.
+  const selDrawn = sel ? blocks.find(x => x.b.id === sel) : null
   const selBox = selDrawn ? blockBox(selDrawn.b, geo) : null
   const bleed = geo.bleed
   return (
@@ -564,6 +571,11 @@ function CardCanvas({ layout, face, geo, ctx, amounts, onFit, scale, sel, drag, 
               overlap={overlapIds.has(b.id)} fontsTick={fontsTick} onPointerDown={onBlockPointerDown} />
           ))}
           {selBox && (
+            <div className="vd-sel-box" data-testid="vd-sel-outline"
+              style={{ left: selBox.left + 'mm', top: selBox.top + 'mm', width: selBox.width + 'mm', height: selBox.height + 'mm', cursor: canManage ? 'grab' : 'default' }}
+              onPointerDown={e => onBlockPointerDown(e, selDrawn.b)} />
+          )}
+          {selBox && canManage && (
             <div className="vd-handle" data-testid="vd-handle"
               style={{ width: handle, height: handle, left: `calc(${selBox.left + selBox.width}mm - ${handle}px)`, top: `calc(${selBox.top + selBox.height}mm - ${handle}px)` }}
               onPointerDown={e => onResizePointerDown(e, selDrawn.b)} />
@@ -587,8 +599,10 @@ function CardCanvas({ layout, face, geo, ctx, amounts, onFit, scale, sel, drag, 
  * amount the design can show (cardAmounts()). blockFit() decides from this
  * block's hidden copy alone, drawn at any size and any number of grid
  * squares (a value on one line, since a wrapped amount reads wrong): what
- * doesn't fit, the block that holds it (need, grown across only for words
- * that run off the side) and the largest listed size that fits the block
+ * doesn't fit and whether it runs off the side (across) or is only too tall,
+ * the smallest block that holds it (need: every width to the grid's columns,
+ * so words that wrap are tried wider too, D1 second fixes) and the largest
+ * listed size that fits the block
  * as it is (fit_pt), never a guess from a ratio. It runs again whenever the
  * look changes (size, font, weight: the block's style), the words or the box,
  * and tells the designer (onFit); while the block is dragged, only the red
