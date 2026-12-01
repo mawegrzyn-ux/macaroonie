@@ -107,8 +107,8 @@ export function Section() {
       <DataTable
         head={['Part', 'What it is']}
         rows={[
-          ['layout', '{ size card | A6 | DL | A4, orientation, margin_mm 0-20, cols 6 | 12 | 24, row_mm 2 | 2.5 | 5 | 10, bleed_mm 0 | 3, font_body, font_heading (shared/fonts.js), ink_color, accent_color, front, back | null }. A face is { background { color, picture { media_id, url } | null, fit cover | contain }, blocks [{ id, type, x, y, w, h, opts }] } in whole grid cells, 60 blocks a face.'],
-          ['Block types', 'logo, image, text (placeholders {value} {item} {recipient} {from} {message} {expiry} {number} {valid_at}), value, item, code, qr, number, expiry, recipient, from, message, valid_at, terms, line, panel. opts per type: align, font, size_pt 5-96, weight, color, text, prefix (the words before it), picture, fit, style, direction, and a qr block\'s background (#rrggbb or transparent; white when unset, D1). A panel keeps only text and size_pt (its look is fixed in VOUCHER_LAYOUT_CSS). A font is isCardFont(): an own name of shared/fonts.js FONT_WEIGHTS, never constructor, toString or __proto__, which every object has and which would break the whole Google Fonts stylesheet.'],
+          ['layout', '{ size card | A6 | DL | A4, orientation, margin_mm 0-20, cols 6 | 12 | 24, row_mm 2 | 2.5 | 5 | 10, bleed_mm 0 | 3, font_body, font_heading (shared/fonts.js), ink_color, accent_color, front, back | null }. A face is { background { color, picture { media_id, url } | null, fit cover | contain, opacity? (D2) }, blocks [{ id, type, x, y, w, h, opts }] } in whole grid cells, 60 blocks a face.'],
+          ['Block types', 'logo, image, text (placeholders {value} {item} {recipient} {from} {message} {expiry} {number} {valid_at}), value, item, code, qr, number, expiry, recipient, from, message, valid_at, terms, line, panel. opts per type: align, font, size_pt 5-96, weight, color, text, prefix (the words before it), picture, fit, style, direction, a qr block\'s background (#rrggbb or transparent; white when unset, D1), and an image or logo block\'s opacity (a whole percent 10 to 99; unset solid, D2). A panel keeps only text and size_pt (its look is fixed in VOUCHER_LAYOUT_CSS). A font is isCardFont(): an own name of shared/fonts.js FONT_WEIGHTS, never constructor, toString or __proto__, which every object has and which would break the whole Google Fonts stylesheet.'],
           ['normaliseVoucherLayout(raw, kind)', 'The full shape. No front ({} or a design from before V3): defaultVoucherLayout(kind), the standard card (money shows the value in 8 x 6 squares, item what it buys in 8 x 7, two lines at its standard 14 pt since the D1 second fixes; a new What it buys block from the tray is 14 mm high too). Unknown values go to their defaults and blocks are clamped inside the card: it only tidies what is drawn.'],
           ['layoutProblems(raw)', 'What a save refuses, in words, on what was sent: a block outside the card or not on whole cells (fitsGrid()), an unknown block, size, font or colour, an id twice, a picture without a Media library id. {} and null are the standard card.'],
           ['contextFor(voucher, design, site, { tz, value_pence })', 'The words for a real voucher (its code unsealed by the caller): value (moneyShort(); empty on an inactive card, whose face_value_pence is the column\'s 0, unless value_pence gives its batch\'s fixed value), item, code (formatCode()), qr (qrText()), number, expiry (dayText() on the venue\'s calendar), months, recipient, from (from_name, else buyer_name), message, valid_at (site.venues names), terms, brand.'],
@@ -185,6 +185,29 @@ export function Section() {
         ]}
       />
       <P>
+        Step D2 (no migration; the layout is jsonb on the design), a picture&apos;s transparency, from the owner&apos;s
+        &ldquo;card designer - need image transparency&rdquo; (1 Dec 2026). Two readings, both covered. A picture&apos;s
+        own see-through parts (a PNG, WebP, GIF or SVG with an alpha channel) were already kept by every renderer: D2
+        found no place that flattens them (the designer&apos;s canvas, the design editor&apos;s preview, the print page,
+        the voucher PDF on A4 and A6, the print shop&apos;s PDF and A4 sheets rasterised with pdftoppm, the guest&apos;s
+        page, its print page, the shop&apos;s live face; <Mono>sizedPicture()</Mono> makes a PNG of any picture with an
+        alpha channel; the Media library stores an upload&apos;s bytes as they came and its editor writes a PNG or WebP
+        back as one). What was missing: a way to fade a picture, and a word that a JPG can&apos;t be see-through (its
+        white showed as a box, the likeliest cause of the owner&apos;s note). Voucher emails don&apos;t draw the card
+        (the brand&apos;s logo in the header is the hosted file as uploaded).
+      </P>
+      <DataTable
+        head={['Part', 'What it is']}
+        rows={[
+          ['opts.opacity, background.opacity', 'How solid a picture is drawn: on an image or logo block, and on a face\'s background picture. A whole percent, OPACITY_MIN 10 to OPACITY_MAX 100; unset (or 100) is solid and stores nothing, so every card saved before D2 is drawn and stored as it was. The designer offers it as Transparency, None to 90% (TRANSPARENCY_STEPS, 10 at a time): transparencyOf(opacity) = 100 - opacity, opacityFor(transparency) the opacity to store (undefined for None).'],
+          ['pictureOpacity(v)', 'The opacity to draw and keep: a number rounded and clamped to 10..100, null when solid or not a number. normaliseOpts() keeps it on image and logo blocks only (PICTURE_TYPES), normaliseFace() on the background only when below 100 (the background object keeps its three keys otherwise). mapPictures() and layoutForKind() keep it.'],
+          ['layoutProblems()', 'Refuses what the normaliser would change, in the designer\'s words: "Front: the Picture block: its transparency is None to 90% (opacity a whole number from 10 to 100)", the same for the Logo block and "Front: the background picture\'s transparency is ...", and "the Text block: only a picture or the logo takes a transparency" for any other block. The designs route answers 422 code layout with the first.'],
+          ['imgHtml(), backgroundHtml()', 'Draw it: the img\'s inline style gains opacity:0.4 (nothing when solid), so the designer\'s canvas (renderBlockInner(), backgroundHtml()), CardFace, the print files, the guest\'s page and the shop (renderFaceHtml()) all follow. In a PDF the style stays on the img whose picture comes from the content: url() rule; Chrome\'s PDF keeps it (rasterised: the colours are the picture and the card\'s colour mixed by the opacity, within a step).'],
+          ['Transparency (CardDesignerParts.jsx)', 'Less see-through, the list (None (solid), 10% to 90%, and a value saved through the API that is off the list), More see-through: 48 px, as TextSize. In the inspector\'s Picture / Logo section (opts.opacity) and in the face panel under the background picture (background.opacity; No picture clears it). The face panel\'s thumbnail is drawn over the card\'s colour at that strength.'],
+          ['JpgNote (CardDesignerParts.jsx)', 'Said under a picture or the logo whose address ends .jpg or .jpeg (the Media library names a JPG upload so): a JPG has no see-through parts, so its own background shows as a box; use a PNG with a see-through background, or fade it. The logo\'s address comes from GET /api/vouchers/brand (BlockInspector logoUrl).'],
+        ]}
+      />
+      <P>
         Tests: <Mono>shared/test/voucherLayout.test.mjs</Mono> (the size list, <Mono>cardAmounts()</Mono>, the
         background saved, refused and drawn by each renderer, <Mono>qrContrast()</Mono> by drawing order,{' '}
         <Mono>fitTexts()</Mono>, and <Mono>blockFit()</Mono> against a stand-in measure, its answers matched with
@@ -196,6 +219,12 @@ export function Section() {
         <Mono>shared/test/qr.test.mjs</Mono>{' '}
         (no rect for none or transparent) and <Mono>api/test/vouchers-designer.test.mjs</Mono> (a card with a
         transparent and a coloured QR background and a 96 pt value saved whole, a bad background and 97 pt refused).
+        D2: the transparency normalised, refused in words and drawn by every renderer (the shared tests); saved whole
+        through the designs route, kept through a copy and a replaced picture, and refused in words
+        (<Mono>vouchers-designer.test.mjs</Mono>); a see-through PNG, palette PNG, WebP and GIF made the size they
+        print at as PNGs whose see-through corner and solid middle are read pixel by pixel in the print page, the
+        voucher PDF, the print shop&apos;s PDF and the A4 sheets, drawn at their transparency
+        (<Mono>vouchers-print.test.mjs</Mono>).
       </P>
 
       <H3>Voucher routes</H3>
@@ -260,7 +289,9 @@ export function Section() {
         300 dpi, all smaller together when a file would draw more than <Mono>PRINT_PIXELS</Mono> (100 million: the
         server&apos;s Chrome takes about 0.08 s a million, so a part of 100 cards stays well inside its 30 seconds);
         the picture is turned by its EXIF tag, then made just big enough to cover that, a JPEG (a PNG with see-through
-        parts). A picture the card doesn&apos;t draw isn&apos;t read; one already small enough, an SVG, or any without
+        parts: sharp&apos;s <Mono>hasAlpha</Mono> is true for an RGBA, grey and alpha, palette with tRNS or 16-bit PNG, a
+        WebP and a GIF alike, and the resize keeps the alpha channel, so a see-through part stays see-through in every
+        print file; D2 rasterised the real PDFs to check, and <Mono>vouchers-print.test.mjs</Mono> reads the pixels). A picture the card doesn&apos;t draw isn&apos;t read; one already small enough, an SVG, or any without
         sharp goes in as uploaded. The 7 MB cap on pictures in all (422 code pictures) is for PDFs only.{' '}
         <Mono>printFile()</Mono> makes the file
         outside the transaction: html, a PDF through <Mono>pdfBrowser.htmlToPdf()</Mono> (refused first with 422 code

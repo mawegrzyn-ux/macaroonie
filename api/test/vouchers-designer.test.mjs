@@ -13,7 +13,11 @@
 // object has, and a card's pictures are read from the Media library by id (a
 // replaced picture shows its new file, a deleted one is left off the card and
 // never stops a save). From the D1 third fixes: an item card saved with the
-// old standard (What it buys 8 x 6) is still standard on a kind change.
+// old standard (What it buys 8 x 6) is still standard on a kind change. From
+// step D2: a picture's transparency (an image or logo block's opts.opacity, a
+// face's background.opacity) saves whole and reads back, kept through a
+// replaced picture and a copy; one that isn't a whole percent from 10 to 100,
+// or on a block with no picture, is refused in the designer's words.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
@@ -342,6 +346,63 @@ test('a QR code\'s background (a colour, or transparent) and the value\'s size t
   assert.equal(big.status, 422, 'past the rule\'s 96 pt')
   assert.match(big.json.error, /text size is 5 to 96 pt/)
   assert.deepEqual((await ok(owner.get('/api/vouchers/designs/' + d.id))).layout, saved.layout, 'nothing saved by a refusal')
+  // View can't change it.
+  assert.equal((await viewer.put('/api/vouchers/designs/' + d.id, whole({ ...read, layout: card() }))).status, 403)
+})
+
+test('a picture\'s transparency (a picture block, the logo, a face\'s background) saves whole; a value the designer can\'t set is refused in its words (D2)', async () => {
+  const d = await ok(owner.post('/api/vouchers/designs', money(card())))
+  const fade = await upload(A.owner, ids.a, 'fade.png')
+  assert.equal(fade.status, 201)
+  const pic = { media_id: fade.json.id, url: fade.json.url }
+  const sent = card(face([
+    { id: 'logo', type: 'logo', x: 0, y: 0, w: 4, h: 6, opts: { align: 'left', opacity: 60 } },
+    { id: 'ring', type: 'image', x: 8, y: 14, w: 4, h: 9, opts: { picture: pic, fit: 'contain', opacity: 40 } },
+    { id: 'solid', type: 'image', x: 4, y: 0, w: 4, h: 6, opts: { picture: pic, opacity: 100 } },
+  ], { color: '#14532d', picture: pic, fit: 'contain', opacity: 30 }), {
+    back: face([], { picture: pic, fit: 'cover', opacity: 85 }),
+  })
+  const saved = await ok(owner.put('/api/vouchers/designs/' + d.id, whole({ ...d, layout: sent })), 'a card with faded pictures')
+  assert.deepEqual(saved.layout.front.blocks[0].opts, { align: 'left', opacity: 60 })
+  assert.deepEqual(saved.layout.front.blocks[1].opts, { picture: pic, fit: 'contain', opacity: 40 })
+  assert.deepEqual(saved.layout.front.blocks[2].opts, { picture: pic }, '100 is solid: nothing stored')
+  assert.deepEqual(saved.layout.front.background, { color: '#14532d', picture: pic, fit: 'contain', opacity: 30 })
+  assert.equal(saved.layout.back.background.opacity, 85)
+  const read = await ok(owner.get('/api/vouchers/designs/' + d.id))
+  assert.deepEqual(read.layout, saved.layout, 'read back as saved')
+  // The designer sends the card back as loaded: accepted unchanged; a copy keeps it.
+  assert.deepEqual((await ok(owner.put('/api/vouchers/designs/' + d.id, whole(read)))).layout, saved.layout)
+  assert.deepEqual((await ok(owner.post('/api/vouchers/designs/' + d.id + '/copy', {}))).layout, saved.layout, 'a copy keeps them')
+  // A picture with no transparency set is the shape every card had before: nothing stored.
+  const plain = await ok(owner.post('/api/vouchers/designs', money(card(face([{ id: 'p', type: 'image', x: 0, y: 0, w: 4, h: 6, opts: { picture: pic } }], { picture: pic })))))
+  assert.deepEqual(plain.layout.front.blocks[0].opts, { picture: pic })
+  assert.deepEqual(Object.keys(plain.layout.front.background), ['color', 'picture', 'fit'])
+
+  const words = 'its transparency is None to 90% (opacity a whole number from 10 to 100)'
+  const refusals = [
+    ['a picture at 5', card(face([{ id: 'p', type: 'image', x: 0, y: 0, w: 4, h: 6, opts: { picture: pic, opacity: 5 } }])), 'Front: the Picture block: ' + words],
+    ['a logo at 101', card(face([{ id: 'l', type: 'logo', x: 0, y: 0, w: 4, h: 6, opts: { opacity: 101 } }])), 'Front: the Logo block: ' + words],
+    ['half a percent', card(face([{ id: 'p', type: 'image', x: 0, y: 0, w: 4, h: 6, opts: { picture: pic, opacity: 40.5 } }])), 'Front: the Picture block: ' + words],
+    ['words, not a number', card(face([{ id: 'p', type: 'image', x: 0, y: 0, w: 4, h: 6, opts: { picture: pic, opacity: '40' } }])), 'Front: the Picture block: ' + words],
+    ['the background at 0', card(face([], { picture: pic, opacity: 0 })), 'Front: the background picture\'s transparency is None to 90% (opacity a whole number from 10 to 100)'],
+    ['the back\'s background at 200', card(face(), { back: face([], { picture: pic, opacity: 200 }) }), 'Back: the background picture\'s transparency is None to 90% (opacity a whole number from 10 to 100)'],
+    ['words with a transparency', card(face([{ id: 't', type: 'text', x: 0, y: 0, w: 4, h: 3, opts: { text: 'Hi', opacity: 50 } }])), 'Front: the Text block: only a picture or the logo takes a transparency'],
+  ]
+  for (const [what, layout, error] of refusals) {
+    const res = await owner.put('/api/vouchers/designs/' + d.id, whole({ ...read, layout }))
+    assert.equal(res.status, 422, what + ': ' + JSON.stringify(res.json))
+    assert.equal(res.json.code, 'layout', what)
+    assert.equal(res.json.error, error, what)
+  }
+  assert.equal((await owner.post('/api/vouchers/designs', money(refusals[0][1]))).status, 422, 'a new design is refused the same way')
+  assert.deepEqual((await ok(owner.get('/api/vouchers/designs/' + d.id))).layout, saved.layout, 'nothing saved by a refusal')
+  // A replaced picture keeps the transparency: it belongs to the block and the face, not the file.
+  const replaced = await upload(A.owner, ids.a, 'fade-again.png', '/api/media/items/' + fade.json.id + '/replace')
+  assert.equal(replaced.status, 200, JSON.stringify(replaced.json))
+  const after = await ok(owner.get('/api/vouchers/designs/' + d.id))
+  assert.equal(after.layout.front.blocks[1].opts.picture.url, replaced.json.url)
+  assert.equal(after.layout.front.blocks[1].opts.opacity, 40)
+  assert.equal(after.layout.front.background.opacity, 30)
   // View can't change it.
   assert.equal((await viewer.put('/api/vouchers/designs/' + d.id, whole({ ...read, layout: card() }))).status, 403)
 })

@@ -43,6 +43,12 @@
 // outline is a box of its own over the card (vd-sel-outline), never the block
 // raised over the others.
 //
+// A picture's transparency (step D2): a picture block, the logo and each
+// face's background picture take Transparency in the inspector and the face
+// panel (opts.opacity, background.opacity), drawn on the canvas at once by the
+// shared renderer; the inspector says when a picture (or the brand's logo,
+// logoUrl) is a JPG, which has no see-through parts.
+//
 // Nothing is kept until Save, which sends the whole design (rule 13: name,
 // kind, status and product as loaded, with the card) to PUT
 // /api/vouchers/designs/:designId. Back asks before leaving changes, and Back
@@ -498,7 +504,7 @@ export default function VoucherDesigner() {
         <aside className="w-72 shrink-0 border-l bg-background overflow-y-auto" data-testid="vd-side">
           {selected ? (
             <BlockInspector key={selected.id} block={selected} layout={layout} face={faceObj} disabled={!canManage}
-              fit={fits[selected.id]} onFit={() => fitBlock(selected.id)}
+              fit={fits[selected.id]} onFit={() => fitBlock(selected.id)} logoUrl={brand.data?.logo_url || null}
               onUpdate={patch => updateBlock(selected.id, patch)}
               onOpts={patch => updateOpts(selected.id, patch)}
               onDuplicate={() => duplicateBlock(selected.id)}

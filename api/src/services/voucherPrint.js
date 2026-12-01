@@ -42,7 +42,8 @@
 //       pictureBoxes(), all smaller together past PRINT_PIXELS a file, so a
 //       part of 100 cards with a phone photo stays inside the browser's 30
 //       seconds; V4 review fixes); a picture that can't be read is left off
-//       the card
+//       the card. A picture's see-through parts stay see-through (its alpha
+//       channel is kept through the resize: a PNG out, never a JPEG; D2)
 //   cardSite(tx, tenantId)  the words a card takes from the group: name,
 //       logo, terms, venues (contextFor()'s site)
 //   voucherPrintJob(tx, tenantId, id, { paper })  one voucher (actionProblem()
@@ -273,7 +274,13 @@ export function pictureTargets(boxes, cards = 1) {
  * made smaller until it just covers `target` (so a picture that fills its
  * box by cropping keeps 300 dpi), never bigger; a JPEG, or a PNG when it has
  * see-through parts. As it is when it is no bigger than that, is an SVG, or
- * can't be sized (no sharp, a file sharp can't read).
+ * can't be sized (no sharp, a file sharp can't read). A picture with an alpha
+ * channel keeps it: sharp reads one (hasAlpha) for an RGBA, grey and alpha,
+ * palette (tRNS) or 16-bit PNG, a WebP and a GIF alike, and the resize keeps
+ * it, so a see-through part stays see-through in every print file (checked by
+ * rasterising the real PDFs in step D2; vouchers-print.test.mjs reads the
+ * pixels). Only a picture with no alpha channel becomes a JPEG, which can't
+ * hold one: never flatten one that has it.
  */
 async function sizedPicture(bytes, type, target) {
   if (!target || type === 'svg+xml') return { bytes, type }

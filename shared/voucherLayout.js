@@ -23,7 +23,7 @@
 //     ink_color, accent_color: '#rrggbb'
 //     front: face, back: face | null
 //   }
-//   face  = { background: { color: '#rrggbb', picture: { media_id, url } | null, fit: 'cover' | 'contain' }, blocks: [block] }
+//   face  = { background: { color: '#rrggbb', picture: { media_id, url } | null, fit: 'cover' | 'contain', opacity? }, blocks: [block] }
 //   block = { id, type, x, y, w, h, opts }: x / w in grid columns, y / h in rows, whole cells
 //
 // Pictures (a face's background, an image block) are the tenant's own Media
@@ -71,6 +71,16 @@
 //   qrLight(opts)  qrContrast(block, face)  contrastRatio(a, b)   a QR block's background
 //                         (opts.background: '#rrggbb' or 'transparent'; white when unset) and whether it
 //                         scans, judging the blocks round it in the order they are drawn
+// Step D2 (a picture's transparency):
+//   pictureOpacity(v)  transparencyOf(v)  opacityFor(transparency)  TRANSPARENCY_STEPS
+//                         how solid a picture is drawn: opts.opacity on an image or logo block and
+//                         background.opacity on a face, a whole percent OPACITY_MIN to 100, unset (or
+//                         100) solid, so every card saved before looks the same; the designer offers it
+//                         as Transparency, None to 90%. imgHtml() and backgroundHtml() draw it, so every
+//                         renderer does. A picture's own see-through parts (a PNG, WebP, GIF or SVG
+//                         with an alpha channel) show the card through them on every renderer as they
+//                         are; the print files keep the alpha channel when they size a picture
+//                         (services/voucherPrint.js sizedPicture()).
 // Paper, for the print files (step V4, services/voucherPrint.js):
 //   voucherPage(layout, paper)  one voucher on A4 or A6, centred, smaller only when it doesn't fit
 //   sheetFor(layout)            A4 sheets of cards for a venue's printer (2 x 5 cards on upright A4)
@@ -116,6 +126,13 @@ export const SIZE_PT_MIN = 5
 export const SIZE_PT_MAX = 96
 /** The text sizes the designer lists, SIZE_PT_MIN to SIZE_PT_MAX (a block may hold any half point between, layoutProblems()). */
 export const TEXT_SIZES_PT = [5, 5.5, 6, 6.5, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 42, 48, 54, 60, 72, 84, 96]
+/** How solid a picture can be drawn, in whole percent (opts.opacity, background.opacity; D2): unset is 100, solid. */
+export const OPACITY_MIN = 10
+export const OPACITY_MAX = 100
+/** The transparencies the designer lists (100 - opacity): None, then 10% to 90% (a picture never vanishes). */
+export const TRANSPARENCY_STEPS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90]
+/** The blocks that draw a picture, and so take a transparency. */
+export const PICTURE_TYPES = ['image', 'logo']
 /** A QR block's background when the card shows through it (opts.background), the word the office's ColourPicker stores. */
 export const QR_CLEAR = 'transparent'
 /** The contrast (WCAG ratio) a QR's code needs against what is behind it before the designer stops warning. */
@@ -235,6 +252,41 @@ function normalisePicture(p) {
   return { media_id: p.media_id.slice(0, 64), url: typeof p.url === 'string' ? p.url.slice(0, 2000) : '' }
 }
 
+/**
+ * How solid a picture is drawn (D2): a whole percent from OPACITY_MIN to 99,
+ * or null for solid (unset, 100, or something that isn't a number: a saved
+ * card without it looks as it always did). What the normaliser keeps and
+ * imgHtml() / backgroundHtml() draw; layoutProblems() refuses a value this
+ * would change.
+ */
+export function pictureOpacity(v) {
+  if (v == null || v === '' || typeof v === 'boolean') return null
+  const n = Number(v)
+  if (!Number.isFinite(n)) return null
+  const pct = Math.round(Math.min(OPACITY_MAX, Math.max(OPACITY_MIN, n)))
+  return pct >= OPACITY_MAX ? null : pct
+}
+
+/** A picture's transparency in the designer's words: 0 (None, solid) to 90 (100 - its opacity). */
+export const transparencyOf = v => OPACITY_MAX - (pictureOpacity(v) ?? OPACITY_MAX)
+
+/** The opacity to store for a transparency the designer picked: undefined for None (solid, nothing stored). */
+export function opacityFor(transparency) {
+  const t = Number(transparency)
+  if (!Number.isFinite(t) || t <= 0) return undefined
+  return pictureOpacity(OPACITY_MAX - t) ?? undefined
+}
+
+// The inline style a picture is drawn with at its opacity: '' when solid.
+const opacityCss = v => {
+  const pct = pictureOpacity(v)
+  return pct == null ? '' : ';opacity:' + pct / 100
+}
+
+// What a stored opacity must be: a whole percent, OPACITY_MIN to OPACITY_MAX.
+const opacityOk = v => typeof v === 'number' && Number.isInteger(v) && v >= OPACITY_MIN && v <= OPACITY_MAX
+const OPACITY_WORDS = 'transparency is None to ' + (OPACITY_MAX - OPACITY_MIN) + '% (opacity a whole number from ' + OPACITY_MIN + ' to ' + OPACITY_MAX + ')'
+
 // ── Layout and geometry ─────────────────────────────────────────────────────
 
 function settingsOf(l) {
@@ -287,6 +339,11 @@ function normaliseOpts(type, raw) {
     if (p) out.picture = p
   }
   if ((type === 'image' || type === 'logo') && FITS.includes(o.fit)) out.fit = o.fit
+  // How solid the picture is drawn (D2): kept only below 100, so a solid one stores nothing.
+  if (PICTURE_TYPES.includes(type)) {
+    const op = pictureOpacity(o.opacity)
+    if (op != null) out.opacity = op
+  }
   if (type === 'line') {
     if (LINE_STYLES.includes(o.style)) out.style = o.style
     if (LINE_DIRECTIONS.includes(o.direction)) out.direction = o.direction
@@ -310,11 +367,14 @@ function normaliseFace(raw, g, seen, which) {
     const box = clampToGrid({ x: cell(b.x), y: cell(b.y), w: Math.max(1, cell(b.w)), h: Math.max(1, cell(b.h)) }, g)
     blocks.push({ id, type: b.type, ...box, opts: normaliseOpts(b.type, b.opts) })
   }
+  const opacity = pictureOpacity(bg.opacity)
   return {
     background: {
       color: hexOr(bg.color, DEFAULT_COLOURS.background),
       picture: normalisePicture(bg.picture),
       fit: FITS.includes(bg.fit) ? bg.fit : 'cover',
+      // How solid its picture is drawn (D2): only when below 100, so a solid one is the shape it always was.
+      ...(opacity != null ? { opacity } : {}),
     },
     blocks,
   }
@@ -378,6 +438,7 @@ export function layoutProblems(raw) {
       if (bg.color != null && !isHex(bg.color)) out.push(where + ': the background colour must be a colour code like #ffffff')
       if (bg.fit != null && !FITS.includes(bg.fit)) out.push(where + ': a picture fills the card or fits inside it')
       if (bg.picture != null && !pictureOk(bg.picture)) out.push(where + ': the background picture must come from your Media library')
+      if (bg.opacity != null && !opacityOk(bg.opacity)) out.push(where + ': the background picture\'s ' + OPACITY_WORDS)
     }
     if (f.blocks != null && !Array.isArray(f.blocks)) { out.push(where + ': the blocks can\'t be read'); continue }
     const blocks = f.blocks || []
@@ -418,6 +479,10 @@ function optsProblems(type, o, name) {
   if (o.prefix != null && (typeof o.prefix !== 'string' || o.prefix.trim().length > PREFIX_MAX)) out.push(name + ': the words before it are ' + PREFIX_MAX + ' characters at most')
   if (o.picture != null && !pictureOk(o.picture)) out.push(name + ': the picture must come from your Media library')
   if (o.fit != null && !FITS.includes(o.fit)) out.push(name + ': a picture fills its block or fits inside it')
+  if (o.opacity != null) {
+    if (!PICTURE_TYPES.includes(type)) out.push(name + ': only a picture or the logo takes a transparency')
+    else if (!opacityOk(o.opacity)) out.push(name + ': its ' + OPACITY_WORDS)
+  }
   if (o.style != null && type === 'line' && !LINE_STYLES.includes(o.style)) out.push(name + ': unknown line style')
   if (o.direction != null && type === 'line' && !LINE_DIRECTIONS.includes(o.direction)) out.push(name + ': a line goes across or down')
   return out
@@ -1063,10 +1128,11 @@ const prefixed = (b, words) => {
 }
 const POSITION = { left: 'left center', center: 'center', right: 'right center' }
 
+// A picture block's img: its fit, its place and how solid it is (D2: opts.opacity; nothing when solid).
 function imgHtml(src, o, fallbackFit) {
   if (!src) return ''
   const fit = FITS.includes(o.fit) ? o.fit : fallbackFit
-  return '<img class="vl-img" alt="" src="' + esc(src) + '" style="object-fit:' + fit + ';object-position:' + (POSITION[o.align] || 'center') + '" />'
+  return '<img class="vl-img" alt="" src="' + esc(src) + '" style="object-fit:' + fit + ';object-position:' + (POSITION[o.align] || 'center') + opacityCss(o.opacity) + '" />'
 }
 
 /**
@@ -1112,7 +1178,8 @@ export function renderBlockInner(b, ctx = {}, { pictures = null, proof = false }
  * trimmed card, so a print shop's trim never cuts it. Fill (cover) covers
  * the sheet with its bleed; drawn without the bleed, that same box sits the
  * bleed out past the edges (the face clips it), so the trimmed card shows the
- * same crop in the designer, a print shop's file and a print at home.
+ * same crop in the designer, a print shop's file and a print at home. Its
+ * opacity (background.opacity, D2) fades it over the face's colour.
  */
 export function backgroundHtml(face, layout, { bleed = false, pictures = null } = {}) {
   const p = face?.background?.picture
@@ -1124,8 +1191,10 @@ export function backgroundHtml(face, layout, { bleed = false, pictures = null } 
   const box = contain
     ? { left: edge, top: edge, width: g.pageW, height: g.pageH }
     : { left: edge - g.bleed, top: edge - g.bleed, width: g.pageW + 2 * g.bleed, height: g.pageH + 2 * g.bleed }
+  const opacity = pictureOpacity(face.background.opacity)
   return '<img class="vl-bg" alt="" src="' + esc(src) + '" style="' + styleToString({
     left: mm(box.left), top: mm(box.top), width: mm(box.width), height: mm(box.height), 'object-fit': contain ? 'contain' : 'cover',
+    ...(opacity != null ? { opacity: String(opacity / 100) } : {}),
   }) + '" />'
 }
 

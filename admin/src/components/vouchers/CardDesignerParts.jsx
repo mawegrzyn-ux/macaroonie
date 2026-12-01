@@ -12,7 +12,11 @@
 // swatches, custom colour box and code box), and FitNote says whether the
 // words run off the side or are only too tall (blockFit()'s across). From the
 // D1 third fixes it says the bigger block covers others only when it does
-// (blockFit()'s covers).
+// (blockFit()'s covers). From step D2: Transparency (how solid a picture is
+// drawn: a picture block's, the logo's and each face's background picture,
+// None to 90% in 48 px steps, stored as opacity, shared/voucherLayout.js
+// opacityFor()), the background's thumbnail drawn over the card's colour at
+// that strength, and JpgNote (a JPG has no see-through parts).
 
 import { useState } from 'react'
 import {
@@ -25,8 +29,9 @@ import { FONT_OPTIONS } from '@shared/fonts.js'
 import { PX_PER_MM, blockBox, pageSizeMm } from '@shared/printGrid.js'
 import {
   BLOCK_LABELS, PLACEHOLDERS, LINE_STYLES, GRID_COLS, ROW_MM, SIZES, DEFAULT_FONTS, DEFAULT_COLOURS, DEFAULT_PREFIX,
-  PANEL_TEXT, MARGIN_MAX, SAMPLE_PENCE, TEXT_SIZES_PT, SIZE_PT_MIN, SIZE_PT_MAX, QR_CLEAR, CARD_AMOUNT_WORDS,
+  PANEL_TEXT, MARGIN_MAX, SAMPLE_PENCE, TEXT_SIZES_PT, SIZE_PT_MIN, SIZE_PT_MAX, QR_CLEAR, CARD_AMOUNT_WORDS, TRANSPARENCY_STEPS,
   cardGeometry, normaliseVoucherLayout, renderFaceHtml, sampleContext, showsValue, standardSizePt, blockSizePt, qrContrast,
+  pictureOpacity, transparencyOf, opacityFor,
 } from '@shared/voucherLayout.js'
 import { moneyShort } from '@shared/vouchers.js'
 
@@ -191,6 +196,58 @@ export function TextSize({ block, onChange, disabled, testId = 'vd-size' }) {
 }
 
 /**
+ * How see-through a picture is drawn (D2): less and more a step at a time
+ * (TRANSPARENCY_STEPS, 10%), or any step from the list. In the owner's word,
+ * Transparency: None is solid (nothing stored) up to 90%; stored as the
+ * picture's opacity (value: opts.opacity or background.opacity; onChange gets
+ * the opacity to store, undefined for None). A value not on the list (a card
+ * saved through the API at 35) is listed too, as TextSize does.
+ */
+export function Transparency({ value, onChange, disabled, testId = 'vd-opacity' }) {
+  const now = transparencyOf(value)
+  const list = [...new Set([...TRANSPARENCY_STEPS, now])].sort((a, b) => a - b)
+  const less = [...list].reverse().find(t => t < now)
+  const more = list.find(t => t > now)
+  const set = t => onChange(opacityFor(t))
+  const step = 'w-12 h-12 shrink-0 flex items-center justify-center border rounded-md hover:bg-accent disabled:opacity-30 touch-manipulation'
+  return (
+    <div>
+      <p className="text-[11px] text-muted-foreground mb-0.5">Transparency</p>
+      <div className="flex items-center gap-1.5">
+        <button type="button" className={step} onClick={() => set(less)} disabled={disabled || less == null}
+          aria-label="Less see-through" data-testid={testId + '-down'}><Minus className="w-4 h-4" /></button>
+        <div className="flex-1 min-w-0">
+          <Select value={String(now)} onChange={v => set(Number(v))} label="Transparency" testId={testId} disabled={disabled}>
+            {list.map(t => <option key={t} value={t}>{t === 0 ? 'None (solid)' : t + '%'}</option>)}
+          </Select>
+        </div>
+        <button type="button" className={step} onClick={() => set(more)} disabled={disabled || more == null}
+          aria-label="More see-through" data-testid={testId + '-up'}><Plus className="w-4 h-4" /></button>
+      </div>
+      <p className="text-[11px] text-muted-foreground mt-1">
+        The higher it is, the fainter the picture and the more of the card&apos;s colour shows through it. The words and
+        blocks over it stay as they are.
+      </p>
+    </div>
+  )
+}
+
+// A picture with no see-through parts: a JPG can't hold them (the library keeps a JPG as .jpg).
+const isJpg = url => /\.jpe?g(?:[?#]|$)/i.test(String(url || ''))
+
+/** Said under a JPG picture (D2): its own background shows as a box, and how to have the card show through instead. */
+function JpgNote({ url, logo = false }) {
+  if (!isJpg(url)) return null
+  return (
+    <p className="text-[11px] rounded-md bg-amber-50 text-amber-900 border border-amber-200 p-2" data-testid="vd-picture-jpg">
+      {logo ? 'Your logo' : 'This picture'} is a JPG, which has no see-through parts, so its own background shows as a
+      box on the card. For a cut-out or a logo, use a PNG (or WebP, GIF or SVG) saved with a see-through background
+      {logo ? ' in Brand & theme' : ' and pick it again'}, or turn up the transparency to fade the whole picture.
+    </p>
+  )
+}
+
+/**
  * The designer's check that a block's words fit it (VoucherDesigner.jsx
  * DesignBlock measures it with blockFit(), for a value every amount the
  * design sells, cardAmounts(), on one line): which words don't fit at this
@@ -250,7 +307,7 @@ const FROM_WORDS = {
   logo: 'Your logo from Brand & theme.',
 }
 
-export function BlockInspector({ block, layout, face, fit, onFit, onUpdate, onOpts, onDuplicate, onRemove, onClose, disabled }) {
+export function BlockInspector({ block, layout, face, fit, logoUrl = null, onFit, onUpdate, onOpts, onDuplicate, onRemove, onClose, disabled }) {
   const o = block.opts || {}
   const g = cardGeometry(layout)
   const [mediaOpen, setMediaOpen] = useState(false)
@@ -348,8 +405,10 @@ export function BlockInspector({ block, layout, face, fit, onFit, onUpdate, onOp
               </button>
             )}
             {mediaError && <p className="text-[11px] text-destructive">{mediaError}</p>}
+            <JpgNote url={block.type === 'image' ? o.picture?.url : logoUrl} logo={block.type === 'logo'} />
             <Choice value={o.fit || (block.type === 'logo' ? 'contain' : 'cover')} options={[['cover', 'Fill and crop'], ['contain', 'Fit inside']]} onChange={v => onOpts({ fit: v })} />
             <Choice value={o.align || 'center'} options={[['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]} onChange={v => onOpts({ align: v })} />
+            <Transparency value={o.opacity} onChange={v => onOpts({ opacity: v })} disabled={disabled} />
           </PanelSection>
         )}
 
@@ -478,22 +537,29 @@ export function FacePanel({ layout, face, fits = {}, onHeadlineSize, onFit, onSe
           <div className="space-y-2">
             <p className="text-[11px] text-muted-foreground">Picture</p>
             {bg.picture && (
-              <img src={bg.picture.url} alt="" className="w-full h-20 object-cover rounded-md border" data-testid="vd-bg-thumb" />
+              // Over the card's colour at its transparency, as the card draws it (D2): see-through parts show the colour.
+              <div className="w-full h-20 rounded-md border overflow-hidden" style={{ backgroundColor: bg.color }}>
+                <img src={bg.picture.url} alt="" className="w-full h-full object-cover" data-testid="vd-bg-thumb"
+                  style={{ opacity: (pictureOpacity(bg.opacity) ?? 100) / 100 }} />
+              </div>
             )}
             <button type="button" className={panelBtn} onClick={() => setMediaOpen(true)} data-testid="vd-bg-pick">
               <ImageIcon className="w-4 h-4" /> {bg.picture ? 'Change the picture' : 'Pick a picture'}
             </button>
             {bg.picture && (
               <>
+                <JpgNote url={bg.picture.url} />
                 <Choice value={bg.fit} options={[['cover', 'Fill the card'], ['contain', 'Fit inside']]} onChange={fit => onBackground({ fit })} testId="vd-bg-fit" />
-                <button type="button" className={panelBtn} onClick={() => onBackground({ picture: null })} data-testid="vd-bg-remove">
+                <Transparency value={bg.opacity} onChange={opacity => onBackground({ opacity })} disabled={disabled} testId="vd-bg-opacity" />
+                <button type="button" className={panelBtn} onClick={() => onBackground({ picture: null, opacity: undefined })} data-testid="vd-bg-remove">
                   <X className="w-4 h-4" /> No picture
                 </button>
               </>
             )}
             <p className="text-[11px] text-muted-foreground">
               Fill the card takes the picture to the edge and into the bleed (the 3 mm a print shop cuts off), so keep
-              what matters in it away from the edges. Fit inside shows all of it inside the card.
+              what matters in it away from the edges. Fit inside shows all of it inside the card. A picture&apos;s
+              see-through parts (a PNG, WebP, GIF or SVG saved with them) show this colour, on screen and in print.
             </p>
           </div>
         </PanelSection>

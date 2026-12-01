@@ -10,7 +10,11 @@
 // or admin with Manage, and every download is kept on the batch. A picture
 // goes into a PDF once, however many cards show it. Cancelling a batch
 // cancels its unsold cards and leaves the sold ones. Another tenant's batch,
-// design or voucher is refused.
+// design or voucher is refused. From step D2: a see-through picture (a PNG,
+// palette PNG, WebP or GIF with an alpha channel) stays see-through in every
+// print file: made the size it prints at as a PNG with its alpha channel,
+// never a JPEG, read here pixel by pixel, and drawn at the transparency the
+// card gives it.
 //
 // The browser is a stand-in named by PDF_BROWSER_PATH (as reports-pdf does):
 // a script that writes "%PDF-1.4" and then the page it was given, so a test
@@ -405,6 +409,84 @@ test('a picture goes in at the size it prints at: a phone photo is made smaller 
     const pics = await picturesIn(html)
     assert.deepEqual(pics.map(p => [p.format, p.width, p.height]), [['jpeg', 1082, 1443]], format)
     assert.equal(count(html, ' data-vp="0"'), 3, format + ': drawn on each front')
+  }
+})
+
+/** An RGBA picture w x h: see-through round a red disc with a soft edge, as raw pixels for sharp. */
+function clearDisc(w, h) {
+  const raw = Buffer.alloc(w * h * 4)
+  const r = Math.min(w, h) * 0.3
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const d = Math.hypot(x - w / 2, y - h / 2)
+      const i = (y * w + x) * 4
+      raw[i] = 200; raw[i + 1] = 20; raw[i + 2] = 40
+      raw[i + 3] = d < r ? 255 : d < r * 1.1 ? Math.round(255 * (r * 1.1 - d) / (r * 0.1)) : 0
+    }
+  }
+  return raw
+}
+
+/** A data URI's picture, read pixel by pixel: its format, size, channels, and the RGBA of a corner and of the middle. */
+async function pixelsOf(b64) {
+  const bytes = Buffer.from(b64, 'base64')
+  const m = await sharp(bytes).metadata()
+  const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const at = (x, y) => [...data.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)]
+  return { format: m.format, width: m.width, height: m.height, hasAlpha: m.hasAlpha, corner: at(2, 2), middle: at(info.width >> 1, info.height >> 1) }
+}
+
+test('a see-through picture stays see-through in every print file: made smaller with its alpha channel, never a JPEG, and drawn at its transparency (D2)', async () => {
+  const W = 3000, H = 2000
+  const base = () => sharp(clearDisc(W, H), { raw: { width: W, height: H, channels: 4 } })
+  const files = [
+    ['clear.png', 'image/png', await base().png().toBuffer()],
+    ['palette.png', 'image/png', await base().png({ palette: true }).toBuffer()],
+    ['clear.webp', 'image/webp', await base().webp({ quality: 90 }).toBuffer()],
+    ['clear.gif', 'image/gif', await base().gif().toBuffer()],
+  ]
+  for (const [name, type, data] of files) {
+    const up = await upload(A.owner, ids.a, name, null, { data, type })
+    const picture = { media_id: up.row.id, url: up.row.url }
+    // The picture fills the green card faded 30%, and sits in an image block at 60% transparency.
+    const layout = {
+      ...money.layout,
+      front: {
+        ...money.layout.front,
+        background: { color: '#14532d', picture, fit: 'cover', opacity: 70 },
+        blocks: [...money.layout.front.blocks, { id: 'pic', type: 'image', x: 8, y: 14, w: 4, h: 9, opts: { picture, fit: 'contain', opacity: 40 } }],
+      },
+    }
+    const design = await ok(owner.post('/api/vouchers/designs', { name: 'See-through ' + name, kind: 'money', status: 'on_sale', product: { amounts: [3000] }, layout }), name)
+    assert.equal(design.layout.front.background.opacity, 70, name + ': saved')
+    const v = (await ok(owner.post('/api/vouchers/issue', { design_id: design.id, amount_pence: 3000, count: 1, paid_by: 'cash' }))).vouchers[0]
+    const batch = await ok(makeBatch(owner, { design_id: design.id, name: 'Clear ' + name, count: 2, value_pence: 3000 }))
+    const files = [
+      ['print page', (await raw(A.owner, ids.a, '/api/vouchers/' + v.id + '/print')).text],
+      ['voucher PDF', pageOf((await raw(A.owner, ids.a, '/api/vouchers/' + v.id + '/print?paper=a6&format=pdf')).bytes)],
+      ['print shop PDF', pageOf((await raw(A.owner, ids.a, '/api/vouchers/batches/' + batch.id + '/print?format=pdf')).bytes)],
+      ['A4 sheets', pageOf((await raw(A.owner, ids.a, '/api/vouchers/batches/' + batch.id + '/print?format=sheet')).bytes)],
+    ]
+    for (const [what, html] of files) {
+      const where = name + ', ' + what
+      // Every picture in the file but a PDF's see-through dot (each place it draws one names it; the picture is in the CSS once).
+      const pics = [...html.matchAll(/data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)/g)].filter(m => m[2].length > 200)
+      assert.equal(pics.length, what === 'print page' ? 2 : 1, where + ': the picture in the file (once a PDF)')
+      for (const [, kind, b64] of pics) {
+        assert.equal(kind, 'png', where + ': a PNG, which keeps the see-through parts, never a JPEG')
+        const px = await pixelsOf(b64)
+        assert.equal(px.format, 'png', where)
+        assert.ok(px.width < W && px.width >= 1000, where + ': made the size it prints at: ' + px.width)
+        assert.ok(px.hasAlpha, where + ': with its alpha channel')
+        assert.equal(px.corner[3], 0, where + ': the see-through corner stays see-through: ' + px.corner)
+        // Solid red (a lossy WebP's colour is a step or two off).
+        assert.ok(px.middle[3] === 255 && [200, 20, 40].every((c, i) => Math.abs(px.middle[i] - c) <= 3), where + ': the disc stays solid: ' + px.middle)
+      }
+      // Drawn at the card's transparency, over the card's colour.
+      assert.match(html, /class="vl-bg"[^>]*opacity:0\.7/, where + ': the background at 70%')
+      assert.match(html, /class="vl-img"[^>]*opacity:0\.4/, where + ': the picture block at 40%')
+      assert.match(html, /background-color:#14532d/, where)
+    }
   }
 })
 
