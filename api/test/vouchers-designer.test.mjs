@@ -12,7 +12,8 @@
 // gives the card the new kind's headline block, a font is never a name every
 // object has, and a card's pictures are read from the Media library by id (a
 // replaced picture shows its new file, a deleted one is left off the card and
-// never stops a save).
+// never stops a save). From the D1 third fixes: an item card saved with the
+// old standard (What it buys 8 x 6) is still standard on a kind change.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
@@ -246,6 +247,16 @@ test('a kind change gives the card the new kind\'s headline: an item voucher say
   // The same kind: the card as sent.
   const same = await ok(owner.put('/api/vouchers/designs/' + d.id, whole({ ...turned, name: 'Renamed' })))
   assert.deepEqual(same.layout, turned.layout)
+})
+
+test('an item card saved with the old standard (What it buys 8 x 6) is still the standard card on a switch to money (D1 third fixes)', async () => {
+  const tea = { amounts: [4500], open: null, venue_ids: null, item: { label: 'Zqx Pad Thai for two', item_ids: [], section_ids: [], qty: 2 } }
+  const now = (await ok(owner.post('/api/vouchers/designs', { name: 'Old item 0', kind: 'item', product: tea }))).layout
+  const before = { ...now, front: { ...now.front, blocks: now.front.blocks.map(b => (b.type === 'item' ? { ...b, h: 6 } : b)) } }
+  const d = await ok(owner.post('/api/vouchers/designs', { name: 'Old item', kind: 'item', product: tea, layout: before }))
+  assert.deepEqual(d.layout.front.blocks.find(b => b.type === 'item').h, 6, 'kept as saved')
+  const asMoney = await ok(owner.put('/api/vouchers/designs/' + d.id, { ...whole(d), kind: 'money', product: { amounts: [2500], open: null, venue_ids: null } }))
+  assert.deepEqual(asMoney.layout, (await ok(owner.post('/api/vouchers/designs', { name: 'Old item 2', kind: 'money' }))).layout, 'the standard money card')
 })
 
 test('a font that every object has (constructor, valueOf, __proto__) is refused, not stored', async () => {

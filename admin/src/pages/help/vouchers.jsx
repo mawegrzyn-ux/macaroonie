@@ -388,7 +388,7 @@ export function Section() {
         head={['Part', 'What it does']}
         rows={[
           ['Name', 'For you and on the website, for example Gift card.'],
-          ['Kind', 'Money or Item. Changing it changes the card too: the Value block becomes What it buys on an item voucher, and back, so the card always says what the voucher is worth. Once a design has vouchers it keeps its kind: copy it to make the other.'],
+          ['Kind', 'Money or Item. Changing it changes the card too: a card you never changed in the designer becomes the other kind\'s standard card (an item card made before What it buys grew a row counts too), and on a card you designed the Value block becomes What it buys on an item voucher, and back, so the card always says what the voucher is worth. Once a design has vouchers it keeps its kind: copy it to make the other.'],
           ['Status', 'Draft while you set it up, On sale when it can be sold, Retired when it is no longer sold. Vouchers already sold keep working. A design on sale is issued from the office (Issue vouchers) and sold on your website when Website is ticked under where it is sold; selling at the till comes in the next updates.'],
           ['Amounts', 'A money voucher: up to 8 fixed amounts (drag them into order), and if you like an amount the buyer types between a lowest and a highest. From £1 to £100,000.'],
           ['Price', 'An item voucher has one price.'],
@@ -489,16 +489,18 @@ export function Section() {
         line</em>, one cut off only at the bottom is <em>too tall for this block</em>. It offers two ways out, both
         measured on the card itself: <strong>Use 24 pt, the largest that fits</strong> (the biggest size in the list at
         which every amount fits the block as it is; nothing else on the card moves) or <strong>Make the block
-        fit</strong> (the smallest block that holds it, in grid squares: it tries every width up to the card&apos;s, so
-        words that wrap onto too many lines get a wider block with fewer lines when that is smaller, or when a taller
-        block wouldn&apos;t fit on the card; a block that would run off the card is moved back onto it; move anything
-        it then covers, which shows an orange outline). Only when no block on the card holds the words does it say the
-        card hasn&apos;t room, and then only a smaller size helps. The value must fit on one line, so an amount that
+        fit</strong> (the smallest block that holds it and covers nothing else on the card, in grid squares: it tries
+        every width up to the card&apos;s, so words that wrap onto too many lines get a wider block with fewer lines
+        when that is smaller, or when a taller block wouldn&apos;t fit on the card; a block that would run off the card
+        is moved back onto it). Only when every block that holds the words would cover another does it make the
+        smallest of those, and the note says so first: move what it covers, which shows an orange outline. Only when no
+        block on the card holds the words does it say the card hasn&apos;t room, and then only a smaller size helps. The value must fit on one line, so an amount that
         would break over two lines counts as not fitting. Without it the card would cut the value off when it is
         printed or shown to the guest. Every other block with words is checked the same way, with the same two ways
         out under its text size. The standard item card&apos;s What it buys block holds two lines at its standard
         14 pt, as a dish&apos;s name such as &ldquo;Pad Thai for two&rdquo; often takes; a card saved before keeps its
-        block, and the red line shows when its words are cut.
+        block, and the red line shows when its words are cut: Make the block fit then makes it a row taller, clear of
+        the QR code.
         The size you save is the one every copy of the card uses: the design&apos;s preview, the print page and PDF,
         the print shop&apos;s files, the guest&apos;s page and the website shop.
       </P>

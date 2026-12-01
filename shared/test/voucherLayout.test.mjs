@@ -27,7 +27,11 @@
 // wider blocks for words that wrap and gives the smallest that holds them
 // (fewest squares, then one that keeps its place), the check says whether the
 // words run off the side or are only too tall, and the standard item card
-// holds a two-line item at 14 pt.
+// holds a two-line item at 14 pt. From the D1 third fixes: Make the block fit
+// gives a block that covers no other block on the face wherever one holds the
+// words (an item card saved with the old 8 x 6 What it buys gets 8 x 7, not
+// 9 x 6 under the QR), and a card still the old standard item card counts as
+// standard on a kind change.
 // Run: node --test shared/test/
 
 import test from 'node:test'
@@ -39,9 +43,9 @@ import {
   VOUCHER_LAYOUT_CSS, BLOCK_TYPES, BLOCK_LABELS, MAX_BLOCKS, SAMPLE_CODE, standardBack, layoutForKind,
   voucherPage, sheetFor, backCell, cropMarks, SHEET_MARGIN_MM, CROP_MARK, pictureBoxes, shopContext, SHOP_STAND_INS, shopInk,
   TEXT_SIZES_PT, SIZE_PT_MIN, SIZE_PT_MAX, standardSizePt, blockSizePt, cardAmounts, CARD_AMOUNT_WORDS, SAMPLE_PENCE,
-  QR_CLEAR, QR_MIN_CONTRAST, qrLight, qrDark, qrContrast, contrastRatio, fitTexts, blockFit,
+  QR_CLEAR, QR_MIN_CONTRAST, qrLight, qrDark, qrContrast, contrastRatio, fitTexts, blockFit, standardLayouts, isStandardLayout,
 } from '../voucherLayout.js'
-import { pageSizeMm, pageGeometry, blockBox, fitsGrid, mm } from '../printGrid.js'
+import { pageSizeMm, pageGeometry, blockBox, fitsGrid, mm, clampToGrid } from '../printGrid.js'
 import { parseVoucherCode, normaliseCode, codeFrom, formatCode, expiryFor, deliverAt, dayText, MESSAGE_MAX, NAME_MAX } from '../vouchers.js'
 
 const PIC = '11111111-2222-4333-8444-555555555555'
@@ -948,24 +952,29 @@ function standInMeasure(g, calls = []) {
   }
 }
 // The answers worked out the long way, from the measure alone: every listed size below the block's, and
-// every block size from its own to the card's, the smallest that holds every text (the fewest squares,
-// then one that keeps the block's place, then the narrower; null when none does), for blockFit() to match.
-function longWay(b, texts, g, measure) {
+// every block size from its own to the card's, the smallest that holds every text, for blockFit() to match.
+// Each block is placed where the designer puts it (clampToGrid(): back onto the card if it would run off),
+// and the best is one that covers none of `others` (the face's other blocks), then the fewest squares, then
+// one that keeps the block's place, then the narrower; null when none holds the words.
+const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+function longWay(b, texts, g, measure, others = []) {
   const one_line = b.type === 'value'
   const fits = (pt, w, h) => texts.every(t => { const r = measure(t.html, { pt, w, h, one_line }); return !r.across && !r.down })
   const pt = blockSizePt(b)
   const fit_pt = [...TEXT_SIZES_PT].reverse().find(s => s < pt && fits(s, b.w, b.h)) ?? null
   const keeps = c => b.x + c.w <= g.cols && b.y + c.h <= g.rows
-  let need = null
+  const all = []
   for (let w = b.w; w <= g.cols; w++) {
     for (let h = b.h; h <= g.rows; h++) {
       if (!fits(pt, w, h)) continue
-      const c = { w, h }
-      if (!need || c.w * c.h < need.w * need.h || (c.w * c.h === need.w * need.h && keeps(c) && !keeps(need))) need = c
-      break
+      const at = clampToGrid({ ...b, w, h }, g)
+      all.push({ w, h, covers: others.some(o => o.id !== b.id && hits(o, at)) })
     }
   }
-  return { fit_pt, need }
+  // Every block that holds the words, taller ones too, so the rule is checked, not copied.
+  all.sort((x, y) => (x.covers - y.covers) || (x.w * x.h - y.w * y.h) || (keeps(y) - keeps(x)) || (x.w - y.w))
+  const best = all[0] || null
+  return { fit_pt, need: best && { w: best.w, h: best.h }, covers: !!best?.covers }
 }
 
 test('what the fit check measures: the sample, and every amount for a value or a text block with {value} (D1 review fixes)', () => {
@@ -1052,7 +1061,8 @@ test('the fit check answers from the measure, never an estimate: the largest siz
   const tb = { id: 't', type: 'text', x: 0, y: 7, w: 8, h: 3, opts: { text: '{value} gift', size_pt: 24 } }
   const tt = textsOf(['£50 gift', '£25 gift'])
   const tf = blockFit(tb, tt, g, measure)
-  assert.deepEqual({ fit_pt: tf.fit_pt, need: tf.need }, longWay(tb, tt, g, measure))
+  const tw = longWay(tb, tt, g, measure)
+  assert.deepEqual({ fit_pt: tf.fit_pt, need: tf.need }, { fit_pt: tw.fit_pt, need: tw.need })
   assert.equal(tf.fit_pt, 14)
   assert.equal(tf.need.w, 8, 'wrapped words grow the block down, not across')
   // Every case, the long way round.
@@ -1158,4 +1168,92 @@ test('the standard item card holds a two-line item at its standard size, and not
   }
   // The money card's value block is unchanged (its one line fits).
   assert.deepEqual(['x', 'y', 'w', 'h'].map(k => defaultVoucherLayout('money').front.blocks.find(b => b.type === 'value')[k]), [0, 10, 8, 6])
+})
+
+test('Make the block fit covers no other block wherever one that covers nothing holds the words (D1 third fixes)', () => {
+  const l = defaultVoucherLayout('item')
+  const g = cardGeometry(l)
+  const measure = standInMeasure(g)
+  const pad = ownWords('Zqx Pad Thai for two')
+  // An item card saved before the D1 second fixes: What it buys 8 x 6 at its standard 14 pt, two lines cut.
+  const old = { ...l.front.blocks.find(b => b.type === 'item'), h: 6 }
+  const face = l.front.blocks.map(b => (b.id === old.id ? old : b))
+  const others = face.filter(b => b.id !== old.id)
+  const qr = face.find(b => b.type === 'qr')
+  // The fewest squares alone is 9 x 6 (54), one line, its last column under the QR; 8 x 7 (56) covers nothing.
+  assert.deepEqual(blockFit(old, pad, g, measure).need, { w: 9, h: 6 }, 'with no other blocks, the fewest squares')
+  assert.ok(hits(qr, { ...old, w: 9, h: 6 }) && !others.some(o => hits(o, { ...old, w: 8, h: 7 })))
+  const f = blockFit(old, pad, g, measure, { others })
+  assert.deepEqual(f.need, { w: 8, h: 7 }, 'the block that covers nothing, as the new standard card has it')
+  assert.equal(f.covers, false)
+  assert.deepEqual(f.need, longWay(old, pad, g, measure, others).need)
+  assert.deepEqual(blockFit(old, pad, g, measure, { others: face }).need, { w: 8, h: 7 }, 'the block itself among them is no other block')
+
+  // Only when no block that covers nothing holds the words does it cover others, and says so: at 28 pt
+  // every block that holds them covers the QR, the code or the expiry; the fewest squares, as before.
+  const at28 = { ...old, opts: { size_pt: 28 } }
+  const f28 = blockFit(at28, pad, g, measure, { others })
+  const w28 = longWay(at28, pad, g, measure, others)
+  assert.deepEqual([f28.need, f28.covers], [w28.need, true])
+  assert.deepEqual(f28.need, blockFit(at28, pad, g, measure).need)
+
+  // The standard money card's value made bigger: nothing that covers nothing holds it (the code is below),
+  // and it keeps its 8 columns, never under the QR; at 96 pt £50 runs off the side, so wider it must be.
+  const m = defaultVoucherLayout('money')
+  const value = m.front.blocks.find(b => b.type === 'value')
+  const mOthers = m.front.blocks.filter(b => b.id !== value.id)
+  const vt = ['£50', '£25'].map(x => ({ html: '<span class="vl-txt">' + x + '</span>', words: x, from: 'amount' }))
+  for (const pt of [36, 48, 72, 96]) {
+    const b = { ...value, opts: { size_pt: pt } }
+    const fv = blockFit(b, vt, g, measure, { others: mOthers })
+    const wv = longWay(b, vt, g, measure, mOthers)
+    assert.deepEqual([fv.need, fv.covers, fv.can], [wv.need, wv.covers, true], pt + ' pt')
+    if (pt < 96) {
+      assert.equal(fv.need.w, value.w, pt + ' pt: its own columns')
+      assert.ok(!hits(m.front.blocks.find(x => x.type === 'qr'), clampToGrid({ ...b, ...fv.need }, g)), pt + ' pt: never under the QR')
+    }
+  }
+
+  // A block that covers nothing beats one of fewer squares that covers another, even where a wider block
+  // can't be fewer squares: words of 20 squares in a block 2 x 8 at the top left, a block at row 9.
+  const area = n => (html, { w, h }) => ({ across: false, down: h < Math.ceil(n / w), width: 0, height: Math.ceil(n / w) * g.rowMm })
+  const tall = { id: 't', type: 'text', x: 0, y: 0, w: 2, h: 8, opts: { text: 'x' } }
+  const below = [{ id: 'o', type: 'text', x: 0, y: 9, w: 3, h: 1, opts: {} }]
+  assert.deepEqual(blockFit(tall, ownWords('x'), g, area(20)).need, { w: 2, h: 10 })
+  const ft = blockFit(tall, ownWords('x'), g, area(20), { others: below })
+  assert.deepEqual([ft.need, ft.covers], [{ w: 3, h: 8 }, false])
+  assert.deepEqual(ft.need, longWay(tall, ownWords('x'), g, area(20), below).need)
+  // A block moved back onto the card is judged where it lands: from row 18, 12 x 4 keeps its place but covers
+  // the block at row 20; 4 x 12, moved up to row 11, covers nothing.
+  const low = { id: 't', type: 'text', x: 0, y: 18, w: 4, h: 4, opts: { text: 'x' } }
+  const corner = [{ id: 'o', type: 'line', x: 8, y: 20, w: 4, h: 1, opts: {} }]
+  assert.deepEqual(blockFit(low, ownWords('x'), g, area(48)).need, { w: 12, h: 4 })
+  const fl = blockFit(low, ownWords('x'), g, area(48), { others: corner })
+  assert.deepEqual([fl.need, fl.covers], [{ w: 4, h: 12 }, false])
+  assert.deepEqual(fl.need, longWay(low, ownWords('x'), g, area(48), corner).need)
+  // A block that already covers another covers it at any size: the fewest squares, and it says so.
+  const fo = blockFit(low, ownWords('x'), g, area(48), { others: [{ id: 'o', type: 'line', x: 1, y: 19, w: 1, h: 1, opts: {} }] })
+  assert.deepEqual([fo.need, fo.covers], [{ w: 12, h: 4 }, true])
+  // Words no block on the card holds: nothing to cover.
+  const none = blockFit({ ...at28, opts: { size_pt: 96 } }, pad, g, measure, { others })
+  assert.deepEqual([none.can, none.need, none.covers], [false, null, false])
+})
+
+test('a card still the old standard item card counts as standard on a kind change (D1 third fixes)', () => {
+  // The standard item card before the D1 second fixes: What it buys 8 x 6.
+  const now = defaultVoucherLayout('item')
+  const before = { ...now, front: { ...now.front, blocks: now.front.blocks.map(b => (b.type === 'item' ? { ...b, h: 6 } : b)) } }
+  assert.deepEqual(layoutForKind(before, 'item', 'money'), defaultVoucherLayout('money'), 'the standard money card, not a designed one')
+  assert.deepEqual(layoutForKind(now, 'item', 'money'), defaultVoucherLayout('money'))
+  // One square changed is a designed card: its What it buys becomes a Value block in place.
+  const moved = { ...before, front: { ...before.front, blocks: before.front.blocks.map(b => (b.type === 'item' ? { ...b, w: 7 } : b)) } }
+  const asMoney = layoutForKind(moved, 'item', 'money')
+  assert.deepEqual(asMoney.front.blocks.filter(b => b.type === 'value').map(b => [b.id, b.x, b.y, b.w, b.h]), [['item', 0, 10, 7, 6]])
+  // An old standard item card staying an item card is left as it is.
+  assert.deepEqual(layoutForKind(before, 'item', 'item'), normaliseVoucherLayout(before, 'item'))
+  // One list of standard cards per kind, the current first.
+  assert.deepEqual(standardLayouts('item'), [now, before])
+  assert.deepEqual(standardLayouts('money'), [defaultVoucherLayout('money')])
+  assert.ok(isStandardLayout(before, 'item') && isStandardLayout(now, 'item') && isStandardLayout({}, 'item'))
+  assert.ok(!isStandardLayout(moved, 'item') && !isStandardLayout(before, 'money'))
 })

@@ -48,6 +48,7 @@
 //
 //   normaliseVoucherLayout(raw, kind)  layoutProblems(raw)  defaultVoucherLayout(kind)
 //   standardBack(layout, kind)  layoutForKind(layout, from, to)  isCardFont(name)
+//   standardLayouts(kind)  isStandardLayout(layout, kind)   every standard card a kind has had (D1 third fixes)
 //   cardGeometry(layout)  newBlockSize(type, layout)  regridLayout(layout, next)
 //   layoutFonts(layout)  layoutFontsUrl(layout)  layoutPictures(layout)  mapPictures(layout, fn)
 //   pictureBoxes(layout, { logo_url })  where a card draws each picture, for a print file to size it
@@ -64,7 +65,9 @@
 //                         it measures, and from the measure alone whether it fits, the block that holds
 //                         it and the largest size that fits (D1 review fixes; a value on one line); from
 //                         the D1 second fixes the smallest block at any width (words that wrap tried
-//                         wider) and whether the words run off the side or are only too tall
+//                         wider) and whether the words run off the side or are only too tall; from the
+//                         D1 third fixes blockFit(..., { others }) gives a block that covers none of the
+//                         face's other blocks wherever one holds the words
 //   qrLight(opts)  qrContrast(block, face)  contrastRatio(a, b)   a QR block's background
 //                         (opts.background: '#rrggbb' or 'transparent'; white when unset) and whether it
 //                         scans, judging the blocks round it in the order they are drawn
@@ -511,18 +514,38 @@ const canon = v => (Array.isArray(v) ? '[' + v.map(canon).join(',') + ']'
     : JSON.stringify(v))
 
 /**
+ * Every standard card a kind has had, the current one first (D1 third
+ * fixes): a design stores its standard card in full, so one made before a
+ * standard changed still holds the old one. Before the D1 second fixes the
+ * standard item card's What it buys was 8 x 6 (now 8 x 7). A change to a
+ * standard card adds the card it replaces here.
+ */
+export function standardLayouts(kind = 'money') {
+  const now = defaultVoucherLayout(kind)
+  const withHead = patch => ({ ...now, front: { ...now.front, blocks: now.front.blocks.map(b => (b.type === HEADLINE[kind] ? { ...b, ...patch } : b)) } })
+  return kind === 'item' ? [now, withHead({ h: 6 })] : [now]
+}
+
+/** Whether a card is one of its kind's standard cards (standardLayouts()), never designed. */
+export function isStandardLayout(layout, kind = 'money') {
+  const c = canon(normaliseVoucherLayout(layout, kind))
+  return standardLayouts(kind).some(l => canon(l) === c)
+}
+
+/**
  * The card for a design whose kind changes from `from` to `to`. A card still
- * the standard card of the old kind (never designed) becomes the new kind's
- * standard card; on a designed card, each face's headline block follows the
- * kind (a Value block becomes What it buys on an item design, and back),
- * keeping its place and look, unless the face already has the new kind's.
- * saveDesign() runs it on every kind change, so an item voucher never keeps
- * a money card that shows a price and not what it buys.
+ * a standard card of the old kind (never designed; isStandardLayout(), the
+ * current standard or one before it) becomes the new kind's standard card;
+ * on a designed card, each face's headline block follows the kind (a Value
+ * block becomes What it buys on an item design, and back), keeping its place
+ * and look, unless the face already has the new kind's. saveDesign() runs it
+ * on every kind change, so an item voucher never keeps a money card that
+ * shows a price and not what it buys.
  */
 export function layoutForKind(layout, from, to) {
   const l = normaliseVoucherLayout(layout, from)
   if (from === to || !HEADLINE[from] || !HEADLINE[to]) return l
-  if (canon(l) === canon(defaultVoucherLayout(from))) return defaultVoucherLayout(to)
+  if (isStandardLayout(l, from)) return defaultVoucherLayout(to)
   const was = HEADLINE[from]
   const now = HEADLINE[to]
   const face = f => {
@@ -759,21 +782,28 @@ export function fitTexts(b, ctx = {}, amounts = []) {
  * The smallest block (D1 second fixes): every width from the block's own to
  * the grid's columns, each with the fewest rows that hold every text, so
  * words that wrap are tried wider too (fewer lines) before the card is said
- * to have no room; the one of fewest squares, then one that keeps the
- * block's place (doesn't run off the card from where it is), then the
- * narrower. A value cut only at the bottom keeps its columns: wider is
- * never fewer squares for one line.
+ * to have no room. Each is judged where the designer puts it (clampToGrid():
+ * at the block's place, moved back onto the card if it would run off) against
+ * `others`, the face's other blocks in grid squares (D1 third fixes): first a
+ * block that covers none of them, then the fewest squares, then one that keeps
+ * the block's place (doesn't run off the card from where it is), then the
+ * narrower. Only when no block that covers nothing holds the words is one that
+ * covers others offered (covers: true; the designer then shows them with the
+ * orange outline). A taller block at the same width only covers more, so the
+ * fewest rows at each width is the one to judge. A value cut only at the
+ * bottom keeps its columns: wider is never fewer squares for one line, and
+ * covers at least as much.
  * g is cardGeometry(layout). With { search: false } (a block being dragged)
  * only ok, words, from, one_line and across are worked out.
  *   -> { ok: true }
- *    | { ok: false, words, from, one_line, across, need: { w, h } | null, can, fit_pt }
+ *    | { ok: false, words, from, one_line, across, need: { w, h } | null, covers, can, fit_pt }
  *   words, from: the amount that runs furthest over (null: the block's own words), one
  *   that runs off the side named first among equals; across: those words run off the
  *   side (on one line: the card would cut or split them), else they are only too tall;
- *   need: null and can false when no block on the card holds them; fit_pt: null when
- *   no listed size fits.
+ *   need: null and can false when no block on the card holds them; covers: the block
+ *   need gives covers another block on the face; fit_pt: null when no listed size fits.
  */
-export function blockFit(b, texts, g, measure, { sizes = TEXT_SIZES_PT, search = true } = {}) {
+export function blockFit(b, texts, g, measure, { sizes = TEXT_SIZES_PT, search = true, others = [] } = {}) {
   const one_line = b.type === 'value'
   const pt = blockSizePt(b)
   const seen = new Map()
@@ -807,16 +837,34 @@ export function blockFit(b, texts, g, measure, { sizes = TEXT_SIZES_PT, search =
     return h <= g.rows ? h : null
   }
   const keeps = c => b.x + c.w <= g.cols && b.y + c.h <= g.rows
+  // Where the designer puts a block w x h (clampToGrid()), and whether it covers another block on the face.
+  const near = (others || []).filter(o => o && o.id !== b.id)
+  const covers = (w, h) => {
+    const x = Math.min(Math.max(0, b.x), g.cols - w)
+    const y = Math.min(Math.max(0, b.y), g.rows - h)
+    return near.some(o => o.x < x + w && x < o.x + o.w && o.y < y + h && y < o.y + o.h)
+  }
+  const area = c => c.w * c.h
+  const better = (c, d) => !d || (c.covers !== d.covers ? !c.covers
+    : area(c) !== area(d) ? area(c) < area(d)
+      : keeps(c) && !keeps(d))                            // equal squares: the narrower, found first, stays
   let best = null
   for (let w = b.w; w <= g.cols; w++) {
-    if (best && w * b.h > best.w * best.h) break          // every block from here has more squares
+    // Every block at this width has b.h rows or more and covers what w x b.h at the block's own rows does.
+    const clear = !covers(w, b.h)
+    if (best && w * b.h > area(best) && (!best.covers || !clear)) {
+      if (!best.covers) break                             // the best covers nothing and nothing wider has fewer squares
+      continue                                            // more squares than the best, and it can't cover nothing
+    }
+    if (best && !best.covers && !clear) continue          // a block that covers nothing is already found
     if (all.some(i => at(i, pt, w, b.h).across)) continue // words still run off the side at this width
     const h = rowsAt(w)
     if (h == null) continue
-    const c = { w, h }
-    if (!best || w * h < best.w * best.h || (w * h === best.w * best.h && keeps(c) && !keeps(best))) best = c
+    const c = { w, h, covers: covers(w, h) }
+    if (better(c, best)) best = c
   }
-  out.need = best
+  out.need = best && { w: best.w, h: best.h }
+  out.covers = !!best?.covers
   out.can = !!best
   // The largest listed size every text fits at, the worst first so a size that fails is told at once.
   const order = [...over, ...all.filter(i => !over.includes(i))]

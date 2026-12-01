@@ -10,7 +10,9 @@
 // the QR block's background (QrPanel, qrContrast()'s warnings). From the D1
 // second fixes every colour choice here is ColourPicker's touch size (48 px
 // swatches, custom colour box and code box), and FitNote says whether the
-// words run off the side or are only too tall (blockFit()'s across).
+// words run off the side or are only too tall (blockFit()'s across). From the
+// D1 third fixes it says the bigger block covers others only when it does
+// (blockFit()'s covers).
 
 import { useState } from 'react'
 import {
@@ -196,7 +198,10 @@ export function TextSize({ block, onChange, disabled, testId = 'vd-size' }) {
  * cut only at the bottom is too tall for the block: fit.across, D1 second
  * fixes), then the two ways out, both measured: the largest listed size that
  * fits the block where it is (nothing else moves), or Make the block fit
- * when the card has room. Nothing while they fit.
+ * when the card has room. Make the block fit covers no other block wherever
+ * one that covers nothing holds the words (D1 third fixes); only when it
+ * must (fit.covers) does the note say so, and the blocks it covers then show
+ * the orange outline. Nothing while they fit.
  */
 export function FitNote({ block, fit, onFit, onSize, disabled, testId = 'vd-fit' }) {
   if (!fit || fit.ok) return null
@@ -225,8 +230,8 @@ export function FitNote({ block, fit, onFit, onSize, disabled, testId = 'vd-fit'
           <Maximize2 className="w-4 h-4" /> Make the block fit
         </button>
       )}
-      {fit.can && !disabled && (
-        <p className="text-[11px]">A bigger block can cover others on the card: they show an orange outline, so move them.</p>
+      {fit.can && fit.covers && !disabled && (
+        <p className="text-[11px]" data-testid={testId + '-covers'}>The bigger block covers others on the card: they show an orange outline, so move them.</p>
       )}
     </div>
   )

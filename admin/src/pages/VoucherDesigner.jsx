@@ -34,7 +34,9 @@
 // show (cardAmounts()), and one that would be cut off is marked with the red
 // line and said in words, with Use N pt and Make the block fit, both
 // measured in a hidden copy of the block (blockFit(), D1 review fixes; Make
-// the block fit gives the smallest block at any width, D1 second fixes). A QR
+// the block fit gives the smallest block at any width, D1 second fixes, and
+// one that covers no other block on the face wherever one holds the words,
+// D1 third fixes). A QR
 // block takes a background colour or See-through (transparent), and the
 // inspector warns when qrContrast() says it may not scan. The selected block
 // keeps its place in the drawing order, as the card prints it: its blue
@@ -226,6 +228,7 @@ export default function VoucherDesigner() {
   }))
   const removeBlock = blockId => { mutateFace(f => ({ ...f, blocks: f.blocks.filter(b => b.id !== blockId) })); setSel(null) }
   // Make the block fit: the smallest block its words fit at its size (measured, any width), never smaller; moved back onto the card if it would run off.
+  // It covers none of the face's other blocks wherever such a block holds the words (blockFit()'s need, D1 third fixes).
   const fitBlock = blockId => {
     const need = fits[blockId]?.need
     const b = layout?.[face]?.blocks.find(x => x.id === blockId)
@@ -568,7 +571,7 @@ function CardCanvas({ layout, face, geo, ctx, amounts, onFit, scale, sel, drag, 
           }} />
           {blocks.map(({ b, dragging }) => (
             <DesignBlock key={b.id} block={b} layout={layout} ctx={ctx} amounts={amounts} onFit={dragging ? null : onFit} selected={sel === b.id} dragging={dragging}
-              overlap={overlapIds.has(b.id)} fontsTick={fontsTick} onPointerDown={onBlockPointerDown} />
+              others={f.blocks} overlap={overlapIds.has(b.id)} fontsTick={fontsTick} onPointerDown={onBlockPointerDown} />
           ))}
           {selBox && (
             <div className="vd-sel-box" data-testid="vd-sel-outline"
@@ -601,14 +604,16 @@ function CardCanvas({ layout, face, geo, ctx, amounts, onFit, scale, sel, drag, 
  * squares (a value on one line, since a wrapped amount reads wrong): what
  * doesn't fit and whether it runs off the side (across) or is only too tall,
  * the smallest block that holds it (need: every width to the grid's columns,
- * so words that wrap are tried wider too, D1 second fixes) and the largest
- * listed size that fits the block
+ * so words that wrap are tried wider too, D1 second fixes; one that covers
+ * none of the face's other blocks first, D1 third fixes, so `others` is the
+ * face's blocks as saved in the layout, the ones being dragged at their old
+ * place until they land) and the largest listed size that fits the block
  * as it is (fit_pt), never a guess from a ratio. It runs again whenever the
- * look changes (size, font, weight: the block's style), the words or the box,
- * and tells the designer (onFit); while the block is dragged, only the red
- * line.
+ * look changes (size, font, weight: the block's style), the words, the box
+ * or another block's place, and tells the designer (onFit); while the block
+ * is dragged, only the red line.
  */
-function DesignBlock({ block, layout, ctx, amounts = [], onFit, selected, dragging, overlap, fontsTick, onPointerDown }) {
+function DesignBlock({ block, layout, ctx, amounts = [], others = [], onFit, selected, dragging, overlap, fontsTick, onPointerDown }) {
   const measureRef = useRef(null)
   const [cut, setCut] = useState(false)
   const inner = renderBlockInner(block, ctx, { proof: true })
@@ -617,6 +622,11 @@ function DesignBlock({ block, layout, ctx, amounts = [], onFit, selected, draggi
   const styleKey = JSON.stringify(style)
   const texts = fitTexts(block, ctx, amounts)
   const textsKey = texts.map(t => t.html).join('|')
+  // The other blocks' places and its own, for Make the block fit to keep clear of them. Its own counts only
+  // when it searches (onFit): a block being dragged is measured for the red line alone, wherever it is.
+  const near = others.filter(o => o.id !== block.id)
+  const othersKey = near.map(o => o.id + ':' + o.x + ',' + o.y + ',' + o.w + ',' + o.h).join(';')
+  const placeKey = onFit ? block.x + ',' + block.y : ''
   useLayoutEffect(() => {
     const m = measureRef.current
     if (!m || !texts.length) {
@@ -649,11 +659,11 @@ function DesignBlock({ block, layout, ctx, amounts = [], onFit, selected, draggi
       }
       return r
     }
-    const fit = blockFit(block, texts, g, measure, { search: !!onFit })
+    const fit = blockFit(block, texts, g, measure, { search: !!onFit, others: near })
     m.innerHTML = ''
     setCut(!fit.ok)
     onFit?.(block.id, fit)
-  }, [styleKey, textsKey, block.id, block.type, block.w, block.h, fontsTick, layout.cols, layout.row_mm, layout.size, layout.orientation, layout.margin_mm, onFit]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [styleKey, textsKey, othersKey, placeKey, block.id, block.type, block.w, block.h, fontsTick, layout.cols, layout.row_mm, layout.size, layout.orientation, layout.margin_mm, onFit]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div data-block-id={block.id} data-type={block.type}
       className={cn(blockClass(block), 'vd-block', selected && 'vd-sel', overlap && 'vd-overlap', cut && 'vd-cut', dragging && 'vd-dragging')}
