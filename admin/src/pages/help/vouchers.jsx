@@ -485,12 +485,15 @@ export function Section() {
         buys). Tapping the value on the card shows the same control first. A bigger size needs a bigger block: the
         designer checks every amount the design can show, not only the sample (its highest amount, the most a guest can
         choose and the longest a guest can type, such as £199.99 under £200), and when one doesn&apos;t fit it says
-        which, marks the block with a red line and offers two ways out: <strong>Use 24 pt, the largest that
-        fits</strong> (nothing else on the card moves) or <strong>Make the block fit</strong> (the block grows to hold
-        it; move anything it then covers, which shows an orange outline). Without it the card would cut the value off
-        when it is printed or shown to the guest. The size you save is the one every copy of the card uses: the
-        design&apos;s preview, the print page and PDF, the print shop&apos;s files, the guest&apos;s page and the
-        website shop.
+        which, marks the block with a red line and offers two ways out, both measured on the card itself:{' '}
+        <strong>Use 24 pt, the largest that fits</strong> (the biggest size in the list at which every amount fits the
+        block as it is; nothing else on the card moves) or <strong>Make the block fit</strong> (the block grows just
+        enough to hold it: taller, and wider only when the amount is wider than the block; move anything it then
+        covers, which shows an orange outline). The value must fit on one line, so an amount that would break over two
+        lines counts as not fitting. Without it the card would cut the value off when it is printed or shown to the
+        guest. Every other block with words is checked the same way, with the same two ways out under its text size.
+        The size you save is the one every copy of the card uses: the design&apos;s preview, the print page and PDF,
+        the print shop&apos;s files, the guest&apos;s page and the website shop.
       </P>
       <P>
         <strong>The QR code&apos;s background.</strong> Select the QR code and pick its <strong>Colour</strong> (the
@@ -499,8 +502,10 @@ export function Section() {
         colour shows round the code. The designer warns, in words, when the code may not scan: when the code and what is
         behind it are too close in colour, when the code is lighter than what is behind it (a white code on a dark card:
         many phones and tills can&apos;t read it), when a picture is behind a see-through code (the designer can&apos;t
-        judge a picture), or when another block covers it. You can still save it; print a proof and scan it with a phone
-        first.
+        judge a picture), or when another block covers it. Blocks are drawn in the order they were added: a picture or
+        logo added before the QR code sits behind it, and one added after it sits on top and covers it, whatever the
+        code&apos;s background; a code with a background colour hides whatever is behind it. You can still save it;
+        print a proof and scan it with a phone first.
       </P>
       <InfoBox type="tip">
         Keep the QR code at least 15 mm across, dark on a light background, so tills and phones scan it easily. A red

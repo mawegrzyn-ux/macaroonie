@@ -187,10 +187,11 @@ export function TextSize({ block, onChange, disabled, testId = 'vd-size' }) {
 
 /**
  * The designer's check that a block's words fit it (VoucherDesigner.jsx
- * DesignBlock measures it, for a value every amount the design sells,
- * cardAmounts()): which words don't fit at this size, then the two ways out:
- * the largest size that fits the block where it is (nothing else moves), or
- * Make the block fit when the card has room. Nothing while they fit.
+ * DesignBlock measures it with blockFit(), for a value every amount the
+ * design sells, cardAmounts(), on one line): which words don't fit at this
+ * size, then the two ways out, both measured: the largest listed size that
+ * fits the block where it is (nothing else moves), or Make the block fit
+ * when the card has room. Nothing while they fit.
  */
 export function FitNote({ block, fit, onFit, onSize, disabled, testId = 'vd-fit' }) {
   if (!fit || fit.ok) return null
@@ -203,7 +204,9 @@ export function FitNote({ block, fit, onFit, onSize, disabled, testId = 'vd-fit'
       <p className="text-xs flex gap-1.5">
         <AlertTriangle className="w-4 h-4 shrink-0 mt-px" />
         <span>
-          {what} {fit.words ? 'doesn\'t' : 'don\'t'} fit this block at {pt} pt, so the card cuts {fit.words ? 'it' : 'them'} off.{' '}
+          {fit.one_line
+            ? <>{what} doesn&apos;t fit on one line in this block at {pt} pt, so the card cuts it off or splits it.{' '}</>
+            : <>{what} {fit.words ? 'doesn\'t' : 'don\'t'} fit this block at {pt} pt, so the card cuts {fit.words ? 'it' : 'them'} off.{' '}</>}
           {fit.can ? 'Make the block bigger or the text smaller.' : 'The card hasn\'t room for a block that big: make the text smaller.'}
         </span>
       </p>

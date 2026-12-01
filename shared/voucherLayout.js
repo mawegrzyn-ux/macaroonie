@@ -60,8 +60,12 @@
 // Step D1 (the value's text size and the QR's background):
 //   TEXT_SIZES_PT  standardSizePt(type)  blockSizePt(block)   the sizes the designer offers, up to SIZE_PT_MAX
 //   cardAmounts(design)   every amount a value can show, for the designer to check each fits its block
+//   fitTexts(block, ctx, amounts)  blockFit(block, texts, g, measure)   the designer's fit check: what
+//                         it measures, and from the measure alone whether it fits, the block that holds
+//                         it and the largest size that fits (D1 review fixes; a value on one line)
 //   qrLight(opts)  qrContrast(block, face)  contrastRatio(a, b)   a QR block's background
-//                         (opts.background: '#rrggbb' or 'transparent'; white when unset) and whether it scans
+//                         (opts.background: '#rrggbb' or 'transparent'; white when unset) and whether it
+//                         scans, judging the blocks round it in the order they are drawn
 // Paper, for the print files (step V4, services/voucherPrint.js):
 //   voucherPage(layout, paper)  one voucher on A4 or A6, centred, smaller only when it doesn't fit
 //   sheetFor(layout)            A4 sheets of cards for a venue's printer (2 x 5 cards on upright A4)
@@ -713,6 +717,94 @@ export function cardAmounts(design) {
   return [...out.values()].sort((a, b) => b.pence - a.pence)
 }
 
+/**
+ * What the designer's fit check measures for one block (D1 review fixes):
+ * each thing it can show, as renderBlockInner() draws it on a proof. A
+ * value, or a text block with {value}: every cardAmounts() amount, highest
+ * first, each naming itself (words, from); then its sample, unless it is
+ * one of them (a value's sample named by its own words). Any other block
+ * with words: its sample. The same html once; a block with no words (a
+ * picture, the QR, a line), none.
+ *   [{ html, words, from }]
+ */
+export function fitTexts(b, ctx = {}, amounts = []) {
+  if (!SIZED.has(b?.type)) return []
+  const out = []
+  const add = (html, words, from) => { if (html && !out.some(t => t.html === html)) out.push({ html, words, from }) }
+  const amountShows = b.type === 'value' || (b.type === 'text' && typeof b.opts?.text === 'string' && b.opts.text.includes('{value}'))
+  if (amountShows) for (const a of amounts) add(renderBlockInner(b, { ...ctx, value: a.words }, { proof: true }), a.words, a.from)
+  add(renderBlockInner(b, ctx, { proof: true }), b.type === 'value' ? (ctx.value || null) : null, null)
+  return out
+}
+
+/**
+ * The designer's fit check for one block (D1; measured, never estimated,
+ * since the review fixes): whether every text it can show (fitTexts())
+ * fits it at its size; the smallest block that holds them all, in whole
+ * grid squares, never smaller than it is and wider only for words that run
+ * off the side; and the largest listed size that fits the block as it is,
+ * so nothing else on the card moves. A value is judged on one line, as a
+ * wrapped amount reads wrong. Every answer comes from `measure`, the
+ * designer's copy of the block drawn as the card draws it:
+ *   measure(html, { pt, w, h, one_line }) -> { across, down, width, height }
+ *     the words at pt in a block w x h grid squares (on one line when asked):
+ *     whether they run over across or down (the red line's test; on one line,
+ *     across also when the card, which lets words wrap, would split them) and
+ *     the mm they take (at least the box's).
+ * g is cardGeometry(layout). With { search: false } (a block being dragged)
+ * only ok, words and from are worked out.
+ *   -> { ok: true }
+ *    | { ok: false, words, from, one_line, need: { w, h }, can, fit_pt }
+ *   words, from: the amount that runs furthest over (null: the block's own words);
+ *   can: a block of need's size fits the card; fit_pt: null when no listed size fits.
+ */
+export function blockFit(b, texts, g, measure, { sizes = TEXT_SIZES_PT, search = true } = {}) {
+  const one_line = b.type === 'value'
+  const pt = blockSizePt(b)
+  const seen = new Map()
+  const at = (i, size, w, h) => {
+    const k = i + '|' + size + '|' + w + '|' + h
+    if (!seen.has(k)) seen.set(k, measure(texts[i].html, { pt: size, w, h, one_line }))
+    return seen.get(k)
+  }
+  const runsOver = r => r.across || r.down
+  const all = texts.map((t, i) => i)
+  const box = blockBox(b, g)
+  const by = r => Math.max(r.width - box.width, r.height - box.height)
+  const over = all.filter(i => runsOver(at(i, pt, b.w, b.h))).sort((x, y) => by(at(y, pt, b.w, b.h)) - by(at(x, pt, b.w, b.h)))
+  if (!over.length) return { ok: true }
+  const named = over.find(i => texts[i].words)
+  const out = { ok: false, words: named == null ? null : texts[named].words, from: named == null ? null : texts[named].from, one_line }
+  if (!search) return out
+
+  // The fewest grid squares that hold `mm`, a first guess the measure then settles either way.
+  const cells = (mm, cell) => Math.max(1, Math.ceil(mm / cell - 1e-6))
+  let w = b.w
+  const across = n => all.some(i => at(i, pt, n, b.h).across)
+  if (over.some(i => at(i, pt, b.w, b.h).across)) {
+    w = Math.max(b.w, cells(Math.max(...over.map(i => at(i, pt, b.w, b.h).width)), g.colMm))
+    if (w <= g.cols) {
+      while (w > b.w && !across(w - 1)) w--
+      while (w <= g.cols && across(w)) w++
+    }
+  }
+  let h = b.h
+  const down = n => all.some(i => at(i, pt, w, n).down)
+  if (down(b.h)) {
+    h = Math.max(b.h, cells(Math.max(...all.map(i => at(i, pt, w, b.h).height)), g.rowMm))
+    if (h <= g.rows) {
+      while (h > b.h && !down(h - 1)) h--
+      while (h <= g.rows && down(h)) h++
+    }
+  }
+  out.need = { w, h }
+  out.can = w <= g.cols && h <= g.rows
+  // The largest listed size every text fits at, the worst first so a size that fails is told at once.
+  const order = [...over, ...all.filter(i => !over.includes(i))]
+  out.fit_pt = [...sizes].filter(s => s < pt).sort((x, y) => y - x).find(s => order.every(i => !runsOver(at(i, s, b.w, b.h)))) ?? null
+  return out
+}
+
 /** What the shop's live face says for a name not typed yet (shopContext()). */
 export const SHOP_STAND_INS = Object.freeze({ recipient: 'their name', from: 'your name' })
 
@@ -850,10 +942,14 @@ const QR_WORDS = {
 /**
  * Whether a QR block will scan, judged on its face (D1): the code's colour
  * against what it sits on, its own background or, for a transparent one, the
- * face's background colour. A picture behind it (the face's, or an image or
- * logo block under it) can't be judged, and another block over it may cover
- * the code or its margin. The designer warns with these words; a save is
- * never refused for them.
+ * face's background colour. Blocks are drawn in their order
+ * (renderFaceHtml(); the designer adds and duplicates at the end), so a
+ * block before the code is under it and one after it is over it (D1 review
+ * fixes). A picture behind a see-through code (the face's, or an image or
+ * logo block before it) can't be judged; a block drawn over the code, or
+ * words under a see-through one, may cover the code or its margin. Under its
+ * own square, a block is hidden and harms nothing. The designer warns with
+ * these words; a save is never refused for them.
  *   { dark, behind (null under a picture), ratio, problems: [{ code, words }] }
  *   codes: picture, covered, inverted (a light code on a darker background), low (under QR_MIN_CONTRAST)
  */
@@ -861,16 +957,22 @@ export function qrContrast(b, face) {
   const o = b?.opts || {}
   const dark = qrDark(o)
   const light = qrLight(o)
-  const blocks = (face?.blocks || []).filter(x => x !== b && x.id !== b?.id && x.type !== 'panel')
+  const all = face?.blocks || []
+  // Its place in the drawing order; a block not on the face is judged as drawn last.
+  const at = all.findIndex(x => x === b || (b?.id != null && x.id === b.id))
   const over = x => x.x < b.x + b.w && b.x < x.x + x.w && x.y < b.y + b.h && b.y < x.y + x.h
+  const near = list => list.filter(x => x !== b && x.id !== b?.id && x.type !== 'panel' && over(x))
+  const under = near(at < 0 ? all : all.slice(0, at))
+  const above = near(at < 0 ? [] : all.slice(at + 1))
+  const isPicture = x => x.type === 'image' || x.type === 'logo'
   const problems = []
   let behind = light
   if (light === QR_CLEAR) {
-    const pictureUnder = !!face?.background?.picture || blocks.some(x => (x.type === 'image' || x.type === 'logo') && over(x))
+    const pictureUnder = !!face?.background?.picture || under.some(isPicture)
     behind = pictureUnder ? null : hexOr(face?.background?.color, DEFAULT_COLOURS.background)
     if (pictureUnder) problems.push({ code: 'picture', words: QR_WORDS.picture })
   }
-  if (blocks.some(x => over(x) && !(light === QR_CLEAR && (x.type === 'image' || x.type === 'logo')))) problems.push({ code: 'covered', words: QR_WORDS.covered })
+  if (above.length || (light === QR_CLEAR && under.some(x => !isPicture(x)))) problems.push({ code: 'covered', words: QR_WORDS.covered })
   const ratio = behind ? contrastRatio(dark, behind) : null
   if (behind && luminance(dark) > luminance(behind)) problems.push({ code: 'inverted', words: QR_WORDS.inverted })
   if (ratio != null && ratio < QR_MIN_CONTRAST) {

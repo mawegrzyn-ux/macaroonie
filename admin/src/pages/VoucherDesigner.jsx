@@ -32,9 +32,10 @@
 // nothing selected, at the top of the face panel; every block is measured
 // whenever its look or box changes, a value at every amount the design can
 // show (cardAmounts()), and one that would be cut off is marked with the red
-// line and said in words, with Make the block fit. A QR block takes a
-// background colour or See-through (transparent), and the inspector warns
-// when qrContrast() says it may not scan.
+// line and said in words, with Use N pt and Make the block fit, both
+// measured in a hidden copy of the block (blockFit(), D1 review fixes). A QR
+// block takes a background colour or See-through (transparent), and the
+// inspector warns when qrContrast() says it may not scan.
 //
 // Nothing is kept until Save, which sends the whole design (rule 13: name,
 // kind, status and product as loaded, with the card) to PUT
@@ -64,7 +65,7 @@ import {
 import {
   BLOCK_LABELS, normaliseVoucherLayout, standardBack, cardGeometry, newBlockSize, regridLayout,
   sampleContext, faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, backgroundHtml, esc, showsValue, cardAmounts,
-  TEXT_SIZES_PT, blockSizePt,
+  fitTexts, blockFit,
 } from '@shared/voucherLayout.js'
 
 const DESIGNER_CSS = `
@@ -579,92 +580,75 @@ function CardCanvas({ layout, face, geo, ctx, amounts, onFit, scale, sel, drag, 
   )
 }
 
-// Whether words overflow their box either way (a value or a code on one line runs off the side).
-const overflows = el => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1
-
 /**
  * One block on the canvas, drawn by the shared renderer, with the fit check
- * (D1): its words as the sample shows them, and a value (or a text block
- * with {value}) at every amount the design can show (cardAmounts()), drawn
- * in a hidden copy of the block: a value on one line, since a wrapped amount
- * reads wrong. It re-measures whenever the look changes (size, font, weight:
- * the block's style), not only the words or the box, and tells the designer
- * (onFit) what doesn't fit, how many grid squares would hold it (need) and
- * the largest listed size that fits the box as it is (fit_pt).
+ * (D1; measured since the review fixes). fitTexts() lists what the block can
+ * show: its sample, and for a value (or a text block with {value}) every
+ * amount the design can show (cardAmounts()). blockFit() decides from this
+ * block's hidden copy alone, drawn at any size and any number of grid
+ * squares (a value on one line, since a wrapped amount reads wrong): what
+ * doesn't fit, the block that holds it (need, grown across only for words
+ * that run off the side) and the largest listed size that fits the block
+ * as it is (fit_pt), never a guess from a ratio. It runs again whenever the
+ * look changes (size, font, weight: the block's style), the words or the box,
+ * and tells the designer (onFit); while the block is dragged, only the red
+ * line.
  */
 function DesignBlock({ block, layout, ctx, amounts = [], onFit, selected, dragging, overlap, fontsTick, onPointerDown }) {
-  const outerRef = useRef(null)
-  const innerRef = useRef(null)
   const measureRef = useRef(null)
   const [cut, setCut] = useState(false)
   const inner = renderBlockInner(block, ctx, { proof: true })
   const html = inner || '<div class="vd-ph">' + esc(PLACEHOLDER[block.type] || BLOCK_LABELS[block.type]) + '</div>'
   const style = blockStyle(block, layout)
   const styleKey = JSON.stringify(style)
-  const oneLine = block.type === 'value'
-  const showsAmount = oneLine || (block.type === 'text' && typeof block.opts?.text === 'string' && block.opts.text.includes('{value}'))
-  const checks = showsAmount ? amounts.map(a => ({ ...a, html: renderBlockInner(block, { ...ctx, value: a.words }, { proof: true }) })) : []
-  const checksKey = checks.map(c => c.html).join('|')
+  const texts = fitTexts(block, ctx, amounts)
+  const textsKey = texts.map(t => t.html).join('|')
   useLayoutEffect(() => {
-    const el = innerRef.current
-    if (!el) return
-    const g = cardGeometry(layout)
-    const cells = n => ({
-      w: Math.max(block.w, Math.ceil(n.scrollWidth / PX_PER_MM / g.colMm - 0.01)),
-      h: Math.max(block.h, Math.ceil(n.scrollHeight / PX_PER_MM / g.rowMm - 0.01)),
-    })
-    // How much smaller the words must be to fit the box as it is: one line scales with the size,
-    // wrapped words by its square (lines and their height both grow with it).
-    const pad = 1.2 * PX_PER_MM
-    const shrink = (n, wrap) => {
-      const across = (n.clientWidth - pad) / Math.max(1, n.scrollWidth - pad)
-      const down = n.clientHeight / Math.max(1, n.scrollHeight)
-      return Math.min(across, wrap ? Math.sqrt(down) : down)
-    }
-    let fit = { ok: true }
-    let scale = 1
-    if (inner && overflows(el)) {
-      fit = { ok: false, words: null, from: null, need: cells(el) }
-      scale = shrink(el, block.type !== 'code')
-    }
     const m = measureRef.current
-    if (m) {
-      let worst = 0
-      for (const c of checks) {
-        m.innerHTML = c.html
-        if (!overflows(m)) continue
-        const need = cells(m)
-        // The amount that runs furthest over names it (£9,999.99 typed is wider than £10,000).
-        const by = Math.max(m.scrollWidth - m.clientWidth, m.scrollHeight - m.clientHeight)
-        const named = by > worst || !fit.words
-        if (by > worst) worst = by
-        scale = Math.min(scale, shrink(m, !oneLine))
-        fit = {
-          ok: false,
-          words: named ? c.words : fit.words, from: named ? c.from : fit.from,
-          need: fit.need ? { w: Math.max(fit.need.w, need.w), h: Math.max(fit.need.h, need.h) } : need,
-        }
+    if (!m || !texts.length) {
+      setCut(false)
+      onFit?.(block.id, { ok: true })
+      return
+    }
+    const g = cardGeometry(layout)
+    let drawn = null
+    // The words at pt in a copy of this block w x h grid squares, measured with the red line's own test.
+    const measure = (words, { pt, w, h, one_line }) => {
+      const box = blockBox({ ...block, w, h }, g)
+      m.style.width = box.width + 'mm'
+      m.style.height = box.height + 'mm'
+      m.style.fontSize = pt + 'pt'
+      m.style.whiteSpace = one_line ? 'nowrap' : ''
+      if (drawn !== words) { m.innerHTML = words; drawn = words }
+      const r = {
+        across: m.scrollWidth > m.clientWidth + 1,
+        down: m.scrollHeight > m.clientHeight + 1,
+        width: Math.max(m.scrollWidth, m.clientWidth) / PX_PER_MM,
+        height: Math.max(m.scrollHeight, m.clientHeight) / PX_PER_MM,
       }
-      m.innerHTML = ''
+      if (one_line && !r.across) {
+        // The card lets words wrap: a line a fraction of a pixel wider than the box passes the test above
+        // but splits the amount there. Drawn as the card draws it, it must still be one line high.
+        const line = m.firstElementChild?.offsetHeight || 0
+        m.style.whiteSpace = ''
+        if ((m.firstElementChild?.offsetHeight || 0) > line + 1) r.across = true
+      }
+      return r
     }
-    if (!fit.ok) {
-      fit.can = fit.need.w <= g.cols && fit.need.h <= g.rows
-      // The largest listed size that fits the block where it is, so nothing else on the card moves.
-      const pt = blockSizePt(block)
-      fit.fit_pt = [...TEXT_SIZES_PT].reverse().find(s => s < pt && s <= pt * scale) ?? null
-    }
+    const fit = blockFit(block, texts, g, measure, { search: !!onFit })
+    m.innerHTML = ''
     setCut(!fit.ok)
     onFit?.(block.id, fit)
-  }, [html, styleKey, checksKey, block.id, block.w, block.h, fontsTick, layout.cols, layout.row_mm, layout.size, layout.orientation, layout.margin_mm, onFit]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [styleKey, textsKey, block.id, block.type, block.w, block.h, fontsTick, layout.cols, layout.row_mm, layout.size, layout.orientation, layout.margin_mm, onFit]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div ref={outerRef} data-block-id={block.id} data-type={block.type}
+    <div data-block-id={block.id} data-type={block.type}
       className={cn(blockClass(block), 'vd-block', selected && 'vd-sel', overlap && 'vd-overlap', cut && 'vd-cut', dragging && 'vd-dragging')}
       style={toReactStyle(style)}
       onPointerDown={e => onPointerDown(e, block)}>
-      <div ref={innerRef} className="vl-inner" dangerouslySetInnerHTML={{ __html: html }} />
-      {showsAmount && (
+      <div className="vl-inner" dangerouslySetInnerHTML={{ __html: html }} />
+      {texts.length > 0 && (
         <div ref={measureRef} className="vl-inner" aria-hidden="true" data-testid="vd-fit-measure"
-          style={{ position: 'absolute', left: 0, top: 0, visibility: 'hidden', pointerEvents: 'none', ...(oneLine ? { whiteSpace: 'nowrap' } : {}) }} />
+          style={{ position: 'absolute', left: 0, top: 0, visibility: 'hidden', pointerEvents: 'none' }} />
       )}
     </div>
   )
