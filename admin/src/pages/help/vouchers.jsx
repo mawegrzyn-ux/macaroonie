@@ -451,8 +451,8 @@ export function Section() {
           ['Voucher number', 'The number staff look a voucher up by. It can\'t be spent with.'],
           ['Terms', 'The design\'s terms, else the terms in Settings.'],
           ['Who it is for, who it is from, message', 'For gifts: the names and message the buyer gives. Empty when there are none (printed cards, vouchers bought for yourself).'],
-          ['Logo', 'Your logo from Brand & theme.'],
-          ['Picture', 'A picture from your Media library.'],
+          ['Logo', 'Your logo from Brand & theme, solid or faded (Transparency).'],
+          ['Picture', 'A picture from your Media library, solid or faded (Transparency).'],
           ['Text', 'Your own words. Tap the chips to add the voucher\'s own words: {value}, {item}, {recipient}, {from}, {message}, {expiry}, {number} and {valid_at}.'],
           ['Line', 'A line across or down, thin, thick, dotted or dashed.'],
           ['Scratch-off panel', 'Where a print shop puts a scratch-off panel over the code and QR on printed cards. Its look is fixed (a grey dashed box); only its words and text size change.'],
@@ -521,6 +521,31 @@ export function Section() {
         its place too: its blue outline is drawn over the card, but a block on top of it still covers it, as it will
         print, and you can still drag it by its outline. You can still save it; print a proof and scan it with a phone
         first.
+      </P>
+      <P>
+        <strong>A picture&apos;s transparency.</strong> A Picture block, the Logo and each side&apos;s background picture
+        have a <strong>Transparency</strong>: select the block (for the background, close the block so the panel shows
+        that side of the card, under Background) and tap <strong>+</strong> or <strong>&minus;</strong> to go 10% at a
+        time, or pick one from the list.{' '}
+        <strong>None (solid)</strong> is how every picture was drawn before; at 50% the picture is half as strong, with
+        the card&apos;s colour showing through it, up to 90% for a faint picture behind the words. Only the picture
+        fades: the words and blocks over it stay as they are. It shows the same everywhere the card is drawn: the
+        designer, the design&apos;s preview, the print page and PDF, the print shop&apos;s files and A4 sheets, the
+        guest&apos;s voucher page and the website shop.
+      </P>
+      <P>
+        <strong>Pictures with see-through parts.</strong> A PNG, WebP, GIF or SVG saved with a see-through background
+        (a logo or a cut-out) stays see-through wherever the card is drawn, on screen and in every print file: the
+        card&apos;s colour, or the picture behind it, shows round it, with no white or black box. The Media library keeps
+        your picture as you uploaded it. A JPG can&apos;t hold see-through parts, so a plain background in it (often
+        white) shows as a box wherever something else is round it: a Picture block or the Logo on a card of another
+        colour or over a picture, or a background picture set to <strong>Fit inside</strong> on a card of another
+        colour. The designer says so then, under the picture: select the block, or for the background look under
+        Background. It says nothing for a photo that fills the card (<strong>Fill the card</strong>: nothing of the card
+        shows round it), a white-backed JPG on a white card, or a photo that runs to its edges. To show the card round
+        it, save the picture again as a PNG with a see-through background (most design apps call it transparent),
+        upload it and pick it (the logo in Brand &amp; theme), or give the card the colour of the picture&apos;s
+        background, which the note shows. Fading the picture with its Transparency only makes the box fainter.
       </P>
       <InfoBox type="tip">
         Keep the QR code at least 15 mm across, dark on a light background, so tills and phones scan it easily. A red
