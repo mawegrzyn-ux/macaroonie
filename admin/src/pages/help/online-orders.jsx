@@ -122,7 +122,10 @@ export function Section() {
         <li>Apple Pay and Google Pay are set up for your website&apos;s address when the account is ready (the card lists
           each address). A custom domain added later is added the next time you tap <strong>Check again</strong>.</li>
         <li><strong>Unlink</strong> (asks first) takes Card (Stripe) off checkout and stops Stripe card machines on the
-          account. The account and its payments stay at Stripe.</li>
+          account. The account and its payments stay at Stripe, still linked to the platform there, so orders, deposits
+          and voucher sales paid on it are still refunded from here onto it, after Unlink and after you connect another
+          account. Only Stripe itself can refuse that (if the account was closed or cut off from the platform), in its
+          own words.</li>
         <li>The same account can run your Stripe card machines on tills and kiosks (Card machines, below).</li>
       </ul>
       <H3>Your own Stripe account</H3>
@@ -144,16 +147,33 @@ export function Section() {
           characters are shown again. The card then says <strong>Your own Stripe account is ready</strong>.</li>
       </ol>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>To check the publishable key is from the same account, we start a payment of 1.00 (in your account&apos;s currency) with the secret key, look it
+          up with the publishable key and cancel it at once. It is never paid; you may see it in your Stripe dashboard
+          as a cancelled payment called &quot;Macaroonie: checking your publishable key&quot;. Keys from two accounts
+          are refused in words.</li>
+        <li>With live keys, Stripe must have activated the account (business details, bank account). Until it has, the
+          card says <strong>Stripe can&apos;t take payments on your account yet</strong>, and card payments online,
+          deposits, gift voucher sales and Stripe card machines stay off. Finish it in your Stripe dashboard, then tap{' '}
+          <strong>Check again</strong> (the card also checks by itself when it was last checked over 5 minutes ago).
+          Test keys take test payments either way; the card says when Stripe hasn&apos;t activated the account for real
+          payments yet.</li>
+      </ul>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>A restricted key (rk_live_...) works too. Give it Account read, and write for PaymentIntents, Refunds,
           Webhook endpoints, Payment method domains and, for card machines, Terminal. If something is missing the card
           says which.</li>
         <li>No platform fee is taken on payments to your own account: Stripe allows one only through Connect, so
           orders and gift voucher sales record a fee of 0.</li>
         <li><strong>Change keys</strong> after rolling a key in Stripe: the new keys are checked and the notices set up
-          again. <strong>Remove keys</strong> (asks first) stops card payments until keys are added again.</li>
-        <li>Each payment is refunded on the account it was paid to. If the platform later moves your group back to
-          Connect (or you add keys of another account), payments taken before can&apos;t be refunded here any more:
-          the order or sale says so, and you refund them in that account&apos;s Stripe dashboard.</li>
+          again, and the old notices endpoint is taken off your account (with the new key when the old one was rolled
+          and Stripe no longer takes it). Until you add the new key, refunds and payments say{' '}
+          <strong>Stripe doesn&apos;t accept your group&apos;s saved secret key any more</strong>: add your keys again
+          here. <strong>Remove keys</strong> (asks first) stops card payments until keys are added again.</li>
+        <li>Each payment is refunded on the account it was paid to, in the mode it was paid in. If the platform later
+          moves your group back to Connect (or you add keys of another account), payments taken before can&apos;t be
+          refunded here any more: the order or sale says so, and you refund them in that account&apos;s Stripe
+          dashboard. The same goes for test payments once you change to live keys (and live payments if you go back to
+          test keys): refund or look at them in your Stripe dashboard with Test mode on (or off).</li>
       </ul>
       <H3>Dishes and options</H3>
       <P>

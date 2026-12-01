@@ -572,10 +572,14 @@ export function Section() {
         From migration 332 the account is the one <Mono>stripeFor()</Mono> (<Mono>services/stripeConnect.js</Mono>)
         gives: through Connect as above, or the group&apos;s own Stripe account (own mode, set on the Platform page),
         with its own key, no Stripe-Account header and no fee (<Mono>platform_fee_pence</Mono> 0). The sale keeps its
-        account in <Mono>stripe_account</Mono>; reads, cancels and refunds use <Mono>stripeForAccount()</Mono> for it,
-        so a sale paid on an account the group no longer uses is refused (409 <Mono>stripe_elsewhere</Mono>) and{' '}
-        <Mono>withRefundAccount()</Mono> puts the same words in <Mono>GET /api/vouchers/sales/:saleId</Mono>&apos;s{' '}
-        <Mono>refund_problem</Mono>. <Mono>refund_application_fee</Mono> and the refund&apos;s <Mono>fee_back</Mono> only
+        account in <Mono>stripe_account</Mono> and its mode in <Mono>stripe_livemode</Mono>; reads, cancels and refunds
+        use <Mono>stripeForAccount(tenantId, stripe_account, stripe_livemode)</Mono> for it (any account the group
+        connected, unlinked or replaced since included; its own account only with keys of the same mode), so a sale
+        paid on an account the group can&apos;t reach is refused (409 <Mono>stripe_elsewhere</Mono>, in words saying
+        where to refund it) and <Mono>withRefundAccount()</Mono> puts the same words (<Mono>stripeRefusal()</Mono>) in{' '}
+        <Mono>GET /api/vouchers/sales/:saleId</Mono>&apos;s <Mono>refund_problem</Mono>, with{' '}
+        <Mono>refund_elsewhere: true</Mono> (the Sales tab then says to cancel the unspent voucher once the money is
+        back, and words the fee given back only for a sale with <Mono>platform_fee_pence</Mono> over 0). <Mono>refund_application_fee</Mono> and the refund&apos;s <Mono>fee_back</Mono> only
         through Connect. The own account&apos;s webhook (<Mono>POST /webhooks/payments/stripe-own/:token</Mono>) hands
         voucher events to <Mono>voucherWebhook()</Mono> / <Mono>voucherDispute()</Mono> with <Mono>own</Mono> set, and
         both act only when <Mono>eventAccepted()</Mono> agrees. The Stripe routes (<Mono>/api/stripe</Mono>) take Gift

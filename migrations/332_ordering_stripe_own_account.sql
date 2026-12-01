@@ -23,7 +23,8 @@
 --                               refund later knows which account it was on
 --   stripe_own_account_name     the business name on it
 --   stripe_own_livemode         true for live keys, false for test keys
---   stripe_own_charges_enabled  what Stripe last said (shown, not a gate)
+--   stripe_own_charges_enabled  what Stripe last said: live keys are ready only
+--                               while it is true (test keys take test payments anyway)
 --   stripe_own_checked_at       when we last asked
 --   stripe_own_webhook_id       the endpoint made on the account (we_...)
 --   stripe_own_webhook_secret   its signing secret (whsec_..., sealed)
@@ -32,6 +33,17 @@
 --   stripe_own_domains          [{ domain, id, ok, error }]: the site's addresses
 --                               registered for Apple Pay / Google Pay on the own account
 --   stripe_own_set_by, stripe_own_set_at  who saved the keys, and when
+--   stripe_own_accounts         every account the group has saved own keys for, kept
+--                               when it goes back to Connect: the platform's key can't
+--                               reach those, while it still reaches any account the
+--                               group connected before (Unlink, Connect again)
+--
+-- With each card payment, beside the account it was paid to (stripe_account,
+-- order_payments.raw.account), whether it was a live or a test payment: an
+-- account's test and live keys share its id, and a test payment can't be
+-- read or refunded with live keys (or the other way round). Null for a
+-- payment taken before this (not checked).
+--   voucher_sales.stripe_livemode, payments.stripe_livemode (order_payments.raw.livemode)
 
 ALTER TABLE tenants
   ADD COLUMN IF NOT EXISTS stripe_mode                text        NOT NULL DEFAULT 'connect',
@@ -48,7 +60,11 @@ ALTER TABLE tenants
   ADD COLUMN IF NOT EXISTS stripe_own_webhook_hash    text,
   ADD COLUMN IF NOT EXISTS stripe_own_domains         jsonb       NOT NULL DEFAULT '[]'::jsonb,
   ADD COLUMN IF NOT EXISTS stripe_own_set_by          text,
-  ADD COLUMN IF NOT EXISTS stripe_own_set_at          timestamptz;
+  ADD COLUMN IF NOT EXISTS stripe_own_set_at          timestamptz,
+  ADD COLUMN IF NOT EXISTS stripe_own_accounts        text[]      NOT NULL DEFAULT '{}';
+
+ALTER TABLE voucher_sales ADD COLUMN IF NOT EXISTS stripe_livemode boolean;
+ALTER TABLE payments      ADD COLUMN IF NOT EXISTS stripe_livemode boolean;
 
 DO $$
 BEGIN

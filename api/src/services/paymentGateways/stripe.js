@@ -12,7 +12,8 @@
 // (ctx.tenant.stripe); the page gets its client secret, the publishable key
 // and, through Connect, the account. The account the payment went to is kept
 // on the payment (raw.account), and confirm, refund and cancel use that
-// account's credentials while the group still uses it (stripeForAccount()).
+// account's credentials while the group can still reach it (stripeForAccount(),
+// with raw.livemode: test and live payments apart).
 // The browser saying "done" (confirmFromClient) is never trusted: the
 // PaymentIntent is read back from Stripe. Webhooks settle what the page
 // never reported (a closed tab, a payment that was still processing): the
@@ -48,6 +49,8 @@ export function piStatus(pi) {
 }
 
 const accountOf = payment => payment?.raw?.account || null
+// Whether it was a live or a test payment (raw.livemode, from migration 332; null before: not checked).
+const livemodeOf = payment => typeof payment?.raw?.livemode === 'boolean' ? payment.raw.livemode : null
 
 /**
  * A verified Stripe event in the words the webhook routes act on (the
@@ -119,7 +122,7 @@ export default {
       status: 'pending',
       ref: pi.id,
       amount_pence: pi.amount,
-      raw: { account: s.account_id, mode: s.mode, application_fee_pence: fee },
+      raw: { account: s.account_id, mode: s.mode, livemode: s.livemode, application_fee_pence: fee },
       client: {
         type: 'stripe',
         publishable_key: s.publishable_key,
@@ -133,7 +136,7 @@ export default {
 
   // Asks Stripe, never the browser.
   async confirmFromClient({ payment }) {
-    const via = await stripeForAccount(payment.tenant_id, accountOf(payment))
+    const via = await stripeForAccount(payment.tenant_id, accountOf(payment), livemodeOf(payment))
     if (!via) throw httpError(409, 'This payment was started on a Stripe account the restaurant doesn\'t use any more: please contact them.')
     const r = await stripeCall('/v1/payment_intents/' + encodeURIComponent(payment.gateway_ref), via)
     if (!r.ok) throw httpError(502, providerMessage(r.json, 'Stripe couldn\'t say how the payment went'))
@@ -154,7 +157,7 @@ export default {
   },
 
   async refund({ payment, amount_pence }) {
-    const via = await mustStripeForAccount(payment.tenant_id, accountOf(payment))
+    const via = await mustStripeForAccount(payment.tenant_id, accountOf(payment), livemodeOf(payment))
     const r = await stripeCall('/v1/refunds', {
       method: 'POST',
       ...via,
@@ -168,7 +171,7 @@ export default {
   },
 
   async cancel({ payment }) {
-    const via = await stripeForAccount(payment.tenant_id, accountOf(payment))
+    const via = await stripeForAccount(payment.tenant_id, accountOf(payment), livemodeOf(payment))
     if (!via) return
     await stripeCall('/v1/payment_intents/' + encodeURIComponent(payment.gateway_ref) + '/cancel', { method: 'POST', ...via })
   },

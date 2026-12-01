@@ -371,7 +371,7 @@ export function Section() {
       <DataTable
         head={['Action', 'Who', 'What it does']}
         rows={[
-          ['Refund', 'Owners and admins with Gift vouchers Manage', 'A website sale whose voucher was never spent: all of it goes back to the card it was paid with, your platform fee is given back too, and the voucher is cancelled. Give a reason, then tap again to confirm. A voucher that has been spent from can\'t be refunded: the sale says so in place of the Refund button (give the money back in your Stripe dashboard and cancel the voucher instead), and if it was spent or held at a till after you opened the sale, the refund is refused and the sale is read again to show why; an office sale was paid outside Macaroonie, so give that money back the way it was paid and cancel its voucher.'],
+          ['Refund', 'Owners and admins with Gift vouchers Manage', 'A website sale whose voucher was never spent: all of it goes back to the card it was paid with, the platform fee is given back too where one was taken (none is on your own Stripe account), and the voucher is cancelled. Give a reason, then tap again to confirm. A voucher that has been spent from can\'t be refunded: the sale says so in place of the Refund button (give the money back in your Stripe dashboard and cancel the voucher instead), and if it was spent or held at a till after you opened the sale, the refund is refused and the sale is read again to show why; an office sale was paid outside Macaroonie, so give that money back the way it was paid and cancel its voucher.'],
         ]}
       />
       <InfoBox type="warn">
@@ -574,7 +574,7 @@ export function Section() {
           ['Terms', 'Shown on every voucher whose design has no terms of its own.'],
           ['Website', 'The title and line of the gift vouchers page on your website.'],
           ['Emails', 'The sender\'s name and reply address for voucher emails (an address that isn\'t an email is pointed out and can\'t be saved; leave it empty for your venue\'s email settings), and the hour a gift sent later goes out on its date (09:00 unless you change it), in the selling venue\'s time.'],
-          ['Card payments on your website', 'Your Stripe account, with its own buttons (Save settings doesn\'t save it): connect Stripe, or add your own Stripe account\'s keys when the platform has set that up for your group. Owners and admins with Gift vouchers Manage can change it; anyone with View sees whether it is ready. A website sale paid on an account your group no longer uses can\'t be refunded from the Sales tab: it says to refund it in that account\'s Stripe dashboard.'],
+          ['Card payments on your website', 'Your Stripe account, with its own buttons (Save settings doesn\'t save it): connect Stripe, or add your own Stripe account\'s keys when the platform has set that up for your group. Owners and admins with Gift vouchers Manage can change it; anyone with View sees whether it is ready. A website sale paid on an account your group can\'t reach any more (it moved between Connect and its own Stripe account, or to another account of its own, or it was a test sale and your keys are live now) can\'t be refunded from the Sales tab: it says where to refund it, and then you cancel its voucher. A Stripe account you unlinked or replaced through Connect still takes refunds from here.'],
         ]}
       />
 

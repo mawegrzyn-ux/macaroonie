@@ -120,8 +120,9 @@ export default function Platform() {
               onCreated={() => { setCreating(false); qc.invalidateQueries({ queryKey: ['platform-tenants'] }) }} />
           )}
 
+          {/* Keyed by tenant: tapping another row while the card is open starts it again from that tenant (its fields and Card payments). */}
           {editing && (
-            <EditTenantCard tenant={editing} onClose={() => setEditing(null)}
+            <EditTenantCard key={editing.id} tenant={editing} onClose={() => setEditing(null)}
               onSaved={() => { setEditing(null); qc.invalidateQueries({ queryKey: ['platform-tenants'] }) }} />
           )}
 

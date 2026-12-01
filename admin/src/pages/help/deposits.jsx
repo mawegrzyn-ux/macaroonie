@@ -25,7 +25,8 @@ export function Section() {
           <strong>Your Stripe account</strong> &gt; <strong>Connect Stripe</strong>. Guests can&apos;t pay a deposit
           until Stripe says your account can take payments. If the platform has set your group to use its own Stripe
           account, add that account&apos;s keys there instead (see Online Orders, Your own Stripe account): deposits are
-          then paid to it in the same way.
+          then paid to it in the same way, once Stripe says that account can take payments (with live keys; test keys
+          take test deposits).
         </li>
         <li>Open <strong>Booking rules</strong>, pick the venue and tick <strong>Take a deposit with online bookings</strong>.</li>
         <li>Choose <strong>One amount per booking</strong> or <strong>An amount per guest</strong>, and type the amount in pounds (for example 10 or 7.50).</li>
@@ -67,9 +68,10 @@ export function Section() {
         anything refunded and the cancellation rule. Owners and admins see <strong>Refund…</strong>: leave the amount
         empty to refund all that is left, or type part of it (for example 5), then press <strong>Yes, refund</strong>.
         You can refund in several parts. The money goes back to the guest&apos;s card, usually within 5 to 10 working days.
-        A deposit is refunded on the Stripe account it was paid to: one paid before your group moved between Stripe
-        Connect and its own Stripe account can&apos;t be refunded here, and the booking says to refund it in that
-        account&apos;s Stripe dashboard.
+        A deposit is refunded on the Stripe account it was paid to, even after you unlink it or connect another
+        account. One paid before your group moved between Stripe Connect and its own Stripe account (or another
+        account of its own, or a test deposit after changing to live keys) can&apos;t be refunded here, and the booking
+        says to refund it in that account&apos;s Stripe dashboard.
       </P>
     </section>
   )

@@ -156,8 +156,10 @@ export async function savePlatformKeys(values, by) {
 
 /**
  * One call to Stripe's API with the platform's key (or `key`), on the
- * group's account when `account` is given. Returns { status, ok, json }.
- * Network trouble and Stripe's 5xx throw a 502 the caller may retry.
+ * group's account when `account` is given. Returns { status, ok, json,
+ * keyed } (keyed: made with a key the caller gave, a group's own, not the
+ * platform's). Network trouble and Stripe's 5xx throw a 502 the caller may
+ * retry.
  */
 export async function stripeCall(path, { method = 'GET', form, query, account, idempotency, key } = {}) {
   const k = key || (await platformKeys()).keys.secret
@@ -179,13 +181,22 @@ export async function stripeCall(path, { method = 'GET', form, query, account, i
   let json = null
   try { json = text ? JSON.parse(text) : null } catch { json = null }
   if (res.status >= 500) throw httpError(502, 'Stripe had a problem (' + res.status + '): try again')
-  return { status: res.status, ok: res.ok, json }
+  return { status: res.status, ok: res.ok, json, keyed: !!key }
 }
 
-/** A Stripe reply that must be good, else a 422 with Stripe's words. */
+/** Stripe refusing a group's own saved key (rolled, or deleted, in its Stripe dashboard): what to do, in the group's words. */
+export const OWN_KEY_REFUSED_WORDS = 'Stripe doesn\'t accept your group\'s saved secret key any more (it may have been rolled): add your keys again in Your Stripe account (Ordering setup, Card machines or Gift vouchers, Settings).'
+
+/**
+ * A Stripe reply that must be good, else a 422 with Stripe's words. A 401
+ * names the key that was refused: the group's own (keyed) or the platform's.
+ */
 export function stripeMust(r, what) {
   if (r.ok) return r.json
-  if (r.status === 401) throw httpError(422, 'Stripe refused the platform\'s key (Platform page, Payments)')
+  if (r.status === 401) {
+    if (r.keyed) throw httpError(422, OWN_KEY_REFUSED_WORDS, { code: 'key_refused' })
+    throw httpError(422, 'Stripe refused the platform\'s key (Platform page, Payments)')
+  }
   throw httpError(422, providerMessage(r.json, 'Stripe refused ' + what + ' (' + r.status + ')'))
 }
 
@@ -222,7 +233,8 @@ const ACCOUNT_COLS = sql`id, name, stripe_account_id, stripe_charges_enabled, st
   stripe_account_name, stripe_checked_at, stripe_domains, ordering_fee_percent,
   stripe_mode, stripe_own_secret, stripe_own_secret_hint, stripe_own_publishable, stripe_own_account_id,
   stripe_own_account_name, stripe_own_livemode, stripe_own_charges_enabled, stripe_own_checked_at,
-  stripe_own_webhook_id, stripe_own_webhook_secret, stripe_own_domains, stripe_own_set_by, stripe_own_set_at`
+  stripe_own_webhook_id, stripe_own_webhook_secret, stripe_own_domains, stripe_own_set_by, stripe_own_set_at,
+  stripe_own_accounts`
 
 /** The group's Stripe row, secrets still sealed (system mode). Never sent anywhere as it is: stripeView() is what a route returns. */
 export async function tenantStripe(tenantId) {
@@ -239,11 +251,25 @@ function ownKey(t) {
   }
 }
 
-/** Own mode is ready: both keys saved and checked, the account known, the webhook endpoint made. */
+/**
+ * Stripe has said the own account can't take charges (activation not
+ * finished, or charges turned off later). Live keys then can't take a
+ * payment; test keys take test payments whatever Stripe says of live ones.
+ */
+const ownChargesOff = t => !!(t?.stripe_own_account_id && !t.stripe_own_charges_enabled)
+
+/**
+ * Own mode is ready: both keys saved and checked, the account known, the
+ * webhook endpoint made, and, with live keys, Stripe saying the account can
+ * take charges (as Connect needs stripe_charges_enabled).
+ */
 function ownReady(t) {
   return !!(t?.stripe_mode === 'own' && ownKey(t) && t.stripe_own_publishable && t.stripe_own_account_id &&
-    t.stripe_own_webhook_id && t.stripe_own_webhook_secret)
+    t.stripe_own_webhook_id && t.stripe_own_webhook_secret && (t.stripe_own_livemode === false || !ownChargesOff(t)))
 }
+
+/** true for live payments, false for test ones, null when the key's mode isn't known. */
+const liveOf = key => keyMode(key) === 'live' ? true : keyMode(key) === 'test' ? false : null
 
 async function credentialsOf(t) {
   if (t?.stripe_mode === 'own') {
@@ -252,6 +278,7 @@ async function credentialsOf(t) {
     return {
       mode: 'own', ready, publishable_key: ready ? t.stripe_own_publishable : null,
       account: null, key, account_id: t.stripe_own_account_id || null,
+      livemode: t.stripe_own_livemode ?? null,
       fee_allowed: false, via: ready ? { account: null, key } : null,
     }
   }
@@ -260,6 +287,7 @@ async function credentialsOf(t) {
   return {
     mode: 'connect', ready, publishable_key: ready ? (await platformKeys()).keys.publishable : null,
     account, key: null, account_id: account,
+    livemode: liveOf((await platformKeys()).keys.secret),
     fee_allowed: true, via: account ? { account, key: null } : null,
   }
 }
@@ -273,6 +301,9 @@ async function credentialsOf(t) {
  *     key          the group's secret key (own only, while ready, else null),
  *     account_id   the account payments go to (either mode): stored with
  *                  each payment as stripe_account,
+ *     livemode     true for live payments, false for test ones (null when
+ *                  the key's mode isn't known): stored with each payment
+ *                  as stripe_livemode,
  *     fee_allowed  the platform's fee may be taken (connect only),
  *     via          { account, key } to spread into stripeCall(), or null }
  * ready: connect = linked, Stripe says it can take payments and the
@@ -282,35 +313,73 @@ export async function stripeFor(tenantId) {
   return credentialsOf(await tenantStripe(tenantId))
 }
 
-/** The refusal when a payment's account isn't the one the group uses now. */
+/** The refusal when a payment's account isn't one the group can reach now. */
 export const ELSEWHERE_WORDS = 'This payment was taken on a Stripe account your group doesn\'t use here any more: refund it in that account\'s Stripe dashboard.'
+
+/** The refusal when a payment was taken in Stripe's other mode (test keys then, live now, or the other way round). */
+export function otherModeWords(livemode) {
+  return livemode
+    ? 'This payment was taken with live Stripe keys, and your group\'s keys are test keys now: refund it in your Stripe dashboard, with Test mode off.'
+    : 'This was a test payment, and your group\'s Stripe keys are live keys now: refund it in your Stripe dashboard, with Test mode on.'
+}
+
+/**
+ * Whether a payment already taken can be reached now, from the account id
+ * and mode stored with it: { via } (to spread into stripeCall()) or
+ * { words } (why not, for the office).
+ *   own mode     the group's own key, for a payment on its own account in
+ *                the same mode (test or live) as the key saved now.
+ *   connect      the platform's key with the payment's account in the
+ *                Stripe-Account header: any account the group connected,
+ *                the current one or one it unlinked or replaced by
+ *                connecting again (Unlink only clears our row; the account
+ *                stays connected at Stripe, which refuses the call itself
+ *                if the link is gone). Never an account the group used in
+ *                own mode (stripe_own_accounts), which the platform's key
+ *                can't reach. A payment with no account stored (none
+ *                before migration 215) counts as the connected account's.
+ * A payment whose mode isn't stored (before migration 332) isn't checked.
+ */
+async function reach(tenantId, accountId, livemode = null) {
+  const t = await tenantStripe(tenantId)
+  if (!t) return { words: ELSEWHERE_WORDS }
+  const otherMode = now => livemode != null && now != null && livemode !== now
+  if (t.stripe_mode === 'own') {
+    const key = ownKey(t)
+    if (!key || !accountId || accountId !== t.stripe_own_account_id) return { words: ELSEWHERE_WORDS }
+    if (otherMode(t.stripe_own_livemode)) return { words: otherModeWords(livemode) }
+    return { via: { account: null, key } }
+  }
+  const account = accountId || t.stripe_account_id
+  if (!account) return { words: ELSEWHERE_WORDS }
+  if (account !== t.stripe_account_id && (t.stripe_own_accounts || []).includes(account)) return { words: ELSEWHERE_WORDS }
+  if (otherMode(liveOf((await platformKeys()).keys.secret))) return { words: otherModeWords(livemode) }
+  return { via: { account, key: null } }
+}
 
 /**
  * The credentials for a payment already taken (read it, cancel it, refund
  * it), from the account id stored with it (stripe_account, or an order
- * payment's raw.account): { account, key } for spreading into stripeCall()
- * while that is the account the group uses now (its own key in own mode, the
- * platform's key on the connected account in connect mode); null when the
- * group has moved to another account or mode since (the payment is still at
- * Stripe, in that account's dashboard). A payment with no account stored
- * (none before migration 215) counts as the connected account's.
+ * payment's raw.account) and its mode (stripe_livemode, raw.livemode):
+ * { account, key } for spreading into stripeCall(), or null when the group
+ * can't reach that account any more (see reach(): it moved between Connect
+ * and its own account, to another own account, or between test and live
+ * keys; the payment is still at Stripe, in that account's dashboard).
  */
-export async function stripeForAccount(tenantId, accountId) {
-  const t = await tenantStripe(tenantId)
-  if (!t) return null
-  if (t.stripe_mode === 'own') {
-    const key = ownKey(t)
-    return key && accountId && accountId === t.stripe_own_account_id ? { account: null, key } : null
-  }
-  if (!t.stripe_account_id) return null
-  return !accountId || accountId === t.stripe_account_id ? { account: t.stripe_account_id, key: null } : null
+export async function stripeForAccount(tenantId, accountId, livemode = null) {
+  return (await reach(tenantId, accountId, livemode)).via || null
 }
 
-/** stripeForAccount(), or a 409 in words that send the person to that account's Stripe dashboard. */
-export async function mustStripeForAccount(tenantId, accountId) {
-  const via = await stripeForAccount(tenantId, accountId)
-  if (!via) throw httpError(409, ELSEWHERE_WORDS, { code: 'stripe_elsewhere' })
-  return via
+/** Why a payment's account can't be reached now (the office's words, for a page to show in place of Refund), or null when it can. */
+export async function stripeRefusal(tenantId, accountId, livemode = null) {
+  return (await reach(tenantId, accountId, livemode)).words || null
+}
+
+/** stripeForAccount(), or a 409 (code stripe_elsewhere) in words that send the person to that account's Stripe dashboard. */
+export async function mustStripeForAccount(tenantId, accountId, livemode = null) {
+  const r = await reach(tenantId, accountId, livemode)
+  if (!r.via) throw httpError(409, r.words, { code: 'stripe_elsewhere' })
+  return r.via
 }
 
 /**
@@ -357,6 +426,8 @@ export async function stripeView(t) {
       publishable_hint: last4(t.stripe_own_publishable),
       webhook_ready:    !!(t.stripe_own_webhook_id && t.stripe_own_webhook_secret),
       charges_enabled:  !!t.stripe_own_charges_enabled,
+      // Stripe says the account can't take charges yet: live keys aren't ready (test keys still are).
+      charges_off:      ownChargesOff(t),
       checked_at:       t.stripe_own_checked_at || null,
       set_by:           t.stripe_own_set_by || null,
       set_at:           t.stripe_own_set_at || null,
@@ -558,14 +629,61 @@ function keyRefusal(r, doing) {
   return 'Stripe refused the key: ' + providerMessage(r.json, 'try again') + '.'
 }
 
-/** Takes an endpoint off the account it was made on. Best effort: a failure is logged, never thrown. */
-async function removeEndpoint(key, id, log) {
-  if (!key || !id) return
+/**
+ * Takes an endpoint off the account it was made on, with the first of
+ * `keys` Stripe accepts for it (a key rolled meanwhile answers 401, and the
+ * next is tried). Gone already (404) counts as done. Best effort: a failure
+ * is logged, never thrown.
+ */
+async function removeEndpoint(keys, id, log) {
+  const list = (Array.isArray(keys) ? keys : [keys]).filter(Boolean)
+  if (!list.length || !id) return
+  let last = null
+  for (const key of list) {
+    try {
+      const r = await stripeCall('/v1/webhook_endpoints/' + encodeURIComponent(id), { method: 'DELETE', key })
+      if (r.ok || r.status === 404) return
+      last = { status: r.status }
+    } catch (err) {
+      last = { err: err?.message }
+    }
+  }
+  log?.warn?.({ endpoint: id, ...last }, 'Stripe: an old webhook endpoint could not be removed')
+}
+
+const PK_REFUSED_WORDS = 'Stripe didn\'t accept that publishable key: copy it again from your Stripe dashboard (Developers, API keys).'
+const PK_ELSEWHERE_WORDS = 'That publishable key is from another Stripe account than the secret key (or the other of test and live): copy both keys from the same account, Developers, API keys.'
+
+/**
+ * Checks the publishable key opens the same account (and mode) as the
+ * secret key, as Stripe.js will use it: a PaymentIntent made with the secret
+ * key, read back with the publishable key and its client secret, then
+ * cancelled (never paid; it shows in the dashboard as cancelled). Throws a
+ * 422 in words; nothing is saved before it passes.
+ */
+async function checkPublishable(tenantId, secret, publishable, account, log) {
+  const made = await stripeCall('/v1/payment_intents', {
+    method: 'POST', key: secret,
+    form: {
+      amount: 100, currency: String(account?.default_currency || 'gbp').toLowerCase(), payment_method_types: ['card'],
+      description: 'Macaroonie: checking your publishable key (cancelled at once, never paid)',
+      metadata: { kind: 'key_check', tenant_id: tenantId },
+    },
+  })
+  if (!made.ok || !made.json?.id) throw httpError(422, keyRefusal(made, 'take payments (PaymentIntents)'), { code: 'key_refused' })
   try {
-    const r = await stripeCall('/v1/webhook_endpoints/' + encodeURIComponent(id), { method: 'DELETE', key })
-    if (!r.ok && r.status !== 404) log?.warn?.({ endpoint: id, status: r.status }, 'Stripe: an old webhook endpoint could not be removed')
-  } catch (err) {
-    log?.warn?.({ endpoint: id, err: err?.message }, 'Stripe: an old webhook endpoint could not be removed')
+    const seen = await stripeCall('/v1/payment_intents/' + encodeURIComponent(made.json.id), {
+      key: publishable, query: { client_secret: made.json.client_secret },
+    })
+    if (seen.status === 401) throw httpError(422, PK_REFUSED_WORDS, { code: 'keys' })
+    if (!seen.ok) throw httpError(422, PK_ELSEWHERE_WORDS, { code: 'keys' })
+  } finally {
+    try {
+      const c = await stripeCall('/v1/payment_intents/' + encodeURIComponent(made.json.id) + '/cancel', { method: 'POST', key: secret })
+      if (!c.ok) log?.warn?.({ pi: made.json.id, status: c.status }, 'Stripe: the key check PaymentIntent could not be cancelled')
+    } catch (err) {
+      log?.warn?.({ pi: made.json.id, err: err?.message }, 'Stripe: the key check PaymentIntent could not be cancelled')
+    }
   }
 }
 
@@ -601,6 +719,8 @@ export async function saveOwnKeys(tenantId, { secret, publishable }, { by = null
   if (!r.ok) throw httpError(422, keyRefusal(r, 'read your account'), { code: 'key_refused' })
   const account = r.json
   if (!/^acct_/.test(String(account?.id || ''))) throw httpError(422, 'Stripe didn\'t say which account that key is for: check the key and try again.', { code: 'key_refused' })
+  // The publishable key must open the same account: Stripe.js can't pay a PaymentIntent of another.
+  await checkPublishable(tenantId, secret, publishable, account, log)
 
   const token = randomBytes(24).toString('base64url')
   const ep = await stripeCall('/v1/webhook_endpoints', {
@@ -620,7 +740,8 @@ export async function saveOwnKeys(tenantId, { secret, publishable }, { by = null
   try {
     before = await withSystem(async tx => {
       const [old] = await tx`
-        SELECT stripe_mode, stripe_own_secret, stripe_own_webhook_id FROM tenants WHERE id = ${tenantId} FOR UPDATE`
+        SELECT stripe_mode, stripe_own_secret, stripe_own_webhook_id, stripe_own_account_id, stripe_own_livemode
+          FROM tenants WHERE id = ${tenantId} FOR UPDATE`
       if (old?.stripe_mode !== 'own') throw httpError(409, NOT_OWN_WORDS, { code: 'not_own' })
       await tx`
         UPDATE tenants
@@ -630,7 +751,10 @@ export async function saveOwnKeys(tenantId, { secret, publishable }, { by = null
                stripe_own_charges_enabled = ${!!account.charges_enabled}, stripe_own_checked_at = now(),
                stripe_own_webhook_id = ${ep.json.id}, stripe_own_webhook_secret = ${seal(ep.json.secret)},
                stripe_own_webhook_hash = ${sha256(token)}, stripe_own_domains = '[]'::jsonb,
-               stripe_own_set_by = ${by}, stripe_own_set_at = now(), updated_at = now()
+               stripe_own_set_by = ${by}, stripe_own_set_at = now(), updated_at = now(),
+               -- Kept for good (back on Connect too): the platform's key can't reach this account.
+               stripe_own_accounts = CASE WHEN ${account.id} = ANY (stripe_own_accounts) THEN stripe_own_accounts
+                                          ELSE array_append(stripe_own_accounts, ${account.id}::text) END
          WHERE id = ${tenantId}`
       return old
     })
@@ -638,11 +762,16 @@ export async function saveOwnKeys(tenantId, { secret, publishable }, { by = null
     await removeEndpoint(secret, ep.json.id, log)
     throw err
   }
-  // The old keys' endpoint goes (on the same account or another).
+  // The old keys' endpoint goes (on the same account or another). Keys are
+  // usually changed because one was rolled, and a key rolled to expire now
+  // is refused: on the same account and mode the new key removes it (it has
+  // just made one, so it may), the old one only if the new one can't; on
+  // another account or mode only the old key can.
   if (before?.stripe_own_webhook_id && before.stripe_own_webhook_id !== ep.json.id) {
     let oldKey = null
     try { oldKey = before.stripe_own_secret ? unseal(before.stripe_own_secret) : null } catch { oldKey = null }
-    await removeEndpoint(oldKey, before.stripe_own_webhook_id, log)
+    const same = before.stripe_own_account_id === account.id && before.stripe_own_livemode === (keyMode(secret) === 'live')
+    await removeEndpoint(same ? [secret, oldKey] : [oldKey], before.stripe_own_webhook_id, log)
   }
   log?.info?.({ tenant: tenantId, account: account.id, by }, 'Stripe: own account keys saved')
   return refreshAccount(tenantId)
@@ -672,7 +801,7 @@ async function refreshOwn(t) {
   const r = await stripeCall('/v1/account', { key })
   if (r.status === 401) {
     await systemSql`UPDATE tenants SET stripe_own_charges_enabled = false, stripe_own_checked_at = now() WHERE id = ${t.id}`
-    throw httpError(422, 'Stripe doesn\'t accept your saved secret key any more (it may have been rolled): add your keys again.', { code: 'key_refused' })
+    throw httpError(422, OWN_KEY_REFUSED_WORDS, { code: 'key_refused' })
   }
   if (!r.ok) throw httpError(422, keyRefusal(r, 'read your account'), { code: 'key_refused' })
   const a = r.json

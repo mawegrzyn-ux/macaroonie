@@ -11,7 +11,9 @@
 //            secret (or restricted) key and publishable key; the API checks
 //            them with Stripe and sets up payment notices on the account.
 //            Only hints come back (the last four), never a key. No platform
-//            fee is taken.
+//            fee is taken. Live keys are ready only once Stripe says the
+//            account can take charges (own.charges_off, shown with what to
+//            do); test keys take test payments anyway.
 // Used by Ordering setup (Card (Stripe) at checkout), Store tech, Card
 // machines (Stripe card machines through the group's account) and Gift
 // vouchers > Settings (vouchers sold on the website). Every change is a
@@ -192,6 +194,9 @@ function OwnAccount({ s, what, purpose, canChange, refresh, setData }) {
   const busy = save.isPending || remove.isPending || refresh.isPending
   const error = save.error || remove.error || refresh.error
   const showForm = canChange && (!o.saved || editing)
+  // Stripe says the account can't take charges (o.charges_off, from saving the keys or Check again):
+  // live keys aren't ready until it can; test keys take test payments anyway.
+  const waitingForStripe = !s.ready && o.saved && o.charges_off && o.mode === 'live'
 
   return (
     <div className="rounded-lg border p-4 space-y-3" data-testid="stripe-account" data-mode="own">
@@ -199,7 +204,9 @@ function OwnAccount({ s, what, purpose, canChange, refresh, setData }) {
         <StatusIcon ready={s.ready} partly={o.saved} />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold" data-testid="stripe-account-state">
-            {s.ready ? 'Your own Stripe account is ready' : o.saved ? 'Your Stripe account needs its keys again' : 'Add your own Stripe account'}
+            {s.ready ? 'Your own Stripe account is ready'
+              : waitingForStripe ? 'Stripe can\'t take payments on your account yet'
+              : o.saved ? 'Your Stripe account needs its keys again' : 'Add your own Stripe account'}
           </p>
           <p className="text-xs text-muted-foreground mt-0.5" data-testid="stripe-own-note">
             The platform has set your group to take card payments on its own Stripe account, not through Macaroonie.
@@ -215,6 +222,14 @@ function OwnAccount({ s, what, purpose, canChange, refresh, setData }) {
           )}
         </div>
       </div>
+
+      {o.saved && o.charges_off && (
+        <p className="text-xs rounded-md bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2" data-testid="stripe-own-charges-off">
+          {o.mode === 'live'
+            ? <>Stripe says this account can&apos;t take payments yet, so {what} stay off. Finish activating it in your Stripe dashboard (business details, bank account), then press Check again.</>
+            : <>Test payments work. Stripe hasn&apos;t activated this account for real payments yet: finish that in your Stripe dashboard before you change to live keys.</>}
+        </p>
+      )}
 
       {o.saved && (
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs" data-testid="stripe-own-keys">

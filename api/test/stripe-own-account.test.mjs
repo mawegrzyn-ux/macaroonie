@@ -18,6 +18,7 @@ import { startFakeStripe, PLATFORM_KEY } from './support/fake-stripe-connect.mjs
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
 import { signPayload, OWN_EVENTS, ELSEWHERE_WORDS } from '../src/services/stripeConnect.js'
 import { env } from '../src/config/env.js'
+import { expireSales } from '../src/services/voucherSales.js'
 
 let ids, owner, pa, fake, W, design, connectAcct, ownA, epA, connectSale, ownSale, order, deposit
 const WEBHOOK = 'whsec_test_own_connect_1'
@@ -48,7 +49,8 @@ const endpointOf = tenantId => Object.values(fake.st.endpoints).find(e => e.meta
 const lastCall = (path, method = 'POST') => fake.calls.filter(c => c.path === path && c.method === method).at(-1)
 
 /** A gift bought on the shop (public), its PaymentIntent made; { status, json }. */
-const buy = email => call('POST', SHOP + '/purchases', { body: {
+let nextIp = 0
+const buy = email => call('POST', SHOP + '/purchases', { headers: { 'x-forwarded-for': '10.9.' + Math.floor(++nextIp / 200) + '.' + (nextIp % 200) }, body: {
   design_id: design, amount_pence: 2500, for_me: false,
   recipient: { name: 'Zqx Own Recipient', email: 'own.recipient@zqx.test' }, from_name: 'Zqx Own Buyer', message: 'Zqx own',
   buyer: { name: 'Zqx Own Buyer', email }, consent: { terms: true, marketing: false },
@@ -351,4 +353,166 @@ test('back to Connect: the keys cleared and the endpoint removed; each payment r
   assert.equal(refund.account, connectAcct)
   assert.equal(refund.refund_application_fee, true)
   assert.equal((await saleRow(connectSale)).status, 'refunded')
+})
+
+// ── Review fixes (1 Dec 2026) ────────────────────────────────────────────────
+
+/** A deposit hold at W `days` ahead, its PaymentIntent made: { hold, pi }. */
+async function depositHold(days, name) {
+  const s = await call('GET', `/widget-api/venues/${W}/slots?date=${day(days)}&covers=2`)
+  const slot = s.json.find(x => x.available && x.table_id)
+  assert.ok(slot, 'a free slot')
+  const h = await call('POST', `/widget-api/venues/${W}/holds`, { body: {
+    starts_at: day(days) + 'T' + slot.slot_time + ':00', covers: 2, table_id: slot.table_id,
+    guest_name: name, guest_email: name.toLowerCase().replace(/ /g, '.') + '@zqx.test',
+  } })
+  assert.equal(h.status, 201, h.body)
+  const d = await call('POST', `/widget-api/venues/${W}/holds/${h.json.id}/deposit`, { body: {} })
+  assert.equal(d.status, 200, d.body)
+  return { hold: h.json, pi: fake.st.pis[d.json.payment_intent] }
+}
+
+/** A voucher bought and paid on the shop (its own confirm): the sale id. */
+async function paidSale(email) {
+  const bought = await buy(email)
+  assert.equal(bought.status, 201, bought.body)
+  fake.succeed(bought.json.payment.payment_intent)
+  const paid = await call('POST', `${SHOP}/purchases/${bought.json.sale_id}/confirm`, { body: { k: bought.json.k } })
+  assert.equal(paid.json.status, 'paid', paid.body)
+  return bought.json.sale_id
+}
+
+test('Connect: after Unlink and connecting again, payments on the earlier account are still refunded, cancelled and settled there', async () => {
+  // Still on Connect, on connectAcct: a voucher, an order and a deposit paid there, and a purchase left unpaid.
+  assert.equal((await ok(owner.get('/api/stripe'))).account_id, connectAcct)
+  const sale = await paidSale('relink.paid@zqx.test')
+  const left = await buy('relink.left@zqx.test')
+  assert.equal(left.status, 201, left.body)
+  const leftPi = fake.st.pis[left.json.payment.payment_intent]
+  const { order: o } = await placeStripeOrder()
+  const [op] = await sql`SELECT * FROM order_payments WHERE order_id = ${o.id}`
+  fake.succeed(op.gateway_ref)
+  assert.equal((await connectHook(succeeded(fake.st.pis[op.gateway_ref], { account: connectAcct }))).status, 200)
+  const dep = await depositHold(6, 'Rae Relink')
+  fake.succeed(dep.pi.id)
+  const booked = await call('POST', `/widget-api/venues/${W}/holds/${dep.hold.id}/deposit/confirm`, { body: { payment_intent: dep.pi.id } })
+  assert.equal(booked.status, 201, booked.body)
+  const [payment] = await sql`SELECT * FROM payments WHERE stripe_pi_id = ${dep.pi.id}`
+
+  // Unlink: the account stays connected to the platform at Stripe, so its payments are still reachable.
+  await ok(owner.delete('/api/stripe'))
+  assert.equal((await ok(owner.get(`/api/vouchers/sales/${sale}`))).refund_problem, null, 'refundable after Unlink')
+  await ok(owner.post(`/api/vouchers/sales/${sale}/refund`, { reason: 'Changed their mind' }))
+  assert.equal(fake.st.refunds.at(-1).account, connectAcct)
+  assert.equal(fake.st.refunds.at(-1).refund_application_fee, true, 'the fee back through Connect')
+
+  // Connect again on a later day (the account's idempotency key is per minute, so Stripe forgets
+  // the first answer): a new account; the earlier one's payments still go to the earlier one.
+  for (const k of Object.keys(fake.st.idem)) if (k.startsWith('mcrn-account-')) delete fake.st.idem[k]
+  const link = await ok(owner.post('/api/stripe/connect', { return_url: 'https://office.macaroonie.com/orders/settings' }))
+  const again = link.url.split('/').at(-1)
+  assert.notEqual(again, connectAcct, 'a new account')
+  fake.enable(again)
+  await ok(owner.post('/api/stripe/refresh', {}))
+  await ok(owner.post(`/api/orders/${o.id}/refund`, { amount_pence: 100, reason: 'Missing dip' }))
+  assert.equal(fake.st.refunds.at(-1).account, connectAcct, 'the order refunded on the account it was paid to')
+  await ok(owner.post(`/api/payments/${payment.id}/refund`, {}))
+  assert.equal(fake.st.refunds.at(-1).account, connectAcct, 'the deposit refunded there too')
+
+  // The minute job cancels the earlier account's unpaid PaymentIntent, so it can't be paid afterwards.
+  await expireSales({ tenantId: ids.a, at: new Date(Date.now() + 31 * 60_000) })
+  assert.equal((await saleRow(left.json.sale_id)).status, 'expired')
+  assert.equal(leftPi.status, 'canceled', 'cancelled at Stripe on the earlier account')
+  // Had it been paid anyway (a tab left open), the Connect webhook refunds it there, once, and answers 200.
+  fake.succeed(leftPi.id)
+  const late = await connectHook(succeeded(leftPi, { account: connectAcct }))
+  assert.equal(late.status, 200, late.body)
+  assert.equal(fake.st.refunds.filter(r => r.payment_intent === leftPi.id && r.account === connectAcct).length, 1, 'refunded once on the earlier account')
+  connectAcct = again
+})
+
+test('own keys: the publishable key must open the same account as the secret key', async () => {
+  await ok(pa.put(`/api/platform/tenants/${ids.a}/stripe-mode`, { mode: 'own' }))
+  const x = fake.addOwnAccount({ name: 'Zqx Brand X' })
+  const y = fake.addOwnAccount({ name: 'Zqx Brand Y' })
+  const before = Object.keys(fake.st.endpoints).length
+  const mixed = await owner.put('/api/stripe/own', { secret: x.secret, publishable: y.publishable })
+  assert.equal(mixed.status, 422, JSON.stringify(mixed.json))
+  assert.match(mixed.json.error, /publishable key is from another Stripe account/)
+  assert.equal((await ok(owner.get('/api/stripe'))).own.saved, false, 'nothing saved')
+  assert.equal(Object.keys(fake.st.endpoints).length, before, 'no endpoint made')
+  const probe = Object.values(fake.st.pis).filter(pi => pi.account === x.id)
+  assert.equal(probe.length, 1, 'one check PaymentIntent')
+  assert.equal(probe[0].status, 'canceled', 'cancelled at once')
+  const saved = await ok(owner.put('/api/stripe/own', { secret: x.secret, publishable: x.publishable }))
+  assert.equal(saved.ready, true)
+})
+
+test('own keys: live keys on an account Stripe has not activated are not ready; test keys are', async () => {
+  const off = fake.addOwnAccount({ secret: 'sk_live_zqxnotactive1234', publishable: 'pk_live_zqxnotactive1234', charges_enabled: false, name: 'Zqx Not Active' })
+  const saved = await ok(owner.put('/api/stripe/own', { secret: off.secret, publishable: off.publishable }))
+  assert.equal(saved.own.saved, true)
+  assert.equal(saved.own.charges_enabled, false)
+  assert.equal(saved.ready, false, 'not ready: Stripe says it can\'t take live payments')
+  assert.equal(saved.own.charges_off, true)
+  assert.equal((await call('GET', SHOP)).json.payment.ready, false, 'the shop doesn\'t offer card payment')
+  assert.equal((await call('GET', `/order-api/venues/${W}`)).json.ordering.payment_methods.some(m => m.key === 'stripe'), false, 'no Card at checkout')
+  // Stripe activates it; Check again finds it ready.
+  fake.st.ownAccounts[off.id].charges_enabled = true
+  const later = await ok(owner.post('/api/stripe/refresh', {}))
+  assert.equal(later.ready, true)
+  assert.equal(later.own.charges_off, false)
+  // Test keys take test payments whatever Stripe says about live ones.
+  const testOnly = fake.addOwnAccount({ charges_enabled: false, name: 'Zqx Test Only' })
+  const t = await ok(owner.put('/api/stripe/own', { secret: testOnly.secret, publishable: testOnly.publishable }))
+  assert.equal(t.ready, true, 'test keys are ready')
+  assert.equal(t.own.charges_off, true, 'and the card says Stripe hasn\'t activated it for live payments')
+})
+
+test('own keys: test keys then live keys of one account; a test payment is refused here in words', async () => {
+  const z = fake.addOwnAccount({ name: 'Zqx Going Live' })
+  await ok(owner.put('/api/stripe/own', { secret: z.secret, publishable: z.publishable }))
+  const sale = await paidSale('golive.buyer@zqx.test')
+  assert.equal((await saleRow(sale)).stripe_livemode, false, 'stored as a test payment')
+  const zl = fake.addOwnAccount({ account: z.id, secret: 'sk_live_zqxgolive12345', publishable: 'pk_live_zqxgolive12345' })
+  const live = await ok(owner.put('/api/stripe/own', { secret: zl.secret, publishable: zl.publishable }))
+  assert.equal(live.mode, 'live')
+  assert.equal(live.own.account_id, z.id, 'the same account')
+  assert.equal(fake.endpointsOn(z.id, false).length, 0, 'the test keys\' endpoint removed (with the test key)')
+  assert.equal(fake.endpointsOn(z.id, true).length, 1)
+  const page = await ok(owner.get(`/api/vouchers/sales/${sale}`))
+  assert.match(page.refund_problem || '', /test payment/, 'the Sales tab says why')
+  assert.equal(page.refund_elsewhere, true)
+  const refused = await owner.post(`/api/vouchers/sales/${sale}/refund`, { reason: 'Test sale' })
+  assert.equal(refused.status, 409, JSON.stringify(refused.json))
+  assert.equal(refused.json.code, 'stripe_elsewhere')
+  assert.match(refused.json.error, /test payment/)
+})
+
+let rolledAcct, rolledKey, rolledSale, rolledFirst
+test('own keys: a key rolled at Stripe is refused in the group\'s words, never as the platform\'s', async () => {
+  rolledAcct = fake.addOwnAccount({ name: 'Zqx Rolls' })
+  await ok(owner.put('/api/stripe/own', { secret: rolledAcct.secret, publishable: rolledAcct.publishable }))
+  ;[rolledFirst] = fake.endpointsOn(rolledAcct.id)
+  assert.ok(rolledFirst, 'an endpoint on the account')
+  rolledSale = await paidSale('rolled.buyer@zqx.test')
+  rolledKey = fake.rollOwnKey(rolledAcct.secret)
+  // Not re-entered yet: the refund names the group's own key, never the platform's.
+  const refused = await owner.post(`/api/vouchers/sales/${rolledSale}/refund`, { reason: 'Changed their mind' })
+  assert.equal(refused.status, 422)
+  assert.doesNotMatch(refused.json.error, /platform/)
+  assert.match(refused.json.error, /add your keys again in Your Stripe account/)
+  assert.equal(refused.json.code, 'key_refused')
+})
+
+test('own keys: Change keys after a roll removes the old endpoint with the new key', async () => {
+  assert.ok(rolledKey, 'the test before rolled a key')
+  await ok(owner.put('/api/stripe/own', { secret: rolledKey, publishable: rolledAcct.publishable }))
+  const now = fake.endpointsOn(rolledAcct.id)
+  assert.equal(now.length, 1, 'one endpoint on the account, the old one removed')
+  assert.notEqual(now[0].id, rolledFirst.id)
+  assert.equal(lastCall('/v1/webhook_endpoints/' + rolledFirst.id, 'DELETE').auth, 'Bearer ' + rolledKey)
+  // The sale is on the same account and mode, so it refunds with the new key.
+  await ok(owner.post(`/api/vouchers/sales/${rolledSale}/refund`, { reason: 'Changed their mind' }))
+  assert.equal(fake.st.refunds.at(-1).account, rolledAcct.id)
 })

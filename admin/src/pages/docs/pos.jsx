@@ -1638,12 +1638,17 @@ export function Section() {
         taken on the till); the result is the intent&apos;s status, or the reader&apos;s action (failed with a
         failure message = declined); cancel = cancel_action + cancel the intent; refunds through{' '}
         <Mono>POST /v1/refunds</Mono>. A Stripe card account is either the tenant&apos;s own key, or (migration 215)
-        the group&apos;s connected Stripe account: <Mono>settings.connect = true</Mono>, no secret stored,{' '}
-        <Mono>cardAccount(tenantId, row)</Mono> in <Mono>cardSvc.js</Mono> builds the provider account with the
-        platform&apos;s key and <Mono>connect</Mono> = the tenant&apos;s <Mono>stripe_account_id</Mono>, and{' '}
-        <Mono>cardMachines/stripe.js</Mono> adds the <Mono>Stripe-Account</Mono> header to every call. Adding one
-        needs the account linked with charges on (409 for a second); a key can&apos;t be put on it. No platform fee
-        on card machine sales. <Mono>POST /api/pos/card-accounts/:id/locations {'{ venue_id }'}</Mono> makes a
+        through the group&apos;s Stripe account: <Mono>settings.connect = true</Mono>, no secret stored, and{' '}
+        <Mono>cardAccount(tenantId, row)</Mono> in <Mono>cardSvc.js</Mono> builds the provider account from{' '}
+        <Mono>stripeFor()</Mono> (<Mono>services/stripeConnect.js</Mono>, migration 332). Through Stripe Connect
+        that is the platform&apos;s key with <Mono>connect</Mono> = the tenant&apos;s <Mono>stripe_account_id</Mono>,
+        and <Mono>cardMachines/stripe.js</Mono> adds the <Mono>Stripe-Account</Mono> header to every call; on the
+        group&apos;s own Stripe account (<Mono>tenants.stripe_mode = &apos;own&apos;</Mono>) it is the group&apos;s own
+        secret key with <Mono>connect</Mono> null, so no header. The dialog labels the choice Our connected Stripe
+        account or Our own Stripe account by <Mono>GET /api/stripe</Mono>&apos;s <Mono>stripe_mode</Mono>. Adding one
+        needs <Mono>stripeFor().ready</Mono> (Connect: linked with charges on; own: the keys saved and, with live
+        keys, the account able to take charges), 409 for a second; a key can&apos;t be put on it. Card payment rows
+        don&apos;t keep the account they were taken on (outstanding 116). No platform fee on card machine sales. <Mono>POST /api/pos/card-accounts/:id/locations {'{ venue_id }'}</Mono> makes a
         Terminal location from the venue&apos;s website address (<Mono>createLocation()</Mono>; 422 when the venue
         has no address line and postcode).{' '}
         <strong>SumUp</strong> (Cloud API, from SumUp&apos;s TypeScript SDK 0.2.0): merchant code from{' '}

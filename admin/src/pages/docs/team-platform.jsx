@@ -75,8 +75,10 @@ export function Section() {
         leaves out the sealed own-account Stripe key and webhook signing secret and the webhook token&apos;s hash
         (migration 332); the list also sends <Mono>stripe_mode</Mono>, the own account&apos;s name and{' '}
         <Mono>stripe_own_ready</Mono> for the Platform page&apos;s Own Stripe mark and the edit card&apos;s Card payments
-        (Stripe) section (<Mono>StripeModeSection</Mono> in <Mono>pages/Platform.jsx</Mono>). Web Ordering &gt; A
-        group&apos;s own Stripe account has the rest.
+        (Stripe) section (<Mono>StripeModeSection</Mono> in <Mono>pages/Platform.jsx</Mono>). The edit card is drawn
+        with <Mono>key={'{editing.id}'}</Mono>: its fields and the section take their state from the tenant once, so
+        tapping another row while it is open starts it again from that tenant. Web Ordering &gt; A group&apos;s own
+        Stripe account has the rest.
       </P>
 
       <H3>Auth0 Management API integration</H3>

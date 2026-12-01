@@ -14,13 +14,22 @@
 // `webhooks: false` stands for a restricted key without that permission, a
 // 403), and its PaymentIntents, refunds and domains live there. Any other
 // key is a 401.
+//
+// As Stripe: test and live are apart. A PaymentIntent is made in the mode of
+// the key that made it (livemode; the platform's key is a test key) and a
+// key of the other mode doesn't find it (404), nor a webhook endpoint. One
+// account can have several keys (addOwnAccount({ account }) adds a live key
+// to a test account), a key can be rolled (rollOwnKey(): the old one is a
+// 401 from then on), and a publishable key reads a PaymentIntent of its own
+// account and mode with its client secret (as Stripe.js does), nothing else.
 import http from 'node:http'
 
 export const PLATFORM_KEY = 'sk_test_platform_key_1234'
 
 export async function startFakeStripe({ port = 0 } = {}) {
   const calls = []
-  const st = { accounts: {}, pis: {}, refunds: [], domains: [], links: [], locations: {}, readers: {}, idem: {}, n: 0, own: {}, endpoints: {} }
+  const st = { accounts: {}, pis: {}, refunds: [], domains: [], links: [], locations: {}, readers: {}, idem: {}, n: 0, own: {}, ownAccounts: {}, pks: {}, endpoints: {} }
+  const liveKey = key => /_live_/.test(key || '')
 
   const send = (res, status, body) => {
     res.writeHead(status, { 'content-type': 'application/json' })
@@ -50,8 +59,21 @@ export async function startFakeStripe({ port = 0 } = {}) {
         return send(res, 200, { ok: true })
       }
       const auth = req.headers.authorization || ''
+      // A publishable key reads a PaymentIntent of its own account and mode with its client secret, nothing else.
+      const pk = st.pks[auth.replace(/^Bearer /, '')] || null
+      if (pk) {
+        const pm = /^\/v1\/payment_intents\/([^/]+)$/.exec(p)
+        if (!pm || req.method !== 'GET') return send(res, 401, { error: { message: 'This API call cannot be made with a publishable API key' } })
+        const pi = st.pis[pm[1]]
+        if (!pi || pi.account !== pk.account || pi.livemode !== pk.live || url.searchParams.get('client_secret') !== pi.client_secret) {
+          return send(res, 404, { error: { message: 'No such payment_intent: \'' + pm[1] + '\'' } })
+        }
+        return send(res, 200, { id: pi.id, object: 'payment_intent', status: pi.status, amount: pi.amount, currency: pi.currency, livemode: pi.livemode, client_secret: pi.client_secret })
+      }
       const own = Object.values(st.own).find(o => auth === 'Bearer ' + o.secret) || null
       if (auth !== 'Bearer ' + PLATFORM_KEY && !own) return send(res, 401, { error: { message: 'Invalid API Key provided' } })
+      // The key's mode: test and live never see each other's objects.
+      const live = own ? liveKey(own.secret) : false
       // An account's own key acts on that account only (Stripe-Account is for Connect platforms).
       if (own && acct) return send(res, 403, { error: { message: 'Only Stripe Connect platforms can work with other accounts' } })
       const f = formParse(raw)
@@ -72,13 +94,13 @@ export async function startFakeStripe({ port = 0 } = {}) {
         st.endpoints[id] = {
           id, object: 'webhook_endpoint', url: f.url, enabled_events: events, api_version: f.api_version || null,
           description: f.description || null, metadata: { tenant_id: f['metadata[tenant_id]'] || null },
-          status: 'enabled', account: on, secret: 'whsec_own_' + id + '_' + Math.random().toString(36).slice(2, 10),
+          status: 'enabled', account: on, livemode: live, secret: 'whsec_own_' + id + '_' + Math.random().toString(36).slice(2, 10),
         }
         return send(res, 200, st.endpoints[id])
       }
       if ((m = /^\/v1\/webhook_endpoints\/([^/]+)$/.exec(p)) && req.method === 'DELETE') {
         const ep = st.endpoints[m[1]]
-        if (!ep || ep.account !== on) return send(res, 404, { error: { message: 'No such webhook endpoint' } })
+        if (!ep || ep.account !== on || ep.livemode !== live) return send(res, 404, { error: { message: 'No such webhook endpoint' } })
         delete st.endpoints[m[1]]
         return send(res, 200, { id: m[1], object: 'webhook_endpoint', deleted: true })
       }
@@ -110,7 +132,7 @@ export async function startFakeStripe({ port = 0 } = {}) {
       if (p === '/v1/payment_intents' && req.method === 'POST') {
         const id = 'pi_' + (++st.n)
         st.pis[id] = {
-          id, object: 'payment_intent', account: on, status: 'requires_payment_method', client_secret: id + '_secret_' + st.n,
+          id, object: 'payment_intent', account: on, livemode: live, status: 'requires_payment_method', client_secret: id + '_secret_' + st.n,
           amount: Number(f.amount), currency: f.currency, application_fee_amount: f.application_fee_amount ? Number(f.application_fee_amount) : null,
           automatic: f['automatic_payment_methods[enabled]'] === 'true', allow_redirects: f['automatic_payment_methods[allow_redirects]'] || null,
           receipt_email: f.receipt_email || null, payment_method_types: f['payment_method_types[]'] ? [f['payment_method_types[]']] : ['card'],
@@ -126,18 +148,18 @@ export async function startFakeStripe({ port = 0 } = {}) {
       }
       if ((m = /^\/v1\/payment_intents\/([^/]+)\/cancel$/.exec(p))) {
         const pi = st.pis[m[1]]
-        if (!pi || pi.account !== on) return send(res, 404, { error: { message: 'No such payment_intent' } })
+        if (!pi || pi.account !== on || pi.livemode !== live) return send(res, 404, { error: { message: 'No such payment_intent' } })
         if (pi.status !== 'succeeded') pi.status = 'canceled'
         return send(res, 200, pi)
       }
       if ((m = /^\/v1\/payment_intents\/([^/]+)$/.exec(p))) {
         const pi = st.pis[m[1]]
-        if (!pi || pi.account !== on) return send(res, 404, { error: { message: 'No such payment_intent' } })
+        if (!pi || pi.account !== on || pi.livemode !== live) return send(res, 404, { error: { message: 'No such payment_intent' } })
         return send(res, 200, pi)
       }
       if (p === '/v1/refunds') {
         const pi = st.pis[f.payment_intent]
-        if (!pi || pi.account !== on) return send(res, 404, { error: { message: 'No such payment_intent' } })
+        if (!pi || pi.account !== on || pi.livemode !== live) return send(res, 404, { error: { message: 'No such payment_intent' + (pi && pi.account === on ? ': a similar object exists in ' + (pi.livemode ? 'live' : 'test') + ' mode, but a ' + (live ? 'live' : 'test') + ' mode key was used to make this request' : '') } })
         if (own && f.refund_application_fee) return send(res, 400, { error: { message: 'refund_application_fee can only be used with Stripe Connect' } })
         const r = { id: 're_' + (++st.n), status: 'succeeded', amount: f.amount ? Number(f.amount) : pi.amount, payment_intent: pi.id, account: on, refund_application_fee: f.refund_application_fee === 'true' }
         st.refunds.push(r)
@@ -194,13 +216,28 @@ export async function startFakeStripe({ port = 0 } = {}) {
      * key opens it (webhooks: false, a restricted key that can't make webhook
      * endpoints). Returns { id, secret, publishable }.
      */
-    addOwnAccount({ secret, publishable, name = 'Zqx Own Ltd', webhooks = true, charges_enabled = true } = {}) {
-      const id = 'acct_own' + (++st.n)
+    addOwnAccount({ secret, publishable, name = 'Zqx Own Ltd', webhooks = true, charges_enabled = true, account = null } = {}) {
+      // `account`: another key (a live one beside a test one) for an account made before.
+      const id = account || 'acct_own' + (++st.n)
       const mode = /_live_/.test(secret || '') ? 'live' : 'test'
-      const s = secret || 'sk_' + mode + '_own' + st.n + 'abcdefgh'
-      st.own[s] = { secret: s, webhooks, account: { id, object: 'account', business_profile: { name }, charges_enabled, details_submitted: true, email: null } }
-      return { id, secret: s, publishable: publishable || 'pk_' + mode + '_own' + st.n + 'abcdefgh' }
+      const n = ++st.n
+      const s = secret || 'sk_' + mode + '_own' + n + 'abcdefgh'
+      const pub = publishable || 'pk_' + mode + '_own' + n + 'abcdefgh'
+      st.ownAccounts[id] = st.ownAccounts[id] || { id, object: 'account', business_profile: { name }, charges_enabled, details_submitted: true, email: null, default_currency: 'gbp' }
+      st.own[s] = { secret: s, webhooks, account: st.ownAccounts[id] }
+      st.pks[pub] = { account: id, live: mode === 'live' }
+      return { id, secret: s, publishable: pub }
     },
+    /** The account's secret key rolled in its Stripe dashboard (expiring now): the old key is refused from here on. Returns the new key. */
+    rollOwnKey(secret) {
+      const o = st.own[secret]
+      delete st.own[secret]
+      const s = secret.replace(/^((?:sk|rk)_(?:test|live)_).*$/, '$1') + 'rolled' + (++st.n) + 'abcdefgh'
+      st.own[s] = { ...o, secret: s }
+      return s
+    },
+    /** Endpoints on an account (and mode). */
+    endpointsOn(account, live = null) { return Object.values(st.endpoints).filter(e => e.account === account && (live === null || e.livemode === live)) },
     /** The guest's card went through (as Stripe.js confirmPayment would). */
     succeed(id) { st.pis[id].status = 'succeeded' },
     decline(id) { st.pis[id].last_payment_error = { message: 'Your card was declined.' } },

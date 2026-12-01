@@ -6,9 +6,11 @@
 // platform's key with the group's account in the Stripe-Account header, or
 // the group's own account with its own key, migration 332). No platform fee
 // is taken on deposits. The account a deposit was paid to is kept on the
-// hold and the payment (stripe_account), and it is read, cancelled and
-// refunded with that account's credentials while the group still uses it
-// (stripeForAccount()), never the group's current account.
+// hold and the payment (stripe_account; the payment also its mode,
+// stripe_livemode), and it is read, cancelled and refunded with that
+// account's credentials while the group can reach it (stripeForAccount():
+// any account it connected, its own account with keys of the same mode),
+// never the group's current account.
 //
 //   1. The widget holds the table (POST /widget-api/venues/:id/holds), then
 //      startDeposit() makes a PaymentIntent for the venue's deposit rule
@@ -195,7 +197,8 @@ export async function startDeposit({ tenantId, venue, holdId, notes }) {
 }
 
 async function refundIntent(tenantId, pi, account) {
-  const via = await mustStripeForAccount(tenantId, account)
+  // On the account it was paid to, in the mode Stripe says it was paid in.
+  const via = await mustStripeForAccount(tenantId, account, typeof pi.livemode === 'boolean' ? pi.livemode : null)
   const r = await stripeCall('/v1/refunds', {
     method: 'POST',
     ...via,
@@ -256,10 +259,11 @@ export async function settleDeposit({ tenantId, pi, account, holdId = null }) {
     const booking = await bookFromHold(tx, h)
     await tx`
       INSERT INTO payments
-        (booking_id, tenant_id, stripe_pi_id, amount, currency, status, stripe_account, refund_hours_before)
+        (booking_id, tenant_id, stripe_pi_id, amount, currency, status, stripe_account, stripe_livemode, refund_hours_before)
       VALUES
         (${booking.id}, ${tenantId}, ${pi.id}, ${pi.amount / 100}, ${String(pi.currency || 'gbp').toUpperCase()},
-         'succeeded', ${account || h.stripe_account || null}, ${rule?.refund_hours_before ?? null})
+         'succeeded', ${account || h.stripe_account || null}, ${typeof pi.livemode === 'boolean' ? pi.livemode : null},
+         ${rule?.refund_hours_before ?? null})
     `
     return { booking, created: true }
   })
@@ -339,8 +343,8 @@ export async function refundDeposit(tenantId, paymentId, { amountPence } = {}) {
   if (!(amount > 0) || amount > remaining) {
     throw httpError(422, 'You can refund up to ' + money(remaining, p.currency) + ' of this deposit')
   }
-  // The account the deposit was paid to, while the group still uses it; else refused (its Stripe dashboard).
-  const via = await mustStripeForAccount(tenantId, p.stripe_account)
+  // The account the deposit was paid to, in its mode, while the group can reach it; else refused (its Stripe dashboard).
+  const via = await mustStripeForAccount(tenantId, p.stripe_account, p.stripe_livemode)
   const r = await stripeCall('/v1/refunds', {
     method: 'POST',
     ...via,

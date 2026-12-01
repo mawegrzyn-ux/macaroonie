@@ -123,7 +123,12 @@ export default async function cardSetupRoutes(app) {
       // account, or its own account's keys in own mode): no key of its own.
       if (b.provider !== 'stripe') throw httpError(400, 'Only Stripe card machines can use your Stripe account')
       const s = await stripeFor(req.tenantId)
-      if (s.mode === 'own' && !s.ready) throw httpError(422, 'Add your Stripe account\'s keys first (Card machines, Your Stripe account)')
+      if (s.mode === 'own' && !s.ready) {
+        // Keys saved (the account known) but not ready: live keys on an account Stripe can't take charges on yet.
+        throw httpError(422, s.account_id
+          ? 'Stripe can\'t take payments on your Stripe account yet: finish activating it in your Stripe dashboard, then press Check again (Card machines, Your Stripe account)'
+          : 'Add your Stripe account\'s keys first (Card machines, Your Stripe account)')
+      }
       if (s.mode === 'connect' && !s.account) throw httpError(422, 'Connect your Stripe account first (Card machines, Your Stripe account)')
       if (!s.ready) throw httpError(422, 'Your Stripe account can\'t take payments yet: finish Stripe\'s sign-up first')
       const [dup] = await withTenant(req.tenantId, tx => tx`

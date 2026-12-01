@@ -11,9 +11,11 @@
 // (stripeConnect.js stripeFor(): Stripe Connect, direct charges, the
 // platform's fee as an application fee, D16; or, from migration 332, the
 // group's own Stripe account with its own key and no fee). The sale keeps the
-// account it was paid on (stripe_account), and is read, cancelled and
-// refunded with that account's credentials while the group still uses it
-// (stripeForAccount(); else refused: its Stripe dashboard). Everything the
+// account it was paid on (stripe_account) and whether it was a live or a
+// test payment (stripe_livemode), and is read, cancelled and refunded with
+// that account's credentials while the group can still reach it (any
+// account it connected; its own account with keys of the same mode:
+// stripeForAccount(); else refused: its Stripe dashboard). Everything the
 // sale needs is stored before payment, so a sale settled only by a webhook (a
 // closed tab) still reaches its recipient:
 //   1. startPurchase(): purchase tries (5 attempts an hour per address in
@@ -63,7 +65,7 @@ import { z } from 'zod'
 import { systemSql, withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import {
-  stripeCall, stripeMust, stripeFor, stripeForAccount, mustStripeForAccount, eventAccepted, ELSEWHERE_WORDS,
+  stripeCall, stripeMust, stripeFor, stripeForAccount, mustStripeForAccount, stripeRefusal, eventAccepted,
 } from './stripeConnect.js'
 import { sessionMember } from './loyaltySvc.js'
 import { upsertCustomer } from '../routes/customers.js'
@@ -280,12 +282,13 @@ export async function builderShop(tenantId, { at = new Date() } = {}) {
 // ── A purchase ──────────────────────────────────────────────────────────────
 
 /**
- * A PaymentIntent as Stripe has it on `account` (the sale's stripe_account),
- * read with that account's credentials (stripeForAccount()); null when
- * Stripe doesn't know it there, or the group no longer uses that account.
+ * A PaymentIntent as Stripe has it on `account` (the sale's stripe_account,
+ * in its mode, stripe_livemode), read with that account's credentials
+ * (stripeForAccount()); null when Stripe doesn't know it there, or the
+ * group can't reach that account any more.
  */
-async function readIntent(tenantId, id, account) {
-  const via = await stripeForAccount(tenantId, account)
+async function readIntent(tenantId, id, account, livemode = null) {
+  const via = await stripeForAccount(tenantId, account, livemode)
   if (!via) return null
   const r = await stripeCall('/v1/payment_intents/' + encodeURIComponent(id), via)
   if (r.status === 404 || r.status === 403) return null
@@ -294,8 +297,8 @@ async function readIntent(tenantId, id, account) {
 }
 
 /** Cancels a PaymentIntent that won't be paid (a sale given up), on the account it was made on. Best effort. */
-async function cancelIntent(tenantId, id, account) {
-  const via = await stripeForAccount(tenantId, account)
+async function cancelIntent(tenantId, id, account, livemode = null) {
+  const via = await stripeForAccount(tenantId, account, livemode)
   if (!via) return
   await stripeCall('/v1/payment_intents/' + encodeURIComponent(id) + '/cancel', { method: 'POST', ...via })
 }
@@ -408,12 +411,12 @@ export async function startPurchase({ tenantId, body: raw, ip = '', session = nu
     const k = crypto.randomBytes(24).toString('base64url')
     const [sale] = await tx`
       INSERT INTO voucher_sales (tenant_id, channel, status, venue_id, items, total_pence, vat_pence, platform_fee_pence,
-                                 stripe_account, status_token_hash, buyer_name, buyer_email_hash, buyer_email_hint, buyer_email_secret,
+                                 stripe_account, stripe_livemode, status_token_hash, buyer_name, buyer_email_hash, buyer_email_hint, buyer_email_secret,
                                  account_id, consent, created_by)
       VALUES (${tenantId}, 'web', 'pending', ${home.id},
               ${tx.json([{ design_id: design.id, amount_pence: amount, for_me: forMe, deliver_on: deliverOn, copy_to_buyer: !forMe && !!body.copy_to_buyer }])},
               ${amount}, ${isItem ? vatIncluded(amount, design.product.item.vat_rate) : 0}, ${fee},
-              ${s.account_id}, ${sha256(k)}, ${buyer.name}, ${b.hash}, ${b.hint}, ${b.secret},
+              ${s.account_id}, ${s.livemode}, ${sha256(k)}, ${buyer.name}, ${b.hash}, ${b.hint}, ${b.secret},
               ${member?.id || null}, ${tx.json(consent)}, ${WEB_BY})
       RETURNING *`
     const { voucher } = await makeVoucher(tx, tenantId, {
@@ -540,7 +543,7 @@ export async function confirmPurchase({ tenantId, saleId, k }) {
   if (!sale) throw httpError(404, 'Purchase not found')
   let declined = null
   if (sale.gateway_ref && !PAID_ONCE.includes(sale.status)) {
-    const pi = await readIntent(tenantId, sale.gateway_ref, sale.stripe_account)
+    const pi = await readIntent(tenantId, sale.gateway_ref, sale.stripe_account, sale.stripe_livemode)
     if (pi) {
       const res = await settleVoucherSale({ tenantId, pi, account: sale.stripe_account })
       if (res.status === 'failed') declined = res.message || null
@@ -572,18 +575,18 @@ export async function givePurchaseUp({ tenantId, saleId, k, at = new Date() }) {
   if (!sale) throw httpError(404, 'Purchase not found')
   const view = async givenUp => ({ ...(await purchaseOf({ tenantId, saleId, k, at })), given_up: givenUp })
   if (sale.status !== 'pending') return view(false)
-  let pi = sale.gateway_ref ? await readIntent(tenantId, sale.gateway_ref, sale.stripe_account) : null
+  let pi = sale.gateway_ref ? await readIntent(tenantId, sale.gateway_ref, sale.stripe_account, sale.stripe_livemode) : null
   // A card tried on it: a declined attempt, or 3D Secure started and left.
   const tried = !!pi?.last_payment_error || pi?.status === 'requires_action'
   const paidOrPaying = p => ['succeeded', 'processing', 'requires_capture'].includes(p?.status)
   if (pi && !paidOrPaying(pi) && pi.status !== 'canceled') {
-    // readIntent() found it, so the group still uses the account it is on.
-    const via = await mustStripeForAccount(tenantId, sale.stripe_account)
+    // readIntent() found it, so the group can still reach the account it is on.
+    const via = await mustStripeForAccount(tenantId, sale.stripe_account, sale.stripe_livemode)
     const r = await stripeCall('/v1/payment_intents/' + encodeURIComponent(pi.id) + '/cancel', {
       method: 'POST', ...via, form: { cancellation_reason: 'abandoned' },
     })
     // Refused (paid meanwhile) or not answered: Stripe's word on it now.
-    const after = r.ok && r.json?.status ? r.json : await readIntent(tenantId, pi.id, sale.stripe_account)
+    const after = r.ok && r.json?.status ? r.json : await readIntent(tenantId, pi.id, sale.stripe_account, sale.stripe_livemode)
     if (after && after.status !== 'canceled' && !paidOrPaying(after)) {
       throw httpError(502, 'Your purchase couldn\'t be changed just now: please try again', { code: 'payment_cancel' })
     }
@@ -611,8 +614,8 @@ export async function givePurchaseUp({ tenantId, saleId, k, at = new Date() }) {
  * platform's fee back where there was one: Connect). Returns Stripe's refund
  * with fee_back.
  */
-async function refundUnsold(tenantId, pi, account) {
-  const via = await mustStripeForAccount(tenantId, account)
+async function refundUnsold(tenantId, pi, account, livemode = null) {
+  const via = await mustStripeForAccount(tenantId, account, livemode)
   const r = await stripeCall('/v1/refunds', {
     method: 'POST',
     ...via,
@@ -702,7 +705,9 @@ export async function settleVoucherSale({ tenantId, pi, account = null, at = new
 
   if (out.mismatch) return { status: 'mismatch' }
   if (out.refund) {
-    const re = await refundUnsold(tenantId, pi, account || out.sale.stripe_account)
+    // In the mode Stripe says the payment was (a webhook's own PaymentIntent), else the sale's.
+    const re = await refundUnsold(tenantId, pi, account || out.sale.stripe_account,
+      typeof pi.livemode === 'boolean' ? pi.livemode : out.sale.stripe_livemode)
     await withTenant(tenantId, async tx => {
       const [s] = await tx`SELECT * FROM voucher_sales WHERE id = ${out.sale.id} AND tenant_id = ${tenantId} FOR UPDATE`
       if (!s || (Array.isArray(s.refunds) ? s.refunds : []).some(r => r.id === re.id)) return
@@ -871,7 +876,7 @@ export async function expireSales({ tenantId = null, at = null, log = null, limi
   const before = new Date(now.getTime() - PENDING_SALE_MINUTES * 60_000)
   const only = tenantId ? systemSql`AND s.tenant_id = ${tenantId}` : systemSql``
   const rows = await systemSql`
-    SELECT s.id, s.tenant_id, s.gateway_ref, s.stripe_account FROM voucher_sales s
+    SELECT s.id, s.tenant_id, s.gateway_ref, s.stripe_account, s.stripe_livemode FROM voucher_sales s
      WHERE s.channel = 'web' AND s.status = 'pending' AND s.created_at <= ${before} ${only}
      ORDER BY s.created_at, s.id
      LIMIT ${limit}`
@@ -881,7 +886,7 @@ export async function expireSales({ tenantId = null, at = null, log = null, limi
       if (r.gateway_ref) {
         let pi = null
         try {
-          pi = await readIntent(r.tenant_id, r.gateway_ref, r.stripe_account)
+          pi = await readIntent(r.tenant_id, r.gateway_ref, r.stripe_account, r.stripe_livemode)
         } catch (err) {
           log?.warn({ err: err?.message, sale: r.id }, 'Gift voucher sale: Stripe not reached, given up anyway')
         }
@@ -891,7 +896,7 @@ export async function expireSales({ tenantId = null, at = null, log = null, limi
           continue
         }
         if (pi?.status === 'processing') continue
-        if (pi && pi.status !== 'canceled') await cancelIntent(r.tenant_id, r.gateway_ref, r.stripe_account).catch(() => {})
+        if (pi && pi.status !== 'canceled') await cancelIntent(r.tenant_id, r.gateway_ref, r.stripe_account, r.stripe_livemode).catch(() => {})
       }
       const done = await withTenant(r.tenant_id, tx => closeSale(tx, r.tenant_id, r.id, { status: 'expired', reason: NOT_PAID_WORDS, before }))
       if (done) out.expired++
@@ -912,31 +917,33 @@ export async function expireSales({ tenantId = null, at = null, log = null, limi
 // ── The office's refund (routes/vouchers.js) ────────────────────────────────
 
 /**
- * POST /api/vouchers/sales/:saleId/refund (Manage plus owner or admin, D9): a
- * website sale paid and its voucher never spent (webRefundProblem()), all of
- * it back to the card, on the Stripe account it was paid to, with the
- * platform's fee given back (refund_application_fee). The sale and its
- * vouchers stay locked through the call to Stripe, so nothing spends the
- * voucher between the check and its cancel (history cancel, source the
- * refund). The idempotency key names the sale, what was refunded so far and
- * the amount: the same refund sent again is one refund. Returns the sale as
- * loadSale().
- */
-/**
  * A sale's page (GET /api/vouchers/sales/:saleId) with the refund refusal
  * the voucher rule can't see: a website sale paid on a Stripe account the
- * group no longer uses (it switched between Connect and its own account)
- * can't be refunded here, in refundSale()'s words, so the Sales tab shows
- * them in place of Refund. Returns the sale as given, or with refund_problem.
+ * group can't reach any more (it moved between Connect and its own account,
+ * or from test keys to live) can't be refunded here, in refundSale()'s words
+ * (stripeRefusal()), so the Sales tab shows them in place of Refund, with
+ * refund_elsewhere (the voucher itself is unspent: cancel it once the money
+ * is back). Returns the sale as given, or with refund_problem.
  */
 export async function withRefundAccount(tenantId, sale) {
   if (!sale || sale.channel !== 'web' || sale.refund_problem !== null) return sale
   const [row] = await withTenant(tenantId, tx => tx`
-    SELECT stripe_account FROM voucher_sales WHERE id = ${sale.id} AND tenant_id = ${tenantId}`)
-  if (!row || await stripeForAccount(tenantId, row.stripe_account)) return sale
-  return { ...sale, refund_problem: ELSEWHERE_WORDS }
+    SELECT stripe_account, stripe_livemode FROM voucher_sales WHERE id = ${sale.id} AND tenant_id = ${tenantId}`)
+  const words = row ? await stripeRefusal(tenantId, row.stripe_account, row.stripe_livemode) : null
+  return words ? { ...sale, refund_problem: words, refund_elsewhere: true } : sale
 }
 
+/**
+ * POST /api/vouchers/sales/:saleId/refund (Manage plus owner or admin, D9): a
+ * website sale paid and its voucher never spent (webRefundProblem()), all of
+ * it back to the card, on the Stripe account it was paid to, with the
+ * platform's fee given back (refund_application_fee) where there was one.
+ * The sale and its vouchers stay locked through the call to Stripe, so
+ * nothing spends the voucher between the check and its cancel (history
+ * cancel, source the refund). The idempotency key names the sale, what was
+ * refunded so far and the amount: the same refund sent again is one refund.
+ * Returns the sale as loadSale().
+ */
 export async function refundSale(tenantId, saleId, { reason, by = null, at = new Date() }) {
   return withTenant(tenantId, async tx => {
     const [sale] = await tx`SELECT * FROM voucher_sales WHERE id = ${saleId} AND tenant_id = ${tenantId} FOR UPDATE`
@@ -951,8 +958,8 @@ export async function refundSale(tenantId, saleId, { reason, by = null, at = new
     const why = webRefundProblem(sale, vouchers)
     if (why) throw httpError(409, why, { code: 'refund' })
     const amount = sale.total_pence - sale.refunded_pence
-    // The account it was paid to, while the group still uses it; else refused (that account's Stripe dashboard).
-    const via = await mustStripeForAccount(tenantId, sale.stripe_account)
+    // The account it was paid to, in its mode, while the group can reach it; else refused (that account's Stripe dashboard).
+    const via = await mustStripeForAccount(tenantId, sale.stripe_account, sale.stripe_livemode)
     const r = await stripeCall('/v1/refunds', {
       method: 'POST',
       ...via,
