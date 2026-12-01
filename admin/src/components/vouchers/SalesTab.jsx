@@ -104,7 +104,7 @@ function SaleList({ designs, onOpen }) {
             options={[{ value: '', label: 'All' }, { value: 'web', label: 'Website' }, { value: 'office', label: 'Office' }]} />
         )}>
         <p className="text-sm text-muted-foreground">
-          Gift vouchers bought on your website, paid by card to your own Stripe account, and those issued from the office and paid
+          Gift vouchers bought on your website, paid by card to your Stripe account, and those issued from the office and paid
           outside Macaroonie. One voucher per website purchase; a sale not paid within 30 minutes is given up, and given-up purchases
           stay off this list unless you show them. To find an older sale, open its voucher from the Vouchers tab.
         </p>
@@ -301,16 +301,18 @@ function SaleDetail({ id, designs, canManage, isOwnerOrAdmin, onBack, onOpenVouc
           {s.refund_problem ? (
             <>
               <Note testId="vch-sale-refund-problem">{s.refund_problem}</Note>
-              <p className="text-sm text-muted-foreground">
-                Only a voucher that was never spent can be refunded from here. Otherwise give the money back in your Stripe dashboard,
-                then cancel the voucher.
+              {/* refund_elsewhere: the voucher is unspent, only its payment is out of reach (another Stripe account or mode). */}
+              <p className="text-sm text-muted-foreground" data-testid="vch-sale-refund-next-step">
+                {s.refund_elsewhere
+                  ? 'Once the money is back on the card, cancel its voucher (open it above) so it can\'t be spent.'
+                  : 'Only a voucher that was never spent can be refunded from here. Otherwise give the money back in your Stripe dashboard, then cancel the voucher.'}
               </p>
             </>
           ) : !refunding ? (
             <>
               <p className="text-sm">
-                All of it goes back to the card it was paid with ({pounds(left)}), and your platform fee is given back too. Its voucher is
-                cancelled. Only a voucher that was never spent can be refunded.
+                All of it goes back to the card it was paid with ({pounds(left)}){s.platform_fee_pence > 0 ? ', and your platform fee is given back too' : ''}.
+                {' '}Its voucher is cancelled. Only a voucher that was never spent can be refunded.
               </p>
               <button type="button" className={btn} onClick={open} data-testid="vch-sale-refund-open">
                 <Undo2 className="w-4 h-4" /> Refund {pounds(left)}

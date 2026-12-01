@@ -154,7 +154,7 @@ export default async function bookingsRoutes(app) {
     `)
     if (!hold) throw httpError(404, 'Hold not found')
     // A deposit started on this hold can't be paid any more (best effort).
-    if (hold.stripe_pi_id) cancelDepositIntent(hold).catch(() => {})
+    if (hold.stripe_pi_id) cancelDepositIntent(req.tenantId, hold).catch(() => {})
     return { ok: true }
   })
 

@@ -357,7 +357,7 @@ export default function Rules() {
           <form onSubmit={submitDeposit(data => depositMutation.mutate(data))}>
             <Section
               title="Deposit"
-              description="Guests booking online pay a deposit by card to hold their table, to your own Stripe account. Bookings your staff add take no deposit."
+              description="Guests booking online pay a deposit by card to hold their table, to your Stripe account. Bookings your staff add take no deposit."
             >
               <label className="flex items-center gap-2 cursor-pointer min-h-[48px] touch-manipulation">
                 <input type="checkbox" {...regDeposit('requires_deposit')} className="w-5 h-5" data-testid="deposit-on" />
