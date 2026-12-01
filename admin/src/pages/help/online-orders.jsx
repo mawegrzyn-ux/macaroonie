@@ -168,12 +168,19 @@ export function Section() {
           again, and the old notices endpoint is taken off your account (with the new key when the old one was rolled
           and Stripe no longer takes it). Until you add the new key, refunds and payments say{' '}
           <strong>Stripe doesn&apos;t accept your group&apos;s saved secret key any more</strong>: add your keys again
-          here. <strong>Remove keys</strong> (asks first) stops card payments until keys are added again.</li>
+          here. Once <strong>Check again</strong> (or the card&apos;s own check after 5 minutes) finds the key refused,
+          the card says <strong>Stripe doesn&apos;t accept your saved secret key</strong>, and card payments online,
+          deposits, gift voucher sales and Stripe card machines stay off until the keys are added again (test keys
+          too). That is about the key, not the account: it never says to finish activating.{' '}
+          <strong>Remove keys</strong> (asks first) stops card payments until keys are added again.</li>
         <li>Each payment is refunded on the account it was paid to, in the mode it was paid in. If the platform later
           moves your group back to Connect (or you add keys of another account), payments taken before can&apos;t be
           refunded here any more: the order or sale says so, and you refund them in that account&apos;s Stripe
           dashboard. The same goes for test payments once you change to live keys (and live payments if you go back to
-          test keys): refund or look at them in your Stripe dashboard with Test mode on (or off).</li>
+          test keys): refund or look at them in your Stripe dashboard with Test mode on (or off). Through Macaroonie
+          (Stripe Connect) the keys are the platform&apos;s: when the platform changes from test keys to live ones, a
+          test payment says the platform&apos;s Stripe keys are live keys now, and you refund it in your Stripe
+          dashboard with Test mode on.</li>
       </ul>
       <H3>Dishes and options</H3>
       <P>

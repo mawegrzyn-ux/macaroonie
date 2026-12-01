@@ -1647,7 +1647,7 @@ export function Section() {
         secret key with <Mono>connect</Mono> null, so no header. The dialog labels the choice Our connected Stripe
         account or Our own Stripe account by <Mono>GET /api/stripe</Mono>&apos;s <Mono>stripe_mode</Mono>. Adding one
         needs <Mono>stripeFor().ready</Mono> (Connect: linked with charges on; own: the keys saved and, with live
-        keys, the account able to take charges), 409 for a second; a key can&apos;t be put on it. Card payment rows
+        keys, the account able to take charges), 409 for a second; a key can&apos;t be put on it. In own mode, not ready, the add route and <Mono>cardAccount()</Mono> (so every sale, refund, reader and check on the account) answer <Mono>ownNotReadyError(stripeFor(), &apos;Card machines&apos;)</Mono>: a 422 whose code and words say why (<Mono>own_keys</Mono>: add the keys; <Mono>key_refused</Mono>: Stripe doesn&apos;t accept the saved key, add the keys again; <Mono>charges_off</Mono>: finish activating the account, then Check again), which a till shows as the refund&apos;s or payment&apos;s message. Card payment rows
         don&apos;t keep the account they were taken on (outstanding 116). No platform fee on card machine sales. <Mono>POST /api/pos/card-accounts/:id/locations {'{ venue_id }'}</Mono> makes a
         Terminal location from the venue&apos;s website address (<Mono>createLocation()</Mono>; 422 when the venue
         has no address line and postcode).{' '}

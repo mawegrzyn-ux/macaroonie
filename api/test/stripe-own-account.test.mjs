@@ -14,13 +14,15 @@ import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B, PLATFORM } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
-import { startFakeStripe, PLATFORM_KEY } from './support/fake-stripe-connect.mjs'
+import { startFakeStripe, PLATFORM_KEY, PLATFORM_LIVE_KEY } from './support/fake-stripe-connect.mjs'
+import { linkDevice } from './support/devices.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
-import { signPayload, OWN_EVENTS, ELSEWHERE_WORDS } from '../src/services/stripeConnect.js'
+import { signPayload, OWN_EVENTS, ELSEWHERE_WORDS, OWN_KEY_REFUSED_WORDS } from '../src/services/stripeConnect.js'
 import { env } from '../src/config/env.js'
 import { expireSales } from '../src/services/voucherSales.js'
+import { ulid } from '../../shared/pos/ids.js'
 
-let ids, owner, pa, fake, W, design, connectAcct, ownA, epA, connectSale, ownSale, order, deposit
+let ids, filled, owner, pa, fake, W, design, connectAcct, ownA, epA, connectSale, ownSale, order, deposit
 const WEBHOOK = 'whsec_test_own_connect_1'
 const SHOP = '/voucher-api/t/zqx-site'
 const day = n => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
@@ -36,6 +38,7 @@ async function call(method, url, { body, headers = {}, raw } = {}) {
   try { json = res.json() } catch { json = null }
   return { status: res.statusCode, json, body: res.body }
 }
+const device = (d, method, url, body) => call(method, url, { body, headers: { authorization: `Device ${d.device_id}.${d.secret}` } })
 const signed = (url, event, secret) => {
   const raw = JSON.stringify(event)
   return call('POST', url, { raw, headers: { 'stripe-signature': signPayload(raw, secret) } })
@@ -78,7 +81,7 @@ before(async () => {
   fake = await startFakeStripe()
   env.STRIPE_API_URL = fake.base
   ids = await resetAndSeed()
-  const filled = await fillTenant(A.owner, ids.a)
+  filled = await fillTenant(A.owner, ids.a)
   assert.deepEqual(filled.failed, [], 'fixtures')
   await fillTenant(B.owner, ids.b, { mark: 'Yyc', slug: 'yyc' })
   owner = as(A.owner, ids.a)
@@ -515,4 +518,138 @@ test('own keys: Change keys after a roll removes the old endpoint with the new k
   // The sale is on the same account and mode, so it refunds with the new key.
   await ok(owner.post(`/api/vouchers/sales/${rolledSale}/refund`, { reason: 'Changed their mind' }))
   assert.equal(fake.st.refunds.at(-1).account, rolledAcct.id)
+})
+
+// ── Follow-ups from checking the fixes (1 Dec 2026) ──────────────────────────
+
+let till, liveKeys, cardAcct, cardSale, cardCheck, boss
+/** A refund to the card of the till's sale (status and message say how it went). */
+const cardRefund = amount => device(till, 'POST', '/pos-api/card/refunds', { sale_id: cardSale, check_id: cardCheck, refund_id: ulid(), amount, staff_id: boss })
+
+test('own mode: a till takes a card payment on the group\'s own account (test keys, the stand-in\'s test card)', async () => {
+  cardAcct = (await ok(owner.get('/api/pos/card-accounts'))).accounts.find(a => a.connect)
+  assert.ok(cardAcct, 'the card account through the group\'s Stripe account')
+  await ok(owner.patch(`/api/website/config?venue_id=${W}`, { address_line1: '1 High St', city: 'Ware', postcode: 'SG12 9AA' }))
+  const loc = await ok(owner.post(`/api/pos/card-accounts/${cardAcct.id}/locations`, { venue_id: W }))
+  assert.equal(fake.st.locations[loc.location.id].account, rolledAcct.id)
+  const reader = await ok(owner.post(`/api/pos/venues/${W}/card-readers`, { account_id: cardAcct.id, code: 'simulated-wpe', name: 'Zqx Own Counter', location: loc.location.id }))
+  till = await linkDevice(owner, W, { kind: 'terminal', name: 'Zqx Own Till' })
+  await ok(owner.patch('/api/pos/devices/' + till.id, { settings: { mode: 'counter', card_reader: reader.id } }))
+  boss = filled.ids.staff
+  const role = await ok(owner.post('/api/pos/roles', { name: 'Zqx Own Manager', permissions: { refund: true, void: true, manager: true } }))
+  await ok(owner.put(`/api/pos/venues/${W}/staff/${boss}/pos`, { pos_role_id: role.id, pin: '6153' }))
+  const menu = await ok(owner.get('/api/menus/' + filled.ids.menu))
+  const dish = { ...menu.sections[0].items[0], section_id: menu.sections[0].id }
+  const [eatIn] = await sql`SELECT id FROM order_types WHERE tenant_id = ${ids.a} AND name = 'Eat in' LIMIT 1`
+  cardCheck = ulid()
+  const ev = (type, payload) => ({ id: ulid(), type, payload, client_at: new Date().toISOString(), staff_id: boss, check_id: cardCheck })
+  const line = { id: ulid(), item_id: dish.id, section_id: dish.section_id, name: dish.name, qty: 1, unit_price: 1200, modifiers: [], vat_rate: 20 }
+  const opened = await device(till, 'POST', '/pos-api/events', { events: [ev('check.opened', { mode: 'counter', order_type_id: eatIn.id }), ev('line.added', { line })] })
+  assert.ok(opened.json.results.every(x => x.ok), JSON.stringify(opened.json))
+  const pay = ulid()
+  const start = await device(till, 'POST', '/pos-api/card/payments', { check_id: cardCheck, payment_id: pay, amount: 1200, staff_id: boss })
+  assert.equal(start.status, 200, start.body)
+  const pi = fake.lastPi()
+  assert.equal(pi.account, rolledAcct.id, 'on the group\'s own account')
+  assert.equal(lastCall('/v1/payment_intents').auth, 'Bearer ' + rolledKey)
+  const sim = await device(till, 'POST', `/pos-api/card/payments/${start.json.id}/test`, { result: 'approve' })
+  assert.equal(sim.json.status, 'approved', JSON.stringify(sim.json))
+  const paid = await device(till, 'POST', '/pos-api/events', { events: [ev('payment.added', { payment: { id: pay, tender: 'card_integrated', amount: 1200, card_payment_id: start.json.id } })] })
+  assert.ok(paid.json.results.every(x => x.ok), JSON.stringify(paid.json))
+  cardSale = start.json.id
+  const part = await cardRefund(100)
+  assert.equal(part.json.status, 'approved', JSON.stringify(part.json))
+  assert.equal(fake.st.refunds.at(-1).account, rolledAcct.id)
+})
+
+test('own keys: a key Stripe refuses on Check again reads as a refused key, in the card and for card machines, never as activation', async () => {
+  assert.ok(cardSale, 'the test before took a card payment')
+  // Live keys of the same account, then the live key rolled at Stripe.
+  liveKeys = fake.addOwnAccount({ account: rolledAcct.id, secret: 'sk_live_zqxtillkey12345', publishable: 'pk_live_zqxtillkey12345' })
+  const live = await ok(owner.put('/api/stripe/own', { secret: liveKeys.secret, publishable: liveKeys.publishable }))
+  assert.equal(live.ready, true)
+  assert.equal(live.mode, 'live')
+  const newKey = fake.rollOwnKey(liveKeys.secret)
+  const checked = await owner.post('/api/stripe/refresh', {})
+  assert.equal(checked.status, 422)
+  assert.equal(checked.json.code, 'key_refused')
+  assert.equal(checked.json.error, OWN_KEY_REFUSED_WORDS)
+  const view = await ok(owner.get('/api/stripe'))
+  assert.equal(view.ready, false, 'a refused key takes no payments')
+  assert.equal(view.own.key_refused, true)
+  assert.equal(view.own.charges_off, false, 'Stripe never said the account can\'t take charges')
+  assert.equal(view.own.charges_enabled, true, 'what Stripe last said of the account is kept')
+  const [row] = await sql`SELECT stripe_own_charges_enabled, stripe_own_key_refused_at FROM tenants WHERE id = ${ids.a}`
+  assert.equal(row.stripe_own_charges_enabled, true, 'stored apart')
+  assert.ok(row.stripe_own_key_refused_at)
+  // Card machines say the same: the office's check, adding the account again, and a refund on the till.
+  const again = await owner.post(`/api/pos/card-accounts/${cardAcct.id}/check`, {})
+  assert.equal(again.status, 422)
+  assert.equal(again.json.code, 'key_refused')
+  assert.equal(again.json.error, OWN_KEY_REFUSED_WORDS)
+  const add = await owner.post('/api/pos/card-accounts', { provider: 'stripe', name: 'Zqx Own again', connect: true })
+  assert.equal(add.status, 422)
+  assert.equal(add.json.code, 'key_refused')
+  const refund = await cardRefund(100)
+  assert.equal(refund.status, 200, refund.body)
+  assert.equal(refund.json.status, 'failed')
+  assert.equal(refund.json.message, OWN_KEY_REFUSED_WORDS, 'the till says why, in the group\'s words')
+  // The new key added: ready again, card machines too.
+  liveKeys = { ...liveKeys, secret: newKey }
+  const saved = await ok(owner.put('/api/stripe/own', { secret: newKey, publishable: liveKeys.publishable }))
+  assert.equal(saved.ready, true)
+  assert.equal(saved.own.key_refused, false)
+  await ok(owner.post(`/api/pos/card-accounts/${cardAcct.id}/check`, {}))
+  assert.equal(lastCall('/v1/terminal/locations', 'GET').auth, 'Bearer ' + newKey)
+})
+
+test('own keys: live keys on an account Stripe stops taking charges: card machines say to finish activating, not to add keys', async () => {
+  // Live keys that work, on the account the till's card payment is on.
+  const keys = fake.addOwnAccount({ account: rolledAcct.id, secret: 'sk_live_zqxchargesoff123', publishable: 'pk_live_zqxchargesoff123' })
+  assert.equal((await ok(owner.put('/api/stripe/own', { secret: keys.secret, publishable: keys.publishable }))).ready, true)
+  fake.st.ownAccounts[rolledAcct.id].charges_enabled = false
+  const view = await ok(owner.post('/api/stripe/refresh', {}))
+  assert.equal(view.ready, false)
+  assert.equal(view.own.charges_off, true)
+  const check = await owner.post(`/api/pos/card-accounts/${cardAcct.id}/check`, {})
+  assert.equal(check.status, 422)
+  assert.doesNotMatch(check.json.error, /Add your Stripe account's keys/)
+  assert.match(check.json.error, /can't take payments on your Stripe account yet: finish activating it/)
+  assert.equal(check.json.code, 'charges_off')
+  const add = await owner.post('/api/pos/card-accounts', { provider: 'stripe', name: 'Zqx Own again', connect: true })
+  assert.equal(add.status, 422)
+  assert.equal(add.json.error, check.json.error, 'the same words as adding one')
+  const refund = await cardRefund(100)
+  assert.equal(refund.json.status, 'failed')
+  assert.equal(refund.json.message, check.json.error)
+  assert.equal(view.own.key_refused, false, 'the key is fine')
+  // Stripe takes charges again: Check again finds it ready.
+  fake.st.ownAccounts[rolledAcct.id].charges_enabled = true
+  assert.equal((await ok(owner.post('/api/stripe/refresh', {}))).ready, true)
+})
+
+test('Connect: a test payment after the platform changed to live keys is refused in words about the platform\'s keys', async () => {
+  const back = await ok(pa.put(`/api/platform/tenants/${ids.a}/stripe-mode`, { mode: 'connect' }))
+  assert.equal(back.ready, true, 'the Connect link was kept')
+  const sale = await paidSale('platform.live@zqx.test')
+  assert.equal((await saleRow(sale)).stripe_livemode, false, 'a test payment')
+  const { order: o } = await placeStripeOrder()
+  const [op] = await sql`SELECT * FROM order_payments WHERE order_id = ${o.id}`
+  fake.succeed(op.gateway_ref)
+  assert.equal((await connectHook(succeeded(fake.st.pis[op.gateway_ref], { account: connectAcct }))).status, 200)
+  // The platform swaps its test keys for live ones: the group's keys didn't change, the platform's did.
+  await ok(pa.put('/api/platform/stripe', { secret: PLATFORM_LIVE_KEY, publishable: 'pk_live_pub_5678' }))
+  try {
+    const page = await ok(owner.get(`/api/vouchers/sales/${sale}`))
+    assert.match(page.refund_problem || '', /test payment, and the platform's Stripe keys are live keys now/)
+    assert.doesNotMatch(page.refund_problem, /your group's/)
+    const refused = await owner.post(`/api/vouchers/sales/${sale}/refund`, { reason: 'Test sale' })
+    assert.equal(refused.status, 409)
+    assert.equal(refused.json.error, page.refund_problem)
+    const ord = await owner.post(`/api/orders/${o.id}/refund`, { amount_pence: 100, reason: 'Test order' })
+    assert.equal(ord.status, 409)
+    assert.equal(ord.json.error, page.refund_problem)
+  } finally {
+    await ok(pa.put('/api/platform/stripe', { secret: PLATFORM_KEY, publishable: 'pk_test_pub_5678' }))
+  }
 })

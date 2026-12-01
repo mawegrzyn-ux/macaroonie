@@ -13,7 +13,9 @@
 //            Only hints come back (the last four), never a key. No platform
 //            fee is taken. Live keys are ready only once Stripe says the
 //            account can take charges (own.charges_off, shown with what to
-//            do); test keys take test payments anyway.
+//            do); test keys take test payments anyway. A key Stripe refused
+//            on Check again (own.key_refused: rolled or deleted) reads as
+//            that, add the keys again, never as activation.
 // Used by Ordering setup (Card (Stripe) at checkout), Store tech, Card
 // machines (Stripe card machines through the group's account) and Gift
 // vouchers > Settings (vouchers sold on the website). Every change is a
@@ -50,7 +52,13 @@ export default function StripeAccountCard({ module = 'web_ordering_setup', purpo
   const setData = d => qc.setQueryData(['stripe-account'], d)
   const own = s?.stripe_mode === 'own'
 
-  const refresh = useMutation({ mutationFn: () => api.post('/stripe/refresh', {}), onSuccess: setData })
+  // A refusal can still change what is stored (a refused own key, an account Stripe no
+  // longer knows), so the card reads the account again after one.
+  const refresh = useMutation({
+    mutationFn: () => api.post('/stripe/refresh', {}),
+    onSuccess: setData,
+    onError: () => qc.invalidateQueries({ queryKey: ['stripe-account'] }),
+  })
   const connect = useMutation({
     mutationFn: () => {
       const back = new URL(window.location.href)
@@ -187,16 +195,23 @@ function OwnAccount({ s, what, purpose, canChange, refresh, setData }) {
     setPublishable('')
     setEditing(false)
     setConfirmRemove(false)
+    refresh.reset()   // an earlier Check again's refusal is about the keys just replaced
     qc.invalidateQueries({ queryKey: ['ordering-settings'] })
   }
   const save = useMutation({ mutationFn: () => api.put('/stripe/own', { secret: secret.trim(), publishable: publishable.trim() }), onSuccess: done })
   const remove = useMutation({ mutationFn: () => api.delete('/stripe/own'), onSuccess: done })
   const busy = save.isPending || remove.isPending || refresh.isPending
-  const error = save.error || remove.error || refresh.error
+  // Stripe refused the saved secret key on Check again (o.key_refused: rolled or deleted at
+  // Stripe): nothing works until the keys are added again. Kept apart from charges_off, which
+  // is what Stripe says of the account, so a refused key never reads as activation.
+  const keyRefused = o.saved && o.key_refused
+  // Check again's own refusal says what the note below says already.
+  const refreshError = keyRefused && refresh.error?.body?.code === 'key_refused' ? null : refresh.error
+  const error = save.error || remove.error || refreshError
   const showForm = canChange && (!o.saved || editing)
   // Stripe says the account can't take charges (o.charges_off, from saving the keys or Check again):
   // live keys aren't ready until it can; test keys take test payments anyway.
-  const waitingForStripe = !s.ready && o.saved && o.charges_off && o.mode === 'live'
+  const waitingForStripe = !s.ready && o.saved && !keyRefused && o.charges_off && o.mode === 'live'
 
   return (
     <div className="rounded-lg border p-4 space-y-3" data-testid="stripe-account" data-mode="own">
@@ -205,6 +220,7 @@ function OwnAccount({ s, what, purpose, canChange, refresh, setData }) {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold" data-testid="stripe-account-state">
             {s.ready ? 'Your own Stripe account is ready'
+              : keyRefused ? 'Stripe doesn\'t accept your saved secret key'
               : waitingForStripe ? 'Stripe can\'t take payments on your account yet'
               : o.saved ? 'Your Stripe account needs its keys again' : 'Add your own Stripe account'}
           </p>
@@ -223,7 +239,14 @@ function OwnAccount({ s, what, purpose, canChange, refresh, setData }) {
         </div>
       </div>
 
-      {o.saved && o.charges_off && (
+      {keyRefused && (
+        <p className="text-xs rounded-md bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2" data-testid="stripe-own-key-refused">
+          Stripe doesn&apos;t accept your group&apos;s saved secret key any more (it may have been rolled in your Stripe dashboard), so {what} stay off.
+          {' '}Add your keys again: <strong>Change keys</strong>{canChange ? '' : ' (an owner or admin)'}, with the new secret key from Developers, API keys.
+        </p>
+      )}
+
+      {o.saved && o.charges_off && !keyRefused && (
         <p className="text-xs rounded-md bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2" data-testid="stripe-own-charges-off">
           {o.mode === 'live'
             ? <>Stripe says this account can&apos;t take payments yet, so {what} stay off. Finish activating it in your Stripe dashboard (business details, bank account), then press Check again.</>

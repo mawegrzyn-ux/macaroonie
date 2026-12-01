@@ -16,15 +16,18 @@
 // key is a 401.
 //
 // As Stripe: test and live are apart. A PaymentIntent is made in the mode of
-// the key that made it (livemode; the platform's key is a test key) and a
+// the key that made it (livemode; PLATFORM_KEY is a test key) and a
 // key of the other mode doesn't find it (404), nor a webhook endpoint. One
 // account can have several keys (addOwnAccount({ account }) adds a live key
 // to a test account), a key can be rolled (rollOwnKey(): the old one is a
 // 401 from then on), and a publishable key reads a PaymentIntent of its own
 // account and mode with its client secret (as Stripe.js does), nothing else.
+// The platform has a live key too (PLATFORM_LIVE_KEY), for a platform that
+// swaps its test keys for live ones: its calls are then in live mode.
 import http from 'node:http'
 
 export const PLATFORM_KEY = 'sk_test_platform_key_1234'
+export const PLATFORM_LIVE_KEY = 'sk_live_platform_key_1234'
 
 export async function startFakeStripe({ port = 0 } = {}) {
   const calls = []
@@ -71,9 +74,10 @@ export async function startFakeStripe({ port = 0 } = {}) {
         return send(res, 200, { id: pi.id, object: 'payment_intent', status: pi.status, amount: pi.amount, currency: pi.currency, livemode: pi.livemode, client_secret: pi.client_secret })
       }
       const own = Object.values(st.own).find(o => auth === 'Bearer ' + o.secret) || null
-      if (auth !== 'Bearer ' + PLATFORM_KEY && !own) return send(res, 401, { error: { message: 'Invalid API Key provided' } })
+      const platform = auth === 'Bearer ' + PLATFORM_KEY || auth === 'Bearer ' + PLATFORM_LIVE_KEY
+      if (!platform && !own) return send(res, 401, { error: { message: 'Invalid API Key provided' } })
       // The key's mode: test and live never see each other's objects.
-      const live = own ? liveKey(own.secret) : false
+      const live = liveKey(own ? own.secret : auth)
       // An account's own key acts on that account only (Stripe-Account is for Connect platforms).
       if (own && acct) return send(res, 403, { error: { message: 'Only Stripe Connect platforms can work with other accounts' } })
       const f = formParse(raw)

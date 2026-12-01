@@ -26,6 +26,11 @@
 --   stripe_own_charges_enabled  what Stripe last said: live keys are ready only
 --                               while it is true (test keys take test payments anyway)
 --   stripe_own_checked_at       when we last asked
+--   stripe_own_key_refused_at   when Stripe refused the saved secret key on Check again
+--                               (a 401: rolled or deleted in its dashboard): not ready
+--                               until keys are saved again or Stripe takes it again.
+--                               Kept apart from stripe_own_charges_enabled, which is
+--                               what Stripe says of the account, not of the key
 --   stripe_own_webhook_id       the endpoint made on the account (we_...)
 --   stripe_own_webhook_secret   its signing secret (whsec_..., sealed)
 --   stripe_own_webhook_hash     sha256 of the token in the endpoint's address
@@ -55,6 +60,7 @@ ALTER TABLE tenants
   ADD COLUMN IF NOT EXISTS stripe_own_livemode        boolean,
   ADD COLUMN IF NOT EXISTS stripe_own_charges_enabled boolean     NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS stripe_own_checked_at      timestamptz,
+  ADD COLUMN IF NOT EXISTS stripe_own_key_refused_at  timestamptz,
   ADD COLUMN IF NOT EXISTS stripe_own_webhook_id      text,
   ADD COLUMN IF NOT EXISTS stripe_own_webhook_secret  text,
   ADD COLUMN IF NOT EXISTS stripe_own_webhook_hash    text,

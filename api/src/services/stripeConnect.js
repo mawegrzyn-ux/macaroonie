@@ -22,11 +22,13 @@
 // mode, ready, publishable_key, account (the Stripe-Account header, connect
 // only), key (the group's secret, own only), account_id (the account the
 // payments go to, stored with each payment as stripe_account), fee_allowed,
-// via ({ account, key }, spread into stripeCall()) }. A payment already
-// taken is read, cancelled or refunded with stripeForAccount(tenantId, the
-// account id stored with it): the credentials of that account while the
-// group still uses it, else null (refused: refund it in that account's
-// Stripe dashboard).
+// via ({ account, key }, spread into stripeCall()), problem (own mode not
+// ready: why) }. A payment already taken is read, cancelled or refunded with
+// stripeForAccount(tenantId, the account id and mode stored with it): the
+// credentials that reach that account now (reach(): through Connect any
+// account the group connected; on its own account, that account with keys of
+// the same mode), else null (refused: refund it in that account's Stripe
+// dashboard).
 //
 // Used by online ordering (paymentGateways/stripe.js), booking deposits
 // (depositSvc.js), gift vouchers sold on the website (voucherSales.js) and
@@ -233,7 +235,7 @@ const ACCOUNT_COLS = sql`id, name, stripe_account_id, stripe_charges_enabled, st
   stripe_account_name, stripe_checked_at, stripe_domains, ordering_fee_percent,
   stripe_mode, stripe_own_secret, stripe_own_secret_hint, stripe_own_publishable, stripe_own_account_id,
   stripe_own_account_name, stripe_own_livemode, stripe_own_charges_enabled, stripe_own_checked_at,
-  stripe_own_webhook_id, stripe_own_webhook_secret, stripe_own_domains, stripe_own_set_by, stripe_own_set_at,
+  stripe_own_key_refused_at, stripe_own_webhook_id, stripe_own_webhook_secret, stripe_own_domains, stripe_own_set_by, stripe_own_set_at,
   stripe_own_accounts`
 
 /** The group's Stripe row, secrets still sealed (system mode). Never sent anywhere as it is: stripeView() is what a route returns. */
@@ -255,17 +257,59 @@ function ownKey(t) {
  * Stripe has said the own account can't take charges (activation not
  * finished, or charges turned off later). Live keys then can't take a
  * payment; test keys take test payments whatever Stripe says of live ones.
+ * What Stripe says of the account, never of the key: a refused key is
+ * stripe_own_key_refused_at.
  */
 const ownChargesOff = t => !!(t?.stripe_own_account_id && !t.stripe_own_charges_enabled)
 
+/** Stripe refused the saved secret key on Check again (rolled or deleted at Stripe). */
+const ownKeyRefused = t => !!(t?.stripe_own_key_refused_at && t.stripe_own_secret)
+
+/** Both keys saved and checked, the account known and the webhook endpoint made. */
+const ownSaved = t => !!(ownKey(t) && t.stripe_own_publishable && t.stripe_own_account_id &&
+  t.stripe_own_webhook_id && t.stripe_own_webhook_secret)
+
 /**
- * Own mode is ready: both keys saved and checked, the account known, the
- * webhook endpoint made, and, with live keys, Stripe saying the account can
- * take charges (as Connect needs stripe_charges_enabled).
+ * Own mode is ready: the keys saved (ownSaved()), Stripe not refusing the
+ * secret key (ownKeyRefused(), set by Check again on a 401), and, with live
+ * keys, Stripe saying the account can take charges (as Connect needs
+ * stripe_charges_enabled).
  */
 function ownReady(t) {
-  return !!(t?.stripe_mode === 'own' && ownKey(t) && t.stripe_own_publishable && t.stripe_own_account_id &&
-    t.stripe_own_webhook_id && t.stripe_own_webhook_secret && (t.stripe_own_livemode === false || !ownChargesOff(t)))
+  return !!(t?.stripe_mode === 'own' && ownSaved(t) && !ownKeyRefused(t) &&
+    (t.stripe_own_livemode === false || !ownChargesOff(t)))
+}
+
+/**
+ * Why own mode isn't ready, as stripeFor()'s `problem`: 'key_refused'
+ * (Stripe refused the saved secret key on Check again), 'charges_off' (live
+ * keys, and Stripe says the account can't take charges yet), 'keys' (none
+ * saved, or not all of them); null when ready.
+ */
+function ownProblem(t) {
+  if (ownReady(t)) return null
+  if (ownKeyRefused(t)) return 'key_refused'
+  if (ownSaved(t) && ownChargesOff(t)) return 'charges_off'
+  return 'keys'
+}
+
+/**
+ * Own mode not ready, in the office's words, for `problem` (stripeFor()'s):
+ * a refused key, Stripe not taking charges on the account yet, or no keys.
+ * `where`: the page whose Your Stripe account card the person opens.
+ */
+export function ownProblemWords(problem, where = 'Ordering setup, Card machines or Gift vouchers, Settings') {
+  if (problem === 'key_refused') return OWN_KEY_REFUSED_WORDS
+  if (problem === 'charges_off') {
+    return 'Stripe can\'t take payments on your Stripe account yet: finish activating it in your Stripe dashboard, then press Check again (' + where + ', Your Stripe account)'
+  }
+  return 'Add your Stripe account\'s keys first (' + where + ', Your Stripe account)'
+}
+
+/** A 422 in ownProblemWords(), its code the problem ('own_keys' for no keys), for a stripeFor() answer in own mode that isn't ready. */
+export function ownNotReadyError(s, where) {
+  const code = s.problem === 'key_refused' || s.problem === 'charges_off' ? s.problem : 'own_keys'
+  return httpError(422, ownProblemWords(s.problem, where), { code })
 }
 
 /** true for live payments, false for test ones, null when the key's mode isn't known. */
@@ -280,6 +324,7 @@ async function credentialsOf(t) {
       account: null, key, account_id: t.stripe_own_account_id || null,
       livemode: t.stripe_own_livemode ?? null,
       fee_allowed: false, via: ready ? { account: null, key } : null,
+      problem: ownProblem(t),
     }
   }
   const account = t?.stripe_account_id || null
@@ -289,6 +334,7 @@ async function credentialsOf(t) {
     account, key: null, account_id: account,
     livemode: liveOf((await platformKeys()).keys.secret),
     fee_allowed: true, via: account ? { account, key: null } : null,
+    problem: null,
   }
 }
 
@@ -305,7 +351,10 @@ async function credentialsOf(t) {
  *                  the key's mode isn't known): stored with each payment
  *                  as stripe_livemode,
  *     fee_allowed  the platform's fee may be taken (connect only),
- *     via          { account, key } to spread into stripeCall(), or null }
+ *     via          { account, key } to spread into stripeCall(), or null,
+ *     problem      own mode not ready: 'key_refused' | 'charges_off' |
+ *                  'keys' (ownProblem(); words: ownProblemWords(),
+ *                  ownNotReadyError()), else null }
  * ready: connect = linked, Stripe says it can take payments and the
  * platform's keys are set; own = ownReady().
  */
@@ -316,11 +365,17 @@ export async function stripeFor(tenantId) {
 /** The refusal when a payment's account isn't one the group can reach now. */
 export const ELSEWHERE_WORDS = 'This payment was taken on a Stripe account your group doesn\'t use here any more: refund it in that account\'s Stripe dashboard.'
 
-/** The refusal when a payment was taken in Stripe's other mode (test keys then, live now, or the other way round). */
-export function otherModeWords(livemode) {
+/**
+ * The refusal when a payment was taken in Stripe's other mode (test keys
+ * then, live now, or the other way round). `mode` 'own': the group's own keys
+ * changed; 'connect': the platform's keys did (a group on Connect has none of
+ * its own). Either way the payment is in the group's Stripe dashboard.
+ */
+export function otherModeWords(livemode, mode) {
+  const whose = mode === 'own' ? 'your group\'s Stripe keys' : 'the platform\'s Stripe keys'
   return livemode
-    ? 'This payment was taken with live Stripe keys, and your group\'s keys are test keys now: refund it in your Stripe dashboard, with Test mode off.'
-    : 'This was a test payment, and your group\'s Stripe keys are live keys now: refund it in your Stripe dashboard, with Test mode on.'
+    ? 'This payment was taken with live Stripe keys, and ' + whose + ' are test keys now: refund it in your Stripe dashboard, with Test mode off.'
+    : 'This was a test payment, and ' + whose + ' are live keys now: refund it in your Stripe dashboard, with Test mode on.'
 }
 
 /**
@@ -347,13 +402,13 @@ async function reach(tenantId, accountId, livemode = null) {
   if (t.stripe_mode === 'own') {
     const key = ownKey(t)
     if (!key || !accountId || accountId !== t.stripe_own_account_id) return { words: ELSEWHERE_WORDS }
-    if (otherMode(t.stripe_own_livemode)) return { words: otherModeWords(livemode) }
+    if (otherMode(t.stripe_own_livemode)) return { words: otherModeWords(livemode, 'own') }
     return { via: { account: null, key } }
   }
   const account = accountId || t.stripe_account_id
   if (!account) return { words: ELSEWHERE_WORDS }
   if (account !== t.stripe_account_id && (t.stripe_own_accounts || []).includes(account)) return { words: ELSEWHERE_WORDS }
-  if (otherMode(liveOf((await platformKeys()).keys.secret))) return { words: otherModeWords(livemode) }
+  if (otherMode(liveOf((await platformKeys()).keys.secret))) return { words: otherModeWords(livemode, 'connect') }
   return { via: { account, key: null } }
 }
 
@@ -428,6 +483,9 @@ export async function stripeView(t) {
       charges_enabled:  !!t.stripe_own_charges_enabled,
       // Stripe says the account can't take charges yet: live keys aren't ready (test keys still are).
       charges_off:      ownChargesOff(t),
+      // Stripe refused the saved secret key on Check again (rolled or deleted): not ready, add the keys again.
+      key_refused:      ownKeyRefused(t),
+      key_refused_at:   ownKeyRefused(t) ? t.stripe_own_key_refused_at : null,
       checked_at:       t.stripe_own_checked_at || null,
       set_by:           t.stripe_own_set_by || null,
       set_at:           t.stripe_own_set_at || null,
@@ -690,6 +748,7 @@ async function checkPublishable(tenantId, secret, publishable, account, log) {
 const OWN_CLEAR = {
   stripe_own_secret: null, stripe_own_secret_hint: null, stripe_own_publishable: null, stripe_own_account_id: null,
   stripe_own_account_name: null, stripe_own_livemode: null, stripe_own_charges_enabled: false, stripe_own_checked_at: null,
+  stripe_own_key_refused_at: null,
   stripe_own_webhook_id: null, stripe_own_webhook_secret: null, stripe_own_webhook_hash: null, stripe_own_set_by: null,
   stripe_own_set_at: null,
 }
@@ -749,6 +808,7 @@ export async function saveOwnKeys(tenantId, { secret, publishable }, { by = null
                stripe_own_publishable = ${publishable}, stripe_own_account_id = ${account.id},
                stripe_own_account_name = ${nameOf(account)}, stripe_own_livemode = ${keyMode(secret) === 'live'},
                stripe_own_charges_enabled = ${!!account.charges_enabled}, stripe_own_checked_at = now(),
+               stripe_own_key_refused_at = NULL,
                stripe_own_webhook_id = ${ep.json.id}, stripe_own_webhook_secret = ${seal(ep.json.secret)},
                stripe_own_webhook_hash = ${sha256(token)}, stripe_own_domains = '[]'::jsonb,
                stripe_own_set_by = ${by}, stripe_own_set_at = now(), updated_at = now(),
@@ -794,21 +854,30 @@ async function clearOwn(t, log, extra = {}) {
   await removeEndpoint(ownKey(t), t.stripe_own_webhook_id, log)
 }
 
-/** Ask Stripe about the own account again with its key, and register the site's addresses on it. */
+/**
+ * Ask Stripe about the own account again with its key, and register the
+ * site's addresses on it. A 401 is a refused key (rolled or deleted at
+ * Stripe), stored as stripe_own_key_refused_at for that key only (its sealed
+ * value compared, so keys saved meanwhile aren't marked) and never as charges
+ * off: what Stripe last said of the account stays as it was. A key Stripe
+ * takes again clears it.
+ */
 async function refreshOwn(t) {
   const key = ownKey(t)
   if (!key) return stripeView(t)
   const r = await stripeCall('/v1/account', { key })
   if (r.status === 401) {
-    await systemSql`UPDATE tenants SET stripe_own_charges_enabled = false, stripe_own_checked_at = now() WHERE id = ${t.id}`
+    await systemSql`
+      UPDATE tenants SET stripe_own_key_refused_at = COALESCE(stripe_own_key_refused_at, now()), stripe_own_checked_at = now()
+       WHERE id = ${t.id} AND stripe_own_secret = ${t.stripe_own_secret}`
     throw httpError(422, OWN_KEY_REFUSED_WORDS, { code: 'key_refused' })
   }
   if (!r.ok) throw httpError(422, keyRefusal(r, 'read your account'), { code: 'key_refused' })
   const a = r.json
   await systemSql`
     UPDATE tenants SET stripe_own_account_name = ${nameOf(a)}, stripe_own_charges_enabled = ${!!a.charges_enabled},
-           stripe_own_checked_at = now()
-     WHERE id = ${t.id} AND stripe_own_account_id = ${a.id}`
+           stripe_own_checked_at = now(), stripe_own_key_refused_at = NULL
+     WHERE id = ${t.id} AND stripe_own_account_id = ${a.id} AND stripe_own_secret = ${t.stripe_own_secret}`
   if (a.charges_enabled) {
     const list = await registerDomains(t.id, t.stripe_own_domains, { key })
     await systemSql`UPDATE tenants SET stripe_own_domains = ${systemSql.json(list)} WHERE id = ${t.id} AND stripe_own_account_id = ${a.id}`
@@ -821,9 +890,11 @@ async function refreshOwn(t) {
  * To own: the Connect link stays (unused) until the group switches back.
  * Back to connect: the own keys and signing secret are cleared and the
  * endpoint removed from the own account (best effort, logged). Payments
- * already taken stay where they were; each is refunded with its own
- * account's credentials while the group still uses that account
- * (stripeForAccount()). Returns stripeView().
+ * already taken stay where they were; each is refunded with the credentials
+ * that reach its account now (stripeForAccount(), reach(): through Connect
+ * any account the group connected, never one it used in own mode; on its own
+ * account, that account with keys of the same mode), else refused in words
+ * (that account's Stripe dashboard). Returns stripeView().
  */
 export async function setStripeMode(tenantId, mode, { by = null, log = null } = {}) {
   if (!STRIPE_MODES.includes(mode)) throw httpError(400, 'The mode is connect or own')

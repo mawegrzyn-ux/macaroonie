@@ -453,8 +453,9 @@ export async function startPurchase({ tenantId, body: raw, ip = '', session = nu
     pi = stripeMust(r, 'the payment')
   } catch (err) {
     // No payment to take: the sale is given up now, its voucher cancelled and
-    // its people cleared. Stripe's words (or the office's: the platform's key)
-    // stay with the office, in the voucher's cancel reason and the log; the
+    // its people cleared. Stripe's words (or the office's: a refused key,
+    // the group's own or the platform's, stripeMust()) stay with the office,
+    // in the voucher's cancel reason and the log; the
     // guest gets the shop's words (review fixes).
     const why = String(err?.message || '').slice(0, 300)
     await withTenant(tenantId, tx => closeSale(tx, tenantId, sale.id, {

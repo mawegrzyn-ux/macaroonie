@@ -14,7 +14,7 @@
 import { withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { unseal } from './vault.js'
-import { stripeFor, platformKeys, keyMode } from './stripeConnect.js'
+import { stripeFor, platformKeys, keyMode, ownNotReadyError } from './stripeConnect.js'
 import { provider, FINAL, CardMachineError } from './cardMachines/index.js'
 import { checkTotals } from '../../../shared/pos/pricing.js'
 
@@ -53,7 +53,6 @@ async function loadRow(tenantId, id) {
   return rows[0] || null
 }
 
-/** The account (key unsealed) and reader an attempt uses. */
 /**
  * What a provider adapter is handed for a pos_card_accounts row: its own key,
  * or, for a Stripe account in connect mode (settings.connect, migration 215:
@@ -61,13 +60,16 @@ async function loadRow(tenantId, id) {
  * stripeFor() (services/stripeConnect.js): through Stripe Connect, the
  * platform's key on the group's connected account (`connect`, the
  * Stripe-Account header); on the group's own Stripe account (migration 332),
- * the group's own key and no header.
+ * the group's own key and no header, while it is ready. Not ready, a 422 in
+ * words that say why (ownNotReadyError(): no keys, the key refused, or
+ * Stripe not taking charges on the account yet), which a sale, a refund or
+ * Store tech's check shows as it is.
  */
 export async function cardAccount(tenantId, a) {
   if (a.provider === 'stripe' && a.settings?.connect) {
     const s = await stripeFor(tenantId)
     if (s.mode === 'own') {
-      if (!s.key) throw httpError(422, 'Add your Stripe account\'s keys first (Card machines, Your Stripe account)')
+      if (!s.ready) throw ownNotReadyError(s, 'Card machines')
       return { provider: 'stripe', secret: s.key, connect: null, settings: a.settings, mode: keyMode(s.key) || 'live' }
     }
     if (!s.account) throw httpError(422, 'Your Stripe account isn\'t connected any more: connect it again in Store tech, Card machines')

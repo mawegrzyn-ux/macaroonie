@@ -305,7 +305,8 @@ export async function confirmDeposit({ tenantId, venueId, holdId, paymentIntent 
   })
   const account = where || (await stripeFor(tenantId)).account_id
   if (!account) throw httpError(404, 'Payment not found')
-  // Read on that account while the group still uses it (stripeForAccount()).
+  // Read on that account while the group can reach it (stripeForAccount(): any
+  // account it connected; its own account with keys of the same mode).
   const via = await stripeForAccount(tenantId, account)
   if (!via) throw httpError(409, 'This payment can\'t be checked here any more: please call the restaurant.')
   const pi = await readIntent(paymentIntent, via)

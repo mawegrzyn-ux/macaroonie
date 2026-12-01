@@ -322,7 +322,9 @@ export default async function voucherRoutes(app) {
     if (!p.success) throw httpError(404, 'Sale not found')
     const sale = await withTenant(req.tenantId, tx => loadSale(tx, req.tenantId, p.data))
     if (!sale) throw httpError(404, 'Sale not found')
-    // Paid on a Stripe account the group no longer uses: refunded in that account's dashboard.
+    // Paid on a Stripe account the group can't reach now (withRefundAccount():
+    // not one it connected, nor its own account with keys of the same mode):
+    // refunded in that account's dashboard.
     return withRefundAccount(req.tenantId, sale)
   })
 
