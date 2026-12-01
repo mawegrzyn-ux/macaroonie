@@ -11,7 +11,6 @@
     "admin/src/components/forms/FormSheet.jsx -> admin/src/pages/CashRecon.jsx",
     "admin/src/components/forms/FormSheet.jsx -> admin/src/pages/mobile/MobileExpenses.jsx",
     "admin/src/components/layout/AppShell.jsx -> admin/src/components/reports/FromReport.jsx",
-    "admin/src/components/pos/CardMachinesSection.jsx -> admin/src/components/orders/StripeAccountCard.jsx",
     "admin/src/components/pos/HubSection.jsx -> admin/src/components/pos/TillsSection.jsx",
     "admin/src/components/pos/KiosksSection.jsx -> admin/src/components/pos/CardMachinesSection.jsx",
     "admin/src/components/pos/KiosksSection.jsx -> admin/src/components/pos/TillsSection.jsx",

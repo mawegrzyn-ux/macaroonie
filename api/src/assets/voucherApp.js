@@ -596,7 +596,8 @@ export function mountVoucherShop(root, opts = {}) {
     try {
       const Stripe = await loadStripeJs()
       if (st.purchase !== p) return
-      stripe = Stripe(p.payment.publishable_key, { stripeAccount: p.payment.account })
+      // stripeAccount only through Connect: a group on its own Stripe account has none (migration 332).
+      stripe = p.payment.account ? Stripe(p.payment.publishable_key, { stripeAccount: p.payment.account }) : Stripe(p.payment.publishable_key)
       const css = getComputedStyle(root)
       elements = stripe.elements({
         clientSecret: p.payment.client_secret,

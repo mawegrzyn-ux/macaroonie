@@ -7,13 +7,17 @@
 // (PUT /api/vouchers/settings). A reply address that isn't one is shown as a
 // problem under its box and stops Save (voucherSettingsProblems(), the rule
 // the API refuses it by). onDirty tells the page about changes not saved, so
-// its tab buttons ask before leaving.
+// its tab buttons ask before leaving. Card payments on your website is the
+// ordering area's Your Stripe account card (StripeAccountCard, public), with
+// its own buttons, so a group that sells only vouchers never opens Ordering
+// setup (the Stripe routes take Gift vouchers Manage too, migration 332).
 
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Settings2, Users, Globe, Mail, Loader2, CircleCheck, Ticket } from 'lucide-react'
+import { Settings2, Users, Globe, Mail, Loader2, CircleCheck, Ticket, CreditCard } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import StripeAccountCard from '@/components/orders/StripeAccountCard'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { Field, ErrorNote, inputCls } from '@/components/staff/shared'
 import { DEFAULT_VOUCHER_TERMS, VALIDITY_MIN, VALIDITY_MAX, voucherSettingsProblems } from '@shared/vouchers.js'
@@ -107,6 +111,17 @@ export default function SettingsTab({ data, canManage, onDirty }) {
         <Field label="A line under it" hint="Optional, for example: Treat someone to a meal with us.">
           <textarea value={s.site.intro} maxLength={500} rows={2} onChange={e => setSite({ intro: e.target.value })} className={textareaCls} data-testid="vch-site-intro" />
         </Field>
+      </Card>
+
+      {/* Card payments for vouchers sold on the website: the same Your Stripe
+          account card as Ordering setup and Card machines (Stripe Connect, or
+          the group's own Stripe account, migration 332), with its own buttons;
+          the settings' Save below doesn't save it. */}
+      <Card title="Card payments on your website" icon={CreditCard} testId="vch-settings-stripe">
+        <p className="text-xs text-muted-foreground">
+          Vouchers bought on your website are paid by card to your Stripe account. Set it up here; it is the same account as online ordering and card machines use.
+        </p>
+        <StripeAccountCard module="vouchers" purpose="vouchers" />
       </Card>
 
       <Card title="Emails" icon={Mail} testId="vch-settings-email">

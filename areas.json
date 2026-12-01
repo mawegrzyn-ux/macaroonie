@@ -800,6 +800,7 @@
     "api/test/online-sales.test.mjs",
     "api/test/ordering-hours.test.mjs",
     "api/test/stripe-connect.test.mjs",
+    "api/test/stripe-own-account.test.mjs",
     "api/test/support/fake-stripe-connect.mjs",
     "api/test/support/onlineDays.mjs",
     "office-app/index.js",
@@ -807,6 +808,7 @@
     "shared/promotions.js"
    ],
    "public": [
+    "admin/src/components/orders/StripeAccountCard.jsx",
     "api/src/services/cardSvc.js",
     "api/src/services/onlineSalesSvc.js",
     "api/src/services/promoSvc.js",

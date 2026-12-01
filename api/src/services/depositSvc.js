@@ -1,10 +1,16 @@
 // src/services/depositSvc.js
 //
 // Booking deposits (migration 220), paid by the guest in the reservations
-// widget with Stripe's payment form, on the group's own Stripe account
-// (Stripe Connect, services/stripeConnect.js: the platform's key with the
-// group's account in the Stripe-Account header). No platform fee is taken
-// on deposits.
+// widget with Stripe's payment form, on the group's Stripe account
+// (services/stripeConnect.js stripeFor(): through Stripe Connect, the
+// platform's key with the group's account in the Stripe-Account header, or
+// the group's own account with its own key, migration 332). No platform fee
+// is taken on deposits. The account a deposit was paid to is kept on the
+// hold and the payment (stripe_account; the payment also its mode,
+// stripe_livemode), and it is read, cancelled and refunded with that
+// account's credentials while the group can reach it (stripeForAccount():
+// any account it connected, its own account with keys of the same mode),
+// never the group's current account.
 //
 //   1. The widget holds the table (POST /widget-api/venues/:id/holds), then
 //      startDeposit() makes a PaymentIntent for the venue's deposit rule
@@ -29,7 +35,7 @@ import { randomUUID } from 'node:crypto'
 import { withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { providerMessage } from './cardMachines/http.js'
-import { stripeCall, platformKeys, paymentContext } from './stripeConnect.js'
+import { stripeCall, stripeFor, stripeForAccount, mustStripeForAccount, eventAccepted } from './stripeConnect.js'
 import { bookFromHold, afterNewBooking, widgetBooking } from './holdBooking.js'
 
 /** How long a hold waits for its deposit once the payment form is shown. */
@@ -61,7 +67,7 @@ export function depositPublic(rule, online) {
 
 /** Whether the group's Stripe account can take deposits now. */
 export async function depositsOnline(tenantId) {
-  return (await paymentContext(tenantId)).tenant.stripe_ready
+  return (await stripeFor(tenantId)).ready
 }
 
 export async function loadDepositRule(tx, tenantId, venueId) {
@@ -91,19 +97,20 @@ function whenText(startsAt, timezone) {
   }
 }
 
-async function readIntent(id, account) {
-  const r = await stripeCall('/v1/payment_intents/' + encodeURIComponent(id), { account })
+/** A PaymentIntent as Stripe has it, read with `via` (stripeFor()'s or stripeForAccount()'s { account, key }); null when Stripe doesn't know it there. */
+async function readIntent(id, via) {
+  const r = await stripeCall('/v1/payment_intents/' + encodeURIComponent(id), via)
   if (r.status === 404 || r.status === 403) return null
   if (!r.ok) throw httpError(502, providerMessage(r.json, 'Stripe couldn\'t say how the payment went'))
   return r.json
 }
 
-/** Cancels a deposit's PaymentIntent that won't be paid (a hold given up). Best effort. */
-export async function cancelDepositIntent(hold) {
+/** Cancels a deposit's PaymentIntent that won't be paid (a hold given up), on the account it was made on. Best effort. */
+export async function cancelDepositIntent(tenantId, hold) {
   if (!hold?.stripe_pi_id) return
-  await stripeCall('/v1/payment_intents/' + encodeURIComponent(hold.stripe_pi_id) + '/cancel', {
-    method: 'POST', account: hold.stripe_account || undefined,
-  })
+  const via = await stripeForAccount(tenantId, hold.stripe_account)
+  if (!via) return
+  await stripeCall('/v1/payment_intents/' + encodeURIComponent(hold.stripe_pi_id) + '/cancel', { method: 'POST', ...via })
 }
 
 /**
@@ -127,26 +134,27 @@ export async function startDeposit({ tenantId, venue, holdId, notes }) {
   if (!amount) throw httpError(422, 'This booking doesn\'t need a deposit')
   if (!h.guest_email) throw httpError(422, 'An email address is needed for a deposit, for the receipt')
 
-  const ctx = await paymentContext(tenantId)
-  if (!ctx.tenant.stripe_ready) {
+  // The group's Stripe credentials (stripeFor(): Connect, or its own account).
+  const s = await stripeFor(tenantId)
+  if (!s.ready) {
     throw httpError(422, 'This restaurant can\'t take deposits online just now. Please call them to book.')
   }
-  const account = ctx.tenant.stripe_account_id
+  const account = s.account_id
   const currency = String(rule.currency || 'GBP').toLowerCase()
 
   // The hold's own PaymentIntent, when it is still for this deposit and can be paid.
   let pi = null
   if (h.stripe_pi_id) {
-    const old = h.stripe_account === account ? await readIntent(h.stripe_pi_id, account) : null
+    const old = h.stripe_account === account ? await readIntent(h.stripe_pi_id, s.via) : null
     if (old?.status === 'succeeded') return { paid: true, payment_intent: old.id }
     if (old && old.status === 'processing') return { processing: true, payment_intent: old.id }
     if (old && PAYABLE.has(old.status) && old.amount === amount && old.currency === currency) pi = old
-    else cancelDepositIntent(h).catch(() => {})
+    else cancelDepositIntent(tenantId, h).catch(() => {})
   }
   if (!pi) {
     const r = await stripeCall('/v1/payment_intents', {
       method: 'POST',
-      account,
+      ...s.via,
       idempotency: 'mcrn-deposit-' + h.id + '-' + randomUUID(),
       form: {
         amount,
@@ -172,14 +180,15 @@ export async function startDeposit({ tenantId, venue, holdId, notes }) {
     RETURNING expires_at
   `)
   if (!kept) {
-    cancelDepositIntent({ stripe_pi_id: pi.id, stripe_account: account }).catch(() => {})
+    cancelDepositIntent(tenantId, { stripe_pi_id: pi.id, stripe_account: account }).catch(() => {})
     throw httpError(410, 'Your table was held for too long: please choose your time again')
   }
   return {
     payment_intent:  pi.id,
     client_secret:   pi.client_secret,
-    publishable_key: (await platformKeys()).keys.publishable,
-    account,
+    publishable_key: s.publishable_key,
+    // Stripe.js's stripeAccount: the connected account, none on the group's own.
+    account:         s.account,
     amount_pence:    amount,
     currency:        rule.currency || 'GBP',
     expires_at:      kept.expires_at,
@@ -187,10 +196,12 @@ export async function startDeposit({ tenantId, venue, holdId, notes }) {
   }
 }
 
-async function refundIntent(pi, account) {
+async function refundIntent(tenantId, pi, account) {
+  // On the account it was paid to, in the mode Stripe says it was paid in.
+  const via = await mustStripeForAccount(tenantId, account, typeof pi.livemode === 'boolean' ? pi.livemode : null)
   const r = await stripeCall('/v1/refunds', {
     method: 'POST',
-    account,
+    ...via,
     // One refund per payment that couldn't become a booking, however often asked.
     idempotency: 'mcrn-deposit-unbooked-' + pi.id,
     form: { payment_intent: pi.id },
@@ -248,29 +259,35 @@ export async function settleDeposit({ tenantId, pi, account, holdId = null }) {
     const booking = await bookFromHold(tx, h)
     await tx`
       INSERT INTO payments
-        (booking_id, tenant_id, stripe_pi_id, amount, currency, status, stripe_account, refund_hours_before)
+        (booking_id, tenant_id, stripe_pi_id, amount, currency, status, stripe_account, stripe_livemode, refund_hours_before)
       VALUES
         (${booking.id}, ${tenantId}, ${pi.id}, ${pi.amount / 100}, ${String(pi.currency || 'gbp').toUpperCase()},
-         'succeeded', ${account || h.stripe_account || null}, ${rule?.refund_hours_before ?? null})
+         'succeeded', ${account || h.stripe_account || null}, ${typeof pi.livemode === 'boolean' ? pi.livemode : null},
+         ${rule?.refund_hours_before ?? null})
     `
     return { booking, created: true }
   })
 
   if (out.mismatch) return { status: 'mismatch' }
   if (out.refund) {
-    await refundIntent(pi, account || undefined)
+    await refundIntent(tenantId, pi, account || null)
     return { status: 'refunded', reason: out.refund, message: (UNBOOKABLE[out.refund] || UNBOOKABLE.gone) + ' Your deposit has been refunded.' }
   }
   if (out.created) afterNewBooking(tenantId, out.booking)
   return { status: 'booked', booking: out.booking, created: out.created }
 }
 
-/** The Connect webhook's deposit events (paymentGateways/stripe.js). */
-export async function depositWebhook({ type, pi, account }) {
+/**
+ * The webhooks' deposit events (paymentGateways/stripe.js stripeEvent()):
+ * the Connect endpoint's (own null) for a group on Connect, a group's own
+ * endpoint's (own = that group) for its own deposits (eventAccepted()).
+ */
+export async function depositWebhook({ type, pi, account, own = null }) {
   if (type !== 'payment_intent.succeeded') return null
   const tenantId = pi?.metadata?.tenant_id
   const venueId = pi?.metadata?.venue_id
   if (!tenantId || !venueId) return null
+  if (!await eventAccepted(tenantId, own)) return null
   // The venue must be the group's (a payment that doesn't add up is left alone).
   const [v] = await systemSql`SELECT id FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`
   if (!v) return null
@@ -286,9 +303,13 @@ export async function confirmDeposit({ tenantId, venueId, holdId, paymentIntent 
     const [p] = await tx`SELECT stripe_account FROM payments WHERE stripe_pi_id = ${paymentIntent} AND tenant_id = ${tenantId}`
     return p?.stripe_account || null
   })
-  const account = where || (await paymentContext(tenantId)).tenant.stripe_account_id
+  const account = where || (await stripeFor(tenantId)).account_id
   if (!account) throw httpError(404, 'Payment not found')
-  const pi = await readIntent(paymentIntent, account)
+  // Read on that account while the group can reach it (stripeForAccount(): any
+  // account it connected; its own account with keys of the same mode).
+  const via = await stripeForAccount(tenantId, account)
+  if (!via) throw httpError(409, 'This payment can\'t be checked here any more: please call the restaurant.')
+  const pi = await readIntent(paymentIntent, via)
   if (!pi || pi.metadata?.venue_id !== venueId) throw httpError(404, 'Payment not found')
   const res = await settleDeposit({ tenantId, pi, account, holdId })
   if (res.status === 'mismatch') throw httpError(404, 'Payment not found')
@@ -314,9 +335,7 @@ const left = p => Math.round(Number(p.amount) * 100) - Math.round(Number(p.refun
  */
 export async function refundDeposit(tenantId, paymentId, { amountPence } = {}) {
   const [p] = await withTenant(tenantId, tx => tx`
-    SELECT p.*, t.stripe_account_id AS tenant_account
-      FROM payments p JOIN tenants t ON t.id = p.tenant_id
-     WHERE p.id = ${paymentId} AND p.tenant_id = ${tenantId}
+    SELECT * FROM payments WHERE id = ${paymentId} AND tenant_id = ${tenantId}
   `)
   if (!p) throw httpError(404, 'Payment not found')
   if (!['succeeded', 'partially_refunded'].includes(p.status)) throw httpError(422, 'This deposit has already been refunded')
@@ -325,9 +344,11 @@ export async function refundDeposit(tenantId, paymentId, { amountPence } = {}) {
   if (!(amount > 0) || amount > remaining) {
     throw httpError(422, 'You can refund up to ' + money(remaining, p.currency) + ' of this deposit')
   }
+  // The account the deposit was paid to, in its mode, while the group can reach it; else refused (its Stripe dashboard).
+  const via = await mustStripeForAccount(tenantId, p.stripe_account, p.stripe_livemode)
   const r = await stripeCall('/v1/refunds', {
     method: 'POST',
-    account: p.stripe_account || p.tenant_account || undefined,
+    ...via,
     // The same refund asked twice is one refund; a later one of the same amount is another.
     idempotency: 'mcrn-deposit-refund-' + p.id + '-' + (Math.round(Number(p.refunded_amount || 0) * 100)) + '-' + amount,
     form: { payment_intent: p.stripe_pi_id, amount },

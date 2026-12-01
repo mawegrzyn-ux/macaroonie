@@ -783,7 +783,9 @@ export async function createOrder({ venue, body, gatewayCtx = {} }) {
        WHERE venue_id = ${venue.id} AND service_date = ${serviceDate}
     `
     const [{ ordering_fee_percent: feePct }] = await tx`SELECT ordering_fee_percent FROM tenants WHERE id = ${venue.tenant_id}`
-    const feePercent = Number(feePct) || 0
+    // No platform fee for a group on its own Stripe account (migration 332):
+    // Stripe takes an application fee only through Connect, so it is recorded as 0.
+    const feePercent = gatewayCtx.tenant?.stripe?.fee_allowed === false ? 0 : (Number(feePct) || 0)
     // The platform fee is on what the guest pays for the dishes (after promotions, before tips).
     const feePence = Math.round((priced.subtotal_pence - priced.discount_pence) * feePercent / 100)
     const customerId = body.customer.email
