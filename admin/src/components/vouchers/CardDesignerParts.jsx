@@ -35,7 +35,7 @@ import {
   BLOCK_LABELS, PLACEHOLDERS, LINE_STYLES, GRID_COLS, ROW_MM, SIZES, DEFAULT_FONTS, DEFAULT_COLOURS, DEFAULT_PREFIX,
   PANEL_TEXT, MARGIN_MAX, SAMPLE_PENCE, TEXT_SIZES_PT, SIZE_PT_MIN, SIZE_PT_MAX, QR_CLEAR, CARD_AMOUNT_WORDS, TRANSPARENCY_STEPS,
   cardGeometry, normaliseVoucherLayout, renderFaceHtml, sampleContext, showsValue, standardSizePt, blockSizePt, qrContrast,
-  pictureOpacity, transparencyOf, opacityFor, pictureBox, pictureEdge, pictureCrop, pictureBehind,
+  pictureOpacity, transparencyOf, opacityFor, pictureBox, pictureEdge, pictureCrop, pictureBehind, edgeReadSize,
 } from '@shared/voucherLayout.js'
 import { moneyShort } from '@shared/vouchers.js'
 
@@ -236,11 +236,10 @@ export function Transparency({ value, onChange, disabled, testId = 'vd-opacity' 
   )
 }
 
-// A picture's pixels, read once per address from a small copy (EDGE_READ_PX on its longer side)
-// for pictureEdge(). A picture on another host is read only if that host allows it (as the Media
-// library's editor reads one); null when it can't be read, and a failed read is tried again on the
-// next look.
-const EDGE_READ_PX = 160
+// A picture's pixels, read once per address from a small copy (edgeReadSize(): 160 px on its longer
+// side, at least 64 on its shorter, D2 follow-ups) for pictureEdge(). A picture on another host is
+// read only if that host allows it (as the Media library's editor reads one); null when it can't be
+// read, and a failed read is tried again on the next look.
 const pictureReads = new Map()
 function readPicture(url) {
   if (!pictureReads.has(url)) {
@@ -249,9 +248,7 @@ function readPicture(url) {
       img.crossOrigin = 'anonymous'
       img.onload = () => {
         try {
-          const s = Math.min(1, EDGE_READ_PX / Math.max(img.naturalWidth, img.naturalHeight, 1))
-          const width = Math.max(1, Math.round(img.naturalWidth * s))
-          const height = Math.max(1, Math.round(img.naturalHeight * s))
+          const { width, height } = edgeReadSize(img.naturalWidth, img.naturalHeight)
           const canvas = document.createElement('canvas')
           canvas.width = width
           canvas.height = height

@@ -1140,6 +1140,20 @@ export const isJpgUrl = url => /\.jpe?g(?:[?#]|$)/i.test(String(url || ''))
 // a pixel under EDGE_SOLID alpha is see-through, and two colours within SAME_COLOUR on every
 // channel read as one (a JPG's white #fefefe on a #ffffff card).
 export const EDGE_NEAR = 24
+// The size the designer reads a picture at for pictureEdge() (D2 follow-ups): EDGE_READ_PX on its
+// longer side, but at least EDGE_READ_SHORT_PX on its shorter (a wide wordmark read at 160 x 16
+// smeared its letters into the edge and read as a photo), never wider than EDGE_READ_MAX_PX and never
+// bigger than the picture itself.
+export const EDGE_READ_PX = 160
+export const EDGE_READ_SHORT_PX = 64
+export const EDGE_READ_MAX_PX = 1024
+/** The size to read a picture of naturalWidth x naturalHeight at: { width, height }, each at least 1. */
+export function edgeReadSize(w, h) {
+  const W = Math.max(1, Number(w) || 1), H = Math.max(1, Number(h) || 1)
+  const long = Math.max(W, H), short = Math.min(W, H)
+  const s = Math.min(1, EDGE_READ_MAX_PX / long, Math.max(EDGE_READ_PX / long, EDGE_READ_SHORT_PX / short))
+  return { width: Math.max(1, Math.round(W * s)), height: Math.max(1, Math.round(H * s)) }
+}
 export const EDGE_PLAIN = 0.75
 export const EDGE_SOLID = 250
 export const SAME_COLOUR = 6

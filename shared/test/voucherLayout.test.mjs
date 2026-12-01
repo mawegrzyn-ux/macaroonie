@@ -54,7 +54,7 @@ import {
   TEXT_SIZES_PT, SIZE_PT_MIN, SIZE_PT_MAX, standardSizePt, blockSizePt, cardAmounts, CARD_AMOUNT_WORDS, SAMPLE_PENCE,
   QR_CLEAR, QR_MIN_CONTRAST, qrLight, qrDark, qrContrast, contrastRatio, fitTexts, blockFit, standardLayouts, isStandardLayout,
   OPACITY_MIN, OPACITY_MAX, TRANSPARENCY_STEPS, PICTURE_TYPES, pictureOpacity, transparencyOf, opacityFor, backgroundHtml,
-  pictureBox, pictureEdge, pictureCrop, pictureBehind, isJpgUrl,
+  pictureBox, pictureEdge, pictureCrop, pictureBehind, isJpgUrl, edgeReadSize,
 } from '../voucherLayout.js'
 import { pageSizeMm, pageGeometry, blockBox, fitsGrid, mm, clampToGrid } from '../printGrid.js'
 import { parseVoucherCode, normaliseCode, codeFrom, formatCode, expiryFor, deliverAt, dayText, MESSAGE_MAX, NAME_MAX } from '../vouchers.js'
@@ -1514,4 +1514,31 @@ test('what a picture sits on: the card\'s colour, or a picture under it in the d
   const qr = { id: 'qr', type: 'qr', x: 0, y: 0, w: 6, h: 6, opts: { background: QR_CLEAR } }
   assert.deepEqual(qrContrast(qr, face([qr, logo])).problems.map(p => p.code), ['covered'])
   assert.deepEqual(qrContrast(qr, face([logo, qr])).problems.map(p => p.code), ['picture'])
+})
+
+test('a wide wordmark is read big enough that its letters stay off its edge (D2 follow-ups)', () => {
+  // A JPG wordmark cropped tight to its letters, as design tools export a selection: 1197 x 122, white,
+  // red letters from row 2 to row 119 and column 3 to column 1193.
+  const W = 1197, H = 122
+  const full = pixels(W, H, (x, y) => (y >= 2 && y <= 119 && x >= 3 && x <= 1193 && (x % 30) < 18 ? [200, 20, 40, 255] : [255, 255, 255, 255]))
+  assert.equal(pictureEdge(full), '#ffffff', 'at full size its edge is plain white')
+  // The browser's drawImage() at a smaller size, as an average of the source pixels each one covers.
+  const shrink = (src, w, h) => pixels(w, h, (x, y) => {
+    const x0 = Math.floor(x * src.width / w), x1 = Math.max(x0 + 1, Math.floor((x + 1) * src.width / w))
+    const y0 = Math.floor(y * src.height / h), y1 = Math.max(y0 + 1, Math.floor((y + 1) * src.height / h))
+    const sum = [0, 0, 0, 0]
+    for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) for (let k = 0; k < 4; k++) sum[k] += src.data[(yy * src.width + xx) * 4 + k]
+    const n = (x1 - x0) * (y1 - y0)
+    return sum.map(v => Math.round(v / n))
+  })
+  // The old read, 160 px on the longer side: 160 x 16 smears the letters into the edge.
+  assert.equal(pictureEdge(shrink(full, 160, 16)), 'mixed')
+  const r = edgeReadSize(W, H)
+  assert.deepEqual(r, { width: 628, height: 64 })
+  assert.equal(pictureEdge(shrink(full, r.width, r.height)), '#ffffff', 'read at edgeReadSize() it is still plain white')
+  // A photo is still read small; a small picture at its own size; a very wide one never past the cap.
+  assert.deepEqual(edgeReadSize(3000, 2000), { width: 160, height: 107 })
+  assert.deepEqual(edgeReadSize(100, 40), { width: 100, height: 40 })
+  assert.equal(edgeReadSize(5000, 50).width, 1024)
+  assert.deepEqual(edgeReadSize(0, 0), { width: 1, height: 1 })
 })
