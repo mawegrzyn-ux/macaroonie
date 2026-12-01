@@ -89,7 +89,7 @@ export default {
   label: 'Card',
   adminLabel: 'Card (Stripe)',
   online: true,
-  description: 'Card, Apple Pay and Google Pay, paid to your own Stripe account. Set up Your Stripe account below first.',
+  description: 'Card, Apple Pay and Google Pay, paid to your Stripe account. Set up Your Stripe account below first.',
 
   isAvailable({ tenant } = {}) {
     return !!tenant?.stripe_ready

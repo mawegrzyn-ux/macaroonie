@@ -14,7 +14,7 @@ export function Section() {
       <H2>Deposits &amp; Payments</H2>
       <P>
         A venue can take a deposit when guests book online. The guest pays by card in the booking
-        widget, and the money goes straight to your own Stripe account (the one you connect for online
+        widget, and the money goes straight to your Stripe account (the one you set up for online
         orders). Bookings your staff add on the Timeline or the Bookings page take no deposit.
       </P>
 

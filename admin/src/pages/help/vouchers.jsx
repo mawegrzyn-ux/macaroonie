@@ -205,7 +205,7 @@ export function Section() {
       <H3>Selling gift vouchers on your website</H3>
       <P>
         Guests buy a gift voucher on your website and pay by card (with Apple Pay or Google Pay where your Stripe account
-        offers them) to your own Stripe account, as online orders are paid. Set up your Stripe account first, right here
+        offers them) to your Stripe account, as online orders are paid. Set up your Stripe account first, right here
         in <strong>Gift vouchers → Settings → Card payments on your website</strong> (the same Your Stripe account card as
         in Ordering setup and Card machines, so a group that sells only vouchers never needs Ordering setup): Connect
         Stripe, or, when the platform has set your group to use its own Stripe account, add that account&apos;s keys

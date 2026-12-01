@@ -147,7 +147,7 @@ function AccountModal({ account, onClose }) {
               <p className="text-xs text-muted-foreground">
                 {ownStripe
                   ? 'Card machines on your own Stripe account, the same one online orders are paid to, with the keys saved in Your Stripe account below. Nothing to copy here.'
-                  : 'Card machines on your own Stripe account, the same one online orders are paid to. No key to copy: it is linked with Stripe Connect.'}
+                  : 'Card machines on your group\'s Stripe account, the same one online orders are paid to. No key to copy: it is linked with Stripe Connect.'}
               </p>
               <StripeAccountCard module="pos_setup" purpose="terminal" />
             </div>

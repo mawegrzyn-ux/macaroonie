@@ -104,7 +104,7 @@ function SaleList({ designs, onOpen }) {
             options={[{ value: '', label: 'All' }, { value: 'web', label: 'Website' }, { value: 'office', label: 'Office' }]} />
         )}>
         <p className="text-sm text-muted-foreground">
-          Gift vouchers bought on your website, paid by card to your own Stripe account, and those issued from the office and paid
+          Gift vouchers bought on your website, paid by card to your Stripe account, and those issued from the office and paid
           outside Macaroonie. One voucher per website purchase; a sale not paid within 30 minutes is given up, and given-up purchases
           stay off this list unless you show them. To find an older sale, open its voucher from the Vouchers tab.
         </p>
