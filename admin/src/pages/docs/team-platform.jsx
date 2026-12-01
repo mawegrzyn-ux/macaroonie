@@ -66,9 +66,18 @@ export function Section() {
           ['GET',   '/api/platform/tenants',                  'List all tenants (active + inactive)'],
           ['GET',   '/api/platform/tenants/stats',            'Aggregate counts (tenants, venues, users, plans)'],
           ['POST',  '/api/platform/tenants',                  'Create a tenant'],
-          ['PATCH', '/api/platform/tenants/:id',              'Update name/slug/plan/auth0_org_id/is_active'],
+          ['PATCH', '/api/platform/tenants/:id',              'Update name/slug/plan/auth0_org_id/is_active/ordering_fee_percent'],
+          ['PUT',   '/api/platform/tenants/:id/stripe-mode',  '{ mode: connect | own } (migration 332): how the group takes card payments, Stripe Connect or its own Stripe account (setStripeMode() in services/stripeConnect.js; back to connect clears its own keys and removes their webhook endpoint). Answers stripeView(), hints only.'],
         ]}
       />
+      <P>
+        Tenant rows from these routes go through <Mono>safeTenant()</Mono> in <Mono>routes/platform.js</Mono>, which
+        leaves out the sealed own-account Stripe key and webhook signing secret and the webhook token&apos;s hash
+        (migration 332); the list also sends <Mono>stripe_mode</Mono>, the own account&apos;s name and{' '}
+        <Mono>stripe_own_ready</Mono> for the Platform page&apos;s Own Stripe mark and the edit card&apos;s Card payments
+        (Stripe) section (<Mono>StripeModeSection</Mono> in <Mono>pages/Platform.jsx</Mono>). Web Ordering &gt; A
+        group&apos;s own Stripe account has the rest.
+      </P>
 
       <H3>Auth0 Management API integration</H3>
       <P>

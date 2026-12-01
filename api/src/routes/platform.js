@@ -7,6 +7,7 @@
 //   GET  /api/platform/tenants            — list all tenants (platform admin)
 //   POST /api/platform/tenants            — create tenant (platform admin)
 //   PATCH /api/platform/tenants/:id       — update tenant (platform admin)
+//   PUT  /api/platform/tenants/:id/stripe-mode — { mode: connect | own }: how the group takes card payments (migration 332)
 //   GET  /api/platform/tenants/:id/stats  — tenant stats (platform admin)
 //   GET  /api/platform/interest           — register-interest forms (platform admin, migration 138)
 //   PATCH /api/platform/interest/:id      — { status?, notes? }
@@ -42,6 +43,7 @@ import { seedInventoryCategories } from '../services/purchasingSvc.js'
 import { BRAND_DEFAULTS, themeColours } from '../services/themeColours.js'
 import { weatherKeyInfo, checkWeatherKey, saveWeatherKey, removeWeatherKey } from '../services/weatherKey.js'
 import { platformStatus, lightStatus } from '../services/platformStatus.js'
+import { STRIPE_MODES, setStripeMode } from '../services/stripeConnect.js'
 
 const TenantBody = z.object({
   name:              z.string().min(1).max(200),
@@ -70,6 +72,21 @@ const TenantPatch = z.object({
   // Platform fee on web orders, % of the order subtotal (migration 122).
   ordering_fee_percent: z.number().min(0).max(20).optional(),
 })
+
+// How the group takes card payments (migration 332): its own route, since
+// switching back to Connect clears the group's own keys at Stripe too.
+const StripeModeBody = z.object({ mode: z.enum(STRIPE_MODES) })
+
+// A tenant row as a route may send it: never a stored secret (the group's own
+// Stripe keys and webhook signing secret, sealed, migration 332) nor the hash
+// that finds its webhook. The hints and the account's name stay.
+const NEVER_SENT = ['stripe_own_secret', 'stripe_own_webhook_secret', 'stripe_own_webhook_hash', 'stripe_own_publishable']
+function safeTenant(t) {
+  if (!t) return t
+  const out = { ...t }
+  for (const k of NEVER_SENT) delete out[k]
+  return out
+}
 
 // The nav tree helpers (navItemVisible, buildNavTree, pruneNavTree) live in
 // services/navTree.js, shared with Pepper's menu search.
@@ -236,7 +253,9 @@ export default async function platformRoutes(app) {
     const queryPromise = (async () => {
       const tenants = await sql`
         SELECT id, name, slug, plan, auth0_org_id, stripe_account_id,
-               ordering_fee_percent, is_active, created_at, updated_at
+               ordering_fee_percent, is_active, created_at, updated_at,
+               stripe_mode, stripe_own_account_id, stripe_own_account_name, stripe_own_livemode,
+               (stripe_own_webhook_id IS NOT NULL AND stripe_own_secret IS NOT NULL) AS stripe_own_ready
           FROM tenants
          ORDER BY name
       `
@@ -335,7 +354,7 @@ export default async function platformRoutes(app) {
       .catch(err => req.log.warn({ err: err.message, tenantId: tenant.id }, 'Failed to add till roles and courses for new tenant'))
 
     return reply.code(201).send({
-      ...tenant,
+      ...safeTenant(tenant),
       auth0_provisioning: {
         attempted: body.auto_provision && auth0IsConfigured(),
         org_created: !!(body.auto_provision && auth0OrgId && !body.auth0_org_id),
@@ -359,7 +378,22 @@ export default async function platformRoutes(app) {
       RETURNING *
     `
     if (!tenant) throw httpError(404, 'Tenant not found')
-    return tenant
+    return safeTenant(tenant)
+  })
+
+  // PUT /api/platform/tenants/:id/stripe-mode { mode: 'connect' | 'own' }
+  // (migration 332): how the group takes card payments: through Macaroonie's
+  // Stripe Connect (the default) or its own Stripe account, whose keys the
+  // group's owner or admin then saves in Your Stripe account. Platform
+  // admins only. Back to connect clears the own keys and removes their
+  // webhook endpoint (services/stripeConnect.js setStripeMode()).
+  app.put('/platform/tenants/:id/stripe-mode', {
+    preHandler: [requireAuth, requirePlatformAdmin],
+  }, async (req) => {
+    const id = z.string().uuid().safeParse(req.params.id)
+    if (!id.success) throw httpError(404, 'Tenant not found')
+    const { mode } = StripeModeBody.parse(req.body || {})
+    return setStripeMode(id.data, mode, { by: req.user?.email || null, log: req.log })
   })
 
   // GET /api/platform/tenants/:id/stats
@@ -367,8 +401,9 @@ export default async function platformRoutes(app) {
     preHandler: [requireAuth, requirePlatformAdmin],
   }, async (req) => {
     const tid = req.params.id
-    const [tenant] = await sql`SELECT * FROM tenants WHERE id = ${tid}`
-    if (!tenant) throw httpError(404, 'Tenant not found')
+    const [found] = await sql`SELECT * FROM tenants WHERE id = ${tid}`
+    if (!found) throw httpError(404, 'Tenant not found')
+    const tenant = safeTenant(found)
 
     const [counts] = await systemSql`
       SELECT

@@ -115,6 +115,8 @@ function AccountModal({ account, onClose }) {
     onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ['pos-card-readers'] }); qc.invalidateQueries({ queryKey: ['pos-setup'] }); onClose() },
   })
   const connectMode = form.provider === 'stripe' && connect
+  // The group's own Stripe account (migration 332), set by the platform: the same choice, other words.
+  const ownStripe = stripe.data?.stripe_mode === 'own'
   const ready = form.name.trim() && (account || (connectMode ? !!stripe.data?.ready : form.secret.trim().length >= 8))
   return (
     <Modal title={account ? 'Edit ' + account.name : 'Add a card machine account'} onClose={onClose}
@@ -135,14 +137,18 @@ function AccountModal({ account, onClose }) {
       {form.provider === 'stripe' && !account && (
         <Field group label="Stripe account">
           <Segmented value={connect ? 'connect' : 'key'} onChange={v => set({ connect: v === 'connect' })}
-            options={[{ value: 'connect', label: 'Our connected Stripe account' }, { value: 'key', label: 'A Stripe key' }]} />
+            options={[{ value: 'connect', label: ownStripe ? 'Our own Stripe account' : 'Our connected Stripe account' }, { value: 'key', label: 'A Stripe key' }]} />
         </Field>
       )}
       {connectMode ? (
         account
-          ? <p className="text-sm text-muted-foreground" data-testid="card-account-connect">Uses your connected Stripe account (no key of its own): the one in Ordering setup, Payment methods.</p>
+          ? <p className="text-sm text-muted-foreground" data-testid="card-account-connect">Uses your group&apos;s Stripe account (no key of its own): the one in Your Stripe account (Ordering setup, Payment methods).</p>
           : <div className="space-y-2" data-testid="card-account-connect">
-              <p className="text-xs text-muted-foreground">Card machines on your own Stripe account, the same one online orders are paid to. No key to copy: it is linked with Stripe Connect.</p>
+              <p className="text-xs text-muted-foreground">
+                {ownStripe
+                  ? 'Card machines on your own Stripe account, the same one online orders are paid to, with the keys saved in Your Stripe account below. Nothing to copy here.'
+                  : 'Card machines on your own Stripe account, the same one online orders are paid to. No key to copy: it is linked with Stripe Connect.'}
+              </p>
               <StripeAccountCard module="pos_setup" purpose="terminal" />
             </div>
       ) : (
@@ -432,7 +438,7 @@ export default function CardMachinesSection({ venueId, canManage }) {
                 <div className="text-sm font-medium truncate">{a.name} <span className="text-muted-foreground font-normal">· {a.provider_label}</span></div>
                 <div className="text-xs text-muted-foreground truncate">
                   {[a.mode === 'test' ? 'Test mode' : a.mode === 'live' ? 'Live' : null, a.settings.merchant_name || a.settings.merchant_code,
-                    a.connect ? 'your connected Stripe account' : 'key ' + (a.hint || '…'),
+                    a.connect ? 'your group\'s Stripe account' : 'key ' + (a.hint || '…'),
                     a.readers === 1 ? '1 card machine' : a.readers + ' card machines'].filter(Boolean).join(' · ')}
                 </div>
               </div>

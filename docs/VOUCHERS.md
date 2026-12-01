@@ -20,13 +20,13 @@ The design for gift vouchers: money and item vouchers, digital and physical, sol
 | V4 | Print files: one voucher at home or the venue, printed card batches for a print shop (vouchers) | vouchers | 328_vouchers_batches.sql | V2, V3, T0 | 150 |
 | V5 | Voucher emails and the guest's voucher page (vouchers) | vouchers | 329_vouchers_emails.sql | V2, V3 | 140 |
 | V6 | Holds, issues and the sequencer's voucher check: the device side (vouchers) | vouchers | 330_vouchers_holds.sql | V2, V5 | 170 |
-| T1 | Till: vouchers on a check, the rules and the totals (till) | till | 333_till_vouchers.sql | V6 | 300 |
+| T1 | Till: vouchers on a check, the rules and the totals (till) | till | 334_till_vouchers.sql | V6 | 300 |
 | H1 | Hub: voucher events go through the cloud, and old hubs are kept off hub first (hub) | hub | - | T1 | 90 |
 | T2 | Till screens: sell, pay, scan, refund and receipts, waiting for the cloud's answer (till) | till | - | T1, H1, V4, V5 | 190 |
 | C1 | Cash Recon: money in that counts in the cash-up but isn't sales (cash) | cash | 326_cash_income_not_sales.sql | - | 60 |
 | R1 | Figures: vouchers in the X and Z, day figures and Cash Recon (reports, till) | reports, till | - | T1, C1 | 120 |
 | K1 | Kiosk: pay by gift voucher, part or whole (kiosk) | kiosk | - | T1, H1 | 160 |
-| O1 | Online ordering: a gift voucher box at checkout (ordering) | ordering | 332_ordering_vouchers.sql | V6 | 200 |
+| O1 | Online ordering: a gift voucher box at checkout (ordering) | ordering | 333_ordering_vouchers.sql | V6 | 200 |
 | W1 | Selling vouchers on the website: the public API, Stripe, fraud limits and disputes (vouchers) | vouchers | - | V5 | 190 |
 | W2 | The voucher shop block and the /vouchers page (website, vouchers) | vouchers, website | 331_website_vouchers_page.sql | W1, A1 | 190 |
 | W3 | Balance look-up block and vouchers on the guest's account (vouchers) | vouchers | - | W2 | 150 |
@@ -36,7 +36,7 @@ The design for gift vouchers: money and item vouchers, digital and physical, sol
 
 Migration numbers are given at merge time (the next after the highest on main), so they can differ from the ones in the plan text below.
 
-Order changed on 30 Nov 2026 at the owner's request: selling on the website first (W1, W2); spending anywhere (the till, the kiosk, online checkout) and selling at the till wait for the week after. The migration numbers above and in section 17 follow the new order (W2 331, O1 332, T1 333, given again at merge time); the plan text below keeps the old numbers in places.
+Order changed on 30 Nov 2026 at the owner's request: selling on the website first (W1, W2); spending anywhere (the till, the kiosk, online checkout) and selling at the till wait for the week after. The migration numbers above and in section 17 follow the new order (W2 331, O1 333, T1 334, given again at merge time); the plan text below keeps the old numbers in places. Moved on 1 Dec 2026 from O1 332 and T1 333: 332 went to a group's own Stripe account (332_ordering_stripe_own_account.sql, outside this plan).
 
 ## The plan
 
@@ -223,7 +223,7 @@ Every tenant table enables and forces RLS in its own migration, with the standar
 
 326_cash_income_not_sales.sql (C1, cash): cash_income_sources.counts_as_sales (boolean, default true).
 
-332_ordering_vouchers.sql (O1, ordering): orders.voucher_pence and orders.voucher_settled_key. order_payments.gateway is free text, so no constraint changes.
+333_ordering_vouchers.sql (O1, ordering; 332 until 1 Dec 2026, when 332 went to a group's own Stripe account): orders.voucher_pence and orders.voucher_settled_key. order_payments.gateway is free text, so no constraint changes.
 
 333_website_vouchers_page.sql (W2): the website_pages system_key CHECK becomes ('order', 'loyalty', 'vouchers'), and a /vouchers page with the shop and balance blocks is seeded for every tenant with a site ('gift-vouchers' where 'vouchers' is taken). (W2: merged as 331_website_vouchers_page.sql. Both blocks are seeded now, so W3 needs no migration; the balance block has no renderer until W3, so it draws nothing on the site, and the builder shows a placeholder and never offers it.)
 
@@ -633,7 +633,7 @@ Browser checks: the designer (1280, 1015); till selling and paying, also with th
 - Counting unused balances as income (an accountant's question for the reports).
 
 17. STEP ORDER AND KEEPING MAIN GREEN
-Merged in this order: A1 (325), M1, T0, C1 (326) in wave 1 (30 Nov 2026), then V1 (327), V2, V3, V4 (328), V5 (329), V6 (330), then selling on the website first at the owner's request (30 Nov 2026): W1, W2 (331), then the balance look-up and the account (W3, A2), then spending and selling at the till the week after: O1 (332), T1 (333), H1, T2, R1, K1, P1, P2. (Planned before the change: T1 (331), H1, T2, R1, K1, O1 (332), W1, W2 (333), W3, A2, P1, P2.) M1, T0 and C1 can be built beside the others; C1 only has to merge before R1.
+Merged in this order: A1 (325), M1, T0, C1 (326) in wave 1 (30 Nov 2026), then V1 (327), V2, V3, V4 (328), V5 (329), V6 (330), then selling on the website first at the owner's request (30 Nov 2026): W1, W2 (331), then the balance look-up and the account (W3, A2), then spending and selling at the till the week after: O1 (333), T1 (334), H1, T2, R1, K1, P1, P2 (moved up one on 1 Dec 2026: 332 is a group's own Stripe account, 332_ordering_stripe_own_account.sql). (Planned before the change: T1 (331), H1, T2, R1, K1, O1 (332), W1, W2 (333), W3, A2, P1, P2.) M1, T0 and C1 can be built beside the others; C1 only has to merge before R1.
 Each step leaves CI green:
 - every table gets its report decision in the step that adds it, in catalogue/vouchers.js (V1 makes the file with decisions only; P1 adds subjects);
 - every table and id route gets a fixture row through the API in its step: V2 an office-issued voucher, V4 a batch, V5 an email through resend, V6 a hold and an issue through the device routes, W1 a sale through the stand-in Stripe;

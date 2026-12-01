@@ -2106,7 +2106,8 @@ async function showStripe(host, token, payment, money, onPaid) {
   let elements
   try {
     const Stripe = await loadStripeJs()
-    stripe = Stripe(payment.publishable_key, { stripeAccount: payment.account })
+    // stripeAccount only through Connect: a group on its own Stripe account has none (migration 332).
+    stripe = payment.account ? Stripe(payment.publishable_key, { stripeAccount: payment.account }) : Stripe(payment.publishable_key)
     const css = getComputedStyle(root)
     elements = stripe.elements({
       clientSecret: payment.client_secret,

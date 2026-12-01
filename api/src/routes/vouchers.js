@@ -106,7 +106,7 @@ import {
   emailsOf, resendVoucher,
 } from '../services/voucherSvc.js'
 import { voucherPrintJob, recordVoucherPrint, batchPrintJob, printFile, NO_PDF, CSP } from '../services/voucherPrint.js'
-import { refundSale, builderShop } from '../services/voucherSales.js'
+import { refundSale, builderShop, withRefundAccount } from '../services/voucherSales.js'
 import { pdfAvailable } from '../services/pdfBrowser.js'
 import {
   KINDS, FORMS, LIST_STATUSES, DESIGN_STATUSES, SELL_CHANNELS, PAID_BY, MAX_ISSUE, MESSAGE_MAX, REASON_MAX,
@@ -322,7 +322,8 @@ export default async function voucherRoutes(app) {
     if (!p.success) throw httpError(404, 'Sale not found')
     const sale = await withTenant(req.tenantId, tx => loadSale(tx, req.tenantId, p.data))
     if (!sale) throw httpError(404, 'Sale not found')
-    return sale
+    // Paid on a Stripe account the group no longer uses: refunded in that account's dashboard.
+    return withRefundAccount(req.tenantId, sale)
   })
 
   // W1: a website sale back to the card (services/voucherSales.js refundSale()).

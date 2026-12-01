@@ -30,6 +30,7 @@ export function Section() {
           ['venue_email_settings.provider_api_key, provider_secret, smtp_pass', 'POST / PATCH /api/email-templates/settings/:venueId', 'emailCredentials() (emailSvc.js), loadSendgridKey() (emailMonitoring.js)'],
           ['pos_card_accounts.secret', 'POST / PATCH /api/pos/card-accounts', 'the card machine adapters (services/cardSvc.js)'],
           ['pos_receipts.email_to (a guest\'s address until their counter order is paid, migration 210)', 'kioskReceipt() (receiptSvc.js)', 'sendWaitingReceipts(), then cleared'],
+          ['tenants.stripe_own_secret, stripe_own_webhook_secret (a group\'s own Stripe account, migration 332)', 'saveOwnKeys() (stripeConnect.js, PUT /api/stripe/own)', 'stripeFor(), stripeForAccount(), ownWebhookTenant(); cleared by removeOwnKeys() and setStripeMode() back to connect. Platform routes send tenant rows through safeTenant()'],
         ]}
       />
       <P>

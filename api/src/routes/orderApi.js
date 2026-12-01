@@ -39,6 +39,8 @@ import { loadAllergenNotice } from './menus.js'
 import { sessionMember, onlineRewardPicks, ensureProgramme, deviceLoyalty, tenantSite } from '../services/loyaltySvc.js'
 import { depositWebhook } from '../services/depositSvc.js'
 import { voucherWebhook, voucherDispute } from '../services/voucherSales.js'
+import { stripeEvent } from '../services/paymentGateways/stripe.js'
+import { ownWebhookTenant, verifySignature, eventAccepted } from '../services/stripeConnect.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // shared/orderPricing.js imports ./promotions.js, which imports
@@ -355,6 +357,23 @@ export default async function orderApiRoutes(app) {
 export async function paymentWebhookRoutes(app) {
   app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body, done) => done(null, body))
 
+  // A group's own Stripe account (own mode, migration 332): the endpoint
+  // saveOwnKeys() made on that account. The token finds the group (only its
+  // hash is stored), the group's own signing secret checks the event, and
+  // the same handlers as the Connect endpoint's act on it for that group only.
+  app.post('/webhooks/payments/stripe-own/:token', async (req, reply) => {
+    const own = await ownWebhookTenant(req.params.token)
+    if (!own) return reply.code(404).send({ error: 'Unknown endpoint' })
+    let event
+    try {
+      event = verifySignature(req.body, req.headers['stripe-signature'], own.secret)
+    } catch (err) {
+      req.log.warn({ err: err?.message, tenant: own.tenantId }, 'Own Stripe account webhook rejected')
+      return reply.code(400).send({ error: 'Invalid webhook' })
+    }
+    return handlePaymentEvent(req, reply, stripeEvent(event, own.account), { gateway: 'stripe', own: own.tenantId })
+  })
+
   app.post('/webhooks/payments/:gateway', async (req, reply) => {
     const gateway = getGateway(req.params.gateway)
     if (!gateway?.parseWebhook) return reply.code(404).send({ error: 'Unknown gateway' })
@@ -365,35 +384,52 @@ export async function paymentWebhookRoutes(app) {
       req.log.warn({ err, gateway: gateway.key }, 'Payment webhook rejected')
       return reply.code(400).send({ error: 'Invalid webhook' })
     }
-    // A booking deposit paid in the reservations widget: book it now (an
-    // error here is a 500, so Stripe sends the event again).
-    if (event?.deposit) {
-      await depositWebhook(event.deposit)
-      return { received: true }
-    }
-    // A gift voucher sale on the website (services/voucherSales.js): settled
-    // once (or refunded, when its voucher can't be activated), and a card
-    // dispute on one puts its voucher on hold or cancels what is left. An
-    // error answers 500, so Stripe sends the event again.
-    if (event?.voucher || event?.dispute) {
-      try {
-        if (event.voucher) await voucherWebhook(event.voucher)
-        else await voucherDispute(event.dispute)
-      } catch (err) {
-        req.log.error({ err: err?.message, gateway: gateway.key }, 'Gift voucher payment webhook not handled')
-        return reply.code(500).send({ error: 'Not handled' })
-      }
-      return { received: true }
-    }
-    if (!event?.ref) return { received: true }
-    const [payment] = await systemSql`
-      SELECT id, tenant_id FROM order_payments WHERE gateway = ${gateway.key} AND gateway_ref = ${event.ref} LIMIT 1
-    `
-    if (!payment) {
-      req.log.warn({ gateway: gateway.key, ref: event.ref }, 'Payment webhook for an unknown payment')
-      return { received: true }
-    }
-    await applyPaymentResult(payment.tenant_id, payment.id, { status: event.status, raw: event.raw || {} })
-    return { received: true }
+    return handlePaymentEvent(req, reply, event, { gateway: gateway.key, own: null })
   })
+}
+
+/**
+ * One verified payment event, from the Connect endpoint (own null) or a
+ * group's own endpoint (own = that group's id), handed to what it is about.
+ * Each handler acts only when eventAccepted() says so: an own endpoint for
+ * its own group's payments, the Connect endpoint for a group that uses
+ * Connect now (a group in own mode is settled by its own endpoint only).
+ */
+async function handlePaymentEvent(req, reply, event, { gateway, own }) {
+  // A booking deposit paid in the reservations widget: book it now (an
+  // error here is a 500, so Stripe sends the event again).
+  if (event?.deposit) {
+    await depositWebhook({ ...event.deposit, own })
+    return { received: true }
+  }
+  // A gift voucher sale on the website (services/voucherSales.js): settled
+  // once (or refunded, when its voucher can't be activated), and a card
+  // dispute on one puts its voucher on hold or cancels what is left. An
+  // error answers 500, so Stripe sends the event again.
+  if (event?.voucher || event?.dispute) {
+    try {
+      if (event.voucher) await voucherWebhook({ ...event.voucher, own })
+      else await voucherDispute({ ...event.dispute, own })
+    } catch (err) {
+      req.log.error({ err: err?.message, gateway }, 'Gift voucher payment webhook not handled')
+      return reply.code(500).send({ error: 'Not handled' })
+    }
+    return { received: true }
+  }
+  if (!event?.ref) return { received: true }
+  const [payment] = await systemSql`
+    SELECT id, tenant_id FROM order_payments
+     WHERE gateway = ${gateway} AND gateway_ref = ${event.ref} ${own ? systemSql`AND tenant_id = ${own}` : systemSql``}
+     LIMIT 1
+  `
+  if (!payment) {
+    req.log.warn({ gateway, ref: event.ref }, 'Payment webhook for an unknown payment')
+    return { received: true }
+  }
+  if (gateway === 'stripe' && !await eventAccepted(payment.tenant_id, own)) {
+    req.log.warn({ gateway, ref: event.ref, tenant: payment.tenant_id }, 'Stripe Connect webhook for a group on its own Stripe account: left alone')
+    return { received: true }
+  }
+  await applyPaymentResult(payment.tenant_id, payment.id, { status: event.status, raw: event.raw || {} })
+  return { received: true }
 }

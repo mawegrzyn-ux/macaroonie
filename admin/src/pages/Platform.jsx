@@ -1,7 +1,9 @@
 // src/pages/Platform.jsx
 //
 // Platform admin dashboard — tenant list, create, edit, stats, and the
-// register-interest forms from the platform page (InterestPanel).
+// register-interest forms from the platform page (InterestPanel). A tenant's
+// edit card has its own Card payments section: Stripe Connect or the group's
+// own Stripe account (migration 332, StripeModeSection).
 // Only accessible to platform admins (gated in API + hidden in nav).
 
 import { useState } from 'react'
@@ -193,7 +195,14 @@ function TenantRow({ tenant, onEdit, inactive }) {
             <span className="rounded-full px-2 py-0.5 text-[10px] font-medium bg-red-100 text-red-700">inactive</span>
           )}
         </div>
-        <p className="text-xs text-muted-foreground truncate">{tenant.slug}</p>
+        <p className="text-xs text-muted-foreground truncate">
+          {tenant.slug}
+          {tenant.stripe_mode === 'own' && (
+            <span className="ml-2 rounded-full px-2 py-0.5 text-[10px] font-medium bg-indigo-100 text-indigo-800" data-testid="tenant-own-stripe">
+              Own Stripe{tenant.stripe_own_ready ? '' : ': keys not added'}
+            </span>
+          )}
+        </p>
         {tenant.auth0_org_id
           ? <p className="text-xs text-muted-foreground font-mono truncate">{tenant.auth0_org_id}</p>
           : <p className="text-xs text-amber-600 font-medium">No Auth0 org ID — logins will fail</p>
@@ -318,6 +327,89 @@ function CreateTenantCard({ onClose, onCreated }) {
   )
 }
 
+const STRIPE_MODES = [
+  {
+    key: 'connect', label: 'Through Macaroonie (Stripe Connect)',
+    hint: 'The group connects a Stripe account to the platform in Your Stripe account. The online ordering fee above is taken from each card payment.',
+  },
+  {
+    key: 'own', label: 'The group\'s own Stripe account',
+    hint: 'Not linked to the platform\'s Stripe. The group\'s owner or admin adds their account\'s keys in Your Stripe account (Ordering setup, Card machines or Gift vouchers > Settings). No platform fee is taken: Stripe allows one only through Connect, so orders and voucher sales record a fee of 0.',
+  },
+]
+
+/**
+ * How the tenant takes card payments (migration 332): its own section with its
+ * own Save (PUT /api/platform/tenants/:id/stripe-mode). Going back to Connect
+ * clears the group's own keys, so it asks first.
+ */
+function StripeModeSection({ tenant }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const [saved, setSaved] = useState(tenant.stripe_mode || 'connect')
+  const [mode, setMode] = useState(tenant.stripe_mode || 'connect')
+  const [ownReady, setOwnReady] = useState(!!tenant.stripe_own_ready)
+  const [sure, setSure] = useState(false)
+  const [error, setError] = useState(null)
+  const save = useMutation({
+    mutationFn: () => api.put(`/platform/tenants/${tenant.id}/stripe-mode`, { mode }),
+    onSuccess: res => {
+      setSaved(res.stripe_mode)
+      setMode(res.stripe_mode)
+      setOwnReady(!!res.own?.saved)
+      setSure(false)
+      setError(null)
+      qc.invalidateQueries({ queryKey: ['platform-tenants'] })
+    },
+    onError: e => { setError(e?.body?.error || e.message); setSure(false) },
+  })
+  const changed = mode !== saved
+  const clears = saved === 'own' && mode === 'connect'
+  const onSave = () => (clears && !sure ? setSure(true) : save.mutate())
+
+  return (
+    <fieldset className="border rounded-lg p-4 space-y-3" data-testid="tenant-stripe-mode">
+      <legend className="text-sm font-medium px-1">Card payments (Stripe)</legend>
+      <p className="text-xs text-muted-foreground" data-testid="tenant-stripe-now">
+        Now: {saved === 'own'
+          ? 'the group\'s own Stripe account' + (ownReady ? ', keys added' : ', keys not added yet')
+          : 'through Macaroonie (Stripe Connect)'}
+      </p>
+      <div className="space-y-2">
+        {STRIPE_MODES.map(m => (
+          <label key={m.key} className={cn('flex items-start gap-3 rounded-md border p-3 min-h-[48px] cursor-pointer touch-manipulation',
+            mode === m.key ? 'border-primary bg-primary/5' : 'hover:bg-muted/40')}>
+            <input type="radio" name={'stripe-mode-' + tenant.id} value={m.key} checked={mode === m.key}
+              onChange={() => { setMode(m.key); setSure(false) }} className="mt-1 h-5 w-5" data-testid={'tenant-stripe-' + m.key} />
+            <span className="min-w-0">
+              <span className="text-sm font-medium block">{m.label}</span>
+              <span className="text-xs text-muted-foreground block">{m.hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {sure && (
+        <div className="rounded-md border border-destructive/40 bg-red-50 p-3 text-sm" data-testid="tenant-stripe-sure">
+          Switch back to Stripe Connect? The group&apos;s own Stripe keys are removed here and its payment notices taken off
+          its Stripe account. Payments already taken stay in that account: refunds of them are made in its Stripe dashboard.
+        </div>
+      )}
+      {error && <p className="text-xs text-destructive">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        {sure && (
+          <button type="button" onClick={() => setSure(false)} className="min-h-[48px] px-4 rounded-md border text-sm touch-manipulation">Keep it</button>
+        )}
+        <button type="button" onClick={onSave} disabled={!changed || save.isPending} data-testid="tenant-stripe-save"
+          className={cn('text-sm font-medium rounded-md px-4 min-h-[48px] inline-flex items-center gap-2 touch-manipulation disabled:opacity-50',
+            sure ? 'bg-destructive text-white' : 'bg-primary text-primary-foreground')}>
+          {save.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+          {sure ? 'Yes, back to Connect' : 'Save card payments'}
+        </button>
+      </div>
+    </fieldset>
+  )
+}
+
 function EditTenantCard({ tenant, onClose, onSaved }) {
   const api = useApi()
   const [name, setName]       = useState(tenant.name)
@@ -386,8 +478,9 @@ function EditTenantCard({ tenant, onClose, onSaved }) {
           <label className="text-sm font-medium block mb-1">Online ordering fee (%)</label>
           <input value={feePct} onChange={e => setFeePct(e.target.value)} inputMode="decimal" type="number" min="0" max="20" step="0.1"
             className="w-32 border rounded-md px-3 py-2 text-sm min-h-[44px] touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary" />
-          <p className="text-xs text-muted-foreground mt-1">The platform's fee on this tenant's web orders, as a % of the order subtotal (tips excluded). Recorded on every order; taken from online card payments once a payment provider is connected.</p>
+          <p className="text-xs text-muted-foreground mt-1">The platform's fee on this tenant's web orders, as a % of the order subtotal (tips excluded). Recorded on every order and voucher sale, and taken from card payments through Stripe Connect. A tenant on its own Stripe account (Card payments below) pays no fee: it is recorded as 0.</p>
         </div>
+        <StripeModeSection tenant={tenant} />
         <div className="text-xs text-muted-foreground space-y-1">
           <p>Venues: {tenant.venue_count} · Users: {tenant.user_count}</p>
           <p>Created: {new Date(tenant.created_at).toLocaleDateString('en-GB')}</p>

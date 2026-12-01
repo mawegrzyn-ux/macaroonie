@@ -35,7 +35,7 @@ import { broadcast } from '../config/ws.js'
 import { seal, unseal } from '../services/vault.js'
 import { PROVIDERS, PROVIDER_KEYS, provider } from '../services/cardMachines/index.js'
 import { paymentView, cardAccount } from '../services/cardSvc.js'
-import { tenantStripe } from '../services/stripeConnect.js'
+import { stripeFor } from '../services/stripeConnect.js'
 
 const canView = requirePermission('pos_setup', 'view')
 // Card payments are takings too: Till reports can see them.
@@ -119,14 +119,16 @@ export default async function cardSetupRoutes(app) {
       settings: AccountSettings,
     }).parse(req.body)
     if (b.connect) {
-      // Stripe through the group's connected account: no key of its own.
-      if (b.provider !== 'stripe') throw httpError(400, 'Only Stripe card machines can use your connected Stripe account')
-      const t = await tenantStripe(req.tenantId)
-      if (!t?.stripe_account_id) throw httpError(422, 'Connect your Stripe account first (Card machines, Your Stripe account)')
-      if (!t.stripe_charges_enabled) throw httpError(422, 'Your Stripe account can\'t take payments yet: finish Stripe\'s sign-up first')
+      // Stripe through the group's Stripe account (stripeFor(): its connected
+      // account, or its own account's keys in own mode): no key of its own.
+      if (b.provider !== 'stripe') throw httpError(400, 'Only Stripe card machines can use your Stripe account')
+      const s = await stripeFor(req.tenantId)
+      if (s.mode === 'own' && !s.ready) throw httpError(422, 'Add your Stripe account\'s keys first (Card machines, Your Stripe account)')
+      if (s.mode === 'connect' && !s.account) throw httpError(422, 'Connect your Stripe account first (Card machines, Your Stripe account)')
+      if (!s.ready) throw httpError(422, 'Your Stripe account can\'t take payments yet: finish Stripe\'s sign-up first')
       const [dup] = await withTenant(req.tenantId, tx => tx`
         SELECT id FROM pos_card_accounts WHERE tenant_id = ${req.tenantId} AND removed_at IS NULL AND provider = 'stripe' AND (settings->>'connect')::boolean`)
-      if (dup) throw httpError(409, 'Your connected Stripe account is already added')
+      if (dup) throw httpError(409, 'Your Stripe account is already added')
       const settings = { connect: true }
       const checked = await checkAccount('stripe', null, settings, await cardAccount(req.tenantId, { provider: 'stripe', settings }))
       const [a] = await withTenant(req.tenantId, tx => tx`
@@ -156,7 +158,7 @@ export default async function cardSetupRoutes(app) {
       settings: AccountSettings.optional(),
     }).parse(req.body)
     const before = await withTenant(req.tenantId, tx => loadAccount(tx, req.tenantId, id))
-    if (before.settings?.connect && b.secret) throw httpError(422, 'This account is your connected Stripe account: it has no key of its own')
+    if (before.settings?.connect && b.secret) throw httpError(422, 'This account is your group\'s Stripe account: it has no key of its own')
     let mode = before.mode
     let settings = before.settings || {}
     if (b.secret || b.settings) {

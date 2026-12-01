@@ -205,7 +205,11 @@ export function Section() {
       <H3>Selling gift vouchers on your website</H3>
       <P>
         Guests buy a gift voucher on your website and pay by card (with Apple Pay or Google Pay where your Stripe account
-        offers them) to your own Stripe account, as online orders are paid. Connect Stripe first in Ordering setup.
+        offers them) to your own Stripe account, as online orders are paid. Set up your Stripe account first, right here
+        in <strong>Gift vouchers → Settings → Card payments on your website</strong> (the same Your Stripe account card as
+        in Ordering setup and Card machines, so a group that sells only vouchers never needs Ordering setup): Connect
+        Stripe, or, when the platform has set your group to use its own Stripe account, add that account&apos;s keys
+        (see Online Orders, Your own Stripe account). On your own account no platform fee is taken on voucher sales.
         Each design ticked <strong>Website</strong> under where it is sold, and on sale, is offered there, for one of its
         amounts or an amount the guest types in its range. One voucher per purchase: for the guest themselves, or for
         someone else with their name and email, a message, and a day to send it, from today to 12 months ahead (it goes
@@ -570,6 +574,7 @@ export function Section() {
           ['Terms', 'Shown on every voucher whose design has no terms of its own.'],
           ['Website', 'The title and line of the gift vouchers page on your website.'],
           ['Emails', 'The sender\'s name and reply address for voucher emails (an address that isn\'t an email is pointed out and can\'t be saved; leave it empty for your venue\'s email settings), and the hour a gift sent later goes out on its date (09:00 unless you change it), in the selling venue\'s time.'],
+          ['Card payments on your website', 'Your Stripe account, with its own buttons (Save settings doesn\'t save it): connect Stripe, or add your own Stripe account\'s keys when the platform has set that up for your group. Owners and admins with Gift vouchers Manage can change it; anyone with View sees whether it is ready. A website sale paid on an account your group no longer uses can\'t be refunded from the Sales tab: it says to refund it in that account\'s Stripe dashboard.'],
         ]}
       />
 

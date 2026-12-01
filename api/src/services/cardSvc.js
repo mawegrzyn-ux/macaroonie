@@ -14,7 +14,7 @@
 import { withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { unseal } from './vault.js'
-import { tenantStripe, platformKeys } from './stripeConnect.js'
+import { stripeFor, platformKeys, keyMode } from './stripeConnect.js'
 import { provider, FINAL, CardMachineError } from './cardMachines/index.js'
 import { checkTotals } from '../../../shared/pos/pricing.js'
 
@@ -56,18 +56,25 @@ async function loadRow(tenantId, id) {
 /** The account (key unsealed) and reader an attempt uses. */
 /**
  * What a provider adapter is handed for a pos_card_accounts row: its own key,
- * or, for a Stripe account in connect mode (settings.connect, migration 215),
- * the platform's key on the group's connected Stripe account (`connect`, the
- * Stripe-Account header; services/stripeConnect.js).
+ * or, for a Stripe account in connect mode (settings.connect, migration 215:
+ * through the group's Stripe account), the group's credentials from
+ * stripeFor() (services/stripeConnect.js): through Stripe Connect, the
+ * platform's key on the group's connected account (`connect`, the
+ * Stripe-Account header); on the group's own Stripe account (migration 332),
+ * the group's own key and no header.
  */
 export async function cardAccount(tenantId, a) {
   if (a.provider === 'stripe' && a.settings?.connect) {
-    const t = await tenantStripe(tenantId)
-    if (!t?.stripe_account_id) throw httpError(422, 'Your Stripe account isn\'t connected any more: connect it again in Store tech, Card machines')
+    const s = await stripeFor(tenantId)
+    if (s.mode === 'own') {
+      if (!s.key) throw httpError(422, 'Add your Stripe account\'s keys first (Card machines, Your Stripe account)')
+      return { provider: 'stripe', secret: s.key, connect: null, settings: a.settings, mode: keyMode(s.key) || 'live' }
+    }
+    if (!s.account) throw httpError(422, 'Your Stripe account isn\'t connected any more: connect it again in Store tech, Card machines')
     const { keys } = await platformKeys()
     if (!keys.secret) throw httpError(503, 'Stripe isn\'t set up on this platform yet (Platform page, Payments)')
     return {
-      provider: 'stripe', secret: keys.secret, connect: t.stripe_account_id,
+      provider: 'stripe', secret: keys.secret, connect: s.account,
       settings: a.settings, mode: /_test_/.test(keys.secret) ? 'test' : 'live',
     }
   }

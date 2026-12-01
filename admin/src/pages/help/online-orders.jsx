@@ -125,6 +125,36 @@ export function Section() {
           account. The account and its payments stay at Stripe.</li>
         <li>The same account can run your Stripe card machines on tills and kiosks (Card machines, below).</li>
       </ul>
+      <H3>Your own Stripe account</H3>
+      <P>
+        Some groups take card payments on a Stripe account of their own that isn&apos;t linked to Macaroonie at all.
+        The platform sets this for your group (ask your Macaroonie contact); Your Stripe account then says{' '}
+        <strong>The platform has set your group to take card payments on its own Stripe account</strong> and asks for
+        the account&apos;s keys instead of offering Connect Stripe.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>In your Stripe dashboard open <strong>Developers → API keys</strong>. Copy the <strong>Secret key</strong>{' '}
+          (sk_live_...) and the <strong>Publishable key</strong> (pk_live_...). Test keys (sk_test_, pk_test_) work for
+          trying it out; both keys must be from the same account and both live or both test.</li>
+        <li>Online orders → <strong>Ordering setup</strong> → <strong>Your Stripe account</strong> (or Card machines, or
+          Gift vouchers → Settings: it is the same card), paste them and tap <strong>Check and save keys</strong>{' '}
+          (an owner or admin).</li>
+        <li>We check the keys with Stripe, set up payment notices on your Stripe account (you will see an endpoint
+          called Macaroonie in Developers → Webhooks: leave it there) and store the keys locked. Only their last four
+          characters are shown again. The card then says <strong>Your own Stripe account is ready</strong>.</li>
+      </ol>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>A restricted key (rk_live_...) works too. Give it Account read, and write for PaymentIntents, Refunds,
+          Webhook endpoints, Payment method domains and, for card machines, Terminal. If something is missing the card
+          says which.</li>
+        <li>No platform fee is taken on payments to your own account: Stripe allows one only through Connect, so
+          orders and gift voucher sales record a fee of 0.</li>
+        <li><strong>Change keys</strong> after rolling a key in Stripe: the new keys are checked and the notices set up
+          again. <strong>Remove keys</strong> (asks first) stops card payments until keys are added again.</li>
+        <li>Each payment is refunded on the account it was paid to. If the platform later moves your group back to
+          Connect (or you add keys of another account), payments taken before can&apos;t be refunded here any more:
+          the order or sale says so, and you refund them in that account&apos;s Stripe dashboard.</li>
+      </ul>
       <H3>Dishes and options</H3>
       <P>
         On the <strong>Menus</strong> page each dish has an <strong>Online ordering</strong>{' '}
