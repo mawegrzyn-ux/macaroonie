@@ -47,7 +47,8 @@
 // face's background picture take Transparency in the inspector and the face
 // panel (opts.opacity, background.opacity), drawn on the canvas at once by the
 // shared renderer; the inspector says when a picture (or the brand's logo,
-// logoUrl) is a JPG, which has no see-through parts.
+// logoUrl) is a JPG, which has no see-through parts, only where its own
+// background shows as a box (D2 review fixes, pictureBox()).
 //
 // Nothing is kept until Save, which sends the whole design (rule 13: name,
 // kind, status and product as loaded, with the card) to PUT

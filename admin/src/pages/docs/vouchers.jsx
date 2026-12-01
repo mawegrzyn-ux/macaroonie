@@ -204,7 +204,10 @@ export function Section() {
           ['layoutProblems()', 'Refuses what the normaliser would change, in the designer\'s words: "Front: the Picture block: its transparency is None to 90% (opacity a whole number from 10 to 100)", the same for the Logo block and "Front: the background picture\'s transparency is ...", and "the Text block: only a picture or the logo takes a transparency" for any other block. The designs route answers 422 code layout with the first.'],
           ['imgHtml(), backgroundHtml()', 'Draw it: the img\'s inline style gains opacity:0.4 (nothing when solid), so the designer\'s canvas (renderBlockInner(), backgroundHtml()), CardFace, the print files, the guest\'s page and the shop (renderFaceHtml()) all follow. In a PDF the style stays on the img whose picture comes from the content: url() rule; Chrome\'s PDF keeps it (rasterised: the colours are the picture and the card\'s colour mixed by the opacity, within a step).'],
           ['Transparency (CardDesignerParts.jsx)', 'Less see-through, the list (None (solid), 10% to 90%, and a value saved through the API that is off the list), More see-through: 48 px, as TextSize. In the inspector\'s Picture / Logo section (opts.opacity) and in the face panel under the background picture (background.opacity; No picture clears it). The face panel\'s thumbnail is drawn over the card\'s colour at that strength.'],
-          ['JpgNote (CardDesignerParts.jsx)', 'Said under a picture or the logo whose address ends .jpg or .jpeg (the Media library names a JPG upload so): a JPG has no see-through parts, so its own background shows as a box; use a PNG with a see-through background, or fade it. The logo\'s address comes from GET /api/vouchers/brand (BlockInspector logoUrl).'],
+          ['JpgNote (CardDesignerParts.jsx)', 'Said under a picture, the logo or a face\'s background picture whose address ends .jpg or .jpeg (the Media library names a JPG upload so), only where its own background shows as a box (D2 review fixes: D2 said it under every JPG, a photo that fills the card too): pictureBox() decides. Its pixels are read once per address from a 160 px copy on a canvas (an Image with crossOrigin anonymous, as the Media library\'s editor reads one; a host that refuses gets the "if it has a plain background" words). The ways out it gives: a PNG with a see-through background, or the card in the picture\'s own background colour (shown as a swatch and its code); never Transparency, which only makes the box fainter. The logo\'s address comes from GET /api/vouchers/brand (BlockInspector logoUrl).'],
+          ['pictureBox({ url, where, fit, behind, edge })', 'D2 review fixes, shared/voucherLayout.js: null (no note) or { sure, edge, behind }. A JPG only (isJpgUrl()); never a background that fills the card (fit cover: backgroundHtml() draws it over the sheet and its bleed); edge left out or null (not read) says a box may show; else a box only when the edge is one plain colour (\'#rrggbb\') and what is behind it isn\'t within SAME_COLOUR (6) of it on every channel. \'mixed\' (a photo to its edges) and \'clear\' (see-through) never.'],
+          ['pictureEdge(pixels, crop), pictureCrop(picture, box, fit, align)', 'The outermost pixels of the part a box shows: all of the picture for Fit inside, for Fill and crop the band object-fit cover keeps (left, centred or right as the block is aligned, always centred top to bottom). More than a quarter see-through (alpha under EDGE_SOLID 250) is \'clear\'; three quarters (EDGE_PLAIN) within EDGE_NEAR (24) of each channel\'s middle value is that plain colour; else \'mixed\'.'],
+          ['pictureBehind(face, block)', 'What a picture sits on: for the face\'s background picture its colour; for a block, \'picture\' when the face has a background picture or a picture or logo block before it overlaps it (the drawing order, as qrContrast() reads it through blocksAround()), else the face\'s colour.'],
         ]}
       />
       <P>
@@ -224,7 +227,12 @@ export function Section() {
         (<Mono>vouchers-designer.test.mjs</Mono>); a see-through PNG, palette PNG, WebP and GIF made the size they
         print at as PNGs whose see-through corner and solid middle are read pixel by pixel in the print page, the
         voucher PDF, the print shop&apos;s PDF and the A4 sheets, drawn at their transparency
-        (<Mono>vouchers-print.test.mjs</Mono>).
+        (<Mono>vouchers-print.test.mjs</Mono>). D2 review fixes: <Mono>pictureBox()</Mono> never for a background
+        that fills the card, a white edge on a white card and a photo to its edges no box, a plain edge on another
+        colour or over a picture a box, an unread picture &ldquo;may&rdquo;; <Mono>pictureEdge()</Mono> on plain,
+        noisy, photo and see-through pixels and where Fill and crop crops them; <Mono>pictureBehind()</Mono> by the
+        drawing order (the shared tests); the note in the designer at 1280 and 1015 px for each case, after a change of
+        fit or card colour, and for a logo on a host that refuses its pixels (a browser check).
       </P>
 
       <H3>Voucher routes</H3>

@@ -537,10 +537,15 @@ export function Section() {
         <strong>Pictures with see-through parts.</strong> A PNG, WebP, GIF or SVG saved with a see-through background
         (a logo or a cut-out) stays see-through wherever the card is drawn, on screen and in every print file: the
         card&apos;s colour, or the picture behind it, shows round it, with no white or black box. The Media library keeps
-        your picture as you uploaded it. A JPG can&apos;t hold see-through parts, so its own background (often white)
-        shows as a box: the designer says so when you select a JPG picture or logo. Save the picture again as a PNG with a
-        see-through background (most design apps call it transparent), upload it and pick it; or fade the whole picture
-        with its Transparency.
+        your picture as you uploaded it. A JPG can&apos;t hold see-through parts, so a plain background in it (often
+        white) shows as a box wherever something else is round it: a Picture block or the Logo on a card of another
+        colour or over a picture, or a background picture set to <strong>Fit inside</strong> on a card of another
+        colour. The designer says so then, under the picture: select the block, or for the background look under
+        Background. It says nothing for a photo that fills the card (<strong>Fill the card</strong>: nothing of the card
+        shows round it), a white-backed JPG on a white card, or a photo that runs to its edges. To show the card round
+        it, save the picture again as a PNG with a see-through background (most design apps call it transparent),
+        upload it and pick it (the logo in Brand &amp; theme), or give the card the colour of the picture&apos;s
+        background, which the note shows. Fading the picture with its Transparency only makes the box fainter.
       </P>
       <InfoBox type="tip">
         Keep the QR code at least 15 mm across, dark on a light background, so tills and phones scan it easily. A red

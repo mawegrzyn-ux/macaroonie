@@ -81,6 +81,11 @@
 //                         with an alpha channel) show the card through them on every renderer as they
 //                         are; the print files keep the alpha channel when they size a picture
 //                         (services/voucherPrint.js sizedPicture()).
+//   pictureBox({ url, where, fit, behind, edge })  isJpgUrl(url)  pictureCrop()  pictureEdge()  pictureBehind()
+//                         (D2 review fixes) whether a JPG's own background shows as a box, for the
+//                         designer's note: never for a background picture that fills the card, else
+//                         only when the edge the card shows is one plain colour (read from its pixels
+//                         in the designer) and what is behind it isn't that colour.
 // Paper, for the print files (step V4, services/voucherPrint.js):
 //   voucherPage(layout, paper)  one voucher on A4 or A6, centred, smaller only when it doesn't fit
 //   sheetFor(layout)            A4 sheets of cards for a venue's printer (2 x 5 cards on upright A4)
@@ -1053,6 +1058,19 @@ export function qrLight(o) {
   return isHex(o?.background) ? o.background.toLowerCase() : '#ffffff'
 }
 
+// The blocks a block overlaps on its face, by the order they are drawn (renderFaceHtml(); the
+// designer adds and duplicates at the end): under it (before) and over it (after). A block not
+// on the face is judged as drawn last; scratch-off panels are left out (drawn only on proofs,
+// and meant to sit over the code). qrContrast() and pictureBehind() read it.
+function blocksAround(b, face) {
+  const all = face?.blocks || []
+  const at = all.findIndex(x => x === b || (b?.id != null && x.id === b.id))
+  const over = x => x.x < b.x + b.w && b.x < x.x + x.w && x.y < b.y + b.h && b.y < x.y + x.h
+  const near = list => list.filter(x => x !== b && x.id !== b?.id && x.type !== 'panel' && over(x))
+  return { under: near(at < 0 ? all : all.slice(0, at)), above: near(at < 0 ? [] : all.slice(at + 1)) }
+}
+const isPicture = x => PICTURE_TYPES.includes(x.type)
+
 // A colour's relative luminance (WCAG 2), 0 black to 1 white.
 function luminance(hex) {
   const n = parseInt(hex.slice(1), 16)
@@ -1091,14 +1109,7 @@ export function qrContrast(b, face) {
   const o = b?.opts || {}
   const dark = qrDark(o)
   const light = qrLight(o)
-  const all = face?.blocks || []
-  // Its place in the drawing order; a block not on the face is judged as drawn last.
-  const at = all.findIndex(x => x === b || (b?.id != null && x.id === b.id))
-  const over = x => x.x < b.x + b.w && b.x < x.x + x.w && x.y < b.y + b.h && b.y < x.y + x.h
-  const near = list => list.filter(x => x !== b && x.id !== b?.id && x.type !== 'panel' && over(x))
-  const under = near(at < 0 ? all : all.slice(0, at))
-  const above = near(at < 0 ? [] : all.slice(at + 1))
-  const isPicture = x => x.type === 'image' || x.type === 'logo'
+  const { under, above } = blocksAround(b, face)
   const problems = []
   let behind = light
   if (light === QR_CLEAR) {
@@ -1116,6 +1127,122 @@ export function qrContrast(b, face) {
     })
   }
   return { dark, behind, ratio: ratio == null ? null : Math.round(ratio * 100) / 100, problems }
+}
+
+// ── A JPG's own background on the card (D2 review fixes) ───────────────────
+
+/** A picture saved as a JPG, by its address (the Media library keeps a JPG upload as .jpg): it can't hold see-through parts. */
+export const isJpgUrl = url => /\.jpe?g(?:[?#]|$)/i.test(String(url || ''))
+
+// How the designer reads a picture's edge (pictureEdge()): a channel within EDGE_NEAR of the
+// edge's middle colour is that colour (a JPG's noise), EDGE_PLAIN of the edge must be it for a
+// plain background (a cut-out cropped through by Fill and crop still has most of its edge plain),
+// a pixel under EDGE_SOLID alpha is see-through, and two colours within SAME_COLOUR on every
+// channel read as one (a JPG's white #fefefe on a #ffffff card).
+export const EDGE_NEAR = 24
+export const EDGE_PLAIN = 0.75
+export const EDGE_SOLID = 250
+export const SAME_COLOUR = 6
+
+/**
+ * The part of a picture a box shows, in the picture's own pixels (D2 review
+ * fixes): all of it for Fit inside (contain), and for Fill and crop (cover)
+ * the middle band the box crops it to, left, centred or right as the block
+ * is aligned (imgHtml()'s object-position; always centred top to bottom).
+ *   picture { width, height } (pixels), box { width, height } (any unit), fit, align
+ *   → { x, y, w, h }
+ */
+export function pictureCrop(picture, box, fit = 'cover', align = 'center') {
+  const W = Number(picture?.width) || 0
+  const H = Number(picture?.height) || 0
+  const bw = Number(box?.width) || 0
+  const bh = Number(box?.height) || 0
+  if (fit === 'contain' || !(W > 0 && H > 0 && bw > 0 && bh > 0)) return { x: 0, y: 0, w: W, h: H }
+  const s = Math.max(bw / W, bh / H)
+  const w = Math.min(W, bw / s)
+  const h = Math.min(H, bh / s)
+  const x = align === 'left' ? 0 : align === 'right' ? W - w : (W - w) / 2
+  return { x, y: (H - h) / 2, w, h }
+}
+
+/**
+ * What a picture's edge is, from its pixels (D2 review fixes; the designer
+ * reads them from a small copy of the picture): the outermost pixels of the
+ * part a box shows (crop, pictureCrop()).
+ *   '#rrggbb'  one plain, solid colour (EDGE_PLAIN of them): a picture with
+ *              its own plain background, such as a logo saved on white
+ *   'clear'    more than 1 - EDGE_PLAIN see-through: a PNG cut-out shows the card round it
+ *   'mixed'    a photo running to its edges: no plain background to show as a box
+ *   null       nothing to read
+ * pixels { data (RGBA, 4 bytes a pixel, rows top to bottom), width, height }
+ */
+export function pictureEdge(pixels, crop = null) {
+  const W = Number(pixels?.width) || 0
+  const H = Number(pixels?.height) || 0
+  const data = pixels?.data
+  if (!(W > 0 && H > 0) || !data || data.length < W * H * 4) return null
+  const c = crop || { x: 0, y: 0, w: W, h: H }
+  const x0 = Math.max(0, Math.min(W - 1, Math.floor(c.x)))
+  const y0 = Math.max(0, Math.min(H - 1, Math.floor(c.y)))
+  const x1 = Math.max(x0, Math.min(W - 1, Math.ceil(c.x + c.w) - 1))
+  const y1 = Math.max(y0, Math.min(H - 1, Math.ceil(c.y + c.h) - 1))
+  const ring = []
+  const take = (x, y) => ring.push((y * W + x) * 4)
+  for (let x = x0; x <= x1; x++) { take(x, y0); if (y1 > y0) take(x, y1) }
+  for (let y = y0 + 1; y < y1; y++) { take(x0, y); if (x1 > x0) take(x1, y) }
+  const solid = ring.filter(i => data[i + 3] >= EDGE_SOLID)
+  if (solid.length < ring.length * EDGE_PLAIN) return 'clear'
+  // The middle value of each channel: a logo that touches the edge in a place or two doesn't move it.
+  const mid = [0, 1, 2].map(k => {
+    const v = solid.map(i => data[i + k]).sort((a, b) => a - b)
+    return v[Math.floor(v.length / 2)]
+  })
+  const near = solid.filter(i => [0, 1, 2].every(k => Math.abs(data[i + k] - mid[k]) <= EDGE_NEAR)).length
+  if (near < ring.length * EDGE_PLAIN) return 'mixed'
+  return '#' + mid.map(v => v.toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * What a picture sits on (D2 review fixes): for the face's background
+ * picture (no block) the face's colour; for a picture or logo block, a
+ * picture when one is under it (the face's background picture, or a picture
+ * or logo block before it in the drawing order, as qrContrast() judges a
+ * see-through code), else the face's colour. '#rrggbb' or 'picture'.
+ */
+export function pictureBehind(face, b = null) {
+  const colour = hexOr(face?.background?.color, DEFAULT_COLOURS.background)
+  if (!b) return colour
+  return face?.background?.picture || blocksAround(b, face).under.some(isPicture) ? 'picture' : colour
+}
+
+// Two colours the eye takes for one: every channel within SAME_COLOUR.
+const sameColour = (a, b) => isHex(a) && isHex(b) && [1, 3, 5].every(i => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= SAME_COLOUR)
+
+/**
+ * Whether a JPG shows its own background as a box on the card, for the
+ * designer's note (D2 review fixes; D2 said so of every JPG). A JPG has no
+ * see-through parts, but its background is a box only where something else
+ * shows round it:
+ *   - never for a face's background picture set to Fill the card (fit
+ *     cover): it covers the sheet and its bleed (backgroundHtml()), so a
+ *     photo that fills the card has no box anywhere;
+ *   - for Fit inside, a Picture block or the logo, when the edge the card
+ *     shows (pictureEdge()) is one plain colour and what is behind it
+ *     (pictureBehind()) isn't that colour: a picture behind always, else
+ *     the card's colour (a white-backed logo on a white card shows none);
+ *   - never for a photo that runs to its edges ('mixed'): it has no plain
+ *     background to show.
+ * where 'background' | 'image' | 'logo'; edge left out (or null: the
+ * designer couldn't read the picture) answers whether a box may show.
+ *   → null, or { sure, edge, behind } (sure: the edge was read and differs)
+ */
+export function pictureBox({ url, where = 'image', fit, behind, edge } = {}) {
+  if (!isJpgUrl(url)) return null
+  if (where === 'background' && fit !== 'contain') return null
+  if (edge == null) return { sure: false, edge: null, behind }
+  if (!isHex(edge)) return null
+  if (behind !== 'picture' && sameColour(edge, behind)) return null
+  return { sure: true, edge: edge.toLowerCase(), behind }
 }
 
 export function blockClass(b) {

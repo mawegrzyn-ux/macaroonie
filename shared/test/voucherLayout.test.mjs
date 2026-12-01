@@ -36,7 +36,11 @@
 // refused in words when it isn't a whole percent from 10 to 100 or sits on a
 // block with no picture, kept through mapPictures() and a kind change, and
 // drawn by imgHtml() and backgroundHtml() on every renderer (nothing drawn
-// when solid, so every earlier card looks the same).
+// when solid, so every earlier card looks the same). From the D2 review fixes:
+// the designer's JPG note only where a JPG's own background shows as a box
+// (pictureBox(): never for a background that fills the card, else a plain
+// edge, read from the picture's pixels by pictureEdge() where the box crops
+// it, against what is behind it, pictureBehind(); a photo to its edges never).
 // Run: node --test shared/test/
 
 import test from 'node:test'
@@ -50,6 +54,7 @@ import {
   TEXT_SIZES_PT, SIZE_PT_MIN, SIZE_PT_MAX, standardSizePt, blockSizePt, cardAmounts, CARD_AMOUNT_WORDS, SAMPLE_PENCE,
   QR_CLEAR, QR_MIN_CONTRAST, qrLight, qrDark, qrContrast, contrastRatio, fitTexts, blockFit, standardLayouts, isStandardLayout,
   OPACITY_MIN, OPACITY_MAX, TRANSPARENCY_STEPS, PICTURE_TYPES, pictureOpacity, transparencyOf, opacityFor, backgroundHtml,
+  pictureBox, pictureEdge, pictureCrop, pictureBehind, isJpgUrl,
 } from '../voucherLayout.js'
 import { pageSizeMm, pageGeometry, blockBox, fitsGrid, mm, clampToGrid } from '../printGrid.js'
 import { parseVoucherCode, normaliseCode, codeFrom, formatCode, expiryFor, deliverAt, dayText, MESSAGE_MAX, NAME_MAX } from '../vouchers.js'
@@ -1402,4 +1407,111 @@ test('a picture is drawn at its transparency by every renderer, and solid as bef
   // A picture's own see-through parts need nothing: the img has no background of its own on any renderer.
   assert.doesNotMatch(VOUCHER_LAYOUT_CSS.match(/\.vl-face \.vl-img \{[^}]*\}/)[0], /background/)
   assert.doesNotMatch(VOUCHER_LAYOUT_CSS.match(/\.vl-face \.vl-bg \{[^}]*\}/)[0], /background/)
+})
+
+// ── D2 review fixes: the JPG note only where a box can show ────────────────
+
+// A picture's pixels as the designer reads them (RGBA, rows top to bottom).
+const pixels = (width, height, paint) => {
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set(paint(x, y), (y * width + x) * 4)
+  return { data, width, height }
+}
+// A red disc on plain white (a logo saved as a JPG), a photo that runs to its edges, a PNG cut-out.
+const onWhite = pixels(40, 30, (x, y) => (Math.hypot(x - 20, y - 15) < 9 ? [220, 38, 38, 255] : [255, 255, 255, 255]))
+const scene = pixels(40, 30, (x, y) => [40 + x * 4, 200 - y * 5, 90 + ((x + y) % 9) * 12, 255])
+const cutOut = pixels(40, 30, (x, y) => (Math.hypot(x - 20, y - 15) < 9 ? [220, 38, 38, 255] : [0, 0, 0, 0]))
+const JPG = '/uploads/t/media/photo.jpg'
+
+test('a JPG that fills the card as its background shows no box, whatever its edge or the card\'s colour (D2 review fixes)', () => {
+  for (const fit of ['cover', undefined, 'nonsense']) {
+    for (const [edge, behind] of [[undefined, '#ffffff'], [null, '#14532d'], ['#ffffff', '#14532d'], ['#ff0000', '#ffffff'], ['mixed', '#000000']]) {
+      assert.equal(pictureBox({ url: JPG, where: 'background', fit, behind, edge }), null, fit + ' ' + edge + ' on ' + behind)
+    }
+  }
+  // As the normaliser stores a face with a picture and no fit: Fill the card, no box.
+  const f = normaliseVoucherLayout(card(face([], { picture: { media_id: PIC, url: JPG }, fit: undefined }))).front
+  assert.equal(f.background.fit, 'cover')
+  assert.equal(pictureBox({ url: JPG, where: 'background', fit: f.background.fit, behind: pictureBehind(f), edge: '#ffffff' }), null)
+})
+
+test('a JPG shows a box only where its plain edge differs from what is behind it; a photo to its edges never does (D2 review fixes)', () => {
+  // Fit inside on the card's colour: a white JPG on a white card shows none (a JPG's #fefefd is white too).
+  assert.equal(pictureBox({ url: JPG, where: 'background', fit: 'contain', behind: '#ffffff', edge: '#ffffff' }), null)
+  assert.equal(pictureBox({ url: JPG, where: 'background', fit: 'contain', behind: '#ffffff', edge: '#fefefd' }), null)
+  assert.deepEqual(pictureBox({ url: JPG, where: 'background', fit: 'contain', behind: '#14532d', edge: '#FFFFFF' }),
+    { sure: true, edge: '#ffffff', behind: '#14532d' })
+  // A cream card is not white: its box shows.
+  assert.equal(pictureBox({ url: JPG, where: 'background', fit: 'contain', behind: '#fdf8f0', edge: '#ffffff' })?.sure, true)
+  // Blocks: the logo and a picture, fit either way, on the card's colour or over a picture.
+  for (const where of ['image', 'logo']) {
+    for (const fit of ['cover', 'contain']) {
+      assert.equal(pictureBox({ url: JPG, where, fit, behind: '#ffffff', edge: '#ffffff' }), null, where + ' white on white')
+      assert.deepEqual(pictureBox({ url: JPG, where, fit, behind: '#14532d', edge: '#ffffff' }), { sure: true, edge: '#ffffff', behind: '#14532d' })
+      assert.deepEqual(pictureBox({ url: JPG, where, fit, behind: 'picture', edge: '#ffffff' }), { sure: true, edge: '#ffffff', behind: 'picture' })
+      assert.equal(pictureBox({ url: JPG, where, fit, behind: '#14532d', edge: 'mixed' }), null, where + ' a photo to its edges')
+      assert.equal(pictureBox({ url: JPG, where, fit, behind: '#14532d', edge: 'clear' }), null)
+    }
+  }
+  // Not read yet, or the browser wouldn't let the designer read it: a box may show, said as may.
+  assert.deepEqual(pictureBox({ url: JPG, where: 'logo', behind: '#ffffff' }), { sure: false, edge: null, behind: '#ffffff' })
+  assert.deepEqual(pictureBox({ url: JPG, where: 'background', fit: 'contain', behind: '#ffffff', edge: null }), { sure: false, edge: null, behind: '#ffffff' })
+  // Only a JPG is named: a PNG, WebP, GIF or SVG may hold see-through parts (outstanding 117).
+  for (const url of ['/uploads/t/media/a.png', '/a.webp', '/a.gif', '/a.svg', '', null, undefined, '/a.jpg.png']) {
+    assert.equal(pictureBox({ url, where: 'image', behind: '#000000', edge: '#ffffff' }), null, String(url))
+  }
+  for (const url of ['/a.jpg', '/A.JPEG', '/a.jpg?v=2', 'https://cdn.test/a.jpeg#x']) assert.ok(isJpgUrl(url), url)
+})
+
+test('a picture\'s edge: one plain colour, a photo to its edges, or see-through, read where the box crops it (D2 review fixes)', () => {
+  assert.equal(pictureEdge(onWhite), '#ffffff')
+  assert.equal(pictureEdge(scene), 'mixed')
+  assert.equal(pictureEdge(cutOut), 'clear')
+  assert.equal(pictureEdge(null), null)
+  assert.equal(pictureEdge({ data: new Uint8ClampedArray(4), width: 2, height: 2 }), null, 'too few pixels for its size')
+  // A JPG's noise on its white, and a logo touching the edge in one place, keep it plain.
+  const noisy = pixels(40, 30, (x, y) => (x === 0 && y < 2 ? [220, 38, 38, 255] : [250 + ((x * 7 + y) % 6), 252, 255 - ((x + y) % 4), 255]))
+  assert.match(pictureEdge(noisy), /^#f[a-f][a-f]{2}[a-f]{2}$/)
+  // Fill and crop shows the middle of a wide picture: what it crops off is no part of the edge.
+  const banner = pixels(120, 30, (x, y) => (x >= 30 && x < 90 ? [40 + y * 6, 120, 200 - y * 6, 255] : [255, 255, 255, 255]))
+  assert.equal(pictureEdge(banner), 'mixed', 'all of it: the photo band takes half its edge')
+  const middle = pictureCrop(banner, { width: 30, height: 30 }, 'cover', 'center')
+  assert.deepEqual(middle, { x: 45, y: 0, w: 30, h: 30 })
+  assert.equal(pictureEdge(banner, middle), 'mixed')
+  const left = pictureCrop(banner, { width: 30, height: 30 }, 'cover', 'left')
+  assert.deepEqual(left, { x: 0, y: 0, w: 30, h: 30 })
+  assert.equal(pictureEdge(banner, left), '#ffffff', 'the left quarter is plain white')
+  assert.deepEqual(pictureCrop(banner, { width: 30, height: 30 }, 'cover', 'right'), { x: 90, y: 0, w: 30, h: 30 })
+  // A cut-out on white that a wide box crops through (its top and bottom cut the disc): most of its edge is still white.
+  const disc = pixels(160, 120, (x, y) => (Math.hypot(x - 80, y - 60) < 40 ? [220, 38, 38, 255] : [255, 255, 255, 255]))
+  const wide = pictureCrop(disc, { width: 25.9, height: 12 }, 'cover')
+  assert.ok(wide.y > 20 && wide.h < 80, 'cropped top and bottom')
+  assert.equal(pictureEdge(disc, wide), '#ffffff')
+  // Fit inside shows the whole picture; a wide box crops a picture's top and bottom.
+  assert.deepEqual(pictureCrop(banner, { width: 10, height: 50 }, 'contain'), { x: 0, y: 0, w: 120, h: 30 })
+  assert.deepEqual(pictureCrop({ width: 400, height: 300 }, { width: 26, height: 12 }, 'cover'), { x: 0, y: 57.69230769230769, w: 400, h: 184.6153846153846 })
+  assert.deepEqual(pictureCrop({ width: 0, height: 0 }, { width: 26, height: 12 }), { x: 0, y: 0, w: 0, h: 0 })
+})
+
+test('what a picture sits on: the card\'s colour, or a picture under it in the drawing order (D2 review fixes)', () => {
+  const logo = { id: 'logo', type: 'logo', x: 0, y: 0, w: 4, h: 6, opts: {} }
+  const photo = { id: 'photo', type: 'image', x: 2, y: 2, w: 4, h: 6, opts: { picture: { media_id: PIC, url: JPG } } }
+  const words = { id: 'w', type: 'text', x: 0, y: 0, w: 8, h: 8, opts: { text: 'Hi' } }
+  const plain = face([words, logo, photo], { color: '#14532D' })
+  assert.equal(pictureBehind(plain), '#14532d', 'the face\'s background picture sits on its colour')
+  assert.equal(pictureBehind(plain, logo), '#14532d', 'words under it are no picture')
+  assert.equal(pictureBehind(plain, photo), 'picture', 'the logo before it is under it')
+  assert.equal(pictureBehind(face([photo, logo]), logo), 'picture')
+  const apart = { ...logo, x: 8 }
+  assert.equal(pictureBehind(face([photo, apart]), apart), '#ffffff', 'side by side: the card\'s colour')
+  assert.equal(pictureBehind(face([logo], { picture: { media_id: PIC, url: '/uploads/t/media/disc.png' }, fit: 'contain' }), logo), 'picture')
+  assert.equal(pictureBehind({ background: { color: 'red' }, blocks: [] }), '#ffffff', 'a colour that isn\'t one: the card\'s white')
+  // The inspector puts them together: a white-backed logo on a white card, then on green, then a photo.
+  assert.equal(pictureBox({ url: JPG, where: 'logo', behind: pictureBehind(face([logo]), logo), edge: pictureEdge(onWhite) }), null)
+  assert.equal(pictureBox({ url: JPG, where: 'logo', behind: pictureBehind(face([logo], { color: '#14532d' }), logo), edge: pictureEdge(onWhite) })?.sure, true)
+  assert.equal(pictureBox({ url: JPG, where: 'logo', behind: pictureBehind(face([logo], { color: '#14532d' }), logo), edge: pictureEdge(scene) }), null)
+  // qrContrast() reads the same drawing order: a logo after a see-through code covers it, one before is behind it.
+  const qr = { id: 'qr', type: 'qr', x: 0, y: 0, w: 6, h: 6, opts: { background: QR_CLEAR } }
+  assert.deepEqual(qrContrast(qr, face([qr, logo])).problems.map(p => p.code), ['covered'])
+  assert.deepEqual(qrContrast(qr, face([logo, qr])).problems.map(p => p.code), ['picture'])
 })

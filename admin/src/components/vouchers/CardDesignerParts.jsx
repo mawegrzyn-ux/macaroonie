@@ -16,9 +16,13 @@
 // drawn: a picture block's, the logo's and each face's background picture,
 // None to 90% in 48 px steps, stored as opacity, shared/voucherLayout.js
 // opacityFor()), the background's thumbnail drawn over the card's colour at
-// that strength, and JpgNote (a JPG has no see-through parts).
+// that strength, and JpgNote (a JPG has no see-through parts). From the D2
+// review fixes JpgNote shows only where a JPG's own background shows as a
+// box (shared/voucherLayout.js pictureBox(): never for a background that
+// fills the card; else the picture's edge, read from its pixels here, against
+// what is behind it), and offers no transparency as a way out.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   GripVertical, Plus, Minus, X, Copy, Trash2, Image as ImageIcon, Palette, Loader2, AlertTriangle, Maximize2, MousePointerClick,
 } from 'lucide-react'
@@ -31,7 +35,7 @@ import {
   BLOCK_LABELS, PLACEHOLDERS, LINE_STYLES, GRID_COLS, ROW_MM, SIZES, DEFAULT_FONTS, DEFAULT_COLOURS, DEFAULT_PREFIX,
   PANEL_TEXT, MARGIN_MAX, SAMPLE_PENCE, TEXT_SIZES_PT, SIZE_PT_MIN, SIZE_PT_MAX, QR_CLEAR, CARD_AMOUNT_WORDS, TRANSPARENCY_STEPS,
   cardGeometry, normaliseVoucherLayout, renderFaceHtml, sampleContext, showsValue, standardSizePt, blockSizePt, qrContrast,
-  pictureOpacity, transparencyOf, opacityFor,
+  pictureOpacity, transparencyOf, opacityFor, pictureBox, pictureEdge, pictureCrop, pictureBehind,
 } from '@shared/voucherLayout.js'
 import { moneyShort } from '@shared/vouchers.js'
 
@@ -232,17 +236,93 @@ export function Transparency({ value, onChange, disabled, testId = 'vd-opacity' 
   )
 }
 
-// A picture with no see-through parts: a JPG can't hold them (the library keeps a JPG as .jpg).
-const isJpg = url => /\.jpe?g(?:[?#]|$)/i.test(String(url || ''))
+// A picture's pixels, read once per address from a small copy (EDGE_READ_PX on its longer side)
+// for pictureEdge(). A picture on another host is read only if that host allows it (as the Media
+// library's editor reads one); null when it can't be read, and a failed read is tried again on the
+// next look.
+const EDGE_READ_PX = 160
+const pictureReads = new Map()
+function readPicture(url) {
+  if (!pictureReads.has(url)) {
+    const read = new Promise(resolve => {
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      img.onload = () => {
+        try {
+          const s = Math.min(1, EDGE_READ_PX / Math.max(img.naturalWidth, img.naturalHeight, 1))
+          const width = Math.max(1, Math.round(img.naturalWidth * s))
+          const height = Math.max(1, Math.round(img.naturalHeight * s))
+          const canvas = document.createElement('canvas')
+          canvas.width = width
+          canvas.height = height
+          const ctx = canvas.getContext('2d', { willReadFrequently: true })
+          ctx.drawImage(img, 0, 0, width, height)
+          resolve({ data: ctx.getImageData(0, 0, width, height).data, width, height })
+        } catch { resolve(null) }
+      }
+      img.onerror = () => resolve(null)
+      img.src = url
+    }).then(px => { if (!px) pictureReads.delete(url); return px })
+    pictureReads.set(url, read)
+  }
+  return pictureReads.get(url)
+}
 
-/** Said under a JPG picture (D2): its own background shows as a box, and how to have the card show through instead. */
-function JpgNote({ url, logo = false }) {
-  if (!isJpg(url)) return null
+/** A picture's pixels: undefined while they are read, null when they can't be. */
+function usePicturePixels(url) {
+  const [read, setRead] = useState({ url: null, px: undefined })
+  useEffect(() => {
+    if (!url) return undefined
+    let live = true
+    readPicture(url).then(px => { if (live) setRead({ url, px }) })
+    return () => { live = false }
+  }, [url])
+  return url && read.url === url ? read.px : undefined
+}
+
+/**
+ * Said under a JPG picture, the logo or a face's background picture only
+ * where its own background shows as a box (D2 review fixes, pictureBox()):
+ * never for a background set to Fill the card (it covers the card and its
+ * bleed); else when the edge the card shows, read from the picture's
+ * pixels, is one plain colour that isn't what is behind it (a white-backed
+ * logo on a white card shows none, nor a photo that runs to its edges).
+ * When the designer can't read the picture, it says a box may show. The ways
+ * out are a PNG with a see-through background, or a card of the picture's
+ * own colour; fading the picture would leave a fainter box, so it isn't one.
+ *   where 'image' | 'logo' | 'background'; fit, align, box (mm) as the card draws it; behind pictureBehind()
+ */
+function JpgNote({ url, where = 'image', fit, align, box, behind }) {
+  const maybe = pictureBox({ url, where, fit, behind })
+  const px = usePicturePixels(maybe ? url : null)
+  if (!maybe || px === undefined) return null
+  const out = px ? pictureBox({ url, where, fit, behind, edge: pictureEdge(px, pictureCrop(px, box, fit, align)) }) : maybe
+  if (!out) return null
+  const logo = where === 'logo'
+  const who = logo ? 'Your logo' : 'This picture'
+  const fix = 'save it again as a PNG (or WebP, GIF or SVG) with a see-through background (most design apps call it transparent)' +
+    (logo ? ' and upload it in Brand & theme' : ', upload it and pick it')
   return (
-    <p className="text-[11px] rounded-md bg-amber-50 text-amber-900 border border-amber-200 p-2" data-testid="vd-picture-jpg">
-      {logo ? 'Your logo' : 'This picture'} is a JPG, which has no see-through parts, so its own background shows as a
-      box on the card. For a cut-out or a logo, use a PNG (or WebP, GIF or SVG) saved with a see-through background
-      {logo ? ' in Brand & theme' : ' and pick it again'}, or turn up the transparency to fade the whole picture.
+    <p className="text-[11px] rounded-md bg-amber-50 text-amber-900 border border-amber-200 p-2" data-testid="vd-picture-jpg"
+      data-sure={out.sure ? 'yes' : 'no'}>
+      {out.sure ? (
+        <>
+          {who} is a JPG, which has no see-through parts, so its plain background shows as a box
+          {out.behind === 'picture' ? ' over the picture behind it' : ' on the card'}. To show the card round it, {fix}
+          {out.behind !== 'picture' && (
+            <>
+              , or give the card the {logo ? 'logo' : 'picture'}&apos;s background colour{' '}
+              <span className="inline-block w-3 h-3 align-middle rounded-sm border border-amber-300" style={{ backgroundColor: out.edge }} />{' '}
+              <span className="font-mono">{out.edge}</span>
+            </>
+          )}.
+        </>
+      ) : (
+        <>
+          {who} is a JPG, which has no see-through parts: if it has a plain background that isn&apos;t the colour behind it
+          on the card, that shows as a box. To show the card round it, {fix}.
+        </>
+      )}
     </p>
   )
 }
@@ -405,7 +485,8 @@ export function BlockInspector({ block, layout, face, fit, logoUrl = null, onFit
               </button>
             )}
             {mediaError && <p className="text-[11px] text-destructive">{mediaError}</p>}
-            <JpgNote url={block.type === 'image' ? o.picture?.url : logoUrl} logo={block.type === 'logo'} />
+            <JpgNote url={block.type === 'image' ? o.picture?.url : logoUrl} where={block.type} box={box}
+              fit={o.fit || (block.type === 'logo' ? 'contain' : 'cover')} align={o.align || 'center'} behind={pictureBehind(face, block)} />
             <Choice value={o.fit || (block.type === 'logo' ? 'contain' : 'cover')} options={[['cover', 'Fill and crop'], ['contain', 'Fit inside']]} onChange={v => onOpts({ fit: v })} />
             <Choice value={o.align || 'center'} options={[['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]} onChange={v => onOpts({ align: v })} />
             <Transparency value={o.opacity} onChange={v => onOpts({ opacity: v })} disabled={disabled} />
@@ -548,7 +629,7 @@ export function FacePanel({ layout, face, fits = {}, onHeadlineSize, onFit, onSe
             </button>
             {bg.picture && (
               <>
-                <JpgNote url={bg.picture.url} />
+                <JpgNote url={bg.picture.url} where="background" fit={bg.fit} behind={pictureBehind(f)} />
                 <Choice value={bg.fit} options={[['cover', 'Fill the card'], ['contain', 'Fit inside']]} onChange={fit => onBackground({ fit })} testId="vd-bg-fit" />
                 <Transparency value={bg.opacity} onChange={opacity => onBackground({ opacity })} disabled={disabled} testId="vd-bg-opacity" />
                 <button type="button" className={panelBtn} onClick={() => onBackground({ picture: null, opacity: undefined })} data-testid="vd-bg-remove">
