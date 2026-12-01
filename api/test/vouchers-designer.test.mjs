@@ -298,3 +298,39 @@ test('a card\'s pictures come from the Media library by id: a replaced picture s
   assert.equal(renamed.missing_pictures, 0, 'saved without it')
   assert.equal(renamed.layout.front.background.picture.url, replaced.json.url)
 })
+
+test('a QR code\'s background (a colour, or transparent) and the value\'s size to 96 pt save whole; a background that is neither is refused (D1)', async () => {
+  const d = await ok(owner.post('/api/vouchers/designs', money(card())))
+  const sent = card(face([
+    { id: 'v', type: 'value', x: 0, y: 8, w: 8, h: 14, opts: { size_pt: 96, color: '#ffffff' } },
+    { id: 'q1', type: 'qr', x: 8, y: 0, w: 4, h: 13, opts: { color: '#ffffff', background: 'transparent' } },
+  ], { color: '#1f3a5f' }), {
+    back: face([{ id: 'q2', type: 'qr', x: 0, y: 0, w: 4, h: 13, opts: { color: '#1f3a5f', background: '#FEF3C7' } }]),
+  })
+  const saved = await ok(owner.put('/api/vouchers/designs/' + d.id, whole({ ...d, layout: sent })), 'a card with QR backgrounds')
+  assert.deepEqual(saved.layout.front.blocks[1].opts, { color: '#ffffff', background: 'transparent' }, 'transparent kept')
+  assert.deepEqual(saved.layout.back.blocks[0].opts, { color: '#1f3a5f', background: '#fef3c7' }, 'a colour kept, in lower case')
+  assert.equal(saved.layout.front.blocks[0].opts.size_pt, 96, 'the value at the rule\'s largest size')
+  const read = await ok(owner.get('/api/vouchers/designs/' + d.id))
+  assert.deepEqual(read.layout, saved.layout, 'read back as saved')
+  // The designer sends the card back as loaded: accepted unchanged.
+  assert.deepEqual((await ok(owner.put('/api/vouchers/designs/' + d.id, whole(read)))).layout, saved.layout)
+  assert.deepEqual((await ok(owner.post('/api/vouchers/designs/' + d.id + '/copy', {}))).layout, saved.layout, 'a copy keeps them')
+  // A QR with no background set stays as every card before: nothing stored, drawn white.
+  const plain = await ok(owner.post('/api/vouchers/designs', money(card(face([{ id: 'q', type: 'qr', x: 8, y: 0, w: 4, h: 13, opts: {} }])))))
+  assert.deepEqual(plain.layout.front.blocks[0].opts, {})
+
+  for (const background of ['none', 'white', '#fff', 'rgb(0, 0, 0)', 7]) {
+    const layout = card(face([{ id: 'q', type: 'qr', x: 8, y: 0, w: 4, h: 13, opts: { background } }]))
+    const res = await owner.put('/api/vouchers/designs/' + d.id, whole({ ...read, layout }))
+    assert.equal(res.status, 422, String(background) + ': ' + JSON.stringify(res.json))
+    assert.equal(res.json.code, 'layout')
+    assert.match(res.json.error, /QR code block: its background must be a colour code like #ffffff, or transparent/, res.json.error)
+  }
+  const big = await owner.put('/api/vouchers/designs/' + d.id, whole({ ...read, layout: card(face([{ id: 'v', type: 'value', x: 0, y: 0, w: 8, h: 14, opts: { size_pt: 97 } }])) }))
+  assert.equal(big.status, 422, 'past the rule\'s 96 pt')
+  assert.match(big.json.error, /text size is 5 to 96 pt/)
+  assert.deepEqual((await ok(owner.get('/api/vouchers/designs/' + d.id))).layout, saved.layout, 'nothing saved by a refusal')
+  // View can't change it.
+  assert.equal((await viewer.put('/api/vouchers/designs/' + d.id, whole({ ...read, layout: card() }))).status, 403)
+})

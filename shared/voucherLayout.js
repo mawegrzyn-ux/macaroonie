@@ -57,6 +57,11 @@
 //   backgroundHtml(face, layout, { bleed, pictures })
 //   renderFaceHtml(layout, ctx, face, { bleed, scale, shop, pictures })  panelNotes(layout)
 //   fillPlaceholders(text, ctx)  VOUCHER_LAYOUT_CSS
+// Step D1 (the value's text size and the QR's background):
+//   TEXT_SIZES_PT  standardSizePt(type)  blockSizePt(block)   the sizes the designer offers, up to SIZE_PT_MAX
+//   cardAmounts(design)   every amount a value can show, for the designer to check each fits its block
+//   qrLight(opts)  qrContrast(block, face)  contrastRatio(a, b)   a QR block's background
+//                         (opts.background: '#rrggbb' or 'transparent'; white when unset) and whether it scans
 // Paper, for the print files (step V4, services/voucherPrint.js):
 //   voucherPage(layout, paper)  one voucher on A4 or A6, centred, smaller only when it doesn't fit
 //   sheetFor(layout)            A4 sheets of cards for a venue's printer (2 x 5 cards on upright A4)
@@ -100,6 +105,12 @@ export const ALIGNS = ['left', 'center', 'right']
 export const WEIGHTS = ['normal', 'bold']
 export const SIZE_PT_MIN = 5
 export const SIZE_PT_MAX = 96
+/** The text sizes the designer lists, SIZE_PT_MIN to SIZE_PT_MAX (a block may hold any half point between, layoutProblems()). */
+export const TEXT_SIZES_PT = [5, 5.5, 6, 6.5, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 42, 48, 54, 60, 72, 84, 96]
+/** A QR block's background when the card shows through it (opts.background), the word the office's ColourPicker stores. */
+export const QR_CLEAR = 'transparent'
+/** The contrast (WCAG ratio) a QR's code needs against what is behind it before the designer stops warning. */
+export const QR_MIN_CONTRAST = 4.5
 export const TEXT_MAX = 500
 export const PREFIX_MAX = 40
 export const DEFAULT_FONTS = { body: 'Inter', heading: 'Fraunces' }
@@ -145,6 +156,17 @@ const TEXTUAL = new Set(['text', 'value', 'item', 'code', 'number', 'expiry', 'r
 const SIZED = new Set([...TEXTUAL, 'panel'])
 // The block that says what a voucher is worth on each kind's card.
 const HEADLINE = { money: 'value', item: 'item' }
+
+/** A block type's text size in pt when it sets none (the value 24, what it buys 14), or null for a block with no words. */
+export function standardSizePt(type) {
+  return SIZED.has(type) ? (LOOK[type]?.pt ?? 9) : null
+}
+
+/** The text size a block is drawn at, in pt: its own, else its type's standard (blockStyle() draws the same). */
+export function blockSizePt(b) {
+  const pt = b?.opts?.size_pt
+  return typeof pt === 'number' && Number.isFinite(pt) ? pt : standardSizePt(b?.type)
+}
 const HAS_PREFIX = new Set(['code', 'number', 'expiry', 'recipient', 'from', 'valid_at'])
 export const DEFAULT_PREFIX = { code: '', number: 'No.', expiry: 'Valid until', recipient: 'For', from: 'From', valid_at: 'Valid at' }
 const MONO = "ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', monospace"
@@ -242,6 +264,11 @@ function normaliseOpts(type, raw) {
   if (TEXTUAL.has(type) && WEIGHTS.includes(o.weight)) out.weight = o.weight
   if (TEXTUAL.has(type) || type === 'qr' || type === 'line') {
     if (isHex(o.color)) out.color = o.color.toLowerCase()
+  }
+  // A QR's own background (D1): a colour, or none so the card shows through; white when unset.
+  if (type === 'qr') {
+    if (isHex(o.background)) out.background = o.background.toLowerCase()
+    else if (o.background === QR_CLEAR) out.background = QR_CLEAR
   }
   if ((type === 'text' || type === 'panel') && typeof o.text === 'string') out.text = o.text.slice(0, TEXT_MAX)
   if (HAS_PREFIX.has(type) && typeof o.prefix === 'string') out.prefix = o.prefix.trim().slice(0, PREFIX_MAX)
@@ -376,6 +403,7 @@ function optsProblems(type, o, name) {
   if (o.size_pt != null && !(typeof o.size_pt === 'number' && Number.isInteger(o.size_pt * 2) && o.size_pt >= SIZE_PT_MIN && o.size_pt <= SIZE_PT_MAX)) out.push(name + ': text size is ' + SIZE_PT_MIN + ' to ' + SIZE_PT_MAX + ' pt, in half points')
   if (o.weight != null && !WEIGHTS.includes(o.weight)) out.push(name + ': text is plain or bold')
   if (o.color != null && !isHex(o.color)) out.push(name + ': a colour must be a colour code like #630812')
+  if (o.background != null && !(isHex(o.background) || o.background === QR_CLEAR)) out.push(name + ': its background must be a colour code like #ffffff, or ' + QR_CLEAR)
   if (o.text != null && (typeof o.text !== 'string' || o.text.length > TEXT_MAX)) out.push(name + ': ' + TEXT_MAX + ' characters at most')
   if (o.prefix != null && (typeof o.prefix !== 'string' || o.prefix.trim().length > PREFIX_MAX)) out.push(name + ': the words before it are ' + PREFIX_MAX + ' characters at most')
   if (o.picture != null && !pictureOk(o.picture)) out.push(name + ': the picture must come from your Media library')
@@ -650,6 +678,41 @@ export function sampleContext(design, site = {}, { amount = null, at = new Date(
   }
 }
 
+/** How cardAmounts() names where an amount comes from, after the amount ("£1,000, one of its amounts"). */
+export const CARD_AMOUNT_WORDS = {
+  amount: 'one of its amounts',
+  open_max: 'the most a guest can choose',
+  open_pence: 'an amount a guest can type',
+  price: 'its price',
+  stand_in: 'the sample amount',
+}
+
+/**
+ * Every amount a card's value can show (D1), so the designer can check
+ * each fits its block at the size chosen, not only the sample: each fixed
+ * amount, and for an open amount its highest and the longest amount a
+ * guest can type below it (£199.99 under £200, wider than £200); an item
+ * design's price; SAMPLE_PENCE for a design with no amount yet. A printed
+ * card is sold at one of these (or shows none until it is). Highest first.
+ *   [{ pence, words, from }]  from: amount | open_max | open_pence | price | stand_in
+ */
+export function cardAmounts(design) {
+  const kind = design?.kind || 'money'
+  const p = normaliseProduct(design?.product, kind)
+  const out = new Map()
+  const add = (pence, from) => { if (Number.isInteger(pence) && pence > 0 && !out.has(pence)) out.set(pence, { pence, words: moneyShort(pence), from }) }
+  if (kind === 'item') add(p.amounts[0], 'price')
+  else {
+    for (const a of p.amounts) add(a, 'amount')
+    if (p.open) {
+      add(p.open.max, 'open_max')
+      if (p.open.max % 100 === 0 && p.open.max - 1 >= p.open.min) add(p.open.max - 1, 'open_pence')
+    }
+  }
+  if (!out.size) add(SAMPLE_PENCE, 'stand_in')
+  return [...out.values()].sort((a, b) => b.pence - a.pence)
+}
+
 /** What the shop's live face says for a name not typed yet (shopContext()). */
 export const SHOP_STAND_INS = Object.freeze({ recipient: 'their name', from: 'your name' })
 
@@ -753,6 +816,72 @@ export function blockStyle(b, layout) {
   return s
 }
 
+// ── The QR's colours and whether it scans (D1) ─────────────────────────────
+
+/** A QR block's code colour: its own, else black. */
+export const qrDark = o => (isHex(o?.color) ? o.color.toLowerCase() : '#000000')
+
+/** A QR block's background: its own colour, 'transparent' (the card shows through), else white. */
+export function qrLight(o) {
+  if (o?.background === QR_CLEAR) return QR_CLEAR
+  return isHex(o?.background) ? o.background.toLowerCase() : '#ffffff'
+}
+
+// A colour's relative luminance (WCAG 2), 0 black to 1 white.
+function luminance(hex) {
+  const n = parseInt(hex.slice(1), 16)
+  const ch = c => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
+  return 0.2126 * ch(n >> 16) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255)
+}
+
+/** The contrast ratio of two #rrggbb colours (WCAG 2): 1 (the same) to 21 (black on white). */
+export function contrastRatio(a, b) {
+  if (!isHex(a) || !isHex(b)) return null
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+const QR_WORDS = {
+  picture: 'A picture is behind the code, so the designer can\'t tell whether phones and tills will read it. Give the code a background colour, or check a printed proof with a phone.',
+  covered: 'Another block overlaps the code. Keep the space round it clear, or phones and tills may not read it.',
+  inverted: 'The code is lighter than what is behind it. Many phones and tills can\'t read a code lighter than its background: make the code the darker colour.',
+}
+
+/**
+ * Whether a QR block will scan, judged on its face (D1): the code's colour
+ * against what it sits on, its own background or, for a transparent one, the
+ * face's background colour. A picture behind it (the face's, or an image or
+ * logo block under it) can't be judged, and another block over it may cover
+ * the code or its margin. The designer warns with these words; a save is
+ * never refused for them.
+ *   { dark, behind (null under a picture), ratio, problems: [{ code, words }] }
+ *   codes: picture, covered, inverted (a light code on a darker background), low (under QR_MIN_CONTRAST)
+ */
+export function qrContrast(b, face) {
+  const o = b?.opts || {}
+  const dark = qrDark(o)
+  const light = qrLight(o)
+  const blocks = (face?.blocks || []).filter(x => x !== b && x.id !== b?.id && x.type !== 'panel')
+  const over = x => x.x < b.x + b.w && b.x < x.x + x.w && x.y < b.y + b.h && b.y < x.y + x.h
+  const problems = []
+  let behind = light
+  if (light === QR_CLEAR) {
+    const pictureUnder = !!face?.background?.picture || blocks.some(x => (x.type === 'image' || x.type === 'logo') && over(x))
+    behind = pictureUnder ? null : hexOr(face?.background?.color, DEFAULT_COLOURS.background)
+    if (pictureUnder) problems.push({ code: 'picture', words: QR_WORDS.picture })
+  }
+  if (blocks.some(x => over(x) && !(light === QR_CLEAR && (x.type === 'image' || x.type === 'logo')))) problems.push({ code: 'covered', words: QR_WORDS.covered })
+  const ratio = behind ? contrastRatio(dark, behind) : null
+  if (behind && luminance(dark) > luminance(behind)) problems.push({ code: 'inverted', words: QR_WORDS.inverted })
+  if (ratio != null && ratio < QR_MIN_CONTRAST) {
+    problems.push({
+      code: 'low',
+      words: 'The code and what is behind it are too close in colour (' + (Math.floor(ratio * 10) / 10) + ' to 1). Phones and tills may not read it: make the code darker or what is behind it lighter, to ' + QR_MIN_CONTRAST + ' to 1 or more.',
+    })
+  }
+  return { dark, behind, ratio: ratio == null ? null : Math.round(ratio * 100) / 100, problems }
+}
+
 export function blockClass(b) {
   return 'vl-block vl-t-' + b.type + ((LOOK[b.type] || {}).top ? ' vl-top' : '')
 }
@@ -785,8 +914,7 @@ export function renderBlockInner(b, ctx = {}, { pictures = null, proof = false }
     case 'code': return ctx.code ? '<span class="vl-txt vl-code">' + (o.prefix ? esc(o.prefix) + ' ' : '') + esc(ctx.code) + '</span>' : ''
     case 'qr': {
       if (!ctx.qr) return ''
-      const dark = isHex(o.color) ? o.color : '#000000'
-      return '<div class="vl-qr">' + qrSvg(ctx.qr, { margin: 2, dark, light: '#ffffff' }) + '</div>'
+      return '<div class="vl-qr">' + qrSvg(ctx.qr, { margin: 2, dark: qrDark(o), light: qrLight(o) }) + '</div>'
     }
     case 'number': return ctx.number ? prefixed(b, ctx.number) : ''
     case 'expiry':

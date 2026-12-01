@@ -18,6 +18,9 @@
 // From step W2, the website shop's live face and the page builder's sample of
 // it (shopContext()): what the buyer typed, as the voucher will show it, the
 // expiry from the send date, always a sample code that never scans, no panel.
+// From step D1: the text sizes to the rule's 96 pt, the amounts a value must
+// fit (cardAmounts()), a QR's background (a colour or transparent) saved,
+// refused and drawn on every renderer, and whether a QR scans (qrContrast()).
 // Run: node --test shared/test/
 
 import test from 'node:test'
@@ -28,6 +31,8 @@ import {
   faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, renderFaceHtml, panelNotes,
   VOUCHER_LAYOUT_CSS, BLOCK_TYPES, BLOCK_LABELS, MAX_BLOCKS, SAMPLE_CODE, standardBack, layoutForKind,
   voucherPage, sheetFor, backCell, cropMarks, SHEET_MARGIN_MM, CROP_MARK, pictureBoxes, shopContext, SHOP_STAND_INS, shopInk,
+  TEXT_SIZES_PT, SIZE_PT_MIN, SIZE_PT_MAX, standardSizePt, blockSizePt, cardAmounts, CARD_AMOUNT_WORDS, SAMPLE_PENCE,
+  QR_CLEAR, QR_MIN_CONTRAST, qrLight, qrDark, qrContrast, contrastRatio,
 } from '../voucherLayout.js'
 import { pageSizeMm, pageGeometry, blockBox, fitsGrid, mm } from '../printGrid.js'
 import { parseVoucherCode, normaliseCode, codeFrom, formatCode, expiryFor, deliverAt, dayText, MESSAGE_MAX, NAME_MAX } from '../vouchers.js'
@@ -737,4 +742,148 @@ test('the shop\'s button words: dark on a light colour, white on a dark one, as 
   assert.equal(shopInk('#FFFFFF'), '#111111', 'any case')
   assert.equal(shopInk('#1f2937'), '#ffffff')
   for (const bad of ['', null, undefined, 'primary', '#fff', 'rgb(255, 255, 255)']) assert.equal(shopInk(bad), '#ffffff', String(bad))
+})
+
+// ── Step D1: the value's text size and the QR's background ──────────────────
+
+test('text sizes: the list runs to the rule\'s 96 pt, each block\'s standard is the size it is drawn at (D1)', () => {
+  assert.equal(TEXT_SIZES_PT[0], SIZE_PT_MIN)
+  assert.equal(TEXT_SIZES_PT.at(-1), SIZE_PT_MAX, 'the list stopped at 72 pt while a save took 96')
+  assert.deepEqual([...TEXT_SIZES_PT].sort((a, b) => a - b), TEXT_SIZES_PT)
+  for (const s of TEXT_SIZES_PT) {
+    const b = { id: 'v', type: 'value', x: 0, y: 0, w: 4, h: 4, opts: { size_pt: s } }
+    assert.deepEqual(layoutProblems(card(face([b]))), [], 'every listed size saves: ' + s)
+  }
+  assert.equal(standardSizePt('value'), 24)
+  assert.equal(standardSizePt('item'), 14)
+  assert.equal(standardSizePt('panel'), 6)
+  assert.equal(standardSizePt('qr'), null)
+  assert.equal(standardSizePt('image'), null)
+  for (const [b, pt] of [
+    [{ type: 'value', opts: {} }, 24], [{ type: 'value', opts: { size_pt: 48 } }, 48], [{ type: 'item' }, 14], [{ type: 'text', opts: { size_pt: 96 } }, 96],
+  ]) {
+    assert.equal(blockSizePt(b), pt)
+    // The size the renderer draws is the same one.
+    assert.equal(blockStyle({ x: 0, y: 0, w: 4, h: 4, ...b }, card())['font-size'], pt + 'pt')
+  }
+})
+
+test('the amounts a value must fit: every fixed amount, an open amount\'s highest and one with pence below it, an item\'s price (D1)', () => {
+  const words = d => cardAmounts(d).map(a => a.words + ' ' + a.from)
+  assert.deepEqual(words(money), ['£50 amount', '£25 amount'])
+  assert.deepEqual(words({ kind: 'money', product: { amounts: [2500, 100000], open: { min: 1000, max: 20000 } } }),
+    ['£1,000 amount', '£200 open_max', '£199.99 open_pence', '£25 amount'], 'highest first; £199.99 is wider than £200')
+  assert.deepEqual(words({ kind: 'money', product: { amounts: [], open: { min: 1000, max: 1000000 } } }), ['£10,000 open_max', '£9,999.99 open_pence'])
+  assert.deepEqual(words({ kind: 'money', product: { amounts: [], open: { min: 1000, max: 20050 } } }), ['£200.50 open_max'], 'a maximum with pence is the longest itself')
+  assert.deepEqual(words({ kind: 'money', product: { amounts: [5000], open: { min: 4999, max: 5000 } } }), ['£50 amount', '£49.99 open_pence'], 'each amount once')
+  assert.deepEqual(words(item), ['£45 price'])
+  assert.deepEqual(cardAmounts({ kind: 'money', product: {} }), [{ pence: SAMPLE_PENCE, words: '£50', from: 'stand_in' }], 'no amount yet: the stand-in the sample shows')
+  for (const a of cardAmounts({ kind: 'money', product: { amounts: [2500], open: { min: 1000, max: 20000 } } })) assert.ok(CARD_AMOUNT_WORDS[a.from], a.from)
+})
+
+test('a QR\'s background: a colour or transparent, kept by the normaliser, refused in words when it is neither (D1)', () => {
+  const qr = opts => card(face([{ id: 'q', type: 'qr', x: 8, y: 0, w: 4, h: 13, opts }]))
+  for (const background of ['#fef3c7', '#FEF3C7', QR_CLEAR]) {
+    assert.deepEqual(layoutProblems(qr({ background })), [], background)
+    const kept = normaliseVoucherLayout(qr({ background })).front.blocks[0].opts.background
+    assert.equal(kept, background === QR_CLEAR ? QR_CLEAR : '#fef3c7')
+  }
+  assert.equal(QR_CLEAR, 'transparent', 'the word the office\'s ColourPicker stores')
+  // Unset is white, as every card before D1: nothing stored.
+  assert.equal('background' in normaliseVoucherLayout(qr({})).front.blocks[0].opts, false)
+  for (const bad of ['none', 'white', '#fff', 'rgb(0,0,0)', 12, true, '', 'Transparent']) {
+    assert.deepEqual(layoutProblems(qr({ background: bad })),
+      ['Front: the QR code block: its background must be a colour code like #ffffff, or transparent'], String(bad))
+  }
+  // Another block's background is dropped by the normaliser.
+  const text = card(face([{ id: 't', type: 'text', x: 0, y: 0, w: 4, h: 4, opts: { text: 'Hi', background: '#000000' } }]))
+  assert.equal('background' in normaliseVoucherLayout(text).front.blocks[0].opts, false)
+  // What the normaliser keeps always saves.
+  for (const background of ['#123456', QR_CLEAR, 'nonsense']) assert.deepEqual(layoutProblems(normaliseVoucherLayout(qr({ background }))), [])
+})
+
+test('the QR is drawn on its background, or on nothing so the card shows through, on every renderer (D1)', () => {
+  const ctx = sampleContext(money, site, { at: AT })
+  const b = opts => ({ id: 'q', type: 'qr', x: 8, y: 0, w: 4, h: 13, opts })
+  const rects = html => (html.match(/<rect[^>]*fill="([^"]+)"/g) || []).map(r => r.match(/fill="([^"]+)"/)[1])
+  const path = html => html.match(/<path d="[^"]+" fill="([^"]+)"/)[1]
+  assert.deepEqual(rects(renderBlockInner(b({}), ctx)), ['#ffffff'], 'unset: white, as before')
+  assert.deepEqual(rects(renderBlockInner(b({ background: '#fef3c7', color: '#1f3a5f' }), ctx)), ['#fef3c7'])
+  assert.equal(path(renderBlockInner(b({ background: '#fef3c7', color: '#1f3a5f' }), ctx)), '#1f3a5f')
+  const clear = renderBlockInner(b({ background: QR_CLEAR, color: '#ffffff' }), ctx)
+  assert.deepEqual(rects(clear), [], 'transparent: no square')
+  assert.equal(path(clear), '#ffffff')
+  assert.match(clear, /^<div class="vl-qr"><svg[^>]+viewBox="0 0 (\d+) \1"/, 'the margin (quiet zone) is still in the code\'s box')
+  // A real voucher's card, a print shop's file and the shop's face draw the same block the same way.
+  const layout = card(face([b({ background: QR_CLEAR })], { color: '#fde68a' }))
+  const real = contextFor({ status: 'active', kind: 'money', code: 'X'.repeat(16), face_value_pence: 5000 }, money, site)
+  for (const html of [
+    renderFaceHtml(layout, real),
+    renderFaceHtml(layout, ctx, 'front', { bleed: true, shop: true, pictures: {} }),
+    renderFaceHtml(layout, shopContext(money, site, { at: AT }), 'front', { shop: true }),
+  ]) {
+    assert.match(html, /class="vl-qr"><svg/)
+    assert.equal(rects(html).length, 0)
+    assert.match(html, /background-color:#fde68a/, 'the card\'s colour is what shows behind it')
+  }
+  assert.equal(qrLight({}), '#ffffff')
+  assert.equal(qrLight({ background: '#ABCDEF' }), '#abcdef')
+  assert.equal(qrLight({ background: QR_CLEAR }), QR_CLEAR)
+  assert.equal(qrLight({ background: 'bad' }), '#ffffff')
+  assert.equal(qrDark({}), '#000000')
+  assert.equal(qrDark({ color: '#AA0000' }), '#aa0000')
+})
+
+test('whether a QR scans: its code against what it sits on, a light code on dark, a picture behind it, a block over it (D1)', () => {
+  assert.equal(contrastRatio('#000000', '#ffffff'), 21)
+  assert.equal(contrastRatio('#ffffff', '#000000'), 21, 'either way round')
+  assert.equal(contrastRatio('#777777', '#777777'), 1)
+  assert.ok(Math.abs(contrastRatio('#767676', '#ffffff') - 4.54) < 0.01, 'WCAG\'s own example: #767676 on white is 4.54')
+  assert.equal(contrastRatio('#fff', '#000000'), null)
+  const q = opts => ({ id: 'q', type: 'qr', x: 8, y: 0, w: 4, h: 13, opts })
+  const on = (b, background = {}, others = []) => qrContrast(b, face([b, ...others], background))
+  const codes = r => r.problems.map(p => p.code)
+
+  assert.deepEqual(on(q({})), { dark: '#000000', behind: '#ffffff', ratio: 21, problems: [] }, 'black on its white square')
+  assert.deepEqual(codes(on(q({}), { color: '#1f3a5f' })), [], 'its own white square, whatever the card\'s colour')
+  // Transparent: the face's colour is what it sits on.
+  assert.deepEqual(codes(on(q({ background: QR_CLEAR }), { color: '#fde68a' })), [], 'black on a pale card')
+  const dark = on(q({ background: QR_CLEAR }), { color: '#1f3a5f' })
+  assert.equal(dark.behind, '#1f3a5f')
+  assert.deepEqual(codes(dark), ['low'], 'black on navy')
+  assert.match(dark.problems[0].words, /too close in colour \(1\.8 to 1\)/)
+  assert.match(dark.problems[0].words, new RegExp(String(QR_MIN_CONTRAST).replace('.', '\\.') + ' to 1 or more'))
+  // A light code on a dark card reads badly on many phones, however strong the contrast.
+  const inverted = on(q({ background: QR_CLEAR, color: '#ffffff' }), { color: '#1f3a5f' })
+  assert.deepEqual(codes(inverted), ['inverted'])
+  assert.ok(inverted.ratio > 10)
+  assert.match(inverted.problems[0].words, /lighter than what is behind it/)
+  assert.deepEqual(codes(on(q({ color: '#ffffff', background: '#000000' }))), ['inverted'], 'a light code on its own dark square')
+  assert.deepEqual(codes(on(q({ color: '#eeeeee', background: '#cccccc' }))), ['inverted', 'low'])
+  assert.deepEqual(codes(on(q({ color: '#888888' }))), ['low'], 'a grey code on white')
+  assert.deepEqual(codes(on(q({ color: '#555555' }))), [], 'a dark grey code on white is enough')
+  const invisible = on(q({ color: '#ffffff' }))
+  assert.deepEqual(codes(invisible), ['low'], 'white on its white square: invisible (a white code before D1 always was)')
+  assert.match(invisible.problems[0].words, /\(1 to 1\)/)
+  // A picture can't be judged: the face's, or an image or logo block under a transparent code.
+  const pic = { media_id: PIC, url: '/uploads/t/media/x.jpg' }
+  const behindPicture = on(q({ background: QR_CLEAR }), { color: '#ffffff', picture: pic })
+  assert.deepEqual(codes(behindPicture), ['picture'])
+  assert.equal(behindPicture.behind, null)
+  assert.equal(behindPicture.ratio, null)
+  assert.deepEqual(codes(on(q({}), { picture: pic })), [], 'its own square covers the picture')
+  const image = { id: 'i', type: 'image', x: 6, y: 0, w: 6, h: 6, opts: { picture: pic } }
+  assert.deepEqual(codes(on(q({ background: QR_CLEAR }), {}, [image])), ['picture'])
+  // Another block over the code (never the scratch-off panel, which is meant to sit there).
+  const text = { id: 't', type: 'text', x: 9, y: 2, w: 3, h: 2, opts: { text: 'Scan me' } }
+  assert.deepEqual(codes(on(q({}), {}, [text])), ['covered'])
+  assert.deepEqual(codes(on(q({}), {}, [image])), ['covered'], 'a picture over its square')
+  assert.deepEqual(codes(on(q({}), {}, [{ id: 'p', type: 'panel', x: 8, y: 0, w: 4, h: 13, opts: {} }])), [])
+  assert.deepEqual(codes(on(q({}), {}, [{ ...text, x: 0 }])), [], 'beside it, not over it')
+  // The standard card's QR scans.
+  for (const kind of ['money', 'item']) {
+    const l = defaultVoucherLayout(kind)
+    const b = l.front.blocks.find(x => x.type === 'qr')
+    assert.deepEqual(qrContrast(b, l.front).problems, [], kind)
+  }
 })

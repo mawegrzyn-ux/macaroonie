@@ -1,0 +1,7 @@
+# Gift voucher card designer: the value's text size where you can find it, and a QR code background you choose
+
+- Opening a card in the designer, the panel on the right now starts with The value (What it buys on an item voucher) and its Text size: tap + or - to go a size up or down, or pick one from the list. Tapping the value on the card shows the same control first. Sizes now go up to 96 pt (the list stopped at 72).
+- A bigger value needs a bigger block. The designer now checks every amount the design can show, not only the sample (its highest amount, the most a guest can choose, and the longest amount a guest can type, such as £199.99), marks a value that would be cut off with a red line, says which amount doesn't fit, and offers Use 24 pt, the largest that fits (nothing else moves) or Make the block fit. Before, a bigger size was cut off on the card with no warning, so it looked as if the size didn't change.
+- The QR code block has a Background: a Colour (white unless you choose another) or See-through (transparent), so the card's own colour shows round the code. It shows the same everywhere the card is drawn: the design's preview, the print page and PDF, the print shop's files, the guest's voucher page and the website shop.
+- The designer warns when a QR code may not scan: the code and what is behind it too close in colour, a code lighter than its background (a white code on a dark card), a picture behind a see-through code, or another block covering it. You can still save; check a printed proof with a phone.
+- No migration.

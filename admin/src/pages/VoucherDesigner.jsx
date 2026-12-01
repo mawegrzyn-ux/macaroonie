@@ -28,6 +28,14 @@
 // clamps blocks inside the card (clampToGrid()); the API refuses a layout that
 // isn't (layoutProblems()).
 //
+// The value (step D1): its text size is first in the inspector and, with
+// nothing selected, at the top of the face panel; every block is measured
+// whenever its look or box changes, a value at every amount the design can
+// show (cardAmounts()), and one that would be cut off is marked with the red
+// line and said in words, with Make the block fit. A QR block takes a
+// background colour or See-through (transparent), and the inspector warns
+// when qrContrast() says it may not scan.
+//
 // Nothing is kept until Save, which sends the whole design (rule 13: name,
 // kind, status and product as loaded, with the card) to PUT
 // /api/vouchers/designs/:designId. Back asks before leaving changes, and Back
@@ -55,7 +63,8 @@ import {
 } from '@shared/printGrid.js'
 import {
   BLOCK_LABELS, normaliseVoucherLayout, standardBack, cardGeometry, newBlockSize, regridLayout,
-  sampleContext, faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, backgroundHtml, esc, showsValue,
+  sampleContext, faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, backgroundHtml, esc, showsValue, cardAmounts,
+  TEXT_SIZES_PT, blockSizePt,
 } from '@shared/voucherLayout.js'
 
 const DESIGNER_CSS = `
@@ -119,6 +128,9 @@ export default function VoucherDesigner() {
   const [leaving, setLeaving] = useState(false)
   const [brandNote, setBrandNote] = useState(null)
   const [fontsTick, setFontsTick] = useState(0)
+  // Whether each block's words fit it at its size (DesignBlock measures; the value at every amount the design sells).
+  const [fits, setFits] = useState({})
+  const onFit = useCallback((blockId, fit) => setFits(f => (JSON.stringify(f[blockId]) === JSON.stringify(fit) ? f : { ...f, [blockId]: fit })), [])
 
   const canvasRef = useRef(null)
   const contentRef = useRef(null)
@@ -152,6 +164,8 @@ export default function VoucherDesigner() {
   const geo = useMemo(() => (layout ? cardGeometry(layout) : null), [layout])
   const site = useMemo(() => ({ ...(brand.data || {}), venues: catalog.data?.venues || [] }), [brand.data, catalog.data])
   const ctx = useMemo(() => (design.data ? sampleContext(design.data, site, { amount }) : {}), [design.data, site, amount])
+  // Every amount the value can show (the highest, the open amount's most, one with pence): each must fit, not only the sample.
+  const valueAmounts = useMemo(() => (design.data ? cardAmounts(design.data) : []), [design.data])
   const scale = zoom ?? fitZoom
   live.current = { layout, geo, scale, face, canManage }
 
@@ -205,6 +219,13 @@ export default function VoucherDesigner() {
     }),
   }))
   const removeBlock = blockId => { mutateFace(f => ({ ...f, blocks: f.blocks.filter(b => b.id !== blockId) })); setSel(null) }
+  // Make the block fit: as big as its words need at its size (measured), never smaller; moved back onto the card if it would run off.
+  const fitBlock = blockId => {
+    const need = fits[blockId]?.need
+    const b = layout?.[face]?.blocks.find(x => x.id === blockId)
+    if (!need || !b) return
+    updateBlock(blockId, { w: Math.max(b.w, need.w), h: Math.max(b.h, need.h) })
+  }
 
   function addBlock(type, at = null) {
     if (!layout || !canManage) return
@@ -446,7 +467,7 @@ export default function VoucherDesigner() {
         {/* Canvas */}
         <div ref={canvasRef} className="flex-1 min-w-0 overflow-auto p-8" onPointerDown={() => setSel(null)} data-testid="vd-canvas">
           {faceObj ? (
-            <CardCanvas layout={layout} face={face} geo={geo} ctx={ctx} scale={scale} sel={sel} drag={drag} fontsTick={fontsTick}
+            <CardCanvas layout={layout} face={face} geo={geo} ctx={ctx} amounts={valueAmounts} onFit={onFit} scale={scale} sel={sel} drag={drag} fontsTick={fontsTick}
               canManage={canManage} contentRef={contentRef} onBlockPointerDown={onBlockPointerDown} onResizePointerDown={onResizePointerDown} />
           ) : (
             <div className="h-full flex items-center justify-center">
@@ -467,14 +488,16 @@ export default function VoucherDesigner() {
 
         <aside className="w-72 shrink-0 border-l bg-background overflow-y-auto" data-testid="vd-side">
           {selected ? (
-            <BlockInspector key={selected.id} block={selected} layout={layout} disabled={!canManage}
+            <BlockInspector key={selected.id} block={selected} layout={layout} face={faceObj} disabled={!canManage}
+              fit={fits[selected.id]} onFit={() => fitBlock(selected.id)}
               onUpdate={patch => updateBlock(selected.id, patch)}
               onOpts={patch => updateOpts(selected.id, patch)}
               onDuplicate={() => duplicateBlock(selected.id)}
               onRemove={() => removeBlock(selected.id)}
               onClose={() => setSel(null)} />
           ) : faceObj ? (
-            <FacePanel layout={layout} face={face} onBackground={setBackground} onUseBrand={takeBrand} brand={brand.data}
+            <FacePanel layout={layout} face={face} fits={fits} onHeadlineSize={(blockId, pt) => updateOpts(blockId, { size_pt: pt })}
+              onFit={fitBlock} onSelect={setSel} onBackground={setBackground} onUseBrand={takeBrand} brand={brand.data}
               brandNote={brandNote} onRemoveBack={removeBack} disabled={!canManage} />
           ) : null}
         </aside>
@@ -499,7 +522,7 @@ export default function VoucherDesigner() {
 
 // ── The card being designed ─────────────────────────────────────────────────
 
-function CardCanvas({ layout, face, geo, ctx, scale, sel, drag, fontsTick, canManage, contentRef, onBlockPointerDown, onResizePointerDown }) {
+function CardCanvas({ layout, face, geo, ctx, amounts, onFit, scale, sel, drag, fontsTick, canManage, contentRef, onBlockPointerDown, onResizePointerDown }) {
   const f = layout[face]
   // Blocks as drawn right now: one being moved or resized at its new place.
   const blocks = useMemo(() => f.blocks.map(b => {
@@ -536,7 +559,7 @@ function CardCanvas({ layout, face, geo, ctx, scale, sel, drag, fontsTick, canMa
             backgroundSize: `${geo.colMm}mm ${geo.rowMm}mm`,
           }} />
           {blocks.map(({ b, dragging }) => (
-            <DesignBlock key={b.id} block={b} layout={layout} ctx={ctx} selected={sel === b.id} dragging={dragging}
+            <DesignBlock key={b.id} block={b} layout={layout} ctx={ctx} amounts={amounts} onFit={dragging ? null : onFit} selected={sel === b.id} dragging={dragging}
               overlap={overlapIds.has(b.id)} fontsTick={fontsTick} onPointerDown={onBlockPointerDown} />
           ))}
           {selBox && (
@@ -556,23 +579,93 @@ function CardCanvas({ layout, face, geo, ctx, scale, sel, drag, fontsTick, canMa
   )
 }
 
-function DesignBlock({ block, layout, ctx, selected, dragging, overlap, fontsTick, onPointerDown }) {
+// Whether words overflow their box either way (a value or a code on one line runs off the side).
+const overflows = el => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1
+
+/**
+ * One block on the canvas, drawn by the shared renderer, with the fit check
+ * (D1): its words as the sample shows them, and a value (or a text block
+ * with {value}) at every amount the design can show (cardAmounts()), drawn
+ * in a hidden copy of the block: a value on one line, since a wrapped amount
+ * reads wrong. It re-measures whenever the look changes (size, font, weight:
+ * the block's style), not only the words or the box, and tells the designer
+ * (onFit) what doesn't fit, how many grid squares would hold it (need) and
+ * the largest listed size that fits the box as it is (fit_pt).
+ */
+function DesignBlock({ block, layout, ctx, amounts = [], onFit, selected, dragging, overlap, fontsTick, onPointerDown }) {
   const outerRef = useRef(null)
   const innerRef = useRef(null)
+  const measureRef = useRef(null)
   const [cut, setCut] = useState(false)
   const inner = renderBlockInner(block, ctx, { proof: true })
   const html = inner || '<div class="vd-ph">' + esc(PLACEHOLDER[block.type] || BLOCK_LABELS[block.type]) + '</div>'
+  const style = blockStyle(block, layout)
+  const styleKey = JSON.stringify(style)
+  const oneLine = block.type === 'value'
+  const showsAmount = oneLine || (block.type === 'text' && typeof block.opts?.text === 'string' && block.opts.text.includes('{value}'))
+  const checks = showsAmount ? amounts.map(a => ({ ...a, html: renderBlockInner(block, { ...ctx, value: a.words }, { proof: true }) })) : []
+  const checksKey = checks.map(c => c.html).join('|')
   useLayoutEffect(() => {
     const el = innerRef.current
     if (!el) return
-    setCut(!!inner && el.scrollHeight > el.clientHeight + 1)
-  }, [html, block.w, block.h, fontsTick, layout.cols, layout.row_mm])
+    const g = cardGeometry(layout)
+    const cells = n => ({
+      w: Math.max(block.w, Math.ceil(n.scrollWidth / PX_PER_MM / g.colMm - 0.01)),
+      h: Math.max(block.h, Math.ceil(n.scrollHeight / PX_PER_MM / g.rowMm - 0.01)),
+    })
+    // How much smaller the words must be to fit the box as it is: one line scales with the size,
+    // wrapped words by its square (lines and their height both grow with it).
+    const pad = 1.2 * PX_PER_MM
+    const shrink = (n, wrap) => {
+      const across = (n.clientWidth - pad) / Math.max(1, n.scrollWidth - pad)
+      const down = n.clientHeight / Math.max(1, n.scrollHeight)
+      return Math.min(across, wrap ? Math.sqrt(down) : down)
+    }
+    let fit = { ok: true }
+    let scale = 1
+    if (inner && overflows(el)) {
+      fit = { ok: false, words: null, from: null, need: cells(el) }
+      scale = shrink(el, block.type !== 'code')
+    }
+    const m = measureRef.current
+    if (m) {
+      let worst = 0
+      for (const c of checks) {
+        m.innerHTML = c.html
+        if (!overflows(m)) continue
+        const need = cells(m)
+        // The amount that runs furthest over names it (£9,999.99 typed is wider than £10,000).
+        const by = Math.max(m.scrollWidth - m.clientWidth, m.scrollHeight - m.clientHeight)
+        const named = by > worst || !fit.words
+        if (by > worst) worst = by
+        scale = Math.min(scale, shrink(m, !oneLine))
+        fit = {
+          ok: false,
+          words: named ? c.words : fit.words, from: named ? c.from : fit.from,
+          need: fit.need ? { w: Math.max(fit.need.w, need.w), h: Math.max(fit.need.h, need.h) } : need,
+        }
+      }
+      m.innerHTML = ''
+    }
+    if (!fit.ok) {
+      fit.can = fit.need.w <= g.cols && fit.need.h <= g.rows
+      // The largest listed size that fits the block where it is, so nothing else on the card moves.
+      const pt = blockSizePt(block)
+      fit.fit_pt = [...TEXT_SIZES_PT].reverse().find(s => s < pt && s <= pt * scale) ?? null
+    }
+    setCut(!fit.ok)
+    onFit?.(block.id, fit)
+  }, [html, styleKey, checksKey, block.id, block.w, block.h, fontsTick, layout.cols, layout.row_mm, layout.size, layout.orientation, layout.margin_mm, onFit]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={outerRef} data-block-id={block.id} data-type={block.type}
       className={cn(blockClass(block), 'vd-block', selected && 'vd-sel', overlap && 'vd-overlap', cut && 'vd-cut', dragging && 'vd-dragging')}
-      style={toReactStyle(blockStyle(block, layout))}
+      style={toReactStyle(style)}
       onPointerDown={e => onPointerDown(e, block)}>
       <div ref={innerRef} className="vl-inner" dangerouslySetInnerHTML={{ __html: html }} />
+      {showsAmount && (
+        <div ref={measureRef} className="vl-inner" aria-hidden="true" data-testid="vd-fit-measure"
+          style={{ position: 'absolute', left: 0, top: 0, visibility: 'hidden', pointerEvents: 'none', ...(oneLine ? { whiteSpace: 'nowrap' } : {}) }} />
+      )}
     </div>
   )
 }

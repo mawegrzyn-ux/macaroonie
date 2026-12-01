@@ -125,3 +125,22 @@ test('qr: a known code stays the same, and the svg draws it', () => {
   assert.equal((svg.match(/h1v1h-1z/g) || []).length, dark)
   assert.throws(() => qrMatrix('x', { ecc: 'Z' }), /Unknown error correction/)
 })
+
+test('qr: the background is the light colour, or none at all (gift voucher cards, D1)', () => {
+  const text = 'MV1.0000000000000000'
+  const rect = svg => (svg.match(/<rect[^>]*>/g) || [])
+  // As before: a white square behind the code and its margin, unless another colour is given.
+  assert.deepEqual(rect(qrSvg(text, { margin: 2 })).map(r => r.match(/fill="([^"]+)"/)[1]), ['#ffffff'])
+  assert.deepEqual(rect(qrSvg(text, { margin: 2, light: '#fef3c7' })).map(r => r.match(/fill="([^"]+)"/)[1]), ['#fef3c7'])
+  // None, transparent or empty: no square, the code alone, its margin still in the viewBox.
+  for (const light of ['none', 'transparent', '', null]) {
+    const svg = qrSvg(text, { margin: 2, dark: '#123456', light })
+    assert.deepEqual(rect(svg), [], String(light))
+    const { size, modules } = qrMatrix(text)
+    assert.match(svg, new RegExp('viewBox="0 0 ' + (size + 4) + ' ' + (size + 4) + '"'))
+    assert.equal((svg.match(/h1v1h-1z/g) || []).length, modules.flat().filter(Boolean).length)
+    assert.match(svg, /<path d="M[^"]+" fill="#123456"\/><\/svg>$/)
+  }
+  // A colour is escaped, as before.
+  assert.match(qrSvg(text, { light: '"><x' }), /fill="&quot;&gt;&lt;x"/)
+})

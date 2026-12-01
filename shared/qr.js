@@ -10,7 +10,10 @@
 //                            row by row, true = dark; version = the smallest
 //                            to try (the text decides above it), mask 0-7 to
 //                            force one (tests); else the lowest penalty
-//   qrSvg(text, opts)        an <svg> string (margin in modules, colours)
+//   qrSvg(text, opts)        an <svg> string (margin in modules, colours;
+//                            light 'none' or 'transparent' draws no background,
+//                            so what is behind shows: the gift voucher card's
+//                            QR block, step D1)
 //
 // Versions 1 to 40 (up to 2331 bytes at level M; 29 Nov 2026, was 1 to 10).
 // Error correction L, M (default), Q or H. The mask is the one with the
@@ -293,15 +296,21 @@ export function qrMatrix(text, { ecc = 'M', version = 1, mask = null } = {}) {
   return { version: ver, size: ver * 4 + 17, mask: best.m, modules: best.mod }
 }
 
-/** The code as an SVG string, one path, crisp at any size. */
+/**
+ * The code as an SVG string, one path, crisp at any size. light is the
+ * background behind the code and its margin (the quiet zone); 'none',
+ * 'transparent' or empty draws none, so whatever is behind the code shows
+ * (the margin is still left clear round it).
+ */
 export function qrSvg(text, { ecc = 'M', margin = 4, dark = '#000000', light = '#ffffff', title = '' } = {}) {
   const { size, modules } = qrMatrix(text, { ecc })
   const full = size + margin * 2
   let d = ''
   modules.forEach((row, y) => row.forEach((on, x) => { if (on) d += 'M' + (x + margin) + ' ' + (y + margin) + 'h1v1h-1z' }))
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+  const clear = !light || light === 'none' || light === 'transparent'
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + full + ' ' + full + '" shape-rendering="crispEdges" role="img"' +
     (title ? ' aria-label="' + esc(title) + '"' : '') + '>' +
-    '<rect width="' + full + '" height="' + full + '" fill="' + esc(light) + '"/>' +
+    (clear ? '' : '<rect width="' + full + '" height="' + full + '" fill="' + esc(light) + '"/>') +
     '<path d="' + d + '" fill="' + esc(dark) + '"/></svg>'
 }

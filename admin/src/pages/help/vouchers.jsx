@@ -477,10 +477,36 @@ export function Section() {
         lowest amount a buyer can type); a design with no amount yet shows £50 as a stand-in, and the design and the
         designer say so. An item voucher&apos;s card that shows what it buys, not its price, needs no stand-in.
       </P>
+      <P>
+        <strong>The value&apos;s size.</strong> With nothing selected, the panel on the right starts with{' '}
+        <strong>The value</strong> (on an item voucher, <strong>What it buys</strong>) and its{' '}
+        <strong>Text size</strong>: tap <strong>+</strong> or <strong>&minus;</strong> to go a size up or down, or pick
+        one from the list, from 5 pt to 96 pt (<strong>Standard</strong> is 24 pt for the value, 14 pt for what it
+        buys). Tapping the value on the card shows the same control first. A bigger size needs a bigger block: the
+        designer checks every amount the design can show, not only the sample (its highest amount, the most a guest can
+        choose and the longest a guest can type, such as £199.99 under £200), and when one doesn&apos;t fit it says
+        which, marks the block with a red line and offers two ways out: <strong>Use 24 pt, the largest that
+        fits</strong> (nothing else on the card moves) or <strong>Make the block fit</strong> (the block grows to hold
+        it; move anything it then covers, which shows an orange outline). Without it the card would cut the value off
+        when it is printed or shown to the guest. The size you save is the one every copy of the card uses: the
+        design&apos;s preview, the print page and PDF, the print shop&apos;s files, the guest&apos;s page and the
+        website shop.
+      </P>
+      <P>
+        <strong>The QR code&apos;s background.</strong> Select the QR code and pick its <strong>Colour</strong> (the
+        code) and its <strong>Background</strong>: a <strong>Colour</strong> (white unless you choose another) for a
+        square behind the code, or <strong>See-through</strong> (transparent) for no square, so the card&apos;s own
+        colour shows round the code. The designer warns, in words, when the code may not scan: when the code and what is
+        behind it are too close in colour, when the code is lighter than what is behind it (a white code on a dark card:
+        many phones and tills can&apos;t read it), when a picture is behind a see-through code (the designer can&apos;t
+        judge a picture), or when another block covers it. You can still save it; print a proof and scan it with a phone
+        first.
+      </P>
       <InfoBox type="tip">
         Keep the QR code at least 15 mm across, dark on a light background, so tills and phones scan it easily. A red
-        line along the bottom of a block means its words are cut off: make it bigger or the text smaller. An orange
-        outline means two blocks overlap (a scratch-off panel is meant to).
+        line along the bottom of a block means its words are cut off (for the value, at any amount the design sells):
+        make it bigger or the text smaller. An orange outline means two blocks overlap (a scratch-off panel is meant
+        to).
       </InfoBox>
       <P>
         A scratch-off panel shows as a dashed box in the designer and on samples. It is left out of the files sent

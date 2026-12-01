@@ -108,7 +108,7 @@ export function Section() {
         head={['Part', 'What it is']}
         rows={[
           ['layout', '{ size card | A6 | DL | A4, orientation, margin_mm 0-20, cols 6 | 12 | 24, row_mm 2 | 2.5 | 5 | 10, bleed_mm 0 | 3, font_body, font_heading (shared/fonts.js), ink_color, accent_color, front, back | null }. A face is { background { color, picture { media_id, url } | null, fit cover | contain }, blocks [{ id, type, x, y, w, h, opts }] } in whole grid cells, 60 blocks a face.'],
-          ['Block types', 'logo, image, text (placeholders {value} {item} {recipient} {from} {message} {expiry} {number} {valid_at}), value, item, code, qr, number, expiry, recipient, from, message, valid_at, terms, line, panel. opts per type: align, font, size_pt 5-96, weight, color, text, prefix (the words before it), picture, fit, style, direction. A panel keeps only text and size_pt (its look is fixed in VOUCHER_LAYOUT_CSS). A font is isCardFont(): an own name of shared/fonts.js FONT_WEIGHTS, never constructor, toString or __proto__, which every object has and which would break the whole Google Fonts stylesheet.'],
+          ['Block types', 'logo, image, text (placeholders {value} {item} {recipient} {from} {message} {expiry} {number} {valid_at}), value, item, code, qr, number, expiry, recipient, from, message, valid_at, terms, line, panel. opts per type: align, font, size_pt 5-96, weight, color, text, prefix (the words before it), picture, fit, style, direction, and a qr block\'s background (#rrggbb or transparent; white when unset, D1). A panel keeps only text and size_pt (its look is fixed in VOUCHER_LAYOUT_CSS). A font is isCardFont(): an own name of shared/fonts.js FONT_WEIGHTS, never constructor, toString or __proto__, which every object has and which would break the whole Google Fonts stylesheet.'],
           ['normaliseVoucherLayout(raw, kind)', 'The full shape. No front ({} or a design from before V3): defaultVoucherLayout(kind), the standard card (money shows the value, item what it buys). Unknown values go to their defaults and blocks are clamped inside the card: it only tidies what is drawn.'],
           ['layoutProblems(raw)', 'What a save refuses, in words, on what was sent: a block outside the card or not on whole cells (fitsGrid()), an unknown block, size, font or colour, an id twice, a picture without a Media library id. {} and null are the standard card.'],
           ['contextFor(voucher, design, site, { tz, value_pence })', 'The words for a real voucher (its code unsealed by the caller): value (moneyShort(); empty on an inactive card, whose face_value_pence is the column\'s 0, unless value_pence gives its batch\'s fixed value), item, code (formatCode()), qr (qrText()), number, expiry (dayText() on the venue\'s calendar), months, recipient, from (from_name, else buyer_name), message, valid_at (site.venues names), terms, brand.'],
@@ -158,6 +158,32 @@ export function Section() {
         <Mono>ReadOnlyFieldset</Mono>s, not inside one: a disabled fieldset disables every button in it, and
         Look at the card must stay live for View. The face panel&apos;s Take the back off is drawn only for a manager,
         as Add a back is.
+      </P>
+      <P>
+        Step D1 (no migration; the layout is jsonb on the design), the value&apos;s text size and the QR&apos;s
+        background. The text size was always stored (<Mono>opts.size_pt</Mono>, 5 to 96 pt in half points) and drawn
+        by every renderer; what failed the owner was the box: the standard value block is 12 mm high (6 rows of 2 mm),
+        so above about 28 pt the value was cut off by <Mono>.vl-block</Mono>&apos;s <Mono>overflow: hidden</Mono>, and
+        the designer&apos;s red line never showed it, since <Mono>DesignBlock</Mono> measured only when its words or
+        box changed, not its size. Now:
+      </P>
+      <DataTable
+        head={['Part', 'What it is']}
+        rows={[
+          ['TEXT_SIZES_PT, standardSizePt(type), blockSizePt(block)', 'The sizes the designer lists (5 to SIZE_PT_MAX, 96; the list stopped at 72), a type\'s standard size (the value 24, what it buys 14) and the size a block is drawn at, the one blockStyle() uses.'],
+          ['cardAmounts(design)', 'Every amount a value can show, highest first: each fixed amount, an open amount\'s maximum and, when that is whole pounds, the penny under it (£199.99 under £200, the widest a guest can type), an item design\'s price, else SAMPLE_PENCE. [{ pence, words, from }], from amount | open_max | open_pence | price | stand_in, worded by CARD_AMOUNT_WORDS.'],
+          ['DesignBlock (VoucherDesigner.jsx)', 'Measures each block on every change of its style (size, font, weight), words or box: the sample as drawn, and for a value block or a text block with {value} every cardAmounts() amount drawn into a hidden copy of the block (a value on one line, white-space nowrap). It reports onFit(id, { ok, words, from, need { w, h } in grid cells, can (fits the card), fit_pt (the largest listed size that fits the box as it is) }); the designer keeps them in fits. The red line (vd-cut) follows it.'],
+          ['TextSize, FitNote (CardDesignerParts.jsx)', 'The size control: smaller, the list (Standard (24 pt) and every size), bigger, all writing opts.size_pt. The value and what it buys have it as the inspector\'s first section and, with nothing selected, at the top of the face panel (with Select it); other blocks in Look. FitNote words what doesn\'t fit and offers Use N pt, the largest that fits, and Make the block fit (fitBlock(): the block grown to need, clamped to the card).'],
+          ['QR_CLEAR, qrLight(opts), qrDark(opts)', 'A QR block\'s opts.background: \'#rrggbb\' or \'transparent\' (QR_CLEAR, the word the office\'s ColourPicker stores for See-through); unset is white, so every earlier card looks the same. normaliseOpts() keeps it on a qr block only; optsProblems() refuses anything else, in words. renderBlockInner() passes qrLight() as qrSvg()\'s light.'],
+          ['qrSvg(text, { light }) (shared/qr.js, till)', 'light \'none\', \'transparent\' or empty draws no background rect: the code\'s path alone, its margin (2 modules on a card) still in the viewBox. The default stays #ffffff for every other caller.'],
+          ['qrContrast(block, face), contrastRatio(a, b), QR_MIN_CONTRAST', 'Whether a QR scans, for the inspector\'s warnings (never a save refusal): the code against its own background or, for transparent, the face\'s colour (WCAG ratio, 4.5 to 1 or more), a light code on a darker background (inverted), a picture behind a see-through code (the face\'s, or an image or logo block under it: can\'t be judged), another block over it (covered; a panel never counts). { dark, behind, ratio, problems [{ code, words }] }.'],
+        ]}
+      />
+      <P>
+        Tests: <Mono>shared/test/voucherLayout.test.mjs</Mono> (the size list, <Mono>cardAmounts()</Mono>, the
+        background saved, refused and drawn by each renderer, <Mono>qrContrast()</Mono>), <Mono>shared/test/qr.test.mjs</Mono>{' '}
+        (no rect for none or transparent) and <Mono>api/test/vouchers-designer.test.mjs</Mono> (a card with a
+        transparent and a coloured QR background and a 96 pt value saved whole, a bad background and 97 pt refused).
       </P>
 
       <H3>Voucher routes</H3>
