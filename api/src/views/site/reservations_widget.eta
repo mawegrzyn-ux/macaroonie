@@ -908,7 +908,8 @@ const _accentEffective = _btnBg || it.accent
         loadStripeJs().then(function(Stripe){
           if (state.pay !== p) return;
           var css = getComputedStyle(document.documentElement);
-          var stripe = Stripe(p.publishable_key, { stripeAccount: p.account });
+          // stripeAccount only through Connect: a group on its own Stripe account has none (migration 332).
+          var stripe = p.account ? Stripe(p.publishable_key, { stripeAccount: p.account }) : Stripe(p.publishable_key);
           var elements = stripe.elements({
             clientSecret: p.client_secret,
             appearance: {

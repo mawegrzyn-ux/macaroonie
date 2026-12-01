@@ -58,6 +58,10 @@ export const SEALED = [
   { table: 'voucher_sales',         column: 'buyer_email_secret', key: 'id' },
   // A voucher email's address until it is sent (migration 329).
   { table: 'voucher_emails',        column: 'to_secret',        key: 'id' },
+  // A group's own Stripe account (migration 332): its secret (or restricted)
+  // key and the signing secret of the webhook endpoint made on it.
+  { table: 'tenants',               column: 'stripe_own_secret', key: 'id' },
+  { table: 'tenants',               column: 'stripe_own_webhook_secret', key: 'id' },
 ]
 
 /** The master key from SECRETS_KEY (base64 or hex of 32 bytes), or null when unset. */

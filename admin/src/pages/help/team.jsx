@@ -101,6 +101,27 @@ export function Section() {
         they need its email key set on the server.
       </P>
 
+      <H3>A tenant&apos;s card payments: Stripe Connect or its own Stripe account</H3>
+      <P>
+        Tap a tenant on the <strong>Tenants</strong> tab: its edit card has a <strong>Card payments (Stripe)</strong>{' '}
+        part with its own <strong>Save card payments</strong> button. Only platform admins can change it; the group sees
+        which it is on its Your Stripe account card.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Through Macaroonie (Stripe Connect)</strong>, the default: the group connects a Stripe account to the
+          platform, payments use the platform&apos;s keys (Payments tab) and the online ordering fee is taken from each
+          card payment.</li>
+        <li><strong>The group&apos;s own Stripe account</strong>: not linked to the platform&apos;s Stripe. The group&apos;s
+          owner or admin then adds their account&apos;s keys in Your Stripe account (Ordering setup, Card machines or Gift
+          vouchers, Settings); online orders, deposits, gift voucher sales and Stripe card machines use them. No platform
+          fee is taken: Stripe allows one only through Connect, so orders and voucher sales record a fee of 0. The
+          tenants list marks such a tenant <strong>Own Stripe</strong>.</li>
+        <li>Moving a group back to Connect asks first: its own keys are removed and the payment notices taken off its
+          Stripe account. Payments already taken stay where they were paid; one taken on an account the group no longer
+          uses can only be refunded in that account&apos;s Stripe dashboard. Switch when nobody is paying (out of hours):
+          a guest paying at that moment may need refunding by hand.</li>
+      </ul>
+
       <H3>Creating a new tenant (master franchisee)</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Open <strong>Platform</strong> from the sidebar (platform admins only) and stay on its <strong>Tenants</strong> tab.</li>

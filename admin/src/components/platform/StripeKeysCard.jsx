@@ -64,6 +64,12 @@ export default function StripeKeysCard() {
                 ? `Ready${info.mode === 'test' ? ' in test mode' : ''}. ${info.connected_groups} group${info.connected_groups === 1 ? '' : 's'} connected.`
                 : 'Not ready: a secret key and a publishable key of the same mode are needed.'}
             </div>
+            {info.own_groups > 0 && (
+              <p className="text-xs text-muted-foreground" data-testid="stripe-own-groups">
+                {info.own_groups} group{info.own_groups === 1 ? ' takes' : 's take'} card payments on {info.own_groups === 1 ? 'its' : 'their'} own Stripe account
+                (Tenants, a tenant&apos;s Card payments): those payments don&apos;t use these keys and pay no platform fee.
+              </p>
+            )}
             {FIELDS.map(([k, ph, hint]) => {
               const cur = info.keys[k]
               return (

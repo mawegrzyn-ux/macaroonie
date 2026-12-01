@@ -56,8 +56,10 @@ const GATEWAYS = {
 
 /**
  * What isAvailable() and start() get beside the venue: { tenant: { id,
- * stripe_account_id, stripe_ready } } (the group's Stripe account,
- * migration 215). Loaded once per request by the ordering routes.
+ * stripe_account_id, stripe_ready, stripe } }: the group's Stripe account
+ * (migration 215), stripe being stripeFor()'s credentials, through Connect
+ * or the group's own account (migration 332). Loaded once per request by
+ * the ordering routes.
  */
 export async function paymentContext(venue) {
   return stripeContext(venue.tenant_id)
