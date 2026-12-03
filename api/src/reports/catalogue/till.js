@@ -114,9 +114,12 @@ export const decisions = {
     'print_designs', 'print_design_uses',
   ],
   out: {
-    'Tokens, codes and sessions': ['pos_pairings'],
+    'Tokens, codes and sessions': ['pos_pairings', 'remote_pairings'],
     'Layouts and designs with nothing to count': ['print_design_variations'],
     'Working state that changes from minute to minute': ['pos_venue_state'],
+    // Remote access (migration 239): its devices and its record of sessions
+    // are on Store tech > Remote access.
+    'Remote access devices and their record, shown on their own page': ['remote_agents', 'remote_sessions'],
   },
 }
 

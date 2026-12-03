@@ -195,9 +195,10 @@ export function Section() {
         own shows on the card too), the words above the sign-in, which parts show (How it works,
         Stamp cards, Rewards, Wallet buttons, History tab, Vouchers tab, Settings tab), the width
         (Narrow, Boxed, Wide), the button and box colours, and the card&apos;s colours (blank: the
-        ones set in Programme). In the builder, tap <strong>Signed out</strong>,{' '}
-        <strong>Signed in</strong> or <strong>Vouchers</strong> above the block to see a sample of
-        each. Signing in on one block (or at checkout) signs the guest in on every block on that
+        ones set in Programme). In the builder the block is your site&apos;s own card in a frame (see
+        Live blocks in the page builder): tap <strong>Signed out</strong> or{' '}
+        <strong>Signed in (sample)</strong> above it to see it as guests first see it, or as a sample
+        member (with a sample gift voucher on the Vouchers tab while vouchers are on). Signing in on one block (or at checkout) signs the guest in on every block on that
         browser.
       </P>
 

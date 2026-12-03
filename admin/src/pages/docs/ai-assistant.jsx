@@ -791,7 +791,9 @@ export function Section() {
         <Mono>components/platform/AiLimitsPanel.jsx</Mono> with <Mono>AiKeyCard.jsx</Mono>. Website block{' '}
         <Mono>ai_chat</Mono>: <Mono>views/site/blocks/ai_chat.eta</Mono> (vanilla JS, hides
         itself unless /ai-api status is enabled, <Mono>maca_ai_chat_[tenantId]</Mono>), editor{' '}
-        <Mono>AiChatEditor.jsx</Mono>, canvas <Mono>AiChatCanvas</Mono> (a still mock).
+        <Mono>AiChatEditor.jsx</Mono>, canvas <Mono>AiChatCanvas</Mono> (the partial in a live preview
+        frame; a hidden note instead when the chat is off, read only by people who can see Pepper&apos;s
+        settings).
       </P>
       <H3>Setup</H3>
       <P>

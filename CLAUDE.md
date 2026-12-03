@@ -175,6 +175,7 @@ App-wide defaults — assume these on every new screen unless documented otherwi
 | `screen/` | The menu screens' player (plain files, no build), served on screens. |
 | `hub/` | The venue hub (Node, no dependencies) for a mini PC: printing and hub-first trading on the venue network |
 | `android-app/` | Macaroonie Player, the Android shell app (Expo) around the till, kitchen screen, kiosk and menu screen web apps |
+| `remote/` | Macaroonie Remote, the Windows program for remote access (C#, compiled on the PC by its installer) |
 | `office-app/` | Macaroonie Office, the staff phone app (Expo) around the phone pages: native sign-in, push, speech, scanner |
 | `docs/` | Design documents, and `docs/claude/` (these notes) |
 | `scripts/` | Server scripts the deploy runs (nginx, the domain sync) |

@@ -339,6 +339,30 @@ GET /robots.txt`}</Code>
         Migrate files between backends first if needed.
       </InfoBox>
 
+      <H3>Live blocks in the builder</H3>
+      <P>
+        Blocks whose look comes from live data drawn in the guest&apos;s browser are rendered by the site
+        itself in the page builder, not copied in React: <Mono>online_ordering</Mono>,{' '}
+        <Mono>loyalty_card</Mono>, <Mono>ai_chat</Mono>, <Mono>guestplan_widget</Mono> and{' '}
+        <Mono>reviews_band</Mono> with <Mono>source: 'db'</Mono> (<Mono>PREVIEW_BLOCK_TYPES</Mono> in{' '}
+        <Mono>api/src/services/blockPreview.js</Mono>). The other data blocks keep their React canvases
+        (inline heading editing).
+      </P>
+      <DataTable
+        head={['Piece', 'What it does']}
+        rows={[
+          ['POST /api/website/block-preview', '{ block: { id, type, data }, venue_id?, sample? } -> { url } (website view). A signed link (previewLinks.js kind block_preview, 2 hours, payload up to 7000 characters: readLink(kind, token, { max })) carrying the tenant, the site slug, the page\'s venue and the block as the builder has it (saved or not); block JSON up to 4000 characters (422). venue_id and any venue in the block\'s data are checked by refuseOtherTenantsVenues. 422 without a subdomain. In production the url is on https://{slug}.{root}, elsewhere relative (the admin dev server proxies /_preview, /order-api, /loyalty-api, /ai-api, /uploads).'],
+          ['GET /_preview/block?t=', 'routes/siteRenderer.js: readBlockPreview(); the draft bundle (loadTenantBundle({ slug, isStaging: true }), loadLocationBundle() for the venue), addLiveData() (ordering venues, promotions, loyalty, gift vouchers), loadReviewsForBlocks() for the block; renders views/site/block_preview.eta. A loyalty card in sample mode also gets sample_vouchers (sampleHeldVoucher()) while Gift vouchers are on. Cache-Control no-store, X-Robots-Tag noindex, CSP frame-ancestors \'self\' + officeOrigin(), helmet\'s X-Frame-Options removed. In production only on the site\'s own host (not staging, not another tenant\'s), and the link\'s tenant must own the slug.'],
+          ['views/site/block_preview.eta', 'shared/head (it.blockPreview: no analytics, cookie banner or emergency banner, noindex), the block through blocks/renderer, <base target="_blank">, and a script posting { type: \'mcrn:block-preview\', height } (the main element\'s height, ResizeObserver + looks for 10 s) to the parent.'],
+          ['LiveBlockFrame (canvas/LiveBlockFrame.jsx)', 'Asks for the link 450 ms after the block\'s data settles (query key has the data\'s JSON, keepPreviousData, refreshed every 80 minutes), frames it, sets the height from the frame\'s messages (checked against its contentWindow) between minHeight and maxHeight (then it scrolls inside), a cover until the block is selected (the first tap selects it), and once selected a note and a 48 px Reload. Used by OnlineOrderingCanvas, LoyaltyCardCanvas, AiChatCanvas, GuestplanWidgetCanvas and ReviewsBandCanvas (db source). The file also holds EmptyPanel, the data blocks\' dashed placeholder; it is public in areas.json (the loyalty card\'s canvas sits in a loyalty file).'],
+        ]}
+      />
+      <P>
+        What the frame does is real (orders, loyalty sign-ins, chats), apart from the loyalty card&apos;s
+        sample. Guestplan&apos;s third-party script only ever runs in the frame, on the restaurant&apos;s own
+        address: never inside the admin. Tests: <Mono>api/test/block-preview.test.mjs</Mono>.
+      </P>
+
       <H3>Block colours: theme roles or a custom code</H3>
       <P>
         <Mono>ThemeColourPicker</Mono> (<Mono>components/website-builder/ThemeColourPicker.jsx</Mono>)

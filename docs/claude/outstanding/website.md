@@ -30,3 +30,11 @@ The site header and footer are currently template-baked (`templates/{key}/partia
   (or auto-baselined on first run via `AUTO_BASELINE_UP_TO=024`).
 - Optional: set `STORAGE_DRIVER=s3` + `S3_*` env vars to use S3 / DO Spaces / R2
   instead of local disk for uploads.
+
+**118. Live blocks in the page builder — follow-ups** *(built 7 Nov 2026, merged 3 Dec 2026)*
+- What is done in a frame is real: an order placed there, a loyalty sign-in or join (a real email and member) and a chat (Pepper's allowance) aren't marked as coming from the builder. Only the loyalty card has a sample.
+- The frame shows the draft site's theme as saved; a theme change made on another page needs Reload.
+- Other data blocks (gallery, hours, find us, contact, PDF menus, allergens, Menu (inline), promo, loyalty CTA, reservations widget, the voucher shop) keep their React canvases (inline heading editing); they could move to frames later if they drift.
+- The loyalty card's builder chips are Signed out and Signed in (sample); the sample gift voucher shows on the card's own Vouchers tab inside the frame (there is no third chip that opens that tab, as the hand-drawn canvas had).
+- Links in the frame open the site in a new tab. After placing an order the ordering app opens its order status page in the same frame; in production that page (like every site page) can't be framed by the admin, so the frame would show a refusal there (not tried).
+- Not tried in production behind nginx or with a real Guestplan key; links need the website's address (Website, Domain) and a site whose host reaches the API (the wildcard block does).

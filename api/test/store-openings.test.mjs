@@ -13,6 +13,10 @@ const { fillTenant } = await import('./support/fixtures.mjs')
 const { AREA_KEYS, MAX_ROUNDS } = await import('../../shared/storeOpening.js')
 
 const BASE = '/api/ai/store-openings'
+// Opening dates must be in the future (a past one is dropped from the plan),
+// so they are worked out from today, never written as fixed dates.
+const daysAhead = n => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+const OPENS = daysAhead(30), OPENS_LATER = daysAhead(34), DAY_BEFORE = daysAhead(33), HULL_OPENS = daysAhead(60)
 let ids, owner, ware, hertford, venueB
 
 /** A whole answer in the shape the schema asks for, with these changes. */
@@ -104,22 +108,22 @@ test('scope: Pepper reads the group, copies from a similar location and asks wha
 test('answers: the next round gets them, and a ready answer brings the brief', async () => {
   claude.script.push(reply(answer({
     ready: true, title: 'Leeds city centre',
-    plan: { venue: { name: 'Zqx Leeds', slug: 'zqx-leeds', timezone: 'Europe/London', currency: 'GBP' }, template_venue_id: ware, areas: copyAll(), opening_date: '2026-12-01',
+    plan: { venue: { name: 'Zqx Leeds', slug: 'zqx-leeds', timezone: 'Europe/London', currency: 'GBP' }, template_venue_id: ware, areas: copyAll(), opening_date: OPENS,
       staff: [{ name: 'Ann Lee', role: 'Zqx Chef', pay_type: 'hourly', rate: 12.5 }], pars_percent: 150 },
     brief: { headline: 'Zqx Leeds opens 1 December', summary: 'A bigger Ware.', highlights: ['Copied from Ware'], assumptions: ['Pars at 150%'], risks: ['Tight timeline'], followups: ['Order a card terminal'] },
   })))
-  const res = await owner.post(`${BASE}/${opening.id}/answers`, { answers: { 'r1-q1': 'bigger', 'r1-q2': '2026-12-01', 'r1-q3': '' } })
+  const res = await owner.post(`${BASE}/${opening.id}/answers`, { answers: { 'r1-q1': 'bigger', 'r1-q2': OPENS, 'r1-q3': '' } })
   assert.equal(res.status, 200, res.body)
   opening = res.json
   assert.equal(opening.status, 'ready')
   assert.deepEqual(opening.questions, [])
   assert.equal(opening.brief.headline, 'Zqx Leeds opens 1 December')
-  assert.equal(opening.plan.opening_date, '2026-12-01')
+  assert.equal(opening.plan.opening_date, OPENS)
   assert.match(opening.areas.find(a => a.key === 'purchasing').preview, /150%/)
   const step = stepOf(lastRequest())
   assert.equal(step.round, 2)
   const sent = step.conversation.at(-1)
-  assert.deepEqual(sent.answers, { 'r1-q1': 'bigger', 'r1-q2': '2026-12-01', 'r1-q3': '' })
+  assert.deepEqual(sent.answers, { 'r1-q1': 'bigger', 'r1-q2': OPENS, 'r1-q3': '' })
   assert.equal(step.conversation[0].questions.length, 3, 'the questions the answers are for go too')
   assert.ok(step.current_plan.template_venue_id, 'Pepper sees its plan as checked')
   assert.equal(opening.history.length, 2)
@@ -128,7 +132,7 @@ test('answers: the next round gets them, and a ready answer brings the brief', a
 test('the person\'s own choices win over Pepper\'s and stay through later steps', async () => {
   const res = await owner.patch(`${BASE}/${opening.id}`, {
     title: 'Leeds flagship',
-    overrides: { venue: { name: 'Zqx Leeds Briggate', slug: 'zqx-ware' }, modes: { emails: 'skip', deliveroo: 'skip' }, opening_date: '2026-12-05' },
+    overrides: { venue: { name: 'Zqx Leeds Briggate', slug: 'zqx-ware' }, modes: { emails: 'skip', deliveroo: 'skip' }, opening_date: OPENS_LATER },
   })
   assert.equal(res.status, 200, res.body)
   opening = res.json
@@ -137,7 +141,7 @@ test('the person\'s own choices win over Pepper\'s and stay through later steps'
   assert.equal(opening.plan.venue.slug_final, 'zqx-ware-2', 'a web address already used gets a number')
   assert.equal(opening.areas.find(a => a.key === 'emails').mode, 'skip')
   assert.ok(opening.areas.find(a => a.key === 'emails').chosen)
-  assert.equal(opening.plan.opening_date, '2026-12-05')
+  assert.equal(opening.plan.opening_date, OPENS_LATER)
   // Bad input is refused.
   assert.equal((await owner.patch(`${BASE}/${opening.id}`, { overrides: { modes: { tables: 'teleport' } } })).status, 400)
   assert.equal((await owner.patch(`${BASE}/${opening.id}`, { overrides: { venue: { slug: 'Not A Slug' } } })).status, 400)
@@ -164,7 +168,7 @@ test('the person\'s own choices win over Pepper\'s and stay through later steps'
   // A change to the plan.
   claude.script.push(reply(answer({
     ready: true,
-    plan: { venue: { name: 'x', slug: 'x', timezone: 'Europe/London', currency: 'GBP' }, template_venue_id: ware, areas: copyAll(), opening_date: '2026-12-01',
+    plan: { venue: { name: 'x', slug: 'x', timezone: 'Europe/London', currency: 'GBP' }, template_venue_id: ware, areas: copyAll(), opening_date: OPENS,
       staff: [{ name: 'Ann Lee', role: 'Zqx Chef', pay_type: 'hourly', rate: 12.5 }], pars_percent: 150 },
     brief: { headline: 'Zqx Leeds opens in December', summary: 'Copied from Ware.', highlights: [], assumptions: [], risks: [], followups: ['Order a card terminal'] },
   })))
@@ -222,7 +226,7 @@ test('create: the location is copied whole, pointing only at its own rows', asyn
   const [days] = await sql`SELECT count(*)::int AS n FROM venue_schedule_templates WHERE venue_id = ${V} AND is_open`
   assert.equal(days.n, 7)
   const [closed] = await sql`SELECT date_from::text, date_to::text FROM schedule_exceptions WHERE venue_id = ${V} AND name = 'Not open yet'`
-  assert.equal(closed.date_to, '2026-12-04', 'closed for bookings until the day before opening')
+  assert.equal(closed.date_to, DAY_BEFORE, 'closed for bookings until the day before opening')
   const [pos] = await sql`SELECT p.pin_salt, t.pin_salt AS tpl_salt, p.receipt_name, p.kds_active_flow_id FROM pos_settings p, pos_settings t WHERE p.venue_id = ${V} AND t.venue_id = ${ware}`
   assert.notEqual(pos.pin_salt, pos.tpl_salt, 'its own PIN salt')
   assert.equal(pos.receipt_name, 'Zqx Leeds Briggate')
@@ -409,7 +413,7 @@ test('Pepper: plans a new location in the chat and creates it from a Confirm car
     () => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_p1', name: 'plan_new_location', input: { description: 'Zqx Hull, just like Ware, opening in January.', copy_from: 'Ware' } }] }),
     reply(answer({
       ready: true, title: 'Hull',
-      plan: { venue: { name: 'Zqx Hull', slug: 'zqx-hull', timezone: 'Europe/London', currency: 'GBP' }, template_venue_id: ware, areas: copyAll(), opening_date: '2027-01-15' },
+      plan: { venue: { name: 'Zqx Hull', slug: 'zqx-hull', timezone: 'Europe/London', currency: 'GBP' }, template_venue_id: ware, areas: copyAll(), opening_date: HULL_OPENS },
       brief: { headline: 'Zqx Hull opens 15 January', summary: 'A copy of Ware.', highlights: [], assumptions: [], risks: [], followups: [] },
     })),
     () => ({ stop_reason: 'end_turn', content: text('Here is the plan for Hull.') }),
@@ -420,7 +424,7 @@ test('Pepper: plans a new location in the chat and creates it from a Confirm car
   const planned = JSON.parse(toolResult.content[0].text)
   assert.equal(planned.status, 'ready')
   assert.equal(planned.location.copying_from, 'Zqx Ware')
-  assert.equal(planned.location.opening_date, '2027-01-15')
+  assert.equal(planned.location.opening_date, HULL_OPENS)
   assert.match(planned.link, /^\/new-location\/[0-9a-f-]{36}$/)
   assert.ok(planned.brief.headline)
   const step = stepOf(claude.requests.at(-2).body)
@@ -443,7 +447,7 @@ test('Pepper: plans a new location in the chat and creates it from a Confirm car
   await ok(owner.post('/api/ai/chat', { conversation_id: r.conversation_id, message: 'Create it' }))
   const [card] = await sql`SELECT id, card FROM ai_pending_actions WHERE conversation_id = ${r.conversation_id} AND tool = 'create_location'`
   assert.equal(card.card.title, 'Create Zqx Hull?')
-  assert.ok(card.card.lines.some(l => /Copying from Zqx Ware, opening 2027-01-15/.test(l)))
+  assert.ok(card.card.lines.some(l => l.includes('Copying from Zqx Ware, opening ' + HULL_OPENS)))
   assert.ok(!card.card.lines.some(l => /^Location page/.test(l)), 'areas left for later aren\'t on the card')
   assert.equal((await sql`SELECT 1 FROM venues WHERE tenant_id = ${ids.a} AND name = 'Zqx Hull'`).length, 0, 'nothing made before Confirm')
   await ok(owner.post(`/api/ai/actions/${card.id}/confirm`, {}))

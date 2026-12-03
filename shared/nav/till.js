@@ -97,6 +97,13 @@ export const pages = [
     description: 'How often tills, kiosks, kitchen screens and menu screens check for new menus, prices and settings.',
   },
   {
+    // Remote access (migration 239).
+    path: '/pos/remote', label: 'Remote access', icon: 'ScreenShare', module: 'remote_access',
+    section: 'Store tech', order: 185, catalogOrder: 405,
+    keywords: 'remote access support control screen share tablet pc windows android connect help someone at the venue',
+    description: "See and control a venue's Android tablets and Windows PCs from the office: link them, connect, and the record of every session.",
+  },
+  {
     path: '/pos/recon', label: 'Cash Recon link', icon: 'ArrowRightLeft', module: 'pos_setup',
     section: 'Store tech', order: 280, catalogOrder: 410,
     keywords: 'cash recon link till z report fills mapping takings',
