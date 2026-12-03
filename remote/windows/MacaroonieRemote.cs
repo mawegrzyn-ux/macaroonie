@@ -903,9 +903,8 @@ namespace Macaroonie
             {
                 using (Graphics g = Graphics.FromImage(full))
                 {
-                    try { g.CopyFromScreen(b.X, b.Y, 0, 0, b.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt); }
-                    catch { return null; }
-                    DrawCursor(g, b);
+                    if (!Grab(g, b)) return null;
+                    try { DrawCursor(g, b); } catch { }
                 }
                 int w = Math.Min(b.Width, maxW);
                 int h = Math.Max(1, (int)Math.Round(b.Height * (double)w / b.Width));
@@ -933,6 +932,42 @@ namespace Macaroonie
                     return s;
                 }
             }
+        }
+
+        string grabError;
+        DateTime grabErrorAt;
+        bool firstShot = true;
+
+        /// <summary>Copy the screen into the bitmap: GDI+ first, then a plain BitBlt of the screen.</summary>
+        bool Grab(Graphics g, Rectangle b)
+        {
+            string why;
+            try
+            {
+                g.CopyFromScreen(b.X, b.Y, 0, 0, b.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
+                if (firstShot) { firstShot = false; Program.Log("agent", "First picture of the screen taken (" + b.Width + " x " + b.Height + ")"); }
+                return true;
+            }
+            catch (Exception e) { why = "copy: " + e.Message; }
+            IntPtr screen = Native.GetDC(IntPtr.Zero);
+            if (screen != IntPtr.Zero)
+            {
+                IntPtr dest = g.GetHdc();
+                try
+                {
+                    if (Native.BitBlt(dest, 0, 0, b.Width, b.Height, screen, b.X, b.Y, 0x00CC0020 /* SRCCOPY */ | 0x40000000 /* CAPTUREBLT */)) return true;
+                    why += "; BitBlt error " + Marshal.GetLastWin32Error();
+                }
+                finally { g.ReleaseHdc(dest); Native.ReleaseDC(IntPtr.Zero, screen); }
+            }
+            else why += "; no screen to copy";
+            if (why != grabError || (DateTime.UtcNow - grabErrorAt).TotalSeconds > 60)
+            {
+                Program.Log("agent", "Couldn't take a picture of the screen (" + why + ")");
+                grabError = why;
+                grabErrorAt = DateTime.UtcNow;
+            }
+            return false;
         }
 
         static void DrawCursor(Graphics g, Rectangle b)
@@ -1497,6 +1532,10 @@ namespace Macaroonie
         [DllImport("user32.dll")] public static extern bool GetIconInfo(IntPtr icon, out ICONINFO info);
         [DllImport("user32.dll")] public static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int w, int h, int step, IntPtr brush, int flags);
         [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
+        [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+        [DllImport("gdi32.dll", SetLastError = true)]
+        public static extern bool BitBlt(IntPtr dest, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint rop);
         [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
 
         // ---- input ----

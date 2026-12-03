@@ -53,7 +53,12 @@ function Show-Logs {
 }
 function Cloud { Invoke-RestMethod "$Api/__state" }
 function Post($path, $body) { Invoke-RestMethod -Method Post -Uri "$Api$path" -ContentType 'application/json' -Body ($body | ConvertTo-Json -Compress -Depth 5) | Out-Null }
-function Agents { @(Get-CimInstance Win32_Process -Filter "Name = 'MacaroonieRemote.exe'" | Where-Object { $_.CommandLine -like '*--agent*' }) }
+# The agents: the program's processes other than the service's own (an
+# administrator can't read a SYSTEM process's command line).
+function Agents {
+  $svcPid = (Get-CimInstance Win32_Service -Filter "Name = '$ServiceName'" -ErrorAction SilentlyContinue).ProcessId
+  @(Get-CimInstance Win32_Process -Filter "Name = 'MacaroonieRemote.exe'" | Where-Object { $_.ProcessId -ne $svcPid })
+}
 function Install([hashtable]$envs) {
   foreach ($k in $envs.Keys) { Set-Item -Path "env:$k" -Value $envs[$k] }
   $env:MACAROONIE_API = $Api
@@ -156,11 +161,12 @@ Check ($win) 'the question window shows at the screen'
 if ($win) {
   $allow = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
     (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Allow')))
-  $pressed = $false
-  try { $allow.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $pressed = $true } catch { Note "couldn't press Allow from here: $($_.Exception.Message)" }
-  if ($pressed) { Check (Wait-Until { (Cloud).accepted } 10) 'Allow pressed: the session starts' }
+  Check ($allow) 'with its Allow button'
+  # Windows won't let this test press a SYSTEM program's buttons, so: nobody answers.
+  Check (Wait-Until { (Cloud).declined } 50) 'nobody answers: it closes by itself after 40 s and says no'
+  Check (-not (Cloud).accepted) 'and the session never started'
+  Check (-not $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $byName)) 'the question window is gone'
 }
-Post '/__end' @{}
 Start-Sleep -Seconds 1
 
 Step '6. The agent is killed: the service starts it again'
