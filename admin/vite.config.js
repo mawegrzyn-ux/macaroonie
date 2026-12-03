@@ -105,6 +105,8 @@ export default defineConfig({
       '/loyalty-api':  'http://localhost:3000',
       '/ai-api':       'http://localhost:3000',
       '/uploads':      'http://localhost:3000',
+      // Live updates and remote access's viewer (the office host passes /ws too).
+      '/ws':           { target: 'ws://localhost:3000', ws: true },
     },
   },
 })

@@ -55,6 +55,7 @@ export default function RemoteViewer() {
   const boxRef = useRef(null)
   const stageRef = useRef(null)
   const drawing = useRef(false)
+  const sizeRef = useRef(null)
   const down = useRef(false)
   const lastMove = useRef(0)
   const pinger = useRef(null)
@@ -72,6 +73,7 @@ export default function RemoteViewer() {
     setError(null)
     setReason(null)
     setFrameSize(null)
+    sizeRef.current = null
     setScreen(null)
     setPhase('starting')
     viewOnlyRef.current = viewOnly
@@ -88,7 +90,9 @@ export default function RemoteViewer() {
     const ws = new WebSocket(`${proto}://${window.location.host}/ws?remote_view=${encodeURIComponent(start.token)}`)
     ws.binaryType = 'arraybuffer'
     wsRef.current = ws
+    // An earlier session's socket can still be closing: only this one counts.
     ws.onmessage = ev => {
+      if (wsRef.current !== ws) return
       if (typeof ev.data !== 'string') return drawFrame(ev.data)
       let m
       try { m = JSON.parse(ev.data) } catch { return }
@@ -103,9 +107,10 @@ export default function RemoteViewer() {
       }
     }
     ws.onclose = () => {
+      if (wsRef.current !== ws) return
       clearInterval(pinger.current)
-      if (wsRef.current === ws) wsRef.current = null
-      setPhase(p => (p === 'ended' ? p : 'ended'))
+      wsRef.current = null
+      setPhase('ended')
       setReason(r => r || 'lost')
       refetch()
     }
@@ -114,8 +119,10 @@ export default function RemoteViewer() {
   }
 
   function disconnect() {
+    // Close this session's socket, never one a quick Connect again opened.
+    const ws = wsRef.current
     send({ type: 'end' })
-    setTimeout(() => wsRef.current?.close(), 300)
+    setTimeout(() => ws?.close(), 300)
   }
 
   // Leaving the page ends the session.
@@ -144,10 +151,14 @@ export default function RemoteViewer() {
       const bmp = await createImageBitmap(new Blob([buf], { type: 'image/jpeg' }))
       const c = canvasRef.current
       if (c) {
-        if (c.width !== bmp.width || c.height !== bmp.height) {
+        // The size of this session's pictures, not the canvas's: a session
+        // started again gets pictures of the same size and must still fit them.
+        const was = sizeRef.current
+        if (!was || was.w !== bmp.width || was.h !== bmp.height) {
           c.width = bmp.width
           c.height = bmp.height
-          setFrameSize({ w: bmp.width, h: bmp.height })
+          sizeRef.current = { w: bmp.width, h: bmp.height }
+          setFrameSize(sizeRef.current)
         }
         c.getContext('2d').drawImage(bmp, 0, 0)
       }
@@ -332,7 +343,7 @@ export default function RemoteViewer() {
         )}
       </div>
 
-      {live && typing && (
+      {live && typing && !viewOnlyRef.current && (
         <form className="flex flex-wrap gap-2 px-3 py-2 bg-neutral-950 border-b border-white/10" onSubmit={e => { e.preventDefault(); sendText() }}>
           <input value={text} onChange={e => setText(e.target.value)} maxLength={500} autoFocus placeholder={`Words to type on ${agent.name}`}
             data-testid="remote-text" className="flex-1 min-w-[12rem] h-12 rounded-lg bg-white text-black px-3 text-sm" />

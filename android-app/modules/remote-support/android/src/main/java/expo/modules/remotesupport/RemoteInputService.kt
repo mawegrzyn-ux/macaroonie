@@ -65,15 +65,16 @@ class RemoteInputService : AccessibilityService() {
     return dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
   }
 
-  fun nav(action: String): Boolean = performGlobalAction(
-    when (action) {
+  fun nav(action: String): Boolean {
+    val global = when (action) {
       "back" -> GLOBAL_ACTION_BACK
       "home" -> GLOBAL_ACTION_HOME
       "recents" -> GLOBAL_ACTION_RECENTS
       "notifications" -> GLOBAL_ACTION_NOTIFICATIONS
       else -> return false
-    },
-  )
+    }
+    return performGlobalAction(global)
+  }
 
   private fun focused(): AccessibilityNodeInfo? =
     rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
