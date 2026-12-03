@@ -78,6 +78,8 @@ import posSite               from './routes/posSite.js'
 import posSetupRoutes        from './routes/posSetup.js'
 import cardSetupRoutes       from './routes/cardSetup.js'
 import kioskAnalyticsRoutes from './routes/kioskAnalytics.js'
+import remoteAccessRoutes from './routes/remoteAccess.js'
+import remoteApiRoutes from './routes/remoteApi.js'
 import printDesignRoutes     from './routes/printDesigns.js'
 import tillLayoutRoutes      from './routes/tillLayouts.js'
 import orderFlowRoutes       from './routes/orderFlows.js'
@@ -305,6 +307,9 @@ export async function buildApp() {
   await app.register(orderFlowRoutes, { prefix: '/api/pos' })
   await app.register(cardSetupRoutes, { prefix: '/api/pos' })
   await app.register(kioskAnalyticsRoutes, { prefix: '/api/pos/kiosk-analytics' })
+  // Remote access (migration 239): Store tech's page, and the devices' own API.
+  await app.register(remoteAccessRoutes, { prefix: '/api/pos/remote' })
+  await app.register(remoteApiRoutes, { prefix: '/remote-api' })
   await app.register(taxSetupRoutes, { prefix: '/api' })
   await app.register(posApiRoutes,   { prefix: '/pos-api' })
   // The Android app's download (Platform page, /android on the device addresses).

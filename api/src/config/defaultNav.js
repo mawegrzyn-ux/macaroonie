@@ -130,6 +130,7 @@ export const DEFAULT_NAV_TREE = [
       { label: 'Printing', icon: 'ReceiptText', route: '/pos/printing', module: 'pos_setup' },
       { label: 'Card machines', icon: 'CreditCard', route: '/pos/cards', module: 'pos_setup' },
       { label: 'Device updates', icon: 'RefreshCw', route: '/pos/updates', module: 'pos_setup' },
+      { label: 'Remote access', icon: 'ScreenShare', route: '/pos/remote', module: 'remote_access' },
       { label: 'Order types', icon: 'ListOrdered', route: '/pos/types', module: 'pos_setup' },
       { label: 'Discounts', icon: 'BadgePercent', route: '/pos/discounts', module: 'pos_setup' },
       { label: 'Charges', icon: 'HandCoins', route: '/pos/charges', module: 'pos_setup' },

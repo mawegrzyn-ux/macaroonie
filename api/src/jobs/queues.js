@@ -65,6 +65,9 @@ export function startHoldSweepWorker(sql, log) {
     const { sweepPending } = await import('../services/cardSvc.js')
     const cards = await sweepPending().catch(e => { log.warn({ err: e }, 'Card payment sweep failed'); return 0 })
     if (cards) log.info({ cards }, 'Card payments checked')
+    // Remote access sessions whose viewer's API process stopped (migration 239).
+    const { endStaleSessions } = await import('../services/remoteSvc.js')
+    await endStaleSessions().catch(e => log.warn({ err: e }, 'Remote session sweep failed'))
     // Kiosk receipts waiting for a counter order to be paid (migration 210):
     // sent once paid, given up when cancelled or unpaid after a day.
     const { sendWaitingReceipts } = await import('../services/receiptSvc.js')

@@ -304,6 +304,14 @@ export const MODULES = [
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'none' },
   },
   {
+    key:    'remote_access',
+    label:  'Remote access',
+    group:  'pos',
+    description: 'See and control the screens of the venue\'s Android tablets and Windows PCs from Store tech > Remote access, with a record of every session.',
+    use: 'Connect to devices to see and control their screens. Linking, renaming and removing devices, and whether they ask first, need Manage.',
+    default: { owner: 'manage', admin: 'manage', operator: 'none', viewer: 'none' },
+  },
+  {
     key:    'food_safety',
     label:  'Food safety logs',
     group:  'food_safety',
@@ -452,7 +460,7 @@ export const MODULE_GROUPS = [
     key:    'pos',
     label:  'Till (POS)',
     description: 'Table and counter service on tablets, working offline: orders to the kitchen, bills, payments, X / Z reports into Cash Recon.',
-    moduleKeys: ['pos_setup', 'pos_reports'],
+    moduleKeys: ['pos_setup', 'pos_reports', 'remote_access'],
   },
   {
     key:    'food_safety',

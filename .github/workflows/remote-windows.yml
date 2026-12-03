@@ -1,0 +1,67 @@
+name: Macaroonie Remote on Windows
+
+# Macaroonie Remote's installer (remote/windows/install.ps1) run for real on a
+# Windows machine, against a stand-in cloud (remote/test/windows/standin.mjs):
+# compiled there from remote/windows/MacaroonieRemote.cs, the service, the
+# agent as SYSTEM in the session at the screen, pictures of the screen, the
+# mouse and keys, the question window, restarts, uninstalling. Once with
+# Windows PowerShell 5.1 (what setup.cmd runs) and once with PowerShell 7.
+
+on:
+  pull_request:
+    paths:
+      - 'remote/**'
+      - 'api/src/services/remoteInstall.js'
+      - '.github/workflows/remote-windows.yml'
+  # Every branch: it is the only check of the Windows program before it merges.
+  push:
+    paths:
+      - 'remote/**'
+      - 'api/src/services/remoteInstall.js'
+      - '.github/workflows/remote-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  install:
+    name: Windows installer (${{ matrix.shell }})
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: The stand-in cloud's one package
+        run: npm install --no-save --no-package-lock --prefix remote/test/windows ws@8.18.0
+
+      # The stand-in cloud and the test in one step: a process started in one
+      # step isn't guaranteed to outlive it.
+      - name: Install, link, connect, see and control the screen, restart and remove
+        shell: pwsh
+        run: |
+          $cloud = Start-Process -FilePath node -ArgumentList 'remote/test/windows/standin.mjs', '8791' -PassThru -NoNewWindow `
+            -RedirectStandardOutput standin.log -RedirectStandardError standin.err
+          $up = $false
+          for ($i = 0; $i -lt 30 -and -not $up; $i++) {
+            try { Invoke-RestMethod http://127.0.0.1:8791/__calls | Out-Null; $up = $true } catch { Start-Sleep -Seconds 1 }
+          }
+          if (-not $up) { Get-Content standin.log, standin.err -ErrorAction SilentlyContinue; throw 'the stand-in cloud did not start' }
+          $exe = if ('${{ matrix.shell }}' -eq 'powershell') { 'powershell.exe' } else { 'pwsh.exe' }
+          & $exe -NoProfile -ExecutionPolicy Bypass -File ./remote/test/windows/install-test.ps1 -Api http://127.0.0.1:8791
+          $code = $LASTEXITCODE
+          Stop-Process -Id $cloud.Id -Force -ErrorAction SilentlyContinue
+          exit $code
+
+      - name: What the stand-in cloud was asked
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Content standin.log, standin.err -Tail 40 -ErrorAction SilentlyContinue
+          Get-Content "$env:ProgramData\Macaroonie\Remote\remote.log" -Tail 60 -ErrorAction SilentlyContinue

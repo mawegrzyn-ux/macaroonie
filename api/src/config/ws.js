@@ -22,6 +22,7 @@ import { isMember } from '../services/membershipSvc.js'
 import { verifyDevice } from '../routes/posApi.js'
 import { verifyScreen } from '../services/screenAuth.js'
 import { readLink } from '../services/previewLinks.js'
+import { openAgent, openViewer } from '../services/remoteRelay.js'
 
 const CLAIM_NS = 'https://macaroonie.com/claims/'
 
@@ -67,6 +68,14 @@ export function attachWss(httpServer, jwtVerify) {
 
   wss.on('connection', async (ws, req) => {
     const url    = new URL(req.url, `http://localhost`)
+
+    // Remote access (migration 239, services/remoteRelay.js): a device's
+    // live link (/ws?remote_agent=<id>&secret=<secret>) and a viewer's, one
+    // per session (/ws?remote_view=<signed link>). They don't join rooms.
+    const remoteAgent = url.searchParams.get('remote_agent')
+    if (remoteAgent) { openAgent(ws, remoteAgent, url.searchParams.get('secret')).catch(() => ws.close(1011, 'Error')); return }
+    const remoteView = url.searchParams.get('remote_view')
+    if (remoteView) { openViewer(ws, remoteView).catch(() => ws.close(1011, 'Error')); return }
 
     // A paired till (docs/POS.md): /ws?pos_device=<id>&secret=<secret>.
     // Joins its venue's till room ('pos:<venueId>'), where the till API
