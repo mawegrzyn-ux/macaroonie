@@ -530,6 +530,17 @@ export async function fillTenant(sub, tenantId, { mark = MARK, slug = 'zqx', loy
   if (playlist && design) await step('playlist boards', () => put(`/api/screens/playlists/${playlist.id}`, { name: mark + ' Day', items: [{ design_id: design.id, duration_secs: 10 }] }))
   await step('screen wall', () => post('/api/screens/walls', { venue_id: V, name: mark + ' Wall', cols: 2, rows: 1 }))
 
+  // ── Remote access (migration 239): a PC linked by the code it shows ──
+  const remoteCode = await step('remote pairing', () => ok(as(null, null).post('/remote-api/pairings', { platform: 'windows', device: { os: 'Windows 11', hostname: mark + '-PC' } }), 'remote pairing'))
+  const remotePc = remoteCode && await step('remote link', () => post(`/api/pos/remote/venues/${V}/link`, { code: remoteCode.code, name: mark + ' Office PC', consent: 'ask' }))
+  if (remotePc) {
+    ids.remoteAgent = remotePc.id
+    await step('remote settings', () => patch(`/api/pos/remote/agents/${remotePc.id}`, { name: mark + ' Back office PC', consent: 'unattended' }))
+    // A finished session, for the record (sessions start only with the device online).
+    await sql`INSERT INTO remote_sessions (tenant_id, agent_id, venue_id, started_by, started_by_name, view_only, asked, accepted_at, ended_at, end_reason)
+              VALUES (${tenantId}, ${remotePc.id}, ${V}, ${sub}, ${mark + ' Owner'}, false, true, now(), now(), 'viewer')`
+  }
+
   // ── Loyalty (migration 211; loyalty.test.mjs starts without it) ──
   const loyalty = withLoyalty ? await step('loyalty programme', () => get('/api/loyalty/programme')) : null
   if (loyalty) {
