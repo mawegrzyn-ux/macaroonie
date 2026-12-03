@@ -19,22 +19,26 @@
 
 import { z } from 'zod'
 import { withTenant, sql, systemSql, tenantSql } from '../config/db.js'
-import { requireAuth, requirePermission } from '../middleware/auth.js'
+import { requireAuth, requirePermission, requireAnyPermission, permissionLevel } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
+import { permissionAtLeast } from '../config/modules.js'
 import { SEED_BY_SLUG, ONETHAI_DIETARY_TAGS, ensureStandardAllergens } from '../services/menuSeeds.js'
 import { randomUUID } from 'node:crypto'
 import { notifyTillsOnWrite } from '../services/posNotify.js'
 import {
   loadMenuVersion, publishMenu, cancelRelease, publishStatus, menuStatuses, announceMenus,
-  publishAllergens, allergenStatus,
+  publishAllergens, allergenStatus, groupWordFor,
 } from '../services/menuReleases.js'
 import {
   BLOCK_TYPES, MAX_PAGES, MAX_BLOCKS, MENU_LAYOUT_CSS,
   normalizeLayout, layoutGeometry, buildContext, renderPageHtml, layoutFontsUrl,
 } from '../../../shared/menuLayout.js'
+import { endsInGrid } from '../../../shared/printGrid.js'
 import { FONT_OPTIONS } from '../../../shared/fonts.js'
 import { ALLERGEN_LEVELS, allergenKey, menuTags, noticeOf } from '../../../shared/menuTags.js'
 import { cleanTax } from '../../../shared/tax.js'
+import { menuSaveBody } from '../../../shared/menuSave.js'
+import { ITEM_TYPES, cleanItemType, itemType, resolveItemTypes, needsAllergens, cleanSku, cleanBarcode, codeProblems, WORD_SETTINGS } from '../../../shared/catalogue.js'
 import { comboMenuPrice, variantOptionId } from '../../../shared/orderPricing.js'
 import { PICK_SCALE_MIN, PICK_SCALE_MAX, DEAL_USES, DEAL_PRICE_MAX, normaliseDealGroups } from '../../../shared/combos.js'
 import { taxLookups, checkTaxSetting } from '../services/taxSvc.js'
@@ -42,6 +46,8 @@ import { translationSources, saveTranslations, aiTranslate, checkLang, AI_BATCH 
 import { chatConfigured } from '../ai/apiKey.js'
 import { KIOSK_LANGUAGES, ALLERGEN_NAMES, TK, normaliseDesign, uiText, TILE_STYLES, ENTRANCE_KEYS } from '../../../shared/kiosk.js'
 import { VARIATION_TYPE_KEYS } from '../../../shared/procurement.js'
+// The recipes area's: a copied menu's dishes keep their recipe links (inventory phase 2).
+import { copyRecipeLinks } from '../services/dishCostSvc.js'
 
 // Changes need Menus manage. Reads stay open to every member of the tenant:
 // the website builder, ordering setup, Deliveroo and dashboards read menus.
@@ -140,6 +146,8 @@ const TaxBody = z.object({
   rules: z.array(TaxRule).max(50).default([]),
 })
 
+const ItemType = z.enum(ITEM_TYPES)
+
 const ItemBody = z.object({
   id:             z.string().uuid().optional(),
   name:           z.string().min(1).max(200),
@@ -154,6 +162,17 @@ const ItemBody = z.object({
   // Web ordering (migration 122)
   is_orderable:      z.boolean().default(true),
   tax:               TaxBody.default({}),   // migration 170
+  // What the dish is (migration 267, shared/catalogue.js): null = its section's.
+  item_type:         ItemType.nullable().optional(),
+  // Codes (migration 268): product code and barcode, the dish's own and its
+  // options' (shared/catalogue.js codeProblems() checks them on save).
+  sku:               z.string().max(40).nullable().optional(),
+  barcode:           z.string().max(20).nullable().optional(),
+  option_codes:      z.array(z.object({
+    option_id: z.string().uuid(),
+    sku:       z.string().max(40).nullable().optional(),
+    barcode:   z.string().max(20).nullable().optional(),
+  })).max(200).default([]),
   min_order_qty:     z.number().int().min(1).max(99).nullable().optional(),   // migration 133
   // Till (migration 156)
   kind:              z.enum(['dish', 'combo']).default('dish'),
@@ -183,6 +202,8 @@ const SectionBody = z.object({
   print_keep_together: z.boolean().default(false),
   // Tax (migration 170): used when a dish has none of its own.
   tax:        TaxBody.default({}),
+  // What its dishes are (migration 267): null = the menu's.
+  item_type:  ItemType.nullable().optional(),
   // Where the section shows (migration 136): everywhere, printed menus
   // only (website_hidden), or nowhere (hidden).
   visibility: z.enum(['show', 'website_hidden', 'hidden']).default('show'),
@@ -263,10 +284,14 @@ const LayoutBody = z.object({
     blocks:      z.array(LayoutBlock).max(MAX_BLOCKS).default([]),
   })).min(1).max(MAX_PAGES),
 }).superRefine((l, ctx) => {
+  // The grid the designer clamps blocks to (shared/printGrid.js).
+  // LayoutBlock holds each block to whole cells, and its failures don't
+  // stop the parse, so only the edges are checked here: the two together
+  // are fitsGrid(), what clampToGrid() gives.
   const g = layoutGeometry(l)
   const all = [...l.master, ...l.pages.flatMap(p => p.blocks)]
   for (const b of all) {
-    if (b.x + b.w > g.cols || b.y + b.h > g.rows) {
+    if (!endsInGrid(b, g)) {
       ctx.addIssue({ code: 'custom', message: `Block ${b.id} is outside the page` })
     }
     if ((b.type === 'section' || b.type === 'item') && !b.ref) {
@@ -300,6 +325,9 @@ const MenuMetaBody = z.object({
   hide_zero_priced_variants:        z.boolean().default(false),
   hide_unpriced_variants:           z.boolean().default(false),
   tax:                              TaxBody.default({}),   // migration 170
+  // What the menu's dishes are unless a section or dish says (migration 267):
+  // food, retail goods or services (shared/catalogue.js).
+  item_type:                        ItemType.default('food'),
 })
 
 const MenuFullBody = MenuMetaBody.extend({
@@ -392,6 +420,26 @@ async function childGroup(tx, tenantId, id, selfId) {
 
 // ── Loaders ──────────────────────────────────────────────────
 
+/**
+ * Each option's own product code and barcode on a dish (migration 268), as
+ * item.option_codes [{ option_id, sku, barcode }] by option id; left off a
+ * dish with none, so releases made before codes read the same.
+ */
+async function attachOptionCodes(tx, items) {
+  const ids = (items || []).map(i => i.id).filter(Boolean)
+  if (!ids.length) return items
+  const rows = await tx`
+    SELECT item_id, option_id, sku, barcode FROM menu_item_option_codes
+     WHERE item_id = ANY(${ids}::uuid[]) ORDER BY item_id, option_id`
+  const byItem = {}
+  for (const r of rows) (byItem[r.item_id] ||= []).push({ option_id: r.option_id, sku: r.sku, barcode: r.barcode })
+  for (const item of items) {
+    if (byItem[item.id]) item.option_codes = byItem[item.id]
+    else delete item.option_codes
+  }
+  return items
+}
+
 /** Attach resolved variant groups (with effective prices) onto item objects. */
 export async function attachVariantGroupsToItems(tx, items) {
   const ids = (items || []).map(i => i.id).filter(Boolean)
@@ -476,7 +524,7 @@ const AllergenMatrixBody = z.object({
 export async function loadAllergenMatrix(tx, menuId, tenantId, { version = 'draft' } = {}) {
   if (version === 'live') return liveAllergenMatrix(tx, menuId, tenantId)
   const [menu] = await tx`
-    SELECT m.id, m.name, m.updated_at, v.name AS venue_name
+    SELECT m.id, m.name, m.updated_at, m.item_type, v.name AS venue_name
       FROM menus m LEFT JOIN venues v ON v.id = m.venue_id
      WHERE m.id = ${menuId} AND m.tenant_id = ${tenantId}
   `
@@ -484,9 +532,9 @@ export async function loadAllergenMatrix(tx, menuId, tenantId, { version = 'draf
   const [tags, sections, items, links] = await Promise.all([
     tx`SELECT id, code, label, glyph, colour, sort_order, kind, standard_key, show_on_menu FROM menu_dietary_tags
         WHERE tenant_id = ${tenantId} ORDER BY kind, sort_order, label`,
-    tx`SELECT id, title, visibility, sort_order FROM menu_sections
+    tx`SELECT id, title, visibility, sort_order, item_type FROM menu_sections
         WHERE menu_id = ${menuId} AND tenant_id = ${tenantId} ORDER BY sort_order, title`,
-    tx`SELECT i.id, i.section_id, i.name, i.native_name, i.description, i.sort_order
+    tx`SELECT i.id, i.section_id, i.name, i.native_name, i.description, i.sort_order, i.item_type
          FROM menu_items i JOIN menu_sections s ON s.id = i.section_id
         WHERE s.menu_id = ${menuId} AND i.tenant_id = ${tenantId}
         ORDER BY i.sort_order, i.name`,
@@ -498,12 +546,16 @@ export async function loadAllergenMatrix(tx, menuId, tenantId, { version = 'draf
   const tagsByItem = {}
   for (const l of links) (tagsByItem[l.item_id] ||= {})[l.tag_id] = l.level
   const bySection = {}
+  const sectionById = new Map(sections.map(s => [s.id, s]))
   for (const i of items) {
+    // Retail goods and services have no allergens (migration 267): left out.
+    if (!needsAllergens(itemType(i, sectionById.get(i.section_id), menu))) continue
     (bySection[i.section_id] ||= []).push({
       id: i.id, name: i.name, native_name: i.native_name, description: i.description,
       levels: tagsByItem[i.id] || {},
     })
   }
+  delete menu.item_type
   return {
     menu,
     tags,
@@ -516,8 +568,10 @@ export async function loadAllergenMatrix(tx, menuId, tenantId, { version = 'draf
 // The allergen matrix of the live version (migration 165): what guests are
 // served, for the Allergen lookup. Same shape as the draft matrix.
 async function liveAllergenMatrix(tx, menuId, tenantId) {
-  const full = await loadMenuVersion(tx, menuId, tenantId)
+  // Retail goods and services have no allergens (migration 267): left out.
+  const full = resolveItemTypes(await loadMenuVersion(tx, menuId, tenantId))
   if (!full) return null
+  for (const s of full.sections || []) s.items = (s.items || []).filter(i => needsAllergens(i.item_type))
   const [meta] = await tx`
     SELECT m.updated_at, v.name AS venue_name FROM menus m LEFT JOIN venues v ON v.id = ${full.venue_id ?? null}
      WHERE m.id = ${menuId} AND m.tenant_id = ${tenantId}`
@@ -566,7 +620,7 @@ export async function loadMenuFull(tx, menuId, tenantId) {
                'description', i.description, 'price_pence', i.price_pence, 'calories', i.calories,
                'notes', i.notes, 'is_featured', i.is_featured, 'image_url', i.image_url,
                'sort_order', i.sort_order, 'is_orderable', i.is_orderable,
-               'tax', i.tax,
+               'tax', i.tax, 'item_type', i.item_type, 'sku', i.sku, 'barcode', i.barcode,
                'min_order_qty', i.min_order_qty,
                'kind', i.kind, 'kitchen_name', i.kitchen_name, 'pos_course_id', i.pos_course_id,
                'pos_colour', i.pos_colour, 'combo', i.combo,
@@ -614,6 +668,7 @@ export async function loadMenuFull(tx, menuId, tenantId) {
   }
 
   await attachVariantGroupsToItems(tx, sections.flatMap(s => s.items || []))
+  await attachOptionCodes(tx, sections.flatMap(s => s.items || []))
 
   const [{ count: design_count }] = await tx`
     SELECT count(*)::int AS count FROM menu_print_designs
@@ -661,7 +716,8 @@ function remapLayout(layout, newId) {
 // colour, and for a venue-scoped menu the venue's address and phone.
 // Used by the print page and by the menu designer, so both show the same.
 async function loadPrintMenu(tx, menuId, tenantId, { version = 'draft', releaseId = null } = {}) {
-  const menu = await loadMenuVersion(tx, menuId, tenantId, { version, releaseId })
+  // Printed as guests see it: no allergens or calories on retail goods and services.
+  const menu = resolveItemTypes(await loadMenuVersion(tx, menuId, tenantId, { version, releaseId }))
   if (!menu) return null
   const [meta] = await tx`
     SELECT t.name AS tenant_name, ts.logo_url, ts.primary_colour,
@@ -835,26 +891,27 @@ async function upsertMenuTree(tx, tenantId, menuId, body) {
     const [s] = await tx`
       INSERT INTO menu_sections (id, menu_id, tenant_id, title, subtitle, highlight, image_url, sort_order,
                                  print_break_before, print_keep_together,
-                                 tax, visibility, pos_course_id, pos_colour)
+                                 tax, item_type, visibility, pos_course_id, pos_colour)
       VALUES (${section.id ?? randomUUID()}, ${menuId}, ${tenantId}, ${section.title},
               ${section.subtitle ?? null}, ${section.highlight ?? false}, ${section.image_url ?? null},
               ${section.sort_order ?? si},
               ${section.print_break_before ?? 'none'}, ${section.print_keep_together ?? false},
-              ${tx.json(cleanTax(section.tax))},
+              ${tx.json(cleanTax(section.tax))}, ${cleanItemType(section.item_type)},
               ${section.visibility ?? 'show'}, ${section.pos_course_id ?? null}, ${section.pos_colour ?? null})
       RETURNING id
     `
     for (const [ii, item] of (section.items || []).entries()) {
       const [it] = await tx`
         INSERT INTO menu_items (id, section_id, tenant_id, name, native_name, description, price_pence, calories, notes, is_featured, image_url, sort_order,
-                                is_orderable, tax, min_order_qty,
+                                is_orderable, tax, item_type, sku, barcode, min_order_qty,
                                 kind, kitchen_name, pos_course_id, pos_colour, combo)
         VALUES (${item.id ?? randomUUID()}, ${s.id}, ${tenantId}, ${item.name},
                 ${item.native_name ?? null}, ${item.description ?? null},
                 ${item.price_pence ?? null}, ${item.calories ?? null}, ${item.notes ?? null},
                 ${item.is_featured ?? false}, ${item.image_url ?? null},
                 ${item.sort_order ?? ii},
-                ${item.is_orderable ?? true}, ${tx.json(cleanTax(item.tax))},
+                ${item.is_orderable ?? true}, ${tx.json(cleanTax(item.tax))}, ${cleanItemType(item.item_type)},
+                ${cleanSku(item.sku)}, ${cleanBarcode(item.barcode)},
                 ${item.min_order_qty > 1 ? item.min_order_qty : null},
                 ${item.kind === 'combo' ? 'combo' : 'dish'}, ${item.kitchen_name || null}, ${item.pos_course_id ?? null},
                 ${item.pos_colour ?? null}, ${item.kind === 'combo' ? tx.json(item.combo || { mode: 'manual', steps: [] }) : null})
@@ -883,6 +940,16 @@ async function upsertMenuTree(tx, tenantId, menuId, body) {
             ON CONFLICT (item_id, option_id) DO UPDATE SET price_pence = EXCLUDED.price_pence
           `
         }
+      }
+      // An option's own codes (migration 268): only the tenant's options.
+      for (const oc of (item.option_codes || [])) {
+        const sku = cleanSku(oc?.sku), barcode = cleanBarcode(oc?.barcode)
+        if (!ownOptions.has(oc?.option_id) || (!sku && !barcode)) continue
+        await tx`
+          INSERT INTO menu_item_option_codes (item_id, option_id, tenant_id, sku, barcode)
+          VALUES (${it.id}, ${oc.option_id}, ${tenantId}, ${sku}, ${barcode})
+          ON CONFLICT (item_id, option_id) DO UPDATE SET sku = EXCLUDED.sku, barcode = EXCLUDED.barcode
+        `
       }
       // Dietary tag links; an allergen's level from allergen_levels
       for (const code of (item.dietary || [])) {
@@ -929,63 +996,10 @@ export function remapCombo(combo, map) {
   }
 }
 
-/**
- * A loaded menu (loadMenuFull()) as the whole-tree PATCH body, every field
- * kept and every id kept, so a save of an unchanged body changes nothing.
- * Used by /duplicate (which then gives the copy fresh ids) and the AI menu
- * tools (src/ai/tools/menus.js), which edit this body and PATCH it back. A
- * new menu, section or dish field must be added here as well as to the
- * Menus page's save payload, or the AI tools drop it on every save.
- */
-export function menuSaveBody(full) {
-  return {
-    name: full.name, slug: full.slug, venue_id: full.venue_id ?? null,
-    tagline: full.tagline ?? null, service_times: full.service_times ?? null, intro_line: full.intro_line ?? null,
-    is_published: !!full.is_published, sort_order: full.sort_order ?? 0,
-    print_columns: full.print_columns ?? 4, print_orientation: full.print_orientation ?? 'landscape',
-    print_paper_size: full.print_paper_size ?? 'A4',
-    print_hide_variant_group_headers: !!full.print_hide_variant_group_headers,
-    print_settings: full.print_settings ?? {},
-    hide_zero_priced_variants: !!full.hide_zero_priced_variants,
-    hide_unpriced_variants: !!full.hide_unpriced_variants,
-    tax: cleanTax(full.tax),
-    sections: (full.sections || []).map((s, si) => ({
-      id: s.id,
-      title: s.title, subtitle: s.subtitle ?? null, highlight: !!s.highlight, image_url: s.image_url ?? null, sort_order: si,
-      print_break_before: s.print_break_before ?? 'none', print_keep_together: !!s.print_keep_together,
-      tax: cleanTax(s.tax),
-      visibility: s.visibility || 'show',
-      pos_course_id: s.pos_course_id ?? null, pos_colour: s.pos_colour ?? null,
-      items: (s.items || []).map((it, ii) => ({
-        id: it.id,
-        kind: it.kind === 'combo' ? 'combo' : 'dish', kitchen_name: it.kitchen_name ?? null,
-        pos_course_id: it.pos_course_id ?? null, pos_colour: it.pos_colour ?? null,
-        combo: it.kind === 'combo' ? (it.combo ?? null) : null,
-        name: it.name, native_name: it.native_name ?? null, description: it.description ?? null,
-        price_pence: it.price_pence ?? null, calories: it.calories ?? null, notes: it.notes ?? null,
-        is_featured: !!it.is_featured, image_url: it.image_url ?? null, sort_order: ii,
-        is_orderable: it.is_orderable !== false,
-        tax: cleanTax(it.tax),
-        min_order_qty: it.min_order_qty > 1 ? it.min_order_qty : null,
-        variants: (it.variants || []).map((v, vi) => ({ label: v.label, price_pence: v.price_pence, sort_order: vi })),
-        // loadMenuFull() shapes attached groups as { options: [{ overridden, price_pence, option_id }] };
-        // the PATCH wants { overrides: [{ option_id, price_pence }] } (only the overridden ones).
-        variant_groups: (it.variant_groups || []).map((g, gi) => ({
-          group_id: g.group_id,
-          sort_order: gi,
-          overrides: g.overrides ?? (g.options || [])
-            .filter(o => o.overridden)
-            .map(o => ({ option_id: o.option_id, price_pence: o.price_pence })),
-        })),
-        dietary: [...(it.dietary || [])],
-        allergen_levels: { ...(it.allergen_levels || {}) },
-      })),
-    })),
-    callouts: (full.callouts || []).map((c, ci) => ({
-      id: c.id, kind: c.kind || 'custom', title: c.title, body: c.body ?? null, sort_order: ci,
-    })),
-  }
-}
+// menuSaveBody(): a loaded menu as the whole-tree PATCH body. The one
+// implementation is shared/menuSave.js (other areas build on it); exported
+// here too for the callers that import it from this file.
+export { menuSaveBody }
 
 /**
  * A release as a PATCH body for the draft (restore / discard changes).
@@ -1072,7 +1086,7 @@ export default async function menusRoutes(app) {
     `
     if (!meta || !meta.site_published) throw httpError(404, 'Menu not found or not published')
     // The live version (migration 165): its own "shown to guests" setting decides.
-    const data = await withTenant(meta.tenant_id, tx => loadMenuVersion(tx, req.params.menuId, meta.tenant_id))
+    const data = resolveItemTypes(await withTenant(meta.tenant_id, tx => loadMenuVersion(tx, req.params.menuId, meta.tenant_id)))
     if (!data || !data.is_published) throw httpError(404, 'Menu not found or not published')
     // Website only shows sections set to show everywhere (migration 136)
     // and tags shown on menus (migration 146).
@@ -1162,6 +1176,17 @@ export default async function menusRoutes(app) {
   // ════════════════════════════════════════════════════════════
   //   MENUS — list / get / create / patch / delete
   // ════════════════════════════════════════════════════════════
+
+  // What the group calls its menus (migration 269): { word, setting, types }.
+  app.get('/word', async (req) => withTenant(req.tenantId, tx => groupWordFor(tx, req.tenantId)))
+  // setting: null = from the menus' types, or menus / catalogues / menus_and_catalogues.
+  app.put('/word', { preHandler: PERM.manage }, async (req) => {
+    const { setting } = z.object({ setting: z.enum(WORD_SETTINGS).nullable() }).parse(req.body || {})
+    return withTenant(req.tenantId, async tx => {
+      await tx`UPDATE tenants SET catalogue_word = ${setting}, updated_at = now() WHERE id = ${req.tenantId}`
+      return groupWordFor(tx, req.tenantId)
+    })
+  })
 
   app.get('/', async (req) => {
     const venue_id = req.query?.venue_id || null
@@ -1383,12 +1408,12 @@ export default async function menusRoutes(app) {
     const [row] = await withTenant(req.tenantId, async tx => {
       const tax = checkTaxSetting(body.tax, await taxLookups(tx, req.tenantId), 'Menu tax')
       return tx`
-      INSERT INTO menus (tenant_id, venue_id, name, slug, tagline, service_times, intro_line, is_published, sort_order, print_columns, print_orientation, print_paper_size, print_hide_variant_group_headers, print_settings, hide_zero_priced_variants, hide_unpriced_variants, tax)
+      INSERT INTO menus (tenant_id, venue_id, name, slug, tagline, service_times, intro_line, is_published, sort_order, print_columns, print_orientation, print_paper_size, print_hide_variant_group_headers, print_settings, hide_zero_priced_variants, hide_unpriced_variants, tax, item_type)
       VALUES (${req.tenantId}, ${body.venue_id ?? null}, ${body.name}, ${body.slug},
               ${body.tagline ?? null}, ${body.service_times ?? null}, ${body.intro_line ?? null},
               ${body.is_published}, ${body.sort_order}, ${body.print_columns}, ${body.print_orientation}, ${body.print_paper_size},
               ${body.print_hide_variant_group_headers}, ${tx.json(body.print_settings)}, ${body.hide_zero_priced_variants}, ${body.hide_unpriced_variants},
-              ${tx.json(tax)})
+              ${tx.json(tax)}, ${cleanItemType(body.item_type) || 'food'})
       RETURNING *
     `
     })
@@ -1396,8 +1421,9 @@ export default async function menusRoutes(app) {
   })
 
   // ── Duplicate — full copy (meta + sections/items/variants/dietary/
-  // callouts) under a new menu row in the same scope. Unpublished by
-  // default so a copy doesn't go live before the operator reviews it.
+  // callouts, print designs, and the dishes' recipe links) under a new menu
+  // row in the same scope. Unpublished by default so a copy doesn't go live
+  // before the operator reviews it.
   app.post('/:id/duplicate', { preHandler: PERM.manage}, async (req, reply) => {
     if (!z.string().uuid().safeParse(req.params.id).success) throw httpError(404, 'Menu not found')
     const created = await withTenant(req.tenantId, async tx => {
@@ -1415,13 +1441,13 @@ export default async function menusRoutes(app) {
       for (let n = 2; taken.has(slug); n++) slug = `${full.slug}-copy-${n}`
 
       const [row] = await tx`
-        INSERT INTO menus (tenant_id, venue_id, name, slug, tagline, service_times, intro_line, is_published, sort_order, print_columns, print_orientation, print_paper_size, print_hide_variant_group_headers, print_settings, hide_zero_priced_variants, hide_unpriced_variants, tax)
+        INSERT INTO menus (tenant_id, venue_id, name, slug, tagline, service_times, intro_line, is_published, sort_order, print_columns, print_orientation, print_paper_size, print_hide_variant_group_headers, print_settings, hide_zero_priced_variants, hide_unpriced_variants, tax, item_type)
         VALUES (${req.tenantId}, ${full.venue_id ?? null}, ${full.name + ' (copy)'}, ${slug},
                 ${full.tagline ?? null}, ${full.service_times ?? null}, ${full.intro_line ?? null},
                 false, ${full.sort_order ?? 0}, ${full.print_columns ?? 4},
                 ${full.print_orientation ?? 'landscape'}, ${full.print_paper_size ?? 'A4'},
                 ${!!full.print_hide_variant_group_headers}, ${tx.json(full.print_settings ?? {})},
-                ${!!full.hide_zero_priced_variants}, ${!!full.hide_unpriced_variants}, ${tx.json(cleanTax(full.tax))})
+                ${!!full.hide_zero_priced_variants}, ${!!full.hide_unpriced_variants}, ${tx.json(cleanTax(full.tax))}, ${cleanItemType(full.item_type) || 'food'})
         RETURNING *
       `
 
@@ -1444,6 +1470,10 @@ export default async function menusRoutes(app) {
       }
 
       await upsertMenuTree(tx, req.tenantId, row.id, { sections, callouts })
+
+      // The dishes' recipe links, their own option rules and the sections'
+      // cost % targets come along onto the copy's ids (migration 302).
+      await copyRecipeLinks(tx, req.tenantId, newId, req.user?.email ?? req.user?.sub ?? null)
 
       // Every print design comes along, pointed at the copy's rows, and the
       // copy prints with the same design as the original.
@@ -1475,6 +1505,9 @@ export default async function menusRoutes(app) {
   // (The whole-tree write, shared by PATCH and restore.)
   async function writeMenu(tx, tenantId, menuId, body) {
       checkMenuTax(body, await taxLookups(tx, tenantId))
+      // Codes (migration 268): good barcodes, each code once in the menu.
+      const codeIssue = codeProblems(body)[0]
+      if (codeIssue) throw httpError(422, codeIssue)
       const [updated] = await tx`
         UPDATE menus
            SET name = ${body.name},
@@ -1493,6 +1526,7 @@ export default async function menusRoutes(app) {
                hide_zero_priced_variants = ${body.hide_zero_priced_variants},
                hide_unpriced_variants = ${body.hide_unpriced_variants},
                tax = ${tx.json(cleanTax(body.tax))},
+               item_type = ${cleanItemType(body.item_type) || 'food'},
                updated_at = now()
          WHERE id = ${menuId} AND tenant_id = ${tenantId}
          RETURNING *
@@ -1524,10 +1558,15 @@ export default async function menusRoutes(app) {
   // publish: true it then publishes every menu's allergens and dietary tags
   // (publishAllergens() in services/menuReleases.js), and nothing else.
 
-  // The draft (Allergen matrix page); ?version=live = what guests are served (Allergen lookup).
-  app.get('/:id/allergens', async (req) => {
+  // The draft (Allergen matrix page); ?version=live = what guests are served
+  // (Allergen lookup). The lookup is open to Allergen lookup or Menus; the
+  // draft only to Menus (OUTSTANDING 44, item 1).
+  app.get('/:id/allergens', { preHandler: requireAnyPermission(['menus', 'allergens'], 'view') }, async (req) => {
     if (!z.string().uuid().safeParse(req.params.id).success) throw httpError(404, 'Menu not found')
     const version = req.query?.version === 'live' ? 'live' : 'draft'
+    if (version === 'draft' && !permissionAtLeast(await permissionLevel(req, 'menus'), 'view')) {
+      throw httpError(403, 'Your role doesn\'t have access to Menus. The Allergens page shows what guests are served.')
+    }
     const data = await withTenant(req.tenantId, tx => loadAllergenMatrix(tx, req.params.id, req.tenantId, { version }))
     if (!data) throw httpError(404, version === 'live' ? 'This menu has not been published yet' : 'Menu not found')
     return data

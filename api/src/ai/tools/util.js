@@ -3,6 +3,8 @@
 import { z } from 'zod'
 import { sql, withTenant } from '../../config/db.js'
 import { ToolError, audit } from '../context.js'
+import { loadDefinitions } from '../../services/customFields.js'
+import { checkValues, valueText } from '../../../../shared/customFields.js'
 
 export const DateStr  = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
 export const TimeStr  = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:MM (24-hour, restaurant local time)')
@@ -63,10 +65,17 @@ export async function venueFor(ctx, text) {
   const venues = await tenantVenueList(ctx)
   if (!venues.length) throw new ToolError('There are no venues yet.', 404)
   if (text == null || String(text).trim() === '') {
-    if (venues.length === 1) return venues[0]
+    if (venues.length === 1) return remember(ctx, venues[0])
     throw new ToolError('Which venue? ' + venues.map(v => v.name).join(', ') + '.', 422)
   }
-  return pickByName(venues, text, v => v.name, 'venue')
+  return remember(ctx, pickByName(venues, text, v => v.name, 'venue'))
+}
+
+// The venue a change worked at, for its audit row (context.js audit(): the
+// Done by Pepper log filters by venue). The last one a tool picked.
+export function remember(ctx, venue) {
+  if (ctx && venue?.id) ctx.venue = { id: venue.id, name: venue.name }
+  return venue
 }
 
 /** Today's date (YYYY-MM-DD) at a venue. */
@@ -105,6 +114,25 @@ export function money(n, currency = 'GBP') {
 export const pence = (p, currency) => money(p == null ? null : Number(p) / 100, currency)
 
 export const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+
+/** Does a call carry allergen data: an allergens list (allergens,
+ *  add_allergens, remove_allergens), even an empty one, at any depth? A dish
+ *  read from a photo with allergens: [] says it has none, which is allergen
+ *  data too. The menu tools escalate such a call to destructive (a named
+ *  sign-off with a typed word, never by voice: PEPPER_FIRST.md 13, decision 9). */
+export function touchesAllergens(v) {
+  if (Array.isArray(v)) return v.some(touchesAllergens)
+  if (!v || typeof v !== 'object') return false
+  return Object.entries(v).some(([k, x]) => (/allergens$/.test(k) && Array.isArray(x)) || touchesAllergens(x))
+}
+
+/** A person's surname (the last word of their name), for the word a
+ *  destructive card about them asks for; null when the name has none. */
+export function surnameOf(name) {
+  const words = String(name ?? '').trim().split(/\s+/).filter(w => /\p{L}/u.test(w))
+  if (words.length < 2) return null
+  return words[words.length - 1].replace(/[^\p{L}'-]/gu, '').slice(0, 40) || null
+}
 
 /** Run a change and write its ai_actions row, ok or not. */
 export async function audited(ctx, tool, input, fn) {
@@ -206,4 +234,71 @@ export async function asTool(fn) {
     }
     throw err
   }
+}
+
+/**
+ * Which check time a fridge or hold reading is for. Named ("Morning",
+ * "09:00") when the person says; else, today, the latest check time that has
+ * started (the first if none has); on another day it must be named when
+ * there are several. null when the venue has no check times (an extra
+ * reading). `pick` is the name matcher (pickByName with the caller's words
+ * for "none set up"). Used by the H&S logging tools and open_form.
+ */
+export function pickCheckTime(times, wanted, date, venue, pick = pickByName) {
+  if (!times.length) return null
+  const hhmm = t => (t ? String(t).slice(0, 5) : null)
+  const sorted = [...times].sort((a, b) => String(a.time_of_day).localeCompare(String(b.time_of_day)))
+  const label = t => t.label + ' (' + hhmm(t.time_of_day) + ')'
+  if (wanted) {
+    const w = String(wanted).trim()
+    if (/^\d{1,2}:\d{2}$/.test(w)) {
+      const hit = sorted.find(t => hhmm(t.time_of_day) === w.padStart(5, '0'))
+      if (hit) return hit
+      throw new ToolError('No check at ' + w + '. Check times: ' + sorted.map(label).join(', ') + '.', 404)
+    }
+    return pick(sorted, w, t => t.label, 'check time')
+  }
+  const now = localParts(new Date(), venue.timezone)
+  if (date === now.date) {
+    const started = sorted.filter(t => hhmm(t.time_of_day) <= now.time)
+    return started.length ? started[started.length - 1] : sorted[0]
+  }
+  if (sorted.length === 1) return sorted[0]
+  throw new ToolError('Which check is it for? Check times: ' + sorted.map(label).join(', ') + '.', 422)
+}
+
+// ── The group's own fields (Pepper-first step 8B1, migration 285) ─────────
+// A tool that adds or changes a customer, staff member, supplier or inventory
+// item takes them by their names (labels), as the person says them; the
+// definitions decide what is kept (shared/customFields.js), and the route
+// checks again.
+
+export const CustomIn = z.record(
+  z.string().trim().min(1).max(60),
+  z.union([z.string().max(600), z.number(), z.boolean(), z.null()]),
+).optional().describe('The group\'s own fields, by their names as the group named them: { "Payment terms": "30 days", ' +
+  '"Halal": true }. null clears one. Only fields the group has set up (what_can_i_do lists them; a wrong name is ' +
+  'refused with the list). Only what the person said.')
+
+/**
+ * The values of the group's own fields for a tool, from their names: ->
+ * { values (by key, for the route's `custom`), lines (for the card) }.
+ * Refuses (422) a name the group has no field for, or a value its field
+ * doesn't take, naming the fields. `create`: every required field is needed.
+ */
+export async function customPlan(ctx, objectKey, raw, { create = false, current = {} } = {}) {
+  const defs = await withTenant(ctx.tenantId, tx => loadDefinitions(tx, ctx.tenantId, objectKey))
+  if (raw == null && !(create && defs.some(d => d.required))) return { values: {}, lines: [] }
+  const { values, problems } = checkValues(defs, raw || {}, { byLabel: true, create })
+  if (problems.length) {
+    throw new ToolError('The group\'s own fields: ' + problems.join('; ') + (defs.length ? '.' : '. This group has set up none here.'), 422)
+  }
+  const lines = []
+  for (const [k, v] of Object.entries(values)) {
+    const d = defs.find(x => x.field_key === k)
+    const was = current?.[k]
+    if (!create && (v === null ? was == null : was === v)) { delete values[k]; continue }
+    lines.push(d.label + ': ' + (v === null ? 'cleared' : (was != null && !create ? valueText(d, was) + ' to ' : '') + valueText(d, v)))
+  }
+  return { values, lines }
 }

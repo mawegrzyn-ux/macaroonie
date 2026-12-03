@@ -40,6 +40,8 @@ import { allergenKey, isRemovable, menuTags } from './menuTags.js'
 import { itemChoices, variantRules, fromPrice, priceVaries, comboMenuPrice, basePrice } from './orderPricing.js'
 import { comboGuide, menuCtx } from './combos.js'
 import { orderInfo } from './orderInfo.js'
+import { techModel, techTiles, screenTiles, ageTiles, TECH_KINDS, TECH_KIND, TONE_LABELS } from './techBoard.js'
+import { honeycomb, fitSize, honeycombHtml, legendHtml, attentionHtml, sampleTechTiles, TECH_HEX_CSS, HUB_COPY_KEY } from './techHex.js'
 
 // ── Constants ───────────────────────────────────────────────
 
@@ -56,12 +58,12 @@ export const MIN_SIZE = 240
 export const MAX_SIZE = 8192
 export const MAX_BLOCKS = 300
 
-export const BLOCK_TYPES = ['heading', 'text', 'menu', 'dish', 'price', 'image', 'video', 'ticker', 'box', 'clock', 'allergen_key', 'order_status']
+export const BLOCK_TYPES = ['heading', 'text', 'menu', 'dish', 'price', 'image', 'video', 'ticker', 'box', 'clock', 'allergen_key', 'order_status', 'tech_status']
 
 export const BLOCK_LABELS = {
   heading: 'Heading', text: 'Text', menu: 'Menu list', dish: 'Featured dish', price: 'Price',
   image: 'Image', video: 'Video', ticker: 'Scrolling text', box: 'Box or line', clock: 'Clock', allergen_key: 'Allergen key',
-  order_status: 'Order status',
+  order_status: 'Order status', tech_status: 'Store status',
 }
 
 export const BLOCK_HINTS = {
@@ -77,6 +79,7 @@ export const BLOCK_HINTS = {
   clock: 'The time (and date) at the venue.',
   allergen_key: 'What the tags on this board\'s dishes mean.',
   order_status: 'Order numbers being prepared and ready to collect, from the kitchen screens.',
+  tech_status: 'The venue\'s tills, kitchen screens, printers and other kit, up or down, as a honeycomb. For staff screens.',
 }
 
 // How a block comes on (opts.anim_in) and moves while on (opts.anim_loop).
@@ -201,6 +204,16 @@ export const BLOCK_DEFAULTS = {
       show_status: true, status_looks: {},
     },
   },
+  // The venue's kit as a honeycomb (techStatusHtml(), shared/techHex.js):
+  // groups = the kinds of kit to show (TECH_KINDS keys; empty = all); kit is
+  // stamped by the API on save (stampTechBlocks()), never set here.
+  tech_status: {
+    w: 0.7, h: 0.8,
+    opts: {
+      groups: [], show_names: true, show_health: true, show_attention: true, show_legend: true,
+      tiles: 'large', text_size: 26, label_color: '',
+    },
+  },
 }
 
 // ── Small helpers ───────────────────────────────────────────
@@ -293,6 +306,25 @@ export function normalizeBoard(layout, width = 1920, height = 1080) {
     guide_rows: Math.round(num(l.guide_rows, 1, 6, 1)),
     guide_gap: Math.round(num(l.guide_gap, 0, 400, 0)),
     blocks,
+  }
+}
+
+/**
+ * The Store status block may show the venue's tills, kitchen screens,
+ * kiosks, printers, card machines and hub only when whoever placed it can see
+ * them (Store tech view, as on the Tech board); the menu screens always (a
+ * board's editor has Screens access). The API stamps opts.kit on each
+ * tech_status block as it saves a board: true when the person saving has
+ * Store tech access, else what the same block (by id) had before, else
+ * false. Whatever a browser sends for kit is ignored. before: the board as
+ * saved until now (null for a new one).
+ */
+export function stampTechBlocks(layout, before, canKit) {
+  const had = new Map((before?.blocks || []).filter(b => b?.type === 'tech_status').map(b => [b.id, b.opts?.kit === true]))
+  return {
+    ...layout,
+    blocks: (layout?.blocks || []).map(b => (b.type !== 'tech_status' ? b
+      : { ...b, opts: { ...(b.opts || {}), kit: !!canKit || had.get(b.id) === true } })),
   }
 }
 
@@ -405,6 +437,13 @@ export function boardContext(layout, data = {}) {
     // The kitchen's Setter statuses (designer data order_statuses): the
     // designer shows them on its example numbers.
     statuses: Array.isArray(data.order_statuses) ? data.order_statuses : [],
+    // Store status block: { tiles: shared/techBoard.js screenTiles(), light,
+    // kit, checked_at } from GET /screen-api/tech on a screen, or blockTech()
+    // in the admin's previews; { pending: true } before the first answer,
+    // { hidden: true } where the kit isn't read (the live kitchen view);
+    // null, or { example: 'why' }, where there is no venue's kit to show
+    // (marked example kit).
+    tech: data.tech || null,
     board: normalizeBoard(layout, data.width, data.height),
   }
   ctx.shownItems = shownItems(ctx.board, ctx)
@@ -604,6 +643,27 @@ export function wallBoardSize(screenW, screenH, cols, rows, gap = 0) {
     width: Math.min(MAX_SIZE, screenW * cols + gap * (cols - 1)),
     height: Math.min(MAX_SIZE, screenH * rows + gap * (rows - 1)),
   }
+}
+
+/**
+ * The venues whose screens show a board or a playlist, by name: the
+ * admin's previews draw a board as at one of them (its sold out dishes, its
+ * kit in Store status blocks). match: { playlistId } or { designId }
+ * (directly, or as an item of a playlist a screen or wall shows). A screen
+ * in a wall shows the wall's board, never its own (screenConfig()), so its
+ * own board and playlist don't count; the wall's venue does. screens: GET
+ * /api/screens/screens' rows (venue_id, design_id, playlist_id, wall),
+ * walls and playlists: GET /api/screens/walls and /playlists, venues:
+ * [{ id, name }] (a venue not in it is left out).
+ */
+export function venuesShowing(match, { screens = [], walls = [], playlists = [], venues = [] } = {}) {
+  const designId = match?.designId || null
+  const playlistId = match?.playlistId || null
+  const inPlaylist = id => !!id && (playlistId ? id === playlistId
+    : !!designId && playlists.some(p => p.id === id && (p.items || []).some(i => i.design_id === designId)))
+  const shows = x => (!!designId && x.design_id === designId) || inPlaylist(x.playlist_id)
+  const ids = new Set([...screens.filter(x => !x.wall && !x.wall_id && shows(x)).map(x => x.venue_id), ...walls.filter(shows).map(w => w.venue_id)])
+  return venues.filter(v => ids.has(v.id)).sort((a, b) => String(a.name).localeCompare(String(b.name)))
 }
 
 /**
@@ -831,7 +891,9 @@ export function renderBlockInner(block, ctx) {
       return h + '</div>'
     }
     case 'order_status':
-      return orderStatusHtml(o, ctx)
+      return orderStatusHtml(o, ctx, block)
+    case 'tech_status':
+      return techStatusHtml(block, ctx)
     default:
       return ''
   }
@@ -1045,7 +1107,7 @@ function statusHtml(s) {
  * that changes status (orders.changes from the player; in the designer, Play
  * shows one).
  */
-function orderStatusHtml(o, ctx) {
+function orderStatusHtml(o, ctx, block) {
   const live = orderBoardData(ctx.orders, o.board)
   const sample = live ? null : sampleOrders(o)
   const data = live || sample
@@ -1139,7 +1201,192 @@ function orderStatusHtml(o, ctx) {
     (anim !== 'none' ? ' sl-och-' + anim : '')
   const prep = show !== 'ready' ? column(o.preparing_title ?? 'Preparing', preparing, 'is-prep', 'prep') : ''
   const rdy = show !== 'preparing' ? column(o.ready_title ?? 'Ready', ready, 'is-ready', 'ready') : ''
-  return '<div class="' + cls + '" data-show="' + show + '" style="' + vars + '">' + (readyFirst ? rdy + prep : prep + rdy) + '</div>'
+  const html = '<div class="' + cls + '" data-show="' + show + '" style="' + vars + '">' + (readyFirst ? rdy + prep : prep + rdy) + '</div>'
+  if (ctx.orders) return html
+  // Example numbers say so on the block (a screen always has its own, even
+  // none): the tag in a row of its own above the columns, so it never covers
+  // their titles, the watermark over them both.
+  const tagPx = Math.max(14, Math.min(block?.w || 0, block?.h || 0) * 0.035)
+  const [tag, mark] = sampleMarkHtml(block, 'Example numbers: each screen shows its own venue\'s orders', tagPx, true)
+  return '<div class="sl-osample" style="gap:' + Math.round(tagPx * 0.5) + 'px">' + tag + html + mark + '</div>'
+}
+
+/**
+ * The words and the watermark on a block that shows an example (the Order
+ * status block's numbers, the Store status block's kit where a preview has
+ * no venue's kit to show), so an example never passes for the real thing:
+ * a tag in words and a diagonal EXAMPLE sized from the block, which stays
+ * readable on a board's thumbnail. Their colours are fixed, to read on
+ * light and dark boards. A real screen never gets here: the player always
+ * passes orders and tech. tagPx: the tag's size; the block places the tag
+ * (.sl-sample-tag) in its flow, the watermark covers it (.sl-sample-mark).
+ * apart: the two as [tag, mark] for a block that places them apart.
+ */
+function sampleMarkHtml(block, words, tagPx, apart = false) {
+  const big = Math.round(Math.max(20, Math.min(block?.w || 0, block?.h || 0) * 0.18))
+  const tag = '<div class="sl-sample-tag" data-sample="tag" style="font-size:' + Math.round(tagPx) + 'px">' + esc(words) + '</div>'
+  const mark = '<div class="sl-sample-mark" data-sample="mark" aria-hidden="true" style="font-size:' + big + 'px"><span>Example</span></div>'
+  return apart ? [tag, mark] : tag + mark
+}
+
+// ── Store status block (28 Nov 2026) ───────────────────────
+
+/** How often a menu screen reads the kit (screen/player.js). */
+export const TECH_EVERY_MS = 45_000
+/** How old a screen's last answer may be before the block says it hasn't been updated: two reads missed. */
+export const TECH_STALE_MS = 2 * TECH_EVERY_MS + 10_000
+
+/**
+ * The block's data for one venue: the Tech board's data (GET
+ * /api/tech-board/venues/:venueId, services/techBoardSvc.js loadTechBoard())
+ * as the tiles a menu screen may know (shared/techBoard.js techTiles() and
+ * screenTiles(), worked out at `now`), the platform's light (lightStatus():
+ * { state } or the state) and kit: false when whoever read the board may not
+ * see the tills and other kit (no Store tech view: only the menu screens
+ * came). GET /screen-api/tech sends it to the player and the admin's
+ * previews draw it, so a preview and a screen never work the kit out
+ * differently.
+ */
+export function blockTech(board, { light = null, now = Date.now() } = {}) {
+  return {
+    tiles: screenTiles(techTiles(board, { now })),
+    light: (typeof light === 'string' ? light : light?.state) || null,
+    kit: board?.can?.kit !== false,
+  }
+}
+
+/** Kinds of kit in words, in the board's order: "Tills and printers". */
+function kindsText(keys) {
+  const names = TECH_KINDS.filter(k => keys.includes(k.key)).map((k, i) => (i ? k.label.toLowerCase() : k.label))
+  return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]
+}
+
+// A moment as the venue's time (14:05), with the day when it isn't today (27 Nov, 14:05).
+function sinceText(ms, now, tz) {
+  const opts = { timeZone: tz || 'Europe/London' }
+  const time = new Intl.DateTimeFormat('en-GB', { ...opts, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms)
+  const day = new Intl.DateTimeFormat('en-GB', { ...opts, day: 'numeric', month: 'short' })
+  return day.format(ms) === day.format(now) ? time : day.format(ms) + ', ' + time
+}
+
+/** How big the block's hexagons may grow (they always fit the block). */
+export const TECH_TILE_SIZES = [
+  { key: 'large', label: 'Large', max: 200 },
+  { key: 'compact', label: 'Compact', max: 90 },
+]
+
+// Is a colour dark? null for none or see-through.
+function isDarkColour(c) {
+  const h = colour(c, null)
+  if (!h || h === 'transparent') return null
+  const x = h.length === 4 ? h.slice(1, 4).split('').map(d => d + d) : [h.slice(1, 3), h.slice(3, 5), h.slice(5, 7)]
+  const [r, g, b] = x.map(v => parseInt(v, 16) / 255)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45
+}
+
+// About how many lines a row of short items takes in a box w px wide.
+function linesFor(texts, extraEm, font, w) {
+  let line = 0
+  let lines = texts.length ? 1 : 0
+  for (const t of texts) {
+    const iw = (String(t).length * 0.6 + extraEm) * font
+    if (line && line + iw > w) { lines++; line = iw } else line += iw
+  }
+  return lines
+}
+
+/**
+ * What a Store status block draws with this kit (ctx.tech): the one rule
+ * techStatusHtml() draws by and the designer's words follow, so they never
+ * disagree. wanted: the kinds its groups ask for (all when none); shows: the
+ * ones it may show, the menu screens only unless o.kit is true (stamped on
+ * save: someone with Store tech access placed or saved it; not stamped is
+ * the same as not allowed, as GET /screen-api/tech has it); hidden: whether
+ * that leaves some out. example: null when it draws the venue's own kit,
+ * else why it draws marked example kit, never a part of the real kit:
+ * 'none' (no venue's kit: none picked, the read failed; tech.example says
+ * why) or 'kit' (a preview whose viewer may not see the kit this block
+ * shows on its screens). why: the words on its Example tag.
+ */
+export function techBlockShows(o, tech) {
+  const picked = (Array.isArray(o?.groups) ? o.groups : []).filter(k => TECH_KIND[k])
+  const wanted = picked.length ? TECH_KINDS.map(k => k.key).filter(k => picked.includes(k)) : TECH_KINDS.map(k => k.key)
+  const kitOk = o?.kit === true
+  const shows = kitOk ? wanted : wanted.filter(k => k === 'screen')
+  const hidden = !kitOk && shows.length < wanted.length
+  const has = !!tech && Array.isArray(tech.tiles)
+  const example = !has ? 'none' : tech.kit === false && shows.some(k => k !== 'screen') ? 'kit' : null
+  const why = example === 'none' ? (typeof tech?.example === 'string' && tech.example ? tech.example : 'each screen shows its own venue\'s')
+    : example === 'kit' ? 'Store tech access shows the real kit' : null
+  return { wanted, shows, hidden, example, why }
+}
+
+/**
+ * The Store status block: the venue's kit as the Tech board's honeycomb
+ * (shared/techBoard.js techModel(), drawn by shared/techHex.js), with what
+ * needs attention and the key under it. ctx.tech is the screen's own venue
+ * (GET /screen-api/tech, or blockTech() in a preview), judged at ctx.now
+ * (ageTiles(): a till whose time is up shows Offline, as the Tech board
+ * does, even when the screen's last read was a while ago); a screen whose
+ * last answer is older than TECH_STALE_MS says since when. Only the kinds of
+ * kit in o.groups (all when empty), and only the menu screens unless o.kit
+ * is true (the API stamps it on save: whoever placed the block had Store
+ * tech access; GET /screen-api/tech sends the tills and other kit only
+ * then), saying so on the block. The health hexagon names the kinds when it
+ * sums up only some. Where there is no venue's kit (a preview without one,
+ * or one whose viewer may not see the kit this block shows) it draws
+ * example kit, marked as an example (sampleMarkHtml()). The hexagons fit
+ * what the words leave of the block; the board's colours give the words,
+ * and a dark board takes the dark look.
+ */
+function techStatusHtml(block, ctx) {
+  const o = block.opts || {}
+  const live = ctx.tech
+  if (live?.hidden) return ''
+  const text = num(o.text_size, 8, 200, 26)
+  const now = (ctx.now instanceof Date ? ctx.now : new Date(ctx.now || Date.now())).getTime()
+  const board = ctx.board
+  const dark = isDarkColour(board.background) ?? isDarkColour(board.text_color) === false
+  const vars = styleString({
+    '--hx-text': o.label_color ? colour(o.label_color, null) : 'var(--sl-text)', '--hx-sub': 'var(--sl-muted)', 'font-size': text + 'px',
+  })
+  const base = 'sl-tech' + (dark ? ' is-dark' : '')
+  if (live?.pending) return '<div class="' + base + ' is-wait" style="' + vars + '"><span>Checking the kit...</span></div>'
+  const { wanted, shows, hidden, why } = techBlockShows(o, live)
+  const all = why ? sampleTechTiles(now) : ageTiles(live.tiles, now)
+  const scope = shows.length < TECH_KINDS.length ? kindsText(shows) + ' only' : null
+  const model = techModel(all.filter(t => shows.includes(t?.kind)), { light: why ? 'up' : live.light, scope })
+  const cls = base + (why ? ' is-sample' : '')
+  const mark = why ? sampleMarkHtml(block, 'Example kit: ' + why, text * 0.9) : ''
+  const notes = []
+  const left = wanted.filter(k => k !== 'screen')
+  if (hidden) notes.push((left.length > 2 ? 'Tills and other kit' : kindsText(left)) + ' hidden: someone with Store tech access must save this board')
+  const checked = !why && live.checked_at ? Date.parse(live.checked_at) : NaN
+  if (Number.isFinite(checked) && now - checked > TECH_STALE_MS) notes.push('Not updated since ' + sinceText(checked, now, ctx.tz))
+  const noteHtml = notes.length ? '<div class="sl-tech-note">' + notes.map(n => '<span>' + esc(n) + '</span>').join('') + '</div>' : ''
+  if (!model.tiles.length) {
+    return '<div class="' + cls + ' is-wait" style="' + vars + '">' + mark + noteHtml + (hidden && !shows.length ? '' : '<span>No kit to show yet</span>') + '</div>'
+  }
+  const legendFont = Math.round(text * 0.8)
+  const strip = o.show_attention !== false ? attentionHtml(model, now, { max: 6 }) : ''
+  const legend = o.show_legend !== false ? legendHtml(model) : ''
+  // Room for the words, a little more than they take (each item: its words,
+  // its mark or swatch and the space after it).
+  const stripLines = strip ? linesFor(model.attention.length ? ['Needs attention', ...model.attention.slice(0, 7).map(t => t.name + ' ' + t.word + ' seen 10 min ago')] : ['Everything is working'], 3.2, text, block.w) : 0
+  const legendLines = legend ? linesFor([...model.groups.map(g => g.label), ...Object.values(TONE_LABELS), ...(model.tiles.some(t => t.ring) ? [HUB_COPY_KEY] : [])], 3.8, legendFont, block.w) : 0
+  const noteLines = notes.reduce((n, t) => n + linesFor(t.split(' '), 0.6, text, block.w), 0)
+  const tagLines = why ? linesFor(('Example kit: ' + why).split(' '), 0.6, text * 0.9, block.w) : 0
+  const gap = text * 0.6
+  const used = stripLines * text * 1.6 + legendLines * legendFont * 2 + noteLines * text * 1.4 + tagLines * text * 1.4 +
+    (strip ? gap : 0) + (legend ? gap : 0) + (notes.length ? gap : 0) + (why ? gap : 0)
+  const hexH = Math.max(40, block.h - used)
+  const layout = honeycomb(model, { aspect: block.w / hexH, health: o.show_health !== false })
+  const max = (TECH_TILE_SIZES.find(s => s.key === o.tiles) || TECH_TILE_SIZES[0]).max
+  const size = fitSize(layout, block.w, hexH, max)
+  return '<div class="' + cls + '" style="' + vars + '">' + mark + noteHtml +
+    '<div class="sl-tech-hex" style="height:' + Math.round(hexH) + 'px">' + honeycombHtml(model, layout, { size, now, names: o.show_names !== false, dark }) + '</div>' +
+    (strip ? '<div class="sl-tech-attn">' + strip + '</div>' : '') +
+    (legend ? '<div class="sl-tech-key" style="font-size:' + legendFont + 'px">' + legend + '</div>' : '') + '</div>'
 }
 
 /** The board's own style: size, colours, fonts, background. */
@@ -1414,4 +1661,32 @@ export const SCREEN_LAYOUT_CSS = `
 .sl-board.sl-play .sl-tk-track { animation: sl-loop-ticker var(--sl-tkd, 20s) linear infinite; }
 .sl-board.sl-play .sl-tk-right { animation-direction: reverse; }
 @keyframes sl-loop-ticker { from { transform: none; } to { transform: translateX(var(--sl-tks, -50%)); } }
+
+/* Store status block (techStatusHtml(); the hexagons' own look is TECH_HEX_CSS below). */
+.sl-tech { width: 100%; height: 100%; display: flex; flex-direction: column; gap: 0.6em; overflow: hidden; color: var(--hx-text); }
+.sl-tech-hex { flex: none; display: flex; align-items: center; justify-content: center; min-height: 0; }
+.sl-tech .hx-gname { font-family: var(--sl-heading); }
+.sl-tech-attn, .sl-tech-key { flex: none; display: flex; justify-content: center; }
+.sl-tech .hx-attn, .sl-tech .hx-legend { justify-content: center; }
+.sl-tech.is-wait { align-items: center; justify-content: center; color: var(--sl-muted); }
+/* What the block leaves out, and since when a screen's kit hasn't been read. */
+.sl-tech-note { flex: none; display: flex; flex-direction: column; align-items: center; gap: 0.2em; text-align: center; color: var(--sl-muted); font-weight: 600; line-height: 1.3; }
+/* Example kit or numbers (sampleMarkHtml()): words on the block and a
+   watermark, in colours of their own so they read on any board. */
+.sl-tech.is-sample, .sl-osample { position: relative; }
+/* The Order status block's example: the tag in a row above the columns. */
+.sl-osample { width: 100%; height: 100%; display: flex; flex-direction: column; }
+.sl-osample > .sl-orders { flex: 1 1 0; min-height: 0; height: auto; }
+.sl-sample-tag { flex: none; align-self: flex-start; max-width: 100%; z-index: 3; padding: 0.2em 0.6em; border: 1px solid #1c1917; border-radius: 0.4em;
+  background: #fde68a; color: #1c1917; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-weight: 700; font-style: normal;
+  line-height: 1.3; letter-spacing: 0; text-transform: none; text-align: left; white-space: normal; }
+.sl-sample-mark { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; overflow: hidden; pointer-events: none; }
+.sl-sample-mark > span { transform: rotate(-20deg); font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-weight: 900; font-style: normal;
+  line-height: 1; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; color: rgba(120, 120, 120, 0.3);
+  text-shadow: 1px 1px 0 rgba(255, 255, 255, 0.35), -1px -1px 0 rgba(0, 0, 0, 0.35); }
+` + TECH_HEX_CSS + `
+/* A down hexagon glows only on a playing board (the player, the designer's
+   Play), not in the designer or a preview. After TECH_HEX_CSS and more
+   particular than its glow rule, which it would otherwise lose to. */
+.sl-board:not(.sl-play) .sl-tech .hx-anim .hx-tile .hx-shape { animation: none; }
 `

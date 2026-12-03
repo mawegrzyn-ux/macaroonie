@@ -207,9 +207,14 @@ test('the hub\'s copy starts from the cloud; its events go up, are decided again
   assert.ok(rows.every(r => r.hub_id === hub.id && r.device_id === till.id), 'each for its device, decided first by the hub')
   const [check] = await sql`SELECT status, total, number, number_code, order_no FROM pos_checks WHERE id = ${c1}`
   assert.deepEqual({ ...check, total: Number(check.total) }, { status: 'closed', total: 2500, number: 1, number_code: till.device.short_code, order_no: till.device.settings.order_numbers.from })
-  const printed = await sql`SELECT status, claimed_by FROM pos_print_jobs WHERE tenant_id = ${ids.a} AND check_id = ${c1}`
+  const printed = await sql`
+    SELECT status, claimed_by, EXTRACT(EPOCH FROM (printed_at - created_at))::float8 AS waited
+      FROM pos_print_jobs WHERE tenant_id = ${ids.a} AND check_id = ${c1}`
   assert.ok(printed.length > 0)
   assert.ok(printed.every(j => j.status === 'printed' && j.claimed_by === hub.id), 'kept printed, never collected again: ' + JSON.stringify(printed))
+  // Printed when saved: never before it was made (the Print jobs report's
+  // Waited is printed_at - created_at, and read "-0 s" when it was).
+  assert.ok(printed.every(j => j.waited === 0), 'printed as it was saved: ' + JSON.stringify(printed))
 
   // Still pending until the cloud's own log brings them back.
   assert.equal(mirror.status().pending, 5)

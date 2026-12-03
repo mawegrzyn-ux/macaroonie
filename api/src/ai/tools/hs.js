@@ -39,7 +39,7 @@ import {
   ToolError, callApi, audit, requireStaffPermission, staffPermissionLevel, levelAtLeast,
 } from '../context.js'
 import { computeHsStatus } from '../../services/hsStatus.js'
-import { DateStr, localParts, longDate, pickByName as pickName } from './util.js'
+import { DateStr, localParts, longDate, pickByName as pickName, pickCheckTime as pickTime } from './util.js'
 import { staffVenue } from './staff.js'
 
 const Id = z.string().uuid()
@@ -61,33 +61,8 @@ const inRange = (t, min, max) => (min == null || t >= min) && (max == null || t 
 const pickByName = (rows, text, nameOf, what) =>
   pickName(rows, text, nameOf, what, 'None are set up for this venue yet (H&S settings).')
 
-/**
- * Which check time a reading is for. Named ("Morning", "09:00") when the
- * person says; else, today, the latest check time that has started (the
- * first if none has); on another day it must be named when there are
- * several. null when the venue has no check times (an extra reading).
- */
-function pickCheckTime(times, wanted, date, venue) {
-  if (!times.length) return null
-  const sorted = [...times].sort((a, b) => String(a.time_of_day).localeCompare(String(b.time_of_day)))
-  const label = t => t.label + ' (' + hhmm(t.time_of_day) + ')'
-  if (wanted) {
-    const w = String(wanted).trim()
-    if (/^\d{1,2}:\d{2}$/.test(w)) {
-      const hit = sorted.find(t => hhmm(t.time_of_day) === w.padStart(5, '0'))
-      if (hit) return hit
-      throw new ToolError('No check at ' + w + '. Check times: ' + sorted.map(label).join(', ') + '.', 404)
-    }
-    return pickByName(sorted, w, t => t.label, 'check time')
-  }
-  const now = venueNow(venue)
-  if (date === now.date) {
-    const started = sorted.filter(t => hhmm(t.time_of_day) <= now.time)
-    return started.length ? started[started.length - 1] : sorted[0]
-  }
-  if (sorted.length === 1) return sorted[0]
-  throw new ToolError('Which check is it for? Check times: ' + sorted.map(label).join(', ') + '.', 422)
-}
+/** Which check time a reading is for (util.js, shared with open_form). */
+const pickCheckTime = (times, wanted, date, venue) => pickTime(times, wanted, date, venue, pickByName)
 
 /** Today's cooking session the same way the Cooking tab picks it. */
 function pickSession(sessions, wanted, date, venue) {
@@ -199,10 +174,35 @@ const STATUS_WORDS = {
   closed: 'closed (no daily checks needed)', upcoming: 'not yet',
 }
 
+// What Pepper is told about this file's tools, gathered by tools/index.js:
+// the place in the list (order, then the file name), the areas the tools
+// belong to, and the file's lines in the system prompt (prompts.js).
+export { hsTools as tools }
+export const order = 30
+export const sections = {
+  hs: { label: 'Health & safety, food safety checks and checklists', modules: ['checklists', 'food_safety', 'hs_action_log'] },
+}
+// The file's line(s) in the list of what Pepper can do.
+export const promptLines = [
+  'Health & safety: hs_status, food_safety_day, checklists_due, tick_checklist, logging fridge, hold, cooking ' +
+    'and delivery checks, corrective actions, the H&S action log.',
+]
+// How to use them: a paragraph each, after the list.
+export const promptNotes = [
+  'Food safety: a reading out of range (or a cooking check under 75°C, or a failed delivery) needs a corrective ' +
+    'action: what was done about it. Ask for it and pass it with the reading, or add it afterwards with ' +
+    'add_corrective_action. Never make up a temperature or tick a task the staff member hasn\'t said is done. ' +
+    'When the person states the values of a check in their message (a reading, or how a delivery arrived), log it ' +
+    'with its logging tool (log_temperature, log_hold_check, log_cooking_check, log_delivery): its card is the ' +
+    'confirmation. open_form is for when they want to fill the form in themselves, or have many values to enter at once.',
+]
+
 export const hsTools = [
   {
     name: 'hs_status',
     title: 'H&S status',
+    activity: 'Looked at H&S for the day',
+    core: true,
     description:
       'Health & safety status for a day (default today): per venue, which checklists are done and how many ' +
       'fridge, hold and cooking checks are logged out of those due, plus out-of-range readings with no corrective action. ' +
@@ -259,6 +259,7 @@ export const hsTools = [
   {
     name: 'food_safety_day',
     title: 'Food safety log',
+    activity: 'Looked at the food safety log',
     description:
       'A venue\'s food safety log for a day (default today): each fridge/freezer and hold station with its readings ' +
       'per check time and the checks still missing, cooking checks per session, deliveries, and every out-of-range ' +
@@ -346,13 +347,17 @@ export const hsTools = [
 
   {
     name: 'log_temperature',
+    class: 'reversible',
     title: 'Log a fridge temperature',
     description:
       'Logs a fridge or freezer temperature for a scheduled check (default: the check due now, today). ' +
-      'Logging the same check again replaces the earlier reading. If the reading is out of range, ask what was done ' +
-      'about it and pass it as corrective_action.',
+      'Use it whenever the person states a reading ("the walk-in is reading 3"): the card is the confirmation, so ' +
+      'don\'t open the form for it. Logging the same check again replaces the earlier reading. If the reading is out ' +
+      'of range, ask what was done about it and pass it as corrective_action.',
     input: z.object({ ...TempInput, fridge: z.string().min(1).max(200).describe('The fridge or freezer, by name') }),
     confirm: true,
+    // The reading and what was done, corrected on the card by the person (step 4b).
+    editable: { temperature_c: { label: 'Reading (°C)', kind: 'number' }, corrective_action: { label: 'What was done', kind: 'note' } },
     needs: 'use',
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'food_safety', 'use')
@@ -363,6 +368,7 @@ export const hsTools = [
 
   {
     name: 'log_hold_check',
+    class: 'reversible',
     title: 'Log a hold temperature',
     description:
       'Logs a hot or cold hold temperature for a hold station\'s scheduled check (default: the check due now, today). ' +
@@ -379,6 +385,7 @@ export const hsTools = [
 
   {
     name: 'log_cooking_check',
+    class: 'reversible',
     title: 'Log a cooking check',
     description:
       'Logs a dish\'s core temperature (75°C or more passes). The dish is matched against the venue\'s cooking-check ' +
@@ -446,10 +453,13 @@ export const hsTools = [
 
   {
     name: 'log_delivery',
+    class: 'reversible',
     title: 'Log a delivery check',
     description:
       'Logs a delivery check: supplier, whether packaging, damage, quality and temperature were OK, the product ' +
-      'temperature if taken, and whether it was accepted. Anything failed needs a corrective action.',
+      'temperature if taken, and whether it was accepted. Use it whenever the person says how a delivery arrived ' +
+      '("all fine, 4 degrees, accepted"): the card is the confirmation, so don\'t open the form for it. Anything ' +
+      'failed needs a corrective action.',
     input: z.object({
       venue_id:          Id,
       supplier:          z.string().min(1).max(200),
@@ -517,6 +527,7 @@ export const hsTools = [
 
   {
     name: 'add_corrective_action',
+    class: 'reversible',
     title: 'Add a corrective action',
     description:
       'Records what was done about an out-of-range or failed reading already logged (reading_id from ' +
@@ -558,6 +569,7 @@ export const hsTools = [
   {
     name: 'checklists_due',
     title: 'Checklists due',
+    activity: 'Looked at the checklists',
     description:
       'The checklists at a venue for a day (default today): each with its checklist_id, how often it runs, ' +
       'and whether it is done, in progress or not started (weekly and monthly ones count for their whole week or month).',
@@ -588,6 +600,7 @@ export const hsTools = [
   {
     name: 'get_checklist',
     title: 'Checklist tasks',
+    activity: 'Opened the checklist',
     description: 'One checklist\'s tasks for a day (default today) with which are ticked, and its notes.',
     input: z.object({ checklist_id: Id, date: DateStr.optional() }),
     readOnly: true,
@@ -608,6 +621,10 @@ export const hsTools = [
 
   {
     name: 'tick_checklist',
+    class: 'reversible',
+    preconditions: [
+      'The checklist must be one of the group\'s, for a day it is due.',
+    ],
     title: 'Tick checklist tasks',
     description:
       'Ticks tasks on a checklist for a day (default today): name the tasks, or set all to tick every task. ' +
@@ -621,6 +638,14 @@ export const hsTools = [
     }),
     confirm: true,
     needs: 'use',
+    // Undo: the tasks it changed go back, through the same route; tasks
+    // someone else changed since are left as they are.
+    async inverse(ctx, undo) {
+      await requireStaffPermission(ctx, 'checklists', 'use')
+      const c = await loadChecklist(ctx, undo.checklist_id, undo.date)
+      await saveTicks(ctx, c, tickPlan(c, { tasks: undo.tasks, untick: !undo.untick }))
+      return { message: (undo.untick ? 'Ticked again' : 'Unticked') + ': ' + c.template.name + '.' }
+    },
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'checklists', 'use')
       const c = await loadChecklist(ctx, input.checklist_id, input.date)
@@ -647,14 +672,7 @@ export const hsTools = [
       const plan = tickPlan(c, input)
       const audited = { ...input, date: c.date }
       try {
-        const saved = await callApi(ctx, 'PUT', '/api/checklists/instance', {
-          body: {
-            template_id: c.template.id,
-            date: c.date,
-            items: c.items.map(i => ({ template_item_id: i.id, checked: plan.next.has(i.id), notes: c.values[i.id]?.notes ?? null })),
-            notes: c.instance?.notes ?? null,
-          },
-        })
+        const saved = await saveTicks(ctx, c, plan)
         const result = {
           checklist: c.template.name, date: c.date,
           [input.untick ? 'unticked' : 'ticked']: plan.changed.map(i => i.label),
@@ -663,7 +681,8 @@ export const hsTools = [
           message: saved.status === 'completed' ? 'Done: every task is ticked.' : 'Saved.',
         }
         await audit(ctx, { tool: 'tick_checklist', input: audited, ok: true, result })
-        return result
+        // Undo (step 4d): the same tasks the other way, on the same day.
+        return { ...result, _undo: { checklist_id: input.checklist_id, date: c.date, tasks: plan.changed.map(i => i.id), untick: !!input.untick } }
       } catch (err) {
         await audit(ctx, { tool: 'tick_checklist', input: audited, ok: false, result: { error: err.message } })
         throw err
@@ -676,6 +695,7 @@ export const hsTools = [
   {
     name: 'list_hs_actions',
     title: 'H&S action log',
+    activity: 'Looked at the action log',
     description:
       'A venue\'s H&S action log (repairs, records, training, cleaning jobs): open entries by default, with their ' +
       'action_id, priority, due date and who they are assigned to.',
@@ -706,6 +726,7 @@ export const hsTools = [
 
   {
     name: 'add_hs_action',
+    class: 'reversible',
     title: 'Add an H&S action',
     description: 'Adds an entry to a venue\'s H&S action log (a repair, record, training or cleaning job to do).',
     input: z.object({
@@ -759,6 +780,7 @@ export const hsTools = [
 
   {
     name: 'complete_hs_action',
+    class: 'reversible',
     title: 'Complete an H&S action',
     description: 'Marks an action log entry done (or, with done: false, not done again).',
     input: z.object({ action_id: Id, done: z.boolean().default(true) }),
@@ -861,6 +883,18 @@ async function loadChecklist(ctx, checklistId, date) {
 }
 
 /** Which tasks a tick / untick changes, and the ticks after it. */
+/** Saves a checklist's ticks after a tickPlan(): the whole day's items (rule 13). */
+function saveTicks(ctx, c, plan) {
+  return callApi(ctx, 'PUT', '/api/checklists/instance', {
+    body: {
+      template_id: c.template.id,
+      date: c.date,
+      items: c.items.map(i => ({ template_item_id: i.id, checked: plan.next.has(i.id), notes: c.values[i.id]?.notes ?? null })),
+      notes: c.instance?.notes ?? null,
+    },
+  })
+}
+
 function tickPlan(c, { tasks = [], all, untick }) {
   if (!c.items.length) throw new ToolError(c.template.name + ' has no tasks yet.', 422)
   if (!all && !tasks.length) throw new ToolError('Say which tasks, or set all.', 422)

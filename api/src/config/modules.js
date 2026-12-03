@@ -101,10 +101,32 @@ export const MODULES = [
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'view' },
   },
   {
+    key:    'allergens',
+    label:  'Allergen lookup',
+    group:  'menus',
+    description: 'Look up which dishes contain an allergen or are free from one, from the published menus. Read only: setting a dish\'s allergens is in Menus.',
+    default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'view' },
+  },
+  {
     key:    'screens',
     label:  'Menu screens',
     group:  'screens',
     description: 'Digital menu boards: screens and their pairing, board designer, playlists with times of day. Prices come from published menus.',
+    default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'none' },
+  },
+  {
+    key:    'local_info',
+    label:  'Local info',
+    group:  'local_info',
+    description: 'What’s happening around each venue: weather, traffic, events and incidents, captured on a schedule, plus events typed in.',
+    default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'view' },
+  },
+  {
+    key:    'reports',
+    label:  'Reports',
+    group:  'reports',
+    description: 'Reports built from any data the person may see: tables, charts and drill-downs, with CSV and Excel files. A report runs as the person looking at it.',
+    use: 'Build and save your own reports, and export them. Sharing a report with roles and offering one to the team as a starter need Manage.',
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'none' },
   },
   {
@@ -119,6 +141,7 @@ export const MODULES = [
     label:  'Cash reconciliation',
     group:  'cash_recon',
     description: 'Daily reconciliation, weekly grid, SC sources.',
+    use: 'Fill in and submit days, add expenses and receipts, fill a day from the till, Loyverse or GloriaFood, and record the wages paid. The settings (sources, channels, categories, staff) and setting a wage list as the default need Manage.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'none' },
   },
   {
@@ -198,6 +221,20 @@ export const MODULES = [
     description: 'The members list (names, emails, points, history): look up, edit, adjust points, give rewards, export and erase.',
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'none' },
   },
+  // Gift vouchers (gift vouchers step V1, migration 327; docs/VOUCHERS.md 2,
+  // 12): money and item vouchers, their designs and settings. View looks
+  // vouchers up; Use also re-sends a voucher's email to the address on file
+  // (from V5); Manage changes designs and settings and prints vouchers (which
+  // shows their code). Issuing, adjusting, cancelling, freezing and
+  // forgetting a person also need owner or admin (requireRole).
+  {
+    key:    'vouchers',
+    label:  'Gift vouchers',
+    group:  'vouchers',
+    description: 'Gift vouchers: money and item vouchers sold on the website, at the till and from the office, spent at the till, the kiosk and online, their designs, settings, balances and history.',
+    use: 'Look vouchers up and re-send a voucher\'s email to the address on file. Designs, settings, printing a voucher (which shows its code), extending one and changing its recipient need Manage; issuing, adjusting, cancelling and freezing also need owner or admin.',
+    default: { owner: 'manage', admin: 'manage', operator: 'use', viewer: 'none' },
+  },
   {
     key:    'ai_assistant',
     label:  'Pepper (AI assistant)',
@@ -223,7 +260,7 @@ export const MODULES = [
     key:    'nav_designer',
     label:  'Navigation',
     core:   true,
-    description: 'Customise the sidebar/launcher nav tree and per-role visibility.',
+    description: 'Customise the sidebar menu tree and per-role visibility.',
     default: { owner: 'manage', admin: 'none', operator: 'none', viewer: 'none' },
   },
   {
@@ -272,7 +309,12 @@ export const MODULES = [
     key:    'purchasing',
     label:  'Purchasing',
     group:  'purchasing',
-    description: 'Order from suppliers, send purchase orders and book deliveries in.',
+    description: 'Order from suppliers, send purchase orders and book deliveries in, and return goods to the supplier.',
+    // Use (inventory phase 9b, migration 321): start a return to the supplier from a delivery. Since
+    // 29 Nov 2026 (the owner's decision) Use also fills in orders and sends them for approval, and takes
+    // back the person's own request; placing stays Purchasing approval, and sending purchase orders,
+    // booking deliveries in and the rest of the purchase-order side stay Manage.
+    use: 'Fill in orders and send them for approval, and return goods from a booked-in delivery. Sending purchase orders and booking deliveries in need Manage. Placing an order, sending a return and recording its credit note need Purchasing approval.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'view' },
   },
   {
@@ -286,8 +328,37 @@ export const MODULES = [
     key:    'purchasing_approve',
     label:  'Purchasing approval',
     group:  'purchasing',
-    description: 'Manage: change and place orders, and change, split or cancel purchase orders. People who can order but not approve send their orders for approval.',
+    description: 'Manage: change and place orders, change, split or cancel purchase orders, and send returns to the supplier and record their credit notes. People who can order but not approve send their orders for approval.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'none' },
+  },
+  // Recipes and costing (inventory phase 1, migration 299): recipes are a
+  // kitchen's recipe book, readable without costs; a cost reveals what
+  // suppliers charge, so costs need costing (docs/INVENTORY.md 10.1, D7).
+  {
+    key:    'recipes',
+    label:  'Recipes',
+    group:  'recipes',
+    description: 'Recipes and prep recipes: what goes into each dish and batch, the method and the photo. View reads them (the kitchen\'s recipe book) without costs; Manage changes them.',
+    default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'none' },
+  },
+  {
+    key:    'costing',
+    label:  'Costing',
+    group:  'recipes',
+    description: 'What recipes cost at each venue\'s supplier prices, with the gaps and how each cost is worked out, menu margins, menu engineering and the dishes a supplier price rise took over their cost target. View shows costs; Manage sets cost targets, marks those price rises seen and saves scenarios, and with Menus manage pushes a scenario\'s prices into a menu\'s draft.',
+    default: { owner: 'manage', admin: 'manage', operator: 'none', viewer: 'none' },
+  },
+  // Stock (inventory phase 4a, migration 305): counts, the ledger and
+  // adjustments, per venue (docs/INVENTORY.md 6, 10.1; D11: Use counts,
+  // Manage approves). Values need Costing view as well: a value tells what
+  // was paid for the stock.
+  {
+    key:    'stock',
+    label:  'Stock',
+    group:  'stock',
+    description: 'Stock on hand at each venue, stock counts by storage area (full counts and key-item counts) with their approval, adjustments, waste (with the till\'s voids marked wasted), transfers between venues and each item\'s ledger. Values need Costing view as well.',
+    use: 'Count stock, log waste (and undo it the same day), send stock to another venue and receive what was sent. Approving counts, adjusting stock, reversing past waste, and setting up storage areas, key-item lists, waste reasons and the stock settings need Manage.',
+    default: { owner: 'manage', admin: 'manage', operator: 'use', viewer: 'view' },
   },
   {
     key:    'pos_setup',
@@ -406,13 +477,25 @@ export const MODULE_GROUPS = [
     key:    'menus',
     label:  'Menus',
     description: 'Structured menu manager — sections, dishes, variants, dietary tags, printable PDFs.',
-    moduleKeys: ['menus'],
+    moduleKeys: ['menus', 'allergens'],
   },
   {
     key:    'screens',
     label:  'Menu screens',
     description: 'Digital menu boards in the restaurant, showing live menu prices and sold out dishes.',
     moduleKeys: ['screens'],
+  },
+  {
+    key:    'local_info',
+    label:  'Local info',
+    description: 'Weather, traffic, events and incidents around each venue, captured on a schedule.',
+    moduleKeys: ['local_info'],
+  },
+  {
+    key:    'reports',
+    label:  'Reports',
+    description: 'The report builder: reports over the till, online orders and bookings, run as the person looking at them.',
+    moduleKeys: ['reports'],
   },
   {
     key:    'cash_recon',
@@ -439,6 +522,12 @@ export const MODULE_GROUPS = [
     moduleKeys: ['loyalty', 'loyalty_members'],
   },
   {
+    key:    'vouchers',
+    label:  'Gift vouchers',
+    description: 'Money and item gift vouchers, digital and printed: sold on the website, at the till and from the office, spent at the till, the kiosk and online.',
+    moduleKeys: ['vouchers'],
+  },
+  {
     key:    'pepper',
     label:  'Pepper (AI assistant)',
     description: 'The staff AI assistant and the staff connector for AI apps, across every area the person can use.',
@@ -455,6 +544,18 @@ export const MODULE_GROUPS = [
     label:  'Purchasing',
     description: 'Inventory, suppliers, order lists and purchase orders.',
     moduleKeys: ['purchasing', 'purchasing_setup', 'purchasing_approve'],
+  },
+  {
+    key:    'recipes',
+    label:  'Recipes and costing',
+    description: 'Recipes and prep recipes, costed at each venue\'s supplier prices.',
+    moduleKeys: ['recipes', 'costing'],
+  },
+  {
+    key:    'stock',
+    label:  'Stock',
+    description: 'Stock on hand, stock counts by storage area with their approval, adjustments, waste, transfers between venues and the ledger.',
+    moduleKeys: ['stock'],
   },
   {
     key:    'pos',

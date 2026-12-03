@@ -18,8 +18,9 @@
 // them out of the global rate limit (the outer request is counted).
 
 import { sql, systemSql, withTenant } from '../config/db.js'
-import { permissionLevel, INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../middleware/auth.js'
+import { permissionLevel, permissionLevels, INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../middleware/auth.js'
 import { MODULES, PERMISSION_RANK } from '../config/modules.js'
+import { sharedHeaders } from '../middleware/sharedDevice.js'
 
 export const CHANNELS = ['guest_mcp', 'guest_chat', 'staff_mcp', 'staff_chat']
 
@@ -37,27 +38,41 @@ export class ToolError extends Error {
  *   channel         one of CHANNELS
  *   tenantId        staff: the staff member's tenant; guest_chat: the site's
  *                   tenant; guest_mcp: null (platform wide)
- *   auth            staff only: { authorization } (the caller's own header)
- *   principal       staff only: { sub, email, isPlatformAdmin } for
- *                   permission checks (same shape permissionLevel() reads)
+ *   auth            staff only: { authorization, shared } (the caller's own
+ *                   header, and on a shared device its X-Shared-Device and
+ *                   X-Acting-Person, passed on to every in-process call)
+ *   principal       staff only: { sub, email, isPlatformAdmin, acting } for
+ *                   permission checks (same shape permissionLevel() reads;
+ *                   acting = the person switched in on a shared device)
  *   actor           text for the audit log (staff email, or 'guest')
  *   conversationId  chats only
+ *   rule            a rule's run (step 8B2): { id, name }, named in the audit
  */
 export function makeContext(fields) {
-  return { tenantId: null, auth: null, principal: null, actor: null, conversationId: null, ...fields }
+  // said: the person's own words this chat turn (chat.js), for open_form's measured values.
+  return { tenantId: null, auth: null, principal: null, actor: null, conversationId: null, said: '', ...fields }
 }
+
+/** A staff context's auth and principal from the request it serves (the
+ *  chat, Confirm, Today's task actions, For review). */
+export const staffAuthOf = req => ({ authorization: req.headers.authorization, shared: sharedHeaders(req) })
+export const staffPrincipalOf = req => ({
+  sub: req.user.sub, email: req.user.email, isPlatformAdmin: !!req.isPlatformAdmin, acting: req.acting ?? null,
+})
 
 export const isStaff = ctx => ctx.channel === 'staff_mcp' || ctx.channel === 'staff_chat'
 export const isChat  = ctx => ctx.channel === 'staff_chat' || ctx.channel === 'guest_chat'
 
 /** In-process call to one of our own routes. Throws ToolError on 4xx/5xx
  *  with the route's own message. */
-export async function callApi(ctx, method, url, { body } = {}) {
-  const headers = { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET }
+export async function callApi(ctx, method, url, { body, headers: extra } = {}) {
+  const headers = { ...extra, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET }
   if (body !== undefined) headers['content-type'] = 'application/json'
   if (isStaff(ctx) && ctx.auth?.authorization) {
     headers.authorization = ctx.auth.authorization
     if (ctx.tenantId) headers['x-tenant-id'] = ctx.tenantId
+    // A shared device's token and its person: the route checks them again.
+    Object.assign(headers, ctx.auth.shared || {})
   }
   const res = await ctx.app.inject({
     method, url, headers,
@@ -79,7 +94,7 @@ const DENIED = {
   checklists:    { view: 'see checklists',            use: 'tick checklists',               manage: 'change how checklists are set up' },
   food_safety:   { view: 'see food safety logs',      use: 'log food safety checks',        manage: 'change food safety setup or delete readings' },
   hs_action_log: { view: 'see the H&S action log',    use: 'add to or tick off the H&S action log', manage: 'delete H&S actions or change their categories' },
-  purchasing:    { view: 'see supplier orders',       manage: 'fill in, send or receive supplier orders' },
+  purchasing:    { view: 'see supplier orders',       use: 'fill in supplier orders or send them for approval', manage: 'send or receive supplier orders' },
   purchasing_approve: { view: 'approve supplier orders', manage: 'approve supplier orders (change, place, split or cancel them)' },
   purchasing_setup: { view: 'see the inventory, suppliers and prices', manage: 'change the inventory, suppliers, prices or order lists' },
   menus:         { view: 'see menus',                 manage: 'change menus' },
@@ -87,10 +102,11 @@ const DENIED = {
   rota:          { view: 'see the rota',              manage: 'change the rota' },
   rota_pay:      { view: 'see rota pay',              manage: 'change rota pay or fill wages' },
   rota_tips:     { view: 'see tips',                  manage: 'change tips' },
-  cash_recon:    { view: 'see cash reconciliation',   manage: 'change cash reconciliation' },
+  cash_recon:    { view: 'see cash reconciliation',   use: 'fill in cash reconciliation',   manage: 'change how cash reconciliation is set up' },
   web_orders:    { view: 'see online orders',         manage: 'change online orders' },
   pos_reports:   { view: 'see till reports',          manage: 'change till reports' },
   pos_setup:     { view: 'see till setup',            manage: 'change till setup' },
+  reports:       { view: 'see reports',               use: 'build, save, change, delete, schedule or email reports', manage: 'share reports, offer them to the team or send them to others' },
 }
 
 // Any other module is named by its label from the module registry.
@@ -100,13 +116,23 @@ const MODULE_LABEL = Object.fromEntries(MODULES.map(m => [m.key, m.label]))
  *  same rule as requirePermission(). */
 export async function staffPermissionLevel(ctx, moduleKey) {
   if (!isStaff(ctx)) return 'none'
-  const req = {
-    isPlatformAdmin: !!ctx.principal?.isPlatformAdmin,
-    tenantId: ctx.tenantId,
-    user: { sub: ctx.principal?.sub },
-  }
-  return permissionLevel(req, moduleKey)
+  return permissionLevel(staffReq(ctx), moduleKey)
 }
+
+/** staffPermissionLevel() for several modules at once: { [moduleKey]: level }. */
+export async function staffPermissionLevels(ctx, moduleKeys) {
+  if (!isStaff(ctx)) return Object.fromEntries(moduleKeys.map(k => [k, 'none']))
+  return permissionLevels(staffReq(ctx), moduleKeys)
+}
+
+// The person behind a staff context, in the shape the permission checks take
+// (and navTreeFor(): open_page reads the person's own menu with it).
+export const staffReq = ctx => ({
+  isPlatformAdmin: !!ctx.principal?.isPlatformAdmin,
+  tenantId: ctx.tenantId,
+  user: { sub: ctx.principal?.sub },
+  acting: ctx.principal?.acting ?? null,
+})
 
 export const levelAtLeast = (have, level) => (PERMISSION_RANK[have] ?? 0) >= PERMISSION_RANK[level]
 
@@ -123,18 +149,36 @@ export async function requireStaffPermission(ctx, moduleKey, level) {
 
 /** Audit log row for a tool call that changed (or tried to change) something:
  *  a booking, or (H&S tools) a check, checklist or action log entry. */
-export async function audit(ctx, { tenantId, tool, input, ok, result, bookingId }) {
+//  Since migration 276 it also keeps the card it ran from (ctx.action, set by
+//  the chat's Confirm: the card is the idempotency key), the person (their
+//  sub) and the venue the tool worked at (ctx.venue, set by venueFor()), for
+//  the Done by Pepper log; an Undo's own row names the card it undid (undoOf).
+export async function audit(ctx, { tenantId, tool, input, ok, result, bookingId, undoOf, venueId }) {
   const tid = tenantId ?? ctx.tenantId ?? null
+  const isUuid = v => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
+  const venue = venueId ?? ctx.venue?.id ?? null
+  // On a shared device the change is the switched-in person's (migration 280):
+  // their name, their own sub with an office PIN, none with a till PIN.
+  const acting = isStaff(ctx) ? (ctx.principal?.acting ?? null) : null
   const row = {
-    tenant_id: tid, channel: ctx.channel, actor: ctx.actor ?? null, tool,
+    tenant_id: tid, channel: ctx.channel, actor: acting ? acting.name : (ctx.actor ?? null), tool,
     input: input ?? null, ok: !!ok, result: result ?? null,
     booking_id: bookingId ?? null, conversation_id: ctx.conversationId ?? null,
+    action_id: isUuid(ctx.action?.id) ? ctx.action.id : null,
+    user_sub: acting ? (acting.sub ?? null) : isStaff(ctx) ? (ctx.principal?.sub ?? null) : null,
+    venue_id: isUuid(venue) ? venue : null,
+    undo_of: isUuid(undoOf) ? undoOf : null,
+    shared_device_id: acting && isUuid(acting.deviceId) ? acting.deviceId : null,
+    // A rule's run (migration 286, step 8B2): the rule it came from.
+    rule_id: isUuid(ctx.rule?.id) ? ctx.rule.id : null,
   }
   const insert = tx => tx`
-    INSERT INTO ai_actions (tenant_id, channel, actor, tool, input, ok, result, booking_id, conversation_id)
+    INSERT INTO ai_actions (tenant_id, channel, actor, tool, input, ok, result, booking_id, conversation_id,
+                            action_id, user_sub, venue_id, undo_of, shared_device_id, rule_id)
     VALUES (${row.tenant_id}, ${row.channel}, ${row.actor}, ${row.tool},
             ${row.input === null ? null : tx.json(row.input)}, ${row.ok},
-            ${row.result === null ? null : tx.json(row.result)}, ${row.booking_id}, ${row.conversation_id})
+            ${row.result === null ? null : tx.json(row.result)}, ${row.booking_id}, ${row.conversation_id},
+            ${row.action_id}, ${row.user_sub}, ${row.venue_id}, ${row.undo_of}, ${row.shared_device_id}, ${row.rule_id})
   `
   try {
     if (tid) await withTenant(tid, insert)
@@ -157,7 +201,8 @@ export function usageDay(d = new Date()) {
 // 1.25 and a cache read 0.05, while the everyday model (AI_MODEL_FAST) costs
 // a fraction of that. So a long chat re-reading its cached history counts for
 // what it costs, not its raw size, and a chat routed to the cheaper model
-// uses less of the allowance. The monthly allowance
+// uses less of the allowance. A web search counts SEARCH_UNITS on top of the
+// tokens its results add. The monthly allowance
 // (ai_settings.monthly_token_limit) and each person's daily share are in units.
 const UNIT_PRICE = 4   // $ per million units
 // $ per million tokens: input, output, cache read, cache write (5-minute).
@@ -165,11 +210,15 @@ const PRICES = {
   'claude-opus-5-5':   [4, 20, 0.2, 5],
   'claude-opus-5':     [5, 25, 0.5, 6.25],
   'claude-opus-4-8':   [5, 25, 0.5, 6.25],
-  'claude-sonnet-5-5': [2, 10, 0.2, 2.5],
+  'claude-sonnet-5-5': [2, 10, 0.1, 2.5],
   'claude-sonnet-5':   [2, 10, 0.2, 2.5],
   'claude-haiku-5-5':  [0.1, 0.5, 0.01, 0.125],
+  'claude-fable-5-2':  [8, 40, 0.2, 10],
+  'claude-mythos-5-2': [8, 40, 0.2, 10],
   'claude-fable-5-1':  [10, 50, 0.25, 12.5],
   'claude-mythos-5-1': [10, 50, 0.25, 12.5],
+  'claude-fable-5':    [10, 50, 1, 12.5],
+  'claude-mythos-5':   [10, 50, 1, 12.5],
 }
 // Prompts over this many tokens are charged at 5x on the models listed here.
 const LONG_PROMPT = 100_000
@@ -178,24 +227,57 @@ const LONG_PROMPT_RATE = { 'claude-haiku-5-5': 5 }
 // writes 1.25, cache reads 0.1.
 const OTHER = [UNIT_PRICE, UNIT_PRICE * 5, UNIT_PRICE * 0.1, UNIT_PRICE * 1.25]
 
-export function usageUnits({ input = 0, output = 0, cacheRead = 0, cacheWrite = 0 }, model = null) {
+// A web search (Anthropic's web search tool, in Pepper's chat and the local
+// info captures) costs $10 per 1,000 whichever model asked: 2,500 units each.
+const SEARCH_PRICE = 10_000   // millionths of a dollar per search
+export const SEARCH_UNITS = SEARCH_PRICE / UNIT_PRICE
+
+// What a call cost, in millionths of a dollar: tokens x $ per million tokens
+// at the model's prices, and each web search.
+function costMicros({ input = 0, output = 0, cacheRead = 0, cacheWrite = 0, searches = 0 }, model) {
   const [pIn, pOut, pRead, pWrite] = PRICES[model] ?? OTHER
   const rate = (input + cacheRead + cacheWrite > LONG_PROMPT && LONG_PROMPT_RATE[model]) || 1
-  const dollars = (input * pIn + output * pOut + cacheRead * pRead + cacheWrite * pWrite) * rate
-  return Math.round(dollars / UNIT_PRICE)
+  return (input * pIn + output * pOut + cacheRead * pRead + cacheWrite * pWrite) * rate + searches * SEARCH_PRICE
 }
 
+export function usageUnits(tokens, model = null) {
+  return Math.round(costMicros(tokens, model) / UNIT_PRICE)
+}
+
+/** What a call cost in dollars at the list prices (PRICES; OTHER for a model not in it). */
+export function usageCost(tokens, model = null) {
+  return Math.round(costMicros(tokens, model)) / 1e6
+}
+
+// What a model call was for (ai_requests.use, migration 271): the words are
+// USE_LABELS in shared/pepperActions.js.
+export const USES = ['chat', 'smart_builder', 'menu_reader', 'invoice_reader', 'receipt_reader', 'local_info', 'theme_maker', 'translation', 'new_location', 'rule_parser', 'item_mapping', 'recipe_reader', 'yield_suggestion', 'allergen_reader', 'other']
+
+/** The web searches a model response made (usage.server_tool_use). */
+export const searchesIn = usage => Math.max(0, Number(usage?.server_tool_use?.web_search_requests) || 0)
+
 /** Add to this month's usage for a tenant + channel, and to the person's day
- *  (staff only: `person` = { sub, email }). `model` is the one that answered. */
-export async function addUsage(tenantId, channel, { requests = 1, input = 0, output = 0, cacheRead = 0, cacheWrite = 0, model = null, person = null } = {}) {
+ *  (staff only: `person` = { sub, email }). `model` is the one that answered,
+ *  `searches` the web searches the response made. A call with a `model` is a
+ *  model request and is also kept on its own (ai_requests, migration 271):
+ *  `use` says what it was for (USES), `ms` how long the call took. */
+export async function addUsage(tenantId, channel, { requests = 1, input = 0, output = 0, cacheRead = 0, cacheWrite = 0, searches = 0, model = null, person = null, use = 'other', ms = null } = {}) {
   if (!tenantId) return
   const month = usageMonth()
-  const units = usageUnits({ input, output, cacheRead, cacheWrite }, model)
+  const tokens = { input, output, cacheRead, cacheWrite, searches }
+  const units = usageUnits(tokens, model)
   try {
     await withTenant(tenantId, async tx => {
+      if (model) {
+        await tx`
+          INSERT INTO ai_requests (tenant_id, channel, use, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, web_searches, units, cost_usd, ms)
+          VALUES (${tenantId}, ${channel}, ${USES.includes(use) ? use : 'other'}, ${String(model).slice(0, 100)}, ${input}, ${output}, ${cacheRead}, ${cacheWrite},
+                  ${searches}, ${units}, ${usageCost(tokens, model)}, ${Number.isFinite(ms) && ms >= 0 ? Math.round(ms) : null})
+        `
+      }
       await tx`
-        INSERT INTO ai_usage (tenant_id, month, channel, requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, units)
-        VALUES (${tenantId}, ${month}, ${channel}, ${requests}, ${input}, ${output}, ${cacheRead}, ${cacheWrite}, ${units})
+        INSERT INTO ai_usage (tenant_id, month, channel, requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, units, web_searches)
+        VALUES (${tenantId}, ${month}, ${channel}, ${requests}, ${input}, ${output}, ${cacheRead}, ${cacheWrite}, ${units}, ${searches})
         ON CONFLICT (tenant_id, month, channel) DO UPDATE SET
           requests           = ai_usage.requests           + EXCLUDED.requests,
           input_tokens       = ai_usage.input_tokens       + EXCLUDED.input_tokens,
@@ -203,6 +285,7 @@ export async function addUsage(tenantId, channel, { requests = 1, input = 0, out
           cache_read_tokens  = ai_usage.cache_read_tokens  + EXCLUDED.cache_read_tokens,
           cache_write_tokens = ai_usage.cache_write_tokens + EXCLUDED.cache_write_tokens,
           units              = ai_usage.units              + EXCLUDED.units,
+          web_searches       = ai_usage.web_searches       + EXCLUDED.web_searches,
           updated_at         = now()
       `
       if (!person?.sub) return

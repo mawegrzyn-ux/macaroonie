@@ -2,7 +2,7 @@
 //
 // The Today feed on the phone (GET /api/ops/today, api/src/services/opsToday.js):
 // the Today page and the hub's tile badges share one query (same key as the
-// office Today page), and links in tasks go to the phone's own pages.
+// office Home), and links in tasks go to the phone's own pages.
 
 import { useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
@@ -27,12 +27,28 @@ const PHONE_PAGES = {
   '/food-safety': '/mobile/hs-dashboard',
   '/checklists': '/mobile/hs-dashboard',
   '/hs-dashboard': '/mobile/hs-dashboard',
+  // Stock counts happen in the walk-in: the phone's count page reads ?venue= and ?count= (Today's stock cards).
+  '/stock': '/mobile/stock-count',
 }
+
+// A tab of an office page with a phone page of its own, or (null) none: the office opens it.
+// Stock's transfers are received on the Stock page (inventory phase 4b); its waste has a phone page;
+// variance is reviewed on the Stock page (phase 6a).
+const PHONE_TABS = { '/stock': { waste: '/mobile/stock-waste', transfers: null, variance: null } }
 
 /** Where a task's page opens on the phone: { to } in this app, or { href } on the office site. */
 export function opsLink(path) {
   const [base, query] = String(path || '/').split('?')
+  const tab = new URLSearchParams(query || '').get('tab')
+  const tabs = PHONE_TABS[base]
+  if (tabs && tab && tab in tabs) {
+    if (tabs[tab]) return { to: tabs[tab] + (query ? '?' + query : '') }
+    const far = standardHref(path)
+    return far ? { href: far } : { to: path }
+  }
   if (PHONE_PAGES[base]) return { to: PHONE_PAGES[base] + (query ? '?' + query : '') }
+  // A report (a Today alert) opens on the phone's own report page.
+  if (/^\/reports\/[^/]+$/.test(base)) return { to: '/mobile' + base }
   const far = standardHref(path)
   return far ? { href: far } : { to: path }
 }

@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import ChatView, { useAiStatus } from '@/components/ai/ChatView'
 import { ConversationList, useRememberedConversation } from '@/components/ai/AssistantDrawer'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { CHANNEL_LABELS, ACTION_LABELS as TOOL_LABELS } from '@shared/pepperActions.js'
 
 export default function AiAssistant() {
   const api = useApi()
@@ -286,10 +287,11 @@ function TokensCard() {
 
 // ── Settings ────────────────────────────────────────────
 
-function Switch({ checked, onChange, label }) {
+function Switch({ checked, onChange, label, disabled = false, testId }) {
   return (
-    <button type="button" role="switch" aria-checked={!!checked} aria-label={label} onClick={() => onChange(!checked)}
-      className="w-14 h-12 shrink-0 flex items-center justify-center touch-manipulation">
+    <button type="button" role="switch" aria-checked={!!checked} aria-label={label} disabled={disabled} data-testid={testId}
+      onClick={() => onChange(!checked)}
+      className="w-14 h-12 shrink-0 flex items-center justify-center touch-manipulation disabled:opacity-40">
       <span className={cn('relative w-11 h-6 rounded-full transition-colors', checked ? 'bg-primary' : 'bg-muted-foreground/30')}>
         <span className={cn('absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all', checked ? 'left-[22px]' : 'left-0.5')} />
       </span>
@@ -297,8 +299,20 @@ function Switch({ checked, onChange, label }) {
   )
 }
 
+// [key, label, hint, the switch it needs on (it does nothing without it)]
 const SWITCHES = [
   ['staff_enabled', ASSISTANT_NAME + ' (staff assistant)', 'Ask ' + ASSISTANT_NAME + ' in this app and on the phone, and the staff connector for AI apps.'],
+  ['web_search', 'Web search in ' + ASSISTANT_NAME + '\'s chat',
+    ASSISTANT_NAME + ' can look things up on the web for staff (a supplier\'s site, official guidance, a food recall, a local event) ' +
+    'and lists the pages it used under its answer. Each search uses 2,500 units of the allowance (about a penny), at most 5 for one ' +
+    'message, and the pages it reads count like the rest of the chat. What it searches for leaves the app, so it is told never to ' +
+    'search for a guest\'s or a staff member\'s details. Off, it answers from this app and what it knows.',
+    'staff_enabled'],
+  ['voice_confirm', 'Confirm checks by voice',
+    'In talk mode on the phone, ' + ASSISTANT_NAME + ' reads a check back (a fridge, hold or cooking reading, a checklist tick) and a spoken "yes" ' +
+    'saves it, so busy hands needn\'t tap. Only checks: money, orders, bookings, the rota and anything deleted always need a tap. ' +
+    'Off, every card needs a tap.',
+    'staff_enabled'],
   ['guest_mcp_enabled', 'Guests book through their AI apps', 'Your restaurants can be found and booked through Macaroonie\'s public connector.'],
   ['guest_chat_enabled', 'Chat on your website', 'The AI chat block on your website answers guests and takes bookings. Add the block in the website builder.'],
 ]
@@ -311,7 +325,10 @@ function SettingsTab({ info }) {
   const dirty = draft && SWITCHES.some(([k]) => draft[k] !== info.settings[k])
   const save = useMutation({
     mutationFn: () => api.patch('/ai/settings', Object.fromEntries(SWITCHES.map(([k]) => [k, draft[k]]))),
-    onSuccess: () => {
+    onSuccess: res => {
+      // Show what was saved at once: the refetch below takes a moment, and
+      // the switches would flick back to their old places until it lands.
+      if (res?.settings) qc.setQueryData(['ai-settings'], old => (old ? { ...old, settings: res.settings } : old))
       setDraft(null)
       qc.invalidateQueries({ queryKey: ['ai-settings'] })
       qc.invalidateQueries({ queryKey: ['ai-status'] })
@@ -322,6 +339,8 @@ function SettingsTab({ info }) {
   const limit = info.settings.monthly_token_limit
   const pct = limit ? Math.min(100, Math.round((u.chat_units / limit) * 100)) : 100
   const mcpCalls = (u.channels.staff_mcp?.requests || 0) + (u.channels.guest_mcp?.requests || 0)
+  // Web searches: shown once the group has web search on, or has made any.
+  const showSearches = !!info.settings.web_search || (u.web_searches || 0) > 0
 
   return (
     <>
@@ -332,13 +351,14 @@ function SettingsTab({ info }) {
       )}
       <Card title="What's switched on">
         <div className="divide-y -my-1">
-          {SWITCHES.map(([k, label, hint]) => (
+          {SWITCHES.map(([k, label, hint, needs]) => (
             <div key={k} className="flex items-center gap-3 py-1">
-              <div className="flex-1">
+              <div className={cn('flex-1', needs && !current[needs] && 'opacity-60')}>
                 <div className="text-sm font-medium">{label}</div>
                 <div className="text-xs text-muted-foreground">{hint}</div>
               </div>
-              <Switch checked={current[k]} label={label} onChange={v => setDraft({ ...current, [k]: v })} />
+              <Switch checked={current[k] && (!needs || current[needs])} label={label} testId={'ai-switch-' + k}
+                disabled={!!needs && !current[needs]} onChange={v => setDraft({ ...current, [k]: v })} />
             </div>
           ))}
         </div>
@@ -363,14 +383,15 @@ function SettingsTab({ info }) {
           <p className="text-xs text-muted-foreground mt-1">
             The staff assistant and the website chat share this allowance. When it runs out they pause until next month;
             the connectors keep working. It counts what each reply costs: what the assistant writes counts five times,
-            the earlier part of a chat it reads again a tenth or less.
+            the earlier part of a chat it reads again a tenth or less, and a web search 2,500 units.
           </p>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
+        <div className={cn('grid grid-cols-2 gap-2 text-sm', showSearches ? 'sm:grid-cols-5' : 'sm:grid-cols-4')}>
           <Stat label="Staff chat replies" value={u.channels.staff_chat?.requests || 0} />
           <Stat label="Website chat replies" value={u.channels.guest_chat?.requests || 0} />
           <Stat label="Staff app calls" value={u.channels.staff_mcp?.requests || 0} />
           <Stat label="Guest app calls" value={u.channels.guest_mcp?.requests || 0} />
+          {showSearches && <Stat label="Web searches" value={u.web_searches || 0} testId="ai-web-searches" />}
         </div>
         {mcpCalls === 0 && <p className="text-xs text-muted-foreground">No calls from AI apps yet this month.</p>}
       </Card>
@@ -427,7 +448,8 @@ function FairUseCard({ settings, canManage }) {
   const dirty = !!draft && (draft.person_daily_pct !== settings.person_daily_pct || draft.chat_retention_days !== settings.chat_retention_days)
   const save = useMutation({
     mutationFn: () => api.patch('/ai/settings', { person_daily_pct: draft.person_daily_pct, chat_retention_days: draft.chat_retention_days }),
-    onSuccess: () => {
+    onSuccess: res => {
+      if (res?.settings) qc.setQueryData(['ai-settings'], old => (old ? { ...old, settings: res.settings } : old))
       setDraft(null)
       qc.invalidateQueries({ queryKey: ['ai-settings'] })
       qc.invalidateQueries({ queryKey: ['ai-status'] })
@@ -477,9 +499,9 @@ function FairUseCard({ settings, canManage }) {
   )
 }
 
-function Stat({ label, value }) {
+function Stat({ label, value, testId }) {
   return (
-    <div className="rounded-md border px-3 py-2">
+    <div className="rounded-md border px-3 py-2" data-testid={testId}>
       <div className="text-lg font-semibold">{Number(value).toLocaleString()}</div>
       <div className="text-xs text-muted-foreground">{label}</div>
     </div>
@@ -487,45 +509,7 @@ function Stat({ label, value }) {
 }
 
 // ── Activity ────────────────────────────────────────────
-
-const CHANNEL_LABELS = { staff_chat: ASSISTANT_NAME, staff_mcp: 'Staff AI app', guest_chat: 'Website chat', guest_mcp: 'Guest AI app' }
-const TOOL_LABELS = {
-  create_booking: 'Made a booking', confirm_booking: 'Made a booking', change_booking: 'Moved a booking',
-  cancel_booking: 'Cancelled a booking', set_booking_status: 'Changed status', update_guest_details: 'Updated guest details',
-  add_booking_note: 'Added a note', request_booking_code: 'Emailed a booking code',
-  log_temperature: 'Logged a fridge temperature', log_hold_check: 'Logged a hold temperature',
-  log_cooking_check: 'Logged a cooking check', log_delivery: 'Logged a delivery',
-  add_corrective_action: 'Added a corrective action', tick_checklist: 'Ticked a checklist',
-  add_hs_action: 'Added an H&S action', complete_hs_action: 'Updated an H&S action',
-  add_inventory_item: 'Added an inventory item', update_inventory_item: 'Changed an inventory item',
-  add_supplier_price: 'Added a supplier price', update_supplier_price: 'Changed a supplier price',
-  set_preferred_supplier: 'Chose a supplier', add_supplier: 'Added a supplier', update_supplier: 'Changed a supplier',
-  create_order_list: 'Made an order list', update_order_list: 'Changed an order list', set_pars: 'Set pars',
-  import_price_list: 'Imported a price list', switch_items: 'Switched inventory items off or on',
-  update_prices_by_code: 'Updated prices by product code', update_order: 'Changed an order', place_order: 'Placed an order',
-  import_supplier_basket: 'Brought a supplier\'s basket into an order',
-  set_out_of_stock: 'Marked a supplier price out of stock or back in stock',
-  request_order: 'Sent an order for approval', send_back_order: 'Sent an order back', split_order: 'Split an order',
-  send_purchase_order: 'Sent a purchase order', change_purchase_order: 'Changed a purchase order',
-  cancel_purchase_order: 'Cancelled a purchase order', receive_delivery: 'Booked in a delivery',
-  create_menu: 'Made a menu', update_menu: 'Changed a menu', duplicate_menu: 'Copied a menu',
-  add_dishes: 'Added dishes', update_dish: 'Changed a dish', remove_dishes: 'Removed dishes',
-  update_section: 'Changed a menu section', remove_section: 'Removed a menu section', change_prices: 'Changed menu prices',
-  publish_menu: 'Published a menu', cancel_menu_publish: 'Cancelled a menu publish',
-  set_rota: 'Changed the rota', copy_rota_week: 'Copied a rota week', add_pay_adjustment: 'Added a pay adjustment',
-  fill_wages_from_rota: 'Filled wages from the rota', adjust_tips: 'Moved or adjusted tips', set_tip_pot_amounts: 'Entered tip amounts',
-  add_staff_member: 'Added a staff member', update_staff_member: 'Changed a staff member', set_staff_leaving: 'Set a leaving date',
-  add_time_off: 'Took someone off the rota', remove_time_off: 'Removed time off the rota',
-  record_cash_day: 'Entered Cash Recon figures', add_expense: 'Added an expense', submit_cash_day: 'Submitted a cash day',
-  mark_wages_paid: 'Marked wages paid', fill_cash_from_till: 'Filled Cash Recon from a till system',
-  update_online_order: 'Moved an online order', refund_online_order: 'Refunded an online order',
-  pause_online_orders: 'Paused or restarted online orders', set_sold_out: 'Changed sold out dishes',
-  update_customer: 'Changed a customer', unsubscribe_customer: 'Unsubscribed a customer', anonymise_customer: 'Anonymised a customer',
-  close_dates: 'Closed for dates', remove_closure: 'Removed a closure', update_booking_rules: 'Changed booking rules',
-  publish_website: 'Published the website', set_website_banner: 'Changed the website banner', switch_promotion: 'Turned a promotion on or off',
-  moderate_review: 'Changed a review', reload_screen: 'Reloaded a menu screen', report_issue: 'Logged an issue', request_feature: 'Requested a feature',
-  create_location: 'Created a new location',
-}
+// What each change and channel is called: shared/pepperActions.js (reports use the same words).
 
 /** What an H&S, purchasing or menu change was about, from its stored result. */
 function changeDetail(r) {
@@ -537,6 +521,10 @@ function changeDetail(r) {
     case 'log_delivery':          return x.supplier
     case 'add_corrective_action': return x.what
     case 'tick_checklist':        return x.checklist ? x.checklist + (x.ticked ? ' (' + x.ticked + ' ticked)' : '') : null
+    case 'read_recipes':          return Array.isArray(x.made) ? x.made.slice(0, 3).join(', ') + (x.made.length > 3 ? ' and ' + (x.made.length - 3) + ' more' : '') : null
+    case 'make_recipe':           return x.made || null
+    case 'link_recipes':          return Array.isArray(x.linked) ? x.linked.slice(0, 2).join('; ') + (x.linked.length > 2 ? ' and ' + (x.linked.length - 2) + ' more' : '') : null
+    case 'save_scenario':         return x.saved ? x.saved + (x.menu ? ' (' + x.menu + ')' : '') : null
     case 'add_hs_action':
     case 'complete_hs_action':    return x.task
     case 'add_inventory_item':
@@ -562,6 +550,20 @@ function changeDetail(r) {
     case 'change_purchase_order':
     case 'cancel_purchase_order':
     case 'receive_delivery':      return x.po
+    case 'record_reviews':        return [x.site, x.venue, x.recorded_new != null ? x.recorded_new + ' new' : null].filter(Boolean).join(', ')
+    case 'add_local_event':       return [x.added, x.at].filter(Boolean).join(', ')
+    case 'run_local_capture':     return (x.started || []).join(', ') || null
+    case 'delete_local_info':     return [x.deleted != null ? x.deleted + ' deleted' : null, x.hidden_instead ? x.hidden_instead + ' hidden' : null, x.days].filter(Boolean).join(', ') || null
+    case 'build_report':          return x.saved || null
+    case 'change_report':         return x.changed || null
+    case 'copy_report':           return x.as || null
+    case 'delete_report':         return x.deleted || null
+    case 'share_report':          return [x.report, x.shared_with].filter(Boolean).join(', ') || null
+    case 'export_report':         return [x.report, x.kept].filter(Boolean).join(', ') || null
+    case 'schedule_report':       return [x.report, x.when].filter(Boolean).join(', ') || null
+    case 'change_schedule':       return [x.report, x.changed].filter(Boolean).join(': ') || null
+    case 'pause_schedule':        return [x.report, x.resumed ? 'resumed' : x.paused ? 'paused' : null].filter(Boolean).join(', ') || null
+    case 'send_report':           return [x.report, x.sent != null ? x.sent + ' of ' + x.to + ' sent' : null].filter(Boolean).join(', ') || null
     case 'create_menu':
     case 'update_menu':
     case 'duplicate_menu':        return x.name
@@ -585,6 +587,7 @@ function changeDetail(r) {
     case 'remove_time_off':       return x.name
     case 'record_cash_day':
     case 'submit_cash_day':       return [x.venue, x.date].filter(Boolean).join(', ')
+    case 'submit_cash_week':      return [x.venue, x.week].filter(Boolean).join(', ')
     case 'add_expense':           return [x.date, x.amount].filter(Boolean).join(', ')
     case 'update_online_order':
     case 'refund_online_order':   return x.order

@@ -14,6 +14,15 @@
 // else the company default, else the cheapest per base unit at that venue
 // (a quote's venue price wins over its company price).
 
+// Who sees purchasing prices (quotes, order totals, invoice prices): anyone
+// with at least View on Purchasing setup. The one rule (rule 12): the
+// purchasing routes strip money with it, and a rule's notice leaves an
+// order's total out for people it says no to (Pepper-first step 9a).
+export const PRICES_MODULE = 'purchasing_setup'
+export function seesPurchasingPrices(level) {
+  return !!level && level !== 'none'
+}
+
 export const UNITS = {
   g:    { kind: 'mass',   factor: 1,    label: 'g' },
   kg:   { kind: 'mass',   factor: 1000, label: 'kg' },
@@ -255,11 +264,34 @@ export function parPacks(parBase, quote) {
   return pb > 0 && parBase != null ? round4(num(parBase) / pb) : null
 }
 
-/** Packs to order to reach a par from nothing: whole packs, then min/multiple. */
-export function packsToPar(parBase, quote) {
-  const p = parPacks(parBase, quote)
+/**
+ * Packs to order to reach a par: whole packs, then min/multiple. stock
+ * (inventory phase 5, docs/INVENTORY.md 9: order up to par): { on_hand,
+ * on_order } in the item's base unit, both taken off the par first (on hand
+ * below zero or never counted is none; on order is what placed orders not
+ * yet received bring); null orders the par as it is (from nothing).
+ */
+export function packsToPar(parBase, quote, stock = null) {
+  if (parBase == null) return 0
+  const need = stock
+    ? num(parBase) - Math.max(0, num(stock.on_hand)) - Math.max(0, num(stock.on_order))
+    : num(parBase)
+  if (!(need > 0)) return 0
+  const p = parPacks(need, quote)
   return p ? fitQty(Math.ceil(p - 1e-9), quote) : 0
 }
+
+// How a venue's order lists read their pars (stock_venue_settings.par_mode, migration 311).
+export const PAR_MODES = {
+  up_to: { label: 'Order up to par', hint: 'What is on hand and already on order is taken off the par.' },
+  order: { label: 'Order the par', hint: 'The par is what to order, whatever is on the shelf.' },
+}
+
+/** A venue's par mode: its setting, else up to par once it has an approved stock count, else the par as it is. */
+export const parModeOf = (setting, counted) => (PAR_MODES[setting] ? setting : counted ? 'up_to' : 'order')
+
+/** The stock a line's par is filled against in a par mode: { on_hand, on_order } for up to par, else null. */
+export const parStock = (mode, stock) => (mode === 'up_to' && stock ? { on_hand: stock.on_hand ?? null, on_order: stock.on_order ?? 0 } : null)
 
 /** Net and VAT per line ({ price, qty, vat_rate }), rounded to pennies. */
 export function lineAmounts(line) {
@@ -775,4 +807,30 @@ export function minutesToCutoff(cutoffTime, now) {
 
 export function poNumberLabel(n) {
   return 'PO-' + String(n ?? 0).padStart(5, '0')
+}
+
+// ── Stock on hand (migration 287; inventory phase 4a, migrations 305 to 307)
+// The rule is stockOnHand() in shared/stock.js (the stock area), re-exported
+// here: an item's last approved count at the venue plus every move after it
+// (deliveries, adjustments). Two helpers stay purchasing's:
+//
+//   countToBase(qty, unit, baseUnit)  a quantity in a standard unit (kg, l,
+//                                     each...) as the item's base unit, or
+//                                     null when they don't fit
+//   stockLow(onHand, par)             below the venue's par (step 9b): false when either
+//                                     is unknown (never counted, no par)
+
+export { stockOnHand } from './stock.js'
+
+export function countToBase(qty, unit, baseUnit) {
+  const u = UNITS[unit], b = UNITS[baseUnit]
+  const n = Number(qty)
+  if (!u || !b || u.kind !== b.kind || !Number.isFinite(n) || n < 0) return null
+  return round4(n * u.factor / b.factor)
+}
+
+export function stockLow(onHand, par) {
+  if (onHand == null || par == null) return false
+  const p = Number(par)
+  return Number.isFinite(p) && p > 0 && Number(onHand) < p
 }

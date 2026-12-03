@@ -6,10 +6,13 @@
 //           purchasing_setup.
 //   orders  a venue filling in a list (draft, saved as it's typed), then
 //           submitted: split into one purchase order per supplier, each with
-//           its delivery date — purchasing. People without Purchasing
-//           approval send it for approval instead (status requested,
-//           migration 180): a second person changes it, places it, splits
-//           it into a second order for another day, or sends it back.
+//           its delivery date. Filling in and sending for approval need
+//           Purchasing Use or more (canDraft, 29 Nov 2026); placing needs
+//           Purchasing approval. People without it send the order for
+//           approval instead (status requested, migration 180; requested_by
+//           is the PIN person on a shared device): a second person changes
+//           it, places it, splits it into a second order for another day, or
+//           sends it back.
 //   pos     purchase orders: send (email through the venue's provider, or
 //           print / Excel / PDF and mark sent), edit before sending, cancel,
 //           split into a second order for another day, receive (quantities,
@@ -27,6 +30,14 @@
 //   basket  a supplier's basket (their website's basket or quick order,
 //           pasted or as a file) compared with an order and applied to it
 //           (POST /orders/:id/reconcile): matched by the supplier's codes.
+//   suggest the order form's Suggest (POST /orders/:id/suggest, inventory
+//           phase 9a, migration 320): one supplier's lines worked out from
+//           the stock area's forecast (services/stockForecastSvc.js
+//           suggestFor(), the rule shared/forecast.js), kept on each line
+//           beside what is then ordered; the quantities change only when
+//           the person OKs them. Needs Stock view (it reads on hand).
+//           suggested_by is the person as the stock documents keep them
+//           (stockPerson(): the PIN person on a shared device).
 //   stock   a supplier price out of stock until a date (PUT
 //           /quotes/:id/stock, migration 234): anyone who orders, approves
 //           or keeps the catalogue may record what the supplier said.
@@ -38,17 +49,27 @@
 
 import { z }          from 'zod'
 import { withTenant } from '../config/db.js'
+import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requirePermission, requireAnyPermission, permissionLevel, permissionLevels } from '../middleware/auth.js'
+import { nobodySwitchedIn } from '../middleware/sharedDevice.js'
 import { httpError }  from '../middleware/error.js'
 import { readSheet, fileText } from '../services/sheetRead.js'
+import { fireRulesLater } from '../ai/ruleRunner.js'
 import {
   fitQty, packsToPar, packLabel, quotePrice, orderTotals, receiveStatusFor, deliveryTempOk, poNumberLabel, fmtNum,
   DELIVERY_TEMP_MAX, RECEIVE_STATUSES, deliveryDateChoices, packBaseQty, UNITS, splitProblem, deliveryDayProblem,
   basketFromText, basketFromSheet, mergeBasket, basketDiff, BASKET_MAX_ROWS, nowAt, addDays,
+  PRICES_MODULE, seesPurchasingPrices, parModeOf, parStock,
 } from '../../../shared/procurement.js'
+import { loadStockOnHand, stockPerson } from '../services/stockSvc.js'
+import { suggestFor } from '../services/stockForecastSvc.js'
+import { venueToday } from '../services/stockUsageSvc.js'
+import { priceChanged, firesCostAlerts } from '../services/priceCreepSvc.js'
+import { allergensChanged } from '../services/allergenCheckSvc.js'
+import { returnedOnPo } from '../services/purchaseReturnsSvc.js'
 import {
   resolveQuotes, loadItemQuotes, loadQuotesById, quoteView, loadVenue, venueNow, loadSuppliersForVenue, createPurchaseOrder,
-  loadPo, loadPoLines, poFile, emailPo, nextPoNumber,
+  loadPo, loadPoLines, poFile, emailPo, nextPoNumber, judgeFirstSend,
   invoiceView, codeTaken, codeTakenError,
   RECEIVE_WITHOUT_ORDER, loadPurchasingSettings, mayReceiveWithoutOrder, withoutOrderRefusal,
 } from '../services/purchasingSvc.js'
@@ -61,8 +82,15 @@ const optText = (max = 2000) => z.string().trim().max(max).nullable().optional()
 
 const canSetupView   = requirePermission('purchasing_setup', 'view')
 const canSetup       = requirePermission('purchasing_setup', 'manage')
+// How long an invoice read for a delivery waits For review (GET /invoices/waiting).
+const INVOICE_WAIT_DAYS = 14
 const canRead        = requireAnyPermission(['purchasing', 'purchasing_setup', 'purchasing_approve'], 'view')
-const canOrder       = requirePermission('purchasing', 'manage')
+// Filling in an order and sending it for approval: Purchasing Use or more (29 Nov 2026,
+// the owner's decision). A request waiting for approval is changed only by an approver
+// (assertEditable()), so the routes that change an order's lines let an approver in too.
+const canDraft       = requirePermission('purchasing', 'use')
+const canDraftOrApprove = requireAnyPermission(['purchasing', 'purchasing_approve'], 'use')
+// Sending purchase orders, booking deliveries in and the purchase-order side: Manage.
 const canApprove     = requirePermission('purchasing_approve', 'manage')
 const canOrderOrApprove = requireAnyPermission(['purchasing', 'purchasing_approve'], 'manage')
 const canMarkStock   = requireAnyPermission(['purchasing', 'purchasing_approve', 'purchasing_setup'], 'manage')
@@ -70,19 +98,33 @@ const canMarkStock   = requireAnyPermission(['purchasing', 'purchasing_approve',
 const MONEY_FIELDS = ['subtotal', 'vat', 'delivery_charge', 'total']
 
 async function showPrices(req) {
-  return (await permissionLevel(req, 'purchasing_setup')) !== 'none'
+  return seesPurchasingPrices(await permissionLevel(req, PRICES_MODULE))
 }
 
 const by = req => req.user?.email ?? null
 
-/** What the caller may do with orders: fill them in, approve them, see prices. */
+/**
+ * What the caller may do with orders: fill them in and send them for approval
+ * (Purchasing Use or more), approve them, see prices. `by` is who asks for
+ * approval, and `ids` who the caller is when a request is theirs to take back:
+ * the PIN person on a shared device, else the account (stockPerson()).
+ * `pinNext`: a read on a shared device with nobody switched in, shown to
+ * whoever gives their PIN next (nobodySwitchedIn()).
+ */
 async function accessOf(req) {
-  const lv = await permissionLevels(req, ['purchasing', 'purchasing_approve', 'purchasing_setup'])
+  const [lv, person] = await Promise.all([
+    permissionLevels(req, ['purchasing', 'purchasing_approve', 'purchasing_setup', 'stock']),
+    stockPerson(req),
+  ])
   return {
-    order: lv.purchasing === 'manage',
+    order: permissionAtLeast(lv.purchasing, 'use'),
+    // On hand, on order and usage beside each line (inventory phase 5) need Stock view.
+    stock: permissionAtLeast(lv.stock, 'view'),
     approve: lv.purchasing_approve === 'manage',
-    prices: lv.purchasing_setup !== 'none',
-    email: by(req),
+    prices: seesPurchasingPrices(lv[PRICES_MODULE]),
+    by: person.by,
+    ids: person.ids,
+    pinNext: nobodySwitchedIn(req),
   }
 }
 
@@ -135,17 +177,24 @@ function assertEditable(order, who) {
   throw httpError(409, 'This order has already been sent to suppliers')
 }
 
-/** What the caller may do with this order (the screens show only these). */
+/**
+ * What the caller may do with this order (the screens show only these).
+ * Take it back is the person who asked, or an approver. On a shared device
+ * with nobody switched in (who.pinNext) the person who gives their PIN next
+ * may be the one who asked, so it is offered to anyone who orders; the
+ * withdraw itself is made with their PIN and judged on them.
+ */
 function orderActions(order, who) {
   const draft = order.status === 'draft'
   const requested = order.status === 'requested'
+  const asker = who.pinNext || (!!order.requested_by && who.ids.includes(order.requested_by))
   return {
     can_edit:     (draft && who.order) || (requested && who.approve),
     can_request:  draft && who.order && !who.approve,
     can_place:    (draft && who.order && who.approve) || (requested && who.approve),
     can_return:   requested && who.approve,
     can_split:    requested && who.approve,
-    can_withdraw: requested && (who.approve || (who.order && !!who.email && order.requested_by === who.email)),
+    can_withdraw: requested && (who.approve || (who.order && asker)),
     can_delete:   (draft && who.order) || (requested && who.approve),
   }
 }
@@ -269,7 +318,10 @@ async function loadOrder(tx, tenantId, order, who) {
   const venue = await loadVenue(tx, tenantId, order.venue_id)
   const listed = order.list_id ? await listItems(tx, tenantId, order.list_id) : []
   const lines = await tx`
-    SELECT item_id, quote_id, qty::float8 AS qty FROM supply_order_lines
+    SELECT item_id, quote_id, qty::float8 AS qty,
+           suggested_qty::float8 AS suggested_qty, suggested_base::float8 AS suggested_base, suggestion_quote_id,
+           suggestion_basis, window_to::text AS window_to, suggestion, suggested_at, suggested_by
+      FROM supply_order_lines
      WHERE order_id = ${order.id} AND tenant_id = ${tenantId}
   `
   const lineBy = new Map(lines.map(l => [l.item_id, l]))
@@ -301,6 +353,11 @@ async function loadOrder(tx, tenantId, order, who) {
      ORDER BY l.item_id, po.created_at DESC
   ` : []
   const lastBy = new Map(last.map(l => [l.item_id, l]))
+  const stock = await orderStock(tx, tenantId, venue, order, ids, now.date)
+  // Up to par takes what is on hand off the par, and on hand needs Stock view: without it this form orders
+  // the par as it is (par_mode 'order'), so par_packs, Fill to par, the Par button and Pepper's fill_to_par
+  // all fill the one figure, and none of them tells what is on hand. par_mode_venue is the venue's own.
+  const parMode = who.stock ? stock.mode : 'order'
   const supplierIds = [...new Set([...quotes.values()].flat().map(q => q.supplier_id))]
   const suppliers = supplierIds.length ? await loadSuppliersForVenue(tx, tenantId, venue, supplierIds) : {}
   const [list] = order.list_id ? await tx`SELECT name FROM order_lists WHERE id = ${order.list_id} AND tenant_id = ${tenantId}` : []
@@ -332,7 +389,8 @@ async function loadOrder(tx, tenantId, order, who) {
       category_name: r.category_name ?? null, category_sort: r.category_sort ?? 9999,
       on_list: r.on_list, is_active: r.is_active, list_sort: r.sort_order ?? 9999,
       par_base: par,
-      par_packs: chosen && par != null ? packsToPar(par, chosen) : null,
+      par_packs: chosen && par != null ? packsToPar(par, chosen, parStock(parMode, stock.of(r.item_id))) : null,
+      ...(who.stock ? { stock: stock.of(r.item_id) } : {}),
       quote: quoteView(chosen, venue.id, prices),
       default_quote_id: pick?.quote?.id ?? null,
       quotes: all.map(q => quoteView(q, venue.id, prices)),
@@ -340,6 +398,8 @@ async function loadOrder(tx, tenantId, order, who) {
       ...(gone ? { gone } : {}),
       ...(asked ? { requested_qty: Number(asked[r.item_id]?.qty ?? 0) } : {}),
       last: lastBy.get(r.item_id) || null,
+      // What Suggest last proposed for the line (inventory phase 9a): it reads on hand, so Stock view only.
+      ...(who.stock && line?.suggested_at ? { suggestion: keptSuggestion(line) } : {}),
     }
   })
   return {
@@ -354,8 +414,97 @@ async function loadOrder(tx, tenantId, order, who) {
     ...orderActions(order, who),
     suppliers: Object.fromEntries(Object.entries(suppliers).map(([id, s]) => [id, supplierView(s, prices)])),
     open_pos: openPos,
+    par_mode: parMode, par_mode_venue: stock.mode, par_mode_setting: stock.setting, stock_counted: stock.counted, sees_stock: who.stock,
     items,
   }
+}
+
+/**
+ * The stock beside each line of an order (inventory phase 5, docs/INVENTORY.md
+ * 9): on hand at the venue now (stockOnHand() through the stock area's
+ * loadStockOnHand(): the last approved count, deliveries, waste, transfers
+ * and sales since), on order (placed purchase orders not yet received there,
+ * to_send or sent, this order's own left out), used by sales over the last 7
+ * days (stock_usage_days), all in the item's base unit; and the venue's par
+ * mode (parModeOf(): its setting, else up to par once it has an approved
+ * count). { mode, setting, counted, of(itemId) -> { on_hand, counted_at,
+ * on_order, used_7d } }.
+ */
+async function orderStock(tx, tenantId, venue, order, ids, today) {
+  const [hand, onOrder, used, [setting], [counted]] = await Promise.all([
+    ids.length ? loadStockOnHand(tx, tenantId, { venueIds: [venue.id], itemIds: ids }) : [],
+    ids.length ? tx`
+      SELECT pl.item_id, sum(pl.qty * pl.pack_base_qty)::float8 AS qty
+        FROM purchase_order_lines pl
+        JOIN purchase_orders po ON po.id = pl.po_id AND po.tenant_id = pl.tenant_id
+        JOIN inv_items i ON i.id = pl.item_id AND i.tenant_id = pl.tenant_id
+       WHERE pl.tenant_id = ${tenantId} AND po.venue_id = ${venue.id} AND po.status IN ('to_send', 'sent') AND NOT po.no_order
+         AND pl.item_id = ANY(${ids}::uuid[]) AND pl.qty > 0 AND pl.pack_base_qty > 0 AND pl.base_unit = i.base_unit
+         AND po.supply_order_id IS DISTINCT FROM ${order.id}
+       GROUP BY pl.item_id` : [],
+    ids.length ? tx`
+      SELECT item_id, sum(qty_base)::float8 AS qty FROM stock_usage_days
+       WHERE tenant_id = ${tenantId} AND venue_id = ${venue.id} AND item_id = ANY(${ids}::uuid[])
+         AND day BETWEEN ${today}::date - 6 AND ${today}::date
+       GROUP BY item_id` : [],
+    tx`SELECT par_mode FROM stock_venue_settings WHERE tenant_id = ${tenantId} AND venue_id = ${venue.id}`,
+    tx`SELECT EXISTS (SELECT 1 FROM stock_counts WHERE tenant_id = ${tenantId} AND venue_id = ${venue.id} AND status = 'approved') AS yes`,
+  ])
+  const handOf = new Map(hand.map(h => [h.item_id, h]))
+  const orderOf = new Map(onOrder.map(r => [r.item_id, r.qty]))
+  const usedOf = new Map(used.map(r => [r.item_id, r.qty]))
+  const mode = parModeOf(setting?.par_mode ?? null, !!counted?.yes)
+  return {
+    mode, setting: setting?.par_mode ?? null, counted: !!counted?.yes,
+    of: id => ({
+      on_hand: handOf.get(id)?.on_hand ?? null, counted_at: handOf.get(id)?.counted_at ?? null,
+      on_order: Math.round((orderOf.get(id) || 0) * 10000) / 10000, used_7d: Math.round((usedOf.get(id) || 0) * 10000) / 10000,
+    }),
+  }
+}
+
+/** A line's kept suggestion as the order form shows it. */
+function keptSuggestion(l) {
+  const w = l.suggestion || {}
+  return {
+    qty: l.suggested_qty, base: l.suggested_base, quote_id: l.suggestion_quote_id, basis: l.suggestion_basis,
+    after: l.window_to, at: l.suggested_at, by: l.suggested_by,
+    summary: w.summary || null, words: w.words || [], pack_label: w.pack_label || null,
+  }
+}
+
+/**
+ * The order's items whose price is a supplier's (inventory phase 9a: what
+ * Suggest works out): the list's active items and the lines added, each on
+ * the price it is ordered on (the one its line is pinned to, else the
+ * venue's usual one; a line whose pinned price is switched off is left out:
+ * it waits for another price), with its par at the venue and its quantity.
+ */
+async function supplierLines(tx, tenantId, order, venueId, supplierId) {
+  const listed = order.list_id ? await listItems(tx, tenantId, order.list_id) : []
+  const lines = await tx`
+    SELECT sl.item_id, sl.quote_id, sl.qty::float8 AS qty, i.name, i.base_unit, i.is_active
+      FROM supply_order_lines sl JOIN inv_items i ON i.id = sl.item_id AND i.tenant_id = ${tenantId}
+     WHERE sl.order_id = ${order.id} AND sl.tenant_id = ${tenantId}
+  `
+  const lineBy = new Map(lines.map(l => [l.item_id, l]))
+  const listedIds = new Set(listed.map(i => i.item_id))
+  const rows = [
+    ...listed.filter(i => i.is_active).map(i => ({ item_id: i.item_id, name: i.name, base_unit: i.base_unit, par_base: i.pars?.[venueId] ?? null })),
+    ...lines.filter(l => l.is_active && !listedIds.has(l.item_id)).map(l => ({ item_id: l.item_id, name: l.name, base_unit: l.base_unit, par_base: null })),
+  ]
+  const { picks, quotes } = await resolveQuotes(tx, tenantId, venueId, rows.map(r => r.item_id))
+  const out = []
+  for (const r of rows) {
+    const line = lineBy.get(r.item_id)
+    const all = quotes.get(r.item_id) || []
+    const pinned = line?.quote_id ? all.find(q => q.id === line.quote_id) || null : null
+    if (line?.qty > 0 && line.quote_id && !pinned) continue
+    const quote = pinned || picks.get(r.item_id)?.quote || null
+    if (quote?.supplier_id !== supplierId) continue
+    out.push({ ...r, quote, qty: line?.qty ?? 0 })
+  }
+  return out
 }
 
 /**
@@ -656,6 +805,15 @@ const LinesBody = z.object({
   lines: z.array(z.object({ item_id: uuid, quote_id: uuid.nullable().optional(), qty: qtyNum })).max(2000),
 })
 
+// Suggest quantities for one supplier's lines (inventory phase 9a): the day
+// the order arrives (the supplier's next delivery, or the day already asked
+// for, when left out) and, to suggest only some lines, their items.
+export const SuggestBody = z.object({
+  supplier_id:   uuid,
+  delivery_date: date.optional(),
+  item_ids:      z.array(uuid).min(1).max(2000).optional(),
+}).strict()
+
 // agreed: the person says the supplier agreed to a day they don't deliver,
 // or one past its order deadline (checkDeliveryDay()).
 // existing: what to do when the venue already has an open purchase order
@@ -905,6 +1063,15 @@ async function receiveInto(tx, req, po, b, prices) {
   // line of a delivery without an order.
   const dropped = received.filter(l => (l.added_on_receipt || noOrder) && !(l.received_qty > 0))
   const kept = received.filter(l => !dropped.includes(l))
+  // Goods already going back to the supplier (inventory phase 9b, migration 321) arrived: correcting the
+  // delivery can't book in fewer of a line than its returns not cancelled take back.
+  const back = await returnedOnPo(tx, req.tenantId, po.id)
+  for (const l of received) {
+    const n = back.get(l.id) || 0
+    if (n > 0 && !(Number(l.received_qty) + 1e-9 >= n)) {
+      throw httpError(422, `${fmtNum(n)} of ${l.item_name} went back to the supplier on a return, so at least that many arrived. Cancel the return first to book in fewer.`, { code: 'returned' })
+    }
+  }
   if (noOrder && !kept.length) throw httpError(422, 'Nothing left on the delivery: at least one line has to have arrived')
   for (const l of dropped) await tx`DELETE FROM purchase_order_lines WHERE id = ${l.id} AND tenant_id = ${req.tenantId}`
   const arrived = kept.filter(l => l.received_qty > 0)
@@ -978,6 +1145,11 @@ async function receiveInto(tx, req, po, b, prices) {
   } else {
     await tx`INSERT INTO fs_delivery_checks ${tx({ ...check, tenant_id: req.tenantId, venue_id: po.venue_id, purchase_order_id: po.id })}`
   }
+  // A product substituted on receiving (or a line no longer marked so, on correcting the delivery): the
+  // allergen checks of the dishes using the item (the recipes area's, inventory phase 8b). What came may
+  // hold other allergens: it counts at the venue for SUBSTITUTE_DAYS (shared/allergenCheck.js).
+  const subs = [...lines, ...kept].filter(l => l.receive_status === 'substituted' && l.item_id).map(l => l.item_id)
+  if (subs.length) await allergensChanged(tx, req, { kind: 'substitute', itemIds: [...new Set(subs)], venueIds: [po.venue_id] })
 }
 
 /** A delivery without an order arrived on a day up to NO_ORDER_DAYS back, not after today. */
@@ -993,6 +1165,8 @@ function noOrderDayCheck(day, today) {
 
 export default async function purchasingRoutes(app) {
   app.addHook('preHandler', requireAuth)
+  // Price creep's rule events (dish_over_target) go out once an invoice's prices were applied.
+  firesCostAlerts(app)
 
   // ── Order lists ──
   app.get('/lists', { preHandler: canRead }, async req => {
@@ -1162,19 +1336,22 @@ export default async function purchasingRoutes(app) {
       const venue = await loadVenue(tx, req.tenantId, req.params.venueId)
       // The search finds names, our item code (from its start) and the
       // suppliers' product codes and names; an exact code comes first
-      // (never NULL: DESC would put NULLs before it).
+      // (never NULL: DESC would put NULLs before it). A barcode (migration
+      // 287: what the Office app's scanner reads) finds the item or the
+      // supplier's product carrying it, whole only.
       const like = '%' + search + '%'
+      const scan = search.replace(/\s+/g, '')
       const items = await tx`
-        SELECT i.id, i.name, i.code, i.base_unit, i.storage, c.name AS category_name,
-               ${search ? tx`(COALESCE(lower(i.code) = lower(${search}), false) OR EXISTS (
+        SELECT i.id, i.name, i.code, i.barcode, i.base_unit, i.storage, c.name AS category_name,
+               ${search ? tx`(COALESCE(lower(i.code) = lower(${search}), false) OR COALESCE(i.barcode = ${scan}, false) OR EXISTS (
                  SELECT 1 FROM inv_quotes q2 WHERE q2.item_id = i.id AND q2.tenant_id = ${req.tenantId} AND q2.is_active
-                    AND lower(q2.supplier_code) = lower(${search})
+                    AND (lower(q2.supplier_code) = lower(${search}) OR q2.barcode = ${scan})
                     ${supplierId ? tx`AND q2.supplier_id = ${supplierId}` : tx``}))` : tx`false`} AS exact
           FROM inv_items i LEFT JOIN inv_categories c ON c.id = i.category_id AND c.tenant_id = ${req.tenantId}
          WHERE i.tenant_id = ${req.tenantId} AND i.is_active
-           ${search ? tx`AND (i.name ILIKE ${like} OR i.code ILIKE ${search + '%'} OR EXISTS (
+           ${search ? tx`AND (i.name ILIKE ${like} OR i.code ILIKE ${search + '%'} OR i.barcode = ${scan} OR EXISTS (
                SELECT 1 FROM inv_quotes q3 WHERE q3.item_id = i.id AND q3.tenant_id = ${req.tenantId} AND q3.is_active
-                  AND (q3.supplier_code ILIKE ${like} OR q3.product_name ILIKE ${like})
+                  AND (q3.supplier_code ILIKE ${like} OR q3.product_name ILIKE ${like} OR q3.barcode = ${scan})
                   ${supplierId ? tx`AND q3.supplier_id = ${supplierId}` : tx``}))` : tx``}
            ${all ? tx`` : tx`AND EXISTS (SELECT 1 FROM inv_quotes q JOIN suppliers s ON s.id = q.supplier_id AND s.tenant_id = ${req.tenantId}
                         WHERE q.item_id = i.id AND q.tenant_id = ${req.tenantId} AND q.is_active AND s.is_active
@@ -1188,7 +1365,7 @@ export default async function purchasingRoutes(app) {
         const qs = quotes.get(i.id) || []
         // A supplier's code typed in names that product: callers add it on
         // that price rather than the item's usual one.
-        const named = exact && qs.find(q => (q.supplier_code || '').toLowerCase() === code && (!supplierId || q.supplier_id === supplierId))
+        const named = exact && qs.find(q => ((q.supplier_code || '').toLowerCase() === code || (q.barcode && q.barcode === scan)) && (!supplierId || q.supplier_id === supplierId))
         return {
           ...i,
           quote: quoteView(picks.get(i.id)?.quote, venue.id, prices),
@@ -1204,6 +1381,31 @@ export default async function purchasingRoutes(app) {
   // product code. ?all=1 adds switched-on suppliers with no live price (a
   // delivery without an order can come from one). Suppliers aren't secret:
   // their names are on every order.
+  // Invoices Pepper read for a delivery that nobody has booked in with them
+  // yet (applied_at empty, the order still to come, read in the last
+  // INVOICE_WAIT_DAYS): For review's Waiting list (Pepper-first step 5c).
+  // The people who can book a delivery in. No prices: the delivery page
+  // shows them to those who may see them.
+  app.get('/invoices/waiting', { preHandler: canOrderOrApprove }, async req => withTenant(req.tenantId, async tx => {
+    const venueId = req.query.venue_id && /^[0-9a-f-]{36}$/i.test(req.query.venue_id) ? req.query.venue_id : null
+    return tx`
+      SELECT i.id, i.po_id, po.number AS po_number, po.venue_id, v.name AS venue_name, s.name AS supplier_name,
+             i.invoice_number, i.invoice_date::text AS invoice_date, i.read_at, i.read_by,
+             jsonb_array_length(CASE WHEN jsonb_typeof(i.lines) = 'array' THEN i.lines ELSE '[]'::jsonb END)::int AS line_count,
+             po.delivery_date::text AS delivery_date
+        FROM purchase_invoices i
+        JOIN purchase_orders po ON po.id = i.po_id AND po.tenant_id = ${req.tenantId}
+        JOIN venues v ON v.id = po.venue_id AND v.tenant_id = ${req.tenantId}
+        JOIN suppliers s ON s.id = po.supplier_id AND s.tenant_id = ${req.tenantId}
+       WHERE i.tenant_id = ${req.tenantId} AND i.applied_at IS NULL
+         AND i.read_at > now() - make_interval(days => ${INVOICE_WAIT_DAYS})
+         AND po.status IN ('to_send', 'sent')
+         ${venueId ? tx`AND po.venue_id = ${venueId}` : tx``}
+       ORDER BY i.read_at DESC
+       LIMIT 50
+    `
+  }))
+
   app.get('/venues/:venueId/suppliers', { preHandler: canRead }, async req => withTenant(req.tenantId, async tx => {
     await loadVenue(tx, req.tenantId, req.params.venueId)
     const all = req.query.all === '1'
@@ -1244,7 +1446,7 @@ export default async function purchasingRoutes(app) {
 
   // Start an order for a venue from a list (or none, to add items by hand).
   // A draft already open for the same venue and list is reused.
-  app.post('/orders', { preHandler: canOrder }, async req => {
+  app.post('/orders', { preHandler: canDraft }, async req => {
     const b = z.object({ venue_id: uuid, list_id: uuid.nullable().optional() }).parse(req.body || {})
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
@@ -1265,7 +1467,7 @@ export default async function purchasingRoutes(app) {
       if (!o) {
         ;[o] = await tx`
           INSERT INTO supply_orders (tenant_id, venue_id, list_id, created_by)
-          VALUES (${req.tenantId}, ${b.venue_id}, ${b.list_id ?? null}, ${by(req)}) RETURNING *
+          VALUES (${req.tenantId}, ${b.venue_id}, ${b.list_id ?? null}, ${who.by}) RETURNING *
         `
       }
       return loadOrder(tx, req.tenantId, o, who)
@@ -1284,7 +1486,7 @@ export default async function purchasingRoutes(app) {
     })
   })
 
-  app.patch('/orders/:id', { preHandler: canOrderOrApprove }, async req => {
+  app.patch('/orders/:id', { preHandler: canDraftOrApprove }, async req => {
     const b = z.object({ notes: optText(2000) }).parse(req.body || {})
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
@@ -1301,7 +1503,7 @@ export default async function purchasingRoutes(app) {
   // venue's usual one now, so a later change of usual supplier or a price
   // switched off never moves it by itself (loadOrder() shows it instead).
   // A request waiting for approval is changed only by an approver.
-  app.put('/orders/:id/lines', { preHandler: canOrderOrApprove }, async req => {
+  app.put('/orders/:id/lines', { preHandler: canDraftOrApprove }, async req => {
     const { lines } = LinesBody.parse(req.body || {})
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
@@ -1342,7 +1544,7 @@ export default async function purchasingRoutes(app) {
   })
 
   // Take extra (not on the list) lines off the order.
-  app.delete('/orders/:id/lines/:itemId', { preHandler: canOrderOrApprove }, async req => {
+  app.delete('/orders/:id/lines/:itemId', { preHandler: canDraftOrApprove }, async req => {
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
       const o = await ownOrder(tx, req.tenantId, req.params.id)
@@ -1350,6 +1552,67 @@ export default async function purchasingRoutes(app) {
       await tx`DELETE FROM supply_order_lines WHERE order_id = ${o.id} AND item_id = ${req.params.itemId} AND tenant_id = ${req.tenantId}`
       return { ok: true }
     })
+  })
+
+  // Suggest quantities for one supplier's lines (inventory phase 9a,
+  // docs/INVENTORY.md 9): the forecast use until the delivery after next plus
+  // the buffer, less on hand and on order, in packs up to the price's minimum
+  // and steps (suggestFor(), shared/forecast.js). Each suggestion is kept on
+  // its line (suggested_qty, the working), the latest one per line, so it can
+  // be judged against what is ordered; the line's quantity changes only when
+  // the person OKs it or types over it (PUT /orders/:id/lines). Lines with no
+  // sales history and no par get no suggestion. Needs the right to change
+  // the order and Stock view (it reads what is on hand).
+  app.post('/orders/:id/suggest', { preHandler: canDraftOrApprove }, async req => {
+    const b = SuggestBody.parse(req.body || {})
+    const who = await accessOf(req)
+    if (!who.stock) throw httpError(403, 'Suggesting quantities needs Stock view: it reads what is on hand')
+    // Kept under the person, as the stock documents keep them: the PIN person on a shared device.
+    const suggestedBy = (await stockPerson(req)).by
+    const made = await withTenant(req.tenantId, async tx => {
+      const o = await ownOrder(tx, req.tenantId, req.params.id, { lock: true })
+      assertEditable(o, who)
+      const [own] = await tx`SELECT id FROM suppliers WHERE id = ${b.supplier_id} AND tenant_id = ${req.tenantId}`
+      if (!own) throw httpError(404, 'Supplier not found')
+      if (b.item_ids) await checkItems(tx, req.tenantId, [...new Set(b.item_ids)])
+      const venue = await loadVenue(tx, req.tenantId, o.venue_id)
+      const { today } = await venueToday(tx, req.tenantId, venue.id)
+      if (b.delivery_date && b.delivery_date < today) throw httpError(422, 'The delivery day has gone: pick today or later', { code: 'delivery_date' })
+      const supplier = (await loadSuppliersForVenue(tx, req.tenantId, venue, [b.supplier_id]))[b.supplier_id]
+      let items = await supplierLines(tx, req.tenantId, o, venue.id, b.supplier_id)
+      if (b.item_ids) {
+        const off = b.item_ids.filter(id => !items.some(i => i.item_id === id))
+        if (off.length) throw httpError(422, `Not on this order from ${supplier.name}`, { code: 'suggest_items', item_ids: off })
+        items = items.filter(i => b.item_ids.includes(i.item_id))
+      }
+      const asked = o.supplier_options?.[b.supplier_id]?.delivery_date
+      const deliveryDate = b.delivery_date || (asked && asked >= today ? asked : null)
+      const s = await suggestFor(tx, req.tenantId, { venue, supplier, items, deliveryDate, orderId: o.id })
+      const at = new Date()
+      const kept = s.lines.filter(l => l.qty != null && (l.basis === 'forecast' || l.basis === 'par'))
+      for (const l of kept) {
+        const working = {
+          summary: l.summary, words: l.words, pack_label: l.pack_label, on_hand: l.on_hand, on_order: l.on_order,
+          buffer_pct: l.buffer_pct, buffer_base: l.buffer_base, target_base: l.target_base, need_base: l.need_base,
+          pack_base_qty: l.pack_base_qty, raised: l.raised, par_base: l.par_base, next_delivery: s.next_delivery, days: l.days,
+        }
+        await tx`
+          INSERT INTO supply_order_lines (order_id, item_id, tenant_id, quote_id, qty, suggested_qty, suggested_base, suggestion_quote_id,
+                                          suggestion_basis, forecast_base, window_from, window_to, suggestion, suggested_at, suggested_by)
+          VALUES (${o.id}, ${l.item_id}, ${req.tenantId}, NULL, 0, ${l.qty}, ${l.suggested_base}, ${l.quote_id}, ${l.basis},
+                  ${l.forecast_base}, ${s.window.from}, ${s.after}, ${tx.json(working)}, ${at}, ${suggestedBy})
+          ON CONFLICT (order_id, item_id) DO UPDATE
+            SET suggested_qty = EXCLUDED.suggested_qty, suggested_base = EXCLUDED.suggested_base,
+                suggestion_quote_id = EXCLUDED.suggestion_quote_id, suggestion_basis = EXCLUDED.suggestion_basis,
+                forecast_base = EXCLUDED.forecast_base, window_from = EXCLUDED.window_from, window_to = EXCLUDED.window_to,
+                suggestion = EXCLUDED.suggestion, suggested_at = EXCLUDED.suggested_at, suggested_by = EXCLUDED.suggested_by
+        `
+      }
+      if (kept.length) await tx`UPDATE supply_orders SET updated_at = now() WHERE id = ${o.id} AND tenant_id = ${req.tenantId}`
+      const qtyOf = new Map(items.map(i => [i.item_id, i.qty]))
+      return { order_id: o.id, ...s, lines: s.lines.map(l => ({ ...l, current_qty: qtyOf.get(l.item_id) ?? 0, kept: kept.includes(l) })) }
+    })
+    return made
   })
 
   // A supplier's basket brought into the order: pasted text (CODE:QTY,
@@ -1361,7 +1624,7 @@ export default async function purchasingRoutes(app) {
   // have taken off. Quantities go up to the price's minimum and steps, as
   // placing does. Codes not found, switched off or on two products are
   // listed and left out. dry_run says what would change.
-  app.post('/orders/:id/reconcile', { preHandler: canOrderOrApprove, bodyLimit: 6 * 1024 * 1024 }, async req => {
+  app.post('/orders/:id/reconcile', { preHandler: canDraftOrApprove, bodyLimit: 6 * 1024 * 1024 }, async req => {
     const b = ReconcileBody.parse(req.body || {})
     const given = [b.file, b.text, b.rows].filter(v => v != null).length
     if (given !== 1) throw httpError(400, 'Send the basket as a file, pasted lines or rows')
@@ -1414,7 +1677,7 @@ export default async function purchasingRoutes(app) {
 
   // A draft by anyone who orders; a request waiting for approval (declined)
   // by an approver.
-  app.delete('/orders/:id', { preHandler: canOrderOrApprove }, async req => {
+  app.delete('/orders/:id', { preHandler: canDraftOrApprove }, async req => {
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
       const o = await ownOrder(tx, req.tenantId, req.params.id)
@@ -1426,8 +1689,10 @@ export default async function purchasingRoutes(app) {
 
   // Send a draft for approval, with the delivery day wanted from each
   // supplier and a note for the approver. What was asked for is kept, so
-  // the approver's changes show against it.
-  app.post('/orders/:id/request', { preHandler: canOrder }, async req => {
+  // the approver's changes show against it. Purchasing Use is enough; the
+  // request is kept under the person (the PIN person on a shared device), so
+  // they can take it back.
+  app.post('/orders/:id/request', { preHandler: canDraft }, async req => {
     const b = RequestBody.parse(req.body || {})
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
@@ -1450,7 +1715,7 @@ export default async function purchasingRoutes(app) {
       const asked = Object.fromEntries(lines.map(l => [l.item_id, { qty: l.qty, quote_id: l.quote.id }]))
       const [u] = await tx`
         UPDATE supply_orders
-           SET status = 'requested', requested_by = ${by(req)}, requested_at = now(), requested_lines = ${tx.json(asked)},
+           SET status = 'requested', requested_by = ${who.by}, requested_at = now(), requested_lines = ${tx.json(asked)},
                supplier_options = ${tx.json(options)},
                notes = ${b.note === undefined ? o.notes : b.note}, return_note = NULL, updated_at = now()
          WHERE id = ${o.id} AND tenant_id = ${req.tenantId}
@@ -1479,7 +1744,7 @@ export default async function purchasingRoutes(app) {
   })
 
   // The person who asked (or an approver) takes a request back to change it.
-  app.post('/orders/:id/withdraw', { preHandler: canOrderOrApprove }, async req => {
+  app.post('/orders/:id/withdraw', { preHandler: canDraftOrApprove }, async req => {
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
       const o = await ownOrder(tx, req.tenantId, req.params.id, { lock: true })
@@ -1641,6 +1906,15 @@ export default async function purchasingRoutes(app) {
     })
     const results = await emailNew(req, created.pos, prices)
     const pos = await withTenant(req.tenantId, tx => poList(tx, req.tenantId, { supplyOrderId: created.orderId }))
+    // The group's rules on placed orders (step 8B2): each new purchase order, never waited for.
+    const fresh = new Set(created.pos.map(p => p.id))
+    for (const p of pos.filter(x => fresh.has(x.id))) {
+      fireRulesLater(app, req.tenantId, {
+        trigger: 'supplier_order', key: p.id, day: nowAt(p.venue_timezone).date,
+        venue_id: p.venue_id, venue: p.venue_name, supplier: p.supplier_name, number: poNumberLabel(p.number),
+        total: Number(p.total) || 0, delivery_date: p.delivery_date,
+      }, req.log)
+    }
     return {
       order_id: created.orderId, results, added_to: created.added,
       purchase_orders: pos.map(p => hideMoney(p, prices)),
@@ -1814,6 +2088,8 @@ export default async function purchasingRoutes(app) {
                supplier_ref = COALESCE(${b.supplier_ref ?? null}, supplier_ref), send_error = NULL, updated_at = now()
          WHERE id = ${po.id} AND tenant_id = ${req.tenantId}
       `
+      // On time or late, judged at the time it went (once: a resend keeps it).
+      await judgeFirstSend(tx, req.tenantId, po.id)
       return poDetail(tx, req.tenantId, po.id, prices)
     })
   })
@@ -2003,10 +2279,13 @@ export default async function purchasingRoutes(app) {
       const lines = await loadPoLines(tx, req.tenantId, po.id)
       const lineBy = new Map(lines.map(l => [l.id, l]))
       const who = by(req)
-      const history = (quoteId, venueId, price) => tx`
-        INSERT INTO inv_price_history (tenant_id, quote_id, venue_id, price, changed_by, source, po_id)
-        VALUES (${req.tenantId}, ${quoteId}, ${venueId}, ${price}, ${who}, 'invoice', ${po.id})
+      // Each change a row of price history with its pack (migration 315), then price creep over them all.
+      const history = (quoteId, venueId, price, pack) => tx`
+        INSERT INTO inv_price_history (tenant_id, quote_id, venue_id, price, changed_by, source, po_id, pack_base_qty)
+        VALUES (${req.tenantId}, ${quoteId}, ${venueId}, ${price}, ${who}, 'invoice', ${po.id}, ${pack})
       `
+      const moved = []
+      let everyVenue = false
       for (const ch of b.changes) {
         const l = lineBy.get(ch.line_id)
         if (!l) throw httpError(404, 'Line not found')
@@ -2014,19 +2293,21 @@ export default async function purchasingRoutes(app) {
         const price = Number(l.invoice_price)
         if (ch.action === 'company' || ch.action === 'venue') {
           if (!l.quote_id) throw httpError(422, `${l.item_name} has no supplier price to update: add it instead`)
-          const [q] = await tx`SELECT id FROM inv_quotes WHERE id = ${l.quote_id} AND tenant_id = ${req.tenantId}`
+          const [q] = await tx`SELECT id, pack_base_qty::float8 AS pack_base_qty FROM inv_quotes WHERE id = ${l.quote_id} AND tenant_id = ${req.tenantId}`
           if (!q) throw httpError(404, 'Supplier price not found')
           if (ch.action === 'company') {
             await tx`UPDATE inv_quotes SET price = ${price}, updated_at = now() WHERE id = ${q.id} AND tenant_id = ${req.tenantId}`
-            await history(q.id, null, price)
+            await history(q.id, null, price, q.pack_base_qty)
+            everyVenue = true
           } else {
             await tx`
               INSERT INTO inv_quote_venue_prices (quote_id, venue_id, tenant_id, price)
               VALUES (${q.id}, ${po.venue_id}, ${req.tenantId}, ${price})
               ON CONFLICT (quote_id, venue_id) DO UPDATE SET price = EXCLUDED.price
             `
-            await history(q.id, po.venue_id, price)
+            await history(q.id, po.venue_id, price, q.pack_base_qty)
           }
+          moved.push(q.id)
           continue
         }
         // add
@@ -2065,7 +2346,9 @@ export default async function purchasingRoutes(app) {
           })}
           RETURNING id
         `
-        await history(q.id, null, price)
+        await history(q.id, null, price, pbq)
+        moved.push(q.id)
+        everyVenue = true
         // The line now points at what actually came (a substitute's own price).
         await tx`UPDATE purchase_order_lines SET quote_id = ${q.id} WHERE id = ${l.id} AND tenant_id = ${req.tenantId}`
         if (ch.usual) {
@@ -2073,6 +2356,13 @@ export default async function purchasingRoutes(app) {
           await tx`DELETE FROM inv_preferred WHERE item_id = ${item.id} AND tenant_id = ${req.tenantId} AND venue_id IS NOT DISTINCT FROM ${venueId}`
           await tx`INSERT INTO inv_preferred (tenant_id, item_id, venue_id, quote_id) VALUES (${req.tenantId}, ${item.id}, ${venueId}, ${q.id})`
         }
+      }
+      // An invoice's prices applied: the dishes they took over their cost target (inventory phase 7b).
+      if (moved.length) {
+        await priceChanged(tx, req, { quoteIds: moved, venueIds: everyVenue ? null : [po.venue_id], source: 'invoice', poId: po.id })
+        // A substitute's own price added (the line points at it now), or the cheapest changed: the allergen checks (phase 8b).
+        // A company price (or a new supplier price) is every venue's: the words then name none.
+        await allergensChanged(tx, req, { kind: 'quote', quoteIds: moved, venueIds: everyVenue ? [] : [po.venue_id] })
       }
       return poDetail(tx, req.tenantId, po.id, true)
     })
@@ -2139,7 +2429,10 @@ export default async function purchasingRoutes(app) {
     return {
       receive_without_order: settings.receive_without_order,
       can_receive_without_order: mayReceiveWithoutOrder(settings.receive_without_order, lv),
-      show_prices: lv.purchasing_setup !== 'none',
+      show_prices: seesPurchasingPrices(lv[PRICES_MODULE]),
+      // Fill in orders and send them for approval (Purchasing Use or more); can_order is
+      // the purchase-order side (send, book in), Purchasing Manage.
+      can_draft: permissionAtLeast(lv.purchasing, 'use'),
       can_order: lv.purchasing === 'manage',
       can_approve: lv.purchasing_approve === 'manage',
       can_setup: lv.purchasing_setup === 'manage',

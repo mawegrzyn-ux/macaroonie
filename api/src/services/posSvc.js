@@ -15,7 +15,8 @@
 // Every query filters tenant_id itself (RLS alone isn't enough here).
 
 import crypto from 'node:crypto'
-import { withTenant } from '../config/db.js'
+import { showsInKitchen } from '../../../shared/catalogue.js'
+import { withTenant, withSystem } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { loadMenuVersions } from './menuReleases.js'
 import { loadOrderFlows, withLookFor } from './orderFlowSvc.js'
@@ -26,18 +27,21 @@ import { fillReconDay, reconFields } from './reconFill.js'
 import { createSequencer } from '../../../shared/pos/sequencer.js'
 import { checkTotals, isActiveLine, lineGross } from '../../../shared/pos/pricing.js'
 import { variantRules, itemChoices, isPriced } from '../../../shared/orderPricing.js'
-import { dayFigures } from '../../../shared/pos/reports.js'
+import { dayFigures, checkBreakdowns, CHECK_BREAKDOWNS_V } from '../../../shared/pos/reports.js'
 import { normalisePermissions, normaliseApprovals, DEFAULT_POS_ROLES } from '../../../shared/pos/permissions.js'
 import { normaliseDiscount } from '../../../shared/pos/discounts.js'
 import { normaliseCharge } from '../../../shared/pos/charges.js'
 import { TENDERS } from '../../../shared/pos/checks.js'
+import { printJobKey } from '../../../shared/pos/printing.js'
+import { joinedTables } from '../../../shared/pos/tables.js'
 import { STALE_HOURS } from '../../../shared/pos/kitchen.js'
 import { normaliseKitchenColours } from '../../../shared/pos/kitchenColours.js'
 import { pullTimes } from '../../../shared/pos/pullTimes.js'
 import { kioskStaff } from '../../../shared/kiosk.js'
+import { storedOps } from '../../../shared/pos/ticketGraphics.js'
 import { venueNow } from '../../../shared/promotions.js'
 import { soldOutRows } from './soldOut.js'
-import { loadKitchenConfig, activeFlowSetting } from './kitchenSvc.js'
+import { loadKitchenConfig, flowState, keepDishTimes, DISH_TIMES_V } from './kitchenSvc.js'
 import { ensureTaxDefaults, loadTaxRates, loadOrderTypes, loadStreams, taxForVenue } from './taxSvc.js'
 import { printLayouts } from './printDesignSvc.js'
 import { venueTillLayouts } from './tillLayoutSvc.js'
@@ -169,13 +173,13 @@ export function settingsView(s) {
     vat_number: s.vat_number, receipt_name: s.receipt_name, receipt_address: s.receipt_address || [],
     tenders, tips_enabled: s.tips_enabled,
     auto_logout_secs: s.auto_logout_secs,
-    // Migration 224: the receipt when a check is paid, and what needs a manager.
-    receipt_mode: s.receipt_mode || 'ask',
+    // Migration 224: what needs a manager. (The receipt when a check is paid
+    // and the order prompt are the revenue stream's since migration 296.)
     approvals: normaliseApprovals(s.approvals),
-    // Migration 226: the order type / name / tent prompt, one screen or two steps.
-    order_prompt: s.order_prompt === 'two' ? 'two' : 'one',
     // Migration 228: the till layout the venue's tills use (null = the standard screen).
     till_layout_id: s.till_layout_id || null,
+    // Migration 246: the layout tills draw on a phone-sized screen (null = the built-in phone screen).
+    phone_layout_id: s.phone_layout_id || null,
     recon_map: s.recon_map || {}, recon_auto_fill: s.recon_auto_fill,
     kds_online_orders: s.kds_online_orders ?? true, kds_online_ready: s.kds_online_ready ?? true,
     kds_gloriafood: !!s.kds_gloriafood, kds_gloriafood_types: s.kds_gloriafood_types || {},
@@ -270,12 +274,17 @@ export async function tillMenuData(tx, tenantId, venueId, streams, { guest = fal
       const shape = it => ({
         id: it.id, name: it.name, kitchen_name: it.kitchen_name || null, section_id: s.id,
         price_pence: it.price_pence ?? null, kind: it.kind || 'dish',
-        course_id: it.pos_course_id || s.pos_course_id || null,
+        // Retail goods and services (migration 267) have no course: they never go to the kitchen.
+        course_id: showsInKitchen(it.item_type) ? (it.pos_course_id || s.pos_course_id || null) : null,
         colour: it.pos_colour || s.pos_colour || null,
         tax: [taxForVenue(it.tax, venueId, streamIds), sectionTax, menuTax],
         variants: it.variants || [], variant_groups: it.variant_groups || [],
         combo: it.combo || null,
         dietary: it.dietary || [], allergen_levels: it.allergen_levels || {},
+        item_type: it.item_type || 'food',   // resolved by loadMenuVersions() (migration 267)
+        // Codes for a barcode scan (migration 268, codeIndex() in shared/catalogue.js).
+        ...(it.sku ? { sku: it.sku } : {}), ...(it.barcode ? { barcode: it.barcode } : {}),
+        ...(it.option_codes?.length ? { option_codes: it.option_codes } : {}),
         description: it.description || null,
         variant_rules: rules,
         ...(guest ? { image_url: it.image_url || null, calories: it.calories ?? null, is_featured: !!it.is_featured }
@@ -343,19 +352,33 @@ export async function tillConfig(tx, tenantId, venueId) {
          FROM tables WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active AND NOT COALESCE(is_unallocated, false)
         ORDER BY sort_order, label`,
     tx`SELECT id, name, permissions, sort_order FROM pos_roles WHERE tenant_id = ${tenantId} ORDER BY sort_order, name`,
-    tx`SELECT id, name, kind, connection, device_id, host, port, columns, backup_printer_id, sort_order FROM pos_printers
-        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active ORDER BY sort_order, name`,
+    tx`SELECT id, name, kind, connection, device_id, host, port, columns, impact, backup_printer_id, sort_order FROM pos_printers
+        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active ORDER BY sort_order, name, id`,
     tx`SELECT g.id, COALESCE(g.display_name, g.name) AS name, g.price_mode, g.min_select, g.max_select, g.pos_prefixes, g.allow_repeat, g.on_request,
               COALESCE(json_agg(json_build_object('id', o.id, 'label', o.label, 'price_pence', o.price_pence, 'child_group_id', o.child_group_id)
                 ORDER BY o.sort_order, o.label) FILTER (WHERE o.id IS NOT NULL), '[]') AS options
          FROM menu_variant_groups g
          LEFT JOIN menu_variant_options o ON o.group_id = g.id AND o.tenant_id = g.tenant_id
         WHERE g.tenant_id = ${tenantId}
-        GROUP BY g.id`,
+        GROUP BY g.id ORDER BY g.id`,
+    // Ordered: every device call writes last_seen_at, an updated row can come
+    // back from a scan in another place, and the config's version is a hash of
+    // it (unordered rows changed the version and tills downloaded it again).
     tx`SELECT id, name, kind, short_code, settings FROM pos_devices
-        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND revoked_at IS NULL`,
+        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND revoked_at IS NULL
+        ORDER BY name, id`,
   ])
   const staff = await loadTillStaff(tx, tenantId, venueId, { signIn: true })
+  // Bookings' table combinations (Tables > Combinations), as one-tap choices
+  // in the till's Combine tables window: the ones whose tables the till has.
+  const shown = new Set(tables.map(t => t.id))
+  const combinations = (await tx`
+    SELECT c.id, c.name, array_agg(m.table_id ORDER BY t.sort_order, t.label) AS table_ids
+      FROM table_combinations c
+      JOIN table_combination_members m ON m.combination_id = c.id
+      JOIN tables t ON t.id = m.table_id AND t.tenant_id = c.tenant_id
+     WHERE c.tenant_id = ${tenantId} AND c.venue_id = ${venueId} AND c.is_active
+     GROUP BY c.id ORDER BY c.name`).filter(c => c.table_ids.length > 1 && c.table_ids.every(id => shown.has(id)))
   // The order flows that run here; the dishes the tills' prompts offer
   // carry their photos (a prompt's look can show them).
   const flows = await loadOrderFlows(tx, tenantId, venueId)
@@ -387,6 +410,7 @@ export async function tillConfig(tx, tenantId, venueId) {
     courses,
     floor_areas: areas.map(a => ({ ...a, decor: a.decor || [] })),
     tables,
+    table_combinations: combinations,
     roles: roles.map(r => ({ id: r.id, name: r.name, permissions: normalisePermissions(r.permissions || {}) })),
     staff,
     menus,
@@ -463,7 +487,7 @@ export async function hubConfig(tx, tenantId, venueId, hubId) {
   const venue = await ownVenue(tx, tenantId, venueId)
   const [printers, [hub]] = await Promise.all([
     tx`
-      SELECT id, name, kind, connection, host, port, columns, backup_printer_id, local_id FROM pos_printers
+      SELECT id, name, kind, connection, host, port, columns, language, impact, backup_printer_id, local_id FROM pos_printers
        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active
          AND (connection = 'hub' OR connection = 'device' AND device_id = ${hubId})
        ORDER BY sort_order, name`,
@@ -480,7 +504,9 @@ export async function hubConfig(tx, tenantId, venueId, hubId) {
     printers: printers.map(p => ({
       id: p.id, name: p.name, kind: p.kind,
       interface: p.connection === 'device' ? 'usb' : 'network',
-      host: p.connection === 'device' ? null : p.host, port: p.port, columns: p.columns,
+      host: p.connection === 'device' ? null : p.host, port: p.port, columns: p.columns, language: p.language,
+      // A dot-matrix printer: the hub prints no logos or QR codes on it (migration 324).
+      impact: !!p.impact,
       local_id: p.connection === 'device' ? p.local_id : null,
       backup_printer_id: p.backup_printer_id,
     })),
@@ -498,13 +524,15 @@ export async function printConfig(tx, tenantId, venueId) {
     discounts: await loadDiscounts(tx, tenantId), charges: await loadCharges(tx, tenantId, venueId),
     flows: await loadOrderFlows(tx, tenantId, venueId),
   }
+  // Each list in a fixed order (ending on id): the venue hub's context is
+  // hashed, and rows move in a table whenever a device calls in.
   const [printers, tables, staff, courses, devices, orderTypes] = await Promise.all([
-    tx`SELECT id, name, kind, connection, device_id, columns FROM pos_printers WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active`,
-    tx`SELECT id, label FROM tables WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
-    tx`SELECT id, name FROM cash_staff WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
-    tx`SELECT id, name, sort_order FROM pos_courses WHERE tenant_id = ${tenantId}`,
-    tx`SELECT id, name, kind, settings FROM pos_devices WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
-    tx`SELECT id, name FROM order_types WHERE tenant_id = ${tenantId}`,
+    tx`SELECT id, name, kind, connection, device_id, columns, impact FROM pos_printers WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active ORDER BY id`,
+    tx`SELECT id, label FROM tables WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY id`,
+    tx`SELECT id, name FROM cash_staff WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY id`,
+    tx`SELECT id, name, sort_order FROM pos_courses WHERE tenant_id = ${tenantId} ORDER BY id`,
+    tx`SELECT id, name, kind, settings FROM pos_devices WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY created_at, id`,
+    tx`SELECT id, name FROM order_types WHERE tenant_id = ${tenantId} ORDER BY id`,
   ])
   const by = (rows, f = r => r) => Object.fromEntries(rows.map(r => [r.id, f(r)]))
   const live = new Set(printers.map(p => p.id))
@@ -526,60 +554,185 @@ export async function printConfig(tx, tenantId, venueId) {
 
 // ── Projections ──────────────────────────────────────────────────
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const asUuid = v => (typeof v === 'string' && UUID.test(v) ? v : null)
+
+/**
+ * The rows a check is stored as, worked out once from its state: the
+ * pos_checks row (with what reports read beside it, proj_v and the cancel
+ * columns), its lines, its payments and refunds, and its discounts, charges
+ * and VAT by rate (migration 243). The sequencer's saveCheck() and the Test
+ * data page's till sales (services/tillTestDataSvc.js) both store a check
+ * through this, so a generated check reads in every report and page exactly
+ * as a real one. `check.state` is the check itself: wrap it with tx.json().
+ * Every row of one kind has the same keys, so many checks' rows can go into
+ * one INSERT.
+ */
+export function projectionRows(c, { tenantId, venueId, seq, totals }) {
+  const t = totals || checkTotals(c)
+  const b = breakdownRows(c, t, tenantId, venueId)
+  const x = b.cancelled
+  const check = {
+    id: c.id, tenant_id: tenantId, venue_id: venueId, day_id: c.day_id ?? null,
+    number: c.number ?? null, number_code: c.number_code ?? null, order_no: c.order_no ?? null,
+    mode: c.mode, table_id: c.table_id ?? null, tab_name: c.tab_name ?? null, covers: c.covers ?? null,
+    // The other tables it holds (combined tables, shared/pos/tables.js, migration 297).
+    joined_table_ids: joinedTables(c).filter(asUuid),
+    server_id: c.server_id ?? null, revenue_stream_id: c.revenue_stream_id ?? null,
+    order_type_id: c.order_type_id ?? null, tent: c.tent ?? null,
+    status: c.status, opened_at: c.opened_at ?? null, closed_at: c.closed_at ?? null,
+    subtotal: t.subtotal, discount: t.discount, service_charge: t.service_charge, total: t.total,
+    vat: t.vat_total, paid: t.paid, tips: t.tips, refunded: t.refunded,
+    state: c, last_seq: seq, loyalty_member_id: c.loyalty?.member_id ?? null,
+    proj_v: CHECK_BREAKDOWNS_V,
+    cancelled_at: x?.at ?? null, cancel_reason: x?.reason ?? null, cancel_value: x ? x.value : null,
+    cancelled_by: x?.by ?? null, cancel_approved_by: x?.approved_by ?? null, cancel_day_id: x?.day_id ?? null,
+  }
+  const own = { tenant_id: tenantId, venue_id: venueId, check_id: c.id }
+  const byLine = new Map(t.lines.map(l => [l.id, l]))
+  const lines = (c.lines || []).map(l => {
+    const lt = byLine.get(l.id)
+    return {
+      id: l.id, ...own, day_id: c.day_id ?? null, item_id: l.item_id ?? null, section_id: l.section_id ?? null,
+      name: l.name, qty: l.qty, gross: lineGross(l), discount: lt ? lt.discount : 0, net: lt ? lt.net : 0,
+      vat_rate: l.vat_rate, vat: lt ? lt.vat : 0, tax_rate_id: l.tax_rate_id ?? null,
+      revenue_stream_id: l.revenue_stream_id ?? c.revenue_stream_id ?? null, course_id: l.course_id ?? null,
+      seat: l.seat ?? null, status: l.status, added_by: l.added_by ?? null,
+      voided_by: l.voided?.by ?? null, void_reason: l.voided?.reason ?? null, void_day_id: l.voided?.day_id ?? null,
+      sent_at: l.sent_at ?? null, voided_at: l.voided?.at ?? null, void_approved_by: asUuid(l.voided?.approved_by),
+      void_waste: l.voided ? l.voided.waste !== false : null,
+    }
+  })
+  const payments = [
+    ...(c.payments || []).map(p => ({
+      id: p.id, ...own, day_id: p.day_id ?? null, kind: 'payment', tender: p.tender, amount: p.amount, tip: p.tip || 0,
+      staff_id: p.by ?? null, voided: !!p.voided, reason: p.void_reason ?? null, at: p.at ?? null, approved_by: null,
+    })),
+    ...(c.refunds || []).map(r => ({
+      id: r.id, ...own, day_id: r.day_id ?? null, kind: 'refund', tender: r.tender, amount: r.amount, tip: 0,
+      staff_id: r.by ?? null, voided: false, reason: r.reason ?? null, at: r.at ?? null, approved_by: asUuid(r.approved_by),
+    })),
+  ]
+  return { check, lines, payments, discounts: b.discounts, charges: b.charges, vat: b.vat }
+}
+
+/** A check's discounts, charges and VAT by rate as rows, and its cancel details. */
+function breakdownRows(c, totals, tenantId, venueId) {
+  const b = checkBreakdowns(c, totals)
+  const own = { check_id: c.id, tenant_id: tenantId, venue_id: venueId, day_id: asUuid(c.day_id) }
+  return {
+    discounts: b.discounts.map(d => ({ ...own, ...d })),
+    charges: b.charges.map(x => ({ ...own, ...x })),
+    vat: b.vat.map(v => ({ ...own, ...v })),
+    cancelled: b.cancelled,
+  }
+}
+
 async function saveCheck(tx, tenantId, venueId, c, seq) {
-  const t = checkTotals(c)
+  const r = projectionRows(c, { tenantId, venueId, seq })
   await tx`
-    INSERT INTO pos_checks (id, tenant_id, venue_id, day_id, number, number_code, order_no, mode, table_id, tab_name, covers,
-                            server_id, revenue_stream_id, order_type_id, tent, status, opened_at, closed_at,
-                            subtotal, discount, service_charge, total, vat, paid, tips, refunded, state, last_seq, loyalty_member_id, updated_at)
-    VALUES (${c.id}, ${tenantId}, ${venueId}, ${c.day_id}, ${c.number}, ${c.number_code ?? null}, ${c.order_no}, ${c.mode}, ${c.table_id}, ${c.tab_name},
-            ${c.covers}, ${c.server_id}, ${c.revenue_stream_id ?? null}, ${c.order_type_id ?? null}, ${c.tent ?? null},
-            ${c.status}, ${c.opened_at}, ${c.closed_at},
-            ${t.subtotal}, ${t.discount}, ${t.service_charge}, ${t.total}, ${t.vat_total}, ${t.paid}, ${t.tips}, ${t.refunded},
-            ${tx.json(c)}, ${seq}, ${c.loyalty?.member_id ?? null}, now())
+    INSERT INTO pos_checks ${tx({ ...r.check, state: tx.json(c) })}
     ON CONFLICT (id) DO UPDATE SET
       number = EXCLUDED.number, number_code = EXCLUDED.number_code, order_no = EXCLUDED.order_no, mode = EXCLUDED.mode, table_id = EXCLUDED.table_id,
+      joined_table_ids = EXCLUDED.joined_table_ids,
       tab_name = EXCLUDED.tab_name, covers = EXCLUDED.covers, server_id = EXCLUDED.server_id,
       revenue_stream_id = EXCLUDED.revenue_stream_id, order_type_id = EXCLUDED.order_type_id, tent = EXCLUDED.tent,
       status = EXCLUDED.status, closed_at = EXCLUDED.closed_at,
       subtotal = EXCLUDED.subtotal, discount = EXCLUDED.discount, service_charge = EXCLUDED.service_charge,
       total = EXCLUDED.total, vat = EXCLUDED.vat, paid = EXCLUDED.paid, tips = EXCLUDED.tips, refunded = EXCLUDED.refunded,
-      state = EXCLUDED.state, last_seq = EXCLUDED.last_seq, loyalty_member_id = EXCLUDED.loyalty_member_id, updated_at = now()
+      state = EXCLUDED.state, last_seq = EXCLUDED.last_seq, loyalty_member_id = EXCLUDED.loyalty_member_id, updated_at = now(),
+      proj_v = EXCLUDED.proj_v, cancelled_at = EXCLUDED.cancelled_at, cancel_reason = EXCLUDED.cancel_reason,
+      cancel_value = EXCLUDED.cancel_value, cancelled_by = EXCLUDED.cancelled_by,
+      cancel_approved_by = EXCLUDED.cancel_approved_by, cancel_day_id = EXCLUDED.cancel_day_id
     WHERE pos_checks.tenant_id = ${tenantId}
   `
   await tx`DELETE FROM pos_check_lines WHERE tenant_id = ${tenantId} AND check_id = ${c.id}`
   await tx`DELETE FROM pos_payments WHERE tenant_id = ${tenantId} AND check_id = ${c.id}`
-  const byLine = Object.fromEntries(t.lines.map(l => [l.id, l]))
-  for (const l of c.lines) {
-    const lt = byLine[l.id]
-    const gross = lineGross(l)
-    await tx`
-      INSERT INTO pos_check_lines (id, tenant_id, venue_id, check_id, day_id, item_id, section_id, name, qty, gross, discount, net,
-                                   vat_rate, vat, tax_rate_id, revenue_stream_id, course_id, seat, status, added_by, voided_by,
-                                   void_reason, void_day_id, sent_at)
-      VALUES (${l.id}, ${tenantId}, ${venueId}, ${c.id}, ${c.day_id}, ${l.item_id}, ${l.section_id}, ${l.name}, ${l.qty},
-              ${gross}, ${lt ? lt.discount : 0}, ${lt ? lt.net : 0}, ${l.vat_rate}, ${lt ? lt.vat : 0}, ${l.tax_rate_id ?? null},
-              ${l.revenue_stream_id ?? c.revenue_stream_id ?? null}, ${l.course_id}, ${l.seat}, ${l.status}, ${l.added_by},
-              ${l.voided?.by ?? null}, ${l.voided?.reason ?? null}, ${l.voided?.day_id ?? null}, ${l.sent_at})
-      ON CONFLICT (id) DO NOTHING
-    `
+  if (r.lines.length) await tx`INSERT INTO pos_check_lines ${tx(r.lines)} ON CONFLICT (id) DO NOTHING`
+  if (r.payments.length) await tx`INSERT INTO pos_payments ${tx(r.payments)} ON CONFLICT (id) DO NOTHING`
+  await writeBreakdowns(tx, tenantId, c.id, r)
+}
+
+/**
+ * What reports read beside a check (migration 243): its discounts, charges
+ * and VAT by rate as rows. All from checkBreakdowns() (shared/pos/reports.js),
+ * which reads checkTotals() the way the till's own day figures do, so a
+ * report never works a till figure out again in SQL. Rewritten whole on
+ * every save.
+ */
+async function writeBreakdowns(tx, tenantId, checkId, b) {
+  await tx`DELETE FROM pos_check_discounts WHERE tenant_id = ${tenantId} AND check_id = ${checkId}`
+  await tx`DELETE FROM pos_check_charges WHERE tenant_id = ${tenantId} AND check_id = ${checkId}`
+  await tx`DELETE FROM pos_check_vat WHERE tenant_id = ${tenantId} AND check_id = ${checkId}`
+  if (b.discounts.length) await tx`INSERT INTO pos_check_discounts ${tx(b.discounts)}`
+  if (b.charges.length) await tx`INSERT INTO pos_check_charges ${tx(b.charges)}`
+  if (b.vat.length) await tx`INSERT INTO pos_check_vat ${tx(b.vat)}`
+}
+
+/** The breakdowns and the cancel columns of a check already stored (the backfill below). */
+async function saveCheckBreakdowns(tx, tenantId, venueId, c, totals) {
+  const b = breakdownRows(c, totals, tenantId, venueId)
+  await writeBreakdowns(tx, tenantId, c.id, b)
+  const x = b.cancelled
+  await tx`
+    UPDATE pos_checks
+       SET proj_v = ${CHECK_BREAKDOWNS_V},
+           cancelled_at = ${x?.at ?? null}, cancel_reason = ${x?.reason ?? null}, cancel_value = ${x ? x.value : null},
+           cancelled_by = ${x?.by ?? null}, cancel_approved_by = ${x?.approved_by ?? null}, cancel_day_id = ${x?.day_id ?? null}
+     WHERE tenant_id = ${tenantId} AND id = ${c.id}`
+}
+
+/**
+ * Checks stored before migration 243 get their breakdowns here, once, when
+ * the API starts: a venue at a time under its sequencer's lock (so no event
+ * rewrites a check half way), a batch per transaction, one process at a
+ * time. Only the breakdowns and the void and refund details are written;
+ * the check itself isn't touched.
+ */
+export async function backfillCheckProjections(log, { batch = 200, max = 1e9 } = {}) {
+  let done = 0
+  for (;;) {
+    const n = await withSystem(async tx => {
+      const [lock] = await tx`SELECT pg_try_advisory_xact_lock(hashtext('pos:check-breakdowns')) AS ok`
+      if (!lock.ok) return -1
+      const [v] = await tx`SELECT tenant_id, venue_id FROM pos_checks WHERE proj_v < ${CHECK_BREAKDOWNS_V} LIMIT 1`
+      if (!v) return 0
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + v.venue_id}))`
+      const rows = await tx`
+        SELECT id, state FROM pos_checks
+         WHERE tenant_id = ${v.tenant_id} AND venue_id = ${v.venue_id} AND proj_v < ${CHECK_BREAKDOWNS_V}
+         ORDER BY id LIMIT ${batch}`
+      for (const r of rows) {
+        const c = r.state
+        try {
+          await tx.savepoint(async sp => {
+            for (const l of c.lines || []) {
+              if (!l.voided) continue
+              await sp`
+                UPDATE pos_check_lines
+                   SET voided_at = ${l.voided.at ?? null}, void_approved_by = ${asUuid(l.voided.approved_by)}, void_waste = ${l.voided.waste !== false}
+                 WHERE tenant_id = ${v.tenant_id} AND id = ${l.id}`
+            }
+            for (const x of c.refunds || []) {
+              if (!asUuid(x.approved_by)) continue
+              await sp`UPDATE pos_payments SET approved_by = ${x.approved_by} WHERE tenant_id = ${v.tenant_id} AND id = ${x.id}`
+            }
+            await saveCheckBreakdowns(sp, v.tenant_id, v.venue_id, c, checkTotals(c))
+          })
+        } catch (err) {
+          // A check that can't be read is left without breakdowns and not tried again.
+          log?.warn({ err, check_id: r.id }, 'Till check breakdowns: a check was skipped')
+          await tx`UPDATE pos_checks SET proj_v = ${CHECK_BREAKDOWNS_V} WHERE tenant_id = ${v.tenant_id} AND id = ${r.id}`
+        }
+      }
+      return rows.length
+    })
+    if (n <= 0) break
+    done += n
+    if (done >= max) break
   }
-  for (const p of c.payments) {
-    await tx`
-      INSERT INTO pos_payments (id, tenant_id, venue_id, check_id, day_id, kind, tender, amount, tip, staff_id, voided, reason, at)
-      VALUES (${p.id}, ${tenantId}, ${venueId}, ${c.id}, ${p.day_id}, 'payment', ${p.tender}, ${p.amount}, ${p.tip || 0},
-              ${p.by}, ${!!p.voided}, ${p.void_reason ?? null}, ${p.at})
-      ON CONFLICT (id) DO NOTHING
-    `
-  }
-  for (const r of c.refunds || []) {
-    await tx`
-      INSERT INTO pos_payments (id, tenant_id, venue_id, check_id, day_id, kind, tender, amount, tip, staff_id, voided, reason, at)
-      VALUES (${r.id}, ${tenantId}, ${venueId}, ${c.id}, ${r.day_id}, 'refund', ${r.tender}, ${r.amount}, 0,
-              ${r.by}, false, ${r.reason}, ${r.at})
-      ON CONFLICT (id) DO NOTHING
-    `
-  }
+  if (done) log?.info({ checks: done }, 'Till check breakdowns filled in for reports')
+  return done
 }
 
 /** Every check a day's figures need: opened that day, or with money or a void that day. */
@@ -598,17 +751,21 @@ export async function loadDayChecks(tx, tenantId, venueId, dayId) {
 
 /**
  * What the sequencer decides a venue's events with (shared/pos/sequencer.js
- * context()): staff and their permissions, the printing and kitchen config,
- * each device's code. The venue hub gets the same (GET /pos-api/hub/context,
- * without PIN hashes), so it decides events the way the cloud does.
+ * context()): staff and their permissions, the printing and kitchen config
+ * (every kitchen flow; the one in use is the store's state, venueState()),
+ * each device's code, and for a kitchen screen its name and whether it may
+ * switch the kitchen flow (decideFlowSwitch()). The venue hub gets the same
+ * (GET /pos-api/hub/context, without PIN hashes), so it decides events the
+ * way the cloud does.
  */
 export async function sequencerContext(tx, tenantId, venueId) {
   const staff = await loadTillStaff(tx, tenantId, venueId)
   // Self-order kiosks are known by their device id, with the kiosk rules
   // (shared/pos/checks.js) and no permissions.
   const devices = await tx`
-    SELECT id, name, kind, short_code, revoked_at FROM pos_devices
-     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
+    SELECT id, name, kind, short_code, settings, revoked_at FROM pos_devices
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}
+     ORDER BY created_at, id`
   const kiosks = devices.filter(d => d.kind === 'kiosk' && !d.revoked_at)
   const print = await printConfig(tx, tenantId, venueId)
   const settings = print.settings
@@ -616,8 +773,12 @@ export async function sequencerContext(tx, tenantId, venueId) {
     staffById: Object.fromEntries([...kiosks.map(kioskStaff), ...staff].map(s => [s.id, s])),
     print, settings, timezone: print.timezone,
     kitchen: await loadKitchenConfig(tx, tenantId, venueId),
-    // Each device's code, stamped on the checks it opens (shared/pos/numbers.js).
-    devices: Object.fromEntries(devices.map(d => [d.id, { short_code: d.short_code, kind: d.kind }])),
+    // Each device's code, stamped on the checks it opens (shared/pos/numbers.js);
+    // a kitchen screen's name and Can switch the kitchen flow (Store tech).
+    devices: Object.fromEntries(devices.map(d => [d.id, {
+      short_code: d.short_code, kind: d.kind,
+      ...(d.kind === 'kds' ? { name: d.name, can_switch_flow: d.settings?.can_switch_flow !== false } : {}),
+    }])),
   }
 }
 
@@ -631,7 +792,7 @@ export async function sequencerContext(tx, tenantId, venueId) {
 export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } = {}) {
   let tx = null
   let ctxCache = null
-  const opts = { deviceId, hubId, printed: false }
+  const opts = { deviceId, hubId, printed: false, printedJobs: null }
 
   const store = {
     run: (_venue, fn) => withTenant(tenantId, async t => {
@@ -648,13 +809,15 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
       return r || null
     },
     async context() {
-      // Cached for the batch, except the kitchen flow in use: a switch made
-      // between two events of the batch (switchFlow() takes the same lock)
-      // counts from the next one.
-      if (ctxCache?.kitchen?.enabled && await activeFlowSetting(tx, tenantId, venueId) !== ctxCache.kitchen.active_setting) {
-        ctxCache = { ...ctxCache, kitchen: await loadKitchenConfig(tx, tenantId, venueId) }
-      }
+      // Cached for the batch. The kitchen flow in use isn't in it: it is
+      // state, read per event by venueState() under the lock, so a switch
+      // made between two events of the batch counts from the next one.
       if (ctxCache) return ctxCache
+      ctxCache = await sequencerContext(tx, tenantId, venueId)
+      return ctxCache
+    },
+    // A flow made and put in use since the batch began (the sequencer asks).
+    async reloadContext() {
       ctxCache = await sequencerContext(tx, tenantId, venueId)
       return ctxCache
     },
@@ -667,7 +830,8 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
       const [day] = await tx`
         SELECT id, business_date::text AS business_date FROM pos_days
          WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND closed_at IS NULL LIMIT 1`
-      return { last_seq: Number(s.last_seq), numbers: s.device_numbers || {}, day: day || null }
+      // The kitchen flow in use, as the switches left it (pos_settings, their projection).
+      return { last_seq: Number(s.last_seq), numbers: s.device_numbers || {}, day: day || null, flow: await flowState(tx, tenantId, venueId) }
     },
     async openDay({ business_date, at }) {
       const [day] = await tx`
@@ -678,8 +842,19 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
     },
     async loadChecks(ids) {
       if (!ids.length) return {}
-      const rows = await tx`SELECT id, state FROM pos_checks WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND id = ANY(${ids}::text[])`
+      // Test checks (the Test data page, migration 245) are no till's: an event naming one finds no check.
+      const rows = await tx`SELECT id, state FROM pos_checks WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND id = ANY(${ids}::text[]) AND NOT is_generated`
       return Object.fromEntries(rows.map(r => [r.id, r.state]))
+    },
+    // Who holds these tables, as a main table or a joined one (shared/pos/tables.js).
+    async openChecksOnTables(ids) {
+      const list = ids.filter(asUuid)
+      if (!list.length) return []
+      const rows = await tx`
+        SELECT state FROM pos_checks
+         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND status = 'open' AND NOT is_generated
+           AND (table_id = ANY(${list}::uuid[]) OR joined_table_ids && ${list}::uuid[])`
+      return rows.map(r => r.state)
     },
     async openCheckCount() {
       const [{ n }] = await tx`SELECT count(*)::int AS n FROM pos_checks WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND status = 'open'`
@@ -704,14 +879,25 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
     async saveKitchenOrders(changed, e) {
       for (const o of Object.values(changed)) {
         await tx`
-          INSERT INTO kds_orders (id, tenant_id, venue_id, source, check_id, order_id, status, created_at, ready_at, collected_at, state, last_seq, updated_at)
+          INSERT INTO kds_orders (id, tenant_id, venue_id, source, check_id, order_id, status, created_at, ready_at, collected_at, state, last_seq, updated_at, dish_times_v)
           VALUES (${o.id}, ${tenantId}, ${venueId}, ${o.source}, ${o.check_id}, ${o.order_id}, ${o.status},
-                  ${o.created_at}, ${o.ready_at}, ${o.collected_at}, ${tx.json(o)}, ${e.seq}, now())
+                  ${o.created_at}, ${o.ready_at}, ${o.collected_at}, ${tx.json(o)}, ${e.seq}, now(), ${DISH_TIMES_V})
           ON CONFLICT (id) DO UPDATE SET
             status = EXCLUDED.status, ready_at = EXCLUDED.ready_at, collected_at = EXCLUDED.collected_at,
-            state = EXCLUDED.state, last_seq = EXCLUDED.last_seq, updated_at = now()
+            state = EXCLUDED.state, last_seq = EXCLUDED.last_seq, updated_at = now(), dish_times_v = EXCLUDED.dish_times_v
           WHERE kds_orders.tenant_id = ${tenantId}`
       }
+      // Kitchen dish times (migration 322): each order's rows replaced in this
+      // transaction, from the kitchen config the sequencer used for the event,
+      // in a savepoint (a dish times problem is logged, never refuses the event).
+      const ctx = ctxCache || await store.context()
+      await keepDishTimes(tx, tenantId, venueId, changed, {
+        cfg: ctx.kitchen,
+        timeZone: ctx.timezone,
+        // The trading day as the sequencer gives it (businessDate(), shared/pos/reports.js).
+        dayStartsAt: ctx.settings?.day_starts_at,
+        at: e.received_at || new Date().toISOString(),
+      })
     },
     // Splitters (migration 183): what each station still has to cook, and
     // the box's last pick for a tie.
@@ -764,15 +950,30 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
     async saveJobs(jobs, e) {
       // Printed by the venue hub when it decided the event (it prints at
       // the venue straight away): kept for the Printers tab's Tickets and
-      // Print again, never collected again.
-      const printed = !!(opts.printed && opts.hubId)
+      // Print again, never collected again. With the keys of the jobs it
+      // printed (opts.printedJobs, hub_jobs), only those: a job the cloud's
+      // decision makes and the hub's didn't (the dish went another way here)
+      // is queued for whoever prints at that printer.
+      const hubPrinted = !!(opts.printed && opts.hubId)
+      const keys = hubPrinted && Array.isArray(opts.printedJobs) ? new Set(opts.printedJobs) : null
+      // created_at from the clock, not the transaction's start: the jobs of one
+      // event keep their order, so a printer collects (ORDER BY created_at)
+      // slip 1 of 3 before slip 2 (kitchenSlips(), 28 Nov 2026). A job the hub
+      // printed takes printed_at from the same one read of the clock: the
+      // server's clock read separately (or the API's new Date(), made before
+      // the INSERT runs) put printed_at before created_at, and the Print jobs
+      // report's Waited read "-0 s". A logo is kept as which design's it is,
+      // not its dots (storedOps(): up to 39 KB a receipt); the claim puts
+      // them back (jobsWithLogos(), services/printDesignSvc.js).
       for (const j of jobs) {
+        const printed = hubPrinted && (!keys || keys.has(printJobKey(j)))
         await tx`
           INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, event_id, check_id, kind, title, ops, station_id, kitchen_order_id,
-                                      status, claimed_by, printed_at)
-          VALUES (${tenantId}, ${venueId}, ${j.printer_id}, ${e.id}, ${j.check_id}, ${j.kind}, ${j.title || null}, ${tx.json(j.ops)},
-                  ${j.station_id || null}, ${j.kitchen_order_id || null},
-                  ${printed ? 'printed' : 'queued'}, ${printed ? opts.hubId : null}, ${printed ? new Date() : null})`
+                                      status, claimed_by, printed_at, created_at)
+          SELECT ${tenantId}, ${venueId}, ${j.printer_id}, ${e.id}, ${j.check_id}, ${j.kind}, ${j.title || null}, ${tx.json(storedOps(j.ops))},
+                 ${j.station_id || null}, ${j.kitchen_order_id || null},
+                 ${printed ? 'printed' : 'queued'}, ${printed ? opts.hubId : null}, CASE WHEN ${printed} THEN c.at END, c.at
+            FROM (SELECT clock_timestamp() AS at) c`
       }
     },
     // Card machine attempts (shared/pos/cards.js): locked for the event, used once.
@@ -823,6 +1024,15 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
         UPDATE pos_venue_state
            SET last_seq = ${v.last_seq}, device_numbers = COALESCE(${v.numbers ? tx.json(v.numbers) : null}, device_numbers), updated_at = now()
          WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
+      // kitchen.flow_switched: pos_settings' In use is the projection, written in the event's transaction.
+      if (v.flow) {
+        await ensureSettings(tx, tenantId, venueId)
+        await tx`
+          UPDATE pos_settings
+             SET kds_active_flow_id = ${v.flow.id}, kds_flow_switched_at = ${v.flow.switched_at}, kds_flow_switched_by = ${v.flow.switched_by},
+                 updated_at = now()
+           WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
+      }
     },
     async closeDay(day, e) {
       const checks = await loadDayChecks(tx, tenantId, venueId, day.id)
@@ -894,9 +1104,11 @@ export function reconValues(figures, map, fields) {
 export async function fillReconFromDay(tenantId, venueId, dayId, by) {
   return withTenant(tenantId, async tx => {
     const [day] = await tx`
-      SELECT id, business_date::text AS business_date, figures, closed_at FROM pos_days
+      SELECT id, business_date::text AS business_date, figures, closed_at, is_generated FROM pos_days
        WHERE id = ${dayId} AND tenant_id = ${tenantId} AND venue_id = ${venueId}`
     if (!day) throw httpError(404, 'Trading day not found')
+    // Test days (the Test data page, migration 245) never reach Cash Recon: Clear couldn't take them back out.
+    if (day.is_generated) throw httpError(422, 'This is a test day made on the Test data page: test days don\'t go into Cash Recon', { code: 'test_day' })
     const figures = day.figures || dayFigures(await loadDayChecks(tx, tenantId, venueId, day.id), day.id)
     const settings = await ensureSettings(tx, tenantId, venueId)
     const fields = reconValues(figures, settings.recon_map || {}, await reconFields(tx, tenantId, venueId))
@@ -917,7 +1129,7 @@ export async function fillReconFromDay(tenantId, venueId, dayId, by) {
 export async function dayReport(tx, tenantId, venueId, dayId) {
   const [day] = await tx`
     SELECT id, business_date::text AS business_date, z_number, opened_at, closed_at, closed_by, declared_cash, close_notes,
-           figures, recon_filled_at, recon_error
+           figures, recon_filled_at, recon_error, is_generated
       FROM pos_days WHERE id = ${dayId} AND tenant_id = ${tenantId} AND venue_id = ${venueId}`
   if (!day) throw httpError(404, 'Trading day not found')
   const figures = day.figures || dayFigures(await loadDayChecks(tx, tenantId, venueId, day.id), day.id)

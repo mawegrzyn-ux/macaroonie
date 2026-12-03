@@ -127,6 +127,22 @@ function updateState(d, latest) {
   return ['Version ' + d.app_version + ' · updating to ' + latest + ' at the next quiet moment', 'warn']
 }
 
+/**
+ * Hub first waits for this hub to be updated (hub_first_from: the version it
+ * needs, from the API): what will update it, in words. The cloud never asks
+ * for an update by itself (hubContext()).
+ */
+function hubFirstWait(d) {
+  if (!d.hub_first_from) return null
+  const u = d.info?.update || {}
+  const how = u.updates === 'manual' ? 'install it again on the mini PC'
+    : d.update_requested_at ? 'it updates at its next quiet moment'
+      : u.state === 'held_back' ? 'Update now tries the new version again'
+        : d.settings?.auto_update === false ? 'automatic updates are off on it, so press Update now'
+          : 'it updates by itself at its next quiet moment'
+  return 'Hub first is off on this hub until it runs version ' + d.hub_first_from + ' or later: ' + how + '. Devices use the cloud meanwhile; it still prints.'
+}
+
 function HubRow({ venueId, setup, hub: d, canManage, onEdit, onLink, onAddPrinter }) {
   const api = useApi()
   const qc = useQueryClient()
@@ -150,6 +166,9 @@ function HubRow({ venueId, setup, hub: d, canManage, onEdit, onLink, onAddPrinte
           <p className="text-sm font-medium">{d.name}</p>
           <p className={cn('text-xs', st.tone === 'ok' ? 'text-green-700' : 'text-amber-700')}>{st.text}</p>
           <p className={cn('text-xs', TONE[utone])} data-testid="hub-update">{utext}</p>
+          {setup.settings?.hub_first !== false && hubFirstWait(d) && (
+            <p className="text-xs text-amber-700" data-testid="hub-first-update">{hubFirstWait(d)}</p>
+          )}
         </div>
         {canManage && canUpdate && (
           <Btn onClick={() => update.mutate()} disabled={update.isPending} data-testid="hub-update-now">
@@ -168,7 +187,7 @@ function HubRow({ venueId, setup, hub: d, canManage, onEdit, onLink, onAddPrinte
               {pages.map(u => <a key={u} href={u} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline text-foreground" data-testid="hub-page">{u.replace('http://', '')}<ExternalLink className="w-3 h-3" /></a>)}
             </p>
           )}
-          {info.mirror && <HubFirstLine m={info.mirror} hubFirst={setup.settings?.hub_first !== false} />}
+          {info.mirror && (!d.hub_first_from || setup.settings?.hub_first === false) && <HubFirstLine m={info.mirror} hubFirst={setup.settings?.hub_first !== false} />}
           <p>{found.length ? 'USB printers plugged into it:' : 'No USB printers plugged into it.'}</p>
           {found.map(p => (
             <div key={p.id} className="flex flex-wrap items-center gap-2" data-testid="hub-found-printer">
@@ -201,7 +220,7 @@ function HubFirstLine({ m, hubFirst }) {
   return (
     <>
       <p data-testid="hub-first-state" className="text-foreground">Hub first: takes the venue&apos;s events · {parts.join(' · ')}</p>
-      {m.conflicts > 0 && <p className="text-red-700" data-testid="hub-first-conflicts">{m.conflicts} change{m.conflicts === 1 ? '' : 's'} the cloud refused: the till that made {m.conflicts === 1 ? 'it' : 'them'} lists {m.conflicts === 1 ? 'it' : 'them'} under Not saved.</p>}
+      {m.conflicts > 0 && <p className="text-red-700" data-testid="hub-first-conflicts">{m.conflicts} change{m.conflicts === 1 ? '' : 's'} the cloud refused. A till lists its own under Not saved; Till reports, Refused changes lists the tills&apos; and a kitchen screen&apos;s switch of the kitchen flow.</p>}
       {m.error && <p className="text-amber-700">Last problem: {m.error}</p>}
     </>
   )

@@ -410,7 +410,7 @@ test('ending from Store tech, removing a device, the device leaving, the sweep',
   const [old] = await sql`
     INSERT INTO remote_sessions (tenant_id, venue_id, agent_id, started_by, seen_at)
     VALUES (${ids.a}, ${V}, ${agent.id}, ${A.owner}, now() - interval '10 minutes') RETURNING id`
-  assert.ok(await endStaleSessions() >= 1)
+  assert.ok((await endStaleSessions()).length >= 1)
   assert.equal((await sql`SELECT end_reason FROM remote_sessions WHERE id = ${old.id}`)[0].end_reason, 'lost')
 })
 

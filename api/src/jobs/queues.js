@@ -1,156 +1,58 @@
 // src/jobs/queues.js
-import { Queue, Worker } from 'bullmq'
-import { env } from '../config/env.js'
+//
+// The background jobs, gathered from this folder (docs/PARALLEL_WORK.md 3.9).
+// Each job is a file of its own, api/src/jobs/<name>.js, named after its
+// BullMQ queue, exporting:
+//
+//   name    the queue's name (the file's name too)
+//   label   its row on the Platform page's Status
+//   every   how often it repeats in ms, or null when it runs only when a job is added
+//   order   its place on the Status (lowest first; ties by name)
+//   queue   its Queue (other code adds jobs to it)
+//   start(log, { app })   starts its worker (and its repeat), returns the worker
+//
+// loadJobs() reads them: server.js starts every worker and watches it, and
+// JOBS (services/platformStatus.js) is the Status's list. Files without a
+// name and start() are helpers (connection.js, emailWorker.js, ...).
 
-const connection = { url: env.REDIS_URL }
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
-export const notificationQueue  = new Queue('notifications',    { connection })
-export const holdSweepQueue     = new Queue('hold-sweep',       { connection })
-export const reviewScrapeQueue  = new Queue('review-scrape',    { connection })
-export const publishQueue       = new Queue('website-publish',  { connection })
-export const gloriafoodQueue    = new Queue('gloriafood-poll',  { connection })
-export const aiCleanupQueue     = new Queue('ai-cleanup',       { connection })
+export { connection, prefix } from './connection.js'
 
-// ── Notification worker ───────────────────────────────────────
-// Routes booking emails through the new pluggable email system
-// (emailWorker.processEmailJob) which supports per-venue provider
-// selection, template overrides, and merge-field rendering.
+// The queues other code adds jobs to, by the names it has always imported.
+// A new job's queue is imported from its own file instead
+// (import { queue } from '../jobs/<name>.js').
+export { queue as notificationQueue }   from './notifications.js'
+export { queue as holdSweepQueue }      from './hold-sweep.js'
+export { queue as reviewScrapeQueue }   from './review-scrape.js'
+export { queue as publishQueue }        from './website-publish.js'
+export { queue as gloriafoodQueue }     from './gloriafood-poll.js'
+export { queue as aiCleanupQueue }      from './ai-cleanup.js'
+export { queue as localInfoQueue }      from './local-info.js'
+export { queue as reportScheduleQueue } from './report-schedules.js'
+export { queue as cashAutoFillQueue }   from './cash-autofill.js'
+export { queue as taskNoticeQueue }     from './task-notices.js'
 
-export function startNotificationWorker(log) {
-  const worker = new Worker('notifications', async job => {
-    if (job.name === 'order_email') {
-      const { processOrderEmailJob } = await import('./orderEmailWorker.js')
-      log.info({ orderId: job.data.orderId, type: job.data.type }, 'Processing order email')
-      return processOrderEmailJob({ data: job.data, log: msg => log.info(msg) })
+const DIR = path.dirname(fileURLToPath(import.meta.url))
+const SELF = path.basename(fileURLToPath(import.meta.url))
+
+let loading = null
+
+/** Every job in this folder, in Status order. Read once per process. */
+export function loadJobs() {
+  loading ||= (async () => {
+    const files = fs.readdirSync(DIR).filter(f => f.endsWith('.js') && f !== SELF).sort()
+    const jobs = []
+    for (const file of files) {
+      const m = await import(pathToFileURL(path.join(DIR, file)).href)
+      if (typeof m.name !== 'string' || typeof m.start !== 'function') continue
+      if (m.name + '.js' !== file) throw new Error('jobs/' + file + ': the job is named ' + m.name + '; a job\'s file is named after its queue')
+      if (!m.queue || m.queue.name !== m.name) throw new Error('jobs/' + file + ': export the job\'s Queue as `queue`')
+      jobs.push({ name: m.name, label: m.label, every: m.every ?? null, order: m.order ?? 0, queue: m.queue, start: m.start })
     }
-    const { bookingId, tenantId, venueId, type, manageBaseUrl } = job.data
-    log.info({ bookingId, type }, 'Processing notification')
-
-    const { processEmailJob } = await import('./emailWorker.js')
-    await processEmailJob({
-      data: { bookingId, tenantId, venueId, type, manageBaseUrl },
-      log:  (msg) => log.info(msg),
-    })
-
-  }, { connection, concurrency: 5 })
-
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'Notification job failed')
-  })
-
-  return worker
-}
-
-// ── Hold sweep worker ─────────────────────────────────────────
-// Belt-and-suspenders: pg_cron handles it in DB,
-// this handles edge cases where pg_cron isn't available.
-
-export function startHoldSweepWorker(sql, log) {
-  const worker = new Worker('hold-sweep', async () => {
-    const result = await sql`SELECT sweep_expired_holds()`
-    // Unpaid online orders give their collection slot back too.
-    const { expireStaleOrders } = await import('../services/orderSvc.js')
-    const expired = await expireStaleOrders(log)
-    if (expired) log.info({ expired }, 'Expired unpaid orders')
-    // Scheduled menu publishes that went live: tell tills and screens (migration 165).
-    const { announceDueReleases } = await import('../services/menuReleases.js')
-    const announced = await announceDueReleases(log)
-    if (announced) log.info({ announced }, 'Menu publishes went live')
-    // Orders for later whose time has come print at the kitchen printers (migration 191).
-    const { kitchenPrintsDue } = await import('../services/kitchenSvc.js')
-    const printed = await kitchenPrintsDue(log)
-    if (printed) log.info({ printed }, 'Kitchen tickets came due')
-    // Card payments a till or kiosk stopped watching: ask the provider once
-    // more, so Store tech shows how they ended (migration 193).
-    const { sweepPending } = await import('../services/cardSvc.js')
-    const cards = await sweepPending().catch(e => { log.warn({ err: e }, 'Card payment sweep failed'); return 0 })
-    if (cards) log.info({ cards }, 'Card payments checked')
-    // Remote access sessions whose viewer's API process stopped (migration 239).
-    const { endStaleSessions } = await import('../services/remoteSvc.js')
-    await endStaleSessions().catch(e => log.warn({ err: e }, 'Remote session sweep failed'))
-    // Kiosk receipts waiting for a counter order to be paid (migration 210):
-    // sent once paid, given up when cancelled or unpaid after a day.
-    const { sendWaitingReceipts } = await import('../services/receiptSvc.js')
-    const mailed = await sendWaitingReceipts({ log })
-    if (mailed) log.info({ mailed }, 'Kiosk receipts emailed after payment')
-    // Loyalty (migration 211): unused rewards put back, sales settled again,
-    // points past their expiry, then wallet cards that changed.
-    const { sweepLoyalty, tenantSite } = await import('../services/loyaltySvc.js')
-    const settled = await sweepLoyalty({ log })
-    if (settled) log.info({ settled }, 'Loyalty settled')
-    const { pushWalletUpdates } = await import('../services/walletSvc.js')
-    const wallets = await pushWalletUpdates({ log, siteOf: tenantSite })
-    if (wallets) log.info({ wallets }, 'Wallet cards updated')
-    log.debug('Hold sweep complete')
-  }, { connection })
-
-  // Schedule repeating sweep every 60 seconds
-  holdSweepQueue.add('sweep', {}, {
-    repeat: { every: 60_000 },
-    removeOnComplete: true,
-  })
-
-  return worker
-}
-
-// ── GloriaFood poll worker ────────────────────────────────────
-// Every minute: collect accepted orders for venues set to poll GloriaFood
-// (migration 159), and clear guest details from old GloriaFood orders.
-// The repeat job runs once per minute across all API processes; each venue
-// is also guarded by an advisory lock (gloriafoodSvc.pollVenue).
-
-export function startGloriaFoodPollWorker(log) {
-  const worker = new Worker('gloriafood-poll', async () => {
-    const { pollAll } = await import('../services/gloriafoodSvc.js')
-    const r = await pollAll(log)
-    if (r.stored) log.info(r, 'GloriaFood orders collected')
-  }, { connection })
-
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'GloriaFood poll job failed')
-  })
-
-  gloriafoodQueue.add('poll', {}, {
-    repeat: { every: 60_000 },
-    removeOnComplete: true,
-    removeOnFail: 50,
-  }).catch(err => log.warn({ err: err?.message }, 'GloriaFood poll not scheduled (Redis?)'))
-
-  return worker
-}
-
-// ── AI clean-up worker ────────────────────────────────────────
-// Every hour (migration 174, ai/erase.js cleanUpAi()): delete Pepper and
-// website chats idle longer than the tenant's chat_retention_days, clear
-// audit inputs older than a year, unsent uploads, used guest codes and old
-// per-person usage; and kiosk visits' playbacks after 90 days (the visits
-// after 400, services/kioskJourneySvc.js). Idempotent, so a run that
-// overlaps another is harmless.
-
-export function startAiCleanupWorker(log) {
-  const worker = new Worker('ai-cleanup', async () => {
-    const { cleanUpAi } = await import('../ai/erase.js')
-    const r = await cleanUpAi(log)
-    if (r.chats || r.audit || r.uploads) log.info(r, 'AI clean-up')
-    // Kiosk visits (migration 208): playbacks after 90 days, visits after 400.
-    const { cleanUpJourneys } = await import('../services/kioskJourneySvc.js')
-    const k = await cleanUpJourneys(log)
-    if (k.cleared || k.removed) log.info(k, 'Kiosk journey clean-up')
-    // Guests' receipt pages from kiosks (migration 209) after 400 days.
-    const { cleanUpReceipts } = await import('../services/receiptSvc.js')
-    const rc = await cleanUpReceipts(log)
-    if (rc.removed) log.info(rc, 'Kiosk receipt clean-up')
-  }, { connection })
-
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'AI clean-up job failed')
-  })
-
-  aiCleanupQueue.add('cleanup', {}, {
-    repeat: { every: 3_600_000 },
-    removeOnComplete: true,
-    removeOnFail: 20,
-  }).catch(err => log.warn({ err: err?.message }, 'AI clean-up not scheduled (Redis?)'))
-
-  return worker
+    return jobs.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
+  })()
+  return loading
 }

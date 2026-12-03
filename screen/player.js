@@ -41,8 +41,9 @@
 import {
   boardContext, renderBoardHtml, SCREEN_LAYOUT_CSS, boardFontsUrl, boardImageUrls, boardVideoUrls, itemsOnAt, localParts,
   clockText, playlistPosition, replayStart, wallRegion, transitionFrames, startBoardMotion, DEFAULT_TRANSITION_MS,
-  orderChanges, keepOrderChanges, ORDER_CHANGE_KEEP_MS,
+  orderChanges, keepOrderChanges, ORDER_CHANGE_KEEP_MS, TECH_EVERY_MS, TECH_STALE_MS,
 } from '/lib/screenLayout.js'
+import { nextTileChange } from '/lib/techBoard.js'
 import { qrSvg } from '/lib/qr.js'
 
 const APP_VERSION = '1.5.0'
@@ -53,7 +54,7 @@ const KEYS = { device: 'mcrn_screen_device', config: 'mcrn_screen_config', pairi
 const PULL_DEFAULT = { screen: 60, board: 15 }
 const PULL_LIMITS = { screen: [30, 3600], board: [5, 300] }
 const HEARTBEAT_MS = 60_000
-// Inside the Macaroonie Android app (android-app/), a WebView with a bridge.
+// Inside Macaroonie Player, the Android app (android-app/), a WebView with a bridge.
 const IN_APP = typeof window !== 'undefined' && !!window.ReactNativeWebView
 function tellApp(msg) {
   try { window.ReactNativeWebView?.postMessage(JSON.stringify(msg)); return true } catch { return false }
@@ -235,7 +236,7 @@ function showCode(p) {
   )
 }
 
-// The Macaroonie Android app's question again, from the pairing screen.
+// Macaroonie Player's question again, from the pairing screen.
 document.addEventListener('click', e => {
   if (e.target.closest?.('[data-app-choose]')) tellApp({ type: 'macaroonie:choose-app' })
 })
@@ -268,6 +269,10 @@ function unpair(message) {
   save(KEYS.config, null)
   device = null
   config = null
+  // Paired again it may be another venue's (or tenant's) screen: keep nothing of this one's.
+  tech = null
+  techVenue = null
+  orders = null
   stopPaired()
   if (message) panel('<h1>' + escHtml(message) + '</h1><p>Getting a new code…</p>')
   setTimeout(startPairing, message ? 2500 : 0)
@@ -292,6 +297,17 @@ let ordersSoon = null
 let pullKey = null
 let wsDelay = 2000
 let wsOpenedBefore = false
+// The venue's kit for Store status blocks (config.needs_tech, 28 Nov 2026):
+// fetched on start and every TECH_EVERY_MS (shared/screenLayout.js); drawn
+// again after each try, whether it got through or not, and at the moment a
+// tile's state runs out (its until: a till offline 5 minutes after it last
+// called in), so the block judges the kit on this screen's clock as the
+// Tech board does, says "Not updated since" when the answers stop coming
+// (TECH_STALE_MS), and an offline tile's "seen 4 min ago" moves on.
+let tech = null
+let techVenue = null    // the venue the kit is from: moved to another, it is read again
+let techTimer = null
+let techAgeTimer = null
 
 function startPaired() {
   if (config) applyConfig()
@@ -300,6 +316,7 @@ function startPaired() {
   connect()
   setPullTimers(true)
   clearInterval(beatTimer); beatTimer = setInterval(heartbeat, HEARTBEAT_MS)
+  clearInterval(techTimer); techTimer = setInterval(fetchTech, TECH_EVERY_MS)
   clearInterval(tickTimer); tickTimer = setInterval(tick, 5000)
   clearInterval(clockTimer); clockTimer = setInterval(syncClock, 10 * 60_000)
   clearInterval(videoTimer); videoTimer = setInterval(syncVideos, 1000)
@@ -341,7 +358,7 @@ function setPullTimers(force) {
 
 function stopPaired() {
   clearInterval(pollTimer); clearInterval(beatTimer); clearInterval(tickTimer); clearInterval(clockTimer); clearInterval(videoTimer)
-  clearInterval(ordersTimer); clearTimeout(ordersSoon)
+  clearInterval(ordersTimer); clearTimeout(ordersSoon); clearInterval(techTimer); clearTimeout(techAgeTimer)
   clearTimeout(slotTimer); clearTimeout(prepTimer); clearTimeout(replayTimer); clearTimeout(wsTimer)
   if (ws) { ws.onclose = null; try { ws.close() } catch { /* closed */ } ws = null }
 }
@@ -461,7 +478,7 @@ let slotTimer = null      // the next board
 let prepTimer = null      // drawing the next board early
 let replayTimer = null    // playing the block animations again
 let current = null        // { key, list, index, item, startMs, endMs, design_id, html, layer, board }
-let prepared = null       // the next board, drawn hidden: { key, index, startMs, layer, html, board }
+let prepared = null       // the next board, drawn hidden: { key, index, item, startMs, layer, html, board }
 let lastKey = null
 
 function fontsFor(designs) {
@@ -485,7 +502,7 @@ function cacheVideos() {
 
 // Hub first (docs/POS.md section 11): at a location with a venue hub the
 // numbers come from the hub on the venue network, so a board keeps working
-// with the internet down. Plain http, so only inside the Macaroonie Android
+// with the internet down. Plain http, so only inside the Macaroonie Player Android
 // app (or a player served over http); a hub that doesn't answer is asked
 // again after 30 s, the cloud meanwhile.
 const HUB_TIMEOUT_MS = 2500
@@ -544,10 +561,41 @@ async function fetchOrders() {
   } catch { /* offline: keep the last numbers */ }
 }
 
+// The venue's kit (Store status blocks): only this screen's venue, only the words the block draws.
+async function fetchTech() {
+  if (!device || LIVE || !config?.needs_tech) return
+  const venue = config.venue?.id || null
+  try {
+    const r = await api('/screen-api/tech', { auth: screenAuth() })
+    setServerTime(r.server_time)
+    // The screen moved (or was paired again) while this was on its way: not its kit.
+    if (!config || (config.venue?.id || null) !== venue) return
+    // Only what the block draws: a screen's own answer is always its venue's real kit.
+    tech = { tiles: Array.isArray(r.tiles) ? r.tiles : [], light: r.light || null, checked_at: r.checked_at || null }
+    techVenue = venue
+  } catch { /* offline: keep the last, and let the block judge it on this clock */ }
+  if (tech) redrawTech()
+}
+
+// Draws the kit again now and once more when the next tile's state runs out
+// (or the last answer gets too old), with no read in between.
+function redrawTech() {
+  clearTimeout(techAgeTimer)
+  if (!tech || !config) return
+  redraw()
+  const t = nowMs()
+  const stale = tech.checked_at ? Date.parse(tech.checked_at) + TECH_STALE_MS : NaN
+  const next = [nextTileChange(tech.tiles, t), Number.isFinite(stale) && stale > t ? stale : null].filter(x => x != null)
+  if (next.length) techAgeTimer = setTimeout(redrawTech, Math.max(1000, Math.min(...next) - t + 250))
+}
+
 function applyConfig() {
   hidePanel()
   if (pollTimer) setPullTimers()
   if (config.needs_orders && !orders) fetchOrders()
+  // Another venue's kit is never drawn: moved, the block waits for this one's ("Checking").
+  if (tech && techVenue !== (config.venue?.id || null)) { tech = null; techVenue = null }
+  if (config.needs_tech && !tech) fetchTech()
   fontsFor(Object.values(config.designs || {}))
   cacheVideos()
   schedule({ fresh: true })
@@ -615,6 +663,8 @@ function buildLayer(item, { hidden = false } = {}) {
     now: now(), tz: config.venue?.timezone, width: design.width, height: design.height,
     // A real screen never shows the designer's example numbers.
     orders: { ...(orders || { preparing: [], ready: [] }), changes: keepOrderChanges(orderMoves, nowMs()) },
+    // Nor example kit: "Checking" until the first answer; the live view doesn't read the kit.
+    tech: LIVE ? { hidden: true } : (tech || { pending: true }),
   })
   const html = renderBoardHtml(ctx)
   const layer = document.createElement('div')
@@ -635,6 +685,19 @@ function dropPrepared() {
   prepared = null
 }
 
+// The next board drawn again in its hidden layer (its pictures are loaded
+// already); when it can't be, it is dropped, and show() draws it afresh.
+function redrawPrepared() {
+  if (!prepared) return
+  if (!prepared.layer?.isConnected || !config.designs[prepared.item?.design_id]) { dropPrepared(); return }
+  let built
+  try { built = buildLayer(prepared.item, { hidden: true }) } catch { dropPrepared(); return }
+  if (built.html === prepared.html) return
+  prepared.layer.replaceWith(built.layer)
+  fit(built.layer)
+  prepared = { ...prepared, ...built }
+}
+
 // The next board, drawn hidden a few seconds early: its images and videos
 // load while the current one shows, so the change happens on the second.
 function prepareNext(list, key, pos) {
@@ -646,7 +709,7 @@ function prepareNext(list, key, pos) {
     const built = buildLayer(list[next.index], { hidden: true })
     stage.appendChild(built.layer)
     fit(built.layer)
-    prepared = { ...built, key, index: next.index, startMs: next.startMs }
+    prepared = { ...built, key, index: next.index, item: list[next.index], startMs: next.startMs }
   } catch (e) {
     lastError = 'Next board: ' + e.message
   }
@@ -707,12 +770,16 @@ async function show(list, key, pos, animate) {
   }
 }
 
-// Draws the board on screen again (sold out, a changed board), in place,
-// with no transition; nothing happens when it would look the same.
+// Draws the board on screen again (sold out, a changed board, the kit read
+// again or a tile's time up), in place, with no transition; nothing happens
+// when it would look the same. The next board, when it is already drawn
+// (PREP_MS early), is drawn again too, so it comes on as things are then,
+// not as they were when it was drawn.
 function redraw() {
   if (!config) return
   if (!current?.layer?.isConnected) { schedule(); return }
   if (!config.designs[current.item.design_id]) { schedule(); return }
+  redrawPrepared()
   let built
   try { built = buildLayer(current.item) } catch (e) { lastError = e.message; return }
   if (built.html === current.html) return
@@ -900,7 +967,7 @@ function openSettings(confirm = false) {
       ? '<p class="note"><b>Disconnect this screen?</b> It stops showing boards and shows a new code. In Macaroonie, Screens keeps its name and boards: use New device for this screen to link it again.</p>' +
         '<div class="row"><button data-act="disconnect" class="bad">Yes, disconnect</button><button data-act="back">Cancel</button></div>'
       : '<div class="row"><button data-act="close">Close</button><button data-act="reload">Reload</button>' +
-        // In the Macaroonie Android app: back to its What is this device? question.
+        // In Macaroonie Player: back to its What is this device? question.
         (IN_APP ? '<button data-act="app">Change device type</button>' : '') +
         '<button data-act="ask" class="bad">Disconnect this screen</button></div>')
   settingsEl.classList.add('on')

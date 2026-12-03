@@ -5,7 +5,7 @@
 // ?kiosk_share= a design's shared preview, ?kitchen_test= the kitchen test bench,
 // ?kitchen_live= the live kitchen view).
 
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Lock, RefreshCw, WifiOff } from 'lucide-react'
 import { useTill, boot, signOut, touch, loadConfig, getState, moveTill, stayHere } from './lib/store.js'
 import { belongsHere } from './lib/appHost.js'
@@ -14,7 +14,8 @@ import { whenSafeToReload, idleFor } from './lib/appUpdate.js'
 import { ApprovalProvider, Toasts, cx, useTick } from './components/ui.jsx'
 import StatusDot from './components/StatusDot.jsx'
 import { TillNavProvider, TillMenuModal, tillPages } from './components/TillMenu.jsx'
-import { tillLayoutOf } from './lib/tillLayout.js'
+import { useTillLayout } from './lib/tillLayout.js'
+import { counterTill, tablesOn } from './lib/checkOps.js'
 import Pair from './screens/Pair.jsx'
 import Login from './screens/Login.jsx'
 import Floor from './screens/Floor.jsx'
@@ -150,19 +151,39 @@ function NoConfig() {
 
 function Main() {
   const { config, staff, device } = useTill()
-  const counterMode = config.device?.settings?.mode === 'counter'
-  const [view, setView] = useState(counterMode ? { name: 'counter' } : { name: 'floor' })
+  // A counter till has the Counter page, a table-service till the floor;
+  // never both (Store tech > Tills, mode). A change of mode while the till
+  // is open moves it to its own page.
+  const counterMode = counterTill(config)
+  const tables = tablesOn(config)
+  const home = counterMode ? 'counter' : 'floor'
+  const [view, setView] = useState({ name: home })
+  useEffect(() => {
+    if ((view.name === 'counter' && !counterMode) || (view.name === 'floor' && counterMode)) setView({ name: home })
+  }, [counterMode]) // eslint-disable-line react-hooks/exhaustive-deps
   const [menuOpen, setMenuOpen] = useState(false)
   useTick(30000)
-  const go = name => setView({ name })
-  const nav = tillPages(counterMode)
+  // Leaving a check with items not sent (Store tech > Tills, Leaving an
+  // order: Ask): the check screen sets a guard (guardLeave), and the top
+  // bar's pages and Sign out, and the till menu's, go through it.
+  const guard = useRef(null)
+  const leaving = proceed => (guard.current ? guard.current(proceed) : proceed())
+  const go = name => leaving(() => setView({ name }))
+  const signOutGuarded = () => leaving(signOut)
+  const guardLeave = fn => {
+    guard.current = fn
+    return () => { if (guard.current === fn) guard.current = null }
+  }
+  const nav = tillPages(counterMode, tables)
   const active = view.name === 'check' ? (counterMode ? 'counter' : 'floor') : view.name
   // A till layout without the top bar (Store tech > Till layouts): the order
   // screens (a check, the counter) take the whole screen and the till menu is
   // in More; the till's other pages keep the bar.
-  const layout = useMemo(() => tillLayoutOf(config), [config])
+  const layout = useTillLayout(config)
   const hideBar = layout?.top_bar === false && (view.name === 'check' || view.name === 'counter')
-  const navValue = useMemo(() => ({ go, view: view.name, counterMode, hideBar, openMenu: () => setMenuOpen(true) }), [view.name, counterMode, hideBar]) // eslint-disable-line react-hooks/exhaustive-deps
+  const navValue = useMemo(() => ({
+    go, view: view.name, counterMode, tables, hideBar, openMenu: () => setMenuOpen(true), signOut: signOutGuarded, guardLeave,
+  }), [view.name, counterMode, tables, hideBar]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <TillNavProvider value={navValue}>
       <div className="h-full flex flex-col" data-top-bar={hideBar ? '0' : '1'}>
@@ -185,14 +206,15 @@ function Main() {
             <div className="text-white/80 font-semibold tabular-nums px-2 hidden sm:block">
               {new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
             </div>
-            <button className="h-12 px-3 rounded-xl bg-white/10 flex items-center gap-2 font-semibold touch-manipulation" onClick={signOut}>
-              <Lock size={18} /><span className="max-w-[120px] truncate">{staff.name}</span>
+            <button className="h-12 min-w-[48px] px-3 rounded-xl bg-white/10 flex items-center justify-center gap-2 font-semibold touch-manipulation shrink-0" onClick={signOutGuarded}
+              aria-label={'Sign out ' + staff.name} data-testid="sign-out">
+              <Lock size={18} /><span className="max-w-[120px] truncate hidden sm:inline">{staff.name}</span>
             </button>
           </header>
         )}
         <main className="flex-1 min-h-0">
-          {view.name === 'floor' && <Floor onOpen={id => setView({ name: 'check', id })} />}
-          {view.name === 'check' && <CheckScreen checkId={view.id} onBack={() => setView(counterMode ? { name: 'counter' } : { name: 'floor' })} onOpen={id => setView({ name: 'check', id })} />}
+          {view.name === 'floor' && <Floor onOpen={(id, then = null) => setView({ name: 'check', id, then })} />}
+          {view.name === 'check' && <CheckScreen key={view.id} checkId={view.id} then={view.then || null} onBack={() => setView({ name: home })} onOpen={id => setView({ name: 'check', id })} />}
           {view.name === 'counter' && <Counter onOpenCheck={id => setView({ name: 'check', id })} />}
           {view.name === 'closed' && <Closed />}
           {view.name === 'reports' && <Reports />}

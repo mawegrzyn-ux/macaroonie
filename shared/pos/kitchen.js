@@ -60,6 +60,31 @@
 // remade dish doesn't wait at a Sleeper it has already been through
 // (item.slept).
 //
+// A Sleeper holds in one of two ways (settings.hold_mode, 29 Nov 2026):
+// 'fixed' (a Fixed wait: every dish for delay_mins) or 'together' (Finish
+// together: the dishes sent together finish together). In Finish together
+// each dish of a group (the dishes one send fires, a held course when it is
+// fired, an online order as it comes in) is held for the group's longest time
+// to finish less its own, so the slowest goes straight through and the
+// quicker ones start later; delay_mins is then the most it holds a dish. A
+// dish's time to finish is finishAfter(): the prep times (kds_prep_times, set
+// by a person or learned from kitchen dish times, cfg.prep_times) and extra
+// times (a prep station's settings.extra_mins) on its way after the Sleeper.
+// How long each Sleeper holds a dish is decided once, when the dish is fired
+// (decideHolds()), and kept on it (item.holds), so a prep time edited later,
+// a learned time recomputed overnight or a config reload never moves a dish
+// already held. Afterwards a hold only gets shorter: a dish still asleep goes
+// on as soon as the dishes it waits for are done (bumped early, voided:
+// wakeWaiting(), with every status change; it waits for its own group and
+// the earlier groups it was held to finish with, holds[].joins, never for a
+// group fired after it), and a Rush (kitchen.priority on)
+// wakes what a Finish together Sleeper holds; a dish of a Rush order not at
+// the Sleeper yet keeps its hold aside (holds[].rush) and gets it back if the
+// Rush is taken off first. A meal deal goes where its picks go (dishRoute()),
+// in the kitchen and wherever a page says where a dish goes; a Finish
+// together Sleeper after another one passes its dishes straight on
+// (togetherBefore()).
+//
 // A Setter (station kind 'setter', migration 203) sets the order's status
 // as a dish passes it: its name is the status (one per name at a venue), and
 // how the status shows on order ready boards is in its settings (look,
@@ -100,10 +125,11 @@
 // sequencer, else client_at) or from the `now` the screen passes in.
 
 import { modifierText, groupModifiers } from './pricing.js'
-import { countParts } from '../combos.js'
+import { countParts, comboOf, stepChoices } from '../combos.js'
 import { isId } from './ids.js'
 import { numberText } from './numbers.js'
 import { allergyText } from './allergy.js'
+import { tableLabel } from './tables.js'
 
 export const KITCHEN_DEVICE_EVENTS = [
   'kitchen.item_done', 'kitchen.item_checked', 'kitchen.bumped', 'kitchen.recalled', 'kitchen.remake', 'kitchen.priority', 'kitchen.collected',
@@ -112,12 +138,20 @@ export const KITCHEN_DEVICE_EVENTS = [
 // kitchen.print_due (migration 191): the minute sweep's nudge when a dish's
 // time has come and a kitchen printer is waiting for it (kitchenPrint.js).
 export const KITCHEN_SERVER_EVENTS = ['kitchen.order_in', 'kitchen.order_status', 'kitchen.print_due']
-export const KITCHEN_EVENTS = [...KITCHEN_DEVICE_EVENTS, ...KITCHEN_SERVER_EVENTS]
+// The kitchen flow put in use (29 Nov 2026): from a kitchen screen's flow
+// button, or the server (Store tech's Use this flow now, payload.by). Decided
+// by the sequencer in order with everything else (decideFlowSwitch()), at the
+// venue hub too, so a switch counts from the next event wherever it is
+// decided. Kept out of KITCHEN_DEVICE_EVENTS on purpose: the live view's
+// route, the bench's taps and the Kitchen report's taps read that list, and
+// the live view never switches.
+export const KITCHEN_FLOW_SWITCH = 'kitchen.flow_switched'
+export const KITCHEN_EVENTS = [...KITCHEN_DEVICE_EVENTS, ...KITCHEN_SERVER_EVENTS, KITCHEN_FLOW_SWITCH]
 
 // Till events that change what the kitchen shows.
 export const KITCHEN_CHECK_EVENTS = [
   'lines.sent', 'course.fired', 'line.voided', 'lines.moved', 'check.merged',
-  'check.table_moved', 'check.renamed', 'check.covers_set', 'check.server_changed', 'check.note_set',
+  'check.table_moved', 'check.tables_joined', 'check.tables_split', 'check.renamed', 'check.covers_set', 'check.server_changed', 'check.note_set',
   'check.order_type_set', 'check.stream_set', 'check.tent_set', 'check.allergy_set',
 ]
 
@@ -129,7 +163,8 @@ export const KITCHEN_CHECK_EVENTS = [
 // balance: a Splitter in the flow (shares tickets between the stations it
 // links to; no screen, nothing to bump); printer: a kitchen printer
 // (settings.printer_id; dishes reaching it print there, kitchenPrint.js);
-// sleeper: a Sleeper (holds dishes settings.delay_mins, then passes them on);
+// sleeper: a Sleeper (holds dishes settings.delay_mins, or Finish together,
+// then passes them on);
 // setter: a Setter (sets the order's status when a dish passes it).
 export const STATION_KINDS = ['prep', 'expo', 'runner', 'board', 'balance', 'printer', 'sleeper', 'setter']
 export const KIND_LABELS = { prep: 'Prep station', expo: 'Expo (pass)', runner: 'Runner', board: 'Order ready board', balance: 'Splitter', printer: 'Kitchen printer', sleeper: 'Sleeper', setter: 'Setter' }
@@ -140,8 +175,20 @@ export const isBumpKind = kind => BUMP_KINDS.includes(kind)
 const noBump = kind => kind === 'board' || kind === 'balance' || kind === 'printer' || kind === 'sleeper' || kind === 'setter'
 const isSleeper = (cfg, id) => cfg?.stations?.[id]?.kind === 'sleeper'
 export const SLEEP_MINS_MAX = 240
-/** How long a Sleeper holds a dish, in ms. */
+/** How a Sleeper holds dishes: a Fixed wait (delay_mins) or Finish together (delay_mins at most). */
+export const HOLD_MODES = ['fixed', 'together']
+/** A Sleeper set to Finish together. */
+export const isTogether = (cfg, id) => isSleeper(cfg, id) && cfg.stations[id].settings?.hold_mode === 'together'
+/** A Fixed wait's time, or the most Finish together holds a dish, in ms (delay_mins). */
 const sleepMs = (cfg, id) => Math.min(SLEEP_MINS_MAX, Math.max(0, Number(cfg?.stations?.[id]?.settings?.delay_mins) || 0)) * 60_000
+// A prep station's extra time: minutes added to every dish there (Finish together).
+export const EXTRA_MINS_MAX = 60
+// Prep times (kds_prep_times): a learned time is the median of the dish's own
+// times at the station over the last PREP_LEARN_DAYS trading days, used from
+// PREP_LEARN_MIN dishes; a time set by a person is used over it. At most PREP_SECS_MAX.
+export const PREP_LEARN_DAYS = 28
+export const PREP_LEARN_MIN = 10
+export const PREP_SECS_MAX = 4 * 3600
 export const isOrderLevel = st => st?.kind === 'expo' || st?.kind === 'runner'
 
 // Where an item comes from before its first station.
@@ -156,6 +203,8 @@ const RANK = { item: 0, section: 1, device: 2, revenue_stream: 3, order_type: 4,
 
 export const STATION_DEFAULTS = {
   target_mins: 8, late_mins: 12, show_held: true, summary_groups: [], pieces: [], split_above: null, delay_mins: 5,
+  // A Sleeper: how it holds (HOLD_MODES). A prep station: minutes added to every dish there (Finish together).
+  hold_mode: 'fixed', extra_mins: 0,
   // The pass and runners: ticking off every dish bumps the ticket (off: it waits for READY / DONE).
   bump_when_checked: false,
   // A Splitter: how it shares (SHARE_MODES) and its busy order type rule (off: no rush_type_id).
@@ -302,6 +351,13 @@ export function kitchenEventProblem(e) {
     return why ? bad(why) : null
   }
   if (e.type === 'kitchen.print_due') return null
+  if (e.type === KITCHEN_FLOW_SWITCH) {
+    if (!isUuid(p.flow_id)) return bad('flow_id')
+    // Who switched comes from the device, or from the server's own event:
+    // a device never names it.
+    if (p.by != null && (e.device_id != null || !isText(p.by, 120))) return bad('by')
+    return null
+  }
   if (!isOrderId(p.order_id)) return bad('order_id')
   switch (e.type) {
     case 'kitchen.item_done':
@@ -336,7 +392,7 @@ export function kitchenEventProblem(e) {
 export function kitchenOrdersTouched(e) {
   const p = e.payload || {}
   if (e.type === 'kitchen.order_in') return p.order?.id ? [p.order.id] : []
-  if (e.type === 'kitchen.print_due') return []
+  if (e.type === 'kitchen.print_due' || e.type === KITCHEN_FLOW_SWITCH) return []
   return p.order_id ? [p.order_id] : []
 }
 
@@ -353,10 +409,18 @@ export function kitchenOrdersForCheckEvent(e) {
 // ── The flow ───────────────────────────────────────────────────
 //
 // cfg.stations  { [id]: { id, name, kind, settings } }  (stations in use)
-// cfg.flow      [{ id, from: stationId | null, to: stationId, targets: [{ kind, id }], exclude }]
+// cfg.flows     [{ id, name, links }] every flow the venue may use (its own,
+//               then the shared ones), in their order: the sequencer's
+//               context. Which one is in use is sequencer state (the
+//               store's venueState().flow), so each event gets cfg.flow /
+//               cfg.flow_id from withFlowInUse(); a config without flows
+//               (a screen's, a test's) carries its cfg.flow as it is.
+// cfg.flow      [{ id, from: stationId | null, to: stationId, targets: [{ kind, id }], exclude, always }]
 //               from null = Orders in; targets [] = everything. exclude: the
 //               link takes every dish but the ones its targets name (Except);
-//               with no targets it means nothing (every dish). A shared flow
+//               with no targets it means nothing (every dish). always: every
+//               dish the link takes follows it, whatever the other links out
+//               of the same box decide (migration 255). A shared flow
 //               (resolveSharedFlow()) arrives here already in this shape.
 
 /** Does one filter entry name the dish? */
@@ -390,17 +454,29 @@ export function linkRank(link, target) {
   return best
 }
 
-/** The stations a dish goes on to from `from` (null = Orders in). */
+/**
+ * The stations a dish goes on to from `from` (null = Orders in): the most
+ * specific links that take it (ties all apply), and every Always link that
+ * takes it. Links to kitchen printers are ranked only against other links to
+ * kitchen printers, so a printer taking every dish still gets the dishes a
+ * more specific link sends to a station.
+ */
 export function nextStations(from, target, cfg) {
-  const links = (cfg.flow || []).filter(l => (l.from || null) === (from || null) && cfg.stations?.[l.to])
-  let best = Infinity
-  const ranked = links.map(l => {
-    const r = linkRank(l, target)
-    if (r < best) best = r
-    return [l, r]
-  })
-  if (best === Infinity) return []
-  return [...new Set(ranked.filter(([, r]) => r === best).map(([l]) => l.to))]
+  const all = (cfg.flow || []).filter(l => (l.from || null) === (from || null) && cfg.stations?.[l.to])
+  const out = new Set()
+  for (const l of all) if (l.always && linkRank(l, target) !== Infinity) out.add(l.to)
+  const links = all.filter(l => !l.always)
+  for (const printer of [false, true]) {
+    let best = Infinity
+    const ranked = links.filter(l => (cfg.stations[l.to].kind === 'printer') === printer).map(l => {
+      const r = linkRank(l, target)
+      if (r < best) best = r
+      return [l, r]
+    })
+    if (best === Infinity) continue
+    for (const [l, r] of ranked) if (r === best) out.add(l.to)
+  }
+  return [...out]
 }
 
 /**
@@ -434,6 +510,60 @@ function mergeRoutes(routes) {
     for (const [node, preds] of Object.entries(r || {})) {
       const list = out[node] || (out[node] = [])
       for (const p of preds) if (!list.includes(p)) list.push(p)
+    }
+  }
+  return out
+}
+
+/**
+ * The way one pick of a meal deal takes: a dish picked goes where that dish
+ * goes; a typed-in choice (no dish) goes where the deal itself goes.
+ *   pick    { item_id, section_id } (item_id null: typed in)
+ *   dish    the deal { item_id, section_id }
+ *   target  the rest of itemRoute()'s target (order type, stream, till)
+ */
+function pickRoute(pick, dish, target, cfg) {
+  const own = pick?.item_id
+    ? { item_id: pick.item_id, section_id: pick.section_id || null }
+    : { item_id: dish?.item_id || null, section_id: dish?.section_id || null }
+  return itemRoute({ ...target, ...own }, cfg)
+}
+
+/**
+ * A menu dish's way through the kitchen, as the kitchen routes it
+ * (itemFromLine(), itemFromOnline()): a meal deal's picks each go their own
+ * way and the ways are merged, so the deal reaches every station a pick goes
+ * to; any other dish, or a deal with no picks, goes its own way. Places
+ * that say where a dish goes without an order (the flow designer's Check a
+ * dish, the prep times view) pass every choice a deal offers (dealPicks()),
+ * so the way is every station it may reach.
+ *   dish    { item_id, section_id }
+ *   target  { device_id, revenue_stream_id, order_type_id }
+ *   picks   [{ item_id, section_id }] (item_id null: typed in), or null
+ */
+export function dishRoute(dish, target, cfg, picks = null) {
+  if (!picks?.length) return pickRoute(null, dish, target || {}, cfg)
+  return mergeRoutes(picks.map(p => pickRoute(p, dish, target || {}, cfg)))
+}
+
+/**
+ * Every choice a meal deal offers, as picks for dishRoute(): [{ item_id,
+ * section_id }] (a typed-in choice once, as item_id null); null when the dish
+ * isn't a meal deal. ctx as shared/combos.js stepChoices(): { itemsById
+ * (with kind and section_id), sectionItems }; a dish not in it is left out,
+ * as on the till.
+ */
+export function dealPicks(item, ctx = {}) {
+  const combo = comboOf(item)
+  if (!combo) return null
+  const out = []
+  const seen = new Set()
+  for (const step of combo.steps) {
+    for (const c of stepChoices(step, { ...ctx, soldOut: null, selfId: item.id })) {
+      const key = c.item_id || 'typed'
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push({ item_id: c.item_id || null, section_id: c.item_id ? c.section_id ?? null : null })
     }
   }
   return out
@@ -476,6 +606,193 @@ function ancestors(route, node) {
   return [...out]
 }
 
+// ── The flow in use ────────────────────────────────────────────
+//
+// The flow in use is sequencer state, not set-up (29 Nov 2026): the cloud
+// keeps it in pos_settings (kds_active_flow_id, kds_flow_switched_at /
+// _by) and the venue hub in its copy (mirror.js), and both change it only
+// through kitchen.flow_switched, decided by decideFlowSwitch() in order with
+// the other events. So a switch counts from the next event wherever it is
+// decided, and the hub and the cloud send each dish the same way.
+
+/** A switch kept on a screen (no connection) longer than this counts no more. */
+export const FLOW_SWITCH_STALE_MINS = 15
+export const FLOW_SWITCH_OFF = 'This screen can\'t switch the kitchen flow: it can be allowed in Store tech, Kitchen screens'
+/**
+ * Refusals of a kitchen screen's switch that a newer set-up may lift: a flow
+ * made, given its links, or the screen allowed to switch in the office since
+ * the set-up was loaded. The venue hub loads its set-up again before it
+ * refuses one of these (hub/src/venue.js), as the cloud loads its context
+ * again for a flow it lacks (the sequencer's reloadContext()).
+ */
+export const FLOW_SWITCH_SETUP_CODES = ['flow', 'flow_empty', 'permission']
+
+/**
+ * Whether a kitchen screen may put a flow in use: it sends dishes somewhere
+ * at the venue (a link from Orders in), or the venue's kitchen is off (no
+ * dish goes anywhere). Store tech may put any flow in use (the designer shows
+ * what it does). The one rule for decideFlowSwitch() and the screens' Not
+ * ready (kdsConfig()'s and the bench's flows[].ready). flow: { links } as
+ * the sequencer's context has them; kitchenOn: context().kitchen.enabled.
+ */
+export function flowReadyForScreens(flow, kitchenOn) {
+  return !kitchenOn || (flow?.links || []).some(l => !l.from)
+}
+
+/** Why a kitchen screen can't put a flow that isn't ready in use (flowReadyForScreens()). */
+export const flowEmptyText = name => (name || 'This flow') + ' sends dishes nowhere at this location: fix it in the Kitchen flow designer'
+
+/**
+ * The flow in use: the one `state` names ({ id } as kept), else the first of
+ * the venue's flows (a NULL id, a flow deleted since or one the config
+ * doesn't have), as activeFlowOf() in the API. kitchen.flows: [{ id, name, links }].
+ */
+export function flowInUse(kitchen, state) {
+  const flows = kitchen?.flows || []
+  return flows.find(f => f.id === state?.id) || flows[0] || null
+}
+
+/**
+ * The kitchen config for one event: the sequencer's context (every flow)
+ * with the links of the flow in use as cfg.flow and its id as cfg.flow_id.
+ * A config without a list of flows (a kitchen screen's, the bench's, a
+ * test's) already carries its own cfg.flow and is given back as it is.
+ */
+export function withFlowInUse(kitchen, state) {
+  if (!kitchen || !Array.isArray(kitchen.flows)) return kitchen
+  const f = flowInUse(kitchen, state)
+  return { ...kitchen, flow: f?.links || [], flow_id: f?.id || null }
+}
+
+/**
+ * Decide kitchen.flow_switched (the sequencer, at the cloud and at the venue
+ * hub alike). e: the stored event (received_at is when it is decided).
+ * ctx: { kitchen (flows, enabled), devices ({ [id]: { kind, name,
+ * can_switch_flow } }) }. current: the flow in use as kept ({ id,
+ * switched_at, switched_by }, venueState().flow). Who may switch: a kitchen
+ * screen of the venue allowed to (its name is who switched), or the server
+ * (device_id null: Store tech, payload.by). The flow must be one of the
+ * venue's (its own or a shared one). A screen's switch kept offline longer
+ * than FLOW_SWITCH_STALE_MINS is refused, and a screen can't put in use a
+ * flow that sends dishes nowhere at the venue (Store tech can: the designer
+ * shows it). A switch to the flow already in use is accepted and changes
+ * nothing, but writes the id down when it was only "the first".
+ * -> { ok: false, error, code } or { ok: true, state: what to keep (null:
+ * nothing changes), flow: { id, name, switched_at, switched_by, changed } }
+ */
+export function decideFlowSwitch(e, ctx, current) {
+  const p = e.payload || {}
+  const no = (error, code) => ({ ok: false, error, code })
+  let by = null
+  if (e.device_id != null) {
+    const d = ctx?.devices?.[e.device_id]
+    if (!d || d.kind !== 'kds') return no('Only a kitchen screen can switch the kitchen flow', 'permission')
+    if (d.can_switch_flow === false) return no(FLOW_SWITCH_OFF, 'permission')
+    by = String(d.name || 'A kitchen screen').slice(0, 120)
+  } else {
+    by = p.by ? String(p.by).slice(0, 120) : null
+  }
+  const flow = (ctx?.kitchen?.flows || []).find(f => f.id === p.flow_id)
+  if (!flow) return no('Kitchen flow not found', 'flow')
+  const at = eventTime(e)
+  if (e.device_id != null && e.client_at && ms(at) - ms(e.client_at) > FLOW_SWITCH_STALE_MINS * 60_000) {
+    return no('This switch to ' + flow.name + ' waited too long on the screen: switch again', 'stale')
+  }
+  const was = flowInUse(ctx.kitchen, current)
+  if (was?.id === flow.id) {
+    const kept = { switched_at: current?.switched_at ?? null, switched_by: current?.switched_by ?? null }
+    return {
+      ok: true,
+      state: current?.id === flow.id ? null : { id: flow.id, ...kept },
+      flow: { id: flow.id, name: flow.name, ...kept, changed: false },
+    }
+  }
+  if (e.device_id != null && !flowReadyForScreens(flow, ctx.kitchen?.enabled)) return no(flowEmptyText(flow.name), 'flow_empty')
+  return {
+    ok: true,
+    state: { id: flow.id, switched_at: at, switched_by: by },
+    flow: { id: flow.id, name: flow.name, switched_at: at, switched_by: by, changed: true },
+  }
+}
+
+/**
+ * The flow in use as a kitchen screen knows it: what its last kitchen sync
+ * said (sync.flow, from the cloud or the venue hub), else its config's
+ * starting value (active_flow_id, flow_switched_at / _by).
+ */
+export function screenFlow(synced, config) {
+  if (synced?.id) return synced
+  return { id: config?.active_flow_id || null, switched_at: config?.flow_switched_at || null, switched_by: config?.flow_switched_by || null }
+}
+
+/** The last switch a screen still has to send, when it would change the flow in use: the event, or null. */
+export function waitingFlowSwitch(outbox, inUseId) {
+  const e = [...(outbox || [])].reverse().find(x => x.type === KITCHEN_FLOW_SWITCH)
+  return e && e.payload?.flow_id !== inUseId ? e : null
+}
+
+/**
+ * What a kitchen screen says when the flow in use changes (null: nothing).
+ * prev / next: { id, switched_at, switched_by } before and now; names: {
+ * [flowId]: name }; seen: the states the screen had before ({ id,
+ * switched_at }): back to one of them means a switch wasn't kept (the cloud
+ * refused one the venue hub had taken). hubGone: the venue hub stopped
+ * answering and the screen went back to the cloud, which may not have the
+ * switches made through the hub yet.
+ */
+export function flowSwitchNotice(prev, next, { names = {}, seen = [], hubGone = false } = {}) {
+  if (!prev?.id || !next?.id || prev.id === next.id) return null
+  const name = id => names[id] || 'another flow'
+  if (hubGone) return 'Kitchen flow now: ' + name(next.id) + '. The venue hub isn\'t answering: a switch made through it counts once it is back'
+  if (seen.some(x => x.id === next.id && (x.switched_at || null) === (next.switched_at || null))) {
+    return 'Kitchen flow back to ' + name(next.id) + ': the switch to ' + name(prev.id) + ' wasn\'t kept'
+  }
+  return 'Kitchen flow now: ' + name(next.id) + (next.switched_by ? ' (' + next.switched_by + ')' : '')
+}
+
+/**
+ * One kitchen sync's flow notice, with the states a screen keeps for it
+ * (the screen calls this on every sync and keeps `seen` for the next).
+ * seen: the flows in use the screen had before ({ id, switched_at }), from
+ * the same source; prev / next: the flow in use before this sync and now;
+ * from / to: who answered the sync before and now ('cloud' or 'hub:<id>').
+ * A switch not kept can only be seen through one source: the venue hub's
+ * view takes back a switch the cloud refused. Moving between the hub and
+ * the cloud is not that: their views differ for a while (the cloud hasn't
+ * had the hub's switches yet), so the states seen through the other source
+ * are dropped, and going back to the hub, or the cloud taking the hub's
+ * switch, says who switched, as any switch does.
+ * -> { text (flowSwitchNotice(), null: nothing to say), seen (to keep) }
+ */
+export function flowNoticeStep(seen, prev, next, { names = {}, from = 'cloud', to = 'cloud' } = {}) {
+  const moved = (from || 'cloud') !== (to || 'cloud')
+  const kept = moved ? [] : (seen || [])
+  if (!prev?.id || !next?.id || prev.id === next.id) return { text: null, seen: kept }
+  const at = x => x.switched_at || null
+  const earlier = kept.filter(x => x.id !== prev.id || at(x) !== at(prev))
+  const hubGone = moved && String(from || '').startsWith('hub:') && (to || 'cloud') === 'cloud'
+  const text = flowSwitchNotice(prev, next, { names, seen: earlier, hubGone })
+  // A state of the other source isn't kept to compare with.
+  return { text, seen: moved ? [] : [...earlier, { id: prev.id, switched_at: at(prev) }].slice(-6) }
+}
+
+/**
+ * The flow in use a kitchen screen compares a kitchen sync with
+ * (flowNoticeStep()'s prev). first: no sync since the screen started;
+ * started: the flow it knew when it started (screenFlow() of its saved sync
+ * and its saved config, read before the config is loaded again); now: the
+ * flow it has (flowNow()). The first sync compares with what the screen
+ * knew when it was turned off, so a screen turned on after a switch (from
+ * the office overnight, another screen while it reloaded) says the flow
+ * changed and who changed it. A screen that started knowing no flow (just
+ * linked, the bench, the live view) has nothing to compare: null, nothing
+ * is said.
+ */
+export function flowBeforeSync({ first = false, started = null, now = null } = {}) {
+  if (!first) return now || null
+  return started?.id ? started : null
+}
+
 // ── Splitters ──────────────────────────────────────────────
 
 const lower = s => String(s || '').trim().toLowerCase()
@@ -493,13 +810,6 @@ function memberCount(units, members, qty) {
     }
   }
   return count
-}
-
-/** The stations a Splitter shares between, in station order. */
-export function balanceOutputs(boxId, cfg) {
-  const order = Object.keys(cfg.stations || {})
-  const outs = new Set((cfg.flow || []).filter(l => l.from === boxId && isBumpKind(cfg.stations?.[l.to]?.kind)).map(l => l.to))
-  return order.filter(id => outs.has(id))
 }
 
 /**
@@ -613,15 +923,19 @@ function fillPaces(list) {
   return list.map(p => p ?? avg)
 }
 
-/** The Splitters in a flow, upstream ones first. */
-function flowBoxes(cfg) {
-  const graph = {}
-  for (const l of cfg.flow || []) {
-    if (!cfg.stations?.[l.to] || (l.from && !cfg.stations?.[l.from])) continue
-    const preds = graph[l.to] || (graph[l.to] = [])
-    preds.push(l.from || START)
-  }
-  return routeOrder(graph).filter(id => cfg.stations?.[id]?.kind === 'balance')
+/**
+ * The Splitters on a ticket's ways, upstream ones first. Read from the ways
+ * themselves (item.route, decided when the dishes were sent), never from the
+ * flow in use: a held course fired after a switch of the kitchen flow still
+ * has the boxes of the flow it was sent by.
+ */
+function routeBoxes(units, cfg) {
+  return routeOrder(mergeRoutes(units.map(u => u.route))).filter(id => cfg.stations?.[id]?.kind === 'balance')
+}
+
+/** The stations a Splitter shares one dish between, from the dish's own way, in station order. */
+function routeOutputs(route, box, cfg) {
+  return Object.keys(cfg.stations || {}).filter(id => isBumpKind(cfg.stations[id]?.kind) && (route?.[id] || []).includes(box))
 }
 
 /** The pieces one part of a ticket counts at a Splitter (a dish its quantity when no piece names it). */
@@ -649,6 +963,12 @@ function unitPieces(u, members) {
  * to do counting what this ticket has already put there. One line is never
  * split. Records each box's last pick in cfg.balance.picks for the caller to
  * keep.
+ *
+ * Which boxes there are and the stations each shares between come from the
+ * dishes' own ways (item.route), not from cfg.flow (29 Nov 2026): a course
+ * held under one flow and fired after a switch to another is shared out the
+ * way it was sent. Dishes whose ways give a box different stations (sent
+ * under two flows) are shared out separately, each between its own.
  */
 export function balanceTicket(items, cfg, at, ko = null) {
   const units = []
@@ -658,55 +978,72 @@ export function balanceTicket(items, cfg, at, ko = null) {
   }
   if (!units.some(u => routeHasBalance(u.route, cfg))) return
   const b = cfg.balance || {}
-  for (const box of flowBoxes(cfg)) {
-    const here = units.filter(u => u.route && u.route[box])
-    if (!here.length) continue
-    const outs = balanceOutputs(box, cfg)
-    if (!outs.length) {
-      // Nothing to share with: the dishes go nowhere past the box.
-      for (const u of here) u.route = collapseBalance(u.route, box, null)
-      continue
-    }
+  for (const box of routeBoxes(units, cfg)) {
+    const reaching = units.filter(u => u.route && u.route[box])
+    if (!reaching.length) continue
     const settings = stationSettings(cfg.stations?.[box])
     const members = settings.pieces || []
-    let last = outs.indexOf(b.last?.[box] || '')
-    const loads = outs.map(id => stationLoad(b.open || {}, id, members, cfg, at))
-    // Smart: seconds a piece at each station; fewest pieces: all the same.
-    const paces = settings.share_mode === 'speed'
-      ? fillPaces(outs.map(id => stationPace(b.recent || b.open || {}, id, members, cfg, at)))
-      : outs.map(() => 1)
-    const allowed = busyTypeStations(settings, outs, ko, b.open || {}, cfg, at)
-    // The least to do once `add` more pieces are there, a tie to the first
-    // station after the last pick.
-    const next = add => {
-      const score = id => (loads[outs.indexOf(id)] + add) * paces[outs.indexOf(id)]
-      const low = Math.min(...allowed.map(score))
-      const ring = [...outs.slice(last + 1), ...outs.slice(0, last + 1)]
-      const to = ring.find(id => allowed.includes(id) && score(id) - low < 1e-6)
-      last = outs.indexOf(to)
-      return to
+    // The dishes by the stations their ways give the box (one group as a rule).
+    const groups = new Map()
+    for (const u of reaching) {
+      const outs = routeOutputs(u.route, box, cfg)
+      const key = outs.join(',')
+      if (!groups.has(key)) groups.set(key, { outs, here: [] })
+      groups.get(key).here.push(u)
     }
-    const seen = new Set()
-    for (const u of here) {
-      u.first = !!u.part && !seen.has(u.item)
-      seen.add(u.item)
-      u.pieces = unitPieces(u, members)
-    }
-    const total = here.reduce((t, u) => t + u.pieces, 0)
-    const share = allowed.length > 1 && settings.split_above != null && total > Number(settings.split_above)
-    if (!share) {
-      const to = next(total)
-      for (const u of here) u.route = collapseBalance(u.route, box, to)
-    } else {
-      // Biggest first; a dish's parts keep their order among equals.
-      const biggest = here.map((u, i) => [u, i]).sort((x, y) => y[0].pieces - x[0].pieces || x[1] - y[1]).map(([u]) => u)
-      for (const u of biggest) {
-        const to = next(u.pieces)
-        loads[outs.indexOf(to)] += u.pieces
-        u.route = collapseBalance(u.route, box, to)
+    let lastId = b.last?.[box] || null
+    let picked = false
+    // What this ticket has put at each station so far (a split ticket, or an earlier group).
+    const added = {}
+    for (const { outs, here } of groups.values()) {
+      if (!outs.length) {
+        // Nothing to share with: the dishes go nowhere past the box.
+        for (const u of here) u.route = collapseBalance(u.route, box, null)
+        continue
       }
+      let last = outs.indexOf(lastId || '')
+      const loads = outs.map(id => stationLoad(b.open || {}, id, members, cfg, at) + (added[id] || 0))
+      // Smart: seconds a piece at each station; fewest pieces: all the same.
+      const paces = settings.share_mode === 'speed'
+        ? fillPaces(outs.map(id => stationPace(b.recent || b.open || {}, id, members, cfg, at)))
+        : outs.map(() => 1)
+      const allowed = busyTypeStations(settings, outs, ko, b.open || {}, cfg, at)
+      // The least to do once `add` more pieces are there, a tie to the first
+      // station after the last pick.
+      const next = add => {
+        const score = id => (loads[outs.indexOf(id)] + add) * paces[outs.indexOf(id)]
+        const low = Math.min(...allowed.map(score))
+        const ring = [...outs.slice(last + 1), ...outs.slice(0, last + 1)]
+        const to = ring.find(id => allowed.includes(id) && score(id) - low < 1e-6)
+        last = outs.indexOf(to)
+        return to
+      }
+      const seen = new Set()
+      for (const u of here) {
+        u.first = !!u.part && !seen.has(u.item)
+        seen.add(u.item)
+        u.pieces = unitPieces(u, members)
+      }
+      const total = here.reduce((t, u) => t + u.pieces, 0)
+      const share = allowed.length > 1 && settings.split_above != null && total > Number(settings.split_above)
+      if (!share) {
+        const to = next(total)
+        added[to] = (added[to] || 0) + total
+        for (const u of here) u.route = collapseBalance(u.route, box, to)
+      } else {
+        // Biggest first; a dish's parts keep their order among equals.
+        const biggest = here.map((u, i) => [u, i]).sort((x, y) => y[0].pieces - x[0].pieces || x[1] - y[1]).map(([u]) => u)
+        for (const u of biggest) {
+          const to = next(u.pieces)
+          loads[outs.indexOf(to)] += u.pieces
+          added[to] = (added[to] || 0) + u.pieces
+          u.route = collapseBalance(u.route, box, to)
+        }
+      }
+      lastId = outs[last]
+      picked = true
     }
-    if (b.picks) b.picks[box] = outs[last]
+    if (b.picks && picked) b.picks[box] = lastId
   }
   for (const item of items) {
     const mine = units.filter(u => u.item === item)
@@ -777,6 +1114,7 @@ export function flowProblems(stations, links) {
     if (l.from && byId[l.from].kind === 'balance') {
       if (!isBumpKind(byId[l.to].kind)) out.push(name(l.from) + ' shares dishes between kitchen stations: link it to prep stations, an expo or runners')
       if ((l.targets || []).length) out.push('Links out of ' + name(l.from) + ' take every dish it gets: remove their filters')
+      if (l.always) out.push('Links out of ' + name(l.from) + ' share its dishes: they can\'t be set to Always')
     }
     const key = (l.from || START) + '>' + l.to
     if (pairs.has(key)) out.push(name(l.from) + ' links to ' + name(l.to) + ' twice')
@@ -852,7 +1190,7 @@ export function flowWarnings(stations, links) {
 // dishes, sections and order types by id (the company's) and revenue streams
 // and tills / kiosks by name (each location has its own).
 //   flow.boxes  [{ id, name, kind }]
-//   flow.links  [{ id, from: boxId | null, to: boxId, targets: [{ kind, id } | { kind, name }], exclude }]
+//   flow.links  [{ id, from: boxId | null, to: boxId, targets: [{ kind, id } | { kind, name }], exclude, always }]
 
 /** A station, stream or till name as matched across locations. */
 export const flowName = v => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
@@ -899,7 +1237,7 @@ export function resolveSharedFlow(flow, place = {}) {
     const to = matches[l.to]
     const from = l.from ? matches[l.from] : null
     if (!to || (l.from && !from)) continue
-    links.push({ id: l.id, from, to, targets: targets(l.targets), exclude: isExcept(l) })
+    links.push({ id: l.id, from, to, targets: targets(l.targets), exclude: isExcept(l), always: !!l.always })
   }
   return { links, matches, missing, differs }
 }
@@ -935,7 +1273,7 @@ export function shareFlow(links, stations, names = {}) {
     // A link whose every filter has gone took only those dishes: it goes too
     // (an Except link took the rest: it now takes every dish).
     if ((l.targets || []).length && !targets.length && !isExcept(l)) continue
-    out.push({ id: l.id, from: l.from || null, to: l.to, targets, exclude: isExcept(l) && targets.length > 0 })
+    out.push({ id: l.id, from: l.from || null, to: l.to, targets, exclude: isExcept(l) && targets.length > 0, always: !!l.always })
   }
   return { boxes, links: out }
 }
@@ -974,7 +1312,8 @@ function headerFromCheck(check, cfg) {
     number,
     counter: check.mode === 'counter',
     board: check.mode === 'counter',
-    table: check.table_id ? (cfg.tables?.[check.table_id]?.label || null) : null,
+    // "4", or "4 + 5" with tables combined (shared/pos/tables.js).
+    table: tableLabel(check, cfg.tables),
     tab: check.table_id ? null : (check.tab_name || null),
     covers: check.covers ?? null,
     server: cfg.staff?.[check.server_id]?.name || null,
@@ -1007,23 +1346,22 @@ function itemFromLine(line, check, cfg, at, held, type, deviceId) {
   const rs = line.revenue_stream_id ?? check.revenue_stream_id
   // Splitters stay on the way until balanceTicket() decides them. The
   // till or kiosk that sends the dish counts for links filtered by device.
-  const way = target => itemRoute({ ...target, device_id: deviceId || null }, cfg)
+  const target = { device_id: deviceId || null, revenue_stream_id: rs, order_type_id: type }
+  const dish = { item_id: line.item_id, section_id: line.section_id }
   let parts = null
   let route
   if (line.combo && line.combo.length) {
     // Each pick goes where that dish goes; a typed-in choice (no dish)
-    // goes where the combo itself goes, and takes the combo's section
-    // (for the screens' section colours, kitchenColours.js).
+    // goes where the combo itself goes (pickRoute()), and takes the combo's
+    // section (for the screens' section colours, kitchenColours.js).
     parts = line.combo.map(p => ({
       item_id: p.item_id || null, section_id: (p.item_id ? p.section_id : line.section_id) || null,
       name: p.kitchen_name || p.name, mods: kitchenMods(p.modifiers),
-      route: way(p.item_id
-        ? { item_id: p.item_id, section_id: p.section_id, revenue_stream_id: rs, order_type_id: type }
-        : { item_id: line.item_id, section_id: line.section_id, revenue_stream_id: rs, order_type_id: type }),
+      route: pickRoute(p, dish, target, cfg),
     }))
     route = mergeRoutes(parts.map(p => p.route))
   } else {
-    route = way({ item_id: line.item_id, section_id: line.section_id, revenue_stream_id: rs, order_type_id: type })
+    route = dishRoute(dish, target, cfg)
   }
   const course = line.course_id ? cfg.courses?.[line.course_id] : null
   return {
@@ -1039,21 +1377,20 @@ function itemFromLine(line, check, cfg, at, held, type, deviceId) {
 
 function itemFromOnline(i, cfg, at, fireAt, type) {
   const onlineMods = opts => (opts || []).map(o => ({ text: o.label, label: o.label, kind: o.mode === 'base' ? 'base' : 'add', depth: 0 }))
-  const rs = i.revenue_stream_id || null
-  const own = { item_id: i.item_id, section_id: i.section_id, revenue_stream_id: rs, order_type_id: type }
-  const way = target => itemRoute(target, cfg)
-  // A combo's picks, each to its own stations (a typed-in choice goes with the combo).
+  const target = { revenue_stream_id: i.revenue_stream_id || null, order_type_id: type }
+  const dish = { item_id: i.item_id, section_id: i.section_id }
+  // A combo's picks, each to its own stations (a typed-in choice goes with the combo: pickRoute()).
   const parts = Array.isArray(i.parts) && i.parts.length ? i.parts.map(p => ({
     item_id: p.item_id || null, section_id: (p.item_id ? p.section_id : i.section_id) || null,
     name: p.kitchen_name || p.name, mods: onlineMods(p.options),
-    route: way(p.item_id ? { item_id: p.item_id, section_id: p.section_id || null, revenue_stream_id: rs, order_type_id: type } : own),
+    route: pickRoute(p, dish, target, cfg),
   })) : null
   return {
     id: String(i.id), item_id: i.item_id || null, section_id: i.section_id || null, name: i.name, qty: i.qty,
     mods: onlineMods(i.options),
     parts, note: i.note || null, allergies: [], seat: null,
     course_id: null, course: null, course_sort: null,
-    route: parts ? mergeRoutes(parts.map(p => p.route)) : way(own),
+    route: parts ? mergeRoutes(parts.map(p => p.route)) : dishRoute(dish, target, cfg),
     sent_at: at, fired_at: fireAt ? null : at, fire_at: fireAt || null, since: fireAt ? null : at,
     done: {}, reset: {}, voided_at: null, void_reason: null, void_seen: {}, remakes: 0, added: false,
   }
@@ -1077,10 +1414,16 @@ export function liveSince(item) {
  *   arrived(id)  every node before it done (or Orders in: fired), else null
  *   done(id)     bumped there; a board is done when reached; a station no
  *                longer in the flow is passed straight through; a Sleeper
- *                is done its delay after the dish reached it, once `at` is
+ *                is done its hold after the dish reached it, once `at` is
  *                that late (null before, and with no `at`)
- *   wakes(id)    a Sleeper: when the dish leaves it (arrived + delay), even
- *                if that is still to come; null elsewhere or not reached
+ *   wakes(id)    a Sleeper: when the dish leaves it (arrived + its hold, the
+ *                one kept on the dish, holdMs()), even if that is still to
+ *                come; null elsewhere or not reached
+ *   arrivedVia(id, way)  when the dish came to `id` along one way into it
+ *                (`way`: one of item.route[id], START = when it was fired,
+ *                another node = when it was done there), else null. Only a
+ *                kitchen printer reads its ways one by one (it prints on each,
+ *                kitchenPrint.js); arrived() is still the join of them all.
  */
 export function flowTimes(item, cfg, at) {
   const route = item.route || {}
@@ -1101,7 +1444,7 @@ export function flowTimes(item, cfg, at) {
     const a = arrived(id, n)
     if (!a) return null
     if (item.slept?.[id]) return a
-    return new Date(ms(a) + sleepMs(cfg, id)).toISOString()
+    return new Date(ms(a) + holdMs(item, id, cfg)).toISOString()
   }
   const done = (id, n = 0) => {
     if (item.done?.[id]) return item.done[id]
@@ -1112,11 +1455,30 @@ export function flowTimes(item, cfg, at) {
     if (gone(id) || noBump(cfg?.stations?.[id]?.kind)) return arrived(id, n)
     return null
   }
+  const arrivedVia = (id, way) => {
+    if (!(route[id] || []).includes(way)) return null
+    const t = way === START ? fired : done(way, 1)
+    return t ? later(t, item.reset?.[id] || null) : null
+  }
   return {
     arrived: id => arrived(id),
     done: id => done(id),
     wakes: id => (isSleeper(cfg, id) && !gone(id) ? wakes(id) : null),
+    arrivedVia: (id, way) => arrivedVia(id, way),
   }
+}
+
+/**
+ * How long Sleeper `id` holds a dish once it gets there, in ms: the hold
+ * decided when the dish was fired and kept on it (item.holds[id].secs,
+ * decideHolds()), so nothing changed since moves it. A dish fired before the
+ * kitchen kept holds: a Fixed wait's delay_mins as set now (Finish together:
+ * not held).
+ */
+function holdMs(item, id, cfg) {
+  const secs = Number(item.holds?.[id]?.secs)
+  if (item.holds?.[id] && Number.isFinite(secs)) return Math.max(0, secs) * 1000
+  return isTogether(cfg, id) ? 0 : sleepMs(cfg, id)
 }
 
 /**
@@ -1173,6 +1535,339 @@ export function workSince(item, cfg, at) {
     || liveSince(item)
 }
 
+// ── Finish together: prep times and holds ──────────────────────
+
+/** The prep time a person set, else the learned one from PREP_LEARN_MIN dishes, else null (seconds). */
+export function usedPrepSecs(row) {
+  const set = row?.set_secs
+  if (set != null && Number.isFinite(Number(set))) return Math.max(0, Math.round(Number(set)))
+  const learned = row?.learned_secs
+  if (learned != null && Number(row?.learned_n) >= PREP_LEARN_MIN && Number.isFinite(Number(learned))) return Math.max(0, Math.round(Number(learned)))
+  return null
+}
+
+/** A dish's prep time at a station, in seconds, from cfg.prep_times[station][item_id] (null: none). */
+export function prepTimeAt(cfg, stationId, itemId) {
+  if (!itemId) return null
+  const v = cfg?.prep_times?.[stationId]?.[itemId]
+  return Number.isFinite(v) && v >= 0 ? v : null
+}
+
+/** A prep station's extra time, in seconds (settings.extra_mins). */
+export function extraSecs(cfg, stationId) {
+  const st = cfg?.stations?.[stationId]
+  if (st?.kind !== 'prep') return 0
+  return Math.min(EXTRA_MINS_MAX, Math.max(0, Math.round(Number(st.settings?.extra_mins) || 0))) * 60
+}
+
+/** Seconds as the kitchen reads a prep time: "4:30" (null: ""). */
+export function prepTimeText(secs) {
+  if (secs == null || !Number.isFinite(Number(secs))) return ''
+  const s = Math.max(0, Math.round(Number(secs)))
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')
+}
+
+/**
+ * A prep time typed by a person, in seconds: "4:30", "4.5" or "4" (minutes),
+ * "" = none (null). Anything else, or over PREP_SECS_MAX: NaN.
+ */
+export function parsePrepTime(text) {
+  const t = String(text ?? '').trim().replace(',', '.')
+  if (!t) return null
+  let secs = NaN
+  const mmss = /^(\d{1,3}):([0-5]\d)$/.exec(t)
+  if (mmss) secs = Number(mmss[1]) * 60 + Number(mmss[2])
+  else if (/^\d{1,3}(\.\d{1,2})?$/.test(t)) secs = Math.round(Number(t) * 60)
+  return Number.isFinite(secs) && secs >= 0 && secs <= PREP_SECS_MAX ? secs : NaN
+}
+
+/**
+ * A dish's time to finish after Sleeper `sid` (Finish together), the ONE
+ * definition: along its way from the Sleeper to where the order's dishes
+ * meet (the pass or a runner, an order ready board, or the end of its way),
+ * each prep station adds the dish's prep time there (prepTimeAt()) plus the
+ * station's extra time (extraSecs()); stations one after another add up, and
+ * where the way splits the longer branch counts. Other boxes (a kitchen
+ * printer, a Setter, another Sleeper, a Splitter in the designer, a station
+ * no longer in use) add nothing. A prep station on the way with no prep time
+ * for the dish leaves it with no time to finish (secs null): a Finish
+ * together Sleeper doesn't hold it. No prep station on the way: 0 (nothing
+ * to make: it waits for the slowest dish, and goes on as soon as the dishes
+ * it waits for are done, wakeWaiting()).
+ *   route   item.route (or dishRoute() where there is no order: the designer,
+ *           the prep times view)
+ *   itemId  the dish (a meal deal: the meal deal's own times, at the
+ *           stations its picks go to)
+ * -> { secs, prep: [{ station_id, prep_secs, extra_secs }], missing: [station ids] }
+ */
+export function finishAfter(route, itemId, sid, cfg) {
+  const r = route || {}
+  const prep = []
+  const missing = []
+  const memo = {}
+  const walk = (n, depth) => {
+    if (memo[n] !== undefined) return memo[n]
+    if (depth > 60) return 0
+    const kind = cfg?.stations?.[n]?.kind
+    if (kind === 'expo' || kind === 'runner' || kind === 'board') return (memo[n] = 0)
+    let own = 0
+    if (kind === 'prep') {
+      const p = prepTimeAt(cfg, n, itemId)
+      const extra = extraSecs(cfg, n)
+      prep.push({ station_id: n, prep_secs: p, extra_secs: extra })
+      if (p == null) missing.push(n)
+      else own = p + extra
+    }
+    memo[n] = 0
+    const next = routeNext(r, n)
+    memo[n] = own + (next.length ? Math.max(...next.map(x => walk(x, depth + 1))) : 0)
+    return memo[n]
+  }
+  const first = routeNext(r, sid)
+  const secs = first.length ? Math.max(...first.map(n => walk(n, 0))) : 0
+  return { secs: missing.length ? null : secs, prep, missing }
+}
+
+/**
+ * The Finish together Sleeper before Sleeper `sid` on a dish's way, or null.
+ * That one holds the dish for its group already (its time to finish counts
+ * the stations after `sid` too), so `sid` passes it straight on: two Finish
+ * together Sleepers in a row would otherwise hold the quick dishes twice.
+ */
+export function togetherBefore(route, sid, cfg) {
+  const r = route || {}
+  const seen = new Set()
+  const queue = [...(r[sid] || [])]
+  while (queue.length && seen.size < 200) {
+    const n = queue.shift()
+    if (n === START || seen.has(n)) continue
+    seen.add(n)
+    if (isTogether(cfg, n)) return n
+    queue.push(...(r[n] || []))
+  }
+  return null
+}
+
+/** Is a dish behind Finish together Sleeper `sid` still being made (a prep station after it not done yet)? */
+function stillCooking(item, sid, cfg, at) {
+  if (item.voided_at || !isFired(item, at) || !item.route?.[sid] || item.holds?.[sid]?.finish == null) return false
+  const after = finishAfter(item.route, item.item_id, sid, cfg).prep.map(x => x.station_id)
+  if (!after.length) return false
+  const f = flowTimes(item, cfg, at)
+  return after.some(n => !f.done(n))
+}
+
+/**
+ * When a dish still being made behind Finish together Sleeper `sid` should
+ * be done, in ms: when it left the Sleeper plus its kept time to finish, or,
+ * remade since (item.remade_at), the remake plus that time (it is made again
+ * from there; a remake at the second of two prep stations counts both).
+ * null: it hasn't reached the Sleeper.
+ */
+function expectedEnd(item, sid, cfg, at) {
+  const w = flowTimes(item, cfg, at).wakes(sid)
+  if (!w) return null
+  const from = item.remade_at ? Math.max(ms(w), ms(item.remade_at)) : ms(w)
+  return from + item.holds[sid].finish * 1000
+}
+
+/**
+ * How long each Sleeper on their way holds a group of dishes (the dishes one
+ * send fires, a held course as it is fired, an online order as it comes in),
+ * decided once and kept on each dish, changing them in place:
+ *   item.holds[sleeperId] = { secs, finish, group, joins, rush }
+ *     secs    how long the Sleeper holds the dish once it gets there
+ *     finish  Finish together only: its time to finish after the Sleeper
+ *             (finishAfter()), null when it has no prep time
+ *     group   Finish together only: the group, named by the id of its first
+ *             dish (line ids are unique, so groups stay apart when checks
+ *             are merged or dishes moved)
+ *     joins   Finish together only, when there are any: the groups of the
+ *             order's dishes still cooking behind the Sleeper and not yet
+ *             past their due time (expectedEnd()), the ones this group was
+ *             held to finish with; wakeWaiting() waits for those and the
+ *             group's own dishes, never for a group decided later
+ *     rush    a Rush order's dish: the hold it would have (secs is 0 while
+ *             the Rush is on; restoreHeld() gives it back if the Rush is
+ *             taken off before the dish gets there)
+ * A Fixed wait holds every dish delay_mins. Finish together: the group's
+ * longest time to finish less the dish's own, so the slowest goes straight
+ * through; when the order has dishes still cooking behind the Sleeper from
+ * before (a dish added later), the group finishes with the latest of them
+ * (expectedEnd(): its wake, or its remake, plus its kept finish) if it can,
+ * else goes as it would alone. Never longer than delay_mins; a dish with no
+ * prep time isn't held, nor one held already by a Finish together Sleeper
+ * before this one (togetherBefore()). A dish that already has a hold at a
+ * Sleeper keeps it; afterwards a hold only gets shorter (wakeWaiting(), a
+ * Rush). `o`: the kitchen order the group is on (its other dishes, its
+ * priority).
+ */
+export function decideHolds(group, o, cfg, at) {
+  const sleepers = Object.keys(cfg?.stations || {}).filter(id => isSleeper(cfg, id))
+  if (!sleepers.length || !group?.length) return
+  const mine = new Set(group)
+  const gid = (group.find(i => !i.holds) || group[0]).id ?? null
+  for (const sid of sleepers) {
+    const here = group.filter(i => !i.voided_at && i.route?.[sid] && !i.holds?.[sid])
+    if (!here.length) continue
+    const keep = (i, h) => { i.holds = { ...(i.holds || {}), [sid]: h } }
+    const cap = sleepMs(cfg, sid) / 1000
+    if (!isTogether(cfg, sid)) {
+      for (const i of here) keep(i, { secs: cap })
+      continue
+    }
+    const finish = here.map(i => finishAfter(i.route, i.item_id, sid, cfg).secs)
+    const known = finish.filter(v => v != null)
+    const longest = known.length ? Math.max(...known) : 0
+    // Dishes of this order from before, still being made behind this Sleeper:
+    // when they should be done, and the groups of those still due (the ones
+    // this group joins; one overdue already is not waited for).
+    let target = null
+    const joins = new Set()
+    for (const j of o?.items || []) {
+      if (mine.has(j) || !stillCooking(j, sid, cfg, at)) continue
+      const end = expectedEnd(j, sid, cfg, at)
+      if (end == null || end <= ms(at)) continue
+      if (target == null || end > target) target = end
+      if (j.holds[sid].group != null) joins.add(j.holds[sid].group)
+    }
+    const kept = { group: gid, ...(joins.size ? { joins: [...joins] } : {}) }
+    here.forEach((i, k) => {
+      const fin = finish[k]
+      if (fin == null || togetherBefore(i.route, sid, cfg)) { keep(i, { secs: 0, finish: fin, ...kept }); return }
+      let wait = longest - fin
+      const a = target != null ? flowTimes(i, cfg, at).arrived(sid) : null
+      if (a) wait = Math.max(wait, (target - ms(a)) / 1000 - fin)
+      const secs = Math.min(cap, Math.max(0, Math.round(wait)))
+      keep(i, o?.priority ? { secs: 0, finish: fin, ...kept, ...(secs > 0 ? { rush: secs } : {}) } : { secs, finish: fin, ...kept })
+    })
+  }
+}
+
+// A hold a Finish together Sleeper decided (it keeps the dish's finish,
+// null too); a Fixed wait's is { secs } alone.
+const isTogetherHold = h => !!h && typeof h === 'object' && 'finish' in h
+
+/**
+ * A Rush (kitchen.priority on, or dishes joining a Rush order): a dish a
+ * Finish together Sleeper holds goes on now. One that hasn't reached the
+ * Sleeper yet (an online order for later, a dish on its way to it) won't
+ * wait there while the Rush is on: its hold is kept aside (`rush`) for
+ * restoreHeld(). A dish with no hold yet (a course not fired) gets none
+ * here: decideHolds() sees the Rush when it is fired. A Fixed wait isn't
+ * woken. Changes the order's dishes in place.
+ */
+function wakeHeld(o, cfg, at) {
+  for (const i of o.items || []) {
+    if (i.voided_at || !i.holds) continue
+    const f = flowTimes(i, cfg, at)
+    for (const [sid, h] of Object.entries(i.holds)) {
+      if (!isTogetherHold(h) || i.slept?.[sid] || f.done(sid)) continue
+      const a = f.arrived(sid)
+      if (a) {
+        const secs = Math.max(0, Math.floor((ms(at) - ms(a)) / 1000))
+        if (Number(h.secs) > secs) i.holds = { ...i.holds, [sid]: { ...h, secs } }
+      } else if (Number(h.secs) > 0) {
+        i.holds = { ...i.holds, [sid]: { ...h, secs: 0, rush: Number(h.secs) } }
+      }
+    }
+  }
+}
+
+/**
+ * A Rush taken off (or dishes moved to an order that isn't one): a dish
+ * whose hold was kept aside for the Rush (`rush`, wakeHeld() or
+ * decideHolds()) gets it back if it hasn't reached the Sleeper yet; one that
+ * went through while the Rush was on stays gone.
+ */
+function restoreHeld(o, cfg, at) {
+  for (const i of o.items || []) {
+    if (!i.holds) continue
+    const f = flowTimes(i, cfg, at)
+    for (const [sid, h] of Object.entries(i.holds)) {
+      if (h?.rush == null) continue
+      const { rush, ...kept } = h
+      i.holds = { ...i.holds, [sid]: f.arrived(sid) ? kept : { ...kept, secs: rush } }
+    }
+  }
+}
+
+/**
+ * Finish together: a dish a Sleeper still holds, waiting for the order's
+ * other dishes, goes on as soon as they no longer need it to wait (bumped
+ * sooner than their prep times say, voided). A dish waits only for its own
+ * group (the dishes fired with it) and the earlier groups it was held to
+ * finish with (holds[].joins, decideHolds()), never for a group decided
+ * after it: a course fired later, or a dish added later, never holds back
+ * a group sent before it. The dishes of a group still asleep there then
+ * finish together with the latest of those dishes still being made behind
+ * the Sleeper (expectedEnd()), or among themselves when none is. Groups go
+ * after the groups they join, so a later group counts an earlier one's new
+ * times in the same event. A hold only ever gets shorter here.
+ * refreshStatus() runs it before it works out the order's status, so a dish
+ * with nothing to make (a drink straight to an order ready board) that
+ * waited for the last dish bumped reaches the board in that same event and
+ * the order turns ready: nothing runs on a Sleeper's wake by itself. While a
+ * dish a group waits for is on its way to the Sleeper (fired, not there
+ * yet) that group changes nothing there: when that one gets there isn't
+ * known. Changes the order's dishes in place.
+ */
+function wakeWaiting(o, cfg, at) {
+  const now = ms(at)
+  if (!Number.isFinite(now)) return
+  const behind = {}
+  for (const i of liveItems(o)) {
+    if (!isFired(i, at)) continue
+    for (const [sid, h] of Object.entries(i.holds || {})) {
+      if (isTogetherHold(h) && h.finish != null && i.route?.[sid]) (behind[sid] ||= []).push(i)
+    }
+  }
+  for (const [sid, items] of Object.entries(behind)) {
+    if (!isSleeper(cfg, sid)) continue
+    const groups = new Map()
+    for (const i of items) {
+      const g = i.holds[sid].group ?? null
+      if (!groups.has(g)) groups.set(g, [])
+      groups.get(g).push(i)
+    }
+    const joinsOf = g => (groups.get(g)[0].holds[sid].joins || []).filter(j => j !== g && groups.has(j))
+    // Each group after the groups it joins (they were decided before it).
+    const order = []
+    const seen = new Set()
+    const visit = g => {
+      if (seen.has(g)) return
+      seen.add(g)
+      for (const j of joinsOf(g)) visit(j)
+      order.push(g)
+    }
+    for (const g of groups.keys()) visit(g)
+    for (const g of order) {
+      const mine = groups.get(g)
+      const asleep = []
+      let target = -Infinity
+      let unknown = false
+      for (const i of [...mine, ...joinsOf(g).flatMap(j => groups.get(j))]) {
+        const f = flowTimes(i, cfg, at)
+        const a = f.arrived(sid)
+        if (!a) { unknown = true; break }
+        if (mine.includes(i) && !i.slept?.[sid] && !f.done(sid)) {
+          asleep.push([i, a])
+          target = Math.max(target, now + i.holds[sid].finish * 1000)
+        } else if (stillCooking(i, sid, cfg, at)) {
+          target = Math.max(target, expectedEnd(i, sid, cfg, at) ?? -Infinity)
+        }
+      }
+      if (unknown || !asleep.length) continue
+      for (const [i, a] of asleep) {
+        const h = i.holds[sid]
+        const wake = Math.max(now, target - h.finish * 1000)
+        const secs = Math.max(0, Math.floor((wake - ms(a)) / 1000))
+        if (secs < Number(h.secs)) i.holds = { ...i.holds, [sid]: { ...h, secs } }
+      }
+    }
+  }
+}
+
 const liveItems = o => o.items.filter(i => !i.voided_at)
 const kindOf = (cfg, id) => cfg?.stations?.[id]?.kind
 const routeNodes = (item, cfg) => Object.keys(item.route || {}).filter(id => !cfg?.stations || cfg.stations[id])
@@ -1217,9 +1912,12 @@ function touch(o, at) {
  *   - everything voided: cancelled
  *   - not ready (new work, a remake, a dish brought back): active
  *   - ready (orderFacts): ready; handed over by a runner: collected
+ * First, dishes a Finish together Sleeper holds for dishes now done go on
+ * (wakeWaiting()), so the status this event leaves is the one they make.
  */
 function refreshStatus(o, cfg, at, eventId) {
   if (o.status === 'merged') return
+  wakeWaiting(o, cfg, at)
   const live = liveItems(o)
   if (!live.length) {
     if (o.items.length && o.status !== 'cancelled') { o.status = 'cancelled'; o.cancelled_at = at }
@@ -1287,7 +1985,9 @@ export function kitchenForCheckEvent(e, before = {}, after = {}, orders = {}, cf
     case 'lines.sent': {
       const ids = new Set(p.line_ids)
       const was = before[e.check_id]
-      const lines = check.lines.filter(l => ids.has(l.id) && l.send_id === p.send_id
+      // A retail or service line (no_kitchen, migration 267) is sent with the
+      // rest but never reaches a kitchen screen or ticket.
+      const lines = check.lines.filter(l => ids.has(l.id) && l.send_id === p.send_id && !l.no_kitchen
         && (was?.lines.find(x => x.id === l.id)?.status ?? 'new') === 'new')
       if (!lines.length) return {}
       const o = ensure(check)
@@ -1301,8 +2001,10 @@ export function kitchenForCheckEvent(e, before = {}, after = {}, orders = {}, cf
         o.items.push(item)
         sent.push(item)
       }
-      // Splitters for what goes now; a held course keeps its boxes until it's fired.
+      // Splitters for what goes now; a held course keeps its boxes until it's
+      // fired. Then how long each Sleeper holds what goes now (Finish together).
       balanceTicket(sent.filter(i => i.fired_at), cfg, at, o)
+      decideHolds(sent.filter(i => i.fired_at), o, cfg, at)
       if (hadItems) o.changed_at = at
       refreshStatus(o, cfg, at, e.id)
       touch(o, at)
@@ -1321,8 +2023,10 @@ export function kitchenForCheckEvent(e, before = {}, after = {}, orders = {}, cf
         }
       }
       if (!fired.length) return {}
-      // Splitters on the course's way are decided now, with the kitchen as it is.
+      // Splitters on the course's way are decided now, with the kitchen as it
+      // is, then its Sleepers' holds (the course finishes together).
       balanceTicket(fired, cfg, at, o)
+      decideHolds(fired, o, cfg, at)
       o.changed_at = at
       refreshStatus(o, cfg, at, e.id)
       touch(o, at)
@@ -1360,6 +2064,9 @@ export function kitchenForCheckEvent(e, before = {}, after = {}, orders = {}, cf
       refreshHeader(to, target)
       from.items = from.items.filter(i => !ids.has(i.id))
       to.items.push(...moving.map(i => ({ ...i, added: to.items.length > 0 })))
+      // Finish together holds follow the order the dishes are on now: a Rush or not.
+      if (to.priority) wakeHeld(to, cfg, at)
+      else restoreHeld(to, cfg, at)
       from.changed_at = at
       to.changed_at = at
       if (!from.items.length) { from.status = 'merged'; from.merged_into = to.id }
@@ -1379,6 +2086,9 @@ export function kitchenForCheckEvent(e, before = {}, after = {}, orders = {}, cf
       refreshHeader(to, target)
       to.items.push(...from.items.map(i => ({ ...i, added: to.items.length > 0 })))
       to.priority = to.priority || from.priority
+      // A Rush (either one's) wakes what Finish together Sleepers hold, the joined dishes' too.
+      if (to.priority) wakeHeld(to, cfg, at)
+      else restoreHeld(to, cfg, at)
       from.items = []
       from.status = 'merged'
       from.merged_into = to.id
@@ -1443,17 +2153,74 @@ function bumpRecord(e, station, at, set, items, cfg, extra = {}) {
 
 const nameOf = (cfg, id) => cfg?.stations?.[id]?.name || 'another station'
 
-/** Mark a dish done everywhere before `node` (it is at `node` now). */
-function finishBefore(item, node, at, set) {
-  for (const a of ancestors(item.route, node)) {
-    if (!item.done[a]) { item.done[a] = at; set.push([item.id, a]) }
+/**
+ * What the Sleepers before `node` on a dish's way held it for, in seconds
+ * (kitchen dish times' asleep_seconds). `f`: the dish's flowTimes().
+ */
+export function sleptBefore(item, node, cfg, f) {
+  let total = 0
+  for (const z of ancestors(item.route || {}, node)) {
+    if (!isSleeper(cfg, z)) continue
+    const a = f.arrived(z)
+    const d = f.done(z)
+    const s = a && d ? Math.round((ms(d) - ms(a)) / 1000) : 0
+    if (s > 0) total += s
+  }
+  return total
+}
+
+/**
+ * Kitchen dish times (shared/pos/kitchenTimes.js): when and how a dish was
+ * done at a station someone taps, kept the moment it is done there, so
+ * nothing changed afterwards (a Sleeper's delay, a move to another check, a
+ * tick taken back, another dish's bump) can change what it says:
+ *   item.timed[station] = { at, how, reached, asleep }
+ *     at       its done time there (item.done[station] when it was written)
+ *     how      'tapped' (done on its own: a prep tap, or the tick that bumped
+ *              the pass), 'alone' / 'with_ticket' (a bump of this one dish /
+ *              of several), 'later_station' (a later station took it
+ *              through), 'order_ready' (the order set ready or collected
+ *              from outside)
+ *     reached  flowTimes().arrived(station) at that moment
+ *     asleep   sleptBefore() at that moment
+ * `done`: [[node, how]] just marked done on this item. Every write of
+ * item.done goes through here; notDone() takes both back.
+ */
+function timeDone(item, done, cfg, at) {
+  const list = done.filter(([n]) => isBumpKind(cfg?.stations?.[n]?.kind))
+  if (!list.length) return
+  const f = flowTimes(item, cfg, at)
+  item.timed = { ...(item.timed || {}) }
+  for (const [n, how] of list) item.timed[n] = { at, how, reached: f.arrived(n) || at, asleep: sleptBefore(item, n, cfg, f) }
+}
+
+/** A dish isn't done at `node` any more (undone, recalled, remade). */
+function notDone(item, node) {
+  delete item.done[node]
+  if (item.timed?.[node]) {
+    item.timed = { ...item.timed }
+    delete item.timed[node]
   }
 }
 
-/** Mark a dish done at `node` and, for a forced finish, everywhere before it. */
-function finish(item, node, at, set, force) {
-  if (force) finishBefore(item, node, at, set)
-  if (!item.done[node]) { item.done[node] = at; set.push([item.id, node]) }
+/** Mark a dish done everywhere before `node` (it is at `node` now): a later station took it through. */
+function finishBefore(item, node, at, set, cfg) {
+  timeDone(item, markBefore(item, node, at, set), cfg, at)
+}
+
+function markBefore(item, node, at, set) {
+  const done = []
+  for (const a of ancestors(item.route, node)) {
+    if (!item.done[a]) { item.done[a] = at; set.push([item.id, a]); done.push([a, 'later_station']) }
+  }
+  return done
+}
+
+/** Mark a dish done at `node` (`how`, timeDone()) and, for a forced finish, everywhere before it. */
+function finish(item, node, at, set, force, how, cfg) {
+  const done = force ? markBefore(item, node, at, set) : []
+  if (!item.done[node]) { item.done[node] = at; set.push([item.id, node]); done.push([node, how]) }
+  timeDone(item, done, cfg, at)
 }
 
 /** A dish sent back to `node` (undone, recalled) isn't ticked off after it any more. */
@@ -1547,8 +2314,12 @@ function bumpStation(o, station, st, cfg, at, e, log, extra = {}) {
     return fail('Nothing to bump at ' + station.name, 'nothing')
   }
   const set = []
-  for (const i of active) finish(i, station.id, at, set, false)
-  for (const i of upcoming) finish(i, station.id, at, set, true)
+  // How each was finished here (timeDone()): the dish whose tick bumped the
+  // ticket was done on its own; the others went with it, or alone.
+  const several = active.length + upcoming.length > 1
+  const how = i => (extra.by_items && i.checked?.[station.id] === at ? 'tapped' : several ? 'with_ticket' : 'alone')
+  for (const i of active) finish(i, station.id, at, set, false, how(i), cfg)
+  for (const i of upcoming) finish(i, station.id, at, set, true, how(i), cfg)
   for (const v of voids) v.void_seen = { ...(v.void_seen || {}), [station.id]: at }
   const bumped = [...active, ...upcoming]
   const rec = bumpRecord(e, station, at, set, bumped, cfg, { voids: voids.map(v => v.id), ...extra })
@@ -1574,6 +2345,9 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
 
   // Nothing changes but the time: the sequencer prints what has come due.
   if (e.type === 'kitchen.print_due') return { ok: true, orders: {}, log }
+  // No order changes: the sequencer decides a switch (decideFlowSwitch()),
+  // and a screen replaying its outbox passes over it.
+  if (e.type === KITCHEN_FLOW_SWITCH) return { ok: true, orders: {}, log }
 
   if (e.type === 'kitchen.order_in') {
     const src = p.order
@@ -1587,8 +2361,10 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
       promised_at: src.promised_at || null, note: src.note || null, allergy: src.allergy || null,
     }, at)
     o.items = src.items.map(i => itemFromOnline(i, cfg, at, fireAt, src.type))
-    // Splitters are decided as the order comes in, an order for later too.
+    // Splitters are decided as the order comes in, an order for later too,
+    // and so are its Sleepers' holds.
     balanceTicket(o.items, cfg, at, o)
+    decideHolds(o.items, o, cfg, at)
     refreshStatus(o, cfg, at, e.id)
     touch(o, at)
     return { ok: true, orders: { [o.id]: o }, log }
@@ -1637,7 +2413,7 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
         }
         dropPartTicks(item, [station.id])
         const set = []
-        finish(item, station.id, at, set, state === 'upcoming')
+        finish(item, station.id, at, set, state === 'upcoming', 'tapped', cfg)
         // The last dish of a ticket done one by one counts as the bump.
         const left = o.items.filter(i => {
           const s = nodeState(i, station.id, cfg, at)
@@ -1664,7 +2440,7 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
         const onward = descendants(item.route, station.id).filter(n => item.done[n])
         if (onward.length) return fail('Already moved on to ' + onward.map(id => nameOf(cfg, id)).join(', '), 'moved_on')
         const doneAt = item.done[station.id]
-        delete item.done[station.id]
+        notDone(item, station.id)
         untickAfter(item, station.id)
         // One part undone: the dish isn't done here, its other parts still are (since the dish was).
         setPartTicks(item, station.id, parts ? here.filter(i => !parts.includes(i)) : [], doneAt)
@@ -1712,7 +2488,7 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
         }
         dropPartTicks(item, [station.id])
         // In front of the pass now: done wherever it was still waiting.
-        if (state === 'upcoming') finishBefore(item, station.id, at, [])
+        if (state === 'upcoming') finishBefore(item, station.id, at, [], cfg)
         item.checked = { ...(item.checked || {}), [station.id]: at }
         // Every dish ticked off: the ticket waits for READY, or with
         // bump_when_checked it is bumped now.
@@ -1767,7 +2543,7 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
       }
       for (const [itemId, node] of restore) {
         const i = o.items.find(x => x.id === itemId)
-        if (i) { delete i.done[node]; untickAfter(i, node) }
+        if (i) { notDone(i, node); untickAfter(i, node) }
       }
       for (const id of last.voids || []) {
         const v = o.items.find(x => x.id === id)
@@ -1793,12 +2569,13 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
       if (isOrderLevel(station)) {
         // From the pass or a runner: made again from the start of its way.
         item.done = {}
+        delete item.timed
         item.reset = {}
         item.since = at
         delete item.part_ticks
       } else {
         const again = [station.id, ...descendants(item.route, station.id)]
-        for (const n of again) delete item.done[n]
+        for (const n of again) notDone(item, n)
         dropPartTicks(item, again)
         item.reset = { ...(item.reset || {}), [station.id]: at }
       }
@@ -1806,6 +2583,8 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
       delete item.checked
       item.remakes = (item.remakes || 0) + 1
       item.remade_at = at
+      // Where each remake was asked for (kitchenTimes.js: a dish's remakes at each station).
+      item.remade = { ...(item.remade || {}), [station.id]: ((item.remade || {})[station.id] || 0) + 1 }
       o.changed_at = at
       refreshStatus(o, cfg, at, e.id)
       log.push({ kind: 'remake', station, at, item_name: item.name, reason: String(p.reason || '').trim() || null })
@@ -1815,6 +2594,11 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
     case 'kitchen.priority':
       if (o.priority === p.on) return fail(p.on ? 'Already a priority' : 'Not a priority', 'nothing')
       o.priority = p.on
+      // A Rush: what Finish together Sleepers hold goes on now. Taken off:
+      // dishes not at the Sleeper yet get their holds back.
+      if (p.on) wakeHeld(o, cfg, at)
+      else restoreHeld(o, cfg, at)
+      refreshStatus(o, cfg, at, e.id)
       break
 
     case 'kitchen.collected':
@@ -1828,7 +2612,11 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
       if (o.status === p.status) return fail('No change', 'nothing')
       const finishAll = () => {
         for (const i of o.items) if (!i.fired_at && !i.voided_at) { i.fired_at = at; i.since = i.since || at }
-        for (const i of liveItems(o)) for (const n of Object.keys(i.route || {})) if (!i.done[n] && (!noBump(kindOf(cfg, n)) || isSleeper(cfg, n))) i.done[n] = at
+        for (const i of liveItems(o)) {
+          const done = Object.keys(i.route || {}).filter(n => !i.done[n] && (!noBump(kindOf(cfg, n)) || isSleeper(cfg, n)))
+          for (const n of done) i.done[n] = at
+          timeDone(i, done.map(n => [n, 'order_ready']), cfg, at)
+        }
       }
       if (p.status === 'cancelled') {
         o.status = 'cancelled'

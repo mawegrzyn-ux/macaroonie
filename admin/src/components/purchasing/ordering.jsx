@@ -9,7 +9,10 @@
 //   OrderForm      fill in a list: quantities (saved as they're typed),
 //                  par fill, supplier switch, extra items, a supplier's
 //                  basket brought in (basket.jsx), prices out of stock
-//                  for the next delivery (stock.jsx); Place order
+//                  for the next delivery (stock.jsx), Suggest (suggest.jsx,
+//                  inventory phase 9a: one supplier's quantities from the
+//                  forecast, marked until OK, kept beside what is ordered);
+//                  Place order
 //                  splits it into one purchase order per supplier. Without
 //                  Purchasing approval it is sent for approval instead; an
 //                  approver changes the request, places it, splits it into a
@@ -21,6 +24,9 @@
 //                  products while it waits in To send (AddPoItemsModal) /
 //                  split for another day / cancel / book the delivery in.
 //                  Lines the supplier said are out of stock on its day say so.
+//   Returns        the Returns tab and a booked-in delivery's returns to the
+//                  supplier with their credit notes (returns.jsx, lazy;
+//                  inventory phase 9b, migration 321).
 //   ReceiveForm    what arrived, the checks and temperatures; writes the
 //                  venue's H&S delivery check. Pepper can read the invoice
 //                  first (components/purchasing/invoice.jsx, migration 197):
@@ -30,15 +36,17 @@
 // The view lives in the URL (?order=, ?po=, ?tab=) so a refresh keeps it.
 // Prices show only for people with purchasing_setup view (meta.show_prices).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Loader2, Plus, Search, Printer, FileText, FileSpreadsheet, Mail, Check, AlertTriangle, Truck,
   ClipboardList, ChevronRight, ChevronDown, X, PackageCheck, Send, Repeat, Thermometer, Snowflake, Eye,
-  Hourglass, Scissors, Undo2, Copy, Clock, Phone, Pencil, ShoppingBasket, PackagePlus,
+  Hourglass, Scissors, Undo2, Copy, Clock, Phone, Pencil, ShoppingBasket, PackagePlus, MoreVertical, History, Wand2,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { useSharedDevice } from '@/lib/sharedDevice'
+import { canScan, scanBarcode } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
 import { Modal, Field, inputCls, ErrorNote, Segmented, ConfirmDelete } from '@/components/staff/shared'
 import { TempKeypadModal } from '@/components/foodSafety/shared'
@@ -50,9 +58,10 @@ import {
   fitQty, qtyProblem, packsToPar, orderTotals, lineAmounts, fmtNum, poNumberLabel, receiveStatusFor,
   deliveryTempOk, RECEIVE_STATUSES, DELIVERY_TEMP_MAX, deliveryDateChoices, addDays,
   convertQty, splitProblem, deliveryDayProblem, deadlineText, nowAt, formatBase, slotText, checkoutText,
-  deadlinePassed, quickOrder, quickOrderCsv, outOfStock,
+  deadlinePassed, quickOrder, quickOrderCsv, outOfStock, parStock, PAR_MODES,
 } from '@shared/procurement.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { waitSuggestions, unwaitSuggestion, putBackQuantities } from '@shared/forecast.js'
 import {
   InvoiceReader, readingToForm, extraOf, extraProblem, InvoiceLineNote, ExtrasSection, PriceListModal, InvoiceList,
   ItemPickModal, manualExtra, priceTyped,
@@ -60,6 +69,8 @@ import {
 import { NoOrderSupplierModal, noOrderPo } from '@/components/purchasing/noOrder'
 import { BasketModal } from '@/components/purchasing/basket'
 import { StockBadge, StockNote, StockControl } from '@/components/purchasing/stock'
+import { useFormFill, PepperMark, FILLED_CLASS } from '@/components/forms/fill'
+import { SuggestModal, SuggestMark, SuggestWorking, SUGGEST_CLASS, orderSuppliers } from '@/components/purchasing/suggest'
 
 const SENT_VIA = [
   { key: 'print', label: 'Printed and handed over' },
@@ -74,13 +85,18 @@ const SENT_VIA = [
 // How far back a delivery without an order can be booked in (as the API).
 const NO_ORDER_DAYS = 31
 
+// Returns to the supplier and their credit notes (inventory phase 9b): their own file, loaded when shown.
+const PoReturns = lazy(() => import('@/components/purchasing/returns').then(m => ({ default: m.PoReturns })))
+const ReturnsTab = lazy(() => import('@/components/purchasing/returns').then(m => ({ default: m.ReturnsTab })))
+
 // ── App shell ───────────────────────────────────────────────────
 
 export function PurchasingApp({ venueId, phone = false }) {
   const [params, setParams] = useSearchParams()
   const orderId = params.get('order')
   const poId = params.get('po')
-  const tab = params.get('tab') === 'deliveries' ? 'deliveries' : 'order'
+  const returnId = params.get('return')
+  const tab = ['deliveries', 'returns'].includes(params.get('tab')) ? params.get('tab') : returnId ? 'returns' : 'order'
   const go = useCallback(next => setParams(next, { replace: false }), [setParams])
   const { data: meta } = usePurchasingMeta()
   const requests = useRequests(venueId)
@@ -96,13 +112,41 @@ export function PurchasingApp({ venueId, phone = false }) {
 
   return (
     <div className={cn('space-y-4', phone ? 'p-3' : 'p-4 max-w-5xl mx-auto')}>
-      <Segmented value={tab} onChange={t => go(t === 'order' ? {} : { tab: t })} className="w-full sm:w-auto [&>button]:flex-1"
-        options={[{ value: 'order', label: toApprove ? `Order (${toApprove} to approve)` : 'Order' }, { value: 'deliveries', label: 'Deliveries' }]} />
-      {tab === 'order'
-        ? <OrderHome venueId={venueId} meta={meta} onOpen={id => go({ order: id })} />
-        : <Deliveries venueId={venueId} meta={meta} onOpen={id => go({ po: id })} />}
+      <Segmented value={tab} onChange={t => go(t === 'order' ? {} : { tab: t })} className="w-full sm:w-auto [&>button]:flex-1" testid="purchasing-tabs"
+        options={[
+          { value: 'order', label: toApprove ? `Order (${toApprove} to approve)` : 'Order' },
+          { value: 'deliveries', label: 'Deliveries' },
+          { value: 'returns', label: 'Returns' },
+        ]} />
+      {tab === 'order' && <OrderHome venueId={venueId} meta={meta} onOpen={id => go({ order: id })} />}
+      {tab === 'deliveries' && <Deliveries venueId={venueId} meta={meta} onOpen={id => go({ po: id })} />}
+      {tab === 'returns' && (
+        <Suspense fallback={<Loader2 className="w-5 h-5 animate-spin mx-auto my-10 text-muted-foreground" />}>
+          <ReturnsTab venueId={venueId} openId={returnId} onOpen={id => go({ tab: 'returns', return: id })} onClose={() => go({ tab: 'returns' })} />
+        </Suspense>
+      )}
     </div>
   )
+}
+
+/**
+ * An order in a form sheet (Pepper's open_form 'order', Pepper-first step 3e):
+ * the Order tab's lists, then the order form, the same as the Purchasing
+ * page's, with Pepper's quantities marked (OrderForm). Placing or sending it
+ * tells the sheet what was saved.
+ */
+export function OrderSheet({ venueId }) {
+  const [orderId, setOrderId] = useState(null)
+  const { data: meta } = usePurchasingMeta()
+  const fill = useFormFill()
+  const navigate = useNavigate()
+  if (!venueId) return null
+  if (orderId) {
+    return <OrderForm key={orderId} orderId={orderId} meta={meta} phone={false} embedded
+      onBack={() => setOrderId(null)} onPlaced={() => { fill?.saved('Order placed', 'order'); setOrderId(null) }}
+      onOpenPo={id => navigate('/purchasing?po=' + id)} onOpenOrder={setOrderId} />
+  }
+  return <OrderHome venueId={venueId} meta={meta} onOpen={setOrderId} />
 }
 
 // ── Order tab ───────────────────────────────────────────────────
@@ -155,7 +199,8 @@ function OrderHome({ venueId, meta, onOpen }) {
     onSuccess: o => { qc.invalidateQueries({ queryKey: ['supply-orders', venueId] }); onOpen(o.id) },
   })
   const draftFor = listId => drafts.find(d => (d.list_id || null) === (listId || null))
-  const canOrder = !!meta?.can_order
+  // Starting and filling in an order: Purchasing Use or more (can_draft); placing needs approval.
+  const canOrder = !!meta?.can_draft
   const canApprove = !!meta?.can_approve
 
   if (isLoading) return <Loader2 className="w-5 h-5 animate-spin mx-auto my-10 text-muted-foreground" />
@@ -205,7 +250,7 @@ function OrderHome({ venueId, meta, onOpen }) {
           <Plus className="w-5 h-5 text-primary" />
         </button>
       </div>
-      {!canOrder && <p className="text-xs text-muted-foreground">You can see orders but not place them.</p>}
+      {!canOrder && <p className="text-xs text-muted-foreground">You can see orders but not fill them in.</p>}
       {canOrder && !canApprove && <p className="text-xs text-muted-foreground">Your orders go to a manager for approval before they reach suppliers.</p>}
       <ErrorNote error={start.error} />
     </div>
@@ -274,7 +319,32 @@ function useAutosave(orderId) {
   return { queue, flush, state, error }
 }
 
-function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrder }) {
+/** Pepper's items ({ name, qty }) matched to an order's lines by name:
+ *  exact, then starts with, then contains (one match only). */
+export function matchOrderItems(items, wanted) {
+  const found = {}
+  const missing = []
+  for (const w of wanted || []) {
+    const t = String(w.name || '').trim().toLowerCase()
+    const tests = [n => n === t, n => n.startsWith(t), n => n.includes(t)]
+    let hit = null
+    for (const test of tests) {
+      const hits = items.filter(it => test(String(it.name).toLowerCase()))
+      if (hits.length === 1) { hit = hits[0]; break }
+      if (hits.length > 1) break
+    }
+    if (hit && hit.quote !== undefined) found[hit.item_id] = Number(w.qty)
+    else missing.push(w.name)
+  }
+  return { found, missing }
+}
+
+// embedded: inside a form sheet (components/forms/FormSheet.jsx), whose own
+// header sticks at the top, so this form's bars don't stick. In a sheet
+// Pepper filled, the quantities Pepper was told (fill.values.items) are put
+// on their lines marked, and saved only when the person presses OK (or OK
+// all) or changes them; the order can't be placed while any is waiting.
+function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrder, embedded = false }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data: order, isLoading, error } = useQuery({ queryKey: ['supply-order', orderId], queryFn: () => api.get(`/purchasing/orders/${orderId}`) })
@@ -294,6 +364,18 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
   const [basket, setBasket] = useState(false)
   const [show, setShow] = useShowPrefs()
   const save = useAutosave(orderId)
+  const fill = useFormFill()
+  const [pepper, setPepper] = useState(null)   // { item_id: qty } still waiting for the person
+  const [pepperMissing, setPepperMissing] = useState([])
+  // Suggest (inventory phase 9a): the quantities waiting for OK, each with what its line had before
+  // (Put back: { item_id: { qty, before } }, gone with the mark), the latest suggestion's working per
+  // line, and what the last Suggest did.
+  const [suggested, setSuggested] = useState({})
+  const [suggestInfo, setSuggestInfo] = useState({})
+  const [suggestNote, setSuggestNote] = useState(null)
+  const [suggesting, setSuggesting] = useState(false)
+  const [suggestBusy, setSuggestBusy] = useState(null)
+  const [suggestError, setSuggestError] = useState(null)
   const prices = !!order?.show_prices
   const editable = !!order?.can_edit
   // Recording what a supplier said (out of stock until a date): anyone who
@@ -317,10 +399,32 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
     })
   }, [order])
 
+  // Pepper's quantities, once, when the order is first here: on the lines,
+  // not saved (the draft on the server keeps its own until OK or a change).
+  useEffect(() => {
+    if (!order || pepper !== null) return
+    const wanted = fill?.values?.items
+    if (!wanted?.length || !order.can_edit) { setPepper({}); return }
+    const { found, missing } = matchOrderItems(order.items, wanted)
+    setPepper(found)
+    setPepperMissing(missing)
+    setLines(prev => {
+      const next = { ...prev }
+      for (const [id, qty] of Object.entries(found)) next[id] = { ...next[id], qty }
+      return next
+    })
+  }, [order]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // After the server changed the quantities (a split): its lines win.
   const reload = fresh => {
+    // The order a change answered with wins over a read that went out before it: on a shared
+    // device the PIN that let the change through reads every query again as it is sent, and
+    // that read (of the order as it was) can come back last.
+    qc.cancelQueries({ queryKey: ['supply-order', orderId] })
     qc.setQueryData(['supply-order', orderId], fresh)
     setLines(Object.fromEntries(fresh.items.map(it => [it.item_id, { qty: it.qty, quote_id: it.quote?.id ?? null }])))
+    // Their quantities are gone from the lines, so nothing is waiting for OK or to be put back.
+    setSuggested({})
     qc.invalidateQueries({ queryKey: ['supply-orders'] })
   }
   const withdraw = useMutation({ mutationFn: () => api.post(`/purchasing/orders/${orderId}/withdraw`), onSuccess: reload })
@@ -343,16 +447,23 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
     (goneOf(it) ? null : it.quotes.find(q => q.id === it.default_quote_id) || null)
 
   // Each quantity is saved with the price it is shown on (the line keeps it).
+  // A change to a line Pepper filled, or Suggest filled, takes its mark off.
   const setQty = (it, qty) => {
+    if (pepper && it.item_id in pepper) setPepper(p => { const n = { ...p }; delete n[it.item_id]; return n })
+    if (it.item_id in suggested) setSuggested(p => unwaitSuggestion(p, it.item_id))
     const q = quoteOf(it)
     setLines(l => ({ ...l, [it.item_id]: { ...l[it.item_id], qty, ...(q ? { quote_id: q.id } : {}) } }))
     save.queue({ item_id: it.item_id, qty, ...(q ? { quote_id: q.id } : {}) })
   }
-  // Another supplier or pack keeps the amount: 3 x 5 kg becomes 2 x 10 kg.
+  // Another supplier or pack keeps the amount: 3 x 5 kg becomes 2 x 10 kg. It is saved, so a
+  // waiting mark comes off as for a typed change: OK would put the count in packs of the old price
+  // on the new one.
   const setQuote = (it, quoteId) => {
     const from = quoteOf(it) || it.gone?.quote || null
     const to = it.quotes.find(q => q.id === quoteId)
     const qty = from && to ? convertQty(qtyOf(it), from, to) : qtyOf(it)
+    if (pepper && it.item_id in pepper) setPepper(p => { const n = { ...p }; delete n[it.item_id]; return n })
+    if (it.item_id in suggested) setSuggested(p => unwaitSuggestion(p, it.item_id))
     setLines(l => ({ ...l, [it.item_id]: { ...l[it.item_id], qty, quote_id: quoteId } }))
     save.queue({ item_id: it.item_id, qty, quote_id: quoteId })
   }
@@ -361,11 +472,51 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
     for (const it of order.items) {
       const q = quoteOf(it)
       if (!q || it.par_base == null || qtyOf(it) > 0) continue
-      const p = packsToPar(it.par_base, q)
+      const p = packsToPar(it.par_base, q, parStock(order.par_mode, it.stock))
       if (p > 0) setQty(it, p)
     }
   }
   const clearAll = () => { for (const it of order.items) if (qtyOf(it) > 0) setQty(it, 0) }
+
+  // Suggest for one supplier: the lines' quantities saved first (the server works from them), then
+  // each suggestion that differs from its line goes on it marked, unsaved, until OK or a change.
+  const suggestFor = async supplier => {
+    setSuggestBusy(supplier.id)
+    setSuggestError(null)
+    try {
+      await save.flush()
+      const r = await api.post(`/purchasing/orders/${orderId}/suggest`, { supplier_id: supplier.id })
+      const made = {}, info = {}
+      for (const l of r.lines) {
+        if (!l.kept) continue
+        info[l.item_id] = {
+          qty: l.qty, base: l.suggested_base, quote_id: l.quote_id, pack_label: l.pack_label,
+          basis: l.basis, summary: l.summary, words: l.words,
+        }
+        const it = order.items.find(x => x.item_id === l.item_id)
+        if (!it || Number(l.qty) === qtyOf(it)) continue
+        made[l.item_id] = { qty: l.qty, current: qtyOf(it) }
+      }
+      // A line still waiting from an earlier Suggest keeps what it had before that one (waitSuggestions()).
+      setSuggested(p => waitSuggestions(p, made))
+      setSuggestInfo(p => ({ ...p, ...info }))
+      setLines(prev => {
+        const next = { ...prev }
+        for (const [id, m] of Object.entries(made)) next[id] = { ...next[id], qty: m.qty }
+        return next
+      })
+      setSuggestNote({
+        supplier: r.supplier_name, after: r.after, changed: Object.keys(made).length,
+        same: Object.keys(info).length - Object.keys(made).length, none: r.lines.filter(l => !l.kept).map(l => l.name),
+      })
+      setSuggesting(false)
+      qc.invalidateQueries({ queryKey: ['supply-order', orderId] })
+    } catch (e) {
+      setSuggestError(e)
+    } finally {
+      setSuggestBusy(null)
+    }
+  }
   const removeExtra = useMutation({
     mutationFn: itemId => api.delete(`/purchasing/orders/${orderId}/lines/${itemId}`),
     onSuccess: (_, itemId) => { setLines(l => { const n = { ...l }; delete n[itemId]; return n }); qc.invalidateQueries({ queryKey: ['supply-order', orderId] }) },
@@ -408,6 +559,27 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
   const visible = order.items.filter(it => (!onlyQty || qtyOf(it) > 0) && (!q || matchesSearch(it, q)))
   const groups = groupRows(visible, groupBy, order, quoteOf, now)
   const lineCount = bySupplier.reduce((n, g) => n + g.lines.length, 0)
+  const waiting = Object.keys(pepper || {})
+  const okPepper = it => setQty(it, pepper[it.item_id])
+  const okAllPepper = () => { for (const it of order.items) if (waiting.includes(it.item_id)) setQty(it, pepper[it.item_id]) }
+  const suggestWaiting = Object.keys(suggested)
+  const okSuggest = it => setQty(it, suggested[it.item_id].qty)
+  const okAllSuggest = () => { for (const it of order.items) if (it.item_id in suggested) setQty(it, suggested[it.item_id].qty) }
+  // Put back: the lines as they were before Suggest. A waiting quantity is never saved (OK, a typed
+  // change, another price and the server's lines all take the mark off), so the server has these already.
+  const putBack = () => {
+    const back = putBackQuantities(suggested)
+    setLines(prev => {
+      const next = { ...prev }
+      for (const [id, qty] of Object.entries(back)) next[id] = { ...next[id], qty }
+      return next
+    })
+    setSuggested({})
+    setSuggestNote(null)
+  }
+  const canSuggest = editable && !!order.sees_stock
+  const suggestSuppliers = canSuggest ? orderSuppliers(order, quoteOf) : []
+  const held = waiting.length > 0 || suggestWaiting.length > 0
   const goneLines = order.items.filter(goneOf)
   const grand = prices ? bySupplier.reduce((s, g) => s + g.totals.total, 0) : null
   const hasPars = order.items.some(it => it.par_base != null)
@@ -419,7 +591,7 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
 
   return (
     <div className="flex flex-col min-h-full">
-      <div className={cn('sticky top-0 z-10 bg-background border-b', phone ? 'px-3 py-2' : 'px-4 py-2')}>
+      <div className={cn(!embedded && 'sticky top-0 z-10', 'bg-background border-b', phone ? 'px-3 py-2' : 'px-4 py-2')}>
         <div className="flex items-center gap-2">
           <button type="button" onClick={async () => { await save.flush(); qc.invalidateQueries({ queryKey: ['supply-orders'] }); onBack() }}
             className="w-11 h-11 -ml-2 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Back">
@@ -433,7 +605,7 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
             </p>
           </div>
           {mainAction && (
-            <button type="button" className={btn.primary} disabled={!lineCount || goneLines.length > 0} onClick={openReview}>
+            <button type="button" className={btn.primary} disabled={!lineCount || goneLines.length > 0 || held} onClick={openReview}>
               {mainLabel}{lineCount ? ` (${lineCount})` : ''}
             </button>
           )}
@@ -449,6 +621,11 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
           <button type="button" onClick={() => setOnlyQty(v => !v)}
             className={cn(btn.outline, onlyQty && 'bg-primary/10 border-primary')}>{onlyQty ? 'Showing ordered' : 'Only ordered'}</button>
           {hasPars && editable && <button type="button" className={btn.outline} onClick={fillPars}>Fill to par</button>}
+          {suggestSuppliers.length > 0 && (
+            <button type="button" className={cn(btn.outline, 'min-h-[48px]')} onClick={() => { setSuggestError(null); setSuggesting(true) }} data-testid="order-suggest">
+              <Wand2 className="w-4 h-4" />Suggest
+            </button>
+          )}
           <button type="button" className={cn(btn.outline, showCount > 0 && 'bg-primary/10 border-primary')} onClick={() => setShowing(true)}>
             <Eye className="w-4 h-4" />Show{showCount ? ` (${showCount})` : ''}
           </button>
@@ -464,7 +641,17 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
             </button>
           )}
         </div>
+        {hasPars && order.par_mode && (
+          <p className="text-xs text-muted-foreground mt-2" data-testid="order-par-mode">
+            {PAR_MODES[order.par_mode]?.label}: {PAR_MODES[order.par_mode]?.hint}
+            {order.par_mode === 'order' && order.par_mode_venue === 'up_to'
+              ? ' This venue orders up to par, but what is on hand needs Stock view, so Fill to par and Par order the par as it is here.'
+              : order.par_mode === 'order' && !order.stock_counted ? ' (this venue has no approved stock count yet)' : ''}
+            {order.sees_stock ? ' Change it on the Stock page, Settings.' : ''}
+          </p>
+        )}
         <ErrorNote error={save.error} />
+        {!suggesting && <ErrorNote error={suggestError} />}
       </div>
 
       <RequestPanel order={order} phone={phone} busy={withdraw.isPending || decline.isPending}
@@ -479,6 +666,29 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
       )}
       <ErrorNote error={withdraw.error || decline.error} />
       {order.notes && <p className="mx-4 mt-3 text-sm rounded-lg bg-amber-50 border border-amber-200 px-3 py-2">{order.notes}</p>}
+      {(waiting.length > 0 || pepperMissing.length > 0) && (
+        <div className="mx-4 mt-3 text-sm rounded-lg bg-violet-50 border border-violet-200 px-3 py-2 flex flex-wrap items-center gap-2" data-testid="order-pepper-note">
+          <span className="flex-1 min-w-[200px]">
+            {waiting.length > 0 && <>{ASSISTANT_NAME} filled in {waiting.length} quantit{waiting.length === 1 ? 'y' : 'ies'}: check each, then OK it or change it. Nothing is saved until you do. </>}
+            {pepperMissing.length > 0 && <>Not on this list: {pepperMissing.join(', ')}.</>}
+          </span>
+          {waiting.length > 1 && <button type="button" className={btn.outline} onClick={okAllPepper} data-testid="order-pepper-ok-all">OK all</button>}
+        </div>
+      )}
+      {suggestNote && (
+        <div className="mx-4 mt-3 text-sm rounded-lg bg-sky-50 border border-sky-200 px-3 py-2 flex flex-wrap items-center gap-2" data-testid="order-suggest-note">
+          <span className="flex-1 min-w-[200px]">
+            {suggestWaiting.length > 0
+              ? <>Suggested {suggestWaiting.length} quantit{suggestWaiting.length === 1 ? 'y' : 'ies'} for {suggestNote.supplier}, to last until {fmtDate(suggestNote.after)}: check each, then OK it or change it. Nothing is saved until you do. </>
+              : <>Suggested for {suggestNote.supplier}, to last until {fmtDate(suggestNote.after)}. </>}
+            {suggestNote.same > 0 && <>{suggestNote.same} line{suggestNote.same === 1 ? ' was' : 's were'} already right. </>}
+            {suggestNote.none.length > 0 && <>No sales use in four weeks and no par, so nothing suggested: {suggestNote.none.join(', ')}.</>}
+          </span>
+          {suggestWaiting.length > 1 && <button type="button" className={cn(btn.outline, 'min-h-[48px]')} onClick={okAllSuggest} data-testid="order-suggest-ok-all">OK all</button>}
+          {suggestWaiting.length > 0 && <button type="button" className={cn(btn.ghost, 'min-h-[48px]')} onClick={putBack} data-testid="order-suggest-put-back"><Undo2 className="w-4 h-4" />Put back</button>}
+          {!suggestWaiting.length && <button type="button" className={cn(btn.ghost, 'min-h-[48px]')} onClick={() => setSuggestNote(null)}>Close</button>}
+        </div>
+      )}
       {goneLines.length > 0 && (
         <p className="mx-4 mt-3 text-sm rounded-lg bg-red-50 border border-red-200 px-3 py-2 flex items-start gap-2" data-testid="order-gone-note">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
@@ -493,17 +703,26 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
         {!order.items.length && <p className="text-sm text-muted-foreground text-center py-8">Nothing here yet. Add items to order.</p>}
         {groups.map(g => (
           <section key={g.key} className="rounded-xl border bg-background overflow-hidden">
-            <div className="section-head px-4 py-2 flex items-center gap-2">
+            <div className="section-head px-4 py-2 flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold flex-1">{g.name}</h3>
               {g.sub && <span className="text-xs text-muted-foreground">{g.sub}</span>}
+              {groupBy === 'supplier' && suggestSuppliers.some(x => x.id === g.key) && (
+                <button type="button" className={cn(btn.outline, 'min-h-[48px]')} disabled={!!suggestBusy}
+                  onClick={() => suggestFor(suggestSuppliers.find(x => x.id === g.key))} data-testid="order-group-suggest">
+                  {suggestBusy === g.key ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}Suggest
+                </button>
+              )}
             </div>
             <div className="divide-y">
               {g.items.map(it => (
                 <OrderRow key={it.item_id} it={it} quote={quoteOf(it)} gone={goneOf(it)} qty={qtyOf(it)} view={view}
                   hasPars={hasPars} hasExtras={hasExtras} readOnly={!editable} asked={requested ? it.requested_qty : undefined}
-                  stockDay={stockDayOf(quoteOf(it))} canMark={canMark}
+                  stockDay={stockDayOf(quoteOf(it))} canMark={canMark} parMode={order.par_mode}
                   onQty={v => setQty(it, v)} onSwitch={() => setSwitching(it)}
-                  onRemove={editable && !it.on_list ? () => removeExtra.mutate(it.item_id) : null} />
+                  onRemove={editable && !it.on_list ? () => removeExtra.mutate(it.item_id) : null}
+                  pepper={waiting.includes(it.item_id)} onPepperOk={() => okPepper(it)}
+                  suggest={it.item_id in suggested} suggestion={order.sees_stock ? suggestInfo[it.item_id] || it.suggestion || null : null}
+                  onSuggestOk={() => okSuggest(it)} />
               ))}
             </div>
           </section>
@@ -514,13 +733,13 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
       </div>
 
       {lineCount > 0 && (
-        <div className="sticky bottom-0 z-20 mt-auto border-t bg-background px-4 py-2 flex items-center gap-3">
+        <div className={cn(!embedded && 'sticky bottom-0 z-20', 'mt-auto border-t bg-background px-4 py-2 flex items-center gap-3')}>
           <span className="flex-1 min-w-0 text-sm">
             <strong>{lineCount}</strong> line{lineCount === 1 ? '' : 's'} · {bySupplier.length} supplier{bySupplier.length === 1 ? '' : 's'}
             {prices && <> · <strong>{money(grand)}</strong> inc VAT</>}
           </span>
           {mainAction && (
-            <button type="button" className={btn.primary} disabled={goneLines.length > 0} onClick={openReview}>
+            <button type="button" className={btn.primary} disabled={goneLines.length > 0 || held} onClick={openReview}>
               {mainAction === 'place' ? 'Review & place' : 'Send for approval'}
             </button>
           )}
@@ -550,6 +769,10 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
           }))} />
       )}
       {basket && <BasketModal order={order} meta={meta} onClose={() => setBasket(false)} onApplied={reload} />}
+      {suggesting && (
+        <SuggestModal suppliers={suggestSuppliers} busy={suggestBusy} error={suggestError}
+          onSuggest={suggestFor} onClose={() => setSuggesting(false)} />
+      )}
       {switching && (() => {
         // The item as the order has it now (a stock change reloads the order).
         const it = order.items.find(x => x.item_id === switching.item_id) || switching
@@ -593,6 +816,10 @@ function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, onOpenOrd
  * a draft that was sent back (why).
  */
 function RequestPanel({ order, busy, onSplit, onSendBack, onWithdraw, onDecline }) {
+  // On a shared device with nobody switched in, the next person may be the one who asked:
+  // Take it back shows beside an approver account's Send back (the PIN and the server decide).
+  const { device, person } = useSharedDevice()
+  const pinNext = !!device && !person
   if (order.status === 'draft' && order.return_note) {
     return (
       <div className="mx-4 mt-3 text-sm rounded-lg bg-red-50 border border-red-200 px-3 py-2 space-y-0.5">
@@ -618,8 +845,8 @@ function RequestPanel({ order, busy, onSplit, onSendBack, onWithdraw, onDecline 
         <div className="flex flex-wrap items-center gap-2">
           {order.can_split && <button type="button" className={btn.outline} onClick={onSplit}><Scissors className="w-4 h-4" />Split for another day</button>}
           {order.can_return && <button type="button" className={btn.outline} onClick={onSendBack}><Undo2 className="w-4 h-4" />Send back</button>}
-          {order.can_withdraw && !order.can_return && (
-            <button type="button" className={btn.outline} disabled={busy} onClick={onWithdraw}><Undo2 className="w-4 h-4" />Take it back to change</button>
+          {order.can_withdraw && (!order.can_return || pinNext) && (
+            <button type="button" className={btn.outline} disabled={busy} onClick={onWithdraw} data-testid="order-withdraw"><Undo2 className="w-4 h-4" />Take it back to change</button>
           )}
           {order.can_delete && <ConfirmDelete label="Decline" confirmLabel="Yes, delete it" disabled={busy} onConfirm={onDecline} />}
         </div>
@@ -679,7 +906,17 @@ function goneWords(gone) {
     : `${q.supplier_name}'s price for ${q.pack_label} has been switched off. Pick another price, or take it off.`
 }
 
-function OrderRow({ it, quote, gone, qty, view, hasPars, hasExtras, readOnly, asked, stockDay, canMark, onQty, onSwitch, onRemove }) {
+// On hand, on order and what sales used last week beside a line (inventory phase 5), in the item's units.
+function StockLine({ stock, unit }) {
+  const parts = [
+    stock.on_hand == null ? 'Never counted here' : 'On hand ' + formatBase(stock.on_hand, unit),
+    stock.on_order > 0 && 'on order ' + formatBase(stock.on_order, unit),
+    stock.used_7d > 0 && 'sales used ' + formatBase(stock.used_7d, unit) + ' in 7 days',
+  ].filter(Boolean)
+  return <p className="text-xs text-muted-foreground" data-testid="order-line-stock-figures">{parts.join(' · ')}</p>
+}
+
+function OrderRow({ it, quote, gone, qty, view, hasPars, hasExtras, readOnly, asked, stockDay, canMark, parMode = 'order', onQty, onSwitch, onRemove, pepper = false, onPepperOk, suggest = false, suggestion = null, onSuggestOk }) {
   const problem = quote && !gone ? qtyProblem(qty, quote) : null
   // A switched-off price still shows its pack (struck through) as the
   // button that picks another.
@@ -689,7 +926,8 @@ function OrderRow({ it, quote, gone, qty, view, hasPars, hasExtras, readOnly, as
   const canOpen = canSwitch || (canMark && !!quote && !gone)
   // Out of stock at the supplier for its next delivery (migration 234).
   const stock = quote && !gone ? outOfStock(quote, stockDay) : null
-  const par = quote && it.par_base != null ? packsToPar(it.par_base, quote) : null
+  // Up to par (inventory phase 5): what is on hand and already on order comes off the par.
+  const par = quote && it.par_base != null ? packsToPar(it.par_base, quote, parStock(parMode, it.stock)) : null
   const details = quote ? [
     view.supplier && quote.supplier_name,
     view.price && quote.price != null && `${money(quote.price)} per ${(quote.pack_name || 'pack').toLowerCase()}`,
@@ -709,7 +947,8 @@ function OrderRow({ it, quote, gone, qty, view, hasPars, hasExtras, readOnly, as
   // Below sm the item text gets a line of its own, so Par and remove sit
   // beside the name and the pack, quantity and last figure fit one line.
   return (
-    <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 px-3 sm:px-4 py-3', qty > 0 && 'bg-primary/[0.03]')}>
+    <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 px-3 sm:px-4 py-3', qty > 0 && 'bg-primary/[0.03]', pepper && FILLED_CLASS, suggest && SUGGEST_CLASS)}
+      data-pepper={pepper ? 'yes' : undefined} data-suggested={suggest ? 'yes' : undefined}>
       <div className="flex-1 min-w-[180px] flex items-start gap-2">
         <div className="flex-1 min-w-0">
           <p className="font-medium text-sm">{it.name} <StorageBadge storage={it.storage} /></p>
@@ -737,6 +976,7 @@ function OrderRow({ it, quote, gone, qty, view, hasPars, hasExtras, readOnly, as
             </div>
           )}
           {details && <p className="text-xs text-muted-foreground">{details}</p>}
+          {it.stock && <StockLine stock={it.stock} unit={it.base_unit} />}
           {view.last && last && (
             <p className="text-xs text-muted-foreground">
               Last {fmtNum(last.qty)}{lastOtherPack ? ` (${last.pack_label})` : ''} on {fmtDate(last.delivery_date)}
@@ -744,6 +984,9 @@ function OrderRow({ it, quote, gone, qty, view, hasPars, hasExtras, readOnly, as
           )}
           {problem && <p className="text-xs text-amber-700">{problem}: will order {fmtNum(fitQty(qty, quote))}</p>}
           {asked != null && asked !== qty && <p className="text-xs text-blue-800">Asked for {fmtNum(asked)}</p>}
+          {pepper && <PepperMark k={'items:' + it.item_id} onAccept={onPepperOk} />}
+          {suggest && <SuggestMark basis={suggestion?.basis} onAccept={onSuggestOk} />}
+          {suggestion && <SuggestWorking s={suggestion} kept={!suggest} qty={qty} quote={quote} quotes={it.quotes} readOnly={readOnly || !!gone} onUse={onQty} />}
         </div>
         {(parBtn || removeBtn) && <div className="sm:hidden flex items-center gap-1 shrink-0">{parBtn}{removeBtn}</div>}
       </div>
@@ -872,10 +1115,20 @@ function AddItemModal({ order, prices, onClose, onAdd }) {
   const have = new Set(order.items.map(i => i.item_id))
   return (
     <Modal title="Add an item" onClose={onClose}>
-      <div className="relative">
-        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-        <input className={cn(inputCls, 'pl-9')} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name or code"
-          aria-label="Search the inventory by name or code" autoFocus={!IS_TOUCH} />
+      <div className="flex gap-2">
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input className={cn(inputCls, 'pl-9')} value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name or code"
+            aria-label="Search the inventory by name or code" autoFocus={!IS_TOUCH} />
+        </div>
+        {canScan() && (
+          // In the Macaroonie Office app: the camera reads a barcode into the search (a supplier's code).
+          <button type="button" data-testid="add-item-scan" aria-label="Scan a barcode"
+            onClick={async () => { const code = await scanBarcode().catch(() => null); if (code) setSearch(code) }}
+            className="shrink-0 min-h-[48px] min-w-[48px] px-3 rounded-lg border text-sm font-medium touch-manipulation hover:bg-muted">
+            Scan
+          </button>
+        )}
       </div>
       {isFetching && <Loader2 className="w-4 h-4 animate-spin" />}
       <div className="rounded-xl border divide-y">
@@ -1036,7 +1289,12 @@ function OpenPoChoice({ po, supplier: s, asking, value, onChange }) {
 function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced, onRequested }) {
   const api = useApi()
   const qc = useQueryClient()
-  const request = mode === 'request'
+  // What it does follows the order as read now, both ways. On a shared device the order is
+  // read again whenever the person changes (a PIN switch, Lock, the device locking itself):
+  // opened to place and the PIN person has no Purchasing approval, it becomes Send for
+  // approval (switched); opened to ask and whoever is on the device now may place, Place order.
+  const request = order.can_place ? false : order.can_request ? true : mode === 'request'
+  const switched = mode === 'place' && request
   const asked = order.supplier_options || {}
   // A note never written starts as the venue's driver instructions for the
   // supplier; one a request cleared stays empty (noteFor()).
@@ -1072,9 +1330,19 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
       : api.post(`/purchasing/orders/${order.id}/submit`, { suppliers })),
     onSuccess: r => (request ? onRequested(r) : onPlaced(r)),
     // Someone placed or sent an order for the same day meanwhile: the order's
-    // open purchase orders are read again so the question shows.
-    onError: e => { if (['po_exists', 'po_sent'].includes(e?.body?.code)) qc.invalidateQueries({ queryKey: ['supply-order', order.id] }) },
+    // open purchase orders are read again so the question shows. Refused (a
+    // PIN switch on a shared device to someone who may only ask): the order
+    // and what the person may do are read again, so this offers Send for approval.
+    onError: e => {
+      if (['po_exists', 'po_sent'].includes(e?.body?.code) || e?.status === 403) {
+        qc.invalidateQueries({ queryKey: ['supply-order', order.id] })
+      }
+      if (e?.status === 403) qc.invalidateQueries({ queryKey: ['purchasing-meta'] })
+    },
   })
+  // A refusal belongs to what was tried: gone once the form offers the other action.
+  const first = useRef(request)
+  useEffect(() => { if (request !== first.current) { first.current = request; send.reset() } }, [request]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Modal title={request ? 'Send for approval' : 'Place order'} onClose={onClose}
       footer={<>
@@ -1084,6 +1352,11 @@ function ReviewModal({ order, groups, prices, mode = 'place', onClose, onPlaced,
         </button>
         <button type="button" className={btn.outline} onClick={onClose}>Back</button>
       </>}>
+      {switched && (
+        <p className="text-sm rounded-lg bg-blue-50 border border-blue-200 text-blue-900 px-3 py-2" data-testid="review-switched">
+          You can&apos;t place orders yourself: this sends it to a manager for approval.
+        </p>
+      )}
       <p className="text-sm text-muted-foreground">
         {request
           ? 'A manager checks it, can change it, then places it (or sends it back). Pick the day you\'d like each delivery.'
@@ -1480,6 +1753,7 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
   const [dateAsk, setDateAsk] = useState(null)
   const [checkout, setCheckout] = useState(false)
   const [quick, setQuick] = useState(false)
+  const [history, setHistory] = useState(false)
   // The supplier's order reference being typed (null = not editing).
   const [refEdit, setRefEdit] = useState(null)
   const done = saved => {
@@ -1548,24 +1822,42 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
   ], po.delivery_charge) : null
   const shown = draft || po
 
+  // The top card's menu: the files, the copies for a supplier's website,
+  // Correct the delivery once received, and the order's details and history.
+  const menuItems = [
+    ...(po.no_order ? [] : [
+      { key: 'print', label: 'Print', icon: Printer, disabled: !!busy, onClick: () => file('html') },
+      { key: 'pdf', label: 'PDF', icon: FileText, disabled: !!busy, onClick: () => file('pdf') },
+      { key: 'excel', label: 'Excel', icon: FileSpreadsheet, disabled: !!busy, onClick: () => file('xlsx') },
+      { key: 'checkout', label: 'Copy for checkout', icon: Copy, onClick: () => setCheckout(true) },
+      { key: 'quick-order', label: 'Codes for quick order', icon: Copy, onClick: () => setQuick(true) },
+    ]),
+    ...(canOrder && po.status === 'received' ? [{ key: 'correct', label: 'Correct the delivery', icon: PackageCheck, onClick: () => setReceiving(true) }] : []),
+    { key: 'history', label: 'Details and history', icon: History, onClick: () => setHistory(true) },
+  ]
+
   return (
     <div className={cn('space-y-4', phone ? 'p-3' : 'p-4 max-w-4xl mx-auto')}>
       <div className="flex items-center gap-2">
         <button type="button" onClick={onBack} className="w-11 h-11 -ml-2 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation" aria-label="Back"><ArrowLeft className="w-4 h-4" /></button>
         <div className="flex-1 min-w-0">
           <p className="font-semibold truncate">{po.supplier_name} <span className="font-normal text-muted-foreground">{poNumberLabel(po.number)}</span></p>
-          <p className="text-xs text-muted-foreground truncate">{po.venue_name}{po.account_ref ? ` · account ${po.account_ref}` : ''}</p>
+          <p className="text-xs text-muted-foreground truncate">{po.venue_name}</p>
         </div>
         {po.no_order && <NoOrderBadge />}
-        <PoStatusBadge status={po.status} />
       </div>
 
-      <div className="rounded-xl border bg-background p-4 space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm text-muted-foreground">{po.no_order ? 'Arrived' : 'Delivery'}</span>
-          {open && canOrder
-            ? <DateButton value={po.delivery_date} min={po.today} onChange={changeDate} label="Delivery date" />
-            : <span className="font-medium">{fmtDateLong(po.delivery_date)}</span>}
+      {/* The top card: the day, the supplier's reference and the status. The rest is in its menu. */}
+      <div className="rounded-xl border bg-background p-4 space-y-3" data-testid="po-top">
+        <div className="flex items-center gap-2">
+          <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[48px]">
+            <span className="text-sm text-muted-foreground">{po.no_order ? 'Arrived' : 'Delivery'}</span>
+            {open && canOrder
+              ? <DateButton value={po.delivery_date} min={po.today} onChange={changeDate} label="Delivery date" />
+              : <span className="font-medium">{fmtDateLong(po.delivery_date)}</span>}
+          </div>
+          {busy && <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-label="Making the file" />}
+          <PoMenu items={menuItems} />
         </div>
         {dateAsk && (
           <div className={cn('rounded-lg border px-3 py-2 text-sm space-y-2',
@@ -1583,40 +1875,22 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
             </div>
           </div>
         )}
-        {!po.no_order && <PoDeliveryDetails po={po} />}
-        <SupplierRefRow po={po} canEdit={canOrder && po.status !== 'cancelled'} editing={refEdit} onEdit={setRefEdit}
-          onSave={() => saveRef.mutate(refEdit.trim())} saving={saveRef.isPending} error={saveRef.error} />
-        <p className="text-sm text-muted-foreground">
-          {po.requested_by && <>Asked for by {po.requested_by}<br /></>}
-          {po.no_order ? 'Booked in without an order' : 'Placed'} {new Date(po.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}{po.created_by ? ` by ${po.created_by}` : ''}
-          {po.sent_at && <><br />Sent {new Date(po.sent_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} ({SENT_VIA.find(v => v.key === po.sent_via)?.label.toLowerCase() || po.sent_via}{po.sent_to ? ` to ${po.sent_to}` : ''})</>}
-          {po.received_at && <><br />Received {new Date(po.received_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}{po.received_by ? ` by ${po.received_by}` : ''}</>}
-        </p>
-        {po.supplier_phone && <p className="text-sm">Phone <a className="underline" href={`tel:${po.supplier_phone}`}>{po.supplier_phone}</a></p>}
-        {po.notes && <p className="text-sm rounded-lg bg-muted/50 px-3 py-2">Note to supplier: {po.notes}</p>}
-        {po.send_error && po.status === 'to_send' && (
-          <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">Email failed: {po.send_error}</p>
-        )}
-        {po.amended_at && po.status === 'to_send' && (
-          <p className="text-sm text-orange-900 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2">
-            Changed on {when(po.amended_at)}{po.amended_by ? ` by ${po.amended_by}` : ''} after it was sent. Send it again so {po.supplier_name} has the new quantities.
-          </p>
-        )}
-        {(po.split_from_po || po.split_into?.length > 0) && (
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            {po.split_from_po && (
-              <button type="button" className="underline touch-manipulation min-h-[44px]" onClick={() => onOpenPo(po.split_from_po.id)}>
-                Split off {poNumberLabel(po.split_from_po.number)} ({fmtDate(po.split_from_po.delivery_date)})
-              </button>
-            )}
-            {po.split_into?.map(x => (
-              <button key={x.id} type="button" className="underline touch-manipulation min-h-[44px]" onClick={() => onOpenPo(x.id)}>
-                Part moved to {poNumberLabel(x.number)} ({fmtDate(x.delivery_date)})
-              </button>
-            ))}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <PoStatusBadge status={po.status} big />
+          <div className={cn('flex-1', refEdit != null ? 'basis-full' : 'min-w-[10rem]')}>
+            <SupplierRefRow po={po} canEdit={canOrder && po.status !== 'cancelled'} editing={refEdit} onEdit={setRefEdit}
+              onSave={() => saveRef.mutate(refEdit.trim())} saving={saveRef.isPending} error={saveRef.error} />
           </div>
-        )}
+        </div>
       </div>
+      {po.send_error && po.status === 'to_send' && (
+        <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">Email failed: {po.send_error}</p>
+      )}
+      {po.amended_at && po.status === 'to_send' && (
+        <p className="text-sm text-orange-900 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2">
+          Changed on {when(po.amended_at)}{po.amended_by ? ` by ${po.amended_by}` : ''} after it was sent. Send it again so {po.supplier_name} has the new quantities.
+        </p>
+      )}
       {splitDone && (
         <div className="rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm space-y-1">
           <p className="flex flex-wrap items-center gap-2">
@@ -1658,14 +1932,6 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
           )}
         </div>
       )}
-      {!po.no_order && <div className="flex flex-wrap gap-2">
-        <button type="button" className={btn.outline} disabled={!!busy} onClick={() => file('html')}><Printer className="w-4 h-4" />Print</button>
-        <button type="button" className={btn.outline} disabled={!!busy} onClick={() => file('pdf')}><FileText className="w-4 h-4" />PDF</button>
-        <button type="button" className={btn.outline} disabled={!!busy} onClick={() => file('xlsx')}><FileSpreadsheet className="w-4 h-4" />Excel</button>
-        <button type="button" className={btn.outline} onClick={() => setCheckout(true)} data-testid="po-checkout"><Copy className="w-4 h-4" />Copy for checkout</button>
-        <button type="button" className={btn.outline} onClick={() => setQuick(true)} data-testid="po-quick-order"><Copy className="w-4 h-4" />Codes for quick order</button>
-        {busy && <Loader2 className="w-4 h-4 animate-spin self-center" />}
-      </div>}
       <ErrorNote error={send.error || cancel.error || patch.error || fileErr || saveQty.error} />
 
       <section className="rounded-xl border bg-background overflow-hidden">
@@ -1769,6 +2035,12 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
         )}
       </section>
 
+      {/* Returns to the supplier once it is booked in (inventory phase 9b): its own lazy file. */}
+      {po.status === 'received' && (
+        <Suspense fallback={null}>
+          <PoReturns po={po} />
+        </Suspense>
+      )}
       {po.delivery_check && <CheckSummary check={po.delivery_check} />}
       <InvoiceList invoices={po.invoices} prices={prices} />
       {meta?.can_setup && po.status === 'received' && po.price_list?.length > 0 && (
@@ -1780,9 +2052,6 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
         </div>
       )}
 
-      {canOrder && po.status === 'received' && (
-        <button type="button" className={btn.outline} onClick={() => setReceiving(true)}>Correct the delivery</button>
-      )}
       {canApprove && open && (
         <div className="flex items-center justify-end gap-2 pt-2">
           <span className="text-xs text-muted-foreground">Cancel this order</span>
@@ -1794,6 +2063,7 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
         <MarkSentModal po={po} onClose={() => setMarkSent(false)} onSaved={saved => { done(saved); setMarkSent(false) }} />
       )}
       {checkout && <CheckoutCopyModal po={po} onClose={() => setCheckout(false)} />}
+      {history && <PoHistoryModal po={po} onOpenPo={id => { setHistory(false); onOpenPo(id) }} onClose={() => setHistory(false)} />}
       {quick && (
         <QuickOrderModal onClose={() => setQuick(false)}
           groups={[{
@@ -1817,6 +2087,103 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
         <AddPoItemsModal po={po} added={added} onToggle={toggleAdded} onClose={() => setPicking(false)} />
       )}
     </div>
+  )
+}
+
+/**
+ * The three-dot menu at the top right of an order's top card (the office's
+ * Purchasing page and the phone's): every row 48 px, closes on a pick, a tap
+ * outside or Escape.
+ */
+function PoMenu({ items }) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    const onKey = e => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
+  return (
+    <div className="relative shrink-0 -mr-2">
+      <button type="button" onClick={() => setOpen(o => !o)} aria-label="More for this order" aria-haspopup="menu" aria-expanded={open}
+        data-testid="po-menu"
+        className="w-12 h-12 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation">
+        <MoreVertical className="w-5 h-5" />
+      </button>
+      {open && (
+        <>
+          <button type="button" aria-label="Close the menu" className="fixed inset-0 z-30 w-full h-full cursor-default" onClick={() => setOpen(false)} />
+          <div role="menu" className="absolute right-0 top-full mt-1 z-40 w-64 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto rounded-xl border bg-background shadow-xl py-1"
+            data-testid="po-menu-panel">
+            {items.map(it => {
+              const Icon = it.icon
+              return (
+                <button key={it.key} type="button" role="menuitem" disabled={it.disabled} data-testid={'po-' + it.key}
+                  onClick={() => { setOpen(false); it.onClick() }}
+                  className="w-full flex items-center gap-3 min-h-[48px] px-4 text-left text-sm font-medium touch-manipulation hover:bg-muted disabled:opacity-50">
+                  <Icon className="w-4 h-4 text-muted-foreground shrink-0" />{it.label}
+                </button>
+              )
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Details and history, from the top card's menu: who asked for it, placed,
+ * sent and received it and when, and the details the card leaves out (the
+ * account number, the supplier's phone, the delivery slot and the driver's
+ * phone, the note to the supplier, the orders it was split from or into).
+ */
+function PoHistoryModal({ po, onOpenPo, onClose }) {
+  const at = t => new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+  const via = SENT_VIA.find(v => v.key === po.sent_via)?.label.toLowerCase() || po.sent_via
+  const steps = [
+    po.requested_by && { key: 'asked', label: 'Asked for', text: 'by ' + po.requested_by },
+    { key: 'placed', label: po.no_order ? 'Booked in without an order' : 'Placed', text: at(po.created_at) + (po.created_by ? ' by ' + po.created_by : '') },
+    po.sent_at && { key: 'sent', label: 'Sent', text: at(po.sent_at) + (via ? ' (' + via + (po.sent_to ? ' to ' + po.sent_to : '') + ')' : '') },
+    po.amended_at && { key: 'changed', label: 'Changed after sending', text: at(po.amended_at) + (po.amended_by ? ' by ' + po.amended_by : '') },
+    po.received_at && { key: 'received', label: 'Received', text: at(po.received_at) + (po.received_by ? ' by ' + po.received_by : '') },
+    po.status === 'cancelled' && { key: 'cancelled', label: 'Cancelled', text: '' },
+  ].filter(Boolean)
+  const details = !!(po.account_ref || po.supplier_phone || po.notes || !po.no_order)
+  return (
+    <Modal title={`${poNumberLabel(po.number)} · ${po.supplier_name}`} onClose={onClose}
+      footer={<button type="button" className={btn.outline} onClick={onClose}>Done</button>}>
+      <ol className="space-y-3" data-testid="po-history-list">
+        {steps.map(x => (
+          <li key={x.key} className="flex gap-3" data-testid="po-history-step" data-step={x.key}>
+            <span className="mt-1.5 w-2.5 h-2.5 rounded-full bg-primary shrink-0" aria-hidden />
+            <span className="text-sm"><span className="font-medium">{x.label}</span>{x.text ? ' ' + x.text : ''}</span>
+          </li>
+        ))}
+      </ol>
+      {details && (
+        <div className="border-t pt-3 space-y-2 empty:hidden">
+          {po.account_ref && <p className="text-sm">Account {po.account_ref}</p>}
+          {po.supplier_phone && <p className="text-sm">Phone <a className="underline" href={`tel:${po.supplier_phone}`}>{po.supplier_phone}</a></p>}
+          {!po.no_order && <PoDeliveryDetails po={po} />}
+          {po.notes && <p className="text-sm rounded-lg bg-muted/50 px-3 py-2">Note to supplier: {po.notes}</p>}
+        </div>
+      )}
+      {(po.split_from_po || po.split_into?.length > 0) && (
+        <div className="border-t pt-3 flex flex-wrap items-center gap-2 text-sm">
+          {po.split_from_po && (
+            <button type="button" className="underline touch-manipulation min-h-[44px]" onClick={() => onOpenPo(po.split_from_po.id)}>
+              Split off {poNumberLabel(po.split_from_po.number)} ({fmtDate(po.split_from_po.delivery_date)})
+            </button>
+          )}
+          {po.split_into?.map(x => (
+            <button key={x.id} type="button" className="underline touch-manipulation min-h-[44px]" onClick={() => onOpenPo(x.id)}>
+              Part moved to {poNumberLabel(x.number)} ({fmtDate(x.delivery_date)})
+            </button>
+          ))}
+        </div>
+      )}
+    </Modal>
   )
 }
 
@@ -2031,12 +2398,15 @@ function SupplierRefRow({ po, canEdit, editing, onEdit, onSave, saving, error })
   }
   if (!po.supplier_ref && po.status === 'to_send') return null
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="po-ref">
-      {po.supplier_ref
-        ? <span>Their reference <span className="font-medium tabular-nums" data-testid="po-ref-value">{po.supplier_ref}</span></span>
-        : <span className="text-muted-foreground">No reference from {po.supplier_name}</span>}
+    <div className="flex items-center gap-2 text-sm min-w-0" data-testid="po-ref">
+      <div className="min-w-0">
+        <p className="text-xs text-muted-foreground truncate">Their reference</p>
+        {po.supplier_ref
+          ? <p className="font-semibold tabular-nums truncate" data-testid="po-ref-value">{po.supplier_ref}</p>
+          : <p className="text-muted-foreground">None yet</p>}
+      </div>
       {canEdit && (
-        <button type="button" className={cn(btn.ghost, 'h-11')} onClick={() => onEdit(po.supplier_ref || '')} data-testid="po-ref-change">
+        <button type="button" className={cn(btn.ghost, 'h-12 shrink-0')} onClick={() => onEdit(po.supplier_ref || '')} data-testid="po-ref-change">
           <Pencil className="w-3.5 h-3.5" />{po.supplier_ref ? 'Change' : 'Add it'}
         </button>
       )}

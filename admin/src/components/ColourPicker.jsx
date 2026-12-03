@@ -7,6 +7,11 @@
 // The website builder stores theme role names instead and uses
 // ThemeColourPicker (website-builder/ThemeColourPicker.jsx), which has the
 // same swatches plus its own custom colour.
+//
+// size="touch" makes every target in it 48 px (design rule 1: swatches, the
+// custom colour box, the code box and Reset), for a page whose panel has the
+// room (the gift voucher card designer); without it each page keeps the
+// compact picker it was laid out with.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -47,13 +52,13 @@ export function inkOn(hex) {
   return lum > 0.6 ? '#000000' : '#ffffff'
 }
 
-/** One theme colour; ticked when it is the colour in use. */
+/** One theme colour; ticked when it is the colour in use. size: sm 36 px, lg 40 px, touch 48 px. */
 export function Swatch({ hex, label, active, onClick, disabled, size = 'sm' }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-pressed={!!active}
       aria-label={label + ' ' + hex} title={label + ' (' + hex + ')'}
       className={cn('relative shrink-0 rounded-md border touch-manipulation flex items-center justify-center disabled:opacity-60',
-        size === 'lg' ? 'w-10 h-10' : 'w-9 h-9',
+        size === 'touch' ? 'w-12 h-12' : size === 'lg' ? 'w-10 h-10' : 'w-9 h-9',
         active ? 'ring-2 ring-primary ring-offset-1' : 'hover:ring-1 hover:ring-primary/40')}
       style={{ background: hex }}>
       {active && <Check className="w-4 h-4" style={{ color: inkOn(hex) }} />}
@@ -66,12 +71,13 @@ export const CLEAR = 'transparent'
 /** A checkerboard: what a see-through colour looks like on a swatch. */
 export const CHECKER = 'repeating-conic-gradient(#d4d4d4 0% 25%, #ffffff 0% 50%) 50% / 10px 10px'
 
-/** The See-through swatch. */
-export function ClearSwatch({ active, onClick, disabled, label = 'See-through' }) {
+/** The See-through swatch. size: sm 36 px, touch 48 px. */
+export function ClearSwatch({ active, onClick, disabled, label = 'See-through', size = 'sm' }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-pressed={!!active}
       aria-label={label} title={label + ' (no colour: what is behind shows)'} data-testid="colour-clear"
-      className={cn('relative shrink-0 w-9 h-9 rounded-md border touch-manipulation flex items-center justify-center disabled:opacity-60',
+      className={cn('relative shrink-0 rounded-md border touch-manipulation flex items-center justify-center disabled:opacity-60',
+        size === 'touch' ? 'w-12 h-12' : 'w-9 h-9',
         active ? 'ring-2 ring-primary ring-offset-1' : 'hover:ring-1 hover:ring-primary/40')}
       style={{ background: CHECKER }}>
       {active && <Check className="w-4 h-4 text-black" />}
@@ -84,9 +90,11 @@ export function ClearSwatch({ active, onClick, disabled, label = 'See-through' }
  * @param optional  allow no colour (shows `placeholder` and a Reset button)
  * @param fallback  with `optional`: the colour in use while none is set (shown in the colour box)
  * @param clear     offer See-through (a background with nothing in it)
+ * @param size      'touch': every target 48 px (design rule 1); else the compact picker
  */
-export function ColourPicker({ label, value, onChange, optional = false, placeholder = 'Not set', fallback = null, disabled = false, clear = false, testId }) {
+export function ColourPicker({ label, value, onChange, optional = false, placeholder = 'Not set', fallback = null, disabled = false, clear = false, testId, size }) {
   const theme = useThemeColours()
+  const touch = size === 'touch'
   const isClear = clear && value === CLEAR
   const [text, setText] = useState(value || '')
   const [focused, setFocused] = useState(false)
@@ -98,10 +106,10 @@ export function ColourPicker({ label, value, onChange, optional = false, placeho
       {label && <p className="text-[11px] text-muted-foreground mb-1">{label}</p>}
       {(theme.length > 0 || clear) && (
         <div className="flex flex-wrap gap-1 mb-1.5" role="group" aria-label={(label ? label + ': ' : '') + 'theme colours'}>
-          {clear && <ClearSwatch active={isClear} disabled={disabled} onClick={() => onChange(CLEAR)} />}
+          {clear && <ClearSwatch active={isClear} disabled={disabled} onClick={() => onChange(CLEAR)} size={touch ? 'touch' : 'sm'} />}
           {theme.map(s => (
             <Swatch key={s.key} hex={s.hex} label={s.label} active={current === s.hex} disabled={disabled}
-              onClick={() => onChange(s.hex)} />
+              onClick={() => onChange(s.hex)} size={touch ? 'touch' : 'sm'} />
           ))}
         </div>
       )}
@@ -110,7 +118,7 @@ export function ColourPicker({ label, value, onChange, optional = false, placeho
           <input type="color" value={current || (HEX.test(fallback || '') ? fallback.toLowerCase() : '#000000')} disabled={disabled}
             onChange={e => onChange(e.target.value.toLowerCase())}
             aria-label={(label ? label + ': ' : '') + 'custom colour'} title="Custom colour"
-            className="block w-11 h-10 rounded-md border bg-background p-1 cursor-pointer touch-manipulation disabled:cursor-default" />
+            className={cn('block rounded-md border bg-background p-1 cursor-pointer touch-manipulation disabled:cursor-default', touch ? 'w-12 h-12' : 'w-11 h-10')} />
         </span>
         <input value={text} disabled={disabled} maxLength={clear ? 11 : 7} spellCheck={false}
           placeholder={optional ? placeholder : '#000000'} aria-label={(label || 'Colour') + ' code'}
@@ -122,10 +130,10 @@ export function ColourPicker({ label, value, onChange, optional = false, placeho
             else if (clear && t.toLowerCase() === CLEAR) onChange(CLEAR)
             else if (!t && optional) onChange(null)
           }}
-          className="flex-1 min-w-0 h-10 rounded-md border bg-background px-2 text-sm font-mono touch-manipulation" />
+          className={cn('flex-1 min-w-0 rounded-md border bg-background px-2 text-sm font-mono touch-manipulation', touch ? 'h-12' : 'h-10')} />
         {optional && value && !disabled && (
           <button type="button" onClick={() => onChange(null)}
-            className="h-10 px-2 text-xs rounded-md border hover:bg-muted touch-manipulation shrink-0">Reset</button>
+            className={cn('px-2 text-xs rounded-md border hover:bg-muted touch-manipulation shrink-0', touch ? 'h-12 min-w-[48px]' : 'h-10')}>Reset</button>
         )}
       </div>
     </div>

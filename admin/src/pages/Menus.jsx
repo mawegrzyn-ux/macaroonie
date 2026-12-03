@@ -35,6 +35,7 @@ import {
 import { restrictToVerticalAxis, restrictToParentElement } from '@dnd-kit/modifiers'
 import { CSS } from '@dnd-kit/utilities'
 import { useApi } from '@/lib/api'
+import { useLinked } from '@/lib/linked'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
@@ -49,6 +50,8 @@ import { SectionTillFields, ItemTillFields, useTillCourses } from '@/components/
 import { ComboBox, comboPayload } from '@/components/menus/ComboEditor'
 import { PublishButton, PublishBadges, useOpenPreview } from '@/components/menus/MenuPublish'
 import { TaxBox, useTaxLookups, taxSettingProblems } from '@/components/menus/TaxBox'
+import { ItemTypePicker, ItemTypeBadge } from '@/components/menus/ItemTypePicker'
+import { itemType, cleanItemType, needsAllergens, typeSwitches, codeProblems, cleanSku, cleanBarcode, barcodeProblem, menuWord, groupWord } from '@shared/catalogue.js'
 import { MenuImportModal } from '@/components/menus/MenuImport'
 import { normTax, cleanTax } from '@shared/tax.js'
 import { moveDealGroup } from '@shared/combos.js'
@@ -68,12 +71,16 @@ const SEEDS = [
 const MenuReadOnly = createContext(false)
 
 export default function Menus() {
-  // ?edit=<id> opens a menu (the menu designer links back here with it).
+  // ?edit=<id> opens a menu (the menu designer links back here with it);
+  // &section=<id> or &dish=<id> opens that section's or dish's panel too (a
+  // report's row links here: lib/linked.js).
   const [params, setParams] = useSearchParams()
   const editingId = params.get('edit')
+  const linked = useLinked('section', 'dish')
   const setEditingId = (id) => setParams(id ? { edit: id } : {})
   if (editingId) {
-    return <MenuEditor id={editingId} onBack={() => setEditingId(null)} />
+    return <MenuEditor key={editingId} id={editingId} onBack={() => setEditingId(null)}
+      openSection={linked.section} openDish={linked.dish} onLinkDone={linked.clear} />
   }
   return <MenuList onEdit={setEditingId} />
 }
@@ -95,6 +102,16 @@ function MenuList({ onEdit }) {
   const { data: venues = [] } = useQuery({
     queryKey: ['venues'],
     queryFn:  () => api.get('/venues'),
+  })
+  // What the group calls its menus (migration 269): its setting, else from the menus' types.
+  const { data: words } = useQuery({
+    queryKey: ['menus', 'word'],
+    queryFn:  () => api.get('/menus/word'),
+  })
+  const word = words?.word || groupWord(menus.map(m => m.item_type))
+  const saveWord = useMutation({
+    mutationFn: (setting) => api.put('/menus/word', { setting }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['menus', 'word'] }); qc.invalidateQueries({ queryKey: ['me'] }) },
   })
   const openPreview = useOpenPreview()
   const [deleting, setDeleting] = useState(null)
@@ -123,7 +140,7 @@ function MenuList({ onEdit }) {
     <div className="p-6 max-w-5xl mx-auto space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold">Menus</h1>
+          <h1 className="text-xl font-semibold" data-testid="menus-word">{word}</h1>
           <p className="text-sm text-muted-foreground">
             Structured menus — sections, dishes, variants, allergens. Render on the website inline or print as PDF.
           </p>
@@ -152,8 +169,21 @@ function MenuList({ onEdit }) {
         </div>
       </Card>}
 
-      <Card title="Your menus"
-        description={`${menus.length} menu${menus.length === 1 ? '' : 's'} on this tenant.`}>
+      <Card title={'Your ' + word.toLowerCase()}
+        description={`${menus.length} on this tenant.`}
+        action={canManage ? (
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            Call them
+            <select value={words?.setting || ''} disabled={saveWord.isPending} data-testid="menus-word-setting"
+              onChange={e => saveWord.mutate(e.target.value || null)}
+              className="min-h-[44px] rounded-md border bg-background px-2 text-sm text-foreground touch-manipulation">
+              <option value="">{'By what they sell (' + groupWord(menus.map(m => m.item_type)) + ')'}</option>
+              <option value="menus">Menus</option>
+              <option value="catalogues">Catalogues</option>
+              <option value="menus_and_catalogues">Menus &amp; catalogues</option>
+            </select>
+          </label>
+        ) : null}>
         {isLoading ? (
           <div className="flex items-center justify-center py-8 text-muted-foreground">
             <Loader2 className="w-5 h-5 animate-spin" />
@@ -180,7 +210,9 @@ function MenuList({ onEdit }) {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <BookOpen className="w-4 h-4 text-primary shrink-0" />
-                      <p className="text-sm font-medium truncate">{m.name}</p>
+                      <p className="text-sm font-medium truncate">{m.name}
+                        {!needsAllergens(m.item_type) && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 align-middle">{menuWord(m.item_type)}</span>}
+                      </p>
                       <PublishBadges menu={m} />
                       {m.print_design_id && <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-medium">DESIGNED PRINT</span>}
                     </div>
@@ -415,7 +447,7 @@ const TOP_BTN = 'inline-flex items-center justify-center gap-1.5 text-sm px-2.5 
 const SIDE_PANEL = 'border rounded-lg bg-background flex flex-col w-[380px] shrink-0 max-h-[calc(100vh-140px)] sticky top-[76px] '
   + 'max-md:fixed max-md:inset-0 max-md:z-50 max-md:w-auto max-md:max-h-none max-md:rounded-none max-md:border-0'
 
-function MenuEditor({ id, onBack }) {
+function MenuEditor({ id, onBack, openSection = null, openDish = null, onLinkDone }) {
   const api = useApi()
   const navigate = useNavigate()
   const qc  = useQueryClient()
@@ -437,10 +469,14 @@ function MenuEditor({ id, onBack }) {
   const [draft, setDraft] = useState(null)
   const [detailsOpen, setDetailsOpen] = useState(false)
   // One side panel at a time: a dish or a section.
-  const [selectedItemId, setSelectedItemIdRaw] = useState(null)
-  const [selectedSectionId, setSelectedSectionIdRaw] = useState(null)
+  const [selectedItemId, setSelectedItemIdRaw] = useState(openDish || null)
+  const [selectedSectionId, setSelectedSectionIdRaw] = useState(openDish ? null : (openSection || null))
   const setSelectedItemId    = (id) => { setSelectedItemIdRaw(id); if (id) setSelectedSectionIdRaw(null) }
   const setSelectedSectionId = (id) => { setSelectedSectionIdRaw(id); if (id) setSelectedItemIdRaw(null) }
+  // The dish or section a link opened, closed or swapped for another: the link is done.
+  useEffect(() => {
+    if (openDish ? selectedItemId !== openDish : openSection && selectedSectionId !== openSection) onLinkDone?.()
+  }, [selectedItemId, selectedSectionId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (menu) setDraft(ensureIds(structuredClone(menu)))
@@ -468,6 +504,7 @@ function MenuEditor({ id, onBack }) {
         hide_zero_priced_variants: !!draft.hide_zero_priced_variants,
         hide_unpriced_variants: !!draft.hide_unpriced_variants,
         tax: cleanTax(draft.tax),
+        item_type: cleanItemType(draft.item_type) || 'food',
         sections: (draft.sections || []).map((s, si) => ({
           id: s.id,
           title: s.title, subtitle: s.subtitle || null, highlight: !!s.highlight,
@@ -475,6 +512,7 @@ function MenuEditor({ id, onBack }) {
           print_break_before: s.print_break_before || 'none',
           print_keep_together: !!s.print_keep_together,
           tax: cleanTax(s.tax),
+          item_type: cleanItemType(s.item_type),
           visibility: s.visibility || 'show',
           pos_course_id: s.pos_course_id || null,
           pos_colour: s.pos_colour || null,
@@ -492,6 +530,11 @@ function MenuEditor({ id, onBack }) {
             sort_order: ii,
             is_orderable: it.is_orderable !== false,
             tax: cleanTax(it.tax),
+            item_type: cleanItemType(it.item_type),
+            sku: cleanSku(it.sku), barcode: cleanBarcode(it.barcode),
+            option_codes: (it.option_codes || [])
+              .map(oc => ({ option_id: oc.option_id, sku: cleanSku(oc.sku), barcode: cleanBarcode(oc.barcode) }))
+              .filter(oc => oc.sku || oc.barcode),
             min_order_qty: it.min_order_qty > 1 ? it.min_order_qty : null,
             kind: it.kind === 'combo' ? 'combo' : 'dish',
             kitchen_name: it.kitchen_name || null,
@@ -537,6 +580,8 @@ function MenuEditor({ id, onBack }) {
     }
     return out
   }, [draft, taxLk])
+  // Product codes and barcodes (migration 268): good barcodes, each code once (the API refuses the same).
+  const codeIssues = useMemo(() => (draft ? codeProblems(draft) : []), [draft])
 
   if (isLoading || !draft) {
     return (
@@ -561,6 +606,9 @@ function MenuEditor({ id, onBack }) {
   const selectedSectionIndex = selectedSectionId
     ? (draft.sections || []).findIndex(sec => sec.id === selectedSectionId) : -1
   const selectedSection = selectedSectionIndex >= 0 ? draft.sections[selectedSectionIndex] : null
+  // A link to a dish or section this menu no longer has (removed since).
+  const linkGone = openDish ? (selectedItemId === openDish && !selectedItem ? 'dish' : null)
+    : openSection && selectedSectionId === openSection && !selectedSection ? 'section' : null
   function patchSection(sectionIndex, patch) {
     const sections = draft.sections.slice()
     sections[sectionIndex] = { ...sections[sectionIndex], ...patch }
@@ -621,7 +669,7 @@ function MenuEditor({ id, onBack }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-x-1 sm:gap-x-2 gap-y-1 ml-auto">
-          {canManage && <button onClick={() => setDetailsOpen(true)} aria-label="Settings" title="Menu settings"
+          {canManage && <button onClick={() => setDetailsOpen(true)} aria-label="Settings" title={menuWord(draft.item_type) + " settings"}
             className={TOP_BTN + ' text-muted-foreground hover:text-foreground'}>
             <SettingsIcon className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Settings</span>
           </button>}
@@ -631,7 +679,7 @@ function MenuEditor({ id, onBack }) {
               <LayoutTemplate className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Design print</span>
             </span>
           ) : (
-            <button onClick={() => navigate(`/menus/${id}/design`)} aria-label="Design print" title="Design the printed menu"
+            <button onClick={() => navigate(`/menus/print-designs/${id}`, { state: { from: 'menu' } })} aria-label="Design print" title="Design the printed menu"
               className={TOP_BTN + ' text-muted-foreground hover:text-foreground'}>
               <LayoutTemplate className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Design print</span>
               {draft.design_count > 0 && <span className="text-[10px] px-1 rounded bg-blue-100 text-blue-700">{draft.design_count}</span>}
@@ -663,7 +711,7 @@ function MenuEditor({ id, onBack }) {
             </>
           )}
           {/* On a phone the Save bar at the bottom is the Save button (it shows while there are changes). */}
-          {canManage && <span className="hidden sm:contents"><Btn disabled={!dirty || save.isPending || taxIssues.length > 0} onClick={() => save.mutate()}>
+          {canManage && <span className="hidden sm:contents"><Btn disabled={!dirty || save.isPending || taxIssues.length > 0 || codeIssues.length > 0} onClick={() => save.mutate()}>
             {save.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
             {dirty ? 'Save changes' : 'Saved'}
           </Btn></span>}
@@ -672,6 +720,11 @@ function MenuEditor({ id, onBack }) {
         </div>
       </div>
 
+      {canManage && codeIssues.length > 0 && (
+        <div className="bg-destructive/10 border border-destructive/30 text-destructive text-sm rounded-md px-4 py-3" data-testid="code-issues">
+          <strong>Fix the codes before saving:</strong> {codeIssues[0]}
+        </div>
+      )}
       {canManage && taxIssues.length > 0 && (
         <div className="bg-destructive/10 border border-destructive/30 text-destructive text-sm rounded-md px-4 py-3" data-testid="tax-issues">
           <strong>Fix the tax settings before saving:</strong> {taxIssues[0]}
@@ -684,6 +737,13 @@ function MenuEditor({ id, onBack }) {
       )}
 
       {!canManage && <ReadOnlyNotice what="this menu" />}
+      {linkGone && (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-300 bg-amber-50 text-amber-900 px-4 py-2 text-sm" data-testid="link-not-found">
+          <span className="flex-1 min-w-[12rem]">That {linkGone} isn't on this menu any more.</span>
+          <button onClick={() => (linkGone === 'dish' ? setSelectedItemId(null) : setSelectedSectionId(null))}
+            className="min-h-[48px] min-w-[48px] px-3 rounded-md border bg-background text-sm touch-manipulation">OK</button>
+        </div>
+      )}
       <MenuReadOnly.Provider value={!canManage}>
       {/* Sections + dish list, with a right-hand drawer for the selected dish or section */}
       <div className="flex gap-4 items-start">
@@ -701,6 +761,7 @@ function MenuEditor({ id, onBack }) {
           <SectionDrawer key={selectedSection.id}
             section={selectedSection}
             menuTax={draft.tax}
+            menuType={cleanItemType(draft.item_type) || 'food'}
             courses={tillCourses}
             onChange={(patch) => patchSection(selectedSectionIndex, patch)}
             onCopy={() => copySectionAt(selectedSectionIndex)}
@@ -713,6 +774,7 @@ function MenuEditor({ id, onBack }) {
             item={selectedItem.item}
             section={draft.sections[selectedItem.si]}
             menuTax={draft.tax}
+            menuType={cleanItemType(draft.item_type) || 'food'}
             dietaryTags={draft.dietary_tags || []}
             variantGroups={variantGroups}
             sections={draft.sections || []}
@@ -736,7 +798,7 @@ function MenuEditor({ id, onBack }) {
         <div className="fixed bottom-0 left-0 right-0 bg-background border-t shadow-lg z-20">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-end gap-2">
             <span className="text-xs text-muted-foreground">Unsaved changes.</span>
-            <Btn disabled={save.isPending || taxIssues.length > 0} onClick={() => save.mutate()}>
+            <Btn disabled={save.isPending || taxIssues.length > 0 || codeIssues.length > 0} onClick={() => save.mutate()}>
               {save.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               Save changes
             </Btn>
@@ -810,6 +872,11 @@ function MenuDetailsModal({ draft, venues, onChange, onClose }) {
                 placeholder="Looking for starters? Our dinner menu is available all day…"
               />
             </Field>
+          </div>
+          <div className="sm:col-span-2">
+            <ItemTypePicker value={cleanItemType(draft.item_type) || 'food'} onChange={t => onChange('item_type', t || 'food')}
+              title="What this menu sells (a section's or a dish's own setting wins)"
+              hint="Retail goods and services have no allergens, diet tags or calories. Food is food and drink." />
           </div>
           <div className="sm:col-span-2">
             <TaxBox value={draft.tax} onChange={tax => onChange('tax', tax)} under={t => [null, null, t]}
@@ -1044,6 +1111,7 @@ function SectionEditor({ section, index, total, selectedItemId, onSelectItem, se
         <div className="flex items-center gap-2 shrink-0 ml-auto">
           <div className="hidden sm:flex items-center gap-1 shrink-0">
             {section.highlight && <Badge>Highlight</Badge>}
+            <ItemTypeBadge type={cleanItemType(section.item_type)} />
             {vat && <Badge title="Section tax (used by dishes without their own)">Tax {vat}</Badge>}
             {breakLabel && <Badge title="Print">{breakLabel}</Badge>}
             {section.print_keep_together && <Badge title="Print">Keep together</Badge>}
@@ -1132,7 +1200,7 @@ const SECTION_VISIBILITY = [
   { key: 'hidden',         label: 'Hide everywhere',   hint: 'Not printed, not on the website, not orderable. It stays here so you can show it again.' },
 ]
 
-function SectionDrawer({ section, menuTax, courses, onChange, onCopy, onRemove, onClose }) {
+function SectionDrawer({ section, menuTax, menuType = 'food', courses, onChange, onCopy, onRemove, onClose }) {
   const readOnly = useContext(MenuReadOnly)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const count = (section.items || []).length
@@ -1148,7 +1216,7 @@ function SectionDrawer({ section, menuTax, courses, onChange, onCopy, onRemove, 
         {!readOnly && <button onClick={() => setConfirmDelete(true)} className="text-destructive hover:bg-destructive/10 p-1.5 rounded" title="Delete section">
           <Trash2 className="w-3.5 h-3.5" />
         </button>}
-        <button onClick={onClose} className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent">
+        <button onClick={onClose} aria-label="Close" data-testid="section-panel-close" className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent">
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -1224,6 +1292,10 @@ function SectionDrawer({ section, menuTax, courses, onChange, onCopy, onRemove, 
           </label>
         </div>
 
+        <ItemTypePicker value={section.item_type} onChange={item_type => onChange({ item_type })}
+          inherit={menuType} inheritLabel="Same as the menu" readOnly={readOnly}
+          title="What this section sells (a dish's own setting wins)" />
+
         <TaxBox value={section.tax} onChange={tax => onChange({ tax })} under={t => [null, t, menuTax]}
           inheritLabel="Same as the menu" readOnly={readOnly}
           title="Tax for the dishes in this section (a dish's own setting wins)" />
@@ -1281,6 +1353,7 @@ function ItemRow({ item, index, total, selected, onSelect, onRemove, onCopy, onM
           <List className="w-2.5 h-2.5" /> {ownCount}
         </span>
       )}
+      <ItemTypeBadge type={cleanItemType(item.item_type)} />
       {item.min_order_qty > 1 && (
         <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-800 shrink-0" title="Minimum order quantity (online ordering)">Min {item.min_order_qty}</span>
       )}
@@ -1755,7 +1828,7 @@ function AllergenPicker({ tags, item, onSet }) {
 
 // ── Item drawer — full dish editor, opened from a row in the middle list ──
 
-function ItemDrawer({ item, section, menuTax, sections = [], courses, dietaryTags, variantGroups = [], onChange, onOwnOptionsToGroup, onCopy, onRemove, onClose }) {
+function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], courses, dietaryTags, variantGroups = [], onChange, onOwnOptionsToGroup, onCopy, onRemove, onClose }) {
   const readOnly = useContext(MenuReadOnly)
   const toggleDietary = (code) => {
     const set = new Set(item.dietary || [])
@@ -1773,6 +1846,9 @@ function ItemDrawer({ item, section, menuTax, sections = [], courses, dietaryTag
   }
   const allergenTags = dietaryTags.filter(t => t.kind === 'allergen')
   const plainTags = dietaryTags.filter(t => t.kind !== 'allergen')
+  // Allergens, diet tags and calories are for food and drink only (shared/catalogue.js).
+  // Hidden for other types; their values are kept, so switching back loses nothing.
+  const isFood = needsAllergens(itemType(item, section, { item_type: menuType }))
 
   const attached = item.variant_groups || []
   const attachedIds = new Set(attached.map(g => g.group_id))
@@ -1841,7 +1917,7 @@ function ItemDrawer({ item, section, menuTax, sections = [], courses, dietaryTag
         <button onClick={onRemove} hidden={readOnly} className="text-destructive hover:bg-destructive/10 p-1.5 rounded" title="Delete dish">
           <Trash2 className="w-3.5 h-3.5" />
         </button>
-        <button onClick={onClose} className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent">
+        <button onClick={onClose} aria-label="Close" data-testid="dish-panel-close" className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent">
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -1862,12 +1938,12 @@ function ItemDrawer({ item, section, menuTax, sections = [], courses, dietaryTag
               onChange={(pence) => onChange({ price_pence: pence })}
               placeholder="£0.00" className="font-mono" />
           </Field>
-          <Field label="Calories" hint="kcal, optional">
+          {isFood && <Field label="Calories" hint="kcal, optional">
             <Input type="number" min="0" step="1" inputMode="numeric"
               value={item.calories ?? ''}
               onChange={e => onChange({ calories: e.target.value === '' ? null : Math.max(0, parseInt(e.target.value, 10) || 0) })}
               placeholder="e.g. 420" className="font-mono" />
-          </Field>
+          </Field>}
         </div>
 
         <Field label="Description">
@@ -1902,6 +1978,15 @@ function ItemDrawer({ item, section, menuTax, sections = [], courses, dietaryTag
           inheritLabel="Same as the section" readOnly={readOnly}
           title="Tax (till, online ordering, Deliveroo)" />
 
+        <ItemTypePicker value={item.item_type} onChange={item_type => onChange({ item_type })}
+          inherit={itemType(null, section, { item_type: menuType })} inheritLabel="Same as the section" readOnly={readOnly}
+          title="What this is" />
+
+        <ItemCodes item={item} groups={(item.variant_groups || []).map(g => mergeAttachedGroup(g, variantGroups))}
+          perOption={typeSwitches(itemType(item, section, { item_type: menuType })).codes === 'yes' || (item.option_codes || []).length > 0}
+          readOnly={readOnly} onChange={onChange} />
+
+        {isFood ? <>
         <div>
           <p className="text-xs font-medium mb-1.5">Dietary tags</p>
           <div className="flex flex-wrap gap-1.5">
@@ -1927,6 +2012,11 @@ function ItemDrawer({ item, section, menuTax, sections = [], courses, dietaryTag
         </div>
 
         <AllergenPicker tags={allergenTags} item={item} onSet={setAllergen} />
+        </> : (
+          <p className="text-[11px] text-muted-foreground rounded-md border border-dashed p-2" data-testid="no-allergens-note">
+            Allergens, diet tags and calories are for food and drink. Anything already set is kept if you switch back.
+          </p>
+        )}
 
         <ItemTillFields item={item} section={section} courses={courses} onChange={onChange} />
 
@@ -2062,3 +2152,55 @@ function CalloutsPanel({ callouts, onChange }) {
     </ReadOnlyFieldset>
   )
 }
+
+// ── Product code and barcode (migration 268) ─────────────────────
+// The dish's own, and for retail goods each option's (a T-shirt's sizes), so
+// a till's barcode scan adds the right one. Checked as typed; the page's Save
+// waits for codeProblems() (shared/catalogue.js), as the API does.
+function ItemCodes({ item, groups, perOption, readOnly, onChange }) {
+  const codes = item.option_codes || []
+  const codeOf = id => codes.find(c => c.option_id === id) || {}
+  const setOption = (optionId, patch) => {
+    const rest = codes.filter(c => c.option_id !== optionId)
+    const next = { ...codeOf(optionId), option_id: optionId, ...patch }
+    onChange({ option_codes: next.sku || next.barcode ? [...rest, next] : rest })
+  }
+  const bad = barcodeProblem(item.barcode)
+  const options = groups.flatMap(g => (g.options || []).map(o => ({ id: o.option_id ?? o.id, label: o.label, group: g.name })))
+  return (
+    <div className="rounded-md border p-3 space-y-2" data-testid="item-codes">
+      <p className="text-xs font-medium">Codes</p>
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Product code" hint="Your own code (SKU), optional">
+          <Input value={item.sku || ''} disabled={readOnly} maxLength={40}
+            onChange={e => onChange({ sku: e.target.value || null })} placeholder="e.g. MUG-01" className="font-mono" />
+        </Field>
+        <Field label="Barcode" hint={bad || 'The number under the bars, optional'}>
+          <Input value={item.barcode || ''} disabled={readOnly} inputMode="numeric" maxLength={14}
+            onChange={e => onChange({ barcode: e.target.value.replace(/[^0-9]/g, '') || null })}
+            placeholder="e.g. 5012345678900" className={cn('font-mono', bad && 'border-destructive')} />
+        </Field>
+      </div>
+      {perOption && options.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] text-muted-foreground">Each option&apos;s own codes (a size or colour with its own barcode). A scan adds the dish with that option.</p>
+          {options.map(o => {
+            const c = codeOf(o.id)
+            const ob = barcodeProblem(c.barcode)
+            return (
+              <div key={o.id} className="grid grid-cols-[1fr_1fr_1fr] gap-1.5 items-center" data-testid="option-code">
+                <span className="text-xs truncate" title={o.group + ': ' + o.label}>{o.label}</span>
+                <Input value={c.sku || ''} disabled={readOnly} maxLength={40} placeholder="Product code"
+                  onChange={e => setOption(o.id, { sku: e.target.value || null })} className="font-mono text-xs" />
+                <Input value={c.barcode || ''} disabled={readOnly} inputMode="numeric" maxLength={14} placeholder="Barcode"
+                  title={ob || ''} onChange={e => setOption(o.id, { barcode: e.target.value.replace(/[^0-9]/g, '') || null })}
+                  className={cn('font-mono text-xs', ob && 'border-destructive')} />
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+

@@ -1,0 +1,14 @@
+/* The /try kiosk designer demo page (views/platform/site/try-kiosk.eta):
+   the frame round the demo build (.kd-demo). Loaded after site.css on that
+   page only. The kitchen walkthrough has its own file, try-kitchen.css. */
+
+.try-hero { padding-bottom: 8px; }
+.try-hero h1 { margin-bottom: 4px; }
+
+/* ── The kiosk designer demo (try-kiosk.eta) ── the designer full width,
+   as tall as the window below the header, never shorter than it works at. */
+.kd-demo { padding: 8px 0 0; }
+.kd-demo-frame { display: block; width: 100%; height: calc(100vh - 72px); height: calc(100dvh - 72px); min-height: 640px; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #eef0f3; }
+@media (max-width: 639px) {
+  .kd-demo-frame { min-height: 560px; }
+}

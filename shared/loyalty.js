@@ -19,6 +19,8 @@
 //   loyaltyNeed() /       the sequencer's check of a check event that
 //   loyaltyProblem()      redeems a reward (like shared/pos/cards.js)
 //   memberNo() / parseCardCode()  the member number and the card's QR code
+//   accountsOpen() / inProgramme() / accountParts()  guest accounts apart
+//                         from the points programme (migration 325)
 //
 // Scope: a programme is a tenant's (scope 'tenant', earned and redeemed at
 // every venue taking part) or Macaroonie's own network programme (scope
@@ -65,10 +67,73 @@ const text = (v, max, dflt = '') => (typeof v === 'string' ? v.trim().slice(0, m
 const ids = v => [...new Set((Array.isArray(v) ? v : []).filter(isUuid))].slice(0, 500)
 const bool = (v, dflt) => (typeof v === 'boolean' ? v : dflt)
 
+// ── The card's look ─────────────────────────────────────────────────────────
+// The programme's card colours (settings.card: null = the brand's), and up to
+// MAX_CARD_THEMES looks members can pick from for their own card (settings.
+// themes, 22 Nov 2026): each { id, name, background, text, accent }, text and
+// accent null = worked out from the background. A member's pick is
+// loyalty_members.card_theme (null = the standard look); a look taken away
+// later leaves its members on the standard one.
+export const MAX_CARD_THEMES = 8
+const HEX_COLOUR = /^#[0-9a-f]{6}$/i
+const hexColour = v => (typeof v === 'string' && HEX_COLOUR.test(v) ? v.toLowerCase() : null)
+function lum(hex) {
+  const n = parseInt(hex.slice(1), 16)
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+/** Words readable on a background: dark on light, white on dark. */
+export const readableOn = bg => (lum(bg) > 0.45 ? '#111111' : '#ffffff')
+
+/** The card's standard colours: the programme's, else the brand's, with readable words. */
+export function cardColours(settings, brandColors = {}) {
+  const c = settings?.card || {}
+  const bg = hexColour(c.background) || hexColour(brandColors.primary) || '#1f2937'
+  const text = hexColour(c.text) || readableOn(bg)
+  const accent = hexColour(c.accent) || hexColour(brandColors.accent) || text
+  return { background: bg, text, accent }
+}
+
+/** A look the programme offers, or null (not offered, or taken away). */
+export const cardTheme = (settings, id) => (id && (settings?.themes || []).find(t => t.id === id)) || null
+
+/** A look's colours, worked out in full (its words readable when left out). */
+export function themeColours(t) {
+  const text = t.text || readableOn(t.background)
+  return { background: t.background, text, accent: t.accent || text }
+}
+
+/** A member's card colours: their look's when it is still offered, else the standard ones. */
+export function memberCardColours(settings, brandColors = {}, themeId = null) {
+  const t = cardTheme(settings, themeId)
+  return t ? themeColours(t) : cardColours(settings, brandColors)
+}
+
+function normaliseThemes(list) {
+  const out = []
+  for (const t of Array.isArray(list) ? list : []) {
+    if (out.length >= MAX_CARD_THEMES) break
+    if (!t || typeof t !== 'object') continue
+    const background = hexColour(t.background)
+    if (!background) continue
+    const name = text(t.name, 30) || 'Look ' + (out.length + 1)
+    // The id members keep: kept as sent; a new look without one gets one from its name.
+    let id = (typeof t.id === 'string' ? t.id : '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24)
+      || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20) || 'look'
+    for (let n = 2; out.some(x => x.id === id); n++) id = id.slice(0, 20) + '-' + n
+    out.push({ id, name, background, text: hexColour(t.text), accent: hexColour(t.accent) })
+  }
+  return out
+}
+
 export const DEFAULT_TERMS =
   'I agree to join the loyalty programme. My name, email and what I buy are used to keep my points, stamps and rewards. I can leave and delete my account at any time.'
 export const DEFAULT_MARKETING =
   'Send me occasional emails with offers and news. Optional. I can unsubscribe at any time.'
+// What a guest agrees to for an account without the points programme (gift
+// vouchers, migration 325). {brand} is the brand's name (accountTerms()).
+export const DEFAULT_ACCOUNT_TERMS =
+  'I agree to make an account with {brand}. My name and email are used to keep my vouchers. I can delete my account at any time.'
 
 /** A programme's settings, every field checked. Unknown keys are dropped. */
 export function normaliseProgramme(raw = {}) {
@@ -103,9 +168,52 @@ export function normaliseProgramme(raw = {}) {
       terms_text: text(s.terms_text, 600) || DEFAULT_TERMS,
       marketing_text: text(s.marketing_text, 400) || DEFAULT_MARKETING,
       welcome_text: text(s.welcome_text, 300),
+      // An account only (the programme off, accounts open for gift vouchers).
+      account_terms_text: text(s.account_terms_text, 600) || DEFAULT_ACCOUNT_TERMS,
     },
     // The card's colours; null = the brand's (tenant_site theme).
     card: { background: hex(card.background), text: hex(card.text), accent: hex(card.accent) },
+    // Looks members can pick for their own card (see cardTheme()).
+    themes: normaliseThemes(r.themes),
+  }
+}
+
+// ── Guest accounts (migration 325, docs/VOUCHERS.md section 3) ─────────────
+//
+// A guest account is a loyalty_members row. It is in the points programme
+// once loyalty_joined_at is set; without it, it is an account only (made for
+// gift vouchers while the programme is off, or not joined yet), which earns
+// nothing and has no card. programme: { enabled, accounts_open, settings }.
+
+/** Can guests sign in and make accounts? The programme on, or accounts opened (by Vouchers). */
+export const accountsOpen = p => !!(p && (p.enabled || p.accounts_open))
+
+/** Has this person joined the points programme (not an account only)? */
+export const inProgramme = m => !!m?.loyalty_joined_at
+
+/** The account words with the brand's name in them, as the guest sees and agrees to them. */
+export function accountTerms(settings, brand) {
+  const words = settings?.signup?.account_terms_text || DEFAULT_ACCOUNT_TERMS
+  return words.split('{brand}').join(String(brand || '').trim() || 'us')
+}
+
+/**
+ * What a guest's account shows: the QR card, points, stamps, rewards and
+ * wallet only while the programme is on and they are in it; Join while it is
+ * on and they aren't; vouchers while accounts are open and Vouchers says so.
+ */
+export function accountParts(programme, member, { vouchers = false } = {}) {
+  const on = !!programme?.enabled
+  const f = programme?.settings?.features || {}
+  const inIt = on && inProgramme(member)
+  return {
+    card: inIt,
+    points: inIt && !!f.points,
+    stamps: inIt && !!f.stamps,
+    rewards: inIt,
+    wallet: inIt && !!(f.wallet_apple || f.wallet_google),
+    join: on && !!member && !inProgramme(member),
+    vouchers: !!vouchers && accountsOpen(programme),
   }
 }
 

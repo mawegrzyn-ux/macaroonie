@@ -6,15 +6,26 @@
 // comes from its quotes. Which quote is ordered: a venue's choice, else the
 // company choice (star), else the cheapest per kg / litre / each
 // (chooseQuote in shared/procurement.js, same as the API). A price can be
-// marked out of stock until a date (StockControl, migration 234).
+// marked out of stock until a date (StockControl, migration 234). Since
+// migration 287 (Pepper-first 8B3): a barcode (GTIN) on items and supplier
+// prices, found by the search and the Office app's scanner, and the Stock tab
+// (?tab=stock), which since inventory phase 4a only links to the Stock page
+// (/stock, the stock area: on hand, counts, adjustments).
+// Since migration 298 (inventory phase 1): an item's yield, usual units and
+// own units, which recipes cost it by (UnitsCard, units.jsx).
+// Since migration 316 (inventory phase 8a): each supplier price's allergens
+// (contains, may contain, checked when, from where), shown on its row and
+// edited in QuoteAllergensModal (allergens.jsx, lazy), which Pepper can fill
+// from the product's spec sheet. ?q= starts the search with those words
+// (Pepper's link to an item: by its name, never its id).
 // API: routes/inventory.js.
 
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Package, Plus, Search, Star, History, Upload, Tags, Loader2, Store, Download, AlertTriangle, ClipboardCheck, RefreshCw,
-  CheckSquare, Square, X,
+  CheckSquare, Square, X, ScanLine,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -28,13 +39,26 @@ import {
 } from '@shared/procurement.js'
 import { CatalogueCheckModal, SwitchItemsModal, PriceUpdateModal } from '@/components/purchasing/catalogue'
 import { StockBadge, StockControl } from '@/components/purchasing/stock'
+import { CustomFieldsCard, CustomFieldInputs, newRowCustom, useCustomFields } from '@/components/forms/CustomFields'
+import { UnitsCard } from '@/components/purchasing/units'
+import { canScan, scanBarcode } from '@/lib/officeApp'
+import { barcodeProblem } from '@shared/catalogue.js'
+import { quoteAllergens, productWords } from '@shared/allergenCheck.js'
+
+const QuoteAllergensModal = lazy(() => import('@/components/purchasing/allergens').then(m => ({ default: m.QuoteAllergensModal })))
+/** A supplier price's allergens in a line, in the allergen check's own words (productWords()): unknown until checked. */
+function QuoteAllergenLine({ q }) {
+  const a = quoteAllergens(q)
+  if (!a.known) return <p className="text-xs text-amber-800" data-testid="quote-allergens-unknown">Allergens not known yet</p>
+  return <p className="text-xs" data-testid="quote-allergens-line">{productWords(a)}</p>
+}
 
 const PACK_NAMES = ['Case', 'Box', 'Bag', 'Tray', 'Tub', 'Bottle', 'Tin', 'Jar', 'Pack', 'Crate', 'Sack', 'Each']
 
 export default function Inventory() {
   const api = useApi()
   const [params, setParams] = useSearchParams()
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(() => params.get('q') || '')
   const [categoryId, setCategoryId] = useState('')
   const [supplierId, setSupplierId] = useState('')
   const [status, setStatus] = useState('active')
@@ -48,7 +72,10 @@ export default function Inventory() {
   const [switching, setSwitching] = useState(null)
   const [switched, setSwitched] = useState(null)
   const openId = params.get('item')
-  const setOpenId = id => setParams(id ? { item: id } : {}, { replace: true })
+  const tab = params.get('tab') === 'stock' ? 'stock' : 'items'
+  const keepTab = p => (tab === 'stock' ? { ...p, tab: 'stock' } : p)
+  const setOpenId = id => setParams(keepTab(id ? { item: id } : {}), { replace: true })
+  const setTab = t => setParams(t === 'stock' ? { tab: 'stock' } : {}, { replace: true })
 
   const { data: meta } = usePurchasingMeta()
   const { data: items = [], isLoading, error } = useQuery({ queryKey: ['inv-items'], queryFn: () => api.get('/inventory/items') })
@@ -63,8 +90,9 @@ export default function Inventory() {
       if (status === 'off' && i.is_active) return false
       if (categoryId === 'none' ? i.category_id : categoryId && i.category_id !== categoryId) return false
       if (supplierId && !i.quotes.some(x => x.supplier_id === supplierId)) return false
-      if (q && !i.name.toLowerCase().includes(q) && !(i.code || '').toLowerCase().includes(q)
-        && !i.quotes.some(x => (x.supplier_code || '').toLowerCase().includes(q) || (x.product_name || '').toLowerCase().includes(q))) return false
+      if (q && !i.name.toLowerCase().includes(q) && !(i.code || '').toLowerCase().includes(q) && i.barcode !== q.replace(/\s+/g, '')
+        && !i.quotes.some(x => (x.supplier_code || '').toLowerCase().includes(q) || (x.product_name || '').toLowerCase().includes(q)
+          || x.barcode === q.replace(/\s+/g, ''))) return false
       return true
     })
   }, [items, search, categoryId, supplierId, status])
@@ -107,12 +135,28 @@ export default function Inventory() {
 
       <div className="flex-1 overflow-y-auto">
         <div className="p-4 space-y-3 max-w-6xl mx-auto">
+          <Segmented value={tab} onChange={setTab}
+            options={[{ value: 'items', label: 'Items' }, { value: 'stock', label: 'Stock on hand' }]} />
+          {tab === 'stock' ? (
+            <div className="rounded-xl border bg-background p-4 space-y-2" data-testid="stock-moved">
+              <p className="text-sm font-medium">Stock on hand has a page of its own</p>
+              <p className="text-sm text-muted-foreground">On hand, counts by storage area, approvals, adjustments and each item&apos;s history are on the Stock page.</p>
+              <Link to="/stock" className={btn.primary + ' h-12 w-fit'} data-testid="stock-moved-open">Open Stock</Link>
+            </div>
+          ) : (<>
           <div className="flex flex-wrap gap-2">
             <div className="relative flex-1 min-w-[200px]">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, item or supplier code"
-                className={cn(inputCls, 'pl-9')} />
+              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, code or barcode"
+                className={cn(inputCls, 'pl-9')} data-testid="inv-search" />
             </div>
+            {/* In the Macaroonie Office app: the camera reads a barcode into the search. */}
+            {canScan() && (
+              <button type="button" className={btn.outline} aria-label="Scan a barcode" data-testid="inv-scan"
+                onClick={async () => { const code = await scanBarcode().catch(() => null); if (code) setSearch(code) }}>
+                <ScanLine className="w-4 h-4" />
+              </button>
+            )}
             <select value={categoryId} onChange={e => setCategoryId(e.target.value)} className={cn(inputCls, 'w-auto')} aria-label="Category">
               <option value="">All categories</option>
               {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -141,6 +185,7 @@ export default function Inventory() {
             <ItemTable rows={rows} onOpen={selecting ? toggle : setOpenId} total={items.length}
               picked={selecting ? picked : null} />
           )}
+          </>)}
         </div>
       </div>
 
@@ -262,7 +307,7 @@ function ItemTable({ rows, onOpen, total, picked = null }) {
 
 // ── Item drawer ─────────────────────────────────────────────────
 
-const EMPTY_ITEM = { name: '', category_id: null, base_unit: 'g', storage: 'ambient', code: '', notes: '', is_active: true }
+const EMPTY_ITEM = { name: '', category_id: null, base_unit: 'g', storage: 'ambient', code: '', barcode: '', notes: '', is_active: true }
 
 function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) {
   const api = useApi()
@@ -276,6 +321,7 @@ function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) {
   const [quoteEdit, setQuoteEdit] = useState(null)
   const [venuePrices, setVenuePrices] = useState(null)
   const [history, setHistory] = useState(null)
+  const [allergens, setAllergens] = useState(null)
   const [deleted, setDeleted] = useState(null)
 
   const refresh = updated => {
@@ -304,6 +350,10 @@ function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) {
 
       {item && (
         <>
+          <CustomFieldsCard objectKey="purchasing.items" values={item.custom} canEdit={canEdit}
+            onSave={async custom => refresh(await api.patch('/inventory/items/' + item.id, { custom }))} />
+          {/* Kept across the drawer's other saves: its parts follow the stored item themselves. */}
+          <UnitsCard key={item.id} item={item} canEdit={canEdit} onSaved={refresh} />
           <Card title="Supplier prices"
             actions={canEdit && <button type="button" className={btn.outline} onClick={() => setQuoteEdit({})}><Plus className="w-4 h-4" />Add price</button>}
             bodyClass="p-0">
@@ -319,7 +369,7 @@ function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) {
                     isDefault={item.preferred.default === q.id}
                     onStar={() => setDefault.mutate({ venue_id: null, quote_id: item.preferred.default === q.id ? null : q.id })}
                     onEdit={() => setQuoteEdit(q)} onVenuePrices={() => setVenuePrices(q)} onHistory={() => setHistory(q)}
-                    onDelete={() => delQuote.mutate(q.id)} />
+                    onAllergens={() => setAllergens(q)} onDelete={() => delQuote.mutate(q.id)} />
                 ))}
               </div>
             )}
@@ -348,8 +398,8 @@ function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) {
           {canEdit && (
             <div className="flex items-center justify-between gap-2 pt-2">
               {deleted?.archived
-                ? <p className="text-sm text-amber-800">This item is on orders, so it was switched off instead of deleted.</p>
-                : <span className="text-xs text-muted-foreground">Deleting an item that has been ordered switches it off instead.</span>}
+                ? <p className="text-sm text-amber-800">This item is on orders or in recipes, so it was switched off instead of deleted.</p>
+                : <span className="text-xs text-muted-foreground">Deleting an item that has been ordered or is in a recipe switches it off instead.</span>}
               <ConfirmDelete label="Delete item" onConfirm={() => del.mutate()} disabled={del.isPending} />
             </div>
           )}
@@ -359,6 +409,11 @@ function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) {
       {quoteEdit && <QuoteModal item={item} quote={quoteEdit.id ? quoteEdit : null} onClose={() => setQuoteEdit(null)} onSaved={refresh} />}
       {venuePrices && <VenuePricesModal item={item} quote={venuePrices} venues={venues} onClose={() => setVenuePrices(null)} onSaved={refresh} />}
       {history && <HistoryModal item={item} quote={history} onClose={() => setHistory(null)} />}
+      {allergens && (
+        <Suspense fallback={null}>
+          <QuoteAllergensModal item={item} quote={allergens} canEdit={canEdit} onClose={() => setAllergens(null)} onSaved={refresh} />
+        </Suspense>
+      )}
     </Drawer>
   )
 }
@@ -367,11 +422,20 @@ function ItemForm({ item, canEdit, onSaved, onOpenItem }) {
   const api = useApi()
   const { data: categories = [] } = useCategories()
   const { data: allItems = [] } = useQuery({ queryKey: ['inv-items'], queryFn: () => api.get('/inventory/items') })
-  const initial = item ? { ...EMPTY_ITEM, ...item, code: item.code || '', notes: item.notes || '' } : EMPTY_ITEM
+  const initial = item ? { ...EMPTY_ITEM, ...item, code: item.code || '', barcode: item.barcode || '', notes: item.notes || '' } : EMPTY_ITEM
   const [form, setForm] = useState(initial)
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
-  const dirty = ['name', 'category_id', 'base_unit', 'storage', 'code', 'notes', 'is_active'].some(k => (form[k] ?? '') !== (initial[k] ?? ''))
+  // A new item draws the group's own fields (step 9d): required ones are required here, as on its page.
+  const { data: cf } = useCustomFields('purchasing.items')
+  const defs = (!item && cf?.fields) || []
+  const [own, setOwn] = useState({})
+  const ownNew = newRowCustom(defs, own)
+  const ownWrong = Object.keys(ownNew.problems).length > 0
+  const dirty = ['name', 'category_id', 'base_unit', 'storage', 'code', 'barcode', 'notes', 'is_active'].some(k => (form[k] ?? '') !== (initial[k] ?? ''))
+  const barcodeWrong = form.barcode.trim() ? barcodeProblem(form.barcode) : null
   const hasQuotes = !!item?.quotes?.length
+  // Its own units are so many of its base unit, and recipes give it in units of that kind.
+  const inRecipes = !!(item?.units?.length || item?.recipe_count)
   // Another item with this name (case and spaces at the ends don't count):
   // staff can't tell the two apart on an order.
   const nameKey = form.name.trim().toLowerCase()
@@ -379,7 +443,8 @@ function ItemForm({ item, canEdit, onSaved, onOpenItem }) {
   const save = useMutation({
     mutationFn: () => {
       const body = { name: form.name.trim(), category_id: form.category_id || null, base_unit: form.base_unit,
-        storage: form.storage, code: form.code, notes: form.notes, is_active: form.is_active }
+        storage: form.storage, code: form.code, barcode: form.barcode, notes: form.notes, is_active: form.is_active,
+        ...(defs.length ? { custom: ownNew.custom } : {}) }
       return item ? api.patch(`/inventory/items/${item.id}`, body) : api.post('/inventory/items', body)
     },
     onSuccess: saved => onSaved(saved),
@@ -387,7 +452,8 @@ function ItemForm({ item, canEdit, onSaved, onOpenItem }) {
   return (
     <Card title="Item"
       actions={canEdit && (
-        <button type="button" className={btn.primary} disabled={!form.name.trim() || (item && !dirty) || save.isPending} onClick={() => save.mutate()}>
+        <button type="button" className={btn.primary} disabled={!form.name.trim() || (item && !dirty) || !!barcodeWrong || ownWrong || save.isPending} onClick={() => save.mutate()}
+          data-testid="inv-item-save">
           {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}{item ? 'Save' : 'Create'}
         </button>
       )}>
@@ -413,9 +479,21 @@ function ItemForm({ item, canEdit, onSaved, onOpenItem }) {
             </select>
           </Field>
           <Field label="Item code" hint="Your own code, optional"><input className={inputCls} value={form.code} disabled={!canEdit} onChange={e => set('code', e.target.value)} /></Field>
+          <Field label="Barcode" hint={barcodeWrong || 'The GTIN on the product (8, 12, 13 or 14 digits), optional'}>
+            <div className="flex gap-2">
+              <input className={cn(inputCls, barcodeWrong && 'border-destructive')} inputMode="numeric" value={form.barcode} disabled={!canEdit}
+                onChange={e => set('barcode', e.target.value)} data-testid="inv-barcode" />
+              {canEdit && canScan() && (
+                <button type="button" className={btn.outline} aria-label="Scan the barcode"
+                  onClick={async () => { const code = await scanBarcode().catch(() => null); if (code) set('barcode', code) }}>
+                  <ScanLine className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </Field>
         </div>
-        <Field label="Counted in" hint={hasQuotes ? 'Fixed while it has supplier prices' : 'How pack sizes and pars are measured'}>
-          <Segmented value={form.base_unit} disabled={!canEdit || hasQuotes} onChange={v => set('base_unit', v)}
+        <Field label="Counted in" hint={hasQuotes ? 'Fixed while it has supplier prices' : inRecipes ? 'Fixed while it has its own units or is in a recipe' : 'How pack sizes and pars are measured'}>
+          <Segmented value={form.base_unit} disabled={!canEdit || hasQuotes || inRecipes} onChange={v => set('base_unit', v)}
             options={BASE_UNITS.map(b => ({ value: b.key, label: b.label }))} className="flex-wrap" />
         </Field>
         <Field label="Storage" hint="Chilled and frozen items ask for a temperature when a delivery is booked in">
@@ -423,13 +501,20 @@ function ItemForm({ item, canEdit, onSaved, onOpenItem }) {
         </Field>
         <Field label="Notes"><textarea rows={2} className={cn(inputCls, 'h-auto py-2')} value={form.notes} disabled={!canEdit} onChange={e => set('notes', e.target.value)} /></Field>
         {item && <Toggle checked={form.is_active} disabled={!canEdit} onChange={v => set('is_active', v)} label="In use (off = hidden from order lists and orders)" />}
+        {defs.length > 0 && (
+          <div className="pt-3 border-t space-y-3" data-testid="inv-new-own-fields">
+            <p className="text-sm font-semibold">Your own fields</p>
+            <CustomFieldInputs defs={defs} form={own} disabled={!canEdit} problems={ownNew.problems}
+              showProblems={Object.keys(own).length > 0} onChange={(k, v) => setOwn(o => ({ ...o, [k]: v }))} />
+          </div>
+        )}
         <ErrorNote error={save.error} />
       </div>
     </Card>
   )
 }
 
-function QuoteRow({ q, item, canEdit, today, canMark, onStockChanged, isDefault, onStar, onEdit, onVenuePrices, onHistory, onDelete }) {
+function QuoteRow({ q, item, canEdit, today, canMark, onStockChanged, isDefault, onStar, onEdit, onVenuePrices, onHistory, onAllergens, onDelete }) {
   const venueCount = Object.keys(q.venue_prices || {}).length
   return (
     <div className={cn('px-4 py-3 space-y-2', (!q.is_active || q.supplier_active === false) && 'opacity-60')}>
@@ -450,6 +535,7 @@ function QuoteRow({ q, item, canEdit, today, canMark, onStockChanged, isDefault,
           <p className="text-xs text-muted-foreground">
             {[q.min_qty && `min ${fmtNum(q.min_qty)}`, q.order_multiple && `in steps of ${fmtNum(q.order_multiple)}`, `VAT ${fmtNum(q.vat_rate)}%`].filter(Boolean).join(' · ')}
           </p>
+          <QuoteAllergenLine q={q} />
         </div>
         <div className="text-right shrink-0">
           <p className="font-semibold tabular-nums">{money(q.price)}</p>
@@ -462,6 +548,7 @@ function QuoteRow({ q, item, canEdit, today, canMark, onStockChanged, isDefault,
           <Store className="w-4 h-4" />Venue prices{venueCount ? ` (${venueCount})` : ''}
         </button>
         <button type="button" className={cn(btn.ghost, 'border')} onClick={onHistory}><History className="w-4 h-4" />History</button>
+        <button type="button" className={cn(btn.ghost, 'border')} onClick={onAllergens} data-testid="quote-allergens-open">Allergens</button>
         {canEdit && <span className="ml-auto"><ConfirmDelete label="Delete price" onConfirm={onDelete} /></span>}
       </div>
       {q.is_active && q.supplier_active !== false && (
@@ -476,12 +563,12 @@ function QuoteModal({ item, quote, onClose, onSaved }) {
   const { data: suppliers = [] } = useSuppliers()
   const units = unitsForBase(item.base_unit)
   const [f, setF] = useState(() => quote ? {
-    supplier_id: quote.supplier_id, supplier_code: quote.supplier_code || '', product_name: quote.product_name || '', pack_name: quote.pack_name || 'pack',
+    supplier_id: quote.supplier_id, supplier_code: quote.supplier_code || '', barcode: quote.barcode || '', product_name: quote.product_name || '', pack_name: quote.pack_name || 'pack',
     pack_count: quote.pack_count, pack_qty: quote.pack_qty, pack_unit: quote.pack_unit, price: quote.price,
     vat_rate: quote.vat_rate, min_qty: quote.min_qty, order_multiple: quote.order_multiple, notes: quote.notes || '',
     is_active: quote.is_active,
   } : {
-    supplier_id: suppliers.find(s => s.is_active)?.id || '', supplier_code: '', product_name: '', pack_name: 'Case', pack_count: 1,
+    supplier_id: suppliers.find(s => s.is_active)?.id || '', supplier_code: '', barcode: '', product_name: '', pack_name: 'Case', pack_count: 1,
     pack_qty: null, pack_unit: units.includes('kg') ? 'kg' : units.includes('l') ? 'l' : units[0], price: null,
     vat_rate: 0, min_qty: null, order_multiple: null, notes: '', is_active: true,
   })
@@ -494,7 +581,8 @@ function QuoteModal({ item, quote, onClose, onSaved }) {
     },
     onSuccess: saved => { onSaved(saved); onClose() },
   })
-  const ok = f.supplier_id && pbq && f.price != null
+  const barcodeWrong = f.barcode?.trim() ? barcodeProblem(f.barcode) : null
+  const ok = f.supplier_id && pbq && f.price != null && !barcodeWrong
   return (
     <Modal title={quote ? `Edit price · ${quote.supplier_name}` : `Add a price for ${item.name}`} onClose={onClose}
       footer={<>
@@ -516,6 +604,9 @@ function QuoteModal({ item, quote, onClose, onSaved }) {
             </Field>
             <Field label="Supplier's product code"><input className={inputCls} value={f.supplier_code} onChange={e => set('supplier_code', e.target.value)} /></Field>
           </div>
+          <Field label="Barcode" hint={barcodeWrong || 'The GTIN on their product, optional: a scan finds this price'}>
+            <input className={cn(inputCls, barcodeWrong && 'border-destructive')} inputMode="numeric" value={f.barcode} onChange={e => set('barcode', e.target.value)} />
+          </Field>
           <Field label="Supplier's product name" hint={`Optional: what ${suppliers.find(s => s.id === f.supplier_id)?.name || 'the supplier'} calls it, e.g. a brand, when it isn't just "${item.name}". It goes on their copy of the order.`}>
             <input className={inputCls} value={f.product_name} onChange={e => set('product_name', e.target.value)} placeholder={item.name} maxLength={200} />
           </Field>
@@ -643,6 +734,8 @@ function HistoryModal({ item, quote, onClose }) {
             <div key={h.id} className="flex items-center gap-3 px-3 py-2 text-sm">
               <span className="w-32 shrink-0 text-muted-foreground tabular-nums">{new Date(h.changed_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
               <span className="flex-1 min-w-0 truncate">{h.venue_name || 'Company price'}{h.source === 'import' && <span className="ml-1 text-xs text-muted-foreground">(import)</span>}</span>
+              {/* The pack the price was for (kept since 27 Nov 2026, migration 315; a pack change is a row of its own). */}
+              {h.pack_base_qty != null && <span className="text-xs text-muted-foreground tabular-nums">{formatBase(h.pack_base_qty, item.base_unit)} pack</span>}
               <span className="font-medium tabular-nums">{h.price == null ? 'Removed' : money(h.price)}</span>
             </div>
           ))}
@@ -711,6 +804,19 @@ function ImportModal({ onClose }) {
           )}
           {result.suppliers_created > 0 && <p>Add {result.suppliers_created} supplier{result.suppliers_created === 1 ? '' : 's'}</p>}
           {result.categories_created > 0 && <p>Add {result.categories_created} categor{result.categories_created === 1 ? 'y' : 'ies'}</p>}
+          {result.barcodes_set > 0 && <p data-testid="import-barcodes">Set {result.barcodes_set} barcode{result.barcodes_set === 1 ? '' : 's'}</p>}
+          {result.custom_set > 0 && <p data-testid="import-own-fields">Fill in your own fields ({result.own_fields.join(', ')}) on {result.custom_set} row{result.custom_set === 1 ? '' : 's'}</p>}
+          {result.required_missing?.map(m => (
+            <p key={m.label} className="text-amber-800" data-testid="import-required-missing">
+              {m.rows} new item{m.rows === 1 ? '' : 's'} without {m.label}: an import doesn't need it, the item's page does when it is next saved
+            </p>
+          ))}
+        </div>
+      )}
+      {result?.notes?.length > 0 && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-1 text-sm" data-testid="import-notes">
+          <p className="font-medium flex items-center gap-1"><AlertTriangle className="w-4 h-4" />Imported, with a part left out</p>
+          {result.notes.slice(0, 50).map((n, i) => <p key={i}>Row {n.row} ({n.item}): {n.note}</p>)}
         </div>
       )}
       {result?.errors?.length > 0 && (

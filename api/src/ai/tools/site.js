@@ -10,6 +10,8 @@
 //   list_promotions      promotions with what they give, when, uses          promotions, view
 //   switch_promotion     turn a promotion on or off                          promotions, manage
 //   list_reviews         recent reviews, rating, approved / featured         website, view
+//   latest_reviews       newest review held per site + the To check inbox    website, view
+//   record_reviews       record reviews read off a review site's page        website, manage
 //   moderate_review      approve, hide, feature, unfeature, reply            website, manage
 //   screens_status       menu screens: online, what they show, last seen     screens, view
 //   reload_screen        make a screen load again                            screens, manage
@@ -24,6 +26,7 @@ import { z } from 'zod'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import { env } from '../../config/env.js'
 import { promoSummary, promoTerms, promoRunning } from '../../../../shared/promotions.js'
+import { webLink } from '../../../../shared/links.js'
 import { localParts, shortDate, plural, pickByName, audited, venueFor, venueToday, VenueText, tenantVenueList } from './util.js'
 
 const when = (ts, tz) => {
@@ -37,6 +40,8 @@ async function tzOf(ctx) {
 }
 
 const SEVERITY = { info: 'information', warn: 'warning', alert: 'urgent' }
+/** The website banner in words (a card's before / after line). */
+const bannerLine = (on, text) => (on ? 'Banner on: ' + String(text || '').slice(0, 160) : 'No banner')
 const PRIORITY = { p1: 'P1 (critical)', p2: 'P2 (high)', p3: 'P3 (medium)', p4: 'P4 (low)' }
 
 async function reviewPick(ctx, input) {
@@ -57,9 +62,30 @@ const MODERATE = {
   feature: { is_featured: true, is_approved: true }, unfeature: { is_featured: false },
 }
 
+const REVIEW_SITES = ['google', 'tripadvisor', 'justeat', 'deliveroo', 'glovo']
+const SITE_NAMES = { google: 'Google', tripadvisor: 'TripAdvisor', justeat: 'Just Eat', deliveroo: 'Deliveroo', glovo: 'Glovo' }
+const squashText = s => String(s ?? '').trim().replace(/\s+/g, ' ')
+
+// What Pepper is told about this file's tools, gathered by tools/index.js:
+// the place in the list (order, then the file name), the areas the tools
+// belong to, and the file's lines in the system prompt (prompts.js).
+export { siteTools as tools }
+export const order = 120
+export const sections = {
+  website: { label: 'Website, promotions, reviews, menu screens and booking emails', modules: ['website', 'promotions', 'screens', 'email_templates'] },
+  support: { label: 'Reporting problems and asking for features', modules: ['issue_log', 'feature_requests'] },
+}
+// The file's line(s) in the list of what Pepper can do.
+export const promptLines = [
+  'Website and more: website_status, publish_website, set_website_banner, list_promotions / switch_promotion, ' +
+    'list_reviews / latest_reviews / record_reviews / moderate_review, screens_status / reload_screen, email_log, ' +
+    'report_issue, list_issues, request_feature.',
+]
+
 export const siteTools = [
   {
     name: 'website_status',
+    activity: 'Looked at the website',
     section: 'website',
     title: 'Website status',
     description:
@@ -88,6 +114,7 @@ export const siteTools = [
 
   {
     name: 'publish_website',
+    class: 'consequential',
     section: 'website',
     title: 'Publish the website',
     description: 'Publishes every saved website change now (the card lists them). Replaces a scheduled publish.',
@@ -116,6 +143,7 @@ export const siteTools = [
 
   {
     name: 'set_website_banner',
+    class: 'reversible',
     section: 'website',
     title: 'Website banner',
     description:
@@ -129,6 +157,17 @@ export const siteTools = [
       link_text: z.string().trim().max(100).optional(),
     }),
     confirm: true,
+    // Undo: the banner's switch, words, urgency and link as they were.
+    async inverse(ctx, undo) {
+      await requireStaffPermission(ctx, 'website', 'manage')
+      const body = {
+        banner_enabled: !!undo.banner_enabled, banner_text: undo.banner_text ?? null,
+        banner_link_url: undo.banner_link_url ?? null, banner_link_text: undo.banner_link_text ?? null,
+        ...(undo.banner_severity ? { banner_severity: undo.banner_severity } : {}),
+      }
+      await callApi(ctx, 'PATCH', '/api/website/tenant-site', { body })
+      return { message: undo.banner_enabled ? 'The earlier banner is back.' : 'The banner is off again.' }
+    },
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'website', 'manage')
       const site = await callApi(ctx, 'GET', '/api/website/tenant-site')
@@ -139,6 +178,8 @@ export const siteTools = [
           ? [SEVERITY[input.severity || site.banner_severity || 'info'] + ': ' + (input.text || site.banner_text),
             ...(input.link_url ? ['Link: ' + (input.link_text || input.link_url) + ' (' + input.link_url + ')'] : [])]
           : ['Now: ' + (site.banner_enabled ? site.banner_text : 'already off')],
+        before: [bannerLine(site.banner_enabled, site.banner_text)],
+        after:  [bannerLine(input.on, input.text || site.banner_text)],
         confirmLabel: input.on ? 'Show banner' : 'Turn off',
       }
     },
@@ -150,14 +191,18 @@ export const siteTools = [
         if (input.severity) body.banner_severity = input.severity
         if (input.link_url !== undefined) body.banner_link_url = input.link_url || null
         if (input.link_text !== undefined) body.banner_link_text = input.link_text || null
+        const was = await callApi(ctx, 'GET', '/api/website/tenant-site')
         await callApi(ctx, 'PATCH', '/api/website/tenant-site', { body })
-        return { banner: input.on ? 'on' : 'off', message: 'Saved.' }
+        // Undo (step 4d): the banner as it was.
+        const keep = ['banner_enabled', 'banner_text', 'banner_severity', 'banner_link_url', 'banner_link_text']
+        return { banner: input.on ? 'on' : 'off', message: 'Saved.', _undo: Object.fromEntries(keep.map(k => [k, was[k] ?? null])) }
       })
     },
   },
 
   {
     name: 'list_promotions',
+    activity: 'Looked at the promotions',
     section: 'website',
     title: 'Promotions',
     description: 'Promotions for online ordering and the till: what each gives, how it applies (automatic, button, code), when, on or off, uses and discount given.',
@@ -185,6 +230,10 @@ export const siteTools = [
 
   {
     name: 'switch_promotion',
+    class: 'consequential',
+    preconditions: [
+      'The promotion must not already be the way asked.',
+    ],
     section: 'website',
     title: 'Turn a promotion on or off',
     description: 'Turns a promotion on or off (it keeps its settings).',
@@ -194,7 +243,11 @@ export const siteTools = [
       await requireStaffPermission(ctx, 'promotions', 'manage')
       const p = await promoPick(ctx, input)
       if (!!p.is_active === input.on) throw new ToolError(p.name + ' is already ' + (input.on ? 'on' : 'off') + '.', 422)
-      return { title: (input.on ? 'Turn on ' : 'Turn off ') + p.name + '?', lines: [promoSummary(p)], confirmLabel: input.on ? 'Turn on' : 'Turn off' }
+      return {
+        title: (input.on ? 'Turn on ' : 'Turn off ') + p.name + '?', lines: [promoSummary(p)],
+        before: [p.name + ': ' + (p.is_active ? 'on' : 'off')], after: [p.name + ': ' + (input.on ? 'on' : 'off')],
+        confirmLabel: input.on ? 'Turn on' : 'Turn off',
+      }
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'promotions', 'manage')
@@ -208,6 +261,7 @@ export const siteTools = [
 
   {
     name: 'list_reviews',
+    activity: 'Looked at the reviews',
     section: 'website',
     title: 'Reviews',
     description: 'Recent customer reviews (Google and others): rating, who, what they said, approved for the website or not, featured, the reply; plus the average and counts.',
@@ -233,6 +287,7 @@ export const siteTools = [
       return {
         average: stats.avg_rating ? stats.avg_rating + ' stars from ' + stats.total : 'no reviews yet',
         pending_approval: Number(stats.pending || 0),
+        waiting_to_check: Number(stats.to_check || 0),
         reviews: rows.map(r => ({
           review_id: r.id,
           who: r.reviewer_name || 'Anonymous', rating: r.rating + ' stars', platform: r.platform,
@@ -247,7 +302,110 @@ export const siteTools = [
   },
 
   {
+    name: 'latest_reviews',
+    activity: 'Checked the reviews held',
+    section: 'website',
+    title: 'Latest reviews held per site',
+    description:
+      'Per review site (Google, TripAdvisor, Just Eat, Deliveroo) and venue: how many reviews Macaroonie holds, the date of ' +
+      'the newest one, how many are waiting in the To check inbox, and when reviews were last recorded from that site\'s page. ' +
+      'Use it before record_reviews to see which reviews are already recorded, or to say when each site was last checked.',
+    input: z.object({
+      venue: VenueText,
+      site: z.enum(REVIEW_SITES).optional().describe('One review site; leave out for all of them'),
+    }),
+    readOnly: true,
+    async run(ctx, input) {
+      await requireStaffPermission(ctx, 'website', 'view')
+      const venue = input.venue ? await venueFor(ctx, input.venue) : null
+      const q = []
+      if (venue) q.push('venue_id=' + venue.id)
+      if (input.site) q.push('platform=' + input.site)
+      const rows = await callApi(ctx, 'GET', '/api/reviews/latest' + (q.length ? '?' + q.join('&') : ''))
+      if (!rows.length) {
+        return { reviews_held: 'none' + (input.site ? ' from ' + SITE_NAMES[input.site] : '') + (venue ? ' for ' + venue.name : '') + ' yet',
+          note: 'Reviews read off a site\'s page are recorded with record_reviews.' }
+      }
+      const tz = await tzOf(ctx)
+      return {
+        held: rows.map(r => ({
+          ...(r.venue_name ? { venue: r.venue_name } : {}),
+          site: SITE_NAMES[r.platform] || r.platform,
+          reviews_held: r.total,
+          newest_review: r.newest_review ? String(r.newest_review).slice(0, 10) : 'no date',
+          waiting_to_check: r.to_check,
+          last_recorded: r.last_recorded_at ? when(r.last_recorded_at, tz) : 'never',
+        })),
+      }
+    },
+  },
+
+  {
+    name: 'record_reviews',
+    class: 'consequential',
+    section: 'website',
+    title: 'Record reviews from a review site',
+    description:
+      'Records reviews read off a venue\'s own page on Google, TripAdvisor, Just Eat, Deliveroo or Glovo into Macaroonie — ' +
+      'for a browser client that can see the page (Claude in Chrome through the staff connector). Send each review exactly as ' +
+      'the page shows it, never invented or paraphrased: who, stars out of 5, the text, the date (work a relative one like ' +
+      '"2 weeks ago" out to a day and put the page\'s own wording in date_text) and the business\'s reply if shown. Reviews ' +
+      'already recorded are skipped, so re-sending what\'s on screen is safe. New ones land in the To check inbox on the ' +
+      'Reviews page, off the website until staff approve them. Up to 40 per call; send more in batches.',
+    input: z.object({
+      venue: z.string().trim().min(1).max(120).describe('The venue the page\'s reviews are about'),
+      site: z.enum(REVIEW_SITES),
+      page_url: z.string().trim().max(500).refine(u => !!webLink(u), 'Use the page\'s web address (https://...)').optional().describe('The page the reviews were read from (its https:// address)'),
+      reviews: z.array(z.object({
+        author: z.string().max(200).optional(),
+        rating: z.number().int().min(1).max(5).optional().describe('Stars out of 5'),
+        text: z.string().max(8000).optional(),
+        date: z.string().max(40).optional().describe('YYYY-MM-DD'),
+        date_text: z.string().max(80).optional().describe('The date as the page shows it, e.g. "2 weeks ago"'),
+        reply: z.string().max(8000).optional().describe('The business\'s reply, if the page shows one'),
+      })).min(1).max(40),
+    }),
+    confirm: true,
+    async describe(ctx, input) {
+      await requireStaffPermission(ctx, 'website', 'manage')
+      const venue = await venueFor(ctx, input.venue)
+      const names = input.reviews.slice(0, 3)
+        .map(r => (squashText(r.author) || 'Anonymous') + (r.rating ? ' (' + r.rating + ' stars)' : ''))
+      return {
+        title: 'Record ' + plural(input.reviews.length, 'review') + '?',
+        lines: [
+          SITE_NAMES[input.site] + ' reviews for ' + venue.name + '.',
+          names.join('; ') + (input.reviews.length > 3 ? ' and ' + (input.reviews.length - 3) + ' more.' : '.'),
+          'Ones already recorded are skipped; new ones wait in the To check inbox, off the website.',
+        ],
+        confirmLabel: 'Record',
+        pin: { venue: venue.id },
+      }
+    },
+    async run(ctx, input) {
+      await requireStaffPermission(ctx, 'website', 'manage')
+      const venue = await venueFor(ctx, input.venue)
+      return audited(ctx, 'record_reviews', { venue: venue.name, site: input.site, page_url: input.page_url ?? null, count: input.reviews.length }, async () => {
+        const out = await callApi(ctx, 'POST', '/api/reviews/record', { body: {
+          venue_id: venue.id, platform: input.site,
+          page_url: input.page_url ?? null, reviews: input.reviews,
+        } })
+        return {
+          venue: venue.name, site: SITE_NAMES[input.site],
+          recorded_new: out.added, already_recorded: out.already,
+          ...(out.unusable ? { skipped_no_author_or_text: out.unusable } : {}),
+          waiting_to_check: out.to_check,
+          message: out.added
+            ? plural(out.added, 'new review') + ' recorded, waiting to be checked on the Reviews page.'
+            : 'Nothing new: every review sent was already recorded.',
+        }
+      })
+    },
+  },
+
+  {
     name: 'moderate_review',
+    class: 'consequential',
     section: 'website',
     title: 'Approve or feature a review',
     description:
@@ -284,6 +442,7 @@ export const siteTools = [
 
   {
     name: 'screens_status',
+    activity: 'Looked at the menu screens',
     section: 'website',
     title: 'Menu screens',
     description: 'The menu screens: venue, online or not, what each shows (board or playlist, or its wall), when it was last seen.',
@@ -309,6 +468,7 @@ export const siteTools = [
 
   {
     name: 'reload_screen',
+    class: 'reversible',
     section: 'website',
     title: 'Reload a menu screen',
     description: 'Makes a menu screen load its page again (when it looks stuck). It must be online to hear it.',
@@ -336,6 +496,7 @@ export const siteTools = [
 
   {
     name: 'email_log',
+    activity: 'Looked at the booking emails',
     section: 'website',
     title: 'Booking emails sent',
     description:
@@ -370,6 +531,7 @@ export const siteTools = [
 
   {
     name: 'report_issue',
+    class: 'reversible',
     section: 'support',
     title: 'Report an issue',
     description:
@@ -403,6 +565,7 @@ export const siteTools = [
 
   {
     name: 'list_issues',
+    activity: 'Looked at the issue log',
     section: 'support',
     title: 'Logged issues',
     description: 'The restaurant\'s logged issues: title, priority, status and the resolution notes.',
@@ -424,6 +587,7 @@ export const siteTools = [
 
   {
     name: 'request_feature',
+    class: 'reversible',
     section: 'support',
     title: 'Request a feature',
     description: 'Adds a feature request to the shared wishlist the platform team works from (other restaurants can vote for it).',

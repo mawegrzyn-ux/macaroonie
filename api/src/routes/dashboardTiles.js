@@ -5,7 +5,7 @@
 // concept, Overview is tenant-wide, not per-venue. Layout control
 // (col_span/height_px/sort_order) mirrors hs_dashboard_widgets; per-role
 // visibility (hidden_role_ids) mirrors nav_items. Mounted at
-// /api/dashboard-tiles in app.js. Gated by the existing `dashboard`
+// /api/dashboard-tiles (api/src/areas/dashboards.js). Gated by the existing `dashboard`
 // module — no new module needed.
 
 import { z } from 'zod'
@@ -21,15 +21,21 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 // tile" picker only ever offers real, known tiles — same idea as the nav
 // designer's ROUTE_CATALOG.
 export const TILE_CATALOG = [
-  { tile_type: 'quick_access',      label: 'Quick access shortcuts', icon: 'LayoutGrid',    default_col_span: 4, default_height_px: 200 },
+  { tile_type: 'quick_access',      label: 'Your pins',              icon: 'Pin',           default_col_span: 4, default_height_px: 200 },
   { tile_type: 'stats_today',       label: "Today's stats",          icon: 'BarChart3',      default_col_span: 4, default_height_px: 180 },
   { tile_type: 'upcoming_bookings', label: 'Upcoming bookings',      icon: 'CalendarClock',  default_col_span: 2, default_height_px: 420 },
   { tile_type: 'venues_status',     label: 'Venues status',          icon: 'Building2',      default_col_span: 2, default_height_px: 280 },
   { tile_type: 'hs_today_status',   label: 'H&S checks today',       icon: 'ShieldCheck',    default_col_span: 2, default_height_px: 240 },
   { tile_type: 'hs_week_status',    label: "Week's H&S status",      icon: 'CalendarCheck',  default_col_span: 2, default_height_px: 240 },
   { tile_type: 'allergen_lookup',   label: 'Allergen lookup',        icon: 'Grid3x3',        default_col_span: 2, default_height_px: 480 },
+  // Inventory phase 6b (migration 313): each venue's stock in a line (admin components/stock/OverviewTile.jsx).
+  { tile_type: 'stock_status',      label: 'Stock',                  icon: 'Boxes',          default_col_span: 2, default_height_px: 320 },
 ]
 const TILE_TYPES = TILE_CATALOG.map(t => t.tile_type)
+
+// The module a tile's data needs, for the tiles that have one: /api/me leaves
+// a tile out for someone without it (the other tiles are for everyone).
+export const TILE_MODULE = { allergen_lookup: 'allergens', stock_status: 'stock' }
 
 const TileBody = z.object({
   tile_type:  z.enum(TILE_TYPES),

@@ -31,6 +31,7 @@ import { STEP_DISPLAYS, comboOf, comboItemIds, stepChoices, pickScale } from './
 import { priceItem, posTax, checkTotals } from './pos/pricing.js'
 import { replay } from './pos/checks.js'
 import { ulid } from './pos/ids.js'
+import { showsInKitchen } from './catalogue.js'
 import { configItem, dealItem, comboCtx, checkOffers } from './pos/offers.js'
 import { UI_TEXT, ALLERGEN_NAMES } from './kioskText.js'
 import { contrast } from './themeKit.js'
@@ -218,6 +219,50 @@ export function kioskFontStack(name) {
   if (!name || name === SYSTEM_FONT) return 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
   if (KIOSK_EXTRA_FONTS[name]) return "'" + name + "', 'Arial Narrow', sans-serif"
   return fontStack(name)
+}
+
+// Text sizes (24 Nov 2026): a percentage of the design's own size for each
+// kind of text, 100 = as it was. Body text scales the kiosk's base size
+// (everything sized from it follows); headings, buttons and prices are
+// each their own share of the base, whatever body text is (kioskTextVars()).
+// Buttons start at 90 so a button stays at least 50 px tall to tap.
+export const TEXT_SIZE_PARTS = [
+  { key: 'body', label: 'Body text', min: 80, max: 150 },
+  { key: 'headings', label: 'Headings', min: 80, max: 150 },
+  { key: 'buttons', label: 'Buttons', min: 90, max: 150 },
+  { key: 'prices', label: 'Prices', min: 80, max: 150 },
+]
+export const TEXT_SIZE_STEP = 5
+
+/** A design's text sizes, cleaned: whole percentages in steps of 5 within each part's range, else 100. */
+export function textSizes(v) {
+  const o = v && typeof v === 'object' ? v : {}
+  const out = {}
+  for (const p of TEXT_SIZE_PARTS) {
+    const n = o[p.key]
+    out[p.key] = typeof n === 'number' && Number.isFinite(n)
+      ? Math.min(p.max, Math.max(p.min, Math.round(n / TEXT_SIZE_STEP) * TEXT_SIZE_STEP))
+      : 100
+  }
+  return out
+}
+
+/**
+ * The CSS variables a design's text sizes set on the kiosk (kiosk.css): body
+ * text multiplies the root's font size; headings, buttons and prices are
+ * zoomed by their share over the body's, so each ends up at its own
+ * percentage of the design's base size. The kiosk and the designer's
+ * preview (the kiosk in a frame) both draw through this.
+ */
+export function kioskTextVars(design) {
+  const t = textSizes(design?.brand?.text_sizes)
+  const r = n => String(Math.round(n * 10000) / 10000)
+  return {
+    '--k-fs-body': r(t.body / 100),
+    '--k-fs-head': r(t.headings / t.body),
+    '--k-fs-button': r(t.buttons / t.body),
+    '--k-fs-price': r(t.prices / t.body),
+  }
 }
 
 export const DESIGN_COLORS = {
@@ -563,6 +608,8 @@ export function normaliseDesign(raw) {
       font_body: oneOf(b.font_body, [SYSTEM_FONT, ...KIOSK_FONTS], 'Inter'),
       radius: num(b.radius, 0, 32, 18),
       heading_case: oneOf(b.heading_case, ['upper', 'normal'], 'upper'),
+      // Percentages per kind of text (TEXT_SIZE_PARTS, kioskTextVars()).
+      text_sizes: textSizes(b.text_sizes),
     },
     layout: {
       tiles,
@@ -1290,6 +1337,8 @@ export function kioskLine(config, entry, check, id, ctx = null) {
       qty: Math.max(1, Math.min(99, Number(entry.qty) || 1)),
       unit_price: priced.unit_price, modifiers: priced.modifiers, combo: priced.combo,
       seat: null, course_id: it.course_id || null, note: entry.note ? String(entry.note).slice(0, 300) : null, allergies: [],
+      // Retail goods and services (migration 267): never to the kitchen.
+      ...(showsInKitchen(it.item_type) ? {} : { no_kitchen: true }),
       vat_rate: tax.vat_rate, tax_rate_id: tax.tax_rate_id, revenue_stream_id: check.revenue_stream_id ?? null,
       // Put on by an order flow (shared/pos/orderFlows.js): { id, key, removable }.
       ...(entry.flow ? { flow: { id: entry.flow.id, key: entry.flow.key, removable: !!entry.flow.removable } } : {}),

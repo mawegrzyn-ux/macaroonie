@@ -124,8 +124,9 @@ export function PageHeader({ icon: Icon, title, children }) {
   return (
     <div className="flex flex-wrap items-center gap-3 px-4 py-3 max-lg:notouch:pl-14 border-b shrink-0 min-h-[56px] bg-background">
       {Icon && <Icon className="w-4 h-4 text-muted-foreground shrink-0" />}
-      {/* A minimum width so a row of buttons wraps before the title shrinks to a letter or two. */}
-      <h1 className="font-semibold text-sm flex-1 min-w-[6rem] truncate">{title}</h1>
+      {/* A minimum width so a row of buttons wraps before the title shrinks to a letter or two.
+          A long name beside a venue picker on a phone takes a second line rather than being cut. */}
+      <h1 className="font-semibold text-sm flex-1 min-w-[6rem] leading-tight line-clamp-2 break-words" title={typeof title === 'string' ? title : undefined}>{title}</h1>
       {children}
     </div>
   )
@@ -142,11 +143,11 @@ export function VenuePicker({ venues, venueId, onChange }) {
   )
 }
 
-export function Segmented({ value, options, onChange, disabled, className }) {
+export function Segmented({ value, options, onChange, disabled, className, testid }) {
   return (
-    <div className={cn('inline-flex rounded-lg border overflow-hidden', className)}>
+    <div className={cn('inline-flex rounded-lg border overflow-hidden', className)} data-testid={testid}>
       {options.map(o => (
-        <button key={o.value} type="button" disabled={disabled} aria-pressed={value === o.value}
+        <button key={o.value} type="button" disabled={disabled} aria-pressed={value === o.value} data-value={o.value}
           onClick={() => onChange(o.value)}
           className={cn(
             'h-11 px-3 text-sm font-medium touch-manipulation transition-colors disabled:opacity-50',
@@ -172,17 +173,19 @@ export function TimeSelect({ value, onChange, step = 15, disabled, label, classN
 }
 
 /** Delete with an inline "Are you sure?" (design rule 6). */
-export function ConfirmDelete({ onConfirm, label = 'Delete', confirmLabel = 'Yes, delete', disabled }) {
+export function ConfirmDelete({ onConfirm, label = 'Delete', confirmLabel = 'Yes, delete', disabled, big = false }) {
   const [asking, setAsking] = useState(false)
+  // `big`: 48 px targets, for a page's own header (rows of a list keep 44).
+  const h = big ? 'h-12' : 'h-11'
   if (asking) {
     return (
       <span className="inline-flex items-center gap-1">
         <button type="button" onClick={() => { setAsking(false); onConfirm() }} disabled={disabled}
-          className="h-11 px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation disabled:opacity-50">
+          className={cn(h, 'px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation disabled:opacity-50')}>
           {confirmLabel}
         </button>
         <button type="button" onClick={() => setAsking(false)}
-          className="h-11 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">
+          className={cn(h, 'px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted')}>
           Cancel
         </button>
       </span>
@@ -190,7 +193,7 @@ export function ConfirmDelete({ onConfirm, label = 'Delete', confirmLabel = 'Yes
   }
   return (
     <button type="button" onClick={() => setAsking(true)} disabled={disabled} aria-label={label} title={label}
-      className="w-11 h-11 flex items-center justify-center rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation disabled:opacity-50">
+      className={cn(h, big ? 'w-12' : 'w-11', 'flex items-center justify-center rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation disabled:opacity-50')}>
       <Trash2 className="w-4 h-4" />
     </button>
   )
@@ -252,7 +255,7 @@ export function Modal({ title, onClose, children, footer }) {
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b">
           <h2 className="text-sm font-semibold truncate">{title}</h2>
           <button type="button" onClick={onClose}
-            className="h-11 px-3 rounded-lg text-sm text-muted-foreground hover:bg-muted touch-manipulation">Close</button>
+            className="h-12 min-w-[48px] px-3 rounded-lg text-sm text-muted-foreground hover:bg-muted touch-manipulation shrink-0">Close</button>
         </div>
         <div className="flex-1 overflow-y-auto p-4 space-y-4">{children}</div>
         {footer && <div className="px-4 py-3 border-t flex flex-wrap gap-2">{footer}</div>}

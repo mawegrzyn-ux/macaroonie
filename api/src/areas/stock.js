@@ -1,0 +1,37 @@
+// src/areas/stock.js
+//
+// The stock area's route plugins (docs/claude/areas/stock.md). app.js
+// registers every area file's routes, each as app.register(plugin, options),
+// after the infrastructure (docs/PARALLEL_WORK.md 3.5). Fastify routes don't
+// depend on their order, so the files need none.
+
+import stockRoutes from '../routes/stock.js'
+import stockCountRoutes from '../routes/stockCounts.js'
+import stockSetupRoutes from '../routes/stockSetup.js'
+import stockWasteRoutes from '../routes/stockWaste.js'
+import stockTransferRoutes from '../routes/stockTransfers.js'
+import stockUsageRoutes from '../routes/stockUsage.js'
+import stockVarianceRoutes from '../routes/stockVariance.js'
+import stockFoodCostRoutes from '../routes/stockFoodCost.js'
+import stockForecastRoutes from '../routes/stockForecast.js'
+
+export const routes = [
+  // Stock on hand and each item's ledger (migration 287; inventory phase 4a, migrations 305 to 307)
+  [stockRoutes, { prefix: '/api/stock' }],
+  // Stocktakes: drafts, lines as they are typed, submit, approval (phase 4a, migration 306)
+  [stockCountRoutes, { prefix: '/api/stock' }],
+  // Storage areas, key-item lists, the stock settings and adjustments (phase 4a, migration 306)
+  [stockSetupRoutes, { prefix: '/api/stock' }],
+  // Waste and its reasons, the till's voids marked wasted (phase 4b, migration 308)
+  [stockWasteRoutes, { prefix: '/api/stock' }],
+  // Transfers between venues: sent, received, cancelled (phase 4b, migration 309)
+  [stockTransferRoutes, { prefix: '/api/stock' }],
+  // Usage from sales: by day and item, uncosted sold dishes, a manual Recompute (phase 5, migration 311)
+  [stockUsageRoutes, { prefix: '/api/stock' }],
+  // Periods between full counts and their variance: close, reopen, review, the band (phase 6a, migration 312)
+  [stockVarianceRoutes, { prefix: '/api/stock' }],
+  // Food cost beyond the period: Cash Recon's week line, the widgets, Today's dishes over target, the Overview tile (phase 6b, migration 313)
+  [stockFoodCostRoutes, { prefix: '/api/stock' }],
+  // The forecast and the suggested order per supplier, the buffer (phase 9a, migrations 319 and 320)
+  [stockForecastRoutes, { prefix: '/api/stock' }],
+]

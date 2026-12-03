@@ -224,13 +224,16 @@ export async function touchSession(sessionId) {
   await systemSql`UPDATE remote_sessions SET seen_at = now() WHERE id = ${sessionId} AND ended_at IS NULL`
 }
 
-/** The minute sweep: sessions whose viewer's process stopped looking after them. */
+/**
+ * The minute sweep (jobs/remote-sessions.js): sessions whose viewer's process
+ * stopped looking after them, ended as lost. Returns them ({ id, agent_id }),
+ * so the job can tell their devices.
+ */
 export async function endStaleSessions() {
-  const rows = await systemSql`
+  return systemSql`
     UPDATE remote_sessions SET ended_at = now(), end_reason = 'lost'
      WHERE ended_at IS NULL AND seen_at < now() - make_interval(secs => ${STALE_SECS})
-    RETURNING id`
-  return rows.length
+    RETURNING id, agent_id`
 }
 
 /** Who is connecting, as the device shows it: their name, else their email. */

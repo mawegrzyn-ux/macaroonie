@@ -1,0 +1,86 @@
+<%
+/* ── voucher_balance block ────────────────────────────────────────────
+ *
+ * The gift voucher balance look-up on the website (gift vouchers step W3;
+ * docs/VOUCHERS.md 9): two tabs, Code and email (what is left on a voucher,
+ * for the email it was sent to; one answer for anything else, D15) and My
+ * account (sign in with an emailed code: the guest's vouchers, Show code,
+ * Add a voucher; with the points programme off, the account's own details,
+ * data and delete). Drawn in the browser by /voucher-api/app.js
+ * (api/src/assets/voucherApp.js, mountVoucherBalance()), the same code as the
+ * stand-alone /vouchers page. The built-in Gift vouchers page (/vouchers,
+ * system_key 'vouchers') holds one under the shop; it can sit on any page.
+ *
+ * Shows nothing while Vouchers are off (it.site_vouchers null: live data
+ * from siteRenderer.js, never the publish snapshot). My account shows only
+ * while guest accounts are open (it.site_vouchers.accounts, live too).
+ *
+ * Data: heading (blank = Check a gift voucher), intro, show_account (the My
+ *       account tab; on unless false), container ('narrow' | 'boxed' |
+ *       'wide'), boxed_step, accent (the buttons: theme role or #rrggbb),
+ *       panel (the boxes' background role).
+ * The admin canvas (canvas/voucherBlocks.jsx VoucherBalanceCanvas) mirrors this.
+ */
+const d = it.block.data || {}
+const _v = it.site_vouchers || null
+const _slug = (_v && _v.slug) || ''
+const _ROLE = { primary: '--c-primary', accent: '--c-accent', background: '--c-bg', surface: '--c-surface', text: '--c-text', muted: '--c-muted', border: '--c-border' }
+const _HEX = /^#[0-9a-fA-F]{6}$/
+const _themeColors = (it.config && it.config.theme && it.config.theme.colors) || {}
+const _DEF = { primary: _themeColors.primary || (it.config && it.config.primary_colour) || '#630812', accent: _themeColors.accent || '#f4a7b9', background: _themeColors.background || '#ffffff', surface: _themeColors.surface || '#f9f6f1', text: _themeColors.text || '#1a1a1a', muted: _themeColors.muted || '#666666', border: _themeColors.border || '#e5e7eb' }
+const _col = function (v, dflt) {
+  if (v && _HEX.test(v)) return v
+  return _ROLE[v] ? 'var(' + _ROLE[v] + ')' : dflt
+}
+const _hexOf = function (v, dflt) {
+  if (v && _HEX.test(v)) return v
+  return _DEF[v] || dflt
+}
+/* The words on the buttons: shared/voucherLayout.js shopInk(), as the shop block. */
+const _onHex = it.siteBlocks.shopInk
+const _accent = d.accent || 'primary'
+const _panel = d.panel || 'surface'
+const _vars = [
+  '--mvch-primary:' + _col(_accent, 'var(--c-primary)'),
+  '--mvch-on-primary:' + _onHex(_hexOf(_accent, _DEF.primary)),
+  '--mvch-bg:var(--c-bg)',
+  '--mvch-surface:' + _col(_panel, 'var(--c-surface)'),
+  '--mvch-text:var(--c-text)',
+  '--mvch-muted:var(--c-muted)',
+  '--mvch-border:var(--c-border)',
+  '--mvch-title-font:var(--f-heading)',
+  '--mvch-title-size:clamp(1.4rem, 3.4vw, 1.9rem)',
+  '--mloy-primary:' + _col(_accent, 'var(--c-primary)'),
+  '--mloy-on-primary:' + _onHex(_hexOf(_accent, _DEF.primary)),
+  '--mloy-bg:var(--c-bg)',
+  '--mloy-surface:' + _col(_panel, 'var(--c-surface)'),
+  '--mloy-text:var(--c-text)',
+  '--mloy-muted:var(--c-muted)',
+  '--mloy-border:var(--c-border)',
+  '--mloy-title-font:var(--f-heading)',
+  'font-family:var(--f-body)',
+].join(';')
+const _max = d.container === 'wide' ? '1100px' : d.container === 'boxed' ? '880px' : '520px'
+const _pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 'var(--boxed-pad, 24px)'
+const _bid = String(it.block.id || 'balance').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'balance'
+const _acc = (_v && _v.accounts) || { open: false, loyalty: false }
+const _opts = {
+  slug: _slug, api: '/voucher-api', loyaltyApi: '/loyalty-api', titleTag: 'h2',
+  title: String(d.heading || '').trim(),
+  intro: String(d.intro || '').trim(),
+  accounts: { open: !!_acc.open, loyalty: !!_acc.loyalty },
+  showAccount: d.show_account !== false,
+}
+const _json = JSON.stringify(_opts).replace(/</g, '\\u003c')
+%>
+<% if (_v && _slug) { %>
+<section class="block block-voucher-balance" data-voucher-balance style="padding:40px 0;">
+  <div style="max-width:<%= _max %>; margin:0 auto; padding:0 <%= _pad %>;">
+    <div id="mvbal-<%= _bid %>" style="<%~ _vars %>"><noscript>Checking a gift voucher needs JavaScript switched on.</noscript></div>
+  </div>
+</section>
+<script type="module">
+import { mountVoucherBalance } from '/voucher-api/app.js'
+mountVoucherBalance(document.getElementById('mvbal-<%= _bid %>'), <%~ _json %>)
+</script>
+<% } %>

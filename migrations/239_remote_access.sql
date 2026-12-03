@@ -114,8 +114,8 @@ UPDATE nav_items n SET sort_order = n.sort_order + 1
    AND n.sort_order > r.sort_order
    AND NOT EXISTS (SELECT 1 FROM nav_items x WHERE x.tenant_id = r.tenant_id AND x.route = '/pos/remote');
 
-INSERT INTO nav_items (tenant_id, parent_id, kind, label, icon, route, module, sort_order, hidden_role_ids, show_in_launcher)
-SELECT n.tenant_id, n.parent_id, 'link', 'Remote access', 'ScreenShare', '/pos/remote', 'remote_access', n.sort_order + 1, n.hidden_role_ids, false
+INSERT INTO nav_items (tenant_id, parent_id, kind, label, icon, route, module, sort_order, hidden_role_ids)
+SELECT n.tenant_id, n.parent_id, 'link', 'Remote access', 'ScreenShare', '/pos/remote', 'remote_access', n.sort_order + 1, n.hidden_role_ids
   FROM nav_items n
  WHERE n.route = '/pos/updates'
    AND NOT EXISTS (SELECT 1 FROM nav_items x WHERE x.tenant_id = n.tenant_id AND x.route = '/pos/remote');

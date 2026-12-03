@@ -27,6 +27,7 @@ import {
   Calendar, Clock, BookOpen, AlignLeft, Minus, FileText, AlertTriangle,
   Layout, Columns, PanelTop, PanelBottom, Megaphone, Quote, ChefHat, BookText,
   ShoppingBag, BookOpen as MenuIcon, ExternalLink, BadgePercent, Heading, Folders, MessageCircle, Star, QrCode,
+  Ticket, Search,
 } from 'lucide-react'
 
 import { HeroEditor }          from './editors/HeroEditor'
@@ -45,6 +46,7 @@ import { OnlineOrderingEditor } from './editors/OnlineOrderingEditor'
 import { PromoCtaEditor } from './editors/PromoCtaEditor'
 import { LoyaltyCtaEditor } from './editors/LoyaltyCtaEditor'
 import { LoyaltyCardEditor } from './editors/LoyaltyCardEditor'
+import { VoucherShopEditor, VoucherBalanceEditor } from './editors/VoucherShopEditor'
 import { AiChatEditor } from './editors/AiChatEditor'
 import { HeadingEditor } from './editors/HeadingEditor'
 import { HEADING_DEFAULTS } from '@shared/headingBlock.js'
@@ -71,6 +73,13 @@ export const DEFAULT_CONTAINER = 'boxed'
 // Columns IS included in the toggle — its `container` controls the outer
 // row's max-width before the columns split.
 export const NO_CONTAINER_BLOCKS = new Set(['divider', 'header', 'footer', 'scrolling_text', 'online_ordering'])
+
+// Blocks whose own editor sets their width (Narrow, Boxed, Wide: the gift
+// voucher shop, and from W3 the balance look-up) and whose partial knows no
+// full bleed: the inspector leaves its Container width row out, so two rows
+// never write data.container and Full bleed is never offered for nothing,
+// but keeps the Boxed inset (gift vouchers W2 review fixes).
+export const OWN_WIDTH_BLOCKS = new Set(['voucher_shop', 'voucher_balance'])
 
 // Blocks that pin to the start (header) or end (footer) of the page when
 // added — keeps the page-builder UX matching what the live site renders.
@@ -431,7 +440,7 @@ export const BLOCKS = [
       // with <a href="#your-anchor">. Defaults to `reservations` when blank.
       anchor_id: '',
       // Per-block widget chrome overrides — leave blank/null to inherit
-      // tenant-level defaults from /reservations-widget. Colours are theme
+      // tenant-level defaults from /website/reservations-widget. Colours are theme
       // role names ('primary'|'accent'|...|'border') — empty = inherit.
       venue_id:        null,
       header_show:     null,  // null = inherit; true/false = force
@@ -522,6 +531,26 @@ export const BLOCKS = [
       card_bg: '', card_text: '',
     },
     editor:      LoyaltyCardEditor,
+  },
+  {
+    key:         'voucher_shop',
+    label:       'Gift voucher shop',
+    description: 'Sells your gift vouchers: the guest picks a design and an amount, for themselves or for someone else, sees the card as it will look, and pays by card. On the built-in Gift vouchers page (/vouchers); it can go on any page. Only offered while gift vouchers are switched on, and shows nothing while they are off.',
+    icon:        Ticket,
+    category:    'data',
+    defaultData: { heading: '', intro: '', show_face: true, container: 'boxed', accent: 'primary', panel: 'surface' },
+    editor:      VoucherShopEditor,
+  },
+  {
+    // Seeded on the built-in Gift vouchers page under the shop (migration 331);
+    // built by gift vouchers step W3. See blocks/voucher_balance.eta.
+    key:         'voucher_balance',
+    label:       'Gift voucher balance',
+    description: 'Guests check what is left on a gift voucher with its code and the email it was sent to, or sign in to their account to see their vouchers and show their codes. On the built-in Gift vouchers page (/vouchers); it can go on any page. Only offered while gift vouchers are switched on, and shows nothing while they are off.',
+    icon:        Search,
+    category:    'data',
+    defaultData: { heading: '', intro: '', show_account: true, container: 'narrow', accent: 'primary', panel: 'surface' },
+    editor:      VoucherBalanceEditor,
   },
   {
     key:         'ai_chat',

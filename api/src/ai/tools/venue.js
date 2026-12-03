@@ -25,8 +25,9 @@ import { withTenant } from '../../config/db.js'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import {
   DateStr, VenueText, venueFor, venueToday, longDate, shortDate, localParts, zonedInstant, addDays,
-  plural, pickByName, audited, realEmail,
+  plural, pickByName, audited, realEmail, surnameOf, CustomIn, customPlan,
 } from './util.js'
+import { loadDefinitions, customLines } from '../../services/customFields.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const hhmm = t => (t ? String(t).slice(0, 5) : null)
@@ -172,9 +173,27 @@ async function rulesPlan(ctx, input) {
   return { venue, exists, changes, next, lines }
 }
 
+// What Pepper is told about this file's tools, gathered by tools/index.js:
+// the place in the list (order, then the file name), the areas the tools
+// belong to, and the file's lines in the system prompt (prompts.js).
+export { venueTools as tools }
+export const order = 20
+export const sections = {
+  customers: { label: 'Customers', modules: ['customers'] },
+  venue: { label: 'Opening times, closures, tables and booking rules', modules: ['schedule', 'rules', 'tables', 'venues'] },
+}
+// The file's line(s) in the list of what Pepper can do.
+export const promptLines = [
+  'Customers: find_customers, customer_details, update_customer, newsletter unsubscribe, GDPR erasure ' +
+    '(anonymise_customer).',
+  'Opening times and booking setup: opening_times, close_dates / remove_closure (Christmas, a private event), ' +
+    'list_tables, booking_rules / update_booking_rules.',
+]
+
 export const venueTools = [
   {
     name: 'find_customers',
+    activity: 'Searched customers',
     section: 'customers',
     title: 'Find customers',
     description:
@@ -214,6 +233,7 @@ export const venueTools = [
 
   {
     name: 'customer_details',
+    activity: 'Opened the customer',
     section: 'customers',
     title: 'Customer details',
     description: 'One customer\'s profile: contact details, visits, newsletter, staff notes, upcoming bookings and the last 10 bookings.',
@@ -222,13 +242,18 @@ export const venueTools = [
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'customers', 'view')
       const c = await pickCustomer(ctx, input.customer)
-      const venues = await withTenant(ctx.tenantId, tx => tx`SELECT timezone FROM venues WHERE tenant_id = ${ctx.tenantId} LIMIT 1`)
-      return customerView(c, venues[0]?.timezone || 'Europe/London')
+      const [venues, defs] = await withTenant(ctx.tenantId, tx => Promise.all([
+        tx`SELECT timezone FROM venues WHERE tenant_id = ${ctx.tenantId} LIMIT 1`,
+        loadDefinitions(tx, ctx.tenantId, 'guests.customers'),
+      ]))
+      const own = customLines(defs, c.custom)
+      return { ...customerView(c, venues[0]?.timezone || 'Europe/London'), ...(own.length ? { own_fields: own } : {}) }
     },
   },
 
   {
     name: 'update_customer',
+    class: 'destructive',
     section: 'customers',
     title: 'Change a customer',
     description: 'Changes a customer\'s name, email, phone or staff notes (notes are for staff, never shown to the guest). Only what is given changes; null clears.',
@@ -238,12 +263,14 @@ export const venueTools = [
       email: z.string().trim().email().nullable().optional(),
       phone: z.string().trim().max(30).nullable().optional(),
       notes: z.string().max(2000).nullable().optional(),
+      custom: CustomIn,
     }),
     confirm: true,
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'customers', 'manage')
       const p = await customerEditPlan(ctx, input)
-      return { title: 'Change ' + p.c.name + '?', lines: p.lines, confirmLabel: 'Save' }
+      // A person's details (destructive): the person types the customer's surname.
+      return { title: 'Change ' + p.c.name + '?', lines: p.lines, confirmLabel: 'Save', confirm_word: surnameOf(p.c.name) }
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'customers', 'manage')
@@ -257,6 +284,7 @@ export const venueTools = [
 
   {
     name: 'unsubscribe_customer',
+    class: 'consequential',
     section: 'customers',
     title: 'Unsubscribe from the newsletter',
     description: 'Takes a customer off the newsletter. Only the guest can sign up again (when they order online).',
@@ -284,6 +312,7 @@ export const venueTools = [
 
   {
     name: 'anonymise_customer',
+    class: 'destructive',
     section: 'customers',
     title: 'Anonymise a customer (GDPR)',
     description:
@@ -303,6 +332,7 @@ export const venueTools = [
         warnings: ['Their name, email, phone and notes are erased everywhere. Use this for a GDPR erasure request only.'],
         confirmLabel: 'Anonymise',
         destructive: true,
+        confirm_word: surnameOf(c.name),
       }
     },
     async run(ctx, input) {
@@ -318,6 +348,7 @@ export const venueTools = [
 
   {
     name: 'opening_times',
+    activity: 'Looked at the opening times',
     section: 'venue',
     title: 'Opening times',
     description:
@@ -356,6 +387,7 @@ export const venueTools = [
 
   {
     name: 'close_dates',
+    class: 'consequential',
     section: 'venue',
     title: 'Close for dates',
     description:
@@ -396,6 +428,7 @@ export const venueTools = [
 
   {
     name: 'remove_closure',
+    class: 'destructive',
     section: 'venue',
     title: 'Remove a closure',
     description: 'Removes a closure or other schedule change (named, or the one covering a date), so the usual weekly times apply again.',
@@ -422,6 +455,7 @@ export const venueTools = [
 
   {
     name: 'list_tables',
+    activity: 'Looked at the tables',
     section: 'venue',
     title: 'Tables',
     description: 'A venue\'s tables by section: covers (smallest and largest party), switched off ones, and table combinations.',
@@ -452,6 +486,7 @@ export const venueTools = [
 
   {
     name: 'booking_rules',
+    activity: 'Looked at the booking rules',
     section: 'venue',
     title: 'Booking rules',
     description: 'A venue\'s booking rules: party sizes, how far ahead, when online bookings close, booking length, gaps, table joining and statuses.',
@@ -472,6 +507,7 @@ export const venueTools = [
 
   {
     name: 'update_booking_rules',
+    class: 'consequential',
     section: 'venue',
     title: 'Change booking rules',
     description: 'Changes a venue\'s booking rules (only what is given): party sizes, how far ahead, online cut-off, booking length, gap after, hold time, table joining, statuses.',
@@ -512,6 +548,8 @@ async function customerEditPlan(ctx, input) {
     body[k] = input[k]
     lines.push(k[0].toUpperCase() + k.slice(1) + ': ' + (was || '(none)') + ' → ' + (input[k] || '(none)'))
   }
+  const custom = await customPlan(ctx, 'guests.customers', input.custom, { current: c.custom })
+  if (custom.lines.length) { body.custom = custom.values; lines.push(...custom.lines) }
   if (!Object.keys(body).length) throw new ToolError('Nothing to change.', 422)
   return { c, body, lines }
 }

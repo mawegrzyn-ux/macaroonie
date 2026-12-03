@@ -57,12 +57,14 @@
 //   PUT    /kds-flows/:id                         a flow's links + where the designer draws each box
 //                                                 + the stations it leaves out (off_station_ids, migration 182)
 //   PUT    /venues/:venueId/kds-flows/order       the flows' order (the kitchen screen's flow list)
-//   PUT    /venues/:venueId/kds-flows/active      put a flow in use (also from a kitchen screen: PUT /pos-api/kitchen/flow)
+//   PUT    /venues/:venueId/kds-flows/active      put a flow in use: the event kitchen.flow_switched, decided by the
+//                                                 sequencer like a kitchen screen's (switchFlow(), 29 Nov 2026)
 //   POST   /venues/:venueId/kitchen-test          a signed link to the kitchen test bench (every screen on one page)
 //   POST   /venues/:venueId/kitchen-live          a signed link to the live kitchen view (every screen with the real orders, 12 hours)
 //   GET    /venues/:venueId/kitchen-report?from=&to=   speed of service per station, by hour, remakes
 //   GET    /venues/:venueId/kitchen-report.csv?from=&to=  every bump and remake, for spreadsheets / BI
-//   (kitchen screens themselves are devices of kind 'kds', added by POST /venues/:venueId/link)
+//   (kitchen screens themselves are devices of kind 'kds', added by POST /venues/:venueId/link;
+//   prep times for Finish together Sleepers are routes/kitchenPrep.js, the kitchen area's)
 //
 // Setup needs pos_setup (view to read, manage to change); reports need
 // pos_reports. Every query filters tenant_id itself.
@@ -71,6 +73,7 @@ import { z } from 'zod'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission, permissionLevel } from '../middleware/auth.js'
+import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
 import { broadcast } from '../config/ws.js'
 import {
@@ -81,18 +84,21 @@ import { reconFields } from '../services/reconFill.js'
 import {
   stationSettings, flowProblems, flowWarnings, boxProblems, resolveSharedFlow, shareFlow, flowName, isExcept,
   STATION_KINDS, FLOW_TARGET_KINDS, BUMP_KINDS, NAMED_TARGET_KINDS, KIND_LABELS, SLEEP_MINS_MAX, STATUS_LOOKS, STATUS_ANIMS,
-  SHARE_MODES, RUSH_COUNT_MAX,
+  SHARE_MODES, RUSH_COUNT_MAX, HOLD_MODES, EXTRA_MINS_MAX, dealPicks, KITCHEN_FLOW_SWITCH,
 } from '../../../shared/pos/kitchen.js'
 import { KITCHEN_COLOUR_KEYS, SECTION_COLOURS_MAX, normaliseKitchenColours } from '../../../shared/pos/kitchenColours.js'
+import { tableLabelSql } from '../../../shared/pos/tables.js'
+import { MAX_TIMERS, TIMER_PER, TIMER_FROM_WHEN, normaliseTimers, timerProblems, resolveTimers } from '../../../shared/pos/kitchenTimers.js'
 import { PULL_TIMES } from '../../../shared/pos/pullTimes.js'
 import { cleanOrderRange, rangesOverlap, freeOrderRange, ORDER_NO_MAX } from '../../../shared/pos/numbers.js'
 import { deviceOrigin, installerOrigin } from '../services/platformHost.js'
 import { linkCodeHash } from '../services/linkCodes.js'
 import { hubRelease } from '../services/hubRelease.js'
+import { hubOlderThan, HUB_FLOWS_FROM } from '../services/hubFirstSvc.js'
 import { forgetDevice } from './posApi.js'
 import {
   ensureFlows, loadFlows, activeFlowOf, switchFlow, flowPlace, pinActiveFlows, gloriaFoodTypes, GF_TYPES, kitchenTestToken,
-  kitchenLiveToken, readKitchenLiveToken,
+  kitchenLiveToken, readKitchenLiveToken, kitchenTimers,
 } from '../services/kitchenSvc.js'
 import { checkDesign, ownDesign, previewToken, menuChanges, unpricedDishes } from '../services/kioskSvc.js'
 import { normaliseDesign } from '../../../shared/kiosk.js'
@@ -168,14 +174,13 @@ const SettingsBody = z.object({
   pull:                      PullBody.optional(),
   // Hub first (migration 218): devices on the venue network talk to the venue hub first.
   hub_first:                 z.boolean().optional(),
-  // Migration 224: the receipt when a check is paid, and actions that need a
-  // manager every time (shared/pos/permissions.js MANAGER_ACTIONS).
-  receipt_mode:              z.enum(['ask', 'always', 'never']).optional(),
-  // Migration 226: how the till asks for a new order's order type, name and
-  // tent number: one screen, or two steps (the order type first).
-  order_prompt:              z.enum(['one', 'two']).optional(),
+  // Migration 224: actions that need a manager every time
+  // (shared/pos/permissions.js MANAGER_ACTIONS). The receipt when a check is
+  // paid and the order prompt are the revenue stream's (migration 296).
   // Migration 228: the till layout this venue's tills use (null = the standard screen).
   till_layout_id:            UUID.nullable().optional(),
+  // Migration 246: the layout (made for a phone) tills draw on a phone-sized screen.
+  phone_layout_id:           UUID.nullable().optional(),
   approvals:                 z.object(Object.fromEntries(MANAGER_ACTION_KEYS.map(k => [k, z.boolean().optional()]))).strict().optional(),
 })
 
@@ -239,6 +244,13 @@ const StreamBody = z.object({
   // be skipped, must), and whether the stream's checks use courses.
   covers:                    z.enum(['off', 'ask', 'must']).default('ask'),
   courses:                   z.boolean().default(true),
+  // Migration 246: seat numbers on its checks, a switch of their own.
+  seats:                     z.boolean().default(true),
+  // Migration 296 (venue settings before): the receipt when a check is paid,
+  // and how the till asks a new order's order type, name and tent number:
+  // one screen, or two steps (the order type first).
+  receipt_mode:              z.enum(['ask', 'always', 'never']).default('ask'),
+  order_prompt:              z.enum(['one', 'two']).default('one'),
 })
 
 const PrinterBody = z.object({
@@ -254,6 +266,13 @@ const PrinterBody = z.object({
   host:              z.string().trim().max(120).nullable().optional(),
   port:              z.number().int().min(1).max(65535).default(9100),
   columns:           z.number().int().min(24).max(64).default(42),
+  // Migration 254: the commands the hub sends. 'escpos' (Epson and most), or
+  // 'star' (Star printers in Star Line Mode). Device printers print through
+  // the browser and ignore it.
+  language:          z.enum(['escpos', 'star']).default('escpos'),
+  // Migration 324: an impact (dot-matrix) printer, e.g. an Epson TM-U220:
+  // logos and QR codes are left off its tickets (shared/pos/ticketGraphics.js).
+  impact:            z.boolean().default(false),
   backup_printer_id: UUID.nullable().optional(),
   is_active:         z.boolean().default(true),
 })
@@ -283,12 +302,11 @@ const DeviceSettings = z.object({
   card_reader:        z.union([z.literal('none'), UUID]).optional(),
   // A venue hub (migration 195): installs its new versions by itself (absent = yes).
   auto_update:        z.boolean().optional(),
-  // A till's own receipt when a check is paid (migration 224): 'venue' (or
-  // absent) = the venue's Receipts and payments setting.
-  receipt_mode:       z.enum(['venue', 'ask', 'always', 'never']).optional(),
-  // A till's own order prompt (migration 226): 'venue' (or absent) = the
-  // venue's Receipts and payments setting.
-  order_prompt:       z.enum(['venue', 'one', 'two']).optional(),
+  // A till's own receipt when a check is paid (migration 224) and order
+  // prompt (migration 226): 'stream' (or absent) = the check's revenue
+  // stream's (migration 296; shared/pos/tillSettings.js).
+  receipt_mode:       z.enum(['stream', 'ask', 'always', 'never']).optional(),
+  order_prompt:       z.enum(['stream', 'one', 'two']).optional(),
   // A till's own screen layout (migration 228): 'venue' (or absent) = the
   // venue's, 'standard' = the standard screen, or a pos_till_layouts id.
   till_layout:        z.union([z.enum(['venue', 'standard']), UUID]).optional(),
@@ -296,6 +314,34 @@ const DeviceSettings = z.object({
   // the check's revenue stream's setting.
   covers:             z.enum(['stream', 'off', 'ask', 'must']).optional(),
   courses:            z.enum(['stream', 'on', 'off']).optional(),
+  // Till fixes (14 Nov 2026, device settings are jsonb): its own seats
+  // ('stream' or absent = the check's revenue stream's, migration 246); a
+  // counter till's Send button (absent = none: counter orders go to the
+  // kitchen as they are paid); what Pay does on a table-service till with
+  // items not sent yet ('ask' or absent = asks first, 'send' = sends them
+  // and fires waiting courses); a table-service till's tables (absent = yes,
+  // false = only tabs and orders); its tables and tabs on a phone ('tiles'
+  // or absent, 'list' = rows to swipe: left sends or fires, right pays);
+  // and on its dish buttons how many of the dish are on the order (absent =
+  // no). pos/src/lib/checkOps.js reads them.
+  seats:              z.enum(['stream', 'on', 'off']).optional(),
+  counter_send:       z.boolean().optional(),
+  unsent_at_pay:      z.enum(['ask', 'send']).optional(),
+  tables:             z.boolean().optional(),
+  phone_tables:       z.enum(['tiles', 'list']).optional(),
+  item_counts:        z.boolean().optional(),
+  // Till phone improvements (14 Nov 2026, jsonb, read by
+  // pos/src/lib/checkOps.js): what a swipe left on a table's row does first
+  // when the check has both ('send' or absent = sends what is new, 'fire' =
+  // fires the course waiting; each falls back to the other, and a swipe
+  // always asks first); leaving a table-service order with items not sent
+  // ('ask' or absent = asks whether to send them first, 'leave' = leaves;
+  // migration 295 made ask the default);
+  // and, with item counts on, taking one off a counted dish (a swipe left
+  // on its row in a list, a long press on a button; absent = no).
+  swipe_left:         z.enum(['send', 'fire']).optional(),
+  leave_unsent:       z.enum(['leave', 'ask']).optional(),
+  count_take_off:     z.boolean().optional(),
   // A till's or kiosk's own counter order numbers (migration 217,
   // shared/pos/numbers.js): no two at a location may overlap.
   order_numbers:      z.object({
@@ -349,10 +395,20 @@ const StationSettings = z.object({
   rush_type_id:    UUID.nullable().default(null),
   rush_count:      z.number().int().min(1).max(RUSH_COUNT_MAX).default(5),
   rush_station_id: UUID.nullable().default(null),
-  // A Sleeper (migration 200): how long it holds the dishes that reach it.
+  // A Sleeper (migration 200): how long it holds the dishes that reach it
+  // (a Fixed wait), or the most it holds one (Finish together, 29 Nov 2026).
   delay_mins: z.number().int().min(1).max(SLEEP_MINS_MAX).default(5),
+  // A Sleeper's way of holding: 'fixed' every dish delay_mins, 'together'
+  // the dishes sent together finish together (shared/pos/kitchen.js decideHolds()).
+  hold_mode: z.enum(HOLD_MODES).default('fixed'),
+  // A prep station: minutes added to every dish's prep time there (Finish together).
+  extra_mins: z.number().int().min(0).max(EXTRA_MINS_MAX).default(0),
   // A kitchen printer box (migration 191): the printer its dishes print on.
   printer_id: UUID.nullable().optional(),
+  // A kitchen printer box's own ticket design (28 Nov 2026): one of the
+  // company's kitchen designs (print_designs); null = the venue's kitchen
+  // ticket design. checkStationDesign() refuses any other id.
+  design_id: UUID.nullable().optional(),
   // The pass and runners: ticking off every dish bumps the ticket (off: the
   // packing check, it waits for READY / DONE). kitchen.item_checked.
   bump_when_checked: z.boolean().default(false),
@@ -392,17 +448,31 @@ const NewFlowBody = z.object({
   shared:    z.boolean().default(false),
 })
 // A link: from Orders in (null) or a box / station to another. exclude
-// (Except, migration 204): every dish but the ones targets names.
+// (Except, migration 204): every dish but the ones targets names. always
+// (migration 255): every dish it takes follows it, whatever other links decide.
 const FlowLink = z.object({
   from:    UUID.nullable(),
   to:      UUID,
   targets: z.array(FlowTarget).max(300).default([]),
   exclude: z.boolean().default(false),
+  always:  z.boolean().default(false),
 })
 const FlowLayout = z.record(z.string().max(40), z.object({
   x: z.number().min(-2000).max(20000),
   y: z.number().min(-2000).max(20000),
 })).default({})
+// A timer (migration 265, shared/pos/kitchenTimers.js): from Orders in
+// ('start') or a box / station to a box / station someone taps.
+const FlowTimer = z.object({
+  id:          z.string().max(40).optional(),
+  name:        z.string().trim().max(40).default(''),
+  from:        z.union([z.literal('start'), UUID]),
+  from_when:   z.enum(TIMER_FROM_WHEN).default('reached'),
+  to:          UUID,
+  per:         z.enum(TIMER_PER).default('dish'),
+  target_mins: z.number().int().min(1).max(240),
+})
+const FlowTimers = z.array(FlowTimer).max(MAX_TIMERS).default([])
 // A shared flow: named boxes (each location's station of that name) and links between them.
 const SharedFlowBody = z.object({
   boxes: z.array(z.object({
@@ -412,12 +482,14 @@ const SharedFlowBody = z.object({
   })).max(80),
   links: z.array(FlowLink).max(400),
   layout: FlowLayout,
+  timers: FlowTimers,
 })
 const KdsFlowBody = z.object({
   // The venue's stations this flow leaves out (migration 182).
   off_station_ids: z.array(UUID).max(300).default([]),
   links: z.array(FlowLink).max(400),
   layout: FlowLayout,
+  timers: FlowTimers,
 })
 
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -478,16 +550,34 @@ async function ownRow(tx, table, tenantId, id, what) {
 /** A flow's links, in the shape shared/pos/kitchen.js uses. */
 export async function loadFlowLinks(tx, tenantId, flowId) {
   return tx`
-    SELECT id, from_station_id AS "from", to_station_id AS "to", targets, exclude
+    SELECT id, from_station_id AS "from", to_station_id AS "to", targets, exclude, always
       FROM kds_flow_edges WHERE tenant_id = ${tenantId} AND flow_id = ${flowId}
      ORDER BY sort_order, created_at`
+}
+
+/**
+ * The setup's dishes ({ id, section_id, name, price_pence, kind, combo }) as
+ * the page gets them: a meal deal with its choices as `picks` (dealPicks()
+ * in shared/pos/kitchen.js), so the kitchen flow designer's Check a dish
+ * routes it the way the kitchen does, each pick its own way (dishRoute()).
+ */
+function withDealPicks(items) {
+  const itemsById = {}
+  const sectionItems = {}
+  for (const i of items) {
+    itemsById[i.id] = i
+    ;(sectionItems[i.section_id] ||= []).push(i.id)
+  }
+  return items.map(({ kind, combo, ...i }) => (kind === 'combo'
+    ? { ...i, picks: dealPicks(itemsById[i.id], { itemsById, sectionItems }) }
+    : i))
 }
 
 /** A flow as the setup page shows it: a venue's own with its links, a shared one with its boxes. */
 function flowView(f, links = []) {
   return f.shared || f.venue_id === null
-    ? { id: f.id, name: f.name, sort_order: f.sort_order, layout: f.layout || {}, shared: true, off_station_ids: [], boxes: f.boxes || [], links: (f.box_links || []).map(l => ({ ...l, exclude: isExcept(l) })) }
-    : { id: f.id, name: f.name, sort_order: f.sort_order, layout: f.layout || {}, shared: false, off_station_ids: f.off_station_ids || [], links }
+    ? { id: f.id, name: f.name, sort_order: f.sort_order, layout: f.layout || {}, shared: true, off_station_ids: [], boxes: f.boxes || [], links: (f.box_links || []).map(l => ({ ...l, exclude: isExcept(l), always: !!l.always })), timers: f.timers || [] }
+    : { id: f.id, name: f.name, sort_order: f.sort_order, layout: f.layout || {}, shared: false, off_station_ids: f.off_station_ids || [], links, timers: f.timers || [] }
 }
 
 /**
@@ -501,7 +591,7 @@ async function sharedPlaces(tx, tenantId) {
     tx`SELECT id, venue_id, name, kind, is_active FROM kds_stations WHERE tenant_id = ${tenantId} ORDER BY sort_order, name`,
     tx`SELECT name FROM pos_revenue_streams WHERE tenant_id = ${tenantId} AND is_active ORDER BY sort_order, name`,
     tx`SELECT name FROM pos_devices WHERE tenant_id = ${tenantId} AND kind IN ('terminal', 'kiosk') AND revoked_at IS NULL ORDER BY created_at`,
-    tx`SELECT id, venue_id FROM kds_flows WHERE tenant_id = ${tenantId} ORDER BY (venue_id IS NULL), sort_order, created_at`,
+    tx`SELECT id, venue_id FROM kds_flows WHERE tenant_id = ${tenantId} ORDER BY (venue_id IS NULL), sort_order, created_at, id`,
     tx`SELECT venue_id, kds_active_flow_id FROM pos_settings WHERE tenant_id = ${tenantId}`,
   ])
   // Each location's flow in use (the one its settings name, else its first), as loadFlows() + activeFlowOf().
@@ -530,7 +620,7 @@ async function flowsView(tx, tenantId, venueId, settings) {
   const flows = await ensureFlows(tx, tenantId, venueId)
   const own = flows.filter(f => !f.shared)
   const links = own.length ? await tx`
-    SELECT id, flow_id, from_station_id AS "from", to_station_id AS "to", targets, exclude
+    SELECT id, flow_id, from_station_id AS "from", to_station_id AS "to", targets, exclude, always
       FROM kds_flow_edges WHERE tenant_id = ${tenantId} AND flow_id = ANY(${own.map(f => f.id)}::uuid[])
      ORDER BY sort_order, created_at` : []
   return {
@@ -545,7 +635,7 @@ async function flowsView(tx, tenantId, venueId, settings) {
 /** A flow of the tenant's (a venue's own, or shared: venue_id null), or 404. */
 async function ownFlow(tx, tenantId, id) {
   const [f] = await tx`
-    SELECT id, venue_id, name, layout, sort_order, off_station_ids, boxes, box_links, venue_id IS NULL AS shared
+    SELECT id, venue_id, name, layout, sort_order, off_station_ids, boxes, box_links, timers, venue_id IS NULL AS shared
       FROM kds_flows WHERE id = ${id} AND tenant_id = ${tenantId}`
   if (!f) throw httpError(404, 'Kitchen flow not found')
   return f
@@ -641,6 +731,14 @@ async function checkStationPrinter(tx, tenantId, venueId, settings) {
   if (p.device_kind === 'kiosk') throw httpError(422, 'A printer plugged into a kiosk prints that kiosk\'s receipts only')
 }
 
+/** A kitchen printer box's own ticket design is one of the company's kitchen designs (print designs are company wide). */
+async function checkStationDesign(tx, tenantId, settings) {
+  if (!settings.design_id) return
+  const [d] = await tx`SELECT kind FROM print_designs WHERE id = ${settings.design_id} AND tenant_id = ${tenantId}`
+  if (!d) throw httpError(422, 'Ticket design not found')
+  if (d.kind !== 'kitchen') throw httpError(422, 'Pick a kitchen ticket design: a receipt design can\'t print kitchen tickets')
+}
+
 /**
  * A printer plugged into a device: one of the venue's tills or kitchen
  * screens (they collect its tickets), a kiosk (its own receipts only), or
@@ -708,8 +806,8 @@ async function tidyBalanceBox(tx, tenantId, venueId, stationId) {
      WHERE e.tenant_id = ${tenantId} AND e.from_station_id = ${stationId} AND t.id = e.to_station_id
        AND t.kind <> ALL(${BUMP_KINDS})`
   await tx`
-    UPDATE kds_flow_edges SET targets = '[]'::jsonb, exclude = false
-     WHERE tenant_id = ${tenantId} AND from_station_id = ${stationId} AND (targets <> '[]'::jsonb OR exclude)`
+    UPDATE kds_flow_edges SET targets = '[]'::jsonb, exclude = false, always = false
+     WHERE tenant_id = ${tenantId} AND from_station_id = ${stationId} AND (targets <> '[]'::jsonb OR exclude OR always)`
   await dropDeviceStation(tx, tenantId, venueId, stationId)
 }
 
@@ -724,14 +822,19 @@ async function dropDeviceStation(tx, tenantId, venueId, stationId) {
   }
 }
 
-function deviceView(d) {
+export function deviceView(d) {
   return {
     id: d.id, name: d.name, kind: d.kind, short_code: d.short_code, settings: d.settings || {},
     paired: !!d.secret_hash, paired_at: d.paired_at, last_seen_at: d.last_seen_at,
     app_version: d.app_version, user_agent: d.user_agent, revoked_at: d.revoked_at,
     created_at: d.created_at,
-    // A venue hub (migration 195): what it last said about itself, and Update now.
-    ...(d.kind === 'hub' ? { info: d.info || null, info_at: d.info_at || null, update_requested_at: d.update_requested_at || null } : {}),
+    // A venue hub (migration 195): what it last said about itself, and Update
+    // now; hub_first_from: the version hub first waits for when it is older
+    // (HUB_FLOWS_FROM: its set-up tells it hub first is off), else null.
+    ...(d.kind === 'hub' ? {
+      info: d.info || null, info_at: d.info_at || null, update_requested_at: d.update_requested_at || null,
+      hub_first_from: hubOlderThan(d.app_version, HUB_FLOWS_FROM) ? HUB_FLOWS_FROM : null,
+    } : {}),
   }
 }
 
@@ -781,7 +884,7 @@ export default async function posSetupRoutes(app) {
       const [streams, orderTypes, printers, devices, areas, tables, staff, roles, courses, menus, kdsStations, kdsFlows, kioskDesigns, jobCounts] = await Promise.all([
         loadStreams(tx, tenantId, venueId),
         loadOrderTypes(tx, tenantId),
-        tx`SELECT id, name, kind, connection, device_id, local_id, host, port, columns, backup_printer_id, sort_order, is_active, status, status_at
+        tx`SELECT id, name, kind, connection, device_id, local_id, host, port, columns, language, impact, backup_printer_id, sort_order, is_active, status, status_at
              FROM pos_printers WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY sort_order, name`,
         tx`SELECT * FROM pos_devices WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY revoked_at NULLS FIRST, created_at`,
         tx`SELECT id, name, width, height, revenue_stream_id, decor, sort_order FROM floor_areas
@@ -826,13 +929,15 @@ export default async function posSetupRoutes(app) {
       const [sections, items, optionGroups, tillLayouts] = await Promise.all([
         tx`SELECT id, menu_id, title FROM menu_sections
             WHERE tenant_id = ${tenantId} AND menu_id = ANY(${menuIds}::uuid[]) ORDER BY sort_order, title`,
-        tx`SELECT i.id, i.section_id, i.name, i.price_pence FROM menu_items i
+        tx`SELECT i.id, i.section_id, i.name, i.price_pence, i.kind, i.combo FROM menu_items i
              JOIN menu_sections s ON s.id = i.section_id AND s.tenant_id = i.tenant_id
             WHERE i.tenant_id = ${tenantId} AND s.menu_id = ANY(${menuIds}::uuid[]) ORDER BY i.sort_order, i.name`,
         tx`SELECT id, name, display_name, kiosk_display, kiosk_tiles, kiosk_pictures, kiosk_entrance
              FROM menu_variant_groups WHERE tenant_id = ${tenantId} ORDER BY sort_order, name`,
-        // Till layouts (migration 228), for the venue's and each till's choice.
-        tx`SELECT id, name FROM pos_till_layouts WHERE tenant_id = ${tenantId} ORDER BY lower(name), created_at`,
+        // Till layouts (migration 228), for the venue's and each till's choice
+        // (phone: made for a phone, shared/pos/tillLayout.js).
+        tx`SELECT id, name, COALESCE(layout->>'phone', 'false') = 'true' AS phone
+             FROM pos_till_layouts WHERE tenant_id = ${tenantId} ORDER BY lower(name), created_at`,
       ])
       return {
         venue: { id: venue.id, name: venue.name },
@@ -843,7 +948,7 @@ export default async function posSetupRoutes(app) {
         floor_areas: areas.map(a => ({ ...a, decor: a.decor || [] })),
         tables, staff,
         roles: roles.map(r => ({ ...r, permissions: normalisePermissions(r.permissions || {}) })),
-        courses, sections, items,
+        courses, sections, items: withDealPicks(items),
         menus: menus.map(m => ({ ...m, till_times: tillTimes[m.id] ?? null })),
         option_groups: optionGroups,
         kds_stations: kdsStations.map(s => ({ ...s, settings: stationSettings(s) })),
@@ -883,6 +988,11 @@ export default async function posSetupRoutes(app) {
       if (body.till_layout_id) {
         const [l] = await tx`SELECT id FROM pos_till_layouts WHERE id = ${body.till_layout_id} AND tenant_id = ${req.tenantId}`
         if (!l) throw httpError(422, 'Till layout not found')
+      }
+      if (body.phone_layout_id) {
+        const [l] = await tx`SELECT id, layout FROM pos_till_layouts WHERE id = ${body.phone_layout_id} AND tenant_id = ${req.tenantId}`
+        if (!l) throw httpError(422, 'Till layout not found')
+        if (!l.layout?.phone) throw httpError(422, 'Pick a layout made for a phone (its Made for setting in the designer).', { code: 'phone_layout' })
       }
       if (body.approvals) set.approvals = tx.json(normaliseApprovals(body.approvals))
       delete set.pull
@@ -970,8 +1080,9 @@ export default async function posSetupRoutes(app) {
       await checkMenus(tx, req.tenantId, venueId, body.menu_ids)
       const [{ n }] = await tx`SELECT COALESCE(MAX(sort_order), -1)::int + 1 AS n FROM pos_revenue_streams WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
       const [rs] = await tx`
-        INSERT INTO pos_revenue_streams (tenant_id, venue_id, name, menu_ids, colour, sort_order, is_active, covers, courses)
-        VALUES (${req.tenantId}, ${venueId}, ${body.name}, ${body.menu_ids}, ${body.colour ?? null}, ${n}, ${body.is_active}, ${body.covers}, ${body.courses})
+        INSERT INTO pos_revenue_streams (tenant_id, venue_id, name, menu_ids, colour, sort_order, is_active, covers, courses, seats, receipt_mode, order_prompt)
+        VALUES (${req.tenantId}, ${venueId}, ${body.name}, ${body.menu_ids}, ${body.colour ?? null}, ${n}, ${body.is_active}, ${body.covers}, ${body.courses}, ${body.seats},
+                ${body.receipt_mode}, ${body.order_prompt})
         RETURNING id`
       await writeStreamTypes(tx, req.tenantId, rs.id, body, true)
       return streamOut(tx, req.tenantId, venueId, rs.id)
@@ -990,7 +1101,8 @@ export default async function posSetupRoutes(app) {
         UPDATE pos_revenue_streams
            SET name = ${body.name}, menu_ids = ${body.menu_ids},
                colour = ${body.colour ?? null}, is_active = ${body.is_active},
-               covers = ${body.covers}, courses = ${body.courses}
+               covers = ${body.covers}, courses = ${body.courses}, seats = ${body.seats},
+               receipt_mode = ${body.receipt_mode}, order_prompt = ${body.order_prompt}
          WHERE id = ${id} AND tenant_id = ${req.tenantId}`
       await writeStreamTypes(tx, req.tenantId, id, body, false)
       return { ...(await streamOut(tx, req.tenantId, rs.venue_id, id)), venue_id: rs.venue_id }
@@ -1045,10 +1157,10 @@ export default async function posSetupRoutes(app) {
       const { deviceId, localId } = await checkPrinterDevice(tx, req.tenantId, venueId, body)
       const [{ n }] = await tx`SELECT COALESCE(MAX(sort_order), -1)::int + 1 AS n FROM pos_printers WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
       const [p] = await tx`
-        INSERT INTO pos_printers (tenant_id, venue_id, name, kind, connection, device_id, local_id, host, port, columns, backup_printer_id, sort_order, is_active)
+        INSERT INTO pos_printers (tenant_id, venue_id, name, kind, connection, device_id, local_id, host, port, columns, language, impact, backup_printer_id, sort_order, is_active)
         VALUES (${req.tenantId}, ${venueId}, ${body.name}, ${body.kind}, ${body.connection}, ${deviceId}, ${localId},
                 ${body.connection === 'hub' ? body.host || null : null}, ${body.port},
-                ${body.columns}, ${backup}, ${n}, ${body.is_active})
+                ${body.columns}, ${body.language}, ${body.impact}, ${backup}, ${n}, ${body.is_active})
         RETURNING *`
       return p
     })
@@ -1068,7 +1180,7 @@ export default async function posSetupRoutes(app) {
         UPDATE pos_printers
            SET name = ${body.name}, kind = ${body.kind}, connection = ${body.connection}, device_id = ${deviceId}, local_id = ${localId},
                host = ${body.connection === 'hub' ? body.host || null : null}, port = ${body.port},
-               columns = ${body.columns}, backup_printer_id = ${backup}, is_active = ${body.is_active},
+               columns = ${body.columns}, language = ${body.language}, impact = ${body.impact}, backup_printer_id = ${backup}, is_active = ${body.is_active},
                status = CASE WHEN ${moved} THEN NULL ELSE status END,
                status_at = CASE WHEN ${moved} THEN NULL ELSE status_at END
          WHERE id = ${id} AND tenant_id = ${req.tenantId}
@@ -1482,6 +1594,7 @@ export default async function posSetupRoutes(app) {
       await checkPieces(tx, req.tenantId, body.settings)
       await checkSplitterRule(tx, req.tenantId, venueId, body)
       await checkStationPrinter(tx, req.tenantId, venueId, body.settings)
+      await checkStationDesign(tx, req.tenantId, body.settings)
       await checkSetterName(tx, req.tenantId, venueId, body)
       const [{ n }] = await tx`SELECT COALESCE(MAX(sort_order), -1)::int + 1 AS n FROM kds_stations WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
       const [s] = await tx`
@@ -1502,6 +1615,7 @@ export default async function posSetupRoutes(app) {
       await checkPieces(tx, req.tenantId, body.settings)
       await checkSplitterRule(tx, req.tenantId, was.venue_id, body, id)
       await checkStationPrinter(tx, req.tenantId, was.venue_id, body.settings)
+      await checkStationDesign(tx, req.tenantId, body.settings)
       await checkSetterName(tx, req.tenantId, was.venue_id, body, id)
       const [s] = await tx`
         UPDATE kds_stations
@@ -1580,7 +1694,18 @@ export default async function posSetupRoutes(app) {
     let after = () => configChanged(venueId)
     const flow = await withTenant(tenantId, async tx => {
       await ownVenue(tx, tenantId, venueId)
-      await ensureFlows(tx, tenantId, venueId)
+      const had = await ensureFlows(tx, tenantId, venueId)
+      if (!body.shared) {
+        // The venue's own flows come before the shared ones: a venue using
+        // "the first" (a shared one) gets it written down first, under the
+        // sequencer's lock, so its new flow doesn't take over the kitchen.
+        await tx`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + venueId}))`
+        const [s] = await tx`SELECT kds_active_flow_id FROM pos_settings WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
+        const active = activeFlowOf(had, s?.kds_active_flow_id)
+        if (s && active && s.kds_active_flow_id !== active.id) {
+          await tx`UPDATE pos_settings SET kds_active_flow_id = ${active.id} WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
+        }
+      }
       if (await flowNameTaken(tx, tenantId, body.shared ? null : venueId, body.name)) throw httpError(422, 'There is already a flow called ' + body.name)
       // A copy is of one of this venue's own flows or a shared one.
       const from = body.copy_from ? await ownFlow(tx, tenantId, body.copy_from) : null
@@ -1590,6 +1715,8 @@ export default async function posSetupRoutes(app) {
       let boxes = []
       let boxLinks = []
       let edges = []
+      // Timers name boxes or stations as links do, so they follow the same way.
+      let timers = from?.timers || []
       const stations = await tx`SELECT id, name, kind, is_active FROM kds_stations WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY sort_order, name`
       if (from && body.shared && from.shared) {
         boxes = from.boxes
@@ -1602,6 +1729,8 @@ export default async function posSetupRoutes(app) {
         const shared = shareFlow(await loadFlowLinks(tx, tenantId, from.id), inFlow, await venueNames(tx, tenantId, venueId))
         boxes = shared.boxes
         boxLinks = shared.links
+        const kept = new Set(boxes.map(b => b.id))
+        timers = timers.filter(t => (t.from === 'start' || kept.has(t.from)) && kept.has(t.to))
       } else if (from && from.shared) {
         // A shared flow as this venue's own: its boxes become the venue's
         // stations of those names; stations it has no box for are left out.
@@ -1616,6 +1745,7 @@ export default async function posSetupRoutes(app) {
         const matched = new Set(Object.values(r.matches))
         off = stations.filter(st => !matched.has(st.id)).map(st => st.id)
         layout = Object.fromEntries(Object.entries(from.layout || {}).flatMap(([k, p]) => (k === 'start' ? [[k, p]] : r.matches[k] ? [[r.matches[k], p]] : [])))
+        timers = resolveTimers(timers, r.matches).timers
       } else if (from) {
         edges = await loadFlowLinks(tx, tenantId, from.id)
         off = from.off_station_ids || []
@@ -1628,14 +1758,14 @@ export default async function posSetupRoutes(app) {
         ? await tx`SELECT COALESCE(MAX(sort_order), -1)::int + 1 AS n FROM kds_flows WHERE tenant_id = ${tenantId} AND venue_id IS NULL`
         : await tx`SELECT COALESCE(MAX(sort_order), -1)::int + 1 AS n FROM kds_flows WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
       const [f] = await tx`
-        INSERT INTO kds_flows (tenant_id, venue_id, name, layout, sort_order, off_station_ids, boxes, box_links)
+        INSERT INTO kds_flows (tenant_id, venue_id, name, layout, sort_order, off_station_ids, boxes, box_links, timers)
         VALUES (${tenantId}, ${body.shared ? null : venueId}, ${body.name}, ${tx.json(layout)}, ${n}, ${off},
-                ${tx.json(boxes)}, ${tx.json(boxLinks)})
-        RETURNING id, venue_id, name, layout, sort_order, off_station_ids, boxes, box_links, venue_id IS NULL AS shared`
+                ${tx.json(boxes)}, ${tx.json(boxLinks)}, ${tx.json(timers)})
+        RETURNING id, venue_id, name, layout, sort_order, off_station_ids, boxes, box_links, timers, venue_id IS NULL AS shared`
       for (const [i, l] of edges.entries()) {
         await tx`
-          INSERT INTO kds_flow_edges (tenant_id, venue_id, flow_id, from_station_id, to_station_id, targets, exclude, sort_order)
-          VALUES (${tenantId}, ${venueId}, ${f.id}, ${l.from || null}, ${l.to}, ${tx.json(l.targets || [])}, ${isExcept(l)}, ${i})`
+          INSERT INTO kds_flow_edges (tenant_id, venue_id, flow_id, from_station_id, to_station_id, targets, exclude, always, sort_order)
+          VALUES (${tenantId}, ${venueId}, ${f.id}, ${l.from || null}, ${l.to}, ${tx.json(l.targets || [])}, ${isExcept(l)}, ${!!l.always}, ${i})`
       }
       return flowView(f, f.shared ? [] : await loadFlowLinks(tx, tenantId, f.id))
     })
@@ -1667,7 +1797,11 @@ export default async function posSetupRoutes(app) {
     await withTenant(req.tenantId, async tx => {
       const f = await ownFlow(tx, req.tenantId, id)
       if (f.shared) {
-        // In use at any location: no. Venues using "the first flow" are written down first.
+        // In use at any location: no. Every location's sequencer lock first
+        // (in one order), so a switch to it can't land while it goes; venues
+        // using "the first flow" are written down.
+        const venues = await tx`SELECT id FROM venues WHERE tenant_id = ${req.tenantId} ORDER BY id`
+        for (const v of venues) await tx`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + v.id}))`
         await pinActiveFlows(tx, req.tenantId)
         const using = await tx`
           SELECT v.name FROM pos_settings ps JOIN venues v ON v.id = ps.venue_id AND v.tenant_id = ps.tenant_id
@@ -1693,7 +1827,9 @@ export default async function posSetupRoutes(app) {
     const { ids } = OrderBody.parse(req.body)
     await withTenant(req.tenantId, async tx => {
       await ownVenue(tx, req.tenantId, venueId)
-      // The flow in use may be "the first": keep it in use whatever the order.
+      // The flow in use may be "the first": keep it in use whatever the order,
+      // read under the sequencer's lock so a switch landing now isn't undone.
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + venueId}))`
       const flows = await loadFlows(tx, req.tenantId, venueId)
       const [s] = await tx`SELECT kds_active_flow_id FROM pos_settings WHERE venue_id = ${venueId} AND tenant_id = ${req.tenantId}`
       const active = activeFlowOf(flows, s?.kds_active_flow_id)
@@ -1722,15 +1858,14 @@ export default async function posSetupRoutes(app) {
     return { ok: true }
   })
 
+  // Use this flow now: the same event as a kitchen screen's switch
+  // (kitchen.flow_switched), decided in order with the venue's other events,
+  // at the venue hub too once it follows. switchFlow() tells the screens.
   app.put('/venues/:venueId/kds-flows/active', { preHandler: canSetup }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     const { flow_id } = z.object({ flow_id: UUID }).parse(req.body)
-    const out = await withTenant(req.tenantId, async tx => {
-      await ownVenue(tx, req.tenantId, venueId)
-      return switchFlow(tx, req.tenantId, venueId, flow_id, by(req) || 'Store tech')
-    })
-    if (out.changed) configChanged(venueId)
-    return out
+    await withTenant(req.tenantId, tx => ownVenue(tx, req.tenantId, venueId))
+    return switchFlow(req.tenantId, venueId, flow_id, { by: by(req) || 'Store tech' })
   })
 
   app.put('/kds-flows/:id', { preHandler: canSetup }, async req => {
@@ -1754,7 +1889,7 @@ export default async function posSetupRoutes(app) {
         if (bp.length) throw httpError(422, bp[0])
         const links = body.links.map(l => {
           const targets = cleanTargets(l.targets, { shared: true, streams: new Set(), devices: new Set(), orderTypes, menuIds })
-          return { id: randomUUID(), from: l.from || null, to: l.to, targets, exclude: l.exclude && targets.length > 0 }
+          return { id: randomUUID(), from: l.from || null, to: l.to, targets, exclude: l.exclude && targets.length > 0, always: l.always }
         })
         for (const l of links) {
           if (!ids.has(l.to) || (l.from && !ids.has(l.from))) throw httpError(422, 'A link goes to a box that isn\'t in this flow')
@@ -1763,8 +1898,11 @@ export default async function posSetupRoutes(app) {
         if (problems.length) throw httpError(422, problems[0])
         await checkMenuTargets(tx, tenantId, menuIds)
         const layout = layoutOf(body.layout, new Set(['start', ...ids]))
+        const timers = normaliseTimers(body.timers)
+        const tp = timerProblems(timers, Object.fromEntries(boxes.map(b => [b.id, b])))
+        if (tp.length) throw httpError(422, tp[0])
         await tx`
-          UPDATE kds_flows SET boxes = ${tx.json(boxes)}, box_links = ${tx.json(links)}, layout = ${tx.json(layout)}, updated_at = now()
+          UPDATE kds_flows SET boxes = ${tx.json(boxes)}, box_links = ${tx.json(links)}, layout = ${tx.json(layout)}, timers = ${tx.json(timers)}, updated_at = now()
            WHERE id = ${id} AND tenant_id = ${tenantId}`
         // Which locations lack which boxes (their links are left out there).
         const { kds_locations } = await sharedPlaces(tx, tenantId)
@@ -1775,7 +1913,7 @@ export default async function posSetupRoutes(app) {
           for (const d of r.differs) missing.push('At ' + v.name + ', ' + d.station.name + ' is set up as ' + KIND_LABELS[d.station.kind] + ', not ' + KIND_LABELS[d.box.kind] + ': it works as ' + KIND_LABELS[d.station.kind] + ' there.')
         }
         after = await everyVenueChanged(tx, tenantId)
-        return { id, shared: true, boxes, links, layout, warnings: [...flowWarnings(boxes, links), ...missing] }
+        return { id, shared: true, boxes, links, layout, timers, warnings: [...flowWarnings(boxes, links), ...missing] }
       }
 
       const body = KdsFlowBody.parse(req.body)
@@ -1787,7 +1925,7 @@ export default async function posSetupRoutes(app) {
       const links = body.links.map(l => {
         const targets = cleanTargets(l.targets, { shared: false, streams, devices, orderTypes, menuIds })
         // Except with nothing listed means nothing: a link for every dish.
-        return { from: l.from || null, to: l.to, targets, exclude: l.exclude && targets.length > 0 }
+        return { from: l.from || null, to: l.to, targets, exclude: l.exclude && targets.length > 0, always: l.always }
       })
       // Stations left out of this flow: the venue's own, and nothing links to them.
       const stationIds = new Set(stations.map(s => s.id))
@@ -1802,18 +1940,21 @@ export default async function posSetupRoutes(app) {
       if (problems.length) throw httpError(422, problems[0])
       await checkMenuTargets(tx, tenantId, menuIds)
       const layout = layoutOf(body.layout, new Set(['start', ...stations.map(s => s.id)]))
+      const timers = normaliseTimers(body.timers)
+      const tp = timerProblems(timers, Object.fromEntries(inFlow.map(s => [s.id, s])))
+      if (tp.length) throw httpError(422, tp[0])
       await tx`DELETE FROM kds_flow_edges WHERE tenant_id = ${tenantId} AND flow_id = ${id}`
       for (const [i, l] of links.entries()) {
         await tx`
-          INSERT INTO kds_flow_edges (tenant_id, venue_id, flow_id, from_station_id, to_station_id, targets, exclude, sort_order)
-          VALUES (${tenantId}, ${venueId}, ${id}, ${l.from}, ${l.to}, ${tx.json(l.targets)}, ${l.exclude}, ${i})`
+          INSERT INTO kds_flow_edges (tenant_id, venue_id, flow_id, from_station_id, to_station_id, targets, exclude, always, sort_order)
+          VALUES (${tenantId}, ${venueId}, ${id}, ${l.from}, ${l.to}, ${tx.json(l.targets)}, ${l.exclude}, ${l.always}, ${i})`
       }
       await tx`
-        UPDATE kds_flows SET layout = ${tx.json(layout)}, off_station_ids = ${[...off]}, updated_at = now()
+        UPDATE kds_flows SET layout = ${tx.json(layout)}, off_station_ids = ${[...off]}, timers = ${tx.json(timers)}, updated_at = now()
          WHERE id = ${id} AND tenant_id = ${tenantId}`
       const saved = await loadFlowLinks(tx, tenantId, id)
       after = () => configChanged(venueId)
-      return { id, links: saved, layout, off_station_ids: [...off], warnings: flowWarnings(inFlow, saved) }
+      return { id, links: saved, layout, off_station_ids: [...off], timers, warnings: flowWarnings(inFlow, saved) }
     })
     after()
     return out
@@ -1868,7 +2009,9 @@ export default async function posSetupRoutes(app) {
            WHERE l.tenant_id = ${req.tenantId} AND l.venue_id = ${venueId} AND l.kind = 'bump' AND l.recalled_at IS NULL AND ${range}
            GROUP BY 1, 2 ORDER BY 1`,
       ])
-      return { from, to, timezone: tz, stations, hours, days, remakes }
+      // Flow timers (migration 265): worked out from the period's kitchen orders.
+      const timers = await kitchenTimers(tx, req.tenantId, venueId, { tz, from, to })
+      return { from, to, timezone: tz, stations, hours, days, remakes, timers: timers.timers, timers_capped: timers.capped }
     })
   })
 
@@ -2364,7 +2507,7 @@ export default async function posSetupRoutes(app) {
       await ownVenue(tx, req.tenantId, venueId)
       return tx`
         SELECT d.id, d.business_date::text AS business_date, d.z_number, d.opened_at, d.closed_at, d.declared_cash,
-               d.recon_filled_at, d.recon_error,
+               d.recon_filled_at, d.recon_error, d.is_generated,
                (d.figures->'sales'->>'total')::int AS total,
                (d.figures->>'takings')::int AS takings,
                (d.figures->>'cash_expected')::int AS cash_expected,
@@ -2401,7 +2544,7 @@ export default async function posSetupRoutes(app) {
   app.post('/venues/:venueId/days/:dayId/fill-recon', { preHandler: canReportsManage }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     const dayId = UUID.parse(req.params.dayId)
-    if ((await permissionLevel(req, 'cash_recon')) !== 'manage') throw httpError(403, 'Filling Cash Recon needs Cash reconciliation manage')
+    if (!permissionAtLeast(await permissionLevel(req, 'cash_recon'), 'use')) throw httpError(403, 'Filling Cash Recon needs Use on Cash reconciliation')
     await withTenant(req.tenantId, tx => ownVenue(tx, req.tenantId, venueId))
     return fillReconFromDay(req.tenantId, venueId, dayId, by(req))
   })
@@ -2416,12 +2559,12 @@ export default async function posSetupRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       await ownVenue(tx, req.tenantId, venueId)
       return tx`
-        SELECT c.id, c.number, c.number_code, c.order_no, c.mode, c.table_id, t.label AS table_label, c.tab_name, c.covers,
+        SELECT c.id, c.number, c.number_code, c.order_no, c.mode, c.table_id, c.joined_table_ids,
+               ${tx.unsafe(tableLabelSql('c'))} AS table_label, c.tab_name, c.covers,
                c.server_id, COALESCE(s.name, k.name) AS server_name, c.revenue_stream_id, c.order_type_id, o.name AS order_type_name, c.tent, c.status, c.opened_at, c.closed_at,
                c.subtotal, c.discount, c.service_charge, c.total, c.paid, c.tips, c.refunded, c.day_id,
                c.state->'cancelled'->>'reason' AS cancel_reason
           FROM pos_checks c
-          LEFT JOIN tables t ON t.id = c.table_id AND t.tenant_id = c.tenant_id
           LEFT JOIN cash_staff s ON s.id = c.server_id AND s.tenant_id = c.tenant_id
           LEFT JOIN pos_devices k ON k.id = c.server_id AND k.tenant_id = c.tenant_id AND k.kind = 'kiosk'
           LEFT JOIN order_types o ON o.id = c.order_type_id AND o.tenant_id = c.tenant_id
@@ -2434,9 +2577,11 @@ export default async function posSetupRoutes(app) {
   })
 
   app.get('/checks/:id', { preHandler: canReports }, async req => {
-    const id = z.string().regex(/^[0-9A-Z]{26}$/).parse(req.params.id)
+    // A check's id is a ULID: anything else (a typed address) is a check that isn't there.
+    const id = String(req.params.id || '')
+    if (!/^[0-9A-Z]{26}$/.test(id)) throw httpError(404, 'Check not found')
     return withTenant(req.tenantId, async tx => {
-      const [c] = await tx`SELECT id, venue_id, state, total, status FROM pos_checks WHERE id = ${id} AND tenant_id = ${req.tenantId}`
+      const [c] = await tx`SELECT id, venue_id, day_id, state, total, status FROM pos_checks WHERE id = ${id} AND tenant_id = ${req.tenantId}`
       if (!c) throw httpError(404, 'Check not found')
       const events = await tx`
         SELECT e.id, e.seq, e.type, e.payload, e.assigned, e.client_at, e.created_at, e.device_id, e.staff_id, e.approved_by,
@@ -2448,15 +2593,21 @@ export default async function posSetupRoutes(app) {
          WHERE e.tenant_id = ${req.tenantId}
            AND (e.check_id = ${id} OR e.payload->>'to_check_id' = ${id} OR e.payload->>'into_check_id' = ${id})
          ORDER BY e.seq`
-      const [streams, types] = await Promise.all([
+      const [streams, types, staff] = await Promise.all([
         tx`SELECT id, name FROM pos_revenue_streams WHERE tenant_id = ${req.tenantId} AND venue_id = ${c.venue_id}`,
         tx`SELECT id, name FROM order_types WHERE tenant_id = ${req.tenantId}`,
+        // Who a check was given to (check.server_changed): the venue's staff and kiosks.
+        tx`SELECT id, name FROM cash_staff WHERE tenant_id = ${req.tenantId} AND venue_id = ${c.venue_id}
+           UNION ALL
+           SELECT id, name FROM pos_devices WHERE tenant_id = ${req.tenantId} AND venue_id = ${c.venue_id} AND kind = 'kiosk'`,
       ])
       const names = rows => Object.fromEntries(rows.map(r => [r.id, r.name]))
       return {
         check: c.state,
+        venue_id: c.venue_id,
+        day_id: c.day_id,
         events: events.map(e => ({ ...e, seq: Number(e.seq) })),
-        names: { revenue_streams: names(streams), order_types: names(types) },
+        names: { revenue_streams: names(streams), order_types: names(types), staff: names(staff) },
       }
     })
   })
@@ -2466,18 +2617,25 @@ export default async function posSetupRoutes(app) {
     const open = req.query.all !== '1'
     return withTenant(req.tenantId, async tx => {
       await ownVenue(tx, req.tenantId, venueId)
+      // The kitchen's taps are left out (another screen got there first is
+      // nothing to sort out), but not a kitchen screen's switch of the kitchen
+      // flow: one the venue hub took and the cloud refused counted at the
+      // venue for a while (with the screen and the flow's name).
       return tx`
         SELECT r.id, r.check_id, r.device_id, r.staff_id, COALESCE(s.name, k.name) AS staff_name, r.type, r.payload, r.client_at,
-               r.error, r.code, r.created_at, r.resolved_at, r.resolved_by, r.resolution,
-               c.number AS check_number, c.number_code AS check_number_code, c.order_no AS check_order_no, c.status AS check_status
+               r.error, r.code, r.created_at, r.resolved_at, r.resolved_by, r.resolution, r.hub_id IS NOT NULL AS through_hub,
+               c.number AS check_number, c.number_code AS check_number_code, c.order_no AS check_order_no, c.status AS check_status,
+               dv.name AS device_name, f.name AS flow_name
           FROM pos_event_rejections r
           LEFT JOIN cash_staff s ON s.id = r.staff_id AND s.tenant_id = r.tenant_id
           LEFT JOIN pos_devices k ON k.id = r.staff_id AND k.tenant_id = r.tenant_id AND k.kind = 'kiosk'
           LEFT JOIN pos_checks c ON c.id = r.check_id AND c.tenant_id = r.tenant_id
+          LEFT JOIN pos_devices dv ON dv.id::text = r.device_id AND dv.tenant_id = r.tenant_id
+          LEFT JOIN kds_flows f ON f.id::text = r.payload->>'flow_id' AND f.tenant_id = r.tenant_id AND r.type = ${KITCHEN_FLOW_SWITCH}
          WHERE r.tenant_id = ${req.tenantId} AND r.venue_id = ${venueId}
-           AND r.type NOT LIKE 'kitchen.%'
+           AND (r.type NOT LIKE 'kitchen.%' OR (r.type = ${KITCHEN_FLOW_SWITCH} AND r.device_id IS NOT NULL))
            ${open ? tx`AND r.resolved_at IS NULL` : tx``}
-         ORDER BY r.created_at DESC
+         ORDER BY r.created_at DESC, r.id DESC
          LIMIT 300`
     })
   })
@@ -2494,12 +2652,14 @@ export default async function posSetupRoutes(app) {
     })
   })
 
+  // The latest tickets, without what they print (ops): the Printers tab polls
+  // this every 5 s and shows only title, state and time.
   app.get('/venues/:venueId/print-jobs', { preHandler: canReports }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     return withTenant(req.tenantId, async tx => {
       await ownVenue(tx, req.tenantId, venueId)
       return tx`
-        SELECT j.id, j.printer_id, p.name AS printer_name, j.kind, j.title, j.status, j.attempts, j.error, j.created_at, j.printed_at, j.check_id, j.ops
+        SELECT j.id, j.printer_id, p.name AS printer_name, j.kind, j.title, j.status, j.attempts, j.error, j.created_at, j.printed_at, j.check_id
           FROM pos_print_jobs j
           LEFT JOIN pos_printers p ON p.id = j.printer_id AND p.tenant_id = j.tenant_id
          WHERE j.tenant_id = ${req.tenantId} AND j.venue_id = ${venueId}

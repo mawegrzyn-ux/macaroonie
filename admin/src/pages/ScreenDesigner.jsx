@@ -14,7 +14,10 @@
 // box, the handles, placeholders for empty blocks and a wall's guide lines.
 // Videos play, scrolling text and block animations move only on Play
 // (startBoardMotion(), the player's own code), so blocks can be placed
-// where they end up.
+// where they end up. The board is shown as at a venue (the As at picker,
+// 28 Nov 2026): its sold out dishes and, in Store status blocks, its kit as
+// Store tech > Tech board reads it (usePreviewTech()); with no venue picked
+// those draw example kit, marked as such on the block.
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
@@ -22,7 +25,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Loader2, Save, Plus, Minus, Maximize2, Trash2, Copy, ChevronsUp, ChevronsDown, ChevronUp, ChevronDown,
   Image as ImageIcon, Type, Heading, ListOrdered, Star, PoundSterling, Square, Clock, Tag, X, Grid3x3, Film, ScrollText,
-  Play, Pause, ClipboardCheck,
+  Play, Pause, ClipboardCheck, Hexagon,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -32,15 +35,16 @@ import { FileDropArea } from '@/components/FileDropArea'
 import { useFileDrop, uploadMedia, mediaSize, isVideoFile, noImageDrag } from '@/lib/fileDrop'
 import { FontPicker } from '@/components/website-builder/FontPicker'
 import {
-  useScreenCss, useBoardFonts, useScreenData, ColourField, PxBox, errorText, useTick,
+  useScreenCss, useBoardFonts, useScreenData, ColourField, PxBox, errorText, useTick, usePreviewTech, hasTechBlock,
 } from '@/components/screens/shared'
 import { CHECKER } from '@/components/ColourPicker'
 import {
   BLOCK_TYPES, BLOCK_LABELS, BLOCK_HINTS, BLOCK_DEFAULTS, BOARD_SIZES, SCREEN_FONT_OPTIONS, ANIM_IN, ANIM_LOOP,
   normalizeBoard, boardContext, renderBlockInner, blockStyle, boardStyle, toReactStyle, dishOptionLabels,
   wrapMotion, startBoardMotion, wallRegion, ORDER_CHANGE_ANIMS, TILE_SHAPES, TILE_SHADOWS, TILE_ICON_POSITIONS,
-  ORDER_SHOWS, orderShow,
+  ORDER_SHOWS, orderShow, TECH_TILE_SIZES, stampTechBlocks, techBlockShows, venuesShowing,
 } from '@shared/screenLayout.js'
+import { TECH_KINDS } from '@shared/techBoard.js'
 import { PicturePick } from '@/components/media/PicturePick'
 import { STATUS_LOOKS, STATUS_ANIMS } from '@shared/pos/kitchen.js'
 import { ORDER_FIELDS, MAIN_FIELDS, normaliseOrderInfo } from '@shared/orderInfo.js'
@@ -50,7 +54,7 @@ import { ThemeMakerButton } from '@/components/themes/ThemeMaker'
 const ICONS = {
   heading: Heading, text: Type, menu: ListOrdered, dish: Star, price: PoundSterling,
   image: ImageIcon, video: Film, ticker: ScrollText, box: Square, clock: Clock, allergen_key: Tag,
-  order_status: ClipboardCheck,
+  order_status: ClipboardCheck, tech_status: Hexagon,
 }
 
 const DESIGNER_CSS = `
@@ -150,8 +154,26 @@ export default function ScreenDesigner() {
   })
   const venues = useVenues()
   const [version, setVersion] = useState('live')
-  const [venueId, setVenueId] = useState('')
+  const [venueId, setVenueIdState] = useState('')
   const { data: menuData } = useScreenData({ version, venueId })
+  // As at: the company's only venue, or the one whose screens (and walls) show
+  // this board, until someone picks another (or none).
+  const venueTouched = useRef(false)
+  const setVenueId = useCallback(v => { venueTouched.current = true; setVenueIdState(v) }, [])
+  const { data: screenList } = useQuery({ queryKey: ['screens'], queryFn: () => api.get('/screens/screens') })
+  const { data: wallList } = useQuery({ queryKey: ['screen-walls'], queryFn: () => api.get('/screens/walls') })
+  const { data: playlistList } = useQuery({ queryKey: ['screen-playlists'], queryFn: () => api.get('/screens/playlists') })
+  useEffect(() => {
+    if (venueTouched.current) return
+    // Only once all three lists are in: a playlist not loaded yet would leave its venues out.
+    const all = !!screenList && !!wallList && !!playlistList
+    const shownAt = all ? venuesShowing({ designId: id }, { screens: screenList.screens || [], walls: wallList, playlists: playlistList, venues }) : []
+    const one = venues.length === 1 ? venues[0] : shownAt.length === 1 ? shownAt[0] : null
+    if (one) { venueTouched.current = true; setVenueIdState(one.id) }
+  }, [id, venues, screenList, wallList, playlistList])
+  // Store status blocks may show the tills and other kit as saving would stamp
+  // them (stampTechBlocks(): Store tech view, else as saved before).
+  const { canView: canSeeKit } = usePermission('pos_setup')
 
   const [name, setName] = useState('')
   const [layout, setLayout] = useState(null)
@@ -198,7 +220,7 @@ export default function ScreenDesigner() {
   const scale = zoom ?? fitZoom
   const grid = layout?.grid || 10
   live.current = { scale, grid, W, H }
-  const dirty = !!layout && JSON.stringify({ name, l: layout }) !== savedJson
+  const edited = !!layout && JSON.stringify({ name, l: layout }) !== savedJson
 
   // Fit the whole board in the canvas.
   useEffect(() => {
@@ -212,11 +234,30 @@ export default function ScreenDesigner() {
     return () => ro.disconnect()
   }, [W, H, !!layout])
 
+  // The venue's kit for Store status blocks (the same read as the Tech board), or marked example kit.
+  const tech = usePreviewTech(hasTechBlock(layout) ? venueId : '', { example: 'pick a venue in As at to see its own' })
+  // Each Store status block's kit as saving will stamp it (kitOf) and as its
+  // screens show it now (savedKit, the board as saved; absent for a block not
+  // saved yet). The canvas draws the first, as it draws every other edit.
+  const kitOf = useMemo(() => {
+    if (!hasTechBlock(layout)) return {}
+    const stamped = stampTechBlocks(layout, design?.layout || null, canSeeKit)
+    return Object.fromEntries(stamped.blocks.filter(b => b.type === 'tech_status').map(b => [b.id, b.opts.kit]))
+  }, [layout, design?.layout, canSeeKit])
+  const savedKit = useMemo(() => Object.fromEntries((design?.layout?.blocks || [])
+    .filter(b => b?.type === 'tech_status').map(b => [b.id, b.opts?.kit === true])), [design?.layout])
+  // Saving would change what a block's screens show (someone with Store tech
+  // access on a block placed without it): the board has a change to save,
+  // though nothing in it was edited.
+  const kitUnsaved = Object.keys(kitOf).some(bid => bid in savedKit && savedKit[bid] !== kitOf[bid])
+  const dirty = edited || kitUnsaved
+  const drawn = b => (b.type === 'tech_status' ? { ...b, opts: { ...(b.opts || {}), kit: kitOf[b.id] === true } } : b)
+
   // Videos show a still frame while you edit and play only after Play is pressed.
   const ctx = useMemo(() => {
     if (!layout) return null
-    return boardContext(layout, { ...(menuData || {}), width: W, height: H, now: new Date(), still: !playing })
-  }, [layout, menuData, W, H, playing])
+    return boardContext(layout, { ...(menuData || {}), width: W, height: H, now: new Date(), still: !playing, tech })
+  }, [layout, menuData, W, H, playing, tech])
 
   // Play: the board moves as on a screen (from the start each time it is pressed).
   const playStart = useRef(0)
@@ -420,7 +461,7 @@ export default function ScreenDesigner() {
   return (
     <div className="h-full flex flex-col bg-muted/30">
       <div className="shrink-0 h-14 border-b bg-background flex items-center gap-2 px-4 max-lg:notouch:pl-14">
-        <button onClick={() => navigate('/screens?tab=boards')}
+        <button onClick={() => navigate('/screens/boards')}
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground min-h-[44px] px-2 touch-manipulation">
           <ArrowLeft className="w-4 h-4" /> Boards
         </button>
@@ -435,10 +476,11 @@ export default function ScreenDesigner() {
           ))}
         </div>
         {venues.length > 0 && (
-          <select value={venueId} onChange={e => setVenueId(e.target.value)} aria-label="Show sold out for"
-            className="hidden lg:block h-10 rounded-md border bg-background px-2 text-xs touch-manipulation max-w-[170px]">
-            <option value="">No sold out shown</option>
-            {venues.map(v => <option key={v.id} value={v.id}>Sold out at {v.name}</option>)}
+          <select value={venueId} onChange={e => setVenueId(e.target.value)} aria-label="Show the board as at" data-testid="board-as-at"
+            title="Sold out dishes and the Store status kit as at this venue"
+            className="hidden min-[1015px]:block h-10 rounded-md border bg-background px-2 text-xs touch-manipulation max-w-[170px]">
+            <option value="">No venue picked</option>
+            {venues.map(v => <option key={v.id} value={v.id}>As at {v.name}</option>)}
           </select>
         )}
         <button onClick={() => setPlaying(p => !p)} data-testid="board-play"
@@ -466,6 +508,11 @@ export default function ScreenDesigner() {
         ) : <span className="text-xs text-muted-foreground px-2">View only</span>}
       </div>
       {save.isError && <div className="shrink-0 bg-destructive/10 text-destructive text-sm px-4 py-2 border-b">Save failed: {errorText(save.error)}</div>}
+      {canManage && kitUnsaved && (
+        <div className="shrink-0 bg-amber-50 text-amber-900 text-sm px-4 py-2 border-b" data-testid="tech-kit-unsaved">
+          Store status: this board&apos;s screens show the menu screens only until it is saved. You have Store tech access, so Save puts the tills and other kit on them.
+        </div>
+      )}
       {(fileDrop.over || dropNote) && (
         <div role="status" data-testid="drop-note"
           className={cn('fixed bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-[90vw] rounded-lg shadow-lg px-4 py-2.5 text-sm flex items-center gap-2',
@@ -489,7 +536,7 @@ export default function ScreenDesigner() {
               style={{ ...toReactStyle(boardStyle(layout)), transform: `scale(${scale})`, transformOrigin: '0 0', '--sd-scale': scale }}>
               {layout.blocks.map((b0, i) => {
                 const b = shown(b0)
-                const inner = renderBlockInner(b, ctx)
+                const inner = renderBlockInner(drawn(b), ctx)
                 const empty = inner == null || inner === ''
                 return (
                   <div key={b.id} className={'sl-block sl-t-' + b.type} data-block={b.id}
@@ -542,6 +589,9 @@ export default function ScreenDesigner() {
         <aside className="w-80 shrink-0 border-l bg-background overflow-y-auto" onPointerDown={e => e.stopPropagation()}>
           {selected ? (
             <BlockPanel key={selected.id} block={selected} board={layout} data={menuData} canManage={canManage}
+              kit={kitOf[selected.id] === true} savedKit={savedKit[selected.id]} tech={tech}
+              view={selected.type === 'tech_status' ? techBlockShows(drawn(selected).opts, tech) : null}
+              venueName={venues.find(v => v.id === venueId)?.name || ''}
               onUpdate={patch => updateBlock(selected.id, patch)}
               onOpts={patch => updateOpts(selected.id, patch)}
               onDuplicate={() => duplicate(selected.id)} onRemove={() => removeBlock(selected.id)}
@@ -941,6 +991,82 @@ function StatusSection({ o, onOpts, statuses }) {
   )
 }
 
+// Store status block (28 Nov 2026): the venue's kit as the Tech board's
+// honeycomb (shared/techHex.js through shared/screenLayout.js); the designer
+// shows the kit of the venue picked (As at), else marked example kit; a
+// screen shows its own venue's (GET /screen-api/tech). kit: whether the block
+// may show the tills and other kit once saved (stampTechBlocks()); savedKit:
+// whether its screens show them now (undefined: not saved yet); tech: the
+// preview's kit (usePreviewTech()); view: what the canvas draws,
+// techBlockShows() of the block as drawn, so the words follow the renderer.
+function TechStatusPanel({ o, kit, savedKit, tech, view, venueName, onOpts }) {
+  // Store tech view decides whether the block may show the tills and other
+  // kit (the API stamps opts.kit as the board is saved); the menu screens always.
+  const { canView: canSeeKit } = usePermission('pos_setup')
+  const picked = Array.isArray(o.groups) ? o.groups : []
+  const toggle = k => onOpts({ groups: picked.includes(k) ? picked.filter(x => x !== k) : [...picked, k] })
+  // Its screens show the menu screens only until the board is saved.
+  const toSave = kit && canSeeKit && savedKit === false
+  const at = venueName || 'the venue picked'
+  const shownText = tech?.pending ? 'Reading ' + at + '\'s kit, as Store tech > Tech board does.'
+    : view?.example === 'kit' ? 'Your role can\'t see the tills and other kit (Store tech), so the designer draws example kit here, marked Example; this block\'s screens show their own venue\'s real kit.'
+      : view?.example === 'none' ? (tech?.failed
+        ? 'Couldn\'t read ' + at + '\'s kit just now, so the designer draws example kit, marked Example.'
+        : 'No venue picked, so the designer draws example kit, marked Example: pick a venue in As at to see its kit.')
+        : 'Shown here as at ' + at + (toSave ? ', as its screens will show it once this board is saved' : ', as its screens show it') +
+          (view?.hidden ? ': the menu screens only' : '') + '. Pick another venue in As at.'
+  return (
+    <>
+      <Section title="Store status">
+        <p className="text-xs text-muted-foreground">
+          The venue&apos;s tills, kitchen screens, kiosks, printers, card machines, menu screens and venue hub, each a hexagon
+          coloured by whether it is working, as on Store tech &gt; Tech board. A screen shows its own venue&apos;s.
+        </p>
+        <p className="text-xs text-muted-foreground" data-testid="tech-block-shown">{shownText}</p>
+        <p className="text-xs rounded-md border border-amber-300 bg-amber-50 text-amber-900 px-2 py-1.5" data-testid="tech-block-staff">
+          It names the venue&apos;s kit, so put it on staff screens (the back office, the kitchen), not where guests see it.
+        </p>
+        {(!kit || !canSeeKit || toSave) && (
+          <p className={cn('text-xs rounded-md border px-2 py-1.5', toSave ? 'border-amber-300 bg-amber-50 text-amber-900' : 'bg-muted/40')} data-testid="tech-block-kit">
+            {!kit
+              ? 'This block shows the menu screens only: the tills and other kit show once someone with Store tech access saves this board.'
+              : !canSeeKit
+                ? 'Someone with Store tech access placed this block, so it shows all the kit, and keeps doing so when you save.'
+                : 'Its screens show the menu screens only until this board is saved: you have Store tech access, so saving puts the tills and other kit on them.'}
+          </p>
+        )}
+        <div className="space-y-1">
+          <div className="text-xs font-medium">Which kit</div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Which kit" data-testid="tech-block-groups">
+            {TECH_KINDS.map(k => (
+              <button key={k.key} type="button" onClick={() => toggle(k.key)} aria-pressed={picked.includes(k.key)} data-k={k.key}
+                className={cn('min-h-[48px] px-3 rounded-lg border text-sm touch-manipulation',
+                  picked.includes(k.key) ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
+                {k.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-muted-foreground">{picked.length ? 'Only the kit picked.' : 'None picked: all of it.'}</p>
+        </div>
+        <Check label="Names on the hexagons" checked={o.show_names !== false} onChange={v => onOpts({ show_names: v })} />
+        <Check label="The venue's health first" checked={o.show_health !== false} onChange={v => onOpts({ show_health: v })} />
+        <Check label="What needs attention, under it" checked={o.show_attention !== false} onChange={v => onOpts({ show_attention: v })} />
+        <Check label="The key (kinds of kit and states)" checked={o.show_legend !== false} onChange={v => onOpts({ show_legend: v })} />
+      </Section>
+      <Section title="Style">
+        <div className="space-y-1">
+          <span className="block text-[11px] text-muted-foreground">Hexagons</span>
+          <Seg value={TECH_TILE_SIZES.some(t => t.key === o.tiles) ? o.tiles : 'large'} options={TECH_TILE_SIZES.map(t => [t.key, t.label])} onChange={v => onOpts({ tiles: v })} />
+          <p className="text-[11px] text-muted-foreground">They always fit the block; Compact keeps them small when there is little kit.</p>
+        </div>
+        <PxBox label="Words under it" value={o.text_size ?? 26} min={8} max={200} onChange={v => onOpts({ text_size: v })} />
+        <ColourField label="Group names" value={o.label_color || null} optional onChange={v => onOpts({ label_color: v })} />
+        <p className="text-[11px] text-muted-foreground">Otherwise the board&apos;s text colour. The hexagons keep the states&apos; own colours, with a mark for each.</p>
+      </Section>
+    </>
+  )
+}
+
 function Check({ label, checked, onChange }) {
   return (
     <label className="flex items-center gap-2 text-sm min-h-[36px] cursor-pointer touch-manipulation">
@@ -1054,7 +1180,7 @@ function PanelDrop({ kind, disabled, onUploaded, children }) {
   )
 }
 
-function BlockPanel({ block, board, data, canManage, onUpdate, onOpts, onDuplicate, onRemove, onRestack, onClose }) {
+function BlockPanel({ block, board, data, canManage, kit = false, savedKit, tech = null, view = null, venueName = '', onUpdate, onOpts, onDuplicate, onRemove, onRestack, onClose }) {
   const o = block.opts || {}
   const [mediaOpen, setMediaOpen] = useState(false)
   const [videoOpen, setVideoOpen] = useState(false)
@@ -1310,10 +1436,12 @@ function BlockPanel({ block, board, data, canManage, onUpdate, onOpts, onDuplica
         </Section>
       )}
 
+      {block.type === 'tech_status' && <TechStatusPanel o={o} kit={kit} savedKit={savedKit} tech={tech} view={view} venueName={venueName} onOpts={onOpts} />}
+
       {block.type === 'order_status' && (
         <>
           <Section title="Order status">
-            <p className="text-xs text-muted-foreground">Order numbers from the kitchen screens (Store tech &gt; Kitchen screens). The designer shows example numbers.</p>
+            <p className="text-xs text-muted-foreground">Order numbers from the kitchen screens (Store tech &gt; Kitchen screens). The designer shows example numbers, marked Example on the block; a screen shows its own venue&apos;s orders.</p>
             <Sel label="Which orders" value={o.board || ''} onChange={v => onOpts({ board: v })}>
               <option value="">Every counter and online order</option>
               {[...new Set([...(data?.order_boards || []), ...(o.board ? [o.board] : [])])].map(n => (
@@ -1542,11 +1670,12 @@ function BoardPanel({ board, name, setName, canManage, onPatch, venues, version,
       <Section title="Preview">
         <Seg value={version} options={[['live', 'Live prices'], ['draft', 'Draft prices']]} onChange={setVersion} />
         {venues.length > 0 && (
-          <Sel label="Sold out" value={venueId} onChange={setVenueId}>
-            <option value="">Don't show sold out</option>
+          <Sel label="As at" value={venueId} onChange={setVenueId}>
+            <option value="">No venue (example kit, no sold out)</option>
             {venues.map(v => <option key={v.id} value={v.id}>As at {v.name}</option>)}
           </Sel>
         )}
+        <p className="text-[11px] text-muted-foreground">Boards are shared by every location: the venue picked gives the sold out dishes and the Store status kit, as that venue&apos;s screens show them.</p>
         <p className="text-[11px] text-muted-foreground">Screens always show the published (live) menus. Draft prices show what a screen will show once the menus are published.</p>
       </Section>
       <MediaLibraryModal open={mediaOpen} mode="picker" onClose={() => setMediaOpen(false)}

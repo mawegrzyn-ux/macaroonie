@@ -253,3 +253,28 @@ test('test orders carry a tent and a name to the kitchen and the order ready boa
   assert.ok(made.some(s => s.tent), 'some made-up counter orders have a tent')
   assert.ok(made.every(s => !s.tent || !s.table_id), 'never a tent with a table')
 })
+
+test('a screen\'s flow button sends kitchen.flow_switched: decided as the sequencer does, and every sync carries the flow in use', () => {
+  const data = benchData()
+  const now = clock()
+  const b = createBench(data, { now })
+  const [grill, pass] = benchScreens(data)
+  assert.deepEqual(b.sync(0).flow, { id: MAIN_FLOW, switched_at: null, switched_by: null })
+  const sw = flowId => ({ ...tap(grill, 'kitchen.flow_switched', { flow_id: flowId }), client_at: now() })
+  const refused = b.submit(pass, [{ ...sw(FAST_FLOW), device_id: pass.id }]).results[0]
+  assert.equal(refused.ok, false, 'Store tech turned it off for this screen')
+  assert.equal(refused.code, 'permission')
+  const r = b.submit(grill, [sw(FAST_FLOW)]).results[0]
+  assert.equal(r.ok, true, r.error)
+  const synced = b.sync(b.state.seq)
+  assert.equal(synced.flow.id, FAST_FLOW, 'the other screens hear it with their next sync')
+  assert.equal(synced.flow.switched_by, 'Grill screen')
+  assert.equal(b.cfg().flow_id, FAST_FLOW)
+  const after = b.sendOrder({ source: 'till', lines: [{ item_id: FRIES, qty: 1 }] })
+  assert.deepEqual(routeOrder(b.orders()[after.id].items[0].route), [GRILL], 'orders sent after it follow it')
+  assert.equal(b.submit(grill, [{ ...sw(uuid()) }]).results[0].code, 'flow')
+  // Kept on the screen too long: refused, switch again.
+  const old = sw(MAIN_FLOW)
+  now.add(20 * 60)
+  assert.equal(b.submit(grill, [old]).results[0].code, 'stale')
+})

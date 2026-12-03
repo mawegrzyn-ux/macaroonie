@@ -183,7 +183,8 @@ function Message({ icon: Icon, title, text, action }) {
  * sync is in, the link's state and when it last synced.
  */
 function useKitchenFeed(token, { onChange, onConfig, onGone }) {
-  const feed = useRef({ seq: 0, resetSeq: 0, orders: {}, lastSeq: {}, offset: 0 })
+  // flow: the kitchen flow in use, from the sync (the screens show it on their flow button).
+  const feed = useRef({ seq: 0, resetSeq: 0, orders: {}, lastSeq: {}, offset: 0, flow: null })
   const [ready, setReady] = useState(false)
   const [link, setLink] = useState({ socket: 'closed', ok: true, at: null })
   const cb = useRef({ onChange, onConfig, onGone })
@@ -223,6 +224,10 @@ function useKitchenFeed(token, { onChange, onConfig, onGone }) {
         }
         if (res.seq !== f.seq) changed = true
         f.seq = res.seq
+        // A switch of the kitchen flow: the frames hear it with their next sync.
+        const flow = res.flow || null
+        if ((flow?.id || null) !== (f.flow?.id || null) || (flow?.switched_at || null) !== (f.flow?.switched_at || null)) changed = true
+        f.flow = flow
         setLink(l => ({ ...l, ok: true, at: Date.now() }))
         setReady(true)
         if (changed) cb.current.onChange?.()
@@ -451,10 +456,10 @@ function LivePage({ data, token, reloadSetup, onGone, setupError }) {
             const since = Math.max(0, Number(url.searchParams.get('since')) || 0)
             const server_time = new Date(Date.now() + f.offset).toISOString()
             if (!since || since > f.seq || since < f.resetSeq) {
-              return { reset: true, seq: f.seq, orders: Object.values(f.orders), server_time, source: 'cloud' }
+              return { reset: true, seq: f.seq, orders: Object.values(f.orders), flow: f.flow, server_time, source: 'cloud' }
             }
             const changed = Object.keys(f.orders).filter(id => f.lastSeq[id] > since).map(id => f.orders[id])
-            return { seq: f.seq, orders: changed, server_time, source: 'cloud' }
+            return { seq: f.seq, orders: changed, flow: f.flow, server_time, source: 'cloud' }
           }
           if (method === 'POST' && url.pathname === '/pos-api/events') {
             const events = body?.events || []

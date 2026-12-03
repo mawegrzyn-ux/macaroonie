@@ -788,7 +788,7 @@ export default async function widgetApiRoutes(app) {
       RETURNING stripe_pi_id, stripe_account
     `)
     // A deposit started on it can't be paid any more (best effort).
-    if (gone?.stripe_pi_id) cancelDepositIntent(gone).catch(() => {})
+    if (gone?.stripe_pi_id) cancelDepositIntent(venue.tenant_id, gone).catch(() => {})
     return { ok: true }
   })
 

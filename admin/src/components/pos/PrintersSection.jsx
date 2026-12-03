@@ -20,11 +20,20 @@ import { Plus, Loader2, Pencil, Server, RotateCcw, Printer, Usb, ChevronRight, C
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Section, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Segmented, Btn, NumberBox, Toggle, ago } from './shared'
+import { deviceOnline, printerState, onHub, liveHubs } from '@shared/techBoard.js'
 
 const KINDS = [
   { value: 'station', label: 'Kitchen / bar' },
   { value: 'receipt', label: 'Receipts' },
 ]
+// The commands the venue hub sends (pos_printers.language, migration 254).
+const LANGUAGES = [
+  { value: 'escpos', label: 'Epson / ESC/POS' },
+  { value: 'star', label: 'Star' },
+]
+// A name that sounds like a Star printer (a USB printer the hub found).
+const looksStar = name => /\bstar\b|\btsp ?\d|\bsp ?7\d\d|mc-?print/i.test(name || '')
+
 // 'hub_usb' is the form's own word for connection 'device' + a venue hub.
 const CONNECTIONS = [
   { value: 'hub', label: 'On the network' },
@@ -35,47 +44,14 @@ const DEVICE_KINDS = { terminal: 'Till', kds: 'Kitchen screen', kiosk: 'Kiosk' }
 
 /** The devices a printer can be plugged into (the hub has its own option). */
 const plugDevices = setup => setup.devices.filter(d => !d.revoked_at && DEVICE_KINDS[d.kind])
-export const liveHubs = setup => setup.devices.filter(d => d.kind === 'hub' && !d.revoked_at)
-/** Is this printer plugged into a venue hub's computer? */
-export const onHub = (p, setup) => p.connection === 'device' && setup.devices.find(d => d.id === p.device_id)?.kind === 'hub'
 /** The hub a new USB printer starts on: one that found USB printers, else the first. */
 const defaultHub = hubs => (hubs.find(h => h.info?.local_printers?.length) || hubs[0])?.id || ''
 /** The hub has been heard from in the last few minutes. */
-export const hubOnline = d => !!d?.paired && !!d.last_seen_at && Date.now() - new Date(d.last_seen_at).getTime() < 5 * 60_000
-
-/** What we know about a printer, in a few words: [text, tone]. */
-export function printerState(p, setup) {
-  if (!p.is_active) return ['Switched off', 'muted']
-  if (onHub(p, setup)) {
-    const hub = setup.devices.find(d => d.id === p.device_id)
-    if (hub.revoked_at) return [hub.name + ' was removed: pick another hub', 'warn']
-    if (!p.local_id) return ['Pick which printer on the hub this is', 'warn']
-    if (!hubOnline(hub)) return [hub.name + (hub.paired ? ' is offline (seen ' + ago(hub.last_seen_at) + ')' : ' isn\'t linked yet'), 'warn']
-    return hubPrinterState(p)
-  }
-  if (p.connection === 'device') {
-    const d = setup.devices.find(x => x.id === p.device_id)
-    if (!d) return ['Pick the till, kitchen screen or kiosk it is plugged into', 'warn']
-    if (d.revoked_at) return [d.name + ' was removed: pick another device', 'warn']
-    return ['Printed by ' + d.name + (d.paired ? ', seen ' + ago(d.last_seen_at) : ' (not linked yet)'), d.paired ? 'ok' : 'warn']
-  }
-  const hubs = liveHubs(setup)
-  if (!p.host) return ['Type its address on the network', 'warn']
-  if (!hubs.length) return ['Waiting for a venue hub: link one on the Venue hub page', 'warn']
-  return hubPrinterState(p)
-}
-
-/** What the hub last said about a printer it prints to. */
-function hubPrinterState(p) {
-  const s = p.status
-  if (!s || !p.status_at) return ['The hub hasn\'t checked it yet', 'muted']
-  const when = ' (' + ago(p.status_at) + ')'
-  if (!s.online) return ['Not answering' + (s.error ? ': ' + s.error : '') + when, 'bad']
-  if (s.paper_out) return ['Out of paper' + when, 'bad']
-  if (s.cover_open) return ['Cover open' + when, 'bad']
-  if (s.paper_low) return ['Paper running low' + when, 'warn']
-  return ['Ready' + when, 'ok']
-}
+export const hubOnline = d => deviceOnline(d)   // shared/techBoard.js
+// How a printer reads ([text, tone]), whether it is on a hub's computer and
+// the hubs it can print through are the Tech board's rules too (28 Nov 2026):
+// shared/techBoard.js printerState(), onHub(), liveHubs().
+export { printerState, onHub, liveHubs }
 
 export const TONE = { ok: 'text-green-700', warn: 'text-amber-700', bad: 'text-red-700', muted: 'text-muted-foreground' }
 
@@ -90,6 +66,8 @@ export function PrinterModal({ venueId, setup, printer, preset, onClose }) {
     device_id: printer?.device_id || preset?.device_id || (startOnHub ? defaultHub(hubs) : ''),
     local_id: printer?.local_id || preset?.local_id || '',
     host: printer?.host || '', port: printer?.port ?? 9100, columns: printer?.columns ?? 42,
+    language: printer?.language || (looksStar(preset?.name) ? 'star' : 'escpos'),
+    impact: !!printer?.impact,
     backup_printer_id: printer?.backup_printer_id || '', is_active: printer ? printer.is_active : true,
   })
   const set = patch => setForm(f => ({ ...f, ...patch }))
@@ -103,7 +81,7 @@ export function PrinterModal({ venueId, setup, printer, preset, onClose }) {
     host: onNetwork ? (form.host.trim() || null) : null,
     device_id: onNetwork ? null : usb ? hubId || null : (form.device_id || null),
     local_id: usb ? form.local_id || null : null,
-    port: form.port || 9100, columns: form.columns || 42,
+    port: form.port || 9100, columns: form.columns || 42, language: form.language, impact: form.impact,
     backup_printer_id: onNetwork || usb ? (form.backup_printer_id || null) : null,
   })
   const save = useMutation({
@@ -130,7 +108,7 @@ export function PrinterModal({ venueId, setup, printer, preset, onClose }) {
       </Field>
       {onNetwork && (
         <>
-          <p className="text-xs text-muted-foreground">An Epson (or other ESC/POS) printer with a network cable or Wi-Fi. The venue hub prints to it: link one on the Venue hub page (Store tech).</p>
+          <p className="text-xs text-muted-foreground">A receipt or kitchen printer (Epson, Star and others) with a network cable or Wi-Fi. The venue hub prints to it: link one on the Venue hub page (Store tech).</p>
           <div className="flex flex-wrap gap-4">
             <Field label="IP address" hint="Give the printer a fixed address on the router.">
               <input className={cn(inputCls, 'w-48')} value={form.host} maxLength={120} onChange={e => set({ host: e.target.value })} placeholder="192.168.1.50" inputMode="decimal" data-testid="printer-host" />
@@ -140,7 +118,12 @@ export function PrinterModal({ venueId, setup, printer, preset, onClose }) {
         </>
       )}
       {usb && <HubPrinterPick setup={setup} hubs={hubs} hubId={hubId} localId={form.local_id}
-        selfId={printer?.id} onHub={id => set({ device_id: id, local_id: '' })} onPick={(id, name) => set({ local_id: id, ...(!form.name.trim() && name ? { name } : {}) })} />}
+        selfId={printer?.id} onHub={id => set({ device_id: id, local_id: '' })} onPick={(id, name) => set({ local_id: id, ...(!form.name.trim() && name ? { name } : {}), ...(looksStar(name) ? { language: 'star' } : {}) })} />}
+      {(onNetwork || usb) && (
+        <Field group label="Printer language" hint="Star printers (TSP, SP700, mC-Print) speak Star unless they were switched to ESC/POS. Stray ! and B characters on every line, or a wrong £ sign, mean the other one.">
+          <Segmented value={form.language} options={LANGUAGES} onChange={v => set({ language: v })} testid="printer-language" />
+        </Field>
+      )}
       {(onNetwork || usb) && (
         <Field label="Backup printer" hint="The hub prints here when this one doesn't answer.">
           <select className={inputCls} value={form.backup_printer_id} onChange={e => set({ backup_printer_id: e.target.value })}>
@@ -166,6 +149,8 @@ export function PrinterModal({ venueId, setup, printer, preset, onClose }) {
       <Field label="Characters per line" hint="80mm paper: 42 (48 on some); 58mm: 32.">
         <NumberBox value={form.columns} min={24} max={64} onChange={v => set({ columns: v })} ariaLabel="Characters per line" />
       </Field>
+      <Toggle label="Impact (dot-matrix) printer" checked={form.impact} onChange={v => set({ impact: v })} testid="printer-impact"
+        hint="A printer with a ribbon that prints by striking the paper, such as an Epson TM-U220 or a Star SP700. Logos and QR codes are left off its tickets: it can't print pictures." />
       {printer && <Toggle label="In use" checked={form.is_active} onChange={v => set({ is_active: v })} />}
       <ErrorNote error={save.error || remove.error} />
     </Modal>
@@ -285,7 +270,7 @@ export default function PrintersSection({ venueId, setup, canManage }) {
                   <div className="flex-1 min-w-[160px]">
                     <p className={cn('text-sm font-medium', !p.is_active && 'line-through text-muted-foreground')}>{p.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {p.kind === 'receipt' ? 'Receipts' : 'Kitchen / bar'} · {where(p)} · {p.columns} characters
+                      {p.kind === 'receipt' ? 'Receipts' : 'Kitchen / bar'} · {where(p)} · {p.columns} characters{p.connection === 'hub' || onHub(p, setup) ? (p.language === 'star' ? ' · Star' : '') : ''}{p.impact ? ' · Impact: no logos or QR codes' : ''}
                       {p.backup_printer_id && ' · backup ' + (setup.printers.find(x => x.id === p.backup_printer_id)?.name || '')}
                     </p>
                     <p className={cn('text-xs', TONE[tone])} data-testid="printer-state">{text}</p>

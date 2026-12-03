@@ -127,9 +127,12 @@ First event types: `check.opened`, `check.covers_set`, `check.table_moved`,
   in their config (`print_layouts` / `layouts`); the admin designer previews them in the printer's
   columns (`previewHtml()` in `shared/pos/ticketHtml.js`).
 - **Routing** (migration 191, 19 Oct 2026): kitchen tickets go where the kitchen flow sends
-  dishes: a station of kind `printer` in the flow prints each dish once when it reaches it
-  (`shared/pos/kitchenPrint.js`, run by the sequencer; held courses as HOLD then FIRE, VOID
-  after a void; orders for later through `kitchen.print_due` from the minute sweep). The
+  dishes: a station of kind `printer` in the flow prints a dish once for each way into it, as
+  the dish comes along that way (since 28 Nov 2026: from Orders in when it is fired, from another
+  box when that box is done with it; ways that come at the same moment print once; kept in
+  `item.printed_via`), in `shared/pos/kitchenPrint.js`, run by the sequencer; held courses as
+  HOLD then FIRE on the Orders in way, one VOID per printer after a void; orders for later
+  through `kitchen.print_due` from the minute sweep. The
   old routing list (`pos_print_routes`: dish → section → revenue stream → default) is gone.
   Bills and receipts go to the device's receipt printer; a backup printer per printer.
 - **Who prints** (migration 191): a printer is `hub` (network, printed by the venue hub,
@@ -614,8 +617,45 @@ showing what the menu times show anyway goes back to following them; any other t
 till's pick (`prefs.menu_pick`), which lapses when the menus on now change, as a pick in More →
 Menus does. The designer gets each menu's till times in the setup (`menus[].till_times`, false =
 off on the tills, which never show in the zone).
+
+Also 1 Nov and 6 Nov 2026 (no migration): a `popup` zone (up to 8) holds its own buttons and
+opens over the cells it was placed on when a button with `open_popup` is tapped; a `category`
+zone (up to 8) always shows one category's dishes, and it and the dishes zone can leave dishes
+out (`hide_item_ids`, read through `shownDishIds()`).
+
+12 Nov 2026 (no migration): **phone layouts**. The till on a phone is the same till with a
+layout that fits, not a second app or a second designer:
+
+- Any of the order, categories, menus, dishes, a category's dishes and seats zones shows
+  `always` or as a pop-up (`show: 'popup'`), opened by a button like a Pop-up zone, over its own
+  cells or over the whole screen (`cover: 'screen'`), with a pop-up's frame, title bar and ways
+  of closing. `isPopup()` / `floats()` are the one test for "sits over other zones" (the
+  `FLOATING_ZONES` list is gone). The order as a pop-up is the phone's check: the button that
+  opens it says the order's items and total.
+- Every zone with buttons can be a list (`view: 'list'`): one button a row, the words beside
+  the price, rows at least 48 px high when the list scrolls.
+- A layout says what it was made for (`phone`). `tillLayoutOf(config, { narrow, sideways,
+  counter })` (`pos/src/lib/tillLayout.js`) gives a phone-sized screen (639 px wide or less) a
+  layout only when it was made for a phone; with any other layout, or none, the till draws the
+  built-in phone screen (the `phone` template on a counter till, `phone_table` on a table till,
+  as `builtin-phone` / `builtin-phone_table`), since neither the standard screen nor a tablet
+  layout fits. A phone on its side (under 500 px high) with a phone layout picked shows the
+  standard screen. Three starting points: Phone: counter service, Phone: table service,
+  Phone: categories behind a button (6 x 12 cells, no top bar, the dishes a list, a bar of
+  buttons at the bottom whose Order button opens the order over the whole screen).
+- A button opens a pop-up only when it can be tapped. `popupOpeners()` marks one its zone
+  leaves out (the zone is full and hides the rest: `leftOutButtons()`) and one sitting in a
+  pop-up nothing opens (`reachablePopups()`); an order pop-up with no button that works is a
+  problem (`order_unopened`: the layout isn't saved), any other pop-up a note
+  (`popup_unopened`).
+- The till's own screens fit a phone too (`useNarrow()`): the floor as two tabs (Tables, with a
+  room's tables as tiles instead of the plan, and Tabs and orders), closed checks as a list
+  then one check, the top bar as icons.
+
 Still not built: a layout per order type, revenue stream or time of day; more picks for a meal
-deal's steps or the groups a pick opens.
+deal's steps or the groups a pick opens; phone layouts for the kitchen screen or the kiosk
+(the kiosk zooms to its design instead); a Dish choices zone or a Buttons zone shown as a
+pop-up (a Buttons zone's pop-up is the Pop-up zone).
 
 ### 8.8 The order's allergy flag (31 Oct 2026, no migration)
 
@@ -679,7 +719,92 @@ check's stream's.
   their course ids as before, and the cloud never refuses a check for missing covers (the till
   asks; a check opened elsewhere, a kiosk or an online order, has none).
 
+### 8.11 Table service or counter, seats, typed discounts, phones (migration 246, 14 Nov 2026)
+
+A round of till fixes from service. All of it is the till's own rules and settings: no event
+changed, and the cloud and the hub decide events as before (typed discounts excepted, below).
+
+- **One kind per till.** `pos_devices.settings.mode` (table | counter) is the whole of what a
+  till does (`counterTill()`): a table-service till has the floor (tables and tabs) and no
+  Counter page and never lists counter checks; a counter till has the Counter page and no floor,
+  tables, guests, seats, courses or Fire, and its orders go to the kitchen as they are paid (a
+  Send button only with its own `counter_send`). Move and Merge offer only checks of the same kind.
+- **Seats** are their own switch: `pos_revenue_streams.seats` (default on) and a till's own
+  `settings.seats` stream | on | off (`seatsOn()`). Until migration 246 they followed covers, so a
+  stream with covers off had no seat numbers. Migration 246 also turned covers off into ask:
+  table-service tills ask for guests when a table or a tab opens, with Skip under ask.
+- **Typed discounts** are a till role permission, `open_discount` (Type a discount), up to the
+  role's `discount_max_pct`, checked by the shared rules (`has(staff, 'open_discount', pct)` in
+  `applyEvent()`), so the till, the cloud and the hub agree. The venue switch
+  `approvals.custom_discount` is gone; migration 246 gave roles with a limit the permission,
+  except in groups where a location had the switch on.
+- **Phones**: a location picks the layout made for a phone that its tills draw on a phone-sized
+  screen (`pos_settings.phone_layout_id`), before the built-in phone screen (which always shows
+  prices; a layout's price setting only reaches a phone through a phone layout). A table-service
+  till can show its floor on a phone as rows to swipe (`settings.phone_tables` list): left sends
+  what is new or fires the course waiting, right opens the check in Pay; anything the order needs
+  first (guests, details, which courses wait) opens the check and asks, as Send or Fire would.
+- **Items not sent at Pay** (`settings.unsent_at_pay`): ask (the default) warns first, Send and
+  pay or Pay without sending; send puts a `lines.sent` and a `course.fired` per course waiting
+  before `check.closed` in the same batch. Counter tills always send. Other till settings:
+  `tables` (off: only tabs and orders) and `item_counts` (a badge with how many of a dish the
+  order has).
+- **Send and Fire**: Send gives the kitchen items it hasn't had yet, each course to cook now or
+  to wait (HOLD); Fire starts a course the kitchen already has but was told to wait.
+
+### 8.12 Swipe left asks first, leaving with items not sent, take one off (14 Nov 2026, no migration)
+
+Three more till settings from service, all device settings (`DeviceSettings` in
+`routes/posSetup.js`), all the till's own: no event changed.
+
+- **Swipe left on a table's row** (the phone floor's rows to swipe) does what the till's
+  `settings.swipe_left` says: send (the default: what is new first, else the course waiting) or
+  fire (the course waiting first, else what is new), worked out by `swipeLeftAction()`. It never
+  sends or fires straight away: the Send to the kitchen or Fire a course window opens over the
+  floor, named after the table, even with one course to fire (a swipe is too easy to make by
+  accident). An order that needs something first (guests, details) opens the check as before.
+- **Leaving an order with items not sent** (`settings.leave_unsent`, table-service tills;
+  counter tills never ask): leave (the default) goes back as before; ask opens a window first
+  (Send and leave, Leave without sending, Stay on the order). Every way off the check screen
+  goes through it: the check's Back, a layout's Back button, the till menu's pages and Sign out
+  (`nav.go()` / `nav.signOut()` pass through the guard the check screen sets, `guardLeave()`).
+  The idle sign-out doesn't ask: nobody is there to answer, and the items stay on the check.
+- **Take one off a dish showing a count** (`settings.count_take_off`, with the dish counts on):
+  a dish row in a list zone swipes left, a dish button is held, and one of that dish comes off
+  the order (`lineToTakeOff()`: the newest line not sent, the till's own before a flow's, else
+  the newest sent line). Not sent: the quantity drops or the line goes, with Undo, behind a
+  manager when the venue's switch for taking unsent items off says so (always for a dish an
+  order flow put on that staff may not take off). Sent: the void window opens on that line with
+  1 to void (a VOID ticket). Holding a dish with none on the order, or a row in a list, still
+  opens the sold out window.
+
 ---
+
+### 8.13 Combined tables (migration 297, 26 Nov 2026)
+
+A party across several tables is one check: it keeps its main table (`table_id`) and holds the
+others in `joined_table_ids` (absent when none). `shared/pos/tables.js` is the one set of rules.
+
+- Events `check.tables_joined` / `check.tables_split` `{ table_ids }`: open checks on a table only
+  (no counter orders, tabs or kiosks), no permission of their own (as `check.table_moved`), twelve
+  tables at most. A table another open check holds, as its main table or a joined one, is refused
+  (`table_held`): the till merges that check in first (`check.merged`, with its own permission) and
+  sends both events in one batch. No check opens on, or moves to, a table joined to another open
+  check; a main table still takes a second check (split bills).
+- Who holds a table is not in the checks an event touches, so the sequencer asks its store
+  (`openChecksOnTables()`, over Postgres and in the hub's mirror) and hands `applyEvent()` the
+  `holders`; the till does the same from the checks it has. A hub decides these events as the
+  cloud does.
+- A table is held while its check is open: closing, cancelling or merging frees them all, and the
+  closed check keeps the list as a record. A move keeps the joined tables (the one it moves to
+  becomes the main table); a tab holds none.
+- `pos_checks.joined_table_ids` is a projection like the rest (`projectionRows()`). `tableLabel()`
+  ("4 + 5") names the tables on kitchen orders, tickets, bills and receipts; `tableLabelSql()` in
+  the admin's check list and the reports' Tables field.
+- The till: a Combine tables mode on the floor (plan, phone tiles and rows), the party shown as
+  one (ring, link mark, a line on the plan, the total once), the check's Combine tables window
+  (join, split), and bookings' table combinations as one-tap picks (`tillConfig()`
+  `table_combinations`).
 
 ## 9. Kitchen screens (KDS)
 
@@ -737,13 +862,27 @@ Chrome, as an installed PWA.
   change during service only affects dishes sent after it. Designer: Store tech → Kitchen
   screens → Kitchen flows.
 - **Several flows** (migration 177, 17 Oct 2026): a venue keeps named flows (`kds_flows`: a busy
-  night, one cook, the grill down), one in use (`pos_settings.kds_active_flow_id`). The kitchen
-  screen's flow button (top right) lists them and switches the whole kitchen
-  (`PUT /pos-api/kitchen/flow`; Store tech can do the same, and can stop a screen switching). The
-  shared rules don't know about it: the sequencer's kitchen config simply carries the links of the
-  flow in use. A switch takes the venue's sequencer lock and the sequencer re-reads the setting per
-  event, so it falls between two events, and it only affects dishes sent after it (dishes keep
-  `item.route`). Switching needs the cloud for now (the hub would sequence it locally).
+  night, one cook, the grill down), one in use. The kitchen screen's flow button (top right) lists
+  them and switches the whole kitchen; Store tech can do the same, and can stop a screen switching.
+  Since 29 Nov 2026 the switch is an event, `kitchen.flow_switched` `{ flow_id, by? }`, decided by
+  the sequencer in order with everything else (`decideFlowSwitch()` in `shared/pos/kitchen.js`):
+  the flow in use is the sequencer's state (`venueState().flow`), not its context, which carries
+  every flow with its links (`cfg.flows`); each event routes with
+  `withFlowInUse(context.kitchen, venueState().flow)`. So a switch counts from the next event
+  wherever it is decided, at the venue hub offline as in the cloud, and only affects dishes sent
+  after it (dishes keep `item.route`). The cloud keeps it in `pos_settings.kds_active_flow_id` /
+  `kds_flow_switched_at` / `_by`, written in the event's transaction as the projection the admin
+  shows. A kitchen screen keeps a switch in its outbox with its other taps (shown as waiting, and
+  it can be taken back); one kept more than 15 minutes is refused. Store tech's Use this flow now
+  is the same event from the server. A Splitter on a held course is decided from the dish's own
+  way when the course is fired, so a switch between sending and firing doesn't lose the dish.
+  The venue hub never routes by a flow it hasn't the set-up for: it loads the set-up before it
+  follows a switch in the cloud, and before it refuses a screen's switch the set-up may lift (a
+  flow just made or drawn, a screen just allowed); until it has loaded it keeps the flow it
+  followed. Its own switch coming back from the cloud is never held that way: it decided it with
+  the set-up it has (`ownSwitchTaken()` in the mirror). The screens' Not ready is the sequencer's
+  rule (`flowReadyForScreens()`, sent as `flows[].ready`), and a screen turned on after a switch
+  says so, comparing its first sync with what it knew when it was turned off (`flowBeforeSync()`).
 - **Shared flows and Sent from** (migration 192, 20 Oct 2026): a flow can belong to the company
   (`kds_flows.venue_id` NULL) instead of one venue. Its boxes are station *names*; at each venue
   `resolveSharedFlow()` turns them into that venue's stations of the same names (and stream and
@@ -980,7 +1119,7 @@ where each piece lives, 11.4 what isn't covered).
 | | Hub (LAN, `http://<hub>:9181`) | Cloud only |
 |---|---|---|
 | Tills, kiosks | events, sync, day report (X / Z), print jobs for printers plugged into them | config, live prices and sold out, pairing, card machine payments, loyalty, receipts by email, kiosk journeys |
-| Kitchen screens | events (bumps), kitchen sync | config, flow switch |
+| Kitchen screens | events (bumps, flow switches), kitchen sync (with the flow in use) | config |
 | Order ready boards | `/screen-api/orders` | boards, playlists, config |
 | Printing | every ticket for the venue's printers, made from its own decisions | nothing for hub-decided events (they arrive marked printed) |
 

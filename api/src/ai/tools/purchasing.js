@@ -29,13 +29,13 @@
 //   update_prices_by_code   one supplier's new prices by product code,
 //                           from rows or a CSV attached in the chat    purchasing_setup, manage
 //
-//   update_order            quantities on the draft (not sent), or on  purchasing, manage (a request
+//   update_order            quantities on the draft (not sent), or on  purchasing, use (a request
 //                           a request waiting for approval             waiting: purchasing_approve)
 //   import_supplier_basket  an order set to a supplier's basket (their
 //                           website's basket or quick order) by codes  as update_order
 //   set_out_of_stock        a supplier price out of stock until a date,
 //                           or back in stock (migration 234)           any purchasing module, manage
-//   request_order           send the draft for approval (migration 180) purchasing, manage
+//   request_order           send the draft for approval (migration 180) purchasing, use
 //   place_order             one purchase order per supplier, emailed
 //                           to suppliers that take email               purchasing_approve, manage
 //   send_back_order         a request back to be changed, with a note  purchasing_approve, manage
@@ -46,6 +46,10 @@
 //   cancel_purchase_order                                              purchasing_approve, manage
 //   receive_delivery        what arrived, checks, temperatures; also
 //                           writes the H&S delivery check              purchasing or approve, manage
+//   start_return            goods from a booked-in delivery back to the
+//                           supplier (inventory phase 9b): the stock comes
+//                           off at once; sending it and its credit note
+//                           stay on the Purchasing page                purchasing use, or approve manage
 //
 // Every read and change goes through the admin routes in-process (callApi)
 // with the caller's own login, so the routes' permission checks, tenant
@@ -68,11 +72,13 @@ import {
 import {
   UNITS, PO_STATUSES, RECEIVE_STATUSES, DAY_LABELS, DELIVERY_TEMP_MAX,
   packBaseQty, packLabel, fmtNum, formatBase, perUnitLabel, unitPrice, quotePrice, chooseQuote,
-  fitQty, qtyProblem, packsToPar, lineAmounts, orderTotals, supplierForVenue, nextDeliveryDate,
+  fitQty, qtyProblem, packsToPar, parStock, lineAmounts, orderTotals, supplierForVenue, nextDeliveryDate,
   minutesToCutoff, deliveryTempOk, receiveStatusFor, poNumberLabel, convertQty, splitProblem,
   deliveryDayProblem, deadlineText, slotText, deadlinePassed, quickOrder, outOfStock,
 } from '../../../../shared/procurement.js'
-import { DateStr, TimeStr, localParts, longDate, pickByName, zonedInstant } from './util.js'
+import { DateStr, TimeStr, localParts, longDate, pickByName, zonedInstant, remember, CustomIn, customPlan, VenueText, venueFor } from './util.js'
+import { barcodeProblem } from '../../../../shared/catalogue.js'
+import { returnLinesProblem, returnTotals, RETURN_REASONS, RETURN_REASON_KEYS } from '../../../../shared/returns.js'
 
 const Id = z.string().uuid()
 const PackUnit = z.enum(Object.keys(UNITS))
@@ -147,13 +153,26 @@ async function requireRead(ctx) {
   if (!levelAtLeast(order, 'view') && !levelAtLeast(setup, 'view') && !levelAtLeast(approve, 'view')) {
     throw new ToolError('You don\'t have permission to see purchasing. Ask an owner or admin.', 403)
   }
-  return { prices: levelAtLeast(setup, 'view'), canOrder: order === 'manage', canApprove: approve === 'manage' }
+  // canOrder: may fill in an order (start a draft): Purchasing Use or more (29 Nov 2026).
+  return { prices: levelAtLeast(setup, 'view'), canOrder: levelAtLeast(order, 'use'), canApprove: approve === 'manage' }
 }
 
 const requireSetup = ctx => requireStaffPermission(ctx, 'purchasing_setup', 'manage')
-const requireOrder = ctx => requireStaffPermission(ctx, 'purchasing', 'manage')
+// Filling in an order and sending it for approval: Purchasing Use or more (29 Nov 2026, the
+// owner's decision; the routes' canDraft). Placing stays Purchasing approval.
+const requireDraft = ctx => requireStaffPermission(ctx, 'purchasing', 'use')
 // Changing what is ordered (place, split, cancel, quantities): migration 180.
 const requireApprove = ctx => requireStaffPermission(ctx, 'purchasing_approve', 'manage')
+
+/** Changing an order's lines (a draft, or an approver a request): Purchasing Use, or approval (canDraftOrApprove). */
+async function requireDraftOrApprove(ctx) {
+  const [order, approve] = await Promise.all([
+    staffPermissionLevel(ctx, 'purchasing'), staffPermissionLevel(ctx, 'purchasing_approve'),
+  ])
+  if (!levelAtLeast(order, 'use') && approve !== 'manage') {
+    throw new ToolError('You don\'t have permission to fill in supplier orders. Ask an owner or admin.', 403)
+  }
+}
 
 /** Sending an order, booking it in, moving its day: ordering or approval. */
 async function requireOrderOrApprove(ctx) {
@@ -165,7 +184,17 @@ async function requireOrderOrApprove(ctx) {
   }
 }
 
-/** Saying a supplier price is out of stock: anyone who orders, approves or keeps the catalogue. */
+/** Returning goods to the supplier (inventory phase 9b): Purchasing Use, or Purchasing approval Manage. */
+async function requireReturnStart(ctx) {
+  const [order, approve] = await Promise.all([
+    staffPermissionLevel(ctx, 'purchasing'), staffPermissionLevel(ctx, 'purchasing_approve'),
+  ])
+  if (!levelAtLeast(order, 'use') && approve !== 'manage') {
+    throw new ToolError('You don\'t have permission to return goods to a supplier: it needs Purchasing (Use) or Purchasing approval. Ask an owner or admin.', 403)
+  }
+}
+
+/** Saying a supplier price is out of stock: Manage on Purchasing, Purchasing approval or Purchasing setup (not Purchasing Use). */
 async function requireMarkStock(ctx) {
   const levels = await Promise.all(['purchasing', 'purchasing_approve', 'purchasing_setup'].map(m => staffPermissionLevel(ctx, m)))
   if (!levels.includes('manage')) {
@@ -218,7 +247,7 @@ async function venueOf(ctx, id) {
      WHERE id = ${id} AND tenant_id = ${ctx.tenantId} AND is_active = true
   `)
   if (!v) throw new ToolError('Venue not found. Use list_venues.', 404)
-  return v
+  return remember(ctx, v)
 }
 
 const venueToday = venue => localParts(new Date(), venue.timezone).date
@@ -235,6 +264,10 @@ function pickItem(items, text, what = 'inventory item') {
   const raw = String(text ?? '').trim()
   const byCode = items.filter(i => i.code && i.code.toLowerCase() === raw.toLowerCase())
   if (byCode.length === 1) return byCode[0]
+  // A barcode (migration 287): the item's own, or a supplier product's.
+  const scan = raw.replace(/\s+/g, '')
+  const byBarcode = /^[0-9]{8,14}$/.test(scan) ? items.filter(i => i.barcode === scan || (i.quotes || []).some(q => q.barcode === scan)) : []
+  if (byBarcode.length === 1) return byBarcode[0]
   return pickByName(items, raw, i => i.name, what,
     'The inventory is empty. Add items with add_inventory_item or import_price_list.')
 }
@@ -296,6 +329,7 @@ function itemView(it, { venue, venueName, cur }) {
     item_id: it.id,
     name: it.name,
     ...(it.code ? { code: it.code } : {}),
+    ...(it.barcode ? { barcode: it.barcode } : {}),
     category: it.category_name ?? null,
     counted: COUNTED[it.base_unit],
     storage: it.storage,
@@ -309,6 +343,7 @@ function itemView(it, { venue, venueName, cur }) {
         quote_id: q.id,
         supplier: q.supplier_name + (q.supplier_active === false ? ' (supplier switched off)' : ''),
         ...(q.supplier_code ? { supplier_code: q.supplier_code } : {}),
+        ...(q.barcode ? { barcode: q.barcode } : {}),
         ...(q.product_name ? { product_name: q.product_name } : {}),
         pack: packLabel(q),
         price: priceText(q, venue ? quotePrice(q, venue.id) : q.price, it.base_unit, cur),
@@ -408,6 +443,7 @@ const PriceFields = {
   price:          z.number().min(0).max(10000000).describe('Price per pack, ex VAT'),
   vat_rate:       z.number().min(0).max(100).optional().describe('VAT %, default 0'),
   supplier_code:  z.string().max(100).optional().describe('The supplier\'s product code'),
+  barcode:        z.string().max(20).optional().describe('The barcode on the supplier\'s product (GTIN-8, 12, 13 or 14 digits), as read'),
   product_name:   z.string().max(200).optional().describe('The supplier\'s own name for it when it differs from the item, e.g. a brand ("Heinz Tomato Ketchup")'),
   min_qty:        z.number().positive().max(100000).optional().describe('Fewest packs per order'),
   order_multiple: z.number().positive().max(100000).optional().describe('Packs are ordered in steps of this'),
@@ -418,6 +454,7 @@ function quoteBody(p, supplierId) {
   return {
     supplier_id: supplierId,
     ...(p.supplier_code ? { supplier_code: p.supplier_code } : {}),
+    ...(p.barcode ? { barcode: p.barcode } : {}),
     ...(p.product_name ? { product_name: p.product_name } : {}),
     ...(p.pack_name ? { pack_name: p.pack_name } : {}),
     pack_count: p.pack_count ?? 1,
@@ -460,9 +497,9 @@ async function tenantCurrency(ctx) {
 // ── Import ─────────────────────────────────────────────────
 
 const IMPORT_HEADINGS = ['Item', 'Category', 'Base unit', 'Storage', 'Item code', 'Supplier', 'Supplier code',
-  'Product name', 'Pack', 'Pack count', 'Pack size', 'Pack unit', 'Price', 'VAT %']
+  'Product name', 'Pack', 'Pack count', 'Pack size', 'Pack unit', 'Price', 'VAT %', 'Barcode']
 const IMPORT_KEYS = ['item', 'category', 'counted_in', 'storage', 'item_code', 'supplier', 'supplier_code',
-  'product_name', 'pack', 'pack_count', 'pack_size', 'pack_unit', 'price', 'vat']
+  'product_name', 'pack', 'pack_count', 'pack_size', 'pack_unit', 'price', 'vat', 'barcode']
 
 const ImportRow = z.object({
   item:          z.string().min(1).max(200),
@@ -479,6 +516,7 @@ const ImportRow = z.object({
   pack_unit:     z.string().max(20).optional().describe('g, kg, ml, cl, l or each'),
   price:         z.number().min(0).max(10000000).optional().describe('Per pack, ex VAT'),
   vat:           z.number().min(0).max(100).optional(),
+  barcode:       z.string().max(20).optional().describe('The barcode (GTIN) as read: the supplier product\'s with a supplier, else the item\'s'),
 })
 
 const csvCell = v => {
@@ -540,6 +578,8 @@ function priceUpdateCard(r, source, cur) {
     ...r.changes.slice(0, 25).map(c => c.code + ' ' + c.item_name + ': ' + money(c.old_price, cur) + ' to ' + money(c.new_price, cur) +
       (c.pct == null ? '' : ' (' + (c.pct > 0 ? '+' : '') + Math.round(c.pct) + '%)')),
     ...(r.changes.length > 25 ? ['and ' + plural(r.changes.length - 25, 'more change')] : []),
+    ...(r.barcodes || []).slice(0, 10).map(b => b.code + ' ' + b.item_name + ': barcode ' + (b.old || 'none') + ' to ' + b.new),
+    ...((r.barcodes || []).length > 10 ? ['and ' + plural(r.barcodes.length - 10, 'more barcode')] : []),
     ...(r.unchanged ? [plural(r.unchanged, 'price') + ' unchanged'] : []),
   ]
   const warnings = [
@@ -550,6 +590,7 @@ function priceUpdateCard(r, source, cur) {
     ...(r.switched_off.length ? ['Switched off, left as they are: ' + r.switched_off.map(u => u.code + ' ' + u.item_name).slice(0, 10).join(', ') + '.'] : []),
     ...(r.ambiguous.length ? ['On more than one product, left out: ' + r.ambiguous.map(u => u.code + ' (' + u.items.join(', ') + ')').slice(0, 10).join('; ') + '.'] : []),
     ...(r.errors.length ? r.errors.slice(0, 10).map(e => 'Row ' + e.row + (e.code ? ' (' + e.code + ')' : '') + ': ' + e.error + '. Left out.') : []),
+    ...(r.notes || []).slice(0, 10).map(n => 'Row ' + n.row + (n.code ? ' (' + n.code + ')' : '') + ': ' + n.note + '.'),
     ...(r.collection_ignored ? ['The collection prices were left out: a supplier price here is the delivered price per pack.'] : []),
   ]
   return { lines, warnings }
@@ -600,7 +641,7 @@ async function openOrder(ctx, venue, input, { create }) {
  * sent as text (code:qty lines and CSVs with headings read the same way).
  */
 async function basketTarget(ctx, input) {
-  await requireOrderOrApprove(ctx)
+  await requireDraftOrApprove(ctx)
   if (!!input.attached_file === !!input.rows?.length) {
     throw new ToolError('Give either rows (codes and quantities) or attached_file (a CSV attached in this chat).', 422)
   }
@@ -898,7 +939,9 @@ async function planOrder(ctx, input) {
   if (input.fill_to_par) {
     for (const e of eff.values()) {
       if (e.qty > 0 || !e.quote || e.item.par_base == null || e.item.is_active === false) continue
-      const p = packsToPar(e.item.par_base, e.quote)
+      // Up to par (phase 5): what is on hand and on order comes off, as on the order form. The form's par_mode is
+      // 'order' for someone without Stock view, so this fills the same figure order_form shows as par (par_packs).
+      const p = packsToPar(e.item.par_base, e.quote, parStock(order.par_mode, e.item.stock))
       if (p > 0) e.qty = p
     }
   }
@@ -1131,14 +1174,54 @@ async function poCurrency(ctx, d) {
 
 // ── Tools ──────────────────────────────────────────────────
 
+// What Pepper is told about this file's tools, gathered by tools/index.js:
+// the place in the list (order, then the file name), the areas the tools
+// belong to, and the file's lines in the system prompt (prompts.js).
+export { purchasingTools as tools }
+export const order = 80
+export const sections = {
+  purchasing: { label: 'Purchasing: inventory, suppliers and supplier orders', modules: ['purchasing', 'purchasing_setup', 'purchasing_approve'] },
+}
+// The file's line(s) in the list of what Pepper can do.
+export const promptLines = [
+  'Purchasing: the inventory and supplier prices, suppliers, order lists and pars, price list imports, filling ' +
+    'and placing orders, sending, changing and receiving supplier orders. Stock on hand and counts are the Stock tools.',
+]
+// How to use them: a paragraph each, after the list.
+export const promptNotes = [
+  'Purchasing: order quantities are packs of the supplier\'s pack (cases, bags), as on the Purchasing page; say ' +
+    'the pack when you confirm. Placing an order makes one purchase order per supplier for its next delivery day ' +
+    '(or the day a request asked for), emailed straight away when the supplier takes email. Orders can need ' +
+    'approval: someone without Purchasing approval sends the order with request_order (place_order refuses them); ' +
+    'an approver finds orders waiting with order_requests, can change one (update_order with its order_id), split ' +
+    'it for another day (split_order) or send it back with a reason (send_back_order), and places it with ' +
+    'place_order and the order_id. split_order also splits a placed purchase order into a second one for another ' +
+    'day. Prices are ex VAT, and only show to people allowed to see them: never guess one. To import a price list, ' +
+    'use import_price_list with a CSV attached in the chat, or read the products from a PDF, photo or email and ' +
+    'pass them as rows (up to 100 per call), keeping the supplier\'s own pack sizes and codes; the card shows what ' +
+    'would change before anything does. When a supplier sends new prices for products already here, ' +
+    'update_prices_by_code matches them by the supplier\'s product code (only the prices change). check_catalogue ' +
+    'lists what to tidy up (one code on two products, items with one name, items nobody sells); switch_items ' +
+    'switches several items off or on at once. When someone ordered on a supplier\'s own website (or has their ' +
+    'basket or quick order), import_supplier_basket sets the order to that basket by the supplier\'s codes, from ' +
+    'rows or an attached CSV; codes not found here are left out and listed. When a supplier says something is out ' +
+    'of stock, set_out_of_stock records it until the first day it can be delivered again (or back in stock); ' +
+    'orders for a day before it then warn, and nothing moves to another supplier unless the person asks. When ' +
+    'goods from a delivery go back to the supplier (damaged, the wrong item, short dated, poor quality), ' +
+    'start_return records the return against the delivery that was booked in: the stock comes off at once and the ' +
+    'credit expected is what was paid. It doesn\'t send the return or record the credit note: the person does that ' +
+    'on the Purchasing page (Returns).',
+]
+
 export const purchasingTools = [
   // ── Reads ──
   {
     name: 'find_inventory_items',
     title: 'Find inventory items',
+    activity: 'Searched the inventory',
     description:
-      'Searches the purchasing inventory (the products the company buys) by name, our code or a supplier\'s ' +
-      'product code (e.g. MEA161), category or supplier. ' +
+      'Searches the purchasing inventory (the products the company buys) by name, our code, a supplier\'s ' +
+      'product code (e.g. MEA161), a barcode (GTIN), category or supplier. ' +
       'Each item comes with its supplier prices: pack, price ex VAT, price per kg / litre / each, VAT, venue prices and ' +
       'which price is the company or a venue\'s choice. Give venue_id to see which supplier that venue orders it from. ' +
       'history: true adds the recent price changes when up to 5 items match. Needs Purchasing setup.',
@@ -1167,7 +1250,7 @@ export const purchasingTools = [
       if (input.search) {
         const s = input.search.trim().toLowerCase()
         // Our code or a supplier's product code, exactly: those first.
-        const exact = i => (i.code || '').toLowerCase() === s || i.quotes.some(q => (q.supplier_code || '').toLowerCase() === s)
+        const exact = i => (i.code || '').toLowerCase() === s || i.barcode === s || i.quotes.some(q => (q.supplier_code || '').toLowerCase() === s || q.barcode === s)
         const words = i => [i.name, i.code, ...i.quotes.flatMap(q => [q.supplier_code, q.product_name])].filter(Boolean).join(' ')
         hits = hits.filter(i => exact(i) || has(words(i), input.search))
           .sort((a, b) => Number(exact(b)) - Number(exact(a)))
@@ -1201,9 +1284,12 @@ export const purchasingTools = [
     },
   },
 
+  // stock_on_hand and count_stock moved to tools/stock.js with the stock area (inventory phase 4a).
+
   {
     name: 'list_suppliers',
     title: 'List suppliers',
+    activity: 'Looked up suppliers',
     description:
       'Suppliers with how orders reach them, order cutoff, delivery days, minimum order and charges. Name one ' +
       '(supplier) for everything about it: copy addresses, account numbers, per-venue settings and its products ' +
@@ -1252,6 +1338,7 @@ export const purchasingTools = [
   {
     name: 'order_lists',
     title: 'Order lists',
+    activity: 'Looked at the order lists',
     description:
       'The order lists (the products a venue usually orders, from any mix of suppliers). Give venue_id for the lists ' +
       'that venue uses. Name one (list) for its items, the supplier and pack each is ordered on, and the par (usual ' +
@@ -1296,7 +1383,9 @@ export const purchasingTools = [
 
   {
     name: 'order_form',
+    class: 'reversible',
     title: 'Open an order',
+    activity: 'Opened the order',
     description:
       'A venue\'s draft order for an order list (or, with order_id, a particular order such as one waiting for ' +
       'approval), as on the Purchasing page: every item with its supplier and pack, the quantity entered so far, what ' +
@@ -1309,7 +1398,7 @@ export const purchasingTools = [
       const access = await requireRead(ctx)
       const venue = await orderVenue(ctx, input)
       const order = await openOrder(ctx, venue, input, { create: access.canOrder })
-      if (!order) return { venue: venue.name, message: 'No draft order is open for that list, and starting one needs Purchasing (manage).' }
+      if (!order) return { venue: venue.name, message: 'No draft order is open for that list, and starting one needs Purchasing (Use).' }
       const ids = [...new Set(order.items.map(i => i.quote?.supplier_id).filter(Boolean))]
       return orderView(order, venue, await supplierInfo(ctx, venue, ids), input.only_with_quantity)
     },
@@ -1318,6 +1407,7 @@ export const purchasingTools = [
   {
     name: 'purchase_orders',
     title: 'Purchase orders',
+    activity: 'Looked up supplier orders',
     description:
       'Purchase orders (one per supplier per order placed): status To send / Sent / Received / Cancelled, delivery ' +
       'date, totals (with Purchasing setup), send errors and the delivery check. Filter by venue, status ("open" = ' +
@@ -1365,6 +1455,7 @@ export const purchasingTools = [
   // ── Catalogue changes ──
   {
     name: 'add_inventory_item',
+    class: 'consequential',
     title: 'Add an inventory item',
     description:
       'Adds a product to the inventory, optionally with up to 5 supplier prices. counted_in is how stock and pars ' +
@@ -1376,8 +1467,10 @@ export const purchasingTools = [
       storage:    Storage.optional().describe('Default ambient'),
       category:   z.string().max(100).optional(),
       code:       z.string().max(60).optional().describe('Your own item code'),
+      barcode:    z.string().max(20).optional().describe('The barcode on the product (GTIN-8, 12, 13 or 14 digits), as read'),
       notes:      z.string().max(2000).optional(),
       prices:     z.array(PriceInput).max(5).optional(),
+      custom:     CustomIn,
     }),
     confirm: true,
     async describe(ctx, input) {
@@ -1389,7 +1482,9 @@ export const purchasingTools = [
           input.name + ': counted ' + COUNTED[p.base] + ', ' + (input.storage || 'ambient'),
           ...(p.cat ? ['Category: ' + p.cat.name + (p.cat.isNew ? ' (new category)' : '')] : []),
           ...(input.code ? ['Code: ' + input.code] : []),
+          ...(input.barcode ? ['Barcode: ' + input.barcode] : []),
           ...(input.notes ? ['Notes: ' + input.notes] : []),
+          ...p.custom.lines,
           ...(p.prices.length ? p.prices.flatMap(x => priceLines(x, x.sup.name, p.base, p.cur)) : ['No supplier prices yet (it can\'t be ordered until it has one)']),
         ],
         ...(p.warnings.length ? { warningTitle: 'Check', warnings: p.warnings } : {}),
@@ -1406,6 +1501,8 @@ export const purchasingTools = [
           body: {
             name: input.name, base_unit: p.base, storage: input.storage || 'ambient', category_id: categoryId,
             ...(input.code ? { code: input.code } : {}), ...(input.notes ? { notes: input.notes } : {}),
+            ...(input.barcode ? { barcode: input.barcode } : {}),
+            ...(Object.keys(p.custom.values).length ? { custom: p.custom.values } : {}),
           },
         })
         const failed = []
@@ -1427,6 +1524,7 @@ export const purchasingTools = [
 
   {
     name: 'update_inventory_item',
+    class: 'consequential',
     title: 'Change an inventory item',
     description:
       'Changes an inventory item: name, category (null = none; a new name makes the category), storage, code, notes, ' +
@@ -1439,8 +1537,10 @@ export const purchasingTools = [
       storage:    Storage.optional(),
       category:   z.string().max(100).nullable().optional(),
       code:       z.string().max(60).nullable().optional(),
+      barcode:    z.string().max(20).nullable().optional().describe('The barcode on the product (GTIN); null clears'),
       notes:      z.string().max(2000).nullable().optional(),
       active:     z.boolean().optional(),
+      custom:     CustomIn,
     }),
     confirm: true,
     async describe(ctx, input) {
@@ -1467,10 +1567,11 @@ export const purchasingTools = [
 
   {
     name: 'add_supplier_price',
+    class: 'consequential',
     title: 'Add a supplier price',
     description:
       'Adds a supplier\'s price for an inventory item: pack (e.g. Case of 6 x 2 kg: pack_name Case, pack_count 6, ' +
-      'pack_size 2, pack_unit kg), price per pack ex VAT, VAT, the supplier\'s code, minimum packs and steps. ' +
+      'pack_size 2, pack_unit kg), price per pack ex VAT, VAT, the supplier\'s code, its barcode, minimum packs and steps. ' +
       'venue_prices sets a different price at some venues. To change an existing price use update_supplier_price.',
     input: z.object({
       item:         z.string().min(1).max(200).describe('Name, code or item_id'),
@@ -1485,6 +1586,7 @@ export const purchasingTools = [
         title: 'Add this price for ' + p.item.name + '?',
         lines: [
           ...priceLines(input, p.sup.name, p.item.base_unit, p.cur),
+          ...(input.barcode ? ['Barcode: ' + input.barcode] : []),
           ...p.venuePrices.map(v => v.name + ' pays ' + money(v.price, p.cur)),
           ...(p.cheapest ? ['It becomes the cheapest price per ' + perUnitLabel(p.item.base_unit) + ' for ' + p.item.name] : []),
         ],
@@ -1511,9 +1613,10 @@ export const purchasingTools = [
 
   {
     name: 'update_supplier_price',
+    class: 'consequential',
     title: 'Change a supplier price',
     description:
-      'Changes one of an item\'s supplier prices: the price per pack, VAT, pack, supplier code, minimum packs, steps, ' +
+      'Changes one of an item\'s supplier prices: the price per pack, VAT, pack, supplier code, barcode, minimum packs, steps, ' +
       'or switches it off (active: false). Name the supplier, and which (supplier code or pack) when it has several ' +
       'prices for the item. venue_prices sets a venue\'s own price (null = back to the company price). Old prices ' +
       'are kept in the price history.',
@@ -1528,6 +1631,7 @@ export const purchasingTools = [
       pack_size:      z.number().positive().max(10000000).optional(),
       pack_unit:      PackUnit.optional(),
       supplier_code:  z.string().max(100).nullable().optional(),
+      barcode:        z.string().max(20).nullable().optional().describe('The barcode on the supplier\'s product (GTIN); null clears'),
       product_name:   z.string().max(200).nullable().optional().describe('The supplier\'s own name or brand; null clears it'),
       min_qty:        z.number().positive().max(100000).nullable().optional(),
       order_multiple: z.number().positive().max(100000).nullable().optional(),
@@ -1562,6 +1666,7 @@ export const purchasingTools = [
 
   {
     name: 'set_preferred_supplier',
+    class: 'consequential',
     title: 'Choose the supplier an item is ordered from',
     description:
       'Sets which supplier price an item is ordered on: for every venue (company choice) or one venue (venue_id). ' +
@@ -1601,11 +1706,12 @@ export const purchasingTools = [
 
   {
     name: 'add_supplier',
+    class: 'consequential',
     title: 'Add a supplier',
     description:
       'Adds a supplier: contact details, how orders reach them (email sent by the system, or print / Excel / PDF ' +
       'sent by staff), order cutoff, lead days, delivery days, minimum order and delivery charge.',
-    input: z.object({ name: z.string().trim().min(1).max(200), ...SupplierFields }),
+    input: z.object({ name: z.string().trim().min(1).max(200), ...SupplierFields, custom: CustomIn }),
     confirm: true,
     async describe(ctx, input) {
       await requireSetup(ctx)
@@ -1613,7 +1719,7 @@ export const purchasingTools = [
       return {
         title: 'Add ' + input.name + ' as a supplier?',
         lines: Object.entries(p.body).filter(([k]) => k !== 'name')
-          .map(([k, v]) => SUPPLIER_LABELS[k] + ': ' + supplierValue(k, v, p.cur)),
+          .map(([k, v]) => SUPPLIER_LABELS[k] + ': ' + supplierValue(k, v, p.cur)).concat(p.custom.lines),
         ...(p.warnings.length ? { warningTitle: 'Check', warnings: p.warnings } : {}),
         confirmLabel: 'Add supplier',
       }
@@ -1622,7 +1728,9 @@ export const purchasingTools = [
       await requireSetup(ctx)
       const p = await newSupplierPlan(ctx, input)
       return audited(ctx, 'add_supplier', input, async () => {
-        const s = await callApi(ctx, 'POST', '/api/suppliers', { body: p.body })
+        const s = await callApi(ctx, 'POST', '/api/suppliers', {
+          body: { ...p.body, ...(Object.keys(p.custom.values).length ? { custom: p.custom.values } : {}) },
+        })
         return { supplier_id: s.id, name: s.name, message: 'Supplier added.' }
       })
     },
@@ -1630,6 +1738,7 @@ export const purchasingTools = [
 
   {
     name: 'update_supplier',
+    class: 'consequential',
     title: 'Change a supplier',
     description:
       'Changes a supplier\'s details or ordering settings, or switches it off (active: false). null clears a field. ' +
@@ -1653,6 +1762,7 @@ export const purchasingTools = [
         delivery_slot_to:      TimeStr.nullable().optional(),
         use_supplier_settings: z.boolean().optional(),
       }).optional(),
+      custom:   CustomIn,
     }),
     confirm: true,
     async describe(ctx, input) {
@@ -1678,6 +1788,7 @@ export const purchasingTools = [
 
   {
     name: 'create_order_list',
+    class: 'consequential',
     title: 'Create an order list',
     description:
       'Makes an order list: a name, the venues that use it and its items (names or codes, any mix of suppliers). ' +
@@ -1717,6 +1828,7 @@ export const purchasingTools = [
 
   {
     name: 'update_order_list',
+    class: 'consequential',
     title: 'Change an order list',
     description:
       'Changes an order list: rename, notes, switch off (active: false), add or remove venues, add or remove items ' +
@@ -1757,6 +1869,7 @@ export const purchasingTools = [
 
   {
     name: 'set_pars',
+    class: 'consequential',
     title: 'Set pars on an order list',
     description:
       'Sets the par (usual quantity) of items on an order list at one venue. par is in packs of the item\'s ' +
@@ -1795,6 +1908,7 @@ export const purchasingTools = [
 
   {
     name: 'import_price_list',
+    class: 'consequential',
     title: 'Import a price list',
     description:
       'Adds or updates many products and supplier prices at once, the same as the Inventory page\'s import. Either ' +
@@ -1819,6 +1933,8 @@ export const purchasingTools = [
         ...r.errors.slice(0, 10).map(e => 'Row ' + e.row + ' (' + e.item + '): ' + e.error + '. Skipped.'),
         ...(r.errors.length > 10 ? [(r.errors.length - 10) + ' more rows have problems and are skipped.'] : []),
         ...(r.suppliers_created ? [plural(r.suppliers_created, 'new supplier') + ' will be made with just a name: add their email and delivery days with update_supplier.'] : []),
+        ...(r.notes || []).slice(0, 10).map(n => 'Row ' + n.row + ' (' + n.item + '): ' + n.note + '.'),
+        ...(r.required_missing || []).map(m => plural(m.rows, 'new item') + ' without ' + m.label + ' (needed on the Inventory page, not on import).'),
       ]
       return {
         title: 'Import this price list?',
@@ -1828,6 +1944,8 @@ export const purchasingTools = [
           'Supplier prices: ' + r.quotes_created + ' new, ' + r.quotes_updated + ' updated (' + plural(r.prices_changed, 'price change') + ')',
           ...(r.categories_created ? ['New categories: ' + r.categories_created] : []),
           ...(r.suppliers_created ? ['New suppliers: ' + r.suppliers_created] : []),
+          ...(r.barcodes_set ? ['Barcodes: ' + r.barcodes_set] : []),
+          ...(r.custom_set ? ['Own fields filled in on ' + plural(r.custom_set, 'row') + ' (' + r.own_fields.join(', ') + ')'] : []),
         ],
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
         confirmLabel: 'Import',
@@ -1843,6 +1961,9 @@ export const purchasingTools = [
           prices_created: r.quotes_created, prices_updated: r.quotes_updated, price_changes: r.prices_changed,
           categories_created: r.categories_created, suppliers_created: r.suppliers_created,
           ...(r.errors.length ? { skipped_rows: r.errors.slice(0, 20) } : {}),
+          ...(r.barcodes_set ? { barcodes_set: r.barcodes_set } : {}),
+          ...(r.notes?.length ? { left_out: r.notes.slice(0, 20) } : {}),
+          ...(r.required_missing?.length ? { required_missing: r.required_missing } : {}),
           message: 'Imported.' + (r.errors.length ? ' ' + plural(r.errors.length, 'row was', 'rows were') + ' skipped.' : ''),
         }
       })
@@ -1852,6 +1973,7 @@ export const purchasingTools = [
   {
     name: 'check_catalogue',
     title: 'Check the catalogue',
+    activity: 'Checked the catalogue',
     description:
       'What to tidy up in the purchasing catalogue: a supplier\'s product code on two products (orders by code can\'t ' +
       'tell them apart), two items switched on with one name, items no supplier sells (no live price), and prices ' +
@@ -1881,6 +2003,7 @@ export const purchasingTools = [
 
   {
     name: 'switch_items',
+    class: 'consequential',
     title: 'Switch inventory items off or on',
     description:
       'Switches several inventory items off (they aren\'t offered on orders or order lists; prices and history are ' +
@@ -1933,6 +2056,7 @@ export const purchasingTools = [
 
   {
     name: 'update_prices_by_code',
+    class: 'consequential',
     title: 'Update a supplier\'s prices by product code',
     description:
       'Updates one supplier\'s prices from their new price list, matched to their prices here by product code: rows ' +
@@ -1942,7 +2066,10 @@ export const purchasingTools = [
       'of 20% or more marked, codes not found and rows left out.',
     input: z.object({
       supplier:      z.string().min(1).max(200),
-      rows:          z.array(z.object({ code: z.string().min(1).max(100), price: z.number().min(0).max(10000000) })).max(200).optional(),
+      rows:          z.array(z.object({
+        code: z.string().min(1).max(100), price: z.number().min(0).max(10000000),
+        barcode: z.string().max(20).optional().describe('The product\'s barcode (GTIN), when the list has one'),
+      })).max(200).optional(),
       attached_file: z.string().max(200).optional().describe('File name of a CSV attached in this chat'),
     }),
     confirm: true,
@@ -1952,7 +2079,7 @@ export const purchasingTools = [
       const sup = pickSupplier(sups, input.supplier)
       const { body, source } = await priceUpdateBody(ctx, input, sup.id)
       const r = await callApi(ctx, 'POST', '/api/inventory/price-update', { body: { ...body, dry_run: true } })
-      if (!r.changes.length) {
+      if (!r.changes.length && !r.barcodes?.length) {
         const why = [
           r.unchanged && plural(r.unchanged, 'price is', 'prices are') + ' the same already',
           r.unknown.length && plural(r.unknown.length, 'code') + ' not found at ' + sup.name,
@@ -1989,11 +2116,15 @@ export const purchasingTools = [
   // ── Ordering ──
   {
     name: 'update_order',
+    class: 'consequential',
     title: 'Change the draft order',
+    // Purchasing Use fills in a draft; a request waiting for approval needs Purchasing approval (the route's check).
+    needs: 'use',
+    modules: ['purchasing', 'purchasing_approve'],
     description:
       'Sets quantities on a venue\'s draft order for a list without sending anything: lines (packs; 0 takes a line ' +
       'off; an item not on the list is added; supplier switches where it comes from), fill_to_par (every empty line ' +
-      'with a par gets its par), clear_all. With order_id it changes that order, e.g. an approver changing a request ' +
+      'with a par gets its par: at a venue ordering up to par, the par less what is on hand and already on order, for someone with Stock view; the par as order_form shows it), clear_all. With order_id it changes that order, e.g. an approver changing a request ' +
       'waiting for approval. Then place_order, or request_order without Purchasing approval.',
     input: z.object({
       ...OrderTarget,
@@ -2003,7 +2134,7 @@ export const purchasingTools = [
     }),
     confirm: true,
     async describe(ctx, input) {
-      await requireOrderOrApprove(ctx)
+      await requireDraftOrApprove(ctx)
       const p = await planOrder(ctx, input)
       assertCanEdit(p.order)
       if (!p.changes.length) throw new ToolError('Nothing to change: the order already has those quantities.', 422)
@@ -2023,7 +2154,7 @@ export const purchasingTools = [
       }
     },
     async run(ctx, input) {
-      await requireOrderOrApprove(ctx)
+      await requireDraftOrApprove(ctx)
       const p = await planOrder(ctx, input)
       assertCanEdit(p.order)
       return audited(ctx, 'update_order', input, async () => {
@@ -2038,7 +2169,10 @@ export const purchasingTools = [
 
   {
     name: 'import_supplier_basket',
+    class: 'consequential',
     title: 'Bring a supplier\'s basket into an order',
+    needs: 'use',
+    modules: ['purchasing', 'purchasing_approve'],
     description:
       'Changes an order to match a supplier\'s basket (what is in their website\'s basket, or their quick order): ' +
       'rows of the supplier\'s product code and quantity in their packs (up to 300, read from a message, PDF, photo ' +
@@ -2097,6 +2231,7 @@ export const purchasingTools = [
 
   {
     name: 'set_out_of_stock',
+    class: 'reversible',
     title: 'Mark a supplier price out of stock',
     description:
       'Records what a supplier said about one of their prices: out of stock until a date (until: the first day it ' +
@@ -2114,6 +2249,14 @@ export const purchasingTools = [
       quote_id:      Id.optional().describe('Filled in by the confirm card: leave it out'),
     }),
     confirm: true,
+    // Undo: the out-of-stock date and note as they were, through the same route.
+    async inverse(ctx, undo) {
+      await requireMarkStock(ctx)
+      const r = await callApi(ctx, 'PUT', '/api/purchasing/quotes/' + undo.quote_id + '/stock', {
+        body: undo.until ? { until: String(undo.until).slice(0, 10), note: undo.note ?? null } : { until: null },
+      })
+      return { message: r.out_of_stock_until ? 'Out of stock until ' + longDate(r.out_of_stock_until) + ' again.' : 'In stock again.' }
+    },
     async describe(ctx, input) {
       const p = await stockPlan(ctx, input)
       const lines = [p.name]
@@ -2138,6 +2281,8 @@ export const purchasingTools = [
           body: input.back_in_stock ? { until: null } : { until: input.until, note: input.note ?? null },
         })
         return {
+          // Undo (step 4d): the price's stock as it was.
+          _undo: { quote_id: p.quote.id, until: p.until ?? null, note: p.quote.out_of_stock_note ?? null },
           item: p.item.name, supplier: p.quote.supplier_name, pack: quoteLabel(p.quote),
           ...(r.out_of_stock_until ? { out_of_stock_until: longDate(r.out_of_stock_until) } : { back_in_stock: true }),
           message: r.out_of_stock_until
@@ -2150,6 +2295,7 @@ export const purchasingTools = [
 
   {
     name: 'place_order',
+    class: 'consequential',
     title: 'Place an order',
     description:
       'Places a venue\'s draft order for a list, or with order_id an order waiting for approval (after applying any ' +
@@ -2262,7 +2408,11 @@ export const purchasingTools = [
 
   {
     name: 'request_order',
+    class: 'consequential',
     title: 'Send an order for approval',
+    // Purchasing Use or more (29 Nov 2026): the supervisor's way to order.
+    needs: 'use',
+    modules: ['purchasing'],
     description:
       'Sends a venue\'s draft order for a list for approval (after applying any lines / fill_to_par, as ' +
       'update_order), for people without Purchasing approval: a manager checks it, can change or split it, then ' +
@@ -2281,7 +2431,7 @@ export const purchasingTools = [
     }),
     confirm: true,
     async describe(ctx, input) {
-      await requireOrder(ctx)
+      await requireDraft(ctx)
       const p = await planOrder(ctx, input)
       if (p.order.status !== 'draft') throw new ToolError('That order is already waiting for approval.', 409)
       const groups = placeChecks(p, input)
@@ -2301,7 +2451,7 @@ export const purchasingTools = [
       return { title: 'Send this order for approval?', lines, ...(warnings.length ? { warningTitle: 'Check', warnings } : {}), confirmLabel: 'Send for approval' }
     },
     async run(ctx, input) {
-      await requireOrder(ctx)
+      await requireDraft(ctx)
       const p = await planOrder(ctx, input)
       if (p.order.status !== 'draft') throw new ToolError('That order is already waiting for approval.', 409)
       const groups = placeChecks(p, input)
@@ -2322,6 +2472,7 @@ export const purchasingTools = [
   {
     name: 'order_requests',
     title: 'Orders waiting for approval',
+    activity: 'Looked at orders waiting for approval',
     description:
       'Supplier orders waiting for approval (asked by whom and when, the days wanted, every line with what was asked ' +
       'for), and drafts sent back with the reason. Says whether you can approve: then place_order, update_order, ' +
@@ -2364,6 +2515,7 @@ export const purchasingTools = [
 
   {
     name: 'send_back_order',
+    class: 'consequential',
     title: 'Send an order back',
     description:
       'Sends an order waiting for approval back to be changed (needs Purchasing approval): it becomes a draft again ' +
@@ -2398,6 +2550,7 @@ export const purchasingTools = [
 
   {
     name: 'split_order',
+    class: 'consequential',
     title: 'Split an order for another day',
     description:
       'Splits an order into two for different days (needs Purchasing approval): po for a placed purchase order, or ' +
@@ -2457,6 +2610,7 @@ export const purchasingTools = [
 
   {
     name: 'send_purchase_order',
+    class: 'consequential',
     title: 'Send a purchase order',
     description:
       'how: email sends the purchase order to the supplier now (again, if it was already sent); printed, pdf, excel, ' +
@@ -2520,6 +2674,7 @@ export const purchasingTools = [
 
   {
     name: 'change_purchase_order',
+    class: 'consequential',
     title: 'Change a purchase order',
     description:
       'Changes a purchase order: delivery_date and notes (until it is received), and while it is waiting in To send ' +
@@ -2570,6 +2725,7 @@ export const purchasingTools = [
 
   {
     name: 'cancel_purchase_order',
+    class: 'destructive',
     title: 'Cancel a purchase order',
     description: 'Cancels a purchase order that hasn\'t been received (needs Purchasing approval). If it was already sent, the supplier must be told.',
     input: z.object({ po: z.string().min(1).max(60) }),
@@ -2602,6 +2758,7 @@ export const purchasingTools = [
 
   {
     name: 'receive_delivery',
+    class: 'consequential',
     title: 'Book in a delivery',
     description:
       'Books in a delivery against its purchase order: lines that differ from the order (packs received, and a ' +
@@ -2679,11 +2836,83 @@ export const purchasingTools = [
       })
     },
   },
+  {
+    // Inventory phase 9b (migration 321): a return to the supplier, through POST /api/purchasing/pos/:id/returns.
+    name: 'start_return',
+    class: 'consequential',
+    title: 'Return goods to a supplier',
+    needs: 'use',
+    modules: ['purchasing', 'purchasing_approve'],
+    description:
+      'Returns goods from a delivery that was booked in to its supplier: the purchase order (po, e.g. PO-00012) or ' +
+      'the supplier (their latest delivery booked in at the venue), and each item going back with its packs (all ' +
+      'that arrived when left out), the reason (damaged, wrong_item, short_dated, quality, other: other needs a ' +
+      'note) and a note. Leave lines out to return what was booked in as damaged (or substituted, as the wrong ' +
+      'item). The stock comes off at the venue at once (with_delivery: true when it went back with the delivery ' +
+      'itself); the credit expected is the price paid. It doesn\'t send the return or record the credit note: the ' +
+      'person emails it or marks it sent, and records the credit note, on the Purchasing page (Returns).',
+    preconditions: [
+      'The delivery was booked in, and the items arrived on it (no more go back than arrived, less what other returns took).',
+      'Purchasing (Use) or Purchasing approval.',
+    ],
+    input: z.object({
+      po:            z.string().min(1).max(60).optional().describe('The purchase order number, e.g. PO-00012'),
+      supplier:      z.string().min(1).max(200).optional().describe('Or the supplier: their latest delivery booked in at the venue'),
+      venue:         VenueText,
+      lines:         z.array(z.object({
+        item:   z.string().min(1).max(200).describe('The item, or the supplier\'s product code'),
+        packs:  Qty.optional().describe('Packs going back; all that arrived (less what already went back) when left out'),
+        reason: z.enum(RETURN_REASON_KEYS),
+        note:   z.string().max(500).optional(),
+      })).max(100).optional().describe('What goes back; left out: the lines booked in as damaged or substituted'),
+      note:          z.string().max(500).optional().describe('A note for the supplier, printed on the return'),
+      with_delivery: z.boolean().optional().describe('true when the goods went back with the delivery (the driver took them)'),
+    }),
+    confirm: true,
+    async describe(ctx, input) {
+      await requireReturnStart(ctx)
+      const p = await returnPlan(ctx, input)
+      return {
+        title: 'Return to ' + p.d.supplier_name + '?',
+        lines: [
+          'From ' + poNumberLabel(p.d.number) + ', delivered ' + longDate(p.d.delivery_date) + ', ' + p.d.venue_name,
+          ...p.lines.map(l => l.line.item_name + ': ' + fmtNum(l.qty) + ' x ' + l.line.pack_label + ' (' + RETURN_REASONS[l.reason].toLowerCase() +
+            (l.note ? ', ' + l.note : '') + ')'),
+          ...(p.prices ? ['Credit expected ' + money(p.totals.net) + ' + VAT ' + money(p.totals.vat)] : []),
+          (input.with_delivery ? 'Went back with the delivery' : 'Goes back now') + ': it comes off stock at ' + p.d.venue_name,
+          'Not sent to ' + p.d.supplier_name + ' yet: email it or mark it sent on the Purchasing page',
+        ],
+        confirmLabel: 'Return',
+      }
+    },
+    async run(ctx, input) {
+      await requireReturnStart(ctx)
+      const p = await returnPlan(ctx, input)
+      return audited(ctx, 'start_return', input, async () => {
+        const r = await callApi(ctx, 'POST', '/api/purchasing/pos/' + p.d.id + '/returns', { body: p.body })
+        return {
+          return: r.label, supplier: r.supplier_name, from: poNumberLabel(p.d.number),
+          lines: r.lines.map(l => l.item_name + ': ' + fmtNum(l.qty) + ' x ' + l.pack_label + ' (' + l.reason_label.toLowerCase() + ')'),
+          ...(r.show_prices && r.credit_expected != null ? { credit_expected: money(r.credit_expected) } : {}),
+          page: '/purchasing?tab=returns',
+          message: 'Returned: it is off stock at ' + p.d.venue_name + '. It isn\'t sent to ' + r.supplier_name +
+            ' yet: email it or mark it sent on the Purchasing page (Returns), and record their credit note there when it comes.',
+        }
+      })
+    },
+  },
 ]
 
 // ── Plans (shared by describe and run) ─────────────────────
 
+/** A barcode's problem (barcodeProblem() in shared/catalogue.js, the route's rule) refuses the card. */
+function checkBarcode(v) {
+  const p = v ? barcodeProblem(v) : null
+  if (p) throw new ToolError(p + '.', 422)
+}
+
 async function newItemPlan(ctx, input) {
+  checkBarcode(input.barcode)
   const [items, cats, sups, cur] = await Promise.all([loadItems(ctx), loadCategories(ctx), loadSuppliers(ctx), tenantCurrency(ctx)])
   const same = items.find(i => i.name.toLowerCase() === input.name.trim().toLowerCase())
   if (same) {
@@ -2704,10 +2933,12 @@ async function newItemPlan(ctx, input) {
     if (!sup.is_active) warnings.push(sup.name + ' is switched off, so this price won\'t be ordered on until it is back on.')
     return { ...x, sup }
   })
-  return { base, cat, prices, cur, warnings }
+  const custom = await customPlan(ctx, 'purchasing.items', input.custom, { create: true })
+  return { base, cat, prices, cur, warnings, custom }
 }
 
 async function itemChangePlan(ctx, input) {
+  checkBarcode(input.barcode)
   const [items, cats] = await Promise.all([loadItems(ctx), loadCategories(ctx)])
   const item = pickItem(items, input.item)
   const body = {}
@@ -2740,7 +2971,7 @@ async function itemChangePlan(ctx, input) {
       lines.push('Category: ' + show(item.category_name) + ' to ' + (c ? c.name : want + ' (new category)'))
     }
   }
-  for (const [k, label] of [['code', 'Code'], ['notes', 'Notes']]) {
+  for (const [k, label] of [['code', 'Code'], ['barcode', 'Barcode'], ['notes', 'Notes']]) {
     if (input[k] === undefined) continue
     const v = input[k]?.trim() || null
     if (v === (item[k] || null)) continue
@@ -2762,11 +2993,14 @@ async function itemChangePlan(ctx, input) {
       }
     }
   }
+  const custom = await customPlan(ctx, 'purchasing.items', input.custom, { current: item.custom })
+  if (custom.lines.length) { body.custom = custom.values; lines.push(...custom.lines) }
   if (!lines.length) throw new ToolError('Nothing to change: ' + item.name + ' already has those details.', 422)
   return { item, body, lines, newCategory }
 }
 
 async function newPricePlan(ctx, input) {
+  checkBarcode(input.barcode)
   const [items, sups, venues] = await Promise.all([loadItems(ctx), loadSuppliers(ctx), tenantVenues(ctx)])
   const item = pickItem(items, input.item)
   const sup = pickSupplier(sups, input.supplier)
@@ -2795,6 +3029,7 @@ async function newPricePlan(ctx, input) {
 }
 
 async function priceChangePlan(ctx, input) {
+  checkBarcode(input.barcode)
   const [items, venues] = await Promise.all([loadItems(ctx), tenantVenues(ctx)])
   const item = pickItem(items, input.item)
   const quote = pickQuote(item.name, item.quotes, input.supplier, input.which)
@@ -2829,7 +3064,7 @@ async function priceChangePlan(ctx, input) {
     body.vat_rate = input.vat_rate
     lines.push('VAT: ' + fmtNum(quote.vat_rate) + '% to ' + fmtNum(input.vat_rate) + '%')
   }
-  for (const [k, label] of [['supplier_code', 'Supplier code'], ['product_name', 'Product name'], ['min_qty', 'Minimum packs'], ['order_multiple', 'Steps of']]) {
+  for (const [k, label] of [['supplier_code', 'Supplier code'], ['barcode', 'Barcode'], ['product_name', 'Product name'], ['min_qty', 'Minimum packs'], ['order_multiple', 'Steps of']]) {
     if (input[k] === undefined) continue
     const v = input[k] === '' ? null : input[k]
     if ((v ?? null) === (quote[k] ?? null)) continue
@@ -2884,7 +3119,8 @@ async function newSupplierPlan(ctx, input) {
   const body = supplierBody({ ...input, name: input.name.trim() })
   const warnings = []
   if ((body.send_method ?? 'email') === 'email' && !body.email) warnings.push('Orders go by email but there\'s no email address yet, so they will wait in To send.')
-  return { body, cur, warnings }
+  const custom = await customPlan(ctx, 'purchasing.suppliers', input.custom, { create: true })
+  return { body, cur, warnings, custom }
 }
 
 /** One venue's supplier settings as the venues PUT takes them (times as HH:MM). */
@@ -2954,6 +3190,8 @@ async function supplierChangePlan(ctx, input) {
       ].join(', '))
     }
   }
+  const custom = await customPlan(ctx, 'purchasing.suppliers', input.custom, { current: sup.custom })
+  if (custom.lines.length) { body.custom = custom.values; lines.push(...custom.lines) }
   if (!lines.length) throw new ToolError('Nothing to change: ' + sup.name + ' already has those details.', 422)
   const sendMethod = body.send_method ?? sup.send_method
   const email = body.email !== undefined ? body.email : sup.email
@@ -3380,4 +3618,49 @@ async function receivePlan(ctx, input) {
   const date = input.date || venueToday(venue)
   if (date > venueToday(venue)) throw new ToolError('That date is in the future.', 422)
   return { d, lines, chilled, frozen, failed, problem, warnings, date }
+}
+
+/**
+ * A return to the supplier (inventory phase 9b): the delivery (by its number,
+ * else the supplier's latest booked in at the venue), what of it can go back
+ * (GET /api/purchasing/pos/:id/returns: the route's own figures and prefill),
+ * the lines by name or code, checked by returnLinesProblem() (the route's rule).
+ */
+async function returnPlan(ctx, input) {
+  let d
+  if (input.po) d = await findPo(ctx, input.po)
+  else if (input.supplier) {
+    const venue = await venueFor(ctx, input.venue)
+    const sups = await callApi(ctx, 'GET', '/api/purchasing/venues/' + venue.id + '/suppliers?all=1')
+    const s = pickSupplier(sups, input.supplier)
+    const [last] = await callApi(ctx, 'GET', '/api/purchasing/pos?venue_id=' + venue.id + '&supplier_id=' + s.id + '&status=received&limit=1')
+    if (!last) throw new ToolError('There is no delivery from ' + s.name + ' booked in at ' + venue.name + '. Use purchase_orders to find it.', 404)
+    d = await callApi(ctx, 'GET', '/api/purchasing/pos/' + last.id)
+  } else throw new ToolError('Which delivery? Give the purchase order number (PO-00012) or the supplier.', 422)
+  if (d.status !== 'received') {
+    throw new ToolError(poNumberLabel(d.number) + ' isn\'t booked in (it is ' + PO_STATUSES[d.status].toLowerCase() + '), so nothing can go back from it yet.', 409)
+  }
+  const r = await callApi(ctx, 'GET', '/api/purchasing/pos/' + d.id + '/returns')
+  const left = r.lines.filter(l => l.left > 0)
+  if (!left.length) throw new ToolError('Everything that arrived on ' + poNumberLabel(d.number) + ' is already going back.', 409)
+  let lines
+  if (input.lines?.length) {
+    const named = left.map(l => ({ ...l, name: l.item_name }))
+    lines = input.lines.map(g => {
+      const line = pickPoLine(named, g.item, 'line of ' + poNumberLabel(d.number) + ' that can go back')
+      return { line, qty: g.packs ?? line.left, reason: g.reason, note: g.note?.trim() || null }
+    })
+  } else {
+    lines = left.filter(l => l.prefill).map(l => ({ line: l, qty: l.prefill.qty, reason: l.prefill.reason, note: l.prefill.note }))
+    if (!lines.length) throw new ToolError('Nothing on ' + poNumberLabel(d.number) + ' was booked in as damaged or substituted: say which items go back and why.', 422)
+  }
+  const body = {
+    lines: lines.map(l => ({ po_line_id: l.line.id, qty: l.qty, reason: l.reason, note: l.note })),
+    note: input.note?.trim() || null,
+    ...(input.with_delivery && r.received_at ? { returned_at: new Date(r.received_at).toISOString() } : {}),
+  }
+  const problem = returnLinesProblem(body.lines, r.lines)
+  if (problem) throw new ToolError(problem + '.', 422)
+  const totals = r.show_prices ? returnTotals(lines.map(l => ({ qty: l.qty, price: l.line.price, vat_rate: l.line.vat_rate }))) : null
+  return { d, lines, body, prices: !!r.show_prices, totals }
 }

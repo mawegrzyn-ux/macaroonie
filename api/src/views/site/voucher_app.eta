@@ -1,0 +1,222 @@
+<%
+/* Two views (services/voucherPage.js):
+ *   voucher  the guest's gift voucher, /v/<token> and its print page (V5)
+ *   shop     the stand-alone /vouchers page for a site with no published
+ *            snapshot (W2): the brand, then the shop's module
+ *            (/voucher-api/app.js mountVoucherShop()) and, under it, the
+ *            balance look-up's (mountVoucherBalance(), step W3: Code and
+ *            email, My account).
+ */
+const _shop = it.view === 'shop'
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <% if (!_shop) { %><meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" /><% } %>
+  <meta name="theme-color" content="<%= it.colors.primary %>" />
+  <title><%= it.title %></title>
+  <% if (it.fontsUrl) { %><link rel="stylesheet" href="<%= it.fontsUrl %>" /><% } %>
+  <style>
+    :root {
+      --mvch-primary: <%= it.colors.primary %>;
+      --mvch-on-primary: <%= it.colors.onPrimary %>;
+      --mvch-bg: <%= it.colors.bg %>;
+      --mvch-surface: <%= it.colors.surface %>;
+      --mvch-text: <%= it.colors.text %>;
+      --mvch-muted: <%= it.colors.muted %>;
+      --mvch-border: <%= it.colors.border %>;
+      --mvch-accent: <%= it.colors.accent %>;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--mvch-bg); color: var(--mvch-text); }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.5; min-height: 100vh;
+      padding: env(safe-area-inset-top) 16px calc(32px + env(safe-area-inset-bottom)); }
+    .wrap { max-width: 560px; margin: 0 auto; }
+    header { display: flex; align-items: center; gap: 12px; padding: 18px 0 12px; }
+    header img { height: 44px; width: auto; max-width: 180px; object-fit: contain; }
+    header .brand { font-weight: 700; font-size: 18px; }
+    .card { background: var(--mvch-surface); border: 1px solid var(--mvch-border); border-radius: 16px; padding: 20px; margin: 0 0 16px; }
+    .value { background: var(--mvch-primary); color: var(--mvch-on-primary); border-radius: 14px; padding: 18px 20px; text-align: center; margin: 0 0 16px; }
+    .value .big { font-size: 34px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+    .value .sub { font-size: 14px; margin-top: 4px; opacity: .9; }
+    .state { background: #fef3c7; color: #78350f; border: 1px solid #fcd34d; border-radius: 12px; padding: 12px 16px; margin: 0 0 16px; font-weight: 600; }
+    .face-fit { width: 100%; overflow: hidden; margin: 0 0 12px; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.15); background: #fff; }
+    .face-fit .vl-scaled { overflow: visible; }
+    .face-label { font-size: 12px; color: var(--mvch-muted); margin: 0 0 6px; }
+    .code-box { text-align: center; }
+    .code-box .label { font-size: 13px; color: var(--mvch-muted); margin: 0 0 6px; }
+    .code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 24px; font-weight: 700; letter-spacing: 2px; overflow-wrap: anywhere; user-select: all; }
+    .qr { width: 200px; height: 200px; margin: 12px auto 0; }
+    .qr svg { display: block; width: 100%; height: 100%; }
+    dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; font-size: 15px; }
+    dt { color: var(--mvch-muted); }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    .message { margin: 0 0 12px; padding: 12px 16px; border-left: 4px solid var(--mvch-accent); background: var(--mvch-bg); font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere; }
+    h2 { font-size: 16px; margin: 0 0 10px; }
+    ul.history { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+    ul.history li { display: flex; gap: 8px; padding: 8px 0; border-top: 1px solid var(--mvch-border); }
+    ul.history li:first-child { border-top: 0; }
+    ul.history .what { flex: 1; min-width: 0; }
+    ul.history .amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .muted { color: var(--mvch-muted); font-size: 13px; }
+    .terms { color: var(--mvch-muted); font-size: 12px; margin: 0; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 0 0 16px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 20px; border-radius: 12px;
+      background: var(--mvch-primary); color: var(--mvch-on-primary); font: inherit; font-weight: 600; text-decoration: none; border: 0; cursor: pointer; touch-action: manipulation; }
+    .btn.plain { background: var(--mvch-surface); color: var(--mvch-text); border: 1px solid var(--mvch-border); }
+    .foot { text-align: center; font-size: 12px; color: var(--mvch-muted); margin: 24px 0 0; }
+    body.shop .wrap { max-width: 960px; }
+    body.shop .shop-mount { margin: 0 0 24px; }
+    body.shop .balance-mount { max-width: 560px; margin: 32px auto 24px; }
+    <%~ it.layoutCss %>
+    <% if (it.print) { %>
+    /* One A4 sheet: the faces side by side (voucherPage.js printScale()), then
+       the code and the details side by side, then the terms. On screen the
+       page keeps its side gutter; only paper has no padding (its margin is
+       the @page one). */
+    @page { size: A4 portrait; margin: 12mm; }
+    html, body.print { background: #ffffff; }
+    body.print .wrap { max-width: 186mm; }
+    body.print .faces { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 6mm; margin: 0 0 6mm; }
+    body.print .face-fit { width: auto; max-width: 100%; margin: 0; box-shadow: none; outline: 0.2mm dashed #9ca3af; border-radius: 0; }
+    body.print .card { border-radius: 0; padding: 4mm 0; border: 0; border-top: 0.3mm solid #e5e7eb; margin: 0; }
+    body.print .qr { width: 32mm; height: 32mm; }
+    body.print .terms { margin-top: 4mm; }
+    @media screen { body.print .face-fit { overflow-x: auto; } }
+    @media print, (min-width: 640px) {
+      body.print .info { display: flex; align-items: flex-start; gap: 6mm; }
+      body.print .info > .card { flex: 1 1 0; min-width: 0; }
+    }
+    @media print {
+      body.print { padding: 0; }
+      body.print .faces, body.print .face-fit, body.print .card { break-inside: avoid; }
+      .no-print { display: none !important; }
+    }
+    <% } %>
+  </style>
+</head>
+<% if (_shop) { %>
+<body class="shop">
+<div class="wrap" data-voucher-shop-page>
+  <header>
+    <% if (it.logoUrl) { %><img src="<%= it.logoUrl %>" alt="<%= it.brandName %>" /><% } else { %><span class="brand"><%= it.brandName %></span><% } %>
+  </header>
+  <div class="shop-mount" id="mvch-shop"
+    style="--mvch-primary:<%= it.colors.primary %>;--mvch-on-primary:<%= it.colors.onPrimary %>;--mvch-bg:<%= it.colors.bg %>;--mvch-surface:<%= it.colors.surface %>;--mvch-text:<%= it.colors.text %>;--mvch-muted:<%= it.colors.muted %>;--mvch-border:<%= it.colors.border %>">
+    <noscript>The gift voucher shop needs JavaScript switched on.</noscript>
+  </div>
+  <div class="shop-mount balance-mount" id="mvch-balance"
+    style="--mvch-primary:<%= it.colors.primary %>;--mvch-on-primary:<%= it.colors.onPrimary %>;--mvch-bg:<%= it.colors.bg %>;--mvch-surface:<%= it.colors.surface %>;--mvch-text:<%= it.colors.text %>;--mvch-muted:<%= it.colors.muted %>;--mvch-border:<%= it.colors.border %>;--mloy-primary:<%= it.colors.primary %>;--mloy-on-primary:<%= it.colors.onPrimary %>;--mloy-bg:<%= it.colors.bg %>;--mloy-surface:<%= it.colors.surface %>;--mloy-text:<%= it.colors.text %>;--mloy-muted:<%= it.colors.muted %>;--mloy-border:<%= it.colors.border %>">
+  </div>
+  <p class="foot"><%= it.brandName %></p>
+</div>
+<script type="module">
+import { mountVoucherShop, mountVoucherBalance } from '/voucher-api/app.js'
+mountVoucherShop(document.getElementById('mvch-shop'), <%~ it.shopJson %>)
+mountVoucherBalance(document.getElementById('mvch-balance'), <%~ it.balanceJson %>)
+</script>
+</body>
+<% } else { %>
+<body class="<%= it.print ? 'print' : '' %>">
+<div class="wrap" data-voucher-page>
+  <header>
+    <% if (it.logoUrl) { %><img src="<%= it.logoUrl %>" alt="<%= it.brandName %>" /><% } else { %><span class="brand"><%= it.brandName %></span><% } %>
+  </header>
+
+  <% if (it.stateWords) { %><p class="state" data-state="<%= it.state %>"><%= it.stateWords %></p><% } %>
+
+  <% if (!it.print) { %>
+  <div class="value" data-value>
+    <div class="big"><%= it.value %></div>
+    <% if (it.valueSub) { %><div class="sub"><%= it.valueSub %></div><% } %>
+  </div>
+  <% } %>
+
+  <div class="faces" data-faces>
+    <% for (const f of it.faces) { %>
+    <% if (!it.print) { %><p class="face-label"><%= f.label %></p><% } %>
+    <div class="face-fit" data-fit="<%= f.which %>"><%~ f.html %></div>
+    <% } %>
+  </div>
+
+  <div class="info">
+  <% if (it.live) { %>
+  <div class="card code-box" data-code-box>
+    <p class="label">Your code</p>
+    <div class="code" data-code><%= it.code %></div>
+    <% if (it.qr) { %><div class="qr" data-qr><%~ it.qr %></div><% } %>
+    <% if (it.howTo) { %><p class="muted" style="margin:12px 0 0"><%= it.howTo %></p><% } %>
+  </div>
+  <% } %>
+
+  <div class="card" data-details>
+    <% if (it.from || it.message) { %>
+      <% if (it.from) { %><p style="margin:0 0 8px">From <strong><%= it.from %></strong><% if (it.recipient) { %> to <strong><%= it.recipient %></strong><% } %></p><% } %>
+      <% if (it.message) { %><p class="message"><%= it.message %></p><% } %>
+    <% } %>
+    <dl>
+      <dt>Voucher</dt><dd><%= it.number %></dd>
+      <% if (it.print) { %><dt>Value</dt><dd><%= it.value %><% if (it.valueSub) { %> <%= it.valueSub %><% } %></dd><% } %>
+      <% if (it.expiry && it.live) { %><dt>Can be spent until</dt><dd data-expiry><%= it.expiry %></dd><% } %>
+      <% if (it.validAt) { %><dt>Valid at</dt><dd><%= it.validAt %></dd><% } %>
+    </dl>
+  </div>
+  </div>
+
+  <% if (it.history.length && !it.print) { %>
+  <div class="card" data-history>
+    <h2>History</h2>
+    <ul class="history">
+      <% for (const h of it.history) { %>
+      <li><span class="what"><%= h.words %><% if (h.venue) { %> at <%= h.venue %><% } %><br /><span class="muted"><%= h.day %></span></span><span class="amt"><%= h.amount %></span></li>
+      <% } %>
+    </ul>
+  </div>
+  <% } %>
+
+  <% if (it.terms) { %><p class="terms"><%= it.terms %></p><% } %>
+
+  <div class="actions no-print" style="margin-top:16px">
+    <% if (it.print) { %>
+      <button type="button" class="btn" data-print>Print or save as PDF</button>
+      <a class="btn plain" href="<%= it.pageUrl %>">Back to your voucher</a>
+    <% } else { %>
+      <a class="btn" href="<%= it.printUrl %>" data-print-link>Print or save as PDF</a>
+    <% } %>
+  </div>
+  <p class="foot no-print"><%= it.brandName %></p>
+</div>
+<script>
+/* Fit each designed face to the screen's width (the print page keeps its own size). */
+(function () {
+  var print = document.body.classList.contains('print');
+  function fit() {
+    if (print) return;
+    var boxes = document.querySelectorAll('[data-fit]');
+    for (var i = 0; i < boxes.length; i++) {
+      var box = boxes[i];
+      var face = box.querySelector('.vl-face');
+      if (!face) continue;
+      var pxPerMm = 96 / 25.4;
+      var w = Number(face.getAttribute('data-w')) * pxPerMm;
+      var h = Number(face.getAttribute('data-h')) * pxPerMm;
+      if (!w || !h) continue;
+      var k = Math.min(2, box.clientWidth / w);
+      face.style.transform = 'scale(' + k + ')';
+      face.style.transformOrigin = '0 0';
+      box.style.height = Math.ceil(h * k) + 'px';
+    }
+  }
+  fit();
+  window.addEventListener('resize', fit);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  var btn = document.querySelector('[data-print]');
+  if (btn) btn.addEventListener('click', function () { window.print(); });
+})();
+</script>
+</body>
+<% } %>
+</html>

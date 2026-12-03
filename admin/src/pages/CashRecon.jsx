@@ -26,11 +26,15 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 import { WeekWagesEditor } from '@/components/cashRecon/WagesTable'
-import { LoyverseSettings, LoyverseFillButton } from '@/components/cashRecon/Loyverse'
-import { GloriaFoodSettings, GloriaFoodFillButton, GloriaFoodOrdersButton } from '@/components/cashRecon/GloriaFood'
+import { LoyverseSettings } from '@/components/cashRecon/Loyverse'
+import { GloriaFoodSettings, GloriaFoodOrdersButton } from '@/components/cashRecon/GloriaFood'
+import { RetrieveButton, RetrieveSettings } from '@/components/cashRecon/Retrieve'
 import { ReadReceiptButton, ReceiptNote, applyReceipt } from '@/components/cashRecon/ReceiptRead'
 import { splitPay } from '@shared/payMethod.js'
+import { reconSetup, cashDay, cashWeek, isSales } from '@shared/cashRecon.js'
 import { usePepperPage } from '@/lib/pepperPage'
+import { useDeepLink } from '@/lib/deepLink'
+import { photoCapture } from '../lib/officeApp'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -111,13 +115,7 @@ export function parseNum(v) {
 // sit out of each side of the reconciliation-variance adjustment (Takings
 // and Income) — e.g. a source that's counted in Takings but needs to be
 // DEDUCTED (not the usual "add") because it was refunded out of the till
-// separately. `effect` is one of 'none' | 'add' | 'subtract'.
-function scEffectAmount(effect, amount) {
-  if (effect === 'add') return amount
-  if (effect === 'subtract') return -amount
-  return 0
-}
-
+// separately. The figures themselves are worked out in shared/cashRecon.js.
 const SC_EFFECTS = [
   { value: 'none',     label: 'No effect' },
   { value: 'add',      label: 'Add' },
@@ -128,6 +126,17 @@ export function ScEffectBadge({ effect, label, colourClass }) {
   if (effect === 'none') return null
   const sign = effect === 'add' ? '+' : '−'
   return <span className={cn('ml-1 text-[10px]', colourClass)}>↳ {label} {sign}</span>
+}
+
+/**
+ * How an income source counts, beside its name in the grids: left out of
+ * reconciliation, or counted but not sales (counts_as_sales false: other
+ * money in, never in Total Income). Nothing for a sales source.
+ */
+export function SourceTag({ source, className }) {
+  if (source.exclude_from_recon) return <span className={cn('text-[10px] text-muted-foreground shrink-0', className)}>(excl.)</span>
+  if (!isSales(source)) return <span className={cn('text-[10px] text-muted-foreground shrink-0', className)}>(not sales)</span>
+  return null
 }
 
 export function getMonday(date) {
@@ -250,6 +259,11 @@ export function StatusBadge({ status }) {
     return <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-green-100 text-green-700">Submitted</span>
   }
   return <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-muted text-muted-foreground">{status}</span>
+}
+
+// A setting worth seeing on a settings list row (an income source's "Not sales").
+function MetaPill({ children }) {
+  return <span className="rounded-full px-2 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">{children}</span>
 }
 
 function TypeBadge({ type }) {
@@ -483,44 +497,41 @@ export function reconCalc({ config, detail, weekStart, getCellVal }) {
   const dates        = detail?.dates     ?? isoWeekDates(weekStart)
   const visibleDates = detail?.open_dates ?? dates   // only days the venue is open
 
-  const activeSources  = (config?.income_sources   ?? []).filter(s => s.is_active)
-  const activeSc       = (config?.sc_sources       ?? []).filter(s => s.is_active)
-  const activeChannels = (config?.payment_channels ?? []).filter(s => s.is_active)
-  // Channels flagged as cash-in-hand (what is counted and banked); card,
-  // voucher and online channels never become physical cash in the till.
-  const cashChannels   = activeChannels.filter(c => c.counts_as_cash !== false)
+  // Active sources and channels only; card, voucher and online channels
+  // never become cash in the till (counts_as_cash). otherSources count in
+  // the cash-up but aren't sales (counts_as_sales false): other money in.
+  const setup = reconSetup(config)
+  const { sources: activeSources, sc: activeSc, channels: activeChannels, cash: cashChannels, other: otherSources } = setup
 
   function cellNum(date, cat, id) { return parseNum(readCell(date, cat, id)) }
-
-  // Day totals
-  function dayTotal(date, cat) {
-    if (cat === 'income')  return activeSources.filter(s => !s.exclude_from_recon).reduce((s, r) => s + cellNum(date, 'income', r.id), 0)
-    if (cat === 'sc')      return activeSc.reduce((s, r) => s + cellNum(date, 'sc', r.id), 0)
-    if (cat === 'takings') return activeChannels.reduce((s, r) => s + cellNum(date, 'takings', r.id), 0)
-    return 0
-  }
 
   function dayExpenses(date) { return parseNum(detail?.days?.[date]?.total_expenses ?? 0) }
   function dayCardExpenses(date) { return parseNum(detail?.days?.[date]?.total_card_expenses ?? 0) }
   // Cash wages paid out of the till on this day (cash_wage_entries.paid_date).
   function dayWages(date) { return parseNum(detail?.wages_cash_by_date?.[date] ?? 0) }
 
-  // Staff pay expenses and cash wages out of the till before counting, so
-  // the counted cash is what goes to the bank and is already short by those
-  // payouts. Variance adds them back:
-  //   day  = Takings + cash expenses + cash wages paid that day − (Income + SC adjustment)
-  //   week = sum of day variances + cash wages not paid on an open day
-  //          (no paid_date, or a date outside the visible days)
-  // Positive = surplus, negative = shortfall.
-  function variance(date) {
-    const adj = activeSc.reduce((sum, s) => {
-      const a = cellNum(date, 'sc', s.id)
-      return sum + scEffectAmount(s.takings_effect, a) + scEffectAmount(s.income_effect, a)
-    }, 0)
-    return dayTotal(date, 'takings') + dayExpenses(date) + dayWages(date) - (dayTotal(date, 'income') + adj)
+  // A day's figures: the one rule in shared/cashRecon.js (variance = takings
+  // + cash expenses + cash wages paid that day − (income + other money in +
+  // SC adjustment); positive = surplus, negative = shortfall).
+  function dayOf(date) {
+    return cashDay(setup, {
+      amount: (kind, id) => cellNum(date, kind, id),
+      expenses: dayExpenses(date),
+      cardExpenses: dayCardExpenses(date),
+      wagesPaid: dayWages(date),
+    })
   }
 
-  function cashTakingsTotal(date) { return cashChannels.reduce((s, r) => s + cellNum(date, 'takings', r.id), 0) }
+  // Day totals
+  function dayTotal(date, cat) {
+    if (cat === 'income')  return dayOf(date).income
+    if (cat === 'other')   return dayOf(date).other_in
+    if (cat === 'sc')      return dayOf(date).service_charges
+    if (cat === 'takings') return dayOf(date).takings
+    return 0
+  }
+  function variance(date) { return dayOf(date).variance }
+  function cashTakingsTotal(date) { return dayOf(date).cash_takings }
 
   // Week totals
   function weekTotal(cat, id) {
@@ -531,11 +542,14 @@ export function reconCalc({ config, detail, weekStart, getCellVal }) {
   function weekCardExpenses() { return visibleDates.reduce((s, d) => s + dayCardExpenses(d), 0) }
   function weekCashTakings() { return visibleDates.reduce((s, d) => s + cashTakingsTotal(d), 0) }
   function weekCashWages()   { return parseNum(detail?.wages_cash_total ?? 0) }
-  function weekUnassignedWages() { return weekCashWages() - visibleDates.reduce((s, d) => s + dayWages(d), 0) }
-  function weekVariance()    { return visibleDates.reduce((s, d) => s + variance(d), 0) + weekUnassignedWages() }
+  // The week's variance: the open days' variances + cash wages not paid on
+  // one of them (no paid_date, or a date outside the visible days).
+  function weekOf() { return cashWeek(visibleDates.map(dayOf), weekCashWages()) }
+  function weekUnassignedWages() { return weekOf().wages_off_days }
+  function weekVariance()    { return weekOf().variance }
 
   return {
-    dates, visibleDates, activeSources, activeSc, activeChannels, cashChannels,
+    dates, visibleDates, activeSources, activeSc, activeChannels, cashChannels, otherSources,
     cellNum, dayTotal, dayExpenses, dayCardExpenses, dayWages, variance, cashTakingsTotal,
     weekTotal, weekDayTotal, weekExpenses, weekCardExpenses, weekCashTakings, weekVariance,
     weekCashWages, weekUnassignedWages,
@@ -560,6 +574,63 @@ export function useReconWeek(venueId, weekStart) {
   return { config, detail, isLoading, calc }
 }
 
+// ── WEEK SUBMIT ───────────────────────────────────────────────────────────────
+//
+// Submits the week in one go (POST .../week/:monday/submit, migration 259):
+// the days up to today with figures, and with "Allow bulk week submission"
+// the open days with none. At a venue that submits weekly it is the only
+// submit there is; owners and admins can unsubmit the week there too.
+// `days` is [{ date, status }], `settings` the config's venue_settings,
+// `beforeSubmit` saves what the host still holds (the grid's edited cells).
+
+export function WeekSubmitButton({ venueId, weekStart, days, settings, beforeSubmit, compact = false, className }) {
+  const api = useApi()
+  const qc  = useQueryClient()
+  const { canUse, canManage, isOwnerOrAdmin } = usePermission('cash_recon')
+  const [error, setError] = useState(null)
+  const weekly = settings?.submit_mode === 'weekly'
+  const bulk = !!settings?.allow_bulk_submit
+  const today = todayStr()
+  const upToToday = (days || []).filter(d => d.date <= today)
+  const pending = upToToday.filter(d => d.status === 'draft' || (bulk && !d.status)).length
+  const submitted = upToToday.filter(d => d.status === 'submitted').length
+  const m = useMutation({
+    mutationFn: async action => {
+      if (action === 'submit') await beforeSubmit?.()
+      return api.post(`/venues/${venueId}/cash-recon/week/${weekStart}/${action}`, {})
+    },
+    onSuccess: () => {
+      setError(null)
+      qc.invalidateQueries({ queryKey: ['cash-recon-week'] })
+      qc.invalidateQueries({ queryKey: ['cash-recon-week-detail', venueId, weekStart] })
+      qc.invalidateQueries({ queryKey: ['cash-recon-daily'] })
+      qc.invalidateQueries({ queryKey: ['ops-today'] })
+    },
+    onError: e => setError(e?.body?.error || e?.message || 'Something went wrong'),
+  })
+  const size = compact ? 'h-8 px-3 text-xs rounded-lg' : 'min-h-[48px] px-4 text-sm rounded-xl'
+  const canUnsubmitWeek = weekly && canManage && isOwnerOrAdmin && submitted > 0 && pending === 0
+  if (!canUse || (pending === 0 && !canUnsubmitWeek)) return null
+  return (
+    <span className={cn('inline-flex flex-col items-end gap-1', className)}>
+      {pending > 0 ? (
+        <button type="button" onClick={() => m.mutate('submit')} disabled={m.isPending} data-testid="cash-week-submit"
+          className={cn(size, 'bg-primary text-primary-foreground font-semibold touch-manipulation hover:bg-primary/90 disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap')}>
+          {m.isPending
+            ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Submitting…</>
+            : <><Check className="w-3.5 h-3.5" /> Submit week</>}
+        </button>
+      ) : (
+        <button type="button" onClick={() => m.mutate('unsubmit')} disabled={m.isPending} data-testid="cash-week-unsubmit"
+          className={cn(size, 'border font-medium touch-manipulation hover:bg-muted disabled:opacity-50 whitespace-nowrap')}>
+          {m.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Unsubmit week'}
+        </button>
+      )}
+      {error && <span className="text-xs text-destructive max-w-[16rem] text-right" data-testid="cash-week-error">{error}</span>}
+    </span>
+  )
+}
+
 // ── SPREADSHEET VIEW ──────────────────────────────────────────────────────────
 //
 // `hideHeader` drops the venue/week/submit toolbar so the grid can be
@@ -569,7 +640,7 @@ export function useReconWeek(venueId, weekStart) {
 export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWeekStart, onSelectDay, onSelectWages, onSettings, onToggleMode, hideHeader }) {
   const api = useApi()
   const qc  = useQueryClient()
-  const { canManage } = usePermission('cash_recon')
+  const { canUse } = usePermission('cash_recon')
 
   const { data: config } = useQuery({
     queryKey: ['cash-recon-config', venueId],
@@ -589,9 +660,6 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
   const [editCell,      setEditCell]      = useState(null)   // { date, cat, id }
   const [editVal,       setEditVal]       = useState('')
   const [saving,        setSaving]        = useState({})      // { date: bool }
-  const [submittingAll, setSubmittingAll] = useState(false)
-
-  const allowBulkSubmit = config?.venue_settings?.allow_bulk_submit ?? false
 
   useEffect(() => { setOverrides({}); setEditCell(null) }, [weekStart])
 
@@ -603,13 +671,13 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
   }
 
   const {
-    visibleDates, activeSources, activeSc, activeChannels,
+    visibleDates, activeSources, activeSc, activeChannels, otherSources,
     cellNum, dayTotal, dayExpenses, dayCardExpenses, dayWages, variance,
     weekTotal, weekDayTotal, weekExpenses, weekCardExpenses, weekVariance, weekUnassignedWages,
   } = reconCalc({ config, detail, weekStart, getCellVal })
 
   function startEdit(date, cat, id) {
-    if (!canManage || detail?.days?.[date]?.status === 'submitted') return
+    if (!canUse || detail?.days?.[date]?.status === 'submitted') return
     setEditCell({ date, cat, id })
     setEditVal(getCellVal(date, cat, id))
   }
@@ -665,68 +733,22 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
     setSaving(p => ({ ...p, [date]: false }))
   }
 
-  // Submit all open days in one shot
-  async function handleSubmitAll() {
-    if (submittingAll) return
-    setSubmittingAll(true)
-    try {
-      for (const date of visibleDates) {
-        const day = detail?.days?.[date]
-        if (day?.status === 'submitted') continue          // already done
-        if (!day && !allowBulkSubmit) continue             // no data + bulk not enabled
-
-        // Build full payload (same logic as saveDay, no intermediate invalidation)
-        const getV = (cat, id) => parseNum(overrides[date]?.[cat]?.[id] ?? getCellVal(date, cat, id))
-
-        const income = activeSources.map(s => {
-          const gross = getV('income', s.id)
-          const vr    = parseNum(s.vat_rate ?? 0) / 100
-          let vat = 0, net = gross
-          if (vr > 0) {
-            if (s.vat_inclusive) { vat = gross - gross / (1 + vr); net = gross / (1 + vr) }
-            else                 { vat = gross * vr }
-          }
-          return { source_id: s.id, gross_amount: gross, vat_amount: +(vat.toFixed(2)), net_amount: +(net.toFixed(2)), notes: day?.income.find(r => r.source_id === s.id)?.notes ?? '' }
-        })
-        const sc = activeSc.map(s => ({
-          source_id: s.id, amount: getV('sc', s.id),
-          notes: day?.sc.find(r => r.source_id === s.id)?.notes ?? '',
-        }))
-        const takings = activeChannels.map(c => ({
-          channel_id: c.id, amount: getV('takings', c.id),
-          notes: day?.takings.find(r => r.channel_id === c.id)?.notes ?? '',
-        }))
-        const expenses = (day?.expenses ?? []).map(e => ({
-          id: e.id, description: e.description, category: e.category ?? null,
-          category_id: e.category_id ?? null, amount: parseFloat(e.amount ?? 0),
-          vat_amount: parseFloat(e.vat_amount ?? 0), paid_by_card: !!e.paid_by_card, notes: e.notes ?? null,
-        }))
-
-        // PUT creates the report if it doesn't exist yet; also flushes any overrides
-        if (overrides[date] || !day) {
-          await api.put(`/venues/${venueId}/cash-recon/daily/${date}`, { income, sc, takings, expenses })
-        }
-        await api.post(`/venues/${venueId}/cash-recon/daily/${date}/submit`)
-      }
-      setOverrides({})
-      qc.invalidateQueries({ queryKey: ['cash-recon-week-detail', venueId, weekStart] })
-    } catch { /* individual day failures are silently skipped */ }
-    setSubmittingAll(false)
+  // Before the week is submitted (WeekSubmitButton): save the cells edited
+  // here and not saved yet, each day's whole payload as saveDay() builds it.
+  async function flushOverrides() {
+    for (const date of Object.keys(overrides)) {
+      if (detail?.days?.[date]?.status === 'submitted') continue
+      await saveDay(date, overrides)
+    }
+    setOverrides({})
   }
-
-  // Days still needing submission (used to disable the button when done)
-  const pendingCount = visibleDates.filter(date => {
-    const day = detail?.days?.[date]
-    if (day?.status === 'submitted') return false
-    return allowBulkSubmit ? true : !!day
-  }).length
 
   // ── Cell renderers ────────────────────────────────────────────────────────
 
   function EditableCell({ date, cat, id }) {
     const isEdit = editCell?.date === date && editCell?.cat === cat && editCell?.id === id
     const submitted = detail?.days?.[date]?.status === 'submitted'
-    const locked = submitted || !canManage
+    const locked = submitted || !canUse
     const val = getCellVal(date, cat, id)
     const num = parseNum(val)
 
@@ -818,21 +840,10 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
               className="flex items-center justify-center w-8 h-8 rounded-lg touch-manipulation hover:bg-muted"><ChevronRight className="w-4 h-4" /></button>
           </div>
           <div className="ml-auto flex items-center gap-1.5">
-            <LoyverseFillButton compact venueId={venueId} dates={isoWeekDates(weekStart)} onApplied={() => setOverrides({})} />
-            <GloriaFoodFillButton compact venueId={venueId} dates={isoWeekDates(weekStart)} onApplied={() => setOverrides({})} />
-            {canManage && pendingCount > 0 && (
-              <button
-                type="button"
-                onClick={handleSubmitAll}
-                disabled={submittingAll}
-                className="h-8 px-3 rounded-lg bg-primary text-primary-foreground text-xs font-semibold touch-manipulation hover:bg-primary/90 disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap"
-              >
-                {submittingAll
-                  ? <><Loader2 className="w-3 h-3 animate-spin" /> Submitting…</>
-                  : <><Check className="w-3 h-3" /> Submit Week</>
-                }
-              </button>
-            )}
+            <RetrieveButton compact venueId={venueId} dates={isoWeekDates(weekStart)} onApplied={() => setOverrides({})} />
+            <WeekSubmitButton compact venueId={venueId} weekStart={weekStart} settings={config?.venue_settings}
+              days={visibleDates.map(date => ({ date, status: detail?.days?.[date]?.status ?? null }))}
+              beforeSubmit={flushOverrides} />
             <button type="button" onClick={onToggleMode} title="Card view"
               className="flex items-center justify-center w-9 h-9 rounded-xl touch-manipulation hover:bg-muted">
               <ChevronDown className="w-4 h-4 rotate-0" />
@@ -847,7 +858,7 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
 
       {/* Table */}
       <div className="flex-1 overflow-auto bg-background">
-        {!canManage && <ReadOnlyNotice what="the reconciliation" className="m-3 w-fit" />}
+        {!canUse && <ReadOnlyNotice what="the reconciliation" className="m-3 w-fit" />}
         <table className="w-max border-collapse text-sm">
           {/* Column headers */}
           <thead className="sticky top-0 z-10 bg-background shadow-[0_1px_0_hsl(var(--border))]">
@@ -900,7 +911,7 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
               <tr key={s.id} className="border-b border-border/40 hover:bg-muted/20">
                 <td className="sticky left-0 bg-background px-3 py-1 text-xs border-r border-border/60 min-w-[150px] z-10 whitespace-nowrap">
                   <span className="font-medium">{s.name}</span>
-                  {s.exclude_from_recon && <span className="ml-1 text-[10px] text-muted-foreground">(excl.)</span>}
+                  <SourceTag source={s} className="ml-1" />
                 </td>
                 {visibleDates.map(date => <EditableCell key={date} date={date} cat="income" id={s.id} />)}
                 <td className="px-2 py-1 text-xs text-right font-semibold bg-muted/20 tabular-nums w-[86px] min-w-[86px]">
@@ -913,6 +924,14 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
               {visibleDates.map(d => <TotalCell key={d} value={dayTotal(d, 'income')} />)}
               <td className="px-2 py-1.5 text-xs text-right font-bold bg-muted/30 tabular-nums">{fmt(weekDayTotal('income'))}</td>
             </tr>
+            {otherSources.length > 0 && (
+              <tr className="border-b border-border bg-muted/10">
+                <td className="sticky left-0 bg-background px-3 py-1.5 text-xs font-semibold border-r border-border/60 min-w-[150px] z-10"
+                  title="Counted in the cash-up but not sales, so not in Total Income">Other money in</td>
+                {visibleDates.map(d => <TotalCell key={d} value={dayTotal(d, 'other')} />)}
+                <td className="px-2 py-1.5 text-xs text-right font-semibold bg-muted/30 tabular-nums">{fmt(weekDayTotal('other'))}</td>
+              </tr>
+            )}
 
             {/* ── SERVICE CHARGES ── */}
             {activeSc.length > 0 && <>
@@ -1041,6 +1060,11 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
 
 function WeekView({ venueId, venues, setVenueId, weekStart, setWeekStart, onSelectDay, onSelectWages, onSettings, onToggleMode }) {
   const api = useApi()
+  const { data: config } = useQuery({
+    queryKey: ['cash-recon-config', venueId],
+    queryFn:  () => api.get(`/venues/${venueId}/cash-recon/config`),
+    enabled:  !!venueId,
+  })
 
   const { data: weekData } = useQuery({
     queryKey: ['cash-recon-week', venueId, weekStart],
@@ -1090,8 +1114,8 @@ function WeekView({ venueId, venues, setVenueId, weekStart, setWeekStart, onSele
             This week
           </button>
         )}
-        <LoyverseFillButton venueId={venueId} dates={days} />
-        <GloriaFoodFillButton venueId={venueId} dates={days} />
+        <WeekSubmitButton venueId={venueId} weekStart={weekStart} days={weekData?.days} settings={config?.venue_settings} />
+        <RetrieveButton venueId={venueId} dates={days} />
         <button type="button" onClick={onToggleMode} title="Spreadsheet view"
           className="flex items-center justify-center w-10 h-10 rounded-xl touch-manipulation hover:bg-muted transition-colors">
           <Table2 className="w-5 h-5" />
@@ -1191,7 +1215,7 @@ function WeekView({ venueId, venues, setVenueId, weekStart, setWeekStart, onSele
 export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
   const api = useApi()
   const qc  = useQueryClient()
-  const { canManage, isOwnerOrAdmin } = usePermission('cash_recon')
+  const { canUse, canManage, isOwnerOrAdmin } = usePermission('cash_recon')
   // Unsubmitting also stays owner / admin on the API.
   const canUnsubmit = canManage && isOwnerOrAdmin
 
@@ -1281,54 +1305,31 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
     }
   }
 
-  // Total Income is the raw declared value — no SC adjustments here.
-  // Excluded income sources don't count toward reconciliation.
-  const totalIncome = useMemo(() =>
-    activeSources
-      .filter(s => !s.exclude_from_recon)
-      .reduce((sum, s) => sum + parseNum(incomeValues[s.id] ?? 0), 0),
-    [activeSources, incomeValues]
-  )
-
-  // SC adjustment for reconciliation variance: each source independently
-  // adds to, deducts from, or sits out of each side (Takings / Income) —
-  // see scEffectAmount(). Summing both sides' contributions per source
-  // reproduces the old fixed-direction XOR behaviour exactly when a
-  // source is 'add' on takings and/or 'subtract' on income (the only
-  // combinations the old two-boolean model could express), and generalises
-  // to any other combination the operator now picks.
-  const scAdjustment = useMemo(() =>
-    activeSc.reduce((sum, s) => {
-      const a = parseNum(scValues[s.id] ?? 0)
-      return sum + scEffectAmount(s.takings_effect, a) + scEffectAmount(s.income_effect, a)
-    }, 0),
-    [activeSc, scValues]
-  )
-
+  // The day's figures, by the same rule as the week grid (shared/cashRecon.js):
+  // income leaves out excluded sources and the ones that aren't sales (other
+  // money in, still expected in the till), the SC adjustment applies each
+  // source's effect on Takings and Income, only till-paid expenses count, and
+  // expenses and wages paid today come out of the till before the cash is
+  // counted, so they are added back. Positive = surplus, negative = shortfall.
+  const setup = useMemo(() => reconSetup(config), [config])
+  const figures = useMemo(() => cashDay(setup, {
+    amount: (kind, id) => parseNum((kind === 'income' ? incomeValues : kind === 'sc' ? scValues : takingsValues)[id] ?? 0),
+    expenses: expenses.filter(e => !e.paid_by_card).reduce((sum, e) => sum + parseNum(e.amount ?? 0), 0),
+    wagesPaid: wagesPaidToday,
+  }), [setup, incomeValues, scValues, takingsValues, expenses, wagesPaidToday])
+  const totalIncome   = figures.income
+  const otherIn       = figures.other_in
+  const hasOther      = setup.other.length > 0
+  const scAdjustment  = figures.sc_adjustment
+  const totalSc       = figures.service_charges
+  const totalTakings  = figures.takings
+  const totalExpenses = figures.expenses
+  const variance      = figures.variance
   // Kept for display context only.
   const totalScIncluded = useMemo(() =>
     activeSc.filter(s => s.takings_effect !== 'none').reduce((sum, s) => sum + parseNum(scValues[s.id] ?? 0), 0),
     [activeSc, scValues]
   )
-  const totalSc = useMemo(() =>
-    activeSc.reduce((sum, s) => sum + parseNum(scValues[s.id] ?? 0), 0),
-    [activeSc, scValues]
-  )
-
-  const totalTakings = useMemo(() =>
-    activeChannels.reduce((sum, c) => sum + parseNum(takingsValues[c.id] ?? 0), 0),
-    [activeChannels, takingsValues]
-  )
-
-  // Only till-paid expenses reduce cash; card-paid ones are shown separately.
-  const totalExpenses = useMemo(() =>
-    expenses.filter(e => !e.paid_by_card).reduce((sum, e) => sum + parseNum(e.amount ?? 0), 0),
-    [expenses]
-  )
-  // Same rule as reconCalc()'s day variance: expenses and wages paid today
-  // come out of the till before the cash is counted, so they are added back.
-  // Positive = surplus (took more than declared), negative = shortfall.
-  const variance = totalTakings + totalExpenses + wagesPaidToday - (totalIncome + scAdjustment)
 
   // Auto-save on blur (debounced 800ms)
   function triggerSave(data) {
@@ -1410,6 +1411,14 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
 
   const currentStatus = daily?.status ?? 'none'
   const isSubmitted = currentStatus === 'submitted'
+  // A venue that submits once a week (migration 259): the day is saved, and
+  // submitted with its week (the week grid, the phone's Cash Up list, Pepper).
+  const weekly = config?.venue_settings?.submit_mode === 'weekly'
+  // Submitting saves the form first, so it waits until the day has loaded: a
+  // Submit before then would save an empty day over the real figures. (The
+  // form is filled from the day in an effect above, which runs before the one
+  // that tells the host, so Submit never shows ahead of the figures.)
+  const ready = config !== undefined && daily !== undefined
 
   // hideHeader hosts (e.g. MobileCashUp) render their own header combining
   // this state with their own back/logout affordances — same "hideHeader +
@@ -1417,15 +1426,17 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
   useEffect(() => {
     onStateChange?.({
       status: currentStatus,
+      ready,
       saving, saved, saveErr,
       isSubmitted,
-      canSubmit: canManage,
+      weekly,
+      canSubmit: canUse && ready && !weekly,
       canUnsubmit,
       submitPending: submitMutation.isPending,
       submit:   () => submitMutation.mutate('submit'),
       unsubmit: () => submitMutation.mutate('unsubmit'),
     })
-  }, [currentStatus, saving, saved, saveErr, isSubmitted, canManage, canUnsubmit, submitMutation.isPending, onStateChange])
+  }, [currentStatus, ready, saving, saved, saveErr, isSubmitted, weekly, canUse, canUnsubmit, submitMutation.isPending, onStateChange])
 
   if (configLoading || dailyLoading) {
     return (
@@ -1450,9 +1461,13 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
           </div>
           <div className="ml-auto flex flex-wrap justify-end items-center gap-2">
             <GloriaFoodOrdersButton venueId={venueId} date={date} />
-            {!isSubmitted && <LoyverseFillButton venueId={venueId} dates={[date]} />}
-            {!isSubmitted && <GloriaFoodFillButton venueId={venueId} dates={[date]} />}
-            {canManage && !isSubmitted && (
+            {!isSubmitted && <RetrieveButton venueId={venueId} dates={[date]} />}
+            {canUse && !isSubmitted && weekly && (
+              <span className="text-xs text-muted-foreground max-w-[12rem] text-right" data-testid="cash-day-weekly-note">
+                Saved as you go. This venue submits the whole week from the week view.
+              </span>
+            )}
+            {canUse && !isSubmitted && !weekly && (
               <button
                 type="button"
                 disabled={submitMutation.isPending}
@@ -1476,15 +1491,14 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
         </div>
       )}
 
-      <CashReadOnly.Provider value={!canManage}>
+      <CashReadOnly.Provider value={!canUse}>
       <div className="p-4 space-y-4 pb-32">
-        {!canManage && <ReadOnlyNotice what="this day" />}
+        {!canUse && <ReadOnlyNotice what="this day" />}
 
         {hideHeader && (
           <div className="flex flex-wrap justify-end gap-2 empty:hidden">
             <GloriaFoodOrdersButton venueId={venueId} date={date} />
-            {!isSubmitted && <LoyverseFillButton venueId={venueId} dates={[date]} />}
-            {!isSubmitted && <GloriaFoodFillButton venueId={venueId} dates={[date]} />}
+            {!isSubmitted && <RetrieveButton venueId={venueId} dates={[date]} />}
           </div>
         )}
 
@@ -1492,15 +1506,26 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
         <SectionCard
           title="Income"
           footer={
-            <>
-              <span className="flex items-center gap-1.5">
-                Total Income
-                {activeSources.some(s => s.exclude_from_recon) && (
-                  <span className="text-xs font-normal text-muted-foreground">(excl. excluded sources)</span>
-                )}
-              </span>
-              <span>{fmt(totalIncome)}</span>
-            </>
+            <div className="flex-1 min-w-0 space-y-1">
+              <div className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-1.5 flex-wrap">
+                  Total Income
+                  {activeSources.some(s => s.exclude_from_recon) && (
+                    <span className="text-xs font-normal text-muted-foreground">(excl. excluded sources)</span>
+                  )}
+                </span>
+                <span>{fmt(totalIncome)}</span>
+              </div>
+              {hasOther && (
+                <div className="flex items-center justify-between gap-3" data-figure="other-in">
+                  <span className="flex items-center gap-1.5 flex-wrap">
+                    Other money in
+                    <span className="text-xs font-normal text-muted-foreground">(counted, not sales)</span>
+                  </span>
+                  <span>{fmt(otherIn)}</span>
+                </div>
+              )}
+            </div>
           }
         >
           <div className="space-y-3">
@@ -1511,6 +1536,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
               const { net, vat } = computeVat(source, incomeValues[source.id] ?? '')
               const hasVat = source.vat_rate > 0
               const excluded = !!source.exclude_from_recon
+              const notSales = setup.other.includes(source)
               return (
                 <div key={source.id} className={cn('flex items-start gap-2', excluded && 'opacity-70')}>
                   <div className="flex-1 min-w-0">
@@ -1519,6 +1545,11 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
                       {excluded && (
                         <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-slate-100 text-slate-500 border border-slate-200">
                           Excluded from recon
+                        </span>
+                      )}
+                      {notSales && (
+                        <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                          Not sales
                         </span>
                       )}
                     </div>
@@ -1640,7 +1671,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
                 </div>
               </div>
             ))}
-            <p className="text-xs text-muted-foreground pt-2 border-t">Should balance with total income{totalScIncluded > 0 ? ', adjusted for service charges' : ''}.</p>
+            <p className="text-xs text-muted-foreground pt-2 border-t">Should balance with total income{hasOther ? ' and other money in' : ''}{totalScIncluded > 0 ? ', adjusted for service charges' : ''}.</p>
           </div>
         </SectionCard>
 
@@ -1692,7 +1723,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
             </span>
           </div>
           <p className="text-xs text-muted-foreground">
-            Takings plus cash expenses and wages paid from the till today, against income.
+            Takings plus cash expenses and wages paid from the till today, against income{hasOther ? ' and other money in' : ''}.
             {wagesPaidToday > 0 && ` Includes ${fmt(wagesPaidToday)} wages paid today.`}
           </p>
         </div>
@@ -1716,6 +1747,8 @@ function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved, config
   const [newRead,   setNewRead]   = useState(null)   // what Pepper read off the receipt
   const [editRead,  setEditRead]  = useState(null)
   const [uploading, setUploading] = useState({})
+  // Delete asks on the row first: { id, blocked } (blocked: it still has a receipt).
+  const [asking, setAsking] = useState(null)
   const newFileRef  = useRef(null)
   const editFileRef = useRef(null)
   const fileInputRefs = useRef({})
@@ -1774,12 +1807,13 @@ function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved, config
     } catch {}
   }
 
-  async function handleDelete(expId) {
+  function askDelete(expId) {
     const exp = expenses.find(e => e.id === expId)
-    if (exp?.receipt_url) {
-      alert('Delete the receipt first before deleting this expense.')
-      return
-    }
+    setAsking({ id: expId, blocked: !!exp?.receipt_url })
+  }
+
+  async function handleDelete(expId) {
+    setAsking(null)
     try {
       await api.delete(`/venues/${venueId}/cash-recon/expenses/${expId}`)
       setExpenses(p => p.filter(e => e.id !== expId))
@@ -1838,7 +1872,7 @@ function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved, config
         <input
           type="file"
           accept="image/*"
-          capture="environment"
+          capture={photoCapture()}
           ref={fileRef}
           className="hidden"
           onChange={e => pickPhoto(e.target.files[0], setPhoto)}
@@ -1946,7 +1980,7 @@ function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved, config
                     <input
                       type="file"
                       accept="image/*"
-                      capture="environment"
+                      capture={photoCapture()}
                       ref={el => { fileInputRefs.current[exp.id] = el }}
                       className="hidden"
                       onChange={e => { if (e.target.files[0]) handleReceiptUpload(exp.id, e.target.files[0]) }}
@@ -1977,11 +2011,24 @@ function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved, config
                   }} title="Edit">
                     <Pencil className="w-4 h-4" />
                   </IconBtn>
-                  <IconBtn onClick={() => handleDelete(exp.id)} title="Delete" className="text-destructive hover:bg-destructive/10">
+                  <IconBtn onClick={() => askDelete(exp.id)} title="Delete" className="text-destructive hover:bg-destructive/10">
                     <Trash2 className="w-4 h-4" />
                   </IconBtn>
                 </div>
               </div>
+              )}
+              {asking?.id === exp.id && (
+                <div className="mt-2 rounded-lg border border-destructive/40 bg-destructive/5 p-2.5 flex flex-wrap items-center gap-2" data-testid="expense-delete-confirm">
+                  <p className="flex-1 min-w-[180px] text-sm">
+                    {asking.blocked ? 'Remove the receipt first, then delete the expense.' : 'Delete this expense?'}
+                  </p>
+                  {!asking.blocked && (
+                    <button type="button" onClick={() => handleDelete(exp.id)}
+                      className="min-h-[48px] px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation">Yes, delete</button>
+                  )}
+                  <button type="button" onClick={() => setAsking(null)}
+                    className="min-h-[48px] px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted">{asking.blocked ? 'OK' : 'Cancel'}</button>
+                </div>
               )}
             </div>
           )
@@ -2035,7 +2082,7 @@ function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved, config
 // on, Notes, explicit Save), the same editor the Cash Dashboard wage widgets
 // and /mobile/wages use. Wages aren't submitted; the days are.
 function WagesView({ venueId, weekStart, onBack }) {
-  const { canManage } = usePermission('cash_recon')
+  const { canUse, canManage } = usePermission('cash_recon')
   return (
     <div className="flex flex-col h-full overflow-y-auto">
       <div className="sticky top-0 z-10 bg-background border-b px-4 max-lg:notouch:pl-14 py-3 flex items-center gap-3">
@@ -2048,8 +2095,8 @@ function WagesView({ venueId, weekStart, onBack }) {
             Cash wages come out of the till on the <strong>Paid on</strong> day, so that day's variance counts them.
             Anything not paid in full carries to next week's rota pay.
           </p>
-          {!canManage && <ReadOnlyNotice what="the wages" className="mb-3" />}
-          <WeekWagesEditor venueId={venueId} weekStart={weekStart} showWeekNotes readOnly={!canManage} />
+          {!canUse && <ReadOnlyNotice what="the wages" className="mb-3" />}
+          <WeekWagesEditor venueId={venueId} weekStart={weekStart} showWeekNotes readOnly={!canUse} canSetDefault={canManage} />
         </SectionCard>
       </div>
     </div>
@@ -2165,6 +2212,9 @@ function GeneralTab({ venueId, venueSettings, onRefetch, api }) {
   // Cash Recon settings are owner / admin on the API, as well as manage.
   const { isOwnerOrAdmin } = usePermission('cash_recon')
   const allowBulk = venueSettings?.allow_bulk_submit ?? false
+  const submitMode = venueSettings?.submit_mode ?? 'daily'
+  const [modeSaving, setModeSaving] = useState(false)
+  const [modeError, setModeError] = useState(null)
 
   async function toggle(val) {
     setSaving(true)
@@ -2175,14 +2225,48 @@ function GeneralTab({ venueId, venueSettings, onRefetch, api }) {
     setSaving(false)
   }
 
+  async function pickMode(mode) {
+    if (mode === submitMode) return
+    setModeSaving(true)
+    setModeError(null)
+    try {
+      await api.patch(`/venues/${venueId}/cash-recon/settings`, { submit_mode: mode })
+      onRefetch()
+    } catch (e) { setModeError(e?.body?.error || e?.message || 'Something went wrong') }
+    setModeSaving(false)
+  }
+
   return (
     <div className="space-y-4">
+      <SectionCard title="How days are submitted">
+        <div className="space-y-3" data-testid="cash-submit-mode" data-mode={submitMode}>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            <strong>Each day</strong>: every day is submitted on its own when it is counted.{' '}
+            <strong>Once a week</strong>: days are filled in and saved as you go, and the whole week is
+            submitted in one go from the week (or the phone&apos;s Cash Up list, or Pepper). A day can&apos;t be
+            submitted by itself, and Home asks for last week from the Monday.
+          </p>
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="How days are submitted">
+            {[['daily', 'Each day'], ['weekly', 'Once a week']].map(([value, label]) => (
+              <button key={value} type="button" disabled={!isOwnerOrAdmin || modeSaving} onClick={() => pickMode(value)}
+                aria-pressed={submitMode === value} data-testid={'cash-submit-mode-' + value}
+                className={cn('min-h-[48px] px-4 rounded-xl border text-sm font-medium touch-manipulation disabled:opacity-60',
+                  submitMode === value ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-muted')}>
+                {label}
+              </button>
+            ))}
+            {modeSaving && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
+          </div>
+          {modeError && <p className="text-xs text-destructive">{modeError}</p>}
+        </div>
+      </SectionCard>
+      <RetrieveSettings venueId={venueId} onSaved={onRefetch} SectionCard={SectionCard} Toggle={Toggle} />
       <SectionCard title="Week Submission">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-sm font-medium">Allow bulk week submission</p>
             <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-              When <strong>on</strong>, the "Submit Week" button submits every open day — including days
+              When <strong>on</strong>, Submit week submits every open day up to today, including days
               with no data yet (creates an empty report and marks it submitted).
               When <strong>off</strong>, only days that already have draft data are submitted.
             </p>
@@ -2436,6 +2520,10 @@ function IncomeSourcesTab({ venueId, items, onRefetch, api, onOpenTab }) {
           <Toggle checked={!!vals.vat_inclusive} onChange={v => setVals(p => ({ ...p, vat_inclusive: v }))} label="VAT Inclusive (tax already in price)" />
         )}
         <Toggle checked={!!vals.exclude_from_recon} onChange={v => setVals(p => ({ ...p, exclude_from_recon: v }))} label="Exclude from reconciliation totals" />
+        {!vals.exclude_from_recon && <>
+          <Toggle checked={isSales(vals)} onChange={v => setVals(p => ({ ...p, counts_as_sales: v }))} label="Counts as sales" />
+          <p className="text-xs text-muted-foreground -mt-2">Turn off for money in that isn&apos;t a sale, such as gift vouchers sold. It still counts in the cash-up, so the day balances, but shows as Other money in and stays out of Total Income.</p>
+        </>}
         <div>
           <label className="text-xs text-muted-foreground block mb-1">Description / tooltip shown in daily view</label>
           <TextInput placeholder="e.g. Net sales from POS terminal" value={vals.tooltip ?? ''} onChange={v => setVals(p => ({ ...p, tooltip: v || null }))} />
@@ -2450,6 +2538,9 @@ function IncomeSourcesTab({ venueId, items, onRefetch, api, onOpenTab }) {
     <LinkedSystems links={links} group="income" onOpenTab={onOpenTab} />
     <SettingsListManager
       linksFor={item => links?.fields?.['income:' + item.id]}
+      renderMeta={item => item.exclude_from_recon
+        ? <MetaPill>Excluded from recon</MetaPill>
+        : !isSales(item) ? <MetaPill>Not sales</MetaPill> : null}
       items={localItems}
       onMove={handleMove}
       onToggleActive={handleToggleActive}
@@ -2732,7 +2823,7 @@ export default function CashRecon() {
     setTlVenueId(id)
   }
 
-  const { data: venues = [] } = useQuery({
+  const { data: venues = [], isSuccess: venuesLoaded } = useQuery({
     queryKey: ['venues'],
     queryFn:  () => api.get('/venues'),
   })
@@ -2743,6 +2834,22 @@ export default function CashRecon() {
       setVenueId(venues[0].id)
     }
   }, [venues, venueId])
+
+  // ?venue=&date=&week=&tab= from a link (Pepper's open_page, lib/deepLink.js):
+  // set once, a venue only when it is one of the tenant's (after the default
+  // above, so the link's venue wins). A date opens that day; tab=wages the
+  // week's wages, tab=week the week (of the date when there is one).
+  useDeepLink('/cash-recon', {
+    ready: venuesLoaded,
+    apply: l => {
+      if (l.venue && venues.some(v => v.id === l.venue)) setVenueId(l.venue)
+      const week = l.date ? getMonday(parseISO(l.date)) : l.week
+      if (week) setWeekStart(week)
+      if (l.tab === 'wages') setView('wages')
+      else if (l.date && l.tab !== 'week') { setDayDate(l.date); setView('day') }
+      else if (l.tab || l.week) setView('week')
+    },
+  })
 
   function goDay(date) {
     setDayDate(date)

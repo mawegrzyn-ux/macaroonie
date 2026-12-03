@@ -37,7 +37,7 @@ import { ToolError, callApi, requireStaffPermission, staffPermissionLevel, level
 import { span } from '../../services/rotaCalc.js'
 import {
   DateStr, TimeStr, VenueText, venueFor, venueToday, longDate, shortDate, mondayOf, addDays,
-  money, plural, pickByName, audited,
+  money, plural, pickByName, audited, CustomIn, customPlan,
 } from './util.js'
 
 const hhmm = t => (t ? String(t).slice(0, 5) : null)
@@ -329,9 +329,33 @@ function tipLines(input, people) {
 
 const unitText = (kind, n, cur) => (kind === 'money' ? money(n, cur) + ' in tips' : plural(r2(n), 'point'))
 
+// What Pepper is told about this file's tools, gathered by tools/index.js:
+// the place in the list (order, then the file name), the areas the tools
+// belong to, and the file's lines in the system prompt (prompts.js).
+export { rotaTools as tools }
+export const order = 40
+export const sections = {
+  rota: { label: 'Staff, the rota, pay and tips', modules: ['staff', 'rota', 'rota_pay', 'rota_tips'] },
+}
+// The file's line(s) in the list of what Pepper can do.
+export const promptLines = [
+  'Staff and rota: whos_working, rota_week, set_rota (on, off, sick, holiday), copy_rota_week, list_staff, add / ' +
+    'update staff, leaving dates, time off, rota_pay, add_pay_adjustment, fill_wages_from_rota, rota_tips, ' +
+    'adjust_tips, set_tip_pot_amounts.',
+]
+// How to use them: a paragraph each, after the list.
+export const promptNotes = [
+  'Rota: set_rota changes one week at a time, many people and days in one call. A shift rota names shifts ' +
+    '(Lunch, Dinner); an hourly rota takes start and end times. Paid holiday is status pto on the rota; ' +
+    'add_time_off takes someone off the rota unpaid (and a leaving date takes them off after their last day). Pay ' +
+    'and tips show only to people allowed to see them; never work pay or tips out yourself, read them from ' +
+    'rota_pay and rota_tips.',
+]
+
 export const rotaTools = [
   {
     name: 'list_staff',
+    activity: 'Looked at the staff',
     section: 'rota',
     title: 'List staff',
     description:
@@ -367,6 +391,8 @@ export const rotaTools = [
 
   {
     name: 'whos_working',
+    activity: 'Looked at who is working',
+    core: true,
     section: 'rota',
     title: 'Who\'s working',
     description:
@@ -421,6 +447,7 @@ export const rotaTools = [
 
   {
     name: 'rota_week',
+    activity: 'Looked at the rota',
     section: 'rota',
     title: 'Rota for a week',
     description:
@@ -463,6 +490,7 @@ export const rotaTools = [
 
   {
     name: 'set_rota',
+    class: 'consequential',
     section: 'rota',
     title: 'Change the rota',
     description:
@@ -501,6 +529,7 @@ export const rotaTools = [
 
   {
     name: 'copy_rota_week',
+    class: 'consequential',
     section: 'rota',
     title: 'Copy a week\'s rota',
     description:
@@ -546,6 +575,7 @@ export const rotaTools = [
 
   {
     name: 'rota_pay',
+    activity: 'Looked at rota pay',
     section: 'rota',
     title: 'Rota pay for a week',
     description:
@@ -575,6 +605,7 @@ export const rotaTools = [
 
   {
     name: 'rota_tips',
+    activity: 'Looked at the tips',
     section: 'rota',
     title: 'Tips for a week',
     description:
@@ -625,6 +656,7 @@ export const rotaTools = [
 
   {
     name: 'add_pay_adjustment',
+    class: 'destructive',
     section: 'rota',
     title: 'Add a pay adjustment',
     description:
@@ -681,6 +713,7 @@ export const rotaTools = [
 
   {
     name: 'fill_wages_from_rota',
+    class: 'destructive',
     section: 'rota',
     title: 'Fill wages from the rota',
     description:
@@ -722,6 +755,7 @@ export const rotaTools = [
 
   {
     name: 'adjust_tips',
+    class: 'destructive',
     section: 'rota',
     title: 'Move or adjust tips',
     description:
@@ -781,6 +815,7 @@ export const rotaTools = [
 
   {
     name: 'set_tip_pot_amounts',
+    class: 'destructive',
     section: 'rota',
     title: 'Enter tip pot amounts',
     description:
@@ -823,6 +858,7 @@ export const rotaTools = [
 
   {
     name: 'add_staff_member',
+    class: 'destructive',
     section: 'rota',
     title: 'Add a staff member',
     description:
@@ -837,6 +873,7 @@ export const rotaTools = [
       rate: z.number().min(0).max(100000).optional().describe('£ an hour (hourly), or the fixed amount'),
       pay_method: z.enum(['cash', 'bank', 'split']).default('cash'),
       bank_amount: z.number().min(0).max(100000).optional().describe('Split only: paid by bank each week, the rest in cash'),
+      custom: CustomIn,
     }),
     confirm: true,
     async describe(ctx, input) {
@@ -861,6 +898,7 @@ export const rotaTools = [
 
   {
     name: 'update_staff_member',
+    class: 'destructive',
     section: 'rota',
     title: 'Change a staff member',
     description:
@@ -876,6 +914,7 @@ export const rotaTools = [
       rate: z.number().min(0).max(100000).nullable().optional(),
       pay_method: z.enum(['cash', 'bank', 'split']).optional(),
       bank_amount: z.number().min(0).max(100000).nullable().optional(),
+      custom: CustomIn,
     }),
     confirm: true,
     async describe(ctx, input) {
@@ -895,6 +934,7 @@ export const rotaTools = [
 
   {
     name: 'set_staff_leaving',
+    class: 'destructive',
     section: 'rota',
     title: 'Set a leaving date',
     description:
@@ -937,6 +977,7 @@ export const rotaTools = [
 
   {
     name: 'add_time_off',
+    class: 'consequential',
     section: 'rota',
     title: 'Add time off the rota',
     description:
@@ -977,6 +1018,7 @@ export const rotaTools = [
 
   {
     name: 'remove_time_off',
+    class: 'destructive',
     section: 'rota',
     title: 'Remove time off the rota',
     description:
@@ -1130,9 +1172,11 @@ async function newStaffPlan(ctx, input) {
   }
   const staff = await callApi(ctx, 'GET', `/api/rota/venues/${venue.id}/staff`)
   const same = staff.filter(s => s.name.trim().toLowerCase() === input.name.trim().toLowerCase())
+  const custom = await customPlan(ctx, 'staff.people', input.custom, { create: true })
+  if (Object.keys(custom.values).length) body.custom = custom.values
   return {
     venue, body,
-    lines: [venue.name, 'Name: ' + input.name, ...(role ? ['Role: ' + role.name] : []), ...payLines(body, venue.currency)],
+    lines: [venue.name, 'Name: ' + input.name, ...(role ? ['Role: ' + role.name] : []), ...payLines(body, venue.currency), ...custom.lines],
     warnings: [
       ...(same.length ? [venue.name + ' already has someone called ' + same[0].name + (same[0].is_active ? '' : ' (switched off)') + '.'] : []),
       ...(input.rate == null ? ['No rate: pay works out at ' + money(0, venue.currency) + ' until one is set.'] : []),
@@ -1174,6 +1218,8 @@ async function editStaffPlan(ctx, input) {
     const now = PAY_METHOD[next.pay_method] + (next.pay_method === 'split' && next.bank_amount != null ? ' (' + money(next.bank_amount, cur) + ' by bank)' : '')
     lines.push('Paid by: ' + was + ' → ' + now)
   }
+  const custom = await customPlan(ctx, 'staff.people', input.custom, { current: person.custom })
+  if (custom.lines.length) { body.custom = custom.values; lines.push(...custom.lines) }
   if (!Object.keys(body).length) throw new ToolError('Nothing to change.', 422)
   return { venue, person, body, lines }
 }

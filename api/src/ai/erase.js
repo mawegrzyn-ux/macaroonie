@@ -14,7 +14,7 @@
 // result. A first name on its own, or a phone written another way, isn't
 // matched.
 //
-// cleanUpAi(log): the hourly clean-up (jobs/queues.js). Chats idle longer
+// cleanUpAi(log): the hourly clean-up (jobs/ai-cleanup.js). Chats idle longer
 // than the tenant's chat_retention_days are deleted with their messages,
 // cards and files; the audit's input and result are cleared after a year;
 // unsent uploads go after a day, used or expired guest codes after a day,
@@ -24,6 +24,8 @@ import { sql, systemSql, withTenant } from '../config/db.js'
 
 const REMOVED = '[removed]'
 const MIN_LENGTH = 3
+/** A capture opened or dismissed this many days ago is cleared, with its photo (migration 281). */
+export const CAPTURE_KEEP_DAYS = 30
 
 /** The identifiers worth matching: trimmed, long enough, no repeats. */
 function cleanIdentifiers(values) {
@@ -148,7 +150,15 @@ export async function eraseFromAi(tx, tenantId, values) {
        WHERE id = ${a.id} AND tenant_id = ${tenantId}
     `
   }
-  return { chats, actions: actions.length }
+  // Menu searches (migration 270) whose words name the guest: a staff
+  // member may have searched for them. The row is only a count, so it goes.
+  const searches = await tx`
+    SELECT id, query FROM usage_events
+     WHERE tenant_id = ${tenantId} AND kind = 'search' AND query ILIKE ANY(${likes}::text[])
+  `
+  const gone = searches.filter(s => hit(s.query)).map(s => s.id)
+  if (gone.length) await tx`DELETE FROM usage_events WHERE tenant_id = ${tenantId} AND id = ANY(${gone}::uuid[])`
+  return { chats, actions: actions.length, searches: gone.length }
 }
 
 // ── The hourly clean-up ──────────────────────────────────
@@ -174,9 +184,23 @@ export async function cleanUpAi(log) {
              AND (input IS DISTINCT FROM '{}'::jsonb OR result IS NOT NULL)
           RETURNING id
         `
-        const uploads = await tx`
+        // A capture's photo (migration 281) waits with its capture; a capture
+        // opened or dismissed CAPTURE_KEEP_DAYS ago goes, with its photo.
+        await tx`
           DELETE FROM ai_attachments
-           WHERE tenant_id = ${t.id} AND conversation_id IS NULL AND created_at < now() - interval '1 day'
+           WHERE tenant_id = ${t.id} AND id IN (
+             SELECT attachment_id FROM ai_captures
+              WHERE tenant_id = ${t.id} AND status <> 'waiting' AND attachment_id IS NOT NULL
+                AND handled_at < now() - make_interval(days => ${CAPTURE_KEEP_DAYS}))
+        `
+        await tx`
+          DELETE FROM ai_captures
+           WHERE tenant_id = ${t.id} AND status <> 'waiting' AND handled_at < now() - make_interval(days => ${CAPTURE_KEEP_DAYS})
+        `
+        const uploads = await tx`
+          DELETE FROM ai_attachments a
+           WHERE a.tenant_id = ${t.id} AND a.conversation_id IS NULL AND a.created_at < now() - interval '1 day'
+             AND NOT EXISTS (SELECT 1 FROM ai_captures c WHERE c.attachment_id = a.id AND c.tenant_id = a.tenant_id)
           RETURNING id
         `
         const codes = await tx`
@@ -188,6 +212,8 @@ export async function cleanUpAi(log) {
         const usage = await tx`
           DELETE FROM ai_usage_people WHERE tenant_id = ${t.id} AND day < current_date - 400 RETURNING day
         `
+        // Each model request (migration 271) after 90 days; the month's totals stay.
+        await tx`DELETE FROM ai_requests WHERE tenant_id = ${t.id} AND created_at < now() - interval '90 days'`
         totals.chats += chats.length; totals.audit += audit.length; totals.uploads += uploads.length
         totals.codes += codes.length; totals.usage += usage.length
       })

@@ -2,17 +2,14 @@
 // Adds: WS server attachment after HTTP listen.
 
 import { buildApp }                          from './app.js'
-import { sql, systemSql }                    from './config/db.js'
+import { sql, systemSql, reportSql }         from './config/db.js'
 import { env }                               from './config/env.js'
 import { attachWss }                         from './config/ws.js'
-import { startNotificationWorker,
-         startHoldSweepWorker,
-         startGloriaFoodPollWorker,
-         startAiCleanupWorker }              from './jobs/queues.js'
-import { startReviewScrapeWorker }           from './jobs/reviewScrapeWorker.js'
-import { startPublishWorker }                from './jobs/publishWorker.js'
+import { loadJobs }                          from './jobs/queues.js'
 import jwksClient                            from 'jwks-rsa'
 import { checkVault, sealStoredSecrets }     from './services/vault.js'
+import { startProcessBeat, watchWorker }     from './services/platformStatus.js'
+import { startPlatformAlerts }               from './services/platformAlerts.js'
 
 // Stored integration keys are sealed with SECRETS_KEY (migration 179): in
 // production the API doesn't start without a valid one.
@@ -37,25 +34,25 @@ async function verifyWsToken(token) {
 }
 
 // ── Background workers ───────────────────────────────────────
-const notifWorker   = startNotificationWorker(app.log)
-const sweepWorker   = startHoldSweepWorker(systemSql, app.log)
-const reviewWorker  = startReviewScrapeWorker(app.log)
-const publishWorker = startPublishWorker(app.log)
-const gfWorker      = startGloriaFoodPollWorker(app.log)
-const aiWorker      = startAiCleanupWorker(app.log)
+// One file per job in src/jobs (loadJobs(), jobs/queues.js): each starts its
+// worker and, for a repeating job, its repeat. `app` is for the jobs that run
+// routes (task notices).
+const workers = (await loadJobs()).map(job => [job.name, job.start(app.log, { app })])
+// When each background job last finished or failed, for the Platform page's Status.
+for (const [name, w] of workers) watchWorker(name, w)
+let stopBeat = null
+let stopAlerts = null
 
 // ── Graceful shutdown ────────────────────────────────────────
 const shutdown = async (signal) => {
   app.log.info({ signal }, 'Shutting down')
+  stopBeat?.()
+  stopAlerts?.()
   await app.close()
-  await notifWorker.close()
-  await sweepWorker.close()
-  await reviewWorker.close()
-  await publishWorker.close()
-  await gfWorker.close()
-  await aiWorker.close()
+  for (const [, w] of workers) await w.close()
   await sql.end()
   await systemSql.end()
+  await reportSql.end()
   process.exit(0)
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'))
@@ -65,6 +62,9 @@ process.on('SIGINT',  () => shutdown('SIGINT'))
 try {
   await app.listen({ port: env.PORT, host: '0.0.0.0' })
   app.log.info(`API listening on :${env.PORT}`)
+  stopBeat = startProcessBeat(app.log)
+  // Emails platform admins when the platform turns red (one process of the cluster).
+  stopAlerts = startPlatformAlerts(app.log)
 
   // Attach WS server to the same HTTP server
   attachWss(app.server, verifyWsToken)
@@ -73,6 +73,13 @@ try {
   // Menus made before menu publishing get their first release (migration 165).
   const { backfillFirstReleases } = await import('./services/menuReleases.js')
   backfillFirstReleases(app.log).catch(err => app.log.warn({ err }, 'First menu releases failed'))
+  // Checks stored before the report builder get the breakdowns reports read
+  // (migration 243). Not awaited: the till works without them.
+  const { backfillCheckProjections } = await import('./services/posSvc.js')
+  backfillCheckProjections(app.log).catch(err => app.log.warn({ err }, 'Till check breakdowns failed'))
+  // Supplier orders sent before migration 247 are judged on time or late.
+  const { backfillSentLate } = await import('./services/purchasingSvc.js')
+  backfillSentLate(app.log).catch(err => app.log.warn({ err }, 'Judging supplier orders sent late failed'))
 
   // Keys saved before migration 179 are sealed now.
   sealStoredSecrets()

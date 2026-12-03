@@ -10,7 +10,10 @@
 //     (amber / red), held courses, showing dishes before they arrive, and the
 //     On order counts groups
 //   - the kitchen flows: how dishes move between them, one in use at a time,
-//     switched here or from a kitchen screen (KitchenFlow.jsx)
+//     switched from the designer or from a kitchen screen. The designer has
+//     its own page and menu entry since migration 241 (Store tech > Kitchen
+//     flow designer, /pos/kitchen-flow: KitchenFlowSection at the end of this
+//     file, drawing KitchenFlow.jsx); this page links to it
 //   - ticket colours: each state's background, the timer, dish names by
 //     menu section (KitchenColours.jsx, migration 207); the pass and runners
 //     tick dishes off, bumping on the last tick only when set to
@@ -18,19 +21,23 @@
 //     GloriaFood orders too when the venue is linked (migration 178)
 //   - the live view (every screen with the real orders, any one full screen,
 //     pos/src/kitchen/Live.jsx) and the test bench (pretend orders, Bench.jsx)
+//   - prep times (migration 323, KitchenPrepTimes.jsx): how long each dish
+//     takes at each prep station, for a Sleeper set to Finish together; the
+//     Sleeper's window lists the dishes it holds and edits the same times
 
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Loader2, Pencil, ChefHat, Trash2, Search, X, MonitorPlay, Radio } from 'lucide-react'
+import { Plus, Loader2, Pencil, ChefHat, Trash2, Search, X, MonitorPlay, Radio, Route, CookingPot } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
-  Section, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Segmented, Btn, NumberBox, Toggle, SortableRows, ColourPick,
+  Section, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Segmented, Btn, NumberBox, Toggle, SortableRows, ColourPick, PageLink,
 } from './shared'
-import KitchenFlow from './KitchenFlow'
+import KitchenFlow, { useKitchenDesigns, printerDesignOf, printAsWords } from './KitchenFlow'
 import TicketColoursCard from './KitchenColours'
+import { PrepTimesCard, SleeperDishes, changedTimes, usePrepTimes } from './KitchenPrepTimes'
 import { deviceUrl, InstallerLine, status, ShownCodeField, LinkDeviceModal, LinkDeviceButton, linkShownCode, codeReady, ReusePick, defaultReuse, reuseLabel, RemovedDevices } from './TillsSection'
-import { STATION_KINDS, KIND_LABELS, isBumpKind, STATUS_LOOKS, STATUS_ANIMS, PACE_TICKETS, PACE_MINUTES, RUSH_COUNT_MAX, flowName } from '@shared/pos/kitchen.js'
+import { STATION_KINDS, KIND_LABELS, isBumpKind, STATUS_LOOKS, STATUS_ANIMS, PACE_TICKETS, PACE_MINUTES, RUSH_COUNT_MAX, flowName, EXTRA_MINS_MAX, SLEEP_MINS_MAX } from '@shared/pos/kitchen.js'
 import { ColourPicker } from '@/components/ColourPicker'
 import { TYPE_LABELS as GF_TYPE_LABELS } from '@shared/gloriafood.js'
 
@@ -41,9 +48,9 @@ const KIND_HINTS = {
   runner: 'Takes orders out to tables or the counter. Last on a dish\'s way, its bump hands the order over.',
   board: 'An order ready board: shows order numbers on menu screens (Order status block). An order is ready there once every dish on its way to the board has arrived. Nothing to bump, no kitchen screen.',
   balance: 'Shares tickets between the stations it links to in the kitchen flow (e.g. two wingmen): each ticket\'s dishes that reach it go to the one with the fewest pieces still to cook, or (Smart) the one that should be done soonest, taking turns when they\'re level. Big tickets can be shared out, and a busy order type can get its own station. Nothing to bump, no kitchen screen.',
-  sleeper: 'Holds the dishes that reach it for a set time, then sends them on by itself (e.g. delivery orders wait 10 minutes before the grill starts). Which dishes it holds is decided by the links into it in the kitchen flow: filter them by order type, revenue stream, till, dish or section, or leave them open for every dish. Nothing to bump, no kitchen screen; the pass\'s Bump sends them on at once.',
+  sleeper: 'Holds the dishes that reach it, then sends them on by itself: for a set time (e.g. delivery orders wait 10 minutes before the grill starts), or so the dishes sent together finish together (Finish together: the slowest starts at once, quicker ones start later, by their prep times). Which dishes it holds is decided by the links into it in the kitchen flow: filter them by order type, revenue stream, till, dish or section, or leave them open for every dish. Nothing to bump, no kitchen screen; the pass\'s Bump sends them on at once.',
   setter: 'Sets the order\'s status as a dish passes it, for order ready boards: its name is the status (e.g. Cooking, Bagging, Out for delivery). Put it in the kitchen flow where the status should change; the last Setter an order\'s dishes reached is its status. Dishes go straight on. Nothing to bump, no kitchen screen.',
-  printer: 'Prints a ticket of the dishes that reach it in the kitchen flow, once: straight from Orders in when they are sent (held courses as HOLD, then FIRE), or after a kitchen screen when it bumps them. Nothing to bump; it can go on to a kitchen screen. Dishes that only reach printers count as done there.',
+  printer: 'Prints a dish each time an arrow in the kitchen flow brings it here: from Orders in when it is sent (held courses as HOLD, then FIRE), from a kitchen screen when that screen bumps it. With two arrows in it prints the dish at each, once if they bring it at the same moment (an arrow through a Setter comes with the arrow into it). It prints in the venue\'s kitchen ticket design or a design of its own, as one ticket per order or a slip for each dish. Nothing to bump; it can go on to a kitchen screen. Dishes that only reach printers count as done there.',
 }
 const VIEWS = [
   { value: 'tickets', label: 'Tickets' },
@@ -350,22 +357,45 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
     share_mode: s.share_mode === 'speed' ? 'speed' : 'pieces',
     rush_on: !!s.rush_type_id, rush_type_id: s.rush_type_id || '', rush_count: s.rush_count ?? 5, rush_station_id: s.rush_station_id || '',
     printer_id: s.printer_id || '',
+    design_id: s.design_id || '',
     delay_mins: s.delay_mins ?? 5,
+    hold_mode: s.hold_mode === 'together' ? 'together' : 'fixed',
+    extra_mins: s.extra_mins ?? 0,
     status_look: s.status_look || 'text', status_colour: s.status_colour || '#f59e0b', status_text: s.status_text || '',
     status_anim: s.status_anim || 'none', status_lamp: s.status_lamp || 2,
   })
   const [upcomingSet, setUpcomingSet] = useState(!!station)
   const set = patch => setForm(f => ({ ...f, ...patch }))
+  // Prep times typed in a Finish together Sleeper's list ('station|dish': text), saved with the station.
+  const [prepEdits, setPrepEdits] = useState({})
   const setKind = k => set({ kind: k, ...(upcomingSet ? {} : { show_upcoming: k === 'expo' }) })
   const board = form.kind === 'board'
   const balance = form.kind === 'balance'
   const printerBox = form.kind === 'printer'
   const sleeper = form.kind === 'sleeper'
+  const together = sleeper && form.hold_mode === 'together'
+  const prepKind = form.kind === 'prep'
   const setter = form.kind === 'setter'
   const orderLevel = form.kind === 'expo' || form.kind === 'runner'
+  // A printer box's ticket design: the venue's kitchen design, or one of the company's kitchen designs.
+  const kd = useKitchenDesigns(printerBox ? venueId : null)
+  // A design no longer in the list (deleted meanwhile) saves as the venue's.
+  const designId = kd.ready && !kd.designs.some(d => d.id === form.design_id) ? '' : form.design_id
+  const printsIn = printerDesignOf({ design_id: designId }, kd)
   // The busy order type rule needs its type and station before it can be saved.
   const busyUnfinished = balance && form.rush_on && (!form.rush_type_id || !form.rush_station_id)
-  const refresh = () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+  // The prep times typed in the Sleeper's list: only what changed, all of it readable.
+  const prepData = usePrepTimes(venueId, !!station && together).data
+  const prepChanges = together ? changedTimes(prepData, prepEdits) : { times: [], bad: false }
+  // A station saved or deleted can change where a design is used: the designs
+  // list's printer box lines and its delete confirm (used_at, every venue's
+  // boxes, in ['print-designs', any venue]), so that answer is refreshed too.
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+    qc.invalidateQueries({ queryKey: ['print-designs'] })
+    // A Sleeper's mode or a prep station's extra time is in the prep times view.
+    qc.invalidateQueries({ queryKey: ['prep-times', venueId] })
+  }
   const body = () => ({
     name: form.name.trim(), kind: form.kind, colour: form.colour, is_active: form.is_active,
     settings: {
@@ -381,8 +411,9 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
         rush_station_id: form.rush_on ? form.rush_station_id || null : null,
         rush_count: Math.min(RUSH_COUNT_MAX, Math.max(1, form.rush_count || 5)),
       } : {}),
-      ...(printerBox ? { printer_id: form.printer_id || null } : {}),
-      ...(sleeper ? { delay_mins: Math.min(240, Math.max(1, form.delay_mins || 5)) } : {}),
+      ...(printerBox ? { printer_id: form.printer_id || null, design_id: designId || null } : {}),
+      ...(sleeper ? { delay_mins: Math.min(SLEEP_MINS_MAX, Math.max(1, form.delay_mins || 5)), hold_mode: form.hold_mode } : {}),
+      ...(prepKind ? { extra_mins: Math.min(EXTRA_MINS_MAX, Math.max(0, form.extra_mins || 0)) } : {}),
       ...(setter ? {
         status_look: form.status_look, status_colour: form.status_colour, status_text: form.status_text.trim(),
         status_anim: form.status_anim, status_lamp: form.status_lamp,
@@ -390,14 +421,19 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
     },
   })
   const save = useMutation({
-    mutationFn: () => station ? api.patch(`/pos/kds-stations/${station.id}`, body()) : api.post(`/pos/venues/${venueId}/kds-stations`, body()),
+    mutationFn: async () => {
+      const saved = station ? await api.patch(`/pos/kds-stations/${station.id}`, body()) : await api.post(`/pos/venues/${venueId}/kds-stations`, body())
+      // The prep times typed in the Sleeper's list, the same values as Prep times.
+      if (prepChanges.times.length) await api.put(`/pos/venues/${venueId}/prep-times`, { times: prepChanges.times })
+      return saved
+    },
     onSuccess: () => { refresh(); onClose() },
   })
   const remove = useMutation({ mutationFn: () => api.delete(`/pos/kds-stations/${station.id}`), onSuccess: () => { refresh(); onClose() } })
   return (
     <Modal title={station ? 'Edit ' + station.name : 'Add ' + (form.kind === 'expo' ? 'an expo' : board ? 'an order ready board' : 'a ' + KIND_LABELS[form.kind].toLowerCase())} onClose={onClose}
       footer={<>
-        <Btn variant="primary" className="flex-1" disabled={!form.name.trim() || save.isPending || busyUnfinished} onClick={() => save.mutate()}>
+        <Btn variant="primary" className="flex-1" disabled={!form.name.trim() || save.isPending || busyUnfinished || prepChanges.bad} onClick={() => save.mutate()} data-testid="station-save">
           {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
         </Btn>
         {station && <ConfirmDelete label="Delete station" onConfirm={() => remove.mutate()} disabled={remove.isPending} />}
@@ -462,9 +498,49 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
           </select>
         </Field>
       )}
+      {printerBox && (
+        <Field label="Ticket design" hint="What its tickets look like. Make kitchen ticket designs in Store tech > Receipt & ticket designer.">
+          <select className={inputCls} value={designId} onChange={e => set({ design_id: e.target.value })} data-testid="station-design">
+            <option value="">The venue&apos;s kitchen design ({kd.venueDesign?.name || 'the built-in layout'})</option>
+            {kd.designs.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+          <p className="text-xs text-muted-foreground mt-1" data-testid="station-design-note">
+            {kd.ready ? 'Prints ' + printAsWords(printsIn.design?.layout) + '.' : 'Loading the designs…'}
+          </p>
+          <ErrorNote error={kd.error} />
+        </Field>
+      )}
       {sleeper && (
-        <Field label="Hold dishes for (minutes)" hint="Counted from when a dish reaches it. 1 to 240 minutes. Use one Sleeper per wait: a 10 minute and a 20 minute wait are two boxes.">
-          <NumberBox value={form.delay_mins} min={1} max={240} onChange={v => set({ delay_mins: v })} ariaLabel="Hold dishes for minutes" />
+        <Field group label="How it holds dishes"
+          hint={together
+            ? 'The dishes sent together (one send, a course when it is fired, an online order) finish together: the one that takes longest goes straight on, each quicker one waits the difference, by the prep times of the stations after it (and their extra time). A dish with no prep time isn\'t held; a Rush sends everything held on at once; a dish sent later finishes with what is still cooking if it can.'
+            : 'Every dish that reaches it waits the same time, counted from when it gets here.'}>
+          <div data-testid="station-hold-mode">
+            <Segmented value={form.hold_mode} className="flex-wrap"
+              options={[{ value: 'fixed', label: 'Fixed wait' }, { value: 'together', label: 'Finish together' }]}
+              onChange={v => set({ hold_mode: v })} />
+          </div>
+        </Field>
+      )}
+      {sleeper && (
+        <Field label={together ? 'Hold at most (minutes)' : 'Hold dishes for (minutes)'}
+          hint={together
+            ? 'No dish waits longer than this, whatever the prep times say. 1 to ' + SLEEP_MINS_MAX + ' minutes.'
+            : 'Counted from when a dish reaches it. 1 to ' + SLEEP_MINS_MAX + ' minutes. Use one Sleeper per wait: a 10 minute and a 20 minute wait are two boxes.'}>
+          <NumberBox value={form.delay_mins} min={1} max={SLEEP_MINS_MAX} onChange={v => set({ delay_mins: v })} ariaLabel={together ? 'Hold at most minutes' : 'Hold dishes for minutes'} />
+        </Field>
+      )}
+      {together && (
+        <Field group label="The dishes it holds">
+          <SleeperDishes venueId={venueId} station={station} capMins={form.delay_mins}
+            edits={prepEdits} onEdit={(k, text) => setPrepEdits(e => ({ ...e, [k]: text }))} />
+          {prepChanges.bad && <p className="text-xs text-red-700 mt-1">Type a time as 4:30, or in minutes (4.5): up to 240 minutes.</p>}
+        </Field>
+      )}
+      {prepKind && (
+        <Field label="Extra time (minutes)"
+          hint={'Added to every dish\'s prep time here when a Sleeper makes the dishes sent together finish together, e.g. 2 when this station needs longer than its times say. 0 to ' + EXTRA_MINS_MAX + '.'}>
+          <NumberBox value={form.extra_mins} min={0} max={EXTRA_MINS_MAX} onChange={v => set({ extra_mins: v ?? 0 })} ariaLabel="Extra minutes for every dish here" className="h-12" />
         </Field>
       )}
       {setter && (
@@ -554,8 +630,14 @@ function StationsCard({ venueId, setup, onEdit }) {
   const qc = useQueryClient()
   const reorder = useMutation({
     mutationFn: ids => api.put(`/pos/venues/${venueId}/kds-stations/order`, { ids }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+      // The Prep times card lists the prep stations in this order.
+      qc.invalidateQueries({ queryKey: ['prep-times', venueId] })
+    },
   })
+  // Printer boxes with a ticket design of their own show its name.
+  const kd = useKitchenDesigns(setup.kds_stations.some(st => st.kind === 'printer' && st.settings?.design_id) ? venueId : null)
   return (
     <Section title="Stations" hint="Prep stations make dishes, the expo checks orders before they go out, runners take them out, order ready boards show the numbers, Splitters share tickets between stations, Sleepers hold dishes for a set time, Setters set an order's status for the boards. The order here is the order of the tabs on a kitchen screen. With no expo, an order is ready once every station on its dishes' way has bumped it."
       actions={<Btn variant="primary" onClick={() => onEdit({ kind: 'prep' })}><Plus className="w-4 h-4" /> Add a station</Btn>}>
@@ -577,9 +659,16 @@ function StationsCard({ venueId, setup, onEdit }) {
                     {st.kind === 'balance' && (st.settings.share_mode === 'speed' ? ' · smart: by speed' : ' · by fewest pieces')}
                     {st.kind === 'balance' && (st.settings.split_above != null ? ' · shares tickets over ' + st.settings.split_above + ' pieces' : ' · each ticket on one station')}
                     {st.kind === 'balance' && st.settings.rush_type_id && ' · ' + busyShort(st.settings, setup)}
-                    {st.kind === 'sleeper' && ' · holds dishes ' + st.settings.delay_mins + ' min'}
+                    {st.kind === 'sleeper' && (st.settings.hold_mode === 'together'
+                      ? ' · finish together, holds at most ' + st.settings.delay_mins + ' min'
+                      : ' · holds dishes ' + st.settings.delay_mins + ' min')}
+                    {st.kind === 'prep' && st.settings.extra_mins ? ' · +' + st.settings.extra_mins + ' min extra' : ''}
                     {st.kind === 'setter' && ' · status ' + (st.settings.status_text || st.name) + ', ' + (STATUS_LOOKS.find(x => x.key === st.settings.status_look)?.label || 'Words').toLowerCase()}
                     {st.kind === 'printer' && ' · ' + (setup.printers.find(p => p.id === st.settings.printer_id)?.name || 'no printer picked')}
+                    {st.kind === 'printer' && st.settings.design_id && kd.ready && (() => {
+                      const d = kd.designs.find(x => x.id === st.settings.design_id)
+                      return d ? ' · ' + d.name + ', ' + printAsWords(d.layout) : ''
+                    })()}
                   </p>
                 </div>
                 <Btn onClick={() => onEdit(st)} title={'Edit ' + st.name}><Pencil className="w-4 h-4" /></Btn>
@@ -750,18 +839,47 @@ function TestCard({ venueId }) {
   )
 }
 
+// Store tech > Kitchen screens: stations, prep times, screens, colours,
+// online orders, the live view and the test kitchen. The kitchen flow has its own page
+// (Kitchen flow designer, /pos/kitchen-flow: KitchenFlowSection below).
 export default function KitchenSection({ venueId, setup, canManage = true }) {
   // { kind } = a new station of that kind, a station row = edit it
   const [editing, setEditing] = useState(null)
+  const flows = setup.kds_flows || []
+  const active = flows.find(f => f.id === setup.kds_active_flow_id) || flows[0]
   return (
     <>
       <LiveCard venueId={venueId} canManage={canManage} />
       <TestCard venueId={venueId} />
-      <KitchenFlow venueId={venueId} setup={setup} canManage={canManage} onStation={setEditing} />
+      <PageLink to="/pos/kitchen-flow" icon={Route} title="Kitchen flow designer" label="Open the flow designer" testId="kitchen-flow-link">
+        Where each dish goes: from orders in to the stations below, the pass, runners, printers and order ready boards.
+        {active ? ' In use now: ' + active.name + '.' : ''}
+      </PageLink>
       <StationsCard venueId={venueId} setup={setup} onEdit={setEditing} />
+      <PrepTimesCard venueId={venueId} />
       <ScreensCard venueId={venueId} setup={setup} />
       <TicketColoursCard venueId={venueId} setup={setup} />
       <OnlineCard venueId={venueId} setup={setup} />
+      {editing && (
+        <StationModal venueId={venueId} setup={setup} station={editing.id ? editing : null} kind={editing.kind}
+          onClose={() => setEditing(null)} />
+      )}
+    </>
+  )
+}
+
+// Store tech > Kitchen flow designer (/pos/kitchen-flow): the venue's kitchen
+// flows drawn as boxes and links. Its boxes are the venue's stations, so the
+// station window opens here too.
+export function KitchenFlowSection({ venueId, setup, canManage = true }) {
+  const [editing, setEditing] = useState(null)
+  return (
+    <>
+      <KitchenFlow venueId={venueId} setup={setup} canManage={canManage} onStation={setEditing} />
+      <TestCard venueId={venueId} />
+      <PageLink to="/pos/kitchen" icon={CookingPot} title="Kitchen screens" label="Open Kitchen screens" testId="kitchen-screens-link">
+        Stations, the screens themselves, ticket colours, online orders and the live view.
+      </PageLink>
       {editing && (
         <StationModal venueId={venueId} setup={setup} station={editing.id ? editing : null} kind={editing.kind}
           onClose={() => setEditing(null)} />

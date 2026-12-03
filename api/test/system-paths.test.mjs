@@ -16,6 +16,7 @@ import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/au
 import { expireStaleOrders } from '../src/services/orderSvc.js'
 import { announceDueReleases, backfillFirstReleases } from '../src/services/menuReleases.js'
 import { cleanUpAi } from '../src/ai/erase.js'
+import { cleanUpUsage } from '../src/services/usageRecord.js'
 import { pollAll } from '../src/services/gloriafoodSvc.js'
 import { kioskOrder, normaliseDesign } from '../../shared/kiosk.js'
 import { posChoices } from '../../shared/pos/pricing.js'
@@ -152,6 +153,12 @@ test('loyalty (migration 211): the web app on the site and the loyalty address, 
   assert.match(hub.body, /mountLoyalty\(document\.getElementById\('view'\), \{ slug: 'zqx-site'/, 'the stand-alone app uses the same card')
   const manifest = await pub('GET', '/zqx-site/manifest.webmanifest', { headers: { host: host('loyalty'), 'x-forwarded-proto': 'https' } })
   assert.equal(manifest.json?.start_url, '/zqx-site')
+  // The account's gift vouchers (gift vouchers step A2): the card's Vouchers tab calls
+  // /voucher-api on the loyalty address too, found by the slug like /loyalty-api.
+  assert.match(hub.body, /parts: \{ vouchers: true \}/, 'the web app asks for the Vouchers tab')
+  const vouchers = await pub('GET', '/voucher-api/t/zqx-site/me/vouchers', { headers: { host: host('loyalty'), 'x-forwarded-proto': 'https' } })
+  assert.equal(vouchers.status, 401, 'the voucher routes answer there, not the loyalty address\'s own not found: ' + vouchers.body.slice(0, 80))
+  assert.equal(vouchers.json?.code, 'signed_out')
   const code = await pub('POST', '/loyalty-api/t/zqx-site/code', { body: { email: 'guest@example.test' } })
   assert.equal(code.status, 200, code.body)
   const [{ n }] = await sql`SELECT count(*)::int AS n FROM loyalty_codes WHERE tenant_id = ${ids.a}`
@@ -234,6 +241,20 @@ test('a kiosk design\'s shared preview opens by its link alone (migration 187)',
   assert.equal(res.status, 200, res.body.slice(0, 200))
   assert.equal(res.json.share.design, 'Shared look')
   assert.ok(res.json.items?.length || res.json.menus?.length, 'the venue\'s menu came along')
+})
+
+test('a report\'s print page opens by its link alone (migration 244)', async () => {
+  assert.ok(filled.ids.report, 'the fixtures saved a report')
+  const link = await ok(owner.post(`/api/reports/${filled.ids.report}/print-link`, {}))
+  const res = await pub('GET', link.path)
+  assert.equal(res.status, 200, res.body.slice(0, 200))
+  assert.match(res.headers['content-type'], /text\/html/)
+  assert.match(res.body, /<h1>[^<]*Bookings by day<\/h1>/)
+  assert.match(res.body, /Printed by /)
+  // A link nobody made is a page that says so, not an error.
+  const none = await pub('GET', '/api/reports/print/00000000-0000-4000-8000-000000000000')
+  assert.equal(none.status, 404)
+  assert.match(none.body, /press Print again/)
 })
 
 test('a kiosk order\'s receipt page opens by its link alone (migration 209)', async () => {
@@ -348,5 +369,6 @@ test('background jobs work across tenants', async () => {
   const [{ left }] = await sql`SELECT count(*)::int AS left FROM menus WHERE needs_first_release`
   assert.equal(left, 0)
   await cleanUpAi(null)
+  await cleanUpUsage()
   await pollAll(null)
 })

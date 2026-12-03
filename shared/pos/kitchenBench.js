@@ -9,18 +9,22 @@
 // (shared/pos/kitchen.js). Nothing leaves the page.
 //
 //   createBench(data, { now, rng })   data = GET /pos-api/kitchen-test
-//     .cfg()                 the kitchen config of the flow in use
+//     .cfg()                 the kitchen config: every flow, the one in use as cfg.flow (withFlowInUse())
 //     .screenConfig(screen)  what GET /pos-api/config gives that screen
-//     .sync(since)           GET /pos-api/kitchen/sync
-//     .submit(screen, events) POST /pos-api/events (kitchen events only)
-//     .switchFlow(flowId, by, screen)  PUT /pos-api/kitchen/flow (screen null: the bench itself)
-//     .sendOrder(spec)       a test order into the kitchen
+//     .sync(since)           GET /pos-api/kitchen/sync, with the flow in use
+//     .submit(screen, events) POST /pos-api/events (kitchen events only, and the screen's
+//                            kitchen.flow_switched, decided as the sequencer does: decideFlowSwitch())
+//     .switchFlow(flowId, by, screen)  the same switch, answered at once (screen null: the bench itself)
+//     .sendOrder(spec)       a test order into the kitchen (till, online or GloriaFood)
 //     .randomSpec()          a test order made up from the menu
 //     .fireCourse(orderId, courseId) / .voidItem(orderId, itemId) / .clear()
 //
 // Pure apart from the clock and random numbers it is given.
 
-import { applyKitchenEvent, kitchenForCheckEvent, stationSettings, KITCHEN_DEVICE_EVENTS, BUMP_KINDS } from './kitchen.js'
+import {
+  applyKitchenEvent, kitchenForCheckEvent, stationSettings, KITCHEN_DEVICE_EVENTS, BUMP_KINDS,
+  KITCHEN_FLOW_SWITCH, kitchenEventProblem, decideFlowSwitch, withFlowInUse, flowReadyForScreens,
+} from './kitchen.js'
 import { resolveSteps, isCombo } from '../combos.js'
 import { ulid } from './ids.js'
 
@@ -79,6 +83,7 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
     log: [],
     number: 0,
     webNumber: 0,
+    gfNumber: 0,
     balanceLast: {},   // each Splitter's last pick (the sequencer keeps it in kds_balance_turns)
   }
   const by = (rows, f) => Object.fromEntries((rows || []).map(r => [r.id, f(r)]))
@@ -91,19 +96,48 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
 
   function cfg() {
     if (cfgCache && cfgCache.flow_id === st.activeFlowId) return cfgCache
-    const stations = by(data.stations, s => ({ id: s.id, name: s.name, kind: s.kind, colour: s.colour, settings: stationSettings(s) }))
-    cfgCache = {
+    // A printer box's own ticket design rides on it (ticket_layout), the
+    // venue's on the config, as the sequencer's kitchen config has them.
+    const stations = by(data.stations, s => ({ id: s.id, name: s.name, kind: s.kind, colour: s.colour, settings: stationSettings(s), ...(s.ticket_layout ? { ticket_layout: s.ticket_layout } : {}) }))
+    // Every flow, as the sequencer's context has them, and the one in use as cfg.flow.
+    cfgCache = withFlowInUse({
       enabled: (data.stations || []).some(s => ['prep', 'expo', 'runner'].includes(s.kind)),
       stations,
-      flow: activeFlow()?.links || [],
-      flow_id: st.activeFlowId,
+      ticket_layout: data.ticket_layout || null,
+      flows: (data.flows || []).map(f => ({ id: f.id, name: f.name, links: f.links || [] })),
       courses: by(data.courses, c => ({ name: c.name, sort_order: c.sort_order })),
       tables: by(data.tables, t => ({ label: t.label })),
       staff: {},
       order_types: by(data.order_types, t => ({ name: t.name })),
       revenue_streams: by(data.streams, r => ({ name: r.name })),
-    }
+      // The venue's prep times, for Finish together Sleepers (as the sequencer has them).
+      prep_times: data.prep_times || {},
+    }, { id: st.activeFlowId })
     return cfgCache
+  }
+
+  /** The flow in use as the sequencer keeps it. */
+  const flowState = () => ({ id: st.activeFlowId, switched_at: st.switchedAt, switched_by: st.switchedBy })
+
+  /**
+   * A switch of the kitchen flow decided as the sequencer decides it
+   * (decideFlowSwitch()): screen = the kitchen screen it came from (as a
+   * device of the venue, with its Can switch the kitchen flow), else the
+   * bench itself (payload.by).
+   */
+  function decideSwitch(e, screen) {
+    const devices = screen
+      ? { [screen.id]: { kind: 'kds', name: screen.name, can_switch_flow: screen.settings?.can_switch_flow !== false } }
+      : {}
+    const r = decideFlowSwitch(e, { kitchen: cfg(), devices }, flowState())
+    if (!r.ok) return r
+    if (r.state) {
+      st.activeFlowId = r.state.id
+      st.switchedAt = r.state.switched_at
+      st.switchedBy = r.state.switched_by
+    }
+    if (r.flow.changed) note({ screen: r.flow.switched_by || 'Test bench', type: 'flow', flow: r.flow.name, ok: true })
+    return r
   }
 
   // The config with what Splitters need: the bench's orders (open ones count,
@@ -133,7 +167,8 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
       settings: data.settings,
       stations: data.stations,
       flow: flow?.links || [],
-      flows: (data.flows || []).map(f => ({ id: f.id, name: f.name, station_ids: f.station_ids || [] })),
+      // ready: whether a screen may put it in use, by the rule the bench decides switches with.
+      flows: (data.flows || []).map(f => ({ id: f.id, name: f.name, station_ids: f.station_ids || [], ready: flowReadyForScreens(f, cfg().enabled) })),
       active_flow_id: st.activeFlowId,
       flow_switched_at: st.switchedAt,
       flow_switched_by: st.switchedBy,
@@ -148,10 +183,11 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
   function sync(since) {
     const server_time = now()
     const fresh = Object.keys(st.orders)
+    const flow = flowState()
     if (!since || since > st.seq || since < st.resetSeq) {
-      return { reset: true, seq: st.seq, orders: fresh.map(id => st.orders[id]), server_time }
+      return { reset: true, seq: st.seq, orders: fresh.map(id => st.orders[id]), flow, server_time }
     }
-    return { seq: st.seq, orders: fresh.filter(id => st.lastSeq[id] > since).map(id => st.orders[id]), server_time }
+    return { seq: st.seq, orders: fresh.filter(id => st.lastSeq[id] > since).map(id => st.orders[id]), flow, server_time }
   }
 
   function submit(screen, events) {
@@ -159,6 +195,20 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
     const kitchen = {}
     for (const raw of events || []) {
       if (st.eventIds.has(raw.id)) { results.push({ id: raw.id, ok: false, error: 'Already received', code: 'duplicate', duplicate: true }); continue }
+      if (raw.type === KITCHEN_FLOW_SWITCH) {
+        // The screen's flow button: the event belongs to the screen, as deviceEvent() makes it.
+        const e = { ...raw, device_id: screen.id, received_at: now() }
+        const shape = kitchenEventProblem(e)
+        const r = shape ? { ok: false, error: shape, code: 'invalid' } : decideSwitch(e, screen)
+        if (!r.ok) {
+          results.push({ id: raw.id, ok: false, error: r.error, code: r.code })
+          note({ screen: screen.name, type: 'flow', ok: false, error: r.error })
+          continue
+        }
+        st.eventIds.add(raw.id)
+        results.push({ id: raw.id, ok: true, seq: st.seq })
+        continue
+      }
       if (!KITCHEN_DEVICE_EVENTS.includes(raw.type)) { results.push({ id: raw.id, ok: false, error: 'Not allowed from a kitchen screen', code: 'invalid' }); continue }
       const e = { ...raw, received_at: now() }
       const r = applyKitchenEvent(st.orders, e, cfg())
@@ -178,38 +228,45 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
     return { results, seq: st.seq, checks: [], kitchen: Object.values(kitchen) }
   }
 
-  /** Put another flow in use. screen: the kitchen screen that asked, or null (the bench). Throws { status, message }. */
+  /**
+   * Put another flow in use, answered at once, by the same rule as the
+   * screens' events: screen = the kitchen screen that asked (as the device
+   * named byName), or null (the bench itself, by byName). Throws { status,
+   * code, message } (403 not allowed, 404 not one of the flows, 422 otherwise).
+   */
   function switchFlow(flowId, byName, screen = null) {
-    if (screen && screen.settings?.can_switch_flow === false) {
-      throw Object.assign(new Error('This screen can\'t switch the kitchen flow: it can be allowed in Store tech, Kitchen screens'), { status: 403 })
-    }
-    const flow = (data.flows || []).find(f => f.id === flowId)
-    if (!flow) throw Object.assign(new Error('Kitchen flow not found'), { status: 404 })
-    const changed = st.activeFlowId !== flow.id
-    if (changed) {
-      st.activeFlowId = flow.id
-      st.switchedAt = now()
-      st.switchedBy = byName || null
-      note({ screen: byName || 'Test bench', type: 'flow', flow: flow.name, ok: true })
-    }
-    return { flow_id: flow.id, name: flow.name, switched_at: st.switchedAt, switched_by: st.switchedBy, changed }
+    const at = now()
+    const e = screen
+      ? { id: ulid(), type: KITCHEN_FLOW_SWITCH, device_id: screen.id, payload: { flow_id: flowId }, client_at: at, received_at: at }
+      : { id: ulid(), type: KITCHEN_FLOW_SWITCH, device_id: null, payload: { flow_id: flowId, by: byName ? String(byName).slice(0, 120) : null }, client_at: at, received_at: at }
+    const shape = kitchenEventProblem(e)
+    const r = shape ? { ok: false, error: 'Kitchen flow not found', code: 'flow' } : decideSwitch(e, screen && { ...screen, name: byName || screen.name })
+    if (!r.ok) throw Object.assign(new Error(r.error), { status: r.code === 'flow' ? 404 : r.code === 'permission' ? 403 : 422, code: r.code })
+    return { flow_id: r.flow.id, name: r.flow.name, switched_at: r.flow.switched_at, switched_by: r.flow.switched_by, changed: r.flow.changed }
   }
 
   // ── Test orders ──────────────────────────────────────────────
 
   /**
    * A test order into the kitchen. spec:
-   *   source      'till' | 'online'
+   *   source      'till' | 'online' | 'gloriafood'
    *   order_type_id, revenue_stream_id
    *   device_id   the till or kiosk it is sent from (till orders; flow links
    *               can be for one till)
    *   table_id    a table (till orders), else a counter order with a number
    *   tent        a tent number (till counter orders)
    *   name        the customer's name (a till order's name, an online guest)
+   *   covers      a table's covers (till table orders; 2 when missing)
+   *   allergy     the order's allergy flag: on a till order the till's
+   *               { allergens, diets, note } (shared/pos/allergy.js), on an
+   *               online or GloriaFood order the guest's words
+   *   promised_at, fire_at  online and GloriaFood orders: when it is wanted,
+   *               and when its dishes go to the kitchen (an order for later)
    *   hold_courses  dishes in later courses wait to be fired
    *   note
-   *   lines       [{ item_id, qty, note, parts }] (parts: a combo's picks;
-   *               made up when missing)
+   *   lines       [{ item_id, qty, note, parts, modifiers }] (parts: a combo's
+   *               picks, made up when missing; modifiers: till lines'
+   *               [{ label, prefix }], online lines' options [{ label }])
    * Returns { ok, id, number } or { ok: false, error }.
    */
   function sendOrder(spec) {
@@ -223,21 +280,23 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
     const streamId = spec.revenue_stream_id || null
     const partsOf = l => (isCombo(items[l.item_id]) ? (l.parts || randomComboParts(items[l.item_id], ctx, rng)) : null)
 
-    if (spec.source === 'online') {
-      st.webNumber++
+    if (spec.source === 'online' || spec.source === 'gloriafood') {
+      const gf = spec.source === 'gloriafood'
+      const n = gf ? ++st.gfNumber : ++st.webNumber
       const orderId = uuid(rng)
       const type = (data.order_types || []).find(t => t.id === typeId)
       const stream = (data.streams || []).find(r => r.id === streamId)
       const order = {
-        id: 'web-' + orderId, order_id: orderId, number: 'W' + st.webNumber, guest: clip(spec.name, 80) || 'Test guest',
+        id: (gf ? 'gf-' : 'web-') + orderId, order_id: orderId, number: (gf ? 'G' : 'W') + n, guest: clip(spec.name, 80) || 'Test guest',
         table: null, type: typeId, type_name: type?.name || null,
         stream: stream?.id || null, stream_name: stream?.name || null, note: spec.note || null,
+        allergy: clip(spec.allergy, 500), promised_at: spec.promised_at || null, fire_at: spec.fire_at || null,
         items: lines.map((l, i) => {
           const it = items[l.item_id]
           const parts = partsOf(l)
           return {
             id: 'i' + (i + 1), name: it.kitchen_name || it.name, qty: l.qty, item_id: it.id, section_id: it.section_id || null,
-            revenue_stream_id: streamId, options: [], note: l.note || null,
+            revenue_stream_id: streamId, options: (l.modifiers || []).map(m => ({ label: String(m.label || '').slice(0, 120) })).filter(m => m.label), note: l.note || null,
             ...(parts ? { parts: parts.map(p => ({ name: p.kitchen_name || p.name, item_id: p.item_id, section_id: p.section_id, options: [] })) } : {}),
           }
         }),
@@ -260,14 +319,15 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
     const first = sorts.length ? Math.min(...sorts) : null
     const check = {
       id: checkId, mode: table ? 'table' : 'counter', number: st.number, order_no: table ? null : st.number,
-      table_id: table?.id || null, tab_name: clip(spec.name, 60), covers: table ? 2 : null, server_id: null,
+      table_id: table?.id || null, tab_name: clip(spec.name, 60), covers: table ? (Number(spec.covers) || 2) : null, server_id: null,
       order_type_id: typeId, tent: table ? null : clip(spec.tent, 10), note: spec.note || null, revenue_stream_id: streamId,
+      allergy: spec.allergy && typeof spec.allergy === 'object' ? spec.allergy : null,
       lines: lines.map(l => {
         const it = items[l.item_id]
         const sort = it.course_id ? (c.courses[it.course_id]?.sort_order ?? 0) : null
         return {
           id: ulid(), item_id: it.id, section_id: it.section_id || null, name: it.name, kitchen_name: it.kitchen_name || null,
-          qty: l.qty, modifiers: [], note: l.note || null, allergies: [], seat: null,
+          qty: l.qty, modifiers: l.modifiers || [], note: l.note || null, allergies: [], seat: null,
           course_id: it.course_id || null, combo: partsOf(l), revenue_stream_id: streamId,
           send_id: sendId, status: 'sent', held: !!(spec.hold_courses && sort != null && sort > first),
         }

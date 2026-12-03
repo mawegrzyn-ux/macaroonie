@@ -7,6 +7,10 @@
 // reward that can't go on this check never takes points), then the server
 // takes the reward out (points off now) and the till puts the discount on with
 // the redemption's id; the sequencer checks the two match.
+//
+// Someone with an account only (made for gift vouchers, migration 325) is
+// found too, marked so: tapping them opens Join with their name and email,
+// since they earn nothing until they join.
 
 import { useEffect, useRef, useState } from 'react'
 import { Star, ScanLine, Search, UserPlus, Camera, X } from 'lucide-react'
@@ -25,6 +29,9 @@ export default function LoyaltyModal({ check, config, onClose }) {
   const [member, setMember] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  // An account only to join (their name and email filled in).
+  const [joining, setJoining] = useState(null)
+  const joinAccount = m => { setError(null); setJoining(m); setMode('join') }
 
   // A member already on the check: load their points and rewards.
   const refresh = async () => {
@@ -49,10 +56,10 @@ export default function LoyaltyModal({ check, config, onClose }) {
   return (
     <Modal title={mode === 'join' ? 'Join ' + cfg.name : cfg.name} onClose={onClose} wide>
       {error && <div className="mb-3 rounded-xl bg-bad-soft text-bad p-3 text-sm font-semibold" data-testid="loy-error">{error}</div>}
-      {mode === 'find' && <Find cfg={cfg} onFound={choose} onJoin={() => setMode('join')} busy={busy} setBusy={setBusy} setError={setError} />}
-      {mode === 'join' && <Join cfg={cfg} onJoined={choose} onBack={() => setMode('find')} setError={setError} />}
+      {mode === 'find' && <Find cfg={cfg} onFound={m => (m.in_programme === false ? joinAccount(m) : choose(m))} onJoin={() => { setJoining(null); setMode('join') }} busy={busy} setBusy={setBusy} setError={setError} />}
+      {mode === 'join' && <Join cfg={cfg} account={joining} onJoined={choose} onBack={() => { setJoining(null); setMode(check.loyalty?.member_id ? 'member' : 'find') }} setError={setError} />}
       {mode === 'member' && (
-        <MemberOnCheck check={check} cfg={cfg} member={member} onRefresh={refresh} setError={setError}
+        <MemberOnCheck check={check} cfg={cfg} member={member} onRefresh={refresh} setError={setError} onJoin={() => joinAccount(member)}
           onRemove={() => {
             const r = dispatch('check.member_set', { member: null }, { check_id: check.id })
             if (!r.ok) return toast(r.error, 'bad')
@@ -114,13 +121,15 @@ function Find({ cfg, onFound, onJoin, busy, setBusy, setError }) {
           {results && (
             <div className="space-y-2" data-testid="loy-results">
               {results.map(m => (
-                <button key={m.id} className="w-full card p-3 text-left flex items-center gap-3" onClick={() => onFound(m)} data-testid={'loy-result-' + m.member_no}>
-                  <Star size={20} className="text-brand shrink-0" />
+                <button key={m.id} className="w-full card p-3 text-left flex items-center gap-3 min-h-[56px] touch-manipulation" onClick={() => onFound(m)} data-testid={'loy-result-' + m.member_no} data-account={m.in_programme === false ? 'only' : 'member'}>
+                  {m.in_programme === false ? <UserPlus size={20} className="text-muted shrink-0" /> : <Star size={20} className="text-brand shrink-0" />}
                   <span className="flex-1 min-w-0">
                     <span className="block font-semibold truncate">{m.name}</span>
-                    <span className="block text-xs text-muted truncate">{[m.email, m.phone, formatMemberNo(m.member_no)].filter(Boolean).join(' · ')}</span>
+                    <span className="block text-xs text-muted truncate">{[m.email, m.phone, m.in_programme === false ? null : formatMemberNo(m.member_no)].filter(Boolean).join(' · ')}</span>
                   </span>
-                  {cfg.points && <span className="text-sm font-semibold tabular-nums">{pointsText(m.points, settingsOf(cfg))}</span>}
+                  {m.in_programme === false
+                    ? <span className="text-xs font-semibold rounded-full px-2 py-1 bg-line" data-testid="loy-account-only">Account only: tap to join</span>
+                    : cfg.points && <span className="text-sm font-semibold tabular-nums">{pointsText(m.points, settingsOf(cfg))}</span>}
                 </button>
               ))}
               {!results.length && <div className="text-sm text-muted" data-testid="loy-none">Nobody found. An email address has to be typed in full; or check the spelling, or join them up.</div>}
@@ -136,8 +145,9 @@ function Find({ cfg, onFound, onJoin, busy, setBusy, setError }) {
   )
 }
 
-function Join({ cfg, onJoined, onBack, setError }) {
-  const [f, setF] = useState({ name: '', email: '', phone: '', marketing: false, agreed: false })
+function Join({ cfg, account, onJoined, onBack, setError }) {
+  // An account only joining: their name and email are the account's.
+  const [f, setF] = useState({ name: account?.name || '', email: account?.email || '', phone: account?.phone || '', marketing: false, agreed: false })
   const [busy, setBusy] = useState(false)
   const set = patch => setF(x => ({ ...x, ...patch }))
   const go = async () => {
@@ -145,11 +155,17 @@ function Join({ cfg, onJoined, onBack, setError }) {
     const r = await loyaltyJoin({ name: f.name.trim(), email: f.email.trim(), phone: f.phone.trim() || null, marketing: f.marketing, agreed: f.agreed })
     setBusy(false)
     if (!r.ok) return setError(r.error)
-    if (!r.data.created) toast('Already a member: added to the check', 'ok')
+    if (r.data.joined && !r.data.created) toast(r.data.member.name + ' joined: added to the check', 'ok')
+    else if (!r.data.created) toast('Already a member: added to the check', 'ok')
     onJoined(r.data.member)
   }
   return (
     <div className="space-y-3">
+      {account && (
+        <div className="rounded-xl bg-line/60 p-3 text-sm" data-testid="loy-join-account">
+          <span className="font-semibold">{account.name} has an account with you</span> (for gift vouchers), but isn't in {cfg.name} yet: nothing is earned until they join.
+        </div>
+      )}
       <div className="grid md:grid-cols-2 gap-3">
         <label className="block"><span className="label">Name</span><input className="input" value={f.name} onChange={e => set({ name: e.target.value })} data-testid="loy-join-name" /></label>
         <label className="block"><span className="label">Email</span><input className="input" type="email" inputMode="email" value={f.email} onChange={e => set({ email: e.target.value })} data-testid="loy-join-email" /></label>
@@ -172,7 +188,7 @@ function Join({ cfg, onJoined, onBack, setError }) {
   )
 }
 
-function MemberOnCheck({ check, cfg, member, onRefresh, onRemove, setError }) {
+function MemberOnCheck({ check, cfg, member, onRefresh, onRemove, onJoin, setError }) {
   const [busy, setBusy] = useState(null)
   const t = checkTotals(check)
   const onCheck = (check.discounts || []).filter(d => d.loyalty_redemption_id)
@@ -210,7 +226,13 @@ function MemberOnCheck({ check, cfg, member, onRefresh, onRemove, setError }) {
         </div>
         {cfg.points && member && <div className="text-2xl font-bold tabular-nums" data-testid="loy-points">{pointsText(member.points, settingsOf(cfg))}</div>}
       </div>
-      {cfg.earn && cfg.points && <div className="rounded-xl bg-ok-soft p-3 text-sm font-semibold" data-testid="loy-earns">This check earns {pointsText(earns, settingsOf(cfg))} when it is paid.</div>}
+      {member?.in_programme === false && (
+        <div className="rounded-xl bg-line/60 p-3 text-sm flex flex-wrap items-center gap-3" data-testid="loy-member-account-only">
+          <span className="flex-1 min-w-[200px]">An account only: they earn nothing until they join {cfg.name}.</span>
+          <button className="btn btn-primary" onClick={onJoin} data-testid="loy-member-join"><UserPlus size={18} /> Join them up</button>
+        </div>
+      )}
+      {cfg.earn && cfg.points && member?.in_programme !== false && <div className="rounded-xl bg-ok-soft p-3 text-sm font-semibold" data-testid="loy-earns">This check earns {pointsText(earns, settingsOf(cfg))} when it is paid.</div>}
       {!cfg.earn && <div className="text-sm text-muted">Points aren't earned at this till.</div>}
       {member?.stamps?.length > 0 && (
         <div className="grid sm:grid-cols-2 gap-2">
@@ -233,7 +255,7 @@ function MemberOnCheck({ check, cfg, member, onRefresh, onRemove, setError }) {
           ))}
         </div>
       )}
-      {cfg.redeem && member && (
+      {cfg.redeem && member && member.in_programme !== false && (
         <div className="space-y-2">
           <div className="label">Their rewards</div>
           {!member.rewards.length && <div className="text-sm text-muted">No rewards to spend yet.</div>}

@@ -26,6 +26,7 @@ import { env } from '../config/env.js'
 import { sql, systemSql, withTenant } from '../config/db.js'
 import { resolvePermission, MODULES, PERMISSION_RANK } from '../config/modules.js'
 import { isMember } from '../services/membershipSvc.js'
+import { sharedDeviceGuard } from './sharedDevice.js'
 
 const CLAIM_NS = 'https://macaroonie.com/claims/'
 const UUID_RE  = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -57,6 +58,11 @@ const verify = createVerifier({
 export const ACCESS_TOKEN_PREFIX = 'mcp_'
 export const INTERNAL_CALL_HEADER = 'x-maca-internal'
 export const INTERNAL_CALL_SECRET = randomBytes(24).toString('hex')
+// Background work acting as one person (the task notices, migration 262):
+// "Bearer internal-as:<users.id>" with X-Tenant-Id, accepted only on the
+// server's own in-process calls (INTERNAL_CALL_SECRET, random per process,
+// never sent anywhere), so nothing outside the process can use it.
+export const INTERNAL_AS_PREFIX = 'internal-as:'
 
 export function newAccessToken() {
   const token = ACCESS_TOKEN_PREFIX + randomBytes(20).toString('hex')
@@ -105,6 +111,25 @@ async function authenticateAccessToken(req, reply, token) {
   req.auth0OrgId      = null
   req.isPlatformAdmin = false
   systemSql`UPDATE ai_access_tokens SET last_used_at = now() WHERE id = ${row.id} AND tenant_id = ${row.tenant_id}`.catch(() => {})
+}
+
+/** An in-process call acting as one person (INTERNAL_AS_PREFIX). */
+async function authenticateInternalAs(req, reply, userId) {
+  if (req.headers[INTERNAL_CALL_HEADER] !== INTERNAL_CALL_SECRET) {
+    return reply.code(401).send({ error: 'Missing authorization header' })
+  }
+  const tenantId = requestedTenantHeader(req)
+  if (!tenantId || !UUID_RE.test(userId)) return reply.code(401).send({ error: 'Missing authorization header' })
+  const [user] = await withTenant(tenantId, tx => tx`
+    SELECT auth0_user_id, email, role, is_active FROM users
+     WHERE id = ${userId} AND tenant_id = ${tenantId}
+     LIMIT 1
+  `)
+  if (!user || !user.is_active || !user.auth0_user_id) return reply.code(403).send({ error: 'No such person' })
+  req.user = { sub: user.auth0_user_id, email: user.email, role: user.role, isPlatformAdmin: false }
+  req.tenantId        = tenantId
+  req.auth0OrgId      = null
+  req.isPlatformAdmin = false
 }
 
 function requestedTenantHeader(req) {
@@ -162,6 +187,7 @@ export async function requireAuth(req, reply) {
 
     const token = authHeader.slice(7)
     if (token.startsWith(ACCESS_TOKEN_PREFIX)) return authenticateAccessToken(req, reply, token)
+    if (token.startsWith(INTERNAL_AS_PREFIX)) return authenticateInternalAs(req, reply, token.slice(INTERNAL_AS_PREFIX.length))
 
     // Verify signature + expiry via JWKS (RS256)
     const payload = await verify(token)
@@ -318,6 +344,8 @@ export async function requireAuth(req, reply) {
     req.log.warn({ err: err?.message || err }, 'Auth failed')
     return reply.code(401).send({ error: 'Invalid or expired token' })
   }
+  // A shared device (migration 280): a change needs the person's PIN first.
+  return sharedDeviceGuard(req, reply)
 }
 
 /**
@@ -330,8 +358,11 @@ export async function requireAuth(req, reply) {
  */
 export function requireRole(...roles) {
   return async function (req, reply) {
-    if (req.isPlatformAdmin) return  // platform admins pass all role gates
-    if (!roles.includes(req.user?.role)) {
+    // Platform admins pass all role gates, except as someone else on a
+    // shared device: an office PIN person's own role must pass too.
+    const accountOk = req.isPlatformAdmin || roles.includes(req.user?.role)
+    const personOk = req.acting?.kind !== 'office' || roles.includes(req.acting.role)
+    if (!accountOk || !personOk) {
       return reply.code(403).send({ error: 'Insufficient permissions' })
     }
   }
@@ -366,10 +397,14 @@ export async function requirePlatformAdmin(req, reply) {
  */
 const MODULE_LABEL = Object.fromEntries(MODULES.map(m => [m.key, m.label]))
 
-/** "Your role can view Cash reconciliation but not change it." */
+/**
+ * "Your role can view Cash reconciliation but not change it." Use short of
+ * Manage names the level needed, not "set up": on Purchasing, Manage is also
+ * sending purchase orders and booking deliveries in (29 Nov 2026).
+ */
 function permissionMessage(moduleKey, actual, required) {
   const label = MODULE_LABEL[moduleKey] ?? moduleKey
-  if (actual === 'use' && required === 'manage') return `Your role can use ${label} but not change how it is set up.`
+  if (actual === 'use' && required === 'manage') return `Your role can use ${label}, but this needs ${label} at Manage.`
   if (actual === 'view' && (required === 'manage' || required === 'use')) return `Your role can view ${label} but not change it.`
   return `Your role doesn't have access to ${label}.`
 }
@@ -378,9 +413,49 @@ function permissionMessage(moduleKey, actual, required) {
  * The caller's effective level ('none' | 'view' | 'use' | 'manage') for a module:
  * 'none' when the tenant has the module switched off, else the role's
  * permission (custom role first, then the built-in role for users.role,
- * then the registry default). Platform admins always get 'manage'.
+ * then the registry default). Platform admins always get 'manage', except
+ * as an office PIN person on a shared device (req.acting): then the lower of
+ * the account's level and the person's own.
  */
 export async function permissionLevel(req, moduleKey) {
+  const own = await accountLevel(req, moduleKey)
+  // An office PIN person on a shared device (middleware/sharedDevice.js):
+  // never more than their own role, nor more than the signed-in account.
+  if (req.acting?.kind === 'office' && req.tenantId) {
+    const theirs = (await levelsForUser(req.tenantId, req.acting.userId, [moduleKey]))[moduleKey]
+    return lowerLevel(own, theirs)
+  }
+  return own
+}
+
+const lowerLevel = (a, b) => ((PERMISSION_RANK[a] ?? 0) <= (PERMISSION_RANK[b] ?? 0) ? a : b)
+
+/** One person's levels by their users.id (the person switched in on a shared device). */
+export async function levelsForUser(tenantId, userId, moduleKeys) {
+  const keys = [...new Set(moduleKeys)]
+  const { off, permRow } = await withTenant(tenantId, async tx => {
+    const rows = await tx`
+      SELECT module_key FROM tenant_modules
+       WHERE tenant_id = ${tenantId} AND module_key = ANY(${keys}::text[]) AND NOT is_enabled`
+    const [permRow] = await tx`
+      SELECT COALESCE(r_custom.permissions, r_builtin.permissions, '{}'::jsonb) AS permissions,
+             COALESCE(r_custom.key, r_builtin.key, u.role::text) AS role_key
+        FROM users u
+   LEFT JOIN tenant_roles r_custom  ON r_custom.id  = u.custom_role_id
+   LEFT JOIN tenant_roles r_builtin ON r_builtin.tenant_id = u.tenant_id
+                                   AND r_builtin.key       = u.role::text
+                                   AND r_builtin.is_builtin = true
+       WHERE u.id = ${userId} AND u.tenant_id = ${tenantId} AND u.is_active = true
+       LIMIT 1`
+    return { off: new Set(rows.map(r => r.module_key)), permRow }
+  })
+  if (!permRow) return Object.fromEntries(keys.map(k => [k, 'none']))
+  return Object.fromEntries(keys.map(k => [k,
+    off.has(k) ? 'none' : resolvePermission(k, permRow.permissions, permRow.role_key)]))
+}
+
+/** The signed-in account's own level (permissionLevel() without a shared device's person). */
+async function accountLevel(req, moduleKey) {
   if (req.isPlatformAdmin) return 'manage'
   if (!req.tenantId) return 'none'
 
@@ -424,6 +499,15 @@ export async function permissionLevel(req, moduleKey) {
  * uses it to list only the tools a person can use.
  */
 export async function permissionLevels(req, moduleKeys) {
+  const own = await accountLevels(req, moduleKeys)
+  if (req.acting?.kind === 'office' && req.tenantId) {
+    const theirs = await levelsForUser(req.tenantId, req.acting.userId, moduleKeys)
+    return Object.fromEntries(Object.entries(own).map(([k, v]) => [k, lowerLevel(v, theirs[k])]))
+  }
+  return own
+}
+
+async function accountLevels(req, moduleKeys) {
   const keys = [...new Set(moduleKeys)]
   if (req.isPlatformAdmin) return Object.fromEntries(keys.map(k => [k, 'manage']))
   if (!req.tenantId) return Object.fromEntries(keys.map(k => [k, 'none']))
@@ -451,7 +535,7 @@ export async function permissionLevels(req, moduleKeys) {
 
 export function requirePermission(moduleKey, requiredLevel = 'view') {
   return async function (req, reply) {
-    if (req.isPlatformAdmin) return
+    if (req.isPlatformAdmin && !req.acting) return
     if (!req.tenantId) return reply.code(400).send({ error: 'No tenant context' })
 
     const actual = await permissionLevel(req, moduleKey)
@@ -464,14 +548,20 @@ export function requirePermission(moduleKey, requiredLevel = 'view') {
 /** Passes when the caller has `requiredLevel` on at least one of `moduleKeys`. */
 export function requireAnyPermission(moduleKeys, requiredLevel = 'view') {
   return async function (req, reply) {
-    if (req.isPlatformAdmin) return
+    if (req.isPlatformAdmin && !req.acting) return
     if (!req.tenantId) return reply.code(400).send({ error: 'No tenant context' })
 
+    let used = null
     for (const key of moduleKeys) {
       const actual = await permissionLevel(req, key)
       if ((PERMISSION_RANK[actual] ?? 0) >= PERMISSION_RANK[requiredLevel]) return
+      if (actual === 'use' && !used) used = key
     }
     const labels = moduleKeys.map(k => MODULE_LABEL[k] ?? k).join(' or ')
+    // Use short of Manage says so, as permissionMessage() does (a supervisor sending a purchase order).
+    if (used && requiredLevel === 'manage') {
+      return reply.code(403).send({ error: `Your role can use ${MODULE_LABEL[used] ?? used}, but this needs ${labels} at Manage.` })
+    }
     return reply.code(403).send({ error: requiredLevel !== 'view'
       ? `Your role can't change this: it needs ${labels}.`
       : `Your role doesn't have access to ${labels}.` })

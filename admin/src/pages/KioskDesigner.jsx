@@ -1,7 +1,7 @@
 // src/pages/KioskDesigner.jsx
 //
-// One self-order kiosk design (Store tech > Kiosks > Kiosk designs > Edit;
-// /pos/kiosks/designs/:id; docs/POS.md section 10). Settings on the left in
+// One self-order kiosk design (Store tech > Kiosk designer > Edit;
+// /pos/kiosk-designs/:id, opened from Store tech > Kiosk designer; docs/POS.md section 10). Settings on the left in
 // folding cards; on the right the kiosk app itself in a frame
 // (pos.<domain>/?kiosk_preview=<signed link>, from
 // POST /pos/kiosk-designs/:id/preview). The frame shows the unsaved design as
@@ -30,7 +30,7 @@ import { ThemeMakerButton } from '@/components/themes/ThemeMaker'
 import {
   normaliseDesign, designProblems, KIOSK_FONTS, KIOSK_EXTRA_FONTS, SYSTEM_FONT, COLOR_LABELS,
   DESIGN_COLORS, CLEAR_COLORS, CHOICE_ENTRANCES, KIOSK_LANGUAGES, DISPLAY_LABELS, KIOSK_DISPLAYS, uiText, TILE_STYLES, TILE_LABELS,
-  groupLook, PART_COLORS, PART_FOLLOWS, partColours,
+  groupLook, PART_COLORS, PART_FOLLOWS, partColours, TEXT_SIZE_PARTS, TEXT_SIZE_STEP,
   pictureFit, PICTURE_FOCUS, PICTURE_BGS, PICTURE_SIZE_MIN, BANNER_SHAPES, BANNER_SIDE_MAX, BANNER_RATIO_MAX, bannerRatio,
   KIOSK_SCREENS, SCREEN_MIN, SCREEN_MAX, kioskZoom, kioskBox,
   DONE_MAIN, DONE_LINES, DONE_DEFAULT_LINES, doneLook, doneGaps,
@@ -75,7 +75,7 @@ const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slic
 const EXTRA_FONTS_HREF = 'https://fonts.googleapis.com/css2?' + Object.entries(KIOSK_EXTRA_FONTS)
   .map(([n, w]) => 'family=' + encodeURIComponent(n).replace(/%20/g, '+') + ':wght@' + w).join('&') + '&display=swap'
 
-const PRESETS = [
+export const PRESETS = [
   { name: 'Fresh', colors: DESIGN_COLORS },
   { name: 'Red and gold', colors: { background: '#fff8ef', surface: '#ffffff', text: '#1f1a17', muted: '#6b625b', primary: '#c8102e', primary_text: '#ffffff', accent: '#ffc72c', accent_text: '#1f1a17' } },
   { name: 'Night', colors: { background: '#121212', surface: '#1f1f1f', text: '#f5f5f5', muted: '#a3a3a3', primary: '#ffc72c', primary_text: '#121212', accent: '#2f9e44', accent_text: '#ffffff' } },
@@ -469,7 +469,37 @@ function BrandPanel({ d, set }) {
         <input type="range" min={0} max={32} step={1} value={d.brand.radius} className="w-full h-11 touch-manipulation"
           onChange={e => set('brand', { radius: Number(e.target.value) })} />
       </Field>
+      <TextSizes sizes={d.brand.text_sizes} onChange={patch => set('brand', { text_sizes: { ...d.brand.text_sizes, ...patch } })} />
     </>
+  )
+}
+
+/**
+ * Text sizes (shared/kiosk.js TEXT_SIZE_PARTS): a slider per kind of text in
+ * steps of 5%, 100% = the design's own size. The preview follows as they
+ * move; nothing is kept until Save.
+ */
+function TextSizes({ sizes, onChange }) {
+  const changed = TEXT_SIZE_PARTS.some(p => sizes[p.key] !== 100)
+  return (
+    <Field group label="Text sizes" hint="100% is the kiosk's own size. Body text sets the size of everything else on the screen (dishes, choices, the order); headings, buttons and prices each have their own on top. Check the preview at the kiosk's screen size: big buttons can crowd the bottom bar.">
+      <div className="space-y-2" data-testid="kd-text-sizes">
+        {TEXT_SIZE_PARTS.map(p => (
+          <label key={p.key} className="flex items-center gap-3 touch-manipulation">
+            <span className="w-24 shrink-0 text-sm">{p.label}</span>
+            <input type="range" min={p.min} max={p.max} step={TEXT_SIZE_STEP} value={sizes[p.key]} className="flex-1 h-11 touch-manipulation"
+              onChange={e => onChange({ [p.key]: Number(e.target.value) })} aria-label={p.label + ' size'} data-testid={'kd-text-size-' + p.key} />
+            <span className="w-12 text-right text-sm tabular-nums" data-testid={'kd-text-size-' + p.key + '-value'}>{sizes[p.key]}%</span>
+          </label>
+        ))}
+        {changed && (
+          <button type="button" onClick={() => onChange(Object.fromEntries(TEXT_SIZE_PARTS.map(p => [p.key, 100])))} data-testid="kd-text-sizes-reset"
+            className="h-11 px-3 rounded-lg border bg-background hover:bg-muted text-sm font-medium touch-manipulation">
+            All back to 100%
+          </button>
+        )}
+      </div>
+    </Field>
   )
 }
 
@@ -1843,7 +1873,7 @@ export default function KioskDesigner() {
     setSavingAs(false)
     setLeaving(false)
     save.reset()
-    navigate('/pos/kiosks/designs/' + out.id)
+    navigate('/pos/kiosk-designs/' + out.id)
   }
 
   useEffect(() => {
@@ -1854,7 +1884,7 @@ export default function KioskDesigner() {
     return () => link.remove()
   }, [])
 
-  const back = () => navigate('/pos/kiosks')
+  const back = () => navigate('/pos/kiosk-designs')
 
   if (isLoading) return <div className="h-full flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
   if (error) return <div className="p-6 max-w-lg"><ErrorNote error={error} /></div>
@@ -1862,7 +1892,7 @@ export default function KioskDesigner() {
     return (
       <div className="p-6 space-y-3">
         <p className="text-sm">This kiosk design doesn't exist any more.</p>
-        <Btn onClick={back}><ArrowLeft className="w-4 h-4" /> Kiosks</Btn>
+        <Btn onClick={back}><ArrowLeft className="w-4 h-4" /> Designs</Btn>
       </div>
     )
   }
@@ -1892,7 +1922,7 @@ export default function KioskDesigner() {
         ) : (
           <button type="button" onClick={() => (dirty ? setLeaving(true) : back())} data-testid="kd-back"
             className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground min-h-[44px] px-2 touch-manipulation">
-            <ArrowLeft className="w-4 h-4" /> Kiosks
+            <ArrowLeft className="w-4 h-4" /> Designs
           </button>
         )}
         <div className="min-w-[150px] flex-1">

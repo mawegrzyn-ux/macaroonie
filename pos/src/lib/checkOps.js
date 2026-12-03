@@ -2,10 +2,17 @@
 // function builds events; the check rules (shared/pos/checks.js) decide.
 
 import { ulid } from '@shared/pos/ids.js'
+import { showsInKitchen } from '@shared/catalogue.js'
 import { priceItem, posTax, isActiveLine, lineGross, picksWithin } from '@shared/pos/pricing.js'
 import { combosWithItem, stepWithItem, comboOf } from '@shared/combos.js'
 import { configItem, dealItem, comboCtx, autoCombosFor, checkOffers } from '@shared/pos/offers.js'
 import { chargesWhere, chargeList, chargeFromList } from '@shared/pos/charges.js'
+import { heldCourses } from '@shared/pos/checks.js'
+import { counterTill, leaveUnsent, receiptModeOf, orderPromptOf } from '@shared/pos/tillSettings.js'
+import { joinedTables, tablesOf, combinePlan, tableTitle } from '@shared/pos/tables.js'
+import { streamTypes as typesOfStream } from '@shared/pos/streams.js'
+
+export { counterTill, leaveUnsent, receiptModeOf, orderPromptOf }
 import { dispatch, dispatchMany, getState, currentChecks, soldOutMap } from './store.js'
 
 // Offers, item choices and combo lookups live in shared/pos/offers.js (the
@@ -33,15 +40,10 @@ export function typeOf(config, id) {
 /**
  * The order types a stream offers, in the tenant's order, each with what to
  * ask for: [{ type, ask_name, ask_tent }] (off | ask | required). With no
- * stream (a venue without any) every active type, asking for nothing.
+ * stream (a venue without any) every active type, asking for nothing. The
+ * rule is shared/pos/streams.js (an item voucher's VAT reads it too).
  */
-export function streamTypes(config, streamId) {
-  const stream = streamOf(config, streamId)
-  const active = (config?.order_types || []).filter(t => t.is_active !== false)
-  if (!stream) return active.map(type => ({ type, ask_name: 'off', ask_tent: 'off' }))
-  const set = Object.fromEntries((stream.order_types || []).filter(x => x.enabled).map(x => [x.order_type_id, x]))
-  return active.filter(t => set[t.id]).map(type => ({ type, ask_name: set[type.id].ask_name || 'off', ask_tent: set[type.id].ask_tent || 'off' }))
-}
+export const streamTypes = (config, streamId) => typesOfStream(config?.order_types, streamOf(config, streamId))
 
 /** The type a new check in a stream starts as: the stream's default, else its first. */
 export function defaultTypeId(config, streamId) {
@@ -57,25 +59,50 @@ export function promptsFor(config, streamId, typeId) {
 }
 
 /**
- * Whether the till asks how many guests a check has (Store tech > Revenue
- * streams, or the till's own choice in Store tech > Tills; migration 231):
- * 'off' (never, and no seat numbers), 'ask' (when a table opens, and it can
- * be skipped) or 'must' (when a table opens, no skipping; a table's check
- * still without them asks again before Send and Pay).
+ * A counter till (Store tech > Tills, Counter service): counter orders only.
+ * It has no floor, tables, guests, seats or courses (coversOf, coursesOn and
+ * seatsOn say so), and it sends an order to the kitchen as it is paid; its
+ * Send button shows only when the till's own setting asks for it
+ * (counterSends). A table-service till has no Counter page.
+ */
+// counterTill(config): shared/pos/tillSettings.js (re-exported below).
+
+/**
+ * Whether the till asks how many guests a check has when it opens (Store
+ * tech > Revenue streams, or the till's own choice in Store tech > Tills;
+ * migration 231): 'off' (never), 'ask' (when a table or a tab opens, and it
+ * can be skipped) or 'must' (no skipping; a check still without them asks
+ * again before Send and Pay). Counter tills never ask.
  */
 export function coversOf(config, streamId) {
+  if (counterTill(config)) return 'off'
   const own = config?.device?.settings?.covers
   if (own === 'off' || own === 'ask' || own === 'must') return own
   const v = streamOf(config, streamId)?.covers
   return v === 'off' || v === 'must' ? v : 'ask'
 }
 
-/** Whether the till uses courses for a stream's checks (the till's own choice first; migration 231). */
+/** Whether the till uses courses for a stream's checks (the till's own choice first; migration 231). Never on a counter till. */
 export function coursesOn(config, streamId) {
+  if (counterTill(config)) return false
   const own = config?.device?.settings?.courses
   if (own === 'on') return true
   if (own === 'off') return false
   return streamOf(config, streamId)?.courses !== false
+}
+
+/**
+ * Whether the till numbers seats on a stream's checks (the seat bar, By seat
+ * on the check): the till's own choice first, else the stream's (migration
+ * 246: on unless switched off; until then seats followed the guests setting).
+ * Never on a counter till.
+ */
+export function seatsOn(config, streamId) {
+  if (counterTill(config)) return false
+  const own = config?.device?.settings?.seats
+  if (own === 'on') return true
+  if (own === 'off') return false
+  return streamOf(config, streamId)?.seats !== false
 }
 
 /**
@@ -84,9 +111,89 @@ export function coursesOn(config, streamId) {
  * shared/pos/tillLayout.js SEAT_PARTS).
  */
 export function seatCourseParts(config, streamId, want = 'both') {
-  const seats = want !== 'courses' && coversOf(config, streamId) !== 'off'
+  const seats = want !== 'courses' && seatsOn(config, streamId)
   const courses = want !== 'seats' && coursesOn(config, streamId) && (config?.courses || []).length > 0
   return seats && courses ? 'both' : seats ? 'seats' : courses ? 'courses' : 'none'
+}
+
+/** A counter till's Send button (Store tech > Tills; absent = none: the order goes to the kitchen as it is paid). */
+export const counterSends = config => config?.device?.settings?.counter_send === true
+
+/**
+ * What Pay does on a table-service till when the check has items not sent to
+ * the kitchen yet, or courses waiting to fire: 'ask' (the default: says so
+ * first, Send and pay or Pay without sending) or 'send' (sends them and fires
+ * the waiting courses as the check closes). Counter tills always send.
+ */
+export function unsentAtPay(config) {
+  if (counterTill(config)) return 'send'
+  return config?.device?.settings?.unsent_at_pay === 'send' ? 'send' : 'ask'
+}
+
+/** Whether a table-service till shows its tables (Store tech > Tills; off = only tabs and orders). Counter tills have none. */
+export const tablesOn = config => !counterTill(config) && config?.device?.settings?.tables !== false
+
+/**
+ * On a phone, a table-service till's tables and tabs as rows to swipe (left
+ * sends what is new or fires the course waiting, asking first; right pays)
+ * instead of tiles (Store tech > Tills, On a phone). Counter tills have none.
+ */
+export const phoneTablesList = config => !counterTill(config) && config?.device?.settings?.phone_tables === 'list'
+
+/** Whether dish buttons show how many of the dish are on the order already (Store tech > Tills). */
+export const showsItemCounts = config => config?.device?.settings?.item_counts === true
+
+/**
+ * How many of each dish an open check has, for the dish buttons' badges:
+ * { [itemId]: qty } over its active lines (taken off and voided ones don't
+ * count; a meal deal counts as its own dish).
+ */
+export function itemCounts(check) {
+  const out = {}
+  for (const l of check?.lines || []) {
+    if (!l.item_id || !isActiveLine(l)) continue
+    out[l.item_id] = (out[l.item_id] || 0) + (Number(l.qty) || 0)
+  }
+  return out
+}
+
+/**
+ * What a swipe left on a check's row in a phone's list of tables does
+ * (Store tech > Tills, Swipe left): 'send' (items not sent yet go to the
+ * kitchen), 'fire' (a course sent but waiting starts) or null (nothing to
+ * send or fire). The till's setting says which comes first when a check has
+ * both; each falls back to the other. A swipe always asks first.
+ */
+export function swipeLeftAction(check, config) {
+  const nf = notFired(check)
+  const can = { send: nf.unsent > 0, fire: nf.held.length > 0 }
+  const order = config?.device?.settings?.swipe_left === 'fire' ? ['fire', 'send'] : ['send', 'fire']
+  return order.find(k => can[k]) || null
+}
+
+// leaveUnsent(config): shared/pos/tillSettings.js (re-exported below).
+
+/**
+ * Whether a dish on the order can be taken off from its own button (Store
+ * tech > Tills, with the counts on): a swipe left on its row in a list, a
+ * long press on a button. One not sent yet comes off; one sent opens the
+ * void window for one.
+ */
+export const takesOffCounted = config => showsItemCounts(config) && config?.device?.settings?.count_take_off === true
+
+/**
+ * The line taking one of a dish off works on: the dish's own line not sent
+ * yet first, then one an order flow put on, then one already sent; the
+ * newest of each. null when the dish isn't on the order.
+ */
+export function lineToTakeOff(check, itemId) {
+  const rank = l => (l.status === 'new' ? (l.flow ? 1 : 0) : 2)
+  let best = null
+  for (const l of check?.lines || []) {
+    if (!itemId || l.item_id !== itemId || !isActiveLine(l)) continue
+    if (!best || rank(l) < rank(best) || (rank(l) === rank(best) && String(l.id) > String(best.id))) best = l
+  }
+  return best
 }
 
 /** Is the check at a table (table service)? Nobody there takes a tent number. */
@@ -101,9 +208,13 @@ export function checkPrompts(config, check, typeId = check?.order_type_id) {
   return atTable(check) ? { ...p, ask_tent: 'off' } : p
 }
 
-/** A table's check whose stream must have covers (coversOf 'must') and hasn't them yet: asked before Send and Pay. */
+/**
+ * A check whose stream must have covers (coversOf 'must') and hasn't them
+ * yet: asked before Send and Pay. Tables and tabs alike; never a counter
+ * order (counter tills don't ask).
+ */
 export function coversMissing(check, config) {
-  return atTable(check) && coversOf(config, check?.revenue_stream_id) === 'must' && !(Number(check?.covers) > 0)
+  return check?.mode !== 'counter' && coversOf(config, check?.revenue_stream_id) === 'must' && !(Number(check?.covers) > 0)
 }
 
 /** Required details a check is still missing: ['name', 'tent']. */
@@ -178,38 +289,81 @@ export function addListCharge(check, chargeId) {
 }
 
 /** Open a check. Returns { ok, checkId } or { ok: false, error }. */
-export function openCheck({ mode, table_id = null, tab_name = null, covers = null, revenue_stream_id = null, order_type_id = null, tent = null }) {
+export function openCheck({ mode, table_id = null, tab_name = null, covers = null, revenue_stream_id = null, order_type_id = null, tent = null, join_table_ids = [] }) {
   const { config } = getState()
   const streamId = revenue_stream_id || defaultStreamId(config)
   const typeId = order_type_id || defaultTypeId(config, streamId)
   const checkId = ulid()
-  const r = dispatch('check.opened', {
-    mode, table_id, tab_name, covers, revenue_stream_id: streamId, order_type_id: typeId, tent: tent || null,
-    charges: chargesFor(config, { streamId, typeId }),
-  }, { check_id: checkId })
+  // join_table_ids: free tables combined before ordering, one check holding them all.
+  const r = dispatchMany([
+    ['check.opened', {
+      mode, table_id, tab_name, covers, revenue_stream_id: streamId, order_type_id: typeId, tent: tent || null,
+      charges: chargesFor(config, { streamId, typeId }),
+    }, { check_id: checkId }],
+    ...(table_id && join_table_ids.length ? [['check.tables_joined', { table_ids: join_table_ids }, { check_id: checkId }]] : []),
+  ])
   return r.ok ? { ok: true, checkId } : r
 }
 
+// ── Combined tables (shared/pos/tables.js) ───────────────────────
+
+/** What a check's tables are called on the till: "Table 4", "Tables 4 + 5", or null. */
+export const tableTitleOf = (check, config) => tableTitle(check, config?.tables)
+
+/** A check's items as the Combine window says them: how many, and its total's lines. */
+export const itemCount = check => (check?.lines || []).filter(isActiveLine).reduce((n, l) => n + (Number(l.qty) || 0), 0)
+
+/** Can this check be merged into another (Combine, Merge checks)? Not with a payment on it. */
+export const mergeable = check => !(check?.payments || []).some(p => !p.voided)
+
 /**
- * What happens to the receipt when a check is paid: the till's own choice
- * (Store tech, Tills) else the venue's: 'ask' | 'always' | 'never'.
+ * What the till's Combine will do for `check`: `want` = the tables it should
+ * hold beside its main one. Tables left out are split off; new ones join,
+ * and one another open check holds brings that check with it (merged in,
+ * with every table it held).
+ *   -> { split: [ids], join: [ids], merge: [checks], blocked: [checks with payments] }
  */
-export function receiptModeOf(config) {
-  const own = config?.device?.settings?.receipt_mode
-  if (own && own !== 'venue') return own
-  return config?.settings?.receipt_mode || 'ask'
+export function combineChanges(check, want, checks = currentChecks()) {
+  const now = joinedTables(check)
+  const wanted = [...new Set(want)].filter(id => id !== check.table_id)
+  const plan = combinePlan(check, wanted.filter(id => !now.includes(id)), checks)
+  return {
+    split: now.filter(id => !wanted.includes(id)),
+    join: plan.join,
+    merge: plan.merge,
+    blocked: plan.merge.filter(c => !mergeable(c)),
+  }
 }
 
 /**
- * How the till asks for a new order's order type, name and tent number
- * (components/OrderPrompt.jsx, migration 226): the till's own choice
- * (Store tech, Tills) else the venue's: 'one' (one screen) | 'two' (two steps).
+ * Do it, in one go (none is kept if one is refused): the splits, each merge
+ * (approver: the manager who allowed moving items between checks, when the
+ * person's role doesn't), then the join.
  */
-export function orderPromptOf(config) {
-  const own = config?.device?.settings?.order_prompt
-  if (own === 'one' || own === 'two') return own
-  return config?.settings?.order_prompt === 'two' ? 'two' : 'one'
+export function applyCombine(check, changes, approver = null) {
+  const at = { check_id: check.id }
+  const specs = [
+    ...(changes.split.length ? [['check.tables_split', { table_ids: changes.split }, at]] : []),
+    ...changes.merge.map(other => ['check.merged', { into_check_id: check.id }, { check_id: other.id, approved_by: approver }]),
+    ...(changes.join.length ? [['check.tables_joined', { table_ids: changes.join }, at]] : []),
+  ]
+  if (!specs.length) return { ok: true, nothing: true }
+  return dispatchMany(specs)
 }
+
+/** The open checks holding a table (as its main table or a joined one), by table id. */
+export function checksByTable(open) {
+  const m = {}
+  for (const c of open) for (const id of tablesOf(c)) (m[id] ||= []).push(c)
+  return m
+}
+
+/** Bookings' table combinations (the till's config) that have this table, as one-tap choices. */
+export const combinationsWith = (config, tableId) => (config?.table_combinations || []).filter(x => x.table_ids.includes(tableId))
+
+// receiptModeOf(config, streamId) and orderPromptOf(config, streamId): the
+// till's own choice, else the revenue stream's (shared/pos/tillSettings.js,
+// re-exported above).
 
 /**
  * Whether a new order in a stream has anything to ask: a choice of order
@@ -231,6 +385,7 @@ export function copyOfLine(l) {
     seat: l.seat ?? null, course_id: l.course_id ?? null, note: l.note || null, allergies: l.allergies || [],
     vat_rate: l.vat_rate, tax_rate_id: l.tax_rate_id ?? null, revenue_stream_id: l.revenue_stream_id ?? null,
     ...(l.price_override ? { price_override: true } : {}), ...(l.open_item ? { open_item: true } : {}),
+    ...(l.no_kitchen ? { no_kitchen: true } : {}),
   }
 }
 
@@ -280,7 +435,10 @@ export function addItem(check, item, selection = {}, opts = {}) {
     qty: Math.max(1, opts.qty || 1),
     unit_price: override ? opts.unit_price : priced.unit_price,
     modifiers: priced.modifiers, combo: priced.combo,
-    seat: opts.seat ?? null, course_id: coursesOn(config, check.revenue_stream_id) ? courseFor(it, opts.course) : null,
+    seat: opts.seat ?? null,
+    // Retail goods and services (migration 267): no course, never to the kitchen.
+    course_id: coursesOn(config, check.revenue_stream_id) && showsInKitchen(it.item_type) ? courseFor(it, opts.course) : null,
+    ...(showsInKitchen(it.item_type) ? {} : { no_kitchen: true }),
     note: opts.note || null, allergies: opts.allergies || [],
     vat_rate: tax.vat_rate, tax_rate_id: tax.tax_rate_id,
     revenue_stream_id: check.revenue_stream_id,
@@ -344,10 +502,43 @@ export function defaultHeld(check, config) {
   })
 }
 
+/**
+ * Whether sending a check's new items needs the Send window (which courses
+ * cook now and which wait): new items in more than one course, or a course
+ * that waits by default.
+ */
+export function needsSendChoice(check, config) {
+  const ids = new Set(check.lines.filter(l => l.status === 'new' && l.course_id).map(l => l.course_id))
+  const courses = byId(config.courses)
+  return ids.size > 1 || [...ids].some(id => courses[id]?.hold_by_default) || defaultHeld(check, config).length > 0
+}
+
 export function sendCheck(check, heldCourseIds = []) {
   const lineIds = check.lines.filter(l => l.status === 'new').map(l => l.id)
   if (!lineIds.length) return { ok: false, error: 'Nothing new to send' }
   return dispatch('lines.sent', { send_id: ulid(), line_ids: lineIds, held_course_ids: heldCourseIds }, { check_id: check.id })
+}
+
+/**
+ * What the kitchen hasn't been told to make yet: { unsent, held } (items not
+ * sent, courses sent but waiting to be fired).
+ */
+export function notFired(check) {
+  return { unsent: (check?.lines || []).filter(l => l.status === 'new').length, held: heldCourses(check) }
+}
+
+/**
+ * The events that tell the kitchen to make everything on a check now: its
+ * items not sent yet go (none held back), then each course waiting is fired.
+ * Used as a check is paid (Pay, unsent_at_pay; counter tills always) and by
+ * Send and pay. [] when there is nothing to send or fire.
+ */
+export function sendAllSpecs(check) {
+  const specs = []
+  const ids = (check?.lines || []).filter(l => l.status === 'new').map(l => l.id)
+  if (ids.length) specs.push(['lines.sent', { send_id: ulid(), line_ids: ids, held_course_ids: [] }, { check_id: check.id }])
+  for (const id of heldCourses(check)) specs.push(['course.fired', { course_id: id }, { check_id: check.id }])
+  return specs
 }
 
 // ── Promotions on the till (shared/promotions.js, channel 'pos') ──
@@ -382,6 +573,74 @@ export function selectionFromModifiers(mods = []) {
     }
   }
   return out
+}
+
+/**
+ * A line's picks back as the choices window's selection ({ choices, combo }):
+ * its options, and a meal deal's steps with each part's own options. What
+ * Change options starts from.
+ */
+export function selectionFromLine(line) {
+  const combo = {}
+  for (const p of line?.combo || []) {
+    if (!p.step_id) continue
+    ;(combo[p.step_id] ||= []).push({ option_id: p.option_id, item_id: p.item_id ?? null, choices: selectionFromModifiers(p.modifiers || []) })
+  }
+  return { choices: selectionFromModifiers(line?.modifiers || []), combo }
+}
+
+/**
+ * Whether a line's options can be changed on the till (Change options in its
+ * window, a swipe right on it in the order): a dish not sent yet, still on
+ * the till's menu, with options or steps (a meal deal). One the kitchen has
+ * is voided and added again instead; a dish an order flow put on by itself
+ * keeps what the flow gave it.
+ */
+export function canChangeOptions(config, line) {
+  if (!line || line.status !== 'new' || !line.item_id || line.open_item || line.flow) return false
+  if (!config?.items?.[line.item_id]) return false
+  return needsChoices(config, { id: line.item_id })
+}
+
+/**
+ * The window's fields from a line, for Change options: seat, course ('none'
+ * for no course), note, allergies and a price typed in before (else null:
+ * the menu's price).
+ */
+export const lineFields = line => ({
+  seat: line.seat ?? null, course: line.course_id || 'none', note: line.note || '', allergies: line.allergies || [],
+  unit_price: line.price_override ? line.unit_price : null,
+})
+
+/**
+ * A line not sent yet changed by the choices window or a till layout's Dish
+ * choices zones (Change options): the same line, with its new picks and the
+ * price they come to, and what else the window gave (o = { selection, qty,
+ * seat, course, note, allergies, unit_price }; a key left out keeps the
+ * line's own). unit_price: a number typed in, null for the menu's price, or
+ * left out: the line's own when it was typed in, else the menu's. A typed
+ * price other than the line's is a price change (the role's permission, as
+ * when adding); the menu's price after a typed one clears the line's typed
+ * price mark. Fewer than before may need a manager (the caller asks).
+ */
+export function changeLine(check, line, item, o = {}, { approved_by = null } = {}) {
+  const { config } = getState()
+  const it = tillItem(config, item.id)
+  if (!it) return { ok: false, error: 'This dish isn\'t on the till\'s menu any more' }
+  const priced = priceItem(it, o.selection || {}, comboCtx(config))
+  if (!priced.ok) return priced
+  const unit = o.unit_price != null ? o.unit_price
+    : o.unit_price === undefined && line.price_override ? line.unit_price
+      : priced.unit_price
+  const patch = { line_id: line.id, modifiers: priced.modifiers, combo: priced.combo, unit_price: unit }
+  if (o.unit_price != null && o.unit_price !== line.unit_price) patch.price_override = true
+  else if (o.unit_price === null && line.price_override) patch.price_override = false
+  if (o.qty != null) patch.qty = Math.max(1, Math.min(999, Number(o.qty) || 1))
+  if (o.seat !== undefined) patch.seat = o.seat ?? null
+  if (o.course !== undefined) patch.course_id = coursesOn(config, check.revenue_stream_id) ? courseFor(it, o.course) : null
+  if (o.note !== undefined) patch.note = String(o.note || '').trim() || null
+  if (o.allergies !== undefined) patch.allergies = o.allergies || []
+  return dispatch('line.changed', patch, { check_id: check.id, approved_by })
 }
 
 /** Combos (manual or automatic) that offer this line's dish, with where it goes: [{ combo, start }]. */

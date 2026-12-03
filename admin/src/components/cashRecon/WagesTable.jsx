@@ -141,13 +141,18 @@ function useWidth() {
  * @param paidOnly            just Name and Paid per person (Cash Dashboard options)
  * @param showBank            show the Bank transfer column (off in widgets
  *                            unless their option is on)
+ * @param canSetDefault       show Set as default (Cash reconciliation Manage:
+ *                            the default list shapes every new week)
  * @param readOnly            Cash reconciliation = View: every field disabled,
  *                            no list changes, pay-all or Save
+ * @param onStateChange       told { dirty, saving, save } whenever changes wait
+ *                            to be saved (save() resolves true once saved), so a
+ *                            host that can close the editor can ask first
  */
 export function WeekWagesEditor({
   venueId, weekStart, defaultPaidDay, showWeekNotes = false, layout = 'auto',
   hideManage = false, hideBulk = false, paidOnly = false, showBank = true, hidePaidOnForAll = false,
-  readOnly = false,
+  readOnly = false, canSetDefault = false, onStateChange,
 }) {
   if (readOnly) { hideManage = true; hideBulk = true }
   const api = useApi()
@@ -252,6 +257,11 @@ export function WeekWagesEditor({
     onSuccess: () => { setDraft(null); setNotesDraft(null); setNotice({ tone: 'ok', text: 'Saved' }); invalidateWeek() },
     onError: err => setNotice({ tone: 'error', text: err?.message || 'Save failed' }),
   })
+
+  const saveNow = save.mutateAsync
+  useEffect(() => {
+    onStateChange?.({ dirty, saving: save.isPending, save: () => saveNow().then(() => true, () => false) })
+  }, [dirty, save.isPending, saveNow, onStateChange])
 
   // The default list stores who's on it and each person's pay type from
   // their staff record (types aren't edited here).
@@ -609,12 +619,14 @@ export function WeekWagesEditor({
             </button>
           </>
         )}
-        <button type="button" onClick={() => setDefault.mutate()}
+        {canSetDefault && (
+          <button type="button" onClick={() => setDefault.mutate()}
           disabled={setDefault.isPending || !rows.some(r => r.staff_id)}
           title="Use this list (who is on it) for new weeks"
           className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50 flex items-center gap-1.5">
           {setDefault.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Star className="w-4 h-4" />} Set as default
-        </button>
+          </button>
+        )}
       </div>}
 
       {canSave && !readOnly && (

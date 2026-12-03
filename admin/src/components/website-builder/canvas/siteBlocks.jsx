@@ -10,7 +10,7 @@ import { useEffect } from 'react'
 import { InlineText }     from './InlineText'
 import { InlineRichText } from './InlineRichText'
 import { innerContainerStyle } from '../boxedLayout'
-import { LiveBlockFrame } from './dataBlocks'
+import { LiveBlockFrame } from './LiveBlockFrame'
 
 const FONT_WEIGHTS = {
   'Inter': '300;400;500;600;700;800', 'Fraunces': '300;400;500;600;700;800',

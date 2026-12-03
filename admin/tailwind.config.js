@@ -2,7 +2,8 @@ import plugin from 'tailwindcss/plugin'
 
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ['./index.html', './src/**/*.{js,jsx}'],
+  // src/demo is the kiosk designer demo's (vite.demo.config.js reads it).
+  content: ['./index.html', './src/**/*.{js,jsx}', '!./src/demo/**'],
   theme: {
     extend: {
       colors: {
@@ -42,8 +43,13 @@ export default {
     // exactly. Main use: `max-lg:notouch:pl-14` reserves room for the
     // floating hamburger, which only exists on non-touch screens below lg
     // (touch devices get a dedicated burger rail instead).
+    // `touch:` is the other half: only on touch devices. Main use:
+    // `touch:max-[700px]:bottom-[4.5rem]` lifts something pinned to the foot
+    // of a page above the floating Mobile view button, which shows on touch
+    // screens up to 700px wide (MobileViewToggle.jsx).
     plugin(({ addVariant }) => {
       addVariant('notouch', ':root:not([data-touch]) &')
+      addVariant('touch', ':root[data-touch] &')
     }),
   ],
 }

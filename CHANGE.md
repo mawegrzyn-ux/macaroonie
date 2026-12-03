@@ -3,37 +3,749 @@
 All notable changes to this project, most recent first.
 Migrations are listed where a database change is required.
 
----
-
-## [2026-12-03 — Remote access: see and control venue tablets and PCs from Store tech]
-
-Migration 239 (`remote_agents`, `remote_pairings`, `remote_sessions`, module `remote_access`, menu link).
-
-- **Store tech → Remote access** lists a location's Android tablets and Windows PCs that can be seen and controlled from the office, whether each is online and who is connected, and a record of every session (who, which device, view only or control, how long, how it ended).
-- **Link a device**: a PC or tablet shows a six-letter code; type it, name the device and choose **Ask first** (the person at it taps Allow) or **Don't ask** (the session starts at once). The cog renames it, changes that choice, links it again with a new code (keeping its name) or removes it (asks first).
-- **Connect** opens the device's screen in the browser: click, right click, drag, scroll and type on it; Type text sends words in one go; a tablet gets Back, Home, Recent apps and Notifications, a PC Ctrl+Alt+Del and a picker for its screens; picture quality and full screen. **View only** sends nothing. Disconnect, or leaving the page, ends it.
-- The device always shows who is connected, with **Stop**. One person at a time per device.
-- **Windows PCs**: Macaroonie Remote, downloaded from pos.macaroonie.com/remote (or one PowerShell command). It runs as the Windows service *Macaroonie remote*, so sign-in screens, the lock screen and Windows permission prompts can be seen and used. Windows 10 and 11.
-- **Android tablets**: in the Macaroonie app (version 1.4), five taps in the top left corner, then **Remote support**. Control needs Macaroonie switched on in the tablet's accessibility settings (the app takes you there); Android asks someone to tap Start now when sharing starts, unless **Keep screen sharing on** is used (until the tablet restarts).
-- Who can do what: View sees devices and sessions, Use connects, Manage links, changes and removes devices. Owners and admins manage it to start with.
-- Not yet tried on a real Android tablet or a real venue PC (tested with the real tablet agent against a pretend Android, and Macaroonie Remote on GitHub's Windows machines).
+**From 22 Nov 2026 each change is a file of its own in `changes/` (see `changes/README.md`); this file keeps everything before that. `node scripts/changelog.mjs` prints both, newest first.**
 
 ---
 
-## [2026-11-07 — Page builder: live blocks drawn by the site itself]
+
+## [2026-11-22 — Pepper usage: two prices corrected]
+
+- Pepper's usage allowance counts Claude Sonnet 5.5's cached reads at their real price (half of what was counted), and Claude Fable 5.2 at its own price instead of the price for an unlisted model. Allowances and limits are unchanged.
+
+## [2026-11-22 — Small follow-ups: links without pop-ups, platform alerts, weather by the hour]
+
+- The website's rich text and the email templates ask for a link, an image or a button on the page instead of a browser pop-up. A bare address such as example.com gets https:// in front; javascript: and data: links are refused.
+- Platform admins are emailed when Macaroonie is down for two minutes or slow for half an hour, and when it is back up. Platform → Services shows when the last one went.
+- Reports: **Weather by the hour** (a new subject and starter): each venue's weather hour by hour, recorded once an hour has passed and forecast before.
+
+## [2026-11-22 — Which till buttons get used, and till and kitchen screen activity]
+
+- Store tech → Till layouts → a layout: **Taps** colours every button by how often the tills tapped it (pale yellow for few, deep red for the most, grey for never), with the count on each and the most tapped listed. Pick 7, 30 or 90 days, every till or one, and everyone or one person (people need Till reports).
+- Tills count taps on categories, menus, dishes and your own buttons, per day, person and till, and send them every minute (kept when offline). Nothing about the order and no times; kept 90 days.
+- New starter reports: **Till activity by person**, **Till activity by till** (orders opened, dishes added, taken off and voided, sends, discounts, bills, payments, refunds, no sales), **Till buttons tapped** and **Kitchen screens: taps by screen** (dishes done and ticked off, bumps, brought back, remakes, rushes, collected). Kitchen tickets and remakes can be grouped by kitchen screen.
+- Migration 266 (`pos_till_taps`).
+
+## [2026-11-22 — Kitchen flow timers]
+
+- Store tech → Kitchen flow designer: **Add a timer** to time dishes between two points of a flow, e.g. from the order being sent to the pass, or from the grill being done to the pass. Tap where it starts, then a box someone taps done on; it shows as a dotted purple arrow under the boxes with its target. Tap it to name it, pick when it starts (a dish reaching the box, or done there), count each dish or each ticket, set the target in minutes or remove it. Save flow keeps them.
+- Till reports → Kitchen has a **Flow timers** card: for each timer, how many dishes or tickets it counted, the average, middle, 9 in 10 and slowest times (with the order) and the share on time. Pepper's kitchen report includes them.
+- Timers change nothing on the kitchen screens or tickets.
+- Migration 265 (`kds_flows.timers`).
+
+## [2026-11-22 — Loyalty card looks members pick]
+
+- Loyalty → Programme → **Card looks members can pick**: up to eight looks for the card (a name and its colours), in an order you drag. Members choose theirs in the loyalty app's Settings, and their card shows it in the app, on your website and in Apple and Google Wallet. Taking a look away puts its members back on the standard look. Migration 264.
+
+## [2026-11-22 — The Tech board, and platform status]
+
+- **Store tech → Tech board**: a venue's kit on one page (venue hub, tills, kitchen screens, kiosks, printers, card machines, menu screens), each with a light, whether it is online, the last thing it did and a link to its page, plus a box of what needs looking at and a light for Macaroonie itself. It checks again every minute. Migration 263 adds the link to Store tech.
+- Platform admins get **Platform status** on the Platform page's Services tab: the database, Redis, each API process, when each background job last ran (late ones marked), the queues, the machine's disk, memory and load, and the deployed version.
+
+## [2026-11-22 — Small fixes: SMTP email, on-page confirms, deleting a test customer, an Open-Meteo key]
+
+- SMTP email works: the package it needs is installed, and with the secure setting left empty the port decides (TLS from the start on 465, an upgrade on 587).
+- No more browser pop-ups when deleting in the Media library, replacing a page with a template in the page builder, or when an image upload fails: each asks or tells on the page. Deleting a Cash Recon expense now asks first too.
+- Owners can delete a test or demo customer for good from their profile (asked twice). Their bookings and orders stay, unlinked. Use Anonymise for a real guest.
+- Platform admins can save an Open-Meteo key on the Platform page (new Services tab): with it the weather captures use Open-Meteo's paid service, which is needed before real customers rely on the weather. No migration.
+
+## [2026-11-22 — The weather hour by hour, and as it was recorded]
+
+- The Local info weather capture now brings the forecast hour by hour as well as day by day, and once a day or an hour has passed it records the weather it had, keeping what was forecast beside it. Each run also reads the last seven days, so a week of recorded weather appears straight away.
+- On Local info a weather entry says **Forecast** or **Recorded** (with **Forecast was** underneath), and **By the hour** opens its hours: recorded hours grey, forecast hours dashed with the chance of rain. The Today page shows **Today by the hour** under the week.
+- Pepper says whether a day's weather is a forecast or recorded, what was forecast, and the hours when you ask about a day or two. The Weather report uses the recorded weather once a day is over, with new **Recorded** and forecast fields beside it. No migration.
+
+## [2026-11-21 — Pepper on the phone's home; one microphone]
+
+- The phone's home screen has **Pepper** in a bar at the bottom: type a question and tap Send, or hold the microphone, speak and let go. The Pepper page opens with the question sent in your current chat.
+- The separate **Hold to talk** button on the phone's Pepper page is gone: the microphone does both (tap to dictate into the box, hold to talk and let go to send), and on the phone it is filled in so it stands out. **Read answers aloud** stays. No migration.
+
+## [2026-11-21 — Macaroonie Office: clear of Android's buttons; Hold to talk through pauses]
+
+- In the Macaroonie Office app the pages no longer sit under the phone's status bar, navigation buttons or keyboard, and the status bar's icons show over the white pages. The barcode scanner's Cancel sits above the buttons too. Needs the next Office build.
+- Pepper's **Hold to talk** keeps listening through pauses while the button is held and sends once you let go, like holding the microphone. In the Office app listening stays open through pauses (Android 13 and up), and Android's "Other client side errors." no longer shows or loses what you said. If the phone takes the press away, the words go into the message box and nothing is sent. No migration.
+
+## [2026-11-21 — The device app is now Macaroonie Player]
+
+- The Android app for tills, kitchen screens, kiosks and menu screens is called **Macaroonie Player** (it was Macaroonie). The setup screen offers Get Macaroonie Player, the file downloads as macaroonie-player.apk, and the Platform page's tab says Macaroonie Player. Installed devices take the new name with the next build of the app, as an ordinary update. No migration.
+
+---
+
+## [2026-11-21 — Hold the mic to talk to Pepper]
+
+- Pepper's microphone takes a tap or a hold. A tap works as before (tap to start, tap again or pause to stop; the words go into the box). Holding it records for as long as it is held, pauses included, and letting go sends what was said, as a spoken message (a short answer). No migration.
+
+---
+
+## [2026-11-21 — Allergens for everyone, the weekly cash-up, Retrieve, Pepper's forms and voice, notices, Macaroonie Office]
+
+- **Allergens** (main menu, under Service; migration 258): the allergen lookup as a page, with its own permission, Allergen lookup, so front-of-house can answer allergy questions without Menus. Every built-in role has it and custom roles were given View; it also decides the dashboard widget, the Overview tile, the phone's Allergens tile and Pepper's allergy answers. The matrix stays Menus.
+- **Local info list**: a Today button that goes back to this month and scrolls to today; the list opens at today and remembers the month and where you were for the visit.
+- **Submit Cash Recon once a week** (migration 259): a venue setting (Each day / Once a week). Weekly, days are saved as you go and Submit week submits them together (week grid, week cards, the phone's Cash Up, or Pepper's new submit_cash_week); the Today page asks for last week from the Monday. Owners and admins can Unsubmit week.
+- **Retrieve** (migration 260): one button for Loyverse and GloriaFood together; optionally straight away without the preview; and a **scheduled fill** each morning of the day just ended and the two before, never a submitted day or a figure changed by hand since the last fill.
+- **Pepper opens forms**: "do today's cash-up", "log the fridge temps", "who's on Saturday" give a card with Open, showing the same form the Today page opens: fridge, hold, cooking and delivery checks, a checklist, the cash-up, wages, expenses, sold out and the rota for a day.
+- **Talking to Pepper** (migration 261): a microphone for dictation; on the phone, Hold to talk with answers read aloud if you switch it on; and, when the group allows it, a spoken yes confirms a check (readings and checklist ticks only).
+- **Notices** (migration 262): push notices when a Today task is due soon or goes late, each once, to the people who can do it, with your own venues, areas and quiet hours. Turn them on in the phone app's Notices tile or in Settings.
+- **Macaroonie Office**: an Android app for staff around the phone pages, with sign-in through the phone's browser, notices, Pepper with the phone's own speech recognition, and a barcode scanner in the supplier order form. Needs a one-time Auth0, EAS and Firebase set-up before the first build (office-app/README.md).
+- Migrations 258 to 262.
+
+---
+
+## [2026-11-21 — Reports on dashboards, the phone, the menu search and Today]
+
+- **A report on any dashboard** (migration 257): Add widget, then A report, and pick it in the widget; it shows the chart and table as you would see them, with Open the report. Chart only and Table only options.
+- **Reports on the phone**: a Reports tile listing your starred reports, your own and your team's, and the starters, each opening with its period.
+- **The menu search lists reports**: typing in the search box shows saved reports and starred starters whose name or description has your words.
+- **A task on Today from a schedule**: tick Also raise a task on Today in a schedule's window; each time it sends (when its condition is met), the venue's Today page shows a task opening the report. A schedule can do just that, with nobody to email.
+
+---
+
+## [2026-11-21 — Data links and posting reports to a web address]
+
+- **Data links** (a report's More → Data links, owners and admins with Manage on Reports): an address other apps read the report's current figures from, as JSON or CSV, with a key shown once. Runs with its maker's access each time, keeps to a number of calls an hour, can stop on a last day, leaves people's details out unless an owner allows them; switch off, new key, delete.
+- **Post to a web address**: a schedule can post the report as signed JSON to an https address of your own each time it sends; the signing secret is shown once.
+- Migration 256.
+
+## [2026-11-21 — Report layouts, pages of reports and PDFs]
+
+- **Layouts** (Reports → Layouts, Manage on Reports): how reports print and how their PDFs look: paper, which way round, margins, what the first sheet's top shows, page numbers and footer words, brand colour, row size, stripes, negatives, a front page. One can be the group's default; Show the preview draws one of your reports with it. A report picks its own in More → How it looks on paper.
+- **A page of reports** (Reports → New page): several reports in order with headings, words and page breaks, with their own period and venues or each report's own. Each is worked out for the person looking; Print and PDF give the whole page.
+- **PDFs** beside CSV and Excel, as a kept file (Keep a PDF) and as a schedule attachment, made one at a time by a headless browser on the server.
+- Migration 253 (shipped with the server side on 15 Nov 2026).
+
+## [2026-11-18 — Use level on Cash reconciliation]
+
+- Roles can have **Use** on Cash reconciliation: fill in and submit days, expenses and receipts, fills from the till, Loyverse or GloriaFood, and the week's wages paid. Settings, Set as default and unsubmitting still need Manage. Pepper's cash change tools and Today's cash-up follow it. No migration.
+
+
+## [2026-11-16 — Always take this arrow in the kitchen flow]
+
+A kitchen flow link can be set to **Always take this arrow** (tap its label in the Kitchen flow designer). An Always link is followed by every dish it matches, beside whatever the other links out of that box decide: Curries to the Curry station and every dish to the Grill (Always) sends a curry to both. Links without it keep the most-specific rule; saved flows don't change. Its label starts *Always:*, and Check a dish shows both ways. Links out of a Splitter can't be Always. The venue hub updates itself to the new rules.
+
+Migration: `255_flow_link_always.sql` (`kds_flow_edges.always`).
+
+---
+
+
+## [2026-11-16 — Kitchen printers in the flow get every dish they should]
+
+A kitchen printer box linked from Orders in for every dish printed nothing when other links from Orders in named sections or left some out (Curries to the Curry station, All except Curries to a Setter): from each box a dish takes only the most specific links, and the printer's link for every dish never won. Links to kitchen printers are now compared only with other links to kitchen printers (`nextStations()` in `shared/pos/kitchen.js`). The venue hub updates itself to the new rules. No migration.
+
+
+## [2026-11-16 — Star printers print properly]
+
+Migration 254 (`pos_printers.language`).
+
+**Fixed**
+- Star printers (TSP650, SP700 and others in Star's own mode) printed a stray **!** and **B** on every line and the wrong £ sign: the venue hub only sent Epson's ESC/POS commands. Store tech → Printers → a printer → **Printer language**: **Epson / ESC/POS** (the default) or **Star**. With Star, the hub sends Star's own commands. A USB printer the hub found with Star in its name starts on Star.
+- The hub no longer asks a Star printer Epson's status question; it only checks the printer answers.
+
+**Notes**
+- The hub updates itself at its next quiet moment (or press **Update now** on Store tech → Venue hub). Then set each Star printer to Star and print a ticket again from **Tickets**.
+- Tested with the hub's tests (the bytes sent in Star mode) and the API tests; not yet on a real Star printer.
+- Also deployed with this, with no screens yet: the server side of report layout templates, page reports and PDFs (migration 253). The deploy installs Google Chrome on the server for the PDFs.
+
+## [2026-11-15 — Local info: say why something is relevant or not]
+
+Migration 252 (`local_info_feedback.note`).
+
+**Added**
+- **A note with a flag**: after you tap Relevant or Not relevant on something a capture found, a box asks why (optional, up to 200 characters). **Say why** / **Change your note** opens it again; emptying it takes the note off. On the Local info list, the day window and the dashboard widget.
+- Your own note shows as **Your note**; other people's show under the item with their names.
+- Pepper reads the notes when it learns from the flags and gives a reason more weight than a flag with nothing said. Its `local_info` tool shows them too.
+
+**Notes**
+- A note belongs to its flag: switching to the other thumb clears it, and taking the flag off removes it. Adding, changing or removing a note makes the capture learn again before its next run.
+- When reports of the same event are put into one entry, each person's note moves with their flag.
+- Tested with unit and API tests (the tenant sweep included) and one short browser pass at 1280 px, on a touch phone at 390 px and in the dashboard widget. Learning from notes has only run against a stand-in Claude.
+
+## [2026-11-15 — Reports: sent by email on a schedule, or now]
+
+Migration 251 (`report_schedules`; scheduled and emailed runs on `report_runs`).
+
+**Added**
+- **Schedule this report** (a report's More → Schedule this report; Use or Manage on Reports): every day, the weekdays you tick or once a month, at a time on the venue's clock. It sends every time, only when the report has rows, or only when a figure is over or under an amount. The figures go in the message (the first 100 rows), as a CSV or Excel file, or both, and the file can be kept in Past runs.
+- **Who gets it**: yourself with Use, people on the team with Manage, outside addresses only when an owner or admin adds them. People's details stay out of messages to outside addresses unless an owner or admin allows it.
+- **Email it now** (a report's More): the report as it is on screen, sent once.
+- **Schedules** (Reports → Schedules, or a report's More → Schedules of this report): yours, or everyone's with Manage, with the next send, what happened last time, Edit, Pause / Resume, Send now, Past runs and delete.
+- **Past runs** show Sent by a schedule, Skipped by a schedule and Emailed, with how many people each went to.
+- Pepper can schedule a report, change or pause a schedule and email a report now, each after you confirm.
+
+**Notes**
+- A schedule runs as the person who set it up, checked at every run: the people it is sent to see what that person may see. When they leave or lose access, or the report needs changing, it pauses and emails them and the group's owners.
+- A failed send is tried again for up to about six hours. A run more than six hours late is skipped. Five failures in a row pause the schedule.
+- Emails go through the venue's own email settings. Periods must be moving ones (last week), never fixed dates.
+- Tested with unit and API tests and one short browser pass; the mutation run and the full browser re-run wait for the end of the report work. Not yet run through a real email provider.
+
+## [2026-11-15 — Reports: past runs, and files kept to download later]
+
+Migration 250 (`report_files`).
+
+**Added**
+- **Past runs** (Reports → Past runs, or a report's More → Past runs of this report): the reports you ran on screen, downloaded, printed or kept a file of, newest first, with the period, venues and other choices each was run for, how many rows it had, how long it took and whether Pepper ran it for you. Words typed into a filter show as set, never the words. Kept files shows only the runs that kept a file. With Manage on Reports, Everyone's shows everyone's runs in your group with who ran them.
+- **Keep a file**: on a report, More → Keep a CSV file or Keep an Excel file makes the same file a download would and keeps it on Past runs to download later (with Use or Manage on Reports). Files are kept 30 days, or 7 when they list people's names, emails or phone numbers. Only the person who kept a file can download it, and only while what their role can see in that report is the same; they can take it off before its time. A group keeps up to 500 MB of files.
+- Pepper can list your past runs (everyone's, with Manage) and keep a file of a report for you after you confirm; the file is then on Past runs for you to download. Pepper never sees what is in the file.
+- A **Report runs** subject under Your group (Manage on Reports): runs, downloads, kept files, prints and failures, by person, report or day, for a report of your own.
+
+**Notes**
+- Files are kept in a private folder on the server, outside the website's own files, and are never reachable by an address. When a guest's customer record is anonymised or a loyalty member is erased, every kept file that lists people is taken off at once.
+- Past runs go back to when the report builder arrived (13 November) and are kept 400 days.
+- Each deploy now writes the server's cores, memory and disk into its log, to decide how PDFs of reports will be made.
+
+## [2026-11-14 — Reports: a last round of checks on the new kinds of report]
+
+No migration. Nothing in the app changed but the in-app Help and Docs.
+
+**Notes**
+- Every kind of report added on 14 November (the kitchen, kiosks, loyalty, purchasing, food safety and H&S, Cash Recon, the rota, H&S days, orders sent late, figures from other subjects, menus, screens, the website, local info, Pepper and your group) went through a last round of checks: all the automatic tests, a run that breaks the report rules on purpose, one at a time, to see the tests notice, and the report pages again in a browser.
+- The automatic checks now cover seven report rules they couldn't tell right from wrong before: an H&S action whose corrective action is only spaces (it counts as put right, as on the Overview), a closed issue (not open), a cancelled supplier order and its lines (they count nothing), venues in time zones a day apart (each one's H&S days end at its own today), a wage paid on a day outside its own week (it counts in its week), a delivery booked in without an order (never judged as sent late, since it was never sent) and an order sent a second time (it keeps the judgement it got the first time). All seven were already right; the checks now keep them that way.
+- Help no longer lists rota pay and tips, Cash Recon, menus, reviews and reports about two things at once as still to come (they arrived on 14 November); what is still to come is PDFs and reports sent by email on a schedule, a list of past runs, reports on dashboards and the phone, and links other apps can read a report from. The kitchen screens section no longer says the venue hub comes later: with a hub linked and Hub first on (Store tech → Venue hub), the tills and kitchen screens keep working together with the internet down.
+
+## [2026-11-14 — Reports: Pepper's use, your team and group, and starter reports for every area]
 
 No migration.
 
-- In the page builder, the **Online ordering** block (live menu, prices, sold out), the **Loyalty card**, the **AI chat**, the **Guestplan widget** and a **Reviews band** showing reviews from the reviews list are now rendered by the site itself, in a frame on the block, exactly as guests see them (the draft site, as staging shows it). They used to be a placeholder, a sample or a still picture.
-- A setting changed in the block's panel shows in the frame a moment later, before saving.
-- The first tap selects the block as before; once selected, the block can be used in the frame (what is done there is real: orders, loyalty sign-ins, chats). **Reload** under the selected block loads it again.
-- In the Mobile preview the frame is phone-wide, so these blocks show the site's own phone layout.
-- Loyalty card: **Signed out** shows the real card as guests first see it; **Signed in (sample)** shows a sample member (Sam Sample) with the programme's stamp cards and rewards, nothing saved.
-- Guestplan's script runs only in the frame, on the restaurant's own site address, never inside the admin.
-- When the website chat is off the AI chat block says it is hidden (only asked for people who can see Pepper's settings: viewers no longer get a refused request there).
-- New: `POST /api/website/block-preview`, `GET /_preview/block` (no analytics, cookie or emergency banner; framed only by the admin), `services/blockPreview.js`, `views/site/block_preview.eta`, `LiveBlockFrame`, the loyalty app's `opts.sample`.
+**Added**
+- Reports on **Pepper**: its use by month, counted as the Settings tab counts it (requests, units, web searches); each person's use by day; the changes it made, as the Activity tab lists them; and its chats (when, where, who, which model, closed and why). Only counts and dates: never what was asked or answered. Use by person, changes and chats need Manage on Pepper, as those tabs do.
+- Reports on **your group**: the team (role, active, last signed in, invited by), roles, new locations planned with Pepper or the New location page (how far each got, follow-ups left), the Issue log and feature requests (your own, with every group's votes).
+- Reports on dishes can show whether a dish has a price (its own or an option's) and which allergens it is tagged with.
+- 16 more starter reports, 88 in all: Dishes with no photo, price or allergens; Allergens by dish; Price list; Publishing history; Newsletter sign-ups by month; Reviews by rating, site and month; Local events and incidents coming up; Card machine payments by machine; Tickets printed by printer; Menu screens offline; Emails sent and failed; Pepper's use by month; Pepper's use by person; Pepper's changes; Team sign-ins; Issues by priority. The Reports page lists each under its area.
+- A starter report your role can't run says what it needs (for example Manage on Pepper).
+
+**Notes**
+- Pepper's months and days are UTC, as its allowance and daily shares are counted, so use just after midnight in summer time counts on the day before.
+- Each person's use reaches back 400 days. Chats idle past your group's chat retention are deleted and drop out of reports; Pepper's changes stay counted after their details are cleared a year on.
+- When Pepper builds a report from a request, each word of a field's choices now counts once: Pepper's changes name nearly a hundred kinds, several of them about bookings, and would otherwise have looked like the best fit for booking requests.
+- Every table in the database now has its place in the report catalogue, except the record of report runs, which comes with scheduled reports.
+
+## [2026-11-14 — Reports: two fixes to yes / no fields, and menus, screens, website and local info checked against their pages]
+
+No migration.
+
+**Fixed**
+- Reports on menu screens: a screen that has never connected now shows No for Online now. It showed nothing, so a filter on No left it out.
+- Reports on the H&S action log: an open action with no due date now shows No for Overdue. It showed nothing, so a filter on No left it out.
+
+**Notes**
+- Report figures on menus, menu screens, the website, reviews and local info are now checked automatically against the pages that show the same rows. These checks found the two problems above.
+- A new check reads every yes / no field in every kind of report, so a yes / no can't show nothing by mistake again. Two fields can still be blank, because blank there means not known: a card machine's Online when its provider didn't say, and a supplier order's Sent late until it has gone to the supplier.
+
+## [2026-11-14 — Local info: the same event found more than once shown as one entry]
+
+Migration: `249_local_info_merge.sql`.
+
+**Added**
+- After each run of a traffic, events or incidents capture (Run now included), Pepper compares what was just found with what the venue's captures of that kind already hold around the same days, and puts reports of one event or incident into one entry. The entry shows once on the calendar, the list, the day window, the dashboard widget and the Today page, with **N other reports of this** under it: tap it to see each report as it was found, with its days, place and source link.
+- **Not the same** on a report, then **Yes, on its own**, makes it an entry of its own again; it is never put together with anything after that (Local info Manage).
+- The Captures window says how many of each capture's findings sit under another entry, and why Pepper couldn't compare them when that went wrong.
+- Pepper's `local_info` tool shows an entry's other reports; reports on local info count each entry once, with how many other reports it has.
+
+**Notes**
+- The report kept on show is the loudest, then the one that runs longest, then the first found. If someone hid one of the reports, the whole entry stays hidden.
+- Flags on the reports move to the entry (each person's latest flag counts), so Pepper keeps learning from them.
+- Things that are only alike, or more than a day apart, stay apart. The weather and the events you type in are never put together.
+- Delete future entries deletes a capture's own entries: when another capture also found one of them, that report stays on the calendar in its place.
+- If Pepper couldn't compare after a run, the run still counts and whatever wasn't compared is looked at after the next run. Comparing counts towards the group's Pepper allowance like the searches do; so far it has only run against a stand-in Claude, not the live model.
+
+## [2026-11-14 — Local info: delete future entries in bulk]
+
+No migration.
+
+**Added**
+- Local info → Captures: each capture has **Delete future entries**. Pick the first day (today at the earliest) and, if you like, the last day; the window counts what will be deleted before you press Delete, then asks once more.
+- Pepper can delete Local info entries in bulk: by venue or the whole group, by capture, typed in or found by captures, by kind, how serious, or words in the title, details or place, from a day on, with an optional last day. It shows a card first with how many entries go and the first few of them.
+
+**Notes**
+- Nothing that started before today is touched.
+- A finding someone hid stays hidden (that is what keeps it off the calendar), and a finding people flagged as relevant or not is hidden instead of deleted, so Pepper keeps learning from the flags.
+- A capture's next run can find deleted findings again: hide them, or turn the capture off first, to keep them off.
+
+## [2026-11-14 — Local info: Relevant or not relevant, and Pepper learning from the flags]
+
+Migration: `248_local_info_feedback.sql`.
+
+**Added**
+- Each item a capture found on the Local info page (the list and the day window) and on the Local info dashboard widget has **Relevant** and **Not relevant** buttons: one flag per person, tap again to take it off, with how many people flagged it each way. Events typed in by hand have none.
+- **Pepper learns from the flags**: for an events, traffic or incidents capture, Pepper reads the flags on what it found and writes what its web search should look for and leave out, and the search uses that beside the capture's own words. It learns again by itself before the capture's next run whenever a flag changed, or at once with **Learn now** in the Captures window, which also shows the flags' counts, what Pepper learned and **Forget what Pepper learned**. Each capture has a **Learn from flags** switch (on unless switched off).
+- Pepper's `local_info` tool shows the flags and what each capture learned; reports can count an item's flags and show what each capture learned.
+
+**Notes**
+- Weather flags are shown and counted only: a forecast has no search to tune.
+- Flags don't hide anything (hide a finding as before): what Pepper learned shapes the next searches, it isn't a filter.
+- Learning is a short Pepper call counted in the group's allowance; so far it has only run against a stand-in Claude, not the live model.
+
+## [2026-11-14 — Till: the dish being added in the Order zone, Change options, Label zones and zone looks; reports on menus, the website, Store tech and more]
+
+No migration.
+
+**Added (till)**
+- **The dish being added** shows in the Order zone (and on the counter's panel before an order) while its choices are picked in the Dish choices zones: a dashed line marked "Being added: not on the order yet", with what is picked so far and a placeholder for each choice still to pick ("Size to be picked", "Sauce: 1 more to be picked"). Tapping a placeholder brings that choice into view in the choices zone, lit for a moment. Once everything is picked it shows its price and "Ready: tap Add"; Cancel takes it away.
+- **Change options**: a dish not sent yet opens its choices again from its line (Change options in the line's window, or a swipe right on the line in the Order zone), with its picks, quantity, seat, course, note and allergies; Update changes the line, and the dish being changed shows under its line while its line is dimmed. Use menu price takes off a price typed in by hand. Taking the quantity down needs a manager where taking unsent items off does.
+- The item window shows **Seat and Course only where the till has them**: a counter till, or a till or revenue stream with seats or courses off, isn't asked.
+- **More** shows the order's actions first and the till's below them (headed This order when the top bar is off).
+- Till layout designer: a **Label zone** (words with their lines, size, colour, bold, where they sit); a **border** on any zone (none, thin, bold or dotted, a colour); a **border on the buttons** of any zone with buttons; a **background** on any zone but the Order, and **Behind the zones** for the layout itself (words on a coloured zone go black or white to read); a category's dishes zone gets its **button colour, words colour** and the **category's name** above its dishes (size, colour); **Duplicate** copies a zone the layout can have more of (the first free space, a copied Dishes zone following a Categories zone nothing follows, a copied Dish choices zone showing the other kind of choices).
+
+**Added (reports)**
+- 34 more report subjects, 123 in all, in two more areas (Store tech; Website and reviews): every change made on a till or kiosk with when it reached the cloud, refusals, card machine payments, kiosk receipts, till roles and floor areas; Store tech's devices, card machines, printers and print jobs; an online order's history, what tills are told is sold out, promotions; table combinations and booking emails; menu releases, option groups and options, tags, each dish's tags, option groups, prices and own options, tax rates; menu screens, boards, playlists and walls; reviews, website pages and the media library; local info's items and captures.
+
+**Fixed**
+- Pepper's report builder counted a linked subject's words once for each of its fields, so requests about guests pulled subjects linked to bookings too high; now once per link.
+
+**Notes**
+- The dish being added doesn't show when the Order zone is a pop-up (pop-ups step aside while choices are picked), nor on the standard screen (the item window is the dish being added there).
+- No starter reports for the new report areas yet; the menus, screens, website and local info subjects get their check against the pages next.
+- Tried in Chromium at 1280, 1015 and 390 px with a mouse, not yet on a real tablet.
+
+## [2026-11-14 — Till layouts: several Dishes zones]
+
+No migration.
+
+**Added**
+- A till layout can have up to four **Categories** zones and four **Dishes** zones, so food and drinks (or mains and sides) can each have their own list on one screen.
+- Each Dishes zone **follows** one Categories zone and shows the dishes of the category open there. Each Categories zone keeps its own category open on the till: tapping Soft drinks in the drinks zone leaves the food zone where it was.
+- Designer: a Dishes zone's settings have **Follows** (each Categories zone with the categories it lists); a Categories zone's have **Its dishes show in** (tap one to go to it) and **Make Dishes 2 follow it**. A new Dishes zone follows the first Categories zone no Dishes zone follows yet. Zones of a kind the layout has several of are numbered on the canvas as in the zone list (Categories 2, Dishes 1).
+- Listed in amber (the layout still saves): a Categories zone no Dishes zone follows (its categories show no dishes), and two Dishes zones following the same Categories zone (they show the same dishes).
+
+**Notes**
+- Layouts saved before have one Categories zone and one Dishes zone, which follows it: nothing changes for them.
+- Tried in Chromium at 1280, 1015 and 390 px with a mouse, not yet on a real tablet.
+
+## [2026-11-14 — Till: each group of choices under its own heading]
+
+No migration.
+
+**Fixed**
+- In a till layout's Dish choices zone, a dish's groups of choices ran into each other: the first choices of a second group (Flavour) filled the end of the first group's row, under its heading (Size), and only what was left showed under its own heading. Each group now starts on a row of its own under its heading, its choices in the menu's order. The designer's preview shows the same.
+
+**Notes**
+- Only Dish choices zones changed: in a Buttons zone a smaller button still fills a gap left earlier on the page, as before.
+- Tried in Chromium at 1280 px with a mouse, not yet on a real tablet.
+
+## [2026-11-14 — Today: cash-ups and wages to pay]
+
+No migration.
+
+**Added**
+- **Cash-ups on Today**: today's cash-up, due when the venue closes (the latest doors close, else last orders, on the day's booking schedule); yesterday's when it isn't submitted; and earlier days of the last week not submitted, once the venue uses Cash Recon (a cash-up started or submitted on any day of this week or last). Closed days need none. **Do the cash-up** (or **Carry on**) opens the day right on the page, the same as the Cash Recon day: it saves as you go, and Submit is at the foot of the window (Unsubmit for an owner or admin). The task goes once the day is submitted.
+- **Wages to pay on Today**: when last week's cash wages aren't all paid (what is due in cash, the total less what goes by bank, is more than what is marked paid), one task with the cash left and how many people. **Pay wages** opens the week's wages list on the page: mark what is paid, or Pay everyone in full, then Save.
+- Closing the wages list with changes not saved asks first: Keep editing, Close without saving or Save and close.
+- On the phone, Today does the same; Open the full page goes to the phone's Cash Up and Wages pages, and their tiles on the phone show how many are waiting.
+
+**Fixed**
+- Submit on a cash-up (the phone's Cash Up page) showed while the day was still loading, and Submit saves the form first, so a quick tap could save an empty day over its figures. Submit now waits until the day has loaded.
+
+**Notes**
+- Doing a cash-up or paying wages needs Manage on Cash reconciliation; with View the forms are read only.
+- Tried in Chromium at 1280, 1015 and 390 px with a mouse, not yet on a real tablet or phone.
+
+## [2026-11-14 — Till on phones: swipe left asks first, leaving with items not sent, take one off]
+
+No migration.
+
+**Added**
+- **Swipe left: Send what is new or Fire the course waiting** (Store tech → Tills → a till → On a phone, with Rows to swipe): a table-service phone's swipe left on a table's row can fire the course waiting first instead of sending first.
+- **Leaving an order with items not sent** (Store tech → Tills → a till, table service): Just leave (the usual) or Ask whether to send them. With Ask, going back to the floor with items the kitchen hasn't had (Back, the till menu's pages, Sign out) offers Send and leave, Leave without sending or Stay on the order. Counter tills never ask; the till signing itself out when left alone doesn't ask either.
+- **Take one off from the dish's button** (Store tech → Tills → a till, with Show on dish buttons how many are on the order): one of a dish on the order comes off from its own button: hold the button down, or swipe its row to the left when the dishes are a list. One not sent comes off (Undo for a few seconds; a manager's PIN where taking items off needs one); one the kitchen has opens the void window for one.
+
+**Changed**
+- **A swipe left on a table's row always asks first**: the Send to the kitchen or Fire a course window opens over the floor, named after the table, even when there is one course to fire (it used to fire at once). Cancel sends nothing.
+- The toast's Undo button and similar are 48 px tall.
+
+**Notes**
+- Tried in Chromium's phone emulation and at tablet size with a mouse, not yet on a real phone.
+
+## [2026-11-14 — Reports: figures from other subjects (sales against labour, the weather, bookings)]
+
+No migration.
+
+**Added**
+- **Figures from other subjects** (Reports → New report → Set up → Other subjects, and Pepper): a summary can show figures from up to three other kinds of thing beside its own. Each is counted on its own, over the same period and venues, and lined up by the report's rows: by the day (weekly figures, such as the rota's, by week, month, quarter or year), by the venue, dish or server they share, or by the same subject with filters of its own (lunch beside dinner). Calculations can use every subject's figures (pay as a share of net sales, sales per booked guest). Totals, the period before, a top few with everything else, charts, files, printing and drill-downs take them too; a figure from another subject opens into that subject's rows ("The rota weeks behind Hours worked").
+- **Weather** as a subject under Local info: each venue's day from the Local info weather capture (conditions, highest and lowest temperatures, rain, wind, wet days), to put beside sales.
+- **3 more starter reports** (72 in all): Sales against the weather; Sales, labour and bookings by venue; Labour against sales by week.
+- **Pepper** builds and changes reports with other subjects' figures ("sales against labour by week", "net sales and booked guests by day").
+
+**Notes**
+- Rows that can't line up (a field only one subject has, like the till's server beside the rota's people) are refused when saving; a subject your role can't see is left out of the report with a note.
+- Weekly figures beside a period that isn't whole weeks count each week whose Monday is in the period (a note says so). A table across and a list show their own subject only.
+- The weather is the forecast read last for each day, not a measurement; days before the weather capture was switched on have none.
+- Next: the remaining areas (menus, reviews, local info's other items, emails, Pepper's own usage, devices), then the end-of-phase checks.
+
+## [2026-11-14 — Reports: Cash Recon, staff and the rota, H&S days, orders sent late]
+
+Migration 247 (`purchase_orders.first_sent_at`, `deadline_at`, `sent_late`).
+
+**Added**
+- **Reports about Cash reconciliation** (Reports → New report, and Pepper): each venue's days and weeks with income, takings, the service charge adjustment, cash expenses, cash wages and the **variance**, worked out by the same rule as the Cash Recon page; and income, takings, service charge, expense and wage entries, with the income sources, payment channels, service charge sources and expense categories to group by. Needs Cash reconciliation, as the page does.
+- **Reports about staff and the rota**: each person's week (hours, days, pay with adjustments, points, tips), each venue's week, each tip pot's week and each person's share of it, each person's hours by day, and rota entries, pay adjustments, tip moves, shifts, tip pots, staff, roles and time off. Hours need Rota, pay needs Rota pay and tips need Rota tips, as on the Rota page; the wage list beside the rota needs Cash reconciliation.
+- **H&S days**: each venue's day as the Overview's H&S tiles judge it (green, amber, red, closed), checklists and food safety checks expected, done and needing action, kind by kind, up to today.
+- **Orders sent late**: a supplier order now records when it first went, its order deadline for its delivery day (the supplier's cutoff and days' notice for the venue) and whether it went after it; reports can count late orders, the share sent late and by how much. Orders sent before this change were judged when it was deployed.
+- **19 more starter reports** (69 in all): Cash variance by day, Cash variance by week, Cash variance by venue, Days the cash was short, Income against takings, Takings by payment channel, Expenses by category, Wages by week; Hours and pay by person, Rota pay by week, Hours on the rota by day, Time off by person, Tips by person and pot, Tip pots by week, Rota pay against the wage list; H&S status by day, Food safety checks missed by venue, Food safety days needing action; Orders sent late.
+
+**Changed**
+- Cash reconciliation, rota pay and tips and H&S days in reports are worked out for each run by the pages' own code, so they always match the pages and are never out of date.
+- The Cash Recon variance rule now lives in one shared place used by the day view, the week grid, its dashboard widgets, the week cards and reports; the Rota page's pay and tips come from one loader shared with reports. Nothing changes on screen.
+
+**Fixed**
+- The Overview's H&S tiles (and Pepper's H&S status and day briefing) counted a reading of a fridge, hold station or check time that has since been taken out as done, so a past day could look done, or more than done. Only readings of what is set up now count.
+
+**Notes**
+- Pay belongs to the week: Hours on the rota by day has hours only. Rates, role multipliers and shift hours are read as they are now, so changing them changes past weeks in reports, as on the Rota page.
+- Rows worked out for each run open no record page; a period at many venues does the work each time (not measured at volume yet).
+- H&S days count what is set up now: a fridge added last month is expected on earlier days too.
+- Next: reports that put two kinds of thing side by side (sales against labour, against the weather), then the remaining areas.
+
+## [2026-11-14 — Reports: kitchen, kiosks, loyalty, purchasing, food safety and H&S]
+
+No migration.
+
+**Added**
+- **Reports about five more areas** (Reports → New report, and Pepper): **Kitchen** (stations; tickets each station bumped, with how long they took and whether they were on time or late; remakes and why; the kitchen's copy of each order), **Self-order kiosks** (every guest's visit: ordered or not, sales, what was left in baskets, where guests gave up; kiosk designs), **Loyalty** (members, every change to points and stamps, rewards used, rewards given, the rewards and stamp cards), **Purchasing** (supplier orders and their lines, invoices read when booking in, restaurant orders, suppliers, inventory items, supplier prices and price changes) and **Food safety and H&S** (fridge and freezer, hold, cooking and delivery checks with the fridges, stations, sessions and dishes they belong to; checklists done and their tasks; the H&S action log). Each area needs the same permission as its own pages; supplier prices and spend need Purchasing setup, as on the purchasing pages.
+- The figures follow the pages' own rules, and tests hold them to the pages: a kitchen ticket's time is from reaching the station to the bump, on time within the station's target (8 minutes unless set); kiosk figures are Kiosk analytics'; a member's points are what their history adds up to; spend leaves out cancelled orders and counts deliveries booked in without an order, on the delivery day; a reading is put right once a corrective action is written, as the Overview's H&S tiles count it, and a checklist sits on the first day of its period.
+- **22 more starter reports** (50 in all): Spend by supplier, Spend by month, Spend by category, Delivery problems by supplier, Invoices above the price ordered, Price changes, Products out of stock; Fridge and freezer readings out of range, Hot and cold hold readings out of range, Cooking checks out of range, Delivery checks failed, Checklists done, Open H&S actions by age; Ticket times by station, Ticket times by hour, Remakes and why; Kiosk visits and orders by day, Where kiosk guests gave up; Members joined by week, Points given and spent, Rewards used, Stamp cards: stamps and cards filled.
+- **Every day, not a period**: a report about what is so now (H&S actions still open, the points members hold) can cover every day. Pepper builds such reports when asked ("which actions are still open?"), and its plans can say so.
+
+**Changed**
+- A figure your role can't see is left out of a report with a note, and now so is anything worked out from it (a share of spend for someone who can't see prices), instead of the report refusing to run. A summary sorted by such a figure keeps its own order.
+- Pepper's smart builder picks the kind of thing a request is about more carefully now that there are 61: words about time, comparisons and counting ("this week", "compare", "how many") no longer pull in subjects whose names happen to share them.
+
+## [2026-11-14 — Today: this week's weather and local news; only web links are links]
+
+No migration.
+
+**Added**
+- **This week** on Today (office and phone), under the greeting, for the venue picked: the forecast for each of the next seven days (the day, a weather picture, the highest and lowest, rain from 1 mm; red for a weather warning, amber for a notice; the forecast's words when you point at a day), then up to five local news items from Local info (events, traffic, incidents and events you typed in, the venue's own and the whole group's), soonest first and the most important first on a day, each with when, its time and place and a **Source** link, and "3 more in Local info" (or however many are left). Comes from Local info's captures: no weather capture, no forecast. People who can't see Local info don't see the card; with nothing for the week, people who can set Local info up see a line pointing at it.
+
+**Fixed**
+- A link typed for a Local info event, or sent by Claude in Chrome or Pepper as the page a review was recorded from, could be a `javascript:` or `data:` address and was drawn as a link: tapping it would have run it in the admin. Only web addresses (starting with http:// or https://) are saved now ("Use a web address starting with https://"), and the Local info, Today and Reviews pages draw only web addresses as links, older ones included.
+
+## [2026-11-14 — Till fixes: table service or counter, seats, guests, typed discounts, phones]
+
+Migration 246 (`pos_revenue_streams.seats`, `pos_settings.phone_layout_id`; streams' Don't ask for guests becomes Ask; till roles get Type a discount).
+
+**Added**
+- **Table service or counter, never both** (Store tech → Tills, Edit, Opens in): a table-service till has the floor and no Counter page, and never lists counter orders; a counter till has the Counter page and no floor, tables, tabs, guests, seats, courses or Fire. Split / move items and Merge checks only offer checks of the same kind. A till whose kind you change moves to its own page as soon as it hears of it.
+- **Seats on or off** for each revenue stream (Store tech → Revenue streams, **Use seats**, on to start with) and for each till (As the revenue stream, On, Off). Until now seats followed Guests: a stream that didn't ask for guests had no seat numbers, which is why some table-service tills showed none.
+- **A till's own settings** (Store tech → Tills, Edit):
+  - **Tables**: tables and tabs, or **only tabs**: the floor page is then called Orders and lists the tabs and orders, with New tab.
+  - **Pay with items not sent to the kitchen**: **Warn first** (the usual: Pay says what the kitchen hasn't been told yet, with **Send and pay** or **Pay without sending**) or **Send and fire them as it is paid** (without asking).
+  - **On a phone**: tiles as before, or **Rows to swipe**: tables and tabs as rows; swipe a check's row right to pay, left to send what is new to the kitchen (or fire the course waiting when nothing is new). When the order needs something first (its guests, its details, which courses wait) it opens and asks.
+  - **Show a Send button** (counter tills): off to start with, so counter orders go to the kitchen as they are paid.
+  - **Show on dish buttons how many are on the order**: a small number on a dish's button.
+- **On phones** (Store tech → Till layouts): pick the layout made for a phone that the location's tills draw on a phone-sized screen. The till's **Till** page says which layout it draws (Screen layout).
+
+**Changed**
+- Revenue streams that didn't ask for guests now ask, with Skip (a table-service till asks when a table or a tab opens). Pick **Don't ask** again on a stream that shouldn't ask. Counter tills never ask.
+- **Typing a discount** on the till is now a till role permission (Store tech → Till roles, **Type a discount**, up to the role's **Discounts up to (%)**); anyone else, or a bigger discount, needs a manager's PIN. It replaces the switch "Discounts typed in on the till need a manager" (Receipts and payments): roles that could give a discount keep doing so, except in groups where a location had that switch on, where a manager is still needed until you tick Type a discount on a role.
+
+**Fixed**
+- A phone ignored a layout's price setting (prices showed on dishes set to hide them): when the layout picked for a till isn't made for a phone, a phone draws the built-in phone screen, which shows prices. Pick your own phone layout On phones to have your own prices, buttons and dishes there.
+
+**Notes**
+- Help now says what decides whether seats show (Guests, seats and courses) and the difference between **Send** (items the kitchen hasn't had yet, each course to cook now or to wait) and **Fire** (starts a course the kitchen already has but was told to wait).
+- One On phones layout per location, for counter and table phones alike; a till's own Screen layout can pick a phone layout for that till alone.
+- **Pay without sending** leaves those items unmade: nothing sends them after the check is paid.
+- The settings to start with (Ask for guests, seats on, Warn first, tiles on a phone, no dish counts, no Send on counter tills) are a first choice: say if you want different ones.
+- Next: local event headlines and the week's weather on the Today page, then the report builder carries on (the other modules come in).
+
+## [2026-11-13 — Reports: ask Pepper about your figures]
+
+No migration.
+
+**Added**
+- **Ask Pepper about your figures** (the Ask Pepper panel, the Pepper page and apps connected to Macaroonie): "which dishes sold best last week?", "net sales by venue this month against last month", "what does Net sales count?". Pepper works out the report it needs, runs it with your access and answers from the figures, saying what it counted.
+- **Reports from the chat**: Pepper can save what it found as a report, change one ("add guests", "only Fridays", "as a line chart"), make a copy, delete one, and share one with roles or offer it to the team among the starters. Each shows a card saying what will happen, and nothing changes until you tap Save it, Change it, Copy it, Delete it or Share it.
+- **Pepper knows which report you are looking at**: on a report and in the builder the label above the box says the report and its period (About: Reports · Sales by day · 2 Nov to 8 Nov), so "why is Tuesday low?" is asked about that report. Tap the label to stop sending it.
+- What each figure counts is written down (95 of the 105 figures), for Pepper's answers.
+
+**Fixed**
+- Messages sent from a starter report's page in the Ask Pepper panel were refused with an error since reports came in. They go through now.
+- An app connected to Macaroonie that asked to change a report without saying what to change was told it had been saved. It is now told nothing changed.
+
+**Notes**
+- Needs access to Pepper and Reports: View to find and run reports and ask what a figure counts, Use to ask questions Pepper answers with a report of its own and to save, change, copy and delete reports, Manage to share them. Pepper only works with the figures your role can see.
+- Pepper runs at most 20 reports a minute for one person.
+- Next: a round of till fixes, then the other modules (cash, rota, purchasing, food safety and the rest) come into the report builder.
+
+## [2026-11-13 — Reports: describe a report to Pepper]
+
+No migration.
+
+**Added**
+- **Describe it to Pepper** (Reports → New report): say what the report should show in your own words, tap an example, or add a photo or PDF of a report you use now, and tap **Build it**. Pepper works the report out and runs it on your figures in about a minute.
+- The answer shows the report with your figures, its name, **What this shows** (the report in one sentence, worked out from how it is set up), **What Pepper assumed** and **What Pepper couldn't do**.
+- When a venue or a name in your data could mean more than one thing, Pepper asks; tapping a choice changes the report straight away, and answering a second question keeps the first answer.
+- **Save it** (name and description filled in), **Change it** in words ("only Fridays", "add guests", "as a line chart"), **Open in the builder** to carry on by hand, **Ask in other words** or **Start again**. Nothing is saved until you save it; going back or reloading keeps the answer.
+- For checking Pepper before a release: a list of 63 real report requests with what a right answer must contain, and a script that runs them against the live model.
+
+**Notes**
+- Needs Use or Manage on Reports and access to Pepper. Pepper is shown only the names of the figures and fields your role can see, never your figures, and builds only what the builder could have made; the report runs as you.
+- Each build counts towards your group's monthly AI allowance and your daily share of it.
+- Next: asking Pepper about your figures in the chat. Then a pause for till fixes before the other modules come into the report builder.
+
+## [2026-11-13 — Test till sales on the Test data page]
+
+Migration 245 (`pos_days.is_generated`, `pos_checks.is_generated`).
+
+**Added**
+- **Generate past till sales** (Test data page): fills past days at a venue with till sales, as if its tills and kiosks had taken them, so Till reports and the report builder have something to show before a venue trades. Pick the days (up to about three years back) and how many orders a day on average, Preview, then Generate. A long range goes a few weeks at a time, with a progress line and Stop after these days.
+- The sales are made the way the till makes them: the venue's own menus (the ones on at each hour), prices, options and meal deals, order types and revenue streams with their VAT, the charges matrix, the discounts list and the promotions running on each day; tables with guests and counter orders through the day, busiest at lunch and dinner, more on Fridays, Saturdays and in December; numbered by each till's and kiosk's own range; paid mostly by card, some cash, now and then a voucher, a split bill or a tip; now and then a void, a comp, a discount, an optional charge taken off, a cancelled order or a refund, with a manager's approval where the person's role needs one. Kiosks take about a third of the orders where the venue has them. A party sits at a table big enough for it, and a table takes its next party a few minutes after the last one has paid. A venue with no till yet gets two stand-in tills, T1 at the counter and T2 at tables.
+- **Clear test till sales**: deletes only the days the generator made, for chosen dates or every test day of the venue, after you type DELETE.
+- Till reports marks test days (**Test sales**, no Z number, never sent to Cash Recon).
+
+**Notes**
+- Days with real till sales are never touched, closed days are left out unless you untick the box, and making the same days again replaces the test days made before. "Today" is the trading day open now: between midnight and the time the day starts, yesterday still counts as today, so a till never opens a day on a date with test sales.
+- Test sales aren't on any till, kitchen screen or venue hub and make no kitchen orders, print jobs, loyalty points or card machine payments. The report builder reads them like real sales and can't tell them apart: clear them when you are done.
+- Report builder phase 1 is done with this. Next: asking Pepper for a report in your own words.
+
+## [2026-11-13 — Reports: open the check, order or booking from a row]
+
+No migration.
+
+**Added**
+- **A list's rows open the record itself** on its own page in the app: a check or a trading day in Till reports, an online order on Online orders, a booking on Bookings, a customer on Customers, a menu, a section or a dish in the menu editor. A line under the report's bar says what a tap opens (Tap a row to open the check). A dish sold, a payment, a discount or a void opens its check, a dish of an online order opens the order, a deposit its booking. A check, order or booking opens on its own venue and day.
+- **Back to the report.** The record's page opens with a bar at the top, Back to the report and its name, which takes you back to the report as you left it: the period and other choices, the rows you opened up, and where the page and the table were scrolled to. The browser's Back does the same.
+- The first cell of a row that opens is a real link: Tab and Enter work, and Ctrl or Cmd with a click (or the middle mouse button) opens the record in a new tab and leaves the report where it is. Picking out words in a row doesn't open it.
+- Rows listed behind a summary's row (Show the rows) open their record the same way.
+- **In the builder**, a list has **Tap a row: open it** and a summary **Rows a tapped row lists: open**: the usual record, something the row belongs to (its trading day, the dish, its section, the menu, the customer), or nothing.
+- The pages a row opens can be opened by address too: `/pos/reports?check=...&venue=...`, `/pos/reports?day=...&venue=...`, `/orders?order=...`, `/bookings?booking=...`, `/customers?customer=...`, `/menus?edit=...&section=...` or `&dish=...`. A record that isn't there any more says so.
+
+**Fixed**
+- Typing a check's address that isn't a real check showed "Validation error" on Till reports; it now says the check wasn't found.
+- The close buttons of the menu editor's section panel, the booking panel and an online order's window had no name for screen readers.
+
+**Notes**
+- A row only opens for people whose role can open that page: when rows open the customer, someone without access to Customers sees plain rows. In a list of online sales only your own orders open (GloriaFood orders have no page here), so the rows that open are underlined.
+- The CSV and Excel files and the print page have the figures only. Rows don't open in the builder's preview, or while a new result is coming.
+- Next: a till sales generator on the Test data page, then asking Pepper for a report in your own words.
+
+## [2026-11-13 — Reports: charts and printing]
+
+Migration 244 (`report_print_links`).
+
+**Added**
+- **Charts.** A report can be drawn as a chart above its table: **Bars** (side by side or stacked, upright or sideways), **Lines**, **Area**, **Bars with a line**, **Parts of a whole**, **Figures** (each value's total as a big number, with the change when the report compares periods) and a **Heat table** (a grid shaded by the value). Eleven starter reports now open with one: Sales by day, Sales by hour and weekday, Sales by dish, Sales by section, Top dishes online, time to accept and to get ready, Guests by day and time, No-shows and cancellations, How far ahead people book, Party sizes, New and returning guests.
+- **Reading a chart.** Point at a bar, a point or a cell (or tap it) for its figures. A tap keeps them on screen with a button to open that mark up, the way a row of the table opens. With more than one series, tap a name above the chart to take that series off and again to put it back. Arrow keys walk the marks, Enter opens one.
+- **Hide the table / Show the table** under a chart. The table is always one tap away, and it shows by itself whenever the chart can't be drawn.
+- **In the builder**, Set up has a **Chart** part for summaries and tables across: pick Table only or a kind of chart, the values it draws (for bars with a line, which is the line), which grouping runs along the bottom, stacked or sideways bars, and whether the table shows under the chart to begin with. A kind the report doesn't fit says why when tapped.
+- **Print.** The **Print** button on a report opens it in a new tab as a page made for paper and opens the print window: choose a printer, or Save as PDF. The page is the report as you have it on screen (the period and other choices, the rows you opened up, the chart without the series you took off, the table if it is showing), with your group's name and logo, what the report was run for, when the figures were read and who printed it. A wide table prints on its side, in smaller text, or in parts that each start with the rows' names; headings repeat on every sheet and a row is never split.
+- People who can only look at reports can print them, and the page shows only what their role may see.
+
+**Changed**
+- Two starter reports that were set to draw a pie (Sales by section, New and returning guests) draw **Parts of a whole** instead: one bar cut into its parts with each part's share written on it.
+
+**Notes**
+- **Not as the plan said, on purpose.** There is no pie or ring: a cut bar is read more exactly than a pie's angles (a pie can be added if you want one). Bars with a line never get a second scale: when the two are different kinds of figure (pounds and a percentage) each gets a plot of its own, one above the other. An area chart of different values is drawn as lines unless you tick Stack the areas and the values add up.
+- A chart draws up to 8 series (when the figures add up, the smallest are added together), 60 rows, or 400 along dates or times, and a note under it says when something was left out. Every scale starts at zero. There is no chart for a list or for venues in more than one currency.
+- A print page works for 15 minutes, then says it has run out: press Print again. During those minutes the page opens for anyone who has its address, without signing in, and shows what the person who pressed Print could see.
+- A printed list holds the rows on the page (up to 5,000); the CSV and Excel files hold them all. Charts aren't in the files.
+- PDFs made by the server (for reports sent by email on a schedule) come later, with layouts.
+- Next: opening the booking, order or check itself from a row.
+- Tested in Chromium at desktop, tablet and phone widths against test data, and printed to PDF there; not on a real printer, in Safari or in Firefox.
 
 ---
+
+
+## [2026-11-13 — Reports: tap a row to open it up]
+
+No migration.
+
+**Added**
+- **Tap a row of a summary to open it up.** A window names the row, shows its figures and offers what it can be opened into: **By ...** (the same figures broken down by something else: a day's sales by dish, a dish by server) and **Show the rows** (the checks, dishes sold, payments, orders or bookings behind it). When there is only one thing to open into, the tap goes straight there. In a table across, tap a figure to open that one cell, or the row's name for the whole row.
+- **A trail above the table** shows where you are: All, then each row you opened and what you opened it into. Tap a step to go back to it. The period, venues and other choices still apply, Refresh reads the same place again, and the CSV and Excel files are of what is on the page.
+- **The rows behind a figure are the ones that figure counts.** Sales figures count dishes on closed checks that weren't voided, so open a day's sales and the list holds those dishes and adds up to the figure; the page says when only some rows are listed. Where a report's figures count different rows (payments beside refunds, bookings beside no-shows), tap the figure itself to list its rows, or the row's name for everything behind the row.
+- **Keep going.** What you opened can be opened further, each field once on the way down, and the Total row opens too.
+- **In the builder**, Set up ends with two lists for a summary. **Tap a row: break it down by** takes up to 8 fields, a day or a time by week, month, quarter, year, day of the week or hour as well. **Tap a row: show the rows** lists the usual columns for that kind of row, or your own, up to 30. Add a field with each list's Add button, or drag it from Data. The preview can be tapped the way the saved report can.
+- The starter reports already say what their rows break down by, and every summary can list its rows.
+- People who can only look at reports can open rows up too, and see only what their role may see.
+
+**Fixed**
+- A report's period, venues and other choice windows showed the picks from the last time they were open for an instant when opened again. They now open on what is set.
+
+**Notes**
+- A list has nothing to open (it is its own rows), and the row for "everything else" under a top few can't be opened.
+- The steps last for the visit: reloading the page goes back to the report itself. In the builder, any change to the report goes back to it too.
+- A share of the total (such as each dish's share of net sales) in an opened row is its share of what is on the page now.
+- Next: charts and printing, then opening the booking, order or check itself from a row.
+- Tested in Chromium at desktop, tablet and phone widths against test data.
+
+---
+
+
+## [2026-11-13 — Reports: build your own]
+
+No migration.
+
+**Added**
+- **New report** on the Reports page, for people with Use or Manage on Reports. Say what the report is about (checks, dishes sold, payments, online orders, bookings and the rest: one kind of thing per report) and the builder opens with something to show straight away.
+- **The builder has three parts.** **Data** lists everything the report can use: its figures, its own fields and, in folders, the things each row belongs to (a dish sold has its check, its server, its menu section). **Set up** is the report itself: what each row is, what goes across the top, the values, the filters, the order, a top or bottom few, totals, and a comparison with the period before or the same dates last year. **Preview** shows the report as it now is, a moment after each change. With room they sit side by side and a field drags from Data onto Set up by its grip; on a narrower screen they are three tabs, and tapping a field offers what it can be.
+- **Summary or list.** A summary adds figures up by whatever you group them by: a day, a dish, a server, with days grouped by week, month, quarter, year, day of the week or hour. Put a grouping across the top for a table across, and tap a grouping for a subtotal after each group. A list shows one row for each check, order or booking, with the columns you pick. Switching between the two keeps what each had.
+- **Values.** Rename a value, show it as money, a percentage or a time, and choose its decimal places. A **Calculation** works a value out from the others: `net_sales / total(net_sales)` is each row's share of the whole. Tap a value to put its name into the sum.
+- **Filters.** By what a field says (is, is one of, contains, at least, between, is empty) and, for dates, by a period, a day of the week or an hour. A text field offers the values found in your own data to pick from. **Ask each time the report is opened** turns a filter into a choice for whoever opens the report, starting from what you set, or from everything.
+- **Nothing is saved until you press Save.** The page says when there are changes not saved and asks before you leave with them. **Save as** keeps the report you opened as it was and makes a new one from what is on screen.
+- **Customise** on a starter report, or on a report someone shared with you, opens the builder on a copy that becomes your own. **Edit** opens a report you may change.
+- **More** on a saved report: **Make a copy**, **Name and details**, **Share** and **Delete**. Share (people with Manage on Reports) lets some roles or everyone open a report, or offers it to the team as a starter report. Sharing a report shares how it is set up, never figures: each person sees what their own role may see.
+- **Reports that ask** show a button for each choice above the table. What you pick lasts for the visit, and the CSV and Excel files follow it.
+
+**Changed**
+- **Delete** for a report is under **More** now, and still asks first.
+- The **Close** button of the app's small windows (staff, rota, reports and the other pages that share them) is finger sized.
+
+**Fixed**
+- A filter for a time that **is empty** or **is not empty** (orders never accepted, checks never closed) stopped the report with an error. It works now.
+
+**Notes**
+- The builder only offers what will run: a figure that would be counted twice through a link isn't offered as a total, and the preview says in words what is missing when a report can't be shown yet.
+- A report takes up to 8 groupings (30 columns in a list), 2 across the top, 20 values, 30 filters and 12 choices to ask for. The preview shows the first 200 rows; the saved report shows up to 5,000 and its file has them all. Each person can keep 300 reports.
+- Not in this part: undo (leave without saving to go back to the last save), editing filters made of several parts (the "any of" and "has ... where" filters some starter reports use can be read and taken off), and dragging on a narrow screen (tap instead). The question before leaving covers the builder's own buttons and closing the tab, not the app's main menu.
+- Next: charts, tapping a figure to see the rows behind it, and printing; then asking Pepper for a report in your own words.
+- Built and tested in Chromium at desktop, tablet and phone widths against test data.
+
+---
+
+
+## [2026-11-13 — Reports: the first part of the report builder]
+
+Migration 243.
+
+**Added**
+- **Reports** in the main menu, under Dashboards, with 28 starter reports over till sales, online orders and table bookings. Till sales: sales by day, by hour and weekday, by dish, by section, by server, by order type and revenue stream; payments by tender; discounts and comps; voids; cancelled orders; charges; tips; average spend per check and per guest; VAT by rate; trading days with cash counted against expected. Online orders: orders and sales by day and channel, top dishes, promotions used, time to accept and to get ready, refunds, GloriaFood beside your own ordering. Bookings: guests by day and time, bookings by source, no-shows and cancellations, how far ahead people book, party sizes, deposits taken and refunded, new and returning guests.
+- **Open a report and change what it covers.** Each opens on its usual period. Pick another (today or yesterday, this or last week, month, quarter or year, the last so many days, the days coming up, or two dates of your own) and, with more than one venue, which venues. What you change lasts for the visit; the report stays as it was.
+- **Tables that match the pages they come from.** Summaries with subtotals and a total, tables across (each hour, each channel) and lists row by row. The headings, the first column and the totals stay in view as you scroll. Every figure is the one its own page shows: the till's X and Z report figures, the Online orders page's Report and Transactions tabs, the Bookings page's counts.
+- **CSV and Excel files** of a report for the period and venues on screen, for people with Use or Manage on Reports. A list comes in full, not just the 5,000 rows a page shows.
+- **Find and star.** Search by name or description, show one area at a time, and star the reports you use most. Stars are your own.
+- **Reports on the Access page**, with View, Use and Manage. To begin with owners and admins have Manage, operators have View and viewers have no access. A report always runs as the person looking at it: a starter on an area your role can't see is listed faded with what it needs, and a column your role can't see is left out with a note saying so.
+
+**Changed**
+- The till now keeps each check's discounts, charges and VAT by rate, and a cancelled order's reason, value and who cancelled it, in a form reports can read. Checks from before this update are filled in by themselves once it is live; nothing changes on the tills.
+
+**Notes**
+- This is the first part of the report builder. Next: building and saving your own reports on screen, charts, tapping a figure to see the rows behind it, and printing. Then asking Pepper for a report in your own words; then the other areas (rota and pay, cash, purchasing, health & safety, loyalty and the rest), page layouts and PDFs, reports sent on a schedule, and data links for other systems.
+- Till reports, the Online orders page's Report tab and the Kitchen report stay where they are.
+- In a till report Today is the calendar day, while till sales sit on the trading day: between midnight and the time your trading day starts, tonight's sales are under Yesterday.
+- A report that would read too much at once, or that takes over 20 seconds (two minutes for a file), is refused with what to do: narrow the period or the venues. Two reports can run at a time for a group; a third waits a few seconds.
+- An Excel file holds up to 200,000 cells and a CSV list up to 250,000 rows; a file that was cut short says so.
+- Until older checks have been filled in after the update, till reports of discounts, charges and VAT can be short for past days. A group with years of checks takes longer.
+- Built and tested in Chromium at desktop, tablet and phone widths against test data; not yet run against months of real sales.
+
+---
+
+
+## [2026-11-12 — Pepper can look things up on the web]
+
+Migration 242.
+
+**Added**
+- **Web search in Pepper's chat.** Switch on **Web search in Pepper's chat** under Pepper → Settings (off to start; people who can manage Pepper) and Pepper can search the web when an answer needs something from outside the app or newer than it knows: a supplier's website, official guidance, a food recall, a local event. It works in Ask Pepper, on the Pepper page and in the phone app.
+- **You see what it did.** While it searches the chat says *Searching the web...*; each search shows as a line with the words it searched for; and the pages the answer uses are listed under it as **Sources**, each opening in a new tab (the first four, with Show all for the rest).
+- **At most 5 searches for one message.** Past that Pepper answers from what it found, and a line says the limit was reached.
+- **Searches count in the allowance.** Each one uses 2,500 units (about a penny) on top of what Pepper reads from it. Settings shows the month's **Web searches**; the Platform page's AI usage tab shows which groups have web search on and how many searches each made.
+- **A web page can't make Pepper do anything.** What a page says is information for Pepper to weigh; every change still shows a card to confirm. Pepper is told never to search for a guest's or a staff member's details.
+
+**Changed**
+- Local info's search captures now count their web searches in the allowance too (2,500 units each, up to five a run); before, only what Pepper read and wrote counted.
+- A chat keeps working when Pepper's tools change (web search switched on or off, or an update that changes a tool): Pepper sets its earlier working notes aside from that message on. Open chats do this once on their next message after this update.
+- The month's figures on Pepper → Settings are current straight after a chat (they could be up to half a minute old).
+
+**Fixed**
+- The switches on Pepper → Settings no longer flick back to their old places for a moment after Save.
+
+**Notes**
+- The chat on your website never searches the web, and an AI app on the staff connector uses its own web search, not this one.
+- If web search is switched off for the platform's Anthropic account, Pepper answers without it and says so.
+- Not built: sites to allow or block, where the person is, reading one given page, source markers inside the answer.
+- Built and tested against a stand-in for Claude, in Chromium at desktop, tablet and phone widths; not yet run against the live Claude service.
+
+---
+
+## [2026-11-12 — Designers in the menu, and what each menu entry is for]
+
+Migration 241.
+
+**Added**
+- **Nine pages that sat inside other pages have their own menu entries**, so the menu search finds them by name: **Kiosk designer**, **Kitchen flow designer**, **Screen board designer**, **Screen playlists**, **Screen walls** and **Receipt & ticket designer** (Store tech, each straight after the page it came out of), **Menu print designer** (Menus, under Menus after Menu times: every menu with its printed designs), **Page builder** and **Reservations widget** (Brand & web, after Website). Existing menus get the links where the page they came out of sits, hidden from the same roles. Permissions are unchanged: each entry opens for whoever could open the page it came out of.
+- **Every menu entry has a short description** of what it is for (260 characters at most). It shows under the entry's name in the menu search, as the link's tooltip in the sidebar, and in the Navigation designer, where you can write your own (Description box with a counter and **Use the standard words**). Sections have one too.
+- **The menu search reads descriptions.** A word in an entry's own name counts most (4), then the page's everyday words (3), then its description (2), then the section it sits in (1), so "ticket" finds the Receipt & ticket designer first, and a word that is only in a description still finds its page ("travel" finds the Kitchen flow designer, where dishes travel through the kitchen). Pepper's menu search and its open_page tool read the descriptions too.
+- **Plurals find singulars.** "designers" lists every designer, "tickets" the Receipt & ticket designer, "pages" the Page builder; a page whose name has the word exactly as typed still comes first ("menus" opens Menus before Menu times).
+
+**Changed**
+- Kiosks, Kitchen screens, Printing and Website keep everything else and each has a card or link that opens its designer; the designers link back. Menu screens' four tabs are four pages with a row of buttons between them. Website holds the site's settings; Page builder holds Home, Pages & modals and each location's page.
+- Old links and bookmarks still open (designs, boards, `?tab=` and `?section=` links, saved Overview shortcuts).
+- Page titles in the top bar take two lines instead of being cut short on a phone.
+
+**Fixed**
+- The Reservations widget page showed an error when loaded or reloaded by its address (it only opened from a link inside the app): its old address began with a path the server hands to the booking widget. It is `/website/reservations-widget` now, and a test stops a page getting such an address again.
+- Pepper's **open_page** had failed for everyone but platform admins since Today went into every role's menu (31 Oct): it works again, and tells Pepper what each page is for.
+- Local info's entry in the page catalogue lacked its permission, so the Navigation designer offered it without one.
+
+**Notes**
+- Still inside other pages: the Website's own sections, Emails' and Loyalty's tabs, the theme maker, the allergen notice builder, dashboards' Edit layout and Cash Recon settings.
+- Tried in Chromium at desktop, tablet and phone widths with a mouse, not on a real tablet or phone; the Pepper side against a stand-in Claude.
+
+---
+
+## [2026-11-12 — The till on a phone: phone layouts]
+
+No migration.
+
+**Added**
+- **Phone layouts** in Store tech → Till layouts. A layout says what it is made for (tablet or phone), and there are three phone starting points: counter service, table service, and categories behind a button. The designer previews a phone layout on phone screens.
+- **Any zone can be a pop-up.** The Order, Categories, Menus, Dishes, a category's dishes and Seat and course zones can show all the time or as a pop-up opened by a button, over their own place or over the whole screen, with or without a border and a title bar, closing on its X, on a tap outside or after a button in it is used. On a phone the order is a pop-up: the button that opens it says the order's items and total.
+- **Lists.** Categories, dishes, a category's dishes, menus, buttons, pop-ups and a dish's choices can be laid out as a list (one button a row, the price beside the name) instead of a grid.
+- **A till on a phone-sized screen** draws the phone layout picked for it; with a tablet layout or none it shows a built-in phone screen (counter or table service, whichever the till is). Turn the phone on its side and it shows the standard screen. The till's own pages fit a phone too: the floor as two tabs (Tables, with a room's tables as tiles instead of the plan, and Tabs and orders), closed checks as a list then one check, the top bar as icons.
+- **Buttons that can't be tapped are caught.** A button that opens a pop-up but doesn't fit its zone (the zone is full and hides the rest), or sits in a pop-up nothing opens, is marked in red in the designer. An order nothing can open stops Save and says which zone to change; any other pop-up gets a note.
+
+**Fixed**
+- The designer's words boxes (a pop-up's name, a button's words) no longer drop a space typed at the end.
+- When a till's layout changes while its screen is up (a layout saved in Store tech, a phone turned on its side), the open category and pop-up now follow the new layout instead of keeping the old one's.
+
+**Notes**
+- Tablets are unchanged: a tablet layout or the standard screen draws as before.
+- Tried in Chromium's phone emulation with a mouse, not yet on a real phone or in the Android app.
+
+---
+
+## [2026-11-09 — Pepper in the menu search]
+
+No migration.
+
+### Added
+- The menu search box has a Pepper button (sparkles). Typing still narrows the menu straight away; press **Enter** or tap the button and Pepper reads what you typed in your own words and picks the pages that fit best, each with a line saying why, with a short note underneath. Enter again opens the first pick; typing again goes back to the plain search. Pepper only picks from the pages your role can open (`POST /api/ai/nav-search`, the everyday model, counted against the Pepper allowance).
+- Without Pepper, Enter opens the best match as before.
+
+## [2026-11-09 — Local info: weather, traffic and events around each venue]
+
+Migration 240.
+
+**Added**
+- **Local info** (`/local-info`, Home menu): a month calendar — or a list — of what's happening around each venue: weather, traffic, local events and incidents, as severity-coloured chips (dots on a phone), with a day's details on tap, a venue filter with Every venue, and Show hidden.
+- **Captures** fill it by themselves, per venue: weather needs no key (Open-Meteo — seven days ahead, the venue's town found once); events, traffic, incidents or anything else run a Pepper web search, optionally pinned to one site (a local paper, a council page) with your own query — once a day, every few hours or once a week, with Run now on the row. A capture that fails shows its error on the row and tries again at its next time.
+- **Your own events**: add, edit and delete typed events (a day or a range, time, place, link, severity), for one venue or the whole group. Captured items can't be edited — hide the ones you don't want instead; a repeat capture never brings a hidden one back.
+- **Dashboard widget** Local info on any dashboard: the next 7 days per venue, with options to look back at the last 7 days instead and to hide kinds.
+- **Pepper**: ask what's on around a venue, add an event, or run a capture now. Search captures count the group's monthly Pepper allowance; weather costs nothing.
+
+**Notes**
+- Open-Meteo's free service is for non-commercial use: before real franchisees rely on the weather, buy their API plan (point `OPEN_METEO_URL` / `OPEN_METEO_GEOCODE_URL` at the customer endpoints) or swap the provider.
+
+---
+
+## [2026-11-08 — Search the menu from the sidebar]
+
+**Added**
+- A search box at the top of the sidebar menu: type a page's name or what you want to do ("change staff pay", "fridge temperatures", "allergy") and the menu narrows to the links that fit, best match first, each showing which section it sits in. Filler words are ignored, so whole questions work.
+- Enter opens the best match; the × (or Escape) brings the full menu back. Only pages your role can open are offered. When nothing matches, Ask Pepper is one tap away.
+- The collapsed sidebar and the tablet rail each get a search button that opens the menu with the box ready to type into. In Launcher mode the sidebar search still reaches every page.
+- Pages renamed in the Navigation designer are still found by their everyday words — every page carries search vocabulary (shared/navSearch.js), checked by the test suite so new pages can't ship without it.
+
+No database change.
+
+---
+
+## [2026-11-08 — Reviews recorded from Google, TripAdvisor, Deliveroo and Just Eat, with a To check inbox]
+
+Migration 239.
+
+- **Record reviews with Claude in Chrome** — connect Claude to Macaroonie (Pepper → Connect), open the venue's reviews page on Google, TripAdvisor, Deliveroo, Just Eat (or Glovo) in Chrome, and ask it to record the latest reviews. It reads what the page shows — no scraping — and records each review (who, stars, text, date, the reply) through the new `record_reviews` staff tool; `latest_reviews` tells it which reviews Macaroonie already holds. Reviews already recorded are skipped, so asking again is always safe. Works in the Pepper chat too (a Confirm card).
+- **The To check inbox** on the Reviews page: reviews that arrive by themselves (recorded, scraped, CSV) wait in a **To check** list until someone decides per review — **Show on the website** or **Keep off the website**. Either way it's remembered, so a dismissed review never comes back into the inbox. A Recorded badge says where one came from, with a link to the page it was read from.
+- API: `POST /api/reviews/record` (deduped by a fingerprint of venue, site, author and text), `GET /api/reviews/latest` (newest held per site), `to_check` on the list, stats and PATCH (`checked: true` = keep off).
 
 ## [2026-11-07 — Allergen matrix: publish allergen changes on their own]
 

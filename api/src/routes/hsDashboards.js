@@ -1,7 +1,7 @@
 // src/routes/hsDashboards.js
 //
 // Customisable dashboards, per venue. The same plugin is mounted four times
-// in app.js:
+// in api/src/areas/dashboards.js:
 //   /api/hs-dashboards     { kind: 'hs',     moduleKey: 'hs_dashboard' }
 //   /api/cash-dashboards   { kind: 'cash',   moduleKey: 'cash_dashboard' }
 //   /api/rota-dashboards   { kind: 'rota',   moduleKey: 'rota_dashboard' }
@@ -21,13 +21,15 @@
 //   H&S:   'checklist' (one checklist_templates row, ChecklistRunPanel),
 //          'temp_checks', 'delivery_checks', 'hold_checks', 'cooking_checks'
 //          (food safety logs), 'action_log' (H&S Action Log)
-//   Menus: 'allergen_lookup'
+//   Allergen lookup: 'allergen_lookup'
 //   Cash:  'cash_wages_paid', 'cash_petty_cash', 'cash_recon_grid',
 //          'cash_week_balance', 'cash_day_balance', 'cash_day_tiles',
 //          'cash_week_expenses', 'cash_week_summary_grid', 'cash_week_staff',
 //          'cash_tips_payout', 'cash_import' (components/cashRecon/widgets.jsx)
 //   Rota:  'rota_grid', 'rota_today', 'rota_week_pay', 'rota_tips'
 //          (components/staff/rotaWidgets.jsx)
+//   Stock: 'stock_food_cost', 'stock_menu_margins' (Costing), 'stock_waste_week',
+//          'stock_variance_items' (Stock) (components/stock/widgetTypes.js, inventory phase 6b)
 // Only 'checklist' carries a checklist_template_id: every other type is
 // venue-wide and carries no reference.
 //
@@ -78,7 +80,9 @@ export const WIDGET_MODULE = {
   hold_checks:            'food_safety',
   cooking_checks:         'food_safety',
   action_log:             'hs_action_log',
-  allergen_lookup:        'menus',
+  allergen_lookup:        'allergens',
+  local_info:             'local_info',
+  report:                 'reports',
   cash_wages_paid:        'cash_recon',
   cash_petty_cash:        'cash_recon',
   cash_recon_grid:        'cash_recon',
@@ -94,13 +98,19 @@ export const WIDGET_MODULE = {
   rota_today:             'rota',
   rota_week_pay:          'rota_pay',
   rota_tips:              'rota_tips',
+  // Inventory phase 6b (migration 313; admin components/stock/widgetTypes.js).
+  stock_food_cost:        'costing',
+  stock_waste_week:       'stock',
+  stock_variance_items:   'stock',
+  stock_menu_margins:     'costing',
 }
 export const WIDGET_TYPES = Object.keys(WIDGET_MODULE)
 
 const MODULE_LABEL = {
   checklists: 'Checklists', food_safety: 'Food safety', hs_action_log: 'the H&S Action Log',
   menus: 'Menus', cash_recon: 'Cash reconciliation', rota: 'the Rota',
-  rota_pay: 'Rota pay', rota_tips: 'Rota tips',
+  rota_pay: 'Rota pay', rota_tips: 'Rota tips', local_info: 'Local info', reports: 'Reports',
+  stock: 'Stock', costing: 'Costing',
 }
 
 const DashboardBody = z.object({

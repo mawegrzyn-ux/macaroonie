@@ -16,6 +16,8 @@ node_modules/
 package-lock.json
 # The Android app's builds (EAS) install exactly what was tested.
 !android-app/package-lock.json
+!office-app/package-lock.json
+office-app/google-services.json
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -28,6 +30,9 @@ yarn-error.log*
 admin/dist/
 pos/dist/
 pos/dev-dist/
+# The kiosk designer demo's builds (vite.demo.config.js in each)
+admin/dist-demo/
+pos/dist-demo/
 admin/.vite/
 *.tsbuildinfo
 
@@ -63,7 +68,9 @@ test-results/
 *.key
 backups/
 releases/
-.claude/
+# Claude Code's local files; the project skills are kept (.claude/skills).
+.claude/*
+!.claude/skills/
 
 # Redis snapshots from local runs
 dump.rdb

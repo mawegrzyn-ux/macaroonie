@@ -1,0 +1,637 @@
+// src/pages/docs/stock.jsx
+// The Docs page's "Stock" section (inventory phase 4a: the ledger, storage
+// areas, stocktakes, adjustments; phase 4b: waste and its reasons, till voids
+// marked wasted, transfers between venues; phase 5: usage from sales; phase 6a:
+// stock periods and variance; phase 6b: food cost beyond the period; phase 9a: the forecast and suggested
+// orders). Docs.jsx gathers every file in this
+// folder (except parts.jsx) and shows them by order, then id.
+import { H2, H3, P, Mono, InfoBox } from './parts.jsx'
+
+export const id = 'stock'
+export const label = 'Stock'
+export const order = 257
+
+export function Section() {
+  return (
+    <section id="stock" data-doc="">
+      <H2>Stock</H2>
+      <P>
+        Inventory phase 4a (<Mono>docs/INVENTORY.md</Mono> 6.1 to 6.4, decisions D4, D10, D11; migrations 305 to 307,
+        27 Nov 2026). The stock area (<Mono>docs/claude/areas/stock.md</Mono>): the ledger, stock on hand, storage
+        areas, stocktakes and adjustments, the Stock page at <Mono>/stock</Mono> (module <Mono>stock</Mono>) and the
+        phone&apos;s <Mono>/mobile/stock-count</Mono>. Stock on hand and counts (migration 287) moved here from
+        purchasing. Phase 4b (migrations 308 and 309) added waste (with the till&apos;s voids marked wasted) and
+        transfers between venues as further move sources, the Waste and Transfers tabs and the phone&apos;s{' '}
+        <Mono>/mobile/stock-waste</Mono>; phase 5 (migration 311) usage from sales, below.
+      </P>
+      <H3>The rule: documents are the truth</H3>
+      <P>
+        Nothing stores a stock level. Each delivery booked in, approved count and adjustment is a move of one item at
+        one venue, and <Mono>stockOnHand({'{ moves, at }'})</Mono> in <Mono>shared/stock.js</Mono> is the one rule:
+        the last count (a count sets the quantity) plus every other move after it (signed, in the item&apos;s base
+        unit). A move at the very moment of a count is inside it. <Mono>at</Mono> gives what stood at a moment (a
+        count&apos;s expected figure). <Mono>runningBalance(moves)</Mono> gives the ledger&apos;s change and balance per
+        move (null before the first count; a count&apos;s change is counted less the balance).{' '}
+        <Mono>shared/procurement.js</Mono> re-exports <Mono>stockOnHand()</Mono> (the two files load each other, so{' '}
+        <Mono>stock.js</Mono> never uses a procurement binding at its top level).
+      </P>
+      <P>
+        <Mono>loadStockMoves(tx, tenantId, {'{ venueIds, itemIds, from, to, kinds, costs, exceptCountId }'})</Mono> in{' '}
+        <Mono>api/src/services/stockSvc.js</Mono> reads <Mono>MOVE_SOURCES</Mono>, a list of{' '}
+        <Mono>{'{ kind, load }'}</Mono>: deliveries (received <Mono>purchase_order_lines</Mono>, base qty ={' '}
+        <Mono>received_qty</Mono> x the line&apos;s own <Mono>pack_base_qty</Mono>, only lines in the item&apos;s base
+        unit as it is now, at <Mono>received_at</Mono>), approved counts (lines added per item) and adjustments. Phase
+        4b added waste, till voids and transfers there; callers didn&apos;t change. With <Mono>costs</Mono> each move gets{' '}
+        <Mono>cost_per_base</Mono>: the price paid for a delivery (invoice price, else ordered), else{' '}
+        <Mono>costAt()</Mono>: the average paid at the venue over the 90 days before the move, else the last price
+        paid before it (<Mono>itemCost()</Mono> in <Mono>shared/costing.js</Mono>). <Mono>loadStockOnHand()</Mono>,{' '}
+        <Mono>itemCostsAt()</Mono>, <Mono>costLookup()</Mono>, <Mono>countScope()</Mono>,{' '}
+        <Mono>loadCountItems()</Mono> sit beside it. Since phase 5 <Mono>SALES_COUNTED</Mono> is true: usage from
+        sales is a source too (kind <Mono>usage</Mono>), and every answer carries <Mono>salesNote()</Mono> (up to when
+        sales are taken off: the last run, <Mono>salesTakenOff()</Mono>).
+      </P>
+      <H3>Tables</H3>
+      <P>
+        Migration 306: <Mono>stock_areas</Mono> (venue, name unique per venue ignoring case, <Mono>sort_order</Mono>),{' '}
+        <Mono>stock_area_items</Mono> (area, item, <Mono>sort_order</Mono>; an item may be in several areas),{' '}
+        <Mono>stock_key_lists</Mono> and <Mono>stock_key_list_items</Mono> (the group&apos;s), <Mono>stock_settings</Mono>{' '}
+        (tenant: <Mono>second_person_approves</Mono>, <Mono>blind_count</Mono>), <Mono>stock_venue_settings</Mono>{' '}
+        (venue: <Mono>count_weekday</Mono> 0 Sunday to 6, <Mono>count_kind</Mono>, <Mono>key_list_id</Mono>),{' '}
+        <Mono>stock_adjustments</Mono> (venue, item, <Mono>qty</Mono> and <Mono>unit</Mono> as typed, signed{' '}
+        <Mono>qty_base</Mono>, <Mono>reason</Mono> required, note, <Mono>adjusted_at</Mono>/<Mono>_by</Mono>,{' '}
+        <Mono>reverses_id</Mono> unique). <Mono>stock_counts</Mono> gains <Mono>kind</Mono> full | key,{' '}
+        <Mono>status</Mono> draft | submitted | approved | cancelled (default draft), <Mono>key_list_id</Mono> and{' '}
+        <Mono>key_list_name</Mono>, <Mono>areas_done</Mono> jsonb ({'{ area_id: { by, at } }'}), started, submitted,
+        approved and cancelled by and at. <Mono>stock_count_lines</Mono> gains <Mono>area_id</Mono> (null outside an
+        area), <Mono>entries</Mono> jsonb as typed (<Mono>[{'{ qty, unit, label, base_qty }'}]</Mono>),{' '}
+        <Mono>confirmed_zero</Mono>, <Mono>counted_by</Mono>; one line per count, item and area (UNIQUE NULLS NOT
+        DISTINCT). Existing counts became approved full counts with their lines as typed in the base unit. Every
+        table has RLS enabled and forced. Migration 305: the module; 307: the menu link after Recipes.
+      </P>
+      <H3>Routes (/api/stock)</H3>
+      <P>
+        <Mono>routes/stock.js</Mono>: <Mono>GET /meta</Mono> (levels, settings, <Mono>me</Mono>),{' '}
+        <Mono>GET /venues/:venueId</Mono> (every active item: on hand, last count, received and adjusted since,{' '}
+        <Mono>units</Mono> and <Mono>default_unit</Mono>, areas, par, <Mono>low</Mono>, value with Costing view),{' '}
+        <Mono>GET /venues/:venueId/items/:itemId/moves?from=&amp;to=</Mono> (the ledger, days at the venue).{' '}
+        <Mono>routes/stockCounts.js</Mono>: <Mono>GET|POST /venues/:venueId/counts</Mono> (a draft by kind, 409{' '}
+        <Mono>open_count</Mono> with its id while the venue has one; or a quick count with <Mono>lines</Mono>: a key
+        count of those items, submitted, approved at once when the person may), <Mono>POST
+        /venues/:venueId/key-counts</Mono> (the plain form), <Mono>GET|PATCH /counts/:id</Mono>,{' '}
+        <Mono>PUT /counts/:id/lines</Mono> (one item in one area; no entries deletes it; FOR SHARE on the count),{' '}
+        <Mono>POST /counts/:id/areas/:areaId</Mono>, <Mono>/submit</Mono> (<Mono>zero_item_ids</Mono> or{' '}
+        <Mono>all_zero</Mono>; 422 <Mono>not_counted</Mono> with the items), <Mono>/approve</Mono> (Manage;{' '}
+        <Mono>approvalProblem()</Mono>, 403 <Mono>second_person</Mono>), <Mono>/reopen</Mono>, <Mono>/cancel</Mono>,{' '}
+        <Mono>GET /venues/:venueId/today?date=</Mono> (Today). <Mono>routes/stockSetup.js</Mono>: areas (create,
+        rename, <Mono>PUT /venues/:venueId/areas/order</Mono>, <Mono>PUT /areas/:id/items</Mono>, delete: 409{' '}
+        <Mono>area_in_count</Mono> while a draft or submitted count has lines there; lines of finished counts join
+        the line outside an area), key lists, <Mono>GET|PUT /settings</Mono>, <Mono>PUT
+        /venues/:venueId/settings</Mono>, adjustments and <Mono>POST /adjustments/:id/reverse</Mono> (the same
+        quantity the other way, dated at the original&apos;s <Mono>adjusted_at</Mono>; when it was done is{' '}
+        <Mono>created_at</Mono>): on hand starts from the last approved count, so a reversal dated after a count would
+        be added on top of what the count found, which already held the mistake.
+      </P>
+      <P>
+        Permissions: View reads, Use counts (start, lines, areas, submit, cancel a draft), Manage approves, reopens,
+        cancels a submitted count, adjusts and sets up; checked with <Mono>requirePermission()</Mono> and{' '}
+        <Mono>permissionAtLeast()</Mono> (<Mono>stockAccess()</Mono>). Values (stock value, a move&apos;s or a
+        difference&apos;s value) only with Costing view; a delivery&apos;s <Mono>cost_per_base</Mono> and value (its
+        supplier&apos;s price and line total) also need purchasing prices (<Mono>sees_prices</Mono>:{' '}
+        <Mono>seesPurchasingPrices()</Mono> on <Mono>purchasing_setup</Mono>, as recipes&apos; explanation does).
+        Who did it (every <Mono>_by</Mono> column, the second person rule) is <Mono>stockPerson(req)</Mono>: on a
+        shared device the office PIN person switched in (<Mono>req.acting</Mono>), by their own sign-in email, else
+        the account; <Mono>approvalProblem()</Mono> compares every form of the approver&apos;s name (email and sub).
+        Every id is the group&apos;s: venues by{' '}
+        <Mono>requireOwnVenue()</Mono>, items, areas (also the count&apos;s venue&apos;s), key lists, counts and
+        adjustments filtered by <Mono>tenant_id</Mono>.
+      </P>
+      <H3>Counting</H3>
+      <P>
+        <Mono>countScope()</Mono>: a full count covers the active items in the venue&apos;s areas and every active item
+        with a move there; a key count its list&apos;s items. <Mono>countUnits(item, packs)</Mono> gives the units a
+        line takes (standard units of the item&apos;s kind, its own <Mono>inv_item_units</Mono>, its supplier
+        packs as <Mono>pack:&lt;quote id&gt;</Mono>); <Mono>entriesToBase()</Mono> totals a line with sizes from that
+        list only (a pack is also named by its name, &quot;case&quot;). The review is <Mono>countReview()</Mono>:
+        expected = <Mono>stockOnHand()</Mono> at <Mono>counted_at</Mono> without the count itself, the difference and
+        its value at <Mono>itemCostsAt()</Mono> then; <Mono>expected</Mono> gives every sheet item&apos;s figure (null for one
+        never counted), shown beside each line while counting. Blind counting (<Mono>blind_count</Mono>) leaves{' '}
+        <Mono>review</Mono> and <Mono>expected</Mono> out while the count is a draft, for everyone, and Pepper&apos;s{' '}
+        <Mono>count_stock</Mono> card leaves out each line&apos;s &quot;was&quot; figure (<Mono>countPlan()</Mono>{' '}
+        reads <Mono>blind_count</Mono> from <Mono>/meta</Mono>); on hand itself (the On hand tab,{' '}
+        <Mono>stock_on_hand</Mono>, the ledger) stays readable with Stock View. <Mono>later_count</Mono> names an
+        approved count at the venue dated after a draft or submitted one: the items it counted keep its figures.
+      </P>
+      <InfoBox>
+        The count sheet saves each line as it is typed (debounced, about a second) instead of a Save button: the one
+        place Standard Design Rule 5 gives way, so two people can count two areas at once and a sleeping phone loses
+        nothing. The sheet fetches the count every few seconds while it is a draft. Submit (and Confirm all as zero)
+        awaits <Mono>useLineSaver().flush()</Mono>, which sends what is waiting and resolves once every line sent or
+        saving has its answer; a failed line stops the submit. The sheet is read only (ReadOnlyNotice) when the
+        count&apos;s <Mono>can_count</Mono> is false.
+      </InfoBox>
+      <H3>Waste (phase 4b, migration 308)</H3>
+      <P>
+        Tables: <Mono>waste_reasons</Mono> (the group&apos;s: <Mono>name</Mono> unique ignoring case,{' '}
+        <Mono>kind</Mono> spoilage | preparation | plate, <Mono>sort_order</Mono>, <Mono>is_active</Mono>; seeded
+        once per group from <Mono>WASTE_REASON_SEEDS</Mono> by the migration for groups that exist and by{' '}
+        <Mono>ensureWasteReasons()</Mono> on a new group&apos;s first read, the flag{' '}
+        <Mono>stock_settings.waste_reasons_seeded</Mono> keeping deleted reasons gone), <Mono>stock_waste</Mono>{' '}
+        (venue, <Mono>wasted_at</Mono>, <Mono>day</Mono> the venue&apos;s trading day, <Mono>what</Mono> item |
+        recipe | dish with <Mono>item_id</Mono>, <Mono>recipe_id</Mono> (a prep batch) or <Mono>dish_id</Mono> (a
+        plain id, no foreign key: the menu save re-inserts dishes) and the matrix scope{' '}
+        <Mono>revenue_stream_id</Mono> / <Mono>order_type_id</Mono>; <Mono>name</Mono>, <Mono>qty</Mono>,{' '}
+        <Mono>unit</Mono> and <Mono>qty_base</Mono> as logged; <Mono>reason_id</Mono> with the reason&apos;s{' '}
+        <Mono>reason</Mono> and <Mono>reason_kind</Mono> then; <Mono>value</Mono> pounds; <Mono>gaps</Mono> jsonb
+        text; note, <Mono>photo_url</Mono>, <Mono>wasted_by</Mono>; <Mono>undone_at</Mono>/<Mono>_by</Mono>;{' '}
+        <Mono>reverses_id</Mono> unique) and <Mono>stock_waste_items</Mono> (each item it took off:{' '}
+        <Mono>qty_base</Mono> as bought, below zero on a reversing entry, and <Mono>cost_per_base</Mono> then).
+      </P>
+      <P>
+        Breaking in: <Mono>itemsOf(what, ctx)</Mono> in <Mono>shared/stockItems.js</Mono> (its own file:{' '}
+        <Mono>shared/stock.js</Mono> can&apos;t import the cost engine, which imports procurement, which re-exports
+        stock) takes an item as it is, a prep batch through <Mono>recipeMakes()</Mono> (yield less loss) and its
+        lines, and a dish through <Mono>dishCost()</Mono>&apos;s lines: the recipe <Mono>recipeFor()</Mono> picks for
+        the venue, stream and order type, the options&apos; rules and a deal&apos;s picks (<Mono>flatPicks()</Mono>),
+        each line bought at its yield (<Mono>dishCost()</Mono>&apos;s lines carry <Mono>yield_pct</Mono> since 4b).
+        What it can&apos;t say is a gap in words, never a refusal: no recipe, a unit with no size, a draft with a{' '}
+        <Mono>source</Mono> (<Mono>needsCheck()</Mono>: <em>not checked yet</em>), a meal deal with no picks. A
+        service takes nothing. The ctx is <Mono>wasteCtx()</Mono> (<Mono>coverageCtx()</Mono>&apos;s: every menu,
+        draft over live). Each item is valued with <Mono>itemCostsAt()</Mono> at the moment it is logged.
+      </P>
+      <P>
+        Till voids: <Mono>loadWastedVoids()</Mono> reads <Mono>pos_check_lines</Mono> with{' '}
+        <Mono>status = &apos;voided&apos;</Mono> and <Mono>void_waste</Mono>, <Mono>NOT pos_checks.is_generated</Mono>{' '}
+        (D10), the line&apos;s own record from <Mono>pos_checks.state</Mono> (its modifiers and combo picks), the
+        trading day from <Mono>void_day_id</Mono> (else the venue&apos;s at the void&apos;s moment, by the till&apos;s day
+        start), who from <Mono>cash_staff</Mono>; <Mono>voidReason()</Mono> names the group&apos;s reason of the
+        void&apos;s words, else preparation. Never copied into <Mono>stock_waste</Mono>, never undone here.
+      </P>
+      <P>
+        What a void took off is kept (migration 310): <Mono>stock_void_waste</Mono> (keyed by the till line&apos;s id,
+        no foreign key to <Mono>pos_check_lines</Mono>, which the till rewrites on every save; the check&apos;s{' '}
+        <Mono>at</Mono> and <Mono>qty</Mono> it was broken in for, the recipe, the gaps) and{' '}
+        <Mono>stock_void_waste_items</Mono> (each item&apos;s <Mono>qty_base</Mono> and <Mono>cost_per_base</Mono> at
+        the void&apos;s moment). <Mono>loadWastedVoids()</Mono> breaks a void in only when nothing is kept for it, its
+        own record changed, or its till day is still open (D9: open days are recomputed, closed ones never change);
+        a dish on no menu now keeps what was kept, and isn&apos;t kept when nothing was. Keeping happens under the
+        group&apos;s advisory lock in a savepoint, only in a read committed transaction that can write (a report
+        run&apos;s repeatable read breaks in without keeping). The sweep <Mono>jobs/stock-voids.js</Mono> (every 10
+        minutes, <Mono>sweepVoidWaste()</Mono>, system mode per group) keeps the last 14 days&apos; voids nobody has
+        read yet. Both are <Mono>waste</Mono> moves (<Mono>wasteMoves</Mono>, <Mono>voidWasteMoves</Mono> in{' '}
+        <Mono>MOVE_SOURCES</Mono>); an undone entry moves nothing; a reversing entry is dated at its original&apos;s{' '}
+        <Mono>wasted_at</Mono> and <Mono>day</Mono> (a count between keeps its figure). The trading day is{' '}
+        <Mono>venueDay()</Mono>: <Mono>businessDate()</Mono> at the till&apos;s <Mono>day_starts_at</Mono>, else 04:00,
+        by <Mono>venueTradingDay(venue, at)</Mono> (<Mono>services/stockSvc.js</Mono>, over a venue row read with{' '}
+        <Mono>pos_settings.day_starts_at</Mono>), the one rule for the venue&apos;s day now that{' '}
+        <Mono>venueToday()</Mono> and the food cost week use too.
+      </P>
+      <P>
+        Routes (<Mono>api/src/routes/stockWaste.js</Mono>): <Mono>GET/POST /waste-reasons</Mono>,{' '}
+        <Mono>PUT /waste-reasons/order</Mono> (every reason), <Mono>PUT /waste-reasons/:reasonId</Mono> (whole),{' '}
+        <Mono>DELETE /waste-reasons/:reasonId</Mono> (409 <Mono>reason_in_use</Mono>; Manage for changes);{' '}
+        <Mono>GET /venues/:venueId/waste/pickers</Mono> (items with their units, prep recipes with theirs, dishes,
+        streams, order types, active reasons, <Mono>today</Mono>); <Mono>POST /venues/:venueId/waste/preview</Mono>{' '}
+        and <Mono>POST /venues/:venueId/waste</Mono> (<Mono>WasteBody</Mono>, Use); <Mono>GET /venues/:venueId/waste?day=|from=&to=</Mono>{' '}
+        (entries and voids, <Mono>by_kind</Mono>, <Mono>can_undo</Mono> / <Mono>can_reverse</Mono> per entry by{' '}
+        <Mono>wasteUndo()</Mono>, <Mono>venue_problem</Mono> on a shared device at another venue);{' '}
+        <Mono>GET /venues/:venueId/waste/summary?from=&to=&days=&by=</Mono> (<Mono>wasteTotals()</Mono>: a reversing
+        entry counts minus one; <Mono>days</Mono> trading days up to <Mono>to</Mono>, the venue&apos;s today by
+        default);{' '}
+        <Mono>POST /waste/:wasteId/undo</Mono> (its trading day: whoever logged it with Use, or Manage; 409{' '}
+        <Mono>day_over</Mono> after), <Mono>POST /waste/:wasteId/reverse</Mono> (Manage, after its day),{' '}
+        <Mono>POST /waste/:wasteId/photo</Mono> (multipart, storage folder <Mono>waste</Mono>; the file&apos;s first
+        bytes must be a JPEG, PNG, WebP or HEIC and it is stored under that type&apos;s extension, never the
+        filename&apos;s: <Mono>/uploads/</Mono> is served on the admin&apos;s origin). Logging, undo, reverse and the
+        photo hold a shared device&apos;s person to its venue (<Mono>venueProblem()</Mono>, 403{' '}
+        <Mono>venue</Mono>). An entry&apos;s <Mono>unvalued</Mono> counts its items with no price paid (the value is
+        then partial). Values need Costing view everywhere.
+      </P>
+      <H3>Transfers (phase 4b, migration 309)</H3>
+      <P>
+        Tables: <Mono>stock_transfers</Mono> (<Mono>number</Mono> per group under an advisory lock,{' '}
+        <Mono>from_venue_id</Mono> &lt;&gt; <Mono>to_venue_id</Mono>, <Mono>status</Mono> sent | received | cancelled,
+        note, sent, received (with <Mono>receive_note</Mono>) and cancelled by and at) and{' '}
+        <Mono>stock_transfer_lines</Mono> (one per item: <Mono>qty</Mono>/<Mono>unit</Mono>/<Mono>qty_base</Mono>{' '}
+        sent, <Mono>received_qty</Mono>/<Mono>received_unit</Mono>/<Mono>received_base</Mono> once received,{' '}
+        <Mono>cost_per_base</Mono> the sender&apos;s average when sent). <Mono>transferLineMoves()</Mono> in{' '}
+        <Mono>shared/stock.js</Mono> gives a line&apos;s moves: <Mono>transfer_out</Mono> at the sender when sent;
+        once received, <Mono>transfer_out</Mono> of what arrived and <Mono>lost_in_transit</Mono> of the rest (
+        <Mono>lostInTransit()</Mono>, never below zero), both at <Mono>sent_at</Mono>, and <Mono>transfer_in</Mono>{' '}
+        at the receiver at <Mono>received_at</Mono>; once cancelled, <Mono>transfer_in</Mono> back at the sender at{' '}
+        <Mono>cancelled_at</Mono>. One source (<Mono>transferMoves</Mono>) in <Mono>MOVE_SOURCES</Mono>; its moves
+        carry <Mono>cost_fixed</Mono>, so a line the sender had no cost for has no value at either end (never the
+        receiver&apos;s own average). A line received as sent is typed in by <Mono>asSentEntry()</Mono> (the unit it
+        was sent in while that unit&apos;s size is the same, else the base quantity sent), on the page and in
+        Pepper&apos;s <Mono>receive_transfer</Mono>.
+      </P>
+      <P>
+        Routes (<Mono>api/src/routes/stockTransfers.js</Mono>): <Mono>GET /venues/:venueId/transfers</Mono>{' '}
+        (<Mono>incoming</Mono>, <Mono>outgoing</Mono>, <Mono>history</Mono>, <Mono>can_send</Mono>),{' '}
+        <Mono>GET /transfers/:transferId</Mono> (lines with each item&apos;s count units),{' '}
+        <Mono>POST /venues/:venueId/transfers</Mono> (<Mono>TransferBody</Mono>: <Mono>to_venue_id</Mono> and{' '}
+        <Mono>lines</Mono>, or one <Mono>item_id</Mono>/<Mono>qty</Mono>/<Mono>unit</Mono> for the plain form),{' '}
+        <Mono>POST /transfers/:transferId/receive</Mono> (<Mono>ReceiveBody</Mono>: every line once, 0 when none
+        came), <Mono>POST /transfers/:transferId/cancel</Mono> (a sent one). All Stock use; a shared device acts only
+        at its own venue (<Mono>venueProblem()</Mono> in <Mono>routes/stock.js</Mono>: the app has no list of venues
+        per person, the device&apos;s venue is the one limit there is). Both venues are the group&apos;s:{' '}
+        <Mono>requireOwnVenue()</Mono>, <Mono>refuseOtherTenantsVenues</Mono> and the route&apos;s own lookup of{' '}
+        <Mono>to_venue_id</Mono>.
+      </P>
+      <InfoBox>
+        A transfer in is valued at the sender&apos;s cost on its line, but it doesn&apos;t join the receiver&apos;s
+        average paid (<Mono>costAt()</Mono> reads deliveries): later moves of that item at the receiver are valued at
+        its own deliveries&apos; average. Full counts cover items received by transfer (<Mono>countScope()</Mono>).
+      </InfoBox>
+      <H3>Admin</H3>
+      <P>
+        <Mono>pages/Stock.jsx</Mono> (lazy; <Mono>?venue= &amp;tab= &amp;count= &amp;item= &amp;transfer=</Mono>) with lazy
+        tabs in <Mono>components/stock/</Mono>: <Mono>Waste.jsx</Mono> (<Mono>WasteList</Mono>, <Mono>useWasteDay</Mono>,
+        the week&apos;s summary), <Mono>WasteForm.jsx</Mono> (<Mono>useWastePickers</Mono>; the preview as a query, the
+        photo by <Mono>photoCapture()</Mono> after the save), <Mono>Transfers.jsx</Mono> (send, <Mono>Receive</Mono>,
+        cancel asked twice; receive only on the receiving venue&apos;s page, cancel on the sender&apos;s),{' '}
+        <Mono>StockSettings.jsx</Mono>&apos;s <Mono>WasteReasonsCard</Mono> (<Mono>SortableRows</Mono>),{' '}
+        <Mono>OnHand.jsx</Mono>, <Mono>ItemHistory.jsx</Mono>, <Mono>Counts.jsx</Mono> (<Mono>StartCount</Mono>,{' '}
+        <Mono>useCounts</Mono>), <Mono>CountSheet.jsx</Mono> (<Mono>useLineSaver()</Mono>), <Mono>CountReview.jsx</Mono>,{' '}
+        <Mono>Adjustments.jsx</Mono>, <Mono>StockSettings.jsx</Mono>; <Mono>shared.jsx</Mono> (<Mono>EntriesEditor</Mono>,{' '}
+        <Mono>useStockMeta</Mono>, <Mono>useStockList</Mono>). Phone: <Mono>pages/mobile/MobileStockCount.jsx</Mono>{' '}
+        and the Stock count tile (<Mono>mobile/registry.js</Mono>, areas <Mono>stock</Mono>);{' '}
+        <Mono>pages/mobile/MobileStockWaste.jsx</Mono> and its Waste tile (phase 4b). The Inventory page&apos;s{' '}
+        <Mono>?tab=stock</Mono> links to <Mono>/stock</Mono>. Test ids: <Mono>stock-row</Mono>,{' '}
+        <Mono>stock-count-line</Mono>, <Mono>stock-entry-qty</Mono>, <Mono>stock-count-submit</Mono>,{' '}
+        <Mono>stock-count-zero-all</Mono>, <Mono>stock-count-approve</Mono>, <Mono>stock-review-row</Mono>,{' '}
+        <Mono>stock-adjust-save</Mono>, <Mono>stock-area-add</Mono>; 4b <Mono>waste-form</Mono>,{' '}
+        <Mono>waste-search</Mono>, <Mono>waste-pick</Mono>, <Mono>waste-qty</Mono>, <Mono>waste-unit</Mono>,{' '}
+        <Mono>waste-reason</Mono> (<Mono>data-reason</Mono>), <Mono>waste-preview</Mono>, <Mono>waste-save</Mono>,{' '}
+        <Mono>waste-row</Mono> (<Mono>data-kind</Mono> logged | till_void), <Mono>waste-undo</Mono>,{' '}
+        <Mono>waste-confirm</Mono>, <Mono>transfer-row</Mono> (<Mono>data-status</Mono>), <Mono>transfer-open-receive</Mono>,{' '}
+        <Mono>transfer-receive-qty</Mono>, <Mono>transfer-send-save</Mono>, <Mono>transfer-cancel</Mono>,{' '}
+        <Mono>waste-reason-row</Mono>.
+      </P>
+      <H3>Today, Pepper, reports</H3>
+      <P>
+        Today: source <Mono>stock</Mono> in <Mono>services/opsToday.js</Mono> (module <Mono>stock</Mono>):{' '}
+        <Mono>stock_count_due</Mono> on the venue&apos;s count day until a count of the kind it counts, dated that
+        day, is submitted (a full count, or one of its <Mono>key_list_id</Mono>; a quick count, a key count with no
+        list, never is) (Use) and <Mono>stock_count_to_approve</Mono> for whoever may approve{' '}
+        (<Mono>approvalProblem()</Mono>). Their action is <Mono>/stock?tab=counts&amp;venue=&amp;count=</Mono>, which
+        the phone maps to <Mono>/mobile/stock-count</Mono> (<Mono>PHONE_PAGES</Mono> in{' '}
+        <Mono>admin/src/mobile/today.js</Mono>; the page reads <Mono>?venue=</Mono> and <Mono>?count=</Mono>). Pepper{' '}
+        (<Mono>ai/tools/stock.js</Mono>): <Mono>stock_on_hand</Mono>, <Mono>stock_moves</Mono> (read) and{' '}
+        <Mono>count_stock</Mono> (consequential, <Mono>needs: &apos;use&apos;</Mono>; entries in several units, an
+        area; the quick count route); the plain form <Mono>stock_key_count</Mono> (<Mono>api/src/forms/stock.js</Mono>);
+        registry <Mono>shared/registry/stock.js</Mono>. Reports (<Mono>reports/catalogue/stock.js</Mono>, works in{' '}
+        <Mono>reports/work/stock.js</Mono>): <Mono>stock.on_hand</Mono> (was <Mono>purchasing.stock</Mono>),{' '}
+        <Mono>stock.moves</Mono>, <Mono>stock.counts</Mono>, <Mono>stock.count_lines</Mono> (expected, counted,
+        difference, value, <Mono>latest</Mono>), <Mono>stock.adjustments</Mono>; values need Costing, and a
+        delivery&apos;s on <Mono>stock.moves</Mono> is its own field <Mono>paid</Mono> (measure Value received),
+        which needs <Mono>purchasing_setup</Mono> as the purchasing subjects&apos; money does; counts and count lines
+        open at their venue (<Mono>?venue=</Mono>); the starter{' '}
+        <Mono>stock_last_count_differences</Mono>. Phase 4b: Today&apos;s <Mono>stock_transfer_to_receive</Mono>{' '}
+        (each transfer sent to the venue, for Stock use; action <Mono>/stock?tab=transfers&amp;venue=&amp;transfer=</Mono>,
+        which the phone opens on the office: <Mono>PHONE_TABS</Mono>); Pepper&apos;s <Mono>log_waste</Mono>{' '}
+        (reversible: its inverse is <Mono>POST /waste/:id/undo</Mono>), <Mono>waste_summary</Mono> (read),{' '}
+        <Mono>send_transfer</Mono> and <Mono>receive_transfer</Mono> (consequential), all <Mono>needs: &apos;use&apos;</Mono>,
+        Activity words in <Mono>shared/pepperActions.js</Mono>; the plain forms <Mono>stock_waste</Mono> (with a photo
+        attached after the save) and <Mono>stock_transfer</Mono> (one item); registry objects <Mono>stock.waste</Mono>,{' '}
+        <Mono>stock.waste_reasons</Mono>, <Mono>stock.transfers</Mono> (opened at their tabs: the page&apos;s nav
+        record in <Mono>shared/nav/stock.js</Mono> lists <Mono>waste</Mono> and <Mono>transfers</Mono> among its{' '}
+        <Mono>tabs</Mono>); report subjects <Mono>stock.waste</Mono> (a row per item of each entry, voids included;
+        a row opens <Mono>/stock?tab=waste&amp;venue=&amp;date=&amp;waste=</Mono>, the Waste tab on its trading day
+        with the entry picked out) and <Mono>stock.transfers</Mono> (a row per line at each end),
+        starters <Mono>stock_waste_by_reason_week</Mono> and <Mono>stock_transfers_in_transit</Mono>. Tests:{' '}
+        <Mono>api/test/stock-counts.test.mjs</Mono>, <Mono>api/test/stock-on-hand.test.mjs</Mono>,{' '}
+        <Mono>api/test/stock-waste.test.mjs</Mono>, <Mono>api/test/stock-transfers.test.mjs</Mono>,{' '}
+        <Mono>shared/test/stock.test.mjs</Mono>, <Mono>shared/test/stockWaste.test.mjs</Mono>; fixtures{' '}
+        <Mono>api/test/support/fixtures/stock.mjs</Mono> (kinds <Mono>areaId</Mono>, <Mono>reasonId</Mono>,{' '}
+        <Mono>wasteId</Mono>, <Mono>transferId</Mono>).
+      </P>
+      <H3>Usage from sales (phase 5)</H3>
+      <P>
+        Migration 311 (<Mono>docs/INVENTORY.md</Mono> 7 and 9, decisions D9 and D10). The walk is the cost
+        engine&apos;s: <Mono>usageOf(sold, scope, ctx)</Mono> in <Mono>shared/costing.js</Mono> turns one sold dish
+        (options by id or, for an online order, by their words through <Mono>matchOptions()</Mono>; a meal deal&apos;s
+        picks, or with none its <Mono>typicalPicks()</Mono> from <Mono>ctx.pickMix</Mono>) into{' '}
+        <Mono>{'{ items: [{ item_id, qty_base }], uncosted: [{ reason, text, fix }] }'}</Mono> on{' '}
+        <Mono>dishCost()</Mono>&apos;s lines (each carries <Mono>bought</Mono>: recipeCost()&apos;s{' '}
+        <Mono>bought_qty</Mono>, as bought after its yield) and, for a prep recipe inside, on <Mono>recipeCost()</Mono>&apos;s
+        own lines by its yield and loss. So <Mono>cost = sum(qty_base x per_base)</Mono> by construction.{' '}
+        <Mono>itemsOf()</Mono> (waste) is built on it (<Mono>recipeUsage()</Mono> for a batch).
+      </P>
+      <P>
+        Sold lines are read once: <Mono>loadSoldLines()</Mono> beside <Mono>loadSold()</Mono> in{' '}
+        <Mono>services/recipeCoverageSvc.js</Mono> on the channel fragments <Mono>SOLD_FROM</Mono> (till and kiosk:
+        closed checks, lines not voided, test sales left out, on <Mono>pos_days.business_date</Mono>, options and
+        combo from <Mono>pos_checks.state</Mono>; online: the counted statuses on <Mono>service_date</Mono>, the order
+        type the order&apos;s, else Ordering setup&apos;s for its fulfilment, else the type of that name; imported:{' '}
+        <Mono>ext_line_parts</Mono> main, options and extra dishes, VAT out by the line&apos;s tax share, refunds only
+        with <Mono>stock_settings.refunds_return_stock</Mono>; GloriaFood by name, <Mono>gloriaDayRows()</Mono> on
+        the link&apos;s day basis). <Mono>loadPickMix()</Mono> reads the last 30 days&apos; picks of the deals that
+        need them.
+      </P>
+      <P>
+        <Mono>services/stockUsageSvc.js</Mono>: <Mono>computeDays()</Mono> replaces the days&apos; rows in one
+        transaction: <Mono>stock_usage_days</Mono> (tenant, venue, day, item; <Mono>qty_base</Mono>,{' '}
+        <Mono>cost_per_base</Mono> and <Mono>cost_how</Mono> average | last | standard at the day&apos;s last sale,{' '}
+        <Mono>channels</Mono> jsonb, <Mono>at</Mono> the day&apos;s last sale) and <Mono>dish_cost_days</Mono> (venue,
+        day, channel, dish and section by id and name, stream, order type, recipe, <Mono>qty</Mono>,{' '}
+        <Mono>sales_pence</Mono>, <Mono>net_pence</Mono> VAT out, <Mono>cost</Mono> pounds, <Mono>uncosted_qty</Mono>,{' '}
+        <Mono>typical_qty</Mono>, <Mono>left_out</Mono>, <Mono>gaps</Mono>), and <Mono>stock_usage_marks</Mono> (each
+        day&apos;s fingerprint from <Mono>dayFingerprints()</Mono>: per channel lines, quantity, last change, and the
+        imported parts&apos; hash). <Mono>runVenueUsage()</Mono> works out the venue&apos;s last{' '}
+        <Mono>USAGE_DAYS</Mono> (14) trading days (<Mono>venueToday()</Mono>: the till&apos;s day start, else 04:00)
+        that changed, were marked (<Mono>stock_usage_venues.dirty_from</Mono>, set by <Mono>markUsageDirty()</Mono>:
+        the recipe, link and option rule plugins call <Mono>marksUsageOnChange(app)</Mono>, an <Mono>onSend</Mono>{' '}
+        hook; the refunds setting) or were never worked out; <Mono>usageHooks.isDayClosed(venueId, day, ranges)</Mono>{' '}
+        keeps closed days (phase 6a: from the venue&apos;s closed periods, below). <Mono>sweepStockUsage()</Mono> (job <Mono>jobs/stock-usage.js</Mono>, every 5
+        minutes) registers the venues of groups with recipes, claims due ones with a lease
+        (<Mono>running_until</Mono>, <Mono>FOR UPDATE SKIP LOCKED</Mono>), runs each in system mode and lets go
+        (<Mono>releaseVenue()</Mono> sets <Mono>last_run_at</Mono>; a Recompute lets go of its lease only, with{' '}
+        <Mono>ran: false</Mono>). <Mono>salesTakenOff()</Mono>&apos;s <Mono>up_to</Mono> is the later of the last day
+        worked out and the job&apos;s last run without an error, so a run that found nothing changed still moves it.
+      </P>
+      <P>
+        A dish sold that is on no menu now (taken off since, or its menu deleted) is costed by{' '}
+        <Mono>goneDishes()</Mono>: the newest live release holding it (<Mono>menu_releases.snapshot</Mono>, through{' '}
+        <Mono>dishMap()</Mono>), else a stand-in when the sale says enough (a meal deal sold with its picks, or a dish
+        whose <Mono>recipe_links</Mono> row is still kept). It is <Mono>left_out = 'gone'</Mono> only when no recipe is
+        known for it. <Mono>dish_cost_days.cost</Mono> is the cost of the items that had a price, and null (never 0)
+        when none had one.
+      </P>
+      <P>
+        Routes (<Mono>routes/stockUsage.js</Mono>): <Mono>GET /api/stock/venues/:venueId/usage?from=&amp;to=&amp;days=</Mono>{' '}
+        (Stock view; values with Costing view; at most 31 days; <Mono>to</Mono> left out is the venue&apos;s trading
+        day today and <Mono>from</Mono> the <Mono>days</Mono> before it, 7 by default, which Pepper&apos;s{' '}
+        <Mono>usage_summary</Mono> passes rather than calendar dates) and <Mono>POST .../usage/recompute</Mono>{' '}
+        <Mono>{'{ from, to }'}</Mono> (Stock manage; up to 31 days, none after today; 409 while the job holds the
+        venue). On hand, the ledger and count scopes read the usage moves; <Mono>/settings</Mono> takes{' '}
+        <Mono>refunds_return_stock</Mono> and the venue&apos;s settings <Mono>par_mode</Mono> (whole saves). The order
+        form (purchasing&apos;s <Mono>orderStock()</Mono>) shows on hand, on order and usage over 7 days with Stock view,
+        and fills pars by <Mono>packsToPar(par, quote, parStock(mode, stock))</Mono> with <Mono>parModeOf()</Mono>.
+        Without Stock view its <Mono>par_mode</Mono> is <Mono>order</Mono> (<Mono>par_mode_venue</Mono> the
+        venue&apos;s, <Mono>sees_stock</Mono> false), so <Mono>par_packs</Mono>, Fill to par, the Par button and
+        Pepper&apos;s <Mono>fill_to_par</Mono> fill the one figure and none tells what is on hand.
+        Menu margins&apos; <Mono>GET /api/menu-margins/sold</Mono> sums <Mono>dish_cost_days</Mono> by{' '}
+        <Mono>soldMargins()</Mono>; without till reports view it leaves out <Mono>SALES_FIELDS</Mono> (sales, net,
+        GP, cost %, GP %, band) and says <Mono>sees_sales: false</Mono>. Pepper: <Mono>usage_summary</Mono> (read). Reports: <Mono>stock.usage</Mono>,{' '}
+        <Mono>stock.dish_sales</Mono> (module costing; sales need till reports), starters{' '}
+        <Mono>stock_theoretical_food_cost_week</Mono> and <Mono>uncosted_dishes_by_sales</Mono> (now on{' '}
+        <Mono>dish_cost_days</Mono>); <Mono>stock_usage_marks</Mono> and <Mono>stock_usage_venues</Mono> are decided
+        out. Tests: <Mono>shared/test/stockUsage.test.mjs</Mono>, <Mono>api/test/stock-usage.test.mjs</Mono>; the
+        fixtures recompute late (<Mono>fillLate</Mono>, after the till&apos;s sales).
+      </P>
+
+      <H3>Stock periods and variance (phase 6a)</H3>
+      <P>
+        Migration 312 (<Mono>docs/INVENTORY.md</Mono> 8.1, decision D9): <Mono>stock_periods</Mono> (tenant, venue,{' '}
+        <Mono>opening_count_id</Mono>, <Mono>closing_count_id</Mono>, <Mono>from_at</Mono> / <Mono>to_at</Mono> the two
+        counts&apos; moments, <Mono>status</Mono> open | closed, <Mono>days_from</Mono> / <Mono>days_to</Mono> the trading
+        days it holds once closed, <Mono>figures</Mono> jsonb frozen at closing, who and when closed and reopened,{' '}
+        <Mono>reopen_note</Mono>, <Mono>history</Mono>), <Mono>stock_variance_reviews</Mono> (period, item, who, when,
+        note), <Mono>stock_usage_late</Mono> and <Mono>stock_usage_late_items</Mono> (late sales on a closed day),{' '}
+        <Mono>stock_settings.variance_band_pct</Mono> / <Mono>variance_item_pct</Mono> / <Mono>variance_item_pounds</Mono>{' '}
+        (1, 3, 50) and <Mono>dish_cost_days.item_type</Mono>. All RLS forced. The migration also made periods between
+        the approved full counts already taken.
+      </P>
+      <P>
+        The rule is <Mono>shared/variance.js</Mono>: <Mono>itemVariance({'{ moves, from, to, price, late }'})</Mono> over
+        the ledger (<Mono>loadStockMoves()</Mono>): opening = on hand at the opening count (<Mono>stockOnHand()</Mono>;
+        0 when the item had no moves before, null when it had moves but no count); closing = the item&apos;s last count
+        after the opening and up to the end (none: actual, variance and unexplained are null); within (opening,
+        closing]: received, transfers in, transfers out (lost in transit included), waste (logged and till voids),
+        adjusted, theoretical (usage moves not marked <Mono>late</Mono>, plus <Mono>late</Mono> landed here). actual =
+        opening + received + transfers in - transfers out - returns - closing (returns: the <Mono>return</Mono> moves,
+        phase 9b); variance = actual - theoretical;
+        explained = waste - adjusted; unexplained = variance - explained, which is the closing count against the
+        ledger summed over the counts in between. One price per item for the period (<Mono>pricesAt()</Mono>: the
+        average paid over the 90 days before its end, else the last paid, else <Mono>itemCost()</Mono>&apos;s
+        standard). <Mono>itemFlag()</Mono>: |unexplained £| over <Mono>item_pounds</Mono> and over{' '}
+        <Mono>item_pct</Mono> of theoretical (any, with none). <Mono>periodVariance()</Mono> ranks by unexplained
+        pounds, adds <Mono>share_pct</Mono> (<Mono>costShare()</Mono> in <Mono>shared/costing.js</Mono>, where pounds
+        meet pence), the totals, the food cost and the band. Food cost is over the same items on both sides: actual
+        over the items counted at both ends, theoretical over every item sales used, so while an item sales used has
+        no actual (<Mono>uncounted_used</Mono>, the period running since the latest full count) <Mono>complete</Mono>{' '}
+        is false and <Mono>actual_value</Mono>, <Mono>actual_pct</Mono> and <Mono>gap_pts</Mono> are null; an item
+        nobody counted that sales didn&apos;t use is in neither side. <Mono>keyIntervals()</Mono>: the figures between each pair of an item&apos;s counts.{' '}
+        <Mono>isFoodSale()</Mono>: food (<Mono>itemType()</Mono> food, which is food and drink) and lines with no dish;
+        never goods or services. <Mono>explainVariance(facts)</Mono> words the evidence with <Mono>EVIDENCE_KINDS</Mono>{' '}
+        (label, fix, a page with no ids).
+      </P>
+      <P>
+        <Mono>services/stockVarianceSvc.js</Mono>: <Mono>periodsForCount()</Mono> (called by{' '}
+        <Mono>POST /counts/:id/approve</Mono> for a full count: the previous approved full count opens a period to it,
+        an approved full count after it gets one from it, an open period it falls in is split, inside a closed one
+        it makes none and says so in <Mono>period_note</Mono>; late sales landed in the running period move to the
+        new one), <Mono>currentPeriod()</Mono> (since the latest approved full count, to now, not stored),{' '}
+        <Mono>periodFigures()</Mono>, <Mono>foodSales()</Mono> (<Mono>dish_cost_days</Mono> of the days whose{' '}
+        <Mono>stock_usage_marks.last_sale_at</Mono> is in the period, as usage is placed, plus landed late sales),{' '}
+        <Mono>periodDays()</Mono> (the days whose last sale is inside, and the days wholly inside),{' '}
+        <Mono>closedRanges()</Mono> / <Mono>dayInRanges()</Mono> (the hook&apos;s data, one query per run),{' '}
+        <Mono>landingPeriod()</Mono> (the first open stored period after the closed one, else null: the running
+        period), <Mono>itemFacts()</Mono>, <Mono>keyFigures()</Mono>, <Mono>loadReviews()</Mono>, <Mono>toReview()</Mono>.
+        Late sales: <Mono>runVenueUsage()</Mono> gives a closed day whose fingerprint changed to{' '}
+        <Mono>keepLateUsage()</Mono>, which works it out (<Mono>workDays()</Mono>, nothing written) and keeps the
+        difference from what was kept and landed before, items and net sales, never rewriting the day; the
+        day&apos;s mark takes the new fingerprint and keeps its last sale. A closed day is compared, and worked out,
+        under the refunds setting its mark was made with (<Mono>keptRefunds()</Mono>: the fingerprint holds it), so
+        switching <Mono>refunds_return_stock</Mono> makes no late sales. On the ledger the late items are usage
+        moves at the day&apos;s last sale (<Mono>lateUsageMoves</Mono>, <Mono>late: true</Mono>), before the
+        period&apos;s closing count.
+      </P>
+      <P>
+        Routes (<Mono>routes/stockVariance.js</Mono>, under <Mono>/api/stock</Mono>): <Mono>GET
+        /venues/:venueId/periods</Mono>, <Mono>GET /venues/:venueId/variance?period=&lt;id|current&gt;</Mono>,{' '}
+        <Mono>GET /venues/:venueId/variance/items/:itemId?period=</Mono> (row, evidence, intervals),{' '}
+        <Mono>GET /venues/:venueId/variance/key?from=&amp;to=</Mono> (at most 62 days),{' '}
+        <Mono>GET /variance/by-venue?item=&amp;which=latest|current</Mono> (a closed period&apos;s row as frozen, flagged
+        then), <Mono>POST /periods/:id/close</Mono> (takes the venue&apos;s usage lease, <Mono>claimVenue()</Mono>, 409{' '}
+        <Mono>running</Mono> while the job holds it, so a run can&apos;t write a day&apos;s usage the frozen figures
+        miss),{' '}
+        <Mono>POST /periods/:id/reopen</Mono> <Mono>{'{ note }'}</Mono> (409 <Mono>later_closed</Mono> while a later
+        period at the venue is closed; takes the usage lease, deletes the period&apos;s days&apos; late sales and works
+        the days out again with <Mono>computeDays()</Mono>), <Mono>POST /periods/:id/items/:itemId/review</Mono>{' '}
+        <Mono>{'{ reviewed, note? }'}</Mono>, <Mono>PUT /variance-settings</Mono>{' '}
+        <Mono>{'{ band_pct, item_pct, item_pounds }'}</Mono> (whole). Reads are Stock view; changes Stock manage (a
+        shared device only at its venue, <Mono>venueProblem()</Mono>). Pounds need Costing view; net food sales, food
+        cost % and <Mono>share_pct</Mono> need till reports view too (<Mono>stockAccess().sees_sales</Mono>). Today:
+        the stock source&apos;s <Mono>stock_variance_to_review</Mono> from <Mono>/venues/:venueId/today</Mono>&apos;s{' '}
+        <Mono>variance</Mono> (closed in the last 60 days, flagged items not reviewed; Stock manage).
+      </P>
+      <P>
+        Pepper: <Mono>variance_summary</Mono> and <Mono>explain_variance</Mono> (read, through these routes, names only;
+        the period as latest, last_closed or current). Registry: <Mono>stock.periods</Mono>; variance and food cost are
+        figures. Reports: <Mono>stock.variance</Mono> (work <Mono>stock_variance</Mono>, a row per item per period
+        ending in the report&apos;s days, frozen figures for closed ones), <Mono>stock.food_cost</Mono> (work{' '}
+        <Mono>stock_food_cost</Mono>, module costing, sales fields and <Mono>over_band</Mono> need till reports; a
+        period with no actual food cost has a null <Mono>actual_cost</Mono>, and <Mono>actual_food_cost_pct</Mono> is
+        over <Mono>net_food_sales_counted</Mono>, the sales of the periods that have one),{' '}
+        <Mono>stock.variance</Mono>&apos;s <Mono>share_pct</Mono> needs <Mono>{"['costing', 'pos_reports']"}</Mono>{' '}
+        (a field&apos;s <Mono>needs</Mono> may be a list: every module in it), <Mono>stock.periods</Mono>{' '}
+        (the table); starters <Mono>stock_variance_by_item</Mono>, <Mono>stock_food_cost_actual_theoretical_week</Mono>.
+        Tests: <Mono>shared/test/variance.test.mjs</Mono> (with the property check of 14),{' '}
+        <Mono>api/test/stock-variance.test.mjs</Mono>; fixtures (late) close, review and reopen a period, and write a
+        late sale (<Mono>stock_usage_late</Mono> and its items) for the tenant sweep.
+      </P>
+      <H3>Food cost beyond the period (phase 6b, migration 313)</H3>
+      <P>
+        The rule is <Mono>shared/foodCost.js</Mono> (public): <Mono>daysFoodCost(rows)</Mono> (theoretical food cost of
+        trading days from <Mono>dish_cost_days</Mono>, food by <Mono>isFoodSale()</Mono>, pounds over pence through{' '}
+        <Mono>costShare()</Mono>), <Mono>weekFoodCost({'{ week, period, covers }'})</Mono> (the week&apos;s line: actual
+        only from a stock period&apos;s <Mono>food_cost</Mono> when <Mono>complete</Mono>, the covering one said to be
+        the period&apos;s figure, else the latest closed one named; never one made up for the week),{' '}
+        <Mono>overTarget(rows)</Mono> (dishes over target from <Mono>menuMargins()</Mono> rows, one per dish at its worst
+        order type, a deal at <Mono>cost_pct_max</Mono>), <Mono>targetCrossings(states, now)</Mono> (crossed, kept,
+        cleared, and <Mono>rose</Mono>: kept dishes whose cost % went up; every row carries the last look&apos;s{' '}
+        <Mono>prev_band</Mono> and <Mono>prev_cost_pct</Mono>),{' '}
+        <Mono>marginsByMenu(rows, settings)</Mono> (<Mono>soldMargins()</Mono> per menu), <Mono>overviewWords()</Mono>,{' '}
+        <Mono>varianceEvent()</Mono>. <Mono>daysFoodCost()</Mono> counts <Mono>uncosted_units</Mono> and{' '}
+        <Mono>left_out_units</Mono> (open items, dishes no longer on a menu: in the net with no cost), and the week&apos;s
+        line says the % reads low for either. Tests <Mono>shared/test/foodCost.test.mjs</Mono>.
+      </P>
+      <P>
+        Service <Mono>services/stockFoodCostSvc.js</Mono> (public): <Mono>weekFigures()</Mono> (a stored period covers
+        the week when its trading days, frozen or <Mono>periodDays()</Mono>, hold all seven; its food cost frozen when
+        closed, else <Mono>periodFigures()</Mono>), <Mono>venueOverTarget()</Mono> (every live menu for the venue at
+        every active order type, standard prices), <Mono>menuMarginsWeek()</Mono> (a dish&apos;s menu through its
+        section), <Mono>setupGaps(tx, tenantId, venueId, {'{ modules }'})</Mono> (only the gaps of{' '}
+        <Mono>GAP_MODULES</Mono> asked for; &quot;no price&quot; as the cost engine prices: an active quote of an active
+        supplier, or a delivery received in the item&apos;s base unit), <Mono>stockOverview(tx, tenantId, access,{' '}
+        {'{ now }'})</Mono> (each venue&apos;s own trading week, its <Mono>day_starts_at</Mono> read with the venues; a
+        row&apos;s <Mono>week_start</Mono>), <Mono>tradingWeek(venue, at)</Mono> and{' '}
+        <Mono>venueWeek(tx, tenantId, venueId, at)</Mono> (this week: the Monday of the week the venue&apos;s trading day
+        is in, so a Monday before the day start is still last week; never <Mono>localDay()</Mono>, the calendar date,
+        which is left for price creep&apos;s alert day),{' '}
+        <Mono>trackCostTargets()</Mono> (events of kind <Mono>crossed</Mono>, keyed by venue, dish, band and{' '}
+        <Mono>since</Mono>, and <Mono>rose</Mono>, keyed by the new cost % too),{' '}
+        <Mono>sweepCostTargets(app, log, {'{ tenantIds }'})</Mono> (the job <Mono>jobs/cost-targets.js</Mono>, hourly; a
+        group per transaction under an advisory lock). Since inventory phase 7b <Mono>keepCrossings(tx, tenantId, venue,
+        dishes, {'{ only }'})</Mono> is the one writer of the states, under <Mono>lockCostTargets()</Mono>: the sweep calls
+        it for every dish, and recipes&apos; price creep hook (<Mono>priceChanged()</Mono>) for the dishes a supplier price
+        change reached, so a crossing fires once whichever is first. Table <Mono>cost_target_states</Mono> (tenant, venue, plain{' '}
+        <Mono>dish_id</Mono>, band, cost %, <Mono>since</Mono>; RLS forced): the dishes the sweep last found over target,
+        so the rule trigger fires once per crossing. A rule without its own % takes crossings only; one with{' '}
+        <Mono>over</Mono> fires when its conditions hold now and didn&apos;t at the last look (<Mono>matches()</Mono>),
+        so it tells as the dish passes its %, a rise within the band included.
+      </P>
+      <P>
+        Routes (<Mono>routes/stockFoodCost.js</Mono>, under <Mono>/api/stock</Mono>): <Mono>GET
+        /venues/:venueId/food-cost/week?start=</Mono> (Costing view and till reports view, else 403{' '}
+        <Mono>sales</Mono>), <Mono>GET /venues/:venueId/margins-by-menu?start=</Mono> (Costing view; sales fields need
+        till reports view; with no <Mono>start</Mono>, both are this week by <Mono>venueWeek()</Mono>), <Mono>GET /venues/:venueId/cost-targets</Mono> (Costing view), <Mono>GET /overview</Mono>{' '}
+        (Stock view; food cost with <Mono>sees_sales</Mono>). <Mono>GET /venues/:venueId/variance?period=latest</Mono>{' '}
+        is the newest stored period. <Mono>GET /venues/:venueId/setup-gaps</Mono> (any signed-in person: only the gaps
+        whose module they manage, Stock, Recipes or Purchasing setup) is read by the Today feed for whoever manages one
+        of them (<Mono>STOCK_GAP_MODULES</Mono> in <Mono>services/opsToday.js</Mono>), whatever their Stock level, into
+        the feed&apos;s <Mono>gaps</Mono>; Home asks for those modules&apos; levels (<Mono>HOME_MODULES</Mono>) and
+        matches each gap&apos;s bare path (<Mono>/stock</Mono> with tab <Mono>settings</Mono>, <Mono>/recipes</Mono>,{' '}
+        <Mono>/inventory</Mono>) against the person&apos;s menu. A <Mono>costing</Mono> source on Today
+        (<Mono>dishes_over_target</Mono>, one card a day).
+      </P>
+      <P>
+        Admin: <Mono>components/stock/FoodCostWeek.jsx</Mono> (the food cost widget&apos;s body; it was on Cash
+        Recon&apos;s week view until 28 Nov 2026, when the owner asked for Cash Recon to show the cash only), <Mono>widgetTypes.js</Mono>{' '}
+        (<Mono>STOCK_WIDGET_TYPES</Mono>: <Mono>stock_food_cost</Mono>,{' '}
+        <Mono>stock_menu_margins</Mono> on costing; <Mono>stock_waste_week</Mono>, <Mono>stock_variance_items</Mono> on
+        stock), <Mono>widgets.jsx</Mono> (the bodies, lazy), <Mono>OverviewTile.jsx</Mono> (the tile{' '}
+        <Mono>stock_status</Mono>, <Mono>TILE_MODULE</Mono> stock). Rule triggers in <Mono>shared/rules.js</Mono>:{' '}
+        <Mono>dish_over_target</Mono> (the sweep), <Mono>variance_over_band</Mono> (<Mono>POST /periods/:id/close</Mono>,
+        keyed by the period and when it was closed), <Mono>waste_logged</Mono> (<Mono>POST /venues/:venueId/waste</Mono>,
+        keyed by the entry); their <Mono>money</Mono> fields go to people with view on <Mono>money_needs</Mono> only
+        (<Mono>ctx.moneyNeeds</Mono> in <Mono>send_notice</Mono>), never into an H&amp;S action, and{' '}
+        <Mono>ruleNeeds()</Mono> is what the maker must view. Tests <Mono>api/test/stock-food-cost.test.mjs</Mono>;
+        fixtures (late) read every route and run the sweep with low targets for a moment.
+      </P>
+
+      <H3>The forecast and suggested orders (phase 9a, migrations 319 and 320)</H3>
+      <P>
+        Inventory phase 9a (<Mono>docs/INVENTORY.md</Mono> 9 and 10.4, 27 Nov 2026). The rule is{' '}
+        <Mono>shared/forecast.js</Mono> (public, plain ESM; it imports <Mono>shared/procurement.js</Mono>, never{' '}
+        <Mono>shared/stock.js</Mono> or the cost engine): <Mono>historyDays(today)</Mono> (the 28 trading days before
+        today), <Mono>weekdayUsage(history, weekday)</Mono> (the average over the days of that weekday the usage job
+        worked out, a day with no row of the item counting 0; else the average of every day worked out,{' '}
+        <Mono>average_day</Mono>), <Mono>hasHistory()</Mono> (any use of the item on a worked-out day),{' '}
+        <Mono>bookedCovers(bookings, {'{ days, now, since }'})</Mono> (booked now against the average over the same weekday
+        each of the four weeks before of what had been booked by <Mono>now</Mono> less those weeks: pace, not how those
+        days ended; only the weeks whose point is on or after <Mono>since</Mono>, when the venue started taking bookings,
+        count, so a venue two weeks in averages two weeks, and none counting is no usual), <Mono>coversFactor({'{ booked, usual }'})</Mono> (no scaling under <Mono>COVERS_MIN_USUAL</Mono> 4,
+        held between <Mono>COVERS_FACTOR_MIN</Mono> 0.5 and <Mono>COVERS_FACTOR_MAX</Mono> 2),{' '}
+        <Mono>forecastDay()</Mono> / <Mono>forecastUsage({'{ history, days, unit, todayDay }'})</Mono> (each day&apos;s
+        usual times the factor; today&apos;s <Mono>rest</Mono> is what is left after <Mono>used</Mono> so far; the words
+        &quot;Tuesdays use 6.2 kg; 18% more covers booked&quot;), <Mono>deliveryAfter(settings, date)</Mono> (the
+        supplier&apos;s delivery day after its next), <Mono>windowDays(today, after)</Mono> and{' '}
+        <Mono>suggestedOrder({'{ forecast, par_base, stock, quote, buffer_pct, unit, after }'})</Mono>: target = forecast
+        + buffer, or the par when there is no history (<Mono>basis</Mono> <Mono>forecast</Mono> | <Mono>par</Mono> |{' '}
+        <Mono>none</Mono>), packs by <Mono>packsToPar(target, quote, {'{ on_hand, on_order }'})</Mono> (so{' '}
+        <Mono>fitQty()</Mono>&apos;s minimum and steps, as Fill to par), with <Mono>raised</Mono>, the{' '}
+        <Mono>summary</Mono> and the <Mono>words</Mono> of the working. For the order form:{' '}
+        <Mono>suggestionPacks(s, quote, quotes)</Mono> (a suggestion, in packs of <Mono>s.quote_id</Mono>, in packs of the
+        price its line is on now by <Mono>convertQty()</Mono>, from <Mono>s.base</Mono> when that price is gone) and the
+        waiting suggestions <Mono>waitSuggestions()</Mono>, <Mono>unwaitSuggestion()</Mono>,{' '}
+        <Mono>putBackQuantities()</Mono> (<Mono>{'{ item_id: { qty, before } }'}</Mono>: a line still waiting keeps its
+        before; the entry goes with its mark). Tests <Mono>shared/test/forecast.test.mjs</Mono> (dates pinned).
+      </P>
+      <P>
+        Service <Mono>services/stockForecastSvc.js</Mono> (public): <Mono>loadHistory()</Mono> (<Mono>stock_usage_marks</Mono>{' '}
+        and <Mono>stock_usage_days</Mono> of the 28 days, and today&apos;s so far), <Mono>loadCovers()</Mono> (the
+        venue&apos;s bookings not cancelled, by trading day: the till&apos;s day start, 04:00 when none; read only; since
+        is the venue&apos;s first booking&apos;s <Mono>created_at</Mono>, cancelled ones too),{' '}
+        <Mono>onOrderBefore()</Mono> (purchase orders to send or sent at the venue arriving before the delivery after
+        next, late ones included, a restaurant order&apos;s own left out when one is given, purchase orders with no
+        restaurant order counted), <Mono>venuePars()</Mono>,{' '}
+        <Mono>loadBuffer()</Mono>, <Mono>supplierItems()</Mono> (what a supplier sells the venue as its usual price that
+        is on the venue&apos;s active lists or that sales used) and{' '}
+        <Mono>suggestFor(tx, tenantId, {'{ venue, supplier, items, deliveryDate, orderId, now }'})</Mono>. Nothing reads
+        the clock but <Mono>now</Mono>.
+      </P>
+      <P>
+        Routes (<Mono>routes/stockForecast.js</Mono>, under <Mono>/api/stock</Mono>): <Mono>GET
+        /venues/:venueId/suggested-order?supplier_id=&amp;delivery_date=</Mono> (Stock view and view on any purchasing
+        module; no prices; <Mono>delivery_date</Mono> before today 422), <Mono>GET /forecast-settings</Mono> (Stock view),{' '}
+        <Mono>PUT /forecast-settings</Mono> <Mono>{'{ buffer_pct }'}</Mono> (Stock manage, whole, 0 to 200). The order
+        form&apos;s <Mono>POST /api/purchasing/orders/:id/suggest</Mono> is purchasing&apos;s, on the same{' '}
+        <Mono>suggestFor()</Mono> (see Purchasing). Migration 319: <Mono>stock_settings.buffer_pct</Mono> (default 10;{' '}
+        <Mono>loadStockSettings()</Mono> gives it). Migration 320: the suggestion kept on{' '}
+        <Mono>supply_order_lines</Mono> (<Mono>suggested_qty</Mono>, <Mono>suggested_base</Mono>,{' '}
+        <Mono>suggestion_quote_id</Mono>, <Mono>suggestion_basis</Mono>, <Mono>forecast_base</Mono>,{' '}
+        <Mono>window_from</Mono>, <Mono>window_to</Mono> (the delivery after next), <Mono>suggestion</Mono> (the working),{' '}
+        <Mono>suggested_at</Mono>, <Mono>suggested_by</Mono>).
+      </P>
+      <P>
+        Admin: the Stock page&apos;s Settings <Mono>BufferCard</Mono> (<Mono>components/stock/StockSettings.jsx</Mono>);
+        the order form&apos;s Suggest is purchasing&apos;s <Mono>components/purchasing/suggest.jsx</Mono>. Pepper{' '}
+        <Mono>suggested_order</Mono> (read, <Mono>ai/tools/stock.js</Mono>: venue and supplier by name, the route&apos;s
+        figures and words, no ids; its par for an item with no history is the highest on the venue&apos;s lists, the order
+        form&apos;s the order&apos;s own list&apos;s). Report subject <Mono>stock.suggestions</Mono> (Suggested orders,
+        Stock view: a derived subject over <Mono>supply_order_lines</Mono> and <Mono>supply_orders</Mono>; what the
+        restaurant order did, its supplier, order status, placed at, suggested by, ordered, the differences, as
+        suggested, the placed counts and the link to the order, has <Mono>needs: &apos;purchasing&apos;</Mono>, as the
+        stock route needs ordering view; ordered in the item&apos;s
+        unit at the pack of the line&apos;s price, what was really used over <Mono>window_from</Mono> to{' '}
+        <Mono>window_to</Mono> less what sales had taken on the first day before it, only once the usage job has worked
+        out a day after the window), starter <Mono>stock_suggested_orders_how_good</Mono>. Tests{' '}
+        <Mono>api/test/stock-forecast.test.mjs</Mono>; fixtures (late) save the buffer as it is and read a suggestion,
+        purchasing&apos;s fixtures suggest on a draft.
+      </P>
+      <H3>Returns to the supplier on the ledger (phase 9b, migration 321)</H3>
+      <P>
+        Purchasing&apos;s returns (<Mono>purchase_returns</Mono>, <Mono>purchase_return_lines</Mono>; see Purchasing,
+        Returns and credit notes) are a move source: <Mono>returnMoves</Mono> in <Mono>MOVE_SOURCES</Mono> reads every
+        line of a return not cancelled, in the item&apos;s base unit as it is now (as deliveries), as kind{' '}
+        <Mono>return</Mono> (<Mono>MOVE_KINDS.return</Mono>, label Returned to the supplier) at the return&apos;s{' '}
+        <Mono>returned_at</Mono>, <Mono>qty_base</Mono> below zero, <Mono>cost_per_base</Mono> the price paid over the
+        line&apos;s pack. <Mono>MOVE_KINDS</Mono> marks <Mono>delivery</Mono> and <Mono>return</Mono>{' '}
+        <Mono>paid</Mono>: their cost and value are a supplier&apos;s price, so the item history route leaves them
+        out without purchasing prices (<Mono>stockAccess().sees_prices</Mono>) and the report subject{' '}
+        <Mono>stock.moves</Mono> puts them in <Mono>paid</Mono> (measures Returned to suppliers and Value returned).{' '}
+        <Mono>stockOnHand()</Mono> gives <Mono>returned_since</Mono>; the On hand tab and Pepper&apos;s{' '}
+        <Mono>stock_on_hand</Mono> show it. Variance: <Mono>itemVariance()</Mono>&apos;s <Mono>returns</Mono> (and{' '}
+        <Mono>returns_value</Mono>, money the variance routes strip without Costing view) is minus the return moves in
+        (opening, closing], so a closing count that finds what the ledger expected leaves nothing unexplained; an item
+        whose only move is a return isn&apos;t quiet; <Mono>itemFacts()</Mono> counts the returns behind it and{' '}
+        <Mono>explainVariance()</Mono> lists <Mono>returned</Mono> evidence (fix: the Purchasing page&apos;s Returns tab).
+        A cancelled return&apos;s moves disappear (none dated at the cancelling: the goods never left). The work{' '}
+        <Mono>stock_variance</Mono> and the subject <Mono>stock.variance</Mono> carry <Mono>returns</Mono>. Tests{' '}
+        <Mono>shared/test/returns.test.mjs</Mono>, <Mono>api/test/purchasing-returns.test.mjs</Mono>.
+      </P>
+    </section>
+  )
+}

@@ -40,11 +40,14 @@
 //   GET  /sync?since=<seq>      events and changed checks since seq; reset: true with all open checks;
 //                               numbers: this till's highest numbers today (shared/pos/numbers.js),
 //                               which a till that lost its storage carries on from
-//   GET  /kitchen/sync?since=   kitchen orders since seq (shared/pos/kitchen.js; services/kitchenSvc.js)
-//   PUT  /kitchen/flow          { flow_id } a kitchen screen's flow button puts another kitchen flow in
-//                               use (migration 177; not when Store tech turned it off for that screen)
+//   GET  /kitchen/sync?since=   kitchen orders since seq (shared/pos/kitchen.js; services/kitchenSvc.js),
+//                               and flow: the kitchen flow in use { id, switched_at, switched_by }
+//   PUT  /kitchen/flow          { flow_id } the same switch as a kitchen.flow_switched event from this
+//                               screen, answered at once (migration 177; not when Store tech turned it
+//                               off for that screen). The kitchen screen itself sends the event
 //   POST /events                { events: [...] } -> per-event results, in order (till and kitchen
-//                               events; kitchen.order_in / order_status are refused from devices)
+//                               events, kitchen.flow_switched from a kitchen screen; kitchen.order_in /
+//                               order_status are refused from devices)
 //   GET  /checks?status=closed  recent closed checks (reopen, refund, reprint)
 //   GET  /checks/:id            one check
 //   GET  /reports/day?day_id=   X report (the open day) or a past day's Z; waiting: the venue's
@@ -79,6 +82,9 @@
 //   POST /card/payments/:id/cancel | /signature { accepted } | /test { result: approve | decline }
 //   POST /card/refunds          { sale_id, check_id, refund_id, amount, staff_id, approved_by?, purpose }
 //                               money back to the card (role permission refund, or void to take it off)
+//   POST /vouchers/lookup | /vouchers/holds[/:holdId/release | /keep] | /vouchers/issues[/:issueId/release]
+//                               gift vouchers (migration 330, routes/voucherPos.js): a code looked up, a
+//                               spend held, a voucher sale reserved on a check (the code in the body)
 //
 // The cloud sequences every venue's events until a venue hub is installed;
 // the hub will serve this same API on the LAN (the till's transport picks
@@ -98,19 +104,24 @@ import { LINK_MINUTES, newLinkCode, linkCodeHash, linkCodeTaken, linkUrl } from 
 import { dayFigures } from '../../../shared/pos/reports.js'
 import { permissionProblem } from '../../../shared/pos/permissions.js'
 import { deviceEvent } from '../../../shared/pos/deviceRules.js'
-import { KITCHEN_DEVICE_EVENTS, BUMP_KINDS } from '../../../shared/pos/kitchen.js'
+import { printJobKey } from '../../../shared/pos/printing.js'
+import { KITCHEN_DEVICE_EVENTS, BUMP_KINDS, FLOW_SWITCH_OFF } from '../../../shared/pos/kitchen.js'
+import { cleanTaps, TAPS_KEEP_DAYS } from '../../../shared/pos/tillTaps.js'
 import { kioskConfig, readPreviewToken, previewDevice } from '../services/kioskSvc.js'
 import { saveVisits, MAX_VISITS } from '../services/kioskJourneySvc.js'
 import { kioskReceipt, sendWaitingReceipts } from '../services/receiptSvc.js'
 import { settleChangedChecks } from '../services/loyaltySvc.js'
 import { hubFor, hubContext, hubSync, hubTime, HUB_DEVICE_KINDS } from '../services/hubFirstSvc.js'
 import { loyaltyDeviceRoutes } from './loyaltyPos.js'
+import { voucherDeviceRoutes } from './voucherPos.js'
 import { setSoldOut, soldOutItemIds, announceSoldOut } from '../services/soldOut.js'
 import { kdsConfig, kitchenSync, onlineMoves, switchFlow, readKitchenTestToken, kitchenTestData, readKitchenLiveToken, kitchenLiveData } from '../services/kitchenSvc.js'
 import { changeStatus } from '../services/orderSvc.js'
 import {
   startSale, refreshPayment, devicePayment, devicePayments, cancelSale, answerSignature, simulateSale, startRefund, paymentView, cardMachineOf,
 } from '../services/cardSvc.js'
+import { jobsWithLogos } from '../services/printDesignSvc.js'
+import { JOB_DEVICE_KINDS } from '../../../shared/pos/printing.js'
 
 const UUID = z.string().uuid()
 const CHECK_ID = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/)
@@ -160,6 +171,9 @@ const lastPending = new Map()
 const KIOSK_ROUTES = new Set(['GET /pos-api/me', 'GET /pos-api/config', 'GET /pos-api/live', 'POST /pos-api/events', 'POST /pos-api/disconnect', 'POST /pos-api/move',
   'POST /pos-api/kiosk/journeys', 'POST /pos-api/kiosk/receipts',
   'POST /pos-api/loyalty/lookup', 'POST /pos-api/loyalty/redemptions', 'POST /pos-api/loyalty/redemptions/:id/release',
+  // Gift vouchers (migration 330): a kiosk looks a code up and holds a money voucher for its order.
+  'POST /pos-api/vouchers/lookup', 'POST /pos-api/vouchers/holds', 'POST /pos-api/vouchers/holds/:holdId/release',
+  'POST /pos-api/vouchers/holds/:holdId/keep',
   'POST /pos-api/card/payments', 'GET /pos-api/card/payments/:id', 'POST /pos-api/card/payments/:id/cancel', 'POST /pos-api/card/payments/:id/test'])
 // A venue hub (hub/) prints and reports, and at a hub-first location keeps a
 // copy of the venue (migration 218): its context, the cloud's log, its events.
@@ -569,6 +583,8 @@ export default async function posApiRoutes(app) {
     const refused = []
     const items = []
     for (const raw of events) {
+      // The kitchen flow is never switched from here: kitchen.flow_switched
+      // is deliberately not one of KITCHEN_DEVICE_EVENTS.
       if (KITCHEN_DEVICE_EVENTS.includes(raw?.type)) items.push({ raw, device: from })
       else refused.push({ id: raw?.id ?? null, ok: false, error: 'Only kitchen taps can be sent from the live view', code: 'view_only' })
     }
@@ -617,6 +633,9 @@ export default async function posApiRoutes(app) {
     // an order paid at the counter, sent once the till takes payment).
     // Loyalty (migration 211): look members up, take rewards out, put them back.
     loyaltyDeviceRoutes(scoped)
+    // Gift vouchers (migration 330, routes/voucherPos.js): look a code up, hold
+    // a spend, keep or put it back; a till reserves a voucher sale.
+    voucherDeviceRoutes(scoped)
 
     scoped.post('/kiosk/receipts', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async req => {
       const d = req.posDevice
@@ -702,22 +721,18 @@ export default async function posApiRoutes(app) {
       return { ...(await withTenant(d.tenant_id, tx => kitchenSync(tx, d.tenant_id, d.venue_id, since))), source: 'cloud' }
     })
 
-    // The kitchen screen's flow button: dishes sent from now follow the flow
-    // put in use, dishes already sent keep their way. Online only (the
-    // sequencer routes dishes); every screen at the venue gets pos.config.
+    // A switch of the kitchen flow from this screen, answered at once: the
+    // event kitchen.flow_switched, decided by the sequencer as if the screen
+    // had sent it (the kitchen screen's flow button sends the event itself,
+    // offline too). Dishes sent from then on follow the flow put in use;
+    // switchFlow() tells the screens (pos.seq, kitchen).
     scoped.put('/kitchen/flow', async req => {
       const d = req.posDevice
       if (d.kind !== 'kds') throw httpError(403, 'Only a kitchen screen can switch the kitchen flow')
       const { flow_id } = z.object({ flow_id: UUID }).parse(req.body)
-      const out = await withTenant(d.tenant_id, async tx => {
-        const [own] = await tx`SELECT name, settings FROM pos_devices WHERE id = ${d.id} AND tenant_id = ${d.tenant_id}`
-        if (own?.settings?.can_switch_flow === false) {
-          throw httpError(403, 'This screen can\'t switch the kitchen flow: it can be allowed in Store tech, Kitchen screens')
-        }
-        return switchFlow(tx, d.tenant_id, d.venue_id, flow_id, own?.name || 'A kitchen screen')
-      })
-      if (out.changed) broadcast('pos:' + d.venue_id, { type: 'pos.config' })
-      return out
+      const [own] = await withTenant(d.tenant_id, tx => tx`SELECT settings FROM pos_devices WHERE id = ${d.id} AND tenant_id = ${d.tenant_id}`)
+      if (own?.settings?.can_switch_flow === false) throw httpError(403, FLOW_SWITCH_OFF)
+      return switchFlow(d.tenant_id, d.venue_id, flow_id, { device: d })
     })
 
     // Sold out: the signed-in person's role needs sold_out (or approved_by
@@ -866,9 +881,9 @@ export default async function posApiRoutes(app) {
       const d = req.posDevice
       const q = z.object({ status: z.enum(['open', 'closed', 'void']).default('closed'), limit: z.coerce.number().int().min(1).max(200).default(60) }).parse(req.query)
       return withTenant(d.tenant_id, tx => tx`
-        SELECT id, number, number_code, order_no, mode, table_id, tab_name, covers, server_id, status, opened_at, closed_at, total, paid, refunded, day_id
+        SELECT id, number, number_code, order_no, mode, table_id, joined_table_ids, tab_name, covers, server_id, status, opened_at, closed_at, total, paid, refunded, day_id
           FROM pos_checks
-         WHERE tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id} AND status = ${q.status}
+         WHERE tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id} AND status = ${q.status} AND NOT is_generated
          ORDER BY COALESCE(closed_at, opened_at) DESC
          LIMIT ${q.limit}`)
     })
@@ -876,7 +891,8 @@ export default async function posApiRoutes(app) {
     scoped.get('/checks/:id', async req => {
       const d = req.posDevice
       const id = CHECK_ID.parse(req.params.id)
-      const [c] = await withTenant(d.tenant_id, tx => tx`SELECT state FROM pos_checks WHERE id = ${id} AND tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id}`)
+      // Test checks (migration 245) are the admin's only, never a till's.
+      const [c] = await withTenant(d.tenant_id, tx => tx`SELECT state FROM pos_checks WHERE id = ${id} AND tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id} AND NOT is_generated`)
       if (!c) throw httpError(404, 'Check not found')
       return c.state
     })
@@ -900,7 +916,7 @@ export default async function posApiRoutes(app) {
       return withTenant(d.tenant_id, tx => tx`
         SELECT id, business_date::text AS business_date, z_number, opened_at, closed_at, declared_cash, recon_filled_at, recon_error,
                (figures->'sales'->>'total')::int AS total
-          FROM pos_days WHERE tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id}
+          FROM pos_days WHERE tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id} AND NOT is_generated
          ORDER BY opened_at DESC LIMIT 30`)
     })
 
@@ -915,33 +931,73 @@ export default async function posApiRoutes(app) {
       return { presence: presenceFor(d.venue_id) }
     })
 
+    // Taps on the till layout's buttons (migration 266, shared/pos/tillTaps.js):
+    // counts the till kept since its last upload, added to the day's. Rows
+    // naming a person or layout that isn't this venue's / tenant's are left
+    // out; rows past TAPS_KEEP_DAYS go. Returns { kept } (rows taken).
+    scoped.post('/till-taps', async req => {
+      const d = req.posDevice
+      if (d.kind !== 'terminal') throw httpError(403, 'Only tills count taps')
+      const rows = cleanTaps(z.object({ taps: z.array(z.any()).max(1000) }).parse(req.body || {}).taps)
+      if (!rows.length) return { kept: 0 }
+      return withTenant(d.tenant_id, async tx => {
+        const staffIds = [...new Set(rows.map(r => r.staff_id).filter(Boolean))]
+        const layoutIds = [...new Set(rows.map(r => r.layout_id))]
+        const [staff, layouts] = await Promise.all([
+          staffIds.length ? tx`SELECT id FROM cash_staff WHERE tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id} AND id = ANY(${staffIds}::uuid[])` : [],
+          tx`SELECT id FROM pos_till_layouts WHERE tenant_id = ${d.tenant_id} AND id = ANY(${layoutIds}::uuid[])`,
+        ])
+        const people = new Set(staff.map(r => r.id))
+        const known = new Set(layouts.map(r => r.id))
+        const keep = rows.filter(r => known.has(r.layout_id) && (!r.staff_id || people.has(r.staff_id))
+          && Date.parse(r.day) >= Date.now() - TAPS_KEEP_DAYS * 86400000)
+        for (const r of keep) {
+          await tx`
+            INSERT INTO pos_till_taps (tenant_id, venue_id, device_id, staff_id, layout_id, zone_id, zone_type, cell, label, day, taps)
+            VALUES (${d.tenant_id}, ${d.venue_id}, ${d.id}, ${r.staff_id}, ${r.layout_id}, ${r.zone_id}, ${r.zone_type}, ${r.cell}, ${r.label}, ${r.day}, ${r.n})
+            ON CONFLICT (device_id, (COALESCE(staff_id, '00000000-0000-0000-0000-000000000000'::uuid)), layout_id, zone_id, cell, day)
+            DO UPDATE SET taps = pos_till_taps.taps + EXCLUDED.taps, label = COALESCE(EXCLUDED.label, pos_till_taps.label),
+                          zone_type = EXCLUDED.zone_type, updated_at = now()`
+        }
+        await tx`DELETE FROM pos_till_taps WHERE tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id} AND day < current_date - ${TAPS_KEEP_DAYS}::int`
+        return { kept: keep.length }
+      })
+    })
+
+    // A till's waiting tickets (Print here prints one): logos' dots put back.
     scoped.get('/print-jobs', async req => {
       const d = req.posDevice
       const status = z.enum(['queued', 'printing', 'printed', 'failed', 'cancelled']).default('queued').parse(req.query.status || undefined)
-      return withTenant(d.tenant_id, tx => tx`
+      return withTenant(d.tenant_id, async tx => jobsWithLogos(tx, d.tenant_id, d.venue_id, await tx`
         SELECT id, printer_id, kind, title, ops, status, attempts, error, check_id, created_at, printed_at
           FROM pos_print_jobs
          WHERE tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id} AND status = ${status}
-         ORDER BY created_at DESC LIMIT 100`)
+         ORDER BY created_at DESC LIMIT 100`))
     })
 
     // Take queued jobs for printing: a venue hub the network printers', a
     // till or kitchen screen the ones plugged into it (pos_printers.connection,
     // migration 191). A job collected but never reported on is collected again.
+    // A kept logo's dots are put back from its design (jobsWithLogos()).
     scoped.post('/print-jobs/claim', async req => {
       const d = req.posDevice
-      if (!['hub', 'terminal', 'kds'].includes(d.kind)) throw httpError(403, 'This device doesn\'t print tickets')
+      if (!JOB_DEVICE_KINDS.includes(d.kind)) throw httpError(403, 'This device doesn\'t print tickets')
       const body = z.object({ limit: z.number().int().min(1).max(50).default(20) }).parse(req.body || {})
-      return withTenant(d.tenant_id, tx => tx`
-        UPDATE pos_print_jobs SET status = 'printing', claimed_by = ${d.id}, claimed_at = now(), attempts = attempts + 1
-         WHERE id IN (
-           SELECT j.id FROM pos_print_jobs j
-             JOIN pos_printers p ON p.id = j.printer_id AND p.tenant_id = j.tenant_id AND p.venue_id = j.venue_id
-            WHERE j.tenant_id = ${d.tenant_id} AND j.venue_id = ${d.venue_id}
-              AND (j.status = 'queued' OR (j.status = 'printing' AND j.claimed_at < now() - ${CLAIM_STALE}::interval))
-              AND (${d.kind === 'hub'} AND p.connection = 'hub' OR p.connection = 'device' AND p.device_id = ${d.id})
-            ORDER BY j.created_at LIMIT ${body.limit} FOR UPDATE OF j SKIP LOCKED)
-        RETURNING id, printer_id, kind, title, ops, check_id, created_at`)
+      // Handed over oldest first (an UPDATE's RETURNING has no order of its
+      // own): the hub and devices print in this order, so an order's slips
+      // come out 1, 2, 3 (kitchenSlips(), 28 Nov 2026).
+      return withTenant(d.tenant_id, async tx => jobsWithLogos(tx, d.tenant_id, d.venue_id, await tx`
+        WITH taken AS (
+          UPDATE pos_print_jobs SET status = 'printing', claimed_by = ${d.id}, claimed_at = now(), attempts = attempts + 1
+           WHERE id IN (
+             SELECT j.id FROM pos_print_jobs j
+               JOIN pos_printers p ON p.id = j.printer_id AND p.tenant_id = j.tenant_id AND p.venue_id = j.venue_id
+              WHERE j.tenant_id = ${d.tenant_id} AND j.venue_id = ${d.venue_id}
+                AND (j.status = 'queued' OR (j.status = 'printing' AND j.claimed_at < now() - ${CLAIM_STALE}::interval))
+                AND (${d.kind === 'hub'} AND p.connection = 'hub' OR p.connection = 'device' AND p.device_id = ${d.id})
+              ORDER BY j.created_at LIMIT ${body.limit} FOR UPDATE OF j SKIP LOCKED)
+          RETURNING id, printer_id, kind, title, ops, check_id, created_at)
+        SELECT * FROM taken ORDER BY created_at`))
     })
 
     scoped.post('/print-jobs/:id/status', async req => {
@@ -1101,14 +1157,22 @@ async function takeEvents(req, from, items, { hubId = null, kiosks = null } = {}
     const e = ruled.event
     seqr.opts.deviceId = d.id
     seqr.opts.printed = !!(hubId && raw.hub_printed)
+    // The keys of the tickets the hub printed (mirror.js): the cloud's other jobs are queued.
+    const hubJobs = seqr.opts.printed && Array.isArray(raw.hub_jobs) ? raw.hub_jobs.filter(k => typeof k === 'string').slice(0, 500) : null
+    seqr.opts.printedJobs = hubJobs
     const r = await seqr.submit(e, { now: hubId ? hubTime(raw.hub_at) : new Date() })
     if (!byDevice.has(d.id)) byDevice.set(d.id, { device: d, results: [] })
     byDevice.get(d.id).results.push(r)
-    if (r.jobs?.length && !r.duplicate && !seqr.opts.printed) printing = true
+    if (r.jobs?.length && !r.duplicate) {
+      const printedHere = new Set(hubJobs || [])
+      if (!seqr.opts.printed || (hubJobs && r.jobs.some(j => !printedHere.has(printJobKey(j))))) printing = true
+    }
     if (r.ok) {
       if (!r.duplicate) accepted++
       for (const [id, c] of Object.entries(r.checks || {})) { changed[id] = c; kinds.add('checks') }
       for (const [id, o] of Object.entries(r.kitchen || {})) { kitchen[id] = o; kinds.add('kitchen') }
+      // A switch of the kitchen flow: kitchen screens pull the flow in use with their orders.
+      if (r.flow && !r.duplicate) kinds.add('kitchen')
       results.push({ id: e.id, ok: true, seq: r.seq, duplicate: !!r.duplicate, assigned: r.event?.assigned || null })
       if (e.type === 'day.closed' && !r.duplicate) afterZ(req, d, r.event.assigned?.day_id)
     } else {

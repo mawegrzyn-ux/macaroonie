@@ -1,0 +1,75 @@
+<%
+/* Delete your Macaroonie account (macaroonie.com/delete-account): the web
+   address Google Play's Data safety form asks for, where the staff of our
+   customers (the office, the phone pages, the Macaroonie Office app) ask
+   for their account to be deleted. It puts the Privacy policy's sections 5,
+   9 and 12 in short, and adds what deleting an account leaves (the rows
+   kept by the person's Auth0 sub) and what an emailed request deletes early
+   (#by-email; the steps are docs/claude/outstanding/shell.md item 86): when
+   one of them changes (privacy.eta, the clean-ups, Delete permanently),
+   this page changes with it. The Team page's, the notices' and the loyalty
+   app's words it quotes, and every table that keeps a person's sub, are
+   checked against the code (platform-site.test.mjs). No form: the ways to
+   ask are the employer and an email to us. The company's details come from
+   company.js (it.company). */
+const co = it.company
+const subject = encodeURIComponent('Delete my Macaroonie account')
+const body = encodeURIComponent('Please delete my Macaroonie account.\n\nThe business I work for: ')
+const mail = 'mailto:' + co.email + '?subject=' + subject + '&body=' + body
+%>
+<%~ include('./_head', it) %>
+<section class="page-hero legal-hero">
+  <div class="wrap narrow">
+    <h1>Delete your Macaroonie account</h1>
+    <p class="lead">For your account in Macaroonie and in <strong>Macaroonie Office</strong>, our Android app. Both are made by <%= co.name %>, trading as <%= co.tradingName %>.</p>
+    <p class="updated">Last updated <%= it.page.updated %></p>
+  </div>
+</section>
+<section class="tight">
+  <div class="wrap narrow">
+    <article class="legal-doc delete-doc">
+      <p>This page is for staff with an account in Macaroonie: the office, the phone pages and the Macaroonie Office app. Your employer, a business that uses Macaroonie, gives you the account; you can't make one yourself. Guests and loyalty members: see <a href="#guests">below</a>.</p>
+
+      <div class="legal-summary">
+        <h2 id="how-to-ask">How to ask</h2>
+        <ol class="ask-steps">
+          <li><strong>Ask your employer.</strong> Someone with the Owner role in your employer's Macaroonie opens <strong>Team</strong> in the office, taps <strong>Delete permanently</strong> (the bin) on your row, then <strong>Delete</strong> (an account that was deactivated is reactivated first). That deletes your account in that business, and you can no longer sign in to it. If you work for more than one business on Macaroonie, ask each one. <strong>Deactivate</strong> is not the same: it keeps your account and only stops it working. Your sign-in account with Auth0, our sign-in provider, stays either way: to have it deleted too, email us.</li>
+          <li><strong>Or email us</strong> at <a href="<%= mail %>"><%= co.email %></a> from the email address you sign in with, and say which business or businesses you work for. We delete your account in each of them, your sign-in account with Auth0, and the other records about you listed <a href="#by-email">under the table below</a>. An email from the address you sign in with is enough to show us it is you; from any other address, we will ask you to prove who you are. We will reply within one month. If your request is complex, or you have made several, we can take up to two more months, and we will tell you so within the first month.</li>
+        </ol>
+        <p class="ctas"><a class="btn btn-primary" href="<%= mail %>">Email us to delete your account</a></p>
+      </div>
+
+      <h2 id="what-happens">What is deleted and what is kept</h2>
+      <p>What we hold about you as a member of staff, and what happens to it when your account is deleted. Some of it is not deleted with your account and stays until you ask us by email: each row says. Our <a href="/privacy">Privacy policy</a> has the detail: what we hold in <a href="/privacy#customers">section 5</a>, how long we keep it in <a href="/privacy#retention">section 9</a> and your rights in <a href="/privacy#your-rights">section 12</a>.</p>
+      <div class="table-wrap">
+        <table class="legal-table">
+          <thead><tr><th scope="col">Data</th><th scope="col">What happens</th></tr></thead>
+          <tbody>
+            <tr><td data-label="Data">Your account: your name, email address, role and permissions, the businesses you belong to, and when you were invited and last signed in</td><td data-label="What happens">Deleted when your account is deleted, with your office PIN and any access you gave outside AI apps through Macaroonie's connectors.</td></tr>
+            <tr><td data-label="Data">Your sign-in with Auth0: your email address, and your password or the identity of the account you sign in with</td><td data-label="What happens">Not deleted with your account: it stays with Auth0 until you ask us to delete it, and then we delete it. Auth0 keeps its record of your sign-ins for 6 months.</td></tr>
+            <tr><td data-label="Data">The office pages you opened and your menu searches</td><td data-label="What happens">Deleted after 90 days.</td></tr>
+            <tr><td data-label="Data">Notifications: the code for each browser or phone you turned notices on</td><td data-label="What happens">Not deleted with your account: each code stays until you remove it or ask us by email, and then we delete it. To remove one yourself before your account goes: in <strong>Notices</strong> (in the phone pages' three-dot menu, or Settings in the office), tap <strong>Turn off here</strong>, or the bin (<strong>Remove this device</strong>) beside the device under Your devices, then <strong>Yes, remove</strong>. Our record of the notices sent is deleted after 30 days.</td></tr>
+            <tr><td data-label="Data">Your settings in the office: your notice settings, pinned pages, hidden suggestions, unsent form drafts, your relevant or not relevant flags on Local info, and starred reports</td><td data-label="What happens">Not deleted with your account: they stay until you ask us by email, and then we delete them. A suggestion you hid for a time goes when that time is up.</td></tr>
+            <tr><td data-label="Data">Pepper: what you asked Pepper, the assistant, and the files you attached</td><td data-label="What happens">Chats are deleted after the time the business chooses: 30, 90, 180 or 365 days after the last message (90 days unless it changes it). Files attached to a message that is never sent: 1 day. Captures (a photo, voice note or text saved for later): 30 days after they are opened or dismissed; one never opened stays until you ask us by email.</td></tr>
+            <tr><td data-label="Data">The record of Pepper's work for you: the details of each action it took, and counts of your AI use</td><td data-label="What happens">The details of each action are cleared after 365 days. The action itself (which kind, when, and who asked for it: your email address, or your name on a shared device) is not deleted with your account: it stays until you ask us by email, and then we take you off it. The counts are kept for 400 days.</td></tr>
+            <tr><td data-label="Data">Reports: the reports, schedules and data links you made, and the record of the reports you ran, with their print links and files</td><td data-label="What happens">The reports, schedules and data links you made are not deleted with your account: they stay in your employer's Macaroonie with your email address until your employer deletes them or you ask us by email. A schedule stops sending, and a data link stops working, when your account goes. The record of the reports you ran is deleted after 400 days, print links after a day, and the files themselves after 30 days at most.</td></tr>
+            <tr><td data-label="Data">The records your employer keeps about you in Macaroonie: your staff record, pay, rota and shifts, tips, till PIN, till tap counts, and what you did in its Macaroonie, such as the checks you sign, counts and cash-ups, which show your name or email address as who did them</td><td data-label="What happens">Not deleted with your account. Your employer is their controller and decides how long to keep them, and its own privacy notice for staff applies. Ask your employer. If you ask us, we pass your request to your employer without delay and help it answer. Till tap counts are deleted after 90 days.</td></tr>
+            <tr><td data-label="Data">Backups</td><td data-label="What happens">Where data is also held in a backup, it is deleted when that backup is replaced.</td></tr>
+            <tr><td data-label="Data">Anything the law requires us to keep</td><td data-label="What happens">Kept for as long as the law requires. If we can't delete something you ask us to, we will explain why.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p id="by-email">When you ask us by email, we also delete, without waiting for the times above: the pages you opened and your searches, your notification codes, your settings in the office, your Pepper chats, files and captures that are left, the counts of your AI use, and the record of the reports you ran, with their print links and files. We take your name and email address off the record of Pepper's actions. For the reports, schedules and data links you made, we ask your employer whether to delete them or put them in someone else's name, and then we do that.</p>
+
+      <h2 id="guests">Guests and loyalty members</h2>
+      <p>Macaroonie Office is for staff only. If you are a guest of a restaurant that uses Macaroonie, the restaurant decides what happens to your details, and its own privacy notice applies (our <a href="/privacy#guests">Privacy policy, section 6</a>).</p>
+      <ul>
+        <li><strong>A loyalty card:</strong> you can delete it yourself. Open the restaurant's loyalty app and sign in: the address is loyalty.macaroonie.com/ followed by the name its macaroonie.com website address starts with (the restaurant can tell you). Tap <strong>Settings</strong>, then under <strong>Your card and your data</strong> tap <strong>Leave and delete my account</strong>, type DELETE and tap <strong>Delete my account</strong>. The loyalty card on the restaurant's own website works the same way where it shows Settings. That deletes your card, points, stamps and rewards; the restaurant's record of your past sales stays, without your name. The restaurant can also do it for you.</li>
+        <li><strong>Bookings and orders:</strong> there is no account to delete. Ask the restaurant to delete your details.</li>
+      </ul>
+      <p>If you email us instead, we pass your request to the restaurant without delay and help it respond.</p>
+      <p class="legal-end">See also our <a href="/privacy">Privacy policy</a> and <a href="/terms">Terms and conditions</a>.</p>
+    </article>
+  </div>
+</section>
+<%~ include('./_foot', it) %>

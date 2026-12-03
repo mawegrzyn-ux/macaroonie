@@ -16,22 +16,36 @@
 // can go with a message (attach button, camera on touch devices, paste, or
 // drop onto the chat): see ./attachments.jsx. Links Pepper gives to pages of
 // the app ([Rota](/rota), from its open_page tool) open in the app; other
-// links show as plain text.
+// links show as plain text. open_page's result also shows as a nav card
+// (NavCard: the page, where it sits in the menu, the venue, day or tab it
+// opens at, and Open), built by the server from its own result. With web search on for the group (Settings), an
+// answer that used the web lists the pages it cites under it (Sources: the
+// only outside links in the chat, opened in a new tab) and each search shows
+// as a line with what was searched for.
+// ask ({ text, voice, files }, the phone's Pepper page): a question from the phone's
+// home, sent once when the chat opens; onAsked() then lets the parent forget it.
+// files: chat files already uploaded (a capture opened from For review).
 // With pageAware (the drawer only), each message also says which page the
 // person is on, and the venue and day or week that page shows
 // (usePepperPage(), lib/pepperPage.js), so "who is on here?" needs no venue
-// or date. A chip above the message box shows what goes; tapping it stops
-// sending it for this chat.
+// or date; on a report page, which report and period are open. A chip above
+// the message box shows what goes; tapping it stops sending it for this chat.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
-import { Send, Loader2, Check, X, Sparkles, Search, CircleAlert, Paperclip, Camera, Upload, MapPin } from 'lucide-react'
+import { Send, Loader2, Check, X, Sparkles, Search, CircleAlert, Paperclip, Camera, Upload, MapPin, Globe, ExternalLink, ClipboardCheck, Volume2, VolumeX } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePepperPageContext } from '@/lib/pepperPage'
 import { useAttachments, PendingFiles, MessageFiles, ACCEPT } from './attachments'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { FORMS, FormOpener, Go } from '@/components/forms/FormSheet'
+import * as LucideIcons from 'lucide-react'
+import { canListen, canSpeak, listen, speak, stopSpeaking, readAloudOn, setReadAloud, yesOrNo } from '@/lib/speech'
+import { useMic, MicButton } from './mic'
+import ActionCard from './ActionCard'
+import { photoCapture } from '../../lib/officeApp'
 
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
 
@@ -70,7 +84,7 @@ function navLabel(tree, path) {
 /** "/food-safety" -> "Food safety", for a page that isn't in the nav. */
 function pathLabel(path) {
   const words = path.split('/').filter(s => s && !/^[0-9a-f-]{20,}$/i.test(s)).join(' ').replace(/[-_]+/g, ' ')
-  return words ? words[0].toUpperCase() + words.slice(1) : 'Overview'
+  return words ? words[0].toUpperCase() + words.slice(1) : 'Home'
 }
 
 /** What the drawer sends about the page on screen, and how the chip words it. */
@@ -83,13 +97,32 @@ function usePageContext(enabled) {
   const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues'), enabled: on && !!ctx?.venue_id })
   return useMemo(() => {
     if (!on) return null
-    const page = { path: pathname, ...(ctx || {}) }
+    // `label` is the page's own name for what it shows (a report's name), for
+    // the chip only: the server names things itself.
+    const { label: shown, ...sent } = ctx || {}
+    const page = { path: readablePath(pathname), ...sent }
     const label = navLabel(me?.nav_tree, pathname) || pathLabel(pathname)
     const venue = ctx?.venue_id ? venues.find(v => v.id === ctx.venue_id)?.name : null
     const when = ctx?.date ? format(parseISO(ctx.date), 'EEE d MMM')
-      : ctx?.week ? 'week of ' + format(parseISO(ctx.week), 'd MMM') : null
-    return { page, text: [label, venue, when].filter(Boolean).join(' · ') }
+      : ctx?.week ? 'week of ' + format(parseISO(ctx.week), 'd MMM')
+      : periodText(ctx?.report)
+    return { page, text: [label, shown, venue, when].filter(Boolean).join(' · ') }
   }, [on, pathname, ctx, me, venues])
+}
+
+// The address as it reads: a starter report's id holds a colon, which the
+// address bar keeps as %3A (/reports/starter%3Atill_sales_by_day).
+function readablePath(pathname) {
+  try { return decodeURIComponent(pathname) } catch { return pathname }
+}
+
+// A report's period on the chip: "1 Nov to 13 Nov", or one day.
+function periodText(report) {
+  if (!report?.from || !report?.to) return null
+  try {
+    const from = format(parseISO(report.from), 'd MMM')
+    return report.from === report.to ? from : from + ' to ' + format(parseISO(report.to), 'd MMM')
+  } catch { return null }
 }
 
 export function useAiStatus() {
@@ -97,7 +130,7 @@ export function useAiStatus() {
   return useQuery({ queryKey: ['ai-status'], queryFn: () => api.get('/ai/status'), staleTime: 60_000 })
 }
 
-export default function ChatView({ conversationId, onConversationId, className, pageAware = false, suggestions = SUGGESTIONS }) {
+export default function ChatView({ conversationId, onConversationId, className, pageAware = false, suggestions = SUGGESTIONS, linkFor = null, talkMode = false, ask = null, onAsked = null }) {
   const api = useApi()
   const qc  = useQueryClient()
   const [draft, setDraft]     = useState('')
@@ -118,6 +151,16 @@ export default function ChatView({ conversationId, onConversationId, className, 
   const [usePage, setUsePage] = useState(true)
   const pageCtx = usePageContext(pageAware)
   const sentPage = usePage ? pageCtx?.page : undefined
+  const { data: status } = useAiStatus()
+  // Voice (OUTSTANDING 44 item 12): the mic (./mic.jsx: tap to dictate into
+  // the box, hold to talk and send on release), answers read aloud on this
+  // device if switched on (talkMode, the phone), and a spoken yes for check
+  // cards when the group allows it.
+  const [hearing, setHearing] = useState(null)   // null | 'confirm': listening for yes or no
+  const [heard, setHeard] = useState('')         // the words heard for yes or no
+  const [aloud, setAloud] = useState(() => readAloudOn())
+  const stopHearing = useRef(null)
+  const listenable = canListen()
 
   const { data: conv, isLoading } = useQuery({
     queryKey: ['ai-conversation', conversationId],
@@ -144,6 +187,8 @@ export default function ChatView({ conversationId, onConversationId, className, 
     if ((res.conversation_id ?? null) !== (conversationId ?? null)) onConversationId?.(res.conversation_id ?? null)
     qc.invalidateQueries({ queryKey: ['ai-conversations'] })
     qc.invalidateQueries({ queryKey: ['ai-status'] })
+    // This month's use on the Settings tab (replies, units, web searches).
+    qc.invalidateQueries({ queryKey: ['ai-settings'] })
   }
 
   function onEvent(ev) {
@@ -158,7 +203,7 @@ export default function ChatView({ conversationId, onConversationId, className, 
         return next
       }
       if (ev.type === 'discard') return list.filter(x => !x.key?.startsWith(ev.key))
-      if (ev.type === 'step') return [...list, { type: 'step', text: ev.text }]
+      if (ev.type === 'step') return [...list, { type: 'step', text: ev.text, web: !!ev.web }]
       if (ev.type === 'card') return [...list, ev.card]
       return list
     })
@@ -173,9 +218,10 @@ export default function ChatView({ conversationId, onConversationId, className, 
   }
 
   const send = useMutation({
-    mutationFn: ({ message, files, page }) => api.stream('/ai/chat', {
+    mutationFn: ({ message, files, page, voice }) => api.stream('/ai/chat', {
       conversation_id: conversationId || undefined, message, attachments: files.map(f => f.id),
       ...(page ? { page } : {}),
+      ...(voice ? { voice: true } : {}),
     }, onEvent),
     onMutate:   ({ message, files }) => {
       sending.current = true
@@ -183,12 +229,13 @@ export default function ChatView({ conversationId, onConversationId, className, 
       stick.current = true
       setPending({ text: message, files }); setError(null); setNotice(null)
     },
-    onSuccess:  (res, { files }) => {
+    onSuccess:  (res, { files, voice }) => {
       endTurn()
       att.discard(files)
       setNotice(res.notice || null)
       if (res.notice && res.conversation_id && res.conversation_id !== conversationId) carried.set(res.conversation_id, { notice: res.notice })
       apply(res)
+      if (voice) afterSpokenTurn(res.items || [])
     },
     onError:    (err, { message, files }) => {
       endTurn()
@@ -219,13 +266,24 @@ export default function ChatView({ conversationId, onConversationId, className, 
   })
 
   const decide = useMutation({
-    mutationFn: ({ id, how }) => api.post(`/ai/actions/${id}/${how}`, {}),
+    // word: what was typed on a destructive card; values: fields changed on the card (step 4b).
+    mutationFn: ({ id, how, via, word, values }) => api.post(`/ai/actions/${id}/${how}`, {
+      ...(via ? { via } : {}), ...(word != null ? { word } : {}), ...(values ? { values } : {}),
+    }),
     onSuccess:  res => { setError(null); apply(res) },
     onError:    err => {
       setError(err.message || 'Something went wrong')
       if (conversationId) qc.invalidateQueries({ queryKey: ['ai-conversation', conversationId] })
     },
   })
+
+  // A form opened from a form card was saved (step 3c): the server keeps
+  // the line with the chat, so it is still there after a reload.
+  const formSaved = async (toolUseId, summary) => {
+    if (!conversationId) throw new Error('The chat has no id yet.')
+    const res = await api.post(`/ai/conversations/${conversationId}/forms/${toolUseId}`, { summary })
+    apply(res)
+  }
 
   useEffect(() => {
     const el = listRef.current
@@ -237,13 +295,60 @@ export default function ChatView({ conversationId, onConversationId, className, 
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
   }
 
-  function submit(text) {
+  function submit(text, { voice = false, files: given = null } = {}) {
     const message = (text ?? draft).trim()
-    if ((!message && !att.ready.length) || send.isPending || running || att.uploading) return
-    const files = att.take().filter(f => f.status === 'ready')
+    if ((!message && !att.ready.length && !given?.length) || send.isPending || running || att.uploading) return
+    // given: files already uploaded elsewhere (a capture opened from For review).
+    const files = (given || att.take()).filter(f => f.status === 'ready')
     setDraft('')
-    send.mutate({ message, files, page: sentPage })
+    send.mutate({ message, files, page: sentPage, voice })
   }
+
+  // ── Voice ──────────────────────────────────────────────
+  const mic = useMic({
+    draft, setDraft,
+    onSend: text => submit(text, { voice: true }),
+    onError: setError, onStart: () => setError(null),
+    blocked: send.isPending || running || hearing === 'confirm',
+  })
+  // A question asked on the phone's home (AskPepperBar) or in the ask bar,
+  // sent here once, as if typed (or said) in this chat: each ask once (the
+  // chat stays open across asks), and only once a turn still running ends.
+  const asked = useRef(null)
+  useEffect(() => {
+    if (!ask?.text || asked.current === ask || send.isPending || running) return
+    asked.current = ask
+    onAsked?.()
+    submit(ask.text, { voice: !!ask.voice, files: ask.files?.length ? ask.files.map((f, n) => ({ ...f, key: 'ask-' + n, status: 'ready' })) : null })
+  }, [ask, send.isPending, running])   // eslint-disable-line react-hooks/exhaustive-deps
+  // After a spoken turn: read the answer aloud (if on for this device), then
+  // offer a check card to be confirmed by a spoken yes (if the group allows).
+  async function afterSpokenTurn(list) {
+    const lastUser = list.map(i => i.type).lastIndexOf('user')
+    const turnItems = list.slice(lastUser + 1)
+    const answer = turnItems.filter(i => i.type === 'assistant').map(i => i.text).join(' ')
+    const card = turnItems.find(i => i.type === 'action' && i.status === 'pending' && i.voice_ok)
+    if (readAloudOn() && answer) await speak(answer)
+    if (!card || !status?.voice_confirm || !canListen()) return
+    // Each part a sentence of its own, without doubling a full stop or a question mark.
+    const read = [card.title, ...(card.lines || []), ...(card.warnings || []), 'Say yes to save it, or no.']
+      .map(p => String(p).trim()).filter(Boolean).map(p => (/[.?!]$/.test(p) ? p : p + '.')).join(' ')
+    if (canSpeak()) await speak(read)
+    setHearing('confirm'); setHeard('')
+    let said = ''
+    stopHearing.current = listen({
+      onText: t => { said = t; setHeard(t) },
+      onEnd: () => {
+        setHearing(null); stopHearing.current = null; setHeard('')
+        const answerIs = yesOrNo(said)
+        if (answerIs === 'yes') decide.mutate({ id: card.id, how: 'confirm', via: 'voice' })
+        else if (answerIs === 'no') decide.mutate({ id: card.id, how: 'cancel' })
+      },
+      onError: m => setError(m),
+    })
+  }
+  useEffect(() => () => { stopHearing.current?.(); stopSpeaking() }, [])
+
 
   const hasFiles = e => Array.from(e.dataTransfer?.types || []).includes('Files')
   const dropProps = {
@@ -288,7 +393,7 @@ export default function ChatView({ conversationId, onConversationId, className, 
           <div className="text-center py-6">
             <Sparkles className="w-8 h-8 mx-auto text-primary mb-2" />
             <p className="font-medium">Ask {ASSISTANT_NAME}</p>
-            <p className="text-sm text-muted-foreground mb-4">Bookings, customers, the rota and staff, cash up and wages, online orders, sold out and the till, H&S checks, menus, purchasing and the website. Attach a photo, screenshot, PDF or CSV to work from. You confirm every change.</p>
+            <p className="text-sm text-muted-foreground mb-4">Bookings, customers, the rota and staff, cash up and wages, online orders, sold out and the till, H&S checks, menus, purchasing and the website. Attach a photo, screenshot, PDF or CSV to work from.{status?.web_search ? ' ' + ASSISTANT_NAME + ' can look things up on the web too, and shows its sources.' : ''} You confirm every change.</p>
             <div className="flex flex-col gap-2 max-w-sm mx-auto">
               {suggestions.map(s => (
                 <button key={s} type="button" onClick={() => submit(s)}
@@ -299,17 +404,17 @@ export default function ChatView({ conversationId, onConversationId, className, 
             </div>
           </div>
         )}
-        {shown.map((item, i) => <ChatItem key={item.id || i} item={item} decide={decide} busy={working} />)}
+        {shown.map((item, i) => <ChatItem key={item.id || item.tool_use_id || i} item={item} decide={decide} busy={working} linkFor={linkFor} onFormSaved={formSaved} />)}
         {pending && <UserBubble text={pending.text} files={pending.files} local />}
-        {live.map((item, i) => <ChatItem key={item.key || item.id || 'l' + i} item={item} decide={decide} busy />)}
+        {live.map((item, i) => <ChatItem key={item.key || item.id || item.tool_use_id || 'l' + i} item={item} decide={decide} busy linkFor={linkFor} onFormSaved={formSaved} />)}
         {working && (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite" data-testid="chat-activity">
             <Loader2 className="w-4 h-4 animate-spin" />
             {send.isPending ? (activity || 'Working on it...') : 'Still working on the last message...'}
           </div>
         )}
         {notice && !working && (
-          <p className="text-sm text-muted-foreground italic">{notice}</p>
+          <p className="text-sm text-muted-foreground italic" data-testid="chat-notice">{notice}</p>
         )}
         {error && (
           <div className="flex items-start gap-2 text-sm text-destructive bg-destructive/10 rounded-md px-3 py-2">
@@ -342,6 +447,28 @@ export default function ChatView({ conversationId, onConversationId, className, 
               </button>
             </div>
           )}
+          {talkMode && listenable && (
+            <div className="px-2 sm:px-3 pt-2 flex items-center gap-2" data-testid="chat-talk">
+              <p className="flex-1 min-w-0 text-xs text-muted-foreground" aria-live="polite" data-testid="chat-talk-heard">
+                {hearing === 'confirm' ? (heard || 'Listening for yes or no...')
+                  : mic.state ? '' : 'Tap the microphone to dictate, or hold it to talk and let go to send.'}
+              </p>
+              {canSpeak() && (
+                <button type="button" aria-pressed={aloud} data-testid="chat-read-aloud"
+                  onClick={() => { setReadAloud(!aloud); setAloud(!aloud); if (aloud) stopSpeaking() }}
+                  className={cn('shrink-0 inline-flex items-center gap-1.5 min-h-[48px] px-3 rounded-full border text-xs touch-manipulation',
+                    aloud ? 'border-primary/40 bg-primary/5' : 'text-muted-foreground')}>
+                  {aloud ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                  {aloud ? 'Reading answers aloud' : 'Read answers aloud'}
+                </button>
+              )}
+            </div>
+          )}
+          {mic.state === 'hold' && (
+            <p className="px-3 pt-2 text-xs font-medium text-red-700" aria-live="polite" data-testid="chat-mic-hold">
+              Recording: let go to send.
+            </p>
+          )}
           <PendingFiles files={att.files} onRemove={att.remove} />
           {att.notice && <p className="px-3 pt-1 text-xs text-amber-700">{att.notice}</p>}
           <form
@@ -350,13 +477,14 @@ export default function ChatView({ conversationId, onConversationId, className, 
           >
             <input ref={fileInput} type="file" multiple accept={ACCEPT} className="hidden"
               onChange={e => { att.add(e.target.files); e.target.value = '' }} />
-            <input ref={camInput} type="file" accept="image/*" capture="environment" className="hidden"
+            <input ref={camInput} type="file" accept="image/*" capture={photoCapture()} className="hidden"
               onChange={e => { att.add(e.target.files); e.target.value = '' }} />
             <button type="button" onClick={() => fileInput.current?.click()} disabled={working}
               className="w-12 h-12 shrink-0 rounded-md border flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-40 touch-manipulation"
               aria-label="Attach a photo, screenshot or file" title="Attach a photo, screenshot or file">
               <Paperclip className="w-4 h-4" />
             </button>
+            {listenable && <MicButton mic={mic} disabled={working || hearing === 'confirm'} prominent={talkMode} />}
             {IS_TOUCH && (
               <button type="button" onClick={() => camInput.current?.click()} disabled={working}
                 className="w-12 h-12 shrink-0 rounded-md border flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-40 touch-manipulation"
@@ -386,25 +514,190 @@ export default function ChatView({ conversationId, onConversationId, className, 
   )
 }
 
-function ChatItem({ item, decide, busy = false }) {
+function ChatItem({ item, decide, busy = false, linkFor = null, onFormSaved = null }) {
   if (item.type === 'user') return <UserBubble text={item.text} files={item.attachments} />
   if (item.type === 'assistant') {
     if (!item.text.trim()) return null
     return (
-      <div className="max-w-[92%] text-sm leading-relaxed">
+      <div className="max-w-[92%] text-sm leading-relaxed" data-testid="chat-answer">
         <RichText text={item.text} />
+        <Sources sources={item.sources} />
       </div>
     )
   }
   if (item.type === 'step') {
+    const Icon = item.web ? Globe : Search
     return (
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Search className="w-3 h-3" /> {item.text}
+      <div className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid={item.web ? 'chat-web-step' : undefined}>
+        <Icon className="w-3 h-3 mt-0.5 shrink-0" /> <span className="min-w-0 break-words">{item.text}</span>
       </div>
     )
   }
   if (item.type === 'action') return <ActionCard card={item} decide={decide} busy={busy} />
+  if (item.type === 'form') return <FormCard card={{ ...item.form, tool_use_id: item.tool_use_id, saved: item.saved }} linkFor={linkFor} onFormSaved={onFormSaved} />
+  if (item.type === 'nav') return <NavCard pages={item.pages} linkFor={linkFor} />
   return null
+}
+
+/** Pepper's nav card (open_page, Pepper-first step 2c): each page offered,
+ *  where it sits in the menu, the venue, day, week or tab its link opens at,
+ *  and Open. Built by the server from its own result (the tool's display()),
+ *  never from the model's words; only links into the app. */
+function NavCard({ pages, linkFor }) {
+  const list = (pages || []).filter(p => /^\/(?!\/)/.test(p?.link || ''))
+  if (!list.length) return null
+  return (
+    <div className="rounded-lg border bg-background overflow-hidden" data-testid="chat-nav-card">
+      {list.map((p, i) => {
+        const Icon = LucideIcons[p.icon] || LucideIcons.Link2
+        return (
+          <div key={p.link} className={cn('flex flex-wrap items-center gap-3 px-3 py-2.5', i > 0 && 'border-t')} data-testid="chat-nav-page" data-link={p.link}>
+            <span className="w-9 h-9 rounded-md bg-primary/10 text-primary flex items-center justify-center shrink-0"><Icon className="w-4 h-4" /></span>
+            <div className="min-w-0 flex-[1_1_9rem]">
+              <p className="text-sm font-medium leading-tight break-words" data-testid="chat-nav-name">
+                {p.page}
+                {p.standard && <span className="font-normal text-muted-foreground" data-testid="chat-nav-standard"> ({p.standard})</span>}
+              </p>
+              {p.section && <p className="text-xs text-muted-foreground leading-tight mt-0.5" data-testid="chat-nav-section">{p.section}</p>}
+              {p.opens_at?.length > 0 && (
+                <div className="flex flex-wrap gap-1 mt-1" data-testid="chat-nav-at">
+                  {p.opens_at.map(a => <span key={a} className="rounded-full border bg-muted/40 px-2 py-0.5 text-xs">{a}</span>)}
+                </div>
+              )}
+            </div>
+            <Go to={p.link} linkFor={linkFor} data-testid="chat-nav-open"
+              className="ml-auto min-h-[48px] px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium inline-flex items-center gap-1.5 touch-manipulation">
+              Open <LucideIcons.ChevronRight className="w-4 h-4" />
+            </Go>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** What Pepper filled in on a form card, by the fields' labels (a list's rows by their names). */
+function filledLabels(meta, values) {
+  if (!meta || !values) return []
+  return Object.entries(values).flatMap(([k, v]) => {
+    const f = meta.fields?.[k]
+    if (!f) return []
+    if (f.type === 'list') return (Array.isArray(v) ? v : []).map(r => r.name || f.label)
+    return [f.label]
+  })
+}
+
+/** Pepper's form card (open_form, OUTSTANDING 44 item 3): the form, its venue
+ *  and day, and Open, which opens the same sheet as the tasks on Home
+ *  over the chat. Built by the server from what it found, never from the
+ *  model's words. */
+function FormCard({ card, linkFor, onFormSaved }) {
+  const [open, setOpen] = useState(false)
+  const [opened, setOpened] = useState(false)
+  // F9 (step 3c): after Save, a line of what was saved with Edit. Kept with
+  // the chat by the server (card.saved); shown at once from here.
+  const [local, setLocal] = useState(null)
+  const [keepError, setKeepError] = useState(null)
+  const meta = FORMS[card.form]
+  if (!meta) return null
+  const saved = local ?? card.saved?.summary ?? null
+  const onSaved = summary => {
+    setLocal(summary)
+    setKeepError(null)
+    if (card.tool_use_id && onFormSaved) {
+      onFormSaved(card.tool_use_id, summary).catch(err => {
+        console.error(err)
+        setKeepError(err.message || 'It couldn\'t be kept in the chat.')
+      })
+    }
+  }
+  // A plain form's field labels come with the card (its route's schema, Pepper-first 8A3).
+  const labels = meta?.plain ? (Array.isArray(card.labels) ? card.labels.filter(l => typeof l === 'string') : []) : filledLabels(meta, card.values)
+  return (
+    <div className="rounded-lg border bg-background overflow-hidden" data-testid="chat-form-card" data-form={card.form} data-saved={saved ? 'yes' : 'no'}>
+      <div className="section-head px-3 py-2 text-sm font-semibold flex items-center gap-2">
+        <ClipboardCheck className="w-4 h-4 shrink-0" /> <span className="min-w-0 truncate">{card.title}</span>
+      </div>
+      <div className="px-3 py-2 text-sm text-muted-foreground">
+        {card.venue}{card.read_only ? ' · read only for you' : ''}
+      </div>
+      {saved ? (
+        <div className="px-3 pb-3 flex flex-wrap items-center gap-2">
+          <p className="flex-[1_1_12rem] min-w-0 text-sm flex items-start gap-1.5" data-testid="chat-form-saved">
+            <Check className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+            <span className="min-w-0 break-words"><span className="font-medium">Saved:</span> {saved}</span>
+          </p>
+          <button type="button" onClick={() => setOpen(true)} data-testid="chat-form-edit"
+            className="ml-auto min-h-[48px] px-4 rounded-md border text-sm font-medium hover:bg-accent touch-manipulation">
+            Edit
+          </button>
+          {keepError && <p className="w-full text-xs text-muted-foreground" data-testid="chat-form-keep-error">Not kept in the chat: {keepError}</p>}
+        </div>
+      ) : (
+        <>
+          {labels.length > 0 && (
+            <p className="px-3 pb-2 text-xs text-violet-700 flex items-start gap-1.5" data-testid="chat-form-filled">
+              <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span>Filled in by {ASSISTANT_NAME}: {labels.join(', ')}. Check each one before you save.</span>
+            </p>
+          )}
+          <div className="px-3 pb-3">
+            <button type="button" onClick={() => { setOpen(true); setOpened(true) }} data-testid="chat-form-open"
+              className="w-full min-h-[48px] rounded-md bg-primary text-primary-foreground font-medium text-sm flex items-center justify-center gap-2 touch-manipulation">
+              {opened ? 'Open again' : 'Open'}
+            </button>
+          </div>
+        </>
+      )}
+      {open && (
+        // Pepper's values go in only the first time: once saved, Edit opens the form as it is.
+        <FormOpener form={{ form: card.form, ref: card.ref, task: { title: card.title }, values: saved ? undefined : card.values }}
+          venueId={card.venue_id} date={card.date} onClose={() => setOpen(false)} onSaved={onSaved} linkFor={linkFor} />
+      )}
+    </div>
+  )
+}
+
+const hostOf = url => {
+  try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' }
+}
+const SOURCES_SHOWN = 4
+
+/** The web pages an answer cites (Pepper's web search), as links that open
+ *  in a new tab: the only links in the chat that leave the app. */
+function Sources({ sources }) {
+  const [all, setAll] = useState(false)
+  const list = (sources || []).filter(s => /^https?:\/\//i.test(s?.url || ''))
+  if (!list.length) return null
+  const shown = all ? list : list.slice(0, SOURCES_SHOWN)
+  return (
+    <div className="mt-2 rounded-md border bg-background overflow-hidden" data-testid="chat-sources">
+      <div className="px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+        <Globe className="w-3.5 h-3.5" /> {list.length === 1 ? 'Source' : 'Sources'}
+      </div>
+      <ul>
+        {shown.map((s, i) => (
+          <li key={s.url}>
+            <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" data-testid="chat-source"
+              className="flex items-center gap-2 min-h-[48px] px-3 py-1 hover:bg-accent touch-manipulation">
+              <span className="w-4 shrink-0 text-xs text-muted-foreground">{i + 1}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-primary underline underline-offset-2">{s.title || hostOf(s.url)}</span>
+                <span className="block truncate text-xs text-muted-foreground">{hostOf(s.url)}</span>
+              </span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+            </a>
+          </li>
+        ))}
+      </ul>
+      {list.length > SOURCES_SHOWN && (
+        <button type="button" onClick={() => setAll(v => !v)} data-testid="chat-sources-more"
+          className="w-full min-h-[48px] px-3 border-t text-xs text-left text-muted-foreground hover:bg-accent touch-manipulation">
+          {all ? 'Show fewer' : 'Show all ' + list.length}
+        </button>
+      )}
+    </div>
+  )
 }
 
 function UserBubble({ text, files, local = false }) {
@@ -414,60 +707,6 @@ function UserBubble({ text, files, local = false }) {
         <MessageFiles files={files} local={local} />
         {text}
       </div>
-    </div>
-  )
-}
-
-const STATUS_TEXT = {
-  done:      'Done',
-  cancelled: 'Cancelled, nothing changed',
-  expired:   'Expired, nothing changed',
-  failed:    'Didn\'t go through',
-}
-
-// While a turn is still running (`turnBusy`) its cards can't be answered
-// yet: the server would say the chat is busy.
-function ActionCard({ card, decide, busy: turnBusy = false }) {
-  const busy = turnBusy || (decide.isPending && decide.variables?.id === card.id)
-  const open = card.status === 'pending'
-  return (
-    <div className={cn('rounded-lg border bg-background overflow-hidden', open && 'ring-2 ring-primary/40')}>
-      <div className="section-head px-3 py-2 text-sm font-semibold">{card.title}</div>
-      <div className="px-3 py-2 text-sm space-y-0.5">
-        {(card.lines || []).map((l, i) => <div key={i} className={i === 0 ? 'font-medium' : ''}>{l}</div>)}
-      </div>
-      {card.warnings?.length > 0 && (
-        <div className="mx-3 mb-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 flex items-start gap-2">
-          <CircleAlert className="w-4 h-4 shrink-0 mt-0.5" />
-          <div>
-            <div className="font-medium">{card.warningTitle || 'Check before confirming'}</div>
-            {card.warnings.map((w, i) => <div key={i}>{w}</div>)}
-          </div>
-        </div>
-      )}
-      {open ? (
-        <div className="flex gap-2 px-3 pb-3">
-          <button type="button" disabled={busy}
-            onClick={() => decide.mutate({ id: card.id, how: 'confirm' })}
-            className={cn('flex-1 min-h-[48px] rounded-md font-medium text-sm flex items-center justify-center gap-2 touch-manipulation disabled:opacity-50',
-              card.destructive ? 'bg-destructive text-destructive-foreground' : 'bg-primary text-primary-foreground')}>
-            {busy && decide.variables?.how === 'confirm' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-            {card.confirmLabel || 'Confirm'}
-          </button>
-          <button type="button" disabled={busy}
-            onClick={() => decide.mutate({ id: card.id, how: 'cancel' })}
-            className="min-h-[48px] px-4 rounded-md border text-sm flex items-center gap-2 touch-manipulation disabled:opacity-50">
-            <X className="w-4 h-4" /> Cancel
-          </button>
-        </div>
-      ) : (
-        <div className={cn('px-3 py-2 text-sm border-t',
-          card.status === 'done' ? 'text-emerald-700 bg-emerald-50' : card.status === 'failed' ? 'text-destructive bg-destructive/10' : 'text-muted-foreground bg-muted/40')}>
-          <span className="font-medium">{STATUS_TEXT[card.status] || card.status}</span>
-          {card.result && <span>: {card.result}</span>}
-          {card.error && <span>: {card.error}</span>}
-        </div>
-      )}
     </div>
   )
 }

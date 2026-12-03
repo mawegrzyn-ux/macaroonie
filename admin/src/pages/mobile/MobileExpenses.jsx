@@ -18,6 +18,8 @@ import { PaidByCardToggle, CardBadge, useReconWeek, getMonday } from '@/pages/Ca
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { ReadReceiptButton, ReceiptNote } from '@/components/cashRecon/ReceiptRead'
+import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
+import { photoCapture } from '../../lib/officeApp'
 
 function todayStr() {
   return format(new Date(), 'yyyy-MM-dd')
@@ -27,14 +29,28 @@ function fmt(n) {
   return `£${Number(n || 0).toFixed(2)}`
 }
 
+// A new expense in a form sheet Pepper filled (components/forms/fill.jsx)
+// starts from Pepper's values (description, amount, VAT, category by name,
+// paid by card, notes), each marked until the person changes it or presses OK.
 function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onDelete, isSaving, isDeleting }) {
   const isEdit = !!initial
-  const [description, setDescription] = useState(initial?.description ?? '')
-  const [categoryId, setCategoryId] = useState(initial?.category_id ?? null)
-  const [amount, setAmount] = useState(initial?.amount != null ? String(initial.amount) : '')
-  const [vatAmount, setVatAmount] = useState(initial?.vat_amount != null ? String(initial.vat_amount) : '')
-  const [notes, setNotes] = useState(initial?.notes ?? '')
-  const [paidByCard, setPaidByCard] = useState(!!initial?.paid_by_card)
+  const sheetFill = useFormFill()
+  const fill = isEdit ? null : sheetFill
+  const v = fill?.values || {}
+  const has = key => v[key] !== undefined && v[key] !== null
+  const pepperCat = has('category')
+    ? categories.find(c => c.name.toLowerCase() === String(v.category).toLowerCase())
+      || categories.find(c => c.name.toLowerCase().includes(String(v.category).toLowerCase()))
+    : null
+  const [description, setDescription] = useState(initial?.description ?? v.description ?? '')
+  const [categoryId, setCategoryId] = useState(initial?.category_id ?? pepperCat?.id ?? null)
+  const [amount, setAmount] = useState(initial?.amount != null ? String(initial.amount) : v.amount != null ? String(v.amount) : '')
+  const [vatAmount, setVatAmount] = useState(initial?.vat_amount != null ? String(initial.vat_amount) : v.vat_amount != null ? String(v.vat_amount) : '')
+  const [notes, setNotes] = useState(initial?.notes ?? v.notes ?? '')
+  const [paidByCard, setPaidByCard] = useState(isEdit ? !!initial?.paid_by_card : !!v.paid_by_card)
+  // A field the person changes loses Pepper's mark, and goes into the draft.
+  const edit = (key, set, asValue = x => x) => x => { set(x); fill?.clear(key); fill?.change(key, asValue(x)) }
+  const asNum = x => (x === '' ? null : Number(x))
   const [photo, setPhoto] = useState(null) // { file, preview }
   const [read, setRead] = useState(null)    // what Pepper read off the receipt
   const [onReceiptDay, setOnReceiptDay] = useState(false)
@@ -68,7 +84,7 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onD
       <div className="bg-background rounded-xl shadow-xl w-full max-w-sm max-h-[85vh] overflow-y-auto p-5">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold">{isEdit ? 'Edit expense' : 'Add expense'}</h2>
-          <button type="button" onClick={onClose} className="p-1.5 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="w-12 h-12 -mr-3 flex items-center justify-center rounded-lg hover:bg-accent touch-manipulation"><X className="w-5 h-5" /></button>
         </div>
 
         <div className="space-y-4">
@@ -81,20 +97,20 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onD
             </label>
           )}
           <div>
-            <label className="block text-sm font-medium mb-1">Description *</label>
-            <input value={description} onChange={e => setDescription(e.target.value)} autoFocus
+            <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1">Description * <FilledMark fill={fill} k="description" has={has('description')} /></label>
+            <input value={description} onChange={e => edit('description', setDescription)(e.target.value)} autoFocus
               placeholder="e.g. Bar mop delivery"
-              className="w-full border rounded-lg px-3 py-2.5 text-sm bg-background min-h-[44px]" />
+              className={cn('w-full border rounded-lg px-3 py-2.5 text-sm bg-background min-h-[44px]', filledClass(fill, 'description', has('description')))} />
           </div>
 
           {categories.length > 0 && (
             <div>
-              <label className="block text-sm font-medium mb-1.5">Category</label>
-              <div className="flex flex-wrap gap-1.5">
+              <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1.5">Category <FilledMark fill={fill} k="category" has={!!pepperCat} /></label>
+              <div className={cn('flex flex-wrap gap-1.5 rounded-lg', filledClass(fill, 'category', !!pepperCat))}>
                 {categories.map(cat => {
                   const active = categoryId === cat.id
                   return (
-                    <button key={cat.id} type="button" onClick={() => setCategoryId(active ? null : cat.id)}
+                    <button key={cat.id} type="button" onClick={() => edit('category', setCategoryId, id => categories.find(c => c.id === id)?.name ?? null)(active ? null : cat.id)}
                       style={active && cat.colour ? { backgroundColor: cat.colour + '33', borderColor: cat.colour, color: cat.colour } : {}}
                       className={cn(
                         'h-9 px-3 rounded-full text-xs font-medium border touch-manipulation',
@@ -112,40 +128,51 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onD
             <div>
               <label className="block text-sm font-medium mb-1">Gross amount *</label>
               <input type="number" step="0.01" min="0" inputMode="decimal" value={amount}
-                onChange={e => setAmount(e.target.value)} placeholder="0.00"
-                className="w-full border rounded-lg px-3 py-2.5 text-sm bg-background min-h-[44px] font-mono" />
+                onChange={e => edit('amount', setAmount, asNum)(e.target.value)} placeholder="0.00"
+                className={cn('w-full border rounded-lg px-3 py-2.5 text-sm bg-background min-h-[44px] font-mono', filledClass(fill, 'amount', has('amount')))} />
+              <FilledMark fill={fill} k="amount" has={has('amount')} className="mt-1" />
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">VAT amount</label>
               <input type="number" step="0.01" min="0" inputMode="decimal" value={vatAmount}
-                onChange={e => setVatAmount(e.target.value)} placeholder="0.00"
-                className="w-full border rounded-lg px-3 py-2.5 text-sm bg-background min-h-[44px] font-mono" />
+                onChange={e => edit('vat_amount', setVatAmount, asNum)(e.target.value)} placeholder="0.00"
+                className={cn('w-full border rounded-lg px-3 py-2.5 text-sm bg-background min-h-[44px] font-mono', filledClass(fill, 'vat_amount', has('vat_amount')))} />
+              <FilledMark fill={fill} k="vat_amount" has={has('vat_amount')} className="mt-1" />
             </div>
           </div>
 
-          <PaidByCardToggle checked={paidByCard} onChange={setPaidByCard} />
+          <div className={cn('rounded-lg', filledClass(fill, 'paid_by_card', has('paid_by_card')))}>
+            <PaidByCardToggle checked={paidByCard} onChange={edit('paid_by_card', setPaidByCard)} />
+          </div>
+          <FilledMark fill={fill} k="paid_by_card" has={has('paid_by_card')} />
 
           <div>
-            <label className="block text-sm font-medium mb-1">Notes (optional)</label>
-            <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
-              className="w-full border rounded-lg px-3 py-2.5 text-sm bg-background resize-none" />
+            <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1">Notes (optional) <FilledMark fill={fill} k="notes" has={has('notes')} /></label>
+            <textarea value={notes} onChange={e => edit('notes', setNotes)(e.target.value)} rows={2}
+              className={cn('w-full border rounded-lg px-3 py-2.5 text-sm bg-background resize-none', filledClass(fill, 'notes', has('notes')))} />
           </div>
 
           <div>
             <label className="block text-sm font-medium mb-1.5">Receipt photo</label>
-            <input type="file" accept="image/*" capture="environment" ref={fileRef} className="hidden"
+            <input type="file" accept="image/*" capture={photoCapture()} ref={fileRef} className="hidden"
               onChange={e => pickPhoto(e.target.files[0])} />
-            {photo?.preview ? (
-              <div className="relative inline-block">
-                <img src={photo.preview} alt="Receipt preview" className="h-24 w-24 object-cover rounded-lg border" />
-                <button type="button" onClick={() => setPhoto(null)}
-                  className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-destructive text-white flex items-center justify-center touch-manipulation">
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
-            ) : initial?.receipt_url ? (
-              <div className="relative inline-block">
-                <img src={initial.receipt_url} alt="Receipt" className="h-24 w-24 object-cover rounded-lg border" />
+            {/* The photo big enough to read the receipt, with Retake (and Remove for a new one). */}
+            {photo?.preview || initial?.receipt_url ? (
+              <div className="space-y-2" data-testid="expense-photo">
+                <img src={photo?.preview || initial.receipt_url} alt={photo ? 'Receipt preview' : 'Receipt'}
+                  className="block w-full max-h-[60vh] object-contain rounded-lg border bg-muted/40" />
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => fileRef.current?.click()} data-testid="expense-photo-retake"
+                    className="inline-flex items-center justify-center gap-2 min-h-[48px] px-3 rounded-lg border text-sm font-medium touch-manipulation hover:bg-muted">
+                    <Camera className="w-4 h-4" /> Retake
+                  </button>
+                  {photo ? (
+                    <button type="button" onClick={() => { if (fileRef.current) fileRef.current.value = ''; setPhoto(null) }} data-testid="expense-photo-remove"
+                      className="inline-flex items-center justify-center gap-2 min-h-[48px] px-3 rounded-lg border text-sm font-medium text-destructive touch-manipulation hover:bg-destructive/5">
+                      <X className="w-4 h-4" /> {initial?.receipt_url ? 'Keep the old one' : 'Remove'}
+                    </button>
+                  ) : <span />}
+                </div>
               </div>
             ) : (
               <button type="button" onClick={() => fileRef.current?.click()}
@@ -193,7 +220,7 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onD
 // Create / update / delete for any day of a venue. Refreshes the day query
 // (PettyCashPanel) and week-detail (the week list, week grid and dashboard
 // balance widgets).
-function useExpenseActions(venueId, onDone) {
+function useExpenseActions(venueId, onDone, onSaved = null) {
   const api = useApi()
   const qc = useQueryClient()
   const invalidate = date => {
@@ -210,7 +237,7 @@ function useExpenseActions(venueId, onDone) {
       await upload(created.id, photoFile)
       return created
     },
-    onSuccess: (_, v) => { invalidate(v.date); onDone() },
+    onSuccess: (_, v) => { invalidate(v.date); onDone(); onSaved?.(v.body, false) },
   })
   const update = useMutation({
     mutationFn: async ({ id, body, photoFile }) => {
@@ -218,7 +245,7 @@ function useExpenseActions(venueId, onDone) {
       await upload(id, photoFile)
       return updated
     },
-    onSuccess: (_, v) => { invalidate(v.date); onDone() },
+    onSuccess: (_, v) => { invalidate(v.date); onDone(); onSaved?.(v.body, true) },
   })
   const remove = useMutation({
     mutationFn: ({ id }) => api.delete(`/venues/${venueId}/cash-recon/expenses/${id}`),
@@ -277,11 +304,23 @@ function ExpenseRow({ exp, cat, onClick }) {
 
 // One venue + date: day totals, expense list, add / edit. Exported so the
 // Cash Recon Dashboard's petty cash widget renders exactly the same panel.
-export function PettyCashPanel({ venueId, date }) {
+// listOnly: the day's expenses without an Add of its own (the form sheet adds
+// one with the plain form above it, Pepper-first 8A3); a row still opens to
+// change it or add its receipt.
+export function PettyCashPanel({ venueId, date, listOnly = false }) {
   const api = useApi()
-  const { canManage } = usePermission('cash_recon')
+  const { canUse } = usePermission('cash_recon')
+  // In a form sheet with Pepper's values (or a draft), a new expense opens with them.
+  const fill = useFormFill()
   const [target, setTarget] = useState(null) // { date, expense | null }
-  const actions = useExpenseActions(venueId, () => setTarget(null))
+  const opened = useRef(false)
+  useEffect(() => {
+    if (listOnly || opened.current || !canUse || !fill || !Object.keys(fill.values).length) return
+    opened.current = true
+    setTarget({ date, expense: null })
+  }, [canUse, fill, date, listOnly])
+  const actions = useExpenseActions(venueId, () => setTarget(null), (body, saved) =>
+    fill?.saved((saved ? 'Changed: ' : '') + body.description + ' ' + fmt(body.amount)))
 
   const { data: config } = useQuery({
     queryKey: ['cash-recon-config', venueId],
@@ -331,12 +370,12 @@ export function PettyCashPanel({ venueId, date }) {
         <div className="space-y-2">
           {expenses.map(exp => (
             <ExpenseRow key={exp.id} exp={exp} cat={exp.category_id ? catById[exp.category_id] : null}
-              onClick={canManage ? () => setTarget({ date, expense: exp }) : null} />
+              onClick={canUse ? () => setTarget({ date, expense: exp }) : null} />
           ))}
         </div>
       )}
 
-      {canManage && !isSubmitted && (
+      {canUse && !isSubmitted && !listOnly && (
         <button type="button" onClick={() => setTarget({ date, expense: null })}
           className="w-full inline-flex items-center justify-center gap-2 bg-primary text-primary-foreground rounded-lg px-4 py-2.5 text-sm font-medium min-h-[48px] touch-manipulation">
           <Plus className="w-4 h-4" /> Add expense
@@ -351,7 +390,7 @@ export function PettyCashPanel({ venueId, date }) {
 // The whole week (Mon-Sun) for one venue: week totals, then each day's
 // expenses with its own Add button. Submitted days are read-only.
 function WeekExpensesPanel({ venueId, weekStart }) {
-  const { canManage } = usePermission('cash_recon')
+  const { canUse } = usePermission('cash_recon')
   const [target, setTarget] = useState(null)
   const actions = useExpenseActions(venueId, () => setTarget(null))
   const { config, detail, isLoading } = useReconWeek(venueId, weekStart)
@@ -371,7 +410,7 @@ function WeekExpensesPanel({ venueId, weekStart }) {
 
   return (
     <div className="space-y-3">
-      {!canManage && <ReadOnlyNotice what="the expenses" />}
+      {!canUse && <ReadOnlyNotice what="the expenses" />}
       <div className="rounded-lg border px-3 py-2.5 space-y-1">
         <div className="flex items-center justify-between">
           <span className="text-sm font-medium">Cash total for the week</span>
@@ -412,7 +451,7 @@ function WeekExpensesPanel({ venueId, weekStart }) {
                 )}
               </span>
               <span className="text-sm font-semibold tabular-nums">{expenses.length ? fmt(dayCash) : ''}</span>
-              {canManage && !submitted && (
+              {canUse && !submitted && (
                 <button type="button" onClick={() => setTarget({ date, expense: null })}
                   aria-label={`Add expense on ${format(parseISO(date), 'EEEE d MMMM')}`}
                   className="h-11 px-3 rounded-lg border bg-background text-sm font-medium inline-flex items-center gap-1 touch-manipulation hover:bg-muted">
@@ -424,7 +463,7 @@ function WeekExpensesPanel({ venueId, weekStart }) {
               <div className="p-2 space-y-2">
                 {expenses.map(exp => (
                   <ExpenseRow key={exp.id} exp={exp} cat={exp.category_id ? catById[exp.category_id] : null}
-                    onClick={submitted || !canManage ? null : () => setTarget({ date, expense: exp })} />
+                    onClick={submitted || !canUse ? null : () => setTarget({ date, expense: exp })} />
                 ))}
               </div>
             )}

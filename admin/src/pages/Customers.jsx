@@ -8,6 +8,8 @@
 // Detail panel modes:
 //   view   — contact info + booking history + GDPR actions
 //   edit   — inline edit of name / email / phone / notes
+//
+// ?customer=<id> opens that customer (a report's row links here: lib/linked.js).
 
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from '@tanstack/react-query'
@@ -15,12 +17,15 @@ import { format, parseISO } from 'date-fns'
 import {
   Search, User, Mail, Phone, Download, Plus, Upload,
   ShieldAlert, ChevronRight, Pencil, X, Check, FileText,
-  TriangleAlert, TrendingUp, Minus, ChevronUp, ChevronDown, ArrowUpDown, Newspaper,
+  TriangleAlert, TrendingUp, Minus, ChevronUp, ChevronDown, ArrowUpDown, Newspaper, Trash2,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
+import { useLinked } from '@/lib/linked'
+import { retryUnlessRefused } from '@/components/reports/shared'
+import { CustomFieldsCard } from '@/components/forms/CustomFields'
 
 // ── CSV parser ────────────────────────────────────────────────
 // Supports two column orderings (auto-detected from header):
@@ -29,6 +34,8 @@ import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 //
 // Header row is detected case-insensitively and skipped automatically.
 // A header is any first row whose first cell contains "name" (not a real name).
+// With a header, columns after the fifth go as `custom` by their heading: the
+// API fills the group's own fields whose label is that heading (step 9d).
 function parseCSV(text) {
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
   if (!lines.length) return []
@@ -40,7 +47,8 @@ function parseCSV(text) {
   }
 
   // Detect header row — first cell contains "name" (case-insensitive)
-  const firstCells = splitLine(lines[0]).map(c => clean(c).toLowerCase())
+  const headings   = splitLine(lines[0]).map(c => clean(c).replace(/^,/, ''))
+  const firstCells = headings.map(c => c.toLowerCase())
   const hasHeader  = firstCells[0]?.includes('name') ?? false
 
   // Detect column order from header names if present, otherwise assume standard
@@ -57,12 +65,15 @@ function parseCSV(text) {
     const visits = parseInt(clean(parts[4]), 10)
     const col1   = clean(parts[1]) || null
     const col2   = clean(parts[2]) || null
+    const custom = {}
+    if (hasHeader) headings.slice(5).forEach((h, i) => { const v = clean(parts[5 + i]).replace(/^,/, ''); if (h && v) custom[h] = v })
     return {
       name:        clean(parts[0]),
       email:       phoneFirst ? col2 : col1,
       phone:       phoneFirst ? col1 : col2,
       notes:       clean(parts[3]) || null,
       visit_count: isNaN(visits) ? 0 : Math.max(0, visits),
+      ...(Object.keys(custom).length ? { custom } : {}),
     }
   }).filter(r => r.name.length > 0)
 }
@@ -89,7 +100,12 @@ export default function Customers() {
 
   const [search,     setSearch]     = useState('')
   const [debouncedQ, setDebouncedQ] = useState('')
-  const [selectedId, setSelectedId] = useState(null)
+  // A customer a link asks for opens straight away; closing it ends the link.
+  const linked = useLinked('customer')
+  const [selectedId, setSelectedId] = useState(linked.customer)
+  useEffect(() => {
+    if (linked.customer && selectedId !== linked.customer) linked.clear()
+  }, [selectedId]) // eslint-disable-line react-hooks/exhaustive-deps
   const [panelWidth, setPanelWidth] = useState(460)
   const [showAdd,    setShowAdd]    = useState(false)
   const [showImport, setShowImport] = useState(false)
@@ -174,10 +190,11 @@ export default function Customers() {
     return () => io.disconnect()
   }, [hasNextPage, isFetchingNextPage, fetchNextPage])
 
-  const { data: detail } = useQuery({
+  const { data: detail, error: detailError } = useQuery({
     queryKey: ['customers', selectedId],
     queryFn:  () => api.get(`/customers/${selectedId}`),
     enabled:  !!selectedId,
+    retry:    retryUnlessRefused,
   })
 
   function onCustomerSaved(id) {
@@ -243,6 +260,13 @@ export default function Customers() {
             </button>
           </div>}
         </div>
+
+        {selectedId && detailError && (
+          <div className="flex flex-wrap items-center gap-3 px-4 py-2 border-b border-amber-300 bg-amber-50 text-amber-900 text-sm shrink-0" data-testid="link-not-found">
+            <span className="flex-1 min-w-[12rem]">That customer couldn't be opened: {detailError.message}</span>
+            <button onClick={() => setSelectedId(null)} className="min-h-[48px] min-w-[48px] px-3 rounded-md border bg-background text-sm touch-manipulation">OK</button>
+          </div>
+        )}
 
         {/* Table */}
         <div className="flex-1 overflow-y-auto">
@@ -408,9 +432,10 @@ function SortableHeader({ col, label, align = 'left', sort, onSort }) {
 // ── Detail panel ──────────────────────────────────────────────
 function CustomerDetail({ customer, api, onUpdated, onAnonymised, onClose }) {
   const qc = useQueryClient()
-  const { canManage } = usePermission('customers')
+  const { canManage, isOwner } = usePermission('customers')
   const [editing,          setEditing]          = useState(false)
   const [confirmAnonymise, setConfirmAnonymise] = useState(false)
+  const [confirmDelete,    setConfirmDelete]    = useState(false)
   const [form, setForm] = useState({
     name:        customer.name        ?? '',
     email:       customer.email       ?? '',
@@ -454,6 +479,11 @@ function CustomerDetail({ customer, api, onUpdated, onAnonymised, onClose }) {
     mutationFn: () => api.post(`/customers/${customer.id}/anonymise`, {}),
     onSuccess:  onAnonymised,
   })
+  // Delete for good (owners, test and demo data): the list refreshes and the panel closes, as after anonymising.
+  const deleteMutation = useMutation({
+    mutationFn: () => api.delete(`/customers/${customer.id}`),
+    onSuccess:  onAnonymised,
+  })
 
   const [confirmUnsub, setConfirmUnsub] = useState(false)
   const unsubscribe = useMutation({
@@ -475,7 +505,7 @@ function CustomerDetail({ customer, api, onUpdated, onAnonymised, onClose }) {
       {/* Header */}
       <div className="flex items-center justify-between px-5 py-3.5 border-b shrink-0 gap-2">
         <div className="min-w-0 flex-1">
-          <p className="font-semibold truncate">{customer.name}</p>
+          <p className="font-semibold truncate" data-testid="customer-name">{customer.name}</p>
           <p className="text-xs text-muted-foreground">
             Customer since {format(parseISO(customer.created_at), 'dd MMM yyyy')}
           </p>
@@ -610,6 +640,16 @@ function CustomerDetail({ customer, api, onUpdated, onAnonymised, onClose }) {
           </>
         )}
 
+        {/* The group's own fields (migration 285): their own Save. */}
+        {!customer.is_anonymised && (
+          <CustomFieldsCard objectKey="guests.customers" values={customer.custom} canEdit={canManage}
+            onSave={async custom => {
+              await api.patch('/customers/' + customer.id, { custom })
+              onUpdated()
+              qc.invalidateQueries({ queryKey: ['customers', customer.id] })
+            }} />
+        )}
+
         {/* Newsletter (migration 125). Guests opt in at online checkout;
             staff can only take someone off. */}
         {!customer.is_anonymised && (
@@ -708,6 +748,34 @@ function CustomerDetail({ customer, api, onUpdated, onAnonymised, onClose }) {
             </div>
           </Section>
         )}
+
+        {/* Delete for good: owners, for test and demo data */}
+        {canManage && isOwner && (
+          <Section title="Delete for good">
+            {!confirmDelete ? (
+              <button type="button" onClick={() => setConfirmDelete(true)} data-testid="customer-delete"
+                className="w-full flex items-center justify-center gap-1.5 min-h-[48px] text-sm border border-destructive/40 text-destructive rounded-lg hover:bg-destructive/5 touch-manipulation">
+                <Trash2 className="w-3.5 h-3.5" /> Delete this customer
+              </button>
+            ) : (
+              <div className="border border-destructive/40 rounded-lg p-3 space-y-2" data-testid="customer-delete-confirm">
+                <p className="text-xs text-destructive flex items-start gap-1.5">
+                  <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  For test and demo data. The customer record goes for good; their bookings, online orders and loyalty membership stay, without the link to it, and keep the name and contact details written on them. To erase a real guest&apos;s details, use Anonymise instead.
+                </p>
+                {deleteMutation.isError && <p className="text-xs text-destructive">{deleteMutation.error?.message}</p>}
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => deleteMutation.mutate()} disabled={deleteMutation.isPending}
+                    className="flex-1 min-h-[48px] text-sm bg-destructive text-destructive-foreground rounded-lg disabled:opacity-50 touch-manipulation">
+                    {deleteMutation.isPending ? 'Deleting…' : 'Yes, delete for good'}
+                  </button>
+                  <button type="button" onClick={() => setConfirmDelete(false)}
+                    className="flex-1 min-h-[48px] text-sm border rounded-lg hover:bg-accent touch-manipulation">Cancel</button>
+                </div>
+              </div>
+            )}
+          </Section>
+        )}
       </div>
       <style>{`.field-input{width:100%;border:1px solid hsl(var(--border));border-radius:.5rem;padding:.4rem .6rem;font-size:.875rem;background:hsl(var(--background));outline:none}.field-input:focus{border-color:hsl(var(--primary))}`}</style>
     </div>
@@ -788,7 +856,7 @@ function ImportModal({ api, onClose, onImported }) {
   const [error, setError]   = useState(null)
 
   const mutation = useMutation({
-    mutationFn: (rows) => api.post('/customers/import', { rows }),
+    mutationFn: (rows) => api.post('/customers/import', { customers: rows }),
     onSuccess: (data) => setResult(data),
     onError:   (err) => setError(err?.message || 'Import failed'),
   })
@@ -828,7 +896,8 @@ function ImportModal({ api, onClose, onImported }) {
             <div className="p-5 space-y-3">
               <p className="text-xs text-muted-foreground">
                 Columns: <code className="text-xs">name, email, phone, notes, visits</code>
-                {' '}(or phone before email). Header row optional.
+                {' '}(or phone before email). Header row optional. With a header row, more columns named as your own
+                fields fill them in (a required one isn't needed here); other columns are ignored.
               </p>
               <textarea
                 className="field-input font-mono text-xs"
@@ -866,6 +935,17 @@ function ImportModal({ api, onClose, onImported }) {
                 {' '}updated <strong>{result.updated ?? 0}</strong>,
                 {' '}skipped <strong>{result.skipped ?? 0}</strong>.
               </p>
+              {result.custom_set > 0 && <p className="text-sm" data-testid="customer-import-own">Your own fields filled in on <strong>{result.custom_set}</strong>.</p>}
+              {result.required_missing?.map(m => (
+                <p key={m.label} className="text-xs text-amber-800" data-testid="customer-import-missing">
+                  {m.rows} new customer{m.rows === 1 ? '' : 's'} without {m.label} (needed when the customer is next saved on their page)
+                </p>
+              ))}
+              {result.notes?.length > 0 && (
+                <div className="space-y-1 max-h-32 overflow-y-auto">
+                  {result.notes.slice(0, 50).map((n, i) => <p key={i} className="text-xs text-amber-800">{n.name}: {n.note}</p>)}
+                </div>
+              )}
               {result.errors?.length > 0 && (
                 <div>
                   <p className="text-xs font-semibold text-destructive mb-1">{result.errors.length} error{result.errors.length !== 1 ? 's' : ''}:</p>

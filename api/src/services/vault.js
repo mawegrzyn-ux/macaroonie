@@ -16,11 +16,19 @@
 //
 // Sealed columns: platform_secrets.value (the Anthropic key, the kiosk
 // preview signing key),
-// loyverse_connections.access_token, gloriafood_venue_links.poll_key,
+// pos_connections.access_token (and Square's refresh_token and
+// webhook_signature_key, migration 294), gloriafood_venue_links.poll_key,
 // venue_email_settings.provider_api_key / provider_secret / smtp_pass,
 // pos_card_accounts.secret (card machine provider keys, migration 193),
 // pos_receipts.email_to (a guest's address waiting for a counter order to be
-// paid, migration 210; cleared once the receipt is sent).
+// paid, migration 210; cleared once the receipt is sent),
+// report_schedules.push_secret (a schedule's signing key for posting to a
+// web address, migration 256), push_devices.token (a browser's push
+// subscription or the Office app's push token, migration 262),
+// vouchers.code_secret / buyer_email_secret / recipient_email_secret and
+// voucher_sales.buyer_email_secret (gift vouchers, migration 327),
+// voucher_emails.to_secret (a voucher email's address until it is sent,
+// migration 329).
 // Hints (last 4 characters) are kept beside them in plain text for display.
 
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto'
@@ -30,13 +38,30 @@ const PREFIX = 'v1:'
 
 export const SEALED = [
   { table: 'platform_secrets',      column: 'value',            key: 'name' },
-  { table: 'loyverse_connections',  column: 'access_token',     key: 'id' },
+  { table: 'pos_connections',       column: 'access_token',     key: 'id' },
+  { table: 'pos_connections',       column: 'refresh_token',    key: 'id' },
+  { table: 'pos_connections',       column: 'webhook_signature_key', key: 'id' },
   { table: 'gloriafood_venue_links', column: 'poll_key',        key: 'id' },
   { table: 'venue_email_settings',  column: 'provider_api_key', key: 'id' },
   { table: 'venue_email_settings',  column: 'provider_secret',  key: 'id' },
   { table: 'venue_email_settings',  column: 'smtp_pass',        key: 'id' },
   { table: 'pos_card_accounts',     column: 'secret',           key: 'id' },
   { table: 'pos_receipts',          column: 'email_to',         key: 'id' },
+  { table: 'report_schedules',      column: 'push_secret',      key: 'id' },
+  { table: 'push_devices',          column: 'token',            key: 'id' },
+  // Gift vouchers (migration 327): a voucher's code (a bearer credential,
+  // shown again on the guest's page, in emails and print files) and the
+  // buyer's and recipient's emails; the buyer's email on a sale.
+  { table: 'vouchers',              column: 'code_secret',      key: 'id' },
+  { table: 'vouchers',              column: 'buyer_email_secret', key: 'id' },
+  { table: 'vouchers',              column: 'recipient_email_secret', key: 'id' },
+  { table: 'voucher_sales',         column: 'buyer_email_secret', key: 'id' },
+  // A voucher email's address until it is sent (migration 329).
+  { table: 'voucher_emails',        column: 'to_secret',        key: 'id' },
+  // A group's own Stripe account (migration 332): its secret (or restricted)
+  // key and the signing secret of the webhook endpoint made on it.
+  { table: 'tenants',               column: 'stripe_own_secret', key: 'id' },
+  { table: 'tenants',               column: 'stripe_own_webhook_secret', key: 'id' },
 ]
 
 /** The master key from SECRETS_KEY (base64 or hex of 32 bytes), or null when unset. */

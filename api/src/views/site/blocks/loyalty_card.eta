@@ -13,7 +13,10 @@
  *
  * Data: heading (blank = the programme's name), intro (blank = how points
  *       and stamps are earned), show_how, show_stamps, show_rewards,
- *       show_history, show_settings, show_wallet (each on unless false),
+ *       show_history, show_settings, show_wallet, show_vouchers (the
+ *       Vouchers tab, step A2: the guest's gift vouchers while Gift vouchers
+ *       are on; the card asks for it, as it is off unless asked) (each on
+ *       unless false),
  *       container ('narrow' | 'boxed' | 'wide'), boxed_step, accent (the
  *       buttons: theme role or #rrggbb), card_bg / card_text (blank = the
  *       programme's card colours), panel (the boxes' background role).
@@ -70,10 +73,12 @@ const _opts = {
   parts: {
     how: d.show_how !== false, stamps: d.show_stamps !== false, rewards: d.show_rewards !== false,
     history: d.show_history !== false, settings: d.show_settings !== false, wallet: d.show_wallet !== false,
+    vouchers: d.show_vouchers !== false,
   },
   /* The page builder's preview of the card signed in (it.blockPreview.sample):
      a sample member, nothing asked of or saved to the API. */
   sample: !!(it.blockPreview && it.blockPreview.sample),
+  sampleVouchers: (it.blockPreview && it.blockPreview.sample_vouchers) || null,
 }
 const _json = JSON.stringify(_opts).replace(/</g, '\\u003c')
 %>

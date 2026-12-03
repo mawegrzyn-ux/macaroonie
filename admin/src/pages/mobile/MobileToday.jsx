@@ -1,8 +1,9 @@
 // src/pages/mobile/MobileToday.jsx
 //
-// Today on the phone (/mobile/today): the office Today page's greeting, day
+// Today on the phone (/mobile/today): the office Home's greeting, day
 // at a glance and tasks grouped Late / Now / Next / Later (GET /api/ops/today,
-// worked out from data and rules), one column. Forms open in a sheet with the
+// worked out from data and rules), and the week ahead from Local info
+// (WeekAhead: the forecast and the local news), one column. Forms open in a sheet with the
 // same panels; other tasks open the phone's own page, or the office site when
 // the phone has none (mobile/today.js). Pepper is its own tile on the phone.
 
@@ -13,8 +14,9 @@ import { RefreshCw, Loader2, Sparkles, ChevronRight } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
-import { readVenue, keepVenue, greeting, firstName, Glance, TaskBoard, FormSheet, Note } from '@/pages/OpsToday'
+import { readVenue, keepVenue, greeting, firstName, Glance, WeekAhead, TaskBoard, FormSheet, Note } from '@/pages/Home'
 import { useTodayFeed, opsLink } from '@/mobile/today'
+import CaptureButton from '@/components/ai/CaptureButton'
 
 export default function MobileToday() {
   const api = useApi()
@@ -37,7 +39,10 @@ export default function MobileToday() {
   const name = firstName(me)
   const canPepper = (me?.permissions?.ai_assistant || 'none') !== 'none'
 
+  // The form sheet is drawn after the spaced list, not in it: inside, space-y-3
+  // gave its fixed backdrop a 12 px top margin (a white band above the sheet).
   return (
+    <>
     <div className="p-3 space-y-3" data-testid="mobile-today">
       {d?.venues?.length > 1 && (
         <select value={d.venue.id} onChange={e => pickVenue(e.target.value)} data-testid="today-venue"
@@ -63,6 +68,11 @@ export default function MobileToday() {
         {d && <Glance d={d} linkFor={opsLink} />}
       </div>
 
+      {/* Capture to For review (migration 281): a photo, a voice note or a line. */}
+      {canPepper && <CaptureButton venueId={d?.venue?.id || venueId || null} />}
+
+      {d && <WeekAhead d={d} linkFor={opsLink} canSetUp={me?.permissions?.local_info === 'manage'} />}
+
       {feed.isLoading && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground py-6 justify-center">
           <Loader2 className="w-4 h-4 animate-spin" /> Loading today's tasks
@@ -82,7 +92,8 @@ export default function MobileToday() {
         </Link>
       )}
 
-      {form && d && <FormSheet form={form} venueId={d.venue.id} date={d.date} onClose={closeForm} linkFor={opsLink} />}
     </div>
+    {form && d && <FormSheet form={form} venueId={d.venue.id} date={d.date} onClose={closeForm} linkFor={opsLink} />}
+    </>
   )
 }

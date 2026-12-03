@@ -1,18 +1,28 @@
 // src/routes/platform.js
 //
 // Platform admin routes + /api/me endpoint.
-// Mounted at /api in app.js (mixed prefixes).
+// Mounted at /api (api/src/areas/core.js; mixed prefixes).
 //
 //   GET  /api/me                          — current user info + available tenants
 //   GET  /api/platform/tenants            — list all tenants (platform admin)
 //   POST /api/platform/tenants            — create tenant (platform admin)
 //   PATCH /api/platform/tenants/:id       — update tenant (platform admin)
+//   PUT  /api/platform/tenants/:id/stripe-mode — { mode: connect | own }: how the group takes card payments (migration 332)
 //   GET  /api/platform/tenants/:id/stats  — tenant stats (platform admin)
 //   GET  /api/platform/interest           — register-interest forms (platform admin, migration 138)
 //   PATCH /api/platform/interest/:id      — { status?, notes? }
 //   DELETE /api/platform/interest/:id
+//   GET    /api/platform/weather-key  — whether an Open-Meteo key is saved (its last four), 22 Nov 2026
+//   PUT    /api/platform/weather-key  — { api_key } checked with Open-Meteo, then saved sealed
+//   DELETE /api/platform/weather-key  — back to Open-Meteo's free (non-commercial) API
+//   GET    /api/platform/status       — whether the platform is up, in full (platform admin):
+//                                       database, Redis, processes, jobs, machine (services/platformStatus.js)
+//   GET    /api/status/light          — { state: up | degraded | down, checked_at }: the one
+//                                       light on a venue's Tech board (anyone signed in)
 
 import { z } from 'zod'
+import { groupWordFor } from '../services/menuReleases.js'
+import { renameMenusLinks } from '../../../shared/catalogue.js'
 import { sql, withTenant, systemSql } from '../config/db.js'
 import { requireAuth, requirePlatformAdmin } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
@@ -22,6 +32,8 @@ import {
 } from '../services/auth0MgmtSvc.js'
 import { MODULES, MODULE_KEYS, resolvePermission, seedBuiltinRoles } from '../config/modules.js'
 import { listMemberships } from '../services/membershipSvc.js'
+import { navItemVisible, buildNavTree, pruneNavTree } from '../services/navTree.js'
+import { TILE_MODULE } from './dashboardTiles.js'
 import { seedDefaultNav } from '../config/defaultNav.js'
 import { seedDefaultDashboardTiles } from '../config/defaultDashboardTiles.js'
 import { ensureStandardAllergens } from '../services/menuSeeds.js'
@@ -29,6 +41,9 @@ import { ensureTaxDefaults } from '../services/taxSvc.js'
 import { seedPosDefaults } from '../services/posSvc.js'
 import { seedInventoryCategories } from '../services/purchasingSvc.js'
 import { BRAND_DEFAULTS, themeColours } from '../services/themeColours.js'
+import { weatherKeyInfo, checkWeatherKey, saveWeatherKey, removeWeatherKey } from '../services/weatherKey.js'
+import { platformStatus, lightStatus } from '../services/platformStatus.js'
+import { STRIPE_MODES, setStripeMode } from '../services/stripeConnect.js'
 
 const TenantBody = z.object({
   name:              z.string().min(1).max(200),
@@ -58,39 +73,23 @@ const TenantPatch = z.object({
   ordering_fee_percent: z.number().min(0).max(20).optional(),
 })
 
-// ── Nav tree → effective view for one user ──────────────────
-// A link item is visible when its module (if any) isn't 'none' for this
-// user AND their effective role isn't in hidden_role_ids. A section is
-// pure grouping — always "passes" its own check — but is pruned if it
-// ends up with no visible children. Platform admins bypass both checks
-// (same as they bypass module permissions generally). A hidden link's
-// children are unreachable and dropped too, not hoisted up.
-function navItemVisible(item, permissions, effectiveRoleId, isPlatformAdmin) {
-  if (isPlatformAdmin) return true
-  if (item.module && (permissions[item.module] ?? 'manage') === 'none') return false
-  if (effectiveRoleId && item.hidden_role_ids?.includes(effectiveRoleId)) return false
-  return true
-}
+// How the group takes card payments (migration 332): its own route, since
+// switching back to Connect clears the group's own keys at Stripe too.
+const StripeModeBody = z.object({ mode: z.enum(STRIPE_MODES) })
 
-function buildNavTree(items, parentId = null) {
-  return items
-    .filter(i => i.parent_id === parentId)
-    .sort((a, b) => a.sort_order - b.sort_order)
-    .map(i => ({ ...i, children: buildNavTree(items, i.id) }))
-}
-
-function pruneNavTree(nodes, permissions, effectiveRoleId, isPlatformAdmin) {
-  const out = []
-  for (const n of nodes) {
-    const children = pruneNavTree(n.children, permissions, effectiveRoleId, isPlatformAdmin)
-    if (n.kind === 'section') {
-      if (children.length) out.push({ ...n, children })
-      continue
-    }
-    if (navItemVisible(n, permissions, effectiveRoleId, isPlatformAdmin)) out.push({ ...n, children })
-  }
+// A tenant row as a route may send it: never a stored secret (the group's own
+// Stripe keys and webhook signing secret, sealed, migration 332) nor the hash
+// that finds its webhook. The hints and the account's name stay.
+const NEVER_SENT = ['stripe_own_secret', 'stripe_own_webhook_secret', 'stripe_own_webhook_hash', 'stripe_own_publishable']
+function safeTenant(t) {
+  if (!t) return t
+  const out = { ...t }
+  for (const k of NEVER_SENT) delete out[k]
   return out
 }
+
+// The nav tree helpers (navItemVisible, buildNavTree, pruneNavTree) live in
+// services/navTree.js, shared with Pepper's menu search.
 
 export default async function platformRoutes(app) {
 
@@ -104,7 +103,7 @@ export default async function platformRoutes(app) {
     let currentTenant = null
     if (req.tenantId) {
       [currentTenant] = await sql`
-        SELECT id, name, slug, plan, is_active, nav_style FROM tenants WHERE id = ${req.tenantId}
+        SELECT id, name, slug, plan, is_active FROM tenants WHERE id = ${req.tenantId}
       `
     }
 
@@ -182,30 +181,28 @@ export default async function platformRoutes(app) {
       availableTenants = await listMemberships(sub, email)
     }
 
-    // Effective nav tree + launcher tiles for this user's role.
+    // Effective nav tree for this user's role.
     let navTree = []
-    let launcherTiles = []
     if (req.tenantId) {
-      const items = await withTenant(req.tenantId, tx => tx`
-        SELECT * FROM nav_items WHERE tenant_id = ${req.tenantId} AND is_active = true
-      `)
+      const [items, words] = await withTenant(req.tenantId, async tx => [
+        await tx`SELECT * FROM nav_items WHERE tenant_id = ${req.tenantId} AND is_active = true`,
+        await groupWordFor(tx, req.tenantId),
+      ])
       const fullTree = buildNavTree(items)
-      navTree = pruneNavTree(fullTree, permissions, effectiveRole?.id ?? null, isPlatformAdmin)
-      launcherTiles = items
-        .filter(i => i.kind === 'link' && i.show_in_launcher
-          && navItemVisible(i, permissions, effectiveRole?.id ?? null, isPlatformAdmin))
-        .sort((a, b) => a.launcher_sort_order - b.launcher_sort_order)
+      // The Menus link and section say the group's word (migration 269): Catalogues for a shop.
+      navTree = renameMenusLinks(pruneNavTree(fullTree, permissions, effectiveRole?.id ?? null, isPlatformAdmin), words.word)
     }
 
     // Overview page tiles, filtered to this user's role (same visibility
-    // rule as nav items — a tile has no `module` of its own, so only the
-    // hidden_role_ids check applies).
+    // rule as nav items: the tile type's module, TILE_MODULE, then the
+    // hidden_role_ids check).
     let dashboardTiles = []
     if (req.tenantId) {
       const tiles = await withTenant(req.tenantId, tx => tx`
         SELECT * FROM dashboard_tiles WHERE tenant_id = ${req.tenantId} ORDER BY sort_order
       `)
-      dashboardTiles = tiles.filter(t => navItemVisible(t, permissions, effectiveRole?.id ?? null, isPlatformAdmin))
+      dashboardTiles = tiles.filter(t => navItemVisible({ ...t, module: TILE_MODULE[t.tile_type] ?? null },
+        permissions, effectiveRole?.id ?? null, isPlatformAdmin))
     }
 
     // Website brand-theme colours — exposed so the ADMIN portal itself
@@ -235,7 +232,6 @@ export default async function platformRoutes(app) {
       enabled_modules:   enabledModules,
       permissions,
       nav_tree:          navTree,
-      launcher_tiles:    launcherTiles,
       dashboard_tiles:   dashboardTiles,
       site_theme:        siteTheme,
     }
@@ -257,7 +253,9 @@ export default async function platformRoutes(app) {
     const queryPromise = (async () => {
       const tenants = await sql`
         SELECT id, name, slug, plan, auth0_org_id, stripe_account_id,
-               ordering_fee_percent, is_active, created_at, updated_at
+               ordering_fee_percent, is_active, created_at, updated_at,
+               stripe_mode, stripe_own_account_id, stripe_own_account_name, stripe_own_livemode,
+               (stripe_own_webhook_id IS NOT NULL AND stripe_own_secret IS NOT NULL) AS stripe_own_ready
           FROM tenants
          ORDER BY name
       `
@@ -356,7 +354,7 @@ export default async function platformRoutes(app) {
       .catch(err => req.log.warn({ err: err.message, tenantId: tenant.id }, 'Failed to add till roles and courses for new tenant'))
 
     return reply.code(201).send({
-      ...tenant,
+      ...safeTenant(tenant),
       auth0_provisioning: {
         attempted: body.auto_provision && auth0IsConfigured(),
         org_created: !!(body.auto_provision && auth0OrgId && !body.auth0_org_id),
@@ -380,7 +378,22 @@ export default async function platformRoutes(app) {
       RETURNING *
     `
     if (!tenant) throw httpError(404, 'Tenant not found')
-    return tenant
+    return safeTenant(tenant)
+  })
+
+  // PUT /api/platform/tenants/:id/stripe-mode { mode: 'connect' | 'own' }
+  // (migration 332): how the group takes card payments: through Macaroonie's
+  // Stripe Connect (the default) or its own Stripe account, whose keys the
+  // group's owner or admin then saves in Your Stripe account. Platform
+  // admins only. Back to connect clears the own keys and removes their
+  // webhook endpoint (services/stripeConnect.js setStripeMode()).
+  app.put('/platform/tenants/:id/stripe-mode', {
+    preHandler: [requireAuth, requirePlatformAdmin],
+  }, async (req) => {
+    const id = z.string().uuid().safeParse(req.params.id)
+    if (!id.success) throw httpError(404, 'Tenant not found')
+    const { mode } = StripeModeBody.parse(req.body || {})
+    return setStripeMode(id.data, mode, { by: req.user?.email || null, log: req.log })
   })
 
   // GET /api/platform/tenants/:id/stats
@@ -388,8 +401,9 @@ export default async function platformRoutes(app) {
     preHandler: [requireAuth, requirePlatformAdmin],
   }, async (req) => {
     const tid = req.params.id
-    const [tenant] = await sql`SELECT * FROM tenants WHERE id = ${tid}`
-    if (!tenant) throw httpError(404, 'Tenant not found')
+    const [found] = await sql`SELECT * FROM tenants WHERE id = ${tid}`
+    if (!found) throw httpError(404, 'Tenant not found')
+    const tenant = safeTenant(found)
 
     const [counts] = await systemSql`
       SELECT
@@ -439,5 +453,31 @@ export default async function platformRoutes(app) {
     const [row] = await sql`DELETE FROM platform_interest WHERE id = ${req.params.id} RETURNING id`
     if (!row) throw httpError(404, 'Not found')
     return { ok: true }
+  })
+
+  // ── Whether the platform is up ────────────────────────────────
+  app.get('/platform/status', { preHandler: [requireAuth, requirePlatformAdmin] }, async () => platformStatus())
+  app.get('/status/light', { preHandler: requireAuth }, async () => lightStatus())
+
+  // ── Open-Meteo key (the weather captures' paid plan) ─────────
+  app.get('/platform/weather-key', { preHandler: [requireAuth, requirePlatformAdmin] }, async () => weatherKeyInfo())
+
+  app.put('/platform/weather-key', { preHandler: [requireAuth, requirePlatformAdmin] }, async req => {
+    const parsed = z.object({
+      api_key: z.string().trim().min(8, 'That doesn\'t look like a whole key.').max(200, 'That\'s too long for a key.')
+        .regex(/^\S+$/, 'A key has no spaces in it.'),
+    }).safeParse(req.body)
+    if (!parsed.success) throw httpError(422, parsed.error.issues[0].message)
+    const check = await checkWeatherKey(parsed.data.api_key)
+    if (!check.ok) throw httpError(422, check.message)
+    await saveWeatherKey(parsed.data.api_key, req.user?.email || null)
+    req.log.info({ by: req.user?.email }, 'Open-Meteo key saved')
+    return weatherKeyInfo()
+  })
+
+  app.delete('/platform/weather-key', { preHandler: [requireAuth, requirePlatformAdmin] }, async req => {
+    await removeWeatherKey()
+    req.log.info({ by: req.user?.email }, 'Open-Meteo key removed')
+    return weatherKeyInfo()
   })
 }

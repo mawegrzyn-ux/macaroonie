@@ -37,25 +37,85 @@
 // station, and its panel lists every location with Add it for those that
 // don't. Links filtered by Sent from take only the dishes sent from that
 // till or kiosk (the bar's till to the bar).
+//
+// A Sleeper set to Finish together (migration 323) holds the dishes sent
+// together so they finish together, by the prep times of the stations after
+// it (KitchenPrepTimes.jsx): its panel says which dishes have no prep time
+// (not held) in the flow in use, and Check a dish says how long the dish is
+// held there and why (finishAfter() in shared/pos/kitchen.js, with the times
+// used now).
+//
+// Timers (migration 265, shared/pos/kitchenTimers.js) are dotted arrows
+// under the boxes: Add a timer, tap where it starts (Orders in, or a box:
+// when a dish reaches it or is done there), then the box where it ends (one
+// someone taps: prep, expo or runner). Each has a target in minutes and
+// counts per dish or per ticket; the figures are in Till reports, Kitchen.
+// Timers are saved with the flow and change nothing on the kitchen screens.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Plus, Loader2, Pencil, Maximize2, Minimize2, Wand2, Route, X, Search, GripVertical, AlertTriangle, Info, Link2,
-  ArrowUpDown, Copy, CheckCircle2, MinusCircle, Globe, MapPin,
+  ArrowUpDown, Copy, CheckCircle2, MinusCircle, Globe, MapPin, Timer,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
-  flowProblems, flowWarnings, itemRoute, KIND_LABELS, START, isBumpKind, resolveSharedFlow, boxProblems, flowName,
+  flowProblems, flowWarnings, dishRoute, KIND_LABELS, START, isBumpKind, resolveSharedFlow, boxProblems, flowName,
+  finishAfter, usedPrepSecs, prepTimeText, togetherBefore,
 } from '@shared/pos/kitchen.js'
-import { Section, Btn, ErrorNote, ConfirmDelete, inputCls, Modal, Field, SortableRows, Segmented } from './shared'
+import { usePrepTimes } from './KitchenPrepTimes'
+import {
+  normaliseTimers, timerProblems, timerLabel, canEndTimer, newTimerId, MAX_TIMERS, DEFAULT_TIMER_TARGET,
+} from '@shared/pos/kitchenTimers.js'
+import { printerPrints } from '@shared/pos/kitchenPrint.js'
+import { PRINT_AS, printAsOf } from '@shared/pos/ticketLayout.js'
+import { Section, Btn, ErrorNote, ConfirmDelete, inputCls, Modal, Field, SortableRows, Segmented, Toggle, NumberBox } from './shared'
+
+/**
+ * The company's kitchen ticket designs, for a printer box's Ticket design
+ * (settings.design_id, 28 Nov 2026): GET /pos/print-designs?venue_id= (the
+ * query and cache Store tech > Printing uses). { designs, venueDesign (the
+ * venue's kitchen ticket design, null = the built-in layout), ready }.
+ */
+export function useKitchenDesigns(venueId) {
+  const api = useApi()
+  const q = useQuery({
+    queryKey: ['print-designs', venueId || null],
+    queryFn: () => api.get('/pos/print-designs' + (venueId ? '?venue_id=' + venueId : '')),
+    enabled: !!venueId,
+  })
+  const designs = (q.data?.designs || []).filter(d => d.kind === 'kitchen')
+  const venueDesign = designs.find(d => d.id === q.data?.resolved?.kitchen) || null
+  return { designs, venueDesign, ready: !!q.data, error: q.error }
+}
+
+/** How the dishes print, in words: one ticket per order, a slip for each dish, a slip for each one. */
+export const printAsWords = layout => {
+  const label = PRINT_AS.find(p => p.key === printAsOf(layout))?.label || ''
+  return label.charAt(0).toLowerCase() + label.slice(1)
+}
+
+/**
+ * What a printer box prints in: its own design (settings.design_id) when it
+ * is one of the company's kitchen designs, else the venue's.
+ * -> { own: design | null, design: the one it prints in | null (built-in), name }
+ */
+export function printerDesignOf(settings, kd) {
+  const own = (settings?.design_id && kd.designs.find(d => d.id === settings.design_id)) || null
+  const design = own || kd.venueDesign
+  return { own, design, name: design?.name || 'the built-in layout' }
+}
 
 const NODE_W = 196
 const NODE_H = 72
 const COL = 350          // room between columns for the link labels
 const ROW = 100
 const PAD = 28
+const TIMER_COLOUR = '#7c3aed'
+// Timers run in lanes under every box, one lane each, so a label never sits on a box.
+const TIMER_GAP = 44
+const TIMER_STEP = 48
 
 const KIND_STYLE = {
   start: 'border-zinc-500',
@@ -107,7 +167,7 @@ function stationsByName(stations) {
 }
 
 // A saved link as the designer edits it (key = its id while unsaved).
-const linkDraft = l => ({ key: l.id, from: l.from || null, to: l.to, targets: l.targets || [], exclude: !!l.exclude })
+const linkDraft = l => ({ key: l.id, from: l.from || null, to: l.to, targets: l.targets || [], exclude: !!l.exclude, always: !!l.always })
 
 function seedDraft(setup, flow) {
   if (flow?.shared) {
@@ -117,7 +177,7 @@ function seedDraft(setup, flow) {
     const links = (flow.links || [])
       .filter(l => ids.has(l.to) && (!l.from || ids.has(l.from)))
       .map(linkDraft)
-    return { boxes, links, off: [], layout: placeMissing({ ...(flow.layout || {}) }, boxes, links) }
+    return { boxes, links, off: [], layout: placeMissing({ ...(flow.layout || {}) }, boxes, links), timers: timersAt(flow.timers, ids) }
   }
   const ids = new Set(setup.kds_stations.map(s => s.id))
   // Stations this flow leaves out (deleted ones forgotten).
@@ -127,7 +187,28 @@ function seedDraft(setup, flow) {
     .filter(l => here(l.to) && (!l.from || here(l.from)))
     .map(linkDraft)
   const inFlow = setup.kds_stations.filter(s => !off.includes(s.id))
-  return { links, off, layout: placeMissing({ ...(flow?.layout || {}) }, inFlow, links) }
+  return { links, off, layout: placeMissing({ ...(flow?.layout || {}) }, inFlow, links), timers: timersAt(flow?.timers, new Set(inFlow.map(s => s.id))) }
+}
+
+/** A flow's timers whose ends are among these boxes (a box removed takes its timers). */
+function timersAt(timers, ids) {
+  return normaliseTimers(timers).filter(t => (t.from === START || ids.has(t.from)) && ids.has(t.to))
+}
+
+/**
+ * A timer's dotted arrow: down from under its start box to its lane (lane i
+ * under the lowest box, `floor`), along it, and up into its end box. The
+ * lines pass behind boxes on the way; the label sits in the lane.
+ */
+function timerPath(a, b, i, floor) {
+  const s = { x: a.x + NODE_W * 0.35, y: a.y + NODE_H }
+  const e = { x: b.x + NODE_W * 0.65, y: b.y + NODE_H + 2 }
+  const low = floor + TIMER_GAP + i * TIMER_STEP
+  const r = Math.min(14, Math.abs(e.x - s.x) / 2) * (e.x >= s.x ? 1 : -1)
+  return {
+    d: `M ${s.x} ${s.y} L ${s.x} ${low - Math.abs(r)} Q ${s.x} ${low} ${s.x + r} ${low} L ${e.x - r} ${low} Q ${e.x} ${low} ${e.x} ${low - Math.abs(r)} L ${e.x} ${e.y}`,
+    mid: { x: (s.x + e.x) / 2, y: low },
+  }
 }
 
 /**
@@ -220,10 +301,11 @@ const targetKey = t => t.kind + ':' + (t.name != null ? 'n:' + flowName(t.name) 
 const isExcept = link => !!link.exclude && link.targets.length > 0
 
 function linkSummary(link, lk) {
-  if (!link.targets.length) return 'Every dish'
+  const always = link.always ? 'Always: ' : ''
+  if (!link.targets.length) return always ? always + 'every dish' : 'Every dish'
   const names = link.targets.map(t => targetName(t, lk))
   const list = names.length <= 2 ? names.join(', ') : names[0] + ' +' + (names.length - 1)
-  return isExcept(link) ? 'Except ' + list : list
+  return always + (isExcept(link) ? (always ? 'except ' : 'Except ') + list : list)
 }
 
 export default function KitchenFlow({ venueId, setup, canManage, onStation }) {
@@ -236,7 +318,12 @@ export default function KitchenFlow({ venueId, setup, canManage, onStation }) {
   const [dirty, setDirty] = useState(false)
   const [full, setFull] = useState(false)
   const [modal, setModal] = useState(null)            // 'new' | 'copy' | 'rename' | 'order'
-  const refresh = () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+  // The prep times view's dishes for each Sleeper and station come from the
+  // flow in use (any venue's, for a shared flow), so it is refreshed too.
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+    qc.invalidateQueries({ queryKey: ['prep-times'] })
+  }
   const useNow = useMutation({
     mutationFn: id => api.put(`/pos/venues/${venueId}/kds-flows/active`, { flow_id: id }),
     onSuccess: refresh,
@@ -297,6 +384,7 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
   const [dirty, setDirty] = useState(false)
   const [selected, setSelected] = useState(null)     // { link: key } | { node: id }
   const [connectFrom, setConnectFrom] = useState(null)
+  const [timerPick, setTimerPick] = useState(null)    // { from: null | id } while adding a timer
   const [wire, setWire] = useState(null)              // { from, x, y } while dragging a new link
   const [checking, setChecking] = useState(false)
   const [check, setCheck] = useState(() => ({ item_id: '', order_type_id: (setup.order_types || []).find(t => t.is_active)?.id || '', revenue_stream_id: '', device_id: '' }))
@@ -310,7 +398,7 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
 
   // A change from elsewhere (station added, removed, saved flow): take it in,
   // keeping an unsaved draft but dropping links to stations that are gone.
-  const flowKey = JSON.stringify({ links: flow.links, layout: flow.layout, off: flow.off_station_ids, boxes: flow.boxes }) + '|' + stations.map(s => s.id).join(',')
+  const flowKey = JSON.stringify({ links: flow.links, layout: flow.layout, off: flow.off_station_ids, boxes: flow.boxes, timers: flow.timers }) + '|' + stations.map(s => s.id).join(',')
   useEffect(() => {
     if (!dirty) { setDraft(seedDraft(setup, flow)); return }
     // A shared flow's boxes don't change with this location's stations.
@@ -318,7 +406,8 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
     setDraft(d => {
       const off = d.off.filter(id => byId[id])
       const links = d.links.filter(l => byId[l.to] && (!l.from || byId[l.from]))
-      return { links, off, layout: placeMissing(d.layout, inFlowOf(off), links) }
+      const timers = timersAt(d.timers, new Set(inFlowOf(off).map(s => s.id)))
+      return { links, off, layout: placeMissing(d.layout, inFlowOf(off), links), timers }
     })
   }, [flowKey]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -334,11 +423,15 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
     return out
   }, [draft.layout, inFlow])
   const width = Math.max(720, ...Object.values(pos).map(p => p.x + NODE_W + PAD + 40))
-  const height = Math.max(380, ...Object.values(pos).map(p => p.y + NODE_H + PAD))
+  // The timers' lanes start under the lowest box.
+  const floor = Math.max(...Object.values(pos).map(p => p.y + NODE_H))
+  const timerRoom = draft.timers.length ? TIMER_GAP + (draft.timers.length - 1) * TIMER_STEP + 36 : 0
+  const height = Math.max(380, ...Object.values(pos).map(p => p.y + NODE_H + PAD), floor + timerRoom)
 
-  const problems = useMemo(() => (shared
-    ? [...boxProblems(draft.boxes), ...flowProblems(draft.boxes, draft.links)]
-    : flowProblems(stations, draft.links)), [shared, draft.boxes, stations, draft.links])
+  const problems = useMemo(() => [
+    ...(shared ? [...boxProblems(draft.boxes), ...flowProblems(draft.boxes, draft.links)] : flowProblems(stations, draft.links)),
+    ...timerProblems(draft.timers, Object.fromEntries(inFlow.map(n => [n.id, { name: n.name, kind: n.kind }]))),
+  ], [shared, draft.boxes, stations, draft.links, draft.timers, inFlow])
   const warnings = useMemo(() => flowWarnings(inFlow, draft.links), [inFlow, draft.links])
   // A shared flow at every location: which boxes each has no station for.
   const places = useMemo(() => (shared ? (setup.kds_locations || []).map(v => {
@@ -360,14 +453,14 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
     const existing = draft.links.find(l => (l.from || null) === f && l.to === to)
     if (existing) { setSelected({ link: existing.key }); return }
     const key = newKey()
-    changeLinks(links => [...links, { key, from: f, to, targets: [], exclude: false }])
+    changeLinks(links => [...links, { key, from: f, to, targets: [], exclude: false, always: false }])
     setSelected({ link: key })
   }
   const updateLink = (key, patch) => change(d => ({ ...d, links: d.links.map(l => (l.key === key ? { ...l, ...patch } : l)) }))
   const removeLink = key => { changeLinks(links => links.filter(l => l.key !== key)); setSelected(null) }
   // Out of this flow: its links in this flow go; the station stays for the others.
   const takeOut = id => {
-    change(d => ({ ...d, links: d.links.filter(l => l.to !== id && l.from !== id), off: [...d.off, id] }))
+    change(d => ({ ...d, links: d.links.filter(l => l.to !== id && l.from !== id), off: [...d.off, id], timers: d.timers.filter(t => t.from !== id && t.to !== id) }))
     setSelected(null)
   }
   const putBack = id => change(d => {
@@ -389,10 +482,23 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
   const removeBox = id => {
     change(d => {
       const { [id]: _gone, ...layout } = d.layout
-      return { ...d, boxes: d.boxes.filter(b => b.id !== id), links: d.links.filter(l => l.to !== id && l.from !== id), layout }
+      return { ...d, boxes: d.boxes.filter(b => b.id !== id), links: d.links.filter(l => l.to !== id && l.from !== id), layout, timers: d.timers.filter(t => t.from !== id && t.to !== id) }
     })
     setSelected(null)
   }
+
+  // Timers: tap where one starts, then the box someone taps where it ends.
+  const startTimer = () => { setTimerPick({ from: null }); setConnectFrom(null); setSelected(null); setChecking(false) }
+  const pickForTimer = id => {
+    if (!timerPick.from) { setTimerPick({ from: id }); return }
+    if (id === START || id === timerPick.from || !canEndTimer(byId[id]?.kind)) return
+    const t = { id: newTimerId(), name: '', from: timerPick.from, from_when: 'reached', to: id, per: 'dish', target_mins: DEFAULT_TIMER_TARGET }
+    change(d => ({ ...d, timers: [...d.timers, t] }))
+    setTimerPick(null)
+    setSelected({ timer: t.id })
+  }
+  const updateTimer = (id, patch) => change(d => ({ ...d, timers: d.timers.map(t => (t.id === id ? { ...t, ...patch } : t)) }))
+  const removeTimer = id => { change(d => ({ ...d, timers: d.timers.filter(t => t.id !== id) })); setSelected(null) }
 
   // ── Pointer handling: move boxes, draw links ──
   const canvasRef = useRef(null)
@@ -455,7 +561,8 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
       return
     }
     if (!g.moved) {
-      if (connectFrom) { addLink(connectFrom, g.id); setConnectFrom(null) } else setSelected({ node: g.id })
+      if (timerPick) pickForTimer(g.id)
+      else if (connectFrom) { addLink(connectFrom, g.id); setConnectFrom(null) } else setSelected({ node: g.id })
     }
   }
   const onCancel = () => { drag.current = null; setWire(null) }
@@ -464,13 +571,16 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
   const checkItem = lk.items[check.item_id]
   const route = useMemo(() => {
     if (!checking || !checkItem) return null
+    // A meal deal goes where its picks go, as in the kitchen (dishRoute(),
+    // every choice it offers: the setup's `picks`).
+    const dish = { item_id: checkItem.id, section_id: checkItem.section_id }
     const target = {
-      item_id: checkItem.id, section_id: checkItem.section_id, device_id: check.device_id || null,
+      device_id: check.device_id || null,
       revenue_stream_id: check.revenue_stream_id || null, order_type_id: check.order_type_id || null,
     }
     if (!shared) {
       const live = Object.fromEntries(inFlow.filter(s => s.is_active).map(s => [s.id, s]))
-      return itemRoute(target, { stations: live, flow: draft.links })
+      return dishRoute(dish, target, { stations: live, flow: draft.links }, checkItem.picks)
     }
     // A shared flow at this location: its stations, streams and tills; the
     // way is then drawn on the boxes.
@@ -479,7 +589,7 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
     const live = Object.fromEntries(stations.filter(s => s.is_active).map(s => [s.id, s]))
     const boxOf = Object.fromEntries(Object.entries(r.matches).map(([box, st]) => [st, box]))
     const out = {}
-    for (const [sid, preds] of Object.entries(itemRoute(target, { stations: live, flow: r.links }))) {
+    for (const [sid, preds] of Object.entries(dishRoute(dish, target, { stations: live, flow: r.links }, checkItem.picks))) {
       if (boxOf[sid]) out[boxOf[sid]] = preds.map(p => (p === START ? START : boxOf[p])).filter(Boolean)
     }
     return out
@@ -491,13 +601,15 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
     mutationFn: () => api.put(`/pos/kds-flows/${flow.id}`, shared
       ? {
         boxes: draft.boxes.map(b => ({ id: b.id, name: tidyName(b.name), kind: b.kind })),
-        links: draft.links.map(l => ({ from: l.from, to: l.to, targets: l.targets, exclude: isExcept(l) })),
+        links: draft.links.map(l => ({ from: l.from, to: l.to, targets: l.targets, exclude: isExcept(l), always: !!l.always })),
         layout: pos,
+        timers: normaliseTimers(draft.timers),
       }
       : {
-        links: draft.links.map(l => ({ from: l.from, to: l.to, targets: l.targets, exclude: isExcept(l) })),
+        links: draft.links.map(l => ({ from: l.from, to: l.to, targets: l.targets, exclude: isExcept(l), always: !!l.always })),
         layout: pos,
         off_station_ids: draft.off,
+        timers: normaliseTimers(draft.timers),
       }),
     onSuccess: out => {
       setSaved(out.warnings || [])
@@ -508,22 +620,27 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
         links: out.links.map(linkDraft),
         off: out.off_station_ids || [],
         layout: out.layout,
+        timers: out.timers || [],
       })
       setSelected(null)
       qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+      // What each Sleeper holds and each station gets (the prep times view) follows the flow in use.
+      qc.invalidateQueries({ queryKey: ['prep-times'] })
     },
   })
-  const discard = () => { setDraft(seedDraft(setup, flow)); setDirty(false); setSelected(null); setConnectFrom(null) }
+  const discard = () => { setDraft(seedDraft(setup, flow)); setDirty(false); setSelected(null); setConnectFrom(null); setTimerPick(null) }
 
   const selLink = selected?.link ? draft.links.find(l => l.key === selected.link) : null
   const selNode = selected?.node || null
+  const selTimer = selected?.timer ? draft.timers.find(t => t.id === selected.timer) : null
+  const names = Object.fromEntries(inFlow.map(n => [n.id, n.name]))
   const nodes = [{ id: START, name: 'Orders in', kind: 'start', is_active: true }, ...inFlow]
 
   const canvas = (
     <div ref={wrapRef} className={cn('relative min-w-0 overflow-auto rounded-xl border bg-muted/40', full ? 'flex-1' : 'h-[460px] flex-1')}
       data-testid="flow-canvas-wrap">
       <div ref={canvasRef} className="relative" style={{ width, height }} data-testid="flow-canvas"
-        onPointerDown={e => { if (e.target === e.currentTarget) { setSelected(null); setConnectFrom(null) } }}>
+        onPointerDown={e => { if (e.target === e.currentTarget) { setSelected(null); setConnectFrom(null); setTimerPick(null) } }}>
         <svg className="absolute inset-0 pointer-events-none" width={width} height={height} aria-hidden="true">
           <defs>
             <marker id="kf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -532,7 +649,20 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
             <marker id="kf-arrow-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb" />
             </marker>
+            <marker id="kf-timer" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill={TIMER_COLOUR} />
+            </marker>
           </defs>
+          {draft.timers.map((t, i) => {
+            const a = pos[t.from], b = pos[t.to]
+            if (!a || !b) return null
+            const sel = selTimer?.id === t.id
+            return (
+              <path key={t.id} d={timerPath(a, b, i, floor).d} fill="none" stroke={TIMER_COLOUR} strokeWidth={sel ? 4 : 3}
+                strokeDasharray="0.5 8" strokeLinecap="round" markerEnd="url(#kf-timer)" opacity={route ? 0.3 : sel ? 1 : 0.85}
+                data-testid="flow-timer-line" />
+            )
+          })}
           {draft.links.map(l => {
             const a = pos[nodeKey(l.from)], b = pos[l.to]
             if (!a || !b) return null
@@ -551,6 +681,25 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
           )}
         </svg>
 
+        {draft.timers.map((t, i) => {
+          const a = pos[t.from], b = pos[t.to]
+          if (!a || !b) return null
+          const { mid } = timerPath(a, b, i, floor)
+          const sel = selTimer?.id === t.id
+          return (
+            <div key={t.id} role="button" tabIndex={0} data-testid="flow-timer" data-from={t.from} data-to={t.to}
+              onClick={() => { setSelected({ timer: t.id }); setConnectFrom(null); setTimerPick(null) }}
+              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected({ timer: t.id }) } }}
+              title={timerLabel(t, names) + ': target ' + t.target_mins + ' min ' + (t.per === 'ticket' ? 'a ticket' : 'a dish')}
+              className={cn('absolute z-10 -translate-x-1/2 -translate-y-1/2 h-10 max-w-[170px] px-3 rounded-full border-2 border-dotted text-xs font-medium flex items-center gap-1 cursor-pointer touch-manipulation shadow-sm',
+                sel ? 'bg-violet-700 text-white border-violet-700' : 'bg-violet-50 text-violet-900 border-violet-400', route && 'opacity-50')}
+              style={{ left: mid.x, top: mid.y }}>
+              <Timer className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{(t.name ? t.name + ' · ' : '') + t.target_mins + ' min'}</span>
+            </div>
+          )
+        })}
+
         {draft.links.map(l => {
           const a = pos[nodeKey(l.from)], b = pos[l.to]
           if (!a || !b) return null
@@ -559,7 +708,7 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
           const sel = selLink?.key === l.key
           return (
             <div key={l.key} role="button" tabIndex={0} data-testid="flow-link" data-from={nodeKey(l.from)} data-to={l.to}
-              data-except={isExcept(l) ? 'yes' : undefined}
+              data-except={isExcept(l) ? 'yes' : undefined} data-always={l.always ? 'yes' : undefined}
               onClick={() => { setSelected({ link: l.key }); setConnectFrom(null) }}
               onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected({ link: l.key }) } }}
               title={nameOf(l.from) + ' to ' + nameOf(l.to) + ': ' + (byId[l.from]?.kind === 'balance' ? 'shared' : linkSummary(l, lk))}
@@ -577,15 +726,19 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
           const p = pos[n.id]
           const kind = n.kind
           const sel = selNode === n.id
-          const pickable = connectFrom && n.id !== START && n.id !== connectFrom
+          const pickable = timerPick
+            ? (!timerPick.from || (n.id !== START && n.id !== timerPick.from && canEndTimer(kind)))
+            : connectFrom && n.id !== START && n.id !== connectFrom
+          const timerOut = timerPick && !pickable && n.id !== timerPick.from
           return (
             <div key={n.id} data-node={n.id} data-testid="flow-node" data-kind={kind}
               onPointerDown={e => onNodeDown(e, n.id)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}
               style={{ left: p.x, top: p.y, width: NODE_W, height: NODE_H, touchAction: canManage ? 'none' : 'auto' }}
               data-here={shared && kind !== 'start' ? (n.here ? 'yes' : 'no') : undefined}
               className={cn('absolute rounded-xl border-2 bg-background shadow-sm flex items-stretch select-none touch-manipulation',
-                KIND_STYLE[kind], sel && 'ring-4 ring-primary/30', pickable && 'ring-4 ring-blue-400 cursor-pointer',
-                connectFrom === n.id && 'ring-4 ring-blue-600', (!n.is_active || (shared && kind !== 'start' && !n.here)) && 'opacity-50',
+                KIND_STYLE[kind], sel && 'ring-4 ring-primary/30', pickable && (timerPick ? 'ring-4 ring-violet-400 cursor-pointer' : 'ring-4 ring-blue-400 cursor-pointer'),
+                connectFrom === n.id && 'ring-4 ring-blue-600',
+                timerPick?.from === n.id && 'ring-4 ring-violet-600', timerOut && 'opacity-40', (!n.is_active || (shared && kind !== 'start' && !n.here)) && 'opacity-50',
                 route && !inRoute(n.id) && 'opacity-40', route && inRoute(n.id) && 'ring-4 ring-blue-500')}>
               <div className="w-2 rounded-l-[10px] shrink-0" style={{ background: n.colour || KIND_STRIP[kind] }} />
               {canManage && (
@@ -599,7 +752,8 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
                   {kind === 'start' ? 'The till and online orders' : KIND_LABELS[kind]}
                   {shared && kind !== 'start' && !n.here ? ' · none here' : ''}
                   {shared && n.here && n.here.kind !== kind ? ' · here: ' + KIND_LABELS[n.here.kind] : ''}
-                  {kind === 'sleeper' && (n.here || n).settings?.delay_mins ? ' · ' + (n.here || n).settings.delay_mins + ' min' : ''}
+                  {kind === 'sleeper' && (n.here || n).settings?.delay_mins
+                    ? ((n.here || n).settings.hold_mode === 'together' ? ' · finish together' : ' · ' + (n.here || n).settings.delay_mins + ' min') : ''}
                   {kind === 'setter' ? ' · status ' + ((n.here || n).settings?.status_text || (n.here || n).name) : ''}
                   {!n.is_active ? ' · not in use' : ''}
                 </p>
@@ -629,6 +783,19 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
           <Btn onClick={() => setConnectFrom(null)}><X className="w-4 h-4" /> Cancel</Btn>
         </div>
       )}
+      {timerPick && (
+        <div className="rounded-xl border border-violet-300 bg-violet-50 p-3 space-y-2" data-testid="flow-timer-pick">
+          <p className="font-medium">{timerPick.from
+            ? 'Now tap the box where it ends: one someone taps done on (a prep, expo or runner screen).'
+            : 'Tap where the timer starts: Orders in (when the order is sent) or a box.'}</p>
+          {timerPick.from && <p className="text-muted-foreground">Starts at {nameOf(timerPick.from)}.</p>}
+          <Btn onClick={() => setTimerPick(null)}><X className="w-4 h-4" /> Cancel</Btn>
+        </div>
+      )}
+      {selTimer && (
+        <TimerPanel key={selTimer.id} timer={selTimer} names={names} nameOf={nameOf} canManage={canManage}
+          onChange={patch => updateTimer(selTimer.id, patch)} onRemove={() => removeTimer(selTimer.id)} onClose={() => setSelected(null)} />
+      )}
       {checking && (
         <CheckPanel kindOf={id => byId[id]?.kind} settingsOf={id => (byId[id]?.here || byId[id])?.settings || {}} setup={setup} lk={lk} shared={shared} check={check} setCheck={setCheck} route={route} nameOf={nameOf} onClose={() => setChecking(false)} />
       )}
@@ -648,8 +815,8 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
           onBox={patch => updateBox(selNode, patch)}
           onPick={key => setSelected({ link: key })} onClose={() => setSelected(null)} />
       )}
-      {!connectFrom && !checking && !selLink && !selNode && flowBox}
-      {!connectFrom && !checking && !selLink && !selNode && (
+      {!connectFrom && !timerPick && !checking && !selLink && !selNode && !selTimer && flowBox}
+      {!connectFrom && !timerPick && !checking && !selLink && !selNode && !selTimer && (
         <div className="rounded-xl border bg-background p-3 space-y-2 text-muted-foreground">
           <p className="flex gap-2"><Info className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{canManage
@@ -663,6 +830,9 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
             </p>
           )}
           <p>From each box a dish takes the links that name it most closely: the dish itself, then its section, the till or kiosk it was sent from, its revenue stream, its order type, then links set to All except these (every dish but the ones they list), then links for every dish. Links that tie all apply: e.g. from the expo to the board and to a runner at once.</p>
+          <p className="flex gap-2"><Timer className="w-4 h-4 shrink-0 mt-0.5 text-violet-700" />
+            <span>Dotted purple arrows are timers: how long dishes take from one point to a box someone taps, against a target. They change nothing in the kitchen; the figures are in Till reports, Kitchen.</span>
+          </p>
         </div>
       )}
     </div>
@@ -681,9 +851,16 @@ function FlowDesigner({ venueId, setup, flow, isActive, canManage, onStation, ba
             <Wand2 className="w-4 h-4" /> Tidy
           </Btn>
         )}
-        <Btn onClick={() => { setChecking(c => !c); setSelected(null) }} variant={checking ? 'primary' : 'default'}>
+        <Btn onClick={() => { setChecking(c => !c); setSelected(null); setTimerPick(null) }} variant={checking ? 'primary' : 'default'}>
           <Route className="w-4 h-4" /> Check a dish
         </Btn>
+        {canManage && (
+          <Btn onClick={() => (timerPick ? setTimerPick(null) : startTimer())} variant={timerPick ? 'primary' : 'default'}
+            disabled={!timerPick && draft.timers.length >= MAX_TIMERS} title={draft.timers.length >= MAX_TIMERS ? 'A flow has at most ' + MAX_TIMERS + ' timers' : undefined}
+            data-testid="flow-add-timer">
+            <Timer className="w-4 h-4" /> Add a timer
+          </Btn>
+        )}
         <Btn onClick={() => setFull(f => !f)} title={full ? 'Leave full screen' : 'Full screen'}>
           {full ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           <span className="hidden sm:inline">{full ? 'Leave full screen' : 'Full screen'}</span>
@@ -996,7 +1173,10 @@ function useAddStations(venueId) {
     mutationFn: async ({ placeId, boxes }) => {
       for (const b of boxes) await api.post(`/pos/venues/${placeId}/kds-stations`, { name: tidyName(b.name), kind: b.kind })
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+      qc.invalidateQueries({ queryKey: ['prep-times'] })
+    },
   })
 }
 
@@ -1060,6 +1240,54 @@ function Chip({ on, onClick, except, children }) {
   )
 }
 
+function TimerPanel({ timer: t, names, nameOf, canManage, onChange, onRemove, onClose }) {
+  const from = nameOf(t.from === START ? null : t.from)
+  const to = nameOf(t.to)
+  return (
+    <PanelBox title={timerLabel(t, names)} onClose={onClose} testid="flow-timer-panel">
+      <p className="flex gap-2 text-muted-foreground">
+        <Timer className="w-4 h-4 shrink-0 mt-0.5 text-violet-700" aria-hidden="true" />
+        <span>How long dishes take from {t.from === START ? 'the order being sent' : from} to being tapped done at {to}. It changes nothing in the kitchen: the figures are in Till reports, Kitchen.</span>
+      </p>
+      {canManage ? (
+        <>
+          <Field label="Name (optional)">
+            <input className={inputCls} value={t.name} maxLength={40} placeholder={from + ' to ' + to}
+              onChange={e => onChange({ name: e.target.value })} data-testid="flow-timer-name" />
+          </Field>
+          {t.from !== START && (
+            <div>
+              <p className="font-medium mb-1.5">Starts when</p>
+              <Segmented value={t.from_when} onChange={v => onChange({ from_when: v })}
+                options={[{ value: 'reached', label: 'A dish reaches ' + from }, { value: 'done', label: from + ' is done' }]} />
+            </div>
+          )}
+          <div>
+            <p className="font-medium mb-1.5">Counts</p>
+            <Segmented value={t.per} onChange={v => onChange({ per: v })}
+              options={[{ value: 'dish', label: 'Each dish' }, { value: 'ticket', label: 'Each ticket' }]} />
+            <p className="text-xs text-muted-foreground mt-1">{t.per === 'ticket'
+              ? 'One time per order: from its first dish to start to its last dish tapped done at ' + to + '.'
+              : 'One time per dish that passes both points.'}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="font-medium">Target</span>
+            <NumberBox value={t.target_mins} min={1} max={240} ariaLabel="Target in minutes" onChange={v => onChange({ target_mins: v })} />
+            <span className="text-muted-foreground">minutes</span>
+          </div>
+          {!t.target_mins && <p className="text-xs text-red-700">A target is needed (1 to 240 minutes).</p>}
+          <div className="flex items-center gap-2 pt-1 border-t">
+            <span className="flex-1 text-xs text-muted-foreground">Remove this timer</span>
+            <ConfirmDelete label="Remove timer" confirmLabel="Yes, remove" onConfirm={onRemove} />
+          </div>
+        </>
+      ) : (
+        <p>Starts {t.from === START ? 'when the order is sent' : t.from_when === 'done' ? 'when ' + from + ' is done' : 'when a dish reaches ' + from}; counts {t.per === 'ticket' ? 'each ticket' : 'each dish'}; target {t.target_mins} minutes.</p>
+      )}
+    </PanelBox>
+  )
+}
+
 function LinkPanel({ link, lk, setup, shared, canManage, nameOf, fromBalance, boxSettings, siblings, onChange, onRemove, onClose }) {
   const [q, setQ] = useState('')
   // A filter entry is { kind, id }, or (a shared flow's streams and tills) { kind, name }.
@@ -1109,10 +1337,18 @@ function LinkPanel({ link, lk, setup, shared, canManage, nameOf, fromBalance, bo
               options={[{ value: 'only', label: 'Only these' }, { value: 'except', label: 'All except these' }]} />
           </div>
         )}
+        {canManage
+          ? (
+            <div className="mt-1.5">
+              <Toggle label="Always take this arrow" testid="flow-link-always" checked={!!link.always} onChange={v => onChange({ always: v })}
+                hint={'Every dish it takes goes this way too, whatever the other links from ' + nameOf(link.from) + ' decide.'} />
+            </div>
+          )
+          : link.always && <p className="mt-1.5 font-medium" data-testid="flow-link-always-on">Always taken, whatever the other links from {nameOf(link.from)} decide.</p>}
         {!link.targets.length
           ? (
             <p className="text-muted-foreground mt-1.5">
-              Every dish{siblings.length ? ' that no other link from ' + nameOf(link.from) + ' names more closely' : ''}.
+              Every dish{siblings.length && !link.always ? ' that no other link from ' + nameOf(link.from) + ' names more closely' : ''}.
               {canManage && except ? ' Pick below the dishes that don\'t go this way.' : ''}
             </p>
           )
@@ -1132,7 +1368,7 @@ function LinkPanel({ link, lk, setup, shared, canManage, nameOf, fromBalance, bo
                   </span>
                 ))}
               </div>
-              {except && siblings.length > 0 && (
+              {except && !link.always && siblings.length > 0 && (
                 <p className="text-xs text-muted-foreground mt-1.5">A link from {nameOf(link.from)} that names a dish takes it instead.</p>
               )}
             </>
@@ -1199,6 +1435,9 @@ function NodePanel({ id, venueId, station, box, boxes, setup, links, nameOf, lk,
   const linkCount = out.length + into.length
   const kind = box ? box.kind : station?.kind
   const add = useAddStations(venueId)
+  // A printer box's ticket design, named when it isn't the venue's.
+  const kd = useKitchenDesigns(station?.kind === 'printer' ? venueId : null)
+  const printsIn = printerDesignOf(s, kd)
   const nameClash = box && tidyName(box.name) && (boxes || []).some(b => b.id !== box.id && flowName(b.name) === flowName(box.name))
   return (
     <PanelBox title={nameOf(id)} onClose={onClose} testid="flow-node-panel">
@@ -1269,13 +1508,14 @@ function NodePanel({ id, venueId, station, box, boxes, setup, links, nameOf, lk,
           {busyRule(s, setup) && ' ' + busyRule(s, setup)}
         </p>
       )}
-      {station?.kind === 'sleeper' && (
+      {station?.kind === 'sleeper' && s.hold_mode !== 'together' && (
         <p className="text-xs text-muted-foreground" data-testid="flow-sleeper-note">
           Holds the dishes that reach it for {s.delay_mins} minutes{box ? ' at this location' : ''}, then sends them on by itself (Edit station to change the time).
           Which dishes come here is decided by the links into it: give them a filter (an order type, revenue stream, till, dish or section) so only those wait, and link Orders in to the same stations for everything else.
           Nothing to bump; the pass's Bump sends them on at once, and a remade dish doesn't wait again.
         </p>
       )}
+      {station?.kind === 'sleeper' && s.hold_mode === 'together' && <TogetherNote venueId={venueId} station={station} at={box ? ' at this location' : ''} />}
       {station?.kind === 'setter' && (
         <p className="text-xs text-muted-foreground" data-testid="flow-setter-note">
           Sets the order&apos;s status to <strong>{s.status_text || station.name}</strong> on order ready boards when a dish passes it (Edit station to change how it looks).
@@ -1285,8 +1525,16 @@ function NodePanel({ id, venueId, station, box, boxes, setup, links, nameOf, lk,
       )}
       {station?.kind === 'printer' && (
         <p className="text-xs text-muted-foreground" data-testid="flow-printer-note">
-          Prints a ticket of the dishes that reach it, once ({(setup.printers || []).find(p => p.id === s.printer_id)?.name || 'no printer picked yet: Edit station'}).
-          Straight after the till and online orders it prints them when they are sent, held courses as HOLD then FIRE; after a kitchen screen, when that screen bumps them. It can go on to a kitchen screen.
+          Prints a dish each time an arrow brings it here ({(setup.printers || []).find(p => p.id === s.printer_id)?.name || 'no printer picked yet: Edit station'}):
+          from Orders in when the dish is sent, held courses as HOLD then FIRE when the course is fired; from a kitchen screen when that screen bumps it; from a Sleeper when its wait is over.
+          With arrows from Orders in and from the pass it prints the dish when it is sent and again when the pass bumps it.
+          Arrows that bring the dish at the same moment print it once (an arrow through a Setter comes with the arrow into the Setter), and arrows from a Splitter&apos;s stations print it once, from the station it picks. Check a dish says when it prints.
+          It can go on to a kitchen screen, which gets the dish once every arrow in has brought it. Arrows count for dishes sent after the flow is saved.
+          {kd.ready && (printsIn.own
+            ? <span className="block mt-1" data-testid="flow-printer-design">Ticket design: <strong>{printsIn.own.name}</strong> (its own, not the venue&apos;s), printing {printAsWords(printsIn.own.layout)}.</span>
+            : printAsOf(printsIn.design?.layout) !== 'order' && (
+              <span className="block mt-1" data-testid="flow-printer-design">The venue&apos;s kitchen design ({printsIn.name}) prints {printAsWords(printsIn.design.layout)}.</span>
+            ))}
         </p>
       )}
       {station?.kind === 'runner' && (
@@ -1335,8 +1583,98 @@ function NodePanel({ id, venueId, station, box, boxes, setup, links, nameOf, lk,
   )
 }
 
+/**
+ * A Finish together Sleeper's panel: what it does, and the dishes going
+ * through it in the flow in use with no prep time (not held), from the prep
+ * times view (kitchenSvc.js prepTimesView()).
+ */
+function TogetherNote({ venueId, station, at }) {
+  const q = usePrepTimes(venueId)
+  const z = (q.data?.sleepers || []).find(x => x.id === station.id)
+  const names = Object.fromEntries((q.data?.dishes || []).map(d => [d.id, d.name]))
+  const sleeperName = Object.fromEntries((q.data?.sleepers || []).map(x => [x.id, x.name]))
+  // A dish another Finish together Sleeper holds first goes straight through this one.
+  const mine = (z?.dishes || []).filter(d => !d.before)
+  const none = mine.filter(d => d.finish_secs == null)
+  const first = [...new Set((z?.dishes || []).map(d => d.before).filter(Boolean))]
+  return (
+    <div className="text-xs text-muted-foreground space-y-1" data-testid="flow-sleeper-note">
+      <p>
+        Finish together{at}: the dishes sent together (one send, a course when it is fired, an online order) finish together.
+        The slowest goes straight on and each quicker one waits the difference, by the prep times at the stations after it, at most {station.settings?.delay_mins} minutes.
+        A dish waiting goes on as soon as the dishes it waits for are done (the ones sent with it and the order&apos;s dishes from before still cooking, never ones sent after it), so one bumped early doesn&apos;t hold the order up.
+        A Rush or the pass&apos;s Bump sends them on at once, a remade dish doesn&apos;t wait again, and a dish sent later finishes with what is still cooking if it can.
+        Prep times are under Kitchen screens; Check a dish says how long a dish waits here.
+      </p>
+      {first.length > 0 && (
+        <p className="text-amber-700" data-testid="flow-sleeper-before">
+          {first.map(id => sleeperName[id] || 'Another Sleeper').join(', ')} (Finish together too) holds {first.length === 1 ? 'its' : 'their'} dishes before this one, so they go straight through here.
+        </p>
+      )}
+      {z && (none.length
+        ? <p className="text-amber-700" data-testid="flow-sleeper-untimed">No prep time, so not held (in the flow in use): {none.slice(0, 8).map(d => names[d.item_id] || 'a dish').join(', ')}{none.length > 8 ? ' and ' + (none.length - 8) + ' more' : ''}.</p>
+        : mine.length > 0 && <p data-testid="flow-sleeper-untimed">Every dish going through it has a prep time.</p>)}
+    </div>
+  )
+}
+
+/**
+ * What a Finish together Sleeper does with the dish Check a dish looks at:
+ * its time to finish after the Sleeper (finishAfter(), the same rule the
+ * kitchen holds it by, with the times used now) or why it isn't held.
+ */
+function togetherWords(route, itemId, sid, cfg, nameOf) {
+  const first = togetherBefore(route, sid, cfg)
+  if (first) return 'At ' + nameOf(sid) + ': it goes straight on, because ' + nameOf(first) + ' (Finish together too) holds it before it.'
+  const f = finishAfter(route, itemId, sid, cfg)
+  const cap = cfg.stations[sid]?.settings?.delay_mins
+  if (f.secs == null) return 'At ' + nameOf(sid) + ': no prep time at ' + f.missing.map(nameOf).join(', ') + ', so it isn\'t held there (give it one under Kitchen screens, Prep times).'
+  if (!f.prep.length) return 'At ' + nameOf(sid) + ': nothing to make after it, so it waits for the slowest dish sent with it (at most ' + cap + ' min) and goes on as soon as that one is done.'
+  const parts = f.prep.map(p => nameOf(p.station_id) + ' ' + prepTimeText(p.prep_secs) + (p.extra_secs ? ' + ' + (p.extra_secs / 60) + ' min extra' : ''))
+  return 'At ' + nameOf(sid) + ': ' + parts.join(', ') + ' make ' + prepTimeText(f.secs) + ' to finish. Sent with slower dishes it waits the difference (at most ' + cap + ' min); the slowest goes straight on.'
+}
+
+/**
+ * When printer `id` prints the dish, in words, from printerPrints()
+ * (shared/pos/kitchenPrint.js): one phrase per ticket, so arrows that bring
+ * the dish at the same moment (one through a Setter) are one print, and a
+ * Splitter's stations are one or the other.
+ */
+function printWays(route, id, nameOf, kindOf) {
+  const names = ids => ids.map(nameOf).join(' or ')
+  const moment = ids => (ids[0] === START ? 'it is sent' : names(ids) + (kindOf(ids[0]) === 'sleeper' ? ' sends it on' : ' bumps it'))
+  const ticket = at => (at.length === 1 ? 'when ' + moment(at[0]) : 'once ' + at.map(names).join(' and ') + ' are done with it')
+  const outcomes = printerPrints(route, id, kindOf)
+  if (!outcomes.some(o => o.prints.length)) return nameOf(id) + ' doesn\'t print it.'
+  return nameOf(id) + ' prints it ' + outcomes.map(o => {
+    const when = o.prints.length ? o.prints.map(ticket).join(', and again ') : 'not at all'
+    const pick = o.if && Object.entries(o.if).map(([box, ids]) => nameOf(box) + ' sends it to ' + names(ids)).join(' and ')
+    return when + (pick ? ' if ' + pick : '')
+  }).join('; ') + '.'
+}
+
 function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, kindOf, settingsOf, onClose }) {
   const [q, setQ] = useState('')
+  // Finish together Sleepers on the way: the prep times they hold the dish by.
+  const togetherIds = Object.keys(route || {}).filter(id => kindOf(id) === 'sleeper' && settingsOf(id).hold_mode === 'together')
+  const prep = usePrepTimes(setup.venue?.id, togetherIds.length > 0)
+  const prepCfg = useMemo(() => {
+    const stations = {}
+    for (const id of Object.keys(route || {})) stations[id] = { kind: kindOf(id), settings: settingsOf(id) }
+    const prep_times = {}
+    // A shared flow's boxes stand for this location's stations of the same name.
+    const here = Object.fromEntries((setup.kds_stations || []).map(st => [flowName(st.name), st.id]))
+    const stationOf = id => (shared ? here[flowName(nameOf(id))] : id)
+    for (const id of Object.keys(stations)) {
+      if (stations[id].kind !== 'prep') continue
+      for (const t of prep.data?.times || []) {
+        if (t.station_id !== stationOf(id)) continue
+        const secs = usedPrepSecs(t)
+        if (secs != null) (prep_times[id] ||= {})[t.item_id] = secs
+      }
+    }
+    return { stations, prep_times }
+  }, [route, prep.data, shared, setup.kds_stations]) // eslint-disable-line react-hooks/exhaustive-deps
   const term = q.trim().toLowerCase()
   const matches = term.length >= 2 ? (setup.items || []).filter(i => i.name.toLowerCase().includes(term)).slice(0, 8) : []
   const item = lk.items[check.item_id]
@@ -1400,7 +1738,8 @@ function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, kindOf,
                 Orders in{steps.map((ids, i) => {
                   // A Splitter's stations: one of them, not all.
                   const shared = ids.length > 1 && ids.every(id => (route[id] || []).some(p => kindOf(p) === 'balance'))
-                  const label = id => nameOf(id) + (kindOf(id) === 'sleeper' ? ' (waits ' + (settingsOf(id).delay_mins ?? 5) + ' min)' : '')
+                  const label = id => nameOf(id) + (kindOf(id) !== 'sleeper' ? ''
+                    : settingsOf(id).hold_mode === 'together' ? ' (finish together)' : ' (waits ' + (settingsOf(id).delay_mins ?? 5) + ' min)')
                   return <span key={i}> <span className="text-muted-foreground">&rarr;</span> <b>{ids.map(label).join(shared ? ' or ' : ' + ')}</b></span>
                 })}
               </p>
@@ -1408,6 +1747,16 @@ function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, kindOf,
           {[...new Set(steps.flat())].filter(id => kindOf(id) === 'balance').map(id => (
             <p key={id} className="text-xs text-muted-foreground mt-1" data-testid="flow-check-split">
               At {nameOf(id)} {balanceRule(settingsOf(id))}.{busyRule(settingsOf(id), setup) && ' ' + busyRule(settingsOf(id), setup)}
+            </p>
+          ))}
+          {togetherIds.map(id => (
+            <p key={id} className="text-xs text-muted-foreground mt-1" data-testid="flow-check-together">
+              {prep.isLoading ? 'At ' + nameOf(id) + ': loading the prep times…' : togetherWords(route, check.item_id, id, prepCfg, nameOf)}
+            </p>
+          ))}
+          {[...new Set(steps.flat())].filter(id => kindOf(id) === 'printer').map(id => (
+            <p key={id} className="text-xs text-muted-foreground mt-1" data-testid="flow-check-print">
+              {printWays(route, id, nameOf, kindOf)}
             </p>
           ))}
         </div>

@@ -1,0 +1,188 @@
+// src/reports/starters/recipes.js
+//
+// Starter reports on recipes (inventory phase 1): which recipes can't be
+// costed in full yet, and what each recipe costs at each venue. Both read
+// Recipe costs (Costing view), worked out at today's standard supplier
+// prices: they have no period, and the venues choice narrows the venues.
+// Phase 2: dishes over the target cost % and dishes with no recipe, from
+// Dish margins (Costing view), today's prices too. Phase 3: uncosted dishes
+// by sales, from Recipe coverage (sales in pounds need till reports view).
+// Phase 7a: menu engineering this month, from Menu engineering. Phase 7b:
+// dishes that crossed the cost limit after a price change, from Cost alerts.
+// Phase 8a: dishes with allergen differences (Allergen checks) and items with
+// unknown allergens (Supplier prices' allergen fields). Phase 8b: dishes whose
+// calories differ (Calorie checks) and items with no energy figure (Inventory
+// items' energy fields).
+
+import { starter } from './define.js'
+
+/** Where these starters come in the list (index.js gathers this folder by it, then by file name). */
+export const order = 65
+
+export const starters = [
+  starter({
+    key: 'recipes_not_fully_costed',
+    name: 'Recipes not fully costed',
+    about: 'Recipes in use that can\'t be costed in full at a venue: partly costed (some lines have no supplier price or no size for their unit) or not costed at all, with how many gaps each has. Open one to see each gap and how to fix it.',
+    period: false,
+    spec: {
+      subject: 'recipes.costs',
+      kind: 'list',
+      rows: ['name', 'kind', 'venue.name', 'coverage', 'gaps', 'costed_lines', 'lines'],
+      filters: [{ field: 'coverage', op: 'is_not', value: 'full' }, { field: 'active', op: 'is', value: true }],
+      sort: [{ by: 'gaps', dir: 'desc' }, { by: 'name', dir: 'asc' }],
+    },
+  }),
+
+  // Phase 2: dish margins (Costing view), today's prices.
+  starter({
+    key: 'dishes_over_target',
+    name: 'Dishes over the target cost %',
+    about: 'Dishes on your live menus whose cost % is above the target at a venue and order type (over target, or over the limit), dearest first: the menu price, the price net of VAT, what the dish costs there, its gross profit and cost %. A meal deal is judged at its highest cost %: the picks that cost most for what they sell for, extra charges included.',
+    period: false,
+    spec: {
+      subject: 'recipes.margins',
+      kind: 'list',
+      rows: ['dish', 'menu', 'venue.name', 'order_type', 'price', 'net', 'cost', 'gp', 'cost_pct', 'target_pct', 'band'],
+      filters: [{ field: 'band', op: 'in', value: ['watch', 'over'] }],
+      sort: [{ by: 'cost_pct', dir: 'desc' }, { by: 'dish', dir: 'asc' }],
+    },
+  }),
+
+  starter({
+    key: 'dishes_no_recipe',
+    name: 'Dishes with no recipe',
+    about: 'Dishes on your live menus with no recipe linked at a venue and order type, so they have no cost and no margin there. Link each on the Recipes page, Dishes tab (it offers matches by product code and name). Meal deals and services need no recipe and are left out.',
+    period: false,
+    spec: {
+      subject: 'recipes.margins',
+      kind: 'list',
+      rows: ['dish', 'menu', 'section', 'venue.name', 'order_type', 'price'],
+      filters: [{ field: 'has_recipe', op: 'is', value: false }, { field: 'kind', op: 'in', value: ['dish', 'goods'] }],
+      sort: [{ by: 'dish', dir: 'asc' }],
+    },
+  }),
+
+  // Phase 3: what was sold and can't be costed, from Recipe coverage.
+  starter({
+    key: 'uncosted_dishes_by_sales',
+    name: 'Uncosted dishes by sales',
+    about: 'The dishes sold in the last 14 days that couldn\'t be costed as they were sold (with the options and meal deal picks each sale had), most units first: how many sold and how many weren\'t costed, what they sold for net, and why not (no recipe linked, a recipe with gaps, an option with no rule or not matched, an item with no price) with how to fix it. From usage from sales (inventory phase 5). Costing these first costs most of what you sell.',
+    period: { relative: 'last_n_days', n: 14 },
+    spec: {
+      subject: 'stock.dish_sales',
+      rows: ['dish', 'venue.name', 'why', 'fix'],
+      values: [{ measure: 'uncosted' }, { measure: 'units_sold' }, { measure: 'net_sales' }],
+      // Units not costed, not "not fully costed": open items, services and dishes gone from every menu are left
+      // out (left_out, with no units uncosted), never listed as dishes to cost.
+      filters: [{ field: 'uncosted_units', op: 'gt', value: 0 }],
+      sort: [{ by: 'uncosted', dir: 'desc' }],
+    },
+  }),
+
+  // Phase 7a: menu engineering from what sold this month (GP and classes need till reports view too).
+  starter({
+    key: 'menu_engineering_month',
+    name: 'Menu engineering this month',
+    about: 'Each dish sold this month in each menu section as a star (sells well and earns at least the section\'s average gross profit per unit), plough-horse (sells well, earns less), puzzle (earns more, sells little) or dog (neither), with its units, share of the section, GP per unit, total GP, cost % and what to do with it. From usage from sales; a meal deal is one dish of its own section.',
+    period: { relative: 'this_month' },
+    // Engineering is over every venue together (the subject has no venue: a section's dishes are compared across them).
+    venues: false,
+    spec: {
+      subject: 'recipes.engineering',
+      kind: 'list',
+      rows: ['section', 'dish', 'class', 'units', 'share', 'gp_per_unit', 'section_gp_per_unit', 'gp', 'cost_pct', 'suggestion'],
+      sort: [{ by: 'section', dir: 'asc' }, { by: 'units', dir: 'desc' }],
+    },
+  }),
+
+  starter({
+    key: 'recipes_cost_by_venue',
+    name: 'Recipe cost by venue',
+    about: 'What each recipe in use costs at each venue at today\'s standard supplier prices, before VAT: per portion for a dish, per unit for a prep recipe, and how much of it could be costed. A partly costed recipe\'s cost leaves its gaps out.',
+    period: false,
+    spec: {
+      subject: 'recipes.costs',
+      kind: 'list',
+      rows: ['name', 'kind', 'venue.name', 'unit_cost', 'unit', 'cost', 'coverage'],
+      filters: [{ field: 'active', op: 'is', value: true }],
+      sort: [{ by: 'name', dir: 'asc' }],
+    },
+  }),
+
+  // Phase 7b: price creep, from Cost alerts (Costing view).
+  starter({
+    key: 'dishes_crossed_cost_limit',
+    name: 'Dishes that crossed the cost limit',
+    about: 'The dishes a supplier price change took over their cost target or limit this month so far (today\'s too), newest first: the venue, the cost % before and after (at today\'s menu price, at the order type where it is worst), the % it crossed, what moved (the ingredients whose cost went up), where the change came from, and whether someone has marked it seen on the Menu margins page.',
+    period: { relative: 'month_to_date' },
+    spec: {
+      subject: 'recipes.cost_alerts',
+      kind: 'list',
+      rows: ['date', 'dish', 'venue.name', 'order_type', 'old_cost_pct', 'new_cost_pct', 'crossed_pct', 'cause', 'source', 'seen_by'],
+      sort: [{ by: 'date', dir: 'desc' }, { by: 'new_cost_pct', dir: 'desc' }],
+    },
+  }),
+
+  // Phase 8a (migration 316): the allergen check, from Allergen checks (Recipes view).
+  starter({
+    key: 'dishes_with_allergen_differences',
+    name: 'Dishes with allergen differences',
+    about: 'Dishes whose declared allergens differ from what their recipes suggest and that nobody has decided yet, as last worked out on the Recipes page\'s Allergens tab: what differs in words ("the recipe has sesame; the dish does not say so") and how many ingredients\' allergens are still unknown. Open one to see the evidence and accept or dismiss each. The declaration is what guests are told: a person decides.',
+    period: false,
+    venues: false,
+    spec: {
+      subject: 'recipes.allergen_checks',
+      kind: 'list',
+      rows: ['dish', 'menu', 'section', 'what_differs', 'differences', 'gaps', 'worked_at'],
+      filters: [{ field: 'status', op: 'is', value: 'open' }],
+      sort: [{ by: 'differences', dir: 'desc' }, { by: 'dish', dir: 'asc' }],
+    },
+  }),
+  // From Supplier prices (Purchasing setup view): the gaps in the allergen check.
+  starter({
+    key: 'items_with_unknown_allergens',
+    name: 'Items with unknown allergens',
+    about: 'Supplier products in use, of items in a recipe, whose allergens nobody has put in yet. The Recipes page\'s allergen check reads the product each venue orders, so one of these that a venue orders is a gap there ("allergens unknown for oyster sauce at Soho"); another supplier\'s product nobody orders is listed too, and an item with no supplier product at all is a gap the Allergens tab shows but this list can\'t. Put them in on the Inventory page from the product\'s spec sheet, or have Pepper read the sheet.',
+    period: false,
+    venues: false,
+    spec: {
+      subject: 'purchasing.prices',
+      kind: 'list',
+      rows: ['product', 'supplier.name', 'product_name', 'supplier_code', 'allergens_known'],
+      filters: [{ field: 'allergens_known', op: 'is', value: false }, { field: 'in_recipes', op: 'is', value: true }, { field: 'active', op: 'is', value: true }],
+      sort: [{ by: 'product', dir: 'asc' }],
+    },
+  }),
+
+  // Phase 8b (migration 318): the calorie check, from Calorie checks (Recipes view).
+  starter({
+    key: 'dishes_with_calorie_differences',
+    name: 'Dishes with calorie differences',
+    about: 'Dishes whose declared calories differ from what one serving of their recipe comes to (beyond 10%), or that declare none, and nobody has decided yet, as last worked out on the Recipes page\'s Allergens tab. Open one to see what gives the most and accept or dismiss it. Calorie labelling applies in England to businesses with 250 or more employees, counting a franchise\'s whole network: confirm the detail before relying on it.',
+    period: false,
+    venues: false,
+    spec: {
+      subject: 'recipes.calorie_checks',
+      kind: 'list',
+      rows: ['dish', 'menu', 'section', 'difference', 'suggested_kcal', 'declared_kcal', 'worked_at'],
+      filters: [{ field: 'status', op: 'is', value: 'open' }],
+      sort: [{ by: 'dish', dir: 'asc' }],
+    },
+  }),
+  // From Inventory items (Purchasing setup view): the gaps in the calorie check.
+  starter({
+    key: 'items_with_no_energy',
+    name: 'Items with no energy figure',
+    about: 'Inventory items in use, in a recipe, with no energy (kcal per 100 g, per 100 ml, or each). A dish using one has no suggested calories until it is put in, from the item\'s label, its spec sheet or a food table, on the Inventory page.',
+    period: false,
+    venues: false,
+    spec: {
+      subject: 'purchasing.items',
+      kind: 'list',
+      rows: ['name', 'category.name', 'base_unit', 'energy_known'],
+      filters: [{ field: 'energy_known', op: 'is', value: false }, { field: 'in_recipes', op: 'is', value: true }, { field: 'active', op: 'is', value: true }],
+      sort: [{ by: 'name', dir: 'asc' }],
+    },
+  }),
+]

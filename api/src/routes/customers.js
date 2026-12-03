@@ -6,16 +6,27 @@
 //   GET  /customers                  search / list recent
 //   GET  /customers/:id              detail + booking history
 //   PATCH /customers/:id             update name / phone / notes
-//   POST /customers/:id/anonymise    GDPR right to erasure (anonymises, never deletes)
+//   POST /customers/:id/anonymise    GDPR right to erasure (anonymises, never deletes;
+//                                    also their loyalty memberships and their own
+//                                    details on gift vouchers, by their emails)
 //   GET  /customers/:id/export       GDPR data export (JSON download)
+//   DELETE /customers/:id            delete for good (owners; test and demo data):
+//                                    the row goes, their bookings, online orders and
+//                                    loyalty membership stay without the link
+//                                    (ON DELETE SET NULL), keeping the guest's details
+//                                    written on them. For a real guest's erasure use
+//                                    anonymise.
 //
 // upsertCustomer() is exported and called from bookings.js on every
 // booking confirm so the customer DB grows automatically.
 
 import { z } from 'zod'
 import { withTenant, sql } from '../config/db.js'
-import { requireAuth, requirePermission } from '../middleware/auth.js'
+import { requireAuth, requirePermission, requireRole } from '../middleware/auth.js'
 import { eraseFromAi } from '../ai/erase.js'
+import { forgetPersonalFiles, removeStored } from '../reports/fileErasure.js'
+import { CustomInput, customValues, writeCustom, loadDefinitions } from '../services/customFields.js'
+import { importColumns, importValues } from '../../../shared/customFields.js'
 
 // Customers permission: view reads (including the booking screens' guest
 // search), manage changes, anonymise and export.
@@ -36,7 +47,14 @@ const SKIP_EMAILS = new Set(['walkin@walkin.com', 'tbc@placeholder.com'])
 // ── Shared helper — call from inside an existing withTenant transaction ────────
 // Upserts a customer by email (case-insensitive).
 // Returns the customer UUID, or null if email is missing / a skip-email.
-export async function upsertCustomer(tx, tenantId, { name, email, phone }) {
+// Public (areas.json): bookings, online orders, loyalty and gift vouchers
+// (a website buyer, docs/VOUCHERS.md D26) make their guests customers here.
+//   phone      a value or null sets it; left out (undefined) keeps the one on
+//              file (gift vouchers ask no phone: a buyer keeps theirs)
+//   marketing  true: the guest's own newsletter tick, recorded with `source`
+//              (where they gave it) unless they had opted in already. Not
+//              ticking is never an unsubscribe (ordering.md).
+export async function upsertCustomer(tx, tenantId, { name, email, phone, marketing = false, source = null }) {
   if (!email || SKIP_EMAILS.has(email)) return null
 
   const [existing] = await tx`
@@ -46,23 +64,34 @@ export async function upsertCustomer(tx, tenantId, { name, email, phone }) {
        AND is_anonymised = false
   `
 
+  let id
   if (existing) {
     await tx`
       UPDATE customers
          SET name       = ${name},
-             phone      = ${phone ?? null},
+             phone      = ${phone === undefined ? tx`phone` : (phone ?? null)},
              updated_at = now()
        WHERE id = ${existing.id}
     `
-    return existing.id
+    id = existing.id
+  } else {
+    const [created] = await tx`
+      INSERT INTO customers (tenant_id, name, email, phone)
+      VALUES (${tenantId}, ${name}, ${email}, ${phone ?? null})
+      RETURNING id
+    `
+    id = created.id
   }
-
-  const [created] = await tx`
-    INSERT INTO customers (tenant_id, name, email, phone)
-    VALUES (${tenantId}, ${name}, ${email}, ${phone ?? null})
-    RETURNING id
-  `
-  return created.id
+  if (marketing) {
+    await tx`
+      UPDATE customers
+         SET marketing_opt_in_at = CASE WHEN marketing_opt_in THEN marketing_opt_in_at ELSE now() END,
+             marketing_opt_in_source = CASE WHEN marketing_opt_in THEN marketing_opt_in_source ELSE ${source} END,
+             marketing_opt_in = true, updated_at = now()
+       WHERE id = ${id} AND tenant_id = ${tenantId}
+    `
+  }
+  return id
 }
 
 // ── Route plugin ───────────────────────────────────────────────────────────────
@@ -79,13 +108,21 @@ export default async function customersRoutes(app) {
       phone:       z.string().max(30).nullable().optional(),
       notes:       z.string().max(2000).nullable().optional(),
       visit_count: z.number().int().min(0).optional(),
+      custom:      CustomInput.optional(),
     }).parse(req.body)
 
-    const [created] = await withTenant(req.tenantId, tx => tx`
-      INSERT INTO customers (tenant_id, name, email, phone, notes, visit_count)
-      VALUES (${req.tenantId}, ${body.name}, ${body.email ?? null}, ${body.phone ?? null}, ${body.notes ?? null}, ${body.visit_count ?? 0})
-      RETURNING id, name, email, phone, notes, visit_count, is_anonymised, created_at, updated_at
-    `)
+    const created = await withTenant(req.tenantId, async tx => {
+      const values = await customValues(tx, req.tenantId, 'guests.customers', body.custom, { create: true })
+      const [row] = await tx`
+        INSERT INTO customers (tenant_id, name, email, phone, notes, visit_count)
+        VALUES (${req.tenantId}, ${body.name}, ${body.email ?? null}, ${body.phone ?? null}, ${body.notes ?? null}, ${body.visit_count ?? 0})
+        RETURNING id
+      `
+      await writeCustom(tx, req.tenantId, 'guests.customers', row.id, values)
+      const [out] = await tx`SELECT id, name, email, phone, notes, visit_count, is_anonymised, custom, created_at, updated_at
+                               FROM customers WHERE id = ${row.id} AND tenant_id = ${req.tenantId}`
+      return out
+    })
     return reply.code(201).send(created)
   })
 
@@ -93,7 +130,12 @@ export default async function customersRoutes(app) {
   // Bulk create/update customers from a CSV upload.
   // Each row: upsert by email (if provided); skip walk-in/TBC emails.
   // Processed in batches of 500 to avoid one giant transaction.
-  // Returns { created, updated, skipped, errors[] }.
+  // Returns { created, updated, skipped, errors[], notes[], custom_set, required_missing[] }.
+  // Own fields (step 9d): each row's `custom` is { column heading: value }; a
+  // heading equal to an own field's label (any case) fills it, checked by
+  // shared/customFields.js (a bad value is noted and left out, the row still
+  // imports); other headings are ignored. An import never requires a required
+  // own field: new customers without one are counted in required_missing.
   app.post('/import', { preHandler: PERM.manage}, async (req, reply) => {
     const body = z.object({
       customers: z.array(z.object({
@@ -102,13 +144,18 @@ export default async function customersRoutes(app) {
         phone:       z.string().max(30).nullable().optional(),
         notes:       z.string().max(2000).nullable().optional(),
         visit_count: z.number().int().min(0).optional(),
+        custom:      z.record(z.string().max(80), z.union([z.string().max(1000), z.number(), z.boolean(), z.null()]))
+          .refine(o => Object.keys(o).length <= 40, 'Too many columns').optional(),
       })).min(1).max(50_000),
     }).parse(req.body)
 
     const SKIP       = new Set(['walkin@walkin.com', 'tbc@placeholder.com'])
     const BATCH_SIZE = 500
-    let created = 0, updated = 0, skipped = 0
+    let created = 0, updated = 0, skipped = 0, customSet = 0
     const errors = []
+    const notes = []
+    const missingCount = new Map()
+    const defs = await withTenant(req.tenantId, tx => loadDefinitions(tx, req.tenantId, 'guests.customers'))
 
     // Process in chunks so no single DB transaction handles the full file
     for (let i = 0; i < body.customers.length; i += BATCH_SIZE) {
@@ -118,6 +165,10 @@ export default async function customersRoutes(app) {
         for (const c of batch) {
           try {
             if (c.email && SKIP.has(c.email.toLowerCase())) { skipped++; continue }
+            const heads = Object.keys(c.custom || {})
+            const own = importValues(defs, importColumns(defs, heads), heads.map(h => c.custom[h]))
+            for (const p of own.problems) notes.push({ name: c.name, note: p + ' (left out)' })
+            let id = null, isNew = false
 
             const visits = c.visit_count ?? 0
 
@@ -137,24 +188,34 @@ export default async function customersRoutes(app) {
                          notes       = COALESCE(${c.notes ?? null}, notes),
                          visit_count = GREATEST(visit_count, ${visits}),
                          updated_at  = now()
-                   WHERE id = ${existing.id}
+                   WHERE id = ${existing.id} AND tenant_id = ${req.tenantId}
                 `
+                id = existing.id
                 updated++
               } else {
-                await tx`
+                ;[{ id }] = await tx`
                   INSERT INTO customers (tenant_id, name, email, phone, notes, visit_count)
                   VALUES (${req.tenantId}, ${c.name}, ${c.email}, ${c.phone ?? null}, ${c.notes ?? null}, ${visits})
+                  RETURNING id
                 `
+                isNew = true
                 created++
               }
             } else {
               // No email — always insert (can't deduplicate)
-              await tx`
+              ;[{ id }] = await tx`
                 INSERT INTO customers (tenant_id, name, email, phone, notes, visit_count)
                 VALUES (${req.tenantId}, ${c.name}, null, ${c.phone ?? null}, ${c.notes ?? null}, ${visits})
+                RETURNING id
               `
+              isNew = true
               created++
             }
+            if (Object.keys(own.values).length) {
+              await writeCustom(tx, req.tenantId, 'guests.customers', id, own.values)
+              customSet++
+            }
+            if (isNew) for (const label of own.missing) missingCount.set(label, (missingCount.get(label) || 0) + 1)
           } catch (e) {
             errors.push({ name: c.name, error: e.message })
           }
@@ -162,7 +223,10 @@ export default async function customersRoutes(app) {
       })
     }
 
-    return reply.send({ created, updated, skipped, errors })
+    return reply.send({
+      created, updated, skipped, errors, notes, custom_set: customSet,
+      required_missing: [...missingCount].map(([label, rows]) => ({ label, rows })),
+    })
   })
 
   // ── GET /customers?q=&limit=50&offset=0&sort=name&dir=asc ──
@@ -238,7 +302,7 @@ export default async function customersRoutes(app) {
   // Returns the customer + their full booking history.
   app.get('/:id', { preHandler: PERM.view}, async (req) => {
     const [customer] = await withTenant(req.tenantId, tx => tx`
-      SELECT id, name, email, phone, notes, visit_count, is_anonymised, anonymised_at, created_at, updated_at,
+      SELECT id, name, email, phone, notes, visit_count, is_anonymised, anonymised_at, created_at, updated_at, custom,
              marketing_opt_in, marketing_opt_in_at, marketing_opt_in_source, marketing_opt_out_at
         FROM customers
        WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
@@ -269,9 +333,12 @@ export default async function customersRoutes(app) {
       phone:       z.string().max(30).nullable().optional(),
       notes:       z.string().max(2000).nullable().optional(),
       visit_count: z.number().int().min(0).optional(),
+      custom:      CustomInput.optional(),
     }).parse(req.body)
 
-    const [updated] = await withTenant(req.tenantId, tx => tx`
+    const [updated] = await withTenant(req.tenantId, async tx => {
+      const values = await customValues(tx, req.tenantId, 'guests.customers', body.custom)
+      const rows = await tx`
       UPDATE customers
          SET name        = COALESCE(${body.name ?? null}, name),
              email       = CASE WHEN ${body.email !== undefined} THEN ${body.email ?? null} ELSE email END,
@@ -283,7 +350,14 @@ export default async function customersRoutes(app) {
          AND tenant_id = ${req.tenantId}
          AND is_anonymised = false
       RETURNING id, name, email, phone, notes, visit_count, updated_at
-    `)
+    `
+      if (rows[0]) {
+        await writeCustom(tx, req.tenantId, 'guests.customers', rows[0].id, values)
+        const [c] = await tx`SELECT custom FROM customers WHERE id = ${rows[0].id} AND tenant_id = ${req.tenantId}`
+        rows[0].custom = c.custom
+      }
+      return rows
+    })
     if (!updated) throw httpError(404, 'Customer not found or already anonymised')
     return updated
   })
@@ -302,6 +376,20 @@ export default async function customersRoutes(app) {
     return row
   })
 
+  // ── DELETE /customers/:id ──────────────────────────────────
+  app.delete('/:id', { preHandler: [PERM.manage, requireRole('owner')] }, async (req) => {
+    const id = z.string().uuid().safeParse(req.params.id)
+    if (!id.success) throw httpError(404, 'Customer not found')
+    return withTenant(req.tenantId, async tx => {
+      const [kept] = await tx`
+        SELECT (SELECT count(*)::int FROM bookings WHERE customer_id = ${id.data} AND tenant_id = ${req.tenantId}) AS bookings,
+               (SELECT count(*)::int FROM orders   WHERE customer_id = ${id.data} AND tenant_id = ${req.tenantId}) AS orders`
+      const [row] = await tx`DELETE FROM customers WHERE id = ${id.data} AND tenant_id = ${req.tenantId} RETURNING id`
+      if (!row) throw httpError(404, 'Customer not found')
+      return { deleted: row.id, bookings_kept: kept.bookings, orders_kept: kept.orders }
+    })
+  })
+
   // ── POST /customers/:id/anonymise ──────────────────────────
   // GDPR right to erasure. Does NOT delete the row — replaces all PII
   // with anonymised values and sets is_anonymised=true.
@@ -311,7 +399,7 @@ export default async function customersRoutes(app) {
     const suffix   = req.params.id.replace(/-/g, '').slice(0, 12)
     const anonEmail = `anon-${suffix}@deleted.local`
 
-    await withTenant(req.tenantId, async tx => {
+    const files = await withTenant(req.tenantId, async tx => {
       const [customer] = await tx`
         SELECT id, name, email, phone FROM customers
          WHERE id = ${req.params.id}
@@ -337,6 +425,7 @@ export default async function customersRoutes(app) {
                email         = ${anonEmail},
                phone         = null,
                notes         = null,
+               custom        = '{}'::jsonb,
                marketing_opt_in = false,
                marketing_opt_in_at = null,
                marketing_opt_in_source = null,
@@ -381,7 +470,19 @@ export default async function customersRoutes(app) {
       // Loyalty (migration 211): their memberships are erased too.
       const { eraseMembersOfCustomer } = await import('../services/loyaltySvc.js')
       await eraseMembersOfCustomer(tx, req.tenantId, req.params.id, [customer.email, ...linked.map(l => l.email)])
+      // Gift vouchers (step V2): their own details on vouchers they bought
+      // or were given, found by their emails' hashes. The other person on
+      // each voucher keeps theirs, and the vouchers keep working.
+      const { forgetVoucherPerson, emailHash: voucherEmailHash } = await import('../services/voucherSvc.js')
+      const emails = [customer.email, ...linked.map(l => l.email)]
+        .filter(e => e && !SKIP_EMAILS.has(e) && !/@deleted\.local$/i.test(e))
+      for (const hash of new Set(emails.map(voucherEmailHash))) {
+        for (const role of ['buyer', 'recipient']) await forgetVoucherPerson(tx, req.tenantId, { role, email_hash: hash })
+      }
+      // Kept report files with people's details in them (migration 250) go too.
+      return forgetPersonalFiles(tx, req.tenantId)
     })
+    await removeStored(files)
 
     return reply.code(204).send()
   })

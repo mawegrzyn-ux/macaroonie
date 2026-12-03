@@ -4,6 +4,10 @@
 // sidebar's "Ask Pepper" button on any page (so staff can keep the timeline in view).
 // Each message says which page is behind the panel (ChatView pageAware).
 // The open conversation is remembered per browser (maca_ai_conversation).
+// `ask` ({ text, id }, from the ask bar through AppShell): those words sent
+// into the remembered chat, as the phone's Pepper page does (a new chat when
+// none is remembered; the owner's choice, 23 Nov 2026); `onAsked` lets
+// AppShell forget them once sent.
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { X, Plus, History, Sparkles, Trash2 } from 'lucide-react'
@@ -75,9 +79,16 @@ export function ConversationList({ activeId, onPick, className }) {
   )
 }
 
-export default function AssistantDrawer({ open, onClose }) {
+export default function AssistantDrawer({ open, onClose, ask = null, onAsked = null }) {
   const [conversationId, setConversationId] = useRememberedConversation()
   const [showHistory, setShowHistory] = useState(false)
+  // Words from the ask bar carry on the remembered chat: shown as soon as
+  // they arrive (the list of earlier chats closes), sent once by ChatView.
+  useEffect(() => { if (ask?.id) setShowHistory(false) }, [ask?.id])
+  // A fresh ask (a capture opened from For review) starts a new chat; until
+  // then the chat that is open doesn't take it.
+  useEffect(() => { if (ask?.fresh && conversationId) setConversationId(null) }, [ask?.id])   // eslint-disable-line react-hooks/exhaustive-deps
+  const askHere = ask?.fresh && conversationId ? null : ask
 
   useEffect(() => {
     if (!open) return
@@ -115,7 +126,8 @@ export default function AssistantDrawer({ open, onClose }) {
             <ConversationList activeId={conversationId} onPick={id => { setConversationId(id); setShowHistory(false) }} />
           </div>
         ) : (
-          <ChatView key={conversationId || 'new'} conversationId={conversationId} onConversationId={setConversationId} className="flex-1" pageAware />
+          <ChatView key={conversationId || 'new'} conversationId={conversationId} onConversationId={setConversationId} className="flex-1" pageAware
+            ask={askHere} onAsked={onAsked} />
         )}
       </aside>
     </>

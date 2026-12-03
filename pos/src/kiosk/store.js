@@ -16,6 +16,9 @@
 // Preview (Store tech > Kiosks, the design editor): the app runs from a
 // signed link without pairing, takes design changes from the editor by
 // postMessage and never sends anything.
+//
+// Demo (macaroonie.com/try/kiosk, bootDemo()): a preview whose config comes
+// from the kiosk designer demo framing it (demoSource.js), not the API.
 
 import { useSyncExternalStore } from 'react'
 import { ulid } from '@shared/pos/ids.js'
@@ -29,11 +32,13 @@ import { soldOutMap, comboCtx, configItem } from '@shared/pos/offers.js'
 import { venueNow } from '@shared/promotions.js'
 import { menusOnNow, nextStart } from '@shared/menuTimes.js'
 import { billOps } from '@shared/pos/printing.js'
+import { qrUses } from '@shared/pos/ticketLayout.js'
 import * as idb from '../lib/idb.js'
 import { createTransport, OfflineError } from '../lib/transport.js'
 import { printTickets } from '../lib/print.js'
 import { moveDevice, tellDisconnect, setMovedTo } from '../lib/appHost.js'
 import { savePhotos, saveVideos } from './photos.js'
+import { demoConfig, onDemoConfig } from './demoSource.js'
 import { withLive, pricesChanged, keepStorage, createPullTimers } from '../lib/livePull.js'
 import { takeNumbers, keepServerNumbers } from '../lib/numbers.js'
 
@@ -157,14 +162,23 @@ export async function bootKiosk(device) {
 }
 
 /** Preview from the design editor: config from the signed link, nothing is ever sent. */
-export const bootPreview = token => bootPreviewFrom('/pos-api/kiosk-preview?token=' + encodeURIComponent(token), { live: true })
+export const bootPreview = token => bootPreviewFrom(fromServer('/pos-api/kiosk-preview?token=' + encodeURIComponent(token)), { live: true })
+
+/**
+ * The kiosk designer demo on macaroonie.com (demoSource.js): a preview whose
+ * config comes from the page framing it, sent again when a dish's picture
+ * changes there. Nothing is asked of the API or sent to it.
+ */
+export const bootDemo = () => bootPreviewFrom(demoConfig, { live: true, demo: true })
+
+const fromServer = path => () => createTransport(null).get(path)
 
 /**
  * A design's shared preview (its lasting link, migration 187): the design as
  * saved, nothing is ever sent, and design changes from the page around it are
  * ignored (it is our own share page, but what is shown must be what was saved).
  */
-export const bootShare = token => bootPreviewFrom('/pos-api/kiosk-share?token=' + encodeURIComponent(token), { live: false })
+export const bootShare = token => bootPreviewFrom(fromServer('/pos-api/kiosk-share?token=' + encodeURIComponent(token)), { live: false })
 
 /**
  * Playing back a guest's visit (Store tech > Kiosk analytics, journey.js):
@@ -173,18 +187,21 @@ export const bootShare = token => bootPreviewFrom('/pos-api/kiosk-share?token=' 
  * kiosk's own timers (the "Are you still there?" question, the order
  * number's countdown) stay still.
  */
-export const bootReplay = token => bootPreviewFrom('/pos-api/kiosk-preview?token=' + encodeURIComponent(token), { live: false, replay: true })
+export const bootReplay = token => bootPreviewFrom(fromServer('/pos-api/kiosk-preview?token=' + encodeURIComponent(token)), { live: false, replay: true })
 
-async function bootPreviewFrom(path, { live, replay = false }) {
+async function bootPreviewFrom(load, { live, replay = false, demo = false }) {
   try {
-    const res = await createTransport(null).get(path)
+    const res = await load()
     const c = withDesign(res)
     setState({ preview: true, replay, shared: res.share || null, device: c.device, config: c, lang: c.design.languages.source, phase: 'ready', online: true })
   } catch (err) {
     setState({ preview: true, replay, phase: 'ready', config: null, error: err.message || 'The preview couldn\'t load' })
   }
+  // The demo's menu again (a dish's picture changed), keeping the design shown.
+  if (demo) onDemoConfig(config => { if (state.config) setState({ config: { ...withDesign(config), design: state.config.design } }) })
   window.addEventListener('message', e => {
     if (e.source !== window.parent || !e.data || typeof e.data !== 'object') return
+    if (demo && e.origin !== location.origin) return
     // A replay takes only what the player sends (journey.js listenForReplay()).
     if (replay) return
     if (live && e.data.type === 'kiosk.design' && state.config) {
@@ -205,7 +222,7 @@ async function bootPreviewFrom(path, { live, replay = false }) {
     if (e.data.type === 'kiosk.show' && e.data.screen === 'done' && state.config) showDoneExample(e.data)
   })
   try {
-    window.parent.postMessage({ type: 'kiosk.ready', ...(state.shared ? { share: { ...state.shared, screen: state.config?.design?.screen || null } } : {}), ...(!state.config ? { error: state.error } : {}) }, '*')
+    window.parent.postMessage({ type: 'kiosk.ready', ...(state.shared ? { share: { ...state.shared, screen: state.config?.design?.screen || null } } : {}), ...(!state.config ? { error: state.error } : {}) }, demo ? location.origin : '*')
   } catch { /* not framed */ }
 }
 
@@ -732,14 +749,28 @@ export const setCardWaiting = on => { if (!!state.card_waiting !== !!on) setStat
 
 // ── Placing the order ────────────────────────────────────────────
 
-function printReceipt(check) {
+// How long a printed receipt waits for the order's receipt page (a QR code of it).
+const RECEIPT_LINK_WAIT_MS = 4000
+
+async function printReceipt(check) {
   const c = state.config
   const by = rows => Object.fromEntries((rows || []).map(r => [r.id, r]))
+  const layout = c.print_layouts?.receipt || null
+  // A QR code of the order's receipt page ({receipt_link}, 29 Nov 2026): the
+  // page first, as the done screen's QR code does. Without it (offline, an
+  // order still in the outbox) the receipt prints without that code.
+  let link = null
+  if (qrUses(layout, 'receipt_link') && check?.id && check.id === state.result?.check?.id && !state.result?.pending) {
+    link = await Promise.race([
+      receiptLink().then(out => out?.url || null, () => null),
+      new Promise(res => setTimeout(() => res(null), RECEIPT_LINK_WAIT_MS)),
+    ])
+  }
   printTickets([billOps(check, {
     venue: { name: c.venue?.name }, settings: c.settings, printers: {}, tables: {},
     staff: { [state.device.id]: { name: state.device.name } }, courses: {},
     order_types: by((c.all_order_types || []).map(t => ({ id: t.id, name: t.name }))), devices: {},
-  }, { layout: c.print_layouts?.receipt || null })])
+  }, { layout, receiptLink: link })])
 }
 
 /**
@@ -870,7 +901,7 @@ export async function placeOrder(method, payment = null) {
     const check = sent || { ...r.check, order_no: orderNo }
     linkOk()
     setState({ screen: 'done', result: { order_no: orderNo, provisional: null, check, totals: r.totals, pending: false } })
-    if (design.checkout.receipt === 'always') printReceipt(check)
+    if (design.checkout.receipt === 'always') printReceipt(check).catch(() => {})
   } catch (err) {
     handleError(err)
     if (method === 'card') return paidButNotSent(r, nums.order_no, null)
@@ -888,7 +919,7 @@ async function paidButNotSent(r, orderNo, error) {
 }
 
 export function printResultReceipt() {
-  if (state.result?.check) printReceipt({ ...state.result.check, order_no: state.result.order_no })
+  if (state.result?.check) printReceipt({ ...state.result.check, order_no: state.result.order_no }).catch(() => {})
 }
 
 // ── Receipts on the guest's phone (migration 209) ────────────────

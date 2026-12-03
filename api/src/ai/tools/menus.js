@@ -45,12 +45,14 @@
 // No one-off options are made: the Menus page no longer keeps them.
 
 import { z } from 'zod'
+import { itemType, needsAllergens, cleanItemType, menuWord } from '../../../../shared/catalogue.js'
 import { randomUUID } from 'node:crypto'
 import { withTenant } from '../../config/db.js'
-import { ToolError, callApi, audit, requireStaffPermission } from '../context.js'
+import { ToolError, callApi, audit, requireStaffPermission, staffPermissionLevel, levelAtLeast } from '../context.js'
 import { menuSaveBody } from '../../routes/menus.js'
 import { stepRule } from '../../../../shared/combos.js'
-import { pickByName, DateStr, TimeStr, localParts, whenText, zonedInstant } from './util.js'
+import { changedPrice } from '../../../../shared/scenarios.js'
+import { pickByName, DateStr, TimeStr, localParts, whenText, zonedInstant, touchesAllergens } from './util.js'
 
 // Dishes per create_menu / add_dishes call. A whole menu read from a photo is
 // one tool input the model writes in a single reply (chat.js MAX_TOKENS), so
@@ -522,16 +524,10 @@ function slugify(name, taken) {
 
 // ── Price rules ────────────────────────────────────────────
 
+// One rule for a menu price changed by a percentage or a figure, or set, and rounded: changedPrice() in
+// shared/scenarios.js, which cost scenarios and Push prices use too (rule 12; inventory phase 7a).
 function priceRule(p, { mode, value }, { round_to = 1, round = 'nearest' } = {}) {
-  if (p == null) return null
-  let raw
-  if (mode === 'percent') raw = p * (1 + value / 100)
-  else if (mode === 'amount') raw = p + value * 100
-  else raw = value * 100
-  raw = Math.round(raw * 10000) / 10000
-  const step = round_to || 1
-  const f = round === 'up' ? Math.ceil : round === 'down' ? Math.floor : Math.round
-  return Math.max(0, f(raw / step) * step)
+  return changedPrice(p, { how: mode, value, round_to, round })
 }
 
 // ── Plans ──────────────────────────────────────────────────
@@ -635,10 +631,39 @@ export async function createMenuFromSections(ctx, input) {
 
 // ── Tools ──────────────────────────────────────────────────
 
+// What Pepper is told about this file's tools, gathered by tools/index.js:
+// the place in the list (order, then the file name), the areas the tools
+// belong to, and the file's lines in the system prompt (prompts.js).
+export { menuTools as tools }
+export const order = 70
+export const sections = {
+  menus: { label: 'Menus, dishes, prices and allergens', modules: ['menus'] },
+}
+// The file's line(s) in the list of what Pepper can do.
+export const promptLines = [
+  'Menus: list_menus, get_menu, find_dishes (allergy questions), create_menu from a photo or PDF, dish and price ' +
+    'changes, publish_menu.',
+]
+// How to use them: a paragraph each, after the list.
+export const promptNotes = [
+  'Menus: prices are in pounds. A dish is priced by its own price, or by options: an option group (Protein, ' +
+    'Size) with a price per choice for that dish; use the existing groups get_menu lists rather than making ' +
+    'near-duplicates, and only make a new group when none fits. Allergens use the restaurant\'s own allergen tags ' +
+    'with a level (contains, may contain, can be removed); never guess an allergen that isn\'t on the menu or the ' +
+    'staff member\'s word, and when reading a menu photo or PDF, only add allergens printed on it. A big menu goes ' +
+    'in batches of up to 50 dishes: create_menu with the first sections, then add_dishes for the rest straight ' +
+    'away, a section or two per call, without waiting for the cards; tell the staff member to confirm the cards in ' +
+    'order. Allergy questions: answer from find_dishes or get_menu, and say to check with the kitchen for a ' +
+    'serious allergy. Menu changes are saved to the draft: guests, the till and Deliveroo keep the live menu until ' +
+    'it is published, so after a change say it is in the draft and offer to publish it (now or at a time); never ' +
+    'publish unless the staff member asks. Allergy questions use the live menus.',
+]
+
 export const menuTools = [
   {
     name: 'list_menus',
     title: 'List menus',
+    activity: 'Looked at the menus',
     description:
       'Lists the menus (from the Menus page) with the venue they belong to (or all venues), whether they are shown to ' +
       'guests, whether their latest changes are published (live) or still in the draft, any scheduled publish, and ' +
@@ -663,6 +688,8 @@ export const menuTools = [
       return {
         menus: menus.map(m => ({
           menu_id: m.id, name: m.name, venue: m.venue_name || 'all venues',
+          // What it sells and what to call it (migrations 267, 269): a shop's list is a Catalogue.
+          sells: cleanItemType(m.item_type) || 'food', called: menuWord(m.item_type),
           shown_to_guests: !!m.is_published, publish: publishText(m.publish, tz),
           sections: byId.get(m.id)?.sections ?? 0, dishes: byId.get(m.id)?.dishes ?? 0,
           ...(m.tagline ? { tagline: m.tagline } : {}), ...(m.service_times ? { service_times: m.service_times } : {}),
@@ -674,6 +701,7 @@ export const menuTools = [
   {
     name: 'get_menu',
     title: 'Show a menu',
+    activity: 'Opened the menu',
     description:
       'One menu in full: its sections (and where each shows) and dishes with price or option prices, allergens with ' +
       'their level (contains, may contain, can be removed), dietary tags, calories, and whether they can be ordered ' +
@@ -740,12 +768,16 @@ export const menuTools = [
   {
     name: 'find_dishes',
     title: 'Find dishes',
+    activity: 'Searched the menus',
     description:
       'Finds dishes across menus by name (search), and/or by tags: has (dishes with all of these allergens or dietary ' +
       'tags) and free_from (dishes without these allergens; a dish where the allergen can be removed on request is ' +
       'included, marked "ask for it without"; "may contain" counts as having it). Searches the live menus (what ' +
       'guests are served) shown to guests, unless include_unpublished (also menus hidden from guests, and drafts of ' +
       'menus never published) or version: "draft". Use it for allergy questions.',
+    // Allergy answers are open to the Allergen lookup as well as Menus
+    // (OUTSTANDING 44, item 1): with the lookup alone, live menus only.
+    modules: ['menus', 'allergens'],
     input: z.object({
       search:    z.string().max(200).optional(),
       has:       z.array(z.string().min(1).max(60)).max(10).optional(),
@@ -756,7 +788,13 @@ export const menuTools = [
     }),
     readOnly: true,
     async run(ctx, input) {
-      await requireRead(ctx)
+      const menusAccess = levelAtLeast(await staffPermissionLevel(ctx, 'menus'), 'view')
+      if (!menusAccess) {
+        await requireStaffPermission(ctx, 'allergens', 'view')
+        if (input.version === 'draft' || input.include_unpublished) {
+          throw new ToolError('Drafts and menus never published need Menus access. The Allergen lookup answers from what guests are served.', 403)
+        }
+      }
       if (!input.search && !input.has?.length && !input.free_from?.length) {
         throw new ToolError('Give a search, has or free_from.', 400)
       }
@@ -776,7 +814,7 @@ export const menuTools = [
       for (const m of pool) {
         if (looked >= 20) break
         let full = useDraft ? await loadMenu(ctx, m.id) : await loadLive(ctx, m.id)
-        if (!full && (input.menu || input.include_unpublished)) full = await loadMenu(ctx, m.id)
+        if (!full && menusAccess && (input.menu || input.include_unpublished)) full = await loadMenu(ctx, m.id)
         if (!full) continue
         if (!full.is_published && !input.menu && !input.include_unpublished) continue
         looked++
@@ -784,6 +822,8 @@ export const menuTools = [
           for (const it of s.items || []) {
             const hay = norm(it.name + ' ' + (it.native_name || '') + ' ' + (it.description || ''))
             if (words.length && !words.every(w => hay.includes(w))) continue
+            // Retail goods and services aren't food: never an answer to an allergen question.
+            if ((has.length || free.length) && !needsAllergens(itemType(it, s, full))) continue
             const codes = it.dietary || []
             if (!has.every(t => codes.includes(t.code))) continue
             let ask = []
@@ -819,6 +859,9 @@ export const menuTools = [
   // ── Changes ──
   {
     name: 'create_menu',
+    class: 'consequential',
+    // Allergen data a model read (or typed) needs a named sign-off: decision 9.
+    escalate: input => (touchesAllergens(input) ? 'destructive' : null),
     title: 'Create a menu',
     description:
       'Makes a new menu, for one venue or all venues, optionally with its sections and dishes in the same call: use ' +
@@ -877,6 +920,7 @@ export const menuTools = [
 
   {
     name: 'update_menu',
+    class: 'consequential',
     title: 'Change a menu',
     description: 'Renames a menu, moves it to a venue (or all venues), shows it to guests or hides it (published), or ' +
       'changes its tagline, service times or intro line. Saved to the draft: it reaches guests when the menu is published (publish_menu).',
@@ -912,6 +956,7 @@ export const menuTools = [
 
   {
     name: 'duplicate_menu',
+    class: 'consequential',
     title: 'Copy a menu',
     description: 'Copies a menu (its draft) with all its sections, dishes, footer notes and print designs. The copy is hidden from guests and not live until published.',
     input: z.object({
@@ -944,6 +989,9 @@ export const menuTools = [
 
   {
     name: 'add_dishes',
+    class: 'consequential',
+    // Allergen data a model read (or typed) needs a named sign-off: decision 9.
+    escalate: input => (touchesAllergens(input) ? 'destructive' : null),
     title: 'Add dishes',
     description:
       'Adds dishes to a menu, in sections already on it or new ones (a section with no dishes just adds the section). ' +
@@ -989,6 +1037,9 @@ export const menuTools = [
 
   {
     name: 'update_dish',
+    class: 'consequential',
+    // Allergen data a model read (or typed) needs a named sign-off: decision 9.
+    escalate: input => (touchesAllergens(input) ? 'destructive' : null),
     title: 'Change a dish',
     description:
       'Changes one dish: name, original name, description, price, calories, note, online ordering on/off, house ' +
@@ -1043,6 +1094,7 @@ export const menuTools = [
 
   {
     name: 'remove_dishes',
+    class: 'destructive',
     title: 'Remove dishes',
     description: 'Takes dishes off a menu for good. To stop selling one online for now, use update_dish with orderable: false instead.',
     input: z.object({
@@ -1077,6 +1129,7 @@ export const menuTools = [
 
   {
     name: 'update_section',
+    class: 'consequential',
     title: 'Change a section',
     description:
       'Renames a section or changes its subtitle, where it shows (show = everywhere; website_hidden = printed menus ' +
@@ -1117,6 +1170,7 @@ export const menuTools = [
 
   {
     name: 'remove_section',
+    class: 'destructive',
     title: 'Remove a section',
     description: 'Takes a section and all its dishes off a menu for good. To hide it instead, use update_section with visibility.',
     input: z.object({ menu: z.string().min(1).max(200), section: z.string().min(1).max(120) }),
@@ -1147,6 +1201,7 @@ export const menuTools = [
 
   {
     name: 'change_prices',
+    class: 'consequential',
     title: 'Change prices',
     description:
       'Changes prices on a menu: the whole menu, some sections, or named dishes. change: percent (e.g. 5 = up 5%, -10 ' +
@@ -1186,6 +1241,7 @@ export const menuTools = [
   // ── Publishing ──
   {
     name: 'publish_menu',
+    class: 'consequential',
     title: 'Publish a menu',
     description:
       'Puts a menu\'s draft live: the website, online ordering, the till, Deliveroo and cooking checks switch to it. ' +
@@ -1232,6 +1288,7 @@ export const menuTools = [
 
   {
     name: 'cancel_menu_publish',
+    class: 'consequential',
     title: 'Cancel a scheduled publish',
     description: 'Withdraws a menu publish scheduled for later, before it goes live. The draft is not changed.',
     input: z.object({

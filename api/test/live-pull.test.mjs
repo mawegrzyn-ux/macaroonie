@@ -78,6 +78,26 @@ test('every till and kiosk config carries sold out and the prices stamp; /live s
   }
 })
 
+test('the version stays the same when devices check in and Postgres returns their rows in another order', async () => {
+  // Every device call writes its last_seen_at. An updated row can come back
+  // from a table scan in another place, so a config that lists rows without
+  // an ORDER BY changes its version and every till downloads it all again.
+  const before = { till: await config(till), kiosk: await config(kiosk) }
+  const scan = async () => (await systemSql`SELECT id FROM pos_devices WHERE venue_id = ${V} AND revoked_at IS NULL`).map(r => r.id)
+  const was = await scan()
+  assert.ok(was.length > 1, 'more than one device at the venue')
+  // Under load an update moves a row to another page; here CLUSTER rewrites
+  // the table in id order (or the reverse, when that is the order it has).
+  const asc = [...was].sort().join() !== was.join()
+  await systemSql.unsafe(`CREATE INDEX live_pull_order ON pos_devices (id ${asc ? 'ASC' : 'DESC'})`)
+  await systemSql`CLUSTER pos_devices USING live_pull_order`
+  await systemSql`DROP INDEX live_pull_order`
+  await systemSql`ANALYZE pos_devices`
+  assert.notDeepEqual(await scan(), was, 'the scan order moved (else this test shows nothing)')
+  assert.equal((await config(till, before.till.version)).unchanged, true, 'the till\'s config is unchanged')
+  assert.equal((await config(kiosk, before.kiosk.version)).unchanged, true, 'the kiosk\'s config is unchanged')
+})
+
 test('only tills and kiosks ask; a kitchen screen is refused, no pairing is 401', async () => {
   const k = await device(screen, 'GET', '/pos-api/live')
   assert.equal(k.status, 403)

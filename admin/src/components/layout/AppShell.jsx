@@ -1,15 +1,17 @@
 // src/components/layout/AppShell.jsx
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import PageErrorBoundary from '@/components/PageErrorBoundary'
+import FromReport from '@/components/reports/FromReport'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQuery } from '@tanstack/react-query'
 import * as LucideIcons from 'lucide-react'
 import {
-  LogOut, Menu, X,
+  LogOut, Menu, X, Search,
   Eye, EyeOff, RefreshCw, Maximize2, Minimize2, Columns, LayoutList, Layers,
-  Shield, ChevronDown, Hand, KanbanSquare, LayoutGrid, Sparkles,
+  Shield, ChevronDown, Hand, KanbanSquare, Sparkles,
 } from 'lucide-react'
+import { AskContext, AskOverlay, isAskShortcut } from '@/components/layout/AskBar'
 
 // nav_items.icon is a plain lucide-react component name (string), set by
 // the nav designer's icon picker — resolve it dynamically instead of
@@ -43,14 +45,18 @@ function MacaroonIcon({ className = 'w-5 h-5' }) {
 }
 import { cn } from '@/lib/utils'
 import { useApi, setSelectedTenant } from '@/lib/api'
+import { usePageUse } from '@/lib/usage'
+import { privacyHref, deleteAccountHref } from '@/lib/hosts'
 import TenantSwitcherModal from '@/components/TenantSwitcherModal'
 import MobileSuggestModal from '@/components/MobileSuggestModal'
 import MobileViewToggle from '@/components/MobileViewToggle'
+import { SharedDeviceLayer } from '@/components/SharedDevice'
 import AssistantDrawer from '@/components/ai/AssistantDrawer'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 import { useSettings, applySiteTheme } from '@/contexts/SettingsContext'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { navDescription, exactRoutes } from '@shared/navSearch.js'
 
 // The tenant-customisable nav tree comes from /api/me's nav_tree (see
 // the nav designer, api/src/routes/nav.js) — already filtered server-side
@@ -59,17 +65,23 @@ import { ASSISTANT_NAME } from '@shared/assistant.js'
 // all; it just renders whatever tree it's handed. `toNavItem` adapts one
 // API node (route/icon-as-string) into the shape NavItem expects
 // (to/icon-as-component), recursively.
-function toNavItem(node) {
-  const children = (node.children || []).filter(c => c.kind === 'link').map(toNavItem)
+function toNavItem(node, exact) {
+  const children = (node.children || []).filter(c => c.kind === 'link').map(c => toNavItem(c, exact))
   return {
     label: node.label,
     to: node.route,
     icon: resolveIcon(node.icon),
+    // What the page is for (the entry's own description, else its page's
+    // standard one): the link's tooltip, and what the menu search shows.
+    description: navDescription(node),
     // An item with children needs exact-match active state, or its own
     // NavLink stays "active" while browsing any child's route too (NavLink
     // defaults to prefix matching) — same reasoning the old hardcoded nav
-    // applied to Purchasing/Menus/Emails.
-    end: children.length > 0,
+    // applied to Purchasing/Menus/Emails. The same goes for a link whose
+    // address another link's starts with, wherever that one sits in the
+    // menu (Menu screens at /screens beside the board designer at
+    // /screens/boards): exactRoutes() in shared/navSearch.js.
+    end: children.length > 0 || !!exact?.has(node.route),
     children,
   }
 }
@@ -107,7 +119,7 @@ function NavItem({ item, open }) {
         <NavLink
           to={item.to}
           end={item.end ?? item.to === '/'}
-          title={!open ? item.label : undefined}
+          title={!open ? item.label : (item.description || undefined)}
           className={({ isActive }) => cn(
             'flex items-center gap-3 py-2 rounded-md text-sm font-medium transition-colors flex-1 min-w-0',
             open ? 'px-3' : 'justify-center px-2',
@@ -198,7 +210,6 @@ export default function AppShell() {
   const currentTenant     = me?.current_tenant
   const hasTenants        = availableTenants.length > 0
   const canSwitchTenant   = availableTenants.length > 1
-  const isLauncherMode    = currentTenant?.nav_style === 'launcher'
 
   useEffect(() => {
     if (me?.site_theme) applySiteTheme(me.site_theme)
@@ -216,6 +227,44 @@ export default function AppShell() {
     setAiOpen(true)
   }
 
+  // The ask bar (Pepper-first step 2c, components/layout/AskBar.jsx): on Home
+  // at the top of the page, over any other page as a window opened by the
+  // sidebar's Search or ask, the rails' search buttons, Ctrl or Cmd+K, or /
+  // when no box has the cursor. Its words go into Pepper's remembered chat in
+  // the drawer (pepperAsk, AssistantDrawer's ask).
+  const [barOpen, setBarOpen] = useState(false)
+  const [pepperAsk, setPepperAsk] = useState(null)
+  const inlineBar = useRef(null)
+  const openBar = useCallback(() => {
+    if (IS_TOUCH) setOpen(false)
+    if (inlineBar.current) inlineBar.current()
+    else setBarOpen(true)
+  }, [])
+  // opts.files: chat files to send with the words; opts.fresh: in a new chat
+  // (a capture opened from For review, migration 281).
+  const askPepper = useCallback((words, opts = {}) => {
+    setBarOpen(false)
+    if (IS_TOUCH) setOpen(false)
+    setPepperAsk({ text: words, id: Date.now(), files: opts.files || null, fresh: !!opts.fresh })
+    setAiOpen(true)
+  }, [])
+  const registerInline = useCallback(focus => {
+    inlineBar.current = focus
+    return () => { if (inlineBar.current === focus) inlineBar.current = null }
+  }, [])
+  const ask = useMemo(() => ({ openBar, askPepper, canAskAi, registerInline }), [openBar, askPepper, canAskAi, registerInline])
+  useEffect(() => {
+    const onKey = e => { if (isAskShortcut(e)) { e.preventDefault(); openBar() } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [openBar])
+  useEffect(() => { setBarOpen(false) }, [location.pathname])
+
+  const navExact = useMemo(() => exactRoutes(me?.nav_tree ?? []), [me?.nav_tree])
+  const hasMenu = (me?.nav_tree?.length ?? 0) > 0 || !!isPlatformAdmin
+  // The usage record (lib/usage.js): pages opened; the bar records its searches.
+  usePageUse()
+
   function switchTenant(tenantId) {
     if (!tenantId) return
     setSelectedTenant(tenantId)
@@ -223,6 +272,7 @@ export default function AppShell() {
   }
 
   return (
+    <AskContext.Provider value={ask}>
     <div className="flex h-screen overflow-hidden bg-page">
       {open && (
         <div
@@ -301,6 +351,19 @@ export default function AppShell() {
             </button>
           </div>
         )}
+        {!open && hasMenu && (
+          <div className="shrink-0 border-b flex justify-center py-1.5">
+            <button
+              onClick={openBar}
+              title={'Search or ask ' + ASSISTANT_NAME + ' (Ctrl K)'}
+              aria-label={'Search or ask ' + ASSISTANT_NAME}
+              data-testid="ask-open-rail"
+              className="p-2 rounded hover:bg-accent text-muted-foreground touch-manipulation"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+          </div>
+        )}
         {switcherOpen && (
           <TenantSwitcherModal
             tenants={availableTenants}
@@ -311,22 +374,32 @@ export default function AppShell() {
             subtitle="Pick which restaurant to work in."
           />
         )}
+        {open && hasMenu && (
+          <div className="shrink-0 px-2 pt-2">
+            <button
+              type="button"
+              onClick={openBar}
+              data-testid="ask-open"
+              className="w-full h-11 flex items-center gap-2 px-2.5 text-sm border rounded-md bg-background text-muted-foreground hover:bg-accent hover:text-foreground touch-manipulation"
+            >
+              <Search className="w-4 h-4 shrink-0" />
+              <span className="flex-1 text-left truncate">{canAskAi ? 'Search or ask' : 'Search for a page'}</span>
+              {!IS_TOUCH && <kbd className="text-[10px] font-sans border rounded px-1 py-0.5 text-muted-foreground shrink-0">Ctrl K</kbd>}
+            </button>
+          </div>
+        )}
         <nav className="flex-1 overflow-y-auto p-2 space-y-3">
-          {isLauncherMode ? (
-            // Launcher mode: the sidebar tree is switched off tenant-wide
-            // (Settings → Navigation) in favour of the quick-access tile
-            // grid. Keep one link back to it so nobody's stranded — the
-            // launcher itself surfaces everything else the role can reach.
-            <NavItem item={{ label: 'Quick access', to: '/launcher', icon: LayoutGrid, children: [] }} open={open} />
-          ) : (
-            (me?.nav_tree ?? []).map(node => {
+          {(me?.nav_tree ?? []).map(node => {
               if (node.kind === 'section') {
-                const items = (node.children || []).filter(c => c.kind === 'link').map(toNavItem)
+                const items = (node.children || []).filter(c => c.kind === 'link').map(c => toNavItem(c, navExact))
                 if (!items.length) return null
                 return (
                   <div key={node.id}>
                     {open && (
-                      <p className="px-3 mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <p
+                        className="px-3 mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+                        title={navDescription(node) || undefined}
+                      >
                         {node.label}
                       </p>
                     )}
@@ -336,9 +409,9 @@ export default function AppShell() {
                   </div>
                 )
               }
-              return <NavItem key={node.id} item={toNavItem(node)} open={open} />
+              return <NavItem key={node.id} item={toNavItem(node, navExact)} open={open} />
             })
-          )}
+          }
           {isPlatformAdmin && (
             <>
               {open && (
@@ -540,8 +613,11 @@ export default function AppShell() {
             </button>
           </div>
         )}
-        <div className="shrink-0 p-2 border-t">
+        {/* On a touch phone the floating Mobile view button (MobileViewToggle,
+            bottom-left) would cover the foot's links: keep them above it. */}
+        <div className="shrink-0 p-2 border-t touch:max-[700px]:pb-[4.5rem]">
           {open ? (
+            <>
             <div className="flex items-center gap-2 px-1 py-1">
               <img
                 src={user?.picture}
@@ -564,6 +640,30 @@ export default function AppShell() {
                 <LogOut className="w-4 h-4" />
               </button>
             </div>
+            {/* The Privacy policy for staff (Article 13) and how to have the
+                account deleted, one under the other (both don't fit on one
+                line in the open sidebar): each opens macaroonie.com in a new tab. */}
+            <div>
+              <a
+                href={privacyHref()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center min-h-[48px] px-1 text-xs text-muted-foreground hover:text-foreground hover:underline touch-manipulation"
+                data-testid="shell-privacy-link"
+              >
+                Privacy policy
+              </a>
+              <a
+                href={deleteAccountHref()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center min-h-[48px] px-1 text-xs text-muted-foreground hover:text-foreground hover:underline touch-manipulation"
+                data-testid="shell-delete-account-link"
+              >
+                Delete your account
+              </a>
+            </div>
+            </>
           ) : (
             <button
               onClick={handleLogout}
@@ -591,6 +691,17 @@ export default function AppShell() {
               <Menu className="w-5 h-5" />
             </button>
           </div>
+          {hasMenu && (
+            <button
+              type="button"
+              className="mt-2 w-11 h-11 flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent touch-manipulation"
+              onClick={openBar}
+              aria-label={'Search or ask ' + ASSISTANT_NAME}
+              data-testid="ask-open-touch"
+            >
+              <Search className="w-5 h-5" />
+            </button>
+          )}
           {canAskAi && (
             <button
               type="button"
@@ -604,6 +715,8 @@ export default function AppShell() {
         </div>
       )}
       <main className="flex-1 flex flex-col overflow-hidden min-w-0">
+        {/* A record a report opened: the way back to the report above its page. */}
+        <FromReport />
         <PageErrorBoundary key={location.pathname}>
           <Outlet />
         </PageErrorBoundary>
@@ -619,7 +732,11 @@ export default function AppShell() {
       )}
       <MobileSuggestModal />
       <MobileViewToggle target="mobile" />
-      <AssistantDrawer open={aiOpen} onClose={() => setAiOpen(false)} />
+      {/* A shared device: Who is this?, the person and Lock (migration 280). */}
+      <SharedDeviceLayer />
+      <AssistantDrawer open={aiOpen} onClose={() => setAiOpen(false)} ask={pepperAsk} onAsked={() => setPepperAsk(null)} />
+      {barOpen && <AskOverlay onClose={() => setBarOpen(false)} />}
     </div>
+    </AskContext.Provider>
   )
 }

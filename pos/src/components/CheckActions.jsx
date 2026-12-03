@@ -3,13 +3,14 @@
 // shared/pos/discounts.js), charges (the location's matrix of revenue
 // streams by order types, from the company's list, or typed in;
 // shared/pos/charges.js), offers, move items to
-// another check (split), merge checks, move table, change server, order type
+// another check (split), merge checks, move table, combine tables
+// (CombineModal.jsx), change server, order type
 // (with the name and tent number it asks for) or revenue stream, items not on
 // the menu, no sale, dishes sold out.
 
 import { useEffect, useState } from 'react'
 import {
-  Users, Table2, UserRound, Building2, Percent, HandCoins, Gift, Split, Merge, Flame, StickyNote, Printer,
+  Users, Table2, UserRound, Building2, Percent, HandCoins, Gift, Split, Merge, Flame, StickyNote, Printer, Link2,
   Vault, PenLine, Check, Hourglass, Send, XCircle, Ban, RotateCcw, Plus, ShoppingBag, Flag, Star, ShieldCheck, AlertTriangle, BookOpen,
 } from 'lucide-react'
 import { ulid } from '@shared/pos/ids.js'
@@ -19,6 +20,7 @@ import { MANAGER_ALWAYS } from '@shared/pos/permissions.js'
 import { chargeLabel, chargeValueText, chargeOnText, copyOfCharge, onDishes, CHARGE_PERCENT_MAX, CHARGE_AMOUNT_MAX } from '@shared/pos/charges.js'
 import { discountList, fitsScope, discountValueText } from '@shared/pos/discounts.js'
 import { allergyText, allergyOn } from '@shared/pos/allergy.js'
+import { tablesOf, joinedTables, tableLabel } from '@shared/pos/tables.js'
 import { Modal, Keypad, ReasonPicker, cx, money, poundsToPence, useApproval } from './ui.jsx'
 import OrderPrompt from './OrderPrompt.jsx'
 import { useTillNav, TillMenuSection } from './TillMenu.jsx'
@@ -26,7 +28,7 @@ import { dispatch, dispatchMany, toast, useChecks, getState, can, soldOutMap, se
 import {
   defaultHeld, sendCheck, streamOf, byId, addOpenItem, promotionsFor, refreshPromotions,
   streamTypes, typeOf, checkPrompts, rerateLines, defaultTypeId, chargesFor, orderPromptOf,
-  listCharges, listCharge, chargeNames, coversOf, coursesOn,
+  listCharges, listCharge, chargeNames, coversOf, coursesOn, tablesOn, notFired, sendAllSpecs, isActiveLine, tableTitleOf,
 } from '../lib/checkOps.js'
 import { CoversModal, CheckRow } from '../screens/Floor.jsx'
 import { flowNameOf } from '../lib/orderFlows.js'
@@ -49,11 +51,16 @@ function chargesHint(check) {
 
 export function ActionsMenu({ check, config, menus = null, onPick, onClose }) {
   const held = heldCourses(check)
+  const counter = check.mode === 'counter'
   const items = [
     menus && menus.menus.length > 1 && { key: 'menus', label: 'Menus', icon: BookOpen, hint: menusHint(menus) },
-    // The revenue stream may take no covers (Store tech > Revenue streams).
-    (coversOf(config, check.revenue_stream_id) !== 'off' || check.covers) && { key: 'covers', label: 'Guests', icon: Users, hint: check.covers ? check.covers + ' covers' : 'not set' },
-    { key: 'table', label: check.table_id ? 'Move table' : 'Put on a table', icon: Table2 },
+    // The revenue stream may take no covers (Store tech > Revenue streams);
+    // counter orders never have guests or a table, and a till that doesn't
+    // use tables puts nothing on one (lib/checkOps.js).
+    !counter && (coversOf(config, check.revenue_stream_id) !== 'off' || check.covers) && { key: 'covers', label: 'Guests', icon: Users, hint: check.covers ? check.covers + ' covers' : 'not set' },
+    !counter && (tablesOn(config) || check.table_id) && { key: 'table', label: check.table_id ? 'Move table' : 'Put on a table', icon: Table2 },
+    // The party's other tables (shared/pos/tables.js): an order at a table, at a location with more than one.
+    !counter && check.table_id && (config.tables || []).length > 1 && { key: 'combine', label: 'Combine tables', icon: Link2, hint: joinedTables(check).length ? tableLabel(check, config.tables) : 'one party, several tables' },
     { key: 'name', label: 'Name', icon: StickyNote, hint: check.tab_name || '' },
     { key: 'type', label: 'Order type', icon: ShoppingBag, hint: [typeOf(config, check.order_type_id)?.name, check.tent ? 'Tent ' + check.tent : null].filter(Boolean).join(' · ') },
     (checkPrompts(config, check).ask_tent !== 'off' || check.tent) && { key: 'tent', label: 'Tent number', icon: Flag, hint: check.tent || 'not set' },
@@ -73,18 +80,13 @@ export function ActionsMenu({ check, config, menus = null, onPick, onClose }) {
     !check.lines.length && !(check.payments || []).some(p => !p.voided) && { key: 'void_check', label: 'Close empty check', icon: XCircle },
     check.lines.length > 0 && { key: 'cancel', label: 'Cancel order', icon: Ban, hint: 'void it all, with a reason', bad: true },
   ].filter(Boolean)
-  // A layout without the till's top bar: the till menu is here too.
+  // A layout without the till's top bar: the till menu is here too, under
+  // the order's own actions.
   const { hideBar } = useTillNav()
   return (
     <Modal title={'Check ' + checkLabel(check)} onClose={onClose} wide>
-      {hideBar && (
-        <div className="mb-4 pb-4 border-b border-line space-y-2">
-          <div className="label px-1">Till</div>
-          <TillMenuSection onDone={onClose} />
-          <div className="label px-1 pt-2">This order</div>
-        </div>
-      )}
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+      {hideBar && <div className="label px-1 pb-2" data-testid="actions-order-label">This order</div>}
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-2" data-testid="actions-order">
         {items.map(it => (
           <button key={it.key} className={cx('btn h-auto min-h-[64px] py-2 justify-start text-left', it.bad && 'text-bad')} onClick={() => onPick(it.key)} data-testid={'action-' + it.key}>
             <it.icon size={22} className={cx('shrink-0', it.bad ? 'text-bad' : 'text-brand')} />
@@ -92,6 +94,12 @@ export function ActionsMenu({ check, config, menus = null, onPick, onClose }) {
           </button>
         ))}
       </div>
+      {hideBar && (
+        <div className="mt-4 pt-4 border-t border-line space-y-2" data-testid="actions-till">
+          <div className="label px-1">Till</div>
+          <TillMenuSection onDone={onClose} />
+        </div>
+      )}
     </Modal>
   )
 }
@@ -104,15 +112,23 @@ export function menusHint(m) {
 
 // ── Send ─────────────────────────────────────────────────────────
 
+/** "2 x Pad Thai, Coke": what a list of lines is, for the Send and Fire windows. */
+export const lineList = lines => lines.map(l => (Number(l.qty) > 1 ? l.qty + ' x ' : '') + l.name).join(', ')
+
 /**
  * Send new items; asks which later courses should wait when there are any.
  * Each course is one big button that switches it between Cook now (green
  * outline and background: what the kitchen starts on) and Wait (a plain
- * row with a bold Wait (hold) label).
+ * row with a bold Wait (hold) label), with the items it takes listed under
+ * its name; items on no course go now. cancel: a Cancel button beside Send
+ * (a phone's row swiped left asks with this window, and a swipe made by
+ * mistake is cancelled here).
  */
-export function SendModal({ check, config, onClose, onSent }) {
+export function SendModal({ check, config, onClose, onSent, title = 'Send to the kitchen', cancel = false }) {
   const courses = byId(config.courses)
-  const fresh = [...new Set(check.lines.filter(l => l.status === 'new' && l.course_id).map(l => l.course_id))]
+  const freshLines = check.lines.filter(l => l.status === 'new')
+  const fresh = [...new Set(freshLines.filter(l => l.course_id).map(l => l.course_id))]
+  const loose = freshLines.filter(l => !l.course_id)
   const [held, setHeld] = useState(defaultHeld(check, config))
   const go = () => {
     const r = sendCheck(check, held)
@@ -120,12 +136,18 @@ export function SendModal({ check, config, onClose, onSent }) {
     onSent()
   }
   return (
-    <Modal title="Send to the kitchen" onClose={onClose} footer={<button className="btn btn-primary h-14 min-w-[200px]" onClick={go} data-testid="send-go"><Send size={20} /> Send</button>}>
+    <Modal title={title} onClose={onClose} wrapTitle
+      footer={<div className="flex gap-2 flex-wrap justify-end">
+        {cancel && <button className="btn h-14 min-w-[120px]" onClick={onClose} data-testid="send-cancel">Cancel</button>}
+        <button className="btn btn-primary h-14 min-w-[200px]" onClick={go} data-testid="send-go"><Send size={20} /> Send</button>
+      </div>}>
       <div className="space-y-3">
-        <div className="text-[15px]">
-          Tap a course to switch it between <span className="font-semibold text-ok">Cook now</span> and <span className="font-semibold text-held">Wait</span>.
-          Courses that wait go on the ticket with HOLD; fire them when the table is ready.
-        </div>
+        {fresh.length > 0 && (
+          <div className="text-[15px]">
+            Tap a course to switch it between <span className="font-semibold text-ok">Cook now</span> and <span className="font-semibold text-held">Wait</span>.
+            Courses that wait go on the ticket with HOLD; fire them when the table is ready.
+          </div>
+        )}
         {fresh.sort((a, b) => (courses[a]?.sort_order ?? 0) - (courses[b]?.sort_order ?? 0)).map(id => {
           const on = held.includes(id)
           return (
@@ -133,38 +155,121 @@ export function SendModal({ check, config, onClose, onSent }) {
               className={cx('w-full min-h-[64px] rounded-2xl border-2 px-4 py-3 flex items-center gap-3 text-left touch-manipulation active:scale-[0.99] transition-transform',
                 on ? 'bg-white border-line' : 'bg-ok-soft border-ok')}
               onClick={() => setHeld(on ? held.filter(x => x !== id) : [...held, id])}>
-              <span className="flex-1 min-w-0 font-semibold text-lg truncate">{courses[id]?.name || 'Course'}</span>
+              <span className="flex-1 min-w-0">
+                <span className="block font-semibold text-lg truncate">{courses[id]?.name || 'Course'}</span>
+                <span className="text-sm text-muted break-words line-clamp-2" data-testid="send-course-items">{lineList(freshLines.filter(l => l.course_id === id))}</span>
+              </span>
               {on
                 ? <span className="shrink-0 inline-flex items-center gap-2 rounded-full bg-held text-white px-4 h-11 text-base font-bold" data-testid="send-wait"><Hourglass size={18} /> Wait (hold)</span>
                 : <span className="shrink-0 inline-flex items-center gap-2 text-ok text-base font-bold px-1" data-testid="send-now"><Flame size={18} /> Cook now</span>}
             </button>
           )
         })}
+        {loose.length > 0 && (
+          <div className="rounded-2xl border-2 border-ok bg-ok-soft px-4 py-3" data-testid="send-loose">
+            <div className="font-semibold">{fresh.length ? 'No course: these go now' : 'These go to the kitchen'}</div>
+            <div className="text-sm text-muted break-words">{lineList(loose)}</div>
+          </div>
+        )}
       </div>
     </Modal>
   )
 }
 
-export function needsSendChoice(check, config) {
-  const ids = new Set(check.lines.filter(l => l.status === 'new' && l.course_id).map(l => l.course_id))
+/**
+ * Counter orders and table service don't mix: items move and checks merge
+ * only between checks of the same kind (a counter till's orders, or a
+ * table-service till's tables and tabs).
+ */
+export const sameKind = (a, b) => (a?.mode === 'counter') === (b?.mode === 'counter')
+
+/**
+ * Pay on a check the kitchen hasn't been told all of (items not sent, courses
+ * waiting to be fired), on a table-service till that asks (Store tech > Tills,
+ * Items not sent at Pay): Send and pay tells the kitchen to make everything now
+ * (items not sent go, courses waiting are fired), then Pay opens; Pay without
+ * sending leaves them unsent (the bar made them, the guest left).
+ */
+export function UnsentModal({ check, config, onClose, onPay }) {
   const courses = byId(config.courses)
-  return ids.size > 1 || [...ids].some(id => courses[id]?.hold_by_default) || defaultHeld(check, config).length > 0
+  const { unsent, held } = notFired(check)
+  const sendAndPay = () => {
+    const r = dispatchMany(sendAllSpecs(check))
+    if (!r.ok) return toast(r.error, 'bad')
+    toast('Sent to the kitchen', 'ok')
+    onPay()
+  }
+  return (
+    <Modal title="Not sent to the kitchen" onClose={onClose}
+      footer={<div className="flex gap-2 flex-wrap justify-end">
+        <button className="btn h-14" onClick={onPay} data-testid="unsent-pay">Pay without sending</button>
+        <button className="btn btn-primary h-14 min-w-[200px]" onClick={sendAndPay} data-testid="unsent-send"><Send size={20} /> Send and pay</button>
+      </div>}>
+      <div className="space-y-2 text-[15px]" data-testid="unsent">
+        {unsent > 0 && <div className="flex items-center gap-2"><Send size={18} className="text-brand shrink-0" />{unsent} item{unsent > 1 ? 's haven\'t' : ' hasn\'t'} gone to the kitchen yet.</div>}
+        {held.map(id => (
+          <div key={id} className="flex items-center gap-2"><Flame size={18} className="text-held shrink-0" />{courses[id]?.name || 'A course'} is waiting to be fired.</div>
+        ))}
+        <div className="text-sm text-muted">Send and pay tells the kitchen to make it all now. Pay without sending leaves it as it is: nothing goes to the kitchen once the check is paid.</div>
+      </div>
+    </Modal>
+  )
 }
 
-export function FireModal({ check, config, onClose }) {
+/**
+ * Leaving an order with items not sent to the kitchen, on a table-service
+ * till that asks (Store tech > Tills, Leaving an order: Ask): Send and leave
+ * (they go, then the till goes where it was going), Leave without sending
+ * (they stay on the order, not sent) or Stay on the order.
+ */
+export function LeaveModal({ check, onClose, onLeave, onSend }) {
+  const fresh = check.lines.filter(l => l.status === 'new')
+  return (
+    <Modal title="Not sent to the kitchen" onClose={onClose}
+      footer={<div className="flex gap-2 flex-wrap justify-end">
+        <button className="btn h-14 max-sm:flex-1" onClick={onClose} data-testid="leave-stay">Stay on the order</button>
+        <button className="btn h-14 max-sm:flex-1" onClick={onLeave} data-testid="leave-go">Leave without sending</button>
+        <button className="btn btn-primary h-14 min-w-[200px] max-sm:w-full" onClick={onSend} data-testid="leave-send"><Send size={20} /> Send and leave</button>
+      </div>}>
+      <div className="space-y-2 text-[15px]" data-testid="leave">
+        <div className="flex items-center gap-2"><Send size={18} className="text-brand shrink-0" />
+          {fresh.length} item{fresh.length === 1 ? ' hasn\'t' : 's haven\'t'} gone to the kitchen yet:
+        </div>
+        <div className="text-sm text-muted break-words" data-testid="leave-items">{lineList(fresh)}</div>
+      </div>
+    </Modal>
+  )
+}
+
+/**
+ * Fire a course the kitchen has but was told to wait with: a big button per
+ * course, its items listed. where: who it is for, in the toast ("Fired
+ * Mains: Table 5"); cancel: a Cancel button (a phone's row swiped left asks
+ * with this window, even for one course, so a swipe made by mistake fires
+ * nothing).
+ */
+export function FireModal({ check, config, onClose, title = 'Fire a course', where = null, cancel = false }) {
   const courses = byId(config.courses)
   const held = heldCourses(check).sort((a, b) => (courses[a]?.sort_order ?? 0) - (courses[b]?.sort_order ?? 0))
+  const lines = id => check.lines.filter(l => l.course_id === id && l.held && isActiveLine(l))
   return (
-    <Modal title="Fire a course" onClose={onClose}>
+    <Modal title={title} onClose={onClose} wrapTitle
+      footer={cancel ? <button className="btn h-14 min-w-[120px]" onClick={onClose} data-testid="fire-cancel">Cancel</button> : null}>
       <div className="space-y-2">
-        {held.map(id => (
-          <button key={id} className="btn btn-primary w-full h-16 text-lg" onClick={() => {
-            const r = dispatch('course.fired', { course_id: id }, { check_id: check.id })
-            if (!r.ok) return toast(r.error, 'bad')
-            toast('Fired ' + (courses[id]?.name || 'course'), 'ok')
-            onClose()
-          }}><Flame size={22} /> Fire {courses[id]?.name || 'course'} ({check.lines.filter(l => l.course_id === id && l.held).length})</button>
-        ))}
+        {held.map(id => {
+          const name = courses[id]?.name || 'course'
+          return (
+            <button key={id} className="btn btn-primary w-full min-h-[64px] py-3 text-lg flex-col gap-0.5" data-testid="fire-course" data-course={id} onClick={() => {
+              const r = dispatch('course.fired', { course_id: id }, { check_id: check.id })
+              if (!r.ok) return toast(r.error, 'bad')
+              toast('Fired ' + name + (where ? ': ' + where : ''), 'ok')
+              onClose()
+            }}>
+              <span className="inline-flex items-center gap-2"><Flame size={22} /> Fire {name} ({lines(id).length})</span>
+              <span className="text-sm font-normal opacity-90 break-words line-clamp-2" data-testid="fire-course-items">{lineList(lines(id))}</span>
+            </button>
+          )
+        })}
         {!held.length && <div className="text-muted">Nothing is waiting.</div>}
       </div>
     </Modal>
@@ -283,8 +388,9 @@ export function DiscountModal({ check, config, lineIds = null, onClose }) {
     onClose()
   }
   const apply = async () => {
-    const msg = can('discount', Math.min(100, pct)) ? 'Discounts typed in on the till need a manager here.' : 'This discount is more than your role allows.'
-    const approver = await approve('discount', Math.min(100, pct), msg, ['custom_discount'])
+    // The role's Type a discount, up to its limit (Store tech > Till roles); else a manager's PIN.
+    const msg = getState().staff?.permissions?.open_discount ? 'This discount is more than your role allows.' : 'Typing a discount needs a manager.'
+    const approver = await approve('open_discount', Math.min(100, pct), msg)
     if (approver === false) return
     put({
       type, value: type === 'percent' ? Math.min(100, v) : v,
@@ -324,7 +430,7 @@ export function DiscountModal({ check, config, lineIds = null, onClose }) {
             </div>
           )}
           <div className="text-3xl font-bold tabular-nums">{type === 'amount' ? '£' : ''}{value || '0'}{type === 'percent' ? '%' : ''}</div>
-          <div className="text-sm text-muted">On {money(base)}{can('discount', pct, ['custom_discount']) ? '' : can('discount', pct) ? ' · needs a manager' : ' · needs a manager above your limit'}</div>
+          <div className="text-sm text-muted" data-testid="discount-typed-note">On {money(base)}{can('open_discount', pct) ? '' : getState().staff?.permissions?.open_discount ? ' · needs a manager above your limit' : ' · needs a manager'}</div>
           <ReasonPicker options={DISCOUNT_REASONS} value={reason} onChange={setReason} />
           {existing.length > 0 && !lineIds && (
             <div className="space-y-2">
@@ -533,7 +639,7 @@ export function MoveModal({ check, config, preselect = [], onClose, onOpen }) {
   const checks = useChecks()
   const [picked, setPicked] = useState(preselect)
   const [target, setTarget] = useState('new')
-  const others = Object.values(checks).filter(c => c.status === 'open' && c.id !== check.id)
+  const others = Object.values(checks).filter(c => c.status === 'open' && c.id !== check.id && sameKind(c, check))
   const lines = check.lines.filter(l => l.status !== 'voided')
   const move = async () => {
     const approver = await approve('transfer', null, 'Moving items between checks needs a manager.')
@@ -596,7 +702,7 @@ export function MoveModal({ check, config, preselect = [], onClose, onOpen }) {
 export function MergeModal({ check, config, onClose }) {
   const approve = useApproval()
   const checks = useChecks()
-  const others = Object.values(checks).filter(c => c.status === 'open' && c.id !== check.id)
+  const others = Object.values(checks).filter(c => c.status === 'open' && c.id !== check.id && sameKind(c, check))
   const merge = async other => {
     const approver = await approve('transfer', null, 'Merging checks needs a manager.')
     if (approver === false) return
@@ -618,9 +724,12 @@ export function MergeModal({ check, config, onClose }) {
 
 // ── Table, name, server, revenue centre, guests ──────────────────
 
-export function TableModal({ check, config, onClose }) {
+export function TableModal({ check, config, onClose, onCombine = null }) {
   const checks = useChecks()
-  const busy = new Set(Object.values(checks).filter(c => c.status === 'open' && c.table_id && c.id !== check.id).map(c => c.table_id))
+  // Tables another open check holds, as its main table or one joined to it;
+  // this order's own joined tables say so (moving to one makes it the main table).
+  const busy = new Set(Object.values(checks).filter(c => c.status === 'open' && c.id !== check.id).flatMap(tablesOf))
+  const joined = joinedTables(check)
   const move = tableId => {
     const r = dispatch('check.table_moved', { table_id: tableId }, { check_id: check.id })
     if (!r.ok) return toast(r.error, 'bad')
@@ -632,10 +741,14 @@ export function TableModal({ check, config, onClose }) {
         {(config.tables || []).map(t => (
           <button key={t.id} className={cx('btn h-20 flex-col gap-0', t.id === check.table_id && 'btn-primary', busy.has(t.id) && t.id !== check.table_id && 'border-warn')} onClick={() => move(t.id)}>
             <span className="text-xl">{t.label}</span>
-            <span className="text-xs font-normal">{busy.has(t.id) ? 'in use' : t.max_covers + ' seats'}</span>
+            <span className="text-xs font-normal">{busy.has(t.id) ? 'in use' : joined.includes(t.id) ? 'joined' : t.max_covers + ' seats'}</span>
           </button>
         ))}
       </div>
+      {joined.length > 0 && <div className="text-sm text-muted mt-3">The tables joined to this order stay with it when it moves.</div>}
+      {check.table_id && onCombine && (config.tables || []).length > 1 && (
+        <button className="btn w-full mt-4" onClick={onCombine} data-testid="table-combine"><Link2 size={18} /> Combine tables</button>
+      )}
       {check.table_id && <button className="btn w-full mt-4" onClick={() => move(null)}>Make it a tab (no table)</button>}
     </Modal>
   )
@@ -728,7 +841,7 @@ export function OrderTypeModal({ check, config, onClose, focus = null, start = '
   return (
     <OrderPrompt title="Order type" types={types} typeId={check.order_type_id || types[0]?.type.id || null}
       promptsOf={id => checkPrompts(config, check, id)} name={check.tab_name || ''} tent={check.tent || ''}
-      style={orderPromptOf(config)} start={start} doneLabel="Save" noteFor={noteFor} onDone={save} onClose={onClose} />
+      style={orderPromptOf(config, check.revenue_stream_id)} start={start} doneLabel="Save" noteFor={noteFor} onDone={save} onClose={onClose} />
   )
 }
 
@@ -768,7 +881,7 @@ export function StreamModal({ check, config, onClose }) {
 export function GuestsModal({ check, config, onClose }) {
   const table = (config.tables || []).find(t => t.id === check.table_id)
   return (
-    <CoversModal title={table ? 'Table ' + table.label : 'Check ' + checkLabel(check)} max={table?.max_covers} initial={check.covers} onClose={onClose} doneLabel="Save"
+    <CoversModal title={tableTitleOf(check, config) || 'Check ' + checkLabel(check)} max={joinedTables(check).length ? null : table?.max_covers} initial={check.covers} onClose={onClose} doneLabel="Save"
       onDone={n => {
         // A charge for parties of N counts by itself once the party reaches N.
         const r = dispatch('check.covers_set', { covers: n }, { check_id: check.id })

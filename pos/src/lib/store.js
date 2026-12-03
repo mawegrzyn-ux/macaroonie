@@ -14,13 +14,16 @@
 
 import { useSyncExternalStore } from 'react'
 import { applyEvent, eventProblem, CHECK_EVENTS } from '@shared/pos/checks.js'
+import { tablesAsked, tableHolders } from '@shared/pos/tables.js'
 import { permissionProblem, managerProblem } from '@shared/pos/permissions.js'
-import { billOps, receiptHere } from '@shared/pos/printing.js'
+import { billOps, receiptHere, receiptPrinterOf } from '@shared/pos/printing.js'
+import { opsForPrinter } from '@shared/pos/ticketGraphics.js'
 import { hashPin } from '@shared/pos/pin.js'
 import { ulid } from '@shared/pos/ids.js'
 import { soldOutMap as sharedSoldOutMap } from '@shared/pos/offers.js'
 import * as idb from './idb.js'
 import { createTransport, OfflineError, APP_VERSION } from './transport.js'
+import { startTapUpload } from './taps.js'
 import { printTickets } from './print.js'
 import { startDevicePrinting, hasOwnPrinter } from './devicePrint.js'
 import { checkForUpdate } from './appUpdate.js'
@@ -452,12 +455,18 @@ export function dispatchMany(specs) {
   if (!state.staff) return { ok: false, error: 'Sign in first' }
   let checks = currentChecks()
   const before = checks
-  const ctx = { staffById: staffById(), settings: state.config?.settings || null }
+  // The venue's tables, and for each event who holds the tables it asks for
+  // (combined tables, shared/pos/tables.js): the till refuses here what the
+  // sequencer would, from the checks it has.
+  const ctx = {
+    staffById: staffById(), settings: state.config?.settings || null,
+    tables: Object.fromEntries((state.config?.tables || []).map(t => [t.id, t])),
+  }
   const events = []
   for (const [type, payload, opts] of specs) {
     const e = makeEvent(type, payload, opts)
     if (CHECK_EVENTS.includes(type)) {
-      const r = applyEvent(checks, e, ctx)
+      const r = applyEvent(checks, e, { ...ctx, holders: tableHolders(checks, tablesAsked(e, checks), e.check_id) })
       if (!r.ok) return { ok: false, error: r.error, code: r.code }
       checks = { ...checks, ...r.checks }
     } else {
@@ -491,12 +500,14 @@ function printLocally(events, before, after) {
   if (!state.prefs.print_bills) return
   const cfg = printConfig()
   if (!receiptHere(cfg, state.device?.id)) return
+  // A dot-matrix receipt printer plugged in here gets no logo or QR code.
+  const printer = receiptPrinterOf(cfg, state.device?.id)
   const tickets = []
   for (const e of events) {
     const now = after[e.check_id]
     if (!now) continue
-    if (e.type === 'bill.printed') tickets.push(billOps(now, cfg, { preBill: now.status === 'open' }))
-    if (e.type === 'check.closed' && e.payload?.print_receipt) tickets.push(billOps(now, cfg))
+    if (e.type === 'bill.printed') tickets.push(opsForPrinter(billOps(now, cfg, { preBill: now.status === 'open' }), printer))
+    if (e.type === 'check.closed' && e.payload?.print_receipt) tickets.push(opsForPrinter(billOps(now, cfg), printer))
   }
   printTickets(tickets)
 }
@@ -511,7 +522,8 @@ function ensureDevicePrinting() {
 
 /** Print the bill or receipt of a check here, without an event (reprint). */
 export function printBill(check, { preBill = false } = {}) {
-  printTickets([billOps(check, printConfig(), { preBill })])
+  const cfg = printConfig()
+  printTickets([opsForPrinter(billOps(check, cfg, { preBill }), receiptHere(cfg, state.device?.id) ? receiptPrinterOf(cfg, state.device?.id) : null)])
 }
 
 // ── Manager approval ─────────────────────────────────────────────
@@ -775,6 +787,8 @@ export function startSync() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); loadConfig() } })
   connectSocket()
   ensureDevicePrinting()
+  // Counts of taps on the till layout's buttons (lib/taps.js): tills only.
+  if ((state.device?.kind || 'terminal') === 'terminal') startTapUpload((p, b) => api.post(p, b, { via: 'cloud' }))
   const loop = () => {
     // On the venue hub, ask it every 2 s (it has no push); without the push
     // socket, ask every 4 s; with it, every 30 s as a check.

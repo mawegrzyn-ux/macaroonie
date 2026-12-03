@@ -13,7 +13,7 @@
 //   set_sold_out           mark dishes sold out (today / until back) or back on     web_orders, manage
 //   till_day               a trading day's till figures (X live, or the Z)          pos_reports, view
 //   till_checks            a day's till checks                                       pos_reports, view
-//   kitchen_report         speed of service per kitchen station, remakes            pos_reports, view
+//   kitchen_report         speed of service per kitchen station, remakes, flow timers   pos_reports, view
 //
 // Reads and writes go through /api/orders and /api/pos (callApi); sold out
 // goes through the same route as the orders board, which tells tills, the
@@ -81,6 +81,32 @@ async function findOrder(ctx, venue, text, date) {
   }
   throw new ToolError('No order ' + raw + ' on ' + longDate(date) + '. Orders that day: ' +
     (board.orders.map(numberOf).join(', ') || 'none') + '.', 404)
+}
+
+/**
+ * A day's sales on another till (Loyverse, Square), from its stored receipts
+ * (GET /api/integrations/venues/:id/day): till_day's answer for a venue that
+ * sells on it, or beside our till's figures. Its own terms: net sales are
+ * after refunds and discounts.
+ */
+function otherTillDay(venue, o) {
+  const cur = o.currency || venue.currency
+  const f = o.figures
+  const synced = o.synced_to ? localParts(o.synced_to, venue.timezone).date + ' ' + localParts(o.synced_to, venue.timezone).time : null
+  return {
+    venue: venue.name, day: longDate(o.date),
+    source: o.label + ' (stored sales' + (synced ? ', synced to ' + synced : '') + ')',
+    ...(o.synced ? {} : { note: o.label + ' hasn\'t synced this day yet: nothing is stored for it.' }),
+    sales: {
+      gross: pence(f.gross_sales, cur), refunds: pence(f.refunds, cur), discounts: pence(f.discounts, cur),
+      net: pence(f.net_sales, cur), tax: pence(f.taxes, cur), tips: pence(f.tips, cur),
+      ...(f.surcharges ? { surcharges: pence(f.surcharges, cur) } : {}),
+      receipts: f.receipts, ...(f.refund_receipts ? { refund_receipts: f.refund_receipts } : {}),
+    },
+    takings: o.payments.map(p => p.name + ': ' + pence(p.amount, cur)),
+    takings_total: pence(f.total_collected, cur),
+    top_items: o.items.slice(0, 10).map(i => i.name + ': ' + pence(i.amount, cur)),
+  }
 }
 
 // ── update_online_order ─────────────────────────────────────
@@ -156,12 +182,49 @@ async function venueDishes(ctx, venue) {
   })
 }
 
+/** A dish's sold-out state now, in words (the card's before line). */
+const soldOutState = (d, venue) => (!d.sold.length ? 'on'
+  : 'sold out ' + untilText(d.until, venue.timezone) + (d.sold.length < d.ids.length ? ' on some menus' : ''))
+
+const pauseLine = paused => (paused ? 'Online orders paused' : 'Taking online orders')
+
+/** A venue's online ordering pause as it is now (the card's before line, and Undo). */
+async function pauseState(ctx, venue) {
+  const [row] = await withTenant(ctx.tenantId, tx => tx`
+    SELECT is_paused, pause_message FROM ordering_settings WHERE venue_id = ${venue.id} AND tenant_id = ${ctx.tenantId}
+  `)
+  return { is_paused: !!row?.is_paused, pause_message: row?.pause_message ?? null }
+}
+
 const untilText = (until, tz) => (until.some(u => u == null) ? 'until put back'
   : 'until ' + localParts(new Date(Math.max(...until.map(u => new Date(u).getTime()))), tz).time + ' (end of today)')
+
+// What Pepper is told about this file's tools, gathered by tools/index.js:
+// the place in the list (order, then the file name), the areas the tools
+// belong to, and the file's lines in the system prompt (prompts.js).
+export { orderTools as tools }
+export const order = 60
+export const sections = {
+  orders: { label: 'Online orders and sold out dishes', modules: ['web_orders'] },
+  till: { label: 'Till and kitchen reports', modules: ['pos_reports'] },
+}
+// The file's line(s) in the list of what Pepper can do.
+export const promptLines = [
+  'Online orders and the till: online_orders, update_online_order, refund_online_order, pause_online_orders, ' +
+    'online_orders_report, sold_out / set_sold_out (till, online and menu screens), till_day (X / Z figures), ' +
+    'till_checks, kitchen_report.',
+]
+// How to use them: a paragraph each, after the list.
+export const promptNotes = [
+  'Online orders and sold out: an order is its number that day ("order 12"). Turning down or cancelling a paid ' +
+    'order refunds the guest. set_sold_out marks a dish sold out on the tills, online ordering and menu screens at ' +
+    'once.',
+]
 
 export const orderTools = [
   {
     name: 'online_orders',
+    activity: 'Looked at the online orders',
     section: 'orders',
     title: 'Online orders',
     description:
@@ -193,6 +256,10 @@ export const orderTools = [
 
   {
     name: 'update_online_order',
+    class: 'consequential',
+    preconditions: [
+      'The order must be at a step the action fits; rejecting or cancelling needs a reason, which the guest is told.',
+    ],
     section: 'orders',
     title: 'Move an online order',
     description:
@@ -240,6 +307,11 @@ export const orderTools = [
 
   {
     name: 'refund_online_order',
+    class: 'consequential',
+    preconditions: [
+      'Only a paid order can be refunded, and only up to what is left to refund.',
+      'GloriaFood orders are refunded in GloriaFood.',
+    ],
     section: 'orders',
     title: 'Refund an online order',
     description:
@@ -282,17 +354,28 @@ export const orderTools = [
 
   {
     name: 'pause_online_orders',
+    class: 'reversible',
     section: 'orders',
     title: 'Pause online orders',
     description: 'Stops (paused true) or starts again (paused false) taking online orders at a venue, with an optional message for guests.',
     input: z.object({ venue: VenueText, paused: z.boolean(), message: z.string().trim().max(300).optional() }),
     confirm: true,
+    // Undo: the pause and its message as they were.
+    async inverse(ctx, undo) {
+      await requireStaffPermission(ctx, 'web_orders', 'manage')
+      const row = await callApi(ctx, 'POST', `/api/orders/pause/${undo.venue_id}`, { body: { paused: undo.paused, message: undo.message ?? null } })
+      return { message: row.is_paused ? 'Online orders paused again.' : 'Taking online orders again.' }
+    },
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'web_orders', 'manage')
       const venue = await venueFor(ctx, input.venue)
+      const was = await pauseState(ctx, venue)
       return {
         title: input.paused ? 'Pause online orders?' : 'Take online orders again?',
         lines: [venue.name, ...(input.message ? ['Message for guests: ' + input.message] : [])],
+        before: [pauseLine(was.is_paused)],
+        after:  [pauseLine(input.paused)],
+        ...(was.is_paused === input.paused ? { warningTitle: 'Check', warnings: [input.paused ? 'Online orders are already paused.' : 'Online orders are already being taken.'] } : {}),
         confirmLabel: input.paused ? 'Pause' : 'Start again',
       }
     },
@@ -300,14 +383,19 @@ export const orderTools = [
       await requireStaffPermission(ctx, 'web_orders', 'manage')
       return audited(ctx, 'pause_online_orders', input, async () => {
         const venue = await venueFor(ctx, input.venue)
+        const was = await pauseState(ctx, venue)
         const row = await callApi(ctx, 'POST', `/api/orders/pause/${venue.id}`, { body: { paused: input.paused, message: input.message ?? null } })
-        return { venue: venue.name, paused: row.is_paused, message: row.is_paused ? 'Online orders paused.' : 'Taking online orders again.' }
+        return {
+          venue: venue.name, paused: row.is_paused, message: row.is_paused ? 'Online orders paused.' : 'Taking online orders again.',
+          _undo: { venue_id: venue.id, paused: was.is_paused, message: was.pause_message },
+        }
       })
     },
   },
 
   {
     name: 'online_orders_report',
+    activity: 'Looked at the online orders report',
     section: 'orders',
     title: 'Online orders report',
     description: 'Online orders over dates: orders, sales, tips, discounts, VAT, refunds, average order, by day, by payment method, top dishes and promotions used.',
@@ -340,6 +428,7 @@ export const orderTools = [
 
   {
     name: 'sold_out',
+    activity: 'Looked at what is sold out',
     section: 'orders',
     title: 'Sold out dishes',
     description: 'Which dishes are sold out at a venue right now (on the till, online ordering and menu screens), and until when.',
@@ -360,6 +449,10 @@ export const orderTools = [
 
   {
     name: 'set_sold_out',
+    class: 'reversible',
+    preconditions: [
+      'Each dish must be on a live (published) menu at the venue.',
+    ],
     section: 'orders',
     title: 'Mark dishes sold out',
     description:
@@ -371,6 +464,14 @@ export const orderTools = [
       sold_out: z.enum(['today', 'until_back', 'back_on']),
     }),
     confirm: true,
+    // Undo: every dish back to how it was before, through the same route.
+    async inverse(ctx, undo) {
+      await requireStaffPermission(ctx, 'web_orders', 'manage')
+      for (const i of undo.items) {
+        await callApi(ctx, 'PUT', `/api/orders/availability/${undo.venue_id}/${i.id}`, { body: { sold_out: i.sold_out } })
+      }
+      return { message: 'Back as it was.' }
+    },
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'web_orders', 'manage')
       const p = await soldOutPlan(ctx, input)
@@ -378,6 +479,8 @@ export const orderTools = [
       return {
         title: input.sold_out === 'back_on' ? 'Put these back on?' : 'Mark these sold out?',
         lines: [p.venue.name + ': ' + word, ...p.picked.map(d => d.name + (d.menus.length > 1 ? ' (' + d.menus.length + ' menus)' : ''))],
+        before: p.picked.map(d => d.name + ': ' + soldOutState(d, p.venue)),
+        after:  p.picked.map(d => d.name + ': ' + { today: 'sold out until the end of today', until_back: 'sold out until put back', back_on: 'on' }[input.sold_out]),
         ...(p.warnings.length ? { warningTitle: 'Check', warnings: p.warnings } : {}),
         confirmLabel: input.sold_out === 'back_on' ? 'Put back on' : 'Mark sold out',
       }
@@ -392,27 +495,41 @@ export const orderTools = [
             await callApi(ctx, 'PUT', `/api/orders/availability/${p.venue.id}/${id}`, { body: { sold_out: mode } })
           }
         }
-        return { venue: p.venue.name, dishes: p.picked.map(d => d.name), message: input.sold_out === 'back_on' ? 'Back on.' : 'Marked sold out.' }
+        // Undo (step 4d): each dish back to how it was, per menu item.
+        const was = p.picked.flatMap(d => d.ids.map(id => {
+          const at = d.sold.indexOf(id)
+          return { id, sold_out: at < 0 ? false : d.until[at] == null ? 'indefinite' : 'today' }
+        }))
+        return {
+          venue: p.venue.name, dishes: p.picked.map(d => d.name), message: input.sold_out === 'back_on' ? 'Back on.' : 'Marked sold out.',
+          _undo: { venue_id: p.venue.id, items: was },
+        }
       })
     },
   },
 
   {
     name: 'till_day',
+    activity: 'Looked at the till figures',
     section: 'till',
     title: 'Till day figures',
     description:
       'A trading day\'s till figures at a venue (default: the latest day; live X figures while it is open, else its Z report): ' +
       'sales, VAT by rate, covers, average check, takings by payment type, tips, refunds, voids, discounts, top dishes, ' +
-      'revenue streams, order types, staff, open checks, cash expected and declared, and whether Cash Recon was filled.',
+      'revenue streams, order types, staff, open checks, cash expected and declared, and whether Cash Recon was filled. ' +
+      'A venue on another till (Loyverse, Square) gets that till\'s stored sales, with its source.',
     input: z.object({ venue: VenueText, date: DateStr.optional().describe('The business date; default the latest trading day') }),
     readOnly: true,
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'pos_reports', 'view')
       const venue = await venueFor(ctx, input.venue)
       const days = await callApi(ctx, 'GET', `/api/pos/venues/${venue.id}/days?limit=120`)
+      const date = input.date || days[0]?.business_date || null
+      // Sales from another till (sales import phase 4): its stored receipts for the day.
+      const other = await callApi(ctx, 'GET', `/api/integrations/venues/${venue.id}/day${date ? '?date=' + date : ''}`)
+      const day = date ? days.find(d => d.business_date === date) : null
+      if (!day && other.linked) return otherTillDay(venue, other)
       if (!days.length) throw new ToolError(venue.name + ' has no till trading days yet.', 404)
-      const day = input.date ? days.find(d => d.business_date === input.date) : days[0]
       if (!day) throw new ToolError('No trading day on ' + longDate(input.date) + '. Latest: ' + days.slice(0, 5).map(d => shortDate(d.business_date)).join(', ') + '.', 404)
       const r = await callApi(ctx, 'GET', `/api/pos/venues/${venue.id}/days/${day.id}`)
       const f = r.figures
@@ -420,6 +537,7 @@ export const orderTools = [
       const nm = (map, id) => (id ? r.names?.[map]?.[id] : null) || (id ? 'Unknown' : 'None')
       return {
         venue: venue.name, day: longDate(r.business_date),
+        ...(other.linked ? { other_till: otherTillDay(venue, other) } : {}),
         state: r.live ? 'open (live X figures)' : 'closed (Z ' + r.z_number + ')',
         sales: {
           total: pence(f.sales.total, cur), net: pence(f.sales.net, cur), vat: pence(f.sales.vat_total, cur),
@@ -447,6 +565,7 @@ export const orderTools = [
 
   {
     name: 'till_checks',
+    activity: 'Looked at the till checks',
     section: 'till',
     title: 'Till checks',
     description: 'A trading day\'s till checks (default the latest day): number, table or name, server, order type, status, total, paid, tips.',
@@ -481,9 +600,10 @@ export const orderTools = [
 
   {
     name: 'kitchen_report',
+    activity: 'Looked at kitchen speed',
     section: 'till',
     title: 'Kitchen speed report',
-    description: 'Kitchen screen speed of service over dates (default today): per station tickets, average / median / slowest times, on time and late, by hour, and remakes with their reasons.',
+    description: 'Kitchen screen speed of service over dates (default today): per station tickets, average / median / slowest times, on time and late, by hour, remakes with their reasons, and the kitchen flow timers (time between two points of the flow, per dish or ticket, against a target).',
     input: z.object({ venue: VenueText, from: DateStr.optional(), to: DateStr.optional() }),
     readOnly: true,
     async run(ctx, input) {
@@ -503,6 +623,18 @@ export const orderTools = [
         busiest_hours: [...r.hours].sort((a, b) => b.tickets - a.tickets).slice(0, 5)
           .map(h => String(h.hour).padStart(2, '0') + ':00 ' + (nameOf.get(h.station_id) || 'station') + ': ' + plural(h.tickets, 'ticket') + ', ' + mins(h.avg_secs) + ' average'),
         remakes: r.remakes.slice(0, 30).map(m => m.item_name + ' at ' + m.station + (m.reason ? ' (' + m.reason + ')' : '')),
+        // Flow timers (migration 265): drawn on a kitchen flow, worked out from the kitchen orders.
+        ...((r.timers || []).length ? {
+          timers: r.timers.map(t => ({
+            timer: t.name, flow: t.flow_name + (t.flow_in_use ? ' (in use)' : ''),
+            from: t.from_name === 'Orders in' ? 'order sent' : (t.from_when === 'done' ? t.from_name + ' done' : 'reaches ' + t.from_name),
+            to: (t.to_name || 'a removed box') + ' tapped done', per: t.per,
+            ...(t.missing ? { note: 'this venue has no station for one of its boxes' } : {
+              counted: t.count, average: mins(t.avg_secs), median: mins(t.median_secs), slowest: mins(t.max_secs),
+              on_time: t.on_time_pct == null ? null : t.on_time_pct + '%', target: t.target_mins + ' min',
+            }),
+          })),
+        } : {}),
         ...(r.stations.length ? {} : { note: 'No kitchen screen tickets in these dates.' }),
       }
     },

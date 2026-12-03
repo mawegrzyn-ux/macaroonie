@@ -1,24 +1,30 @@
 // src/pages/Screens.jsx
 //
-// Menu screens (/screens, module `screens`, migrations 166-167). Four tabs:
-//   Screens    the paired screens: add one by the code it shows, what it
-//              shows (a board or a playlist), size, rotation, online state,
-//              identify / reload / remove
-//   Boards     the board designs (opened in the designer, /screens/boards/:id)
-//   Playlists  boards taking turns, each for some seconds at the times of
-//              day it is set for, coming on with a transition
-//   Walls      several screens showing one board (or playlist) between them
-// Boards and playlists are the company's, shared by every location; screens
-// and walls belong to a location, and the Location picker (Screens and Walls
-// tabs, remembered in maca_screens_venue) shows one location's.
+// Menu screens (module `screens`, migrations 166-167). Four pages, each with
+// its own address and main menu entry since migration 241 (they were tabs of
+// one page; /screens?tab=<key> still opens the right one):
+//   /screens            Menu screens: the paired screens: add one by the code
+//                       it shows, what it shows (a board or a playlist), size,
+//                       rotation, online state, identify / reload / remove
+//   /screens/boards     Screen board designer: the board designs (each opened
+//                       in the designer, /screens/boards/:id)
+//   /screens/playlists  Screen playlists: boards taking turns, each for some
+//                       seconds at the times of day it is set for, coming on
+//                       with a transition
+//   /screens/walls      Screen walls: several screens showing one board (or
+//                       playlist) between them
+// A row of links at the top goes between the four. Boards and playlists are
+// the company's, shared by every location; screens and walls belong to a
+// location, and the Location picker (Menu screens and Screen walls,
+// remembered in maca_screens_venue) shows one location's.
 // The player runs on screens.<domain> (screen/ + routes/screenSite.js).
 
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  Monitor, Plus, Loader2, Pencil, RefreshCw, ScanEye, Copy, ListVideo, LayoutTemplate, Save, Clock, Grid2x2, Film,
-  Play, Pause, MapPin,
+  Monitor, Plus, Loader2, Pencil, RefreshCw, ScanEye, Copy, ListVideo, Save, Clock, Grid2x2, Film,
+  Play, Pause, MapPin, Presentation,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -28,18 +34,20 @@ import { PageHeader, Modal, ConfirmDelete, SortableRows, Segmented } from '@/com
 import { ScheduleEditor } from '@/components/orders/ScheduleEditor'
 import {
   BoardPreview, useScreenData, relTime, useTick, ROTATIONS, FITS, PxBox, errorText,
+  usePreviewTech, hasTechBlock, rememberedPlace, SCREENS_PLACE_KEY, previewTechWords,
 } from '@/components/screens/shared'
 import {
-  BOARD_SIZES, TRANSITIONS, DEFAULT_TRANSITION_MS, itemsOnAt, localParts, wallBoardSize,
+  BOARD_SIZES, TRANSITIONS, DEFAULT_TRANSITION_MS, itemsOnAt, localParts, wallBoardSize, venuesShowing,
 } from '@shared/screenLayout.js'
 import { PlaylistPreview, WallPreview } from '@/components/screens/previews'
 import { isScheduled } from '@shared/menuSchedule.js'
 
-const TABS = [
-  { key: 'screens', label: 'Screens', icon: Monitor },
-  { key: 'boards', label: 'Boards', icon: LayoutTemplate },
-  { key: 'playlists', label: 'Playlists', icon: ListVideo },
-  { key: 'walls', label: 'Walls', icon: Grid2x2 },
+// The key is the page (admin/src/routes/screens.jsx passes it as `page`) and the old ?tab= value.
+export const SCREEN_PAGES = [
+  { key: 'screens', path: '/screens', label: 'Screens', title: 'Menu screens', icon: Monitor },
+  { key: 'boards', path: '/screens/boards', label: 'Board designer', title: 'Screen board designer', icon: Presentation },
+  { key: 'playlists', path: '/screens/playlists', label: 'Playlists', title: 'Screen playlists', icon: ListVideo },
+  { key: 'walls', path: '/screens/walls', label: 'Walls', title: 'Screen walls', icon: Grid2x2 },
 ]
 
 const inputCls = 'w-full h-11 rounded-lg border bg-background px-3 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40'
@@ -63,37 +71,41 @@ function useWalls() {
 
 // The location the Screens and Walls tabs show ('' = every location), remembered per browser.
 function useScreensPlace(venues) {
-  const [chosen, setChosen] = useState(() => { try { return localStorage.getItem('maca_screens_venue') || '' } catch { return '' } })
+  const [chosen, setChosen] = useState(rememberedPlace)
   const place = venues.some(v => v.id === chosen) ? chosen : ''
   const setPlace = id => {
     setChosen(id)
-    try { localStorage.setItem('maca_screens_venue', id) } catch { /* private mode */ }
+    try { localStorage.setItem(SCREENS_PLACE_KEY, id) } catch { /* private mode */ }
   }
   return [place, setPlace]
 }
 
-export default function Screens() {
-  const [params, setParams] = useSearchParams()
-  const tab = TABS.find(t => t.key === params.get('tab')) || TABS[0]
+export default function Screens({ page = 'screens' }) {
+  const [params] = useSearchParams()
+  const tab = SCREEN_PAGES.find(t => t.key === page) || SCREEN_PAGES[0]
   const { canManage } = usePermission('screens')
   const venues = useVenues()
   const [place, setPlace] = useScreensPlace(venues)
   const byPlace = tab.key === 'screens' || tab.key === 'walls'
 
+  // An old link to a tab (/screens?tab=boards): that page has its own address now.
+  const old = page === 'screens' ? SCREEN_PAGES.find(t => t.key !== 'screens' && t.key === params.get('tab')) : null
+  if (old) return <Navigate to={old.path} replace />
+
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader icon={Monitor} title="Screens" />
+      <PageHeader icon={tab.icon} title={tab.title} />
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-5xl mx-auto p-4 space-y-4">
           <div className="flex flex-wrap items-center gap-3">
-          <nav className="flex flex-wrap gap-1.5 w-full sm:w-auto sm:flex-1 min-w-0" aria-label="Screens sections">
-            {TABS.map(t => (
-              <button key={t.key} type="button" onClick={() => setParams({ tab: t.key }, { replace: true })}
+          <nav className="flex flex-wrap gap-1.5 w-full sm:w-auto sm:flex-1 min-w-0" aria-label="Menu screens pages" data-testid="screens-pages">
+            {SCREEN_PAGES.map(t => (
+              <Link key={t.key} to={t.path} data-testid={'screens-page-' + t.key}
                 aria-current={t.key === tab.key ? 'page' : undefined}
-                className={cn('min-h-[44px] px-3 rounded-lg border text-sm font-medium touch-manipulation inline-flex items-center gap-1.5',
+                className={cn('min-h-[48px] px-3 rounded-lg border text-sm font-medium touch-manipulation inline-flex items-center gap-1.5',
                   t.key === tab.key ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
                 <t.icon className="w-4 h-4" /> {t.label}
-              </button>
+              </Link>
             ))}
           </nav>
           {byPlace && venues.length > 1 && (
@@ -516,7 +528,12 @@ function BoardsTab({ canManage }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { data: list = [], isLoading } = useDesigns()
-  const { data: screenData } = useScreenData()
+  // Boards are the company's: the thumbnails show them as at the one venue,
+  // or the location picked on Menu screens; else Store status blocks draw
+  // example kit, marked as such.
+  const venues = useVenues()
+  const asAt = venues.length === 1 ? venues[0] : venues.find(v => v.id === rememberedPlace()) || null
+  const { data: screenData } = useScreenData({ venueId: asAt?.id || '' })
   const [creating, setCreating] = useState(false)
   const full = useQuery({
     queryKey: ['screen-designs-full', list.map(d => d.id + d.updated_at).join()],
@@ -524,6 +541,8 @@ function BoardsTab({ canManage }) {
     enabled: list.length > 0,
   })
   const byId = useMemo(() => Object.fromEntries((full.data || []).map(d => [d.id, d])), [full.data])
+  const withTech = hasTechBlock(...(full.data || []).map(d => d.layout))
+  const tech = usePreviewTech(withTech ? asAt?.id || '' : '')
   const refresh = () => { qc.invalidateQueries({ queryKey: ['screen-designs'] }); qc.invalidateQueries({ queryKey: ['screens'] }); qc.invalidateQueries({ queryKey: ['screen-playlists'] }) }
   const copy = useMutation({
     mutationFn: d => api.post('/screens/designs', { name: `${d.name} copy`, copy_from: d.id }),
@@ -537,6 +556,13 @@ function BoardsTab({ canManage }) {
         <p className="text-sm text-muted-foreground flex-1 min-w-[220px]">A board is one screen's worth of menu: sections, dishes, prices, photos and text, placed where you want them. Prices come from the published menus. Boards are shared by every location: each screen shows its own location's sold out dishes and order ready board.</p>
         {canManage && <Btn primary onClick={() => setCreating(true)}><Plus className="w-4 h-4" /> New board</Btn>}
       </div>
+      {list.length > 0 && (asAt || withTech) && (
+        <p className="text-xs text-muted-foreground" data-testid="boards-as-at">
+          {asAt
+            ? 'The pictures show the boards as at ' + asAt.name + ': its sold out dishes' + (withTech ? ' and, ' + previewTechWords(tech) + '.' : '.')
+            : 'Store status blocks show example kit here, marked as such: pick a location on Menu screens to see its kit, or open a board and pick a venue.'}
+        </p>
+      )}
       <ErrorLine error={copy.error || remove.error} />
       {isLoading ? (
         <div className="flex justify-center py-10 text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin" /></div>
@@ -550,7 +576,7 @@ function BoardsTab({ canManage }) {
               <div key={d.id} className="rounded-xl border bg-background overflow-hidden flex flex-col" data-testid="board-card">
                 <Link to={`/screens/boards/${d.id}`} className="block bg-black/90 p-3 touch-manipulation">
                   <div className="flex justify-center">
-                    {byId[d.id] ? <BoardPreview design={byId[d.id]} data={screenData} width={d.width >= d.height ? 250 : 120} />
+                    {byId[d.id] ? <BoardPreview design={byId[d.id]} data={screenData} tech={tech} width={d.width >= d.height ? 250 : 120} />
                       : <div className="h-[140px] flex items-center justify-center text-white/50"><Loader2 className="w-4 h-4 animate-spin" /></div>}
                   </div>
                 </Link>
@@ -696,6 +722,12 @@ function PlaylistsTab({ canManage }) {
 function PlaylistEditor({ playlist, designs, canManage, onDeleted }) {
   const api = useApi()
   const qc = useQueryClient()
+  // Where this playlist is on, for its preview's sold out dishes and kit.
+  const venues = useVenues()
+  const { data: screenList } = useQuery({ queryKey: ['screens'], queryFn: () => api.get('/screens/screens') })
+  const { data: walls = [] } = useWalls()
+  const shownAt = useMemo(() => venuesShowing({ playlistId: playlist.id }, { screens: screenList?.screens || [], walls, venues }),
+    [playlist.id, screenList, walls, venues])
   const [name, setName] = useState(playlist.name)
   const [items, setItems] = useState(() => playlist.items.map(i => ({ ...i, key: i.id })))
   const pick = ({ design_id, duration_secs, schedule, transition, transition_ms }) =>
@@ -776,7 +808,7 @@ function PlaylistEditor({ playlist, designs, canManage, onDeleted }) {
       </ReadOnlyFieldset>
       {/* Outside the locked form: someone who can only view can still play the preview. */}
       <div className="space-y-4 mt-4">
-        {items.length > 0 && <PlaylistPreview items={items} />}
+        {items.length > 0 && <PlaylistPreview items={items} shownAt={shownAt} onlyVenue={venues.length === 1 ? venues[0] : null} />}
         <p className="text-xs text-muted-foreground" data-testid="playlist-on-now">
           On now (your time): {onNow.length ? onNow.map(i => designName(i.design_id)).join(', ') : 'nothing: the screen is black'}.
           {' '}Times use the venue's time zone; a time ends just before its end (Lunch 11:00 to 15:00 hands over to Dinner 15:00 to 22:00).
@@ -1029,7 +1061,7 @@ function WallEditor({ wall, walls, screens, designs, playlists, venues, canManag
         </div>
         {full && (
           <div className="overflow-x-auto">
-            <WallPreview design={full} cols={f.cols} rows={f.rows} gap={f.gap} labels={labels} />
+            <WallPreview design={full} venueId={f.venue_id} cols={f.cols} rows={f.rows} gap={f.gap} labels={labels} />
           </div>
         )}
         <ErrorLine error={save.error || remove.error} />

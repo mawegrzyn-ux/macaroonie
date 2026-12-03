@@ -12,9 +12,13 @@ const schema = z.object({
 
   // Redis (BullMQ + hold sweep)
   REDIS_URL:             z.string().default('redis://localhost:6379'),
+  // BullMQ's key prefix. Two runs on one Redis (a test run beside a dev
+  // server, two agents' test runs) keep their queues apart with their own
+  // prefix or their own Redis database (scripts/test-env.sh sets both).
+  QUEUE_PREFIX:          z.string().default('bull'),
 
   // Auth0
-  AUTH0_DOMAIN:          z.string(),           // e.g. macaroonie.eu.auth0.com
+  AUTH0_DOMAIN:          z.string(),           // e.g. obscurekitty.uk.auth0.com
   AUTH0_AUDIENCE:        z.string(),           // API identifier in Auth0
 
   // Auth0 Management API (for team invites). All optional —
@@ -43,6 +47,10 @@ const schema = z.object({
 
   // Website CMS — file uploads + subdomain serving
   UPLOAD_DIR:            z.string().default('/home/ubuntu/app/uploads'),
+  // Files only signed-in routes hand out (services/privateStore.js): report
+  // files kept for past runs and schedules. Outside the app's folder, so the
+  // deploy's clean-up never touches it and nginx never serves it.
+  PRIVATE_DIR:           z.string().default('/home/ubuntu/macaroonie-private'),
   PUBLIC_ROOT_DOMAIN:    z.string().default('macaroonie.com'),
   PUBLIC_SITE_SCHEME:    z.enum(['http', 'https']).default('https'),
 
@@ -67,6 +75,13 @@ const schema = z.object({
   // stand-in server; tokens are per tenant, saved in Cash Recon settings.
   LOYVERSE_API_URL:      z.string().url().default('https://api.loyverse.com/v1.0'),
 
+  // Square (sales import phase 5): Sign in with Square on the Integrations
+  // page, only when both are set (an app on Square's developer site; a
+  // sandbox app's id starts with "sandbox-"). Without them a Square account
+  // is connected by pasting its access token.
+  SQUARE_APPLICATION_ID:     z.string().optional(),
+  SQUARE_APPLICATION_SECRET: z.string().optional(),
+
   // GloriaFood Accepted Orders API (poll). Only changed to test against a
   // stand-in server; keys are per venue, saved in Cash Recon settings.
   GLORIAFOOD_API_URL:    z.string().url().default('https://pos.globalfoodsoft.com'),
@@ -76,6 +91,12 @@ const schema = z.object({
   APPLE_APNS_URL:        z.string().url().default('https://api.push.apple.com'),
   GOOGLE_WALLET_API_URL: z.string().url().default('https://walletobjects.googleapis.com'),
   GOOGLE_OAUTH_TOKEN_URL: z.string().url().default('https://oauth2.googleapis.com/token'),
+
+  // Open-Meteo for local info weather captures (migration 240,
+  // services/localInfoSvc.js): keyless. Only changed to test against
+  // stand-in servers.
+  OPEN_METEO_URL:         z.string().url().default('https://api.open-meteo.com'),
+  OPEN_METEO_GEOCODE_URL: z.string().url().default('https://geocoding-api.open-meteo.com'),
 
   // Card machines on the till and kiosks (migration 193,
   // services/cardMachines/). The URLs are only changed to test against
@@ -87,6 +108,12 @@ const schema = z.object({
   DOJO_RESELLER_ID:      z.string().optional(),
   STRIPE_API_URL:        z.string().url().default('https://api.stripe.com'),
   SUMUP_API_URL:         z.string().url().default('https://api.sumup.com'),
+
+  // The report builder (docs/REPORTS.md 7.2): its own connections, and the
+  // database's cost estimate above which a report is refused before it runs
+  // (on screen; exports and scheduled runs get ten times as much).
+  REPORT_POOL_SIZE:      z.coerce.number().int().min(1).max(10).default(4),
+  REPORT_MAX_COST:       z.coerce.number().positive().default(3000000),
 
   // Storage driver — 'local' writes to UPLOAD_DIR, 's3' writes to an
   // S3-compatible bucket (AWS S3, DigitalOcean Spaces, Cloudflare R2, …).

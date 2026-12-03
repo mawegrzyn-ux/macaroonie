@@ -17,6 +17,7 @@ import {
   ReservationsWidgetCanvas, MenuPdfsCanvas, AllergensCanvas, MenuInlineCanvas,
   GuestplanWidgetCanvas, OnlineOrderingCanvas, PromoCtaCanvas, LoyaltyCtaCanvas, LoyaltyCardCanvas, AiChatCanvas,
 } from './dataBlocks'
+import { VoucherShopCanvas, VoucherBalanceCanvas } from './voucherBlocks'
 
 export const CANVAS_BY_TYPE = {
   // Site shell
@@ -54,6 +55,8 @@ export const CANVAS_BY_TYPE = {
   promo_cta:      PromoCtaCanvas,
   loyalty_cta:    LoyaltyCtaCanvas,
   loyalty_card:   LoyaltyCardCanvas,
+  voucher_shop:   VoucherShopCanvas,
+  voucher_balance: VoucherBalanceCanvas,
   ai_chat:        AiChatCanvas,
   menu_pdfs:      MenuPdfsCanvas,
   allergens:      AllergensCanvas,

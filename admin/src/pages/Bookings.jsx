@@ -6,6 +6,8 @@
 // Clicking status pill opens an inline dropdown to change it.
 // Clicking a row opens BookingDrawer in panel mode on the right.
 // On viewports < 1024px the panel becomes a sliding overlay so the list stays full-width.
+// ?booking=<id> opens that booking on its venue and day (a report's row links
+// here: lib/linked.js).
 
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -15,11 +17,14 @@ import { useApi } from '@/lib/api'
 import { cn, formatTime, STATUS_LABELS, STATUS_COLOURS, openPicker } from '@/lib/utils'
 import BookingDrawer from '@/components/bookings/BookingDrawer'
 import NewBookingModal from '@/components/bookings/NewBookingModal'
+import { SELECTABLE_STATUSES, statusChoices, INACTIVE_STATUSES } from '@/components/bookings/statuses'
 import { usePermission } from '@/hooks/usePermission'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 import { usePepperPage } from '@/lib/pepperPage'
+import { useDeepLink } from '@/lib/deepLink'
+import { useLinked } from '@/lib/linked'
+import { retryUnlessRefused } from '@/components/reports/shared'
 
-const SELECTABLE_STATUSES = ['unconfirmed', 'confirmed', 'reconfirmed', 'arrived', 'seated', 'checked_out', 'no_show', 'cancelled']
 
 const STATUS_DOT = {
   unconfirmed:     'bg-amber-500',
@@ -94,9 +99,19 @@ export default function Bookings() {
     window.addEventListener('touchend',  onUp)
   }, [])
 
-  const { data: venues = [] } = useQuery({
+  const { data: venues = [], isSuccess: venuesLoaded } = useQuery({
     queryKey: ['venues'],
     queryFn:  () => api.get('/venues'),
+  })
+
+  // ?venue=&date= from a link (Pepper's open_page, lib/deepLink.js): set once,
+  // a venue only when it is one of the tenant's.
+  useDeepLink('/bookings', {
+    ready: venuesLoaded,
+    apply: l => {
+      if (l.venue && venues.some(v => v.id === l.venue)) setVenueId(l.venue)
+      if (l.date) setDate(l.date)
+    },
   })
 
   const venueId = selectedVenueId ?? venues[0]?.id ?? null
@@ -131,8 +146,6 @@ export default function Bookings() {
     mutationFn: ({ id, status }) => api.patch(`/bookings/${id}/status`, { status }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['bookings', venueId, date] }),
   })
-
-  const INACTIVE_STATUSES = new Set(['cancelled', 'no_show', 'checked_out'])
 
   const filtered = useMemo(() => {
     let list = [...bookings].sort((a, b) =>
@@ -183,12 +196,7 @@ export default function Bookings() {
   }, [filtered])
 
   function selectableFor(booking) {
-    return SELECTABLE_STATUSES.filter(s => {
-      if (s === booking.status) return false
-      if (s === 'unconfirmed') return (rules?.enable_unconfirmed_flow ?? false) || booking.status === 'unconfirmed'
-      if (s === 'reconfirmed') return (rules?.enable_reconfirmed_status ?? false) || booking.status === 'reconfirmed'
-      return true
-    })
+    return statusChoices(rules, booking.status).filter(s => s !== booking.status)
   }
 
   function exportCSV() {
@@ -227,6 +235,29 @@ export default function Bookings() {
     const fresh = bookings.find(b => b.id === selected.id)
     if (fresh) setSelected(fresh)
   }, [bookings])
+
+  // A booking a link asks for: its venue and its day (at the venue), with it open.
+  const linked = useLinked('booking')
+  const linkQ = useQuery({
+    queryKey: ['booking', linked.booking], queryFn: () => api.get('/bookings/' + linked.booking),
+    enabled: !!linked.booking, retry: retryUnlessRefused,
+  })
+  const placed = useRef(null)
+  useEffect(() => {
+    const b = linked.booking ? linkQ.data : null
+    if (!b || placed.current === b.id) return
+    placed.current = b.id
+    const day = new Intl.DateTimeFormat('en-CA', {
+      timeZone: b.venue_timezone || 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date(b.starts_at))
+    setVenueId(b.venue_id)
+    setDate(day)
+    setSelected(b)
+  }, [linked.booking, linkQ.data]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Closed, or another booking picked: the link has done its job.
+  useEffect(() => {
+    if (linked.booking && placed.current === linked.booking && selected?.id !== linked.booking) linked.clear()
+  }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
@@ -295,6 +326,13 @@ export default function Bookings() {
           </button>
         </div>
       </div>
+
+      {linked.booking && linkQ.error && (
+        <div className="flex flex-wrap items-center gap-3 px-5 py-2 border-b border-amber-300 bg-amber-50 text-amber-900 text-sm shrink-0" data-testid="link-not-found">
+          <span className="flex-1 min-w-[12rem]">That booking couldn't be opened: {linkQ.error.message}</span>
+          <button onClick={linked.clear} className="min-h-[48px] min-w-[48px] px-3 rounded-md border bg-background text-sm touch-manipulation">OK</button>
+        </div>
+      )}
 
       <div className="flex items-center gap-3 px-5 py-2.5 border-b bg-muted/20 shrink-0">
         <div className="relative">

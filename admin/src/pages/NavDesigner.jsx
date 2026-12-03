@@ -1,21 +1,30 @@
 // src/pages/NavDesigner.jsx
 //
 // Navigation designer: one shared nav tree per tenant, arbitrary depth,
-// per-role visibility toggles, plus the tenant-wide sidebar/launcher
-// style switch. Outline-editor UI (indent/outdent/move up/down) rather
+// per-role visibility toggles. (The tenant-wide Sidebar / Launcher switch went
+// with Pepper-first step 2d: the sidebar is the only menu, and each person's
+// pins on Home took the launcher tiles' place.) Outline-editor UI (indent/outdent/move up/down) rather
 // than free-form drag-and-drop reparenting — see nav.js for why.
 //
 // Gated on the nav_designer module (owner-only by default, migration 091).
+//
+// Descriptions (migration 241): every entry has a very brief description
+// (DESCRIPTION_MAX characters at most) that the menu search shows under its
+// name and searches. An entry with none of its own uses its page's standard
+// one (navDescription() in shared/navSearch.js), shown here as the
+// placeholder, so the rows always say what a page is for.
 
 import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import * as LucideIcons from 'lucide-react'
 import {
   Compass, Plus, Trash2, Pencil, ChevronUp, ChevronDown, ChevronRight, ChevronLeft,
-  Loader2, X, RotateCcw, LayoutGrid, PanelLeft, FolderPlus, Link2,
+  Loader2, X, RotateCcw, FolderPlus, Link2,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { navDescription, DESCRIPTION_MAX } from '@shared/navSearch.js'
+import { TeamSuggestionsCard } from '@/components/home/TeamSuggestions'
 
 function resolveIcon(name) {
   return LucideIcons[name] || LucideIcons.Circle
@@ -38,7 +47,6 @@ export default function NavDesigner() {
 
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
   const canManage = me?.permissions?.nav_designer === 'manage' || me?.is_platform_admin
-  const navStyle  = me?.current_tenant?.nav_style || 'sidebar'
 
   const { data: items = [], isLoading } = useQuery({ queryKey: ['nav-items'], queryFn: () => api.get('/nav/items') })
   const { data: routeCatalog = [] } = useQuery({ queryKey: ['nav-route-catalog'], queryFn: () => api.get('/nav/route-catalog') })
@@ -74,10 +82,6 @@ export default function NavDesigner() {
     mutationFn: () => api.post('/nav/reset'),
     onSuccess:  () => { invalidate(); setResetConfirm(false); setResetText('') },
   })
-  const setStyle = useMutation({
-    mutationFn: (nav_style) => api.patch('/nav/style', { nav_style }),
-    onSuccess:  invalidate,
-  })
 
   const tree = useMemo(() => buildTree(items), [items])
   const mutations = { reorder, reparent, delete: deleteItem }
@@ -106,34 +110,15 @@ export default function NavDesigner() {
       <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
         <div>
           <h1 className="font-semibold flex items-center gap-2"><Compass className="w-4 h-4" /> Navigation</h1>
-          <p className="text-xs text-muted-foreground">Sidebar tree + quick-access launcher</p>
+          <p className="text-xs text-muted-foreground">The main menu for everyone in the group</p>
         </div>
-        {canManage && (
-          <div className="flex items-center gap-1 rounded-md border p-0.5">
-            <button onClick={() => setStyle.mutate('sidebar')}
-              className={cn(
-                'px-3 py-1.5 text-xs font-medium rounded touch-manipulation min-h-[36px] inline-flex items-center gap-1.5',
-                navStyle === 'sidebar' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent',
-              )}>
-              <PanelLeft className="w-3.5 h-3.5" /> Sidebar
-            </button>
-            <button onClick={() => setStyle.mutate('launcher')}
-              className={cn(
-                'px-3 py-1.5 text-xs font-medium rounded touch-manipulation min-h-[36px] inline-flex items-center gap-1.5',
-                navStyle === 'launcher' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent',
-              )}>
-              <LayoutGrid className="w-3.5 h-3.5" /> Launcher
-            </button>
-          </div>
-        )}
       </div>
 
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto p-6 space-y-4">
           <p className="text-sm text-muted-foreground">
-            {navStyle === 'launcher'
-              ? 'Launcher mode is active — the sidebar tree below is hidden for everyone in this tenant. It still controls which pages show up as quick-access tiles.'
-              : 'This tree drives the left sidebar for every user in this tenant. Toggle "Show as a quick-access tile" on a link item to also surface it in launcher mode.'}
+            This tree is the left sidebar for everyone in the group. Each person adds their own shortcuts
+            as pins on Home.
           </p>
 
           {canManage && (
@@ -159,6 +144,9 @@ export default function NavDesigner() {
               ))
             )}
           </div>
+
+          {/* The Team signal (Pepper-first step 7b): pages suggested to a role, shown on their Home. */}
+          <TeamSuggestionsCard />
 
           {canManage && (
             <div className="border rounded-xl bg-muted/30 p-4">
@@ -222,6 +210,8 @@ export default function NavDesigner() {
 function NavRow({ node, depth, siblings, index, parent, onEdit, onAddChild, mutations, canManage }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const Icon = resolveIcon(node.icon)
+  // The entry's own description, else its page's (or section's) standard one.
+  const about = navDescription(node)
   const isFirst = index === 0
   const isLast  = index === siblings.length - 1
 
@@ -249,6 +239,8 @@ function NavRow({ node, depth, siblings, index, parent, onEdit, onAddChild, muta
       <div
         className="flex items-center gap-2 py-1.5 pr-2 border-b last:border-b-0 hover:bg-accent/40"
         style={{ paddingLeft: 12 + depth * 24 }}
+        data-testid="nav-row"
+        data-route={node.route || undefined}
       >
         <Icon className="w-4 h-4 text-muted-foreground shrink-0" />
         <div className="min-w-0 flex-1">
@@ -257,9 +249,6 @@ function NavRow({ node, depth, siblings, index, parent, onEdit, onAddChild, muta
             {node.kind === 'section' && (
               <span className="text-[10px] rounded bg-muted px-1.5 py-0.5 text-muted-foreground">section</span>
             )}
-            {node.show_in_launcher && (
-              <span className="text-[10px] rounded bg-blue-100 text-blue-700 px-1.5 py-0.5">launcher</span>
-            )}
             {node.hidden_role_ids?.length > 0 && (
               <span className="text-[10px] rounded bg-amber-100 text-amber-700 px-1.5 py-0.5">
                 hidden for {node.hidden_role_ids.length} role{node.hidden_role_ids.length > 1 ? 's' : ''}
@@ -267,6 +256,12 @@ function NavRow({ node, depth, siblings, index, parent, onEdit, onAddChild, muta
             )}
           </div>
           {node.route && <p className="text-[11px] text-muted-foreground truncate font-mono">{node.route}</p>}
+          {!!about && (
+            <p className="text-[11px] text-muted-foreground leading-snug mt-0.5 line-clamp-2" data-testid="nav-row-description"
+              data-own={node.description ? '1' : undefined}>
+              {about}
+            </p>
+          )}
         </div>
         {canManage && (
           <div className="flex items-center gap-0.5 shrink-0">
@@ -290,7 +285,7 @@ function NavRow({ node, depth, siblings, index, parent, onEdit, onAddChild, muta
               className="p-1.5 rounded hover:bg-accent touch-manipulation">
               <Plus className="w-3.5 h-3.5" />
             </button>
-            <button onClick={() => onEdit(node)} title="Edit"
+            <button onClick={() => onEdit(node)} title="Edit" data-testid="nav-row-edit"
               className="p-1.5 rounded hover:bg-accent touch-manipulation">
               <Pencil className="w-3.5 h-3.5" />
             </button>
@@ -344,9 +339,14 @@ function ItemEditor({ mode, node, parentNode, roles, modules, routeCatalog, onCl
   const [route, setRoute]           = useState(node?.route || '')
   const [moduleKey, setModuleKey]   = useState(node?.module || '')
   const [hiddenRoleIds, setHiddenRoleIds] = useState(node?.hidden_role_ids || [])
-  const [showInLauncher, setShowInLauncher] = useState(node?.show_in_launcher || false)
+  // The entry's own description ('' = none: the standard words are used).
+  const [description, setDescription] = useState(node?.description || '')
 
   const Icon = resolveIcon(icon)
+  // What the entry says while it has no words of its own: its page's
+  // standard description, or the standard menu's for a section of that name.
+  const standard = navDescription({ kind, route: kind === 'section' ? null : route, label })
+  const tooLong = description.trim().length > DESCRIPTION_MAX
 
   function pickRoute(r) {
     setRoute(r)
@@ -369,8 +369,8 @@ function ItemEditor({ mode, node, parentNode, roles, modules, routeCatalog, onCl
       icon: icon || null,
       route: kind === 'section' ? null : route,
       module: moduleKey || null,
+      description: description.trim() || null,
       hidden_role_ids: hiddenRoleIds,
-      show_in_launcher: kind === 'link' ? showInLauncher : false,
     })
   }
 
@@ -412,8 +412,46 @@ function ItemEditor({ mode, node, parentNode, roles, modules, routeCatalog, onCl
           )}
           <div>
             <label className="text-sm font-medium block mb-1">Label</label>
-            <input value={label} onChange={e => setLabel(e.target.value)}
+            <input value={label} onChange={e => setLabel(e.target.value)} data-testid="nav-item-label"
               className="w-full border rounded-md px-3 py-2 text-sm min-h-[44px] touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary" />
+          </div>
+          <div>
+            <div className="flex items-baseline justify-between gap-2 mb-1">
+              <label className="text-sm font-medium" htmlFor="nav-description">Description</label>
+              <span
+                className={cn('text-[11px] tabular-nums', tooLong ? 'text-destructive font-medium' : 'text-muted-foreground')}
+                data-testid="nav-description-count"
+              >
+                {description.trim().length}/{DESCRIPTION_MAX}
+              </span>
+            </div>
+            <textarea
+              id="nav-description"
+              value={description}
+              onChange={e => setDescription(e.target.value)}
+              rows={3}
+              placeholder={standard || 'What this is for, in a sentence.'}
+              data-testid="nav-description"
+              className={cn(
+                'w-full border rounded-md px-3 py-2 text-sm touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary',
+                tooLong && 'border-destructive',
+              )}
+            />
+            <p className="text-[11px] text-muted-foreground mt-1" data-testid="nav-description-hint">
+              {tooLong
+                ? `Keep it to ${DESCRIPTION_MAX} characters.`
+                : description.trim()
+                  ? 'Shown under the name in the menu search, which also searches these words.'
+                  : standard
+                    ? 'Empty: the standard words above are used. The menu search shows them under the name and searches them.'
+                    : 'A sentence on what this is for. The menu search shows it under the name and searches it.'}
+            </p>
+            {!!description.trim() && !!standard && (
+              <button type="button" onClick={() => setDescription('')} data-testid="nav-description-standard"
+                className="mt-1 text-xs text-primary underline underline-offset-2 touch-manipulation min-h-[36px]">
+                Use the standard words
+              </button>
+            )}
           </div>
           <div>
             <label className="text-sm font-medium block mb-1">Icon</label>
@@ -451,12 +489,6 @@ function ItemEditor({ mode, node, parentNode, roles, modules, routeCatalog, onCl
               Hidden automatically when a viewer's role has no access to this module.
             </p>
           </div>
-          {kind === 'link' && (
-            <label className="flex items-center gap-2 text-sm touch-manipulation min-h-[44px]">
-              <input type="checkbox" checked={showInLauncher} onChange={e => setShowInLauncher(e.target.checked)} className="w-4 h-4" />
-              Show as a quick-access tile in launcher mode
-            </label>
-          )}
           <div>
             <label className="text-sm font-medium block mb-1">Hide for specific roles</label>
             <div className="border rounded-md divide-y">
@@ -474,7 +506,7 @@ function ItemEditor({ mode, node, parentNode, roles, modules, routeCatalog, onCl
           <button onClick={onClose} className="text-sm text-muted-foreground px-4 py-2 touch-manipulation min-h-[40px]">
             Cancel
           </button>
-          <button onClick={submit} disabled={!label.trim() || (kind === 'link' && !route) || saving}
+          <button onClick={submit} disabled={!label.trim() || (kind === 'link' && !route) || tooLong || saving} data-testid="nav-item-save"
             className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[40px] inline-flex items-center gap-2 disabled:opacity-50 touch-manipulation">
             {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             {mode === 'add' ? 'Add item' : 'Save changes'}

@@ -1,6 +1,9 @@
 // src/pages/MenuDesigner.jsx
 //
-// Menu designer (/menus/:id/design). Hand-place a menu's printed layout:
+// Menu print designer for one menu (/menus/print-designs/:id, :id = the
+// menu; /menus/:id/design until migration 241, which also gave the designs a
+// list page with its own main menu entry, MenuPrintDesigns.jsx). Hand-place
+// a menu's printed layout:
 // each page is a snap grid (columns x rows); the header, section titles,
 // whole sections, single dishes, text, images, lines, footer notes, the
 // allergen key and page numbers are blocks dropped on it, dragged to move
@@ -18,6 +21,11 @@
 // printable page (GET /api/menus/:id/print) uses. Dishes added to the menu
 // later show up in the "Not placed yet" tray.
 //
+// The grid (page size, margin, snap cells, folds, bounds and pointer maths)
+// is shared/printGrid.js through layoutGeometry(): the same geometry the
+// print page draws with and the API's save checks (LayoutBody: whole cells
+// in its schema, endsInGrid() for the edges; together they are fitsGrid()).
+//
 // Dragging uses plain pointer events rather than @dnd-kit: this is a free
 // 2D canvas with snap-to-grid, drag between pages and corner resizing, not
 // an ordered list. Touch: the first tap selects a block, then it can be
@@ -29,7 +37,7 @@
 // PUT /api/menus/:id/designs/:designId after that).
 
 import { useState, useEffect, useMemo, useRef, useLayoutEffect, useCallback } from 'react'
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Loader2, Plus, Minus, Printer, Save, Settings as SettingsIcon, GripVertical,
@@ -46,16 +54,16 @@ import { useFileDrop, uploadMedia, mediaSize, noImageDrag } from '@/lib/fileDrop
 import {
   BLOCK_LABELS, FITTABLE, GRID_COLS, ROW_MM, MAX_PAGES, MENU_LAYOUT_CSS, DEFAULT_FONTS, layoutFontsUrl,
   normalizeLayout, layoutGeometry, pageBlocks, pageStyle, contentStyle, blockStyle, blockClass,
-  toReactStyle, buildContext, placementSummary, renderBlockInner,
-  colAtMm, rowAtMm, crossesFold, foldGapBox, pickedCallouts,
+  buildContext, placementSummary, renderBlockInner, foldGapBox, pickedCallouts,
 } from '@shared/menuLayout.js'
+import {
+  PX_PER_MM, colAtMm, rowAtMm, crossesFold, blockBox, clampToGrid, gridAreas, toReactStyle,
+} from '@shared/printGrid.js'
 import { FONT_OPTIONS } from '@shared/fonts.js'
 import { printFromKit } from '@shared/themeKit.js'
 import { ThemeMakerButton } from '@/components/themes/ThemeMaker'
 import { ColourPicker } from '@/components/ColourPicker'
 import { FontPicker } from '@/components/website-builder/FontPicker'
-
-const PX_PER_MM = 96 / 25.4
 
 const DESIGNER_CSS = `
 .md-block { outline: 1px dashed rgba(99, 8, 18, 0.28); outline-offset: -1px; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -102,12 +110,6 @@ function templateFor(kind, ref = null) {
   return { type: kind, ref: null, opts: {} }
 }
 
-function clampBlock(b, g) {
-  const w = Math.min(Math.max(1, b.w), g.cols)
-  const h = Math.min(Math.max(1, b.h), g.rows)
-  return { ...b, w, h, x: Math.min(Math.max(0, b.x), g.cols - w), y: Math.min(Math.max(0, b.y), g.rows - h) }
-}
-
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 
 // First free spot, scanning top down (bottom up for footer-type blocks).
@@ -142,7 +144,7 @@ function regrid(layout, next) {
   const to = layoutGeometry(next)
   const fx = to.cols / from.cols
   const fy = from.rowMm / to.rowMm
-  const conv = b => clampBlock({
+  const conv = b => clampToGrid({
     ...b,
     x: Math.round(b.x * fx), w: Math.max(1, Math.round(b.w * fx)),
     y: Math.round(b.y * fy), h: Math.max(1, Math.round(b.h * fy)),
@@ -162,6 +164,12 @@ export default function MenuDesigner() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+  // Back goes where the designer was opened from: the menu (its Design
+  // print button sends state.from = 'menu'), else the list of designs.
+  // Kept as it was when the page opened, and passed on whenever the
+  // address changes below, so a reload still knows.
+  const navState = useRef(useLocation().state).current
+  const fromMenu = navState?.from === 'menu'
   const api = useApi()
   const qc = useQueryClient()
   // Menus = View: the designs can be looked at; changes can't be saved.
@@ -203,8 +211,8 @@ export default function MenuDesigner() {
     setCurPageId(l?.pages[0]?.id ?? null)
     setSel(null)
     setNeedsFit(new Set())
-    setSearchParams(d ? { design: d.id } : {}, { replace: true })
-  }, [setSearchParams])
+    setSearchParams(d ? { design: d.id } : {}, { replace: true, state: navState })
+  }, [setSearchParams, navState])
 
   // First load: the design in the URL, else the one used for printing,
   // else the first. Later switches go through openDesign() directly, so a
@@ -234,7 +242,7 @@ export default function MenuDesigner() {
     setCurPageId(l.pages[0].id)
     setSel(null)
     setNeedsFit(from ? new Set() : new Set([l.pages[0].blocks[0].id]))
-    setSearchParams({}, { replace: true })
+    setSearchParams({}, { replace: true, state: navState })
   }
 
   // Shared print styles, only while the designer is open.
@@ -297,7 +305,7 @@ export default function MenuDesigner() {
       setSavedJson(JSON.stringify(l))
       setDesignId(row.id)
       setDesignName(row.name)
-      setSearchParams({ design: row.id }, { replace: true })
+      setSearchParams({ design: row.id }, { replace: true, state: navState })
       refreshMenu()
     },
   })
@@ -330,7 +338,7 @@ export default function MenuDesigner() {
 
   const updateBlock = useCallback((blockId, patch) => mutate(l => {
     const g = layoutGeometry(l)
-    return mapBlocks(l, b => b.id === blockId ? clampBlock({ ...b, ...patch }, g) : b)
+    return mapBlocks(l, b => b.id === blockId ? clampToGrid({ ...b, ...patch }, g) : b)
   }), [mutate])
 
   const updateOpts = (blockId, patch) => mutate(l =>
@@ -344,7 +352,7 @@ export default function MenuDesigner() {
     const size = sizeFor(kind, layout)
     const page = layout.pages.find(p => p.id === pageId) || layout.pages[0]
     const spot = at || findFreeSpot(pageBlocks(layout, page), size.w, size.h, geo, BOTTOM_TYPES.has(tpl.type))
-    const block = clampBlock({ id: uid(), ...tpl, ...size, ...spot }, geo)
+    const block = clampToGrid({ id: uid(), ...tpl, ...size, ...spot }, geo)
     mutate(l => ({ ...l, pages: l.pages.map(p => p.id === page.id ? { ...p, blocks: [...(p.blocks || []), block] } : p) }))
     if (FITTABLE.has(block.type)) setNeedsFit(s => new Set(s).add(block.id))
     setSel({ scope: 'page', id: block.id })
@@ -426,7 +434,7 @@ export default function MenuDesigner() {
   function cellAt(target, clientX, clientY, grabDx, grabDy, w, h) {
     const { geo: g } = live.current
     const { cx, cy } = gridAt(target.rect, clientX, clientY)
-    return clampBlock({ x: Math.round(cx - grabDx), y: Math.round(cy - grabDy), w, h }, g)
+    return clampToGrid({ x: Math.round(cx - grabDx), y: Math.round(cy - grabDy), w, h }, g)
   }
 
   function autoScroll(clientY) {
@@ -554,7 +562,7 @@ export default function MenuDesigner() {
         const { geo: g } = live.current
         const base = sizeFor('image', layout)
         const rows = size.width > 0 && size.height > 0
-          ? Math.max(1, Math.min(g.rows, Math.round((base.w * g.colMm * size.height / size.width) / g.rowMm)))
+          ? Math.max(1, Math.min(g.rows, Math.round((blockBox({ x: 0, y: 0, w: base.w, h: 1 }, g).width * size.height / size.width) / g.rowMm)))
           : base.h
         const tpl = { type: 'image', ref: null, opts: { url: item.url } }
         const at = over ? cellAt(over, e.clientX, e.clientY, base.w / 2 - i, rows / 2 - i, base.w, rows) : null
@@ -613,9 +621,9 @@ export default function MenuDesigner() {
     <div className="h-full flex flex-col bg-muted/30">
       {/* Top bar */}
       <div className="shrink-0 h-14 border-b bg-background flex items-center gap-2 px-4 max-lg:notouch:pl-14">
-        <button onClick={() => navigate(`/menus?edit=${id}`)}
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground min-h-[44px] px-2 touch-manipulation">
-          <ArrowLeft className="w-4 h-4" /> Menu
+        <button onClick={() => navigate(fromMenu ? `/menus?edit=${id}` : '/menus/print-designs')} data-testid="md-back"
+          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground min-h-[48px] px-2 touch-manipulation">
+          <ArrowLeft className="w-4 h-4" /> {fromMenu ? 'Menu' : 'Designs'}
         </button>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold truncate">Print design · {menu.name}{layout && designName ? ` · ${designName}` : ''}</p>
@@ -883,13 +891,7 @@ const GRID_BG = 'linear-gradient(to right, rgba(37,99,235,0.09) 1px, transparent
 
 function GridLines({ geo, layout }) {
   const size = `${geo.colMm}mm ${geo.rowMm}mm`
-  const halves = geo.foldV
-    ? [{ left: 0, top: 0, width: geo.halfCol * geo.colMm, height: geo.contentH },
-       { left: geo.halfCol * geo.colMm + geo.gapV, top: 0, width: geo.halfCol * geo.colMm, height: geo.contentH }]
-    : geo.foldH
-    ? [{ left: 0, top: 0, width: geo.contentW, height: geo.halfRow * geo.rowMm },
-       { left: 0, top: geo.halfRow * geo.rowMm + geo.gapH, width: geo.contentW, height: geo.halfRow * geo.rowMm }]
-    : [{ left: 0, top: 0, width: geo.contentW, height: geo.contentH }]
+  const halves = gridAreas(geo)
   const gap = foldGapBox(layout)
   return (
     <>
@@ -1362,7 +1364,7 @@ function TypeOptions({ block, o, menu, layout, onOpts, openMedia }) {
                           ) : (
                             <>
                               <span className="block text-sm font-medium truncate">{c.title}</span>
-                              {c.body && <span className="block text-[11px] text-muted-foreground line-clamp-2">{c.body}</span>}
+                              {c.body && <span className="text-[11px] text-muted-foreground line-clamp-2">{c.body}</span>}
                             </>
                           )}
                         </span>

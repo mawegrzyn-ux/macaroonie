@@ -14,6 +14,8 @@ import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError }  from '../middleware/error.js'
 import { openOrderVenues } from '../services/purchasingSvc.js'
+import { allergensChanged } from '../services/allergenCheckSvc.js'
+import { CustomInput, customValues, writeCustom } from '../services/customFields.js'
 
 const uuid = z.string().uuid()
 const optText = (max = 500) => z.string().trim().max(max).nullable().optional()
@@ -22,7 +24,7 @@ const time = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).nullable()
 const days = z.array(z.number().int().min(0).max(6)).max(7)
 const money = z.number().min(0).max(1000000).nullable()
 
-const SupplierBody = z.object({
+export const SupplierBody = z.object({
   name:             z.string().trim().min(1).max(200),
   contact_name:     optText(200),
   phone:            optText(60),
@@ -40,6 +42,8 @@ const SupplierBody = z.object({
   notes:            optText(4000),
   is_active:        z.boolean().optional(),
   ref_required:     z.boolean().optional(),
+  // The group's own fields (migration 285): checked against their definitions, never stored as sent.
+  custom:           CustomInput.optional(),
 })
 
 const VenuesBody = z.object({
@@ -69,7 +73,7 @@ const SUPPLIER_COLS = tx => tx`
   s.id, s.name, s.contact_name, s.phone, s.email, s.cc_emails, s.website, s.account_ref,
   s.send_method, s.email_attachment, s.cutoff_time::text AS cutoff_time, s.lead_days, s.delivery_days,
   s.min_order::float8 AS min_order, s.delivery_charge::float8 AS delivery_charge, s.notes, s.is_active,
-  s.ref_required, s.created_at, s.updated_at`
+  s.ref_required, s.custom, s.created_at, s.updated_at`
 
 async function loadSupplier(tx, tenantId, id) {
   const [s] = await tx`
@@ -124,20 +128,29 @@ export default async function supplierRoutes(app) {
     withTenant(req.tenantId, tx => loadSupplier(tx, req.tenantId, req.params.id)))
 
   app.post('/', { preHandler: canManage }, async req => {
-    const b = clean(SupplierBody.parse(req.body || {}))
+    const { custom, ...b } = clean(SupplierBody.parse(req.body || {}))
     return withTenant(req.tenantId, async tx => {
+      const values = await customValues(tx, req.tenantId, 'purchasing.suppliers', custom, { create: true })
       const [s] = await tx`INSERT INTO suppliers ${tx({ ...b, tenant_id: req.tenantId })} RETURNING id`
+      await writeCustom(tx, req.tenantId, 'purchasing.suppliers', s.id, values)
       return loadSupplier(tx, req.tenantId, s.id)
     })
   })
 
   app.patch('/:id', { preHandler: canManage }, async req => {
-    const b = clean(SupplierBody.partial().parse(req.body || {}))
+    const { custom, ...b } = clean(SupplierBody.partial().parse(req.body || {}))
     return withTenant(req.tenantId, async tx => {
-      const [s] = await tx`SELECT id FROM suppliers WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+      const [s] = await tx`SELECT id, name, is_active FROM suppliers WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
       if (!s) throw httpError(404, 'Supplier not found')
+      await writeCustom(tx, req.tenantId, 'purchasing.suppliers', s.id, await customValues(tx, req.tenantId, 'purchasing.suppliers', custom))
       if (Object.keys(b).length) {
         await tx`UPDATE suppliers SET ${tx(b)}, updated_at = now() WHERE id = ${s.id} AND tenant_id = ${req.tenantId}`
+      }
+      // Switched off or on: its products leave or join what venues choose from (the recipes area's
+      // allergen checks, inventory phase 8b).
+      if (b.is_active !== undefined && b.is_active !== s.is_active) {
+        const quoteIds = (await tx`SELECT id FROM inv_quotes WHERE supplier_id = ${s.id} AND tenant_id = ${req.tenantId}`).map(q => q.id)
+        if (quoteIds.length) await allergensChanged(tx, req, { kind: 'supplier', quoteIds, supplier: b.name || s.name, on: b.is_active })
       }
       return loadSupplier(tx, req.tenantId, s.id)
     })
@@ -145,7 +158,7 @@ export default async function supplierRoutes(app) {
 
   // A supplier with purchase orders can only be switched off (orders keep it).
   app.delete('/:id', { preHandler: canManage }, async req => withTenant(req.tenantId, async tx => {
-    const [s] = await tx`SELECT id FROM suppliers WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+    const [s] = await tx`SELECT id, name FROM suppliers WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
     if (!s) throw httpError(404, 'Supplier not found')
     const [po] = await tx`SELECT 1 FROM purchase_orders WHERE supplier_id = ${s.id} AND tenant_id = ${req.tenantId} LIMIT 1`
     if (po) throw httpError(409, 'This supplier has orders. Switch it off instead of deleting it.')
@@ -156,7 +169,12 @@ export default async function supplierRoutes(app) {
       throw httpError(409, `This supplier's prices are on an open order at ${venues.join(', ')}. Switch the supplier off instead: those orders then ask for another price.`,
         { code: 'on_open_order' })
     }
+    // The items it priced, read before the delete: its prices go with it (ON DELETE CASCADE).
+    const itemIds = (await tx`SELECT DISTINCT item_id FROM inv_quotes WHERE supplier_id = ${s.id} AND tenant_id = ${req.tenantId}`).map(r => r.item_id)
     await tx`DELETE FROM suppliers WHERE id = ${s.id} AND tenant_id = ${req.tenantId}`
+    // Its products leave what venues choose from (the recipes area's allergen checks, inventory phase 8b): by
+    // item, since the prices are gone.
+    if (itemIds.length) await allergensChanged(tx, req, { kind: 'supplier', itemIds, supplier: s.name, on: false, deleted: true })
     return { ok: true }
   }))
 
