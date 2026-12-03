@@ -26,7 +26,7 @@ import {
   endSession, acceptSession, touchSession, connectionId,
 } from './remoteSvc.js'
 import {
-  cleanInput, QUALITIES, ASK_SECS, ANSWER_SECS, SEEN_EVERY_SECS, FRAME_MAX_BYTES, TEXT_MAX_BYTES, END_REASONS,
+  cleanInput, createGestureRecorder, QUALITIES, ASK_SECS, ANSWER_SECS, SEEN_EVERY_SECS, FRAME_MAX_BYTES, TEXT_MAX_BYTES, END_REASONS,
 } from '../../../shared/remote.js'
 
 const PREFIX = 'macaroonie:remote:'
@@ -220,7 +220,7 @@ export async function openViewer(ws, token) {
   if (ws.readyState !== ws.OPEN) return
 
   const ask = s.consent === 'ask'
-  const v = { ws, agentId: s.agent_id, state: 'asking', done: false, timer: null, seen: null, inputs: 0, second: 0 }
+  const v = { ws, agentId: s.agent_id, state: 'asking', done: false, timer: null, seen: null, inputs: 0, second: 0, gestures: createGestureRecorder() }
   viewers.set(s.id, v)
   listen('v:' + s.id)
 
@@ -264,9 +264,15 @@ export async function openViewer(ws, token) {
       if (sec !== v.second) { v.second = sec; v.inputs = 0 }
       if (++v.inputs > 200) return
       const e = cleanInput(m.e)
-      if (e && (e.kind !== 'nav' || s.platform === 'android') && (e.kind !== 'sas' || s.platform === 'windows')) {
-        toAgent(s.agent_id, { type: 'input', session_id: s.id, e })
+      if (!e || (e.kind === 'nav' && s.platform !== 'android') || (e.kind === 'sas' && s.platform !== 'windows')) return
+      // Android plays whole gestures: a pointer's down, moves and up (or a
+      // wheel notch) become one tap, long press or swipe (shared/remote.js).
+      if (s.platform === 'android' && (e.kind === 'pointer' || e.kind === 'wheel')) {
+        const g = v.gestures.push(e)
+        if (g) toAgent(s.agent_id, { type: 'input', session_id: s.id, e: { kind: 'gesture', ...g } })
+        return
       }
+      toAgent(s.agent_id, { type: 'input', session_id: s.id, e })
     }
   }
   for (const [d, b] of early.splice(0)) onMessage(d, b)

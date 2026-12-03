@@ -77,7 +77,7 @@ Check (Install @{}) 'the installer finished'
 $svc = Get-CimInstance Win32_Service -Filter "Name = '$ServiceName'"
 Check ($svc -and $svc.State -eq 'Running' -and $svc.StartMode -eq 'Auto') 'the MacaroonieRemote service runs and starts with Windows'
 Check ($svc.StartName -eq 'LocalSystem') 'as LocalSystem'
-$agent = Wait-Until { $a = Agents; if ($a.Count -ge 1) { $a } } 20
+$agent = Wait-Until { $a = @(Agents); if ($a.Count -ge 1) { $a } } 20
 Check ($agent) 'the agent runs'
 if ($agent) {
   $owner = Invoke-CimMethod -InputObject $agent[0] -MethodName GetOwner
@@ -172,12 +172,12 @@ Start-Sleep -Seconds 1
 Step '6. The agent is killed: the service starts it again'
 $connected = (Cloud).connected
 Agents | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-Check (Wait-Until { (Agents).Count -ge 1 } 20) 'a new agent runs'
+Check (Wait-Until { @(Agents).Count -ge 1 } 20) 'a new agent runs'
 Check (Wait-Until { $s = Cloud; $s.connected -gt $connected -and $s.device_open } 30) 'and connects again'
 
 Step '7. Stopping, installing again'
 Stop-Service $ServiceName
-Check (Wait-Until { (Agents).Count -eq 0 } 10) 'stopping the service leaves no agent'
+Check (Wait-Until { @(Agents).Count -eq 0 } 10) 'stopping the service leaves no agent'
 Check (Install @{ MACAROONIE_REMOTE_CHOICE = 'keep' }) 'installing again (keep)'
 Check ((Get-Service $ServiceName).Status -eq 'Running') 'the service runs again'
 Check (Wait-Until { (Cloud).device_open } 30) 'still linked and connected'
@@ -186,7 +186,7 @@ Step '8. Uninstall'
 Check (Install @{ MACAROONIE_REMOTE_UNINSTALL = '1' }) 'the uninstall finished'
 Check (-not (Get-Service $ServiceName -ErrorAction SilentlyContinue)) 'the service is gone'
 Check (-not (Test-Path $RemoteHome)) 'the folder is gone'
-Check ((Agents).Count -eq 0) 'no agent left'
+Check (@(Agents).Count -eq 0) 'no agent left'
 Check (-not (Cloud).linked) 'the cloud was told'
 
 Write-Host ''

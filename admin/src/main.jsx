@@ -57,6 +57,9 @@ import WidgetTest  from '@/pages/WidgetTest'
 // worker's precache limit (vite.config.js maximumFileSizeToCacheInBytes).
 const Docs = React.lazy(() => import('@/pages/Docs'))
 const Help = React.lazy(() => import('@/pages/Help'))
+// Remote access (Store tech): its own chunks, like Help and Docs.
+const RemoteAccess = React.lazy(() => import('@/pages/RemoteAccess'))
+const RemoteViewer = React.lazy(() => import('@/pages/RemoteViewer'))
 const LoadingPage = () => <div className="p-6 text-sm text-muted-foreground">Loading…</div>
 import Settings    from '@/pages/Settings'
 import Website     from '@/pages/Website'
@@ -236,6 +239,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
                 <Route path="orders/settings" element={<OrderingSettings />} />
                 <Route path="pos" element={<PosSetup />} />
                 <Route path="pos/:tab" element={<PosSetup />} />
+                <Route path="pos/remote" element={<React.Suspense fallback={<LoadingPage />}><RemoteAccess /></React.Suspense>} />
+                <Route path="pos/remote/:id" element={<React.Suspense fallback={<LoadingPage />}><RemoteViewer /></React.Suspense>} />
                 <Route path="pos/floor" element={<PosFloor />} />
                 <Route path="pos/reports" element={<PosReports />} />
                 <Route path="pos/kiosk-analytics" element={<KioskAnalytics />} />

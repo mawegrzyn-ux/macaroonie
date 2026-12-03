@@ -11,7 +11,12 @@
 // the menu screen's own settings (OK five times) have Change device type.
 // The app also lists itself on an Android TV's home screen
 // (plugins/withTvLauncher.js) and the picker works with a remote's arrows.
-import { useCallback, useEffect, useRef, useState } from 'react'
+// Remote support (remote/, Store tech > Remote access): from the device menu,
+// the tablet is linked by a code; Store tech can then see its screen and,
+// with control switched on in Android's accessibility settings, use it. The
+// person at the tablet is asked first unless Store tech says not to, and a
+// bar shows who is connected, with Stop.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { WebView } from 'react-native-webview'
 import AsyncStorage from '@react-native-async-storage/async-storage'
@@ -22,6 +27,9 @@ import { useKeepAwake } from 'expo-keep-awake'
 import * as Print from 'expo-print'
 import { CORNER_SCRIPT, inCorner, nextTaps } from './corner'
 import { ROLES, roleOf, urlFor as urlOn, hostOf, ours as oursOn, kindOfUrl, staysPut } from './roles'
+import { createRemoteAgent } from './remote/agent'
+import { native as remoteNative } from './remote/native'
+import { RemoteScreen, AskPrompt, ConnectedBar } from './remote/ui'
 
 const EXTRA = Constants.expoConfig?.extra || {}
 const ROOT = String(EXTRA.rootDomain || 'macaroonie.com').toLowerCase()
@@ -50,6 +58,13 @@ export default function App() {
   // moved to another address) never changes it, so the page isn't reloaded.
   const [startUrl, setStartUrl] = useState(null)
   const [webKey, setWebKey] = useState(0)
+
+  // Remote support runs whatever the device is, from the start.
+  const remote = useMemo(() => createRemoteAgent({
+    api: 'https://pos.' + ROOT, storage: AsyncStorage, native: remoteNative, appVersion: VERSION,
+  }), [])
+  useEffect(() => { remote.start(); return () => remote.stop() }, [remote])
+  const [remoteOpen, setRemoteOpen] = useState(false)
 
   useEffect(() => {
     AsyncStorage.getItem(KIND_KEY)
@@ -87,12 +102,13 @@ export default function App() {
   // picker it goes back to the app when there is one.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (remoteOpen) { setRemoteOpen(false); return true }
       if (picking && kind) { setPicking(false); return true }
       if (picking) return false
       return true
     })
     return () => sub.remove()
-  }, [picking, kind])
+  }, [picking, kind, remoteOpen])
 
   return (
     <View style={styles.root}>
@@ -119,12 +135,20 @@ export default function App() {
                 onChoose={choose}
                 onBack={startUrl ? closePicker : null}
                 onReload={startUrl ? reloadAndClose : null}
-                autoBack={fromCorner && !!startUrl}
+                onRemote={() => setRemoteOpen(true)}
+                autoBack={fromCorner && !!startUrl && !remoteOpen}
               />
+            </View>
+          )}
+          {remoteOpen && (
+            <View style={StyleSheet.absoluteFill}>
+              <RemoteScreen agent={remote} onBack={() => setRemoteOpen(false)} />
             </View>
           )}
         </>
       )}
+      <ConnectedBar agent={remote} />
+      <AskPrompt agent={remote} />
     </View>
   )
 }
@@ -149,7 +173,7 @@ function Loading({ onCorner = null }) {
  * What is this device? Asked on the first start, and again from the web
  * app's setup screen or the hidden corner, over the running app (current).
  */
-function Picker({ current, onChoose, onBack, onReload, autoBack }) {
+function Picker({ current, onChoose, onBack, onReload, onRemote, autoBack }) {
   const name = roleOf(current)?.title.toLowerCase()
   const [left, setLeft] = useState(AUTO_BACK_SECS)
   useEffect(() => {
@@ -204,6 +228,12 @@ function Picker({ current, onChoose, onBack, onReload, autoBack }) {
             </Pressable>
           )}
         </View>
+      )}
+      {onRemote && (
+        <Pressable onPress={onRemote} focusable onFocus={() => setFocused('remote')} onBlur={() => setFocused(null)} accessibilityRole="button"
+          testID="remote-support" style={({ pressed }) => [styles.buttonGhost, styles.remoteButton, focused === 'remote' && styles.buttonFocus, pressed && styles.rolePressed]}>
+          <Text style={styles.backText}>Remote support</Text>
+        </Pressable>
       )}
       {autoBack && onBack && (
         <Text style={styles.note}>Going back to the {name} in {Math.max(0, left)} s.</Text>
@@ -342,4 +372,5 @@ const styles = StyleSheet.create({
   button: { minHeight: 52, paddingHorizontal: 24, borderRadius: 14, backgroundColor: PINK, justifyContent: 'center' },
   buttonText: { color: NAVY, fontSize: 17, fontWeight: '800' },
   buttonGhost: { minHeight: 52, paddingHorizontal: 20, borderRadius: 14, borderWidth: 2, borderColor: PINK, justifyContent: 'center' },
+  remoteButton: { alignSelf: 'flex-start' },
 })
