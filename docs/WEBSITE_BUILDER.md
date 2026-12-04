@@ -187,8 +187,8 @@ shape for every block. Anything not set means "as the theme". For example:
   exist, data blocks that will show nothing, pictures without alt text, pages without a title or
   description, two elements with one id, block colours that fail contrast, test pages about to go live.
   Shown in the Publish window, each with Go to block.
-- **History:** each publish keeps its snapshot (who, when), viewable on a preview link, and can be
-  restored into staging and published again.
+- **History:** the last 10 publishes keep their snapshots (who, when), each viewable on a preview link
+  and restorable into staging to publish again (decision 5).
 
 ## Steps
 
@@ -199,17 +199,17 @@ merge time (one more than the highest on main).
 | Step | What | Areas | Migration | After | Estimate (min) |
 |---|---|---|---|---|---|
 | B0 | Move `canvas/dataBlocks.jsx` from the loyalty area to website in `areas.json` | website | - | - | 10 |
-| B1 | The live site shows what the builder shows: hero background fallback and height, empty data blocks hidden on the site (with a "won't show" note in the builder), currency from the venue, "from" prices and option prices from `orderPricing.js`, the accent font in the builder and on `/p/` pages, neutral placeholders, the Onethai template's business details, template heroes with their buttons, canonical and title per page, contact's fixed id | website | - | B0 | 80 to 110 |
+| B1 | The live site shows what the builder shows: hero background fallback and height, empty data blocks hidden on the site (with a "won't show" note in the builder), currency from the venue, "from" prices and option prices from `orderPricing.js`, the accent font in the builder and on `/p/` pages, neutral placeholders, the Onethai template made generic (a "Thai cafe", decision 7), template heroes with their buttons, canonical and title per page, contact's fixed id | website | - | B0 | 80 to 110 |
 | B2 | Builder UI fixes: the block picker (fresh query, Enter, ranking, placement), the link picker (width, Order online twice, warning on a missing anchor), hero default link to `#reservations`, one Layout heading, nested drag handles, Duplicate selects the copy and clears its anchor, no containers in a nested picker, the changes count's wording, names on buttons and a toolbar role | website | - | - | 50 to 70 |
 | E1 | Undo and redo, Undo after delete, no silent loss of edits, leave guard, templates through history | website | - | B2 | 60 to 80 |
 | L1 | Columns: ratios (1/2, 1/3 and 2/3, 2/3 and 1/3, 1/4 and 3/4), stacking by container queries on the site and in the builder (the mobile preview works), mobile order, no container width inside a column | website | - | B1 | 45 to 65 |
-| D1 | The style model and the Design tab, stage 1: `shared/blockStyle.js`, the wrapper on the site and in the builder, scheme, background (colour, gradient, image with focal point and overlay), spacing top and bottom with a mobile value, visibility by device; the 21 partials onto the spacing variables; old background options converted | website | a block JSON rewrite (like 163) | E1, L1 | 150 to 200 |
+| D1 | The style model and the Design tab, stage 1: `shared/blockStyle.js`, the wrapper on the site and in the builder, scheme, background (colour, gradient, image with focal point and overlay), spacing top and bottom with a mobile value, visibility by device; the 21 partials onto the spacing variables; old background options converted and removed (decision 8) | website | a block JSON rewrite (like 163) | E1, L1 | 150 to 200 |
 | E2 | Moving and keyboard: Move up and down step out of and into containers, Move to, Select parent, Add block before, shortcuts (Delete, Ctrl+D, Alt+arrows, Esc), keyboard drag, in-place editing for the hero's heading, eyebrow and buttons | website | - | E1 | 50 to 80 |
 | S1 | SEO per page and alt text: page title, description, social picture and no-index per page; alt text on media library items, used by Gallery, Hero and Image; FAQPage schema; FAQ answers with links, and drag to reorder questions; the site's language (`lang`, `og:locale`) | website | page SEO columns, media alt | B1 | 70 to 100 |
-| S2 | Pre-publish check in the Publish window | website | - | S1, D1 | 60 to 90 |
-| D2 | Design tab, stage 2: colours per element (heading, text, links, button, cards), fonts and type, border, radius, shadow, height and width, contrast warnings, reset per setting; every partial reads them | website | - | D1 | 150 to 200 |
-| E3 | Outline panel, block names, hide a block, lock a block | website | - | E2, D1 | 60 to 90 |
-| S3 | Publish history and rollback, preview links to share for sign-off (chosen expiry, revocable), the change itself per page in the Publish window | website | publish history table | S2 | 90 to 120 |
+| S2 | Pre-publish check in the Publish window: warnings, with broken links and test pages as errors that need a tick to publish anyway (decision 4) | website | - | S1, D1 | 60 to 90 |
+| D2 | Design tab, stage 2: colours per element (heading, text, links, button, cards), fonts and type, border, radius, shadow, height and width, contrast warnings, reset per setting, a CSS class name in Advanced (no custom CSS, decision 3); every partial reads them | website | - | D1 | 150 to 200 |
+| E3 | Outline panel, block names, hide a block, lock a block (owners and admins unlock, decision 2) | website | - | E2, D1 | 60 to 90 |
+| S3 | Publish history (the last 10) and rollback, preview links to share for sign-off (chosen expiry, revocable), the change itself per page in the Publish window | website | publish history table | S2 | 90 to 120 |
 | S4 | Venue-aware blocks: opening hours, Find us, contact, PDF menus and allergens pick a venue (or follow the page's) | website | - | B1 | 60 to 90 |
 | S5 | Seasonal content: show a block only between dates; publish and unpublish dates on a page | website | page dates | S1 | 40 to 60 |
 | D3 | Style time-savers: copy and paste a style, apply to every block of a type, style presets in Brand & theme, shape dividers, entrance animation | website | - | D2 | 60 to 90 |
@@ -229,26 +229,25 @@ step adds its Help and Docs sections (`admin/src/pages/help/website.jsx`, `docs/
 `changes/` file, a browser check at 1280, 1015 and 390 px, and screenshots of seeded pages before and
 after (D1 and D2 change how live sites look).
 
-## Decisions for the owner
+## Decisions (the owner, 4 Dec 2026)
 
-1. **How the builder draws blocks.** Recommended: keep the React previews, stop the drift with the
-   shared style module (every new design control built once) and the B1 fixes, and keep moving
-   live-data blocks into frames. The alternative, drawing the whole page from the site's own templates
-   in a frame with an editing layer on top, ends the drift for good but is a rewrite of the canvas
-   (XL) and loses in-place text editing until it is rebuilt inside the frame.
-2. **Who may change design.** Everyone with Website Manage (today's rule), or a lock on brand-managed
-   sections that only owners and admins can open (E3). Recommended: locks, owners and admins unlock.
-3. **Custom CSS per block.** Recommended: not now (a CSS class name only, in Advanced). Free CSS from
-   staff ends up on the public site and can hide or break content.
-4. **The pre-publish check:** warnings only, or some problems stop Publish. Recommended: warnings, with
-   broken links and test pages as errors that need a tick to publish anyway.
-5. **How long to keep publish history.** Recommended: the last 30 publishes per site.
-6. **The site's language now:** one language per site (sets `lang` and `og:locale`, the Milan site in
-   Italian), with page translations later (N4). Recommended.
-7. **The Onethai template:** keep it for One Thai only, or make it a generic "Thai cafe" template
-   without the real address and dishes. Recommended: generic.
-8. **Old background options:** converted into the new style and removed (recommended, pre-production),
-   or both kept.
+The owner agreed every recommendation except the length of the publish history ("agree all - but 5.
+keep last 10 please"). What was decided:
+
+1. **How the builder draws blocks:** keep the React previews, stop the drift with the shared style
+   module (every new design control built once) and the B1 fixes, and keep moving live-data blocks
+   into frames. (Not chosen: drawing the whole page from the site's own templates in a frame with an
+   editing layer on top, a rewrite of the canvas.)
+2. **Who may change design:** a lock on brand-managed sections that only owners and admins can open
+   (E3); otherwise everyone with Website Manage, as today.
+3. **Custom CSS per block:** not now. A CSS class name only, in Advanced.
+4. **The pre-publish check (S2):** warnings, with broken links and test pages as errors that need a
+   tick to publish anyway.
+5. **Publish history (S3):** the last 10 publishes per site.
+6. **The site's language:** one language per site now (sets `lang` and `og:locale`; the Milan site in
+   Italian), page translations later (N4). In S1.
+7. **The Onethai template:** made generic ("Thai cafe"), without One Thai's address and dishes. In B1.
+8. **Old background options:** converted into the new style and removed. In D1.
 
 ## Risks
 
