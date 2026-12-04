@@ -61,7 +61,7 @@ export function FindUsEditor({ data, onChange, onJumpTo }) {
       <FormRow label="Directions / parking info (optional)"
         hint="Extra text shown under the address — bus routes, parking, which entrance to use, etc.">
         <RichTextEditor value={data.directions_html || ''} onChange={set('directions_html')}
-          scope="website:find-us" placeholder="e.g. Parking available on Baldock Street after 6pm…" />
+          scope="website:find-us" placeholder="e.g. Free parking behind the building after 6pm" />
       </FormRow>
     </div>
   )

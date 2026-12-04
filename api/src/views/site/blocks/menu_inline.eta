@@ -6,7 +6,6 @@ const pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 
 const containerStyle = d.container === 'full'
   ? 'width:100%; padding:0 ' + pad + ';'
   : 'max-width:' + cw + '; margin:0 auto; padding:0 ' + pad + ';'
-function fmtPrice(p) { if (p == null) return ''; return '£' + (Number(p) / 100).toFixed(2) }
 const tagsByCode = menu ? Object.fromEntries((menu.dietary_tags || []).map(t => [t.code, t])) : {}
 
 /* Layout — block override beats the menu's print_columns. Capped at 4. */
@@ -26,25 +25,16 @@ const _blockId = `mi-${(it.block.id || Math.random().toString(36).slice(2, 8)).t
 
 /* Block-level filtering: empty arrays = no filter (show everything). When
    non-empty, only the listed sections / items render. `hide_prices`
-   suppresses the price column AND each variant's right-hand price. */
+   suppresses every price, the dish's and its options'. */
 const _sectionFilter = Array.isArray(d.section_ids) ? d.section_ids : []
 const _itemFilter    = Array.isArray(d.item_ids)    ? d.item_ids    : []
 const _hidePrices    = !!d.hide_prices
-// Per-menu toggle (Menu details > Settings) — a variant priced at exactly
-// 0 is "included, no upcharge"; suppress just its price text (the option
-// label still shows), same treatment a NULL price already gets from
-// fmtPrice below. Independent of _hidePrices, which hides every price.
-const _hideZeroPriced = !!(menu && menu.hide_zero_priced_variants)
-function fmtVariantPrice(p) {
-  if (_hideZeroPriced && Number(p) === 0) return ''
-  return fmtPrice(p)
-}
-// "Not priced" — drops the option row entirely (label included), unlike
-// _hideZeroPriced above which keeps the label and only drops its price
-// text. Separate flag since an operator may want one behaviour without
-// the other.
-const _hideUnpriced = !!(menu && menu.hide_unpriced_variants)
-function _isUnpriced(p) { return p == null || Number(p) === 0 }
+/* Prices, "from", option prices and the currency: one rule with the
+   builder's preview, shared/menuBlock.js (it.siteBlocks): menuItemPrices()
+   follows online ordering and the menu's hide unpriced setting; the
+   currency is the venue's (menuCurrency()). */
+const _sb = it.siteBlocks
+const _currency = menu ? _sb.menuCurrency(menu, it.venue, it.venues) : 'GBP'
 function _keepSection(s) {
   if (!_sectionFilter.length) return true
   return _sectionFilter.indexOf(s.id) !== -1
@@ -59,7 +49,6 @@ function _keepItem(item) {
 const _keptSections = menu ? (menu.sections || []).filter(_keepSection).map(function (s) {
   return { items: (s.items || []).filter(_keepItem) }
 }) : []
-const _sb = it.siteBlocks
 const _key = menu && _sb && _sb.allergenKey ? _sb.allergenKey(menu.dietary_tags, _keptSections, menu.allergen_notice) : null
 const _removableNote = _key ? _key.removable_note : 'Can be removed on request'
 const _anyRemovable = _key ? _key.removable : _keptSections.some(function (s) {
@@ -140,20 +129,8 @@ const _showNotice = d.show_allergen_notice !== false && !!_key &&
               </h3>
             <% } %>
             <% _mitems.forEach(function(item){ %>
-              <% const _isCombo = item.kind === 'combo' /* combos (migration 171): the description and the price only */ %>
-              <% const _cp = _isCombo && _sb && _sb.comboMenuPrice ? _sb.comboMenuPrice(item, menu) : null %>
-              <% const _groups = _isCombo ? [] : (item.variant_groups || [])
-                   .map(function(g){
-                     if (!_hideUnpriced) return g
-                     return Object.assign({}, g, { options: (g.options || []).filter(function(v){ return !_isUnpriced(v.price_pence) }) })
-                   })
-                   .filter(function(g){ return !_hideUnpriced || (g.options && g.options.length) }) %>
-              <% const _adhoc = _isCombo ? [] : _hideUnpriced
-                   ? (item.variants || []).filter(function(v){ return !_isUnpriced(v.price_pence) })
-                   : (item.variants || []) %>
-              <% const _price = _cp ? _cp.pence : item.price_pence %>
-              <% const _priceText = _price == null ? '' : ((_cp && _cp.from ? 'from ' : '') + fmtPrice(_price)) %>
-              <% const _hasVar = (_adhoc.length > 0) || _groups.some(function(g){ return g.options && g.options.length }) %>
+              <% const _mp = _sb.menuItemPrices(item, menu, { currency: _currency, hidePrices: _hidePrices }) /* a combo: its description and price only */ %>
+              <% const _priceText = _mp.price %>
               <div style="padding:10px 0; border-bottom:1px dotted var(--c-border);">
                 <div style="display:flex; gap:10px; align-items:flex-start;">
                   <% if (_showDishPhotos && item.image_url) { %>
@@ -181,9 +158,9 @@ const _showNotice = d.show_allergen_notice !== false && !!_key &&
                           <% } %>
                         <% }) %>
                       </div>
-                      <% if ((!_hidePrices && _price != null && !_hasVar) || item.calories != null) { %>
+                      <% if (_priceText || item.calories != null) { %>
                         <div style="text-align:right; white-space:nowrap;">
-                          <% if (!_hidePrices && _price != null && !_hasVar) { %>
+                          <% if (_priceText) { %>
                             <span style="font-family:var(--f-heading); color:var(--c-primary); font-weight:500; font-variant-numeric:tabular-nums;">
                               <%= _priceText %>
                             </span>
@@ -197,37 +174,22 @@ const _showNotice = d.show_allergen_notice !== false && !!_key &&
                     <% if (item.description) { %>
                       <p style="font-size:0.88rem; color:var(--c-muted); margin:4px 0 0; line-height:1.45;"><%= item.description %></p>
                     <% } %>
-                    <% _groups.forEach(function(g){ %>
+                    <% _mp.groups.forEach(function(g){ %>
                       <% if (g.name) { %>
                         <div style="font-size:0.72rem; letter-spacing:0.06em; text-transform:uppercase; color:var(--c-muted); margin-top:8px;"><%= g.name %></div>
                       <% } %>
-                      <% if (!_hidePrices && g.options && g.options.length) { %>
-                        <div style="display:grid; grid-template-columns:1fr auto; gap:0 8px; margin-top:2px; font-size:0.88rem;">
+                      <% if (!_hidePrices) { %>
+                        <div style="display:grid; grid-template-columns:1fr auto; gap:0 8px; margin-top:<%= g.name ? 2 : 6 %>px; font-size:0.88rem;">
                           <% g.options.forEach(function(v){ %>
                             <span style="color:var(--c-text);"><%= v.label %></span>
-                            <span style="font-family:var(--f-heading); color:var(--c-primary); font-variant-numeric:tabular-nums; text-align:right;"><%= fmtVariantPrice(v.price_pence) %></span>
-                          <% }) %>
-                        </div>
-                      <% } else if (g.options && g.options.length) { %>
-                        <div style="margin-top:2px; font-size:0.88rem; color:var(--c-text);">
-                          <%= g.options.map(function(v){ return v.label }).join(' · ') %>
-                        </div>
-                      <% } %>
-                    <% }) %>
-                    <% if (_adhoc.length) { %>
-                      <% if (!_hidePrices) { %>
-                        <div style="display:grid; grid-template-columns:1fr auto; gap:0 8px; margin-top:6px; font-size:0.88rem;">
-                          <% _adhoc.forEach(function(v){ %>
-                            <span style="color:var(--c-text);"><%= v.label %></span>
-                            <span style="font-family:var(--f-heading); color:var(--c-primary); font-variant-numeric:tabular-nums; text-align:right;"><%= fmtVariantPrice(v.price_pence) %></span>
+                            <span style="font-family:var(--f-heading); color:var(--c-primary); font-variant-numeric:tabular-nums; text-align:right;"><%= v.price %></span>
                           <% }) %>
                         </div>
                       <% } else { %>
-                        <div style="margin-top:6px; font-size:0.88rem; color:var(--c-text);">
-                          <%= _adhoc.map(function(v){ return v.label }).join(' · ') %>
-                        </div>
+                        <% const _labels = g.options.map(function(v){ return v.label }).join(' · ') %>
+                        <div style="margin-top:<%= g.name ? 2 : 6 %>px; font-size:0.88rem; color:var(--c-text);"><%= _labels %></div>
                       <% } %>
-                    <% } %>
+                    <% }) %>
                   </div>
                 </div>
               </div>

@@ -166,6 +166,12 @@ function collectBlockFonts(blocks) {
 }
 collectBlockFonts(it.config?.home_blocks)
 collectBlockFonts(it.config?.page_blocks)
+/* An extra page's own blocks (/p/..., /order, /loyalty, /vouchers), and the
+   pop-ups any page can open (shared/modals.eta), need their fonts too. */
+collectBlockFonts(it.page?.blocks)
+for (const _mp of [...(it.pages || []), ...(it.location_pages || [])]) {
+  if (_mp && _mp.kind === 'modal') collectBlockFonts(_mp.blocks)
+}
 
 const gfUrl = fontsToLoad.length
   ? `https://fonts.googleapis.com/css2?${fontsToLoad.map(f => `family=${encodeURIComponent(f)}:wght@${FONT_WEIGHTS[f]}`).join('&')}&display=swap`
@@ -175,11 +181,24 @@ const gfUrl = fontsToLoad.length
 const _pageKind = (it.page && it.page.kind) || 'home'
 const _isLoc    = _pageKind === 'location'
 
-const canonicalUrl = (_isLoc && it.venue)
+/* Each page is its own canonical address (it.requestPath, from baseCtx() in
+   routes/siteRenderer.js); the location's own address stays the one the
+   Restaurant and breadcrumb data point at. */
+const _venueUrl = (_isLoc && it.venue)
   ? it.siteUrl + '/locations/' + it.venue.slug
   : it.siteUrl + '/'
+const canonicalUrl = it.siteUrl + (it.requestPath || '/')
 
-const pageTitle = it.pageTitle || it.config.meta_title || it.config.site_name || it.tenant_name
+/* An extra page and a location page are named in the title before the
+   site: "Private dining – Wingvibes", "Milan – Wingvibes". */
+const _siteName = it.config.site_name || it.tenant_name
+/* A website_pages row is drawn with its own kind (page), a few routes say custom. */
+const _isExtra = !!(it.page && it.page.title && (it.page.kind === 'custom' || it.page.kind === 'page'))
+const _ownTitle = _isExtra ? it.page.title
+  : (_isLoc && it.venue && it.venue.name) ? it.venue.name
+  : null
+const pageTitle = it.pageTitle || (_ownTitle ? _ownTitle + ' – ' + _siteName : null) ||
+  it.config.meta_title || _siteName
 const pageDesc  = it.config.meta_description || ''
 
 /* OpeningHoursSpecification — location pages, and sole-venue homes
@@ -204,7 +223,7 @@ const _ldRestaurant = {
   '@context':  'https://schema.org',
   '@type':     'Restaurant',
   'name':      (_isLoc && it.venue) ? it.venue.name : (it.config.site_name || it.tenant_name),
-  'url':       canonicalUrl,
+  'url':       _venueUrl,
   'telephone': it.config.phone  || undefined,
   'email':     it.config.email  || undefined,
   'address': it.config.address_line1 ? {
@@ -238,7 +257,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
     ...((it.venues && it.venues.length > 1)
       ? [{ '@type': 'ListItem', 'position': 2, 'name': 'Locations', 'item': it.siteUrl + '/locations' }]
       : []),
-    { '@type': 'ListItem', 'position': (it.venues && it.venues.length > 1) ? 3 : 2, 'name': it.venue.name, 'item': canonicalUrl },
+    { '@type': 'ListItem', 'position': (it.venues && it.venues.length > 1) ? 3 : 2, 'name': it.venue.name, 'item': _venueUrl },
   ],
 } : null
 %><!DOCTYPE html>

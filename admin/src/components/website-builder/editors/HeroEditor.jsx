@@ -88,7 +88,7 @@ export function HeroEditor({ data, onChange, scope }) {
         <div className="space-y-3">
           <FormRow label="Pre-header text" hint="Small uppercase line above the logo. Leave blank to hide.">
             <Input value={data.eyebrow_text} onChange={set('eyebrow_text')}
-              placeholder="— Your Local Thai —" />
+              placeholder="e.g. Welcome" />
           </FormRow>
           <Toggle checked={!!data.show_dotted_divider}
             onChange={set('show_dotted_divider')}
@@ -135,7 +135,7 @@ export function HeroEditor({ data, onChange, scope }) {
             hint="Use <em>your phrase</em> to render words in the script accent font. Use <br /> for line breaks.">
             <Area value={data.heading_html || data.heading || ''}
               onChange={v => onChange({ ...data, heading_html: v, heading: v.replace(/<[^>]+>/g, '') })}
-              placeholder="A small Thai cafe<br />with <em>very loyal</em> regulars."
+              placeholder="e.g. Good food,<br />made <em>with care</em>."
               rows={4} />
           </FormRow>
           <FormRow label="Subheading">
@@ -160,28 +160,28 @@ export function HeroEditor({ data, onChange, scope }) {
               <div className="flex items-center gap-2">
                 <Input value={cta.text} onChange={v => patchCta(i, { text: v })}
                   placeholder="Button text" />
-                <button type="button" onClick={() => removeCta(i)}
-                  className="text-destructive hover:bg-destructive/10 p-1.5 rounded">
+                <button type="button" onClick={() => removeCta(i)} aria-label="Remove this button" title="Remove this button"
+                  className="text-destructive hover:bg-destructive/10 w-12 h-12 shrink-0 inline-flex items-center justify-center rounded touch-manipulation">
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="flex items-center gap-2">
-                <LinkPicker value={cta.link} onChange={v => patchCta(i, { link: v })} className="flex-1" />
-                <select value={cta.style || 'primary'}
-                  onChange={e => patchCta(i, { style: e.target.value })}
-                  className="text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px] w-32">
-                  <option value="primary">Primary</option>
-                  <option value="secondary">Secondary</option>
-                </select>
-              </div>
+              {/* The link on a row of its own, so its name and any warning
+                  have the panel's width. */}
+              <LinkPicker value={cta.link} onChange={v => patchCta(i, { link: v })} />
+              <select value={cta.style || 'primary'} aria-label="Button style"
+                onChange={e => patchCta(i, { style: e.target.value })}
+                className="w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[48px]">
+                <option value="primary">Primary button</option>
+                <option value="secondary">Secondary button</option>
+              </select>
             </div>
           ))}
         </div>
       </div>
 
-      {/* ── Layout ────────────────────────── */}
+      {/* ── Size and alignment ────────────── */}
       <div>
-        <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Layout</p>
+        <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Size and alignment</p>
         <div className="grid grid-cols-2 gap-2">
           <FormRow label="Height">
             <select value={data.height || 'medium'} onChange={e => set('height')(e.target.value)}

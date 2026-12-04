@@ -312,7 +312,7 @@ const VenueConfigBody = z.object({
   // theme, plus site_name/tagline/logo_url/favicon_url) fully REPLACE the
   // tenant default for this location's pages. When false (default), all of
   // those fields are ignored and the tenant's Brand & theme applies as-is
-  // — no per-field blending. See BRAND_OVERRIDE_FIELDS in siteDataSvc.js.
+  // — no per-field blending. See BRAND_OVERRIDE_FIELDS in shared/siteConfig.js.
   use_brand_override: z.boolean().optional(),
 
   show_booking_widget: z.boolean().optional(),

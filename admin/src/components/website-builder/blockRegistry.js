@@ -41,6 +41,7 @@ import { FaqEditor }           from './editors/FaqEditor'
 import { ColumnsEditor }       from './editors/ColumnsEditor'
 import { TabsEditor }          from './editors/TabsEditor'
 import { SLOT_FIELD }          from './blockTree'
+import { ANCHOR_FALLBACK, sanitizeAnchorId, resolveBlockAnchor } from '@shared/blockAnchors.js'
 import { GuestplanWidgetEditor } from './editors/GuestplanWidgetEditor'
 import { OnlineOrderingEditor } from './editors/OnlineOrderingEditor'
 import { PromoCtaEditor } from './editors/PromoCtaEditor'
@@ -138,7 +139,7 @@ export const BLOCKS = [
     icon:        Megaphone,
     category:    'content',
     defaultData: {
-      items:        ['Pad Thai', 'Massaman', 'Tom Yum', 'Pad Krapow', 'Green Curry', 'Som Tam', 'Spare Ribs', 'Khao Soi'],
+      items:        ['Fresh every day', 'Made to order', 'Book a table', 'Order online'],
       bg_style:     'primary',  // 'primary' | 'accent' | 'surface' (theme roles only)
       text_colour:  '',         // theme role name; '' = auto-contrast against bg
       font_family:  'Caveat',
@@ -157,10 +158,10 @@ export const BLOCKS = [
     icon:        BookText,
     category:    'content',
     defaultData: {
-      heading:      'Cooking for our neighbours.',
-      body_html:    '<p>Tell your story — what makes your kitchen yours. Keep it short, keep it warm.</p>',
-      stamp_show:   true,
-      stamp_number: '10',
+      heading:      'Our story',
+      body_html:    '<p>We cook the food we love to eat, fresh in our own kitchen, and we are glad you found us.</p>',
+      stamp_show:   false,
+      stamp_number: '',
       stamp_label:  'years',
       image_url:    null,
       image_side:   'right',     // left | right | none
@@ -181,7 +182,7 @@ export const BLOCKS = [
         {
           title: 'The Classics',
           dishes: [
-            { name: 'Pad Thai', thai: '', heat: '', price: '£11.50', desc: 'Wok-tossed rice noodles, tamarind, peanuts, lime.' },
+            { name: 'House special', thai: '', heat: '', price: '', desc: 'Ask us what the kitchen is cooking today.' },
           ],
         },
       ],
@@ -305,7 +306,7 @@ export const BLOCKS = [
       subheading: '',
       // Call-to-actions — array of { text, link, style }
       ctas: [
-        { text: 'Book a table', link: '#booking', style: 'primary' },
+        { text: 'Book a table', link: '#reservations', style: 'primary' },
       ],
       // Layout
       height: 'medium',           // small | medium | large | full
@@ -665,26 +666,9 @@ export const BLOCKS = [
 
 export const BLOCK_BY_KEY = Object.fromEntries(BLOCKS.map(b => [b.key, b]))
 
-/** HTML id used for in-page links (`#menu`). Empty unless the operator set one,
- *  except a few blocks that already shipped with a well-known fallback. */
-export const ANCHOR_FALLBACK = {
-  reservations_widget: 'reservations',
-  opening_hours:       'hours',
-  find_us:             'find-us',
-}
-
-export function sanitizeAnchorId(raw) {
-  return String(raw || '')
-    .replace(/^#/, '')
-    .replace(/[^A-Za-z0-9_-]/g, '-')
-    .replace(/-{2,}/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60)
-}
-
-export function resolveBlockAnchor(type, data) {
-  return sanitizeAnchorId(data?.anchor_id) || ANCHOR_FALLBACK[type] || ''
-}
+// The HTML id used for in-page links (`#menu`): one rule with the site's
+// renderer.eta, in shared/blockAnchors.js.
+export { ANCHOR_FALLBACK, sanitizeAnchorId, resolveBlockAnchor }
 
 /** Walk a block tree (including nested columns) and return unique anchors. */
 export function collectAnchors(blocks) {
@@ -761,7 +745,7 @@ export const PAGE_TEMPLATES = [
     description: 'Warm, traditional layout. Hero, story, gallery, menu PDFs, opening hours, find us, contact.',
     style_pack:  'classic',
     blocks: [
-      { type: 'hero',          data: { heading: 'Welcome', subheading: 'Seasonal food, served all day.', cta_text: 'Book a table', cta_link: '#reservations', height: 'large' } },
+      { type: 'hero',          data: { heading: 'Welcome', subheading: 'Seasonal food, served all day.', ctas: [{ text: 'Book a table', link: '#reservations', style: 'primary' }], height: 'large' } },
       { type: 'text',          data: { html: '<h2>Our story</h2><p>Tell your guests what makes you different. Keep it warm, keep it short.</p>', max_width: 'narrow' } },
       { type: 'gallery',       data: { heading: 'Gallery' } },
       { type: 'menu_pdfs',     data: { heading: 'Menus' } },
@@ -776,7 +760,7 @@ export const PAGE_TEMPLATES = [
     description: 'Editorial, full-bleed hero, transparent header. Two-column about, CTA strip, menu PDFs, booking widget.',
     style_pack:  'modern',
     blocks: [
-      { type: 'hero',           data: { heading: 'Tonight, well-fed.', subheading: 'Modern bistro in the heart of town.', cta_text: 'Reserve →', cta_link: '#reservations', height: 'medium', align: 'left' } },
+      { type: 'hero',           data: { heading: 'Tonight, well-fed.', subheading: 'Modern bistro in the heart of town.', ctas: [{ text: 'Reserve a table', link: '#reservations', style: 'primary' }], height: 'medium', align: 'left' } },
       { type: 'story_with_stamp', data: { heading: 'A small kitchen, big ambitions.', body_html: '<p>Family-run since the 90s, serving honest food in a modern setting.</p>', stamp_show: false, image_side: 'right', image_url: null, container: 'boxed' } },
       { type: 'cta_strip',      data: { heading: 'Bring the team.', subheading: 'Group bookings up to 30 — book online or call us.', ctas: [{ text: 'Make a reservation', link: '#reservations', style: 'primary' }], bg_style: 'primary' } },
       { type: 'gallery',        data: { heading: 'In the kitchen' } },
@@ -791,7 +775,7 @@ export const PAGE_TEMPLATES = [
     description: 'Clean and quick. Classic shell, minimal blocks: hero, menu PDFs, hours, find us, single image, contact.',
     style_pack:  'classic',
     blocks: [
-      { type: 'hero',          data: { heading: 'Coffee. Cake. Quiet.', subheading: '', cta_text: '', cta_link: '', height: 'small' } },
+      { type: 'hero',          data: { heading: 'Coffee. Cake. Quiet.', subheading: '', ctas: [], height: 'small' } },
       { type: 'menu_pdfs',     data: { heading: 'Menus' } },
       { type: 'opening_hours', data: { heading: 'When we\'re open' } },
       { type: 'find_us',       data: { heading: 'Find us' } },
@@ -802,12 +786,16 @@ export const PAGE_TEMPLATES = [
   {
     // Thai-restaurant aesthetic — burgundy + cream, Fraunces serif, Caveat
     // script accents. Seeds the full block list the operator can edit:
-    // header → hero → scrolling text → story → dish menu → reviews →
+    // header → hero → scrolling text → story → menu → reviews →
     // find us → contact → booking → footer. Picking this template also
     // auto-applies matching theme defaults (see Website.jsx TemplateSection).
+    // Generic (the owner, 4 Dec 2026, docs/WEBSITE_BUILDER.md decision 7): no
+    // real restaurant's logo, address, dishes, prices or guests' words; the
+    // menu and reviews come from the group's own (menu_inline, reviews list).
+    // The key stays 'onethai': it names the template's style pack.
     key:         'onethai',
-    label:       'Onethai — Thai Restaurant',
-    description: 'Full block layout in the burgundy/cream Fraunces+Caveat aesthetic — header, hero, scrolling text band, story, dish menu, reviews, visit, contact, booking, footer. Edit each block to customise.',
+    label:       'Thai cafe',
+    description: 'Full block layout in burgundy and cream, a classic serif with handwritten accents: header, hero, scrolling text band, story, your menu, your reviews, find us, contact, booking, footer. Edit each block to make it yours.',
     style_pack:  'onethai',
     template_key: 'onethai',
     theme_defaults: {
@@ -838,10 +826,10 @@ export const PAGE_TEMPLATES = [
         bg_style: 'transparent',
         eyebrow_text: '— Your Local Thai —',
         show_dotted_divider: true,
-        logo_url: '/template-assets/onethai/logo.png',
+        logo_url: null,
         logo_size: 'large',
-        flourish_left_url:  '/template-assets/onethai/icons/icon-chilli.png',
-        flourish_right_url: '/template-assets/onethai/icons/icon-chilli.png',
+        flourish_left_url:  null,
+        flourish_right_url: null,
         heading_html: 'A small Thai cafe<br />with <em>very loyal</em> regulars.',
         subheading: 'Tucked away in our neighbourhood, cooking the dishes we grew up on for years.',
         ctas: [
@@ -857,44 +845,13 @@ export const PAGE_TEMPLATES = [
       }},
       { type: 'story_with_stamp', data: {
         heading: 'Cooking for our neighbours.',
-        body_html: '<p>One Thai opened on a quiet stretch of West Street years ago, with a short menu, a few tables, and the kind of nervous optimism you only have when you\'re cooking your grandmother\'s recipes for strangers.</p><p>The menu has grown — a little classic, a little modern, always honest — but the room is still small, the kitchen is still ours.</p>',
-        stamp_show: true, stamp_number: '10', stamp_label: 'years in the area',
+        body_html: '<p>We cook the dishes we grew up with, fresh every day in our own kitchen, for the people who live and work around us.</p><p>Come in, sit down and let us look after you.</p>',
+        stamp_show: false, stamp_number: '', stamp_label: 'years in the area',
         image_url: null, image_side: 'right', container: 'boxed',
       }},
-      { type: 'dish_list',        data: {
-        heading: 'A Taste of the Menu', subheading: 'Classics, and a few quiet experiments.',
-        columns: [
-          {
-            title: 'The Classics',
-            dishes: [
-              { name: 'Pad Thai',         thai: 'ผัดไทย',     heat: '',    price: '£11.50', desc: 'Wok-tossed rice noodles, tamarind, peanuts, lime. The benchmark.' },
-              { name: 'Massaman Beef',    thai: 'มัสมั่น',     heat: '●●○', price: '£13.80', desc: 'Slow-cooked beef, potato, peanuts, cinnamon, star anise.' },
-              { name: 'Tom Yum Goong',    thai: 'ต้มยำกุ้ง',   heat: '●●●', price: '£8.50',  desc: 'King prawns, lemongrass, lime leaf, galangal.' },
-              { name: 'Green Curry',      thai: 'แกงเขียวหวาน', heat: '●●○', price: '£12.50', desc: 'House-made curry paste, Thai basil, bamboo shoots.' },
-            ],
-          },
-          {
-            title: 'House Favourites',
-            dishes: [
-              { name: 'Spare Ribs',     thai: 'ซี่โครงอบ', heat: '',    price: '£9.80',  desc: 'Slow-marinated, twice-cooked.' },
-              { name: 'Pad Krapow Moo', thai: 'ผัดกะเพรา', heat: '●●●', price: '£11.80', desc: 'Minced pork, holy basil, chilli, fried egg.' },
-              { name: 'Khao Soi',       thai: 'ข้าวซอย',  heat: '●●○', price: '£13.20', desc: 'Northern egg noodles, coconut curry, pickled mustard.' },
-              { name: 'Som Tam',        thai: 'ส้มตำ',    heat: '●●●', price: '£8.20',  desc: 'Green papaya salad, lime, palm sugar, peanuts.' },
-            ],
-          },
-        ],
-        container: 'boxed',
-      }},
+      { type: 'menu_inline',      data: { heading: 'A Taste of the Menu', subheader_text: 'Classics, and a few quiet experiments.', anchor_id: 'menu', container: 'boxed' } },
       { type: 'menu_pdfs',        data: { heading: 'Download our menus', container: 'boxed' } },
-      { type: 'reviews_band',     data: {
-        heading: '', bg_style: 'primary',
-        items: [
-          { stars: 5, text: 'Probably the best Thai food this side of Bangkok — and I drive past three other places to get here.', attr: 'Mark, regular since 2018' },
-          { stars: 5, text: 'Tiny place, huge flavours. The spare ribs are dangerously good and the staff actually remember you.', attr: 'Sarah, Hertford' },
-          { stars: 5, text: 'A proper neighbourhood gem. We have been coming here for years and it never disappoints.', attr: 'James & Priya' },
-        ],
-        container: 'boxed',
-      }},
+      { type: 'reviews_band',     data: { heading: '', bg_style: 'primary', source: 'db', container: 'boxed' } },
       { type: 'find_us',          data: { heading: 'Find us', container: 'boxed' } },
       { type: 'contact',          data: { heading: 'Get in touch', container: 'boxed' } },
       { type: 'order_options',    data: {
@@ -904,7 +861,7 @@ export const PAGE_TEMPLATES = [
         body_text:    "Order direct for the best price, or use Deliveroo or Just Eat if that is easier. We don't mind.",
         bg_style:     'dark',
         cards: [
-          { tag: 'Direct Collection', badge: '15% OFF', title: 'Order with us',  description: 'Best prices, no middleman, ready when you walk in.', cta_text: 'Order now',     cta_url: '/order' },
+          { tag: 'Direct Collection', badge: '',         title: 'Order with us',  description: 'Order direct, ready when you walk in.',              cta_text: 'Order now',     cta_url: '/order' },
           { tag: 'Delivery',          badge: '',         title: 'Deliveroo',     description: 'To your door, usually within the hour.',              cta_text: 'Open Deliveroo', cta_url: 'https://deliveroo.co.uk/' },
           { tag: 'Delivery',          badge: '',         title: 'Just Eat',      description: 'Same menu, different driver.',                         cta_text: 'Open Just Eat',  cta_url: 'https://just-eat.co.uk/' },
         ],

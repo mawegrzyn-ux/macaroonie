@@ -139,11 +139,13 @@ export function ThemeFrame({ config, children, className = '' }) {
       opacity: 0.6;
     }
     .${scopeId} .pcf-drag-handle { opacity: 0; transition: opacity .12s; }
-    .${scopeId} .pcf-block:hover .pcf-drag-handle { opacity: 1; }
+    /* Only the block under the pointer shows its handle and outline, not the
+       Columns or Tabs block around it too (:has, the innermost hovered one). */
+    .${scopeId} .pcf-block:hover:not(:has(.pcf-block:hover)) > .pcf-drag-handle { opacity: 1; }
     .${scopeId} .pcf-block[data-selected="true"] > .pcf-drag-handle { opacity: 1; }
     @media (hover: none) { .${scopeId} .pcf-drag-handle { opacity: 0.85 !important; } }
     .${scopeId} .pcf-block img { -webkit-touch-callout: none; }
-    .${scopeId} .pcf-block:not([data-selected="true"]):hover {
+    .${scopeId} .pcf-block:not([data-selected="true"]):hover:not(:has(.pcf-block:hover)) {
       outline-color: rgba(99, 8, 18, 0.35) !important;
     }
     .${scopeId} .ProseMirror { outline: none; min-height: 1.4em; }

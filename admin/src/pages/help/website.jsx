@@ -146,7 +146,39 @@ export function Section() {
         dropped on any other block, a new Image block with it goes after that block. Every picture
         field in the block settings (and on the Website pages) takes a dropped photo too. They go
         into Media like an upload. Blocks move by the grip handle on their left edge: it shows when
-        you point at a block, on the selected block, and always on a touch screen.
+        you point at a block, on the selected block, and always on a touch screen. A block inside a
+        column or a tab has its handle inside its own top corner, in your theme colour, so it can&apos;t
+        be taken for the column&apos;s.
+      </P>
+
+      <H3>Adding, copying and linking blocks</H3>
+      <P>
+        Tap <strong>+</strong> between blocks (or <strong>Add block after</strong> on the selected
+        block&apos;s toolbar) and type to search: the best match comes first and{' '}
+        <strong>Enter</strong> adds it. Inside a column or a tab, Columns and Tabs aren&apos;t offered.
+        <strong> Duplicate</strong> puts a copy after the block and selects the copy, so you can change it
+        straight away; the copy has no anchor of its own (two blocks can&apos;t share one).
+      </P>
+      <P>
+        A button or link can go to a block on a page by its anchor (the block&apos;s{' '}
+        <strong>Anchor ID</strong>, under <em>Link to this block</em> in its settings). If no block on that
+        page has the anchor, the link picker warns you under the link, since the link would go nowhere,
+        and says which block to add when the anchor is one of the built-in ones below. Reservations widget,
+        Opening hours, Find us and Contact have an anchor of their own (<Mono>#reservations</Mono>,{' '}
+        <Mono>#hours</Mono>, <Mono>#find-us</Mono>, <Mono>#contact</Mono>) unless you set another.
+      </P>
+
+      <H3>What shows on your live site</H3>
+      <P>
+        The live site shows what the builder shows. A block with nothing to show yet, such as Find us
+        with no address or map, Contact with no phone, email or social link, Opening hours with no
+        hours, or a Reviews band with no approved reviews, shows nothing on your site; in the builder
+        it says <em>Not shown on your site until then</em>. On a site with several locations the home
+        page has no single location&apos;s hours, so an Opening hours block there stays hidden: put it on
+        each location&apos;s page. The <strong>Menu (inline)</strong> block shows prices in the
+        location&apos;s own currency, &quot;from&quot; the cheapest price when a dish&apos;s options set its
+        price, and each option&apos;s price as online ordering does (an included option shows no price,
+        an extra a &quot;+&quot;). A hero with no picture has your theme&apos;s colour gradient.
       </P>
 
       <H3>Full screen editing</H3>
@@ -161,9 +193,12 @@ export function Section() {
         Every change you make in the website builder shows on your <strong>staging</strong> address straight
         away. Guests only see it once you publish. The <strong>Publish</strong> button sits at the top of the
         website menu, above Home. Underneath it says whether your live site matches staging:{' '}
-        <em>Live matches staging · published 3 days ago</em>, or <em>4 changes not live yet · last published
+        <em>Live matches staging · published 3 days ago</em>, or <em>4 parts of your site not live yet · last published
         yesterday</em> with the number on the Publish button too (or <em>Not published yet</em>). It updates
-        by itself after each save. The publish window lists what would change: Home page, Brand &amp; theme (also changes made on the Brand &amp; theme page),
+        by itself after each save. The number counts the parts of your site that differ from the live
+        site (each page, pop-up, location or setting once), not edits: saving a page that is already
+        counted again leaves the number as it was. A new page still marked Draft isn&apos;t counted; a live
+        page you switch to Draft is (it comes off the live site when you publish). The publish window lists what would change: Home page, Brand &amp; theme (also changes made on the Brand &amp; theme page),
         each page or pop-up (new, changed, removed or hidden), each location&apos;s page and details. Gallery
         photos, PDF menus, allergens, opening hours from your schedule and menus built on the Menus page
         aren&apos;t part of publishing: they show on the live site as soon as you save them.

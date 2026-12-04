@@ -107,27 +107,36 @@ export function removeBlock(tree, id) {
 }
 
 // Duplicate a block by id, inserting the dup right after it.
-export function duplicateBlock(tree, id) {
+// The copy goes straight after the block. `copy` is the copy to insert
+// (copyOfBlock()), so the caller knows its id and can select it; without
+// one a copy is made here.
+export function duplicateBlock(tree, id, copy = null) {
   return (tree || []).flatMap(b => {
+    if (b.id === id) return [b, copy || copyOfBlock(b)]
     const slots = slotsOf(b)
-    if (slots) {
-      // Recurse into the slots first.
-      const next = withSlots(b, slots.map(col => ({ ...col, blocks: duplicateBlock(col.blocks || [], id) })))
-      return b.id === id ? [next, cloneWithFreshIds(next)] : [next]
-    }
-    return b.id === id ? [b, cloneWithFreshIds(b)] : [b]
+    if (slots) return [withSlots(b, slots.map(col => ({ ...col, blocks: duplicateBlock(col.blocks || [], id, copy) })))]
+    return [b]
   })
 }
 
+// A copy for Duplicate: fresh ids, and no anchor (an anchor names one place
+// on the page; two blocks with it would give the page one id twice).
+export function copyOfBlock(block) {
+  return cloneWithFreshIds(block, { clearAnchors: true })
+}
+
 // Deep-clone a block and assign fresh UUIDs to it and any nested blocks.
-export function cloneWithFreshIds(block) {
+export function cloneWithFreshIds(block, { clearAnchors = false } = {}) {
   const data = structuredClone(block.data)
+  if (clearAnchors && data && 'anchor_id' in data) data.anchor_id = ''
   const f = SLOT_FIELD[block.type]
   if (f && Array.isArray(data?.[f])) {
     data[f] = data[f].map(col => ({
       ...col,
       id: crypto.randomUUID(),
-      blocks: (col.blocks || []).map(cloneWithFreshIds),
+      // A tab's link anchor (tab.anchor) opens that tab: the copy's tabs get none.
+      ...(clearAnchors && 'anchor' in col ? { anchor: '' } : {}),
+      blocks: (col.blocks || []).map(child => cloneWithFreshIds(child, { clearAnchors })),
     }))
   }
   return { ...block, id: crypto.randomUUID(), data }

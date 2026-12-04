@@ -2,14 +2,19 @@
 const d = it.block.data || {}
 const c = it.config
 const social = c.social_links || {}
-const SOCIAL_LABELS = { instagram: 'Instagram', facebook: 'Facebook', x: 'X / Twitter', tiktok: 'TikTok', youtube: 'YouTube' }
+const SOCIAL_LABELS = it.siteBlocks.SOCIAL_LABELS
 const innerMax = d.container === 'full' ? 'none' : d.container === 'wide' ? '900px' : '640px'
 const pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 'var(--boxed-pad, 24px)'
 const containerStyle = d.container === 'full'
   ? 'width:100%; padding:0 ' + pad + ';'
   : 'max-width:' + innerMax + '; margin:0 auto; padding:0 ' + pad + ';'
+/* Nothing to show (no phone, email or social link): the block renders
+   nothing, the builder says so (ContactCanvas). Its #contact anchor comes
+   from renderer.eta, once per page. */
+const _has = it.siteBlocks.contactHasContent(c)
 %>
-<section class="block" id="contact" style="padding:48px 0;">
+<% if (_has) { %>
+<section class="block" style="padding:48px 0;">
   <div style="<%= containerStyle %> text-align:center;">
     <% if (d.heading) { %><h2 style="font-family:var(--f-heading); margin:0 0 16px;"><%= d.heading %></h2><% } %>
     <% if (c.phone) { %><p style="font-size:17px;"><a href="tel:<%= c.phone %>" style="color:var(--c-primary);"><%= c.phone %></a></p><% } %>
@@ -25,3 +30,4 @@ const containerStyle = d.container === 'full'
     </div>
   </div>
 </section>
+<% } %>

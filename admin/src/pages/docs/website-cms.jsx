@@ -339,6 +339,37 @@ GET /robots.txt`}</Code>
         Migrate files between backends first if needed.
       </InfoBox>
 
+      <H3>The site and the builder: one rule each</H3>
+      <P>
+        The site draws blocks with Eta partials (<Mono>api/src/views/site/blocks/</Mono>) and the page
+        builder with React canvases (<Mono>admin/src/components/website-builder/canvas/</Mono>). Where both
+        need a rule it lives in <Mono>shared/</Mono> and the partials get it as <Mono>it.siteBlocks</Mono>{' '}
+        (<Mono>SITE_BLOCKS</Mono> in <Mono>routes/siteRenderer.js</Mono>, added to every render by{' '}
+        <Mono>renderSite()</Mono>). Website builder steps B1 and B2 (<Mono>docs/WEBSITE_BUILDER.md</Mono>).
+      </P>
+      <DataTable
+        head={['Piece', 'What it does']}
+        rows={[
+          ['it.siteBlocks', 'headingLayout, styleString (shared/headingBlock.js), googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency (shared/menuBlock.js), sanitizeAnchorId, resolveBlockAnchor, claimAnchor (shared/blockAnchors.js), findUsContent, contactHasContent, SOCIAL_LABELS (shared/placeBlocks.js).'],
+          ['shared/blockAnchors.js', 'ANCHOR_FALLBACK (reservations_widget reservations, opening_hours hours, find_us find-us, contact contact), sanitizeAnchorId(raw) (letters, digits, - and _, at most 60), resolveBlockAnchor(type, data), claimAnchor(used, id) (the first to ask keeps the id; \'\' after). blockRegistry.js re-exports the first three for the builder. Tests: shared/test/blockAnchors.test.mjs.'],
+          ['shared/menuBlock.js', 'menuItemPrices(item, menu, { currency, hidePrices }) -> { price, groups: [{ name, options: [{ label, price }] }] }: the headline price ("from" when the options set it, a combo through comboMenuPrice) and the option groups, from orderPricing.js (itemChoices, fromPrice, priceVaries, optionPriceText, formatPence), so the menu\'s hide unpriced / zero-priced settings apply. menuCurrency(menu, pageVenue, venues): the menu\'s venue\'s currency, else the page\'s venue\'s, else the first venue\'s, else GBP. Used by menu_inline.eta and MenuInlineCanvas (which reads [\'venues\'] for the currencies). Tests: shared/test/menuBlock.test.mjs.'],
+          ['shared/placeBlocks.js', 'findUsContent(config, data) -> { addressLines, showAddress, showPhone, showEmail, directionsHtml, directionsUrl, mapsSrc, has }: what Find us shows (has is false when every part is hidden or empty). contactHasContent(config): a phone, an email or a social link. hasText(html) (a cleared rich text field, <p></p>, is empty), mapsEmbedSrc(raw) (the src out of a pasted iframe), directionsUrl(c) (the address, else the coordinates), SOCIAL_LABELS. Used by find_us.eta, contact.eta and canvas/dataBlocks.jsx. Tests: shared/test/placeBlocks.test.mjs.'],
+          ['shared/siteConfig.js', 'mergeLocationConfig(tenantSite, venueConfig) and BRAND_OVERRIDE_FIELDS: a location\'s config laid over the tenant site. siteDataSvc.js draws location pages (and a one-location group\'s tenant pages) with it; PageBuilder.jsx builds the canvas\'s config with it, so a block previews with what the site will use.'],
+          ['it.anchorsUsed', 'A Set made per render by renderSite() and shared by every include ({...it, block}); each pop-up (shared/modals.eta, drawn from head.eta before the body) gets its own. renderer.eta draws the partial first (include(\'./\' + t, it), types listed in _TYPES) and claims the block\'s anchor only when the output isn\'t blank; tabs.eta claims a tab\'s span id. Both use claimAnchor(), so the first on the page keeps it. Partials write no id of their own.'],
+          ['Empty blocks', 'find_us, contact, opening_hours and reviews_band render nothing when they have nothing to show (an _has test round the section). reviews_band\'s note to the operator shows only with it.blockPreview. find_us and contact take _has from shared/placeBlocks.js. The canvas shows EmptyPanel with offSite ("Not shown on your site until then", or "Not shown on this page" for hours with no location; canvas/LiveBlockFrame.jsx).'],
+          ['it.requestPath, head.eta', 'baseCtx() sets requestPath (the address without its query or a trailing slash). head.eta: canonical and og:url are siteUrl + requestPath; the title is the page\'s own (an extra page, kind custom or page, "Title – Site"; a location "Venue – Site"), then meta_title, then the site name. collectBlockFonts walks home, location, page and modal page blocks (Caveat for the hero\'s accent words).'],
+          ['hero.eta', 'With no picture (or bg_style image and no image_url) the background is linear-gradient(135deg, var(--c-primary), var(--c-accent)), as the canvas draws it; full height is 100vh in both.'],
+          ['blockTree.js', 'copyOfBlock(block): a deep copy with fresh ids and no anchors (cloneWithFreshIds(block, { clearAnchors: true })); duplicateBlock(tree, id, copy) puts it after the original at any depth, and PageBuilder selects it.'],
+          ['canvas/BlockInserter.jsx', 'offeredBlocks(hidden, nested) (no Columns or Tabs inside a column or tab), rankBlocks(blocks, query) (exact name, name starts with, a word of the name, name contains, then description). Popover: a fresh query each time, Enter adds the first result, placed above or below by the room it has and scrolled into view. BlockShell\'s Add block after uses the same Popover.'],
+          ['LinkPicker.jsx', 'missingAnchor(href, ...): the anchor a #x, /#x, /p/slug#x or #modal/slug:x link names when no block on that page has it (collectAnchors(), which follows ANCHOR_FALLBACK). Not judged: #x in the header and footer (currentBlocks empty) and built-in pages. Order online is listed once (the fixed row only while there is no system order page). PageBuilder passes currentPath (/, /locations/slug, /p/slug, /locations/slug/p/slug, #modal/slug; null on built-in pages) and the live currentBlocks in the picker\'s context, so a link to the page being edited is judged against the blocks on screen. The list opens upward when there is more room above.'],
+        ]}
+      />
+      <P>
+        Tests: <Mono>api/test/website-site-matches-builder.test.mjs</Mono> (the hero gradient, empty blocks,
+        one id per page, a pop-up that takes none of the page&apos;s anchors, tab anchors, an extra page&apos;s title,
+        canonical and font, a euro location&apos;s menu prices and title).
+      </P>
+
       <H3>Live blocks in the builder</H3>
       <P>
         Blocks whose look comes from live data drawn in the guest&apos;s browser are rendered by the site

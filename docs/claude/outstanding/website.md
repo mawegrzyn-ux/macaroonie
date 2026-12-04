@@ -38,3 +38,16 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - The loyalty card's builder chips are Signed out and Signed in (sample); the sample gift voucher shows on the card's own Vouchers tab inside the frame (there is no third chip that opens that tab, as the hand-drawn canvas had).
 - Links in the frame open the site in a new tab. After placing an order the ordering app opens its order status page in the same frame; in production that page (like every site page) can't be framed by the admin, so the frame would show a refusal there (not tried).
 - Not tried in production behind nginx or with a real Guestplan key; links need the website's address (Website, Domain) and a site whose host reaches the API (the wildcard block does).
+
+**120. Website builder: fixes, safe editing, the Design tab, publishing** *(planned 4 Dec 2026)*
+- The analysis and the plan are in `docs/WEBSITE_BUILDER.md`: verified findings with their causes, the style model, steps B0 to S7 with estimates, nice-to-haves N1 to N4, and the owner's eight decisions (4 Dec 2026).
+- B0, B1 and B2 are built (4 Dec 2026): the live site matches the builder, and the builder fixes. Next is E1 (undo, no silent loss of edits), then L1, D1 and D2.
+- Left by B1 and B2: the link picker's missing-anchor warning doesn't judge `#x` links in the header and footer (they sit on every page), links to the built-in pages, or to another location's pages. On a group with several locations the home page's opening hours, find us and contact show nothing until S4 lets them pick a location. A group menu (no location) on the home page is priced in the first location's currency. The builder's mobile preview still doesn't stack columns (L1).
+
+**121. Website builder: small things the B0 to B2 review found, older than it** *(noted 4 Dec 2026)*
+- `formatPence()` (`shared/orderPricing.js`) knows the symbols for GBP, EUR and USD only; a location in another currency shows a bare number with no symbol on the menu block. Not the website's file: a change there goes to the ordering area.
+- The block picker's search box takes focus as it opens, which raises the on-screen keyboard on a tablet and hides half the list.
+- The block toolbar's buttons are 26 px and a block's drag handle 28 px, under the 48 px rule; they sit over the block and grow into it if made bigger, so they need a design of their own (D1 is the place).
+- Pages & modals shows a LIVE badge on a page marked Draft when the site is live.
+- At 1015 px the sidebar's menu button sits over the Publish button's corner in the builder's side panel.
+- In a very short panel the link picker's list keeps a 200 px floor and can run past the bottom of the screen.

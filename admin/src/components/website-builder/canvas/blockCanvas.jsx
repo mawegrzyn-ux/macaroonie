@@ -34,7 +34,8 @@ import { googleFontsUrl } from '@shared/fonts.js'
 // multiple CTAs. Mirrors api/src/views/site/blocks/hero.eta.
 
 export function HeroCanvas({ data, onChange, selected }) {
-  const heightMap = { small: '320px', medium: '520px', large: '680px', full: '600px' }
+  // Full screen is the screen's height, as on the site (hero.eta).
+  const heightMap = { small: '320px', medium: '520px', large: '680px', full: '100vh' }
   const minH = heightMap[data.height || 'medium']
   const align = data.align === 'left' ? 'flex-start' : 'center'
   const textAlign = data.align === 'left' ? 'left' : 'center'
@@ -55,7 +56,7 @@ export function HeroCanvas({ data, onChange, selected }) {
     background = 'transparent'
     darkText = true
   } else {
-    // Image style without an image set yet — fall back to gradient.
+    // Image style without an image set yet: the theme gradient, as hero.eta.
     background = 'linear-gradient(135deg, var(--c-primary), var(--c-accent))'
   }
   const fg = darkText ? 'var(--c-text)' : '#fff'

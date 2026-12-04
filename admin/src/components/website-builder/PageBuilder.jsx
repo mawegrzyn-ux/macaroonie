@@ -30,12 +30,8 @@ import { LinkCatalogProvider } from './LinkPicker'
 import { uploadSiteImage } from './shared'
 import { useFileDrop, noImageDrag } from '@/lib/fileDrop'
 
-// Mirrors BRAND_OVERRIDE_FIELDS in api/src/services/siteDataSvc.js.
-const BRAND_OVERRIDE_FIELDS = [
-  'site_name', 'tagline', 'logo_url', 'favicon_url',
-  'primary_colour', 'secondary_colour', 'font_family', 'template_key',
-  'theme', 'og_image_url',
-]
+// The site's own rule for a page's config (siteDataSvc.js uses it too).
+import { BRAND_OVERRIDE_FIELDS, mergeLocationConfig } from '@shared/siteConfig.js'
 // The picture a file dropped onto a block of this type replaces.
 const PICTURE_FIELD = { image: 'url', hero: 'image_url', story_with_stamp: 'image_url' }
 
@@ -46,6 +42,7 @@ import {
   patchBlockData, replaceBlock as treeReplace,
   removeBlock as treeRemove,
   duplicateBlock as treeDuplicate,
+  copyOfBlock,
   moveWithinParent, reorderWithinParent, insertAt, listForParent,
   moveAcrossParents, parentKey, parseParentKey,
 } from './blockTree'
@@ -108,10 +105,17 @@ export function PageBuilder({
     return out
   }, [blocksField, config, effectiveTenantSite, brandVenueIsConfig, brandVenueFetched])
 
-  // Sole-venue home: merge that venue's website_config into the canvas
-  // so hours / find-us / contact / PDF menus preview the live data instead
-  // of "add this to a location page".
-  const soleVenue = (blocksField === 'home_blocks' && venues.length === 1) ? venues[0] : null
+  // The config the data blocks (hours, find us, contact, PDF menus) preview
+  // with is the one the site draws the page with (siteDataSvc.js): the
+  // tenant's site with the location's website_config laid over it
+  // (mergeLocationConfig, shared/siteConfig.js). A location page's location
+  // is its own; an extra page's or pop-up's is its venue's; a tenant page
+  // (home, or an extra page with no location) of a group with one location
+  // takes that location's, as the site does. Without this an extra page's
+  // Find us and Contact previewed as empty ("Not shown on your site") while
+  // the site showed them.
+  const tenantPage = blocksField === 'home_blocks' || (blocksField === 'blocks' && !config?.venue_id)
+  const soleVenue = (tenantPage && venues.length === 1) ? venues[0] : null
   const { data: soleVenueConfig } = useQuery({
     queryKey: ['website-config', soleVenue?.id],
     queryFn:  () => api.get(`/website/config?venue_id=${soleVenue.id}`),
@@ -119,19 +123,21 @@ export function PageBuilder({
     staleTime: 30_000,
   })
   const canvasConfig = useMemo(() => {
-    if (config?.venue_id) return config
-    if (!soleVenue) return config
-    return {
-      ...(config || {}),
-      ...(soleVenueConfig || {}),
-      home_blocks:    config?.home_blocks,
-      subdomain_slug: config?.subdomain_slug,
-      custom_domain:  config?.custom_domain,
-      is_published:   config?.is_published,
-      tenant_id:      config?.tenant_id,
-      venue_id:       soleVenue.id,
+    const ts = effectiveTenantSite
+    if (!ts) return config
+    if (blocksField === 'page_blocks') {
+      // A location page: config is the venue's website_config.
+      return { ...mergeLocationConfig(ts, config), id: config?.id, venue_id: config?.venue_id }
     }
-  }, [config, soleVenue, soleVenueConfig])
+    const venueCfg = config?.venue_id && blocksField === 'blocks'
+      ? (brandVenueIsConfig ? config : brandVenueFetched)
+      : soleVenueConfig
+    const venueId = (blocksField === 'blocks' && config?.venue_id) || soleVenue?.id || null
+    const base = venueCfg ? mergeLocationConfig(ts, venueCfg) : ts
+    if (blocksField === 'home_blocks') return { ...base, home_blocks: config?.home_blocks, venue_id: venueId }
+    // An extra page or pop-up: the page's own record on top (title, slug, blocks).
+    return { ...base, ...(config || {}), venue_id: venueId }
+  }, [blocksField, config, effectiveTenantSite, soleVenue, soleVenueConfig, brandVenueIsConfig, brandVenueFetched])
 
   // PDF menus (website_config.show_menu): the PDF menus block lists the
   // PDFs of this page's location, or of the only venue on tenant pages. A
@@ -336,8 +342,13 @@ export function PageBuilder({
     setBlocks(arr => treeRemove(arr, id))
     if (selectedId === id) { setSelectedId(null); setInspectorOpen(false) }
   }
+  // The copy is selected, so its settings are the ones open next.
   function duplicate(id) {
-    setBlocks(arr => treeDuplicate(arr, id))
+    const info = findBlock(blocks, id)
+    if (!info) return
+    const copy = copyOfBlock(info.block)
+    setBlocks(arr => treeDuplicate(arr, id, copy))
+    setSelectedId(copy.id)
   }
   function move(id, dir) {
     setBlocks(arr => moveWithinParent(arr, id, dir))
@@ -509,21 +520,31 @@ export function PageBuilder({
   const boxedSteps = useMemo(() => resolveTheme(brandConfig).boxedSteps, [brandConfig])
 
   const templateKey = brandConfig?.template_key || 'classic'
-  const TEMPLATE_LABELS = { classic: 'Classic', modern: 'Modern', onethai: 'Onethai' }
+  const TEMPLATE_LABELS = { classic: 'Classic', modern: 'Modern', onethai: 'Thai cafe' }
   const templateLabel = TEMPLATE_LABELS[templateKey] || templateKey
   const liveUrl = config?.subdomain_slug
     ? `https://${config.subdomain_slug}.macaroonie.com`
     : null
 
-  const catalogValue = useMemo(() => ({
-    currentBlocks: blocks,
-    currentLabel,
-    homeBlocks:    effectiveTenantSite?.home_blocks || [],
-    venueSlug:     config?.venue_id
-      ? (venues.find(v => v.id === config.venue_id)?.slug || null)
-      : null,
-    venueId:       config?.venue_id || null,
-  }), [blocks, currentLabel, effectiveTenantSite, config, venues])
+  const catalogValue = useMemo(() => {
+    const venueSlug = config?.venue_id ? (venues.find(v => v.id === config.venue_id)?.slug || null) : null
+    // This page's own address, so a link to it is checked against the blocks
+    // being edited rather than the last saved ones (LinkPicker).
+    const currentPath = blocksField === 'home_blocks' ? '/'
+      : blocksField === 'page_blocks' ? (venueSlug ? `/locations/${venueSlug}` : null)
+      : !config?.slug ? null
+      : config.kind === 'modal' ? `#modal/${config.slug}`
+      : config.system_key ? null
+      : venueSlug ? `/locations/${venueSlug}/p/${config.slug}` : `/p/${config.slug}`
+    return {
+      currentBlocks: blocks,
+      currentLabel,
+      currentPath,
+      homeBlocks:    blocksField === 'home_blocks' ? blocks : (effectiveTenantSite?.home_blocks || []),
+      venueSlug,
+      venueId:       config?.venue_id || null,
+    }
+  }, [blocks, blocksField, currentLabel, effectiveTenantSite, config, venues])
 
   return (
     <BlockAvailabilityContext.Provider value={availability}>
@@ -710,7 +731,8 @@ function TemplatePickerModal({ onClose, onApply, replacing = 0 }) {
         onClick={(e) => e.stopPropagation()}>
         <div className="px-5 h-14 border-b flex items-center justify-between">
           <h2 className="font-semibold text-sm">Start from a template</h2>
-          <button onClick={onClose} className="p-1 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
+          <button type="button" onClick={onClose} aria-label="Close the templates" title="Close the templates"
+            className="w-12 h-12 inline-flex items-center justify-center rounded hover:bg-accent touch-manipulation"><X className="w-4 h-4" /></button>
         </div>
         <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 md:grid-cols-2 gap-3">
           {PAGE_TEMPLATES.map(t => (

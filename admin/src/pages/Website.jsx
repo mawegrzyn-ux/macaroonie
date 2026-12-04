@@ -906,12 +906,15 @@ export function PublishButton({ tenantSite, onClick }) {
   if (!ts.published_at) { line = 'Not published yet'; tone = 'text-amber-600' }
   else if (!st) { line = 'Last published ' + when; tone = 'text-muted-foreground' }
   else if (st.in_sync) { line = <><Check className="w-3 h-3 inline -mt-0.5" /> Live matches staging · published {when}</>; tone = 'text-emerald-700' }
-  else { line = `${count} change${count === 1 ? '' : 's'} not live yet · last published ${when}`; tone = 'text-amber-700' }
+  // Counts the parts of the site that differ from the live site (each page,
+  // pop-up, location or setting once), not edits: saving a page already
+  // counted again leaves the number as it was.
+  else { line = `${count} part${count === 1 ? '' : 's'} of your site not live yet · last published ${when}`; tone = 'text-amber-700' }
   return (
     <div className="px-2 mb-3">
       <div className="flex gap-2">
         <button type="button" onClick={onClick}
-          aria-label={count ? `Publish (${count} change${count === 1 ? '' : 's'} not live yet)` : 'Publish'}
+          aria-label={count ? `Publish (${count} part${count === 1 ? '' : 's'} of your site not live yet)` : 'Publish'}
           className="relative flex-1 min-w-0 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold shadow-sm hover:opacity-90 touch-manipulation">
           <Rocket className="w-4 h-4" /> Publish
           {count > 0 && (
@@ -959,8 +962,9 @@ function PendingChanges({ status }) {
   return (
     <div className="text-xs rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950">
       <p className="font-semibold mb-1">
-        {status.changes.length} change{status.changes.length === 1 ? '' : 's'} on staging that aren&apos;t live yet:
+        {status.changes.length} part{status.changes.length === 1 ? ' of your site differs' : 's of your site differ'} on staging from the live site:
       </p>
+      <p className="mb-1 text-amber-900/80">Each page, pop-up, location or setting counts once, however many edits it has. A new page still marked Draft isn&apos;t counted.</p>
       <ul className="space-y-0.5">
         {list.map((c, i) => (
           <li key={i} className="flex items-start gap-1.5">
@@ -1849,8 +1853,8 @@ const TEMPLATES = [
   },
   {
     key: 'onethai',
-    label: 'Onethai',
-    description: 'Thai-restaurant aesthetic — burgundy + cream palette, Fraunces serif headlines with Caveat script accents, decorative herb/spice icons, dotted dividers, and a scrolling-text band. Ships with default sample menu items the operator can override.',
+    label: 'Thai cafe',
+    description: 'Burgundy and cream, a classic serif for headings with handwritten accents, herb and spice icons, dotted dividers and a scrolling text band.',
     accent: '#630812',
   },
 ]
@@ -3674,7 +3678,7 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
 // a venue's brand/theme fields from the CURRENT tenant default at the
 // moment it's added, then that venue's pills edit independently from then
 // on — no ongoing blending between tenant and venue (see
-// BRAND_OVERRIDE_FIELDS in siteDataSvc.js).
+// BRAND_OVERRIDE_FIELDS in shared/siteConfig.js).
 function BrandSection({ venues, allConfigs }) {
   const api = useApi()
   const qc  = useQueryClient()
