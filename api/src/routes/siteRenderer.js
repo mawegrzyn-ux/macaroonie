@@ -38,6 +38,7 @@ import { sanitizeAnchorId, resolveBlockAnchor, claimAnchor } from '../../../shar
 import { siteLink, scriptJson } from '../../../shared/links.js'
 import { findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS } from '../../../shared/placeBlocks.js'
 import { ctaLayout } from '../../../shared/ctaBlock.js'
+import { columnsLayout, columnsClass, columnsCss } from '../../../shared/columnsBlock.js'
 import { shopInk } from '../../../shared/voucherLayout.js'
 import { env }            from '../config/env.js'
 import {
@@ -313,7 +314,8 @@ export default async function siteRendererRoutes(app) {
   // Shared block renderers the Eta partials call (it.siteBlocks), so a
   // block's styles live in one file used by the site and the builder canvas.
   const SITE_BLOCKS = { headingLayout, ctaLayout, styleString, googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency,
-    sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS, siteLink, scriptJson }
+    sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS, siteLink, scriptJson,
+    columnsLayout, columnsClass, columnsCss }
 
   const renderSite = async (reply, view, data) => {
     const tpl = templateOf(data.config)

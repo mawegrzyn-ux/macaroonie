@@ -9,7 +9,7 @@ import {
 import { BOXED_STEPS, DEFAULT_BOXED_STEPS } from '../boxedLayout'
 import { FormRow } from '../shared'
 
-export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps, fullHeight = false }) {
+export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps, fullHeight = false, nested = false }) {
   const steps = (Array.isArray(boxedSteps) && boxedSteps.length === DEFAULT_BOXED_STEPS.length)
     ? boxedSteps : DEFAULT_BOXED_STEPS
   useEffect(() => {
@@ -24,7 +24,9 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
   const Icon = def?.icon
   // A block with its own width row (OWN_WIDTH_BLOCKS) keeps the inset but not this row.
   const ownWidth = OWN_WIDTH_BLOCKS.has(block.type)
-  const showContainer = !NO_CONTAINER_BLOCKS.has(block.type) && !ownWidth
+  // Inside a column (or a tab) a block takes the column's width: no
+  // Container width row there (website builder step L1).
+  const showContainer = !NO_CONTAINER_BLOCKS.has(block.type) && !ownWidth && !nested
   const containerValue = block.data?.container || DEFAULT_CONTAINER
   const boxedStep = block.data?.boxed_step || ''
 
@@ -41,7 +43,7 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
   }
 
   const fallbackAnchor = ANCHOR_FALLBACK[block.type] || ''
-  const showInset = !NO_CONTAINER_BLOCKS.has(block.type) && (ownWidth || containerValue !== 'full')
+  const showInset = !NO_CONTAINER_BLOCKS.has(block.type) && (ownWidth || nested || containerValue !== 'full')
 
   return (
     <aside className={`border-l bg-background flex flex-col w-[340px] shrink-0 ${fullHeight ? 'h-full rounded-lg border' : 'max-h-[calc(100vh-180px)] sticky top-0'}`}>
@@ -59,6 +61,11 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
             {/* "Width", not "Layout": several blocks' own settings have a Layout
                 heading. The panel's own headings are larger than the blocks'. */}
             <h3 className="text-[13px] font-semibold text-foreground mb-2">Width</h3>
+            {nested && !NO_CONTAINER_BLOCKS.has(block.type) && !ownWidth && (
+              <p className="text-xs text-muted-foreground mb-2" data-testid="nested-width-note">
+                Inside a column this block takes the column&apos;s width.
+              </p>
+            )}
             {showContainer && (
               <FormRow label="Container width" hint="Boxed stays within the site container; full bleed is edge-to-edge.">
                 <div className="grid grid-cols-3 gap-1.5">
@@ -66,7 +73,7 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
                     <button key={opt.value} type="button"
                       onClick={() => setContainer(opt.value)}
                       title={opt.hint}
-                      className={`text-sm border rounded-md py-2 min-h-[36px]
+                      className={`text-sm border rounded-md py-2 min-h-[48px] touch-manipulation
                         ${containerValue === opt.value
                           ? 'bg-primary/10 border-primary text-primary font-medium'
                           : 'hover:bg-accent'}`}>
@@ -80,7 +87,7 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
               <FormRow label="Boxed inset" hint="Blank uses the theme default (Brand & theme).">
                 <div className="grid grid-cols-6 gap-1">
                   <button type="button" onClick={() => setBoxedStep('')}
-                    className={`text-xs border rounded-md py-2 min-h-[36px] ${
+                    className={`text-xs border rounded-md py-2 min-h-[48px] touch-manipulation ${
                       !boxedStep ? 'bg-primary/10 border-primary text-primary font-medium' : 'hover:bg-accent'}`}>
                     Theme
                   </button>
@@ -90,7 +97,7 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
                       <button key={s.value} type="button"
                         title={`${s.hint} — ${cfg.value}${cfg.unit}${cfg.mobile_value != null ? `, ${cfg.mobile_value}${cfg.mobile_unit || cfg.unit} on phones` : ''}`}
                         onClick={() => setBoxedStep(s.value)}
-                        className={`text-xs border rounded-md py-2 min-h-[36px] leading-tight ${
+                        className={`text-xs border rounded-md py-1 min-h-[48px] touch-manipulation leading-tight ${
                           Number(boxedStep) === s.value ? 'bg-primary/10 border-primary text-primary font-medium' : 'hover:bg-accent'}`}>
                         <span className="block">{s.label}</span>
                         <span className="block text-[9px] text-muted-foreground">{cfg.value}{cfg.unit}</span>
@@ -116,7 +123,7 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
               value={block.data?.anchor_id || ''}
               onChange={e => setAnchor(e.target.value)}
               placeholder={fallbackAnchor || 'e.g. menu'}
-              className="w-full text-sm border rounded-md px-2 py-1.5 font-mono min-h-[36px]"
+              className="w-full text-sm border rounded-md px-2 py-1.5 font-mono min-h-[48px] touch-manipulation"
             />
           </FormRow>
         </section>

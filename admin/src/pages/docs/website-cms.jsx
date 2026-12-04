@@ -584,6 +584,27 @@ GET /robots.txt`}</Code>
         <Mono>BlockInserter</Mono>'s <Mono>nested</Mono> prop (hides <Mono>isContainer</Mono> blocks).
       </P>
       <P>
+        Columns (website builder step L1): <Mono>shared/columnsBlock.js</Mono> is the layout for{' '}
+        <Mono>blocks/columns.eta</Mono> and <Mono>ColumnsCanvas</Mono>. <Mono>columnsLayout(data)</Mono> gives
+        the grid template from <Mono>data.ratio</Mono> (<Mono>COLUMN_RATIOS</Mono>: two columns equal, 1-2, 2-1,
+        1-3, 3-1; three columns equal, 1-2-1, 2-1-1, 1-1-2; a ratio that doesn&apos;t fit the count is equal,
+        each column <Mono>minmax(0, Nfr)</Mono>), the gap, the alignment, <Mono>stackAt</Mono> (STACK_AT:
+        mobile 700, tablet 900, never 0), the background and each column&apos;s <Mono>order</Mono> once stacked
+        (<Mono>stackOrder()</Mono> from <Mono>data.mobile_order</Mono>, column ids; unknown and repeated ids
+        left out, unlisted columns after, in the row&apos;s order). <Mono>columnsCss(cls, layout, {'{ scope }'})</Mono>{' '}
+        writes the block&apos;s style: <Mono>container-type: inline-size</Mono> on the block, the grid, and an{' '}
+        <Mono>@container (max-width: stackAt)</Mono> rule with one column and the orders, on classes{' '}
+        <Mono>cols-col-N</Mono>. <Mono>columnsClass(id)</Mono> is <Mono>cols-</Mono> and the id kept to letters,
+        digits, - and _. The builder passes the scope <Mono>[data-preview=&quot;mobile&quot;]</Mono>{' '}
+        (<Mono>PageBuilder.jsx</Mono> sets <Mono>data-preview</Mono> on the preview box), so only the mobile
+        preview stacks. <Mono>ColumnsEditor.jsx</Mono>: count (equal widths and the phone order of the
+        remaining columns after a change), widths, gap, align, stack on, the phone order (a dnd-kit list,
+        pointer, touch and keyboard), background. <Mono>BlockInspector</Mono>&apos;s <Mono>nested</Mono> prop
+        (the block&apos;s parent is a column or tab) leaves out Container width. Tests:{' '}
+        <Mono>shared/test/columnsBlock.test.mjs</Mono>, the columns test in{' '}
+        <Mono>api/test/website-site-matches-builder.test.mjs</Mono>.
+      </P>
+      <P>
         Tabs: editor <Mono>TabsEditor.jsx</Mono> (tab list via <Mono>SortableRows</Mono>, style underline |
         pills | boxed, align left | center | stretch, active_colour theme role, mobile tabs | accordion,
         background), canvas <Mono>TabsCanvas</Mono> in <Mono>canvas/blockCanvas.jsx</Mono> (shows one slot at a

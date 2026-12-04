@@ -188,3 +188,31 @@ test('the CTA strip: an icon either side of the heading, a picture beside the te
   assert.match(refused, /Zqx refused/)
   assert.doesNotMatch(refused, /javascript:|<img/, 'a refused address draws no picture')
 })
+
+test('columns: the widths, stacking by the block\'s own width and the order on phones, from the shared rule', async () => {
+  await ok(owner.patch('/api/website/tenant-site', { home_blocks: [
+    { id: 'co1', type: 'columns', data: {
+      ratio: '1-3', gap: 'wide', align: 'center', stackOn: 'tablet', background: 'surface',
+      mobile_order: ['cb', 'zz'],
+      columns: [
+        { id: 'ca', blocks: [{ id: 'cat', type: 'text', data: { html: '<p>Zqx left</p>' } }] },
+        { id: 'cb', blocks: [{ id: 'cbt', type: 'text', data: { html: '<p>Zqx right</p>' } }] },
+      ],
+    } },
+    { id: 'co2', type: 'columns', data: { stackOn: 'never', ratio: '1-2', columns: [{ id: 'x1', blocks: [] }, { id: 'x2', blocks: [] }, { id: 'x3', blocks: [] }] } },
+  ] }))
+  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  const res = await page('/')
+  assert.equal(res.status, 200, res.body.slice(0, 300))
+  const one = res.body.slice(res.body.indexOf('class="block cols-co1"'), res.body.indexOf('class="block cols-co2"'))
+  assert.match(one, /background:var\(--c-surface\);/)
+  assert.match(one, /\.cols-co1\{container-type:inline-size\}\.cols-co1 \.cols-grid\{display:grid;grid-template-columns:minmax\(0, 1fr\) minmax\(0, 3fr\);gap:56px;align-items:center\}/)
+  assert.match(one, /@container \(max-width: 900px\)\{\.cols-co1 \.cols-grid\{grid-template-columns:minmax\(0, 1fr\)\}\.cols-co1 \.cols-col-0\{order:1\}\.cols-co1 \.cols-col-1\{order:0\}\}/,
+    'stacks at 900 px of the block, the right column first')
+  assert.ok(one.indexOf('Zqx left') < one.indexOf('Zqx right'), 'side by side in the row\'s order')
+  assert.match(one, /class="cols-col cols-col-0"[\s\S]*Zqx left[\s\S]*class="cols-col cols-col-1"[\s\S]*Zqx right/)
+  assert.doesNotMatch(one, /@media/, 'no window-width rule')
+  const two = res.body.slice(res.body.indexOf('class="block cols-co2"'))
+  assert.match(two, /grid-template-columns:minmax\(0, 1fr\) minmax\(0, 1fr\) minmax\(0, 1fr\)/, 'a two-column ratio on three columns: equal')
+  assert.doesNotMatch(two.slice(0, two.indexOf('</style>')), /@container/, 'never stacks')
+})

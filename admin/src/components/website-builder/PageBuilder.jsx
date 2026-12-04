@@ -254,10 +254,12 @@ export function PageBuilder({
   const [templatesOpen, setTemplatesOpen] = useState(false)
   // Approximate mobile preview — narrows the canvas box to a phone-ish
   // width. This does NOT change the browser's actual viewport, so CSS
-  // @media rules (Columns stacking, section padding, etc.) still evaluate
-  // against the real window width and won't retrigger here. It's a quick
-  // "does this still read OK narrow" check, not a pixel-accurate device
-  // preview — for that you'd need to render the canvas inside an iframe.
+  // @media rules (section padding, etc.) still evaluate against the real
+  // window width and won't retrigger here; a block that lays out on its own
+  // width (Columns stacking, by a container query, shared/columnsBlock.js)
+  // does. It's a quick "does this still read OK narrow" check, not a
+  // pixel-accurate device preview — for that you'd need to render the canvas
+  // inside an iframe.
   const [previewMode, setPreviewMode] = useState('desktop')
   // Full screen edit mode, remembered per browser (maca_builder_fullscreen).
   const [fullScreen, setFullScreenState] = useState(() => {
@@ -782,7 +784,9 @@ export function PageBuilder({
             className={cn(previewMode === 'mobile' ? 'px-4 py-6 flex justify-center' : 'px-12 py-6',
               fileDrop.over && 'ring-4 ring-inset ring-primary/50 bg-primary/5 rounded-lg')}
           >
-            <div className={previewMode === 'mobile'
+            {/* data-preview: blocks that lay out on their own width (Columns
+                stacking, shared/columnsBlock.js) do so in the mobile preview. */}
+            <div data-preview={previewMode} data-testid="preview-box" className={previewMode === 'mobile'
               ? 'w-[390px] max-w-full bg-background rounded-[24px] border shadow-sm overflow-hidden'
               : 'w-full'}>
             <ThemeFrame config={shownBrand}>
@@ -828,6 +832,7 @@ export function PageBuilder({
         {inspectorOpen && selectedBlock && (
           <BlockInspector
             block={selectedBlock}
+            nested={findBlock(blocks, selectedBlock.id)?.parent?.kind === 'column'}
             onChange={(next) => replace(selectedBlock.id, next)}
             onClose={() => setInspectorOpen(false)}
             onJumpTo={onJumpTo}

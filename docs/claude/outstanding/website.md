@@ -77,3 +77,9 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - The "ask before closing the tab" code (beforeunload) is written again in each designer: PageBuilder.jsx, VoucherDesigner.jsx, Vouchers.jsx, ReportBuilder.jsx, ReportPageEditor.jsx. One hook (a shell part) would serve them all, and could hold the router blocker too.
 - A page saved elsewhere and loaded while nothing is unsaved here starts a new history (no Undo past it).
 - The keyboard undo stands aside while any dialog is open (`aria-modal`, `role="dialog"`); a dialog that has neither (some older pickers) still lets Ctrl+Z through to the page.
+
+**125. Website builder: what L1 left** *(noted 4 Dec 2026)*
+- At 1015 px with the block settings open, the canvas is about 300 px wide: columns side by side are squeezed (Full screen gives the page more room). The desktop preview never stacks, by design.
+- Other blocks still switch at a window width (`@media`): Tabs' accordion on phones, the menu, dish list, reviews band and story partials. The mobile preview doesn't show those; D1's wrapper is the place to move them onto container queries.
+- Four columns have equal widths only; three-column widths are the wide middle, left or right.
+- A block moved into a column keeps its saved Container width (the row is hidden in its settings, and inside a column every width draws the same).

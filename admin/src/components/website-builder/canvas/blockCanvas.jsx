@@ -24,6 +24,8 @@ import { InlineRichText }  from './InlineRichText'
 import { BlockInserter }   from './BlockInserter'
 import { parentKey, tabKey } from '../blockTree'
 import { innerContainerStyle } from '../boxedLayout'
+// The Columns block's layout, shared with the site (blocks/columns.eta).
+import { columnsLayout, columnsClass, columnsCss } from '@shared/columnsBlock.js'
 import { headingLayout, styleObject } from '@shared/headingBlock.js'
 import { ctaLayout, CTA_NEW_BUTTON } from '@shared/ctaBlock.js'
 import { googleFontsUrl } from '@shared/fonts.js'
@@ -499,39 +501,37 @@ export function FaqCanvas({ data, onChange, selected }) {
 // ColumnsCanvas no longer manages its own DndContext — the page-level
 // DndContext (in PageBuilder) coordinates all drags so blocks can move
 // across columns and between columns and the top level.
+//
+// The grid, the ratio and the stacking come from shared/columnsBlock.js, as
+// on the site. Stacking follows the block's width (a container query) only
+// in the mobile preview ([data-preview="mobile"] on the preview box,
+// PageBuilder.jsx): the desktop preview is narrower than a desktop screen,
+// more so with the settings open, and keeps the columns side by side.
+
+const MOBILE_PREVIEW = '[data-preview="mobile"] '
 
 export function ColumnsCanvas({
   data, onChange, selected,
   parentBlockId, onAddInColumn, renderChild,
 }) {
-  const cols = Array.isArray(data.columns) ? data.columns : []
-  const gapMap = { tight: 16, normal: 32, wide: 56 }
-  const gap = gapMap[data.gap || 'normal']
-  const alignMap = { top: 'flex-start', center: 'center', bottom: 'flex-end', stretch: 'stretch' }
-  const alignItems = alignMap[data.align || 'top']
-  const stackBp = data.stackOn === 'tablet' ? 900 : data.stackOn === 'never' ? 0 : 700
-  const bg = data.background === 'surface' ? 'var(--c-surface)'
-           : data.background === 'accent'  ? 'var(--c-accent)'
-           : 'transparent'
-  const fg = data.background === 'accent' ? '#fff' : 'inherit'
+  const layout = columnsLayout(data)
+  const cls = columnsClass(parentBlockId)
 
   return (
-    <section className="block columns-block" style={{
-      background: bg, color: fg,
+    <section className={`block ${cls}`} style={{
+      background: layout.background?.bg || 'transparent', color: layout.background?.fg || 'inherit',
       paddingTop: 48, paddingBottom: 48,
     }}>
+      <style>{columnsCss(cls, layout, { scope: MOBILE_PREVIEW })}</style>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
-        <div className="columns-grid" style={{
-          display: 'grid',
-          gridTemplateColumns: `repeat(${cols.length}, 1fr)`,
-          gap, alignItems,
-        }}>
-          {cols.map((col) => {
+        <div className="cols-grid">
+          {layout.columns.map((col, i) => {
             const colBlocks = col.blocks || []
             const parentRef = { kind: 'column', blockId: parentBlockId, columnId: col.id }
             const containerId = parentKey(parentRef)
             return (
               <ColumnDropZone key={col.id}
+                className={`cols-col cols-col-${i}`}
                 containerId={containerId}
                 isEmpty={colBlocks.length === 0}
               >
@@ -541,10 +541,10 @@ export function ColumnsCanvas({
                   ) : (
                     <>
                       <BlockInserter nested onPick={(k) => onAddInColumn?.(parentRef, 0, k)} />
-                      {colBlocks.map((child, i) => (
+                      {colBlocks.map((child, j) => (
                         <div key={child.id}>
-                          {renderChild(child, parentRef, i, colBlocks.length)}
-                          <BlockInserter nested onPick={(k) => onAddInColumn?.(parentRef, i + 1, k)} />
+                          {renderChild(child, parentRef, j, colBlocks.length)}
+                          <BlockInserter nested onPick={(k) => onAddInColumn?.(parentRef, j + 1, k)} />
                         </div>
                       ))}
                     </>
@@ -555,11 +555,6 @@ export function ColumnsCanvas({
           })}
         </div>
       </div>
-      <style>{`
-        @media (max-width: ${stackBp}px) {
-          .columns-block .columns-grid { grid-template-columns: 1fr !important; }
-        }
-      `}</style>
     </section>
   )
 }
@@ -660,13 +655,13 @@ function TabButton({ tab, active, style, colour, stretch, dropId, onClick }) {
 // A column body that registers itself as a droppable. This is what lets
 // empty columns receive cross-container drops (the per-block useSortable
 // hooks alone don't cover the empty case).
-function ColumnDropZone({ containerId, isEmpty, children }) {
+function ColumnDropZone({ containerId, isEmpty, className, children }) {
   const { setNodeRef, isOver } = useDroppable({
     id: containerId,
     data: { kind: 'container', containerId },
   })
   return (
-    <div ref={setNodeRef} style={{
+    <div ref={setNodeRef} className={className} style={{
       minHeight: 120,
       outline: isOver ? '2px solid var(--c-primary)' : 'none',
       outlineOffset: -2,

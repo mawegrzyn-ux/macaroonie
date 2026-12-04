@@ -104,6 +104,24 @@ export function Section() {
         they apply. A strip with no heading, text or button shows nothing on the live site.
       </P>
 
+      <H3>Columns block</H3>
+      <P>
+        Add a <strong>Columns</strong> block (Layout) to put blocks side by side, up to four columns. Use
+        the + inside a column to add blocks to it, or drag a block in. In the block&apos;s settings,{' '}
+        <strong>Widths</strong> sets how the row is shared: equal, or for two columns 1/3 and 2/3, 2/3 and
+        1/3, 1/4 and 3/4 or 3/4 and 1/4, and for three columns a wide middle, left or right column.
+      </P>
+      <P>
+        <strong>Stack on</strong> decides when the columns go one under the other: on phones (the block 700
+        px wide or less), on phones and tablets (900 px or less), or never. It follows the block&apos;s own
+        width, so columns in a narrow pop-up stack too. Tap the phone button at the top of the page builder
+        to see it: the desktop view keeps the columns side by side, even when the settings panel leaves
+        little room. <strong>Order on phones</strong> lists the columns in the order they stack: drag one by
+        its handle to put it first (a picture on the right that should come first on phones, say).{' '}
+        <strong>Same as side by side</strong> puts them back in the row&apos;s order. A block inside a column
+        takes the column&apos;s width, so its settings have no Container width.
+      </P>
+
       <H3>Tabs block</H3>
       <P>
         Add a <strong>Tabs</strong> block (Layout) to put other blocks behind tabs, for example Lunch,
