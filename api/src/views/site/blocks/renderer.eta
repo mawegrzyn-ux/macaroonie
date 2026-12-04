@@ -9,8 +9,17 @@ const _cleanAnchor = _rawAnchor.replace(/[^A-Za-z0-9_-]/g, '-').replace(/-{2,}/g
 const _fallbackAnchor = t === 'reservations_widget' ? 'reservations'
   : t === 'opening_hours' ? 'hours'
   : t === 'find_us' ? 'find-us'
+  : t === 'contact' ? 'contact'
   : ''
-const _aid = _cleanAnchor || _fallbackAnchor
+/* One id per page: it.anchorsUsed (a Set made per render by renderSite() in
+   routes/siteRenderer.js, shared by every include) keeps the first block
+   that asks for an id; a second block with the same anchor, or a second
+   Find us, gets none rather than a duplicate id. */
+let _aid = _cleanAnchor || _fallbackAnchor
+if (_aid && it.anchorsUsed) {
+  if (it.anchorsUsed.has(_aid)) _aid = ''
+  else it.anchorsUsed.add(_aid)
+}
 %>
 <% if (_aid) { %><div id="<%= _aid %>" class="block-anchor" style="scroll-margin-top: 5.5rem;"><% } %>
 <% if (t === 'header') { %>

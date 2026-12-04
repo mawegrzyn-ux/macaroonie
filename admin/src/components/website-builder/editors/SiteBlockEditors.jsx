@@ -778,7 +778,7 @@ export function ScrollingTextEditor({ data, onChange }) {
                       next[i] = v
                       set('items')(next)
                     }}
-                    placeholder="e.g. Pad Thai" />
+                    placeholder="e.g. House salad" />
                   <RemoveButton onClick={() => set('items')(arrRemove(items, i))} />
                 </div>
               ))}
@@ -1216,7 +1216,7 @@ export function ReservationsWidgetEditor({ data, onChange, config }) {
       <div>
         <SectionHead label="Header" />
         <p className="text-xs text-muted-foreground mb-2">
-          The text shown at the top of the widget iframe ("One Thai Cafe / Book a table").
+          The text shown at the top of the booking widget (your name, then "Book a table").
         </p>
         <div className="space-y-3">
           <FormRow label="Show widget header">

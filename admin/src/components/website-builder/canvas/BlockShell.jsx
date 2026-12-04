@@ -16,8 +16,7 @@ import { CSS } from '@dnd-kit/utilities'
 import {
   GripVertical, Copy, Trash2, ChevronUp, ChevronDown, Settings, Plus,
 } from 'lucide-react'
-import { Popover, useBlockAvailability } from './BlockInserter'
-import { BLOCKS } from '../blockRegistry'
+import { Popover, useBlockAvailability, offeredBlocks } from './BlockInserter'
 
 export function BlockShell({
   blockId,
@@ -34,6 +33,7 @@ export function BlockShell({
   children,
   label,
   anchorId,
+  nested = false,   // inside a column or tab
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: blockId })
 
@@ -60,22 +60,24 @@ export function BlockShell({
       className="pcf-block group"
       onClick={(e) => { e.stopPropagation(); onSelect?.() }}
     >
-      {/* Drag handle — always visible at the left edge */}
+      {/* Drag handle: at the left edge outside the block, or for a block in
+          a column or tab inside its own top corner (in the primary colour),
+          so it can't be taken for its neighbour's or its container's. */}
       <button
         type="button"
         {...attributes}
         {...listeners}
         onClick={(e) => e.stopPropagation()}
-        title="Drag to reorder"
-        aria-label="Drag to reorder"
+        title={label ? 'Drag to move ' + label : 'Drag to reorder'}
+        aria-label={label ? 'Drag to move ' + label : 'Drag to reorder'}
         style={{
           position: 'absolute',
-          left: -36, top: 16,
+          left: nested ? 6 : -36, top: nested ? 6 : 16,
           width: 28, height: 28,
           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
           background: '#fff',
-          color: '#6b7280',
-          border: '1px solid #e5e7eb',
+          color: nested ? 'var(--c-primary)' : '#6b7280',
+          border: '1px solid ' + (nested ? 'var(--c-primary)' : '#e5e7eb'),
           borderRadius: 6,
           boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
           cursor: 'grab',
@@ -92,6 +94,8 @@ export function BlockShell({
       {/* Selection toolbar — floats above the block when selected */}
       {selected && (
         <div
+          role="toolbar"
+          aria-label={(label || 'Block') + ' tools'}
           onClick={(e) => e.stopPropagation()}
           style={{
             position: 'absolute',
@@ -118,7 +122,7 @@ export function BlockShell({
           )}
           <ToolbarBtn title="Move up"   disabled={!canMoveUp}   onClick={onMoveUp}><ChevronUp size={14}/></ToolbarBtn>
           <ToolbarBtn title="Move down" disabled={!canMoveDown} onClick={onMoveDown}><ChevronDown size={14}/></ToolbarBtn>
-          {onInsertAfter && <InsertAfterButton onPick={onInsertAfter} />}
+          {onInsertAfter && <InsertAfterButton onPick={onInsertAfter} nested={nested} />}
           <ToolbarSep />
           <ToolbarBtn title="Settings"  onClick={onOpenInspector}><Settings size={14}/></ToolbarBtn>
           <ToolbarBtn title="Duplicate" onClick={onDuplicate}><Copy size={14}/></ToolbarBtn>
@@ -137,6 +141,7 @@ function ToolbarBtn({ title, onClick, disabled, danger, children }) {
     <button
       type="button"
       title={title}
+      aria-label={title}
       disabled={disabled}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
@@ -166,11 +171,10 @@ function ToolbarSep() {
 // miss or the block is nested inside a column. It offers what the "+"
 // inserters offer: never a block the page can't use (BlockAvailabilityContext:
 // PDF menus while they are off, the gift voucher shop and balance blocks
-// while Vouchers are off).
-function InsertAfterButton({ onPick }) {
+// while Vouchers are off), and no Columns or Tabs after a block in a column.
+function InsertAfterButton({ onPick, nested }) {
   const { hidden } = useBlockAvailability()
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
   const wrapRef = useRef(null)
 
   useEffect(() => {
@@ -185,19 +189,14 @@ function InsertAfterButton({ onPick }) {
     }
   }, [open])
 
-  const offered = BLOCKS.filter(b => !hidden.includes(b.key))
-  const filtered = query.trim()
-    ? offered.filter(b =>
-        b.label.toLowerCase().includes(query.toLowerCase()) ||
-        b.description.toLowerCase().includes(query.toLowerCase()))
-    : offered
+  const offered = offeredBlocks(hidden, nested)
 
   return (
     <div ref={wrapRef} style={{ position: 'relative', display: 'inline-flex' }}>
       <ToolbarBtn title="Add block after" onClick={() => setOpen(o => !o)}><Plus size={14}/></ToolbarBtn>
       {open && (
         <Popover onClose={() => setOpen(false)} onPick={(k) => { onPick(k); setOpen(false) }}
-          query={query} setQuery={setQuery} filtered={filtered} placement="below" />
+          blocks={offered} />
       )}
     </div>
   )

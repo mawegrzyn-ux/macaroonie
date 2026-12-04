@@ -46,6 +46,7 @@ import {
   patchBlockData, replaceBlock as treeReplace,
   removeBlock as treeRemove,
   duplicateBlock as treeDuplicate,
+  copyOfBlock,
   moveWithinParent, reorderWithinParent, insertAt, listForParent,
   moveAcrossParents, parentKey, parseParentKey,
 } from './blockTree'
@@ -336,8 +337,13 @@ export function PageBuilder({
     setBlocks(arr => treeRemove(arr, id))
     if (selectedId === id) { setSelectedId(null); setInspectorOpen(false) }
   }
+  // The copy is selected, so its settings are the ones open next.
   function duplicate(id) {
-    setBlocks(arr => treeDuplicate(arr, id))
+    const info = findBlock(blocks, id)
+    if (!info) return
+    const copy = copyOfBlock(info.block)
+    setBlocks(arr => treeDuplicate(arr, id, copy))
+    setSelectedId(copy.id)
   }
   function move(id, dir) {
     setBlocks(arr => moveWithinParent(arr, id, dir))
@@ -710,7 +716,8 @@ function TemplatePickerModal({ onClose, onApply, replacing = 0 }) {
         onClick={(e) => e.stopPropagation()}>
         <div className="px-5 h-14 border-b flex items-center justify-between">
           <h2 className="font-semibold text-sm">Start from a template</h2>
-          <button onClick={onClose} className="p-1 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
+          <button type="button" onClick={onClose} aria-label="Close the templates" title="Close the templates"
+            className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-accent touch-manipulation"><X className="w-4 h-4" /></button>
         </div>
         <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 md:grid-cols-2 gap-3">
           {PAGE_TEMPLATES.map(t => (

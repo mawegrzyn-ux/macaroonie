@@ -40,4 +40,6 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - Not tried in production behind nginx or with a real Guestplan key; links need the website's address (Website, Domain) and a site whose host reaches the API (the wildcard block does).
 
 **120. Website builder: fixes, safe editing, the Design tab, publishing** *(planned 4 Dec 2026)*
-- The analysis and the plan are in `docs/WEBSITE_BUILDER.md`: verified findings with their causes, the style model, steps B0 to S7 with estimates, nice-to-haves N1 to N4, and the owner's eight decisions (4 Dec 2026). Nothing in it is built yet.
+- The analysis and the plan are in `docs/WEBSITE_BUILDER.md`: verified findings with their causes, the style model, steps B0 to S7 with estimates, nice-to-haves N1 to N4, and the owner's eight decisions (4 Dec 2026).
+- B0, B1 and B2 are built (4 Dec 2026): the live site matches the builder, and the builder fixes. Next is E1 (undo, no silent loss of edits), then L1, D1 and D2.
+- Left by B1 and B2: the link picker's missing-anchor warning doesn't judge `#x` links in the header and footer (they sit on every page), links to the built-in pages, or to another location's pages. On a group with several locations the home page's opening hours, find us and contact show nothing until S4 lets them pick a location. A group menu (no location) on the home page is priced in the first location's currency. The builder's mobile preview still doesn't stack columns (L1).

@@ -51,9 +51,14 @@ const showAddress = d.hide_address !== true
 const showPhone   = d.hide_phone   !== true
 const showEmail   = d.hide_email   !== true
 const _blockId = `fu-${(it.block.id || Math.random().toString(36).slice(2, 8)).toString().slice(0, 8)}`
+/* Nothing to show (no address, phone, email, directions or map): the block
+   renders nothing, the builder says so (FindUsCanvas). */
+const _has = !!((showAddress && addressLines.length) || (showPhone && c.phone) || (showEmail && c.email) ||
+  d.directions_html || directionsUrl || mapsSrc)
 %>
+<% if (_has) { %>
 <style>
-  .<%= _blockId %> { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: stretch; }
+  .<%= _blockId %> { display: grid; grid-template-columns: <%= mapsSrc ? '1fr 1fr' : '1fr' %>; gap: 32px; align-items: stretch; }
   @media (max-width: 800px) {
     .<%= _blockId %> { grid-template-columns: 1fr !important; }
   }
@@ -91,3 +96,4 @@ const _blockId = `fu-${(it.block.id || Math.random().toString(36).slice(2, 8)).t
     </div>
   </div>
 </section>
+<% } %>

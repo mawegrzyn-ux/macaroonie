@@ -48,15 +48,16 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
       <div className="flex items-center gap-2 px-4 py-3 border-b">
         {Icon && <Icon className="w-4 h-4 text-primary" />}
         <p className="text-sm font-semibold flex-1 truncate">{def?.label || block.type}</p>
-        <button type="button" onClick={onClose}
-          className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-accent">
+        <button type="button" onClick={onClose} aria-label="Close the block settings" title="Close the block settings"
+          className="w-10 h-10 -my-2 -mr-2 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent touch-manipulation">
           <X className="w-4 h-4" />
         </button>
       </div>
       <div className="flex-1 overflow-y-auto p-4 space-y-5">
         {(showContainer || showInset) && (
           <section>
-            <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Layout</p>
+            {/* "Width", not "Layout": several blocks' own settings have a Layout heading. */}
+            <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Width</p>
             {showContainer && (
               <FormRow label="Container width" hint="Boxed stays within the site container; full bleed is edge-to-edge.">
                 <div className="grid grid-cols-3 gap-1.5">
@@ -105,9 +106,7 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
         )}
 
         <section>
-          {!showContainer && !showInset && (
-            <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Layout</p>
-          )}
+          <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Link</p>
           <FormRow label="Anchor ID"
             hint={fallbackAnchor
               ? `Link here with #${fallbackAnchor} (default) or a custom id. Header buttons use this.`
@@ -123,9 +122,7 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
 
         {Editor ? (
           <section>
-            {showContainer && (
-              <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Block</p>
-            )}
+            <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Block</p>
             <Editor
               data={block.data}
               onChange={(data) => onChange({ ...block, data })}

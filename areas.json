@@ -645,7 +645,6 @@
     "admin/src/components/loyalty/**",
     "admin/src/components/menus/DishPicker.jsx",
     "admin/src/components/platform/WalletCard.jsx",
-    "admin/src/components/website-builder/canvas/dataBlocks.jsx",
     "admin/src/components/website-builder/editors/LoyaltyCardEditor.jsx",
     "admin/src/components/website-builder/editors/LoyaltyCtaEditor.jsx",
     "admin/src/pages/Loyalty.jsx",
@@ -678,6 +677,7 @@
    ],
    "public": [
     "admin/src/components/menus/DishPicker.jsx",
+    "admin/src/components/website-builder/editors/LoyaltyCtaEditor.jsx",
     "api/src/services/loyaltyPage.js",
     "api/src/services/loyaltySvc.js",
     "api/src/services/systemPages.js",
@@ -1806,6 +1806,7 @@
     "admin/src/components/website-builder/canvas/ThemeFrame.jsx",
     "admin/src/components/website-builder/canvas/blockCanvas.jsx",
     "admin/src/components/website-builder/canvas/canvasRegistry.js",
+    "admin/src/components/website-builder/canvas/dataBlocks.jsx",
     "admin/src/components/website-builder/canvas/siteBlocks.jsx",
     "admin/src/components/website-builder/canvas/themeResolver.js",
     "admin/src/components/website-builder/canvas/voucherBlocks.jsx",
@@ -1900,9 +1901,12 @@
     "api/test/review-recording.test.mjs",
     "api/test/themes.test.mjs",
     "api/test/website-brand.test.mjs",
+    "api/test/website-site-matches-builder.test.mjs",
     "scripts/nginx-custom-domain.sh",
     "shared/fonts.js",
     "shared/headingBlock.js",
+    "shared/menuBlock.js",
+    "shared/test/menuBlock.test.mjs",
     "shared/test/themeKit.test.mjs",
     "shared/themeKit.js"
    ],
@@ -1917,6 +1921,7 @@
     "api/src/services/themeAi.js",
     "shared/fonts.js",
     "shared/headingBlock.js",
+    "shared/menuBlock.js",
     "shared/nav/website.js",
     "shared/themeKit.js"
    ]

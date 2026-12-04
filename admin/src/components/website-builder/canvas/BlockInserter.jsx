@@ -5,8 +5,12 @@
 // listing all available block types grouped by category.
 //
 // The popover is anchored to the inserter and closes on outside click.
+// Its search starts empty each time it opens (the query lives in the
+// popover, which is only mounted while open), ranks what it finds by the
+// block's name first (rankBlocks), adds the top match on Enter, and opens
+// above its button when there is no room below.
 
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Plus, X, Search } from 'lucide-react'
 import { BLOCKS, BLOCK_CATEGORIES } from '../blockRegistry'
 
@@ -18,10 +22,37 @@ export const BlockAvailabilityContext = createContext({ hidden: [], pdfMenus: nu
 export const useBlockAvailability = () => useContext(BlockAvailabilityContext)
 
 // nested: inside a column or tab, where Columns / Tabs can't go.
+// The blocks a picker offers: never one the page can't use (hidden), and
+// no Columns or Tabs inside a column or tab (containers never nest).
+export function offeredBlocks(hidden, nested) {
+  return BLOCKS.filter(b => !(nested && b.isContainer) && !(hidden || []).includes(b.key))
+}
+
+// Search: an exact name first, then names that start with the words typed,
+// then a word in the name, then anywhere in the name, then the description.
+// "columns" finds Columns before Footer (whose description mentions them).
+export function rankBlocks(blocks, query) {
+  const q = String(query || '').trim().toLowerCase()
+  if (!q) return blocks
+  const score = b => {
+    const name = b.label.toLowerCase()
+    if (name === q) return 0
+    if (name.startsWith(q)) return 1
+    if (name.split(/[^a-z0-9]+/).some(w => w.startsWith(q))) return 2
+    if (name.includes(q)) return 3
+    if ((b.description || '').toLowerCase().includes(q)) return 4
+    return -1
+  }
+  return blocks
+    .map((b, i) => ({ b, s: score(b), i }))
+    .filter(x => x.s >= 0)
+    .sort((x, y) => x.s - y.s || x.i - y.i)
+    .map(x => x.b)
+}
+
 export function BlockInserter({ onPick, mode = 'between', label, nested = false }) {
   const { hidden } = useBlockAvailability()
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
   const wrapRef = useRef(null)
 
   useEffect(() => {
@@ -40,12 +71,7 @@ export function BlockInserter({ onPick, mode = 'between', label, nested = false 
     }
   }, [open])
 
-  const pickable = BLOCKS.filter(b => !(nested && b.isContainer) && !hidden.includes(b.key))
-  const filtered = query.trim()
-    ? pickable.filter(b =>
-        b.label.toLowerCase().includes(query.toLowerCase()) ||
-        b.description.toLowerCase().includes(query.toLowerCase()))
-    : pickable
+  const pickable = offeredBlocks(hidden, nested)
 
   // The "always-visible" mode (used when canvas is empty) renders a bigger, dashed CTA.
   if (mode === 'empty') {
@@ -69,7 +95,7 @@ export function BlockInserter({ onPick, mode = 'between', label, nested = false 
           <Plus size={16} /> {label || 'Add your first block'}
         </button>
         {open && <Popover onClose={() => setOpen(false)} onPick={(k) => { onPick(k); setOpen(false) }}
-          query={query} setQuery={setQuery} filtered={filtered} placement="below" />}
+          blocks={pickable} />}
       </div>
     )
   }
@@ -105,7 +131,7 @@ export function BlockInserter({ onPick, mode = 'between', label, nested = false 
         <Plus size={16} />
       </button>
       {open && <Popover onClose={() => setOpen(false)} onPick={(k) => { onPick(k); setOpen(false) }}
-        query={query} setQuery={setQuery} filtered={filtered} placement="below" />}
+        blocks={pickable} />}
       <style>{`
         .pcf-inserter:hover .pcf-inserter-btn { opacity: 1; }
         .pcf-inserter:hover .pcf-inserter-line { opacity: 1; }
@@ -122,17 +148,75 @@ export function BlockInserter({ onPick, mode = 'between', label, nested = false 
   )
 }
 
-export function Popover({ onClose, onPick, query, setQuery, filtered, placement }) {
+// The picker itself. blocks: what it offers (offeredBlocks()). It is
+// placed below its button, or above when the screen has more room there,
+// and scrolled into view; its height fits the room it has.
+export function Popover({ onClose, onPick, blocks }) {
+  const [query, setQuery] = useState('')
+  const [place, setPlace] = useState({ above: false, maxHeight: 480 })
+  const boxRef = useRef(null)
+  const ranked = rankBlocks(blocks, query)
+  const searching = query.trim() !== ''
+
+  useLayoutEffect(() => {
+    const anchor = boxRef.current?.parentElement
+    if (!anchor) return
+    const r = anchor.getBoundingClientRect()
+    const below = window.innerHeight - r.bottom - 16
+    const above = r.top - 16
+    const up = below < 320 && above > below
+    setPlace({ above: up, maxHeight: Math.max(220, Math.min(480, up ? above : below)) })
+  }, [])
+  useEffect(() => {
+    boxRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [place.above])
+
+  function onKeyDown(e) {
+    if (e.key === 'Enter' && ranked.length) {
+      e.preventDefault()
+      onPick(ranked[0].key)
+    }
+  }
+
+  const tile = (b, first) => {
+    const Icon = b.icon
+    return (
+      <button
+        key={b.key} type="button" onClick={() => onPick(b.key)}
+        className="touch-manipulation"
+        style={{
+          textAlign: 'left',
+          display: 'flex', alignItems: 'flex-start', gap: 8,
+          padding: '8px 10px', minHeight: 48,
+          background: first ? '#f3f4f6' : 'transparent',
+          border: '1px solid ' + (first ? '#e5e7eb' : 'transparent'),
+          borderRadius: 6,
+          cursor: 'pointer',
+        }}
+      >
+        {Icon && <Icon size={16} style={{ color: '#630812', marginTop: 2, flexShrink: 0 }} />}
+        <div style={{ minWidth: 0 }}>
+          <p style={{ fontSize: 13, fontWeight: 600, margin: 0, color: '#111827' }}>{b.label}</p>
+          <p style={{ fontSize: 11, margin: '2px 0 0', color: '#6b7280', lineHeight: 1.35 }}>{b.description}</p>
+        </div>
+      </button>
+    )
+  }
+
   return (
     <div
+      ref={boxRef}
+      role="dialog"
+      aria-label="Add a block"
       onClick={(e) => e.stopPropagation()}
       style={{
         position: 'absolute',
-        left: '50%', top: placement === 'below' ? 'calc(100% + 8px)' : 'auto',
-        bottom: placement === 'above' ? 'calc(100% + 8px)' : 'auto',
+        left: '50%',
+        top: place.above ? 'auto' : 'calc(100% + 8px)',
+        bottom: place.above ? 'calc(100% + 8px)' : 'auto',
         transform: 'translateX(-50%)',
         width: 'min(540px, 90vw)',
-        maxHeight: 480,
+        maxHeight: place.maxHeight,
         background: '#fff',
         border: '1px solid #e5e7eb',
         borderRadius: 10,
@@ -144,27 +228,37 @@ export function Popover({ onClose, onPick, query, setQuery, filtered, placement 
       }}
     >
       <div style={{
-        padding: '8px 10px', borderBottom: '1px solid #e5e7eb',
+        padding: '4px 4px 4px 10px', borderBottom: '1px solid #e5e7eb',
         display: 'flex', alignItems: 'center', gap: 6,
       }}>
-        <Search size={14} style={{ color: '#9ca3af' }} />
+        <Search size={14} style={{ color: '#9ca3af' }} aria-hidden="true" />
         <input
           type="text" placeholder="Search blocks…" autoFocus
-          value={query} onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search blocks"
+          value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onKeyDown}
           style={{
             flex: 1, border: 'none', outline: 'none',
-            fontSize: 13, padding: '4px 0',
+            fontSize: 13, padding: '4px 0', minHeight: 40,
           }}
         />
-        <button type="button" onClick={onClose}
-          style={{ border: 'none', background: 'transparent', color: '#9ca3af', cursor: 'pointer' }}>
-          <X size={14} />
+        {searching && ranked.length > 0 && (
+          <span style={{ fontSize: 11, color: '#6b7280', whiteSpace: 'nowrap' }}>Enter adds {ranked[0].label}</span>
+        )}
+        <button type="button" onClick={onClose} aria-label="Close" title="Close"
+          className="touch-manipulation"
+          style={{ border: 'none', background: 'transparent', color: '#6b7280', cursor: 'pointer', width: 40, height: 40, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+          <X size={16} />
         </button>
       </div>
       <div style={{ overflowY: 'auto', padding: 10 }}>
-        {BLOCK_CATEGORIES.map(cat => {
-          const blocks = filtered.filter(b => b.category === cat.key)
-          if (!blocks.length) return null
+        {searching ? (
+          // Searching: one list, best match first (and added by Enter).
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+            {ranked.map((b, i) => tile(b, i === 0))}
+          </div>
+        ) : BLOCK_CATEGORIES.map(cat => {
+          const inCat = blocks.filter(b => b.category === cat.key)
+          if (!inCat.length) return null
           return (
             <div key={cat.key} style={{ marginBottom: 12 }}>
               <p style={{
@@ -172,36 +266,12 @@ export function Popover({ onClose, onPick, query, setQuery, filtered, placement 
                 letterSpacing: '0.06em', color: '#6b7280', margin: '4px 6px 6px',
               }}>{cat.label}</p>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                {blocks.map(b => {
-                  const Icon = b.icon
-                  return (
-                    <button
-                      key={b.key} type="button" onClick={() => onPick(b.key)}
-                      style={{
-                        textAlign: 'left',
-                        display: 'flex', alignItems: 'flex-start', gap: 8,
-                        padding: '8px 10px',
-                        background: 'transparent',
-                        border: '1px solid transparent',
-                        borderRadius: 6,
-                        cursor: 'pointer',
-                      }}
-                      onMouseEnter={(e) => { e.currentTarget.style.background = '#f3f4f6'; e.currentTarget.style.borderColor = '#e5e7eb' }}
-                      onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.borderColor = 'transparent' }}
-                    >
-                      {Icon && <Icon size={16} style={{ color: '#630812', marginTop: 2, flexShrink: 0 }} />}
-                      <div style={{ minWidth: 0 }}>
-                        <p style={{ fontSize: 13, fontWeight: 600, margin: 0, color: '#111827' }}>{b.label}</p>
-                        <p style={{ fontSize: 11, margin: '2px 0 0', color: '#6b7280', lineHeight: 1.35 }}>{b.description}</p>
-                      </div>
-                    </button>
-                  )
-                })}
+                {inCat.map(b => tile(b, false))}
               </div>
             </div>
           )
         })}
-        {filtered.length === 0 && (
+        {searching && ranked.length === 0 && (
           <p style={{ textAlign: 'center', color: '#6b7280', fontSize: 13, padding: 24 }}>
             No blocks match “{query}”.
           </p>

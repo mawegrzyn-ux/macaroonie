@@ -8,8 +8,14 @@ const pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 
 const containerStyle = d.container === 'full'
   ? 'width:100%; padding:0 ' + pad + ';'
   : 'max-width:' + innerMax + '; margin:0 auto; padding:0 ' + pad + ';'
+/* Nothing to show (no phone, email or social link): the block renders
+   nothing, the builder says so (ContactCanvas). Its #contact anchor comes
+   from renderer.eta, once per page. */
+const _hasSocial = Object.keys(SOCIAL_LABELS).some(function (k) { return !!social[k] })
+const _has = !!(c.phone || c.email || _hasSocial)
 %>
-<section class="block" id="contact" style="padding:48px 0;">
+<% if (_has) { %>
+<section class="block" style="padding:48px 0;">
   <div style="<%= containerStyle %> text-align:center;">
     <% if (d.heading) { %><h2 style="font-family:var(--f-heading); margin:0 0 16px;"><%= d.heading %></h2><% } %>
     <% if (c.phone) { %><p style="font-size:17px;"><a href="tel:<%= c.phone %>" style="color:var(--c-primary);"><%= c.phone %></a></p><% } %>
@@ -25,3 +31,4 @@ const containerStyle = d.container === 'full'
     </div>
   </div>
 </section>
+<% } %>

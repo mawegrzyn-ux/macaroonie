@@ -1,0 +1,108 @@
+// The live site shows what the page builder shows (website builder step B1,
+// docs/WEBSITE_BUILDER.md): a hero with no picture gets the builder's
+// gradient; blocks with nothing to show (find us, contact, opening hours,
+// reviews) render nothing rather than empty cards or seven days of Closed;
+// one id per page; the inline menu's prices in the location's currency,
+// with "from" and option prices as online ordering shows them
+// (shared/menuBlock.js); each page its own title and canonical link; the
+// accent font on extra pages too.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { as, ok, closeApp, getApp } from './support/app.mjs'
+import { resetAndSeed, A } from './support/seed.mjs'
+import { fillTenant } from './support/fixtures.mjs'
+import { env } from '../src/config/env.js'
+import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
+
+let ids, owner, filled
+
+const site = { host: 'zqx-site.' + env.PUBLIC_ROOT_DOMAIN }
+async function page(url) {
+  const app = await getApp()
+  const res = await app.inject({ method: 'GET', url, headers: { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET, ...site } })
+  return { status: res.statusCode, headers: res.headers, body: res.body }
+}
+const count = (s, re) => (s.match(re) || []).length
+
+before(async () => {
+  ids = await resetAndSeed()
+  filled = await fillTenant(A.owner, ids.a)
+  assert.deepEqual(filled.failed, [], 'fixtures')
+  owner = as(A.owner, ids.a)
+  await ok(owner.patch('/api/website/tenant-site', { is_published: true, site_name: 'Zqx Kitchen' }))
+})
+after(closeApp)
+
+test('home: the picture hero falls back to the gradient; empty blocks render nothing; one id per page', async () => {
+  await ok(owner.patch('/api/website/tenant-site', { home_blocks: [
+    { id: 'h1', type: 'hero', data: { bg_style: 'image', image_url: null, heading: 'Zqx welcome', ctas: [] } },
+    // A group with two locations: its home page has no hours to show.
+    { id: 'oh1', type: 'opening_hours', data: { heading: 'Zqx hours' } },
+    // Everything hidden and no map: nothing to show.
+    { id: 'fu1', type: 'find_us', data: { heading: 'Zqx find us', hide_address: true, hide_phone: true, hide_email: true } },
+    { id: 'rb1', type: 'reviews_band', data: { heading: 'Zqx said', items: [] } },
+    { id: 'a1', type: 'text', data: { html: '<p>Zqx one</p>', anchor_id: 'dupe' } },
+    { id: 'a2', type: 'text', data: { html: '<p>Zqx two</p>', anchor_id: 'dupe' } },
+    { id: 'c1', type: 'contact', data: { heading: '' } },
+    { id: 'c2', type: 'contact', data: { heading: '' } },
+  ] }))
+  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  const res = await page('/')
+  assert.equal(res.status, 200, res.body.slice(0, 300))
+  assert.match(res.body, /Zqx welcome/)
+  assert.match(res.body, /class="block hero"[^>]*>/)
+  const hero = res.body.slice(res.body.indexOf('class="block hero"'), res.body.indexOf('Zqx welcome'))
+  assert.match(hero, /linear-gradient\(135deg, var\(--c-primary\), var\(--c-accent\)\)/, 'the builder\'s fallback, not white on the page')
+  assert.doesNotMatch(res.body, /Zqx hours/, 'no hours: no block')
+  assert.doesNotMatch(res.body, />\s*Closed\s*</, 'no seven days of Closed')
+  assert.doesNotMatch(res.body, /Zqx find us/, 'nothing to show: no block')
+  assert.doesNotMatch(res.body, /Zqx said|No reviews to display/, 'no reviews: no block, no note to the public')
+  assert.match(res.body, /Zqx one/)
+  assert.match(res.body, /Zqx two/)
+  assert.equal(count(res.body, /id="dupe"/g), 1, 'the first block keeps the id, the copy gets none')
+  assert.ok(count(res.body, /id="contact"/g) <= 1, 'never two #contact')
+  assert.match(res.body, /<link rel="canonical" href="[^"]*\/"/)
+})
+
+test('an extra page: its own title and canonical link, and the accent font for its hero', async () => {
+  const pg = await ok(owner.post('/api/website/pages', {
+    venue_id: null, slug: 'zqx-private', title: 'Private dining', kind: 'page', is_published: true,
+    blocks: [{ id: 'ph', type: 'hero', data: { heading_html: 'Book <em>the room</em>', bg_style: 'surface', ctas: [] } }],
+  }))
+  assert.ok(pg.id)
+  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  const res = await page('/p/zqx-private')
+  assert.equal(res.status, 200, res.body.slice(0, 300))
+  assert.match(res.body, /<title>Private dining – Zqx Kitchen<\/title>/)
+  assert.match(res.body, /<link rel="canonical" href="[^"]*\/p\/zqx-private"/)
+  assert.match(res.body, /og:url"\s+content="[^"]*\/p\/zqx-private"/)
+  assert.match(res.body, /family=Caveat/, 'the hero\'s accent words load their font')
+})
+
+test('a location page: the menu in the location\'s currency, "from" and option prices, its own title', async () => {
+  const V = filled.ids.venue
+  await ok(owner.patch('/api/venues/' + V, { currency: 'EUR' }))
+  const menuId = filled.ids.menu
+  assert.ok(menuId, 'the fixture menu')
+  await ok(owner.patch('/api/website/config?venue_id=' + V, { page_blocks: [
+    { id: 'mi1', type: 'menu_inline', data: { heading: 'Zqx menu', menu_id: menuId } },
+    { id: 'oh2', type: 'opening_hours', data: { heading: 'Zqx open' } },
+  ] }))
+  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  const venues = await ok(owner.get('/api/venues'))
+  const slug = venues.find(v => v.id === V).slug
+  const res = await page('/locations/' + slug)
+  assert.equal(res.status, 200, res.body.slice(0, 300))
+  assert.match(res.body, /Zqx menu/)
+  assert.doesNotMatch(res.body, /£/, 'no pounds on a euro location')
+  // Green Curry: one option, Chicken at 13.50: the price and the option's.
+  assert.match(res.body, /€13\.50/)
+  // Pad Thai: Small at 0 keeps the dish price (no price beside it), Large is
+  // its own price, so the dish shows "from" its cheapest.
+  assert.match(res.body, /from €/)
+  assert.doesNotMatch(res.body, /€0\.00/, 'an included option shows no price')
+  assert.match(res.body, /Zqx open/, 'a location has hours')
+  assert.match(res.body, /opacity:\.7;">\([^)<]+\)<\/span>/, 'each sitting with its name')
+  assert.match(res.body, new RegExp('<title>Zqx Ware – Zqx Kitchen</title>'))
+  assert.match(res.body, new RegExp('<link rel="canonical" href="[^"]*/locations/' + slug + '"'))
+})

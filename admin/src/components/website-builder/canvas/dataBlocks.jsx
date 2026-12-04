@@ -21,7 +21,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { ImageIcon, Clock, MapPin, Phone, BookOpen, AlertTriangle, Loader2, Calendar, ShoppingBag, BadgePercent, Star, MessageCircle } from 'lucide-react'
 import { promoSummary, promoTerms, promoLink, promoRunning } from '@shared/promotions.js'
 import { isRemovable, menuTags, allergenKey } from '@shared/menuTags.js'
-import { comboMenuPrice } from '@shared/orderPricing.js'
+import { menuItemPrices, menuCurrency } from '@shared/menuBlock.js'
 import { useBlockAvailability } from './BlockInserter'
 import { InlineText } from './InlineText'
 import { innerContainerStyle } from '../boxedLayout'
@@ -32,20 +32,17 @@ import { EmptyPanel, LiveBlockFrame } from './LiveBlockFrame'
 // ── Shared helpers ────────────────────────────────────────
 // EmptyPanel (the dashed placeholder) and LiveBlockFrame are in ./LiveBlockFrame.
 
-function formatPrice(pence) {
-  if (pence == null) return ''
-  return '£' + (Number(pence) / 100).toFixed(2)
-}
-
-// Heading helper — block.data.heading + InlineText edit.
-function BlockHeading({ data, onChange }) {
+// Heading helper — block.data.heading + InlineText edit. Its size is the
+// theme's h2 (--fs-h2), as on the site; align and margin are the block
+// partial's own.
+function BlockHeading({ data, onChange, align = 'center', margin = '0 0 28px' }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
   return (
     <InlineText as="h2"
       value={data.heading}
       onChange={set('heading')}
       placeholder="Heading"
-      style={{ fontFamily: 'var(--f-heading)', textAlign: 'center', margin: '0 0 28px', color: 'var(--c-primary)', fontSize: 'clamp(1.6rem, 3vw, 2.4rem)' }} />
+      style={{ fontFamily: 'var(--f-heading)', textAlign: align, margin, color: 'var(--c-primary)' }} />
   )
 }
 
@@ -69,12 +66,14 @@ function extractMapsSrc(raw) {
   return s.slice(afterEq + 1, endIdx)
 }
 
+// The address first, the map pin only without one: as find_us.eta.
 function buildDirectionsUrl(c) {
+  const addr = [c.address_line1, c.address_line2, c.city, c.postcode, c.country].filter(Boolean).join(', ')
+  if (addr) return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(addr)
   if (c.latitude != null && c.longitude != null) {
     return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(`${c.latitude},${c.longitude}`)
   }
-  const addr = [c.address_line1, c.address_line2, c.city, c.postcode, c.country].filter(Boolean).join(', ')
-  return addr ? ('https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(addr)) : null
+  return null
 }
 
 export function FindUsCanvas({ data, onChange, config }) {
@@ -88,13 +87,15 @@ export function FindUsCanvas({ data, onChange, config }) {
   const showPhone   = data.hide_phone   !== true
   const showEmail   = data.hide_email   !== true
   const directionsUrl = data.show_directions_button ? buildDirectionsUrl(c) : null
-  const has = addressLines.length > 0 || mapsSrc
+  // Anything to show: the site draws nothing without it (find_us.eta).
+  const has = (showAddress && addressLines.length > 0) || (showPhone && c.phone) || (showEmail && c.email) ||
+    data.directions_html || directionsUrl || mapsSrc
   return (
     <section className="block" style={{ padding: '48px 0', background: 'var(--c-surface)' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
-        <BlockHeading data={data} onChange={onChange} />
+        <BlockHeading data={data} onChange={onChange} align="left" margin="0 0 24px" />
         {has ? (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 32 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: mapsSrc ? '1fr 1fr' : '1fr', gap: 32, alignItems: 'stretch' }}>
             <div>
               {showAddress && addressLines.map((line, i) => (
                 <p key={i} style={{ margin: 0, fontSize: 17, lineHeight: 1.6 }}>{line}</p>
@@ -112,21 +113,16 @@ export function FindUsCanvas({ data, onChange, config }) {
                 }}>{data.directions_button_text || 'Get directions'}</span>
               )}
             </div>
-            <div style={{
-              borderRadius: 'var(--r-md, 8px)', overflow: 'hidden', minHeight: 240,
-              background: mapsSrc ? 'transparent' : 'rgba(0,0,0,0.04)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              color: 'var(--c-muted)', fontSize: 13,
-            }}>
-              {mapsSrc
-                ? <iframe src={mapsSrc} style={{ width: '100%', height: '100%', minHeight: 240, border: 0 }} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
-                : <span style={{ fontStyle: 'italic' }}>Map will appear here when Google Maps embed URL is set in Find us section.</span>}
-            </div>
+            {mapsSrc && (
+              <div style={{ borderRadius: 'var(--r-md, 8px)', overflow: 'hidden', minHeight: 280 }}>
+                <iframe src={mapsSrc} title="Map" style={{ width: '100%', height: '100%', minHeight: 280, border: 0 }} loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
+              </div>
+            )}
           </div>
         ) : (
           <EmptyPanel Icon={MapPin} title="Find us"
-            hint="No address yet."
-            where="Set in Find us on this venue" />
+            hint="No address, phone, email or map yet."
+            where="Set in Find us on this location" offSite />
         )}
       </div>
     </section>
@@ -139,19 +135,21 @@ export function ContactCanvas({ data, onChange, config }) {
   const c = config || {}
   const social = c.social_links || {}
   const SOCIAL_LABELS = { instagram: 'Instagram', facebook: 'Facebook', x: 'X / Twitter', tiktok: 'TikTok', youtube: 'YouTube' }
-  const has = c.phone || c.email || Object.values(social).some(v => v)
+  const has = c.phone || c.email || Object.keys(SOCIAL_LABELS).some(k => social[k])
+  // The width the site gives it (contact.eta): 640 boxed, 900 wide.
+  const innerMax = data.container === 'full' ? 'none' : data.container === 'wide' ? 900 : 640
   return (
     <section className="block" style={{ padding: '48px 0' }}>
-      <div style={innerContainerStyle(data.container, data.boxed_step)}>
-        <div style={{ maxWidth: 640, margin: '0 auto', textAlign: 'center' }}>
-          <BlockHeading data={data} onChange={onChange} />
+      <div style={{ ...innerContainerStyle(data.container, data.boxed_step), maxWidth: innerMax }}>
+        <div style={{ textAlign: 'center' }}>
+          <BlockHeading data={data} onChange={onChange} margin="0 0 16px" />
           {has ? (
             <>
-              {c.phone && <p style={{ fontSize: 17, margin: '0 0 6px' }}><span style={{ color: 'var(--c-primary)' }}>{c.phone}</span></p>}
-              {c.email && <p style={{ fontSize: 17, margin: '0 0 12px' }}><span style={{ color: 'var(--c-primary)' }}>{c.email}</span></p>}
+              {c.phone && <p style={{ fontSize: 17 }}><span style={{ color: 'var(--c-primary)', textDecoration: 'underline' }}>{c.phone}</span></p>}
+              {c.email && <p style={{ fontSize: 17 }}><span style={{ color: 'var(--c-primary)', textDecoration: 'underline' }}>{c.email}</span></p>}
               <div style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 18, flexWrap: 'wrap' }}>
                 {Object.entries(SOCIAL_LABELS).map(([k, label]) => social[k] && (
-                  <span key={k} style={{ color: 'var(--c-primary)', textDecoration: 'underline', fontWeight: 600 }}>
+                  <span key={k} style={{ color: 'var(--c-primary)', fontWeight: 600 }}>
                     {label}
                   </span>
                 ))}
@@ -159,8 +157,8 @@ export function ContactCanvas({ data, onChange, config }) {
             </>
           ) : (
             <EmptyPanel Icon={Phone} title="Contact"
-              hint="No phone, email, or social links yet."
-              where="Set in Contact section / Brand identity" />
+              hint="No phone, email or social links yet."
+              where="Set in Contact on this location" offSite />
           )}
         </div>
       </div>
@@ -283,15 +281,17 @@ export function OpeningHoursCanvas({ data, onChange, config }) {
     enabled:  !!venueId,
     staleTime: 30_000,
   })
+  // The width the site gives it (opening_hours.eta): 640 boxed, 900 wide.
+  const innerMax = data.container === 'full' ? 'none' : data.container === 'wide' ? 900 : 640
   return (
-    <section className="block" style={{ padding: '48px 0', background: 'var(--c-surface)' }}>
-      <div style={innerContainerStyle(data.container, data.boxed_step)}>
-        <div style={{ maxWidth: 480, margin: '0 auto' }}>
-          <BlockHeading data={data} onChange={onChange} />
+    <section className="block" style={{ padding: '48px 0' }}>
+      <div style={{ ...innerContainerStyle(data.container, data.boxed_step), maxWidth: innerMax }}>
+        <div>
+          <BlockHeading data={data} onChange={onChange} margin="0 0 16px" />
           {!venueId ? (
             <EmptyPanel Icon={Clock} title="Opening hours"
-              hint="Hours live per-location."
-              where="Add a venue, or set hours on the location page" />
+              hint="This page has no location, so no hours to show."
+              where="Put the block on a location page" offSite />
           ) : isLoading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: 24, color: 'var(--c-muted)' }}>
               <Loader2 className="animate-spin" size={20} />
@@ -299,20 +299,24 @@ export function OpeningHoursCanvas({ data, onChange, config }) {
           ) : hours.length === 0 ? (
             <EmptyPanel Icon={Clock} title="Opening hours"
               hint="No hours set yet."
-              where="Set on the Schedule page, or pick Manual in Opening hours" />
+              where="Set on the Schedule page, or pick Manual in Opening hours" offSite />
           ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
+            // As opening_hours.eta: each sitting on its own line, with its name.
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <tbody>
                 {[1, 2, 3, 4, 5, 6, 0].map(d => {
-                  const rows = hours.filter(h => h.day_of_week === d)
-                  const closed = rows.length === 0 || rows.every(r => r.is_closed)
+                  const open = hours.filter(h => h.day_of_week === d && !h.is_closed)
                   return (
                     <tr key={d} style={{ borderBottom: '1px solid var(--c-border)' }}>
-                      <td style={{ padding: '8px 0', color: 'var(--c-muted)' }}>{DAYS[d]}</td>
-                      <td style={{ padding: '8px 0', textAlign: 'right', opacity: closed ? 0.5 : 1 }}>
-                        {closed
-                          ? 'Closed'
-                          : rows.filter(r => !r.is_closed).map(r => `${(r.opens_at || '').slice(0,5)}–${(r.closes_at || '').slice(0,5)}`).join(', ')}
+                      <td style={{ padding: '10px 0', fontWeight: 600 }}>{DAYS[d]}</td>
+                      <td style={{ padding: '10px 0', textAlign: 'right', color: 'var(--c-muted)' }}>
+                        {open.length === 0 ? 'Closed' : open.map((r, i) => (
+                          <span key={i}>
+                            {i > 0 && <br />}
+                            {(r.opens_at || '').slice(0, 5)} – {(r.closes_at || '').slice(0, 5)}
+                            {r.label && <span style={{ fontSize: 12, opacity: 0.7 }}> ({r.label})</span>}
+                          </span>
+                        ))}
                       </td>
                     </tr>
                   )
@@ -791,7 +795,7 @@ export function LoyaltyCardCanvas({ data, config, selected, parentBlockId }) {
 
 // ── Menu (inline) ────────────────────────────────────────
 
-export function MenuInlineCanvas({ data, onChange }) {
+export function MenuInlineCanvas({ data, onChange, config }) {
   const api = useApi()
   const { data: menu, isLoading } = useQuery({
     queryKey: ['menu', data.menu_id],
@@ -799,6 +803,10 @@ export function MenuInlineCanvas({ data, onChange }) {
     enabled:  !!data.menu_id,
     staleTime: 30_000,
   })
+  // The prices' currency, as the site picks it (shared/menuBlock.js).
+  const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues'), staleTime: 60_000 })
+  const pageVenue = venues.find(v => v.id === config?.venue_id) || null
+  const currency = menuCurrency(menu, pageVenue, venues)
   // Only tags shown on menus, as on the site (migration 146).
   const shownTags = menu ? menuTags(menu.dietary_tags) : []
   const tagsByCode = Object.fromEntries(shownTags.map(t => [t.code, t]))
@@ -820,14 +828,8 @@ export function MenuInlineCanvas({ data, onChange }) {
   const sectionFilter = Array.isArray(data.section_ids) ? data.section_ids : []
   const itemFilter    = Array.isArray(data.item_ids)    ? data.item_ids    : []
   const hidePrices    = !!data.hide_prices
-  // Per-menu toggles (Menu details > Settings) — must mirror menu_inline.eta
-  // exactly, or the canvas preview shows variants/prices the live site
-  // actually hides. hideZeroPriced only blanks the price text (label
-  // stays); hideUnpriced drops the option row entirely.
-  const hideZeroPriced = !!(menu && menu.hide_zero_priced_variants)
-  const hideUnpriced   = !!(menu && menu.hide_unpriced_variants)
-  const isUnpriced = p => p == null || Number(p) === 0
-  const formatVariantPrice = p => (hideZeroPriced && Number(p) === 0) ? '' : formatPrice(p)
+  // Prices, "from", option prices and the menu's hide unpriced setting:
+  // menuItemPrices() (shared/menuBlock.js), the rule menu_inline.eta uses.
   const filteredSections = (menu?.sections || [])
     .filter(s => (s.visibility || 'show') === 'show')   // same as the site (migration 136)
     .filter(s => sectionFilter.length === 0 || sectionFilter.includes(s.id))
@@ -846,19 +848,19 @@ export function MenuInlineCanvas({ data, onChange }) {
     : { columnCount: cols, columnGap: 48, columnFill: 'balance' }
 
   return (
-    <section className="block" style={{ padding: '64px 0' }}>
+    <section className="block" style={{ padding: '80px 0' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
-        <BlockHeading data={data} onChange={onChange} />
+        <BlockHeading data={data} onChange={onChange} margin="0 0 36px" />
         {!data.menu_id ? (
           <EmptyPanel Icon={BookOpen} title="Menu"
             hint="No menu picked."
-            where="Pick a menu in the block settings" />
+            where="Pick a menu in the block settings" offSite />
         ) : isLoading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: 24, color: 'var(--c-muted)' }}>
             <Loader2 className="animate-spin" size={20} />
           </div>
         ) : !menu ? (
-          <EmptyPanel Icon={BookOpen} title="Menu" hint="Menu not found." where="Check that the menu still exists" />
+          <EmptyPanel Icon={BookOpen} title="Menu" hint="Menu not found." where="Check that the menu still exists" offSite />
         ) : (
           <>
             {showSubheader && subheaderText && (
@@ -893,15 +895,7 @@ export function MenuInlineCanvas({ data, onChange }) {
                   )}
                   {(s.items || []).map(item => {
                     // Same as menu_inline.eta: a combo shows its description and price only.
-                    const combo = item.kind === 'combo' ? comboMenuPrice(item, menu) : null
-                    const groups = combo ? [] : (item.variant_groups || [])
-                      .map(g => hideUnpriced ? { ...g, options: (g.options || []).filter(v => !isUnpriced(v.price_pence)) } : g)
-                      .filter(g => !hideUnpriced || (g.options && g.options.length))
-                    const adhoc  = combo ? [] : hideUnpriced
-                      ? (item.variants || []).filter(v => !isUnpriced(v.price_pence))
-                      : (item.variants || [])
-                    const hasVar = adhoc.length > 0 || groups.some(g => g.options?.length)
-                    const price = combo ? combo.pence : item.price_pence
+                    const mp = menuItemPrices(item, menu, { currency, hidePrices })
                     return (
                     <div key={item.id} style={{ padding: '10px 0', borderBottom: '1px dotted var(--c-border)' }}>
                       <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
@@ -935,11 +929,11 @@ export function MenuInlineCanvas({ data, onChange }) {
                             )
                           })}
                         </div>
-                        {((!hidePrices && price != null && !hasVar) || item.calories != null) && (
+                        {(mp.price || item.calories != null) && (
                           <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            {!hidePrices && price != null && !hasVar && (
+                            {mp.price && (
                               <span style={{ fontFamily: 'var(--f-heading)', color: 'var(--c-primary)', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
-                                {(combo?.from ? 'from ' : '') + formatPrice(price)}
+                                {mp.price}
                               </span>
                             )}
                             {item.calories != null && (
@@ -951,51 +945,31 @@ export function MenuInlineCanvas({ data, onChange }) {
                       {item.description && (
                         <p style={{ fontSize: '0.88rem', color: 'var(--c-muted)', margin: '4px 0 0', lineHeight: 1.45 }}>{item.description}</p>
                       )}
-                      {groups.map(g => (
-                        <div key={g.group_id || g.name}>
+                      {mp.groups.map((g, gi) => (
+                        <div key={gi}>
                           {g.name && (
                             <div style={{ fontSize: '0.72rem', letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--c-muted)', marginTop: 8 }}>
                               {g.name}
                             </div>
                           )}
-                          {g.options?.length > 0 && (
-                            !hidePrices ? (
-                              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '0 8px', marginTop: 2, fontSize: '0.88rem' }}>
-                                {g.options.map((v, i) => (
-                                  <div key={v.option_id || i} style={{ display: 'contents' }}>
-                                    <span>{v.label}</span>
-                                    <span style={{ fontFamily: 'var(--f-heading)', color: 'var(--c-primary)', fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
-                                      {formatVariantPrice(v.price_pence)}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <div style={{ marginTop: 2, fontSize: '0.88rem' }}>
-                                {g.options.map(v => v.label).join(' · ')}
-                              </div>
-                            )
+                          {!hidePrices ? (
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '0 8px', marginTop: g.name ? 2 : 6, fontSize: '0.88rem' }}>
+                              {g.options.map((v, i) => (
+                                <div key={i} style={{ display: 'contents' }}>
+                                  <span>{v.label}</span>
+                                  <span style={{ fontFamily: 'var(--f-heading)', color: 'var(--c-primary)', fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
+                                    {v.price}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div style={{ marginTop: g.name ? 2 : 6, fontSize: '0.88rem' }}>
+                              {g.options.map(v => v.label).join(' · ')}
+                            </div>
                           )}
                         </div>
                       ))}
-                      {adhoc.length > 0 && (
-                        !hidePrices ? (
-                          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '0 8px', marginTop: 6, fontSize: '0.88rem' }}>
-                            {adhoc.map((v, i) => (
-                              <div key={i} style={{ display: 'contents' }}>
-                                <span>{v.label}</span>
-                                <span style={{ fontFamily: 'var(--f-heading)', color: 'var(--c-primary)', fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
-                                  {formatVariantPrice(v.price_pence)}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div style={{ marginTop: 6, fontSize: '0.88rem' }}>
-                            {adhoc.map(v => v.label).join(' · ')}
-                          </div>
-                        )
-                      )}
                         </div>
                       </div>
                     </div>

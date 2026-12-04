@@ -10,7 +10,8 @@ import { useEffect } from 'react'
 import { InlineText }     from './InlineText'
 import { InlineRichText } from './InlineRichText'
 import { innerContainerStyle } from '../boxedLayout'
-import { LiveBlockFrame } from './LiveBlockFrame'
+import { LiveBlockFrame, EmptyPanel } from './LiveBlockFrame'
+import { Star } from 'lucide-react'
 
 const FONT_WEIGHTS = {
   'Inter': '300;400;500;600;700;800', 'Fraunces': '300;400;500;600;700;800',
@@ -518,6 +519,15 @@ export function ReviewsBandCanvas({ data, config, selected, parentBlockId }) {
     )
   }
   const items = data.items || []
+  // No reviews typed in: the site draws nothing (reviews_band.eta).
+  if (items.length === 0) {
+    return (
+      <section className="block" style={{ padding: '24px 0' }}>
+        <EmptyPanel Icon={Star} title="Reviews" hint="No reviews added yet."
+          where="Add some in the block settings, or show reviews from your reviews list" offSite />
+      </section>
+    )
+  }
   const bgPalette = {
     primary: { bg: 'var(--c-primary)', fg: '#f5efe6', star: '#f5b8c0', divider: 'rgba(245,239,230,0.25)' },
     accent:  { bg: 'var(--c-accent)',  fg: '#fff',    star: '#fff7ed', divider: 'rgba(255,255,255,0.3)' },

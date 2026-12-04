@@ -5,12 +5,7 @@
 // here too.
 
 import { boxedStepVarCss, boxedStepVarsCss, boxedStepMobileVarsCss, setBoxedSteps, DEFAULT_BOXED_STEP, DEFAULT_BOXED_STEPS, DEFAULT_CONTAINER_MAX_PX } from '../boxedLayout'
-
-const GOOGLE_FONTS = new Set([
-  'Inter', 'Playfair Display', 'Poppins', 'Lora', 'Montserrat', 'Roboto', 'Open Sans',
-  'Source Sans Pro', 'Raleway', 'Merriweather', 'Work Sans', 'Karla', 'DM Sans', 'DM Serif Display',
-  'Space Grotesk', 'Manrope', 'Cormorant Garamond', 'Libre Baskerville', 'Nunito', 'Rubik',
-])
+import { googleFontsUrl as fontsUrl } from '@shared/fonts.js'
 
 export function resolveTheme(config) {
   const t = (config && config.theme) || {}
@@ -76,12 +71,11 @@ export function resolveTheme(config) {
   const heroOpacity = (hero.overlay_opacity != null ? hero.overlay_opacity : 0.4)
   const heroMinH    = hero.min_height_px || 520
 
-  const fontsToLoad = []
-  if (GOOGLE_FONTS.has(headingFont)) fontsToLoad.push(headingFont)
-  if (GOOGLE_FONTS.has(bodyFont) && bodyFont !== headingFont) fontsToLoad.push(bodyFont)
-  const googleFontsUrl = fontsToLoad.length
-    ? `https://fonts.googleapis.com/css2?${fontsToLoad.map(f => `family=${encodeURIComponent(f)}:wght@300;400;500;600;700;800`).join('&')}&display=swap`
-    : null
+  // The heading and body fonts, plus Caveat: the hero's accent words, the
+  // menu's line under the heading and the story stamp use it, and the site
+  // loads it for those blocks (shared/head.eta CAVEAT_BLOCKS). Each font's
+  // own weights (shared/fonts.js), or Google refuses the whole sheet.
+  const googleFontsUrl = fontsUrl([headingFont, bodyFont, 'Caveat'])
 
   return {
     primary, accent, background, backgroundImage, surface, textColor, mutedColor, border,

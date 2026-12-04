@@ -27,6 +27,10 @@ if (bgStyle === 'image' && d.image_url) {
 } else if (bgStyle === 'transparent') {
   bgCss = 'background: transparent;'
   darkText = true
+} else {
+  /* Picture background with no picture yet: the theme gradient, as the
+     builder shows it (HeroCanvas), never white words on the bare page. */
+  bgCss = 'background: linear-gradient(135deg, var(--c-primary), var(--c-accent));'
 }
 const fg = darkText ? 'var(--c-text)' : '#fff'
 

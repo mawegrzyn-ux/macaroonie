@@ -12,7 +12,7 @@ import { pagePath } from '@shared/sitePages.js'
 import { useContext, useMemo, useState, useRef, useEffect, useLayoutEffect, createContext } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, Link2, X } from 'lucide-react'
+import { AlertTriangle, ChevronDown, Link2, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { collectAnchors } from './blockRegistry'
 import { cn } from '@/lib/utils'
@@ -72,6 +72,29 @@ function summarise(href, pages, currentAnchors) {
   if (path === '/locations') return hash ? `Locations · #${hash}` : 'Locations'
   if (path === '/order') return 'Order online'
   return v
+}
+
+// The anchor a link names that no block on its page has, or ''. On the site
+// a block carries an id only when it has one (renderer.eta), so such a link
+// goes nowhere. Pages and anchors the builder can't see (the header and
+// footer, which sit on every page; built-in and other sites' pages) are not
+// judged.
+function missingAnchor(href, { pages, venueSlug, currentBlocks, currentAnchors, homeAnchors }) {
+  const v = String(href || '')
+  const has = (list, a) => list.some(x => x.id === a)
+  if (v.startsWith('#modal/')) {
+    const [slug, a] = v.slice('#modal/'.length).split(':')
+    if (!a) return ''
+    const p = pages.find(x => x.kind === 'modal' && x.slug === slug)
+    return p && !has(collectAnchors(p.blocks), a) ? a : ''
+  }
+  if (!v.includes('#')) return ''
+  const [path, a] = v.split('#')
+  if (!a) return ''
+  if (!path) return currentBlocks.length && !has(currentAnchors, a) ? a : ''
+  if (path === '/') return !has(homeAnchors, a) ? a : ''
+  const p = pages.find(x => x.kind !== 'modal' && !x.system_key && pageHref(x, venueSlug) === path)
+  return p && !has(collectAnchors(p.blocks), a) ? a : ''
 }
 
 export function LinkPicker({ value, onChange, placeholder = '/path or #anchor', className = '' }) {
@@ -159,6 +182,12 @@ export function LinkPicker({ value, onChange, placeholder = '/path or #anchor', 
 
   const standalone = pages.filter(p => p.kind !== 'modal')
   const modals     = pages.filter(p => p.kind === 'modal')
+  // The built-in Order online page is listed with the pages once it exists.
+  const hasOrderPage = standalone.some(p => p.system_key === 'order')
+  const missing = missingAnchor(value, {
+    pages, venueSlug: catalog.venueSlug, currentBlocks: catalog.currentBlocks || [],
+    currentAnchors, homeAnchors,
+  })
 
   function pick(href) {
     onChange(href)
@@ -168,21 +197,29 @@ export function LinkPicker({ value, onChange, placeholder = '/path or #anchor', 
   const label = summarise(value, pages, currentAnchors)
 
   return (
-    <div className={cn('relative', className)}>
+    <div className={cn('relative min-w-0', className)}>
       <button ref={triggerRef} type="button" onClick={() => setOpen(o => !o)}
-        className="w-full text-left text-sm border rounded-md px-2 py-1.5 min-h-[36px] bg-background inline-flex items-center gap-2 hover:bg-accent/40">
+        aria-haspopup="dialog" aria-expanded={open}
+        className="w-full min-w-0 text-left text-sm border rounded-md px-2 py-1.5 min-h-[40px] bg-background inline-flex items-center gap-2 hover:bg-accent/40 touch-manipulation">
         <Link2 className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-        <span className={cn('flex-1 truncate', value ? '' : 'text-muted-foreground')}>{value ? label : placeholder}</span>
+        <span className={cn('flex-1 min-w-0 truncate', value ? '' : 'text-muted-foreground')}>{value ? label : placeholder}</span>
         {value ? (
-          <span role="button" tabIndex={0}
+          <span role="button" tabIndex={0} aria-label="Clear the link" title="Clear the link"
             onClick={e => { e.stopPropagation(); onChange('') }}
-            className="p-0.5 rounded hover:bg-accent text-muted-foreground">
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onChange('') } }}
+            className="p-1.5 -m-1 rounded hover:bg-accent text-muted-foreground shrink-0 touch-manipulation">
             <X className="w-3.5 h-3.5" />
           </span>
         ) : (
           <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
         )}
       </button>
+      {missing && (
+        <p className="mt-1 text-[11px] text-amber-700 flex items-start gap-1">
+          <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />
+          <span>No block on that page has the anchor #{missing}, so the link goes nowhere. Set it as a block's Anchor ID, or pick another link.</span>
+        </p>
+      )}
       {open && createPortal(
         <div ref={popRef}
           style={{ position: 'fixed', left: coords.left, top: coords.top, width: coords.width, zIndex: 9999 }}
@@ -206,7 +243,7 @@ export function LinkPicker({ value, onChange, placeholder = '/path or #anchor', 
             ))}
             <Row label="Menu" hint="/menu" onClick={() => pick('/menu')} />
             <Row label="Locations" hint="/locations" onClick={() => pick('/locations')} />
-            <Row label="Order online" hint="/order" onClick={() => pick('/order')} />
+            {!hasOrderPage && <Row label="Order online" hint="/order" onClick={() => pick('/order')} />}
             {standalone.map(p => {
               const href = pageHref(p, catalog.venueSlug)
               const anchors = collectAnchors(p.blocks)

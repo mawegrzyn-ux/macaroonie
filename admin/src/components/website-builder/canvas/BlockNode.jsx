@@ -36,6 +36,7 @@ export function BlockNode({
       onInsertAfter={onInsertAfter ? (key) => onInsertAfter(block.id, key) : undefined}
       label={def?.label || block.type}
       anchorId={resolveBlockAnchor(block.type, block.data)}
+      nested={!!parent && parent.kind !== 'top'}
     >
       {Canvas ? (
         <Canvas
