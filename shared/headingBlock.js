@@ -12,7 +12,8 @@
 //   size         auto | sm | md | lg | xl | xxl   auto = by level
 //   align        left | center | right
 //   font_family  '' = theme heading font, '@body' = theme body font,
-//                or a Google Font name from shared/fonts.js
+//                '@script' = the theme's accent font, or a Google Font name
+//                from shared/fonts.js
 //   font_weight  '' = theme heading weight, or 300..900
 //   italic, uppercase   booleans
 //   colour, sub_colour, decoration_colour            theme role names (the background is data.design)
@@ -71,21 +72,33 @@ const CONTAINER_MAX = { boxed: 'var(--cw)', wide: '1400px', full: 'none' }
 export const HEADING_WEIGHTS = new Set(['300', '400', '500', '600', '700', '800', '900'])
 
 /**
- * A block's font choice -> { family, google }: '' is the theme's font for
- * that part, `otherKey` ('@body' or '@heading') the theme's other font, a
- * font from shared/fonts.js that font (google: the name to load). Any other
- * name falls back to the theme's. Used by the Heading block and the CTA strip.
+ * The keys a block's font setting uses for the theme's own fonts (Brand &
+ * theme): its heading, body and accent font, each a CSS variable the page
+ * defines (head.eta, the builder's ThemeFrame).
  */
-export function blockFont(v, themeVar, otherKey, otherVar) {
+export const THEME_FONT_VARS = {
+  '@heading': 'var(--f-heading)',
+  '@body': 'var(--f-body)',
+  '@script': 'var(--f-script)',
+}
+
+/**
+ * A block's font choice -> { family, google }: '' is `themeVar` (the
+ * theme's font for that part), '@heading', '@body' or '@script' (Accent) one
+ * of the theme's fonts, a font from shared/fonts.js that font (google: the
+ * name to load). Any other name falls back to `themeVar`. Used by the
+ * Heading block, the CTA strip, the hero and Scrolling text.
+ */
+export function blockFont(v, themeVar) {
   const f = String(v || '').trim()
   if (f && Object.hasOwn(FONT_WEIGHTS, f)) return { family: fontStack(f), google: f }
-  if (f === otherKey) return { family: otherVar, google: null }
+  if (Object.hasOwn(THEME_FONT_VARS, f)) return { family: THEME_FONT_VARS[f], google: null }
   return { family: themeVar, google: null }
 }
 
 /** The Google Font the block itself needs loaded, or null. */
 export function headingFont(d) {
-  return blockFont(d?.font_family, '', '@body', '').google
+  return blockFont(d?.font_family, '').google
 }
 
 /**
@@ -112,7 +125,7 @@ export function headingLayout(data) {
   const align = ['left', 'center', 'right'].includes(d.align) ? d.align : 'center'
   const sizeKey = d.size && d.size !== 'auto' ? d.size : AUTO_SIZE[level]
   const fontSize = HEADING_SIZES[sizeKey] || H4_SIZE
-  const font = blockFont(d.font_family, 'var(--f-heading)', '@body', 'var(--f-body)')
+  const font = blockFont(d.font_family, 'var(--f-heading)')
   const fontFamily = font.family
   const colour = roleColour(d.colour, 'var(--c-primary)')
   const decoColour = roleColour(d.decoration_colour, 'var(--c-accent)')

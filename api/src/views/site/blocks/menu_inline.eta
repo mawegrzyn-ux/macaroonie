@@ -98,7 +98,7 @@ const _showNotice = d.show_allergen_notice !== false && !!_key &&
     <% } %>
     <% if (menu) { %>
       <% if (_showSubheader && _subheaderText) { %>
-        <p style="text-align:center; font-family:'Caveat',var(--f-heading),cursive; font-size:1.3rem; color:var(--c-primary); margin:-24px 0 24px;">
+        <p style="text-align:center; font-family:var(--f-script); font-size:1.3rem; color:var(--c-primary); margin:-24px 0 24px;">
           <%= _subheaderText %>
         </p>
       <% } %>

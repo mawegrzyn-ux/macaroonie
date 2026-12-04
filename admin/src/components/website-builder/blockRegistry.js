@@ -148,14 +148,14 @@ export const BLOCKS = [
   {
     key:         'scrolling_text',
     label:       'Scrolling text',
-    description: 'Scrolling band of phrases — dish names, taglines. Loads its own font directly so what you pick is what visitors see. Colours and font sizes track the theme.',
+    description: 'Scrolling band of phrases — dish names, taglines. In the theme\'s accent font unless you pick another. Colours and font sizes track the theme.',
     icon:        Megaphone,
     category:    'content',
     defaultData: {
       items:        ['Fresh every day', 'Made to order', 'Book a table', 'Order online'],
       design:       { scheme: 'brand' },  // the Design tab (shared/blockStyle.js)
       text_colour:  '',         // theme role name; '' = auto-contrast against bg
-      font_family:  'Caveat',
+      font_family:  '',         // '' = the theme's accent font (Brand & theme)
       font_scale:   'lg',       // 'sm'|'base'|'lg'|'xl'|'2xl'|'3xl' — multiplier of theme base
       font_weight:  500,
       font_style:   'normal',
@@ -816,6 +816,7 @@ export const PAGE_TEMPLATES = [
       typography: {
         heading_font: 'Fraunces',
         body_font:    'Inter',
+        script_font:  'Caveat',
       },
     },
     blocks: [
@@ -835,6 +836,7 @@ export const PAGE_TEMPLATES = [
         flourish_left_url:  null,
         flourish_right_url: null,
         heading_html: 'A small Thai cafe<br />with <em>very loyal</em> regulars.',
+        heading_weight: '400',
         subheading: 'Tucked away in our neighbourhood, cooking the dishes we grew up on for years.',
         ctas: [
           { text: 'Book a table',  link: '#reservations', style: 'primary' },
@@ -844,7 +846,7 @@ export const PAGE_TEMPLATES = [
       }},
       { type: 'scrolling_text',   data: {
         items: ['Pad Thai', 'Massaman', 'Tom Yum', 'Pad Krapow', 'Green Curry', 'Som Tam', 'Spare Ribs', 'Khao Soi'],
-        design: { scheme: 'brand' }, font_family: 'Caveat', font_size: 28, font_weight: 500, font_style: 'normal',
+        design: { scheme: 'brand' }, font_family: '', font_size: 28, font_weight: 500, font_style: 'normal',
         speed: 'medium', show_separators: true,
       }},
       { type: 'story_with_stamp', data: {

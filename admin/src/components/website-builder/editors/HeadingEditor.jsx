@@ -1,15 +1,13 @@
 // Editor for the Heading block (api/src/views/site/blocks/heading.eta).
 // Styles come from shared/headingBlock.js, shared with the canvas preview.
 import { FormRow, Pills, Check } from '../shared'
-import { FontPicker } from '../FontPicker'
+import { FontChoice } from '../FontChoice'
 import { ThemeColourPicker } from '../ThemeColourPicker'
-import { FONT_OPTIONS } from '@shared/fonts.js'
 
 const input = 'w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[48px] touch-manipulation'
 
 export function HeadingEditor({ data, onChange }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
-  const fontMode = !data.font_family ? 'heading' : data.font_family === '@body' ? 'body' : 'custom'
   return (
     <div className="space-y-3">
       <FormRow label="Heading">
@@ -42,13 +40,7 @@ export function HeadingEditor({ data, onChange }) {
       </FormRow>
 
       <FormRow label="Font">
-        <Pills value={fontMode} onChange={m => set('font_family')(m === 'heading' ? '' : m === 'body' ? '@body' : (FONT_OPTIONS[0] || 'Inter'))}
-          options={[['heading', 'Theme heading'], ['body', 'Theme body'], ['custom', 'Pick a font']]} />
-        {fontMode === 'custom' && (
-          <div className="mt-2">
-            <FontPicker fonts={FONT_OPTIONS} value={data.font_family} onChange={set('font_family')} />
-          </div>
-        )}
+        <FontChoice label="Font" value={data.font_family} onChange={set('font_family')} part="heading" />
       </FormRow>
       <FormRow label="Weight">
         <select value={String(data.font_weight || '')} onChange={e => set('font_weight')(e.target.value)} className={input}>

@@ -26,6 +26,7 @@ import { publishTenantSite, overrideStagingWithProduction, publishStatus } from 
 import { ensureSystemPages } from '../services/systemPages.js'
 import { SYSTEM_PAGES } from '../../../shared/sitePages.js'
 import { webLink, siteLink, typedLink } from '../../../shared/links.js'
+import { FONT_WEIGHTS } from '../../../shared/fonts.js'
 import { publishQueue } from '../jobs/queues.js'
 import { hashPassword, loadStagingAccess, previewKey, stagingOrigin, MIN_PASSWORD } from '../services/stagingAccess.js'
 import { ICON_MIME, mayBeIcon, isIcon } from '../utils/icon.js'
@@ -108,6 +109,8 @@ const ThemeSchema = z.object({
   typography: z.object({
     heading_font:    z.string().max(100).optional(),
     body_font:       z.string().max(100).optional(),
+    // The accent font (handwritten touches); a name from shared/fonts.js.
+    script_font:     z.string().refine(f => Object.hasOwn(FONT_WEIGHTS, f), 'Pick a font from the list').optional(),
     base_size_px:    z.number().int().min(12).max(22).optional(),
     heading_scale:   z.number().min(1).max(2).optional(),
     heading_weight:  z.number().int().min(300).max(900).optional(),

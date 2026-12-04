@@ -11,6 +11,7 @@ import { Plus, X } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { FormRow, ImageField } from '../shared'
+import { FontChoice } from '../FontChoice'
 import { LinkPicker } from '../LinkPicker'
 import { FontPicker } from '../FontPicker'
 import { ThemeColourPicker, THEME_ROLES } from '../ThemeColourPicker'
@@ -739,9 +740,6 @@ export function ScrollingTextEditor({ data, onChange }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
   const items = data.items || []
 
-  // Persist a real font_family on first interaction so the saved data
-  // matches what the picker is showing.
-  const fontValue = data.font_family || 'Caveat'
 
   return (
     <div className="space-y-5">
@@ -773,11 +771,8 @@ export function ScrollingTextEditor({ data, onChange }) {
         <SectionHead label="Typography" />
         <div className="space-y-3">
           <FormRow label="Font"
-            hint="Loaded from Google Fonts directly inside the block — no theme cascade.">
-            <FontPicker
-              fonts={FONT_OPTIONS}
-              value={fontValue}
-              onChange={set('font_family')} />
+            hint="Accent is the theme's accent font, set on Brand & theme. Pick a font to use another just here.">
+            <FontChoice label="Font" value={data.font_family} onChange={set('font_family')} part="accent" />
           </FormRow>
           <FormRow label="Font size"
             hint={`Relative to the theme's base font size. Current scale: ${data.font_scale || 'lg'}.`}>

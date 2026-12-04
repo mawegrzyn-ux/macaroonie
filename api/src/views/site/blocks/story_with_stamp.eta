@@ -48,7 +48,7 @@ const _blockId = `sw-${(it.block.id || Math.random().toString(36).slice(2, 8)).t
           <div style="display:inline-flex; align-items:center; gap:14px; margin-top:24px;
             padding:12px 22px; background:var(--c-surface);
             border:1px dashed var(--c-primary); border-radius:999px;
-            color:var(--c-primary); font-family:'Caveat', var(--f-heading), cursive; font-size:1.4rem;">
+            color:var(--c-primary); font-family:var(--f-script); font-size:1.4rem;">
             <% if (d.stamp_number) { %>
               <span style="background:var(--c-primary); color:#fff; width:32px; height:32px; border-radius:50%;
                 display:flex; align-items:center; justify-content:center;

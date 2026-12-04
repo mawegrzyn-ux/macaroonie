@@ -13,7 +13,7 @@
 // drag handle / selection toolbar / outline come from BlockShell — keep
 // them out of here.
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useApi } from '@/lib/api'
 import { Image as ImageIcon, Upload, Loader2 } from 'lucide-react'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
@@ -28,8 +28,9 @@ import { innerContainerStyle } from '../boxedLayout'
 import { columnsLayout, columnsClass, columnsCss } from '@shared/columnsBlock.js'
 import { headingLayout, styleObject } from '@shared/headingBlock.js'
 import { ctaLayout, CTA_NEW_BUTTON } from '@shared/ctaBlock.js'
-import { whiteWords, withPicture } from '@shared/blockStyle.js'
-import { googleFontsUrl } from '@shared/fonts.js'
+import { withPicture } from '@shared/blockStyle.js'
+import { heroLayout, HERO_ACCENT_CSS } from '@shared/heroBlock.js'
+import { useBlockFont } from './useBlockFont'
 
 // ── Hero ─────────────────────────────────────────────────────
 //
@@ -38,63 +39,28 @@ import { googleFontsUrl } from '@shared/fonts.js'
 // multiple CTAs. Mirrors api/src/views/site/blocks/hero.eta.
 
 export function HeroCanvas({ data, onChange, selected }) {
-  // Full screen is the screen's height, as on the site (hero.eta).
-  const heightMap = { small: '320px', medium: '520px', large: '680px', full: '100vh' }
-  const minH = heightMap[data.height || 'medium']
-  const align = data.align === 'left' ? 'flex-start' : 'center'
-  const textAlign = data.align === 'left' ? 'left' : 'center'
+  // Every style from shared/heroBlock.js heroLayout(), as hero.eta. The
+  // background is the Design tab's, painted by the block's wrapper
+  // (BlockNode, shared/blockStyle.js).
+  const h = heroLayout(data)
+  const st = h.styles
+  const so = styleObject
   const set = (k) => (v) => onChange({ ...data, [k]: v })
-
-  // The background is the Design tab's, painted by the block's wrapper
-  // (BlockNode, shared/blockStyle.js); on a colour of its own the words are
-  // white, as hero.eta (with a scheme, its colours).
-  const darkText = !whiteWords(data.design)
-  const fg = darkText ? 'var(--c-text)' : '#fff'
-
-  const logoSizeMap = { small: 180, medium: 240, large: 320 }
-  const logoSize = logoSizeMap[data.logo_size || 'medium']
-  const ctas = Array.isArray(data.ctas) ? data.ctas : []
-  const headingHtml = data.heading_html && data.heading_html.trim() ? data.heading_html : null
+  useBlockFont(h.fontNames.heading)
+  useBlockFont(h.fontNames.accent)
+  useBlockFont(h.fontNames.text)
+  useBlockFont(h.fontNames.button)
 
   return (
-    <section
-      className="block hero"
-      style={{
-        position: 'relative',
-        minHeight: minH,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: align,
-        color: fg,
-        background: 'var(--blk-bg, transparent)',
-      }}
-    >
-      {/* Inline accent style — applies to <em> in heading_html */}
-      <style>{`
-        .pcf-hero-heading em {
-          font-family: 'Caveat', var(--f-heading), cursive;
-          font-style: normal; font-weight: 600;
-          color: ${darkText ? 'var(--c-primary)' : '#fff'};
-          font-size: 1.15em;
-          letter-spacing: 0;
-        }
-      `}</style>
+    <section className="block hero" style={so(st.section)}>
+      {/* The words in italics (<em> in heading_html), as on the site. */}
+      <style>{HERO_ACCENT_CSS}</style>
 
-      <div style={{ ...innerContainerStyle(data.container, data.boxed_step), position: 'relative', textAlign, paddingTop: 'var(--blk-pt, 64px)', paddingBottom: 'var(--blk-pb, 64px)' }}>
-        {data.eyebrow_text && (
-          <div style={{
-            fontFamily: 'var(--f-body), sans-serif', textTransform: 'uppercase',
-            letterSpacing: '0.18em', fontSize: '0.72rem', fontWeight: 500,
-            color: darkText ? 'var(--c-primary)' : '#fff', opacity: 0.85,
-            marginBottom: 8,
-          }}>{data.eyebrow_text}</div>
-        )}
+      <div style={so(st.inner)}>
+        {data.eyebrow_text && <div style={so(st.eyebrow)}>{data.eyebrow_text}</div>}
 
         {data.show_dotted_divider && (
-          <div style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            gap: 14, margin: '12px 0', color: darkText ? 'var(--c-primary)' : '#fff',
-          }}>
+          <div style={so(st.divider)}>
             <span style={{ flex: 1, maxWidth: 80, height: 1, background: 'currentColor', opacity: 0.4 }} />
             <span style={{ width: 3, height: 3, background: 'currentColor', borderRadius: '50%', opacity: 0.6 }} />
             <span style={{ width: 5, height: 5, background: 'currentColor', borderRadius: '50%' }} />
@@ -104,81 +70,36 @@ export function HeroCanvas({ data, onChange, selected }) {
         )}
 
         {(data.logo_url || data.flourish_left_url || data.flourish_right_url) && (
-          <div style={{
-            display: 'flex', justifyContent: 'center', alignItems: 'center',
-            gap: 24, margin: '20px 0 30px', position: 'relative',
-          }}>
-            {data.flourish_left_url && (
-              <img src={data.flourish_left_url} alt=""
-                style={{ width: 60, height: 'auto', opacity: 0.5 }} />
-            )}
-            {data.logo_url && (
-              <img src={data.logo_url} alt=""
-                style={{ width: logoSize, height: logoSize, objectFit: 'contain' }} />
-            )}
+          <div style={so(st.logoRow)}>
+            {data.flourish_left_url && <img src={data.flourish_left_url} alt="" style={so(st.flourish)} />}
+            {data.logo_url && <img src={data.logo_url} alt="" style={so(st.logo)} />}
             {data.flourish_right_url && (
-              <img src={data.flourish_right_url} alt=""
-                style={{ width: 60, height: 'auto', opacity: 0.5, transform: 'scaleX(-1)' }} />
+              <img src={data.flourish_right_url} alt="" style={{ ...so(st.flourish), transform: 'scaleX(-1)' }} />
             )}
           </div>
         )}
 
-        {headingHtml ? (
-          <h1 className="pcf-hero-heading"
-            style={{
-              fontFamily: 'var(--f-heading)', fontSize: 'clamp(32px, 5vw, 64px)',
-              margin: '0 0 16px', letterSpacing: '-0.02em', lineHeight: 1.05,
-              fontWeight: 400, color: fg,
-            }}
-            dangerouslySetInnerHTML={{ __html: headingHtml }} />
+        {h.headingHtml ? (
+          <h1 className="hero-heading" style={so(st.heading)} dangerouslySetInnerHTML={{ __html: h.headingHtml }} />
         ) : (
-          <InlineText as="h1"
+          <InlineText as="h1" className="hero-heading"
             value={data.heading}
             onChange={set('heading')}
             placeholder="Welcome"
-            style={{
-              fontFamily: 'var(--f-heading)',
-              fontSize: 'clamp(32px, 5vw, 64px)',
-              margin: '0 0 16px',
-              letterSpacing: '-0.02em',
-              lineHeight: 1.05,
-              fontWeight: 400,
-              color: fg,
-            }} />
+            style={so(st.heading)} />
         )}
 
         <InlineText as="p" multiline
           value={data.subheading}
           onChange={set('subheading')}
           placeholder={selected ? 'Add a tagline' : ''}
-          style={{
-            fontSize: 'clamp(16px, 1.6vw, 22px)',
-            maxWidth: 640,
-            margin: data.align === 'left' ? '0' : '0 auto 24px',
-            opacity: 0.95, lineHeight: 1.5,
-            color: darkText ? 'var(--c-muted)' : '#fff',
-          }} />
+          style={so(st.sub)} />
 
-        {ctas.length > 0 && (
-          <div style={{
-            display: 'flex', gap: 14, justifyContent: data.align === 'left' ? 'flex-start' : 'center',
-            flexWrap: 'wrap', marginTop: 24,
-          }}>
-            {ctas.map((cta, i) => {
-              const isPrimary = cta.style !== 'secondary'
-              const onLight = darkText
-              const bg     = isPrimary ? (onLight ? 'var(--c-primary)' : '#fff') : 'transparent'
-              const color  = isPrimary ? (onLight ? 'var(--c-on-primary, #fff)' : 'var(--c-primary)') : (onLight ? 'var(--c-primary)' : '#fff')
-              const border = isPrimary ? '1px solid transparent' : (onLight ? '1px solid var(--c-primary)' : '1px solid #fff')
-              return (
-                <span key={i} style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 10,
-                  background: bg, color, border,
-                  padding: '14px 28px', borderRadius: 999,
-                  fontSize: '0.95rem', fontWeight: 500,
-                }}>{cta.text || '(button)'}</span>
-              )
-            })}
+        {h.buttons.length > 0 && (
+          <div style={so(st.buttons)}>
+            {h.buttons.map((b, i) => (
+              <span key={i} style={so(b.style === 'primary' ? st.buttonPrimary : st.buttonSecondary)}>{b.text || '(button)'}</span>
+            ))}
           </div>
         )}
       </div>
@@ -335,17 +256,6 @@ export function CtaStripCanvas({ data, onChange, selected }) {
 // from shared/headingBlock.js headingLayout(). Empty eyebrow / line
 // below only show (as placeholders) while the block is selected.
 
-function useBlockFont(name) {
-  useEffect(() => {
-    const href = name ? googleFontsUrl([name]) : null
-    if (!href || document.querySelector(`link[data-maca-font="${name}"]`)) return
-    const link = document.createElement('link')
-    link.rel = 'stylesheet'
-    link.href = href
-    link.dataset.macaFont = name
-    document.head.appendChild(link)
-  }, [name])
-}
 
 export function HeadingCanvas({ data, onChange, selected }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })

@@ -83,7 +83,7 @@ export function Section() {
         example OUR MENU) and a line below. In the panel choose the heading level (H1 to H4: use one H1 per
         page, usually its main title, so search engines read the page outline correctly), the size
         (Automatic follows the level; large sizes shrink to fit on phones), alignment, font (the theme's
-        heading or body font, or any font from the list), weight, italic, capitals, a decoration (a short
+        heading, body or accent font, or any font from the list), weight, italic, capitals, a decoration (a short
         bar underneath, or lines either side), colours from your theme and the space above and below. Its
         background is in the Design tab, like every block&apos;s; Spacing there, when set, replaces the
         heading&apos;s own. An empty Heading block shows nothing on the live site.
@@ -101,9 +101,42 @@ export function Section() {
         on both sides of it, in three sizes; or upload your own icon, which shows in its own colours; or
         put a picture beside the text, on the left or the right (on a phone it goes above or below the
         text), with a short description for screen readers and search engines. You can also drop a picture
-        file from your computer onto the strip. The heading, the text and the buttons each take a font of their own: the theme's, the
-        theme's other font, or any font from the list, with a size, weight, italic and capitals where
+        file from your computer onto the strip. The heading, the text and the buttons each take a font of their own: the theme&apos;s
+        heading, body or accent font, or any font from the list, with a size, weight, italic and capitals where
         they apply. A strip with no heading, text or button shows nothing on the live site.
+      </P>
+
+      <H3>Hero block fonts</H3>
+      <P>
+        At the end of the hero&apos;s Content tab are four font sections:
+      </P>
+      <DataTable
+        head={['Part', 'What you can set']}
+        rows={[
+          ['Heading font', 'The font (the theme\'s heading font unless you pick another), the size (Small, Medium, Large or Huge, each shrinking to fit on phones), the weight (the theme\'s heading weight unless you pick one), italic and capitals.'],
+          ['Accent words', 'The words you put in <em> in the heading. They use your theme\'s accent font unless you pick another. A handwriting font stands them upright; any other font leans them.'],
+          ['Text font', 'The small line above the heading and the line below it, with the size of the line below and whether it is in italics.'],
+          ['Button font', 'The font of the hero\'s buttons, and capitals.'],
+        ]}
+      />
+      <P>
+        A hero you made before uses your theme&apos;s heading weight now, so its heading may look bolder
+        than it did. Set the weight to Regular (400) to keep the old look. On the Thai cafe template the
+        hero&apos;s heading was always Fraunces at Regular on your live site, whatever you chose; it now
+        follows these settings there too, and a new Thai cafe site starts its hero at Regular. Scrolling
+        text you added before takes the accent font as well.
+      </P>
+
+      <H3>The accent font</H3>
+      <P>
+        Your theme has three fonts on the <strong>Brand &amp; theme</strong> page: heading, body and
+        <strong> Accent font</strong>. The accent font is for the few words you want to stand out, such
+        as the hero&apos;s accent words, the column titles of the dish list, the line under the menu
+        block&apos;s heading, the order options&apos; accent line, the stamp on the story block and the
+        scrolling text. It is Caveat unless you choose another. The Heading block, the CTA strip, the
+        hero and the scrolling text offer <strong>Accent</strong> beside the theme&apos;s heading and body
+        fonts when you choose a font, so you can use it there too. A handwriting font stands upright; any other accent
+        font is drawn in italics where the words were written in italics.
       </P>
 
       <H3>Columns block</H3>
@@ -348,7 +381,7 @@ export function Section() {
         head={['Group', 'Controls']}
         rows={[
           ['Colours',    '7 colours: Primary (brand/CTA), Accent (highlights), Background, Surface (alt-band background), Body text, Muted text, Borders.'],
-          ['Typography', 'Heading + body font (Google Fonts auto-loaded), base size, heading scale, weights, line-height.'],
+          ['Typography', 'Heading, body and accent fonts (Google Fonts loaded for you), base size, heading scale, weights, line-height.'],
           ['Spacing',    'Container max width, section padding (desktop + mobile), grid gap, and the boxed-inset "Layout" card below (side padding on boxed/wide blocks — see next).'],
           ['Corners',    'Small / medium / large border-radius.'],
           ['Logo',       'Header logo height.'],

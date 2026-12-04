@@ -25,7 +25,7 @@ const p = it.siteBlocks.BAND
       </h2>
     <% } %>
     <% if (d.accent_text) { %>
-      <p style="font-family:'Caveat', var(--f-heading), cursive; font-size:clamp(1.6rem, 3vw, 2.4rem); color:<%= p.tag %>; margin:0 0 24px; font-weight:500;">
+      <p style="font-family:var(--f-script); font-size:clamp(1.6rem, 3vw, 2.4rem); color:<%= p.tag %>; margin:0 0 24px; font-weight:500;">
         <%= d.accent_text %>
       </p>
     <% } %>

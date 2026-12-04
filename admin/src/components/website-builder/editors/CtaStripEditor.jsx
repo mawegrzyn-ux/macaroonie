@@ -5,9 +5,8 @@
 import { Plus, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { FormRow, ImageField, Pills, Check } from '../shared'
+import { FontChoice } from '../FontChoice'
 import { LinkPicker } from '../LinkPicker'
-import { FontPicker } from '../FontPicker'
-import { FONT_OPTIONS } from '@shared/fonts.js'
 import { styleObject } from '@shared/headingBlock.js'
 import { CTA_DEFAULTS, CTA_ICONS, CTA_NEW_BUTTON, ctaIconMask, ctaIconSrc, ctaLayout } from '@shared/ctaBlock.js'
 
@@ -20,21 +19,6 @@ function Section({ title, children }) {
       <h3 className="text-[13px] font-semibold text-foreground mb-2">{title}</h3>
       <div className="space-y-3">{children}</div>
     </div>
-  )
-}
-
-// Theme font, the other theme font, or one picked from the list.
-function FontChoice({ label, value, onChange, themeLabel, otherKey, otherLabel }) {
-  const mode = !value ? 'theme' : value === otherKey ? 'other' : 'custom'
-  return (
-    <>
-      <Pills value={mode} label={label}
-        onChange={m => onChange(m === 'theme' ? '' : m === 'other' ? otherKey : (FONT_OPTIONS[0] || 'Inter'))}
-        options={[['theme', themeLabel], ['other', otherLabel], ['custom', 'Pick a font']]} />
-      {mode === 'custom' && (
-        <div className="mt-2"><FontPicker fonts={FONT_OPTIONS} value={value} onChange={onChange} /></div>
-      )}
-    </>
   )
 }
 
@@ -162,8 +146,7 @@ export function CtaStripEditor({ data, onChange }) {
       </Section>
 
       <Section title="Heading font">
-        <FontChoice label="Heading font" value={data.heading_font} onChange={set('heading_font')}
-          themeLabel="Theme heading" otherKey="@body" otherLabel="Theme body" />
+        <FontChoice label="Heading font" value={data.heading_font} onChange={set('heading_font')} part="heading" />
         <FormRow label="Size">
           <select value={data.heading_size || CTA_DEFAULTS.heading_size} onChange={e => set('heading_size')(e.target.value)}
             aria-label="Heading size" className={input}>
@@ -193,8 +176,7 @@ export function CtaStripEditor({ data, onChange }) {
       </Section>
 
       <Section title="Line of text font">
-        <FontChoice label="Line of text font" value={data.text_font} onChange={set('text_font')}
-          themeLabel="Theme body" otherKey="@heading" otherLabel="Theme heading" />
+        <FontChoice label="Line of text font" value={data.text_font} onChange={set('text_font')} part="body" />
         <FormRow label="Size">
           <Pills value={data.text_size || CTA_DEFAULTS.text_size} onChange={set('text_size')} label="Line of text size"
             options={[['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large']]} />
@@ -203,8 +185,7 @@ export function CtaStripEditor({ data, onChange }) {
       </Section>
 
       <Section title="Button font">
-        <FontChoice label="Button font" value={data.button_font} onChange={set('button_font')}
-          themeLabel="Theme body" otherKey="@heading" otherLabel="Theme heading" />
+        <FontChoice label="Button font" value={data.button_font} onChange={set('button_font')} part="body" />
         <Check label="Capitals" checked={data.button_caps} onChange={set('button_caps')} />
       </Section>
     </div>

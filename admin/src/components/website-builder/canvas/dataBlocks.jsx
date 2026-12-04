@@ -828,7 +828,7 @@ export function MenuInlineCanvas({ data, onChange, config }) {
         ) : (
           <>
             {showSubheader && subheaderText && (
-              <p style={{ textAlign: 'center', fontFamily: 'Caveat, var(--f-heading), cursive', fontSize: '1.3rem', color: 'var(--c-primary)', margin: '-16px 0 24px' }}>
+              <p style={{ textAlign: 'center', fontFamily: 'var(--f-script)', fontSize: '1.3rem', color: 'var(--c-primary)', margin: '-16px 0 24px' }}>
                 {subheaderText}
               </p>
             )}
