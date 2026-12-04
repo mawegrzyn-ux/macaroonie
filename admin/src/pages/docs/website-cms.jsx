@@ -350,7 +350,7 @@ GET /robots.txt`}</Code>
       <DataTable
         head={['Piece', 'What it does']}
         rows={[
-          ['it.siteBlocks', 'headingLayout, styleString (shared/headingBlock.js), googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency (shared/menuBlock.js), sanitizeAnchorId, resolveBlockAnchor, claimAnchor (shared/blockAnchors.js), findUsContent, contactHasContent, SOCIAL_LABELS (shared/placeBlocks.js).'],
+          ['it.siteBlocks', 'headingLayout, styleString (shared/headingBlock.js), ctaLayout (shared/ctaBlock.js), googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency (shared/menuBlock.js), sanitizeAnchorId, resolveBlockAnchor, claimAnchor (shared/blockAnchors.js), findUsContent, contactHasContent, SOCIAL_LABELS (shared/placeBlocks.js).'],
           ['shared/blockAnchors.js', 'ANCHOR_FALLBACK (reservations_widget reservations, opening_hours hours, find_us find-us, contact contact), sanitizeAnchorId(raw) (letters, digits, - and _, at most 60), resolveBlockAnchor(type, data), claimAnchor(used, id) (the first to ask keeps the id; \'\' after). blockRegistry.js re-exports the first three for the builder. Tests: shared/test/blockAnchors.test.mjs.'],
           ['shared/menuBlock.js', 'menuItemPrices(item, menu, { currency, hidePrices }) -> { price, groups: [{ name, options: [{ label, price }] }] }: the headline price ("from" when the options set it, a combo through comboMenuPrice) and the option groups, from orderPricing.js (itemChoices, fromPrice, priceVaries, optionPriceText, formatPence), so the menu\'s hide unpriced / zero-priced settings apply. menuCurrency(menu, pageVenue, venues): the menu\'s venue\'s currency, else the page\'s venue\'s, else the first venue\'s, else GBP. Used by menu_inline.eta and MenuInlineCanvas (which reads [\'venues\'] for the currencies). Tests: shared/test/menuBlock.test.mjs.'],
           ['shared/placeBlocks.js', 'findUsContent(config, data) -> { addressLines, showAddress, showPhone, showEmail, directionsHtml, directionsUrl, mapsSrc, has }: what Find us shows (has is false when every part is hidden or empty). contactHasContent(config): a phone, an email or a social link. hasText(html) (a cleared rich text field, <p></p>, is empty), mapsEmbedSrc(raw) (the src out of a pasted iframe), directionsUrl(c) (the address, else the coordinates), SOCIAL_LABELS. Used by find_us.eta, contact.eta and canvas/dataBlocks.jsx. Tests: shared/test/placeBlocks.test.mjs.'],
@@ -492,6 +492,37 @@ GET /robots.txt`}</Code>
         decoration_colour / background (theme roles; background maps to --c-bg), decoration none | bar |
         rules, spacing sm | md | lg, container, boxed_step. Defaults: <Mono>HEADING_DEFAULTS</Mono>. The
         block renders nothing when heading, eyebrow and subheading are all empty.
+      </P>
+
+      <H3>CTA strip (cta_strip)</H3>
+      <P>
+        <Mono>blocks/cta_strip.eta</Mono>, editor <Mono>CtaStripEditor.jsx</Mono>, canvas{' '}
+        <Mono>CtaStripCanvas</Mono> (<Mono>canvas/blockCanvas.jsx</Mono>). One rule,{' '}
+        <Mono>shared/ctaBlock.js</Mono>: <Mono>ctaLayout(data, &#123; preview &#125;)</Mono> returns what
+        shows (has, the trimmed heading and text, buttons with words, the icon&apos;s place: sides only with
+        a heading), the alignment, the visual (none | icon | image, falling back to none when the icon key
+        or picture address is not usable; with preview, Picture chosen and none yet keeps the picture&apos;s
+        layout for the canvas&apos;s upload box), the icon&apos;s address, key and whether it is the
+        tenant&apos;s own, the picture&apos;s address, side and description, the Google fonts to load and
+        objects of CSS properties (section, inner, row, media,
+        image, body, iconAbove, iconSide, iconSideRight, headingRow, heading, headingInRow, sub, buttons,
+        buttonPrimary, buttonSecondary). The partial reaches it as <Mono>it.siteBlocks.ctaLayout</Mono>{' '}
+        and writes it with <Mono>styleString()</Mono>; the canvas uses <Mono>styleObject()</Mono>. Data:
+        heading, subheading, ctas [&#123; text, link, style &#125;] (up to 3), bg_style primary | accent | dark
+        | light, align, visual, icon (a key in <Mono>CTA_ICONS</Mono>, files in{' '}
+        <Mono>template-assets/onethai/icons/</Mono>), icon_url (the tenant&apos;s own, shown as an img),
+        icon_place above | sides, icon_size sm | md | lg (40, 64, 96 px; either side of the heading at most
+        16% of the row), image_url, image_side left | right, image_alt, heading_font / text_font / button_font (empty = the theme&apos;s font for
+        that part, @body or @heading = the other theme font, else a font from shared/fonts.js), heading_size
+        (HEADING_SIZES; fonts through blockFont() and weights from HEADING_WEIGHTS in headingBlock.js), heading_weight, heading_italic, heading_caps, text_size sm |
+        md | lg, text_italic, button_caps, container. A built-in icon is a span with a CSS mask in the
+        band&apos;s icon colour (white on primary, accent and dark; the brand colour on light), mirrored on
+        the right; addresses go through <Mono>typedLink()</Mono> (shared/links.js). Buttons use{' '}
+        <Mono>--btn-r</Mono>. The picture layout is a wrapping flex row with no media queries, so the
+        builder&apos;s phone preview matches. The partial renders nothing without a heading, text or a
+        button with words. Defaults: <Mono>CTA_DEFAULTS</Mono>; a new button <Mono>CTA_NEW_BUTTON</Mono>. A
+        picture file dropped onto a strip becomes its picture (<Mono>PICTURE_PATCH</Mono> in PageBuilder.jsx). Tests: shared/test/ctaBlock.test.mjs and
+        api/test/website-site-matches-builder.test.mjs.
       </P>
 
       <H3>Container blocks: Columns and Tabs</H3>

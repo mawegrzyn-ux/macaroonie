@@ -145,3 +145,46 @@ test('a location page: the menu in the location\'s currency, "from" and option p
   assert.match(res.body, new RegExp('<title>Zqx Ware – Zqx Kitchen</title>'))
   assert.match(res.body, new RegExp('<link rel="canonical" href="[^"]*/locations/' + slug + '"'))
 })
+
+test('the CTA strip: an icon either side of the heading, a picture beside the text, its own fonts; an empty one draws nothing', async () => {
+  await ok(owner.patch('/api/website/tenant-site', { home_blocks: [
+    { id: 'ct1', type: 'cta_strip', data: {
+      heading: 'Zqx hungry', subheading: 'Zqx line', bg_style: 'light', align: 'left',
+      visual: 'icon', icon: 'star-anise', icon_place: 'sides', icon_size: 'lg',
+      heading_font: 'Playfair Display', text_font: '@heading', button_font: 'Caveat', button_caps: true,
+      ctas: [{ text: 'Zqx book', link: '#reservations', style: 'primary' }, { text: '', link: '#x' }],
+    } },
+    { id: 'ct2', type: 'cta_strip', data: {
+      heading: 'Zqx picture', visual: 'image', image_url: '/uploads/zqx/room.jpg', image_side: 'left', image_alt: 'Zqx room', ctas: [],
+    } },
+    { id: 'ct3', type: 'cta_strip', data: { heading: 'Zqx refused', visual: 'image', image_url: 'javascript:alert(1)', ctas: [] } },
+    { id: 'ct4', type: 'cta_strip', data: { heading: '', subheading: '', ctas: [{ text: '' }], bg_style: 'dark' } },
+  ] }))
+  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  const res = await page('/')
+  assert.equal(res.status, 200, res.body.slice(0, 300))
+  // After the pop-ups' templates, when there are any (an earlier test adds one).
+  const main = res.body.slice(Math.max(0, res.body.lastIndexOf('</template>')))
+  const strips = main.split('class="block block-cta"').slice(1)
+  assert.equal(strips.length, 3, 'the empty strip draws nothing')
+
+  const [icon, picture, refused] = strips
+  assert.equal(count(icon, /icon-star-anise\.png/g), 4, 'two icons, each with mask and -webkit-mask')
+  assert.match(icon, /scaleX\(-1\)/, 'the right-hand icon faces the heading')
+  assert.match(icon, /width:min\(96px, 16%\)/, 'either side: the size chosen, at most a sixth of the row')
+  assert.match(icon, /background-color:var\(--c-primary\)/, 'drawn in the brand colour on a light band')
+  assert.match(icon, /<h2 style="font-family:&#39;Playfair Display&#39;, serif;[^"]*margin:0;/)
+  assert.match(icon, /<p style="font-family:var\(--f-heading\)[^"]*">Zqx line<\/p>/)
+  assert.match(icon, /text-transform:uppercase;[^"]*">Zqx book<\/a>/)
+  assert.equal(count(icon, /<a href=/g), 1, 'a button with no words is left out')
+  assert.match(icon, /justify-content:flex-start/)
+  assert.match(main, /family=Playfair\+Display[^"]*family=Caveat|family=Caveat[^"]*family=Playfair\+Display/, 'the strip loads the fonts it picked')
+  assert.match(icon, /border-radius:var\(--btn-r, 4px\)/, 'the theme\'s button corners')
+
+  assert.ok(picture.indexOf('<img src="/uploads/zqx/room.jpg" alt="Zqx room"') >= 0, 'the picture with its description')
+  assert.ok(picture.indexOf('/uploads/zqx/room.jpg') < picture.indexOf('Zqx picture'), 'a picture on the left comes first')
+  assert.match(picture, /max-width:var\(--cw, 1100px\)/)
+
+  assert.match(refused, /Zqx refused/)
+  assert.doesNotMatch(refused, /javascript:|<img/, 'a refused address draws no picture')
+})

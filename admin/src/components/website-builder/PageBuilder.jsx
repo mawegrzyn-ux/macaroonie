@@ -32,8 +32,14 @@ import { useFileDrop, noImageDrag } from '@/lib/fileDrop'
 
 // The site's own rule for a page's config (siteDataSvc.js uses it too).
 import { BRAND_OVERRIDE_FIELDS, mergeLocationConfig } from '@shared/siteConfig.js'
-// The picture a file dropped onto a block of this type replaces.
-const PICTURE_FIELD = { image: 'url', hero: 'image_url', story_with_stamp: 'image_url' }
+// What a file dropped onto a block of this type changes: its picture (a CTA
+// strip also switches to showing a picture).
+const PICTURE_PATCH = {
+  image:            url => ({ url }),
+  hero:             url => ({ image_url: url }),
+  story_with_stamp: url => ({ image_url: url }),
+  cta_strip:        url => ({ image_url: url, visual: 'image' }),
+}
 
 // Header + footer + showpiece are now real block types in the canvas
 // (see canvas/siteBlocks.jsx). No separate preview components needed.
@@ -381,7 +387,7 @@ export function PageBuilder({
   }
 
   // ── Pictures dropped from the computer ─────────────────────
-  // Onto an Image, Hero or Story block: that block's picture. Onto any
+  // Onto an Image, Hero, Story or CTA strip block: that block's picture. Onto any
   // other block: a new Image block after it (at the end of the page when
   // dropped outside every block). Uploaded like an Upload button
   // (/website/upload, so they land in the Media library too).
@@ -389,18 +395,18 @@ export function PageBuilder({
   async function dropFiles(files, e) {
     const el = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.dataset?.blockId)
     const info = el ? findBlock(blocks, el.dataset.blockId) : null
-    const field = info ? PICTURE_FIELD[info.block.type] : null
+    const patch = info && Object.hasOwn(PICTURE_PATCH, info.block.type) ? PICTURE_PATCH[info.block.type] : null
     const list = files.slice(0, 10)
     setDropNote({ busy: list.length > 1 ? `Adding ${list.length} pictures…` : 'Adding the picture…' })
     try {
       let after = info?.block.id || null
       for (let i = 0; i < list.length; i++) {
-        if (i === 0 && field) {
+        if (i === 0 && patch) {
           const res = await uploadSiteImage(api, list[i], `website:${info.block.type === 'image' ? 'content' : info.block.type}`)
           const id = info.block.id
           setBlocks(arr => {
             const cur = findBlock(arr, id)
-            return cur ? patchBlockData(arr, id, { ...cur.block.data, [field]: res.url }) : arr
+            return cur ? patchBlockData(arr, id, { ...cur.block.data, ...patch(res.url) }) : arr
           })
           setSelectedId(id)
           continue
