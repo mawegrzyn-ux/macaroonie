@@ -161,8 +161,9 @@ export function Section() {
       </P>
       <P>
         A button or link can go to a block on a page by its anchor (the block&apos;s{' '}
-        <strong>Anchor ID</strong>, under Link in its settings). If no block on that page has the anchor,
-        the link picker warns you under the link, since the link would go nowhere. Reservations widget,
+        <strong>Anchor ID</strong>, under <em>Link to this block</em> in its settings). If no block on that
+        page has the anchor, the link picker warns you under the link, since the link would go nowhere,
+        and says which block to add when the anchor is one of the built-in ones below. Reservations widget,
         Opening hours, Find us and Contact have an anchor of their own (<Mono>#reservations</Mono>,{' '}
         <Mono>#hours</Mono>, <Mono>#find-us</Mono>, <Mono>#contact</Mono>) unless you set another.
       </P>
@@ -192,11 +193,12 @@ export function Section() {
         Every change you make in the website builder shows on your <strong>staging</strong> address straight
         away. Guests only see it once you publish. The <strong>Publish</strong> button sits at the top of the
         website menu, above Home. Underneath it says whether your live site matches staging:{' '}
-        <em>Live matches staging · published 3 days ago</em>, or <em>4 pages or areas not live yet · last published
+        <em>Live matches staging · published 3 days ago</em>, or <em>4 parts of your site not live yet · last published
         yesterday</em> with the number on the Publish button too (or <em>Not published yet</em>). It updates
-        by itself after each save. The number counts pages and areas that differ from the live site, not
-        edits: saving a page that is already counted again leaves the number as it was, and pages marked
-        Draft aren&apos;t counted. The publish window lists what would change: Home page, Brand &amp; theme (also changes made on the Brand &amp; theme page),
+        by itself after each save. The number counts the parts of your site that differ from the live
+        site (each page, pop-up, location or setting once), not edits: saving a page that is already
+        counted again leaves the number as it was. A new page still marked Draft isn&apos;t counted; a live
+        page you switch to Draft is (it comes off the live site when you publish). The publish window lists what would change: Home page, Brand &amp; theme (also changes made on the Brand &amp; theme page),
         each page or pop-up (new, changed, removed or hidden), each location&apos;s page and details. Gallery
         photos, PDF menus, allergens, opening hours from your schedule and menus built on the Menus page
         aren&apos;t part of publishing: they show on the live site as soon as you save them.

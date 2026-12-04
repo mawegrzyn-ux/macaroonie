@@ -22,6 +22,7 @@ import { ImageIcon, Clock, MapPin, Phone, BookOpen, AlertTriangle, Loader2, Cale
 import { promoSummary, promoTerms, promoLink, promoRunning } from '@shared/promotions.js'
 import { isRemovable, menuTags, allergenKey } from '@shared/menuTags.js'
 import { menuItemPrices, menuCurrency } from '@shared/menuBlock.js'
+import { findUsContent, contactHasContent, SOCIAL_LABELS } from '@shared/placeBlocks.js'
 import { useBlockAvailability } from './BlockInserter'
 import { InlineText } from './InlineText'
 import { innerContainerStyle } from '../boxedLayout'
@@ -48,48 +49,11 @@ function BlockHeading({ data, onChange, align = 'center', margin = '0 0 28px' })
 
 // ── Find us ───────────────────────────────────────────────
 
-// Mirrors find_us.eta's extractMapsSrc — pulls the src="..." out of a
-// pasted <iframe> "Embed a map" snippet so the admin preview matches
-// what the live site will actually do with the same stored value.
-function extractMapsSrc(raw) {
-  if (!raw) return null
-  const s = String(raw).trim()
-  const iframeIdx = s.indexOf('<iframe')
-  if (iframeIdx === -1) return s
-  const srcIdx = s.indexOf('src=', iframeIdx)
-  if (srcIdx === -1) return null
-  const afterEq = srcIdx + 4
-  const quoteChar = s.charAt(afterEq)
-  if (quoteChar !== '"' && quoteChar !== '\'') return null
-  const endIdx = s.indexOf(quoteChar, afterEq + 1)
-  if (endIdx === -1) return null
-  return s.slice(afterEq + 1, endIdx)
-}
-
-// The address first, the map pin only without one: as find_us.eta.
-function buildDirectionsUrl(c) {
-  const addr = [c.address_line1, c.address_line2, c.city, c.postcode, c.country].filter(Boolean).join(', ')
-  if (addr) return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(addr)
-  if (c.latitude != null && c.longitude != null) {
-    return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(`${c.latitude},${c.longitude}`)
-  }
-  return null
-}
-
 export function FindUsCanvas({ data, onChange, config }) {
   const c = config || {}
-  const addressLines = [
-    c.address_line1, c.address_line2,
-    [c.city, c.postcode].filter(Boolean).join(' '),
-  ].filter(Boolean)
-  const mapsSrc = extractMapsSrc(c.google_maps_embed_url)
-  const showAddress = data.hide_address !== true
-  const showPhone   = data.hide_phone   !== true
-  const showEmail   = data.hide_email   !== true
-  const directionsUrl = data.show_directions_button ? buildDirectionsUrl(c) : null
-  // Anything to show: the site draws nothing without it (find_us.eta).
-  const has = (showAddress && addressLines.length > 0) || (showPhone && c.phone) || (showEmail && c.email) ||
-    data.directions_html || directionsUrl || mapsSrc
+  // What it shows, and whether anything: the site's own rule (find_us.eta),
+  // which draws nothing without it.
+  const { addressLines, mapsSrc, showAddress, showPhone, showEmail, directionsHtml, directionsUrl, has } = findUsContent(c, data)
   return (
     <section className="block" style={{ padding: '48px 0', background: 'var(--c-surface)' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
@@ -102,9 +66,9 @@ export function FindUsCanvas({ data, onChange, config }) {
               ))}
               {showPhone && c.phone && <p style={{ marginTop: 12 }}><strong>Phone:</strong> <span style={{ color: 'var(--c-primary)' }}>{c.phone}</span></p>}
               {showEmail && c.email && <p><strong>Email:</strong> <span style={{ color: 'var(--c-primary)' }}>{c.email}</span></p>}
-              {data.directions_html && (
+              {directionsHtml && (
                 <div style={{ marginTop: 12, fontSize: 15, lineHeight: 1.6, color: 'var(--c-muted)' }}
-                  dangerouslySetInnerHTML={{ __html: data.directions_html }} />
+                  dangerouslySetInnerHTML={{ __html: directionsHtml }} />
               )}
               {directionsUrl && (
                 <span style={{
@@ -122,7 +86,7 @@ export function FindUsCanvas({ data, onChange, config }) {
         ) : (
           <EmptyPanel Icon={MapPin} title="Find us"
             hint="No address, phone, email or map yet."
-            where="Set in Find us on this location" offSite />
+            where={config?.venue_id ? 'Set in Find us for this location' : 'Set in Find us, or put the block on a location page'} offSite />
         )}
       </div>
     </section>
@@ -134,8 +98,7 @@ export function FindUsCanvas({ data, onChange, config }) {
 export function ContactCanvas({ data, onChange, config }) {
   const c = config || {}
   const social = c.social_links || {}
-  const SOCIAL_LABELS = { instagram: 'Instagram', facebook: 'Facebook', x: 'X / Twitter', tiktok: 'TikTok', youtube: 'YouTube' }
-  const has = c.phone || c.email || Object.keys(SOCIAL_LABELS).some(k => social[k])
+  const has = contactHasContent(c)
   // The width the site gives it (contact.eta): 640 boxed, 900 wide.
   const innerMax = data.container === 'full' ? 'none' : data.container === 'wide' ? 900 : 640
   return (
@@ -158,7 +121,7 @@ export function ContactCanvas({ data, onChange, config }) {
           ) : (
             <EmptyPanel Icon={Phone} title="Contact"
               hint="No phone, email or social links yet."
-              where="Set in Contact on this location" offSite />
+              where={config?.venue_id ? 'Set in Contact for this location' : 'Set in Contact'} offSite />
           )}
         </div>
       </div>
@@ -291,7 +254,7 @@ export function OpeningHoursCanvas({ data, onChange, config }) {
           {!venueId ? (
             <EmptyPanel Icon={Clock} title="Opening hours"
               hint="This page has no location, so no hours to show."
-              where="Put the block on a location page" offSite />
+              where="Put the block on a location page" offSite="page" />
           ) : isLoading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: 24, color: 'var(--c-muted)' }}>
               <Loader2 className="animate-spin" size={20} />

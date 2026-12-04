@@ -524,7 +524,7 @@ export function ReviewsBandCanvas({ data, config, selected, parentBlockId }) {
     return (
       <section className="block" style={{ padding: '24px 0' }}>
         <EmptyPanel Icon={Star} title="Reviews" hint="No reviews added yet."
-          where="Add some in the block settings, or show reviews from your reviews list" offSite />
+          where="Add some in the block settings, or set Source to Live from review database" offSite />
       </section>
     )
   }

@@ -9,7 +9,10 @@
 - Block picker: the search starts empty each time, the best match comes first (search "columns" and Columns leads), Enter adds it, and the picker opens where it can be seen. Inside a column it no longer offers Columns or Tabs.
 - Duplicate selects the copy, which gets no anchor of its own.
 - A block inside a column has its drag handle inside its own corner, in the theme colour, and only the block under the finger or pointer shows its handle.
-- Link picker: fits the panel, lists Order online once, and warns when a link names an anchor that no block on that page has.
-- Block settings: one heading each for Width, Link and Block (the hero's own is Size and alignment).
-- The Publish count says what it counts: pages or areas not live yet, not edits.
+- Link picker: fits the panel and opens upward when there's no room below, lists Order online once, has a separate Clear button, and warns when a link names an anchor that no block on that page has, naming the block to add or where to type the anchor.
+- Block settings: one heading each for Width, Link to this block and the block's own settings (Hero settings, Contact settings ...).
+- The Publish count says what it counts: parts of your site not live yet (each page, pop-up, location or setting once, however many edits it has), not edits. A new page still marked Draft isn't counted.
+- A block that shows nothing on the site no longer leaves an empty link target behind, a pop-up no longer takes the page's own anchors, and a Find us block whose directions were cleared counts as having none.
+- In the builder, Find us and Contact show what the site shows on extra pages and on a group with one location (they said "Not shown" where the site showed them).
+- The hero's button rows: the text, then the link on its own row, then the style, each easy to tap.
 - No migration.

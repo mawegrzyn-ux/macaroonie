@@ -39,7 +39,7 @@ test('home: the picture hero falls back to the gradient; empty blocks render not
     // A group with two locations: its home page has no hours to show.
     { id: 'oh1', type: 'opening_hours', data: { heading: 'Zqx hours' } },
     // Everything hidden and no map: nothing to show.
-    { id: 'fu1', type: 'find_us', data: { heading: 'Zqx find us', hide_address: true, hide_phone: true, hide_email: true } },
+    { id: 'fu1', type: 'find_us', data: { heading: 'Zqx find us', hide_address: true, hide_phone: true, hide_email: true, directions_html: '<p></p>' } },
     { id: 'rb1', type: 'reviews_band', data: { heading: 'Zqx said', items: [] } },
     { id: 'a1', type: 'text', data: { html: '<p>Zqx one</p>', anchor_id: 'dupe' } },
     { id: 'a2', type: 'text', data: { html: '<p>Zqx two</p>', anchor_id: 'dupe' } },
@@ -57,6 +57,7 @@ test('home: the picture hero falls back to the gradient; empty blocks render not
   assert.doesNotMatch(res.body, />\s*Closed\s*</, 'no seven days of Closed')
   assert.doesNotMatch(res.body, /Zqx find us/, 'nothing to show: no block')
   assert.doesNotMatch(res.body, /Zqx said|No reviews to display/, 'no reviews: no block, no note to the public')
+  assert.doesNotMatch(res.body, /id="find-us"|id="hours"/, 'a block that draws nothing holds no anchor')
   assert.match(res.body, /Zqx one/)
   assert.match(res.body, /Zqx two/)
   assert.equal(count(res.body, /id="dupe"/g), 1, 'the first block keeps the id, the copy gets none')

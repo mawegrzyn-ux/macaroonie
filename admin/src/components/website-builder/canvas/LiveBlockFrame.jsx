@@ -14,6 +14,9 @@ import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react'
 // Generic dashed-border placeholder shown when a block has no data yet.
 // offSite: the site draws nothing for the block until it has data, so the
 // panel says so (blocks/contact.eta, find_us.eta, opening_hours.eta...).
+// offSite: true adds "Not shown on your site until then." (the block shows
+// once its data exists); 'page' adds "Not shown on this page." (it never
+// will there).
 export function EmptyPanel({ Icon, title, hint, where, offSite = false }) {
   return (
     <div style={{
@@ -32,7 +35,7 @@ export function EmptyPanel({ Icon, title, hint, where, offSite = false }) {
       </p>
       {offSite && (
         <p style={{ color: 'var(--c-muted)', fontSize: 12, margin: '6px 0 0', fontWeight: 600 }}>
-          Not shown on your site until then.
+          {offSite === 'page' ? 'Not shown on this page.' : 'Not shown on your site until then.'}
         </p>
       )}
     </div>

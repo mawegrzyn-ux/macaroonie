@@ -795,7 +795,7 @@ export const PAGE_TEMPLATES = [
     // The key stays 'onethai': it names the template's style pack.
     key:         'onethai',
     label:       'Thai cafe',
-    description: 'Full block layout in the burgundy and cream Fraunces and Caveat style: header, hero, scrolling text band, story, your menu, your reviews, find us, contact, booking, footer. Edit each block to make it yours.',
+    description: 'Full block layout in burgundy and cream, a classic serif with handwritten accents: header, hero, scrolling text band, story, your menu, your reviews, find us, contact, booking, footer. Edit each block to make it yours.',
     style_pack:  'onethai',
     template_key: 'onethai',
     theme_defaults: {

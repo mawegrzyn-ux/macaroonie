@@ -49,15 +49,16 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
         {Icon && <Icon className="w-4 h-4 text-primary" />}
         <p className="text-sm font-semibold flex-1 truncate">{def?.label || block.type}</p>
         <button type="button" onClick={onClose} aria-label="Close the block settings" title="Close the block settings"
-          className="w-10 h-10 -my-2 -mr-2 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent touch-manipulation">
+          className="w-12 h-12 -my-3 -mr-3 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent touch-manipulation">
           <X className="w-4 h-4" />
         </button>
       </div>
       <div className="flex-1 overflow-y-auto p-4 space-y-5">
         {(showContainer || showInset) && (
           <section>
-            {/* "Width", not "Layout": several blocks' own settings have a Layout heading. */}
-            <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Width</p>
+            {/* "Width", not "Layout": several blocks' own settings have a Layout
+                heading. The panel's own headings are larger than the blocks'. */}
+            <h3 className="text-[13px] font-semibold text-foreground mb-2">Width</h3>
             {showContainer && (
               <FormRow label="Container width" hint="Boxed stays within the site container; full bleed is edge-to-edge.">
                 <div className="grid grid-cols-3 gap-1.5">
@@ -106,7 +107,7 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
         )}
 
         <section>
-          <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Link</p>
+          <h3 className="text-[13px] font-semibold text-foreground mb-2">Link to this block</h3>
           <FormRow label="Anchor ID"
             hint={fallbackAnchor
               ? `Link here with #${fallbackAnchor} (default) or a custom id. Header buttons use this.`
@@ -122,7 +123,7 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
 
         {Editor ? (
           <section>
-            <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Block</p>
+            <h3 className="text-[13px] font-semibold text-foreground mb-2 pt-4 border-t">{(def?.label || 'Block') + ' settings'}</h3>
             <Editor
               data={block.data}
               onChange={(data) => onChange({ ...block, data })}

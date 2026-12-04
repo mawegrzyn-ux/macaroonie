@@ -1907,8 +1907,11 @@
     "shared/fonts.js",
     "shared/headingBlock.js",
     "shared/menuBlock.js",
+    "shared/placeBlocks.js",
+    "shared/siteConfig.js",
     "shared/test/blockAnchors.test.mjs",
     "shared/test/menuBlock.test.mjs",
+    "shared/test/placeBlocks.test.mjs",
     "shared/test/themeKit.test.mjs",
     "shared/themeKit.js"
    ],
@@ -1926,6 +1929,8 @@
     "shared/headingBlock.js",
     "shared/menuBlock.js",
     "shared/nav/website.js",
+    "shared/placeBlocks.js",
+    "shared/siteConfig.js",
     "shared/themeKit.js"
    ]
   }

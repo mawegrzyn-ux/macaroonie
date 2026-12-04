@@ -161,19 +161,19 @@ export function HeroEditor({ data, onChange, scope }) {
                 <Input value={cta.text} onChange={v => patchCta(i, { text: v })}
                   placeholder="Button text" />
                 <button type="button" onClick={() => removeCta(i)} aria-label="Remove this button" title="Remove this button"
-                  className="text-destructive hover:bg-destructive/10 w-10 h-10 shrink-0 inline-flex items-center justify-center rounded touch-manipulation">
+                  className="text-destructive hover:bg-destructive/10 w-12 h-12 shrink-0 inline-flex items-center justify-center rounded touch-manipulation">
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="flex items-start gap-2 min-w-0">
-                <LinkPicker value={cta.link} onChange={v => patchCta(i, { link: v })} className="flex-1" />
-                <select value={cta.style || 'primary'} aria-label="Button style"
-                  onChange={e => patchCta(i, { style: e.target.value })}
-                  className="text-sm border rounded-md px-2 py-1.5 bg-background min-h-[40px] w-28 shrink-0">
-                  <option value="primary">Primary</option>
-                  <option value="secondary">Secondary</option>
-                </select>
-              </div>
+              {/* The link on a row of its own, so its name and any warning
+                  have the panel's width. */}
+              <LinkPicker value={cta.link} onChange={v => patchCta(i, { link: v })} />
+              <select value={cta.style || 'primary'} aria-label="Button style"
+                onChange={e => patchCta(i, { style: e.target.value })}
+                className="w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[48px]">
+                <option value="primary">Primary button</option>
+                <option value="secondary">Secondary button</option>
+              </select>
             </div>
           ))}
         </div>

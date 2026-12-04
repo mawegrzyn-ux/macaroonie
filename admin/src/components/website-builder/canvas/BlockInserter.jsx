@@ -258,12 +258,12 @@ export function Popover({ onClose, onPick, blocks }) {
             fontSize: 13, padding: '4px 0', minHeight: 40,
           }}
         />
-        {searching && ranked.length > 0 && (
-          <span style={{ fontSize: 11, color: '#6b7280', whiteSpace: 'nowrap' }}>Enter adds {ranked[0].label}</span>
-        )}
-        <button type="button" onClick={onClose} aria-label="Close" title="Close"
+        <span aria-live="polite" style={{ fontSize: 11, color: '#6b7280', whiteSpace: 'nowrap' }}>
+          {searching && ranked.length > 0 ? 'Press Enter to add ' + ranked[0].label : ''}
+        </span>
+        <button type="button" onClick={onClose} aria-label="Close the block list" title="Close the block list"
           className="touch-manipulation"
-          style={{ border: 'none', background: 'transparent', color: '#6b7280', cursor: 'pointer', width: 40, height: 40, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+          style={{ border: 'none', background: 'transparent', color: '#6b7280', cursor: 'pointer', width: 48, height: 48, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
           <X size={16} />
         </button>
       </div>
