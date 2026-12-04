@@ -11,7 +11,7 @@
  *   data.font_scale    'sm'|'base'|'lg'|'xl'|'2xl'|'3xl' — multiplier of theme base size
  *   data.font_weight   400 | 500 | 600 | 700 (default 500)
  *   data.font_style    'normal' | 'italic' (default 'normal')
- *   data.bg_style      'primary' | 'accent' | 'surface' — theme role only
+ *   the background and colours come from the block's Design tab (scheme)
  *   data.text_colour   theme role name ('primary'|'accent'|'background'|'surface'|
  *                      'text'|'muted'|'border') — '' = auto contrast for bg
  *   data.speed         'slow' | 'medium' | 'fast'
@@ -70,14 +70,8 @@ else if (typeof d.font_weight === 'string') {
 const fontWeights = FONT_WEIGHTS[fontName] || '400;500;700'
 const gfUrl = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(fontName) + ':wght@' + fontWeights + '&display=swap'
 
-/* Backgrounds are theme roles only — no hardcoded #1f1f1f "dark" preset.
-   Operators wanting dark band set theme.colors.primary appropriately. */
-const bgMap = {
-  primary: 'var(--c-primary)',
-  accent:  'var(--c-accent)',
-  surface: 'var(--c-surface)',
-}
-const bg = bgMap[d.bg_style] || bgMap.primary
+/* The band's background is the wrapper's (the block's Design tab). */
+const bg = 'var(--blk-bg, transparent)'
 
 /* Text colour — accepts either a theme role name or (for backwards-compat
    with old blocks) a hex string. Empty / unknown = auto-contrast based on bg. */
@@ -89,7 +83,7 @@ function _resolveRoleOrHex(v) {
   return null
 }
 const fgPicked  = _resolveRoleOrHex(d.text_colour)
-const fgDefault = (d.bg_style === 'surface') ? 'var(--c-text)' : 'var(--c-background)'
+const fgDefault = 'var(--c-text)'
 const fg = fgPicked || fgDefault
 
 const speedMap = { slow: '70s', medium: '45s', fast: '25s' }
@@ -104,7 +98,7 @@ const blockId = 'st-' + (it.block.id || Math.random().toString(36).slice(2, 10))
   .<%= blockId %> {
     background: <%= bg %>;
     color: <%= fg %>;
-    padding: 18px 0;
+    padding: var(--blk-pt, 18px) 0 var(--blk-pb, 18px);
     overflow: hidden;
     border-top: 1px solid rgba(0,0,0,0.15);
     border-bottom: 1px solid rgba(0,0,0,0.15);

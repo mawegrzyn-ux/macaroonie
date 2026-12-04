@@ -55,7 +55,7 @@ export function FindUsCanvas({ data, onChange, config }) {
   // which draws nothing without it.
   const { addressLines, mapsSrc, showAddress, showPhone, showEmail, directionsHtml, directionsUrl, has } = findUsContent(c, data)
   return (
-    <section className="block" style={{ padding: '48px 0', background: 'var(--c-surface)' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 48px) 0 var(--blk-pb, 48px)', background: 'var(--blk-bg, var(--c-surface))' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <BlockHeading data={data} onChange={onChange} align="left" margin="0 0 24px" />
         {has ? (
@@ -101,7 +101,7 @@ export function ContactCanvas({ data, onChange, config }) {
   // The width the site gives it (contact.eta): 640 boxed, 900 wide.
   const innerMax = data.container === 'full' ? 'none' : data.container === 'wide' ? 900 : 640
   return (
-    <section className="block" style={{ padding: '48px 0' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 48px) 0 var(--blk-pb, 48px)' }}>
       <div style={{ ...innerContainerStyle(data.container, data.boxed_step), maxWidth: innerMax }}>
         <div style={{ textAlign: 'center' }}>
           <BlockHeading data={data} onChange={onChange} margin="0 0 16px" />
@@ -176,7 +176,7 @@ export function GalleryCanvas({ data, onChange }) {
       : { display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gap }
 
   return (
-    <section className="block" style={{ padding: '48px 0', background: 'var(--c-surface)' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 48px) 0 var(--blk-pb, 48px)', background: 'var(--blk-bg, var(--c-surface))' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <BlockHeading data={data} onChange={onChange} />
         {isLoading ? (
@@ -246,7 +246,7 @@ export function OpeningHoursCanvas({ data, onChange, config }) {
   // The width the site gives it (opening_hours.eta): 640 boxed, 900 wide.
   const innerMax = data.container === 'full' ? 'none' : data.container === 'wide' ? 900 : 640
   return (
-    <section className="block" style={{ padding: '48px 0' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 48px) 0 var(--blk-pb, 48px)' }}>
       <div style={{ ...innerContainerStyle(data.container, data.boxed_step), maxWidth: innerMax }}>
         <div>
           <BlockHeading data={data} onChange={onChange} margin="0 0 16px" />
@@ -309,7 +309,7 @@ export function MenuPdfsCanvas({ data, onChange, config }) {
     staleTime: 30_000,
   })
   return (
-    <section className="block" style={{ padding: '48px 0' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 48px) 0 var(--blk-pb, 48px)' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <BlockHeading data={data} onChange={onChange} />
         {!venueId ? (
@@ -362,7 +362,7 @@ export function AllergensCanvas({ data, onChange, config }) {
   })
   const items = allergens?.structured_data || []
   return (
-    <section className="block" style={{ padding: '48px 0' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 48px) 0 var(--blk-pb, 48px)' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <BlockHeading data={data} onChange={onChange} />
         {!venueId ? (
@@ -528,7 +528,7 @@ export function ReservationsWidgetCanvas({ data, onChange, config }) {
   }
 
   return (
-    <section className="block" style={{ padding: '64px 0', background: 'var(--c-surface)' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 64px) 0 var(--blk-pb, 64px)', background: 'var(--blk-bg, var(--c-surface))' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <BlockHeading data={data} onChange={onChange} />
         {widgetSrc ? (
@@ -563,7 +563,7 @@ export function ReservationsWidgetCanvas({ data, onChange, config }) {
 export function GuestplanWidgetCanvas({ data, config, selected, parentBlockId }) {
   if (!String(data.access_key || '').trim()) {
     return (
-      <section className="block" style={{ padding: '48px 0' }}>
+      <section className="block" style={{ padding: 'var(--blk-pt, 48px) 0 var(--blk-pb, 48px)' }}>
         <div style={innerContainerStyle(data.container, data.boxed_step)}>
           <EmptyPanel Icon={Calendar} title="Guestplan booking widget"
             hint="No access key set." where="Add your Guestplan access key on this block" />
@@ -608,7 +608,7 @@ export function PromoCtaCanvas({ data, onChange }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
   if (!p) {
     return (
-      <section className="block" style={{ padding: '32px 0' }}>
+      <section className="block" style={{ padding: 'var(--blk-pt, 32px) 0 var(--blk-pb, 32px)' }}>
         <EmptyPanel Icon={isLoading && data.promo_id ? Loader2 : BadgePercent} title="Promo"
           hint={data.promo_id && !isLoading ? 'This promotion no longer exists. Choose another in the block settings.' : 'Choose a promotion in the block settings.'} />
       </section>
@@ -646,7 +646,7 @@ export function PromoCtaCanvas({ data, onChange }) {
     </>
   )
   return (
-    <section className="block" style={{ padding: card ? '40px 0' : 0, position: 'relative' }}>
+    <section className="block" style={{ padding: card ? 'var(--blk-pt, 40px) 0 var(--blk-pb, 40px)' : 'var(--blk-pt, 0px) 0 var(--blk-pb, 0px)', position: 'relative' }}>
       {!running && (
         <div style={{ background: '#fef3c7', color: '#92400e', fontSize: 12, padding: '6px 12px', textAlign: 'center' }}>
           Hidden on the live site: this promotion is switched off, outside its dates or used up.
@@ -671,7 +671,7 @@ export function LoyaltyCtaCanvas({ data, onChange }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
   if (!t) {
     return (
-      <section className="block" style={{ padding: '32px 0' }} data-testid="loyalty-cta-canvas">
+      <section className="block" style={{ padding: 'var(--blk-pt, 32px) 0 var(--blk-pb, 32px)' }} data-testid="loyalty-cta-canvas">
         <EmptyPanel Icon={isLoading ? Loader2 : Star} title="Loyalty"
           hint={isLoading ? 'Loading the programme…' : 'Hidden on the website: switch loyalty and its web app on (Loyalty page, Programme).'} />
       </section>
@@ -710,7 +710,7 @@ export function LoyaltyCtaCanvas({ data, onChange }) {
     </>
   )
   return (
-    <section className="block" style={{ padding: card ? '40px 0' : 0 }} data-testid="loyalty-cta-canvas">
+    <section className="block" style={{ padding: card ? 'var(--blk-pt, 40px) 0 var(--blk-pb, 40px)' : 'var(--blk-pt, 0px) 0 var(--blk-pb, 0px)' }} data-testid="loyalty-cta-canvas">
       <div style={card ? wrap : undefined}>
         <div style={{ ...box, textAlign: 'center' }}>
           <div style={card ? undefined : wrap}>{inner}</div>
@@ -730,7 +730,7 @@ export function LoyaltyCardCanvas({ data, config, selected, parentBlockId }) {
   const [view, setView] = useState('out')
   if (!res?.teaser) {
     return (
-      <section className="block" style={{ padding: '32px 0' }} data-testid="loyalty-card-canvas">
+      <section className="block" style={{ padding: 'var(--blk-pt, 32px) 0 var(--blk-pb, 32px)' }} data-testid="loyalty-card-canvas">
         <EmptyPanel Icon={isLoading ? Loader2 : Star} title="Loyalty card"
           hint={isLoading ? 'Loading the programme…' : 'Hidden on the website: switch loyalty and its web app on (Loyalty page, Programme).'} />
       </section>
@@ -812,7 +812,7 @@ export function MenuInlineCanvas({ data, onChange, config }) {
     : { columnCount: cols, columnGap: 48, columnFill: 'balance' }
 
   return (
-    <section className="block" style={{ padding: '80px 0' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 80px) 0 var(--blk-pb, 80px)' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <BlockHeading data={data} onChange={onChange} margin="0 0 36px" />
         {!data.menu_id ? (
@@ -988,7 +988,7 @@ export function AiChatCanvas({ data, config, selected, parentBlockId }) {
   const launcher = data.mode === 'launcher'
   if (off) {
     return (
-      <section className="block" style={{ padding: '32px 0' }}>
+      <section className="block" style={{ padding: 'var(--blk-pt, 32px) 0 var(--blk-pb, 32px)' }}>
         <EmptyPanel Icon={MessageCircle} title="AI chat"
           hint={'Hidden on the live site: ' + (ai.chat_configured ? 'Chat on your website is switched off.' : 'the AI chat isn\'t set up on the server yet.')}
           where={ai.chat_configured ? 'Pepper page, Settings' : undefined} />

@@ -6,6 +6,7 @@
 
 import { boxedStepVarCss, boxedStepVarsCss, boxedStepMobileVarsCss, setBoxedSteps, DEFAULT_BOXED_STEP, DEFAULT_BOXED_STEPS, DEFAULT_CONTAINER_MAX_PX } from '../boxedLayout'
 import { googleFontsUrl as fontsUrl } from '@shared/fonts.js'
+import { siteColours } from '@shared/blockStyle.js'
 
 export function resolveTheme(config) {
   const t = (config && config.theme) || {}
@@ -17,14 +18,16 @@ export function resolveTheme(config) {
   const buttons    = t.buttons    || {}
   const hero       = t.hero       || {}
 
-  const primary    = colors.primary    || config?.primary_colour    || '#630812'
-  const accent     = colors.accent     || config?.secondary_colour  || '#f4a7b9'
-  const background = colors.background || '#ffffff'
+  // The theme's colours with the site's defaults, as head.eta.
+  const sc = siteColours(config)
+  const primary    = sc.primary
+  const accent     = sc.accent
+  const background = sc.background
   const backgroundImage = colors.background_image || null
-  const surface    = colors.surface    || '#f9f6f1'
-  const textColor  = colors.text       || '#1a1a1a'
-  const mutedColor = colors.muted      || '#666666'
-  const border     = colors.border     || '#e5e7eb'
+  const surface    = sc.surface
+  const textColor  = sc.text
+  const mutedColor = sc.muted
+  const border     = sc.border
 
   const headingFont = typography.heading_font || config?.font_family || 'Inter'
   const bodyFont    = typography.body_font    || config?.font_family || 'Inter'

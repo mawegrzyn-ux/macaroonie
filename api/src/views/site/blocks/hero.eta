@@ -4,34 +4,18 @@ const heightMap = { small: '320px', medium: '520px', large: '680px', full: '100v
 const minH = heightMap[d.height || 'medium']
 const align = d.align === 'left' ? 'flex-start' : 'center'
 const textAlign = d.align === 'left' ? 'left' : 'center'
-const overlay = (d.overlay_opacity ?? 0.4)
 const pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 'var(--boxed-pad, 24px)'
 const cw = d.container === 'wide' ? '1400px' : d.container === 'full' ? 'none' : 'var(--cw)'
 const containerStyle = d.container === 'full'
   ? 'width:100%; padding:0 ' + pad + ';'
   : 'max-width:' + cw + '; margin:0 auto; padding:0 ' + pad + ';'
 
-/* Background style */
-let bgCss = ''
-let darkText = false
-const bgStyle = d.bg_style || 'image'
-if (bgStyle === 'image' && d.image_url) {
-  bgCss = `background:url('${d.image_url}') center/cover no-repeat;`
-  darkText = false
-} else if (bgStyle === 'gradient') {
-  bgCss = 'background: linear-gradient(135deg, var(--c-primary), var(--c-accent));'
-  darkText = false
-} else if (bgStyle === 'surface') {
-  bgCss = 'background: var(--c-surface);'
-  darkText = true
-} else if (bgStyle === 'transparent') {
-  bgCss = 'background: transparent;'
-  darkText = true
-} else {
-  /* Picture background with no picture yet: the theme gradient, as the
-     builder shows it (HeroCanvas), never white words on the bare page. */
-  bgCss = 'background: linear-gradient(135deg, var(--c-primary), var(--c-accent));'
-}
+/* The background (picture with its focal point and shade, gradient, colour
+   or scheme) is the block's Design tab, painted by its wrapper
+   (shared/blockStyle.js). On a picture or gradient with no scheme the
+   words are white; with a scheme they take its colours. */
+const bgCss = 'background: var(--blk-bg, transparent);'
+const darkText = !it.siteBlocks.whiteWords(d.design)
 const fg = darkText ? 'var(--c-text)' : '#fff'
 
 const logoSizeMap = { small: 180, medium: 240, large: 320 }
@@ -47,11 +31,8 @@ const headingHtml = d.heading_html && d.heading_html.trim() ? d.heading_html : n
   color:<%= fg %>;
   <%= bgCss %>
 ">
-  <% if (bgStyle === 'image' && d.image_url && overlay > 0) { %>
-    <div style="position:absolute; inset:0; background:rgba(0,0,0,<%= overlay %>);"></div>
-  <% } %>
 
-  <div style="<%= containerStyle %> position:relative; text-align:<%= textAlign %>; padding-top:64px; padding-bottom:64px;">
+  <div style="<%= containerStyle %> position:relative; text-align:<%= textAlign %>; padding-top:var(--blk-pt, 64px); padding-bottom:var(--blk-pb, 64px);">
 
     <% if (d.eyebrow_text) { %>
       <div style="font-family: var(--f-body), sans-serif; text-transform: uppercase; letter-spacing: 0.18em; font-size: 0.72rem; font-weight: 500; color: <%= darkText ? 'var(--c-primary)' : '#fff' %>; opacity: 0.85; margin-bottom: 8px;">
@@ -106,7 +87,7 @@ const headingHtml = d.heading_html && d.heading_html.trim() ? d.heading_html : n
           <% let bg, color, border %>
           <% if (isPrimary) {
               bg = onLight ? 'var(--c-primary)' : '#fff'
-              color = onLight ? '#fff' : 'var(--c-primary)'
+              color = onLight ? 'var(--c-on-primary, #fff)' : 'var(--c-primary)'
               border = '1px solid transparent'
             } else {
               bg = 'transparent'

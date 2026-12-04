@@ -52,6 +52,7 @@ import { AiChatEditor } from './editors/AiChatEditor'
 import { HeadingEditor } from './editors/HeadingEditor'
 import { HEADING_DEFAULTS } from '@shared/headingBlock.js'
 import { CTA_DEFAULTS } from '@shared/ctaBlock.js'
+import { DEFAULT_GRADIENT } from '@shared/blockStyle.js'
 import {
   HeaderBlockEditor, FooterBlockEditor,
   StoryWithStampEditor, DishListEditor, ReviewsBandEditor,
@@ -94,6 +95,10 @@ export const CAPPED_WIDTH_BLOCKS = new Set([
 // added — keeps the page-builder UX matching what the live site renders.
 export const PIN_TO_TOP    = new Set(['header'])
 export const PIN_TO_BOTTOM = new Set(['footer'])
+
+// A new hero's background: the theme's primary to accent gradient (the
+// Design tab, shared/blockStyle.js), white words on it.
+const HERO_DESIGN = { bg: { ...DEFAULT_GRADIENT } }
 
 export const BLOCKS = [
   // ── Site shell — header / footer ─────────────────────────
@@ -148,7 +153,7 @@ export const BLOCKS = [
     category:    'content',
     defaultData: {
       items:        ['Fresh every day', 'Made to order', 'Book a table', 'Order online'],
-      bg_style:     'primary',  // 'primary' | 'accent' | 'surface' (theme roles only)
+      design:       { scheme: 'brand' },  // the Design tab (shared/blockStyle.js)
       text_colour:  '',         // theme role name; '' = auto-contrast against bg
       font_family:  'Caveat',
       font_scale:   'lg',       // 'sm'|'base'|'lg'|'xl'|'2xl'|'3xl' — multiplier of theme base
@@ -239,7 +244,7 @@ export const BLOCKS = [
       heading:       'Eating in tonight?',
       accent_text:   'We have got you.',
       body_text:     'Order direct for the best price, or use a delivery partner if that is easier.',
-      bg_style:      'dark',          // dark | primary | surface | accent
+      design:        { scheme: 'dark' },  // the Design tab (shared/blockStyle.js)
       cards: [
         {
           tag:         'Direct Collection',
@@ -278,7 +283,7 @@ export const BLOCKS = [
     category:    'content',
     defaultData: {
       heading:  '',
-      bg_style: 'primary',         // primary | accent | dark | surface
+      design:   { scheme: 'brand' },   // the Design tab (shared/blockStyle.js)
       source:   'static',          // static | db
       items: [
         { stars: 5, text: 'A short, warm review goes here.', attr: 'Customer name, location' },
@@ -295,10 +300,8 @@ export const BLOCKS = [
     icon:        Sparkles,
     category:    'hero',
     defaultData: {
-      // Background
-      bg_style: 'image',          // image | gradient | transparent | surface
-      image_url: null,
-      overlay_opacity: 0.4,
+      // Background: the Design tab (picture, gradient, colour or scheme)
+      design: HERO_DESIGN,
       // Pre-header
       eyebrow_text: '',           // small uppercase line above the logo
       show_dotted_divider: false, // dotted-line + dot ornament under the eyebrow
@@ -342,7 +345,6 @@ export const BLOCKS = [
       html: '<p>Add your content here…</p>',
       max_width: 'normal',        // narrow | normal | wide
       align: 'left',              // left | center
-      background: 'default',      // default | surface | accent
       container: 'boxed',
     },
     editor: TextEditor,
@@ -368,7 +370,8 @@ export const BLOCKS = [
     icon:        AlignLeft,
     category:    'content',
     // Every setting and what it does: shared/ctaBlock.js.
-    defaultData: { ...CTA_DEFAULTS, ctas: CTA_DEFAULTS.ctas.map(b => ({ ...b })) },
+    // A new strip is a band in the brand colour (the Design tab's Brand scheme).
+    defaultData: { ...CTA_DEFAULTS, design: { scheme: 'brand' }, ctas: CTA_DEFAULTS.ctas.map(b => ({ ...b })) },
     editor: CtaStripEditor,
   },
   {
@@ -640,7 +643,6 @@ export const BLOCKS = [
       gap:        'normal',  // tight | normal | wide
       align:      'top',     // top | center | bottom
       stackOn:    'mobile',  // mobile | tablet | never
-      background: 'default', // default | surface | accent
       container:  'boxed',
     },
     editor: ColumnsEditor,
@@ -661,7 +663,6 @@ export const BLOCKS = [
       align:         'center',    // left | center | stretch
       active_colour: '',          // theme role; '' = primary
       mobile:        'tabs',      // tabs | accordion
-      background:    'default',   // default | surface | accent
       container:     'boxed',
     },
     editor: TabsEditor,
@@ -749,7 +750,7 @@ export const PAGE_TEMPLATES = [
     description: 'Warm, traditional layout. Hero, story, gallery, menu PDFs, opening hours, find us, contact.',
     style_pack:  'classic',
     blocks: [
-      { type: 'hero',          data: { heading: 'Welcome', subheading: 'Seasonal food, served all day.', ctas: [{ text: 'Book a table', link: '#reservations', style: 'primary' }], height: 'large' } },
+      { type: 'hero',          data: { design: HERO_DESIGN, heading: 'Welcome', subheading: 'Seasonal food, served all day.', ctas: [{ text: 'Book a table', link: '#reservations', style: 'primary' }], height: 'large' } },
       { type: 'text',          data: { html: '<h2>Our story</h2><p>Tell your guests what makes you different. Keep it warm, keep it short.</p>', max_width: 'narrow' } },
       { type: 'gallery',       data: { heading: 'Gallery' } },
       { type: 'menu_pdfs',     data: { heading: 'Menus' } },
@@ -764,9 +765,9 @@ export const PAGE_TEMPLATES = [
     description: 'Editorial, full-bleed hero, transparent header. Two-column about, CTA strip, menu PDFs, booking widget.',
     style_pack:  'modern',
     blocks: [
-      { type: 'hero',           data: { heading: 'Tonight, well-fed.', subheading: 'Modern bistro in the heart of town.', ctas: [{ text: 'Reserve a table', link: '#reservations', style: 'primary' }], height: 'medium', align: 'left' } },
+      { type: 'hero',           data: { design: HERO_DESIGN, heading: 'Tonight, well-fed.', subheading: 'Modern bistro in the heart of town.', ctas: [{ text: 'Reserve a table', link: '#reservations', style: 'primary' }], height: 'medium', align: 'left' } },
       { type: 'story_with_stamp', data: { heading: 'A small kitchen, big ambitions.', body_html: '<p>Family-run since the 90s, serving honest food in a modern setting.</p>', stamp_show: false, image_side: 'right', image_url: null, container: 'boxed' } },
-      { type: 'cta_strip',      data: { heading: 'Bring the team.', subheading: 'Group bookings up to 30 — book online or call us.', ctas: [{ text: 'Make a reservation', link: '#reservations', style: 'primary' }], bg_style: 'primary' } },
+      { type: 'cta_strip',      data: { heading: 'Bring the team.', subheading: 'Group bookings up to 30 — book online or call us.', ctas: [{ text: 'Make a reservation', link: '#reservations', style: 'primary' }], design: { scheme: 'brand' } } },
       { type: 'gallery',        data: { heading: 'In the kitchen' } },
       { type: 'menu_pdfs',      data: { heading: 'Menus' } },
       { type: 'reservations_widget', data: { heading: 'Book a table' } },
@@ -779,7 +780,7 @@ export const PAGE_TEMPLATES = [
     description: 'Clean and quick. Classic shell, minimal blocks: hero, menu PDFs, hours, find us, single image, contact.',
     style_pack:  'classic',
     blocks: [
-      { type: 'hero',          data: { heading: 'Coffee. Cake. Quiet.', subheading: '', ctas: [], height: 'small' } },
+      { type: 'hero',          data: { design: HERO_DESIGN, heading: 'Coffee. Cake. Quiet.', subheading: '', ctas: [], height: 'small' } },
       { type: 'menu_pdfs',     data: { heading: 'Menus' } },
       { type: 'opening_hours', data: { heading: 'When we\'re open' } },
       { type: 'find_us',       data: { heading: 'Find us' } },
@@ -827,7 +828,6 @@ export const PAGE_TEMPLATES = [
         cta: { show: true, text: 'Book a Table', url: '#reservations' },
       }},
       { type: 'hero',             data: {
-        bg_style: 'transparent',
         eyebrow_text: '— Your Local Thai —',
         show_dotted_divider: true,
         logo_url: null,
@@ -844,7 +844,7 @@ export const PAGE_TEMPLATES = [
       }},
       { type: 'scrolling_text',   data: {
         items: ['Pad Thai', 'Massaman', 'Tom Yum', 'Pad Krapow', 'Green Curry', 'Som Tam', 'Spare Ribs', 'Khao Soi'],
-        bg_style: 'primary', font_family: 'Caveat', font_size: 28, font_weight: 500, font_style: 'normal',
+        design: { scheme: 'brand' }, font_family: 'Caveat', font_size: 28, font_weight: 500, font_style: 'normal',
         speed: 'medium', show_separators: true,
       }},
       { type: 'story_with_stamp', data: {
@@ -855,7 +855,7 @@ export const PAGE_TEMPLATES = [
       }},
       { type: 'menu_inline',      data: { heading: 'A Taste of the Menu', subheader_text: 'Classics, and a few quiet experiments.', anchor_id: 'menu', container: 'boxed' } },
       { type: 'menu_pdfs',        data: { heading: 'Download our menus', container: 'boxed' } },
-      { type: 'reviews_band',     data: { heading: '', bg_style: 'primary', source: 'db', container: 'boxed' } },
+      { type: 'reviews_band',     data: { heading: '', design: { scheme: 'brand' }, source: 'db', container: 'boxed' } },
       { type: 'find_us',          data: { heading: 'Find us', container: 'boxed' } },
       { type: 'contact',          data: { heading: 'Get in touch', container: 'boxed' } },
       { type: 'order_options',    data: {
@@ -863,7 +863,7 @@ export const PAGE_TEMPLATES = [
         heading:      'Eating in tonight?',
         accent_text:  'We have got you.',
         body_text:    "Order direct for the best price, or use Deliveroo or Just Eat if that is easier. We don't mind.",
-        bg_style:     'dark',
+        design:       { scheme: 'dark' },
         cards: [
           { tag: 'Direct Collection', badge: '',         title: 'Order with us',  description: 'Order direct, ready when you walk in.',              cta_text: 'Order now',     cta_url: '/order' },
           { tag: 'Delivery',          badge: '',         title: 'Deliveroo',     description: 'To your door, usually within the hour.',              cta_text: 'Open Deliveroo', cta_url: 'https://deliveroo.co.uk/' },

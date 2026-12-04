@@ -167,6 +167,15 @@ shape for every block. Anything not set means "as the theme". For example:
   value can differ), Advanced (anchor id, moved from Layout; hide; lock).
 - **Contrast** is checked next to the colour pickers with `contrast()` from `shared/themeKit.js`.
 
+**As built in D1 (4 Dec 2026, migration 333).** Where it differs from the above:
+- The object is `data.design`, not `data.style` (four blocks already use `data.style`); the functions are
+  `normaliseDesign()` and `blockStyle(design, colours)`, with `blockBaseCss()` for the page-wide rules.
+- Schemes are worked out from the theme's colours with `contrast()`, not defined in Brand & theme yet.
+- Mobile values follow the window on the site and the preview box in the builder (two variables per
+  value, picked by a media rule or `[data-preview="mobile"]`), not container queries.
+- The header and footer have no wrapper (the sticky header must stay a child of the page).
+- The anchor id moved to Advanced; hide and lock are E3's. Outstanding item 126 has the rest.
+
 ### Editing safety (E1 to E3)
 
 - **History:** a `useHistory()` hook (past, present, future) around the page's blocks and the

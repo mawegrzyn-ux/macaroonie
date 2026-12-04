@@ -3,7 +3,8 @@
 // The Columns block's layout, one rule for the site (blocks/columns.eta) and
 // the page builder (canvas/blockCanvas.jsx ColumnsCanvas): how wide each
 // column is (its ratio), the gap and alignment, when the columns stack into
-// one, and their order once stacked. Website builder step L1
+// one, and their order once stacked (its background is the Design tab,
+// shared/blockStyle.js). Website builder step L1
 // (docs/WEBSITE_BUILDER.md), 4 Dec 2026.
 //
 // Stacking follows the block's own width (a container query on the block),
@@ -14,10 +15,6 @@ export const COLUMN_GAPS = { tight: 16, normal: 32, wide: 56 }
 export const COLUMN_ALIGN = { top: 'start', center: 'center', bottom: 'end', stretch: 'stretch' }
 // The block width at or under which the columns stack (0: never).
 export const STACK_AT = { mobile: 700, tablet: 900, never: 0 }
-const BACKGROUNDS = {
-  surface: { bg: 'var(--c-surface)', fg: null },
-  accent:  { bg: 'var(--c-accent)', fg: '#fff' },
-}
 
 // The widths a row can have, by its number of columns, as parts of the row.
 export const COLUMN_RATIOS = {
@@ -73,7 +70,6 @@ export function columnsLayout(data) {
     gap: Object.hasOwn(COLUMN_GAPS, d.gap) ? COLUMN_GAPS[d.gap] : COLUMN_GAPS.normal,
     alignItems: Object.hasOwn(COLUMN_ALIGN, d.align) ? COLUMN_ALIGN[d.align] : COLUMN_ALIGN.top,
     stackAt,
-    background: Object.hasOwn(BACKGROUNDS, d.background) ? BACKGROUNDS[d.background] : null,
   }
 }
 

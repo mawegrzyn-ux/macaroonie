@@ -100,15 +100,6 @@ export function TabsEditor({ data, onChange }) {
         <Choice options={[{ v: 'tabs', label: 'Tabs' }, { v: 'accordion', label: 'Drop-down sections' }]}
           value={data.mobile || 'tabs'} onChange={set('mobile')} />
       </FormRow>
-
-      <FormRow label="Background">
-        <select value={data.background || 'default'} onChange={e => set('background')(e.target.value)}
-          className="w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[40px]">
-          <option value="default">None</option>
-          <option value="surface">Subtle</option>
-          <option value="accent">Accent</option>
-        </select>
-      </FormRow>
     </div>
   )
 }

@@ -39,6 +39,7 @@ import { siteLink, scriptJson } from '../../../shared/links.js'
 import { findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS } from '../../../shared/placeBlocks.js'
 import { ctaLayout } from '../../../shared/ctaBlock.js'
 import { columnsLayout, columnsClass, columnsCss } from '../../../shared/columnsBlock.js'
+import { blockStyle, blockClass, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS } from '../../../shared/blockStyle.js'
 import { shopInk } from '../../../shared/voucherLayout.js'
 import { env }            from '../config/env.js'
 import {
@@ -315,7 +316,7 @@ export default async function siteRendererRoutes(app) {
   // block's styles live in one file used by the site and the builder canvas.
   const SITE_BLOCKS = { headingLayout, ctaLayout, styleString, googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency,
     sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS, siteLink, scriptJson,
-    columnsLayout, columnsClass, columnsCss }
+    columnsLayout, columnsClass, columnsCss, blockStyle, blockClass, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS }
 
   const renderSite = async (reply, view, data) => {
     const tpl = templateOf(data.config)

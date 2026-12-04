@@ -9,9 +9,6 @@ const tbStyle = d.style === 'pills' || d.style === 'boxed' ? d.style : 'underlin
 const roleVar = { primary: '--c-primary', accent: '--c-accent', background: '--c-bg', surface: '--c-surface', text: '--c-text', muted: '--c-muted', border: '--c-border' }
 const ac = d.active_colour || ''
 const colour = /^#[0-9a-fA-F]{6}$/.test(ac) ? ac : ('var(' + (roleVar[ac] || '--c-primary') + ')')
-const bg = d.background === 'surface' ? 'background:var(--c-surface);'
-        : d.background === 'accent'  ? 'background:var(--c-accent); color:#fff;'
-        : ''
 const cw = d.container === 'wide' ? '1400px' : d.container === 'full' ? 'none' : 'var(--cw)'
 const pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 'var(--boxed-pad, 24px)'
 const containerStyle = (d.container === 'full')
@@ -25,7 +22,7 @@ const accordion = d.mobile === 'accordion'
 function anchorOf(t) { return it.siteBlocks.sanitizeAnchorId(t.anchor) }
 %>
 <% if (tabs.length) { %>
-<section class="block <%= cls %>" data-tabs="<%= key %>" style="<%= bg %> padding:48px 0;">
+<section class="block <%= cls %>" data-tabs="<%= key %>" style="padding:var(--blk-pt, 48px) 0 var(--blk-pb, 48px);">
   <style>
     .<%= cls %> .tb-list { display:flex; gap:<%= tbStyle === 'underline' ? 4 : 8 %>px; justify-content:<%= justify %>; overflow-x:auto; margin-bottom:24px; -webkit-overflow-scrolling:touch;<%= tbStyle === 'underline' ? ' border-bottom:1px solid var(--c-border, #e5e7eb);' : '' %> }
     .<%= cls %> .tb-tab { padding:10px 18px; font:inherit; font-size:15px; font-weight:600; cursor:pointer; white-space:nowrap; background:transparent; border:none; color:inherit; opacity:.75; <%= stretch ? 'flex:1 1 0;' : 'flex:0 0 auto;' %> }

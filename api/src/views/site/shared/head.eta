@@ -17,14 +17,17 @@ const logo       = t.logo       || {}
 const buttons    = t.buttons    || {}
 const hero       = t.hero       || {}
 
-const primary    = colors.primary    || it.config.primary_colour    || '#630812'
-const accent     = colors.accent     || it.config.secondary_colour  || '#f4a7b9'
-const background = colors.background || '#ffffff'
+/* The theme's colours with the defaults: shared/blockStyle.js siteColours(),
+   as the builder's themeResolver.js and the blocks' schemes use them. */
+const _sc = it.siteBlocks.siteColours(it.config)
+const primary    = _sc.primary
+const accent     = _sc.accent
+const background = _sc.background
 const backgroundImage = colors.background_image || null
-const surface    = colors.surface    || '#f9f6f1'
-const textColor  = colors.text       || '#1a1a1a'
-const mutedColor = colors.muted      || '#666666'
-const border     = colors.border     || '#e5e7eb'
+const surface    = _sc.surface
+const textColor  = _sc.text
+const mutedColor = _sc.muted
+const border     = _sc.border
 
 const headingFont = typography.heading_font || it.config.font_family || 'Inter'
 const bodyFont    = typography.body_font    || it.config.font_family || 'Inter'
@@ -422,7 +425,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
     .btn {
       display: inline-block;
       padding: var(--btn-py) var(--btn-px);
-      background: var(--c-primary); color: #fff;
+      background: var(--c-primary); color: var(--c-on-primary, #fff);
       border-radius: var(--btn-r);
       font-weight: var(--btn-w);
       font-size: 15px; text-decoration: none;
@@ -433,11 +436,15 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
       background: transparent; color: var(--c-primary);
       border: 2px solid var(--c-primary);
     }
-    section.block { padding: var(--sy) 0; }
+    /* A section with no padding of its own still takes the Design tab's
+       Spacing (--blk-pt / --blk-pb, shared/blockStyle.js). */
+    section.block { padding: var(--blk-pt, var(--sy)) 0 var(--blk-pb, var(--sy)); }
     section.block h2 { color: var(--c-primary); margin-bottom: calc(var(--gap) * 0.75); }
     @media (max-width: 700px) {
-      section.block { padding: var(--sy-m) 0; }
+      section.block { padding: var(--blk-pt, var(--sy-m)) 0 var(--blk-pb, var(--sy-m)); }
     }
+    /* Each block's wrapper (shared/blockStyle.js): spacing, phones, hiding. */
+    <%~ it.siteBlocks.blockBaseCss({ preview: !!it.blockPreview }) %>
   </style>
 
   <% /* The page builder's block previews (it.blockPreview) aren't visits: no

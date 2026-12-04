@@ -6,15 +6,11 @@ const pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 
 const containerStyle = d.container === 'full'
   ? 'width:100%; padding:0 ' + pad + ';'
   : 'max-width:' + cw + '; margin:0 auto; padding:0 ' + pad + ';'
-const palettes = {
-  dark:    { bg: '#1f1f1f',          fg: '#f5efe6', card: 'rgba(245,239,230,0.05)', cardBd: 'rgba(245,239,230,0.15)', tag: 'var(--c-accent, #f5b8c0)', muted: 'rgba(245,239,230,0.65)', badgeBg: 'var(--c-accent, #f5b8c0)', badgeFg: 'var(--c-primary, #630812)' },
-  primary: { bg: 'var(--c-primary)', fg: '#fff',    card: 'rgba(255,255,255,0.06)', cardBd: 'rgba(255,255,255,0.18)', tag: 'var(--c-accent, #fff)',     muted: 'rgba(255,255,255,0.75)', badgeBg: '#fff',                 badgeFg: 'var(--c-primary, #630812)' },
-  accent:  { bg: 'var(--c-accent)',  fg: '#fff',    card: 'rgba(255,255,255,0.08)', cardBd: 'rgba(255,255,255,0.2)',  tag: '#fff',                       muted: 'rgba(255,255,255,0.8)',  badgeBg: '#fff',                 badgeFg: 'var(--c-accent, #c9302c)' },
-  surface: { bg: 'var(--c-surface)', fg: 'var(--c-text)', card: 'var(--c-bg)',     cardBd: 'var(--c-border)',         tag: 'var(--c-primary)',          muted: 'var(--c-muted)',         badgeBg: 'var(--c-primary)',     badgeFg: '#fff' },
-}
-const p = palettes[d.bg_style] || palettes.dark
+/* Colours from the block's scheme (its Design tab, shared/blockStyle.js):
+   the wrapper sets the theme's variables and paints the background. */
+const p = it.siteBlocks.BAND
 %>
-<section class="block" style="padding:100px 0; background:<%= p.bg %>; color:<%= p.fg %>; position:relative; overflow:hidden;">
+<section class="block" style="padding:var(--blk-pt, 100px) 0 var(--blk-pb, 100px); background:<%= p.bg %>; color:<%= p.fg %>; position:relative; overflow:hidden;">
   <div style="<%= containerStyle %>">
     <% if (d.eyebrow_text) { %>
       <div style="display:inline-flex; align-items:center; gap:10px; color:<%= p.tag %>; margin-bottom:20px;

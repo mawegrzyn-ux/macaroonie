@@ -41,7 +41,7 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 
 **120. Website builder: fixes, safe editing, the Design tab, publishing** *(planned 4 Dec 2026)*
 - The analysis and the plan are in `docs/WEBSITE_BUILDER.md`: verified findings with their causes, the style model, steps B0 to S7 with estimates, nice-to-haves N1 to N4, and the owner's eight decisions (4 Dec 2026).
-- B0, B1 and B2 are built (4 Dec 2026): the live site matches the builder, and the builder fixes. Next is E1 (undo, no silent loss of edits), then L1, D1 and D2.
+- B0, B1 and B2 are built (4 Dec 2026): the live site matches the builder, and the builder fixes. E1, L1 and D1 followed the same day (item 126 has what D1 left). Next are S1 and S2 (publishing), then D2.
 - Left by B1 and B2: the link picker's missing-anchor warning doesn't judge `#x` links in the header and footer (they sit on every page), links to the built-in pages, or to another location's pages. On a group with several locations the home page's opening hours, find us and contact show nothing until S4 lets them pick a location. A group menu (no location) on the home page is priced in the first location's currency. The builder's mobile preview still doesn't stack columns (L1).
 
 **121. Website builder: small things the B0 to B2 review found, older than it** *(noted 4 Dec 2026)*
@@ -86,3 +86,17 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - A pop-up is at most 720 px wide, so "Phones and tablets" always stacks there; the builder edits a pop-up's blocks at the canvas's full width and doesn't show it (the Stack on hint and Help say so).
 - A column is `minmax(0, Nfr)`: a child wider than its column (a wide table, a long unbroken word) spills out of it rather than widening it.
 - `columns.eta` still works out its own outer box (container width, boxed step) instead of using `blockInner()` / the canvas's `innerContainerStyle`: a rule-12 duplicate from before L1, for D1's wrapper to absorb.
+
+**126. Website builder: what D1 left** *(noted 4 Dec 2026)*
+- Schemes are worked out from the theme's colours (`schemeColours()` in `shared/blockStyle.js`); Brand & theme can't show or change them yet (the plan had them defined there).
+- The Heading block keeps its own Space above and below beside the Design tab's Spacing (the Design tab's wins when set); one should go.
+- The template partials (`templates/*/partials`) don't space themselves by the variables yet. Divider, Online ordering and sections with no padding of their own do (review fixes).
+- Mobile values follow the window on the site (`@media (max-width: 700px)`) and the preview box in the builder, not container queries on the wrapper as the plan said: a block in a narrow pop-up on a desktop keeps its desktop spacing. The other window-width rules item 125 lists (Tabs' accordion, menu, dish list, reviews band, story) are not moved either.
+- The contrast warning skips pictures (it can't know the picture's colours) and only checks the words, not the links or buttons; a picture with no shade and white words can be hard to read.
+- Onethai's alternating cream bands come from its own stylesheet, so the builder (which draws no template stylesheet) doesn't show them.
+- The block toolbar's 26 px buttons and the drag handle (item 121) are as they were; `CAPPED_WIDTH_BLOCKS` and `columns.eta`'s own outer box (item 125) are not yet folded into the wrapper.
+- A block hidden on phones still loads its pictures and scripts on a phone (it is `display: none`, not left out of the page).
+- From the review: the Design tab's Spacing uses the Boxed inset steps (side margins in Brand & theme), so changing a step there moves every block's space too; step 5 (96 px by default) is less than the own space of the story (110), order options and dish list (100) and reviews band (90), so on those Spacing can only take space away. The steps switch to their phone values at 600 px; the Design tab's phone values start at 700 px. A spacing scale of its own in Brand & theme (D2) would settle all three.
+- A block hidden on one device still claims its anchor: a desktop-only and a phone-only Reservations widget leave the phone's `#reservations` link pointing at the hidden one.
+- The theme's `hero` settings (`overlay_opacity`, `min_height_px`; `--hero-overlay` in `head.eta` and `ThemeFrame.jsx`) have no control and no reader; the Hero block's shade is its Design tab. Help no longer mentions them; they can be dropped.
+- Voucher and loyalty blocks take a scheme's button ink only on the primary colour (`var(--c-on-primary, ...)` in `voucher_shop.eta`, `voucher_balance.eta`, `loyalty_card.eta`); a block colour of Accent under a scheme keeps the ink worked out from the theme's accent.

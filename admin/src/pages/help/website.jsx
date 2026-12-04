@@ -56,7 +56,7 @@ export function Section() {
         rows={[
           ['Setup & domain',   'Subdomain slug, custom domain (with DNS verification), publish toggle.'],
           ['Template',         'Visual layout. Pick Classic (warm, traditional) or Modern (editorial, full-bleed hero).'],
-          ['Theme',            'Your look & feel — independent of template. Colours, fonts, sizes, spacing, corners, buttons, hero overlay.'],
+          ['Theme',            'Your look & feel — independent of template. Colours, fonts, sizes, spacing, corners, buttons.'],
           ['Look & layout',    'The site name and social-preview picture, the boxed inset layout, and a location\'s own look. The logo, colours and fonts are on the Brand & theme page (see Brand & Theme); the website uses them once published.'],
           ['Hero',             'The first screen guests see: image, heading, subheading, call-to-action button.'],
           ['About',            'Short story / description with an optional image.'],
@@ -84,8 +84,9 @@ export function Section() {
         page, usually its main title, so search engines read the page outline correctly), the size
         (Automatic follows the level; large sizes shrink to fit on phones), alignment, font (the theme's
         heading or body font, or any font from the list), weight, italic, capitals, a decoration (a short
-        bar underneath, or lines either side), colours from your theme, a background and the space above
-        and below. An empty Heading block shows nothing on the live site.
+        bar underneath, or lines either side), colours from your theme and the space above and below. Its
+        background is in the Design tab, like every block&apos;s; Spacing there, when set, replaces the
+        heading&apos;s own. An empty Heading block shows nothing on the live site.
       </P>
 
       <H3>CTA strip</H3>
@@ -93,8 +94,9 @@ export function Section() {
         A <strong>CTA strip</strong> (Content) is a coloured band that asks guests to do one thing: book,
         order, sign up. Type the heading, a line of text and the buttons straight onto the page, or in the
         panel, where you can add up to three buttons, choose where each goes and whether it is a primary
-        or secondary button. Choose the band colour (your brand colour, accent, dark or light) and the
-        alignment. Under <strong>Icon or picture</strong> you can add one of 20 icons (chillies, herbs,
+        or secondary button, and choose the alignment. The band&apos;s colours are in the Design tab: a
+        new strip uses the Brand scheme; pick Dark, Accent, a light background colour or a picture
+        there. Under <strong>Icon or picture</strong> you can add one of 20 icons (chillies, herbs,
         spices, chopsticks, flowers and more), drawn in a colour that suits the band, above the heading or
         on both sides of it, in three sizes; or upload your own icon, which shows in its own colours; or
         put a picture beside the text, on the left or the right (on a phone it goes above or below the
@@ -132,7 +134,7 @@ export function Section() {
         to that tab. To move a block into another tab, drag it onto that tab's name. In the panel you can
         rename tabs, drag them into a new order, add more (up to 10) and remove one (with a confirm, which
         also removes its blocks). Choose the tab style (underline, pills or boxed), alignment, the colour
-        of the open tab, a background, and how phones show it: the tab strip (scrolls sideways) or
+        of the open tab, and how phones show it: the tab strip (scrolls sideways) or
         drop-down sections. Give a tab a <strong>link anchor</strong> (e.g. <Mono>dinner</Mono>) and a
         link to <Mono>#dinner</Mono> opens that tab; a link to any anchor inside a tab opens it too.
         Columns and Tabs can't be put inside a tab or a column.
@@ -198,7 +200,8 @@ export function Section() {
       </P>
       <P>
         A button or link can go to a block on a page by its anchor (the block&apos;s{' '}
-        <strong>Anchor ID</strong>, under <em>Link to this block</em> in its settings). If no block on that
+        <strong>Anchor ID</strong>, under <em>Link to this block</em> in its settings&apos;{' '}
+        <strong>Advanced</strong> tab). If no block on that
         page has the anchor, the link picker warns you under the link, since the link would go nowhere,
         and says which block to add when the anchor is one of the built-in ones below. Reservations widget,
         Opening hours, Find us and Contact have an anchor of their own (<Mono>#reservations</Mono>,{' '}
@@ -214,6 +217,34 @@ export function Section() {
         goes for the social links in Website settings and the banner&apos;s link, which can&apos;t be saved
         with such an address. A social link can be typed without <Mono>https://</Mono>, as{' '}
         <Mono>instagram.com/yourname</Mono>; it is saved with it.
+      </P>
+
+      <H3>The Design tab: colours, background, spacing and devices</H3>
+      <P>
+        A block&apos;s settings have three tabs. <strong>Content</strong> is the block&apos;s own words,
+        pictures and choices; a button at its foot opens the Design tab. <strong>Design</strong> is how
+        it looks, the same for every block: its width, and the four parts below. Colours, Background and
+        Spacing start at <strong>Theme</strong> (the block as it is drawn without them) and Show on at both
+        devices. A part you change shows a dot and a <strong>Reset</strong>, and the Design tab&apos;s name
+        shows a dot while any of the four is changed. <strong>Advanced</strong> holds the anchor for
+        links.
+      </P>
+      <DataTable
+        head={['Part', 'What it does']}
+        rows={[
+          ['Colours', 'A scheme for the block: Light (your page colours), Dark (a dark band with light words), Brand (your primary colour) or Accent. The words, links and buttons change with it so they read, and blocks inside a Columns or Tabs block follow it. Theme leaves the block as it is; Light paints your page colours behind it, which shows on a block inside a coloured one or over a page background picture.'],
+          ['Background', 'Theme, a colour from your theme (or your own), a gradient between two colours, or a picture. For a picture, tap the part that must always stay in view (its focal point) and choose a shade over it, with its strength, so the words read. If the words would be hard to read on a colour or gradient, a note under it says so.'],
+          ['Spacing', 'The space above and below the block, in the Boxed inset steps from Brand & theme (0 to 5, each button shows its size; changing a step there changes every block that uses it). Tap Phones to give phones their own values; Same uses the desktop values. Theme is the block\'s own space, which for some bands is more than step 5.'],
+          ['Show on', 'Desktop, phones or both. Phones are screens 700 px wide or less. A block hidden on one is drawn faded in that preview, with a note, so you can still select it.'],
+        ]}
+      />
+      <P>
+        The hero&apos;s background is its Design tab too: <strong>Open the Design tab</strong> in its
+        Content tab goes there, and a new hero starts with your brand gradient. Dropping a picture file on a
+        hero makes it the hero&apos;s background. On a picture or gradient with no scheme the hero and the
+        CTA strip write in white, as before; with a scheme they take its colours. The Columns and Tabs
+        blocks, the reviews band, the order options and the scrolling text have no background setting of
+        their own any more: their old choices were moved into the Design tab for you.
       </P>
 
       <H3>Undo, saving and leaving</H3>
@@ -322,7 +353,6 @@ export function Section() {
           ['Corners',    'Small / medium / large border-radius.'],
           ['Logo',       'Header logo height.'],
           ['Buttons',    'Radius, padding, font weight.'],
-          ['Hero',       'Overlay darkness (so text stays readable over images) and minimum height.'],
         ]}
       />
       <InfoBox type="tip">

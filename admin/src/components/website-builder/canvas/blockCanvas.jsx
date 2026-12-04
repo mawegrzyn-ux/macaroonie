@@ -28,6 +28,7 @@ import { innerContainerStyle } from '../boxedLayout'
 import { columnsLayout, columnsClass, columnsCss } from '@shared/columnsBlock.js'
 import { headingLayout, styleObject } from '@shared/headingBlock.js'
 import { ctaLayout, CTA_NEW_BUTTON } from '@shared/ctaBlock.js'
+import { whiteWords, withPicture } from '@shared/blockStyle.js'
 import { googleFontsUrl } from '@shared/fonts.js'
 
 // ── Hero ─────────────────────────────────────────────────────
@@ -42,26 +43,12 @@ export function HeroCanvas({ data, onChange, selected }) {
   const minH = heightMap[data.height || 'medium']
   const align = data.align === 'left' ? 'flex-start' : 'center'
   const textAlign = data.align === 'left' ? 'left' : 'center'
-  const overlay = data.overlay_opacity ?? 0.4
   const set = (k) => (v) => onChange({ ...data, [k]: v })
 
-  // Background style
-  const bgStyle = data.bg_style || 'image'
-  let background, darkText = false
-  if (bgStyle === 'image' && data.image_url) {
-    background = `url('${data.image_url}') center/cover no-repeat`
-  } else if (bgStyle === 'gradient') {
-    background = 'linear-gradient(135deg, var(--c-primary), var(--c-accent))'
-  } else if (bgStyle === 'surface') {
-    background = 'var(--c-surface)'
-    darkText = true
-  } else if (bgStyle === 'transparent') {
-    background = 'transparent'
-    darkText = true
-  } else {
-    // Image style without an image set yet: the theme gradient, as hero.eta.
-    background = 'linear-gradient(135deg, var(--c-primary), var(--c-accent))'
-  }
+  // The background is the Design tab's, painted by the block's wrapper
+  // (BlockNode, shared/blockStyle.js); on a colour of its own the words are
+  // white, as hero.eta (with a scheme, its colours).
+  const darkText = !whiteWords(data.design)
   const fg = darkText ? 'var(--c-text)' : '#fff'
 
   const logoSizeMap = { small: 180, medium: 240, large: 320 }
@@ -79,7 +66,7 @@ export function HeroCanvas({ data, onChange, selected }) {
         alignItems: 'center',
         justifyContent: align,
         color: fg,
-        background,
+        background: 'var(--blk-bg, transparent)',
       }}
     >
       {/* Inline accent style — applies to <em> in heading_html */}
@@ -93,11 +80,7 @@ export function HeroCanvas({ data, onChange, selected }) {
         }
       `}</style>
 
-      {bgStyle === 'image' && data.image_url && overlay > 0 && (
-        <div style={{ position: 'absolute', inset: 0, background: `rgba(0,0,0,${overlay})` }} />
-      )}
-
-      <div style={{ ...innerContainerStyle(data.container, data.boxed_step), position: 'relative', textAlign, paddingTop: 64, paddingBottom: 64 }}>
+      <div style={{ ...innerContainerStyle(data.container, data.boxed_step), position: 'relative', textAlign, paddingTop: 'var(--blk-pt, 64px)', paddingBottom: 'var(--blk-pb, 64px)' }}>
         {data.eyebrow_text && (
           <div style={{
             fontFamily: 'var(--f-body), sans-serif', textTransform: 'uppercase',
@@ -185,7 +168,7 @@ export function HeroCanvas({ data, onChange, selected }) {
               const isPrimary = cta.style !== 'secondary'
               const onLight = darkText
               const bg     = isPrimary ? (onLight ? 'var(--c-primary)' : '#fff') : 'transparent'
-              const color  = isPrimary ? (onLight ? '#fff' : 'var(--c-primary)') : (onLight ? 'var(--c-primary)' : '#fff')
+              const color  = isPrimary ? (onLight ? 'var(--c-on-primary, #fff)' : 'var(--c-primary)') : (onLight ? 'var(--c-primary)' : '#fff')
               const border = isPrimary ? '1px solid transparent' : (onLight ? '1px solid var(--c-primary)' : '1px solid #fff')
               return (
                 <span key={i} style={{
@@ -199,8 +182,13 @@ export function HeroCanvas({ data, onChange, selected }) {
           </div>
         )}
       </div>
-      {selected && bgStyle === 'image' && (
-        <ImagePicker label="Background image" url={data.image_url} onChange={set('image_url')} scope="website:hero" position="bottom-right" />
+      {/* A picture behind the hero, whatever its background now: picking one
+          makes it the background (the Design tab has the focal point and
+          the shade). */}
+      {selected && (
+        <ImagePicker label="Background image" url={data.design?.bg?.type === 'image' ? data.design.bg.image_url : null}
+          scope="website:hero" position="bottom-right"
+          onChange={url => onChange({ ...data, design: withPicture(data.design, url) })} />
       )}
     </section>
   )
@@ -211,14 +199,10 @@ export function HeroCanvas({ data, onChange, selected }) {
 export function TextCanvas({ data, onChange }) {
   const widthMap = { narrow: 700, normal: 980, wide: 1200 }
   const maxW = widthMap[data.max_width || 'normal']
-  const bg = data.background === 'surface' ? 'var(--c-surface)'
-           : data.background === 'accent'  ? 'var(--c-accent)'
-           : 'transparent'
-  const color = data.background === 'accent' ? '#fff' : 'inherit'
   const set = (k) => (v) => onChange({ ...data, [k]: v })
 
   return (
-    <section className="block" style={{ background: bg, color, paddingTop: 48, paddingBottom: 48 }}>
+    <section className="block" style={{ paddingTop: 'var(--blk-pt, 48px)', paddingBottom: 'var(--blk-pb, 48px)' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <div style={{ maxWidth: maxW, margin: '0 auto', textAlign: data.align || 'left' }}>
           <InlineRichText
@@ -242,7 +226,7 @@ export function ImageCanvas({ data, onChange, selected }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
 
   return (
-    <section className="block" style={{ paddingTop: 32, paddingBottom: 32 }}>
+    <section className="block" style={{ paddingTop: 'var(--blk-pt, 32px)', paddingBottom: 'var(--blk-pb, 32px)' }}>
       <div style={{ ...innerContainerStyle(data.container, data.boxed_step), display: 'flex', justifyContent: align }}>
         <figure style={{ margin: 0, maxWidth: maxW || undefined, width: '100%' }}>
           {data.url ? (
@@ -401,11 +385,13 @@ export function DividerCanvas({ data }) {
   const colour = data.color === 'accent' ? 'var(--c-accent)'
               : data.color === 'muted'  ? 'var(--c-muted)'
               :                            'var(--c-border)'
+  // As divider.eta: the Design tab's Spacing sets each side.
+  const half = `${parseInt(v, 10) / 2}px`
   if (data.style === 'space') {
-    return <div aria-hidden="true" style={{ height: v }} />
+    return <div aria-hidden="true" style={{ padding: `var(--blk-pt, ${half}) 0 var(--blk-pb, ${half})` }} />
   }
   return (
-    <div aria-hidden="true" style={{ padding: `${v} 24px` }}>
+    <div aria-hidden="true" style={{ padding: `var(--blk-pt, ${v}) 24px var(--blk-pb, ${v})` }}>
       <hr style={{
         margin: '0 auto', maxWidth: 600, border: 0,
         borderTop: `${data.style === 'thick' ? 3 : 1}px solid ${colour}`,
@@ -428,7 +414,7 @@ export function FaqCanvas({ data, onChange, selected }) {
   const removeItem = (i) => set('items')(items.filter((_, j) => j !== i))
 
   return (
-    <section className="block" style={{ paddingTop: 48, paddingBottom: 48 }}>
+    <section className="block" style={{ paddingTop: 'var(--blk-pt, 48px)', paddingBottom: 'var(--blk-pb, 48px)' }}>
       <div style={{ ...innerContainerStyle(data.container, data.boxed_step), maxWidth: data.container === 'full' ? 'none' : (data.container === 'wide' ? 1100 : 780) }}>
         <InlineText
           as="h2"
@@ -518,10 +504,7 @@ export function ColumnsCanvas({
   const cls = columnsClass(parentBlockId)
 
   return (
-    <section className={`block ${cls}`} style={{
-      background: layout.background?.bg || 'transparent', color: layout.background?.fg || 'inherit',
-      paddingTop: 48, paddingBottom: 48,
-    }}>
+    <section className={`block ${cls}`} style={{ paddingTop: 'var(--blk-pt, 48px)', paddingBottom: 'var(--blk-pb, 48px)' }}>
       <style>{columnsCss(cls, layout, { scope: MOBILE_PREVIEW })}</style>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <div className="cols-grid">
@@ -581,10 +564,6 @@ export function TabsCanvas({ data, parentBlockId, onAddInColumn, renderChild }) 
   const active = tabs.find(t => t.id === activeId) || tabs[0]
   const style = data.style || 'underline'
   const colour = tabColour(data.active_colour)
-  const bg = data.background === 'surface' ? 'var(--c-surface)'
-           : data.background === 'accent'  ? 'var(--c-accent)'
-           : 'transparent'
-  const fg = data.background === 'accent' ? '#fff' : 'inherit'
   const justify = data.align === 'left' ? 'flex-start' : 'center'
 
   const blocks = active?.blocks || []
@@ -592,7 +571,7 @@ export function TabsCanvas({ data, parentBlockId, onAddInColumn, renderChild }) 
   const containerId = parentRef ? parentKey(parentRef) : null
 
   return (
-    <section className="block" style={{ background: bg, color: fg, paddingTop: 48, paddingBottom: 48 }}>
+    <section className="block" style={{ paddingTop: 'var(--blk-pt, 48px)', paddingBottom: 'var(--blk-pb, 48px)' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <div role="tablist" style={{
           display: 'flex', gap: style === 'underline' ? 4 : 8, justifyContent: justify,

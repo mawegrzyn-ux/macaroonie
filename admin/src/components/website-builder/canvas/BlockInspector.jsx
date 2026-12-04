@@ -1,7 +1,10 @@
 // canvas/BlockInspector.jsx
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { UNSTYLED_BLOCKS, normaliseDesign } from '@shared/blockStyle.js'
+import { DesignPanel } from './DesignPanel'
 import {
   BLOCK_BY_KEY, CONTAINER_OPTIONS, NO_CONTAINER_BLOCKS, OWN_WIDTH_BLOCKS, CAPPED_WIDTH_BLOCKS, DEFAULT_CONTAINER,
   sanitizeAnchorId, ANCHOR_FALLBACK,
@@ -9,7 +12,14 @@ import {
 import { BOXED_STEPS, DEFAULT_BOXED_STEPS } from '../boxedLayout'
 import { FormRow } from '../shared'
 
-export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps, fullHeight = false, nested = false }) {
+// Three tabs (website builder step D1): Content (the block's own editor),
+// Design (its width and data.design, shared/blockStyle.js) and Advanced (the
+// anchor). The tab stays as it is when another block is selected, so
+// several blocks can be styled one after another.
+const TABS = [['content', 'Content'], ['design', 'Design'], ['advanced', 'Advanced']]
+
+export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps, colours, fullHeight = false, nested = false }) {
+  const [tab, setTab] = useState('content')
   const steps = (Array.isArray(boxedSteps) && boxedSteps.length === DEFAULT_BOXED_STEPS.length)
     ? boxedSteps : DEFAULT_BOXED_STEPS
   useEffect(() => {
@@ -49,6 +59,17 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
 
   const fallbackAnchor = ANCHOR_FALLBACK[block.type] || ''
   const showInset = !NO_CONTAINER_BLOCKS.has(block.type) && (ownWidth || nested || containerValue !== 'full')
+  const styled = !UNSTYLED_BLOCKS.has(block.type)
+  const hasDesign = styled || showContainer || showInset
+  const shown = tab === 'design' && !hasDesign ? 'content' : tab
+  const tabs = TABS.filter(([k]) => k !== 'design' || hasDesign)
+  const designSet = styled && Object.keys(normaliseDesign(block.data?.design)).length > 0
+
+  function setDesign(design) {
+    const data = { ...block.data }
+    if (design) data.design = design; else delete data.design
+    onChange({ ...block, data })
+  }
 
   return (
     <aside className={`border-l bg-background flex flex-col w-[340px] shrink-0 ${fullHeight ? 'h-full rounded-lg border' : 'max-h-[calc(100vh-180px)] sticky top-0'}`}>
@@ -60,8 +81,20 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
           <X className="w-4 h-4" />
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto p-4 space-y-5">
-        {(showContainer || showInset) && (
+      <div role="tablist" aria-label="Block settings" className="grid border-b px-2 gap-1"
+        style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+        {tabs.map(([k, label]) => (
+          <button key={k} type="button" role="tab" id={`bi-tab-${k}`} aria-selected={shown === k} aria-controls="bi-panel"
+            onClick={() => setTab(k)}
+            className={cn('min-h-[48px] text-sm touch-manipulation border-b-2 -mb-px inline-flex items-center justify-center gap-1.5',
+              shown === k ? 'border-primary text-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground')}>
+            {label}
+            {k === 'design' && designSet && <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-label="(changed)" />}
+          </button>
+        ))}
+      </div>
+      <div className="flex-1 overflow-y-auto p-4 space-y-5" role="tabpanel" id="bi-panel" aria-labelledby={`bi-tab-${shown}`}>
+        {shown === 'design' && (showContainer || showInset) && (
           <section>
             {/* "Width", not "Layout": several blocks' own settings have a Layout
                 heading. The panel's own headings are larger than the blocks'. */}
@@ -120,6 +153,11 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
           </section>
         )}
 
+        {shown === 'design' && styled && (
+          <DesignPanel design={block.data?.design} onChange={setDesign} colours={colours} boxedSteps={steps} type={block.type} />
+        )}
+
+        {shown === 'advanced' && (
         <section>
           <h3 className="text-[13px] font-semibold text-foreground mb-2">Link to this block</h3>
           <FormRow label="Anchor ID"
@@ -134,19 +172,28 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
             />
           </FormRow>
         </section>
+        )}
 
-        {Editor ? (
+        {shown === 'content' && (Editor ? (
           <section>
-            <h3 className="text-[13px] font-semibold text-foreground mb-2 pt-4 border-t">{(def?.label || 'Block') + ' settings'}</h3>
+            <h3 className="text-[13px] font-semibold text-foreground mb-2">{(def?.label || 'Block') + ' settings'}</h3>
             <Editor
               data={block.data}
               onChange={(data) => onChange({ ...block, data })}
               blockType={block.type}
               onJumpTo={onJumpTo}
+              openDesign={hasDesign ? () => setTab('design') : undefined}
             />
           </section>
         ) : (
           <p className="text-sm text-muted-foreground">No options for this block.</p>
+        ))}
+        {shown === 'content' && styled && block.type !== 'hero' && (
+          // Where the old Background options went: the Design tab, for every block.
+          <button type="button" onClick={() => setTab('design')} data-testid="content-to-design"
+            className="w-full text-left text-sm border rounded-md px-3 min-h-[48px] bg-muted/40 hover:bg-accent touch-manipulation">
+            Background, colours, spacing and phones: <span className="text-primary font-medium underline underline-offset-2">Design tab</span>
+          </button>
         )}
       </div>
     </aside>

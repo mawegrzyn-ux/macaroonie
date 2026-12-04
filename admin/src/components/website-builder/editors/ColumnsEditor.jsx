@@ -109,14 +109,6 @@ export function ColumnsEditor({ data, onChange }) {
         <MobileOrder columns={cols} order={data.mobile_order}
           onChange={ids => set('mobile_order')(ids)} />
       )}
-
-      <FormRow label="Background">
-        <select value={data.background || 'default'} onChange={e => set('background')(e.target.value)} className={SELECT}>
-          <option value="default">None</option>
-          <option value="surface">Subtle</option>
-          <option value="accent">Accent</option>
-        </select>
-      </FormRow>
     </div>
   )
 }

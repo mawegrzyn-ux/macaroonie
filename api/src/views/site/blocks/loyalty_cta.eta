@@ -46,7 +46,7 @@ const _boxStyle = _isCard
   : 'background:' + _bg + '; color:' + _fg + '; padding:40px 24px;'
 %>
 <% if (_l) { %>
-<section class="block block-loyalty-cta" data-loyalty-cta style="padding:<%= _isCard ? '40px 0' : '0' %>;">
+<section class="block block-loyalty-cta" data-loyalty-cta style="padding:var(--blk-pt, <%= _isCard ? '40px' : '0px' %>) 0 var(--blk-pb, <%= _isCard ? '40px' : '0px' %>);">
   <div style="<%= _isCard ? _wrap : '' %>">
     <div style="<%~ _boxStyle %> text-align:center;">
       <div style="<%= _isCard ? '' : _wrap %>">

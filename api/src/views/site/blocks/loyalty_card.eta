@@ -49,7 +49,8 @@ const _cardBg = d.card_bg ? _col(d.card_bg, _card.background) : _card.background
 const _cardText = d.card_text ? _col(d.card_text, _card.text) : (d.card_bg ? _onHex(_hexOf(d.card_bg, _card.background)) : _card.text)
 const _vars = [
   '--mloy-primary:' + _col(_accent, 'var(--c-primary)'),
-  '--mloy-on-primary:' + _onHex(_hexOf(_accent, _DEF.primary)),
+  /* On the primary colour, a block scheme's button ink (its Design tab) wins. */
+  '--mloy-on-primary:' + (_accent === 'primary' ? 'var(--c-on-primary, ' + _onHex(_DEF.primary) + ')' : _onHex(_hexOf(_accent, _DEF.primary))),
   '--mloy-bg:var(--c-bg)',
   '--mloy-surface:' + _col(_panel, 'var(--c-surface)'),
   '--mloy-text:var(--c-text)',
@@ -83,7 +84,7 @@ const _opts = {
 const _json = JSON.stringify(_opts).replace(/</g, '\\u003c')
 %>
 <% if (_l && _slug) { %>
-<section class="block block-loyalty-card" data-loyalty-card style="padding:40px 0;">
+<section class="block block-loyalty-card" data-loyalty-card style="padding:var(--blk-pt, 40px) 0 var(--blk-pb, 40px);">
   <div style="max-width:<%= _max %>; margin:0 auto; padding:0 <%= _pad %>;">
     <div id="mloy-<%= _bid %>" style="<%~ _vars %>"><noscript>Your loyalty card needs JavaScript switched on.</noscript></div>
   </div>

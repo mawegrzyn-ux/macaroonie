@@ -28,18 +28,16 @@ test('the order once stacked: listed ids first, then the rest in the row\'s orde
   assert.deepEqual(stackOrder([{ id: null }, { id: 'b' }], ['b']), [1, 0])
 })
 
-test('the layout: gap, alignment, stacking width, background, each column\'s order', () => {
-  const l = columnsLayout({ columns: cols(2), gap: 'wide', align: 'center', stackOn: 'tablet', background: 'accent', mobile_order: ['c1', 'c0'] })
+test('the layout: gap, alignment, stacking width, each column\'s order', () => {
+  const l = columnsLayout({ columns: cols(2), gap: 'wide', align: 'center', stackOn: 'tablet', mobile_order: ['c1', 'c0'] })
   assert.equal(l.gap, 56)
   assert.equal(l.alignItems, 'center')
   assert.equal(l.stackAt, STACK_AT.tablet)
-  assert.deepEqual(l.background, { bg: 'var(--c-accent)', fg: '#fff' })
   assert.deepEqual(l.columns.map(c => c.order), [1, 0])
-  const plain = columnsLayout({ columns: cols(2), gap: 'nope', align: 'toString', stackOn: 'never', background: 'constructor' })
+  const plain = columnsLayout({ columns: cols(2), gap: 'nope', align: 'toString', stackOn: 'never' })
   assert.equal(plain.gap, 32)
   assert.equal(plain.alignItems, 'start')
   assert.equal(plain.stackAt, 0)
-  assert.equal(plain.background, null)
   assert.equal(columnsLayout({}).template, 'minmax(0, 1fr)')
 })
 

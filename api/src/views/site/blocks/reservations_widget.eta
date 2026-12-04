@@ -109,7 +109,7 @@ const containerStyle = d.container === 'full'
 
 const _iframeBg = _surface ? '#' + _surface : 'transparent'
 %>
-<section class="block" style="padding:48px 0; background:var(--c-surface);">
+<section class="block" style="padding:var(--blk-pt, 48px) 0 var(--blk-pb, 48px); background:var(--blk-bg, var(--c-surface));">
   <div style="<%= containerStyle %> text-align:center;">
     <% if (d.heading) { %><h2 style="font-family:var(--f-heading); margin:0 0 24px;"><%= d.heading %></h2><% } %>
     <% if (widgetUrl) { %>

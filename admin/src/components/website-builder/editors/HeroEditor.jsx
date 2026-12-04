@@ -33,7 +33,7 @@ function Toggle({ checked, onChange, label }) {
   )
 }
 
-export function HeroEditor({ data, onChange, scope }) {
+export function HeroEditor({ data, onChange, openDesign }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
   const ctas = Array.isArray(data.ctas) ? data.ctas : []
 
@@ -50,36 +50,18 @@ export function HeroEditor({ data, onChange, scope }) {
 
   return (
     <div className="space-y-5">
-      {/* ── Background ────────────────────── */}
+      {/* ── Background: the Design tab ────── */}
       <div>
         <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Background</p>
-        <div className="space-y-3">
-          <FormRow label="Background style">
-            <select value={data.bg_style || 'image'}
-              onChange={e => set('bg_style')(e.target.value)}
-              className="w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px]">
-              <option value="image">Image (with overlay)</option>
-              <option value="gradient">Brand gradient</option>
-              <option value="transparent">Transparent (let the page show through)</option>
-              <option value="surface">Soft surface tint</option>
-            </select>
-          </FormRow>
-          {data.bg_style === 'image' && (
-            <>
-              <FormRow label="Background image">
-                <ImageField url={data.image_url}
-                  onChange={set('image_url')}
-                  scope={scope || 'website:hero'} />
-              </FormRow>
-              <FormRow label="Image overlay (darkness)">
-                <input type="range" min={0} max={1} step={0.05}
-                  value={data.overlay_opacity ?? 0.4}
-                  onChange={e => set('overlay_opacity')(Number(e.target.value))}
-                  className="w-full" />
-              </FormRow>
-            </>
-          )}
-        </div>
+        <p className="text-xs text-muted-foreground">
+          The picture behind the hero (with its focal point and shade), a gradient or a colour is in the Design tab.
+        </p>
+        {openDesign && (
+          <button type="button" onClick={openDesign} data-testid="hero-open-design"
+            className="mt-2 text-sm border rounded-md px-3 min-h-[48px] bg-background hover:bg-accent touch-manipulation">
+            Open the Design tab
+          </button>
+        )}
       </div>
 
       {/* ── Eyebrow + dotted divider ──────── */}

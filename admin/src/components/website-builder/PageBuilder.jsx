@@ -36,11 +36,15 @@ import { useFileDrop, noImageDrag } from '@/lib/fileDrop'
 
 // The site's own rule for a page's config (siteDataSvc.js uses it too).
 import { BRAND_OVERRIDE_FIELDS, mergeLocationConfig } from '@shared/siteConfig.js'
+import { siteColours, withPicture } from '@shared/blockStyle.js'
+import { PreviewModeContext } from './canvas/LiveBlockFrame'
 // What a file dropped onto a block of this type changes: its picture (a CTA
-// strip also switches to showing a picture).
+// strip also switches to showing a picture). The hero's picture is its Design
+// tab's background (shared/blockStyle.js): a focal point and shade it already
+// has are kept, else the middle and the hero's usual 40 % black shade.
 const PICTURE_PATCH = {
   image:            url => ({ url }),
-  hero:             url => ({ image_url: url }),
+  hero:             (url, data) => ({ design: withPicture(data?.design, url) }),
   story_with_stamp: url => ({ image_url: url }),
   cta_strip:        url => ({ image_url: url, visual: 'image' }),
 }
@@ -543,7 +547,7 @@ export function PageBuilder({
           const id = info.block.id
           setBlocks(arr => {
             const cur = findBlock(arr, id)
-            return cur ? patchBlockData(arr, id, { ...cur.block.data, ...patch(res.url) }) : arr
+            return cur ? patchBlockData(arr, id, { ...cur.block.data, ...patch(res.url, cur.block.data) }) : arr
           })
           setSelectedId(id)
           continue
@@ -627,6 +631,8 @@ export function PageBuilder({
   // A template applied and not saved yet shows its look on the canvas.
   const shownBrand = useMemo(() => (pendingStyle ? { ...brandConfig, ...pendingLook } : brandConfig), [brandConfig, pendingStyle, pendingLook])
   const boxedSteps = useMemo(() => resolveTheme(shownBrand).boxedSteps, [shownBrand])
+  // The theme's colours, for the Design tab's schemes and contrast check.
+  const inspectorColours = useMemo(() => siteColours(shownBrand), [shownBrand])
 
   const templateKey = shownBrand?.template_key || 'classic'
   const TEMPLATE_LABELS = { classic: 'Classic', modern: 'Modern', onethai: 'Thai cafe' }
@@ -789,6 +795,7 @@ export function PageBuilder({
             <div data-preview={previewMode} data-testid="preview-box" className={previewMode === 'mobile'
               ? 'w-[390px] max-w-full bg-background rounded-[24px] border shadow-sm overflow-hidden'
               : 'w-full'}>
+            <PreviewModeContext.Provider value={previewMode}>
             <ThemeFrame config={shownBrand}>
               {blocks.length === 0 ? (
                 <div className="py-12">
@@ -825,6 +832,7 @@ export function PageBuilder({
                 </>
               )}
             </ThemeFrame>
+            </PreviewModeContext.Provider>
             </div>
           </div>
         </div>
@@ -837,6 +845,7 @@ export function PageBuilder({
             onClose={() => setInspectorOpen(false)}
             onJumpTo={onJumpTo}
             boxedSteps={boxedSteps}
+            colours={inspectorColours}
             fullHeight={fullScreen}
           />
         )}

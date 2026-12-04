@@ -4,7 +4,6 @@
    stacking follows the block's own width (a container query). */
 const d = it.block.data || {}
 const _L = it.siteBlocks.columnsLayout(d)
-const _bg = _L.background ? ('background:' + _L.background.bg + ';' + (_L.background.fg ? ' color:' + _L.background.fg + ';' : '')) : ''
 const cw = d.container === 'wide' ? '1400px'
         : d.container === 'full' ? 'none'
         : 'var(--cw)'
@@ -14,7 +13,7 @@ const containerStyle = (d.container === 'full')
   : 'max-width:' + cw + '; margin:0 auto; padding:0 ' + pad + ';'
 const cssClass = it.siteBlocks.columnsClass(it.block.id, Math.random().toString(36).slice(2, 8))
 %>
-<section class="block <%= cssClass %>" style="<%= _bg %> padding:48px 0;">
+<section class="block <%= cssClass %>" style="padding:var(--blk-pt, 48px) 0 var(--blk-pb, 48px);">
   <style><%~ it.siteBlocks.columnsCss(cssClass, _L) %></style>
   <div style="<%= containerStyle %>">
     <div class="cols-grid">

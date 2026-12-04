@@ -24,6 +24,11 @@
 </main>
 <script>
 (function () {
+  /* The builder's preview (desktop or mobile) comes after the # in the
+     address (LiveBlockFrame.jsx): the block's phone spacing follows it. */
+  function mode() { document.documentElement.setAttribute('data-preview', location.hash === '#mobile' ? 'mobile' : 'desktop') }
+  mode()
+  window.addEventListener('hashchange', mode)
   var main = document.querySelector('main.mcrn-block-preview')
   var last = -1
   function send() {

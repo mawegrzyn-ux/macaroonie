@@ -10,7 +10,7 @@ const containerStyle = d.container === 'full'
   : 'max-width:' + cw + '; margin:0 auto; padding:0 ' + pad + ';'
 %>
 <% if (d.url) { %>
-<section class="block" style="padding:32px 0;">
+<section class="block" style="padding:var(--blk-pt, 32px) 0 var(--blk-pb, 32px);">
   <div style="<%= containerStyle %> display:flex; justify-content:<%= align %>;">
     <figure style="margin:0; <%= maxW ? 'max-width:' + maxW + 'px;' : 'width:100%;' %> width:100%;">
       <img src="<%= d.url %>" alt="<%= d.alt || '' %>"

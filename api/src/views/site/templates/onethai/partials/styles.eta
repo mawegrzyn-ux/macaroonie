@@ -302,10 +302,24 @@ const ASSETS = '/template-assets/onethai'
     font-weight: 400 !important;
   }
 
+  /* A block with a colour scheme (its Design tab, shared/blockStyle.js) sets
+     the theme's colours on its wrapper: the template's names follow them
+     there, so its headings and lines read on the scheme. */
+  .blk[data-bg="scheme"] {
+    --plum:       var(--c-primary, #630812);
+    --chilli:     var(--c-accent,  #c9302c);
+    --paper:      var(--c-bg,      #faf6ef);
+    --paper-warm: var(--c-surface, #f3ead8);
+    --ink:        var(--c-text,    #2a1c1a);
+    --muted:      var(--c-muted,   #7a6b62);
+  }
+
   /* Alternate-band Thai cream surface so consecutive blocks visually
      separate. The CSS variable cascade handles the colour for you,
      but we want subtle cream bands on every other block. */
-  main > section.block:nth-of-type(even):not(.hero) {
+  /* Blocks sit in their wrappers (shared/blockStyle.js); a wrapper painting
+     its own background (data-bg, the Design tab) keeps it. */
+  main > .blk:nth-of-type(even):not([data-bg]) > section.block:not(.hero) {
     background: var(--paper-warm);
     border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line);
@@ -313,10 +327,10 @@ const ASSETS = '/template-assets/onethai'
 
   /* Booking widget block — give it the cream surface + a touch of
      ornament. The block emits id="booking" so we target that. */
-  section.block#booking {
+  #booking:not([data-bg]) > section.block {
     background: var(--paper-warm) !important;
   }
-  section.block#booking iframe {
+  #booking > section.block iframe {
     border: 1px solid var(--line) !important;
     border-radius: 8px;
   }

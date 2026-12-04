@@ -12,6 +12,7 @@ import { InlineRichText } from './InlineRichText'
 import { innerContainerStyle } from '../boxedLayout'
 import { LiveBlockFrame, EmptyPanel } from './LiveBlockFrame'
 import { Star } from 'lucide-react'
+import { BAND } from '@shared/blockStyle.js'
 
 const FONT_WEIGHTS = {
   'Inter': '300;400;500;600;700;800', 'Fraunces': '300;400;500;600;700;800',
@@ -235,15 +236,9 @@ export function ScrollingTextCanvas({ data }) {
 
   useEffect(() => { ensureGoogleFont(fontName) }, [fontName])
 
-  // Backgrounds are theme roles only — matches scrolling_text.eta exactly.
-  const bg = {
-    primary: 'var(--c-primary)',
-    accent:  'var(--c-accent)',
-    surface: 'var(--c-surface)',
-  }[data.bg_style || 'primary'] || 'var(--c-primary)'
-  const fgPicked  = resolveRoleOrHex(data.text_colour)
-  const fgDefault = data.bg_style === 'surface' ? 'var(--c-text)' : 'var(--c-background)'
-  const fg = fgPicked || fgDefault
+  // The band's background is the wrapper's (the Design tab), as scrolling_text.eta.
+  const bg = 'var(--blk-bg, transparent)'
+  const fg = resolveRoleOrHex(data.text_colour) || 'var(--c-text)'
 
   const showSeparators = data.show_separators !== false
   const looped = items.length ? [...items, ...items] : []
@@ -251,7 +246,7 @@ export function ScrollingTextCanvas({ data }) {
   return (
     <div style={{
       background: bg, color: fg,
-      padding: '18px 0', overflow: 'hidden',
+      padding: 'var(--blk-pt, 18px) 0 var(--blk-pb, 18px)', overflow: 'hidden',
       borderTop: '1px solid rgba(0,0,0,0.15)',
       borderBottom: '1px solid rgba(0,0,0,0.15)',
     }}>
@@ -287,7 +282,7 @@ export function StoryWithStampCanvas({ data, onChange, selected }) {
   const imageOrder = data.image_side === 'right' ? 2 : 1
 
   return (
-    <section className="block" style={{ padding: '110px 0', position: 'relative' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 110px) 0 var(--blk-pb, 110px)', position: 'relative' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 80, alignItems: 'start' }}>
           {showImage && (
@@ -344,7 +339,7 @@ export function DishListCanvas({ data, onChange }) {
   const heatColors = { '●○○': 'var(--c-accent)', '●●○': '#dc6b00', '●●●': '#dc2626' }
 
   return (
-    <section className="block" style={{ padding: '100px 0', background: 'var(--c-surface)' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 100px) 0 var(--blk-pb, 100px)', background: 'var(--blk-bg, var(--c-surface))' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <div style={{ marginBottom: 48 }}>
           <InlineText as="h2"
@@ -412,16 +407,11 @@ export function DishListCanvas({ data, onChange }) {
 
 export function OrderOptionsCanvas({ data }) {
   const cards = data.cards || []
-  const palettes = {
-    dark:    { bg: '#1f1f1f',           fg: '#f5efe6',     card: 'rgba(245,239,230,0.05)', cardBd: 'rgba(245,239,230,0.15)', tag: 'var(--c-accent, #f5b8c0)', muted: 'rgba(245,239,230,0.65)', badgeBg: 'var(--c-accent, #f5b8c0)', badgeFg: 'var(--c-primary, #630812)' },
-    primary: { bg: 'var(--c-primary)',  fg: '#fff',        card: 'rgba(255,255,255,0.06)', cardBd: 'rgba(255,255,255,0.18)', tag: 'var(--c-accent, #fff)',   muted: 'rgba(255,255,255,0.75)', badgeBg: '#fff',                  badgeFg: 'var(--c-primary, #630812)' },
-    accent:  { bg: 'var(--c-accent)',   fg: '#fff',        card: 'rgba(255,255,255,0.08)', cardBd: 'rgba(255,255,255,0.2)',  tag: '#fff',                     muted: 'rgba(255,255,255,0.8)',  badgeBg: '#fff',                  badgeFg: 'var(--c-accent, #c9302c)' },
-    surface: { bg: 'var(--c-surface)',  fg: 'var(--c-text)', card: 'var(--c-bg)',          cardBd: 'var(--c-border)',         tag: 'var(--c-primary)',         muted: 'var(--c-muted)',         badgeBg: 'var(--c-primary)',      badgeFg: '#fff' },
-  }
-  const p = palettes[data.bg_style || 'dark'] || palettes.dark
+  // Colours from the block's scheme (the Design tab), as order_options.eta.
+  const p = BAND
 
   return (
-    <section className="block" style={{ padding: '100px 0', background: p.bg, color: p.fg, position: 'relative', overflow: 'hidden' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 100px) 0 var(--blk-pb, 100px)', background: p.bg, color: p.fg, position: 'relative', overflow: 'hidden' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         {data.eyebrow_text && (
           <div style={{
@@ -528,16 +518,11 @@ export function ReviewsBandCanvas({ data, config, selected, parentBlockId }) {
       </section>
     )
   }
-  const bgPalette = {
-    primary: { bg: 'var(--c-primary)', fg: '#f5efe6', star: '#f5b8c0', divider: 'rgba(245,239,230,0.25)' },
-    accent:  { bg: 'var(--c-accent)',  fg: '#fff',    star: '#fff7ed', divider: 'rgba(255,255,255,0.3)' },
-    dark:    { bg: '#1f1f1f',           fg: '#f5f5f5', star: '#fbbf24', divider: 'rgba(245,245,245,0.2)' },
-    surface: { bg: 'var(--c-surface)', fg: 'var(--c-text)', star: 'var(--c-primary)', divider: 'var(--c-border)' },
-  }
-  const palette = bgPalette[data.bg_style || 'primary'] || bgPalette.primary
+  // Colours from the block's scheme (the Design tab), as reviews_band.eta.
+  const palette = BAND
 
   return (
-    <section className="block" style={{ padding: '90px 0', background: palette.bg, color: palette.fg }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 90px) 0 var(--blk-pb, 90px)', background: palette.bg, color: palette.fg }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         {data.heading && (
           <h2 style={{ fontFamily: 'var(--f-heading)', textAlign: 'center', marginBottom: 40, color: palette.fg }}>
