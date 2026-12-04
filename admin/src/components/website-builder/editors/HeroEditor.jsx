@@ -2,37 +2,33 @@
 //
 // The hero is a composable single-block layout: optional pre-header
 // "eyebrow", optional dotted divider, optional centered logo flanked by
-// decorative flourishes, headline (rich-html for inline script accents),
-// subheading, and a list of CTAs. Background can be an image, gradient,
-// transparent, or surface.
+// decorative flourishes, headline (rich-html for its accent words),
+// subheading, and a list of CTAs. Its background is the Design tab; its
+// fonts are the Fonts sections here. What each setting draws is
+// shared/heroBlock.js, which the site and the canvas both use.
 
 import { Plus, X } from 'lucide-react'
-import { ImageField, FormRow } from '../shared'
+import { ImageField, FormRow, Pills, Check } from '../shared'
+import { FontChoice } from '../FontChoice'
 import { LinkPicker } from '../LinkPicker'
+import { HERO_FONT_DEFAULTS } from '@shared/heroBlock.js'
+
+const select = 'w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[48px] touch-manipulation'
 
 function Input({ value, onChange, placeholder = '', className = '' }) {
   return (
     <input value={value || ''} onChange={e => onChange(e.target.value)}
       placeholder={placeholder}
-      className={`w-full text-sm border rounded-md px-2 py-1.5 min-h-[36px] ${className}`} />
+      className={`w-full text-sm border rounded-md px-2 py-1.5 min-h-[48px] touch-manipulation ${className}`} />
   )
 }
 function Area({ value, onChange, placeholder = '', rows = 3 }) {
   return (
     <textarea value={value || ''} onChange={e => onChange(e.target.value)}
       placeholder={placeholder} rows={rows}
-      className="w-full text-sm border rounded-md px-2 py-1.5" />
+      className="w-full text-sm border rounded-md px-2 py-1.5 touch-manipulation" />
   )
 }
-function Toggle({ checked, onChange, label }) {
-  return (
-    <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-      <input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} />
-      <span>{label}</span>
-    </label>
-  )
-}
-
 export function HeroEditor({ data, onChange, openDesign }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
   const ctas = Array.isArray(data.ctas) ? data.ctas : []
@@ -72,7 +68,7 @@ export function HeroEditor({ data, onChange, openDesign }) {
             <Input value={data.eyebrow_text} onChange={set('eyebrow_text')}
               placeholder="e.g. Welcome" />
           </FormRow>
-          <Toggle checked={!!data.show_dotted_divider}
+          <Check checked={!!data.show_dotted_divider}
             onChange={set('show_dotted_divider')}
             label="Show dotted-line ornament under the eyebrow" />
         </div>
@@ -90,7 +86,7 @@ export function HeroEditor({ data, onChange, openDesign }) {
             <FormRow label="Logo size">
               <select value={data.logo_size || 'medium'}
                 onChange={e => set('logo_size')(e.target.value)}
-                className="w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px]">
+                className={select}>
                 <option value="small">Small (180px)</option>
                 <option value="medium">Medium (240px)</option>
                 <option value="large">Large (320px)</option>
@@ -114,7 +110,7 @@ export function HeroEditor({ data, onChange, openDesign }) {
         <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Headline</p>
         <div className="space-y-3">
           <FormRow label="Heading (HTML)"
-            hint="Use <em>your phrase</em> to render words in the script accent font. Use <br /> for line breaks.">
+            hint="Put words in <em>...</em> to draw them in the accent font (Words in italics, below). Use <br /> for line breaks.">
             <Area value={data.heading_html || data.heading || ''}
               onChange={v => onChange({ ...data, heading_html: v, heading: v.replace(/<[^>]+>/g, '') })}
               placeholder="e.g. Good food,<br />made <em>with care</em>."
@@ -132,7 +128,7 @@ export function HeroEditor({ data, onChange, openDesign }) {
         <div className="flex items-center justify-between mb-2">
           <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide">Buttons</p>
           <button type="button" onClick={addCta}
-            className="text-xs inline-flex items-center gap-1 bg-primary/10 text-primary rounded px-2 py-1 font-medium">
+            className="text-sm inline-flex items-center gap-1 bg-primary/10 text-primary rounded-md px-3 min-h-[48px] font-medium touch-manipulation">
             <Plus className="w-3 h-3" /> Add button
           </button>
         </div>
@@ -167,7 +163,7 @@ export function HeroEditor({ data, onChange, openDesign }) {
         <div className="grid grid-cols-2 gap-2">
           <FormRow label="Height">
             <select value={data.height || 'medium'} onChange={e => set('height')(e.target.value)}
-              className="w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px]">
+              aria-label="Height" className={select}>
               <option value="small">Small</option>
               <option value="medium">Medium</option>
               <option value="large">Large</option>
@@ -176,11 +172,70 @@ export function HeroEditor({ data, onChange, openDesign }) {
           </FormRow>
           <FormRow label="Align">
             <select value={data.align || 'center'} onChange={e => set('align')(e.target.value)}
-              className="w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px]">
+              aria-label="Align" className={select}>
               <option value="center">Center</option>
               <option value="left">Left</option>
             </select>
           </FormRow>
+        </div>
+      </div>
+
+      {/* ── Fonts ─────────────────────────── */}
+      <div data-testid="hero-fonts" className="space-y-5">
+        <div>
+          <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Heading font</p>
+          <div className="space-y-3">
+            <FontChoice label="Heading font" value={data.heading_font} onChange={set('heading_font')} part="heading" />
+            <FormRow label="Size" hint="Shrinks to fit on phones.">
+              <Pills value={data.heading_size || HERO_FONT_DEFAULTS.heading_size} onChange={set('heading_size')} label="Heading size"
+                options={[['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large'], ['xl', 'Huge']]} />
+            </FormRow>
+            <FormRow label="Weight">
+              <select value={String(data.heading_weight || '')} onChange={e => set('heading_weight')(e.target.value)}
+                aria-label="Heading weight" className={select}>
+                <option value="">Theme heading weight</option>
+                <option value="300">Light (300)</option>
+                <option value="400">Regular (400)</option>
+                <option value="500">Medium (500)</option>
+                <option value="600">Semi-bold (600)</option>
+                <option value="700">Bold (700)</option>
+                <option value="800">Extra bold (800)</option>
+              </select>
+            </FormRow>
+            <div className="flex flex-wrap gap-x-5">
+              <Check label="Italic" checked={data.heading_italic} onChange={set('heading_italic')} />
+              <Check label="Capitals" checked={data.heading_caps} onChange={set('heading_caps')} />
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Words in italics</p>
+          <p className="text-xs text-muted-foreground mb-2">
+            The words you put in &lt;em&gt; in the heading. A handwriting font stands them upright; any other leans them.
+          </p>
+          <FontChoice label="Words in italics font" value={data.accent_font} onChange={set('accent_font')} part="accent" />
+        </div>
+
+        <div>
+          <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Text font</p>
+          <p className="text-xs text-muted-foreground mb-2">The small line above and the line below the heading.</p>
+          <div className="space-y-3">
+            <FontChoice label="Text font" value={data.text_font} onChange={set('text_font')} part="body" />
+            <FormRow label="Size of the line below">
+              <Pills value={data.text_size || HERO_FONT_DEFAULTS.text_size} onChange={set('text_size')} label="Size of the line below"
+                options={[['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large']]} />
+            </FormRow>
+            <Check label="Line below in italics" checked={data.text_italic} onChange={set('text_italic')} />
+          </div>
+        </div>
+
+        <div>
+          <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Button font</p>
+          <div className="space-y-3">
+            <FontChoice label="Button font" value={data.button_font} onChange={set('button_font')} part="body" />
+            <Check label="Capitals" checked={data.button_caps} onChange={set('button_caps')} />
+          </div>
         </div>
       </div>
     </div>

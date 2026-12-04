@@ -30,8 +30,9 @@ import { sql, withTenant, systemSql, tenantSql } from '../config/db.js'
 import { listPromotions } from '../services/promoSvc.js'
 import { promoSummary, promoTerms, promoLink, promoRunning, venueNow } from '../../../shared/promotions.js'
 import { formatPence } from '../../../shared/orderPricing.js'
-import { googleFontsUrl } from '../../../shared/fonts.js'
-import { headingLayout, styleString } from '../../../shared/headingBlock.js'
+import { googleFontsUrl, FONT_WEIGHTS, themeFonts, fontStack, isScriptFont } from '../../../shared/fonts.js'
+import { heroLayout, HERO_ACCENT_CSS } from '../../../shared/heroBlock.js'
+import { headingLayout, styleString, blockFont } from '../../../shared/headingBlock.js'
 import { allergenKey } from '../../../shared/menuTags.js'
 import { menuItemPrices, menuCurrency } from '../../../shared/menuBlock.js'
 import { sanitizeAnchorId, resolveBlockAnchor, claimAnchor } from '../../../shared/blockAnchors.js'
@@ -314,7 +315,7 @@ export default async function siteRendererRoutes(app) {
 
   // Shared block renderers the Eta partials call (it.siteBlocks), so a
   // block's styles live in one file used by the site and the builder canvas.
-  const SITE_BLOCKS = { headingLayout, ctaLayout, styleString, googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency,
+  const SITE_BLOCKS = { headingLayout, ctaLayout, heroLayout, HERO_ACCENT_CSS, blockFont, styleString, googleFontsUrl, FONT_WEIGHTS, themeFonts, fontStack, isScriptFont, allergenKey, shopInk, menuItemPrices, menuCurrency,
     sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS, siteLink, scriptJson,
     columnsLayout, columnsClass, columnsCss, blockStyle, blockClass, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS }
 

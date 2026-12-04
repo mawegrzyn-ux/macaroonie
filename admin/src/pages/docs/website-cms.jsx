@@ -357,8 +357,8 @@ GET /robots.txt`}</Code>
           ['shared/siteConfig.js', 'mergeLocationConfig(tenantSite, venueConfig) and BRAND_OVERRIDE_FIELDS: a location\'s config laid over the tenant site. siteDataSvc.js draws location pages (and a one-location group\'s tenant pages) with it; PageBuilder.jsx builds the canvas\'s config with it, so a block previews with what the site will use.'],
           ['it.anchorsUsed', 'A Set made per render by renderSite() and shared by every include ({...it, block}); each pop-up (shared/modals.eta, drawn from head.eta before the body) gets its own. renderer.eta draws the partial first (include(\'./\' + t, it), types listed in _TYPES) and claims the block\'s anchor only when the output isn\'t blank; tabs.eta claims a tab\'s span id. Both use claimAnchor(), so the first on the page keeps it. Partials write no id of their own.'],
           ['Empty blocks', 'find_us, contact, opening_hours and reviews_band render nothing when they have nothing to show (an _has test round the section). reviews_band\'s note to the operator shows only with it.blockPreview. find_us and contact take _has from shared/placeBlocks.js. The canvas shows EmptyPanel with offSite ("Not shown on your site until then", or "Not shown on this page" for hours with no location; canvas/LiveBlockFrame.jsx).'],
-          ['it.requestPath, head.eta', 'baseCtx() sets requestPath (the address without its query or a trailing slash). head.eta: canonical and og:url are siteUrl + requestPath; the title is the page\'s own (an extra page, kind custom or page, "Title – Site"; a location "Venue – Site"), then meta_title, then the site name. collectBlockFonts walks home, location, page and modal page blocks (Caveat for the hero\'s accent words).'],
-          ['hero.eta', 'The background is the wrapper\'s (data.design, below); the section paints var(--blk-bg, transparent). Words are white when whiteWords(design) (a picture or gradient with no scheme), else the theme\'s or the scheme\'s; the primary button\'s words are var(--c-on-primary, #fff). New heroes and the templates\' start with HERO_DESIGN (blockRegistry.js), the primary to accent gradient. Full height is 100vh in both.'],
+          ['it.requestPath, head.eta', 'baseCtx() sets requestPath (the address without its query or a trailing slash). head.eta: canonical and og:url are siteUrl + requestPath; the title is the page\'s own (an extra page, kind custom or page, "Title – Site"; a location "Venue – Site"), then meta_title, then the site name. collectBlockFonts walks home, location, page and modal page blocks for their own fonts, and loads the theme\'s accent font (themeFonts() in shared/fonts.js) when a block in ACCENT_BLOCKS (menu_inline, story_with_stamp, dish_list, hero, order_options, scrolling_text) is on the page, a block\'s data names "@script", or the template is Onethai. The page\'s :root sets --f-heading, --f-body, --f-script (fontStack(), written with <%~ %>: Eta would escape its quotes) and --f-script-style (normal for a handwriting font, else italic).'],
+          ['hero.eta', 'The background is the wrapper\'s (data.design, below); the section paints var(--blk-bg, transparent). Words are white when whiteWords(design) (a picture or gradient with no scheme), else the theme\'s or the scheme\'s; the primary button\'s words are var(--c-on-primary, #fff). New heroes and the templates\' start with HERO_DESIGN (blockRegistry.js), the primary to accent gradient. Full height is 100vh in both. Every style is heroLayout(data) in shared/heroBlock.js, as HeroCanvas; the words in <em> are drawn by HERO_ACCENT_CSS from the heading\'s own --hero-em-font, --hero-em-style and --hero-em-colour. A font the hero names is loaded by its own link (googleFontsUrl(h.fonts)).'],
           ['blockTree.js', 'copyOfBlock(block): a deep copy with fresh ids and no anchors (cloneWithFreshIds(block, { clearAnchors: true })); duplicateBlock(tree, id, copy) puts it after the original at any depth, and PageBuilder selects it.'],
           ['canvas/BlockInserter.jsx', 'offeredBlocks(hidden, nested) (no Columns or Tabs inside a column or tab), rankBlocks(blocks, query) (exact name, name starts with, a word of the name, name contains, then description). Popover: a fresh query each time, Enter adds the first result, placed above or below by the room it has and scrolled into view. BlockShell\'s Add block after uses the same Popover.'],
           ['LinkPicker.jsx', 'missingAnchor(href, ...): the anchor a #x, /#x, /p/slug#x or #modal/slug:x link names when no block on that page has it (collectAnchors(), which follows ANCHOR_FALLBACK). Not judged: #x in the header and footer (currentBlocks empty) and built-in pages. Order online is listed once (the fixed row only while there is no system order page). PageBuilder passes currentPath (/, /locations/slug, /p/slug, /locations/slug/p/slug, #modal/slug; null on built-in pages) and the live currentBlocks in the picker\'s context, so a link to the page being edited is judged against the blocks on screen. The list opens upward when there is more room above.'],
@@ -561,11 +561,53 @@ GET /robots.txt`}</Code>
         <Mono>googleFontsUrl</Mono>); a new block can share its styles the same way instead of keeping a
         second copy in the canvas. Data: heading, eyebrow, subheading, level h1-h4, size auto | sm | md |
         lg | xl | xxl (lg and up capped by vw), align, font_family (empty = theme heading font, @body =
-        theme body font, else a font from shared/fonts.js, loaded by the block's own stylesheet link so
+        theme body font, @script = the theme&apos;s accent font, else a font from shared/fonts.js, loaded by the block's own stylesheet link so
         it works in columns, pages and modals), font_weight, italic, uppercase, colour / sub_colour /
         decoration_colour (theme roles; the background is data.design since D1), decoration none | bar |
         rules, spacing sm | md | lg, container, boxed_step. Defaults: <Mono>HEADING_DEFAULTS</Mono>. The
         block renders nothing when heading, eyebrow and subheading are all empty.
+      </P>
+
+      <H3>Theme fonts, Accent and the hero&apos;s fonts</H3>
+      <P>
+        The theme has three fonts: <Mono>typography.heading_font</Mono>, <Mono>body_font</Mono> and{' '}
+        <Mono>script_font</Mono> (the accent font, set on Brand &amp; theme; ThemeSchema in{' '}
+        <Mono>routes/website.js</Mono> takes only a name in FONT_WEIGHTS). <Mono>themeFonts(typography, siteFont)</Mono>{' '}
+        in <Mono>shared/fonts.js</Mono> is the one reading of them: heading and body fall back to the
+        site&apos;s font, then Inter; the accent font is Caveat (<Mono>ACCENT_FONT_DEFAULT</Mono>) unless it
+        is a known name, so nothing else reaches the page&apos;s CSS. head.eta and the builder&apos;s{' '}
+        <Mono>ThemeFrame</Mono> (through <Mono>themeResolver.js</Mono>) set <Mono>--f-script</Mono> and{' '}
+        <Mono>--f-script-style</Mono>; <Mono>isScriptFont()</Mono> decides the style. The theme kit carries
+        it as <Mono>fonts.script</Mono> (<Mono>shared/themeKit.js</Mono>). Blocks that had Caveat written in
+        (dish_list, menu_inline, order_options, story_with_stamp, scrolling_text, the Onethai styles) use{' '}
+        <Mono>var(--f-script)</Mono>.
+      </P>
+      <P>
+        A block&apos;s font for one part goes through <Mono>blockFont(value, themeVar)</Mono> in{' '}
+        <Mono>shared/headingBlock.js</Mono>: empty = themeVar (the part&apos;s theme font), a key of{' '}
+        <Mono>THEME_FONT_VARS</Mono> (<Mono>@heading</Mono>, <Mono>@body</Mono>, <Mono>@script</Mono>) =
+        that theme variable, a FONT_WEIGHTS name = its stack and the Google font to load, anything else =
+        themeVar. The editors use <Mono>FontChoice</Mono> (<Mono>website-builder/FontChoice.jsx</Mono>,{' '}
+        <Mono>part</Mono> heading | body | accent): the part&apos;s theme font, the other two, or Pick a font
+        (FontPicker). Canvases load a picked font with <Mono>useBlockFont(name)</Mono>{' '}
+        (<Mono>canvas/useBlockFont.js</Mono>).
+      </P>
+      <P>
+        The hero: <Mono>heroLayout(data)</Mono> in <Mono>shared/heroBlock.js</Mono> returns headingHtml or
+        heading, buttons (links through <Mono>siteLink()</Mono>, else #), fontNames, fonts (the Google fonts
+        to load) and objects of CSS properties (section, inner, eyebrow, divider, logoRow, logo, flourish,
+        heading, sub, buttons, buttonPrimary, buttonSecondary); <Mono>blocks/hero.eta</Mono> writes them with{' '}
+        <Mono>styleString()</Mono>, <Mono>HeroCanvas</Mono> with <Mono>styleObject()</Mono>. Data
+        (defaults <Mono>HERO_FONT_DEFAULTS</Mono>): heading_font, heading_size sm | md | lg | xl
+        (<Mono>HERO_SIZES</Mono>; md is the size every hero had), heading_weight (empty = the theme&apos;s{' '}
+        <Mono>--fw-heading</Mono>, else a HEADING_WEIGHTS value), heading_italic, heading_caps, accent_font
+        (the words in &lt;em&gt;; empty = the theme&apos;s accent font, standing as{' '}
+        <Mono>--f-script-style</Mono> says; a picked handwriting font upright, any other italic),
+        text_font (the line above and the line below), text_size sm | md | lg, text_italic, button_font,
+        button_caps. The &lt;em&gt; words take their font, style and colour from variables on their own
+        heading (<Mono>HERO_ACCENT_CSS</Mono>), so two heroes on a page keep their own. Tests:{' '}
+        <Mono>shared/test/heroBlock.test.mjs</Mono> and the accent font test in{' '}
+        <Mono>api/test/website-site-matches-builder.test.mjs</Mono>.
       </P>
 
       <H3>CTA strip (cta_strip)</H3>
@@ -588,7 +630,7 @@ GET /robots.txt`}</Code>
         <Mono>template-assets/onethai/icons/</Mono>), icon_url (the tenant&apos;s own, shown as an img),
         icon_place above | sides, icon_size sm | md | lg (40, 64, 96 px; either side of the heading at most
         16% of the row), image_url, image_side left | right, image_alt, heading_font / text_font / button_font (empty = the theme&apos;s font for
-        that part, @body or @heading = the other theme font, else a font from shared/fonts.js), heading_size
+        that part, @heading, @body or @script = that theme font, else a font from shared/fonts.js), heading_size
         (HEADING_SIZES; fonts through blockFont() and weights from HEADING_WEIGHTS in headingBlock.js), heading_weight, heading_italic, heading_caps, text_size sm |
         md | lg, text_italic, button_caps, container. A built-in icon is a span with a CSS mask in the
         band&apos;s icon colour (white on primary, accent and dark; the brand colour on light), mirrored on

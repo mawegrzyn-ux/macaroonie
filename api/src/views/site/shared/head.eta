@@ -29,8 +29,12 @@ const textColor  = _sc.text
 const mutedColor = _sc.muted
 const border     = _sc.border
 
-const headingFont = typography.heading_font || it.config.font_family || 'Inter'
-const bodyFont    = typography.body_font    || it.config.font_family || 'Inter'
+/* The heading, body and accent fonts with their defaults: shared/fonts.js
+   themeFonts(), as the builder's themeResolver.js. */
+const _tf = it.siteBlocks.themeFonts(typography, it.config.font_family)
+const headingFont = _tf.heading
+const bodyFont    = _tf.body
+const accentFont  = _tf.accent
 const baseSize    = typography.base_size_px   || 16
 const hScale      = typography.heading_scale  || 1.25
 const hWeight     = typography.heading_weight || 700
@@ -97,67 +101,35 @@ const btnW  = buttons.weight   || 600
 const heroOpacity = (hero.overlay_opacity != null ? hero.overlay_opacity : 0.4)
 const heroMinH    = hero.min_height_px || 520
 
-/* Google Fonts URL — loaded for: theme heading + body fonts AND any
-   font_family referenced by a block on this page (e.g. scrolling_text block's
-   custom font choice). Without scanning blocks, a per-block font choice
-   would silently fall back to the browser default because the font file
-   was never requested. Mirrors the FontPicker's FONT_OPTIONS list.
-
-   Each font has a different set of available weights — Google Fonts v2
-   returns HTTP 400 for the WHOLE stylesheet if a single requested weight
-   is missing for any one font. Requesting `wght@300;400;500;600;700;800`
-   for Caveat (which only has 400-700) or DM Serif Display (which only
-   has 400) used to break the entire page's font loading.
-*/
-const FONT_WEIGHTS = {
-  'Inter':              '300;400;500;600;700;800',
-  'Fraunces':           '300;400;500;600;700;800',
-  'Caveat':             '400;500;600;700',
-  'Playfair Display':   '400;500;600;700;800',
-  'Poppins':            '300;400;500;600;700;800',
-  'Lora':               '400;500;600;700',
-  'Montserrat':         '300;400;500;600;700;800',
-  'Roboto':             '300;400;500;700',
-  'Open Sans':          '300;400;500;600;700;800',
-  'Source Sans Pro':    '300;400;600;700',
-  'Raleway':            '300;400;500;600;700;800',
-  'Merriweather':       '300;400;700;900',
-  'Work Sans':          '300;400;500;600;700;800',
-  'Karla':              '300;400;500;600;700;800',
-  'DM Sans':            '400;500;700',
-  'DM Serif Display':   '400',
-  'Space Grotesk':      '300;400;500;600;700',
-  'Manrope':            '300;400;500;600;700;800',
-  'Cormorant Garamond': '300;400;500;600;700',
-  'Libre Baskerville':  '400;700',
-  'Nunito':             '300;400;500;600;700;800',
-  'Rubik':              '300;400;500;600;700;800',
-}
-const GOOGLE_FONTS = new Set(Object.keys(FONT_WEIGHTS))
-
+/* The Google Fonts to load: the theme's heading and body fonts, any
+   font_family a block on this page names (the Heading block, Scrolling
+   text), and the accent font when something on the page uses it. Each font
+   asks only for the weights it has (shared/fonts.js googleFontsUrl()):
+   Google refuses the WHOLE sheet if one weight is missing for one font.
+   The CTA strip and the hero load the fonts they name themselves. */
 const fontsToLoad = []
 function pushFont(f) {
-  if (f && GOOGLE_FONTS.has(f) && !fontsToLoad.includes(f)) fontsToLoad.push(f)
+  if (f && Object.hasOwn(it.siteBlocks.FONT_WEIGHTS, f) && !fontsToLoad.includes(f)) fontsToLoad.push(f)
 }
 pushFont(headingFont)
 pushFont(bodyFont)
 
-/* Block types whose Eta partials hardcode `'Caveat'` (or default to it
-   when the operator hasn't picked a font) — these need Caveat loaded
-   from Google Fonts unconditionally. menu_inline tagline,
-   story_with_stamp pill, dish_list column titles, hero <em>.
-   (`scrolling_text` loads its own font directly inside the block partial,
-   so it doesn't need to be in this set.) */
-const CAVEAT_BLOCKS = new Set([
-  'menu_inline', 'story_with_stamp', 'dish_list', 'hero',
+/* Blocks drawn in the accent font whatever their settings: menu_inline's
+   line, story_with_stamp's stamp, dish_list's column headings, the hero's
+   words in italics, order_options' line, and scrolling text with no font of
+   its own. Any block whose settings choose Accent ('@script') too, and the
+   Onethai template, which writes its own touches in it. */
+const ACCENT_BLOCKS = new Set([
+  'menu_inline', 'story_with_stamp', 'dish_list', 'hero', 'order_options', 'scrolling_text',
 ])
+let usesAccent = (it.config?.template_key || 'classic') === 'onethai'
 
 /* Walk through any blocks the page renders and collect font_family fields. */
 function collectBlockFonts(blocks) {
   if (!Array.isArray(blocks)) return
   for (const b of blocks) {
     pushFont(b?.data?.font_family)
-    if (CAVEAT_BLOCKS.has(b?.type)) pushFont('Caveat')
+    if (ACCENT_BLOCKS.has(b?.type) || JSON.stringify(b?.data || {}).includes('"@script"')) usesAccent = true
     /* `columns` and `tabs` containers hold nested blocks — recurse. */
     for (const slots of [b?.data?.columns, b?.data?.tabs]) {
       if (!Array.isArray(slots)) continue
@@ -175,10 +147,9 @@ collectBlockFonts(it.page?.blocks)
 for (const _mp of [...(it.pages || []), ...(it.location_pages || [])]) {
   if (_mp && _mp.kind === 'modal') collectBlockFonts(_mp.blocks)
 }
+if (usesAccent) pushFont(accentFont)
 
-const gfUrl = fontsToLoad.length
-  ? `https://fonts.googleapis.com/css2?${fontsToLoad.map(f => `family=${encodeURIComponent(f)}:wght@${FONT_WEIGHTS[f]}`).join('&')}&display=swap`
-  : null
+const gfUrl = it.siteBlocks.googleFontsUrl(fontsToLoad)
 
 /* ── Page context for SEO / AI metadata ── */
 const _pageKind = (it.page && it.page.kind) || 'home'
@@ -341,6 +312,10 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
       /* Typography */
       --f-heading: "<%= headingFont %>", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
       --f-body:    "<%= bodyFont %>",    system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      /* A name from shared/fonts.js only (themeFonts()), so its quotes are safe raw. */
+      --f-script:  <%~ it.siteBlocks.fontStack(accentFont) %>;
+      /* Words in the accent font stand upright in a handwriting font, else lean (the hero's accent words). */
+      --f-script-style: <%= it.siteBlocks.isScriptFont(accentFont) ? 'normal' : 'italic' %>;
       --fs-base:   <%= baseSize %>px;
       --fs-h1:     calc(var(--fs-base) * <%= Math.pow(hScale, 3).toFixed(2) %>);
       --fs-h2:     calc(var(--fs-base) * <%= Math.pow(hScale, 2).toFixed(2) %>);

@@ -1,47 +1,28 @@
 <%
+/* The hero: every style from shared/heroBlock.js heroLayout(), as the
+   builder's HeroCanvas. The background (picture with its focal point and
+   shade, gradient, colour or scheme) is the block's Design tab, painted by
+   its wrapper (shared/blockStyle.js). A font the hero names is loaded here;
+   the theme's fonts by head.eta. */
 const d = it.block.data || {}
-const heightMap = { small: '320px', medium: '520px', large: '680px', full: '100vh' }
-const minH = heightMap[d.height || 'medium']
-const align = d.align === 'left' ? 'flex-start' : 'center'
-const textAlign = d.align === 'left' ? 'left' : 'center'
-const pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 'var(--boxed-pad, 24px)'
-const cw = d.container === 'wide' ? '1400px' : d.container === 'full' ? 'none' : 'var(--cw)'
-const containerStyle = d.container === 'full'
-  ? 'width:100%; padding:0 ' + pad + ';'
-  : 'max-width:' + cw + '; margin:0 auto; padding:0 ' + pad + ';'
-
-/* The background (picture with its focal point and shade, gradient, colour
-   or scheme) is the block's Design tab, painted by its wrapper
-   (shared/blockStyle.js). On a picture or gradient with no scheme the
-   words are white; with a scheme they take its colours. */
-const bgCss = 'background: var(--blk-bg, transparent);'
-const darkText = !it.siteBlocks.whiteWords(d.design)
-const fg = darkText ? 'var(--c-text)' : '#fff'
-
-const logoSizeMap = { small: 180, medium: 240, large: 320 }
-const logoSize = logoSizeMap[d.logo_size || 'medium']
-
-const ctas = Array.isArray(d.ctas) ? d.ctas : []
-const headingHtml = d.heading_html && d.heading_html.trim() ? d.heading_html : null
+const h = it.siteBlocks.heroLayout(d)
+const css = it.siteBlocks.styleString
+const st = h.styles
+const fontsHref = h.fonts.length ? it.siteBlocks.googleFontsUrl(h.fonts) : null
 %>
-<section class="block hero" style="
-  position:relative;
-  min-height:<%= minH %>;
-  display:flex; align-items:center; justify-content:<%= align %>;
-  color:<%= fg %>;
-  <%= bgCss %>
-">
+<% if (fontsHref) { %><link rel="stylesheet" href="<%= fontsHref %>" /><% } %>
+<section class="block hero" style="<%~ css(st.section) %>">
 
-  <div style="<%= containerStyle %> position:relative; text-align:<%= textAlign %>; padding-top:var(--blk-pt, 64px); padding-bottom:var(--blk-pb, 64px);">
+  <div style="<%~ css(st.inner) %>">
 
     <% if (d.eyebrow_text) { %>
-      <div style="font-family: var(--f-body), sans-serif; text-transform: uppercase; letter-spacing: 0.18em; font-size: 0.72rem; font-weight: 500; color: <%= darkText ? 'var(--c-primary)' : '#fff' %>; opacity: 0.85; margin-bottom: 8px;">
+      <div style="<%~ css(st.eyebrow) %>">
         <%= d.eyebrow_text %>
       </div>
     <% } %>
 
     <% if (d.show_dotted_divider) { %>
-      <div style="display:flex; align-items:center; justify-content:center; gap:14px; margin: 12px 0; color: <%= darkText ? 'var(--c-primary)' : '#fff' %>;">
+      <div style="<%~ css(st.divider) %>">
         <span style="flex:1; max-width:80px; height:1px; background:currentColor; opacity:0.4;"></span>
         <span style="width:3px; height:3px; background:currentColor; border-radius:50%; opacity:0.6;"></span>
         <span style="width:5px; height:5px; background:currentColor; border-radius:50%;"></span>
@@ -51,72 +32,39 @@ const headingHtml = d.heading_html && d.heading_html.trim() ? d.heading_html : n
     <% } %>
 
     <% if (d.logo_url || d.flourish_left_url || d.flourish_right_url) { %>
-      <div style="display:flex; justify-content:center; align-items:center; gap:24px; margin: 20px 0 30px; position:relative;">
+      <div style="<%~ css(st.logoRow) %>">
         <% if (d.flourish_left_url) { %>
-          <img src="<%= d.flourish_left_url %>" alt=""
-            style="width:60px; height:auto; opacity:0.5;" />
+          <img src="<%= d.flourish_left_url %>" alt="" style="<%~ css(st.flourish) %>" />
         <% } %>
         <% if (d.logo_url) { %>
-          <img src="<%= d.logo_url %>" alt="<%= d.heading || '' %>"
-            style="width:<%= logoSize %>px; height:<%= logoSize %>px; object-fit:contain;" />
+          <img src="<%= d.logo_url %>" alt="<%= d.heading || '' %>" style="<%~ css(st.logo) %>" />
         <% } %>
         <% if (d.flourish_right_url) { %>
-          <img src="<%= d.flourish_right_url %>" alt=""
-            style="width:60px; height:auto; opacity:0.5; transform: scaleX(-1);" />
+          <img src="<%= d.flourish_right_url %>" alt="" style="<%~ css(st.flourish) %> transform:scaleX(-1);" />
         <% } %>
       </div>
     <% } %>
 
-    <% if (headingHtml || d.heading) { %>
-      <h1 class="hero-heading" style="font-family:var(--f-heading); font-size:clamp(32px,5vw,64px); margin:0 0 16px; letter-spacing:-0.02em; line-height: 1.05; font-weight: 400; color:<%= fg %>;">
-        <% if (headingHtml) { %><%~ headingHtml %><% } else { %><%= d.heading %><% } %>
+    <% if (h.headingHtml || h.heading) { %>
+      <h1 class="hero-heading" style="<%~ css(st.heading) %>">
+        <% if (h.headingHtml) { %><%~ h.headingHtml %><% } else { %><%= h.heading %><% } %>
       </h1>
     <% } %>
 
     <% if (d.subheading) { %>
-      <p style="font-size:clamp(16px,1.6vw,22px); max-width:640px; <%= d.align === 'left' ? '' : 'margin:0 auto 24px;' %> opacity:0.95; line-height:1.5; color: <%= darkText ? 'var(--c-muted)' : '#fff' %>;">
+      <p style="<%~ css(st.sub) %>">
         <%= d.subheading %>
       </p>
     <% } %>
 
-    <% if (ctas.length) { %>
-      <div style="display:flex; gap:14px; justify-content:<%= d.align === 'left' ? 'flex-start' : 'center' %>; flex-wrap:wrap; margin-top:24px;">
-        <% ctas.forEach(function(cta){ %>
-          <% const isPrimary = cta.style !== 'secondary' %>
-          <% const onLight = darkText %>
-          <% let bg, color, border %>
-          <% if (isPrimary) {
-              bg = onLight ? 'var(--c-primary)' : '#fff'
-              color = onLight ? 'var(--c-on-primary, #fff)' : 'var(--c-primary)'
-              border = '1px solid transparent'
-            } else {
-              bg = 'transparent'
-              color = onLight ? 'var(--c-primary)' : '#fff'
-              border = onLight ? '1px solid var(--c-primary)' : '1px solid #fff'
-            }
-          %>
-          <a href="<%= it.siteBlocks.siteLink(cta.link) || '#' %>"
-            style="display:inline-flex; align-items:center; gap:10px;
-              background: <%= bg %>; color: <%= color %>; border: <%= border %>;
-              padding: 14px 28px; border-radius: 999px;
-              font-size: 0.95rem; font-weight: 500;
-              text-decoration: none;
-              transition: all 0.2s;">
-            <%= cta.text %>
-          </a>
+    <% if (h.buttons.length) { %>
+      <div style="<%~ css(st.buttons) %>">
+        <% h.buttons.forEach(function(b){ %>
+          <a href="<%= b.link %>" style="<%~ css(b.style === 'primary' ? st.buttonPrimary : st.buttonSecondary) %>"><%= b.text %></a>
         <% }) %>
       </div>
     <% } %>
   </div>
 
-  <style>
-    .hero-heading em {
-      font-family: 'Caveat', var(--f-heading), cursive;
-      font-style: normal;
-      font-weight: 600;
-      color: <%= darkText ? 'var(--c-primary)' : '#fff' %>;
-      font-size: 1.15em;
-      letter-spacing: 0;
-    }
-  </style>
+  <style><%~ it.siteBlocks.HERO_ACCENT_CSS %></style>
 </section>

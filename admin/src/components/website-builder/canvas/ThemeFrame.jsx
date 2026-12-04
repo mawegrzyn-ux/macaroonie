@@ -50,6 +50,8 @@ export function ThemeFrame({ config, children, className = '' }) {
 
       --f-heading: "${t.headingFont}", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
       --f-body:    "${t.bodyFont}",    system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      --f-script:  ${t.accentStack};
+      --f-script-style: ${t.accentStyle};
       --fs-base:   ${t.baseSize}px;
       --fs-h1:     calc(var(--fs-base) * ${Math.pow(t.hScale, 3).toFixed(2)});
       --fs-h2:     calc(var(--fs-base) * ${Math.pow(t.hScale, 2).toFixed(2)});
@@ -180,12 +182,12 @@ export function ThemeFrame({ config, children, className = '' }) {
     <div className={`${scopeId} ${className}`} ref={styleRef}>
       <style dangerouslySetInnerHTML={{ __html: css + BLOCK_BASE_CSS }} />
       {templateCss && <style dangerouslySetInnerHTML={{ __html: templateCss }} />}
-      {/* Make sure the Onethai Google Fonts are loaded when the canvas
+      {/* Make sure Fraunces, the Onethai headlines, is loaded when the canvas
           previews that template — they're already in the global font list,
           but operators may be on default theme fonts. */}
       {templateKey === 'onethai' && (
         <link rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&display=swap" />
+          href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&display=swap" />
       )}
       {children}
     </div>

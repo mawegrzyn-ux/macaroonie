@@ -40,7 +40,7 @@ import { FontPicker } from '@/components/website-builder/FontPicker'
 import { BrandLayoutSection } from '@/components/website-builder/BrandLayoutSection'
 import { BrandHeaderSection } from '@/components/website-builder/BrandHeaderSection'
 import { BrandFooterSection } from '@/components/website-builder/BrandFooterSection'
-import { FONT_OPTIONS, googleFontsUrl } from '@shared/fonts.js'
+import { FONT_OPTIONS, googleFontsUrl, themeFonts, fontStack } from '@shared/fonts.js'
 import { websiteThemeFromKit } from '@shared/themeKit.js'
 import { SYSTEM_PAGES, pagePath } from '@shared/sitePages.js'
 import { ThemeMakerButton, useFontLink } from '@/components/themes/ThemeMaker'
@@ -1958,7 +1958,7 @@ const DEFAULT_THEME = {
     surface: '#f9f6f1', text: '#1a1a1a', muted: '#666666', border: '#e5e7eb',
   },
   typography: {
-    heading_font: 'Inter', body_font: 'Inter',
+    heading_font: 'Inter', body_font: 'Inter', script_font: 'Caveat',
     base_size_px: 16, heading_scale: 1.25, heading_weight: 700,
     body_weight: 400, line_height: 1.5, letter_spacing: 'normal',
   },
@@ -2046,7 +2046,8 @@ const THEME_PRESETS = [
 
 function ThemePreview({ theme, siteName }) {
   const t = mergeTheme(theme)
-  useFontLink(googleFontsUrl([t.typography.heading_font, t.typography.body_font]))
+  const accent = themeFonts(t.typography).accent
+  useFontLink(googleFontsUrl([t.typography.heading_font, t.typography.body_font, accent]))
   const style = {
     '--c-primary':    t.colors.primary,
     '--c-accent':     t.colors.accent,
@@ -2078,6 +2079,9 @@ function ThemePreview({ theme, siteName }) {
           <h1 style={{ fontFamily: 'var(--f-heading)', fontWeight: t.typography.heading_weight, fontSize: 32, lineHeight: 1.1, margin: 0 }}>
             {siteName}
           </h1>
+          <p data-testid="theme-preview-accent" style={{ fontFamily: fontStack(accent), fontSize: 24, fontWeight: 600, margin: '4px 0 0' }}>
+            made with care
+          </p>
           <p style={{ marginTop: 8, opacity: 0.9, maxWidth: 380 }}>
             Seasonal food, served all day in the heart of the neighbourhood.
           </p>
@@ -2106,7 +2110,7 @@ function ThemePreview({ theme, siteName }) {
         {/* Footer band */}
         <div style={{ padding: '14px 32px', borderTop: '1px solid var(--c-border)', fontSize: 12, color: 'var(--c-muted)' }}>
           Buttons use weight {t.buttons.weight} · radius {t.buttons.radius_px}px ·
-          headings {t.typography.heading_font} · body {t.typography.body_font}
+          headings {t.typography.heading_font} · body {t.typography.body_font} · accent {accent}
         </div>
       </div>
     </SectionCard>
@@ -4062,6 +4066,12 @@ export function BrandThemeSection({ venueId = null, onSaved }) {
           <FontPicker fonts={FONT_OPTIONS}
             value={theme.typography.body_font}
             onChange={f => setPath('typography', 'body_font', f)} />
+        </FormRow>
+        <FormRow label="Accent font"
+          hint="The handwritten touches: the hero's words in italics, a dish list's column headings, the story stamp, and any block whose font you set to Accent.">
+          <FontPicker fonts={FONT_OPTIONS}
+            value={themeFonts(theme.typography).accent}
+            onChange={f => setPath('typography', 'script_font', f)} />
         </FormRow>
         <SliderField label="Base font size" unit="px" min={12} max={22} value={theme.typography.base_size_px} onChange={v => setPath('typography', 'base_size_px', v)} />
         <SliderField label="Heading scale" unit="x" min={1.0} max={1.8} step={0.05} value={theme.typography.heading_scale} onChange={v => setPath('typography', 'heading_scale', v)} />

@@ -7,7 +7,8 @@
  * --f-heading / --f-body cascade. What the operator picks is what renders.
  *
  * Key contract:
- *   data.font_family   one Google Font name from FONT_OPTIONS (default Caveat)
+ *   data.font_family   '' = the theme's accent font, '@heading' / '@body',
+ *                      or a Google Font name from shared/fonts.js
  *   data.font_scale    'sm'|'base'|'lg'|'xl'|'2xl'|'3xl' — multiplier of theme base size
  *   data.font_weight   400 | 500 | 600 | 700 (default 500)
  *   data.font_style    'normal' | 'italic' (default 'normal')
@@ -27,32 +28,10 @@ const d = it.block.data || {}
 
 const items = Array.isArray(d.items) ? d.items.filter(function(x){ return x && String(x).trim() !== '' }) : []
 
-const FONT_WEIGHTS = {
-  'Inter':              '300;400;500;600;700;800',
-  'Fraunces':           '300;400;500;600;700;800',
-  'Caveat':             '400;500;600;700',
-  'Playfair Display':   '400;500;600;700;800',
-  'Poppins':            '300;400;500;600;700;800',
-  'Lora':               '400;500;600;700',
-  'Montserrat':         '300;400;500;600;700;800',
-  'Roboto':             '300;400;500;700',
-  'Open Sans':          '300;400;500;600;700;800',
-  'Source Sans Pro':    '300;400;600;700',
-  'Raleway':            '300;400;500;600;700;800',
-  'Merriweather':       '300;400;700;900',
-  'Work Sans':          '300;400;500;600;700;800',
-  'Karla':              '300;400;500;600;700;800',
-  'DM Sans':            '400;500;700',
-  'DM Serif Display':   '400',
-  'Space Grotesk':      '300;400;500;600;700',
-  'Manrope':            '300;400;500;600;700;800',
-  'Cormorant Garamond': '300;400;500;600;700',
-  'Libre Baskerville':  '400;700',
-  'Nunito':             '300;400;500;600;700;800',
-  'Rubik':              '300;400;500;600;700;800',
-}
-
-const fontName  = (typeof d.font_family === 'string' && d.font_family.trim()) ? d.font_family.trim() : 'Caveat'
+/* The font: '' is the theme's accent font, '@heading' / '@body' / '@script'
+   the theme's fonts, a name from shared/fonts.js that font, loaded here
+   (shared/headingBlock.js blockFont()). */
+const font = it.siteBlocks.blockFont(d.font_family, 'var(--f-script)')
 const fontStyle = d.font_style === 'italic' ? 'italic' : 'normal'
 
 /* Font sizing — multiplier of the theme's `--fs-base` so the band scales
@@ -67,8 +46,7 @@ else if (typeof d.font_weight === 'string') {
   if (!Number.isNaN(n)) fontWeight = n
 }
 
-const fontWeights = FONT_WEIGHTS[fontName] || '400;500;700'
-const gfUrl = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(fontName) + ':wght@' + fontWeights + '&display=swap'
+const gfUrl = font.google ? it.siteBlocks.googleFontsUrl([font.google]) : null
 
 /* The band's background is the wrapper's (the block's Design tab). */
 const bg = 'var(--blk-bg, transparent)'
@@ -93,7 +71,7 @@ const showSeparators = d.show_separators !== false
 
 const blockId = 'st-' + (it.block.id || Math.random().toString(36).slice(2, 10)).toString().slice(0, 12)
 %>
-<link rel="stylesheet" href="<%= gfUrl %>" />
+<% if (gfUrl) { %><link rel="stylesheet" href="<%= gfUrl %>" /><% } %>
 <style>
   .<%= blockId %> {
     background: <%= bg %>;
@@ -113,7 +91,7 @@ const blockId = 'st-' + (it.block.id || Math.random().toString(36).slice(2, 10))
        parent style (--f-heading, --f-body, theme inherits) can override.
        Font size is calc()'d off the theme's --fs-base so the band scales
        with the brand's base size. */
-    font-family: "<%= fontName %>", system-ui, -apple-system, BlinkMacSystemFont, sans-serif !important;
+    font-family: <%~ font.family %> !important;
     font-size: calc(var(--fs-base, 16px) * <%= fontScale %>) !important;
     font-weight: <%= fontWeight %> !important;
     font-style: <%= fontStyle %> !important;

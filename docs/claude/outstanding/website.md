@@ -100,3 +100,9 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - A block hidden on one device still claims its anchor: a desktop-only and a phone-only Reservations widget leave the phone's `#reservations` link pointing at the hidden one.
 - The theme's `hero` settings (`overlay_opacity`, `min_height_px`; `--hero-overlay` in `head.eta` and `ThemeFrame.jsx`) have no control and no reader; the Hero block's shade is its Design tab. Help no longer mentions them; they can be dropped.
 - Voucher and loyalty blocks take a scheme's button ink only on the primary colour (`var(--c-on-primary, ...)` in `voucher_shop.eta`, `voucher_balance.eta`, `loyalty_card.eta`); a block colour of Accent under a scheme keeps the ink worked out from the theme's accent.
+
+**127. Website builder: what the fonts step left** *(noted 4 Dec 2026)*
+- `admin/src/components/website-builder/shared.jsx` is claimed by the reports area in `areas.json`, though only the website builder uses it. Move it to the website area (and its baseline crossings) in a small change of its own.
+- The page builder's undo merges changes to one block within a second into one step, even separate taps (`editHistory`, E1): two quick choices in the hero's Fonts undo together. Merge only typing.
+- Only the hero has a font for its words in italics. The story, the dish list and the order options draw their accent words in the theme's accent font with no choice of their own.
+- The accent font loads on a page only when a block in `ACCENT_BLOCKS` (`head.eta`) or a block naming `@script` is on it; a block added later that uses `var(--f-script)` must be added to that list.

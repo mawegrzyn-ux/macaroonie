@@ -18,15 +18,17 @@
 //   icon_size       sm | md | lg
 //   image_url, image_side (left | right), image_alt   a picture beside the text
 //   heading_font    '' = theme heading font, '@body' = theme body font,
-//                   or a Google Font name from shared/fonts.js
+//                   '@script' = the theme's accent font, or a Google Font
+//                   name from shared/fonts.js
 //   heading_size    sm | md | lg | xl | xxl (the Heading block's scale)
 //   heading_weight  '' = theme heading weight, or 300..900
 //   heading_italic, heading_caps   booleans
-//   text_font       '' = theme body font, '@heading' = theme heading font,
-//                   or a Google Font name
+//   text_font       '' = theme body font, '@heading', '@script', or a
+//                   Google Font name
 //   text_size       sm | md | lg
 //   text_italic     boolean
-//   button_font     '' = theme body font, '@heading', or a Google Font name
+//   button_font     '' = theme body font, '@heading', '@script', or a
+//                   Google Font name
 //   button_caps     boolean
 //   container, boxed_step   shared with every sectional block
 
@@ -164,9 +166,9 @@ export function ctaLayout(data, { preview = false } = {}) {
   const iconPlace = visual !== 'icon' ? null
     : oneOf(d.icon_place, ['above', 'sides'], 'above') === 'sides' && heading ? 'sides' : 'above'
 
-  const hFont = blockFont(d.heading_font, 'var(--f-heading)', '@body', 'var(--f-body)')
-  const tFont = blockFont(d.text_font, 'var(--f-body)', '@heading', 'var(--f-heading)')
-  const bFont = blockFont(d.button_font, 'var(--f-body)', '@heading', 'var(--f-heading)')
+  const hFont = blockFont(d.heading_font, 'var(--f-heading)')
+  const tFont = blockFont(d.text_font, 'var(--f-body)')
+  const bFont = blockFont(d.button_font, 'var(--f-body)')
   const fontNames = { heading: hFont.google, text: tFont.google, button: bFont.google }
 
   // A picture wants room for two columns; a strip of text stays narrow.

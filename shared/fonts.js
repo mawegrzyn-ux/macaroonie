@@ -50,6 +50,32 @@ const SERIF = new Set([
 ])
 const SCRIPT = new Set(['Caveat'])
 
+/** A handwriting (script) font: words in it are drawn upright, never slanted. */
+export const isScriptFont = name => SCRIPT.has(name)
+
+/** The theme's accent font when Brand & theme names none. */
+export const ACCENT_FONT_DEFAULT = 'Caveat'
+
+/**
+ * The website theme's three fonts (`website_config.theme.typography`), with
+ * their defaults, for the site (head.eta) and the builder (themeResolver.js):
+ * heading and body (the site's own font, then Inter), and the accent font
+ * (`script_font`), the handwritten touches: the hero's words in italics, a
+ * dish list's column headings, the inline menu's line, Order options' line,
+ * the story stamp, and any block font set to Accent. Only a font from the
+ * list above can be the accent font (it is written into CSS unquoted by the
+ * template).
+ */
+export function themeFonts(typography, siteFont) {
+  const t = typography || {}
+  const accent = String(t.script_font || '').trim()
+  return {
+    heading: t.heading_font || siteFont || 'Inter',
+    body: t.body_font || siteFont || 'Inter',
+    accent: Object.hasOwn(FONT_WEIGHTS, accent) ? accent : ACCENT_FONT_DEFAULT,
+  }
+}
+
 // CSS font-family value with a fallback of the same kind. Single quotes,
 // so it can sit inside a double-quoted style="" attribute.
 export function fontStack(name) {

@@ -5,7 +5,8 @@
 // one id per page; the inline menu's prices in the location's currency,
 // with "from" and option prices as online ordering shows them
 // (shared/menuBlock.js); each page its own title and canonical link; the
-// accent font on extra pages too.
+// accent font on extra pages too; the theme's accent font and the hero's own
+// fonts (shared/heroBlock.js).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, closeApp, getApp } from './support/app.mjs'
@@ -54,7 +55,7 @@ test('home: the hero\'s gradient is on its wrapper; empty blocks render nothing;
   const hero = res.body.slice(res.body.indexOf('class="blk blk-h1"'), res.body.indexOf('Zqx welcome'))
   assert.match(hero, /^class="blk blk-h1" data-type="hero" data-bg="gradient" style="background:linear-gradient\(135deg, var\(--c-primary\), var\(--c-accent\)\);--blk-bg:transparent;"/,
     'the wrapper paints the gradient, as the builder does')
-  assert.match(hero, /class="block hero"[^>]*background: var\(--blk-bg, transparent\)/, 'the hero lets its wrapper show')
+  assert.match(hero, /class="block hero"[^>]*background:var\(--blk-bg, transparent\)/, 'the hero lets its wrapper show')
   assert.match(hero, /color:#fff/, 'white words on a gradient')
   assert.doesNotMatch(res.body, /Zqx hours/, 'no hours: no block')
   assert.doesNotMatch(res.body, />\s*Closed\s*</, 'no seven days of Closed')
@@ -263,3 +264,52 @@ test('the Design tab on the site: each block\'s wrapper holds its scheme, backgr
   assert.match(res.body, /@media \(min-width: 701px\)\{\.blk\[data-hide="desktop"\]\{display:none\}\}/)
   assert.match(res.body, /<section class="block" style="padding:var\(--blk-pt, 48px\) 0 var\(--blk-pb, 48px\);">/, 'the text block spaces itself by the variables')
 })
+
+test('the theme\'s accent font, Accent as a block font, and the hero\'s own fonts', async () => {
+  // Only a font from the list can be the accent font.
+  const bad = await owner.patch('/api/website/tenant-site', { theme: { typography: { script_font: 'Comic Sans' } } })
+  assert.equal(bad.status, 400)
+  await ok(owner.patch('/api/website/tenant-site', {
+    theme: { typography: { heading_font: 'Inter', body_font: 'Inter', script_font: 'Lora' } },
+    home_blocks: [
+      { id: 'fh1', type: 'hero', data: { heading_html: 'Zqx fresh <em>daily</em>', heading_font: 'Playfair Display',
+        heading_size: 'lg', heading_weight: '600', heading_caps: true, text_font: '@heading', subheading: 'Zqx line',
+        button_font: '@script', ctas: [{ text: 'Zqx book', link: 'javascript:alert(1)', style: 'primary' }] } },
+      { id: 'fh2', type: 'hero', data: { heading_html: 'Zqx two <em>words</em>', accent_font: 'Caveat', design: { bg: { type: 'colour', colour: 'surface' } } } },
+      { id: 'fs1', type: 'scrolling_text', data: { items: ['Zqx scroll'], font_family: '' } },
+      { id: 'fd1', type: 'heading', data: { heading: 'Zqx accent heading', font_family: '@script' } },
+    ],
+  }))
+  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  const res = await page('/')
+  assert.equal(res.status, 200, res.body.slice(0, 300))
+  const b = res.body
+  const part = (from, to) => b.slice(b.indexOf(from), b.indexOf(to, b.indexOf(from)))
+
+  // The page: the accent font as a variable, how it stands, and loaded.
+  assert.match(b, /--f-script:\s+'Lora', serif;/, 'the theme\'s accent font, unescaped in the style element')
+  assert.match(b, /--f-script-style: italic;/, 'not a handwriting font: its words lean')
+  assert.match(b, /fonts\.googleapis\.com\/css2\?[^"]*family=Lora/, 'the accent font is loaded where a block uses it')
+
+  // The first hero: its own heading font, size, weight and capitals; the
+  // accent words in the theme's accent font; the text in the heading font;
+  // the buttons in the accent font; a link the site can't use goes nowhere.
+  const h1 = part('class="blk blk-fh1"', '</section>')
+  assert.match(h1, /<h1 class="hero-heading" style="font-family:'Playfair Display', serif;font-size:clamp\(36px, 6\.5vw, 84px\);font-weight:600;font-style:normal;text-transform:uppercase;/)
+  assert.match(h1, /--hero-em-font:var\(--f-script\);--hero-em-style:var\(--f-script-style, normal\);/)
+  assert.match(h1, /<p style="font-family:var\(--f-heading\);/, 'the line below in the theme heading font')
+  assert.match(h1, /<a href="#" style="[^"]*font-family:var\(--f-script\);/)
+  assert.match(b, /<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\/css2\?family=Playfair\+Display:wght@[^"]*" \/>\s*<section class="block hero"/, 'the hero loads the font it names')
+  assert.match(h1, /\.hero-heading em\{font-family:var\(--hero-em-font\);font-style:var\(--hero-em-style\);/)
+
+  // The second: its accent words in Caveat, upright; the theme heading font and weight.
+  const h2 = part('class="blk blk-fh2"', '</section>')
+  assert.match(h2, /style="font-family:var\(--f-heading\);font-size:clamp\(32px, 5vw, 64px\);font-weight:var\(--fw-heading, 700\);/)
+  assert.match(h2, /--hero-em-font:'Caveat', cursive;--hero-em-style:normal;--hero-em-colour:var\(--c-primary\)/)
+  assert.match(b, /family=Caveat:wght@/, 'the font the hero names is loaded')
+
+  // Scrolling text with no font of its own, and a heading set to Accent.
+  assert.match(part('class="blk blk-fs1"', 'Zqx scroll'), /font-family: var\(--f-script\) !important;/)
+  assert.match(part('class="blk blk-fd1"', 'Zqx accent heading'), /font-family:var\(--f-script\);/)
+})
+

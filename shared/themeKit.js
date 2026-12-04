@@ -383,7 +383,7 @@ export function websiteThemeFromKit(kit, current = {}) {
       primary: websitePrimary(c), accent: c.accent, background: c.background, surface: c.surface,
       text: c.text, muted: c.muted, border: c.border,
     },
-    typography: { ...(cur.typography || {}), heading_font: k.fonts.heading, body_font: k.fonts.body },
+    typography: { ...(cur.typography || {}), heading_font: k.fonts.heading, body_font: k.fonts.body, script_font: k.fonts.script },
     radii: { ...(cur.radii || {}), ...WEBSITE_RADII[k.shape] },
     buttons: { ...(cur.buttons || {}), radius_px: WEBSITE_BUTTON_RADIUS[k.shape] },
   }
@@ -466,7 +466,7 @@ export function kitFromWebsiteTheme(theme = {}) {
   return normaliseKit({
     name: 'Your website', about: 'The website\'s Brand & theme now.',
     colors: { ...c, primary_text: '#ffffff' },
-    fonts: { heading: websiteFont(t.heading_font, 'Inter'), body: websiteFont(t.body_font, 'Inter') },
+    fonts: { heading: websiteFont(t.heading_font, 'Inter'), body: websiteFont(t.body_font, 'Inter'), script: websiteFont(t.script_font, 'Caveat') },
     shape: shapeOfRadius(theme.buttons?.radius_px ?? 4, 6, 16),
     heading_case: 'normal',
   }, { source: 'current' })

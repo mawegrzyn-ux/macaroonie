@@ -5,7 +5,7 @@
 // here too.
 
 import { boxedStepVarCss, boxedStepVarsCss, boxedStepMobileVarsCss, setBoxedSteps, DEFAULT_BOXED_STEP, DEFAULT_BOXED_STEPS, DEFAULT_CONTAINER_MAX_PX } from '../boxedLayout'
-import { googleFontsUrl as fontsUrl } from '@shared/fonts.js'
+import { googleFontsUrl as fontsUrl, themeFonts, fontStack, isScriptFont } from '@shared/fonts.js'
 import { siteColours } from '@shared/blockStyle.js'
 
 export function resolveTheme(config) {
@@ -29,8 +29,13 @@ export function resolveTheme(config) {
   const mutedColor = sc.muted
   const border     = sc.border
 
-  const headingFont = typography.heading_font || config?.font_family || 'Inter'
-  const bodyFont    = typography.body_font    || config?.font_family || 'Inter'
+  // The heading, body and accent fonts with their defaults, as head.eta.
+  const tf = themeFonts(typography, config?.font_family)
+  const headingFont = tf.heading
+  const bodyFont    = tf.body
+  const accentFont  = tf.accent
+  const accentStack = fontStack(accentFont)
+  const accentStyle = isScriptFont(accentFont) ? 'normal' : 'italic'
   const baseSize    = typography.base_size_px   || 16
   const hScale      = typography.heading_scale  || 1.25
   const hWeight     = typography.heading_weight || 700
@@ -74,15 +79,15 @@ export function resolveTheme(config) {
   const heroOpacity = (hero.overlay_opacity != null ? hero.overlay_opacity : 0.4)
   const heroMinH    = hero.min_height_px || 520
 
-  // The heading and body fonts, plus Caveat: the hero's accent words, the
-  // menu's line under the heading and the story stamp use it, and the site
-  // loads it for those blocks (shared/head.eta CAVEAT_BLOCKS). Each font's
-  // own weights (shared/fonts.js), or Google refuses the whole sheet.
-  const googleFontsUrl = fontsUrl([headingFont, bodyFont, 'Caveat'])
+  // The heading, body and accent fonts: the builder always loads the
+  // accent font (the site only where a block uses it, head.eta
+  // ACCENT_BLOCKS). Each font's own weights (shared/fonts.js), or Google
+  // refuses the whole sheet.
+  const googleFontsUrl = fontsUrl([headingFont, bodyFont, accentFont])
 
   return {
     primary, accent, background, backgroundImage, surface, textColor, mutedColor, border,
-    headingFont, bodyFont, baseSize, hScale, hWeight, bWeight, lineHeight, letterSp,
+    headingFont, bodyFont, accentFont, accentStack, accentStyle, baseSize, hScale, hWeight, bWeight, lineHeight, letterSp,
     containerMax, boxedStep, boxedPad, boxedStepVars, boxedMobileVars, boxedPadMobileOverride, hasBoxedMobileBlock, boxedSteps, sectionY, sectionYMob, gap,
     rSm, rMd, rLg,
     logoH,
