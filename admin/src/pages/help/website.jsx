@@ -186,11 +186,13 @@ export function Section() {
       <P>
         Under <em>Custom URL</em> you can type a web address (<Mono>example.com/menu</Mono> gets{' '}
         <Mono>https://</Mono> added), a page (<Mono>/menu</Mono>), an anchor (<Mono>#menu</Mono>), or{' '}
-        <Mono>mailto:</Mono> or <Mono>tel:</Mono> followed by an email address or phone number. Anything
-        else, such as an address that starts <Mono>javascript:</Mono> or <Mono>data:</Mono>, is refused
-        and the picker says why. Your site never draws such a link: a button that still has one goes
-        nowhere, and the picker shows it in red so you can pick another. The same goes for the social
-        links in Website settings and the banner&apos;s link, which can&apos;t be saved with such an address.
+        <Mono>mailto:</Mono> or <Mono>tel:</Mono> followed by an email address or phone number (spaces in
+        the number are fine). Anything else, such as an address that starts <Mono>javascript:</Mono> or{' '}
+        <Mono>data:</Mono>, is refused and the picker says why. Your site never draws such a link: a button
+        that still has one goes nowhere, and the picker shows it in red so you can pick another. The same
+        goes for the social links in Website settings and the banner&apos;s link, which can&apos;t be saved
+        with such an address. A social link can be typed without <Mono>https://</Mono>, as{' '}
+        <Mono>instagram.com/yourname</Mono>; it is saved with it.
       </P>
 
       <H3>What shows on your live site</H3>
@@ -556,10 +558,11 @@ export function Section() {
         </li>
         <li>
           <strong>Confirmation</strong>: the heading, the text under the booking summary and up to four
-          buttons. On your own site the widget uses the text as you wrote it. When the text travels in
-          the widget&apos;s link (the <em>Share &amp; embed</em> link, or a Reservations widget block&apos;s own
-          text), only plain formatting stays: paragraphs, line breaks, bold, italic, underline, lists,
-          headings and links. A button or link whose address your site can&apos;t use is left out.
+          buttons. The widget uses the text as you wrote it, on your own site and through the{' '}
+          <em>Share &amp; embed</em> link. A Reservations widget block&apos;s own text travels in the
+          widget&apos;s link, so only plain formatting stays: paragraphs, line breaks, bold, italic,
+          underline, lists, headings and links. A button or link whose address your site can&apos;t use is
+          left out, and a button&apos;s address the site can&apos;t use can&apos;t be saved.
         </li>
         <li>
           <strong>Debug</strong> — diagnostic overlay at top of widget showing live

@@ -36,7 +36,7 @@ import { allergenKey } from '../../../shared/menuTags.js'
 import { menuItemPrices, menuCurrency } from '../../../shared/menuBlock.js'
 import { sanitizeAnchorId, resolveBlockAnchor, claimAnchor } from '../../../shared/blockAnchors.js'
 import { siteLink, scriptJson } from '../../../shared/links.js'
-import { findUsContent, contactHasContent, SOCIAL_LABELS } from '../../../shared/placeBlocks.js'
+import { findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS } from '../../../shared/placeBlocks.js'
 import { ctaLayout } from '../../../shared/ctaBlock.js'
 import { shopInk } from '../../../shared/voucherLayout.js'
 import { env }            from '../config/env.js'
@@ -131,6 +131,8 @@ function resolveWidgetDefaults(widgetSettings, themeColours) {
    stay, without attributes; every other tag goes, its text kept as text. Text
    saved in the tenant's widget settings is drawn as written. */
 const CONFIRM_TAGS = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'u', 'ul', 'ol', 'li', 'h2', 'h3', 'h4', 'a'])
+// Kept as the nearest tag above, so their lines stay apart.
+const CONFIRM_AS = { div: 'p', h1: 'h2', h5: 'h4', h6: 'h4' }
 function confirmHtmlFromAddress(raw) {
   // Text keeps its entities (&amp; &nbsp; &#39;); a bare & < or > is escaped.
   const text = t => t.replace(/&(?![a-z]+;|#\d+;|#x[0-9a-f]+;)/gi, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -142,17 +144,25 @@ function confirmHtmlFromAddress(raw) {
       if (!/^<[^<>]*>$/.test(part)) out += text(part) // a comment or <!doctype> goes
       continue
     }
-    const name = tag[2].toLowerCase()
+    const name = CONFIRM_AS[tag[2].toLowerCase()] || tag[2].toLowerCase()
     if (!CONFIRM_TAGS.has(name)) continue
     if (tag[1]) { if (name !== 'br') out += '</' + name + '>'; continue }
     if (name !== 'a') { out += '<' + name + '>'; continue }
     const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag[3])
-    const link = href && siteLink(String(href[1] ?? href[2] ?? href[3]).replace(/&amp;/g, '&'))
+    const link = href && siteLink(String(href[1] ?? href[2] ?? href[3]).replace(/&(amp|#38|#x26);/gi, '&'))
     out += link
       ? '<a href="' + link.replace(/&/g, '&amp;') + '" target="_blank" rel="noopener noreferrer">'
       : '<a>'
   }
   return out.trim() || null
+}
+
+// confBody in the address that is the tenant's saved confirmation text (the
+// Reservations widget page's share link copies it in): the widget uses the
+// saved text, as written, as on the tenant's own site.
+function isSavedConfirmText(raw, ws) {
+  const saved = ws && ws.confirmation_body_html
+  return !!(raw && saved && String(raw) === String(saved))
 }
 
 const SUBDOMAIN_RE = new RegExp(
@@ -303,7 +313,7 @@ export default async function siteRendererRoutes(app) {
   // Shared block renderers the Eta partials call (it.siteBlocks), so a
   // block's styles live in one file used by the site and the builder canvas.
   const SITE_BLOCKS = { headingLayout, ctaLayout, styleString, googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency,
-    sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, SOCIAL_LABELS, siteLink, scriptJson }
+    sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS, siteLink, scriptJson }
 
   const renderSite = async (reply, view, data) => {
     const tpl = templateOf(data.config)
@@ -938,6 +948,7 @@ export default async function siteRendererRoutes(app) {
        `public, max-age=300` once the widget stabilises. */
     reply.header('Cache-Control', 'no-cache, no-store, must-revalidate')
 
+    if (isSavedConfirmText(req.query.confBody, venue.widget_settings)) widgetCustom.confirmBodyHtml = null
     return reply.view('site/reservations_widget.eta', {
       mode: 'venue',
       venues: [{
@@ -1073,6 +1084,7 @@ export default async function siteRendererRoutes(app) {
        `public, max-age=300` once the widget stabilises. */
     reply.header('Cache-Control', 'no-cache, no-store, must-revalidate')
 
+    if (isSavedConfirmText(req.query.confBody, tenantSite.widget_settings)) widgetCustom.confirmBodyHtml = null
     return reply.view('site/reservations_widget.eta', {
       mode: 'tenant',
       venues: venues.map(v => ({

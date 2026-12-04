@@ -22,7 +22,7 @@ import { ImageIcon, Clock, MapPin, Phone, BookOpen, AlertTriangle, Loader2, Cale
 import { promoSummary, promoTerms, promoLink, promoRunning } from '@shared/promotions.js'
 import { isRemovable, menuTags, allergenKey } from '@shared/menuTags.js'
 import { menuItemPrices, menuCurrency } from '@shared/menuBlock.js'
-import { findUsContent, contactHasContent, SOCIAL_LABELS } from '@shared/placeBlocks.js'
+import { findUsContent, contactHasContent, contactSocials } from '@shared/placeBlocks.js'
 import { useBlockAvailability } from './BlockInserter'
 import { InlineText } from './InlineText'
 import { innerContainerStyle } from '../boxedLayout'
@@ -97,7 +97,6 @@ export function FindUsCanvas({ data, onChange, config }) {
 
 export function ContactCanvas({ data, onChange, config }) {
   const c = config || {}
-  const social = c.social_links || {}
   const has = contactHasContent(c)
   // The width the site gives it (contact.eta): 640 boxed, 900 wide.
   const innerMax = data.container === 'full' ? 'none' : data.container === 'wide' ? 900 : 640
@@ -111,9 +110,9 @@ export function ContactCanvas({ data, onChange, config }) {
               {c.phone && <p style={{ fontSize: 17 }}><span style={{ color: 'var(--c-primary)', textDecoration: 'underline' }}>{c.phone}</span></p>}
               {c.email && <p style={{ fontSize: 17 }}><span style={{ color: 'var(--c-primary)', textDecoration: 'underline' }}>{c.email}</span></p>}
               <div style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 18, flexWrap: 'wrap' }}>
-                {Object.entries(SOCIAL_LABELS).map(([k, label]) => social[k] && (
-                  <span key={k} style={{ color: 'var(--c-primary)', fontWeight: 600 }}>
-                    {label}
+                {contactSocials(c).map(s => (
+                  <span key={s.key} style={{ color: 'var(--c-primary)', fontWeight: 600 }}>
+                    {s.label}
                   </span>
                 ))}
               </div>

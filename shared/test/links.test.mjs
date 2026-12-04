@@ -34,6 +34,9 @@ test('siteLink: what a link on the website may be', () => {
   }
   assert.equal(siteLink('  #menu '), '#menu')
   assert.equal(siteLink('example.com/menu'), 'https://example.com/menu', 'a bare address gets https://')
+  assert.equal(siteLink('tel:+44 20 7946 0000'), 'tel:+442079460000', 'a phone number typed with spaces')
+  assert.equal(siteLink('mailto:a@b.com?subject=Table booking'), 'mailto:a@b.com?subject=Table%20booking')
+  assert.equal(siteLink('/my page'), null, 'a space in a page address is a mistake')
   for (const bad of ['javascript:alert(1)', 'JAVASCRIPT:alert(1)', ' javascript:alert(document.cookie)', 'vbscript:x',
     'data:text/html,<b>hi</b>', '//evil.example.com', 'mailto://x', 'menu', '# two words', 'java script:x', '', null, undefined,
     '#</script><script>alert(1)</script>', '/p/a"onmouseover=x', '/a\\b', '#`x`']) {

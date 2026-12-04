@@ -1277,20 +1277,21 @@ const _accentEffective = _btnBg || it.accent
         ));
       }
 
-      // The values go into HTML: a name typed with a quote or a tag stays text.
+      // The values go into HTML: a name typed with a quote or a tag stays text
+      // (a function, so a $ in a name is never read as a replace pattern).
       function mergeText(v) {
         return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
           .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
       }
       function applyMergeFields(html, b) {
         return html
-          .replace(/\{\{reference\}\}/g, mergeText(b.reference || '—'))
-          .replace(/\{\{guest_name\}\}/g, mergeText(b.guest_name || '—'))
-          .replace(/\{\{date\}\}/g, mergeText(fmtFullDate(state.date)))
-          .replace(/\{\{time\}\}/g, mergeText(state.slot ? state.slot.slot_time : ''))
-          .replace(/\{\{covers\}\}/g, mergeText(state.covers))
-          .replace(/\{\{venue_name\}\}/g, mergeText((state.venue && state.venue.name) || ''))
-          .replace(/\{\{email\}\}/g, mergeText(b.guest_email || ''))
+          .replace(/\{\{reference\}\}/g, function(){ return mergeText(b.reference || '—') })
+          .replace(/\{\{guest_name\}\}/g, function(){ return mergeText(b.guest_name || '—') })
+          .replace(/\{\{date\}\}/g, function(){ return mergeText(fmtFullDate(state.date)) })
+          .replace(/\{\{time\}\}/g, function(){ return mergeText(state.slot ? state.slot.slot_time : '') })
+          .replace(/\{\{covers\}\}/g, function(){ return mergeText(state.covers) })
+          .replace(/\{\{venue_name\}\}/g, function(){ return mergeText((state.venue && state.venue.name) || '') })
+          .replace(/\{\{email\}\}/g, function(){ return mergeText(b.guest_email || '') })
       }
 
       function renderConfirmed(root) {

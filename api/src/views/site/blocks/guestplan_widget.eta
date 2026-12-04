@@ -31,7 +31,7 @@ const containerStyle = d.container === 'full'
   ? 'width:100%; padding:0 ' + pad + ';'
   : 'max-width:' + innerMax + '; margin:0 auto; padding:0 ' + pad + ';'
 const accessKey = String(d.access_key || '').trim()
-const accessKeyJs = JSON.stringify(accessKey)
+const accessKeyJs = it.siteBlocks.scriptJson(accessKey)
 %>
 <% if (!accessKey) { %>
 <section class="block" style="padding:48px 0;">

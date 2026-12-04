@@ -1,8 +1,6 @@
 <%
 const d = it.block.data || {}
 const c = it.config
-const social = c.social_links || {}
-const SOCIAL_LABELS = it.siteBlocks.SOCIAL_LABELS
 const innerMax = d.container === 'full' ? 'none' : d.container === 'wide' ? '900px' : '640px'
 const pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 'var(--boxed-pad, 24px)'
 const containerStyle = d.container === 'full'
@@ -20,12 +18,10 @@ const _has = it.siteBlocks.contactHasContent(c)
     <% if (c.phone) { %><p style="font-size:17px;"><a href="tel:<%= c.phone %>" style="color:var(--c-primary);"><%= c.phone %></a></p><% } %>
     <% if (c.email) { %><p style="font-size:17px;"><a href="mailto:<%= c.email %>" style="color:var(--c-primary);"><%= c.email %></a></p><% } %>
     <div style="display:flex; gap:18px; justify-content:center; margin-top:18px; flex-wrap:wrap;">
-      <% Object.keys(SOCIAL_LABELS).forEach(function(k){ %>
-        <% if (it.siteBlocks.siteLink(social[k])) { %>
-          <a href="<%= it.siteBlocks.siteLink(social[k]) %>" target="_blank" rel="noopener" style="color:var(--c-primary); text-decoration:none; font-weight:600;">
-            <%= SOCIAL_LABELS[k] %>
+      <% it.siteBlocks.contactSocials(c).forEach(function(s){ %>
+          <a href="<%= s.url %>" target="_blank" rel="noopener" style="color:var(--c-primary); text-decoration:none; font-weight:600;">
+            <%= s.label %>
           </a>
-        <% } %>
       <% }) %>
     </div>
   </div>

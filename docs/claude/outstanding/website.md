@@ -63,4 +63,8 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - Other pages write JSON into a script with their own `<` escape or none: `voucherPage.js`, `ordering.eta`, `loyalty_card.eta`, `voucher_balance.eta` (their own areas) could call `scriptJson()` from `shared/links.js`; `manage/index.eta` writes ids only.
 - Rich text on the site (text blocks, story, directions, the widget's saved confirmation text) is the tenant's own HTML, drawn as written. A tenant's staff with Website manage can put script in it; an HTML allowlist for the rich text fields would close that.
 - A Reservations widget block's own confirmation text travels in the iframe's address, so it keeps plain formatting only (`confirmHtmlFromAddress()`). For the full HTML, the widget would read the block from the page on the server (a page and block id in the address instead of the text).
-- The `loyalty_cta.eta` link is built by the server and not drawn through `siteLink()`; `ReservationsWidget.jsx` (shell) still says the confirmation text "supports HTML tags", true on the tenant's own site but not for the share link.
+- The `loyalty_cta.eta` link is built by the server and not drawn through `siteLink()`.
+- The booking widget's fonts are checked against its own list (`_FONT_WEIGHTS` in `reservations_widget.eta`), a copy of the font list in `shared/fonts.js`; a font added there isn't taken by the widget until it is added here too.
+- A link typed as a bare name with a dot, such as `menu.pdf`, is read as a web address (`https://menu.pdf`); a file on the site wants `/uploads/...` or the media picker.
+- Reservations widget (shell): a confirmation button's address has no check in the form; a refused one shows only as the save's error.
+- `menu_pdfs.eta`, `allergens.eta` and the templates' `menu.eta` draw a stored `file_url` / `document_url` as stored, not through `siteLink()`; new values are checked on the way in, values saved before 4 Dec 2026 are not.

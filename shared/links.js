@@ -42,10 +42,13 @@ export function typedLink(text, { mail = true, paths = true, tokens = false } = 
  * the builder's link picker refuses what it refuses.
  */
 export function siteLink(text) {
-  const u = String(text ?? '').trim()
+  let u = String(text ?? '').trim()
   // Never markup or a quote: harmless in an escaped href, not in a script.
   if (/[<>"`\\]/.test(u)) return null
   if (/^#[^\s]*$/.test(u)) return u
+  // A phone number typed with spaces, an email subject with spaces.
+  if (/^tel:/i.test(u)) u = u.replace(/\s+/g, '')
+  else if (/^mailto:/i.test(u)) u = u.replace(/\s+/g, '%20')
   return typedLink(u, { mail: true, paths: true })
 }
 

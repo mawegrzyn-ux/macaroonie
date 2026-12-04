@@ -163,7 +163,8 @@ const blockId = 'g-' + (it.block.id || Math.random().toString(36).slice(2, 10)).
         <button type="button"
                 class="<%= blockId %>-item"
                 data-idx="<%= i %>"
-                <% if (!lightboxOn) { %>onclick="window.open('<%= img.url %>', '_blank')"<% } %>>
+                <% const _open = !lightboxOn && it.siteBlocks.siteLink(img.url) %>
+                <% if (_open) { %>data-href="<%= _open %>" onclick="window.open(this.getAttribute('data-href'), '_blank', 'noopener')"<% } %>>
           <img class="<%= blockId %>-img"
                src="<%= img.url %>"
                alt="<%= img.filename || '' %>"
