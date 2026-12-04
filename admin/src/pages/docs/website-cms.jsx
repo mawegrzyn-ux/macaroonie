@@ -594,13 +594,18 @@ GET /robots.txt`}</Code>
         left out, unlisted columns after, in the row&apos;s order). <Mono>columnsCss(cls, layout, {'{ scope }'})</Mono>{' '}
         writes the block&apos;s style: <Mono>container-type: inline-size</Mono> on the block, the grid, and an{' '}
         <Mono>@container (max-width: stackAt)</Mono> rule with one column and the orders, on classes{' '}
-        <Mono>cols-col-N</Mono>. <Mono>columnsClass(id)</Mono> is <Mono>cols-</Mono> and the id kept to letters,
+        <Mono>cols-col-N</Mono>, and the same rule in <Mono>@supports not (container-type: inline-size)</Mono>{' '}
+        as an <Mono>@media</Mono> rule for older browsers. <Mono>columnsClass(id)</Mono> is <Mono>cols-</Mono> and the id kept to letters,
         digits, - and _. The builder passes the scope <Mono>[data-preview=&quot;mobile&quot;]</Mono>{' '}
         (<Mono>PageBuilder.jsx</Mono> sets <Mono>data-preview</Mono> on the preview box), so only the mobile
         preview stacks. <Mono>ColumnsEditor.jsx</Mono>: count (equal widths and the phone order of the
         remaining columns after a change), widths, gap, align, stack on, the phone order (a dnd-kit list,
-        pointer, touch and keyboard), background. <Mono>BlockInspector</Mono>&apos;s <Mono>nested</Mono> prop
-        (the block&apos;s parent is a column or tab) leaves out Container width. Tests:{' '}
+        pointer, touch and keyboard; shown when every column has an id), background.{' '}
+        <Mono>cloneWithFreshIds()</Mono> (Duplicate) maps <Mono>mobile_order</Mono> to the copy&apos;s column
+        ids. <Mono>BlockInspector</Mono>&apos;s <Mono>nested</Mono> prop (the block&apos;s parent is a column or
+        tab) leaves out Container width, except for <Mono>CAPPED_WIDTH_BLOCKS</Mono> (blockRegistry.js: their
+        partials cap their width by it), and its Escape ignores a key already used (a keyboard drag
+        cancelled). Tests:{' '}
         <Mono>shared/test/columnsBlock.test.mjs</Mono>, the columns test in{' '}
         <Mono>api/test/website-site-matches-builder.test.mjs</Mono>.
       </P>

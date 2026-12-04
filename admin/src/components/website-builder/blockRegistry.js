@@ -83,6 +83,13 @@ export const NO_CONTAINER_BLOCKS = new Set(['divider', 'header', 'footer', 'scro
 // but keeps the Boxed inset (gift vouchers W2 review fixes).
 export const OWN_WIDTH_BLOCKS = new Set(['voucher_shop', 'voucher_balance'])
 
+// Blocks whose partial caps their own width by the Container width (Boxed
+// 640 to 780 px, Wide 900 to 1100 px, Full bleed none): inside a column the
+// row stays, as it still sizes them (step L1 hides it for the others).
+export const CAPPED_WIDTH_BLOCKS = new Set([
+  'faq', 'allergens', 'menu_pdfs', 'loyalty_cta', 'ai_chat', 'contact', 'opening_hours', 'guestplan_widget',
+])
+
 // Blocks that pin to the start (header) or end (footer) of the page when
 // added — keeps the page-builder UX matching what the live site renders.
 export const PIN_TO_TOP    = new Set(['header'])

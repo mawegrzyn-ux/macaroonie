@@ -116,10 +116,13 @@ export function Section() {
         px wide or less), on phones and tablets (900 px or less), or never. It follows the block&apos;s own
         width, so columns in a narrow pop-up stack too. Tap the phone button at the top of the page builder
         to see it: the desktop view keeps the columns side by side, even when the settings panel leaves
-        little room. <strong>Order on phones</strong> lists the columns in the order they stack: drag one by
+        little room. A pop-up is at most 720 px wide, so in a pop-up <em>Phones and tablets</em> always
+        stacks. <strong>Order when stacked</strong> lists the columns in the order they stack: drag one by
         its handle to put it first (a picture on the right that should come first on phones, say).{' '}
-        <strong>Same as side by side</strong> puts them back in the row&apos;s order. A block inside a column
-        takes the column&apos;s width, so its settings have no Container width.
+        <strong>Same as side by side</strong> puts them back in the row&apos;s order. Duplicating the block
+        keeps its order. A block inside a column takes the column&apos;s width, so its settings have no
+        Container width, except FAQ, Allergens, PDF menus, Loyalty, AI chat, Contact, Opening hours and
+        Guestplan, which keep their own narrower width unless you pick Full bleed.
       </P>
 
       <H3>Tabs block</H3>

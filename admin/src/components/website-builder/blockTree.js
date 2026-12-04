@@ -131,13 +131,22 @@ export function cloneWithFreshIds(block, { clearAnchors = false } = {}) {
   if (clearAnchors && data && 'anchor_id' in data) data.anchor_id = ''
   const f = SLOT_FIELD[block.type]
   if (f && Array.isArray(data?.[f])) {
-    data[f] = data[f].map(col => ({
-      ...col,
-      id: crypto.randomUUID(),
-      // A tab's link anchor (tab.anchor) opens that tab: the copy's tabs get none.
-      ...(clearAnchors && 'anchor' in col ? { anchor: '' } : {}),
-      blocks: (col.blocks || []).map(child => cloneWithFreshIds(child, { clearAnchors })),
-    }))
+    const newIds = new Map()
+    data[f] = data[f].map(col => {
+      const id = crypto.randomUUID()
+      if (col.id != null) newIds.set(String(col.id), id)
+      return {
+        ...col,
+        id,
+        // A tab's link anchor (tab.anchor) opens that tab: the copy's tabs get none.
+        ...(clearAnchors && 'anchor' in col ? { anchor: '' } : {}),
+        blocks: (col.blocks || []).map(child => cloneWithFreshIds(child, { clearAnchors })),
+      }
+    })
+    // Columns' order on phones names columns by id: the copy's, by theirs.
+    if (Array.isArray(data.mobile_order)) {
+      data.mobile_order = data.mobile_order.map(id => newIds.get(String(id))).filter(Boolean)
+    }
   }
   return { ...block, id: crypto.randomUUID(), data }
 }

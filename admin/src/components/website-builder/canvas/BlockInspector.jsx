@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { X } from 'lucide-react'
 import {
-  BLOCK_BY_KEY, CONTAINER_OPTIONS, NO_CONTAINER_BLOCKS, OWN_WIDTH_BLOCKS, DEFAULT_CONTAINER,
+  BLOCK_BY_KEY, CONTAINER_OPTIONS, NO_CONTAINER_BLOCKS, OWN_WIDTH_BLOCKS, CAPPED_WIDTH_BLOCKS, DEFAULT_CONTAINER,
   sanitizeAnchorId, ANCHOR_FALLBACK,
 } from '../blockRegistry'
 import { BOXED_STEPS, DEFAULT_BOXED_STEPS } from '../boxedLayout'
@@ -13,7 +13,9 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
   const steps = (Array.isArray(boxedSteps) && boxedSteps.length === DEFAULT_BOXED_STEPS.length)
     ? boxedSteps : DEFAULT_BOXED_STEPS
   useEffect(() => {
-    function onKey(e) { if (e.key === 'Escape') onClose?.() }
+    // Not an Escape something inside already used (a drag cancelled by the
+    // keyboard, a picker closing).
+    function onKey(e) { if (e.key === 'Escape' && !e.defaultPrevented) onClose?.() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
@@ -25,8 +27,11 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
   // A block with its own width row (OWN_WIDTH_BLOCKS) keeps the inset but not this row.
   const ownWidth = OWN_WIDTH_BLOCKS.has(block.type)
   // Inside a column (or a tab) a block takes the column's width: no
-  // Container width row there (website builder step L1).
-  const showContainer = !NO_CONTAINER_BLOCKS.has(block.type) && !ownWidth && !nested
+  // Container width row there (website builder step L1), except for a block
+  // that caps its own width by it (CAPPED_WIDTH_BLOCKS: Full bleed fills
+  // the column, Boxed keeps it narrower).
+  const capped = CAPPED_WIDTH_BLOCKS.has(block.type)
+  const showContainer = !NO_CONTAINER_BLOCKS.has(block.type) && !ownWidth && (!nested || capped)
   const containerValue = block.data?.container || DEFAULT_CONTAINER
   const boxedStep = block.data?.boxed_step || ''
 
@@ -61,13 +66,15 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
             {/* "Width", not "Layout": several blocks' own settings have a Layout
                 heading. The panel's own headings are larger than the blocks'. */}
             <h3 className="text-[13px] font-semibold text-foreground mb-2">Width</h3>
-            {nested && !NO_CONTAINER_BLOCKS.has(block.type) && !ownWidth && (
+            {nested && !NO_CONTAINER_BLOCKS.has(block.type) && !ownWidth && !capped && (
               <p className="text-xs text-muted-foreground mb-2" data-testid="nested-width-note">
-                Inside a column this block takes the column&apos;s width.
+                Inside a column or a tab this block takes its width.
               </p>
             )}
             {showContainer && (
-              <FormRow label="Container width" hint="Boxed stays within the site container; full bleed is edge-to-edge.">
+              <FormRow label="Container width" hint={nested
+                ? 'Inside a column or a tab: Full bleed fills it; Boxed and Wide keep this block narrower when there is room.'
+                : 'Boxed stays within the site container; full bleed is edge-to-edge.'}>
                 <div className="grid grid-cols-3 gap-1.5">
                   {CONTAINER_OPTIONS.map(opt => (
                     <button key={opt.value} type="button"

@@ -82,4 +82,7 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - At 1015 px with the block settings open, the canvas is about 300 px wide: columns side by side are squeezed (Full screen gives the page more room). The desktop preview never stacks, by design.
 - Other blocks still switch at a window width (`@media`): Tabs' accordion on phones, the menu, dish list, reviews band and story partials. The mobile preview doesn't show those; D1's wrapper is the place to move them onto container queries.
 - Four columns have equal widths only; three-column widths are the wide middle, left or right.
-- A block moved into a column keeps its saved Container width (the row is hidden in its settings, and inside a column every width draws the same).
+- A block moved into a column keeps its saved Container width (the row is hidden in its settings, and inside a column every width draws the same), except the eight `CAPPED_WIDTH_BLOCKS` (FAQ, Allergens, PDF menus, Loyalty, AI chat, Contact, Opening hours, Guestplan): their partials cap their own width by it, so they keep the row inside a column. D1's style model should drop those caps.
+- A pop-up is at most 720 px wide, so "Phones and tablets" always stacks there; the builder edits a pop-up's blocks at the canvas's full width and doesn't show it (the Stack on hint and Help say so).
+- A column is `minmax(0, Nfr)`: a child wider than its column (a wide table, a long unbroken word) spills out of it rather than widening it.
+- `columns.eta` still works out its own outer box (container width, boxed step) instead of using `blockInner()` / the canvas's `innerContainerStyle`: a rule-12 duplicate from before L1, for D1's wrapper to absorb.

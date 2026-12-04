@@ -73,8 +73,6 @@ export function columnsLayout(data) {
     gap: Object.hasOwn(COLUMN_GAPS, d.gap) ? COLUMN_GAPS[d.gap] : COLUMN_GAPS.normal,
     alignItems: Object.hasOwn(COLUMN_ALIGN, d.align) ? COLUMN_ALIGN[d.align] : COLUMN_ALIGN.top,
     stackAt,
-    // Whether the order once stacked differs from the row's.
-    reordered: stackAt > 0 && order.some((o, i) => o !== i),
     background: Object.hasOwn(BACKGROUNDS, d.background) ? BACKGROUNDS[d.background] : null,
   }
 }
@@ -87,7 +85,9 @@ export function columnsClass(id, fallback = 'x') {
 
 // The block's CSS: the grid, and from stackAt down one column in the stacked
 // order. The page builder passes a scope (its mobile preview) so its desktop
-// preview, narrower than a desktop screen, keeps the columns side by side.
+// preview, narrower than a desktop screen, keeps the columns side by side. A
+// browser without container queries (before Safari 16, Chrome 105, Firefox
+// 110) stacks by the window's width instead, as before step L1.
 export function columnsCss(cls, layout, { scope = '' } = {}) {
   const c = '.' + cls
   let css = c + '{container-type:inline-size}'
@@ -95,9 +95,8 @@ export function columnsCss(cls, layout, { scope = '' } = {}) {
     + ';gap:' + layout.gap + 'px;align-items:' + layout.alignItems + '}'
   if (!layout.stackAt) return css
   const s = scope + c
-  css += '@container (max-width: ' + layout.stackAt + 'px){'
-    + s + ' .cols-grid{grid-template-columns:minmax(0, 1fr)}'
+  const stacked = s + ' .cols-grid{grid-template-columns:minmax(0, 1fr)}'
     + layout.columns.map((col, i) => s + ' .cols-col-' + i + '{order:' + col.order + '}').join('')
-    + '}'
-  return css
+  return css + '@container (max-width: ' + layout.stackAt + 'px){' + stacked + '}'
+    + '@supports not (container-type: inline-size){@media (max-width: ' + layout.stackAt + 'px){' + stacked + '}}'
 }

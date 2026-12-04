@@ -14,7 +14,7 @@ import { GripVertical } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { COLUMN_RATIOS, stackOrder } from '@shared/columnsBlock.js'
 import { BLOCK_BY_KEY } from '../blockRegistry'
-import { FormRow, Pills } from '../shared'
+import { FormRow } from '../shared'
 
 const SELECT = 'w-full text-sm border rounded-md px-2 bg-background min-h-[48px] touch-manipulation'
 
@@ -49,8 +49,15 @@ export function ColumnsEditor({ data, onChange }) {
   return (
     <div className="space-y-4">
       <FormRow label="Columns">
-        <Pills label="Number of columns" value={cols.length} onChange={setCount}
-          options={[[1, '1'], [2, '2'], [3, '3'], [4, '4']]} />
+        <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Number of columns">
+          {[1, 2, 3, 4].map(n => (
+            <button key={n} type="button" onClick={() => setCount(n)} aria-pressed={cols.length === n}
+              className={cn('text-sm border rounded-md min-h-[48px] touch-manipulation',
+                cols.length === n ? 'bg-primary/10 border-primary text-primary font-medium' : 'bg-background hover:bg-accent')}>
+              {n}
+            </button>
+          ))}
+        </div>
       </FormRow>
 
       {ratios.length > 0 && (
@@ -90,7 +97,7 @@ export function ColumnsEditor({ data, onChange }) {
       </FormRow>
 
       <FormRow label="Stack on"
-        hint="When the block is this narrow or less, the columns go one under the other. The mobile preview shows it.">
+        hint="When the block is this narrow or less, the columns go one under the other; the phone preview shows it. A pop-up is at most 720 px wide, so there Phones and tablets always stacks.">
         <select value={data.stackOn || 'mobile'} onChange={e => set('stackOn')(e.target.value)} className={SELECT}>
           <option value="mobile">Phones (700 px wide or less)</option>
           <option value="tablet">Phones and tablets (900 px or less)</option>
@@ -98,7 +105,7 @@ export function ColumnsEditor({ data, onChange }) {
         </select>
       </FormRow>
 
-      {stacks && cols.length > 1 && (
+      {stacks && cols.length > 1 && cols.every(c => c.id != null) && (
         <MobileOrder columns={cols} order={data.mobile_order}
           onChange={ids => set('mobile_order')(ids)} />
       )}
@@ -122,7 +129,9 @@ function columnSummary(col) {
   return names.join(', ') + (blocks.length > 2 ? ` and ${blocks.length - 2} more` : '')
 }
 
-// The order the columns stack in on phones: drag a column up or down.
+// The order the columns stack in: drag a column up or down. The grip is
+// touch-none, as the canvas's own handles: with pointer events a touch on a
+// touch-manipulation grip scrolls the panel instead of dragging.
 function MobileOrder({ columns, order, onChange }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -142,8 +151,8 @@ function MobileOrder({ columns, order, onChange }) {
   }
 
   return (
-    <FormRow label="Order on phones"
-      hint="Once stacked, the columns go top to bottom in this order. Drag a column by its handle.">
+    <FormRow label="Order when stacked"
+      hint="Once stacked (on phones, or tablets too), the columns go top to bottom in this order. Drag a column by its handle.">
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={ids} strategy={verticalListSortingStrategy}>
           <ol className="space-y-1.5" data-testid="columns-mobile-order">
@@ -177,7 +186,7 @@ function OrderRow({ id, name, where, summary }) {
       className={cn('flex items-center gap-2 border rounded-md bg-background pr-3', isDragging && 'shadow-md relative z-10')}>
       <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners}
         aria-label={`Move ${name}`}
-        className="w-12 h-12 shrink-0 inline-flex items-center justify-center text-muted-foreground cursor-grab touch-manipulation">
+        className="w-12 h-12 shrink-0 inline-flex items-center justify-center text-muted-foreground cursor-grab touch-none">
         <GripVertical className="w-4 h-4" />
       </button>
       <span className="min-w-0 text-sm">
