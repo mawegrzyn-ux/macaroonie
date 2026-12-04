@@ -38,3 +38,6 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - The loyalty card's builder chips are Signed out and Signed in (sample); the sample gift voucher shows on the card's own Vouchers tab inside the frame (there is no third chip that opens that tab, as the hand-drawn canvas had).
 - Links in the frame open the site in a new tab. After placing an order the ordering app opens its order status page in the same frame; in production that page (like every site page) can't be framed by the admin, so the frame would show a refusal there (not tried).
 - Not tried in production behind nginx or with a real Guestplan key; links need the website's address (Website, Domain) and a site whose host reaches the API (the wildcard block does).
+
+**120. Website builder: fixes, safe editing, the Design tab, publishing** *(planned 4 Dec 2026)*
+- The analysis and the plan are in `docs/WEBSITE_BUILDER.md`: verified findings with their causes, the style model, steps B0 to S7 with estimates, nice-to-haves N1 to N4, and eight decisions for the owner. Nothing in it is built yet.

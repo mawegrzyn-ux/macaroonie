@@ -1,0 +1,264 @@
+# Website builder: what to fix and what to add (design)
+
+The analysis of the page builder and the plan of work. Written 4 Dec 2026 from a hands-on review the
+owner ran in another session (a test page built on the Wingvibes staging site, then the block controls and
+the design options tried one by one) and three readings of the code that checked each finding against
+the source. Area: website (`docs/claude/areas/website.md`).
+
+## The owner's words
+
+- 4 Dec 2026: "analyse open page web builder, identify gaps and nice to have features. feel free to use
+  builder to create test page", then "How about block controls", then "How about design features for
+  each block, would be good to have standard controls, for example colour, bg colour, font, bg image
+  controls, etc".
+- 4 Dec 2026, to this session: "put together recommendation, do analysis on how to improve the builder.
+  and plan work."
+
+## In short
+
+The builder works, but it has three structural weaknesses that cause most of what the review found:
+
+1. **The builder draws each block with its own React copy of the site's template**
+   (`canvas/*.jsx` against `api/src/views/site/blocks/*.eta`). The two drift: the hero's background,
+   the opening hours, the fonts, the "full screen" height and the mobile layout all differ between the
+   builder and the live site today. Only the Heading block shares one implementation
+   (`shared/headingBlock.js`), and the live-data blocks now render the real partial in a frame
+   (`LiveBlockFrame`).
+2. **Styling is per block and inconsistent.** Every block gets the same small Layout section (width,
+   inset, anchor). Anything else (background, colours, fonts) is a different control in each editor,
+   stored three different ways (theme role names, fixed keywords such as `dark`, or colour codes), and
+   applied three different ways (inline styles, a scoped `<style>`, or CSS variables). Seven blocks have
+   no design options at all. 21 block templates override the theme's section spacing with their own
+   padding.
+3. **Editing has no safety net.** There is no undo, Delete is instant, a save elsewhere silently wipes
+   unsaved edits, and leaving the page drops them without a word.
+
+The recommendation, in order:
+
+- **First, fix what is broken** (steps B1 and B2): the builder-versus-site differences, empty blocks on
+  the live site, prices and currency, broken links and anchors, the SEO bugs, and the picker and toolbar
+  problems. About two hours of agent work.
+- **Then make editing safe** (E1): undo and redo, an Undo after delete, a warning before leaving, no
+  silent loss of edits. Do this before adding more controls.
+- **Then the Design tab** (L1, D1, D2): one shared style model for every block, turned into CSS variables
+  by one function used by both the site and the builder, so a new control is built once. Stage 1:
+  scheme, background, spacing and visibility. Stage 2: colours and fonts per element, borders, size.
+- **Then content and publishing** (S1 to S7): SEO and alt text per page, a check before publishing,
+  publish history with rollback, venue-aware blocks, seasonal content, saved sections and templates.
+- **Nice-to-haves last** (N1 to N4), each needing its own design first: Pepper in the builder, page
+  analytics, new blocks, page translations.
+
+## What was found, checked against the code
+
+Each finding from the review, whether the code confirms it, the cause, and the step below that fixes it.
+Paths: `builder/` is `admin/src/components/website-builder/`, `blocks/` is
+`api/src/views/site/blocks/`.
+
+### Builder versus the live site
+
+| Finding | Verdict | Cause | Step |
+|---|---|---|---|
+| Hero shows a red-to-green gradient in the builder, plain dark on staging | Confirmed | The hero's default is `bg_style: 'image'` with no image (`builder/blockRegistry.js` hero defaults). The builder falls back to a primary-to-accent gradient (`builder/canvas/blockCanvas.jsx` ~57); `blocks/hero.eta` has no fallback, so the page colour shows through. | B1 |
+| Opening hours: "add hours" in the builder, every day "Closed" on the site | Confirmed | The site loads hours only for a tenant with one venue (`siteDataSvc.js` ~342-355); with none, `blocks/opening_hours.eta` still loops seven days and prints Closed. | B1, S4 |
+| Find us with no address shows an empty card on the site | Confirmed | `blocks/find_us.eta` always draws its section. Contact (heading and an empty row), opening hours and the reviews band ("No reviews to display yet." to the public) do the same. Menu PDFs, allergens, gallery, menu, FAQ, tabs and the promo, voucher and loyalty blocks already hide when empty. | B1 |
+| Milan menu prices in £, not € | Confirmed | `£` is hard-coded in `blocks/menu_inline.eta` (`fmtPrice`) and the builder's copy. Venues have a `currency` (`migrations/002_venues.sql`), already in the site data and used by online ordering, not by the menu block. Loyalty texts also hard-code £ (`shared/loyalty.js`: the loyalty area's, a step of its own). | B1 |
+| Included options show £0.00; dishes priced by size show no price | Confirmed, with detail | `menu_inline.eta` blanks £0 only when the menu's "hide zero-priced" switch is on, and ignores the option group's price mode; a dish with options never shows a headline price. `shared/orderPricing.js` already has `optionPriceText()` (no £0, "+£" for extras) and `comboMenuPrice()` / `fromPrice()` ("from £X"), and the template already receives them. | B1 |
+| Hero button links to `#booking`, which doesn't exist | Confirmed | Default link `#booking` (`blockRegistry.js`); no block ever has that id (the automatic anchors are `reservations`, `hours`, `find-us`, `blocks/renderer.eta`). The link picker only says "No anchors on this page yet". No broken-link check exists anywhere. | B2, S2 |
+| Columns don't stack in the mobile preview | Confirmed | The mobile preview is a 390 px wide div (`PageBuilder.jsx` ~616), and stacking uses `@media (max-width: 700px)` on both sides, which follows the browser window, not the box. | L1 |
+| One Thai text on Wingvibes ("Your Local Thai", "A small Thai cafe", "Baldock Street") | Partly | These are grey placeholder hints in the hero and Find us editors, not saved data. They become real text only through the "Onethai" page template, which carries One Thai's address and dishes and is offered to every tenant. | B1 |
+| Hero accent text bold after a reload, not the script font | Confirmed | The site loads Caveat for heroes (`shared/head.eta`); the builder loads only the heading and body fonts (`canvas/themeResolver.js`), so Caveat shows only after a font picker happened to load it. `themeResolver.js` also asks for weights 300 to 800 for every font, which Google rejects for some fonts. On the site, `head.eta` checks only home and location blocks, so a hero on a `/p/` page may get no Caveat either. | B1 |
+| Header and footer missing from the canvas | Confirmed | With "Site default" the canvas draws only the page's blocks; the site's own header and footer settings are never drawn. | S7 |
+| Other drift noticed | - | Hero "full screen" is 600 px in the builder, 100vh on the site. The Classic, Modern and Minimal templates set `cta_text` / `cta_link`, which no renderer reads, so their heroes publish with no button. Find us builds its directions link differently. Opening hours and the inline menu differ in width, padding and sitting labels. | B1 |
+
+### Builder UI and block controls
+
+| Finding | Verdict | Cause | Step |
+|---|---|---|---|
+| Block search keeps the last query | Confirmed | The query is state on each picker and is never cleared on close or pick (`canvas/BlockInserter.jsx`, copied in `canvas/BlockShell.jsx`). | B2 |
+| Enter doesn't add the top result | Confirmed | The search box has no key handler. | B2 |
+| "columns" lists Footer before Columns | Confirmed | No ranking: a substring match on label or description, grouped by category, and Footer's description mentions columns. | B2 |
+| Picker opens below the fold | Confirmed | Always placed below, up to 480 px tall, never scrolled into view. | B2 |
+| Hero button row overflows the panel | Confirmed | The link picker has no `min-w-0`, so its label sets its width (`LinkPicker.jsx`). | B2 |
+| Hero has two "Layout" sections | Confirmed | The shared one plus the hero editor's own (height, alignment). | B2 |
+| "Order online" twice in the link picker | Confirmed | A fixed row plus the built-in page from the pages list. | B2 |
+| "5 changes" didn't change after saving | Not a bug | The status does refresh after a save. It counts pages and areas that differ from the published site, not edits, so saving a page already counted leaves the number. Unpublished pages are never counted. | B2 (wording) |
+| Templates only on Home | Partly | Offered on Home and location pages, not on extra pages or pop-ups. The templates are whole-site layouts (header, footer, style pack) and save at once. | S6 |
+| Delete is instant, no undo | Confirmed | `remove()` changes state directly; there is no history and no Ctrl+Z anywhere. Only Reset (back to the last save). | E1 |
+| Can't move a block into or out of columns except by dragging | Confirmed | Move up and down only swap inside one list and stop at its ends (`blockTree.js` `moveWithinParent`). | E2 |
+| No way to select the parent | Partly | No button; clicking the container's own gap works. `findBlock()` already knows the parent. | E2 |
+| Drag handles hard to tell apart | Confirmed | Every handle sits at the same offset, nested ones in the column gap; a descendant CSS selector shows every nested handle at once on hover (`canvas/ThemeFrame.jsx`). | B2, E3 |
+| No keyboard support | Confirmed | No keyboard sensor (other screens have one), no Delete key, Escape only closes the panel. | E2 |
+| Duplicate keeps the original selected | Confirmed | And the copy keeps the original's anchor id, so the page gets two elements with one id. | B2 |
+| Toolbar buttons have only tooltips | Partly | Screen readers fall back to the title, so they are named; the close buttons have no name at all and the toolbar has no role. | B2 |
+| Hero heading and button text can't be edited in place | Confirmed | Once the heading has HTML (any edit in settings, or the Onethai template) the canvas shows it read-only; hero buttons and the eyebrow are never editable in place. | E2 |
+
+Found while checking, not in the review:
+
+- **Unsaved edits can be wiped without warning.** Whenever the page's record is fetched again (after its
+  own save, or after another save on the same record such as Brand & theme on Home), an effect resets the
+  blocks and the selection (`PageBuilder.jsx` ~192). Neither the builder nor `Website.jsx` warns before
+  leaving. (E1)
+- **Saving deselects the block and closes the settings panel** (the same effect). (E1)
+- **Templates skip Save and any undo:** applying one saves at once. (E1)
+- **"Add block after" on a block inside columns offers Columns and Tabs, then does nothing.** (B2)
+- **Every extra page's canonical link points at the home page** (`head.eta` ~178), and extra pages have
+  no title of their own: `/p/:slug` pages share the home page's `<title>`, description and og tags. (B1
+  for the canonical and title, S1 for page SEO fields)
+- **The contact block hard-codes `id="contact"`**, so two on a page clash. (B1)
+- `docs/claude/areas/website.md` says venue hours are a MIN/MAX per day; `loadHoursFromSchedule()`
+  returns one row per sitting. (Corrected in the notes with this document.)
+- `canvas/dataBlocks.jsx` (the data blocks' canvases) is claimed by the loyalty area in `areas.json`;
+  it is the website builder's file. Move it to website before working on it (rule 30).
+
+### Corrections to the review
+
+- **A gift voucher block already exists**: the voucher shop and balance blocks (vouchers step W2, W3).
+- **Scheduled publishing exists** for the whole site (the Publish window's Schedule); what is missing is
+  scheduling single pages and blocks.
+- **The Publish window already lists what changed** by area and page (`PendingChanges`); what is missing
+  is the change itself (a before and after).
+- **The Image block has an alt text field.** The Gallery block and the media library don't.
+- **The test page `/p/test-page` from the review is saved with Published ticked**: it goes live with the
+  next Publish unless it is unticked or deleted first.
+
+## The design
+
+### The style model (steps D1 to D3)
+
+Every block keeps its own content fields in `data`, and gains one optional `data.style` object, the same
+shape for every block. Anything not set means "as the theme". For example:
+
+```json
+"style": {
+  "scheme": "dark",
+  "bg": { "type": "image", "image_url": "/uploads/...", "focal": [0.5, 0.3],
+          "overlay": { "colour": "#000000", "opacity": 0.45 } },
+  "colours": { "heading": "accent", "text": null, "button": { "bg": "primary", "fg": null } },
+  "type": { "heading": { "font": "theme.heading", "size": "xl", "align": "center" } },
+  "space": { "top": 4, "bottom": 4, "mobile": { "top": 2, "bottom": 2 } },
+  "border": { "radius": "theme", "width": 0 },
+  "visibility": { "devices": ["desktop", "mobile"] }
+}
+```
+
+- **One implementation:** `shared/blockStyle.js` has `normaliseStyle()` (the shape, limits, theme role
+  names or colour codes only) and `styleVars(style, theme)` (the CSS custom properties). The site's
+  `blocks/renderer.eta` wraps every block (nested ones too) in an element carrying those variables;
+  the builder's `BlockShell` applies the same variables from the same function. This is the
+  `shared/headingBlock.js` pattern, extended to every block's outer style.
+- **Partials read variables, not settings:** `--blk-bg`, `--blk-heading`, `--blk-text`, `--blk-pad-top`,
+  and so on, each falling back to the theme's own variable. A block that doesn't use one ignores it, so
+  blocks can move over one at a time.
+- **Colours** are theme role names (primary, accent, background, surface, text, muted, border) or a
+  colour code, as `ThemeColourPicker` already stores. The role-to-variable mapping, today copied into
+  nine partials, lives once in `shared/blockStyle.js`.
+- **Schemes** (Light, Dark, Brand, Accent) are defined once in Brand & theme, as sets of roles; a block
+  picks a scheme and only staff who need more open Custom.
+- **Spacing** uses the theme's existing step scale (the boxed inset's 1 to 5 steps), so blocks stay in
+  rhythm. The 21 partials that set their own section padding move onto the variables.
+- **Mobile values** use container queries on the block's wrapper (L1), so the builder's mobile preview
+  shows them correctly.
+- **The old per-block background options** (`bg_style`, `background`, the `dark` / `light` keywords)
+  are converted into `style` by a migration that rewrites stored blocks, including published snapshots
+  (as migration 163 did for the Guestplan block), and are then removed. Pre-production: no fallback
+  paths.
+- **The settings panel** gets three tabs: Content (today's editor), Design (the style model, each
+  control starting at "Theme", a dot and a reset on anything changed, a desktop / mobile switch where a
+  value can differ), Advanced (anchor id, moved from Layout; hide; lock).
+- **Contrast** is checked next to the colour pickers with `contrast()` from `shared/themeKit.js`.
+
+### Editing safety (E1 to E3)
+
+- **History:** a `useHistory()` hook (past, present, future) around the page's blocks and the
+  header / footer switches. Every change in `PageBuilder.jsx` already goes through `setBlocks()`, so one
+  wrapper covers them all; typing in place is merged into one step. Undo and Redo buttons, Ctrl+Z and
+  Ctrl+Shift+Z, and a "Block deleted, Undo" message.
+- **No silent loss:** the reset on refetch only follows the page's own save; any other change to the
+  record while there are unsaved edits shows "This page changed elsewhere: Load it / Keep mine". A leave
+  guard (browser leave, and switching sections in `Website.jsx`) asks before dropping unsaved edits, as
+  the voucher and report designers do. Templates go through the same history instead of saving at once.
+- **Outline panel:** the page as a tree (blocks, columns, tabs), to select, reorder and move blocks in and
+  out of containers; built on `flattenBlocks()`, `findBlock()` and `parentKey()` in `blockTree.js`. The
+  Tabs block's open tab moves up into the builder so the outline can open it.
+
+### Publishing (S2, S3)
+
+- **Pre-publish check:** one rule set run over the staging bundle: links to anchors or pages that don't
+  exist, data blocks that will show nothing, pictures without alt text, pages without a title or
+  description, two elements with one id, block colours that fail contrast, test pages about to go live.
+  Shown in the Publish window, each with Go to block.
+- **History:** each publish keeps its snapshot (who, when), viewable on a preview link, and can be
+  restored into staging and published again.
+
+## Steps
+
+Estimates are build plus merge, in minutes, on the fourth revision of the scale
+(`docs/claude/estimates.md`), first steps in an area at the full scale. Migration numbers are given at
+merge time (one more than the highest on main).
+
+| Step | What | Areas | Migration | After | Estimate (min) |
+|---|---|---|---|---|---|
+| B0 | Move `canvas/dataBlocks.jsx` from the loyalty area to website in `areas.json` | website | - | - | 10 |
+| B1 | The live site shows what the builder shows: hero background fallback and height, empty data blocks hidden on the site (with a "won't show" note in the builder), currency from the venue, "from" prices and option prices from `orderPricing.js`, the accent font in the builder and on `/p/` pages, neutral placeholders, the Onethai template's business details, template heroes with their buttons, canonical and title per page, contact's fixed id | website | - | B0 | 80 to 110 |
+| B2 | Builder UI fixes: the block picker (fresh query, Enter, ranking, placement), the link picker (width, Order online twice, warning on a missing anchor), hero default link to `#reservations`, one Layout heading, nested drag handles, Duplicate selects the copy and clears its anchor, no containers in a nested picker, the changes count's wording, names on buttons and a toolbar role | website | - | - | 50 to 70 |
+| E1 | Undo and redo, Undo after delete, no silent loss of edits, leave guard, templates through history | website | - | B2 | 60 to 80 |
+| L1 | Columns: ratios (1/2, 1/3 and 2/3, 2/3 and 1/3, 1/4 and 3/4), stacking by container queries on the site and in the builder (the mobile preview works), mobile order, no container width inside a column | website | - | B1 | 45 to 65 |
+| D1 | The style model and the Design tab, stage 1: `shared/blockStyle.js`, the wrapper on the site and in the builder, scheme, background (colour, gradient, image with focal point and overlay), spacing top and bottom with a mobile value, visibility by device; the 21 partials onto the spacing variables; old background options converted | website | a block JSON rewrite (like 163) | E1, L1 | 150 to 200 |
+| E2 | Moving and keyboard: Move up and down step out of and into containers, Move to, Select parent, Add block before, shortcuts (Delete, Ctrl+D, Alt+arrows, Esc), keyboard drag, in-place editing for the hero's heading, eyebrow and buttons | website | - | E1 | 50 to 80 |
+| S1 | SEO per page and alt text: page title, description, social picture and no-index per page; alt text on media library items, used by Gallery, Hero and Image; FAQPage schema; FAQ answers with links, and drag to reorder questions; the site's language (`lang`, `og:locale`) | website | page SEO columns, media alt | B1 | 70 to 100 |
+| S2 | Pre-publish check in the Publish window | website | - | S1, D1 | 60 to 90 |
+| D2 | Design tab, stage 2: colours per element (heading, text, links, button, cards), fonts and type, border, radius, shadow, height and width, contrast warnings, reset per setting; every partial reads them | website | - | D1 | 150 to 200 |
+| E3 | Outline panel, block names, hide a block, lock a block | website | - | E2, D1 | 60 to 90 |
+| S3 | Publish history and rollback, preview links to share for sign-off (chosen expiry, revocable), the change itself per page in the Publish window | website | publish history table | S2 | 90 to 120 |
+| S4 | Venue-aware blocks: opening hours, Find us, contact, PDF menus and allergens pick a venue (or follow the page's) | website | - | B1 | 60 to 90 |
+| S5 | Seasonal content: show a block only between dates; publish and unpublish dates on a page | website | page dates | S1 | 40 to 60 |
+| D3 | Style time-savers: copy and paste a style, apply to every block of a type, style presets in Brand & theme, shape dividers, entrance animation | website | - | D2 | 60 to 90 |
+| S6 | Reuse: page and pop-up templates (no header or footer), saved sections, copy and paste blocks between pages | website | saved sections table | E3 | 70 to 100 |
+| S7 | The site's header and footer drawn (read only) in the builder when "Site default"; then header and footer as blocks (outstanding item 3) | website | - | D1 | 40 to 60, then item 3 |
+| N1 | Pepper in the builder (its own design first): a page from a prompt, alt text from pictures, a page translated, FAQs from the booking rules and Local info | website, pepper | - | S1, E1 | design |
+| N2 | Page analytics: views, and clicks on the booking and ordering buttons, per page (its own design first: cookieless counts) | website, reports | yes | S1 | design |
+| N3 | New blocks: events (from Local info), newsletter sign-up into Customers with consent, careers and applications; an Instagram feed needs a Meta app and review | website and others | per block | D1 | design |
+| N4 | Pages in more than one language (menus already have translations for the kiosk) | website | yes | S1 | design |
+
+B0 to S7: about 1,150 to 1,600 minutes of agent work in 17 steps (B0 can go in with B1), about 19
+to 27 hours, before the four nice-to-haves.
+
+The suggested order: B0, B1 and B2 first (the fixes; B1 and B2 can run side by side), then E1 before
+any new controls, then L1 and D1 together, then S1 and S2, then D2, E2, E3 and the rest of S. Every
+step adds its Help and Docs sections (`admin/src/pages/help/website.jsx`, `docs/website-cms.jsx`), a
+`changes/` file, a browser check at 1280, 1015 and 390 px, and screenshots of seeded pages before and
+after (D1 and D2 change how live sites look).
+
+## Decisions for the owner
+
+1. **How the builder draws blocks.** Recommended: keep the React previews, stop the drift with the
+   shared style module (every new design control built once) and the B1 fixes, and keep moving
+   live-data blocks into frames. The alternative, drawing the whole page from the site's own templates
+   in a frame with an editing layer on top, ends the drift for good but is a rewrite of the canvas
+   (XL) and loses in-place text editing until it is rebuilt inside the frame.
+2. **Who may change design.** Everyone with Website Manage (today's rule), or a lock on brand-managed
+   sections that only owners and admins can open (E3). Recommended: locks, owners and admins unlock.
+3. **Custom CSS per block.** Recommended: not now (a CSS class name only, in Advanced). Free CSS from
+   staff ends up on the public site and can hide or break content.
+4. **The pre-publish check:** warnings only, or some problems stop Publish. Recommended: warnings, with
+   broken links and test pages as errors that need a tick to publish anyway.
+5. **How long to keep publish history.** Recommended: the last 30 publishes per site.
+6. **The site's language now:** one language per site (sets `lang` and `og:locale`, the Milan site in
+   Italian), with page translations later (N4). Recommended.
+7. **The Onethai template:** keep it for One Thai only, or make it a generic "Thai cafe" template
+   without the real address and dishes. Recommended: generic.
+8. **Old background options:** converted into the new style and removed (recommended, pre-production),
+   or both kept.
+
+## Risks
+
+- **D1 and D2 change how every live site looks** (spacing moves onto the theme's scale, backgrounds
+  move into the style model). Mitigation: screenshots of seeded pages in every template before and
+  after, and the block JSON rewrite covering published snapshots so production matches staging.
+- **History and the refetch reset interact:** E1 must make the reset follow only the page's own save, or
+  undo will jump.
+- **Two implementations remain for block content** (canvas and partial) until decision 1 changes; each
+  step that touches a block changes both, and B1's fixes need a browser check of the builder and
+  staging side by side.
+- **dataBlocks.jsx belongs to the loyalty area today:** B0 first, or every step touching data blocks
+  crosses areas.
