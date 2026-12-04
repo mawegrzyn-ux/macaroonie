@@ -25,7 +25,7 @@ import { BlockInserter }   from './BlockInserter'
 import { parentKey, tabKey } from '../blockTree'
 import { innerContainerStyle } from '../boxedLayout'
 import { headingLayout, styleObject } from '@shared/headingBlock.js'
-import { ctaLayout } from '@shared/ctaBlock.js'
+import { ctaLayout, CTA_NEW_BUTTON } from '@shared/ctaBlock.js'
 import { googleFontsUrl } from '@shared/fonts.js'
 
 // ── Hero ─────────────────────────────────────────────────────
@@ -268,19 +268,14 @@ export function ImageCanvas({ data, onChange, selected }) {
 // from shared/ctaBlock.js ctaLayout(). The site leaves out a strip with no
 // heading, text or button; here it says so.
 export function CtaStripCanvas({ data, onChange, selected }) {
-  const c = ctaLayout(data)
+  const c = ctaLayout(data, { preview: true })
   const st = Object.fromEntries(Object.entries(c.styles).map(([k, v]) => [k, styleObject(v)]))
   useBlockFont(c.fontNames.heading)
   useBlockFont(c.fontNames.text)
   useBlockFont(c.fontNames.button)
   const set = (k) => (v) => onChange({ ...data, [k]: v })
   const ctas = Array.isArray(data.ctas) ? data.ctas : []
-  const hasHeading = !!String(data.heading || '').trim()
-  const empty = !hasHeading && !String(data.subheading || '').trim() && !ctas.some(b => String(b?.text || '').trim())
-  const sides = c.iconPlace === 'sides' && hasHeading
-  const above = c.iconPlace === 'above' || (c.iconPlace === 'sides' && !hasHeading)
-  // Picked a picture but hasn't added one yet: an upload box where it will go.
-  const awaitingImage = data.visual === 'image' && !c.imageUrl
+  const sides = c.iconPlace === 'sides'
 
   function patchCta(i, patch) {
     const next = ctas.slice(); next[i] = { ...next[i], ...patch }
@@ -289,45 +284,47 @@ export function CtaStripCanvas({ data, onChange, selected }) {
   const icon = (style) => c.iconIsOwn
     ? <img src={c.iconSrc} alt="" style={style} />
     : <span aria-hidden="true" style={style} />
-  const heading = (style) => (
-    <InlineText as="h2" value={data.heading} onChange={set('heading')} placeholder="Heading" style={style} />
+  const media = c.visual !== 'image' ? null : (
+    <div style={st.media}>
+      {c.imageUrl
+        ? <img src={c.imageUrl} alt={c.imageAlt} style={st.image} />
+        : <ImagePlaceholder onChange={set('image_url')} scope="website:cta_strip" />}
+    </div>
   )
-  const media = c.imageUrl
-    ? <div style={st.media}><img src={c.imageUrl} alt="" style={st.image} /></div>
-    : awaitingImage ? <div style={st.media}><ImagePlaceholder onChange={set('image_url')} scope="website:cta_strip" /></div> : null
-  const twoColumns = !!media
 
+  // One shape whatever is typed: the heading keeps its place in the tree as
+  // the icons come and go either side, so typing the first letter of an
+  // empty heading never swaps the element being edited.
   const body = (
     <div style={st.body}>
-      {above && icon(st.iconAbove)}
-      {sides ? (
-        <div style={st.headingRow}>
-          {icon(st.iconSide)}
-          {heading(st.headingInRow)}
-          {icon(st.iconSideRight)}
-        </div>
-      ) : heading(st.heading)}
+      {c.iconPlace === 'above' && icon(st.iconAbove)}
+      <div style={sides ? st.headingRow : undefined}>
+        {sides && icon(st.iconSide)}
+        <InlineText as="h2" value={data.heading} onChange={set('heading')} placeholder="Heading"
+          style={sides ? st.headingInRow : st.heading} />
+        {sides && icon(st.iconSideRight)}
+      </div>
       {(data.subheading || selected) && (
         <InlineText as="p" multiline value={data.subheading} onChange={set('subheading')}
           placeholder="A line of text (optional)" style={st.sub} />
       )}
       {(ctas.length > 0 || selected) && (
         <div style={st.buttons}>
-          {(ctas.length > 0 ? ctas : [{ text: '', link: '', style: 'primary' }]).map((cta, i) => (
+          {(ctas.length > 0 ? ctas : [{ ...CTA_NEW_BUTTON, text: '' }]).map((cta, i) => (
             <InlineText
               key={i}
               as="span"
               value={cta.text}
-              onChange={(v) => (ctas.length > 0 ? patchCta(i, { text: v }) : set('ctas')([{ text: v, link: '#reservations', style: 'primary' }]))}
-              placeholder="Button label"
+              onChange={(v) => (ctas.length > 0 ? patchCta(i, { text: v }) : set('ctas')([{ ...CTA_NEW_BUTTON, text: v }]))}
+              placeholder="Button text"
               style={{ ...(cta.style === 'secondary' ? st.buttonSecondary : st.buttonPrimary), minWidth: 80 }}
             />
           ))}
         </div>
       )}
-      {empty && (
+      {!c.has && (
         <p style={{ margin: '12px 0 0', fontSize: 13, opacity: 0.85 }}>
-          Not shown on your site until it has a heading, a line of text or a button.
+          Not shown on your site until it has a heading, a line of text or a button with words on it.
         </p>
       )}
     </div>
@@ -335,8 +332,8 @@ export function CtaStripCanvas({ data, onChange, selected }) {
 
   return (
     <section className="block" style={st.section}>
-      <div style={{ ...st.inner, ...(twoColumns && data.container !== 'full' && data.container !== 'wide' ? { maxWidth: 'var(--cw, 1100px)' } : {}) }}>
-        {twoColumns ? (
+      <div style={st.inner}>
+        {media ? (
           <div style={st.row}>
             {c.imageFirst ? <>{media}{body}</> : <>{body}{media}</>}
           </div>

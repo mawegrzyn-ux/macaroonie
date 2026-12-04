@@ -357,7 +357,7 @@ export const BLOCKS = [
   {
     key:         'cta_strip',
     label:       'CTA strip',
-    description: 'Coloured band with a heading, up to 3 buttons and an optional icon or picture, with fonts of its own. Drives bookings or signups.',
+    description: 'A coloured band with a heading, up to 3 buttons and an optional icon or picture. Good for bookings and sign-ups.',
     icon:        AlignLeft,
     category:    'content',
     // Every setting and what it does: shared/ctaBlock.js.

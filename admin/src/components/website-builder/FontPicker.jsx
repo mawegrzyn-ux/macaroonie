@@ -109,7 +109,7 @@ export function FontPicker({ value, onChange, fonts, placeholder = 'Pick a font'
               onClick={() => { onChange(font); setOpen(false) }}
               style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                width: '100%',
+                width: '100%', minHeight: 48, touchAction: 'manipulation',
                 padding: '10px 14px',
                 background: value === font ? '#f3f4f6' : 'transparent',
                 border: 'none',

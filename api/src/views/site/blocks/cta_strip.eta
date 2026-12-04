@@ -4,8 +4,9 @@
  * A coloured band with a heading, a line of text and up to three buttons;
  * optionally an icon (above or either side of the heading) or a picture
  * beside the text, and fonts of its own for the heading, text and buttons.
- * Every style comes from shared/ctaBlock.js (it.siteBlocks.ctaLayout), the
- * same rule the builder's CtaStripCanvas draws with. A font picked here
+ * What shows and every style come from shared/ctaBlock.js
+ * (it.siteBlocks.ctaLayout), the same rule the builder's CtaStripCanvas
+ * draws with. A font picked here
  * loads its own stylesheet, so the block works in columns, extra pages and
  * pop-ups too.
  */
@@ -15,47 +16,42 @@ const _c = _sb.ctaLayout(_d)
 const _css = _sb.styleString
 const _st = _c.styles
 const _fontUrl = _c.fonts.length ? _sb.googleFontsUrl(_c.fonts) : null
-const _heading = String(_d.heading || '').trim()
-const _sub = String(_d.subheading || '').trim()
-const _ctas = (Array.isArray(_d.ctas) ? _d.ctas : []).filter(function (b) { return b && String(b.text || '').trim() })
-const _sides = _c.iconPlace === 'sides' && _heading
-const _above = _c.iconPlace === 'above' || (_c.iconPlace === 'sides' && !_heading)
 %>
-<% if (_heading || _sub || _ctas.length) { %>
+<% if (_c.has) { %>
 <% if (_fontUrl) { %><link rel="stylesheet" href="<%= _fontUrl %>" /><% } %>
 <section class="block block-cta" style="<%= _css(_st.section) %>">
   <div style="<%= _css(_st.inner) %>">
     <% if (_c.visual === 'image') { %><div style="<%= _css(_st.row) %>"><% } %>
     <% if (_c.visual === 'image' && _c.imageFirst) { %>
-      <div style="<%= _css(_st.media) %>"><img src="<%= _c.imageUrl %>" alt="" style="<%= _css(_st.image) %>" /></div>
+      <div style="<%= _css(_st.media) %>"><img src="<%= _c.imageUrl %>" alt="<%= _c.imageAlt %>" style="<%= _css(_st.image) %>" /></div>
     <% } %>
     <div style="<%= _css(_st.body) %>">
-      <% if (_above) { %>
+      <% if (_c.iconPlace === 'above') { %>
         <% if (_c.iconIsOwn) { %><img src="<%= _c.iconSrc %>" alt="" style="<%= _css(_st.iconAbove) %>" />
         <% } else { %><span aria-hidden="true" style="<%= _css(_st.iconAbove) %>"></span><% } %>
       <% } %>
-      <% if (_sides) { %>
+      <% if (_c.iconPlace === 'sides') { %>
         <div style="<%= _css(_st.headingRow) %>">
           <% if (_c.iconIsOwn) { %><img src="<%= _c.iconSrc %>" alt="" style="<%= _css(_st.iconSide) %>" />
           <% } else { %><span aria-hidden="true" style="<%= _css(_st.iconSide) %>"></span><% } %>
-          <h2 style="<%= _css(_st.headingInRow) %>"><%= _heading %></h2>
+          <h2 style="<%= _css(_st.headingInRow) %>"><%= _c.heading %></h2>
           <% if (_c.iconIsOwn) { %><img src="<%= _c.iconSrc %>" alt="" style="<%= _css(_st.iconSideRight) %>" />
           <% } else { %><span aria-hidden="true" style="<%= _css(_st.iconSideRight) %>"></span><% } %>
         </div>
-      <% } else if (_heading) { %>
-        <h2 style="<%= _css(_st.heading) %>"><%= _heading %></h2>
+      <% } else if (_c.heading) { %>
+        <h2 style="<%= _css(_st.heading) %>"><%= _c.heading %></h2>
       <% } %>
-      <% if (_sub) { %><p style="<%= _css(_st.sub) %>"><%= _sub %></p><% } %>
-      <% if (_ctas.length) { %>
+      <% if (_c.text) { %><p style="<%= _css(_st.sub) %>"><%= _c.text %></p><% } %>
+      <% if (_c.buttons.length) { %>
         <div style="<%= _css(_st.buttons) %>">
-          <% _ctas.forEach(function (b) { %>
-            <a href="<%= b.link || '#' %>" style="<%= _css(b.style === 'secondary' ? _st.buttonSecondary : _st.buttonPrimary) %>"><%= b.text %></a>
+          <% _c.buttons.forEach(function (b) { %>
+            <a href="<%= b.link %>" style="<%= _css(b.style === 'secondary' ? _st.buttonSecondary : _st.buttonPrimary) %>"><%= b.text %></a>
           <% }) %>
         </div>
       <% } %>
     </div>
     <% if (_c.visual === 'image' && !_c.imageFirst) { %>
-      <div style="<%= _css(_st.media) %>"><img src="<%= _c.imageUrl %>" alt="" style="<%= _css(_st.image) %>" /></div>
+      <div style="<%= _css(_st.media) %>"><img src="<%= _c.imageUrl %>" alt="<%= _c.imageAlt %>" style="<%= _css(_st.image) %>" /></div>
     <% } %>
     <% if (_c.visual === 'image') { %></div><% } %>
   </div>

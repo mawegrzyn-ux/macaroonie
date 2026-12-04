@@ -4,6 +4,7 @@ import { useApi } from '@/lib/api'
 import { Loader2, Upload, Image as ImageIcon } from 'lucide-react'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
 import { FileDropArea } from '@/components/FileDropArea'
+import { cn } from '@/lib/utils'
 
 export function FormRow({ label, hint, children }) {
   // A plain <div>, not <label> — see the matching note on Field in
@@ -23,6 +24,31 @@ export function FormRow({ label, hint, children }) {
 // A picture for the website: uploaded through /website/upload (which also
 // adds it to the Media library). Used by every picture field and by
 // pictures dropped onto the page builder canvas.
+// A row of choices, one of them on (aria-pressed), each 48 px to tap.
+export function Pills({ value, options, onChange, label }) {
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
+      {options.map(([k, text]) => (
+        <button key={k} type="button" onClick={() => onChange(k)} aria-pressed={value === k}
+          className={cn('text-sm border rounded-md px-3 min-h-[48px] touch-manipulation',
+            value === k ? 'bg-primary/10 border-primary text-primary font-medium' : 'bg-background hover:bg-accent')}>
+          {text}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// A tick box with its words, the whole row 48 px to tap.
+export function Check({ label, checked, onChange }) {
+  return (
+    <label className="flex items-center gap-2 text-sm min-h-[48px] cursor-pointer touch-manipulation">
+      <input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} className="w-5 h-5" />
+      {label}
+    </label>
+  )
+}
+
 export function uploadSiteImage(api, file, scope = 'shared') {
   return api.upload('/website/upload', file, { kind: 'images', scope })
 }

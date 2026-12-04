@@ -51,3 +51,10 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - Pages & modals shows a LIVE badge on a page marked Draft when the site is live.
 - At 1015 px the sidebar's menu button sits over the Publish button's corner in the builder's side panel.
 - In a very short panel the link picker's list keeps a 200 px floor and can run past the bottom of the screen.
+
+**122. Website blocks: what the CTA strip review found that is older than it** *(noted 4 Dec 2026)*
+- Button and menu links on the site are written as typed, unchecked (`cta_strip.eta`, `hero.eta`, `promo_cta.eta`, `order_options.eta`, `header.eta`, `footer.eta`): a `javascript:` address typed into the link picker's own-address box reaches the public site (rule 18). `typedLink()` in `shared/links.js` refuses `#anchor`, `#modal/slug` and `/p/slug` links, so it needs a site-link rule of its own (every place a site link is drawn, and the link picker's box). `shared/links.js` belongs to no area: name it in the pull request's title.
+- White text and icons on the accent band: the default accents (`#f4a7b9` in `head.eta`, `#e8a87c` in the theme kit) give about 2:1. The theme kit has `accent_text`, but the site and the builder (`head.eta`, `ThemeFrame.jsx`) set no variable for it; with one (`--c-on-accent` from `inkOn()`), the CTA strip's accent band in `shared/ctaBlock.js` would use it. The same holds for any block that writes white on the accent.
+- `var(--btn-radius)` is not a theme variable (the theme sets `--btn-r`), so these buttons ignore the theme's corners: `find_us.eta`, `promo_cta.eta` and `canvas/dataBlocks.jsx` (website), `allergens.eta` (menus), `loyalty_cta.eta` (loyalty).
+- Other block editors still have their own `Check` (`PromoCtaEditor.jsx`, `OnlineOrderingEditor.jsx`) and inputs under 48 px or without `touch-manipulation` (`HeroEditor.jsx`); move them to `Pills` / `Check` in `website-builder/shared.jsx`. The colour swatches in `ThemeColourPicker.jsx` (the Heading block's colours and others) are under 48 px too.
+- One small speck of the old crop is left beside the small chilli icon (`icon-chilli-small.png`), visible only at the large size.

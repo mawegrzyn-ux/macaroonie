@@ -498,26 +498,30 @@ GET /robots.txt`}</Code>
       <P>
         <Mono>blocks/cta_strip.eta</Mono>, editor <Mono>CtaStripEditor.jsx</Mono>, canvas{' '}
         <Mono>CtaStripCanvas</Mono> (<Mono>canvas/blockCanvas.jsx</Mono>). One rule,{' '}
-        <Mono>shared/ctaBlock.js</Mono>: <Mono>ctaLayout(data)</Mono> returns the alignment, the visual
-        (none | icon | image, falling back to none when the icon key or picture address is not usable),
-        the icon&apos;s place, address and whether it is the tenant&apos;s own, the picture&apos;s address
-        and side, the Google fonts to load and objects of CSS properties (section, inner, row, media,
+        <Mono>shared/ctaBlock.js</Mono>: <Mono>ctaLayout(data, &#123; preview &#125;)</Mono> returns what
+        shows (has, the trimmed heading and text, buttons with words, the icon&apos;s place: sides only with
+        a heading), the alignment, the visual (none | icon | image, falling back to none when the icon key
+        or picture address is not usable; with preview, Picture chosen and none yet keeps the picture&apos;s
+        layout for the canvas&apos;s upload box), the icon&apos;s address, key and whether it is the
+        tenant&apos;s own, the picture&apos;s address, side and description, the Google fonts to load and
+        objects of CSS properties (section, inner, row, media,
         image, body, iconAbove, iconSide, iconSideRight, headingRow, heading, headingInRow, sub, buttons,
         buttonPrimary, buttonSecondary). The partial reaches it as <Mono>it.siteBlocks.ctaLayout</Mono>{' '}
         and writes it with <Mono>styleString()</Mono>; the canvas uses <Mono>styleObject()</Mono>. Data:
         heading, subheading, ctas [&#123; text, link, style &#125;] (up to 3), bg_style primary | accent | dark
         | light, align, visual, icon (a key in <Mono>CTA_ICONS</Mono>, files in{' '}
         <Mono>template-assets/onethai/icons/</Mono>), icon_url (the tenant&apos;s own, shown as an img),
-        icon_place above | sides, icon_size sm | md | lg (40, 64, 96 px, shrinking with the row), image_url,
-        image_side left | right, heading_font / text_font / button_font (empty = the theme&apos;s font for
+        icon_place above | sides, icon_size sm | md | lg (40, 64, 96 px; either side of the heading at most
+        16% of the row), image_url, image_side left | right, image_alt, heading_font / text_font / button_font (empty = the theme&apos;s font for
         that part, @body or @heading = the other theme font, else a font from shared/fonts.js), heading_size
-        (HEADING_SIZES from headingBlock.js), heading_weight, heading_italic, heading_caps, text_size sm |
+        (HEADING_SIZES; fonts through blockFont() and weights from HEADING_WEIGHTS in headingBlock.js), heading_weight, heading_italic, heading_caps, text_size sm |
         md | lg, text_italic, button_caps, container. A built-in icon is a span with a CSS mask in the
         band&apos;s icon colour (white on primary, accent and dark; the brand colour on light), mirrored on
         the right; addresses go through <Mono>typedLink()</Mono> (shared/links.js). Buttons use{' '}
         <Mono>--btn-r</Mono>. The picture layout is a wrapping flex row with no media queries, so the
         builder&apos;s phone preview matches. The partial renders nothing without a heading, text or a
-        button with words. Defaults: <Mono>CTA_DEFAULTS</Mono>. Tests: shared/test/ctaBlock.test.mjs and
+        button with words. Defaults: <Mono>CTA_DEFAULTS</Mono>; a new button <Mono>CTA_NEW_BUTTON</Mono>. A
+        picture file dropped onto a strip becomes its picture (<Mono>PICTURE_PATCH</Mono> in PageBuilder.jsx). Tests: shared/test/ctaBlock.test.mjs and
         api/test/website-site-matches-builder.test.mjs.
       </P>
 

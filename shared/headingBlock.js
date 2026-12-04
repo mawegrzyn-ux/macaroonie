@@ -21,7 +21,7 @@
 //   spacing      sm | md | lg            space above and below
 //   container, boxed_step                shared with every sectional block
 
-import { fontStack } from './fonts.js'
+import { FONT_WEIGHTS, fontStack } from './fonts.js'
 
 export const HEADING_DEFAULTS = {
   heading: 'Section heading',
@@ -68,12 +68,37 @@ const AUTO_SIZE = { h1: 'lg', h2: 'md', h3: 'sm', h4: null }
 const H4_SIZE = 'calc(var(--fs-base, 16px) * 1.15)'
 const SPACING = { sm: '24px', md: '48px', lg: '80px' }
 const CONTAINER_MAX = { boxed: 'var(--cw)', wide: '1400px', full: 'none' }
-const WEIGHTS = new Set(['300', '400', '500', '600', '700', '800', '900'])
+// The weights a block may set (the CTA strip uses them too).
+export const HEADING_WEIGHTS = new Set(['300', '400', '500', '600', '700', '800', '900'])
+
+/**
+ * A block's font choice -> { family, google }: '' is the theme's font for
+ * that part, `otherKey` ('@body' or '@heading') the theme's other font, a
+ * font from shared/fonts.js that font (google: the name to load). Any other
+ * name falls back to the theme's. Used by the Heading block and the CTA strip.
+ */
+export function blockFont(v, themeVar, otherKey, otherVar) {
+  const f = String(v || '').trim()
+  if (f && Object.hasOwn(FONT_WEIGHTS, f)) return { family: fontStack(f), google: f }
+  if (f === otherKey) return { family: otherVar, google: null }
+  return { family: themeVar, google: null }
+}
 
 /** The Google Font the block itself needs loaded, or null. */
 export function headingFont(d) {
-  const f = String(d?.font_family || '').trim()
-  return f && f !== '@body' ? f : null
+  return blockFont(d?.font_family, '', '@body', '').google
+}
+
+/**
+ * The inner box of a sectional block: full bleed, or centred at `boxedMax`
+ * (`wideMax` for Wide), with the theme's boxed inset either side.
+ */
+export function blockInner(d, boxedMax, wideMax = '1400px') {
+  const pad = d.boxed_step ? 'var(--boxed-step-' + Number(d.boxed_step) + ')' : 'var(--boxed-pad, 24px)'
+  return d.container === 'full'
+    ? { width: '100%', 'padding-left': pad, 'padding-right': pad, 'box-sizing': 'border-box' }
+    : { 'max-width': d.container === 'wide' ? wideMax : boxedMax, margin: '0 auto',
+        'padding-left': pad, 'padding-right': pad, 'box-sizing': 'border-box' }
 }
 
 /**
@@ -88,13 +113,11 @@ export function headingLayout(data) {
   const align = ['left', 'center', 'right'].includes(d.align) ? d.align : 'center'
   const sizeKey = d.size && d.size !== 'auto' ? d.size : AUTO_SIZE[level]
   const fontSize = HEADING_SIZES[sizeKey] || H4_SIZE
-  const custom = headingFont(d)
-  const fontFamily = custom ? fontStack(custom)
-    : d.font_family === '@body' ? 'var(--f-body)' : 'var(--f-heading)'
+  const font = blockFont(d.font_family, 'var(--f-heading)', '@body', 'var(--f-body)')
+  const fontFamily = font.family
   const colour = roleColour(d.colour, 'var(--c-primary)')
   const decoColour = roleColour(d.decoration_colour, 'var(--c-accent)')
   const bg = roleColour(d.background, null)
-  const pad = d.boxed_step ? 'var(--boxed-step-' + Number(d.boxed_step) + ')' : 'var(--boxed-pad, 24px)'
   const spaceY = SPACING[d.spacing] || SPACING.md
   const justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center'
   const decoration = ['bar', 'rules'].includes(d.decoration) ? d.decoration : 'none'
@@ -103,16 +126,13 @@ export function headingLayout(data) {
     'padding-top': spaceY, 'padding-bottom': spaceY,
     ...(bg ? { background: bg } : {}),
   }
-  const inner = d.container === 'full'
-    ? { width: '100%', 'padding-left': pad, 'padding-right': pad, 'box-sizing': 'border-box' }
-    : { 'max-width': CONTAINER_MAX[d.container] || CONTAINER_MAX.boxed, margin: '0 auto',
-        'padding-left': pad, 'padding-right': pad, 'box-sizing': 'border-box' }
+  const inner = blockInner(d, CONTAINER_MAX.boxed, CONTAINER_MAX.wide)
   inner['text-align'] = align
 
   const heading = {
     'font-family': fontFamily,
     'font-size': fontSize,
-    'font-weight': WEIGHTS.has(String(d.font_weight)) ? String(d.font_weight) : 'var(--fw-heading, 700)',
+    'font-weight': HEADING_WEIGHTS.has(String(d.font_weight)) ? String(d.font_weight) : 'var(--fw-heading, 700)',
     'font-style': d.italic ? 'italic' : 'normal',
     'text-transform': d.uppercase ? 'uppercase' : 'none',
     'letter-spacing': d.uppercase ? '0.04em' : 'normal',
@@ -147,7 +167,7 @@ export function headingLayout(data) {
     tag: level, align, decoration,
     ruleLeft: decoration === 'rules' && align !== 'left',
     ruleRight: decoration === 'rules' && align !== 'right',
-    font: custom,
+    font: font.google,
     styles: { section, inner, heading, eyebrow, sub, bar, rulesRow, rule },
   }
 }

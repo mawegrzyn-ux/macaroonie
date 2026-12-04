@@ -15,7 +15,7 @@
 //   icon            a CTA_ICONS key; icon_url (your own picture) wins over it
 //   icon_place      above | sides (either side of the heading)
 //   icon_size       sm | md | lg
-//   image_url, image_side (left | right)   a picture beside the text
+//   image_url, image_side (left | right), image_alt   a picture beside the text
 //   heading_font    '' = theme heading font, '@body' = theme body font,
 //                   or a Google Font name from shared/fonts.js
 //   heading_size    sm | md | lg | xl | xxl (the Heading block's scale)
@@ -29,8 +29,7 @@
 //   button_caps     boolean
 //   container, boxed_step   shared with every sectional block
 
-import { FONT_WEIGHTS, fontStack } from './fonts.js'
-import { HEADING_SIZES } from './headingBlock.js'
+import { HEADING_SIZES, HEADING_WEIGHTS, blockFont, blockInner } from './headingBlock.js'
 import { typedLink } from './links.js'
 
 export const CTA_DEFAULTS = {
@@ -46,6 +45,7 @@ export const CTA_DEFAULTS = {
   icon_size: 'md',
   image_url: null,
   image_side: 'right',
+  image_alt: '',
   heading_font: '',
   heading_size: 'md',
   heading_weight: '',
@@ -59,8 +59,12 @@ export const CTA_DEFAULTS = {
   container: 'boxed',
 }
 
+/** The button the editor and the canvas add. */
+export const CTA_NEW_BUTTON = { text: 'New button', link: '#reservations', style: 'primary' }
+
 // The built-in icons: line drawings in api/public/template-assets/onethai/icons,
-// drawn as a mask in the band's colour so they suit any background.
+// drawn as a mask in a colour that reads on the band (white, or the brand
+// colour on a light band), so they suit any background.
 export const CTA_ICON_BASE = '/template-assets/onethai/icons/'
 export const CTA_ICONS = [
   { key: 'chilli',           label: 'Chilli',            file: 'icon-chilli.png' },
@@ -86,10 +90,21 @@ export const CTA_ICONS = [
 ]
 const ICON_BY_KEY = Object.fromEntries(CTA_ICONS.map(i => [i.key, i]))
 
+// A key looked up in a table must be its own entry, never one every object
+// has ('constructor', 'valueOf').
+const own = (table, key, fallback) => (Object.hasOwn(table, key) ? table[key] : fallback)
+
 /** The built-in icon's address, or null for an unknown key. */
 export function ctaIconSrc(key) {
-  const i = ICON_BY_KEY[key]
+  const i = own(ICON_BY_KEY, key, null)
   return i ? CTA_ICON_BASE + i.file : null
+}
+
+/** The CSS that draws a picture as a mask: the shape of the picture, filled
+ * with the element's background-color. */
+export function ctaIconMask(src) {
+  const m = "url('" + src + "') center / contain no-repeat"
+  return { '-webkit-mask': m, mask: m }
 }
 
 const BANDS = {
@@ -104,18 +119,10 @@ const TEXT_SIZE = {
   md: 'calc(var(--fs-base, 16px) * 1.1)',
   lg: 'calc(var(--fs-base, 16px) * 1.35)',
 }
-const WEIGHTS = new Set(['300', '400', '500', '600', '700', '800', '900'])
 const ALIGNS = ['left', 'center', 'right']
 
 function oneOf(v, list, fallback) { return list.includes(v) ? v : fallback }
-
-/** A font choice -> { family, google }: '' and the '@' choices are the theme's own. */
-function fontChoice(v, themeVar, otherKey, otherVar) {
-  const f = String(v || '').trim()
-  if (f && FONT_WEIGHTS[f]) return { family: fontStack(f), google: f }
-  if (f === otherKey) return { family: otherVar, google: null }
-  return { family: themeVar, google: null }
-}
+const words = v => String(v ?? '').trim()
 
 /** A picture address a block may show: a web address or a path on the site
  * (shared/links.js, rule 18). Drawn only as an <img>, never inside CSS. */
@@ -125,12 +132,16 @@ function pictureUrl(v) {
 
 /**
  * Everything needed to draw the block, as plain objects of CSS properties
- * (kebab-case) plus a few flags. `styleString()` (shared/headingBlock.js)
+ * (kebab-case) plus what to show. `styleString()` (shared/headingBlock.js)
  * turns one into a style attribute, `styleObject()` into a React style prop.
+ *
+ * `preview` is the builder's canvas: Picture chosen with no picture yet
+ * keeps the picture's layout (imageUrl null), for an upload box where the
+ * picture will go. The site draws a plain strip then.
  */
-export function ctaLayout(data) {
+export function ctaLayout(data, { preview = false } = {}) {
   const d = { ...CTA_DEFAULTS, ...(data || {}) }
-  const band = BANDS[d.bg_style] || BANDS.primary
+  const band = own(BANDS, d.bg_style, BANDS.primary)
   const light = d.bg_style === 'light'
   const align = oneOf(d.align, ALIGNS, 'center')
   const justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center'
@@ -138,37 +149,40 @@ export function ctaLayout(data) {
   const imageUrl = d.visual === 'image' ? pictureUrl(d.image_url) : null
   const ownIcon = d.visual === 'icon' ? pictureUrl(d.icon_url) : null
   const builtIn = d.visual === 'icon' && !ownIcon ? ctaIconSrc(d.icon) : null
-  const iconPlace = oneOf(d.icon_place, ['above', 'sides'], 'above')
-  const iconPx = ICON_PX[d.icon_size] || ICON_PX.md
-  // An image wants room for two columns; a strip of text stays narrow.
-  const visual = imageUrl ? 'image' : (ownIcon || builtIn) ? 'icon' : 'none'
+  const iconPx = own(ICON_PX, d.icon_size, ICON_PX.md)
+  const visual = imageUrl || (preview && d.visual === 'image') ? 'image'
+    : (ownIcon || builtIn) ? 'icon' : 'none'
   const imageSide = d.image_side === 'left' ? 'left' : 'right'
 
-  const hFont = fontChoice(d.heading_font, 'var(--f-heading)', '@body', 'var(--f-body)')
-  const tFont = fontChoice(d.text_font, 'var(--f-body)', '@heading', 'var(--f-heading)')
-  const bFont = fontChoice(d.button_font, 'var(--f-body)', '@heading', 'var(--f-heading)')
+  // What shows: the trimmed words, the buttons that have words, and the
+  // icon either side of the heading only when there is a heading.
+  const heading = words(d.heading)
+  const text = words(d.subheading)
+  const buttons = (Array.isArray(d.ctas) ? d.ctas : [])
+    .filter(b => b && words(b.text))
+    .map(b => ({ text: words(b.text), link: b.link || '#', style: b.style === 'secondary' ? 'secondary' : 'primary' }))
+  const iconPlace = visual !== 'icon' ? null
+    : oneOf(d.icon_place, ['above', 'sides'], 'above') === 'sides' && heading ? 'sides' : 'above'
+
+  const hFont = blockFont(d.heading_font, 'var(--f-heading)', '@body', 'var(--f-body)')
+  const tFont = blockFont(d.text_font, 'var(--f-body)', '@heading', 'var(--f-heading)')
+  const bFont = blockFont(d.button_font, 'var(--f-body)', '@heading', 'var(--f-heading)')
   const fontNames = { heading: hFont.google, text: tFont.google, button: bFont.google }
 
-  const pad = d.boxed_step ? 'var(--boxed-step-' + Number(d.boxed_step) + ')' : 'var(--boxed-pad, 24px)'
-  const maxW = d.container === 'full' ? 'none'
-    : d.container === 'wide' ? '1100px'
-    : visual === 'image' ? 'var(--cw, 1100px)' : '780px'
-  const inner = d.container === 'full'
-    ? { width: '100%', 'padding-left': pad, 'padding-right': pad, 'box-sizing': 'border-box' }
-    : { 'max-width': maxW, margin: '0 auto', 'padding-left': pad, 'padding-right': pad, 'box-sizing': 'border-box' }
+  // A picture wants room for two columns; a strip of text stays narrow.
+  const inner = blockInner(d, visual === 'image' ? 'var(--cw, 1100px)' : '780px', '1100px')
 
-  // Square, and able to shrink with the space the strip has (a column, the
-  // builder beside its settings, a phone), never below 24 px: the window's
-  // width says nothing about a strip inside a column.
-  const icon = {
-    display: 'block', width: iconPx + 'px', 'max-width': '100%', height: 'auto', 'aspect-ratio': '1 / 1',
-    flex: '0 1 ' + iconPx + 'px', 'min-width': '24px',
-    ...(ownIcon ? { 'object-fit': 'contain' } : {
-      'background-color': band.icon,
-      '-webkit-mask': "url('" + builtIn + "') center / contain no-repeat",
-      mask: "url('" + builtIn + "') center / contain no-repeat",
-    }),
+  // Square. An icon above has the room of the strip; either side of the
+  // heading it takes at most a sixth of the row, so in a narrow strip (a
+  // column, the builder beside its settings, a phone) the icons give way,
+  // never the heading. Sized on the strip, not the window: a strip in a
+  // column says nothing about the window's width.
+  const look = {
+    display: 'block', height: 'auto', 'aspect-ratio': '1 / 1',
+    ...(ownIcon ? { 'object-fit': 'contain' } : { 'background-color': band.icon, ...ctaIconMask(builtIn) }),
   }
+  const iconAbove = { ...look, width: iconPx + 'px', 'max-width': '100%' }
+  const icon = { ...look, width: 'min(' + iconPx + 'px, 16%)', flex: '0 0 auto', 'min-width': '24px' }
 
   const styles = {
     section: { background: band.bg, color: band.fg, 'padding-top': '48px', 'padding-bottom': '48px' },
@@ -178,15 +192,15 @@ export function ctaLayout(data) {
     image: { display: 'block', width: '100%', height: 'auto', 'max-height': '420px', 'object-fit': 'cover',
       'border-radius': 'var(--r-md, 8px)' },
     body: { flex: '1.4 1 320px', 'min-width': '0', 'text-align': align },
-    iconAbove: { ...icon, margin: align === 'center' ? '0 auto 16px' : align === 'right' ? '0 0 16px auto' : '0 0 16px' },
+    iconAbove: { ...iconAbove, margin: align === 'center' ? '0 auto 16px' : align === 'right' ? '0 0 16px auto' : '0 0 16px' },
     iconSide: icon,
     // Built-in drawings face the heading from both sides; your own picture is never flipped.
     iconSideRight: ownIcon ? icon : { ...icon, transform: 'scaleX(-1)' },
     headingRow: { display: 'flex', 'align-items': 'center', 'justify-content': justify, gap: '16px', margin: '0 0 8px' },
     heading: {
       'font-family': hFont.family,
-      'font-size': HEADING_SIZES[d.heading_size] || HEADING_SIZES.md,
-      'font-weight': WEIGHTS.has(String(d.heading_weight)) ? String(d.heading_weight) : 'var(--fw-heading, 700)',
+      'font-size': own(HEADING_SIZES, d.heading_size, HEADING_SIZES.md),
+      'font-weight': HEADING_WEIGHTS.has(String(d.heading_weight)) ? String(d.heading_weight) : 'var(--fw-heading, 700)',
       'font-style': d.heading_italic ? 'italic' : 'normal',
       'text-transform': d.heading_caps ? 'uppercase' : 'none',
       'letter-spacing': d.heading_caps ? '0.04em' : 'normal',
@@ -194,7 +208,7 @@ export function ctaLayout(data) {
     },
     sub: {
       'font-family': tFont.family,
-      'font-size': TEXT_SIZE[d.text_size] || TEXT_SIZE.md,
+      'font-size': own(TEXT_SIZE, d.text_size, TEXT_SIZE.md),
       'font-style': d.text_italic ? 'italic' : 'normal',
       'line-height': '1.5', color: band.fg, opacity: '0.9', margin: '0 0 20px',
     },
@@ -206,20 +220,24 @@ export function ctaLayout(data) {
     'text-transform': d.button_caps ? 'uppercase' : 'none',
     'letter-spacing': d.button_caps ? '0.06em' : 'normal',
   }
-  // Between two icons the heading shrinks with them, onto more lines, but
-  // never narrower than its longest word.
-  styles.headingInRow = { ...styles.heading, margin: '0', flex: '0 1 auto', 'min-width': 'min-content' }
+  // Between the icons the heading takes the rest of the row, onto more
+  // lines at its spaces; a word breaks only when it is wider than the row.
+  styles.headingInRow = { ...styles.heading, margin: '0', flex: '0 1 auto', 'min-width': '0', 'overflow-wrap': 'anywhere' }
   styles.buttonPrimary = { ...button, background: light ? 'var(--c-primary)' : '#fff',
     color: light ? '#fff' : 'var(--c-primary)', border: '2px solid transparent' }
   styles.buttonSecondary = { ...button, background: 'transparent', color: band.fg, border: '2px solid ' + band.fg }
 
   return {
     align, visual,
-    iconPlace: visual === 'icon' ? iconPlace : null,
+    // The site draws nothing without a heading, a line of text or a button with words.
+    has: !!(heading || text || buttons.length),
+    heading, text, buttons,
+    iconPlace,
     // The picture to draw: ownIcon as an <img>, a built-in one as a masked <span>.
     iconSrc: ownIcon || builtIn,
     iconIsOwn: !!ownIcon,
-    imageUrl, imageFirst: imageSide === 'left',
+    iconKey: builtIn ? d.icon : null,
+    imageUrl, imageFirst: imageSide === 'left', imageAlt: words(d.image_alt),
     fontNames,
     fonts: [...new Set(Object.values(fontNames).filter(Boolean))],
     styles,

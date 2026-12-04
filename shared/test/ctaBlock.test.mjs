@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { ctaLayout, ctaIconSrc, CTA_ICONS, CTA_DEFAULTS } from '../ctaBlock.js'
-import { HEADING_SIZES } from '../headingBlock.js'
+import { HEADING_SIZES, headingLayout } from '../headingBlock.js'
 
 test('defaults: the theme\'s fonts, centred, no icon or picture, the theme\'s button corners', () => {
   const c = ctaLayout({})
@@ -23,7 +23,7 @@ test('defaults: the theme\'s fonts, centred, no icon or picture, the theme\'s bu
   assert.equal(CTA_DEFAULTS.ctas[0].link, '#reservations')
 })
 
-test('a built-in icon is a mask in the band\'s colour, turned to face the heading on the right', () => {
+test('a built-in icon is a mask in a colour that reads on the band, turned to face the heading on the right', () => {
   const c = ctaLayout({ visual: 'icon', icon: 'star-anise', icon_place: 'sides', bg_style: 'light' })
   assert.equal(c.visual, 'icon')
   assert.equal(c.iconPlace, 'sides')
@@ -35,9 +35,39 @@ test('a built-in icon is a mask in the band\'s colour, turned to face the headin
   assert.equal(ctaLayout({ visual: 'icon', icon: 'star-anise' }).styles.iconAbove['background-color'], '#fff')
   assert.equal(c.styles.iconSideRight.transform, 'scaleX(-1)')
   assert.equal(c.styles.headingInRow.margin, '0')
-  assert.equal(c.styles.headingInRow['min-width'], 'min-content', 'never broken inside a word')
-  assert.equal(c.styles.iconSide.flex, '0 1 64px', 'shrinks with the row')
+  assert.equal(c.styles.headingInRow['overflow-wrap'], 'anywhere', 'a word breaks only when wider than the row')
+  // Either side: at most a sixth of the row, and never squeezed by a long heading.
+  assert.equal(c.styles.iconSide.width, 'min(64px, 16%)')
+  assert.equal(c.styles.iconSide.flex, '0 0 auto')
   assert.equal(c.styles.iconSide['min-width'], '24px')
+  assert.equal(ctaLayout({ visual: 'icon', icon_size: 'lg' }).styles.iconAbove.width, '96px', 'above: the size chosen')
+})
+
+test('what shows: the words, the buttons with words, an icon either side only with a heading', () => {
+  const c = ctaLayout({ heading: '  Book now ', subheading: ' ', ctas: [{ text: ' Go ', link: '#reservations' },
+    { text: '  ', link: '/menu' }, null, { text: 'Menu', style: 'secondary' }] })
+  assert.equal(c.heading, 'Book now')
+  assert.equal(c.text, '')
+  assert.deepEqual(c.buttons, [{ text: 'Go', link: '#reservations', style: 'primary' }, { text: 'Menu', link: '#', style: 'secondary' }])
+  assert.equal(c.has, true)
+  assert.equal(ctaLayout({ heading: '', subheading: '', ctas: [{ text: ' ' }] }).has, false, 'nothing to show')
+  assert.equal(ctaLayout({ heading: '', subheading: 'Hi', ctas: 'nope' }).has, true)
+  assert.equal(ctaLayout({ visual: 'icon', icon_place: 'sides', heading: 'Hi' }).iconPlace, 'sides')
+  assert.equal(ctaLayout({ visual: 'icon', icon_place: 'sides', heading: ' ' }).iconPlace, 'above', 'no heading: above the text')
+  assert.equal(ctaLayout({ visual: 'icon', icon_place: 'middle', heading: 'Hi' }).iconPlace, 'above')
+  assert.equal(ctaLayout({ heading: 'Hi' }).iconPlace, null)
+})
+
+test('keys every object has are not choices', () => {
+  const c = ctaLayout({ visual: 'icon', icon: 'constructor', icon_size: 'valueOf', bg_style: 'toString',
+    heading_size: 'constructor', text_size: '__proto__', heading_font: 'constructor', heading: 'Hi' })
+  assert.equal(ctaIconSrc('constructor'), null)
+  assert.equal(c.visual, 'none')
+  assert.equal(c.styles.section.background, 'var(--c-primary)')
+  assert.equal(c.styles.heading['font-size'], HEADING_SIZES.md)
+  assert.equal(c.styles.sub['font-size'], 'calc(var(--fs-base, 16px) * 1.1)')
+  assert.equal(c.styles.heading['font-family'], 'var(--f-heading)')
+  assert.equal(ctaLayout({ visual: 'icon', icon_size: 'toString' }).styles.iconAbove.width, '64px')
 })
 
 test('your own icon wins, as it is and never turned; a bad address or key draws none', () => {
@@ -66,6 +96,13 @@ test('a picture beside the text: wider, on the side asked; a bad address draws a
     assert.equal(c.imageUrl, null, bad)
   }
   assert.equal(ctaLayout({ visual: 'icon', image_url: '/uploads/a.jpg' }).imageUrl, null, 'only when Picture is chosen')
+  assert.equal(ctaLayout({ visual: 'image', image_url: '/u/a.jpg', image_alt: ' Our room ' }).imageAlt, 'Our room')
+  // The builder keeps the picture's layout while the picture is still to come.
+  const waiting = ctaLayout({ visual: 'image' }, { preview: true })
+  assert.equal(waiting.visual, 'image')
+  assert.equal(waiting.imageUrl, null)
+  assert.equal(waiting.styles.inner['max-width'], 'var(--cw, 1100px)')
+  assert.equal(ctaLayout({ visual: 'image', container: 'wide' }).styles.inner['max-width'], '1100px')
 })
 
 test('fonts: each part its own, a picked font loads once, an unknown name falls back to the theme', () => {
@@ -90,6 +127,9 @@ test('fonts: each part its own, a picked font loads once, an unknown name falls 
   assert.equal(odd.styles.sub['font-family'], 'var(--f-body)')
   assert.deepEqual(odd.fonts, [])
   assert.equal(ctaLayout({ heading_font: '@body' }).styles.heading['font-family'], 'var(--f-body)')
+  // The same font rule as the Heading block.
+  assert.equal(headingLayout({ font_family: 'Comic Sans' }).styles.heading['font-family'], 'var(--f-heading)')
+  assert.equal(headingLayout({ font_family: 'Caveat' }).styles.heading['font-family'], "'Caveat', cursive")
 })
 
 test('alignment moves the text, the buttons and an icon above', () => {
@@ -111,4 +151,6 @@ test('every built-in icon has its picture and a name', () => {
     assert.ok(existsSync(dir + ctaIconSrc(ic.key)), ic.file)
   }
   assert.ok(keys.has(CTA_DEFAULTS.icon))
+  assert.equal(ctaLayout({ visual: 'icon', icon: 'spoon' }).iconKey, 'spoon')
+  assert.equal(ctaLayout({ visual: 'icon', icon: 'spoon', icon_url: '/u/me.png' }).iconKey, null, 'your own icon is in use')
 })

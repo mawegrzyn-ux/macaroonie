@@ -1,35 +1,11 @@
 // Editor for the Heading block (api/src/views/site/blocks/heading.eta).
 // Styles come from shared/headingBlock.js, shared with the canvas preview.
-import { cn } from '@/lib/utils'
-import { FormRow } from '../shared'
+import { FormRow, Pills, Check } from '../shared'
 import { FontPicker } from '../FontPicker'
 import { ThemeColourPicker } from '../ThemeColourPicker'
 import { FONT_OPTIONS } from '@shared/fonts.js'
 
-const input = 'w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px]'
-
-function Pills({ value, options, onChange }) {
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {options.map(([k, label]) => (
-        <button key={k} type="button" onClick={() => onChange(k)} aria-pressed={value === k}
-          className={cn('text-sm border rounded-md px-3 min-h-[36px] touch-manipulation',
-            value === k ? 'bg-primary/10 border-primary text-primary font-medium' : 'bg-background hover:bg-accent')}>
-          {label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-function Check({ label, checked, onChange }) {
-  return (
-    <label className="flex items-center gap-2 text-sm min-h-[36px] cursor-pointer touch-manipulation">
-      <input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} className="w-4 h-4" />
-      {label}
-    </label>
-  )
-}
+const input = 'w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[48px] touch-manipulation'
 
 export function HeadingEditor({ data, onChange }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })

@@ -98,7 +98,8 @@ export function Section() {
         spices, chopsticks, flowers and more), drawn in a colour that suits the band, above the heading or
         on both sides of it, in three sizes; or upload your own icon, which shows in its own colours; or
         put a picture beside the text, on the left or the right (on a phone it goes above or below the
-        text). The heading, the text and the buttons each take a font of their own: the theme's, the
+        text), with a short description for screen readers and search engines. You can also drop a picture
+        file from your computer onto the strip. The heading, the text and the buttons each take a font of their own: the theme's, the
         theme's other font, or any font from the list, with a size, weight, italic and capitals where
         they apply. A strip with no heading, text or button shows nothing on the live site.
       </P>

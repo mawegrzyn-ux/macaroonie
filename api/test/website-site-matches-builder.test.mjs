@@ -155,7 +155,7 @@ test('the CTA strip: an icon either side of the heading, a picture beside the te
       ctas: [{ text: 'Zqx book', link: '#reservations', style: 'primary' }, { text: '', link: '#x' }],
     } },
     { id: 'ct2', type: 'cta_strip', data: {
-      heading: 'Zqx picture', visual: 'image', image_url: '/uploads/zqx/room.jpg', image_side: 'left', ctas: [],
+      heading: 'Zqx picture', visual: 'image', image_url: '/uploads/zqx/room.jpg', image_side: 'left', image_alt: 'Zqx room', ctas: [],
     } },
     { id: 'ct3', type: 'cta_strip', data: { heading: 'Zqx refused', visual: 'image', image_url: 'javascript:alert(1)', ctas: [] } },
     { id: 'ct4', type: 'cta_strip', data: { heading: '', subheading: '', ctas: [{ text: '' }], bg_style: 'dark' } },
@@ -171,6 +171,7 @@ test('the CTA strip: an icon either side of the heading, a picture beside the te
   const [icon, picture, refused] = strips
   assert.equal(count(icon, /icon-star-anise\.png/g), 4, 'two icons, each with mask and -webkit-mask')
   assert.match(icon, /scaleX\(-1\)/, 'the right-hand icon faces the heading')
+  assert.match(icon, /width:min\(96px, 16%\)/, 'either side: the size chosen, at most a sixth of the row')
   assert.match(icon, /background-color:var\(--c-primary\)/, 'drawn in the brand colour on a light band')
   assert.match(icon, /<h2 style="font-family:&#39;Playfair Display&#39;, serif;[^"]*margin:0;/)
   assert.match(icon, /<p style="font-family:var\(--f-heading\)[^"]*">Zqx line<\/p>/)
@@ -180,7 +181,7 @@ test('the CTA strip: an icon either side of the heading, a picture beside the te
   assert.match(main, /family=Playfair\+Display[^"]*family=Caveat|family=Caveat[^"]*family=Playfair\+Display/, 'the strip loads the fonts it picked')
   assert.match(icon, /border-radius:var\(--btn-r, 4px\)/, 'the theme\'s button corners')
 
-  assert.ok(picture.indexOf('<img src="/uploads/zqx/room.jpg"') >= 0)
+  assert.ok(picture.indexOf('<img src="/uploads/zqx/room.jpg" alt="Zqx room"') >= 0, 'the picture with its description')
   assert.ok(picture.indexOf('/uploads/zqx/room.jpg') < picture.indexOf('Zqx picture'), 'a picture on the left comes first')
   assert.match(picture, /max-width:var\(--cw, 1100px\)/)
 
