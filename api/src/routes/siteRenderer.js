@@ -35,6 +35,7 @@ import { headingLayout, styleString } from '../../../shared/headingBlock.js'
 import { allergenKey } from '../../../shared/menuTags.js'
 import { menuItemPrices, menuCurrency } from '../../../shared/menuBlock.js'
 import { sanitizeAnchorId, resolveBlockAnchor, claimAnchor } from '../../../shared/blockAnchors.js'
+import { siteLink, scriptJson } from '../../../shared/links.js'
 import { findUsContent, contactHasContent, SOCIAL_LABELS } from '../../../shared/placeBlocks.js'
 import { ctaLayout } from '../../../shared/ctaBlock.js'
 import { shopInk } from '../../../shared/voucherLayout.js'
@@ -116,10 +117,42 @@ function resolveWidgetDefaults(widgetSettings, themeColours) {
      '#primary', so the button lost its colour). */
   if (Array.isArray(ws.confirmation_ctas)) {
     out.confirmation_ctas = ws.confirmation_ctas.map(c => (c && typeof c === 'object')
-      ? { ...c, bg: resolveRoleHex(c.bg, themeColours), fg: resolveRoleHex(c.fg, themeColours) }
+      ? { ...c, url: siteLink(c.url), bg: resolveRoleHex(c.bg, themeColours), fg: resolveRoleHex(c.fg, themeColours) }
       : c)
   }
   return out
+}
+
+/* The booking widget's confirmation text when it comes in the widget's
+   address (a page's Reservations widget block passes its own, the share link
+   passes the saved one): anyone can write an address, so only plain
+   formatting is kept. Paragraphs, line breaks, bold, italic, underline,
+   lists, headings and links (their address through siteLink(), shared/links.js)
+   stay, without attributes; every other tag goes, its text kept as text. Text
+   saved in the tenant's widget settings is drawn as written. */
+const CONFIRM_TAGS = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'u', 'ul', 'ol', 'li', 'h2', 'h3', 'h4', 'a'])
+function confirmHtmlFromAddress(raw) {
+  // Text keeps its entities (&amp; &nbsp; &#39;); a bare & < or > is escaped.
+  const text = t => t.replace(/&(?![a-z]+;|#\d+;|#x[0-9a-f]+;)/gi, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  let out = ''
+  for (const part of String(raw).slice(0, 2000).split(/(<[^<>]*>)/)) {
+    if (!part) continue
+    const tag = /^<(\/?)([a-z][a-z0-9]*)\b([^>]*)>$/i.exec(part)
+    if (!tag) {
+      if (!/^<[^<>]*>$/.test(part)) out += text(part) // a comment or <!doctype> goes
+      continue
+    }
+    const name = tag[2].toLowerCase()
+    if (!CONFIRM_TAGS.has(name)) continue
+    if (tag[1]) { if (name !== 'br') out += '</' + name + '>'; continue }
+    if (name !== 'a') { out += '<' + name + '>'; continue }
+    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag[3])
+    const link = href && siteLink(String(href[1] ?? href[2] ?? href[3]).replace(/&amp;/g, '&'))
+    out += link
+      ? '<a href="' + link.replace(/&/g, '&amp;') + '" target="_blank" rel="noopener noreferrer">'
+      : '<a>'
+  }
+  return out.trim() || null
 }
 
 const SUBDOMAIN_RE = new RegExp(
@@ -270,7 +303,7 @@ export default async function siteRendererRoutes(app) {
   // Shared block renderers the Eta partials call (it.siteBlocks), so a
   // block's styles live in one file used by the site and the builder canvas.
   const SITE_BLOCKS = { headingLayout, ctaLayout, styleString, googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency,
-    sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, SOCIAL_LABELS }
+    sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, SOCIAL_LABELS, siteLink, scriptJson }
 
   const renderSite = async (reply, view, data) => {
     const tpl = templateOf(data.config)
@@ -862,14 +895,14 @@ export default async function siteRendererRoutes(app) {
                     : req.query.debug === '0' ? false : null,
       // ── Confirmation page ─────────────────────────────────
       confirmHeading:  req.query.confHead ? String(req.query.confHead).slice(0, 200) : null,
-      confirmBodyHtml: req.query.confBody ? String(req.query.confBody).slice(0, 2000) : null,
+      confirmBodyHtml: req.query.confBody ? confirmHtmlFromAddress(req.query.confBody) : null,
       confirmCtas:     (() => {
         try {
           const raw = JSON.parse(decodeURIComponent(req.query.ctas || ''))
           if (!Array.isArray(raw)) return null
           return raw.slice(0, 6).map(c => ({
             label: String(c.label || '').slice(0, 80),
-            url:   String(c.url   || '').slice(0, 300),
+            url:   siteLink(String(c.url || '').slice(0, 300)),
             bg:    _hex(c.bg) || null,
             fg:    _hex(c.fg) || null,
           })).filter(c => c.label && c.url)
@@ -929,6 +962,7 @@ export default async function siteRendererRoutes(app) {
       font_family:    venue.font_family || 'system-ui',
       bg, text,
       widgetCustom,
+      scriptJson,
       tenantWidgetDefaults: resolveWidgetDefaults(venue.widget_settings, venue.theme && venue.theme.colors),
     })
   })
@@ -983,14 +1017,14 @@ export default async function siteRendererRoutes(app) {
                     : req.query.debug === '0' ? false : null,
       // ── Confirmation page ─────────────────────────────────
       confirmHeading:  req.query.confHead ? String(req.query.confHead).slice(0, 200) : null,
-      confirmBodyHtml: req.query.confBody ? String(req.query.confBody).slice(0, 2000) : null,
+      confirmBodyHtml: req.query.confBody ? confirmHtmlFromAddress(req.query.confBody) : null,
       confirmCtas:     (() => {
         try {
           const raw = JSON.parse(decodeURIComponent(req.query.ctas || ''))
           if (!Array.isArray(raw)) return null
           return raw.slice(0, 6).map(c => ({
             label: String(c.label || '').slice(0, 80),
-            url:   String(c.url   || '').slice(0, 300),
+            url:   siteLink(String(c.url || '').slice(0, 300)),
             bg:    _hex(c.bg) || null,
             fg:    _hex(c.fg) || null,
           })).filter(c => c.label && c.url)
@@ -1066,6 +1100,7 @@ export default async function siteRendererRoutes(app) {
       font_family:    tenantSite.font_family || 'system-ui',
       bg, text,
       widgetCustom,
+      scriptJson,
       tenantWidgetDefaults: resolveWidgetDefaults(tenantSite.widget_settings, tenantSite.theme && tenantSite.theme.colors),
     })
   })

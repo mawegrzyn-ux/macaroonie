@@ -309,9 +309,9 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
     <meta name="twitter:image" content="<%= it.config.og_image_url || it.config.hero_image_url %>" />
   <% } %>
 
-  <script type="application/ld+json"><%~ JSON.stringify(_ldRestaurant) %></script>
+  <script type="application/ld+json"><%~ it.siteBlocks.scriptJson(_ldRestaurant) %></script>
   <% if (_ldBreadcrumb) { %>
-  <script type="application/ld+json"><%~ JSON.stringify(_ldBreadcrumb) %></script>
+  <script type="application/ld+json"><%~ it.siteBlocks.scriptJson(_ldBreadcrumb) %></script>
   <% } %>
 
   <%
@@ -555,6 +555,7 @@ const cookiesPolicyHref = (cookiesPage && cookiesPage.kind === 'modal') ? '#moda
 <% /* Emergency banner — set at the franchise / tenant level, applies to
       all venue sites.  brand.banner_enabled must be true. */ %>
 <% const _banner = it.brand || {} %>
+<% const _bannerLink = it.siteBlocks.siteLink(_banner.banner_link_url) %>
 <% if (_banner.banner_enabled && _banner.banner_text && !it.blockPreview) { %>
   <%
     const bgMap  = { info: '#eef6ff', warn: '#fff7ed', alert: '#fef2f2' }
@@ -573,8 +574,8 @@ const cookiesPolicyHref = (cookiesPage && cookiesPage.kind === 'modal') ? '#moda
     font-family: var(--f-body);
   ">
     <span><%= _banner.banner_text %></span>
-    <% if (_banner.banner_link_url) { %>
-      <a href="<%= _banner.banner_link_url %>"
+    <% if (_bannerLink) { %>
+      <a href="<%= _bannerLink %>"
          style="margin-left: 12px; color: inherit; text-decoration: underline; font-weight: 700;">
         <%= _banner.banner_link_text || 'Learn more' %>
       </a>

@@ -8,6 +8,8 @@
 // the builder calls empty is one the site leaves out. config is the page's
 // config (shared/siteConfig.js), data the block's own.
 
+import { siteLink } from './links.js'
+
 export const SOCIAL_LABELS = { instagram: 'Instagram', facebook: 'Facebook', x: 'X / Twitter', tiktok: 'TikTok', youtube: 'YouTube' }
 
 // Rich text with something a guest would see: a rich text field cleared in
@@ -70,5 +72,6 @@ export function findUsContent(config, data) {
 export function contactHasContent(config) {
   const c = config || {}
   const social = c.social_links || {}
-  return !!(c.phone || c.email || Object.keys(SOCIAL_LABELS).some(k => social[k]))
+  // A social link counts only when the site may draw it (shared/links.js).
+  return !!(c.phone || c.email || Object.keys(SOCIAL_LABELS).some(k => siteLink(social[k])))
 }

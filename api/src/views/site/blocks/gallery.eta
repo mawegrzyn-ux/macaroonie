@@ -186,8 +186,8 @@ const blockId = 'g-' + (it.block.id || Math.random().toString(36).slice(2, 10)).
 </div>
 <script>
   (function(){
-    var BLOCK = <%~ JSON.stringify(blockId) %>;
-    var URLS  = <%~ JSON.stringify(items.map(function(i){ return i.url })) %>;
+    var BLOCK = <%~ it.siteBlocks.scriptJson(blockId) %>;
+    var URLS  = <%~ it.siteBlocks.scriptJson(items.map(function(i){ return i.url })) %>;
     var lb    = document.getElementById(BLOCK + '-lb');
     if (!lb) return;
     var imgEl = lb.querySelector('img');

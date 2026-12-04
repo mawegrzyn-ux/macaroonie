@@ -114,7 +114,7 @@ const headingHtml = d.heading_html && d.heading_html.trim() ? d.heading_html : n
               border = onLight ? '1px solid var(--c-primary)' : '1px solid #fff'
             }
           %>
-          <a href="<%= cta.link || '#' %>"
+          <a href="<%= it.siteBlocks.siteLink(cta.link) || '#' %>"
             style="display:inline-flex; align-items:center; gap:10px;
               background: <%= bg %>; color: <%= color %>; border: <%= border %>;
               padding: 14px 28px; border-radius: 999px;

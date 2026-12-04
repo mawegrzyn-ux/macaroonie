@@ -40,7 +40,8 @@ const _text = _p ? (String(d.text || '').trim() || _p.description || _p.summary)
 const _showCode = _p && _p.code && d.show_code !== false
 const _terms = _p && d.show_terms !== false ? _p.terms : ''
 const _btnText = String(d.button_text || '').trim() || 'Order now'
-const _link = _p ? (String(d.button_link || '').trim() || _p.link) : '#'
+/* A typed link is drawn only when the site may draw it (shared/links.js). */
+const _link = (_p && it.siteBlocks.siteLink(String(d.button_link || '').trim() || _p.link)) || '#'
 const _eyebrow = _p ? (_p.badge_text || 'Offer') : ''
 const _boxStyle = _isCard
   ? 'background:' + _bg + '; color:' + _fg + '; border:2px dashed ' + _fg + '; outline:8px solid ' + _bg + '; border-radius:var(--r-lg, 12px); padding:32px 24px;'

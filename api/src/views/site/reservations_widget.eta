@@ -163,7 +163,7 @@ function _buildGfUrl(fonts) {
     var f = fonts[i]
     if (!f) continue
     if (seen[f]) continue
-    var w = _FONT_WEIGHTS[f]
+    var w = Object.prototype.hasOwnProperty.call(_FONT_WEIGHTS, f) ? _FONT_WEIGHTS[f] : null
     if (!w) continue
     seen[f] = true
     families.push('family=' + encodeURIComponent(f) + ':wght@' + w)
@@ -174,9 +174,12 @@ function _buildGfUrl(fonts) {
 const _gfUrl = _buildGfUrl([_ff, _calFf, _slotFf])
 
 const _sysStack = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
-const _ffCss     = _ff     ? ('"' + _ff     + '", ' + _sysStack) : _sysStack
-const _calFfCss  = _calFf  ? ('"' + _calFf  + '", ' + _sysStack) : _sysStack
-const _slotFfCss = _slotFf ? ('"' + _slotFf + '", ' + _sysStack) : _sysStack
+/* A font name reaches the style block only when it is one from the list:
+   a name typed into the widget's address could otherwise end the style. */
+const _knownFont = function (f) { return f && Object.prototype.hasOwnProperty.call(_FONT_WEIGHTS, f) ? f : '' }
+const _ffCss     = _knownFont(_ff)     ? ('"' + _ff     + '", ' + _sysStack) : _sysStack
+const _calFfCss  = _knownFont(_calFf)  ? ('"' + _calFf  + '", ' + _sysStack) : _sysStack
+const _slotFfCss = _knownFont(_slotFf) ? ('"' + _slotFf + '", ' + _sysStack) : _sysStack
 
 /* Effective accent — button-bg override beats venue accent. */
 const _accentEffective = _btnBg || it.accent
@@ -426,16 +429,16 @@ const _accentEffective = _btnBg || it.accent
   <script>
     (function() {
       // ── Bootstrap data from server ──────────────────────────────
-      var MODE      = <%~ JSON.stringify(it.mode) %>;          // 'venue' | 'tenant'
-      var VENUES    = <%~ JSON.stringify(it.venues) %>;
-      var API       = <%~ JSON.stringify(it.apiBase) %>;
-      var TENANT    = <%~ JSON.stringify(it.tenantName) %>;
-      var INITIAL_VENUE_ID = <%~ JSON.stringify(it.initialVenueId || null) %>;
-      var LARGE_PARTY_TEXT = <%~ JSON.stringify(_largePartyTxt || '') %>;
-      var CONFIRM_HEADING   = <%~ JSON.stringify(_confirmHeading  || '') %>;
-      var CONFIRM_BODY_HTML = <%~ JSON.stringify(_confirmBodyHtml || '') %>;
-      var CONFIRM_CTAS      = <%~ JSON.stringify(_confirmCtas) %>;
-      var THEME             = <%~ JSON.stringify(it.theme === 'dark' ? 'dark' : 'light') %>;
+      var MODE      = <%~ it.scriptJson(it.mode) %>;          // 'venue' | 'tenant'
+      var VENUES    = <%~ it.scriptJson(it.venues) %>;
+      var API       = <%~ it.scriptJson(it.apiBase) %>;
+      var TENANT    = <%~ it.scriptJson(it.tenantName) %>;
+      var INITIAL_VENUE_ID = <%~ it.scriptJson(it.initialVenueId || null) %>;
+      var LARGE_PARTY_TEXT = <%~ it.scriptJson(_largePartyTxt || '') %>;
+      var CONFIRM_HEADING   = <%~ it.scriptJson(_confirmHeading  || '') %>;
+      var CONFIRM_BODY_HTML = <%~ it.scriptJson(_confirmBodyHtml || '') %>;
+      var CONFIRM_CTAS      = <%~ it.scriptJson(_confirmCtas) %>;
+      var THEME             = <%~ it.scriptJson(it.theme === 'dark' ? 'dark' : 'light') %>;
 
       var venuesById = Object.fromEntries(VENUES.map(function(v){ return [v.id, v]; }));
 
@@ -499,7 +502,7 @@ const _accentEffective = _btnBg || it.accent
       // Debug overlay — controllable from the widget settings page or
       // via ?debug=1 / ?debug=0 URL param. Off by default in production.
       // Server resolves the merged value into `it.debugEnabled`.
-      var DEBUG_ON = <%~ JSON.stringify(!!_debugEnabled) %>
+      var DEBUG_ON = <%~ it.scriptJson(!!_debugEnabled) %>
         || /[?&]debug=1\b/.test(window.location.search);
       var dbg = { lastAction: '(none)', lastApi: '(none)', lastApiStatus: '' };
       function renderDebug() {
@@ -1274,15 +1277,20 @@ const _accentEffective = _btnBg || it.accent
         ));
       }
 
+      // The values go into HTML: a name typed with a quote or a tag stays text.
+      function mergeText(v) {
+        return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      }
       function applyMergeFields(html, b) {
         return html
-          .replace(/\{\{reference\}\}/g, b.reference || '—')
-          .replace(/\{\{guest_name\}\}/g, b.guest_name || '—')
-          .replace(/\{\{date\}\}/g, fmtFullDate(state.date))
-          .replace(/\{\{time\}\}/g, state.slot ? state.slot.slot_time : '')
-          .replace(/\{\{covers\}\}/g, String(state.covers))
-          .replace(/\{\{venue_name\}\}/g, (state.venue && state.venue.name) || '')
-          .replace(/\{\{email\}\}/g, b.guest_email || '')
+          .replace(/\{\{reference\}\}/g, mergeText(b.reference || '—'))
+          .replace(/\{\{guest_name\}\}/g, mergeText(b.guest_name || '—'))
+          .replace(/\{\{date\}\}/g, mergeText(fmtFullDate(state.date)))
+          .replace(/\{\{time\}\}/g, mergeText(state.slot ? state.slot.slot_time : ''))
+          .replace(/\{\{covers\}\}/g, mergeText(state.covers))
+          .replace(/\{\{venue_name\}\}/g, mergeText((state.venue && state.venue.name) || ''))
+          .replace(/\{\{email\}\}/g, mergeText(b.guest_email || ''))
       }
 
       function renderConfirmed(root) {

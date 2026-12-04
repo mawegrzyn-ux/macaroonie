@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { webLink, typedLink } from '../links.js'
+import { webLink, typedLink, siteLink, scriptJson } from '../links.js'
 
 test('webLink: only http and https addresses can be opened', () => {
   assert.equal(webLink('https://example.com/a?b=1'), 'https://example.com/a?b=1')
@@ -25,5 +25,27 @@ test('typedLink: what an editor stores for a link typed in', () => {
   for (const bad of ['javascript:alert(1)', 'data:text/html,hi', '//evil.com', 'two words.com', 'notalink', 'ftp://x.y', 'mailto://x', '', null, '{{bad token}}']) {
     assert.equal(typedLink(bad, { tokens: true }), null, String(bad))
   }
+})
+
+test('siteLink: what a link on the website may be', () => {
+  for (const good of ['#reservations', '#modal/about', '#modal/about:menu', '/p/about#menu', '/#hours', '/locations/soho/order',
+    'https://example.com/a?b=1', 'mailto:hello@example.com', 'tel:+441234567890', '#']) {
+    assert.equal(siteLink(good), good, good)
+  }
+  assert.equal(siteLink('  #menu '), '#menu')
+  assert.equal(siteLink('example.com/menu'), 'https://example.com/menu', 'a bare address gets https://')
+  for (const bad of ['javascript:alert(1)', 'JAVASCRIPT:alert(1)', ' javascript:alert(document.cookie)', 'vbscript:x',
+    'data:text/html,<b>hi</b>', '//evil.example.com', 'mailto://x', 'menu', '# two words', 'java script:x', '', null, undefined,
+    '#</script><script>alert(1)</script>', '/p/a"onmouseover=x', '/a\\b', '#`x`']) {
+    assert.equal(siteLink(bad), null, String(bad))
+  }
+})
+
+test('scriptJson: JSON that can never end the script it sits in', () => {
+  const out = scriptJson({ name: '</script><script>alert(1)</script>', n: 2 })
+  assert.ok(!out.includes('<'), out)
+  assert.deepEqual(JSON.parse(out), { name: '</script><script>alert(1)</script>', n: 2 })
+  assert.equal(scriptJson(undefined), 'null')
+  assert.equal(scriptJson('a<b'), '"a\\u003cb"')
 })
 

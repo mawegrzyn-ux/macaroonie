@@ -41,5 +41,6 @@ test('contact has something with a phone, an email or a social link', () => {
   assert.equal(contactHasContent({}), false)
   assert.equal(contactHasContent({ social_links: { instagram: '' } }), false)
   assert.equal(contactHasContent({ social_links: { instagram: 'https://instagram.com/x' } }), true)
+  assert.equal(contactHasContent({ social_links: { instagram: 'javascript:alert(1)' } }), false, 'a link the site refuses shows nothing')
   assert.equal(contactHasContent({ phone: '01920' }), true)
 })

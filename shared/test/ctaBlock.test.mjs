@@ -51,6 +51,7 @@ test('what shows: the words, the buttons with words, an icon either side only wi
   assert.deepEqual(c.buttons, [{ text: 'Go', link: '#reservations', style: 'primary' }, { text: 'Menu', link: '#', style: 'secondary' }])
   assert.equal(c.has, true)
   assert.equal(ctaLayout({ heading: '', subheading: '', ctas: [{ text: ' ' }] }).has, false, 'nothing to show')
+  assert.equal(ctaLayout({ ctas: [{ text: 'Go', link: 'javascript:alert(1)' }] }).buttons[0].link, '#', 'a link the site refuses goes nowhere')
   assert.equal(ctaLayout({ heading: '', subheading: 'Hi', ctas: 'nope' }).has, true)
   assert.equal(ctaLayout({ visual: 'icon', icon_place: 'sides', heading: 'Hi' }).iconPlace, 'sides')
   assert.equal(ctaLayout({ visual: 'icon', icon_place: 'sides', heading: ' ' }).iconPlace, 'above', 'no heading: above the text')

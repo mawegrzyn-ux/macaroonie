@@ -30,7 +30,7 @@
 //   container, boxed_step   shared with every sectional block
 
 import { HEADING_SIZES, HEADING_WEIGHTS, blockFont, blockInner } from './headingBlock.js'
-import { typedLink } from './links.js'
+import { typedLink, siteLink } from './links.js'
 
 export const CTA_DEFAULTS = {
   heading: 'Hungry?',
@@ -160,7 +160,7 @@ export function ctaLayout(data, { preview = false } = {}) {
   const text = words(d.subheading)
   const buttons = (Array.isArray(d.ctas) ? d.ctas : [])
     .filter(b => b && words(b.text))
-    .map(b => ({ text: words(b.text), link: b.link || '#', style: b.style === 'secondary' ? 'secondary' : 'primary' }))
+    .map(b => ({ text: words(b.text), link: siteLink(b.link) || '#', style: b.style === 'secondary' ? 'secondary' : 'primary' }))
   const iconPlace = visual !== 'icon' ? null
     : oneOf(d.icon_place, ['above', 'sides'], 'above') === 'sides' && heading ? 'sides' : 'above'
 

@@ -350,7 +350,7 @@ GET /robots.txt`}</Code>
       <DataTable
         head={['Piece', 'What it does']}
         rows={[
-          ['it.siteBlocks', 'headingLayout, styleString (shared/headingBlock.js), ctaLayout (shared/ctaBlock.js), googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency (shared/menuBlock.js), sanitizeAnchorId, resolveBlockAnchor, claimAnchor (shared/blockAnchors.js), findUsContent, contactHasContent, SOCIAL_LABELS (shared/placeBlocks.js).'],
+          ['it.siteBlocks', 'headingLayout, styleString (shared/headingBlock.js), ctaLayout (shared/ctaBlock.js), googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency (shared/menuBlock.js), sanitizeAnchorId, resolveBlockAnchor, claimAnchor (shared/blockAnchors.js), findUsContent, contactHasContent, SOCIAL_LABELS (shared/placeBlocks.js), siteLink, scriptJson (shared/links.js).'],
           ['shared/blockAnchors.js', 'ANCHOR_FALLBACK (reservations_widget reservations, opening_hours hours, find_us find-us, contact contact), sanitizeAnchorId(raw) (letters, digits, - and _, at most 60), resolveBlockAnchor(type, data), claimAnchor(used, id) (the first to ask keeps the id; \'\' after). blockRegistry.js re-exports the first three for the builder. Tests: shared/test/blockAnchors.test.mjs.'],
           ['shared/menuBlock.js', 'menuItemPrices(item, menu, { currency, hidePrices }) -> { price, groups: [{ name, options: [{ label, price }] }] }: the headline price ("from" when the options set it, a combo through comboMenuPrice) and the option groups, from orderPricing.js (itemChoices, fromPrice, priceVaries, optionPriceText, formatPence), so the menu\'s hide unpriced / zero-priced settings apply. menuCurrency(menu, pageVenue, venues): the menu\'s venue\'s currency, else the page\'s venue\'s, else the first venue\'s, else GBP. Used by menu_inline.eta and MenuInlineCanvas (which reads [\'venues\'] for the currencies). Tests: shared/test/menuBlock.test.mjs.'],
           ['shared/placeBlocks.js', 'findUsContent(config, data) -> { addressLines, showAddress, showPhone, showEmail, directionsHtml, directionsUrl, mapsSrc, has }: what Find us shows (has is false when every part is hidden or empty). contactHasContent(config): a phone, an email or a social link. hasText(html) (a cleared rich text field, <p></p>, is empty), mapsEmbedSrc(raw) (the src out of a pasted iframe), directionsUrl(c) (the address, else the coordinates), SOCIAL_LABELS. Used by find_us.eta, contact.eta and canvas/dataBlocks.jsx. Tests: shared/test/placeBlocks.test.mjs.'],
@@ -368,6 +368,29 @@ GET /robots.txt`}</Code>
         Tests: <Mono>api/test/website-site-matches-builder.test.mjs</Mono> (the hero gradient, empty blocks,
         one id per page, a pop-up that takes none of the page&apos;s anchors, tab anchors, an extra page&apos;s title,
         canonical and font, a euro location&apos;s menu prices and title).
+      </P>
+
+      <H3>Links on the site, and the booking widget&apos;s address</H3>
+      <P>
+        Every link a tenant types (block buttons, header and footer menus, order cards, the banner,
+        social links, the widget&apos;s confirmation buttons) is drawn through <Mono>siteLink()</Mono>{' '}
+        (<Mono>shared/links.js</Mono>, rule 18) and falls back to <Mono>#</Mono> when refused. Anything
+        put inside a <Mono>&lt;script&gt;</Mono> goes through <Mono>scriptJson()</Mono>, never a bare{' '}
+        <Mono>JSON.stringify()</Mono>, which lets a value end the script.
+      </P>
+      <DataTable
+        head={['Piece', 'What it does']}
+        rows={[
+          ['siteLink(text)', 'Takes #anchor (and #modal/slug:anchor), /path, a web address (a bare example.com gets https://), mailto: and tel:. Refuses javascript:, data:, vbscript:, //host, and any < > " ` or backslash. Returns the link or null. The partials (hero, promo_cta, header, footer, order_options, contact, head.eta\'s banner), shared/ctaBlock.js, contactHasContent() and LinkPicker.jsx use it.'],
+          ['scriptJson(value)', 'JSON.stringify with every < written as \\u003c, so </script> or <!-- in a value can\'t end or change the script. Used by reservations_widget.eta, head.eta\'s ld+json and gallery.eta.'],
+          ['The widget\'s address', '/reservations/:venueId and /reservations/tenant/:tenantId take their look and confirmation from query parameters that anyone can write. Values for the page\'s script go through scriptJson. Fonts are used only when they are in the widget\'s own list (_FONT_WEIGHTS). confBody goes through confirmHtmlFromAddress() in siteRenderer.js, which keeps p, br, strong, b, em, i, u, ul, ol, li, h2 to h4 and a (its href through siteLink, opening in a new tab) with no attributes, and leaves out other tags while keeping their text. ctas keep only links siteLink takes. Merge field values ({{guest_name}} and the rest) are HTML-escaped before they go in.'],
+          ['On the way in', 'routes/website.js: social_links values must pass webLink() (https only) and banner_link_url siteLink(); either gives a 400 otherwise.'],
+          ['LinkPicker.jsx', 'The Custom URL box runs siteLink() on Use or Enter: it refuses with a reason, or stores the link siteLink returns (a bare address with https://). A saved value siteLink refuses is shown in red under the trigger.'],
+        ]}
+      />
+      <P>
+        Tests: <Mono>api/test/website-links.test.mjs</Mono> (refused on the way in, no refused link on a
+        published page, the widget&apos;s address), <Mono>shared/test/links.test.mjs</Mono>.
       </P>
 
       <H3>Live blocks in the builder</H3>

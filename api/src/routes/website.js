@@ -25,6 +25,7 @@ import { RESERVED_SUBDOMAINS, STAGING_PREFIX } from './siteRenderer.js'
 import { publishTenantSite, overrideStagingWithProduction, publishStatus } from '../services/publishSvc.js'
 import { ensureSystemPages } from '../services/systemPages.js'
 import { SYSTEM_PAGES } from '../../../shared/sitePages.js'
+import { webLink, siteLink } from '../../../shared/links.js'
 import { publishQueue } from '../jobs/queues.js'
 import { hashPassword, loadStagingAccess, previewKey, stagingOrigin, MIN_PASSWORD } from '../services/stagingAccess.js'
 import { ICON_MIME, mayBeIcon, isIcon } from '../utils/icon.js'
@@ -68,7 +69,12 @@ const StagingAccessBody = z.object({
     .nullable(),
 })
 
-const SocialLinksSchema = z.record(z.string(), z.string().url().or(z.literal('')))
+// Zod's url() takes javascript: and data: links: a social link must be a web
+// address (shared/links.js, rule 18), the banner's link one the site draws.
+const SocialLinksSchema = z.record(z.string(), z.string().max(500)
+  .refine(v => v === '' || !!webLink(v), 'Use a web address that starts https://'))
+const SiteLinkSchema = z.string().max(500)
+  .refine(v => !v.trim() || !!siteLink(v), 'Use a web address, a page (/menu), an anchor (#menu), mailto: or tel:')
 
 const OrderingLink = z.object({
   name:     z.string().min(1).max(100),
@@ -234,7 +240,7 @@ const TenantSiteBody = z.object({
   // Emergency banner (cascades to every location)
   banner_enabled:   z.boolean().optional(),
   banner_text:      z.string().max(500).nullable().optional(),
-  banner_link_url:  z.string().max(500).nullable().optional(),
+  banner_link_url:  SiteLinkSchema.nullable().optional(),
   banner_link_text: z.string().max(100).nullable().optional(),
   banner_severity:  z.enum(['info', 'warn', 'alert']).optional(),
 

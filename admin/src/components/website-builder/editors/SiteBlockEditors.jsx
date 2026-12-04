@@ -1387,7 +1387,7 @@ export function ReservationsWidgetEditor({ data, onChange, config }) {
             <Input value={data.confirmation_heading} onChange={set('confirmation_heading')}
               placeholder={ws.confirmation_heading || "You're booked!"} />
           </FormRow>
-          <FormRow label="Body HTML" hint="Below the booking summary card. Supports basic HTML + merge fields.">
+          <FormRow label="Body HTML" hint="Below the booking summary card. Paragraphs, bold, italic, lists, headings and links, and the merge fields. Other tags are left out.">
             <Area value={data.confirmation_body_html} onChange={set('confirmation_body_html')} rows={4}
               placeholder={ws.confirmation_body_html || '<p>See you soon!</p>'} />
           </FormRow>

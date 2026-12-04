@@ -21,8 +21,8 @@ const _has = it.siteBlocks.contactHasContent(c)
     <% if (c.email) { %><p style="font-size:17px;"><a href="mailto:<%= c.email %>" style="color:var(--c-primary);"><%= c.email %></a></p><% } %>
     <div style="display:flex; gap:18px; justify-content:center; margin-top:18px; flex-wrap:wrap;">
       <% Object.keys(SOCIAL_LABELS).forEach(function(k){ %>
-        <% if (social[k]) { %>
-          <a href="<%= social[k] %>" target="_blank" rel="noopener" style="color:var(--c-primary); text-decoration:none; font-weight:600;">
+        <% if (it.siteBlocks.siteLink(social[k])) { %>
+          <a href="<%= it.siteBlocks.siteLink(social[k]) %>" target="_blank" rel="noopener" style="color:var(--c-primary); text-decoration:none; font-weight:600;">
             <%= SOCIAL_LABELS[k] %>
           </a>
         <% } %>
