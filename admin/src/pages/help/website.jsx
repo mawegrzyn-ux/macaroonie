@@ -195,6 +195,36 @@ export function Section() {
         <Mono>instagram.com/yourname</Mono>; it is saved with it.
       </P>
 
+      <H3>Undo, saving and leaving</H3>
+      <P>
+        The <strong>Undo</strong> and <strong>Redo</strong> arrows at the top of the page builder step back
+        and forward through your changes since you opened the page: blocks added, moved, deleted or changed,
+        the header and footer switches, and a template. Ctrl+Z and Ctrl+Shift+Z (Cmd on a Mac) do the same,
+        except while the cursor is in a box or in text on the page, where they undo your typing there.
+        Typing counts as one change until you pause. After you delete a block, <strong>Undo</strong> also
+        shows at the bottom of the screen for a few seconds. <strong>Back to saved</strong> goes back to
+        your last save, and Undo brings your changes back.
+      </P>
+      <P>
+        Nothing is saved until you tap <strong>Save</strong>, and that includes a template: picking one
+        shows it on the page straight away (on the home page with its look too), Save keeps it and Undo takes
+        it back. A template&apos;s colours and fonts are laid over your theme when you save, so a change you
+        made in Brand &amp; theme in the meantime is kept where the template has no setting of its own.
+        Saving keeps the block you were working on selected, with its settings open. If the page was saved
+        somewhere else while you have changes here (in another tab, or by someone else), the builder says so
+        when it next reads the page (after a save, or when you come back to the tab):{' '}
+        <strong>Load the saved page</strong> (Undo brings yours back) or <strong>Keep my changes</strong>{' '}
+        (your next Save replaces the other version).
+      </P>
+      <P>
+        With changes not saved (in the builder, or an extra page&apos;s title, address and other details),
+        going to another section, another location, Website settings or the Reservations widget, or tapping{' '}
+        <strong>Back to list</strong> or <strong>Cancel</strong> on an extra page, asks first:{' '}
+        <strong>Keep editing</strong> or <strong>Leave without saving</strong>. Closing or reloading the
+        browser tab asks too. The app&apos;s own menu and the browser&apos;s Back button don&apos;t ask, so
+        save first. <strong>Publish</strong> puts what is saved live: with changes not saved, it says so.
+      </P>
+
       <H3>What shows on your live site</H3>
       <P>
         The live site shows what the builder shows. A block with nothing to show yet, such as Find us

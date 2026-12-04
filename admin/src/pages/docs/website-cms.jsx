@@ -394,6 +394,26 @@ GET /robots.txt`}</Code>
         <Mono>shared/test/links.test.mjs</Mono>, <Mono>shared/test/placeBlocks.test.mjs</Mono>.
       </P>
 
+      <H3>Page builder: undo, saving and leaving</H3>
+      <P>
+        Website builder step E1 (<Mono>docs/WEBSITE_BUILDER.md</Mono>). <Mono>PageBuilder.jsx</Mono> keeps the
+        page in one history: <Mono>{'{ blocks, showHeader, showFooter, style }'}</Mono>, where style is a
+        template&apos;s look not yet saved (<Mono>template_key</Mono>, <Mono>theme_defaults</Mono>), Home only.
+      </P>
+      <DataTable
+        head={['Piece', 'What it does']}
+        rows={[
+          ['shared/editHistory.js', 'startHistory(present), change(h, next, { merge, now }) (no step when nothing changed; the same merge key within MERGE_MS, 1 s, replaces the last step), undo, redo, canUndo, canRedo, mapHistory(h, fn), HISTORY_LIMIT 100. sameValue compares through stableJson (object keys sorted, as jsonb reorders them), the one in shared/externalSales.js, re-exported. Tests: shared/test/editHistory.test.mjs.'],
+          ['setPage / setBlocks', 'Every change goes through change(). patch() (canvas typing) and replace() (block settings) merge by edit:<block id>. The header and footer switches change the flag and the block in one step. remove() shows the "Block deleted, Undo" note while the page is as the delete left it (8 s).'],
+          ['savedState, baseline, elsewhere', 'savedState is the record as loaded (EMPTY_BLOCKS when it has none); baseline is what unsaved changes are measured from (the last save, or the record as last loaded); dirty = !sameValue(present, baseline). A record equal to the last one seen (the seen ref) does nothing: an extra page\'s config is a new object every render, and the list isn\'t read again until after onSuccess. A new record: equal to the baseline, or to the page being saved (the saving ref, set in mutationFn, cleared onSettled), nothing; different with nothing unsaved, loaded and the history started again; different with unsaved changes, the banner (Load the saved page, a step; Keep my changes, the baseline moves). The banner and a save error sit in the toolbar\'s sticky card.'],
+          ['Save', 'save.mutate(present) sends the blocks, both flags and templateLook(style, tenant theme) (template_key, and theme_defaults merged over the tenant\'s theme as it is at save, deepMergeTheme). onSuccess makes what was sent the baseline, clears the banner when it shows that page, and clears that same style through the history (mapHistory; another template\'s style picked and undone stays).'],
+          ['Templates', 'applyTemplate() is one change (blocks, both flags on, style from templateStyle(): Home only, { template_key, theme_defaults }). The canvas previews templateLook(style, brandConfig.theme) over brandConfig (shownBrand) and the block config. Nothing is saved until Save.'],
+          ['Keys', 'Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z and Ctrl+Y redo, on the document. Not while typing (typingIn(): a textarea, contenteditable, or an input other than a checkbox, radio, range, button, colour or file) and not while an aria-modal, dialog or alertdialog is open.'],
+          ['leaveGuard.jsx', 'useLeaveGuardRoot() in Website.jsx keeps a set of parts with changes not saved and gives guard(fn) and the question (Keep editing, Leave without saving; focus kept inside and given back, Escape taken in the capture phase). useReportUnsaved(dirty) reports a part by its useId(): PageBuilder (dirty and no save under way) and PagesSection (a page\'s details; a new page once it has a title, address or content). useUnsavedCheck() for PublishModal\'s note. RailLink, selectNav (not for the open section), jumpTo, the Site button, the location select and PagesSection\'s Back to list and Cancel go through guard. beforeunload in PageBuilder. No router blocker: the AppShell sidebar, Back and Ctrl K leave without asking.'],
+          ['One builder per record', 'Website.jsx gives the location page\'s PageBuilder key={venueId} and an extra page\'s key={page.id}, so another record starts a new history instead of reading as saved elsewhere.'],
+        ]}
+      />
+
       <H3>Live blocks in the builder</H3>
       <P>
         Blocks whose look comes from live data drawn in the guest&apos;s browser are rendered by the site

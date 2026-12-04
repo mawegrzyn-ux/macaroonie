@@ -35,6 +35,7 @@ import { MediaLibraryModal } from '@/components/media/MediaLibrary'
 import { FileDropArea } from '@/components/FileDropArea'
 import { RichTextEditor } from '@/components/RichTextEditor'
 import { PageBuilder } from '@/components/website-builder/PageBuilder'
+import { useLeaveGuardRoot, LeaveGuardProvider, useGuard, useReportUnsaved, useUnsavedCheck } from '@/components/website-builder/leaveGuard'
 import { FontPicker } from '@/components/website-builder/FontPicker'
 import { BrandLayoutSection } from '@/components/website-builder/BrandLayoutSection'
 import { BrandHeaderSection } from '@/components/website-builder/BrandHeaderSection'
@@ -164,8 +165,17 @@ function NavGroups({ groups, active, onSelect }) {
 // A link in the rail to one of the website's other pages (Page builder,
 // Website, Reservations widget). A Link, so it works for View users too.
 function RailLink({ to, icon: Icon, children, testId }) {
+  // With page builder changes not saved, ask first (leaveGuard.jsx). A tap
+  // with Ctrl or Cmd (a new tab) leaves this page as it is.
+  const guard = useGuard()
+  const navigate = useNavigate()
+  function onClick(e) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return
+    e.preventDefault()
+    guard(() => navigate(to))
+  }
   return (
-    <Link to={to} data-testid={testId}
+    <Link to={to} data-testid={testId} onClick={onClick}
       className="w-full flex items-center gap-2.5 px-3 min-h-[44px] rounded-md text-sm text-muted-foreground hover:bg-accent hover:text-foreground touch-manipulation">
       <Icon className="w-4 h-4 shrink-0" />
       {/* Wraps onto a second line in the narrow rail rather than cut the page's name short */}
@@ -992,6 +1002,9 @@ export function PublishModal({ tenantSite, onClose }) {
   const status = usePublishStatus()
   const access = useStagingAccess()
   const openStaging = useOpenStaging(access)
+  // Changes in the page builder (or a page's details) not saved yet aren't
+  // published: say so when the modal opens.
+  const unsavedNow = useUnsavedCheck()()
   const publishNow = useMutation({
     mutationFn: () => api.post('/website/tenant-site/publish', {}),
     onSuccess:  () => {
@@ -1052,6 +1065,12 @@ export function PublishModal({ tenantSite, onClose }) {
           </button>
         </div>
         <div className="p-4 space-y-4">
+          {unsavedNow && (
+            <p data-testid="publish-unsaved" className="text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2">
+              Your changes on this page aren&apos;t saved yet, so they won&apos;t be published. Close this, save them,
+              then publish.
+            </p>
+          )}
           {publishNow.isSuccess && (
             <div className="text-sm bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5"><Check className="w-4 h-4" /> Published. Your edits are live.</span>
@@ -3453,6 +3472,9 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
   const [form, setForm] = useState({
     slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: 0,
   })
+  // Back to list and Cancel close the page's builder: ask first when it has
+  // changes not saved.
+  const guard = useGuard()
 
   const editingPage = editing && editing !== 'new' ? pages.find(p => p.id === editing) : null
   // The built-in pages (Order online, migration 126; Loyalty, migration 214;
@@ -3512,6 +3534,12 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
     setForm({ slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: pages.length })
   }
 
+  // The page's details (title, address, kind...) not saved count as changes
+  // too: leaving asks (leaveGuard.jsx), as for its blocks.
+  useReportUnsaved(editing === 'new'
+    ? !!(form.title || form.slug || form.content)
+    : (editingPage ? detailsDirty : false))
+
   const pathHint = form.kind === 'modal'
     ? `Opens as an overlay via #modal/${form.slug || 'your-slug'} (also at /p/${form.slug || 'your-slug'})`
     : `Lives at /p/${form.slug || 'your-slug'}`
@@ -3521,8 +3549,8 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
       <div className="space-y-5">
         <SectionCard title={editing === 'new' ? 'New page' : 'Edit page'}
           action={
-            <button type="button" onClick={() => setEditing(null)}
-              className="text-xs text-muted-foreground hover:text-foreground">Back to list</button>
+            <button type="button" onClick={() => guard(() => setEditing(null))}
+              className="text-sm text-muted-foreground hover:text-foreground px-3 min-h-[48px] touch-manipulation">Back to list</button>
           }>
           <FormRow label="Title">
             <TextInput value={form.title} autoFocus
@@ -3586,8 +3614,8 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
           )}
           {saveMeta.error && <p className="text-sm text-destructive">{saveMeta.error.message}</p>}
           <div className="flex items-center justify-end gap-2 pt-2 border-t">
-            <button type="button" onClick={() => setEditing(null)}
-              className="text-xs text-muted-foreground px-3 py-1.5">Cancel</button>
+            <button type="button" onClick={() => guard(() => setEditing(null))}
+              className="text-sm text-muted-foreground px-3 min-h-[48px] touch-manipulation">Cancel</button>
             <button type="button" onClick={() => saveMeta.mutate()}
               disabled={saveMeta.isPending || !detailsDirty || !form.title || !form.slug}
               className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[40px] inline-flex items-center gap-2 disabled:opacity-50">
@@ -3599,6 +3627,7 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
 
         {editingPage && (
           <PageBuilder
+            key={editingPage.id}
             config={{ ...editingPage, blocks: editingPage.blocks || [] }}
             blocksField="blocks"
             saveEndpoint={`/website/pages/${editingPage.id}`}
@@ -4187,6 +4216,8 @@ export default function Website({ builder = false }) {
   const api = useApi()
   const qc  = useQueryClient()
   const navigate = useNavigate()
+  // Asks before anything closes a page builder with changes not saved.
+  const leave = useLeaveGuardRoot()
   // Website CMS = View: every section can be opened and read, but its
   // controls are disabled and Publish is hidden.
   const { canManage } = usePermission('website')
@@ -4283,16 +4314,23 @@ export default function Website({ builder = false }) {
     : (soleVenue ? SINGLE_VENUE_NAV : [...TENANT_NAV, ...VENUE_NAV]))
   const sectionLabel = navItems.find(s => s.key === active)?.label
 
-  function selectNav(item) {
-    if (item.mode) setMode(item.mode)
-    else if (String(item.key).startsWith('tenant-')) setMode('tenant')
-    else setMode('venue')
+  // A section's mode: its own, else tenant for a tenant- key, else venue.
+  function openSection(item) {
+    setMode(item.mode || (String(item.key).startsWith('tenant-') ? 'tenant' : 'venue'))
     setActive(item.key)
+  }
+  function selectNav(item) {
+    // The section already open: nothing to ask about.
+    if (item.key === active) return
+    leave.guard(() => openSection(item))
   }
 
   // To a section by its key: here, or on the page that has it (the header
   // and opening hours from the page builder, the widget's own page).
   function jumpTo(key, venue = null) {
+    leave.guard(() => jumpNow(key, venue))
+  }
+  function jumpNow(key, venue) {
     if (key === 'tenant-widget') { navigate('/website/reservations-widget'); return }
     if (BUILDER_SECTIONS.has(key) !== builder) {
       const q = new URLSearchParams({ section: key })
@@ -4301,7 +4339,7 @@ export default function Website({ builder = false }) {
       return
     }
     const item = navItems.find(s => s.key === key)
-    if (item) { selectNav(item); return }
+    if (item) { openSection(item); return }
     if (String(key).startsWith('tenant-')) { setMode('tenant'); setActive(key); return }
     setMode('venue')
     setActive(key)
@@ -4310,6 +4348,7 @@ export default function Website({ builder = false }) {
   const liveHost = tenantSite?.subdomain_slug ? `${tenantSite.subdomain_slug}.macaroonie.com` : null
 
   return (
+    <LeaveGuardProvider value={leave.value}>
     <div className="flex h-full overflow-hidden" data-testid={builder ? 'page-builder' : 'website-settings'}>
       <aside className="w-56 shrink-0 border-r overflow-y-auto py-4 px-2">
         {canManage && tenantSite?.id && <PublishButton tenantSite={tenantSite} onClick={() => setPublishOpen(true)} />}
@@ -4324,8 +4363,8 @@ export default function Website({ builder = false }) {
         </div>
         {!soleVenue && (
           <div className="px-2 mb-3 space-y-1">
-            <button type="button" onClick={() => { setMode('tenant'); setActive(firstTenant) }}
-              className={cn('w-full text-left px-3 py-2 rounded-md text-xs font-semibold uppercase tracking-wide',
+            <button type="button" onClick={() => leave.guard(() => { setMode('tenant'); setActive(firstTenant) })}
+              className={cn('w-full text-left px-3 min-h-[48px] rounded-md text-xs font-semibold uppercase tracking-wide touch-manipulation',
                 mode === 'tenant' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent')}>
               Site
             </button>
@@ -4335,8 +4374,8 @@ export default function Website({ builder = false }) {
               </p>
               <select
                 value={venueId ?? ''}
-                onChange={e => { setVenueId(e.target.value); setMode('venue'); setActive(firstVenue) }}
-                className="w-full border rounded-md px-2 py-1.5 text-sm bg-background min-h-[36px]">
+                onChange={e => { const v = e.target.value; leave.guard(() => { setVenueId(v); setMode('venue'); setActive(firstVenue) }) }}
+                className="w-full border rounded-md px-2 py-1.5 text-sm bg-background min-h-[48px] touch-manipulation">
                 {venues.map(v => {
                   const hasPage = allConfigs.some(c => c.venue_id === v.id && c.config_id)
                   return <option key={v.id} value={v.id}>{v.name}{hasPage ? '' : ' (not set up)'}</option>
@@ -4428,7 +4467,9 @@ export default function Website({ builder = false }) {
           </ReadOnlyFieldset>
         </div>
       </main>
+      {leave.question}
     </div>
+    </LeaveGuardProvider>
   )
 }
 
@@ -4473,6 +4514,7 @@ function VenueActiveSection({ active, config, venueId, tenantSite, pages, venues
     case 'page':
       return (
         <PageBuilder
+          key={venueId}
           config={config}
           blocksField="page_blocks"
           saveEndpoint={saveEndpoint}
