@@ -577,10 +577,13 @@ GET /robots.txt`}</Code>
         site&apos;s font, then Inter; the accent font is Caveat (<Mono>ACCENT_FONT_DEFAULT</Mono>) unless it
         is a known name, so nothing else reaches the page&apos;s CSS. head.eta and the builder&apos;s{' '}
         <Mono>ThemeFrame</Mono> (through <Mono>themeResolver.js</Mono>) set <Mono>--f-script</Mono> and{' '}
-        <Mono>--f-script-style</Mono>; <Mono>isScriptFont()</Mono> decides the style. The theme kit carries
+        <Mono>--f-script-style</Mono>; <Mono>accentFontStyle()</Mono> decides the style (normal for a handwriting font, else italic; the hero&apos;s accent words use it too). The theme kit carries
         it as <Mono>fonts.script</Mono> (<Mono>shared/themeKit.js</Mono>). Blocks that had Caveat written in
         (dish_list, menu_inline, order_options, story_with_stamp, scrolling_text, the Onethai styles) use{' '}
-        <Mono>var(--f-script)</Mono>.
+        <Mono>var(--f-script)</Mono>. Migration 334 set a stored scrolling_text font_family of Caveat to empty,
+        wherever blocks are stored (the function walks every value, as 333; test{' '}
+        <Mono>api/test/website-scrolling-text-accent.test.mjs</Mono>). Onethai&apos;s Fraunces rule leaves out{' '}
+        <Mono>.hero-heading</Mono>, and its theme defaults set script_font Caveat.
       </P>
       <P>
         A block&apos;s font for one part goes through <Mono>blockFont(value, themeVar)</Mono> in{' '}
@@ -605,7 +608,8 @@ GET /robots.txt`}</Code>
         <Mono>--f-script-style</Mono> says; a picked handwriting font upright, any other italic),
         text_font (the line above and the line below), text_size sm | md | lg, text_italic, button_font,
         button_caps. The &lt;em&gt; words take their font, style and colour from variables on their own
-        heading (<Mono>HERO_ACCENT_CSS</Mono>), so two heroes on a page keep their own. Tests:{' '}
+        heading (<Mono>HERO_ACCENT_CSS</Mono>, at weight 600 as before), so two heroes on a page keep their own. The
+        inner box is width 100%, so Left alignment shows in the flex section. Tests:{' '}
         <Mono>shared/test/heroBlock.test.mjs</Mono> and the accent font test in{' '}
         <Mono>api/test/website-site-matches-builder.test.mjs</Mono>.
       </P>

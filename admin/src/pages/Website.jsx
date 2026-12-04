@@ -40,7 +40,7 @@ import { FontPicker } from '@/components/website-builder/FontPicker'
 import { BrandLayoutSection } from '@/components/website-builder/BrandLayoutSection'
 import { BrandHeaderSection } from '@/components/website-builder/BrandHeaderSection'
 import { BrandFooterSection } from '@/components/website-builder/BrandFooterSection'
-import { FONT_OPTIONS, googleFontsUrl, themeFonts, fontStack } from '@shared/fonts.js'
+import { FONT_OPTIONS, googleFontsUrl, themeFonts, fontStack, ACCENT_FONT_DEFAULT } from '@shared/fonts.js'
 import { websiteThemeFromKit } from '@shared/themeKit.js'
 import { SYSTEM_PAGES, pagePath } from '@shared/sitePages.js'
 import { ThemeMakerButton, useFontLink } from '@/components/themes/ThemeMaker'
@@ -1958,7 +1958,7 @@ const DEFAULT_THEME = {
     surface: '#f9f6f1', text: '#1a1a1a', muted: '#666666', border: '#e5e7eb',
   },
   typography: {
-    heading_font: 'Inter', body_font: 'Inter', script_font: 'Caveat',
+    heading_font: 'Inter', body_font: 'Inter', script_font: ACCENT_FONT_DEFAULT,
     base_size_px: 16, heading_scale: 1.25, heading_weight: 700,
     body_weight: 400, line_height: 1.5, letter_spacing: 'normal',
   },
@@ -4068,7 +4068,7 @@ export function BrandThemeSection({ venueId = null, onSaved }) {
             onChange={f => setPath('typography', 'body_font', f)} />
         </FormRow>
         <FormRow label="Accent font"
-          hint="The handwritten touches: the hero's words in italics, a dish list's column headings, the story stamp, and any block whose font you set to Accent.">
+          hint="The handwritten touches: the hero's accent words, a dish list's column headings, the story stamp, and any block whose font you set to Accent.">
           <FontPicker fonts={FONT_OPTIONS}
             value={themeFonts(theme.typography).accent}
             onChange={f => setPath('typography', 'script_font', f)} />

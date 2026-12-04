@@ -5,7 +5,7 @@
 // here too.
 
 import { boxedStepVarCss, boxedStepVarsCss, boxedStepMobileVarsCss, setBoxedSteps, DEFAULT_BOXED_STEP, DEFAULT_BOXED_STEPS, DEFAULT_CONTAINER_MAX_PX } from '../boxedLayout'
-import { googleFontsUrl as fontsUrl, themeFonts, fontStack, isScriptFont } from '@shared/fonts.js'
+import { googleFontsUrl as fontsUrl, themeFonts, fontStack, accentFontStyle } from '@shared/fonts.js'
 import { siteColours } from '@shared/blockStyle.js'
 
 export function resolveTheme(config) {
@@ -35,7 +35,7 @@ export function resolveTheme(config) {
   const bodyFont    = tf.body
   const accentFont  = tf.accent
   const accentStack = fontStack(accentFont)
-  const accentStyle = isScriptFont(accentFont) ? 'normal' : 'italic'
+  const accentStyle = accentFontStyle(accentFont)
   const baseSize    = typography.base_size_px   || 16
   const hScale      = typography.heading_scale  || 1.25
   const hWeight     = typography.heading_weight || 700

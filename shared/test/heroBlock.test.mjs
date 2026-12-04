@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { heroLayout, HERO_SIZES, HERO_ACCENT_CSS } from '../heroBlock.js'
 import { blockFont, THEME_FONT_VARS, headingLayout } from '../headingBlock.js'
 import { ctaLayout } from '../ctaBlock.js'
-import { themeFonts, isScriptFont, fontStack, ACCENT_FONT_DEFAULT } from '../fonts.js'
+import { themeFonts, isScriptFont, accentFontStyle, fontStack, ACCENT_FONT_DEFAULT } from '../fonts.js'
 
 test('the theme\'s fonts: heading and body fall back to the site\'s font then Inter; the accent font is Caveat unless it is on the list', () => {
   assert.deepEqual(themeFonts(undefined), { heading: 'Inter', body: 'Inter', accent: 'Caveat' })
@@ -17,6 +17,8 @@ test('the theme\'s fonts: heading and body fall back to the site\'s font then In
   assert.equal(themeFonts({ script_font: '  ' }).accent, 'Caveat')
   assert.equal(isScriptFont('Caveat'), true)
   assert.equal(isScriptFont('Lora'), false)
+  assert.equal(accentFontStyle('Caveat'), 'normal', 'handwriting stands upright')
+  assert.equal(accentFontStyle('Lora'), 'italic')
   assert.equal(fontStack('Caveat'), "'Caveat', cursive")
 })
 
@@ -51,6 +53,8 @@ test('hero defaults: the theme\'s fonts and heading weight, the size every hero 
   assert.equal(s.section['min-height'], '520px')
   assert.equal(s.section['justify-content'], 'center')
   assert.match(HERO_ACCENT_CSS, /^\.hero-heading em\{font-family:var\(--hero-em-font\);/)
+  assert.match(HERO_ACCENT_CSS, /font-weight:600;/, 'the accent words keep the weight they always had')
+  assert.equal(s.inner.width, '100%', 'the words box is as wide as the container, so Left alignment shows')
 })
 
 test('hero fonts: each part its own, and the fonts it names to load', () => {

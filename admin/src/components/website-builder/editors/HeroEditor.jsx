@@ -110,7 +110,7 @@ export function HeroEditor({ data, onChange, openDesign }) {
         <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Headline</p>
         <div className="space-y-3">
           <FormRow label="Heading (HTML)"
-            hint="Put words in <em>...</em> to draw them in the accent font (Words in italics, below). Use <br /> for line breaks.">
+            hint="Put words in <em>...</em> to make them accent words, in the accent font (Accent words, below). Use <br /> for line breaks.">
             <Area value={data.heading_html || data.heading || ''}
               onChange={v => onChange({ ...data, heading_html: v, heading: v.replace(/<[^>]+>/g, '') })}
               placeholder="e.g. Good food,<br />made <em>with care</em>."
@@ -210,11 +210,11 @@ export function HeroEditor({ data, onChange, openDesign }) {
         </div>
 
         <div>
-          <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Words in italics</p>
+          <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Accent words</p>
           <p className="text-xs text-muted-foreground mb-2">
             The words you put in &lt;em&gt; in the heading. A handwriting font stands them upright; any other leans them.
           </p>
-          <FontChoice label="Words in italics font" value={data.accent_font} onChange={set('accent_font')} part="accent" />
+          <FontChoice label="Accent words font" value={data.accent_font} onChange={set('accent_font')} part="accent" />
         </div>
 
         <div>

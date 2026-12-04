@@ -315,7 +315,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
       /* A name from shared/fonts.js only (themeFonts()), so its quotes are safe raw. */
       --f-script:  <%~ it.siteBlocks.fontStack(accentFont) %>;
       /* Words in the accent font stand upright in a handwriting font, else lean (the hero's accent words). */
-      --f-script-style: <%= it.siteBlocks.isScriptFont(accentFont) ? 'normal' : 'italic' %>;
+      --f-script-style: <%= it.siteBlocks.accentFontStyle(accentFont) %>;
       --fs-base:   <%= baseSize %>px;
       --fs-h1:     calc(var(--fs-base) * <%= Math.pow(hScale, 3).toFixed(2) %>);
       --fs-h2:     calc(var(--fs-base) * <%= Math.pow(hScale, 2).toFixed(2) %>);

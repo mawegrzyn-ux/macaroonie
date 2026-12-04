@@ -1,8 +1,9 @@
 <%
-// One Thai Cafe-inspired template — Thai restaurant aesthetic.
-// Burgundy + cream palette, Fraunces serif headlines, script accents in the theme's accent font (--f-script, head.eta),
-// decorative herb/spice icons, dotted dividers, vine motifs.
-// Theme colors layer on top of these defaults via shared/head.eta CSS vars.
+/* One Thai Cafe-inspired template: Thai restaurant aesthetic.
+   Burgundy + cream palette, Fraunces serif headlines, script accents in the
+   theme accent font (--f-script, head.eta), decorative herb/spice icons,
+   dotted dividers, vine motifs. Theme colors layer on top of these defaults
+   via shared/head.eta CSS vars. */
 const ASSETS = '/template-assets/onethai'
 %>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -259,8 +260,10 @@ const ASSETS = '/template-assets/onethai'
 
   /* Plum headings throughout, Fraunces serif (theme already does this
      for h1/h2/h3 via shared/head.eta, but reinforce in case a block
-     overrides inline) */
-  section.block h1, section.block h2, section.block h3 {
+     overrides inline). Not the hero's heading: its font, weight and
+     leading are its own (Fonts in its panel, shared/heroBlock.js), and the
+     template's hero asks for weight 400. */
+  section.block h1:not(.hero-heading), section.block h2, section.block h3 {
     font-family: 'Fraunces', serif !important;
     color: var(--plum);
     letter-spacing: -0.02em;
@@ -294,12 +297,6 @@ const ASSETS = '/template-assets/onethai'
   section.block a[style*="background:#fff"]:hover,
   section.block a[style*="background: #fff"]:hover {
     transform: translateY(-1px);
-  }
-
-  /* Hero heading — tighten leading + lift the script-accent feel */
-  section.block.hero h1 {
-    line-height: 1.0 !important;
-    font-weight: 400 !important;
   }
 
   /* A block with a colour scheme (its Design tab, shared/blockStyle.js) sets

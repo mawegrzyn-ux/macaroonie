@@ -106,3 +106,9 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - The page builder's undo merges changes to one block within a second into one step, even separate taps (`editHistory`, E1): two quick choices in the hero's Fonts undo together. Merge only typing.
 - Only the hero has a font for its words in italics. The story, the dish list and the order options draw their accent words in the theme's accent font with no choice of their own.
 - The accent font loads on a page only when a block in `ACCENT_BLOCKS` (`head.eta`) or a block naming `@script` is on it; a block added later that uses `var(--f-script)` must be added to that list.
+- Italics are drawn by the browser, not the font's own italic: `googleFontsUrl()` (`shared/fonts.js`) never asks for the `ital` axis. It shows on an accent font that isn't handwriting (`--f-script-style: italic`), the hero's and Heading block's Italic, and the CTA strip's.
+- On the live Onethai site, `section.block h2, h3 { font-family: 'Fraunces' !important }` (`onethai/partials/styles.eta`) still overrides the Heading block's and the dish list's own fonts, which the builder shows (older than the fonts step; the hero's h1 is left out now).
+- The Reservations widget block's three font pickers offer no Accent, and `siteDataSvc.js` and `reservations_widget.eta` keep their own `FONT_WEIGHTS` copies.
+- A theme kit made from a kiosk design brings the kiosk's script font, or Caveat when it has none, so Use this on Brand & theme replaces the accent font as it does the heading and body fonts.
+- The block preview's font collection (`collectBlockFonts` in `head.eta`) doesn't walk `it.block`; no live-frame block uses the accent font today.
+- Onethai heroes made before the fonts step take the theme's heading weight (they were held at 400 on the live site); new ones start at 400.

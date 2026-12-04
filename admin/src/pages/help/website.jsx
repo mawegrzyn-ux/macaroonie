@@ -108,31 +108,34 @@ export function Section() {
 
       <H3>Hero block fonts</H3>
       <P>
-        The hero&apos;s panel has a <strong>Fonts</strong> part under its Content. It covers four things:
+        At the end of the hero&apos;s Content tab are four font sections:
       </P>
       <DataTable
         head={['Part', 'What you can set']}
         rows={[
           ['Heading font', 'The font (the theme\'s heading font unless you pick another), the size (Small, Medium, Large or Huge, each shrinking to fit on phones), the weight (the theme\'s heading weight unless you pick one), italic and capitals.'],
-          ['Words in italics', 'The words you put in <em> in the heading. They use your theme\'s accent font unless you pick another. A handwriting font stands them upright; any other font leans them.'],
+          ['Accent words', 'The words you put in <em> in the heading. They use your theme\'s accent font unless you pick another. A handwriting font stands them upright; any other font leans them.'],
           ['Text font', 'The small line above the heading and the line below it, with the size of the line below and whether it is in italics.'],
           ['Button font', 'The font of the hero\'s buttons, and capitals.'],
         ]}
       />
       <P>
         A hero you made before uses your theme&apos;s heading weight now, so its heading may look bolder
-        than it did. Set the weight to Regular (400) to keep the old look.
+        than it did. Set the weight to Regular (400) to keep the old look. On the Thai cafe template the
+        hero&apos;s heading was always Fraunces at Regular on your live site, whatever you chose; it now
+        follows these settings there too, and a new Thai cafe site starts its hero at Regular. Scrolling
+        text you added before takes the accent font as well.
       </P>
 
       <H3>The accent font</H3>
       <P>
         Your theme has three fonts on the <strong>Brand &amp; theme</strong> page: heading, body and
         <strong> Accent font</strong>. The accent font is for the few words you want to stand out, such
-        as the hero&apos;s words in italics, the column titles of the dish list, the line under the menu
+        as the hero&apos;s accent words, the column titles of the dish list, the line under the menu
         block&apos;s heading, the order options&apos; accent line, the stamp on the story block and the
-        scrolling text. It is Caveat unless you choose another. Every
-        block that lets you choose a font offers <strong>Accent</strong> beside the theme&apos;s heading
-        and body fonts, so you can use it anywhere. A handwriting font stands upright; any other accent
+        scrolling text. It is Caveat unless you choose another. The Heading block, the CTA strip, the
+        hero and the scrolling text offer <strong>Accent</strong> beside the theme&apos;s heading and body
+        fonts when you choose a font, so you can use it there too. A handwriting font stands upright; any other accent
         font is drawn in italics where the words were written in italics.
       </P>
 

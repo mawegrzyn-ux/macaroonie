@@ -20,7 +20,7 @@
 //   heading_size    sm | md | lg | xl
 //   heading_weight  '' = theme heading weight, or 300..900
 //   heading_italic, heading_caps   booleans
-//   accent_font     the words in italics: '' = the theme's accent font,
+//   accent_font     the accent words (<em>): '' = the theme's accent font,
 //                   '@heading', '@body' or a Google Font name
 //   text_font       the small line above and the line below: '' = theme
 //                   body font, '@heading', '@script' or a Google Font name
@@ -33,7 +33,7 @@
 import { HEADING_WEIGHTS, blockFont, blockInner } from './headingBlock.js'
 import { siteLink } from './links.js'
 import { whiteWords } from './blockStyle.js'
-import { isScriptFont } from './fonts.js'
+import { accentFontStyle } from './fonts.js'
 
 export const HERO_FONT_DEFAULTS = {
   heading_font: '',
@@ -74,7 +74,7 @@ const own = (map, k, fallback) => (Object.hasOwn(map, k) ? map[k] : fallback)
  */
 export const HERO_ACCENT_CSS =
   '.hero-heading em{font-family:var(--hero-em-font);font-style:var(--hero-em-style);' +
-  'color:var(--hero-em-colour);font-size:1.15em;letter-spacing:0}'
+  'font-weight:600;color:var(--hero-em-colour);font-size:1.15em;letter-spacing:0}'
 
 /**
  * How the accent words stand: a handwriting font upright, any other font in
@@ -84,7 +84,7 @@ export const HERO_ACCENT_CSS =
 function accentStyle(v) {
   const f = String(v || '').trim()
   if (!f || f === '@script') return 'var(--f-script-style, normal)'
-  return isScriptFont(f) ? 'normal' : 'italic'
+  return accentFontStyle(f)
 }
 
 /**
@@ -127,7 +127,9 @@ export function heroLayout(d = {}) {
       color: fg, background: 'var(--blk-bg, transparent)',
     },
     inner: {
-      ...blockInner(d, 'var(--cw)', '1400px'),
+      // The full width the container allows: in the flex section a box
+      // with auto margins would shrink to its words and sit centred.
+      ...blockInner(d, 'var(--cw)', '1400px'), width: '100%',
       position: 'relative', 'text-align': left ? 'left' : 'center',
       'padding-top': 'var(--blk-pt, 64px)', 'padding-bottom': 'var(--blk-pb, 64px)',
     },

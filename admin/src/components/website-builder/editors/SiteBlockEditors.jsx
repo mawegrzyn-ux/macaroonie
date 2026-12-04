@@ -771,7 +771,7 @@ export function ScrollingTextEditor({ data, onChange }) {
         <SectionHead label="Typography" />
         <div className="space-y-3">
           <FormRow label="Font"
-            hint="Accent is the theme's accent font (Brand & theme). A font you pick is loaded by the block itself.">
+            hint="Accent is the theme's accent font, set on Brand & theme. Pick a font to use another just here.">
             <FontChoice label="Font" value={data.font_family} onChange={set('font_family')} part="accent" />
           </FormRow>
           <FormRow label="Font size"

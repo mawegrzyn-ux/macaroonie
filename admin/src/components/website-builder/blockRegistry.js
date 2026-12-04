@@ -816,6 +816,7 @@ export const PAGE_TEMPLATES = [
       typography: {
         heading_font: 'Fraunces',
         body_font:    'Inter',
+        script_font:  'Caveat',
       },
     },
     blocks: [
@@ -835,6 +836,7 @@ export const PAGE_TEMPLATES = [
         flourish_left_url:  null,
         flourish_right_url: null,
         heading_html: 'A small Thai cafe<br />with <em>very loyal</em> regulars.',
+        heading_weight: '400',
         subheading: 'Tucked away in our neighbourhood, cooking the dishes we grew up on for years.',
         ctas: [
           { text: 'Book a table',  link: '#reservations', style: 'primary' },

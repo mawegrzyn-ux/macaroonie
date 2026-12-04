@@ -23,7 +23,7 @@
 // to Pepper so "make it warmer" has something to start from). Plain ESM, no
 // DOM: extractPalette() takes the pixels the browser read from a canvas.
 
-import { FONT_OPTIONS, FONT_WEIGHTS } from './fonts.js'
+import { FONT_OPTIONS, FONT_WEIGHTS, ACCENT_FONT_DEFAULT } from './fonts.js'
 
 export const KIT_COLORS = ['background', 'surface', 'text', 'muted', 'border', 'primary', 'primary_text', 'accent', 'accent_text']
 export const KIT_SHAPES = ['square', 'soft', 'round']
@@ -260,7 +260,7 @@ export function normaliseKit(raw, { source } = {}) {
     fonts: {
       heading,
       body: oneOf(f.body, FONT_OPTIONS, 'Inter'),
-      script: oneOf(f.script, FONT_OPTIONS, 'Caveat'),
+      script: oneOf(f.script, FONT_OPTIONS, ACCENT_FONT_DEFAULT),
       display: f.display && (DISPLAY_FONTS.includes(f.display) || FONT_OPTIONS.includes(f.display)) ? f.display : '',
     },
     shape: oneOf(r.shape, KIT_SHAPES, 'soft'),
@@ -466,7 +466,7 @@ export function kitFromWebsiteTheme(theme = {}) {
   return normaliseKit({
     name: 'Your website', about: 'The website\'s Brand & theme now.',
     colors: { ...c, primary_text: '#ffffff' },
-    fonts: { heading: websiteFont(t.heading_font, 'Inter'), body: websiteFont(t.body_font, 'Inter'), script: websiteFont(t.script_font, 'Caveat') },
+    fonts: { heading: websiteFont(t.heading_font, 'Inter'), body: websiteFont(t.body_font, 'Inter'), script: websiteFont(t.script_font, ACCENT_FONT_DEFAULT) },
     shape: shapeOfRadius(theme.buttons?.radius_px ?? 4, 6, 16),
     heading_case: 'normal',
   }, { source: 'current' })
@@ -498,7 +498,7 @@ export function kitFromBoard(layout = {}) {
     },
     fonts: {
       heading: websiteFont(h, 'Montserrat'), body: websiteFont(layout.font_body, 'Inter'),
-      script: websiteFont(layout.font_script, 'Caveat'), display: DISPLAY_FONTS.includes(h) ? h : '',
+      script: websiteFont(layout.font_script, ACCENT_FONT_DEFAULT), display: DISPLAY_FONTS.includes(h) ? h : '',
     },
     shape: 'square', heading_case: 'upper',
   }, { source: 'current' })
@@ -513,7 +513,7 @@ export function kitFromPrint(layout = {}) {
     },
     fonts: {
       heading: websiteFont(layout.font_heading, 'Fraunces'), body: websiteFont(layout.font_body, 'Inter'),
-      script: websiteFont(layout.font_script, 'Caveat'),
+      script: websiteFont(layout.font_script, ACCENT_FONT_DEFAULT),
     },
     shape: 'soft', heading_case: 'normal',
   }, { source: 'current' })

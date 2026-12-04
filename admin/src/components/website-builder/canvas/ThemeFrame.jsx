@@ -26,13 +26,15 @@ export function ThemeFrame({ config, children, className = '' }) {
   const t = useMemo(() => resolveTheme(config), [config])
   const styleRef = useRef(null)
 
-  // Inject Google Fonts <link> once for the active heading + body fonts.
+  // Inject Google Fonts <link> once for the theme's heading, body and accent
+  // fonts. Known by its address: two sets of fonts can have addresses of the
+  // same length.
   useEffect(() => {
     if (!t.googleFontsUrl) return
-    const id = `pcf-fonts-${t.googleFontsUrl.length}`
-    if (document.getElementById(id)) return
+    const have = [...document.head.querySelectorAll('link[data-pcf-fonts]')]
+    if (have.some(l => l.dataset.pcfFonts === t.googleFontsUrl)) return
     const link = document.createElement('link')
-    link.id = id
+    link.dataset.pcfFonts = t.googleFontsUrl
     link.rel = 'stylesheet'
     link.href = t.googleFontsUrl
     document.head.appendChild(link)
@@ -230,8 +232,6 @@ function onethaiCss(scopeId) {
     .${scopeId} section.block h3 {
       color: var(--plum);
     }
-    /* Hero heading typography — keep tight leading + lighter weight */
-    .${scopeId} section.block.hero h1 { font-weight: 400; line-height: 1.0; }
 
     /* Heading dotted-line ornament above section h2s (One Thai signature) */
     .${scopeId} section.block > div > h2:first-child::before,
