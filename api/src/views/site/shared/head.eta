@@ -181,13 +181,13 @@ const gfUrl = fontsToLoad.length
 const _pageKind = (it.page && it.page.kind) || 'home'
 const _isLoc    = _pageKind === 'location'
 
-/* Each page is its own canonical address (it.pagePath, from baseCtx() in
+/* Each page is its own canonical address (it.requestPath, from baseCtx() in
    routes/siteRenderer.js); the location's own address stays the one the
    Restaurant and breadcrumb data point at. */
 const _venueUrl = (_isLoc && it.venue)
   ? it.siteUrl + '/locations/' + it.venue.slug
   : it.siteUrl + '/'
-const canonicalUrl = it.siteUrl + (it.pagePath || '/')
+const canonicalUrl = it.siteUrl + (it.requestPath || '/')
 
 /* An extra page and a location page are named in the title before the
    site: "Private dining – Wingvibes", "Milan – Wingvibes". */

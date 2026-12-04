@@ -33,8 +33,8 @@ const _hidePrices    = !!d.hide_prices
    builder's preview, shared/menuBlock.js (it.siteBlocks): menuItemPrices()
    follows online ordering and the menu's hide unpriced setting; the
    currency is the venue's (menuCurrency()). */
-const _sb0 = it.siteBlocks
-const _currency = menu ? _sb0.menuCurrency(menu, it.venue, it.venues) : 'GBP'
+const _sb = it.siteBlocks
+const _currency = menu ? _sb.menuCurrency(menu, it.venue, it.venues) : 'GBP'
 function _keepSection(s) {
   if (!_sectionFilter.length) return true
   return _sectionFilter.indexOf(s.id) !== -1
@@ -49,7 +49,6 @@ function _keepItem(item) {
 const _keptSections = menu ? (menu.sections || []).filter(_keepSection).map(function (s) {
   return { items: (s.items || []).filter(_keepItem) }
 }) : []
-const _sb = it.siteBlocks
 const _key = menu && _sb && _sb.allergenKey ? _sb.allergenKey(menu.dietary_tags, _keptSections, menu.allergen_notice) : null
 const _removableNote = _key ? _key.removable_note : 'Can be removed on request'
 const _anyRemovable = _key ? _key.removable : _keptSections.some(function (s) {
@@ -130,7 +129,7 @@ const _showNotice = d.show_allergen_notice !== false && !!_key &&
               </h3>
             <% } %>
             <% _mitems.forEach(function(item){ %>
-              <% const _mp = _sb0.menuItemPrices(item, menu, { currency: _currency, hidePrices: _hidePrices }) /* a combo: its description and price only */ %>
+              <% const _mp = _sb.menuItemPrices(item, menu, { currency: _currency, hidePrices: _hidePrices }) /* a combo: its description and price only */ %>
               <% const _priceText = _mp.price %>
               <div style="padding:10px 0; border-bottom:1px dotted var(--c-border);">
                 <div style="display:flex; gap:10px; align-items:flex-start;">

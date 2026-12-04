@@ -64,6 +64,44 @@ test('home: the picture hero falls back to the gradient; empty blocks render not
   assert.match(res.body, /<link rel="canonical" href="[^"]*\/"/)
 })
 
+test('a pop-up drawn before the page body takes none of the page\'s anchors', async () => {
+  await ok(owner.post('/api/website/pages', {
+    venue_id: null, slug: 'zqx-pop', title: 'Zqx pop', kind: 'modal', is_published: true,
+    blocks: [
+      { id: 'pc', type: 'contact', data: { heading: 'Zqx pop contact' } },
+      { id: 'pt', type: 'text', data: { html: '<p>Zqx pop text</p>', anchor_id: 'story' } },
+    ],
+  }))
+  await ok(owner.patch('/api/website/tenant-site', { social_links: { instagram: 'https://instagram.com/zqx' }, home_blocks: [
+    { id: 'hc', type: 'contact', data: { heading: 'Zqx home contact' } },
+    { id: 'ht', type: 'text', data: { html: '<p>Zqx home text</p>', anchor_id: 'story' } },
+  ] }))
+  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  const res = await page('/')
+  assert.equal(res.status, 200, res.body.slice(0, 300))
+  const main = res.body.slice(res.body.lastIndexOf('</template>'))
+  assert.match(main, /Zqx home contact/)
+  assert.match(main, /id="contact"/, 'the page\'s own Contact keeps #contact')
+  assert.match(main, /id="story"/, 'the page\'s own anchor is kept')
+})
+
+test('a tab\'s anchor and a block\'s anchor make one id on the page', async () => {
+  await ok(owner.patch('/api/website/tenant-site', { home_blocks: [
+    { id: 'tb1', type: 'tabs', data: { tabs: [
+      { id: 'tab1', label: 'Zqx lunch', anchor: 'lunch', blocks: [{ id: 'tt1', type: 'text', data: { html: '<p>Zqx lunch menu</p>' } }] },
+      { id: 'tab2', label: 'Zqx dinner', anchor: 'Dinner time!', blocks: [] },
+    ] } },
+    { id: 'tx1', type: 'text', data: { html: '<p>Zqx after tabs</p>', anchor_id: 'lunch' } },
+  ] }))
+  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  const res = await page('/')
+  assert.equal(res.status, 200, res.body.slice(0, 300))
+  const main = res.body.slice(res.body.lastIndexOf('</template>'))
+  assert.match(main, /Zqx lunch menu/)
+  assert.equal(count(main, /id="lunch"/g), 1, 'the tab, first on the page, keeps #lunch')
+  assert.match(main, /data-anchor="Dinner-time"/, 'a tab\'s anchor made safe as the builder makes it')
+})
+
 test('an extra page: its own title and canonical link, and the accent font for its hero', async () => {
   const pg = await ok(owner.post('/api/website/pages', {
     venue_id: null, slug: 'zqx-private', title: 'Private dining', kind: 'page', is_published: true,

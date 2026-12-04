@@ -15,12 +15,13 @@
 import { itemChoices, variantRules, fromPrice, priceVaries, comboMenuPrice, optionPriceText, formatPence } from './orderPricing.js'
 
 // The currency a menu's prices are shown in: the menu's own location's,
-// else the page's location's, else the group's first location's, else GBP.
-// venues: [{ id, currency }].
+// else the page's location's, else the group's first active location's, else
+// GBP (menus have no currency of their own). venues: the active locations,
+// [{ id, currency }].
 export function menuCurrency(menu, pageVenue, venues) {
   const list = Array.isArray(venues) ? venues : []
   const own = menu && menu.venue_id ? list.find(v => v && v.id === menu.venue_id) : null
-  return (menu && menu.currency) || (own && own.currency) || (pageVenue && pageVenue.currency) ||
+  return (own && own.currency) || (pageVenue && pageVenue.currency) ||
     (list[0] && list[0].currency) || 'GBP'
 }
 

@@ -41,6 +41,7 @@ import { FaqEditor }           from './editors/FaqEditor'
 import { ColumnsEditor }       from './editors/ColumnsEditor'
 import { TabsEditor }          from './editors/TabsEditor'
 import { SLOT_FIELD }          from './blockTree'
+import { ANCHOR_FALLBACK, sanitizeAnchorId, resolveBlockAnchor } from '@shared/blockAnchors.js'
 import { GuestplanWidgetEditor } from './editors/GuestplanWidgetEditor'
 import { OnlineOrderingEditor } from './editors/OnlineOrderingEditor'
 import { PromoCtaEditor } from './editors/PromoCtaEditor'
@@ -158,7 +159,7 @@ export const BLOCKS = [
     category:    'content',
     defaultData: {
       heading:      'Our story',
-      body_html:    '<p>Tell your story: what makes your kitchen yours. Keep it short, keep it warm.</p>',
+      body_html:    '<p>We cook the food we love to eat, fresh in our own kitchen, and we are glad you found us.</p>',
       stamp_show:   false,
       stamp_number: '',
       stamp_label:  'years',
@@ -181,7 +182,7 @@ export const BLOCKS = [
         {
           title: 'The Classics',
           dishes: [
-            { name: 'Your dish', thai: '', heat: '', price: '', desc: 'A line about what is in it.' },
+            { name: 'House special', thai: '', heat: '', price: '', desc: 'Ask us what the kitchen is cooking today.' },
           ],
         },
       ],
@@ -665,27 +666,9 @@ export const BLOCKS = [
 
 export const BLOCK_BY_KEY = Object.fromEntries(BLOCKS.map(b => [b.key, b]))
 
-/** HTML id used for in-page links (`#menu`). Empty unless the operator set one,
- *  except a few blocks that already shipped with a well-known fallback. */
-export const ANCHOR_FALLBACK = {
-  reservations_widget: 'reservations',
-  opening_hours:       'hours',
-  find_us:             'find-us',
-  contact:             'contact',
-}
-
-export function sanitizeAnchorId(raw) {
-  return String(raw || '')
-    .replace(/^#/, '')
-    .replace(/[^A-Za-z0-9_-]/g, '-')
-    .replace(/-{2,}/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60)
-}
-
-export function resolveBlockAnchor(type, data) {
-  return sanitizeAnchorId(data?.anchor_id) || ANCHOR_FALLBACK[type] || ''
-}
+// The HTML id used for in-page links (`#menu`): one rule with the site's
+// renderer.eta, in shared/blockAnchors.js.
+export { ANCHOR_FALLBACK, sanitizeAnchorId, resolveBlockAnchor }
 
 /** Walk a block tree (including nested columns) and return unique anchors. */
 export function collectAnchors(blocks) {
@@ -862,7 +845,7 @@ export const PAGE_TEMPLATES = [
       }},
       { type: 'story_with_stamp', data: {
         heading: 'Cooking for our neighbours.',
-        body_html: '<p>Tell your guests how you started: who cooks, where the recipes come from, what keeps them coming back.</p><p>Keep it short and warm. Add a photo of the kitchen or the room.</p>',
+        body_html: '<p>We cook the dishes we grew up with, fresh every day in our own kitchen, for the people who live and work around us.</p><p>Come in, sit down and let us look after you.</p>',
         stamp_show: false, stamp_number: '', stamp_label: 'years in the area',
         image_url: null, image_side: 'right', container: 'boxed',
       }},

@@ -22,7 +22,7 @@ const cls = 'tabs-' + key
 const justify = d.align === 'left' ? 'flex-start' : 'center'
 const stretch = d.align === 'stretch'
 const accordion = d.mobile === 'accordion'
-function anchorOf(t) { return String(t.anchor || '').replace(/[^A-Za-z0-9_-]/g, '') }
+function anchorOf(t) { return it.siteBlocks.sanitizeAnchorId(t.anchor) }
 %>
 <% if (tabs.length) { %>
 <section class="block <%= cls %>" data-tabs="<%= key %>" style="<%= bg %> padding:48px 0;">
@@ -64,7 +64,8 @@ function anchorOf(t) { return String(t.anchor || '').replace(/[^A-Za-z0-9_-]/g, 
     <% tabs.forEach(function (t, i) { %>
       <button type="button" class="tb-acc" aria-expanded="<%= i === 0 ? 'true' : 'false' %>" aria-controls="tp-<%= key %>-<%= i %>" data-i="<%= i %>"><%= t.label || 'Tab' %></button>
       <div class="tb-panel<%= i === 0 ? ' is-active is-open' : '' %>" role="tabpanel" id="tp-<%= key %>-<%= i %>" aria-labelledby="tb-<%= key %>-<%= i %>" data-i="<%= i %>"<% if (anchorOf(t)) { %> data-anchor="<%= anchorOf(t) %>"<% } %>>
-        <% if (anchorOf(t)) { %><span id="<%= anchorOf(t) %>"></span><% } %>
+        <% const _tid = it.siteBlocks.claimAnchor(it.anchorsUsed, anchorOf(t)) /* one id per page, as renderer.eta */ %>
+        <% if (_tid) { %><span id="<%= _tid %>"></span><% } %>
         <% for (const child of (t.blocks || [])) { %>
           <%~ include('./renderer', { ...it, block: child }) %>
         <% } %>

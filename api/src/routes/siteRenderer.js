@@ -34,6 +34,7 @@ import { googleFontsUrl } from '../../../shared/fonts.js'
 import { headingLayout, styleString } from '../../../shared/headingBlock.js'
 import { allergenKey } from '../../../shared/menuTags.js'
 import { menuItemPrices, menuCurrency } from '../../../shared/menuBlock.js'
+import { sanitizeAnchorId, resolveBlockAnchor, claimAnchor } from '../../../shared/blockAnchors.js'
 import { shopInk } from '../../../shared/voucherLayout.js'
 import { env }            from '../config/env.js'
 import {
@@ -266,7 +267,8 @@ export default async function siteRendererRoutes(app) {
 
   // Shared block renderers the Eta partials call (it.siteBlocks), so a
   // block's styles live in one file used by the site and the builder canvas.
-  const SITE_BLOCKS = { headingLayout, styleString, googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency }
+  const SITE_BLOCKS = { headingLayout, styleString, googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency,
+    sanitizeAnchorId, resolveBlockAnchor, claimAnchor }
 
   const renderSite = async (reply, view, data) => {
     const tpl = templateOf(data.config)
@@ -387,7 +389,9 @@ export default async function siteRendererRoutes(app) {
       rootDomain: env.PUBLIC_ROOT_DOMAIN,
       siteUrl,
       // The address of the page being drawn: its canonical link (shared/head.eta).
-      pagePath: String(req.url || '/').split('?')[0] || '/',
+      // The address asked for, without its query or a trailing slash: the
+      // page's canonical link (head.eta). Not shared/sitePages.js pagePath().
+      requestPath: String(req.url || '/').split('?')[0].replace(/\/+$/, '') || '/',
       isStaging: !!req.siteHost?.isStaging,
     }
   }

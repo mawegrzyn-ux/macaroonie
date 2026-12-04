@@ -135,6 +135,10 @@ export function BlockInserter({ onPick, mode = 'between', label, nested = false 
       <style>{`
         .pcf-inserter:hover .pcf-inserter-btn { opacity: 1; }
         .pcf-inserter:hover .pcf-inserter-line { opacity: 1; }
+        /* A 48 px target round the 28 px circle, and on a touch screen
+           (no hover) the "+" always shows. */
+        .pcf-inserter-btn::before { content: ''; position: absolute; inset: -10px; border-radius: 50%; }
+        @media (hover: none) { .pcf-inserter .pcf-inserter-btn { opacity: 1 !important; } }
         .pcf-inserter-line {
           position: absolute; left: 0; right: 0; top: 50%;
           height: 2px;
@@ -162,8 +166,19 @@ export function Popover({ onClose, onPick, blocks }) {
     const anchor = boxRef.current?.parentElement
     if (!anchor) return
     const r = anchor.getBoundingClientRect()
-    const below = window.innerHeight - r.bottom - 16
-    const above = r.top - 16
+    // The room in the builder's scrolling panel as well as the window: a
+    // picker opened upwards past the panel's top can't be scrolled to.
+    let top = 0, bottom = window.innerHeight
+    for (let el = anchor.parentElement; el; el = el.parentElement) {
+      const oy = getComputedStyle(el).overflowY
+      if (oy === 'auto' || oy === 'scroll') {
+        const pr = el.getBoundingClientRect()
+        top = Math.max(top, pr.top); bottom = Math.min(bottom, pr.bottom)
+        break
+      }
+    }
+    const below = bottom - r.bottom - 16
+    const above = r.top - top - 16
     const up = below < 320 && above > below
     setPlace({ above: up, maxHeight: Math.max(220, Math.min(480, up ? above : below)) })
   }, [])
@@ -172,7 +187,9 @@ export function Popover({ onClose, onPick, blocks }) {
   }, [place.above])
 
   function onKeyDown(e) {
-    if (e.key === 'Enter' && ranked.length) {
+    // Enter adds the best match only while searching: on an empty box the
+    // first block would be whatever happens to be listed first.
+    if (e.key === 'Enter' && searching && ranked.length) {
       e.preventDefault()
       onPick(ranked[0].key)
     }

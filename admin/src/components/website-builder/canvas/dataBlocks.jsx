@@ -806,7 +806,9 @@ export function MenuInlineCanvas({ data, onChange, config }) {
   // The prices' currency, as the site picks it (shared/menuBlock.js).
   const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues'), staleTime: 60_000 })
   const pageVenue = venues.find(v => v.id === config?.venue_id) || null
-  const currency = menuCurrency(menu, pageVenue, venues)
+  // The site lists active locations only (siteDataSvc), so the fallback to
+  // the first location's currency picks the same one here.
+  const currency = menuCurrency(menu, pageVenue, venues.filter(v => v && v.is_active !== false))
   // Only tags shown on menus, as on the site (migration 146).
   const shownTags = menu ? menuTags(menu.dietary_tags) : []
   const tagsByCode = Object.fromEntries(shownTags.map(t => [t.code, t]))

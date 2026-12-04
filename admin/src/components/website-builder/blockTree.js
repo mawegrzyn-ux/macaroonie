@@ -134,7 +134,8 @@ export function cloneWithFreshIds(block, { clearAnchors = false } = {}) {
     data[f] = data[f].map(col => ({
       ...col,
       id: crypto.randomUUID(),
-      ...(clearAnchors && 'anchor_id' in col ? { anchor_id: '' } : {}),
+      // A tab's link anchor (tab.anchor) opens that tab: the copy's tabs get none.
+      ...(clearAnchors && 'anchor' in col ? { anchor: '' } : {}),
       blocks: (col.blocks || []).map(child => cloneWithFreshIds(child, { clearAnchors })),
     }))
   }

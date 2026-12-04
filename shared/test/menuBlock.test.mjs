@@ -49,11 +49,11 @@ test('hidden prices keep the labels', () => {
   assert.deepEqual(r.groups[0].options, [{ label: 'Small', price: '' }])
 })
 
-test('the currency comes from the menu, its venue, the page venue, the first venue, then GBP', () => {
+test('the currency comes from the menu\'s venue, the page venue, the first venue, then GBP', () => {
   const venues = [{ id: 'v1', currency: 'GBP' }, { id: 'v2', currency: 'EUR' }]
   assert.equal(menuCurrency({ venue_id: 'v2' }, null, venues), 'EUR')
   assert.equal(menuCurrency({ venue_id: null }, { currency: 'USD' }, venues), 'USD')
   assert.equal(menuCurrency({}, null, venues), 'GBP')
-  assert.equal(menuCurrency({ currency: 'EUR' }, { currency: 'GBP' }, venues), 'EUR')
+  assert.equal(menuCurrency({ venue_id: 'v2' }, { currency: 'USD' }, venues), 'EUR', 'the menu\'s own location first')
   assert.equal(menuCurrency(null, null, null), 'GBP')
 })
