@@ -42,7 +42,7 @@ const blockId = 'g-' + (it.block.id || Math.random().toString(36).slice(2, 10)).
 %>
 <% if (items.length) { %>
 <style>
-  .<%= blockId %>-section { padding: 64px 0; background: var(--c-surface); }
+  .<%= blockId %>-section { padding: var(--blk-pt, 64px) 0 var(--blk-pb, 64px); background: var(--blk-bg, var(--c-surface)); }
   .<%= blockId %>-head    { margin: 0 0 24px; font-family: var(--f-heading); color: var(--c-primary); }
 
   <% if (layoutMode === 'grid') { %>
@@ -163,7 +163,8 @@ const blockId = 'g-' + (it.block.id || Math.random().toString(36).slice(2, 10)).
         <button type="button"
                 class="<%= blockId %>-item"
                 data-idx="<%= i %>"
-                <% if (!lightboxOn) { %>onclick="window.open('<%= img.url %>', '_blank')"<% } %>>
+                <% const _open = !lightboxOn && it.siteBlocks.siteLink(img.url) %>
+                <% if (_open) { %>data-href="<%= _open %>" onclick="window.open(this.getAttribute('data-href'), '_blank', 'noopener')"<% } %>>
           <img class="<%= blockId %>-img"
                src="<%= img.url %>"
                alt="<%= img.filename || '' %>"
@@ -186,8 +187,8 @@ const blockId = 'g-' + (it.block.id || Math.random().toString(36).slice(2, 10)).
 </div>
 <script>
   (function(){
-    var BLOCK = <%~ JSON.stringify(blockId) %>;
-    var URLS  = <%~ JSON.stringify(items.map(function(i){ return i.url })) %>;
+    var BLOCK = <%~ it.siteBlocks.scriptJson(blockId) %>;
+    var URLS  = <%~ it.siteBlocks.scriptJson(items.map(function(i){ return i.url })) %>;
     var lb    = document.getElementById(BLOCK + '-lb');
     if (!lb) return;
     var imgEl = lb.querySelector('img');

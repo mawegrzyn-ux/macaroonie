@@ -350,15 +350,15 @@ GET /robots.txt`}</Code>
       <DataTable
         head={['Piece', 'What it does']}
         rows={[
-          ['it.siteBlocks', 'headingLayout, styleString (shared/headingBlock.js), ctaLayout (shared/ctaBlock.js), googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency (shared/menuBlock.js), sanitizeAnchorId, resolveBlockAnchor, claimAnchor (shared/blockAnchors.js), findUsContent, contactHasContent, SOCIAL_LABELS (shared/placeBlocks.js).'],
+          ['it.siteBlocks', 'headingLayout, styleString (shared/headingBlock.js), ctaLayout (shared/ctaBlock.js), blockStyle, blockClass, blockBaseCss, siteColours, onColour, whiteWords, INK, UNSTYLED_BLOCKS (shared/blockStyle.js), googleFontsUrl, allergenKey, shopInk, menuItemPrices, menuCurrency (shared/menuBlock.js), sanitizeAnchorId, resolveBlockAnchor, claimAnchor (shared/blockAnchors.js), findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS (shared/placeBlocks.js), siteLink, scriptJson (shared/links.js).'],
           ['shared/blockAnchors.js', 'ANCHOR_FALLBACK (reservations_widget reservations, opening_hours hours, find_us find-us, contact contact), sanitizeAnchorId(raw) (letters, digits, - and _, at most 60), resolveBlockAnchor(type, data), claimAnchor(used, id) (the first to ask keeps the id; \'\' after). blockRegistry.js re-exports the first three for the builder. Tests: shared/test/blockAnchors.test.mjs.'],
           ['shared/menuBlock.js', 'menuItemPrices(item, menu, { currency, hidePrices }) -> { price, groups: [{ name, options: [{ label, price }] }] }: the headline price ("from" when the options set it, a combo through comboMenuPrice) and the option groups, from orderPricing.js (itemChoices, fromPrice, priceVaries, optionPriceText, formatPence), so the menu\'s hide unpriced / zero-priced settings apply. menuCurrency(menu, pageVenue, venues): the menu\'s venue\'s currency, else the page\'s venue\'s, else the first venue\'s, else GBP. Used by menu_inline.eta and MenuInlineCanvas (which reads [\'venues\'] for the currencies). Tests: shared/test/menuBlock.test.mjs.'],
-          ['shared/placeBlocks.js', 'findUsContent(config, data) -> { addressLines, showAddress, showPhone, showEmail, directionsHtml, directionsUrl, mapsSrc, has }: what Find us shows (has is false when every part is hidden or empty). contactHasContent(config): a phone, an email or a social link. hasText(html) (a cleared rich text field, <p></p>, is empty), mapsEmbedSrc(raw) (the src out of a pasted iframe), directionsUrl(c) (the address, else the coordinates), SOCIAL_LABELS. Used by find_us.eta, contact.eta and canvas/dataBlocks.jsx. Tests: shared/test/placeBlocks.test.mjs.'],
+          ['shared/placeBlocks.js', 'findUsContent(config, data) -> { addressLines, showAddress, showPhone, showEmail, directionsHtml, directionsUrl, mapsSrc, has }: what Find us shows (has is false when every part is hidden or empty). contactHasContent(config): a phone, an email or a social link. contactSocials(config) -> [{ key, label, url }]: the social links the site draws, in SOCIAL_LABELS order, each through siteLink() (a refused one is left out); contact.eta and the builder\'s Contact block both list them from it. hasText(html) (a cleared rich text field, <p></p>, is empty), mapsEmbedSrc(raw) (the src out of a pasted iframe, &amp; decoded; only a web address through webLink(), else null), directionsUrl(c) (the address, else the coordinates), SOCIAL_LABELS. Used by find_us.eta, contact.eta and canvas/dataBlocks.jsx. Tests: shared/test/placeBlocks.test.mjs.'],
           ['shared/siteConfig.js', 'mergeLocationConfig(tenantSite, venueConfig) and BRAND_OVERRIDE_FIELDS: a location\'s config laid over the tenant site. siteDataSvc.js draws location pages (and a one-location group\'s tenant pages) with it; PageBuilder.jsx builds the canvas\'s config with it, so a block previews with what the site will use.'],
           ['it.anchorsUsed', 'A Set made per render by renderSite() and shared by every include ({...it, block}); each pop-up (shared/modals.eta, drawn from head.eta before the body) gets its own. renderer.eta draws the partial first (include(\'./\' + t, it), types listed in _TYPES) and claims the block\'s anchor only when the output isn\'t blank; tabs.eta claims a tab\'s span id. Both use claimAnchor(), so the first on the page keeps it. Partials write no id of their own.'],
           ['Empty blocks', 'find_us, contact, opening_hours and reviews_band render nothing when they have nothing to show (an _has test round the section). reviews_band\'s note to the operator shows only with it.blockPreview. find_us and contact take _has from shared/placeBlocks.js. The canvas shows EmptyPanel with offSite ("Not shown on your site until then", or "Not shown on this page" for hours with no location; canvas/LiveBlockFrame.jsx).'],
           ['it.requestPath, head.eta', 'baseCtx() sets requestPath (the address without its query or a trailing slash). head.eta: canonical and og:url are siteUrl + requestPath; the title is the page\'s own (an extra page, kind custom or page, "Title – Site"; a location "Venue – Site"), then meta_title, then the site name. collectBlockFonts walks home, location, page and modal page blocks (Caveat for the hero\'s accent words).'],
-          ['hero.eta', 'With no picture (or bg_style image and no image_url) the background is linear-gradient(135deg, var(--c-primary), var(--c-accent)), as the canvas draws it; full height is 100vh in both.'],
+          ['hero.eta', 'The background is the wrapper\'s (data.design, below); the section paints var(--blk-bg, transparent). Words are white when whiteWords(design) (a picture or gradient with no scheme), else the theme\'s or the scheme\'s; the primary button\'s words are var(--c-on-primary, #fff). New heroes and the templates\' start with HERO_DESIGN (blockRegistry.js), the primary to accent gradient. Full height is 100vh in both.'],
           ['blockTree.js', 'copyOfBlock(block): a deep copy with fresh ids and no anchors (cloneWithFreshIds(block, { clearAnchors: true })); duplicateBlock(tree, id, copy) puts it after the original at any depth, and PageBuilder selects it.'],
           ['canvas/BlockInserter.jsx', 'offeredBlocks(hidden, nested) (no Columns or Tabs inside a column or tab), rankBlocks(blocks, query) (exact name, name starts with, a word of the name, name contains, then description). Popover: a fresh query each time, Enter adds the first result, placed above or below by the room it has and scrolled into view. BlockShell\'s Add block after uses the same Popover.'],
           ['LinkPicker.jsx', 'missingAnchor(href, ...): the anchor a #x, /#x, /p/slug#x or #modal/slug:x link names when no block on that page has it (collectAnchors(), which follows ANCHOR_FALLBACK). Not judged: #x in the header and footer (currentBlocks empty) and built-in pages. Order online is listed once (the fixed row only while there is no system order page). PageBuilder passes currentPath (/, /locations/slug, /p/slug, /locations/slug/p/slug, #modal/slug; null on built-in pages) and the live currentBlocks in the picker\'s context, so a link to the page being edited is judged against the blocks on screen. The list opens upward when there is more room above.'],
@@ -369,6 +369,80 @@ GET /robots.txt`}</Code>
         one id per page, a pop-up that takes none of the page&apos;s anchors, tab anchors, an extra page&apos;s title,
         canonical and font, a euro location&apos;s menu prices and title).
       </P>
+
+      <H3>The Design tab: data.design and the block wrapper</H3>
+      <P>
+        Website builder step D1 (<Mono>docs/WEBSITE_BUILDER.md</Mono>). Every block but the header and
+        footer (<Mono>UNSTYLED_BLOCKS</Mono>) can carry <Mono>data.design</Mono>, the same shape for every
+        block, nested ones too. It is <Mono>design</Mono>, not <Mono>style</Mono>: four blocks already use{' '}
+        <Mono>data.style</Mono> for their own look. One implementation, <Mono>shared/blockStyle.js</Mono>,
+        used by <Mono>blocks/renderer.eta</Mono> on the site and <Mono>DesignWrap</Mono> in{' '}
+        <Mono>canvas/BlockNode.jsx</Mono> in the builder; the panel is <Mono>canvas/DesignPanel.jsx</Mono>,
+        the Design tab of <Mono>canvas/BlockInspector.jsx</Mono> (tabs Content, Design with the width,
+        Advanced with the anchor).
+      </P>
+      <DataTable
+        head={['Part', 'Detail']}
+        rows={[
+          ['Shape', '{ scheme: light | dark | brand | accent, bg: { type: colour, colour } | { type: gradient, from, to, angle (0 to 315 by 45) } | { type: image, image_url, focal: [x, y] 0 to 1, overlay: { colour, opacity 0.05 to 0.9 } }, space: { top, bottom, mobile: { top, bottom } } (steps 0 to 5), visibility: { devices: [desktop] or [mobile] } }. Colours are theme roles or #rrggbb. normaliseDesign() drops anything else; a picture not picked yet ({ type: image, image_url: null }, kept by the panel while Picture is chosen) draws nothing; both devices is no visibility.'],
+          ['blockStyle(design, colours)', '{ css, attrs }. A scheme sets --c-bg, --c-surface, --c-text, --c-muted, --c-border, --c-primary, --c-accent and --c-on-primary from schemeColours() (worked out from the theme\'s colours with themeKit\'s contrast(), so the words and buttons read), plus color and background. A background paints the wrapper (backgroundCss(): a picture is url("...") X% Y% / cover with the shade as a linear-gradient layer over it; backgroundImageUrl() takes a site path or a web address through typedLink() and refuses anything that could end the url()). Either sets --blk-bg: transparent, so a section with its own background lets the wrapper show. Spacing sets --blk-pt-d / --blk-pb-d / --blk-pt-m / --blk-pb-m (var(--boxed-step-N), 0px). attrs: data-bg (scheme, colour, gradient, image) and data-hide (the device it is hidden on).'],
+          ['blockBaseCss({ preview })', 'Once per page: head.eta on the site, ThemeFrame.jsx with preview in the builder. .blk resets every --blk- variable to initial (a block inside a designed container starts from the theme) and sets --blk-pt / --blk-pb from the desktop values. The site: at 700 px or less (MOBILE_MAX) the phone values win and data-hide="mobile" is display:none; above, data-hide="desktop" is. The builder: [data-preview="mobile"] takes the phone values, and a block hidden on the device previewed fades to .35 (never hidden, so it can be selected), with a note (.blk-note).'],
+          ['Partials', 'Section padding is padding: var(--blk-pt, Npx) 0 var(--blk-pb, Npx), each with its old value as the fallback; sections with a background of their own use background: var(--blk-bg, <own>). order_options, reviews_band and scrolling_text draw cards and rules with INK (tints of var(--c-text)), so they read on any scheme. Not yet on the variables: divider, online_ordering, empty_state.'],
+          ['Words on colour', 'onColour(design): a Dark, Brand or Accent scheme, or a picture or gradient with no scheme (ctaBlock.js picks the CTA strip\'s words and main button from it). whiteWords(design): a picture or gradient with no scheme; the hero writes in white then. designContrast(design, colours, type) is the panel\'s warning under 4.5: the scheme\'s text (white for WHITE_WORD_BLOCKS, hero and cta_strip, when whiteWords) on the colour, a gradient at its middle; null for a picture.'],
+          ['withPicture(design, url)', 'A picture background: a first picture centred under a 40% black shade, a new one keeping the old focal point and shade. Used by the panel, the hero\'s picker on the canvas and a picture file dropped on a hero (PICTURE_PATCH in PageBuilder.jsx).'],
+          ['siteColours(config)', 'The theme\'s seven colours with their defaults: the one resolution head.eta, canvas/themeResolver.js and the schemes use.'],
+          ['Defaults and bands', 'DEFAULT_GRADIENT (primary to accent, 135: a new gradient and HERO_DESIGN in blockRegistry.js), DEFAULT_SHADE (black at 0.4: a first picture), BAND (the colours order_options and reviews_band draw with, partial and canvas). Light sets --c-on-primary: initial, so a Light block inside a coloured one goes back to the page\'s button ink (var(--c-on-primary, #fff)). backgroundImageUrl() writes brackets, quotes and spaces as %-codes.'],
+          ['Live frames', 'Blocks drawn by the site in a frame (canvas/LiveBlockFrame.jsx: reviews band from the list, online ordering, loyalty card, AI chat, Guestplan) follow the builder\'s preview, not the frame\'s width: PageBuilder provides PreviewModeContext, the frame\'s address ends #desktop or #mobile, block_preview.eta sets data-preview on its html from it, head.eta uses blockBaseCss({ preview: true }) and renderer.eta writes no data-hide there (the builder fades the frame itself).'],
+          ['Generic padding', 'section.block { padding: var(--blk-pt, var(--sy)) 0 var(--blk-pb, var(--sy)) } (var(--sy-m) at 700 px and below) in head.eta and ThemeFrame.jsx: a section with no padding of its own (online ordering, empty states) takes Spacing too. divider.eta and DividerCanvas split their size above and below on the variables.'],
+          ['Templates', 'onethai/partials/styles.eta (and ThemeFrame\'s onethaiCss) declares its colour names (--plum, --ink, --paper and the rest) again on .blk[data-bg="scheme"], so its headings follow a block\'s scheme; its alternating cream band skips wrappers with data-bg, and #booking:not([data-bg]) keeps a Design background.'],
+          ['Migration 333', '333_website_block_design.sql converted the old options into data.design wherever blocks are stored (home_blocks, published_snapshot, page_blocks, website_pages.blocks; inside columns and tabs too) and removed them: text, tabs and columns background (surface: a surface colour, accent: the Accent scheme); heading background (a colour); order_options (default dark), reviews_band, scrolling_text and cta_strip (default primary) bg_style (primary: Brand, accent, dark, surface or light: a surface colour); hero bg_style, image_url, overlay_opacity (a picture with a black shade at the old opacity, 0.4 when unset; no picture or gradient: the primary to accent gradient; surface; transparent: nothing). Tests: api/test/website-block-design.test.mjs runs its function on sample blocks.'],
+          ['Tests', 'shared/test/blockStyle.test.mjs; the Design tab test in api/test/website-site-matches-builder.test.mjs (the wrapper, its variables, data-hide, the anchor on the wrapper, a refused picture).'],
+        ]}
+      />
+
+      <H3>Links on the site, and the booking widget&apos;s address</H3>
+      <P>
+        Every link a tenant types (block buttons, header and footer menus, order cards, the banner,
+        social links, the widget&apos;s confirmation buttons) is drawn through <Mono>siteLink()</Mono>{' '}
+        (<Mono>shared/links.js</Mono>, rule 18) and falls back to <Mono>#</Mono> when refused. Anything
+        put inside a <Mono>&lt;script&gt;</Mono> goes through <Mono>scriptJson()</Mono>, never a bare{' '}
+        <Mono>JSON.stringify()</Mono>, which lets a value end the script.
+      </P>
+      <DataTable
+        head={['Piece', 'What it does']}
+        rows={[
+          ['siteLink(text)', 'Takes #anchor (and #modal/slug:anchor), /path, a web address (a bare example.com gets https://), mailto: and tel:. Spaces in a tel: number are dropped and in a mailto: written %20. Refuses javascript:, data:, vbscript:, //host, and any < > " ` or backslash. Returns the link or null. The partials (hero, promo_cta, header, footer, order_options, contact, head.eta\'s banner), shared/ctaBlock.js, contactHasContent() and LinkPicker.jsx use it.'],
+          ['scriptJson(value)', 'JSON.stringify with every < written as \\u003c, so </script> or <!-- in a value can\'t end or change the script. Used by reservations_widget.eta, head.eta\'s ld+json and gallery.eta.'],
+          ['The widget\'s address', '/reservations/:venueId and /reservations/tenant/:tenantId take their look and confirmation from query parameters that anyone can write. Values for the page\'s script go through scriptJson. Fonts are used only when they are in the widget\'s own list (_FONT_WEIGHTS). confBody goes through confirmHtmlFromAddress() in siteRenderer.js, which keeps p, br, strong, b, em, i, u, ul, ol, li, h2 to h4 and a (its href, &amp; decoded, through siteLink, opening in a new tab) with no attributes, draws a div as a p, an h1 as an h2 and an h5 or h6 as an h4, and leaves out other tags while keeping their text. A confBody that is exactly the tenant\'s saved confirmation_body_html (isSavedConfirmText(), the Share & embed link copies it into the address) is the saved text: the page uses that as written, as on the tenant\'s own site. ctas keep only links siteLink takes. Merge field values ({{guest_name}} and the rest) are HTML-escaped before they go in.'],
+          ['On the way in', 'routes/website.js: social_links values go through typedLink() then webLink() (a bare instagram.com/name is saved with https://; anything else gives a 400). banner_link_url, widget_settings.confirmation_ctas[].url and a document_url pass SiteLinkSchema (siteLink()); a gallery image_url and a menu file_url too, and must not be empty. widget_settings lists confirmation_heading, confirmation_body_html and confirmation_ctas: before 4 Dec 2026 Zod dropped them (z.object() strips keys it doesn\'t list), so the widget\'s confirmation was never saved.'],
+          ['LinkPicker.jsx', 'The Custom URL box runs siteLink() on Use or Enter: it refuses with a reason, or stores the link siteLink returns (a bare address with https://). A saved value siteLink refuses is shown in red under the trigger.'],
+        ]}
+      />
+      <P>
+        Tests: <Mono>api/test/website-links.test.mjs</Mono> (refused on the way in, no refused link on a
+        published page, the widget&apos;s address, the widget&apos;s saved confirmation),{' '}
+        <Mono>shared/test/links.test.mjs</Mono>, <Mono>shared/test/placeBlocks.test.mjs</Mono>.
+      </P>
+
+      <H3>Page builder: undo, saving and leaving</H3>
+      <P>
+        Website builder step E1 (<Mono>docs/WEBSITE_BUILDER.md</Mono>). <Mono>PageBuilder.jsx</Mono> keeps the
+        page in one history: <Mono>{'{ blocks, showHeader, showFooter, style }'}</Mono>, where style is a
+        template&apos;s look not yet saved (<Mono>template_key</Mono>, <Mono>theme_defaults</Mono>), Home only.
+      </P>
+      <DataTable
+        head={['Piece', 'What it does']}
+        rows={[
+          ['shared/editHistory.js', 'startHistory(present), change(h, next, { merge, now }) (no step when nothing changed; the same merge key within MERGE_MS, 1 s, replaces the last step), undo, redo, canUndo, canRedo, mapHistory(h, fn), HISTORY_LIMIT 100. sameValue compares through stableJson (object keys sorted, as jsonb reorders them), the one in shared/externalSales.js, re-exported. Tests: shared/test/editHistory.test.mjs.'],
+          ['setPage / setBlocks', 'Every change goes through change(). patch() (canvas typing) and replace() (block settings) merge by edit:<block id>. The header and footer switches change the flag and the block in one step. remove() shows the "Block deleted, Undo" note while the page is as the delete left it (8 s).'],
+          ['savedState, baseline, elsewhere', 'savedState is the record as loaded (EMPTY_BLOCKS when it has none); baseline is what unsaved changes are measured from (the last save, or the record as last loaded); dirty = !sameValue(present, baseline). A record equal to the last one seen (the seen ref) does nothing: an extra page\'s config is a new object every render, and the list isn\'t read again until after onSuccess. A new record: equal to the baseline, or to the page being saved (the saving ref, set in mutationFn, cleared onSettled), nothing; different with nothing unsaved, loaded and the history started again; different with unsaved changes, the banner (Load the saved page, a step; Keep my changes, the baseline moves). The banner and a save error sit in the toolbar\'s sticky card.'],
+          ['Save', 'save.mutate(present) sends the blocks, both flags and templateLook(style, tenant theme) (template_key, and theme_defaults merged over the tenant\'s theme as it is at save, deepMergeTheme). onSuccess makes what was sent the baseline, clears the banner when it shows that page, and clears that same style through the history (mapHistory; another template\'s style picked and undone stays).'],
+          ['Templates', 'applyTemplate() is one change (blocks, both flags on, style from templateStyle(): Home only, { template_key, theme_defaults }). The canvas previews templateLook(style, brandConfig.theme) over brandConfig (shownBrand) and the block config. Nothing is saved until Save.'],
+          ['Keys', 'Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z and Ctrl+Y redo, on the document. Not while typing (typingIn(): a textarea, contenteditable, or an input other than a checkbox, radio, range, button, colour or file) and not while an aria-modal, dialog or alertdialog is open.'],
+          ['leaveGuard.jsx', 'useLeaveGuardRoot() in Website.jsx keeps a set of parts with changes not saved and gives guard(fn) and the question (Keep editing, Leave without saving; focus kept inside and given back, Escape taken in the capture phase). useReportUnsaved(dirty) reports a part by its useId(): PageBuilder (dirty and no save under way) and PagesSection (a page\'s details; a new page once it has a title, address or content). useUnsavedCheck() for PublishModal\'s note. RailLink, selectNav (not for the open section), jumpTo, the Site button, the location select and PagesSection\'s Back to list and Cancel go through guard. beforeunload in PageBuilder. No router blocker: the AppShell sidebar, Back and Ctrl K leave without asking.'],
+          ['One builder per record', 'Website.jsx gives the location page\'s PageBuilder key={venueId} and an extra page\'s key={page.id}, so another record starts a new history instead of reading as saved elsewhere.'],
+        ]}
+      />
 
       <H3>Live blocks in the builder</H3>
       <P>
@@ -489,7 +563,7 @@ GET /robots.txt`}</Code>
         lg | xl | xxl (lg and up capped by vw), align, font_family (empty = theme heading font, @body =
         theme body font, else a font from shared/fonts.js, loaded by the block's own stylesheet link so
         it works in columns, pages and modals), font_weight, italic, uppercase, colour / sub_colour /
-        decoration_colour / background (theme roles; background maps to --c-bg), decoration none | bar |
+        decoration_colour (theme roles; the background is data.design since D1), decoration none | bar |
         rules, spacing sm | md | lg, container, boxed_step. Defaults: <Mono>HEADING_DEFAULTS</Mono>. The
         block renders nothing when heading, eyebrow and subheading are all empty.
       </P>
@@ -508,8 +582,9 @@ GET /robots.txt`}</Code>
         image, body, iconAbove, iconSide, iconSideRight, headingRow, heading, headingInRow, sub, buttons,
         buttonPrimary, buttonSecondary). The partial reaches it as <Mono>it.siteBlocks.ctaLayout</Mono>{' '}
         and writes it with <Mono>styleString()</Mono>; the canvas uses <Mono>styleObject()</Mono>. Data:
-        heading, subheading, ctas [&#123; text, link, style &#125;] (up to 3), bg_style primary | accent | dark
-        | light, align, visual, icon (a key in <Mono>CTA_ICONS</Mono>, files in{' '}
+        heading, subheading, ctas [&#123; text, link, style &#125;] (up to 3), design (the Design tab; a new
+        strip is the Brand scheme; onColour() picks white or the scheme&apos;s words and the main
+        button&apos;s colours), align, visual, icon (a key in <Mono>CTA_ICONS</Mono>, files in{' '}
         <Mono>template-assets/onethai/icons/</Mono>), icon_url (the tenant&apos;s own, shown as an img),
         icon_place above | sides, icon_size sm | md | lg (40, 64, 96 px; either side of the heading at most
         16% of the row), image_url, image_side left | right, image_alt, heading_font / text_font / button_font (empty = the theme&apos;s font for
@@ -540,9 +615,35 @@ GET /robots.txt`}</Code>
         <Mono>BlockInserter</Mono>'s <Mono>nested</Mono> prop (hides <Mono>isContainer</Mono> blocks).
       </P>
       <P>
+        Columns (website builder step L1): <Mono>shared/columnsBlock.js</Mono> is the layout for{' '}
+        <Mono>blocks/columns.eta</Mono> and <Mono>ColumnsCanvas</Mono>. <Mono>columnsLayout(data)</Mono> gives
+        the grid template from <Mono>data.ratio</Mono> (<Mono>COLUMN_RATIOS</Mono>: two columns equal, 1-2, 2-1,
+        1-3, 3-1; three columns equal, 1-2-1, 2-1-1, 1-1-2; a ratio that doesn&apos;t fit the count is equal,
+        each column <Mono>minmax(0, Nfr)</Mono>), the gap, the alignment, <Mono>stackAt</Mono> (STACK_AT:
+        mobile 700, tablet 900, never 0) and each column&apos;s <Mono>order</Mono> once stacked
+        (<Mono>stackOrder()</Mono> from <Mono>data.mobile_order</Mono>, column ids; unknown and repeated ids
+        left out, unlisted columns after, in the row&apos;s order). <Mono>columnsCss(cls, layout, {'{ scope }'})</Mono>{' '}
+        writes the block&apos;s style: <Mono>container-type: inline-size</Mono> on the block, the grid, and an{' '}
+        <Mono>@container (max-width: stackAt)</Mono> rule with one column and the orders, on classes{' '}
+        <Mono>cols-col-N</Mono>, and the same rule in <Mono>@supports not (container-type: inline-size)</Mono>{' '}
+        as an <Mono>@media</Mono> rule for older browsers. <Mono>columnsClass(id)</Mono> is <Mono>cols-</Mono> and the id kept to letters,
+        digits, - and _. The builder passes the scope <Mono>[data-preview=&quot;mobile&quot;]</Mono>{' '}
+        (<Mono>PageBuilder.jsx</Mono> sets <Mono>data-preview</Mono> on the preview box), so only the mobile
+        preview stacks. <Mono>ColumnsEditor.jsx</Mono>: count (equal widths and the phone order of the
+        remaining columns after a change), widths, gap, align, stack on, the phone order (a dnd-kit list,
+        pointer, touch and keyboard; shown when every column has an id); the background is the Design tab&apos;s.{' '}
+        <Mono>cloneWithFreshIds()</Mono> (Duplicate) maps <Mono>mobile_order</Mono> to the copy&apos;s column
+        ids. <Mono>BlockInspector</Mono>&apos;s <Mono>nested</Mono> prop (the block&apos;s parent is a column or
+        tab) leaves out Container width, except for <Mono>CAPPED_WIDTH_BLOCKS</Mono> (blockRegistry.js: their
+        partials cap their width by it), and its Escape ignores a key already used (a keyboard drag
+        cancelled). Tests:{' '}
+        <Mono>shared/test/columnsBlock.test.mjs</Mono>, the columns test in{' '}
+        <Mono>api/test/website-site-matches-builder.test.mjs</Mono>.
+      </P>
+      <P>
         Tabs: editor <Mono>TabsEditor.jsx</Mono> (tab list via <Mono>SortableRows</Mono>, style underline |
-        pills | boxed, align left | center | stretch, active_colour theme role, mobile tabs | accordion,
-        background), canvas <Mono>TabsCanvas</Mono> in <Mono>canvas/blockCanvas.jsx</Mono> (shows one slot at a
+        pills | boxed, align left | center | stretch, active_colour theme role, mobile tabs | accordion;
+        the background is the Design tab&apos;s), canvas <Mono>TabsCanvas</Mono> in <Mono>canvas/blockCanvas.jsx</Mono> (shows one slot at a
         time), SSR <Mono>blocks/tabs.eta</Mono>: ARIA tablist with arrow keys, accordion at 700px and below
         when mobile = accordion, first panel visible without JS, and a URL hash matching a tab's anchor or any
         element inside a panel opens that panel. Server code that walks blocks for data (the three loaders in{' '}

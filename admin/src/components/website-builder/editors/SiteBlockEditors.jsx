@@ -603,14 +603,6 @@ export function OrderOptionsEditor({ data, onChange }) {
           <FormRow label="Body text">
             <Area value={data.body_text} onChange={set('body_text')} rows={3} />
           </FormRow>
-          <FormRow label="Background">
-            <Select value={data.bg_style || 'dark'} onChange={set('bg_style')}>
-              <option value="dark">Dark</option>
-              <option value="primary">Primary (brand colour)</option>
-              <option value="accent">Accent</option>
-              <option value="surface">Surface (light)</option>
-            </Select>
-          </FormRow>
         </div>
       </div>
 
@@ -666,14 +658,6 @@ export function ReviewsBandEditor({ data, onChange }) {
         <div className="space-y-3">
           <FormRow label="Heading (optional)">
             <Input value={data.heading} onChange={set('heading')} />
-          </FormRow>
-          <FormRow label="Background">
-            <Select value={data.bg_style || 'primary'} onChange={set('bg_style')}>
-              <option value="primary">Primary (brand colour)</option>
-              <option value="accent">Accent</option>
-              <option value="dark">Dark</option>
-              <option value="surface">Surface (light)</option>
-            </Select>
           </FormRow>
         </div>
       </div>
@@ -826,15 +810,8 @@ export function ScrollingTextEditor({ data, onChange }) {
       <div>
         <SectionHead label="Colours + motion" />
         <div className="space-y-3">
-          <FormRow label="Background">
-            <Select value={data.bg_style || 'primary'} onChange={set('bg_style')}>
-              <option value="primary">Primary (brand colour)</option>
-              <option value="accent">Accent</option>
-              <option value="surface">Surface (light)</option>
-            </Select>
-          </FormRow>
           <FormRow label="Text colour"
-            hint="Pick a theme role. Inherit = white on dark backgrounds, brand text colour on surface.">
+            hint="Pick a theme role, or leave it to the scheme's text colour (the Design tab).">
             <ThemeColourPicker value={data.text_colour} onChange={set('text_colour')} />
           </FormRow>
           <FormRow label="Scroll speed">
@@ -1387,7 +1364,7 @@ export function ReservationsWidgetEditor({ data, onChange, config }) {
             <Input value={data.confirmation_heading} onChange={set('confirmation_heading')}
               placeholder={ws.confirmation_heading || "You're booked!"} />
           </FormRow>
-          <FormRow label="Body HTML" hint="Below the booking summary card. Supports basic HTML + merge fields.">
+          <FormRow label="Body HTML" hint="Below the booking summary card. Paragraphs, bold, italic, lists, headings and links, and the merge fields. Other tags are left out.">
             <Area value={data.confirmation_body_html} onChange={set('confirmation_body_html')} rows={4}
               placeholder={ws.confirmation_body_html || '<p>See you soon!</p>'} />
           </FormRow>

@@ -97,14 +97,8 @@ export function CtaStripEditor({ data, onChange }) {
         )}
       </Section>
 
-      <Section title="Band colour and alignment">
-        <select value={data.bg_style || CTA_DEFAULTS.bg_style} onChange={e => set('bg_style')(e.target.value)}
-          aria-label="Band colour" className={input}>
-          <option value="primary">Primary brand colour</option>
-          <option value="accent">Accent colour</option>
-          <option value="dark">Dark</option>
-          <option value="light">Light</option>
-        </select>
+      <Section title="Alignment">
+        <p className="text-xs text-muted-foreground">The band&apos;s colours (its scheme) and background are in the Design tab.</p>
         <Pills value={data.align || CTA_DEFAULTS.align} onChange={set('align')} label="Alignment"
           options={[['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]} />
       </Section>

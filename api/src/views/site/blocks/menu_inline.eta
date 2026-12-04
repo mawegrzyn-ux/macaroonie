@@ -89,7 +89,7 @@ const _showNotice = d.show_allergen_notice !== false && !!_key &&
     }
   <% } %>
 </style>
-<section class="block" style="padding: 80px 0;">
+<section class="block" style="padding:var(--blk-pt, 80px) 0 var(--blk-pb, 80px);">
   <div style="<%= containerStyle %>">
     <% if (d.heading) { %>
       <h2 style="font-family:var(--f-heading); text-align:center; margin:0 0 36px; color:var(--c-primary);">

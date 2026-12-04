@@ -55,7 +55,7 @@ export function priceWords(d) {
 function Placeholder({ busy, title, hint, testId }) {
   const Icon = busy ? Loader2 : Ticket
   return (
-    <section className="block" style={{ padding: '32px 0' }} data-testid={testId}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 32px) 0 var(--blk-pb, 32px)' }} data-testid={testId}>
       <div style={{ maxWidth: 640, margin: '0 auto', padding: '24px', border: '2px dashed var(--c-border, #e5e7eb)', borderRadius: 12, textAlign: 'center', color: 'var(--c-muted, #6b7280)' }}>
         <Icon size={28} style={{ margin: '0 auto 8px', display: 'block' }} className={busy ? 'animate-spin' : ''} />
         <div style={{ fontWeight: 700, color: 'var(--c-text, #111)' }}>{title}</div>
@@ -91,8 +91,12 @@ function useInk(el, v) {
   // Every render: the theme the frame paints can change under the block.
   useLayoutEffect(() => {
     if (!el) return
-    const hex = HEX.test(v || '') ? v : hexOfCss(getComputedStyle(el).getPropertyValue(ROLE_VAR[v] || '--c-primary'))
-    setInk(shopInk(hex))
+    const style = getComputedStyle(el)
+    // On the primary colour, a block scheme's button ink (its Design tab)
+    // wins, as voucher_shop.eta writes it.
+    const schemeInk = (!v || v === 'primary') ? style.getPropertyValue('--c-on-primary').trim() : ''
+    const hex = HEX.test(v || '') ? v : hexOfCss(style.getPropertyValue(ROLE_VAR[v] || '--c-primary'))
+    setInk(schemeInk || shopInk(hex))
   })
   return ink
 }
@@ -131,7 +135,7 @@ export function VoucherShopCanvas({ data }) {
   // The live face with sample words: what a guest sees once they have typed a name and a message.
   const live = d ? { amount: d.kind === 'item' ? null : (d.amounts[0] ?? d.open?.min ?? null), recipient: 'Sam', buyer: 'Alex', message: 'Happy birthday! Enjoy a meal on us.', hour: shop.send.hour, tz: shop.send.time_zone } : null
   return (
-    <section className="block" style={{ padding: '40px 0' }} data-testid="voucher-shop-canvas">
+    <section className="block" style={{ padding: 'var(--blk-pt, 40px) 0 var(--blk-pb, 40px)' }} data-testid="voucher-shop-canvas">
       <div ref={boxRef} style={{ ...innerContainerStyle('boxed', data.boxed_step), maxWidth: max, fontFamily: 'var(--f-body)', color: 'var(--c-text)' }}>
         <h2 style={{ fontFamily: 'var(--f-heading)', fontSize: 'clamp(1.6rem, 4vw, 2.2rem)', margin: '12px 0 6px', color: 'inherit' }}>{heading}</h2>
         {intro && <p style={{ color: 'var(--c-muted)', margin: '0 0 12px' }}>{intro}</p>}
@@ -233,7 +237,7 @@ export function VoucherBalanceCanvas({ data }) {
   const chip = on => ({ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 10, border: '1px solid ' + (on ? accent : 'var(--c-border)'), background: on ? accent : 'transparent', color: on ? ink : 'inherit', fontWeight: 600, fontSize: 14 })
   const shown = withAccount ? tab : 'code'
   return (
-    <section className="block" style={{ padding: '40px 0' }} data-testid="voucher-balance-canvas">
+    <section className="block" style={{ padding: 'var(--blk-pt, 40px) 0 var(--blk-pb, 40px)' }} data-testid="voucher-balance-canvas">
       <div ref={boxRef} style={{ ...innerContainerStyle('boxed', data.boxed_step), maxWidth: max, fontFamily: 'var(--f-body)', color: 'var(--c-text)' }}>
         <h2 style={{ fontFamily: 'var(--f-heading)', fontSize: 'clamp(1.4rem, 3.4vw, 1.9rem)', margin: '12px 0 6px', color: 'inherit' }}>{heading}</h2>
         {intro && <p style={{ color: 'var(--c-muted)', margin: '0 0 12px' }}>{intro}</p>}

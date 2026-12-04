@@ -5,7 +5,10 @@
 // one selection model, one set of mutators (see ./blockTree.js), and one
 // recursive node renderer (./canvas/BlockNode).
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+// Undo and redo (website builder step E1): one history for the blocks, the
+// header and footer switches and a template's style not yet saved.
+import { startHistory, change, undo, redo, canUndo, canRedo, mapHistory, sameValue } from '@shared/editHistory.js'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   DndContext, closestCorners, PointerSensor, TouchSensor, useSensor, useSensors,
@@ -15,7 +18,7 @@ import {
 } from '@dnd-kit/sortable'
 import {
   Save, RefreshCw, Layers, Loader2, Sparkles, X, ExternalLink, Monitor, Smartphone,
-  Maximize2, Minimize2,
+  Maximize2, Minimize2, Undo2, Redo2, AlertTriangle,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -27,18 +30,66 @@ import { useVoucherShop } from './canvas/voucherBlocks'
 import { BlockInspector } from './canvas/BlockInspector'
 import { BlockNode }      from './canvas/BlockNode'
 import { LinkCatalogProvider } from './LinkPicker'
+import { useReportUnsaved } from './leaveGuard'
 import { uploadSiteImage } from './shared'
 import { useFileDrop, noImageDrag } from '@/lib/fileDrop'
 
 // The site's own rule for a page's config (siteDataSvc.js uses it too).
 import { BRAND_OVERRIDE_FIELDS, mergeLocationConfig } from '@shared/siteConfig.js'
+import { siteColours, withPicture } from '@shared/blockStyle.js'
+import { PreviewModeContext } from './canvas/LiveBlockFrame'
 // What a file dropped onto a block of this type changes: its picture (a CTA
-// strip also switches to showing a picture).
+// strip also switches to showing a picture). The hero's picture is its Design
+// tab's background (shared/blockStyle.js): a focal point and shade it already
+// has are kept, else the middle and the hero's usual 40 % black shade.
 const PICTURE_PATCH = {
   image:            url => ({ url }),
-  hero:             url => ({ image_url: url }),
+  hero:             (url, data) => ({ design: withPicture(data?.design, url) }),
   story_with_stamp: url => ({ image_url: url }),
   cta_strip:        url => ({ image_url: url, visual: 'image' }),
+}
+
+// A page with no blocks yet: one empty list, so the record reads the same
+// on every render.
+const EMPTY_BLOCKS = []
+
+// The same page, leaving out a template's look waiting to be saved.
+function samePage(a, b) {
+  return sameValue({ ...a, style: null }, { ...b, style: null })
+}
+
+// Ctrl+Z in a box the person types into is the box's own undo.
+const NOT_TYPING = /^(checkbox|radio|range|button|submit|reset|color|file|image)$/i
+function typingIn(t) {
+  if (!t || !t.tagName) return false
+  if (t.isContentEditable || t.tagName === 'TEXTAREA') return true
+  return t.tagName === 'INPUT' && !NOT_TYPING.test(t.type || 'text')
+}
+
+// Tiny deep-merge for the theme JSONB — only the two-level shape we use
+// ({ colors: {...}, typography: {...}, ... }). New keys win, but existing
+// ones the operator set survive when missing in the template defaults.
+function deepMergeTheme(base, layer) {
+  const out = { ...base }
+  for (const [k, v] of Object.entries(layer || {})) {
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      out[k] = { ...(base?.[k] || {}), ...v }
+    } else if (v !== undefined && v !== null) {
+      out[k] = v
+    }
+  }
+  return out
+}
+
+// A template's look (style: { template_key, theme_defaults }) as tenant_site
+// fields, its defaults laid over the theme as it is now, so a Brand & theme
+// change made after picking the template is kept.
+function templateLook(style, theme) {
+  if (!style) return {}
+  const out = {}
+  if (style.template_key) out.template_key = style.template_key
+  if (style.theme_defaults) out.theme = deepMergeTheme(theme || {}, style.theme_defaults)
+  return out
 }
 
 // Header + footer + showpiece are now real block types in the canvas
@@ -169,17 +220,50 @@ export function PageBuilder({
     pdfMenus: { venueId: menuVenueId, on: pdfMenusOn },
   }), [pdfMenusOn, menuVenueId, vouchersOn])
 
-  const initial = useMemo(() => Array.isArray(config?.[blocksField]) ? config[blocksField] : [], [config, blocksField])
-  const [blocks, setBlocks] = useState(initial)
+  const initial = useMemo(() => Array.isArray(config?.[blocksField]) ? config[blocksField] : EMPTY_BLOCKS, [config, blocksField])
+  // Shared header/footer show/hide — see showHeaderField/showFooterField.
+  // A block of that type in `blocks` means "custom for this page"; absent
+  // + flag true means "use the shared tenant default"; absent + flag
+  // false means "off entirely for this page". initialShowHeader/-Footer
+  // default to true so a page created before this feature existed (no
+  // flag persisted yet) keeps showing chrome.
+  const initialShowHeader = useMemo(() => config?.[showHeaderField] !== false, [config, showHeaderField])
+  const initialShowFooter = useMemo(() => config?.[showFooterField] !== false, [config, showFooterField])
+
+  // The page as the record has it (style: a template's look waiting to be
+  // saved, only ever set in the history), the page as it is now with its
+  // history (undo and redo), and the state the unsaved changes are measured
+  // from: the last save, or the record as last loaded. The record comes
+  // again after every save on it (its own, or Brand & theme on Home) and,
+  // for an extra page, with every render: only a record that differs from
+  // the baseline does anything, so a save never resets the page, its
+  // selection or its open settings.
+  const savedState = useMemo(() => ({
+    blocks: initial, showHeader: initialShowHeader, showFooter: initialShowFooter, style: null,
+  }), [initial, initialShowHeader, initialShowFooter])
+  const [hist, setHist] = useState(() => startHistory(savedState))
+  const [baseline, setBaseline] = useState(savedState)
+  // The record as changed elsewhere (another tab or person) while this page
+  // has unsaved changes: the person picks theirs or the record's.
+  const [elsewhere, setElsewhere] = useState(null)
+  const { blocks, showHeader, showFooter, style: pendingStyle } = hist.present
+  // Every change to the page is a step; opts.merge joins quick changes to one
+  // block (typing) into one step.
+  function setPage(fn, opts) { setHist(h => change(h, fn, opts)) }
+  function setBlocks(next, opts) {
+    setPage(s => ({ ...s, blocks: typeof next === 'function' ? next(s.blocks) : next }), opts)
+  }
   const [selectedId, setSelectedId] = useState(null)
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [templatesOpen, setTemplatesOpen] = useState(false)
   // Approximate mobile preview — narrows the canvas box to a phone-ish
   // width. This does NOT change the browser's actual viewport, so CSS
-  // @media rules (Columns stacking, section padding, etc.) still evaluate
-  // against the real window width and won't retrigger here. It's a quick
-  // "does this still read OK narrow" check, not a pixel-accurate device
-  // preview — for that you'd need to render the canvas inside an iframe.
+  // @media rules (section padding, etc.) still evaluate against the real
+  // window width and won't retrigger here; a block that lays out on its own
+  // width (Columns stacking, by a container query, shared/columnsBlock.js)
+  // does. It's a quick "does this still read OK narrow" check, not a
+  // pixel-accurate device preview — for that you'd need to render the canvas
+  // inside an iframe.
   const [previewMode, setPreviewMode] = useState('desktop')
   // Full screen edit mode, remembered per browser (maca_builder_fullscreen).
   const [fullScreen, setFullScreenState] = useState(() => {
@@ -190,34 +274,72 @@ export function PageBuilder({
     try { localStorage.setItem('maca_builder_fullscreen', on ? '1' : '0') } catch { /* private mode */ }
   }
 
-  // Shared header/footer show/hide — see showHeaderField/showFooterField.
-  // A block of that type in `blocks` means "custom for this page"; absent
-  // + flag true means "use the shared tenant default"; absent + flag
-  // false means "off entirely for this page". initialShowHeader/-Footer
-  // default to true so a page created before this feature existed (no
-  // flag persisted yet) keeps showing chrome.
-  const initialShowHeader = useMemo(() => config?.[showHeaderField] !== false, [config, showHeaderField])
-  const initialShowFooter = useMemo(() => config?.[showFooterField] !== false, [config, showFooterField])
-  const [showHeader, setShowHeader] = useState(initialShowHeader)
-  const [showFooter, setShowFooter] = useState(initialShowFooter)
-
+  // The record as last seen: the same record again (an extra page's config
+  // is a new object every render; the list not yet read again after a save)
+  // does nothing.
+  const seen = useRef(savedState)
+  // The page being saved: the record coming back with it before the save has
+  // finished is this save, not one made somewhere else.
+  const saving = useRef(null)
+  // A new record. The same as the baseline, or the page being saved: nothing
+  // to do. Changed, with nothing unsaved here: load it. Changed while there
+  // are unsaved changes: ask (the banner under the toolbar).
   useEffect(() => {
-    setBlocks(initial)
-    setSelectedId(null)
-    setInspectorOpen(false)
-  }, [initial])
+    if (sameValue(savedState, seen.current)) return
+    seen.current = savedState
+    if (sameValue(savedState, baseline) || (saving.current && samePage(savedState, saving.current))) {
+      setElsewhere(null)
+      return
+    }
+    if (sameValue(hist.present, baseline)) {
+      setHist(startHistory(savedState))
+      setBaseline(savedState)
+      setElsewhere(null)
+    } else {
+      setElsewhere(savedState)
+    }
+  // Only a new record: baseline and the history are read as they are then.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedState])
 
+  const dirty = useMemo(() => !sameValue(hist.present, baseline), [hist.present, baseline])
+  // A reload or a closed browser tab asks too.
   useEffect(() => {
-    setShowHeader(initialShowHeader)
-  }, [initialShowHeader])
-
+    if (!dirty) return
+    const warn = e => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+  // Ctrl+Z (Cmd+Z) undoes, Ctrl+Shift+Z (Cmd+Shift+Z) and Ctrl+Y redo,
+  // except while typing in a box or in text on the page, where the box's own
+  // undo works, and while a dialog is open over the builder.
   useEffect(() => {
-    setShowFooter(initialShowFooter)
-  }, [initialShowFooter])
+    function onKey(e) {
+      if (e.altKey) return
+      const k = String(e.key).toLowerCase()
+      const undoKey = k === 'z' && (e.ctrlKey || e.metaKey)
+      const redoY = k === 'y' && e.ctrlKey && !e.metaKey
+      if (!undoKey && !redoY) return
+      if (typingIn(e.target)) return
+      if (document.querySelector('[aria-modal="true"], [role="dialog"], [role="alertdialog"]')) return
+      e.preventDefault()
+      setHist(redoY || e.shiftKey ? redo : undo)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+  // An undo can take away the selected block: close its settings.
+  useEffect(() => {
+    if (selectedId && !findBlock(blocks, selectedId)) { setSelectedId(null); setInspectorOpen(false) }
+  }, [blocks, selectedId])
+  // "Block deleted, Undo": shown while the page is as the delete left it.
+  const [deleted, setDeleted] = useState(null)   // { present, label }
+  useEffect(() => {
+    if (!deleted) return
+    const t = setTimeout(() => setDeleted(null), 8000)
+    return () => clearTimeout(t)
+  }, [deleted])
 
-  const dirty = JSON.stringify(blocks) !== JSON.stringify(initial)
-    || showHeader !== initialShowHeader
-    || showFooter !== initialShowFooter
   const selectedBlock = selectedId ? findBlock(blocks, selectedId)?.block || null : null
   const blockCount    = flattenBlocks(blocks).length
 
@@ -226,14 +348,33 @@ export function PageBuilder({
     useSensor(TouchSensor,   { activationConstraint: { delay: 200, tolerance: 8 } }),
   )
 
+  // Saves the page as it is (and a template's look, on Home). What was sent
+  // becomes the baseline, so the record coming back changes nothing here.
   const save = useMutation({
-    mutationFn: () => api.patch(saveEndpoint, {
-      [blocksField]:     blocks,
-      [showHeaderField]: showHeader,
-      [showFooterField]: showFooter,
-    }),
-    onSuccess:  () => qc.invalidateQueries({ queryKey: invalidateKey }),
+    mutationFn: (state) => {
+      saving.current = state
+      return api.patch(saveEndpoint, {
+        [blocksField]:     state.blocks,
+        [showHeaderField]: state.showHeader,
+        [showFooterField]: state.showFooter,
+        ...templateLook(state.style, effectiveTenantSite?.theme),
+      })
+    },
+    onSuccess: (_row, state) => {
+      setBaseline({ ...state, style: null })
+      setElsewhere(e => (e && samePage(e, state) ? null : e))
+      if (state.style) {
+        // That look is saved now; another template's look in the history
+        // (one picked and undone) still waits for its own Save.
+        setHist(h => mapHistory(h, x => (x.style && sameValue(x.style, state.style) ? { ...x, style: null } : x)))
+        qc.invalidateQueries({ queryKey: ['tenant-site'] })
+      }
+      qc.invalidateQueries({ queryKey: invalidateKey })
+    },
+    onSettled: () => { saving.current = null },
   })
+  // While a save is under way, leaving doesn't ask: the save carries on.
+  useReportUnsaved(dirty && !save.isPending)
 
   // ── Drag-end: handles every move (top-level, within-column,
   //              cross-column, top↔column) under one DndContext.
@@ -310,42 +451,42 @@ export function PageBuilder({
   const headerMode = blocks.some(b => b.type === 'header') ? 'custom' : (showHeader ? 'default' : 'off')
   const footerMode = blocks.some(b => b.type === 'footer') ? 'custom' : (showFooter ? 'default' : 'off')
 
+  // Each switch is one step (the flag and the block together).
   function setHeaderMode(mode) {
     if (mode === 'custom') {
-      setShowHeader(true)
-      if (!blocks.some(b => b.type === 'header')) {
-        const block = newBlock('header')
-        setBlocks(arr => [block, ...arr])
-        setSelectedId(block.id)
-        setInspectorOpen(true)
-      }
+      if (blocks.some(b => b.type === 'header')) { setPage(s => ({ ...s, showHeader: true })); return }
+      const block = newBlock('header')
+      setPage(s => ({ ...s, showHeader: true, blocks: [block, ...s.blocks] }))
+      setSelectedId(block.id)
+      setInspectorOpen(true)
     } else {
-      setShowHeader(mode !== 'off')
-      setBlocks(arr => arr.filter(b => b.type !== 'header'))
+      setPage(s => ({ ...s, showHeader: mode !== 'off', blocks: s.blocks.filter(b => b.type !== 'header') }))
     }
   }
 
   function setFooterMode(mode) {
     if (mode === 'custom') {
-      setShowFooter(true)
-      if (!blocks.some(b => b.type === 'footer')) {
-        const block = newBlock('footer')
-        setBlocks(arr => [...arr, block])
-        setSelectedId(block.id)
-        setInspectorOpen(true)
-      }
+      if (blocks.some(b => b.type === 'footer')) { setPage(s => ({ ...s, showFooter: true })); return }
+      const block = newBlock('footer')
+      setPage(s => ({ ...s, showFooter: true, blocks: [...s.blocks, block] }))
+      setSelectedId(block.id)
+      setInspectorOpen(true)
     } else {
-      setShowFooter(mode !== 'off')
-      setBlocks(arr => arr.filter(b => b.type !== 'footer'))
+      setPage(s => ({ ...s, showFooter: mode !== 'off', blocks: s.blocks.filter(b => b.type !== 'footer') }))
     }
   }
 
   // ── Tree-aware mutators (work on any block, top-level or nested) ─
 
-  function patch(id, data) { setBlocks(arr => patchBlockData(arr, id, data)) }
-  function replace(id, next) { setBlocks(arr => treeReplace(arr, id, next)) }
+  // Typing on the canvas or in a block's settings: one step per pause.
+  function patch(id, data) { setBlocks(arr => patchBlockData(arr, id, data), { merge: 'edit:' + id }) }
+  function replace(id, next) { setBlocks(arr => treeReplace(arr, id, next), { merge: 'edit:' + id }) }
   function remove(id) {
-    setBlocks(arr => treeRemove(arr, id))
+    const info = findBlock(blocks, id)
+    if (!info) return
+    const next = { ...hist.present, blocks: treeRemove(hist.present.blocks, id) }
+    setHist(h => change(h, next))
+    setDeleted({ present: next, label: BLOCK_BY_KEY[info.block.type]?.label || 'Block' })
     if (selectedId === id) { setSelectedId(null); setInspectorOpen(false) }
   }
   // The copy is selected, so its settings are the ones open next.
@@ -406,7 +547,7 @@ export function PageBuilder({
           const id = info.block.id
           setBlocks(arr => {
             const cur = findBlock(arr, id)
-            return cur ? patchBlockData(arr, id, { ...cur.block.data, ...patch(res.url) }) : arr
+            return cur ? patchBlockData(arr, id, { ...cur.block.data, ...patch(res.url, cur.block.data) }) : arr
           })
           setSelectedId(id)
           continue
@@ -437,72 +578,35 @@ export function PageBuilder({
   })
 
   // ── Templates ───────────────────────────────────────────────
-  //
-  // Applying a template is a SINGLE action that swaps both:
-  //   - blocks (home_blocks / page_blocks)
-  //   - style_pack → template_key (CSS shell driving header/footer/fonts)
-  //
-  // We persist immediately so the operator sees the new look on Save (no
-  // half-applied state where blocks update but the style is still the old one).
 
-  const applyTpl = useMutation({
-    mutationFn: ({ newBlocks, styleKey, themeDefaults }) => {
-      const body = {
-        [blocksField]:     newBlocks,
-        [showHeaderField]: true,
-        [showFooterField]: true,
-      }
-      // template_key + theme live on tenant_site, not on per-venue website_config,
-      // so only patch them when we're saving the tenant home (blocksField === 'home_blocks').
-      if (blocksField === 'home_blocks') {
-        if (styleKey) body.template_key = styleKey
-        if (themeDefaults) {
-          // Merge over the existing theme to keep operator overrides where set.
-          const current = effectiveTenantSite?.theme || {}
-          body.theme = deepMergeTheme(current, themeDefaults)
-        }
-      }
-      return api.patch(saveEndpoint, body)
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: invalidateKey })
-      if (blocksField === 'home_blocks') qc.invalidateQueries({ queryKey: ['tenant-site'] })
-    },
-  })
-
+  // A template is one step like any other change: the page shows it at once
+  // and Save keeps it (Undo takes it back). Templates assume chrome is on — a
+  // page previously set to "off" shouldn't silently stay hidden under the
+  // freshly seeded header/footer.
   function applyTemplate(tpl) {
     const newBlocks = tpl.blocks.map(b => ({ id: crypto.randomUUID(), type: b.type, data: structuredClone(b.data) }))
-    setBlocks(newBlocks)
+    setPage(() => ({ blocks: newBlocks, showHeader: true, showFooter: true, style: templateStyle(tpl) }))
     setSelectedId(null)
     setInspectorOpen(false)
-    // Templates assume chrome is on — a page previously set to "off"
-    // shouldn't silently stay hidden under the freshly seeded header/footer.
-    setShowHeader(true)
-    setShowFooter(true)
-    applyTpl.mutate({
-      newBlocks,
-      styleKey:      tpl.template_key || tpl.style_pack || null,
-      themeDefaults: tpl.theme_defaults || null,
-    })
     setTemplatesOpen(false)
   }
-
-  // Tiny deep-merge for the theme JSONB — only the two-level shape we use
-  // ({ colors: {...}, typography: {...}, ... }). New keys win, but existing
-  // ones the operator set survive when missing in the template defaults.
-  function deepMergeTheme(base, layer) {
-    const out = { ...base }
-    for (const [k, v] of Object.entries(layer || {})) {
-      if (v && typeof v === 'object' && !Array.isArray(v)) {
-        out[k] = { ...(base?.[k] || {}), ...v }
-      } else if (v !== undefined && v !== null) {
-        out[k] = v
-      }
-    }
-    return out
+  // The template's look: template_key and theme live on tenant_site, not on
+  // per-venue website_config, so only the tenant home takes them. The theme
+  // defaults are laid over the theme when shown and when saved
+  // (templateLook()), keeping the operator's own settings where the template
+  // has none.
+  function templateStyle(tpl) {
+    if (blocksField !== 'home_blocks') return null
+    const out = {}
+    const key = tpl.template_key || tpl.style_pack || null
+    if (key) out.template_key = key
+    if (tpl.theme_defaults) out.theme_defaults = tpl.theme_defaults
+    return Object.keys(out).length ? out : null
   }
 
   // ── Render ──────────────────────────────────────────────────
+
+  const pendingLook = useMemo(() => templateLook(pendingStyle, brandConfig?.theme), [pendingStyle, brandConfig])
 
   const nodeHandlers = {
     selectedId,
@@ -514,7 +618,8 @@ export function PageBuilder({
     onOpenInspector: (id) => { setSelectedId(id); setInspectorOpen(true) },
     onAddInColumn:   addInColumn,
     onInsertAfter:   insertAfter,
-    config: canvasConfig,
+    // A template not yet saved: the header and footer preview its look too.
+    config: pendingStyle ? { ...canvasConfig, ...pendingLook } : canvasConfig,
   }
 
   // The current style pack — picked via "Templates" button. Drives the
@@ -523,9 +628,13 @@ export function PageBuilder({
   // override picker can show real values (e.g. "20px" / "5%") instead of
   // the generic 1-5 labels. ThemeFrame resolves the same theme for the
   // canvas CSS vars — this is a second, cheap resolve just for the array.
-  const boxedSteps = useMemo(() => resolveTheme(brandConfig).boxedSteps, [brandConfig])
+  // A template applied and not saved yet shows its look on the canvas.
+  const shownBrand = useMemo(() => (pendingStyle ? { ...brandConfig, ...pendingLook } : brandConfig), [brandConfig, pendingStyle, pendingLook])
+  const boxedSteps = useMemo(() => resolveTheme(shownBrand).boxedSteps, [shownBrand])
+  // The theme's colours, for the Design tab's schemes and contrast check.
+  const inspectorColours = useMemo(() => siteColours(shownBrand), [shownBrand])
 
-  const templateKey = brandConfig?.template_key || 'classic'
+  const templateKey = shownBrand?.template_key || 'classic'
   const TEMPLATE_LABELS = { classic: 'Classic', modern: 'Modern', onethai: 'Thai cafe' }
   const templateLabel = TEMPLATE_LABELS[templateKey] || templateKey
   const liveUrl = config?.subdomain_slug
@@ -562,8 +671,10 @@ export function PageBuilder({
     <div className={fullScreen
       ? 'fixed inset-0 z-[45] bg-muted flex flex-col gap-3 p-3'
       : 'space-y-3'}>
-      {/* Top toolbar */}
-      <div className={`flex items-center justify-between border rounded-lg bg-background px-4 py-3 ${fullScreen ? 'shrink-0' : 'sticky top-0 z-10'}`}>
+      {/* Top toolbar, with the saved elsewhere and save error notes in the
+          same card, so they stay in view while the page scrolls. */}
+      <div className={`border rounded-lg bg-background overflow-hidden ${fullScreen ? 'shrink-0' : 'sticky top-0 z-10'}`}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3">
         <div>
           <p className="text-sm font-semibold inline-flex items-center gap-1.5">
             <Layers className="w-4 h-4" /> Page builder
@@ -573,7 +684,7 @@ export function PageBuilder({
           </p>
           <p className="text-xs text-muted-foreground">
             {blockCount === 0
-              ? 'Empty — start from a template or add a block.'
+              ? (dirty ? 'No blocks · unsaved changes' : 'Empty — start from a template or add a block.')
               : `${blockCount} block${blockCount !== 1 ? 's' : ''}` + (dirty ? ' · unsaved changes' : ' · saved')}
             {liveUrl && (
               <> · <a href={liveUrl} target="_blank" rel="noopener"
@@ -583,45 +694,84 @@ export function PageBuilder({
             )}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center border rounded-md overflow-hidden" role="group" aria-label="Undo and redo">
+            <button type="button" onClick={() => setHist(undo)} disabled={!canUndo(hist)}
+              aria-label="Undo" title="Undo (Ctrl+Z)" data-testid="builder-undo"
+              className="inline-flex items-center justify-center w-12 h-12 touch-manipulation text-foreground hover:bg-accent disabled:opacity-40 disabled:hover:bg-transparent">
+              <Undo2 className="w-4 h-4" />
+            </button>
+            <button type="button" onClick={() => setHist(redo)} disabled={!canRedo(hist)}
+              aria-label="Redo" title="Redo (Ctrl+Shift+Z)" data-testid="builder-redo"
+              className="inline-flex items-center justify-center w-12 h-12 border-l touch-manipulation text-foreground hover:bg-accent disabled:opacity-40 disabled:hover:bg-transparent">
+              <Redo2 className="w-4 h-4" />
+            </button>
+          </div>
           <div className="inline-flex items-center border rounded-md overflow-hidden">
             <button type="button" onClick={() => setPreviewMode('desktop')}
-              title="Desktop preview"
-              className={`inline-flex items-center justify-center w-9 h-9 min-h-[36px] touch-manipulation ${
+              title="Desktop preview" aria-label="Desktop preview" aria-pressed={previewMode === 'desktop'}
+              className={`inline-flex items-center justify-center w-12 h-12 touch-manipulation ${
                 previewMode === 'desktop' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent'}`}>
               <Monitor className="w-4 h-4" />
             </button>
             <button type="button" onClick={() => setPreviewMode('mobile')}
               title="Mobile preview (approximate — narrows the box, doesn't change the browser viewport)"
-              className={`inline-flex items-center justify-center w-9 h-9 min-h-[36px] border-l touch-manipulation ${
+              aria-label="Mobile preview" aria-pressed={previewMode === 'mobile'}
+              className={`inline-flex items-center justify-center w-12 h-12 border-l touch-manipulation ${
                 previewMode === 'mobile' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent'}`}>
               <Smartphone className="w-4 h-4" />
             </button>
           </div>
           {showTemplates && (
             <button type="button" onClick={() => setTemplatesOpen(true)}
-              className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[36px]">
+              className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation">
               <Sparkles className="w-3.5 h-3.5" /> Templates
             </button>
           )}
           {dirty && (
-            <button type="button" onClick={() => { setBlocks(initial); setShowHeader(initialShowHeader); setShowFooter(initialShowFooter) }}
-              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground px-2 py-2">
-              <RefreshCw className="w-3.5 h-3.5" /> Reset
+            <button type="button" onClick={() => setPage(() => baseline)}
+              title="Back to the last save (Undo brings your changes back)"
+              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground px-2 py-2 min-h-[48px] touch-manipulation">
+              <RefreshCw className="w-3.5 h-3.5" /> Back to saved
             </button>
           )}
           <button type="button" onClick={() => setFullScreen(!fullScreen)}
             title={fullScreen ? 'Exit full screen' : 'Full screen: hide the menus while you edit'}
-            className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[36px] touch-manipulation">
+            className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation">
             {fullScreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
             <span className="hidden sm:inline">{fullScreen ? 'Exit full screen' : 'Full screen'}</span>
           </button>
-          <button type="button" onClick={() => save.mutate()} disabled={!dirty || save.isPending}
-            className="inline-flex items-center gap-1.5 bg-primary text-primary-foreground rounded-md px-3 py-2 text-sm font-medium min-h-[36px] disabled:opacity-50">
+          <button type="button" onClick={() => save.mutate(hist.present)} disabled={!dirty || save.isPending}
+            className="inline-flex items-center gap-1.5 bg-primary text-primary-foreground rounded-md px-3 py-2 text-sm font-medium min-h-[48px] touch-manipulation disabled:opacity-50">
             {save.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
             Save
           </button>
         </div>
+      </div>
+
+      {elsewhere && (
+        <div role="alert" data-testid="builder-elsewhere"
+          className="flex flex-wrap items-center gap-3 border-t border-amber-300 bg-amber-50 text-amber-900 px-4 py-2.5 text-sm">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span className="flex-1 min-w-[14rem]">
+            This page was saved somewhere else (another tab, or someone else) while you were editing it.
+            Load the saved page, or keep your changes: saving them then replaces the other version.
+          </span>
+          <button type="button" onClick={() => { setPage(() => elsewhere); setBaseline(elsewhere); setElsewhere(null) }}
+            className="min-h-[48px] px-3 rounded-md border border-amber-400 bg-background font-medium touch-manipulation">
+            Load the saved page
+          </button>
+          <button type="button" onClick={() => { setBaseline(elsewhere); setElsewhere(null) }}
+            className="min-h-[48px] px-3 rounded-md border border-amber-400 bg-background font-medium touch-manipulation">
+            Keep my changes
+          </button>
+        </div>
+      )}
+      {save.isError && (
+        <p role="alert" className="border-t border-destructive/40 bg-destructive/5 text-destructive px-4 py-2.5 text-sm">
+          Couldn&apos;t save the page: {save.error?.body?.error || save.error?.message || 'try again'}. Your changes are still here.
+        </p>
+      )}
       </div>
 
       {/* Header/footer mode — shared default, custom for this page, or off.
@@ -640,10 +790,13 @@ export function PageBuilder({
             className={cn(previewMode === 'mobile' ? 'px-4 py-6 flex justify-center' : 'px-12 py-6',
               fileDrop.over && 'ring-4 ring-inset ring-primary/50 bg-primary/5 rounded-lg')}
           >
-            <div className={previewMode === 'mobile'
+            {/* data-preview: blocks that lay out on their own width (Columns
+                stacking, shared/columnsBlock.js) do so in the mobile preview. */}
+            <div data-preview={previewMode} data-testid="preview-box" className={previewMode === 'mobile'
               ? 'w-[390px] max-w-full bg-background rounded-[24px] border shadow-sm overflow-hidden'
               : 'w-full'}>
-            <ThemeFrame config={brandConfig}>
+            <PreviewModeContext.Provider value={previewMode}>
+            <ThemeFrame config={shownBrand}>
               {blocks.length === 0 ? (
                 <div className="py-12">
                   <BlockInserter mode="empty" onPick={(k) => addTop(k, 0)} />
@@ -679,6 +832,7 @@ export function PageBuilder({
                 </>
               )}
             </ThemeFrame>
+            </PreviewModeContext.Provider>
             </div>
           </div>
         </div>
@@ -686,10 +840,12 @@ export function PageBuilder({
         {inspectorOpen && selectedBlock && (
           <BlockInspector
             block={selectedBlock}
+            nested={findBlock(blocks, selectedBlock.id)?.parent?.kind === 'column'}
             onChange={(next) => replace(selectedBlock.id, next)}
             onClose={() => setInspectorOpen(false)}
             onJumpTo={onJumpTo}
             boxedSteps={boxedSteps}
+            colours={inspectorColours}
             fullHeight={fullScreen}
           />
         )}
@@ -707,10 +863,30 @@ export function PageBuilder({
         </div>
       )}
 
+      {/* Read out when a block is deleted (always in the page, so a screen
+          reader hears the change). */}
+      <div role="status" className="sr-only">
+        {deleted && hist.present === deleted.present ? `${deleted.label} block deleted. Undo is at the bottom of the screen.` : ''}
+      </div>
+      {deleted && hist.present === deleted.present && (
+        <div data-testid="block-deleted"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] rounded-lg shadow-lg bg-foreground text-background pl-4 pr-1 py-1 text-sm flex items-center gap-3">
+          <span>{deleted.label} block deleted</span>
+          <button type="button" onClick={() => { setHist(undo); setDeleted(null) }}
+            className="min-h-[48px] px-4 rounded-md font-semibold underline underline-offset-2 touch-manipulation">
+            Undo
+          </button>
+          <button type="button" onClick={() => setDeleted(null)} aria-label="Close this note"
+            className="w-12 h-12 flex items-center justify-center rounded-md touch-manipulation">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {selectedBlock && !inspectorOpen && (
         <div className="fixed bottom-6 right-6 z-40">
           <button type="button" onClick={() => setInspectorOpen(true)}
-            className="inline-flex items-center gap-2 bg-foreground text-background rounded-full px-4 py-2 text-sm shadow-lg hover:opacity-90">
+            className="inline-flex items-center gap-2 bg-foreground text-background rounded-full px-4 min-h-[48px] text-sm shadow-lg hover:opacity-90 touch-manipulation">
             <Layers className="w-4 h-4" /> Open settings
           </button>
         </div>
@@ -733,10 +909,11 @@ function TemplatePickerModal({ onClose, onApply, replacing = 0 }) {
   const [picked, setPicked] = useState(null)
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-2xl w-full max-w-3xl max-h-[85vh] overflow-hidden flex flex-col"
+      <div role="dialog" aria-modal="true" aria-labelledby="template-picker-title"
+        className="bg-background rounded-xl shadow-2xl w-full max-w-3xl max-h-[85vh] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}>
         <div className="px-5 h-14 border-b flex items-center justify-between">
-          <h2 className="font-semibold text-sm">Start from a template</h2>
+          <h2 id="template-picker-title" className="font-semibold text-sm">Start from a template</h2>
           <button type="button" onClick={onClose} aria-label="Close the templates" title="Close the templates"
             className="w-12 h-12 inline-flex items-center justify-center rounded hover:bg-accent touch-manipulation"><X className="w-4 h-4" /></button>
         </div>
@@ -796,7 +973,8 @@ function ChromeModePicker({ label, mode, onChange }) {
       <div className="inline-flex items-center border rounded-md overflow-hidden">
         {CHROME_MODES.map((m, i) => (
           <button key={m.value} type="button" onClick={() => onChange(m.value)}
-            className={`text-xs px-2.5 py-1.5 min-h-[32px] touch-manipulation ${i > 0 ? 'border-l' : ''} ${
+            aria-pressed={mode === m.value}
+            className={`text-xs px-3 min-h-[48px] touch-manipulation ${i > 0 ? 'border-l' : ''} ${
               mode === m.value ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-accent'}`}>
             {m.label}
           </button>

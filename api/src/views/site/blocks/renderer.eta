@@ -23,8 +23,23 @@ const _TYPES = [
    children claim theirs as they are drawn. */
 const _sbA = it.siteBlocks
 const _body = _TYPES.indexOf(t) >= 0 ? include('./' + t, it) : ''
-const _aid = String(_body).trim() ? _sbA.claimAnchor(it.anchorsUsed, _sbA.resolveBlockAnchor(t, d)) : ''
+const _drawn = !!String(_body).trim()
+const _aid = _drawn ? _sbA.claimAnchor(it.anchorsUsed, _sbA.resolveBlockAnchor(t, d)) : ''
+/* The block's wrapper (shared/blockStyle.js, as the builder's BlockNode
+   draws it): its Design settings as CSS variables and its background, the
+   anchor id, and data-hide for the device it hides on (not in the
+   builder's live frames: the builder fades the frame itself). The header
+   (sticky) and the footer have none. */
+const _bs = _drawn && !_sbA.UNSTYLED_BLOCKS.has(t) ? _sbA.blockStyle(d.design, _sbA.siteColours(it.config)) : null
+const _cls = _bs ? _sbA.blockClass(it.block.id, Math.random().toString(36).slice(2, 8)) : ''
+const _css = _bs ? _sbA.styleString(_bs.css) : ''
 %>
+<% if (_bs) { %>
+<div class="blk <%= _cls %>" data-type="<%= t %>"<% if (_aid) { %> id="<%= _aid %>"<% } %><% if (_bs.attrs['data-bg']) { %> data-bg="<%= _bs.attrs['data-bg'] %>"<% } %><% if (_bs.attrs['data-hide'] && !it.blockPreview) { %> data-hide="<%= _bs.attrs['data-hide'] %>"<% } %><% if (_css) { %> style="<%= _css %>"<% } %>>
+<%~ _body %>
+</div>
+<% } else { %>
 <% if (_aid) { %><div id="<%= _aid %>" class="block-anchor" style="scroll-margin-top: 5.5rem;"><% } %>
 <%~ _body %>
 <% if (_aid) { %></div><% } %>
+<% } %>

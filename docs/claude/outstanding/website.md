@@ -41,7 +41,7 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 
 **120. Website builder: fixes, safe editing, the Design tab, publishing** *(planned 4 Dec 2026)*
 - The analysis and the plan are in `docs/WEBSITE_BUILDER.md`: verified findings with their causes, the style model, steps B0 to S7 with estimates, nice-to-haves N1 to N4, and the owner's eight decisions (4 Dec 2026).
-- B0, B1 and B2 are built (4 Dec 2026): the live site matches the builder, and the builder fixes. Next is E1 (undo, no silent loss of edits), then L1, D1 and D2.
+- B0, B1 and B2 are built (4 Dec 2026): the live site matches the builder, and the builder fixes. E1, L1 and D1 followed the same day (item 126 has what D1 left). Next are S1 and S2 (publishing), then D2.
 - Left by B1 and B2: the link picker's missing-anchor warning doesn't judge `#x` links in the header and footer (they sit on every page), links to the built-in pages, or to another location's pages. On a group with several locations the home page's opening hours, find us and contact show nothing until S4 lets them pick a location. A group menu (no location) on the home page is priced in the first location's currency. The builder's mobile preview still doesn't stack columns (L1).
 
 **121. Website builder: small things the B0 to B2 review found, older than it** *(noted 4 Dec 2026)*
@@ -53,8 +53,50 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - In a very short panel the link picker's list keeps a 200 px floor and can run past the bottom of the screen.
 
 **122. Website blocks: what the CTA strip review found that is older than it** *(noted 4 Dec 2026)*
-- Button and menu links on the site are written as typed, unchecked (`cta_strip.eta`, `hero.eta`, `promo_cta.eta`, `order_options.eta`, `header.eta`, `footer.eta`): a `javascript:` address typed into the link picker's own-address box reaches the public site (rule 18). `typedLink()` in `shared/links.js` refuses `#anchor`, `#modal/slug` and `/p/slug` links, so it needs a site-link rule of its own (every place a site link is drawn, and the link picker's box). `shared/links.js` belongs to no area: name it in the pull request's title.
+- ~~Button and menu links on the site are written as typed~~ Done 4 Dec 2026: `siteLink()` in `shared/links.js` (item 123 has what is left).
 - White text and icons on the accent band: the default accents (`#f4a7b9` in `head.eta`, `#e8a87c` in the theme kit) give about 2:1. The theme kit has `accent_text`, but the site and the builder (`head.eta`, `ThemeFrame.jsx`) set no variable for it; with one (`--c-on-accent` from `inkOn()`), the CTA strip's accent band in `shared/ctaBlock.js` would use it. The same holds for any block that writes white on the accent.
 - `var(--btn-radius)` is not a theme variable (the theme sets `--btn-r`), so these buttons ignore the theme's corners: `find_us.eta`, `promo_cta.eta` and `canvas/dataBlocks.jsx` (website), `allergens.eta` (menus), `loyalty_cta.eta` (loyalty).
 - Other block editors still have their own `Check` (`PromoCtaEditor.jsx`, `OnlineOrderingEditor.jsx`) and inputs under 48 px or without `touch-manipulation` (`HeroEditor.jsx`); move them to `Pills` / `Check` in `website-builder/shared.jsx`. The colour swatches in `ThemeColourPicker.jsx` (the Heading block's colours and others) are under 48 px too.
 - One small speck of the old crop is left beside the small chilli icon (`icon-chilli-small.png`), visible only at the large size.
+
+**123. Website: what the link check left** *(noted 4 Dec 2026)*
+- Other pages write JSON into a script with their own `<` escape or none: `voucherPage.js`, `ordering.eta`, `loyalty_card.eta`, `voucher_balance.eta` (their own areas) could call `scriptJson()` from `shared/links.js`; `manage/index.eta` writes ids only.
+- Rich text on the site (text blocks, story, directions, the widget's saved confirmation text) is the tenant's own HTML, drawn as written. A tenant's staff with Website manage can put script in it; an HTML allowlist for the rich text fields would close that.
+- A Reservations widget block's own confirmation text travels in the iframe's address, so it keeps plain formatting only (`confirmHtmlFromAddress()`). For the full HTML, the widget would read the block from the page on the server (a page and block id in the address instead of the text).
+- The `loyalty_cta.eta` link is built by the server and not drawn through `siteLink()`.
+- The booking widget's fonts are checked against its own list (`_FONT_WEIGHTS` in `reservations_widget.eta`), a copy of the font list in `shared/fonts.js`; a font added there isn't taken by the widget until it is added here too.
+- A link typed as a bare name with a dot, such as `menu.pdf`, is read as a web address (`https://menu.pdf`); a file on the site wants `/uploads/...` or the media picker.
+- Reservations widget (shell): a confirmation button's address has no check in the form; a refused one shows only as the save's error.
+- `menu_pdfs.eta`, `allergens.eta` and the templates' `menu.eta` draw a stored `file_url` / `document_url` as stored, not through `siteLink()`; new values are checked on the way in, values saved before 4 Dec 2026 are not.
+
+**124. Website builder: what E1 left** *(noted 4 Dec 2026)*
+- The leave guard covers the Website page's own links and switches and the browser tab; the app's sidebar, the browser's Back and Ctrl K leave without asking (no router blocker in the app, as the voucher and report designers).
+- The history lives as long as the builder: leaving the page (or switching location or extra page) starts a new one.
+- After a template is saved, undoing back past it brings the old blocks with the new look (the look is saved; only the blocks are in the history).
+- Pages & modals' delete button deletes a page at once, with no confirmation (design rule 6).
+- The "ask before closing the tab" code (beforeunload) is written again in each designer: PageBuilder.jsx, VoucherDesigner.jsx, Vouchers.jsx, ReportBuilder.jsx, ReportPageEditor.jsx. One hook (a shell part) would serve them all, and could hold the router blocker too.
+- A page saved elsewhere and loaded while nothing is unsaved here starts a new history (no Undo past it).
+- The keyboard undo stands aside while any dialog is open (`aria-modal`, `role="dialog"`); a dialog that has neither (some older pickers) still lets Ctrl+Z through to the page.
+
+**125. Website builder: what L1 left** *(noted 4 Dec 2026)*
+- At 1015 px with the block settings open, the canvas is about 300 px wide: columns side by side are squeezed (Full screen gives the page more room). The desktop preview never stacks, by design.
+- Other blocks still switch at a window width (`@media`): Tabs' accordion on phones, the menu, dish list, reviews band and story partials. The mobile preview doesn't show those; D1's wrapper is the place to move them onto container queries.
+- Four columns have equal widths only; three-column widths are the wide middle, left or right.
+- A block moved into a column keeps its saved Container width (the row is hidden in its settings, and inside a column every width draws the same), except the eight `CAPPED_WIDTH_BLOCKS` (FAQ, Allergens, PDF menus, Loyalty, AI chat, Contact, Opening hours, Guestplan): their partials cap their own width by it, so they keep the row inside a column. D1's style model should drop those caps.
+- A pop-up is at most 720 px wide, so "Phones and tablets" always stacks there; the builder edits a pop-up's blocks at the canvas's full width and doesn't show it (the Stack on hint and Help say so).
+- A column is `minmax(0, Nfr)`: a child wider than its column (a wide table, a long unbroken word) spills out of it rather than widening it.
+- `columns.eta` still works out its own outer box (container width, boxed step) instead of using `blockInner()` / the canvas's `innerContainerStyle`: a rule-12 duplicate from before L1, for D1's wrapper to absorb.
+
+**126. Website builder: what D1 left** *(noted 4 Dec 2026)*
+- Schemes are worked out from the theme's colours (`schemeColours()` in `shared/blockStyle.js`); Brand & theme can't show or change them yet (the plan had them defined there).
+- The Heading block keeps its own Space above and below beside the Design tab's Spacing (the Design tab's wins when set); one should go.
+- The template partials (`templates/*/partials`) don't space themselves by the variables yet. Divider, Online ordering and sections with no padding of their own do (review fixes).
+- Mobile values follow the window on the site (`@media (max-width: 700px)`) and the preview box in the builder, not container queries on the wrapper as the plan said: a block in a narrow pop-up on a desktop keeps its desktop spacing. The other window-width rules item 125 lists (Tabs' accordion, menu, dish list, reviews band, story) are not moved either.
+- The contrast warning skips pictures (it can't know the picture's colours) and only checks the words, not the links or buttons; a picture with no shade and white words can be hard to read.
+- Onethai's alternating cream bands come from its own stylesheet, so the builder (which draws no template stylesheet) doesn't show them.
+- The block toolbar's 26 px buttons and the drag handle (item 121) are as they were; `CAPPED_WIDTH_BLOCKS` and `columns.eta`'s own outer box (item 125) are not yet folded into the wrapper.
+- A block hidden on phones still loads its pictures and scripts on a phone (it is `display: none`, not left out of the page).
+- From the review: the Design tab's Spacing uses the Boxed inset steps (side margins in Brand & theme), so changing a step there moves every block's space too; step 5 (96 px by default) is less than the own space of the story (110), order options and dish list (100) and reviews band (90), so on those Spacing can only take space away. The steps switch to their phone values at 600 px; the Design tab's phone values start at 700 px. A spacing scale of its own in Brand & theme (D2) would settle all three.
+- A block hidden on one device still claims its anchor: a desktop-only and a phone-only Reservations widget leave the phone's `#reservations` link pointing at the hidden one.
+- The theme's `hero` settings (`overlay_opacity`, `min_height_px`; `--hero-overlay` in `head.eta` and `ThemeFrame.jsx`) have no control and no reader; the Hero block's shade is its Design tab. Help no longer mentions them; they can be dropped.
+- Voucher and loyalty blocks take a scheme's button ink only on the primary colour (`var(--c-on-primary, ...)` in `voucher_shop.eta`, `voucher_balance.eta`, `loyalty_card.eta`); a block colour of Accent under a scheme keeps the ink worked out from the theme's accent.

@@ -8,6 +8,8 @@
 // the builder calls empty is one the site leaves out. config is the page's
 // config (shared/siteConfig.js), data the block's own.
 
+import { siteLink, webLink } from './links.js'
+
 export const SOCIAL_LABELS = { instagram: 'Instagram', facebook: 'Facebook', x: 'X / Twitter', tiktok: 'TikTok', youtube: 'YouTube' }
 
 // Rich text with something a guest would see: a rich text field cleared in
@@ -19,12 +21,13 @@ export function hasText(html) {
 }
 
 // Google's "Share > Embed a map" offers the whole <iframe> tag, not the bare
-// src: take the src out of a pasted tag so both forms work.
+// src: take the src out of a pasted tag so both forms work. Only a web
+// address is used (never javascript:, which would run in the site's page).
 export function mapsEmbedSrc(raw) {
   if (!raw) return null
   const s = String(raw).trim()
   const iframeIdx = s.indexOf('<iframe')
-  if (iframeIdx === -1) return s
+  if (iframeIdx === -1) return webLink(s)
   const srcIdx = s.indexOf('src=', iframeIdx)
   if (srcIdx === -1) return null
   const afterEq = srcIdx + 4
@@ -32,7 +35,7 @@ export function mapsEmbedSrc(raw) {
   if (quoteChar !== '"' && quoteChar !== "'") return null
   const endIdx = s.indexOf(quoteChar, afterEq + 1)
   if (endIdx === -1) return null
-  return s.slice(afterEq + 1, endIdx)
+  return webLink(s.slice(afterEq + 1, endIdx).replace(/&amp;/g, '&'))
 }
 
 // Directions to the address the page prints, the map pin only without one
@@ -65,10 +68,18 @@ export function findUsContent(config, data) {
   return { addressLines, showAddress, showPhone, showEmail, directionsHtml, directionsUrl: dirUrl, mapsSrc, has }
 }
 
+// The social links a Contact block shows, in SOCIAL_LABELS order:
+// [{ key, label, url }], only those the site may draw (shared/links.js).
+export function contactSocials(config) {
+  const social = (config && config.social_links) || {}
+  return Object.keys(SOCIAL_LABELS)
+    .map(k => ({ key: k, label: SOCIAL_LABELS[k], url: siteLink(social[k]) }))
+    .filter(s => s.url)
+}
+
 // Whether a Contact block has anything to show: a phone, an email or a
 // social link.
 export function contactHasContent(config) {
   const c = config || {}
-  const social = c.social_links || {}
-  return !!(c.phone || c.email || Object.keys(SOCIAL_LABELS).some(k => social[k]))
+  return !!(c.phone || c.email || contactSocials(c).length)
 }

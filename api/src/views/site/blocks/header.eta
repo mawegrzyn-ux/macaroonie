@@ -35,9 +35,10 @@ const links = rawLinks.filter(function(link) {
   if (String(link.label || '').toLowerCase() === 'locations' && path.indexOf('/locations') === 0) return false
   return true
 }).map(function(link) {
-  return { label: link.label, url: rewriteNavUrl(link.url, false) }
+  return { label: link.label, url: it.siteBlocks.siteLink(rewriteNavUrl(link.url, false)) || '#' }
 })
-const ctaUrl = rewriteNavUrl(cta.url, true)
+/* Typed links are drawn only when the site may draw them (shared/links.js). */
+const ctaUrl = it.siteBlocks.siteLink(rewriteNavUrl(cta.url, true)) || '#'
 
 /* Mobile visibility controls — default to a reasonable mobile UX:
    logo + brand name visible, subtitle + nav links hidden, CTA visible.

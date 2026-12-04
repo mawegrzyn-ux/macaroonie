@@ -12,6 +12,11 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import { resolveTheme } from './themeResolver'
+import { blockBaseCss } from '@shared/blockStyle.js'
+
+// Each block's wrapper (shared/blockStyle.js, BlockNode): spacing, the mobile
+// preview's phone values, blocks hidden on the device previewed.
+const BLOCK_BASE_CSS = blockBaseCss({ preview: true })
 
 let _styleCount = 0
 function nextScopeId() { _styleCount += 1; return `pcf-${_styleCount}` }
@@ -111,7 +116,7 @@ export function ThemeFrame({ config, children, className = '' }) {
     .${scopeId} .btn {
       display: inline-block;
       padding: var(--btn-py) var(--btn-px);
-      background: var(--c-primary); color: #fff;
+      background: var(--c-primary); color: var(--c-on-primary, #fff);
       border-radius: var(--btn-r);
       font-weight: var(--btn-w);
       font-size: 15px; text-decoration: none;
@@ -122,7 +127,7 @@ export function ThemeFrame({ config, children, className = '' }) {
       background: transparent; color: var(--c-primary);
       border: 2px solid var(--c-primary);
     }
-    .${scopeId} section.block { padding: var(--sy) 0; }
+    .${scopeId} section.block { padding: var(--blk-pt, var(--sy)) 0 var(--blk-pb, var(--sy)); }
     .${scopeId} section.block h2 { color: var(--c-primary); margin-bottom: calc(var(--gap) * 0.75); }
     .${scopeId} .prose ul, .${scopeId} .prose ol { padding-left: 1.4em; margin: 0 0 1em; }
     .${scopeId} .prose li { margin: 0.25em 0; }
@@ -154,7 +159,7 @@ export function ThemeFrame({ config, children, className = '' }) {
       display: inline-block;
     }
     @media (max-width: 700px) {
-      .${scopeId} section.block { padding: var(--sy-m) 0; }
+      .${scopeId} section.block { padding: var(--blk-pt, var(--sy-m)) 0 var(--blk-pb, var(--sy-m)); }
     }
     ${t.hasBoxedMobileBlock ? `
     @media (max-width: 600px) and (orientation: portrait) {
@@ -173,7 +178,7 @@ export function ThemeFrame({ config, children, className = '' }) {
 
   return (
     <div className={`${scopeId} ${className}`} ref={styleRef}>
-      <style dangerouslySetInnerHTML={{ __html: css }} />
+      <style dangerouslySetInnerHTML={{ __html: css + BLOCK_BASE_CSS }} />
       {templateCss && <style dangerouslySetInnerHTML={{ __html: templateCss }} />}
       {/* Make sure the Onethai Google Fonts are loaded when the canvas
           previews that template — they're already in the global font list,
@@ -210,6 +215,13 @@ function onethaiCss(scopeId) {
     .${scopeId} h1, .${scopeId} h2, .${scopeId} h3 {
       font-family: 'Fraunces', serif;
       letter-spacing: -0.02em;
+    }
+    /* A block with a colour scheme (its Design tab): the template's names
+       follow the scheme's colours, as onethai/partials/styles.eta. */
+    .${scopeId} .blk[data-bg="scheme"] {
+      --plum: var(--c-primary, #630812); --chilli: var(--c-accent, #c9302c);
+      --paper: var(--c-bg, #faf6ef); --paper-warm: var(--c-surface, #f3ead8);
+      --ink: var(--c-text, #2a1c1a); --muted: var(--c-muted, #7a6b62);
     }
     .${scopeId} section.block h1,
     .${scopeId} section.block h2,

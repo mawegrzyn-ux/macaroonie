@@ -3,7 +3,8 @@ const d = it.block.data || {}
 const ts = it.tenant_site || {}
 const venues = it.venues || []
 const sl = ts.social_links || {}
-const socials = Object.entries(sl).filter(function(e){ return e[1] })
+/* Typed links are drawn only when the site may draw them (shared/links.js). */
+const socials = Object.entries(sl).map(function(e){ return [e[0], it.siteBlocks.siteLink(e[1])] }).filter(function(e){ return e[1] })
 const showLocations = !ts.hide_locations_index && venues.length > 1
 const onLocation = !!it.venue
 
@@ -83,7 +84,7 @@ const footerBg = /^#[0-9a-fA-F]{6}$/.test(d.bg_colour || '') ? d.bg_colour
           <h5><%= col.title %></h5>
           <% const _items = col.items || [] %>
           <% _items.forEach(function(item){ %>
-            <a href="<%= item.url %>"><%= item.label %></a>
+            <a href="<%= it.siteBlocks.siteLink(item.url) || '#' %>"><%= item.label %></a>
           <% }) %>
         </div>
       <% }) %>

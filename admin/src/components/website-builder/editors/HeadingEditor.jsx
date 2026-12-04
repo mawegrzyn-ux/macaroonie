@@ -80,10 +80,7 @@ export function HeadingEditor({ data, onChange }) {
       <FormRow label="Small line and decoration colour" hint="Default: accent.">
         <ThemeColourPicker value={data.decoration_colour || ''} onChange={set('decoration_colour')} noneLabel="Default" />
       </FormRow>
-      <FormRow label="Background">
-        <ThemeColourPicker value={data.background || ''} onChange={set('background')} noneLabel="None" />
-      </FormRow>
-      <FormRow label="Space above and below">
+      <FormRow label="Space above and below" hint="Spacing in the Design tab, when set, replaces this.">
         <Pills value={data.spacing || 'md'} onChange={set('spacing')}
           options={[['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large']]} />
       </FormRow>

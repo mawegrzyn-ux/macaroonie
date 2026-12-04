@@ -15,7 +15,7 @@
 //                or a Google Font name from shared/fonts.js
 //   font_weight  '' = theme heading weight, or 300..900
 //   italic, uppercase   booleans
-//   colour, sub_colour, decoration_colour, background   theme role names
+//   colour, sub_colour, decoration_colour            theme role names (the background is data.design)
 //                ('' = default for each)
 //   decoration   none | bar | rules
 //   spacing      sm | md | lg            space above and below
@@ -38,7 +38,6 @@ export const HEADING_DEFAULTS = {
   sub_colour: '',
   decoration: 'none',
   decoration_colour: '',
-  background: '',
   spacing: 'md',
   container: 'boxed',
 }
@@ -117,15 +116,13 @@ export function headingLayout(data) {
   const fontFamily = font.family
   const colour = roleColour(d.colour, 'var(--c-primary)')
   const decoColour = roleColour(d.decoration_colour, 'var(--c-accent)')
-  const bg = roleColour(d.background, null)
   const spaceY = SPACING[d.spacing] || SPACING.md
   const justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center'
   const decoration = ['bar', 'rules'].includes(d.decoration) ? d.decoration : 'none'
 
-  const section = {
-    'padding-top': spaceY, 'padding-bottom': spaceY,
-    ...(bg ? { background: bg } : {}),
-  }
+  // The Design tab's spacing (shared/blockStyle.js) wins over Spacing; the
+  // background is the Design tab's, painted by the block's wrapper.
+  const section = { 'padding-top': 'var(--blk-pt, ' + spaceY + ')', 'padding-bottom': 'var(--blk-pb, ' + spaceY + ')' }
   const inner = blockInner(d, CONTAINER_MAX.boxed, CONTAINER_MAX.wide)
   inner['text-align'] = align
 
@@ -177,9 +174,10 @@ export function styleString(obj) {
   return Object.entries(obj || {}).map(([k, v]) => k + ':' + v + ';').join('')
 }
 
-/** { 'font-size': '2rem' } -> { fontSize: '2rem' } */
+/** { 'font-size': '2rem' } -> { fontSize: '2rem' }; a custom property
+ * ('--c-bg') keeps its name, as React sets it. */
 export function styleObject(obj) {
   const out = {}
-  for (const [k, v] of Object.entries(obj || {})) out[k.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v
+  for (const [k, v] of Object.entries(obj || {})) out[k.startsWith('--') ? k : k.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v
   return out
 }

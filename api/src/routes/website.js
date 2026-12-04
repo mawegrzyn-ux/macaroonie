@@ -25,6 +25,7 @@ import { RESERVED_SUBDOMAINS, STAGING_PREFIX } from './siteRenderer.js'
 import { publishTenantSite, overrideStagingWithProduction, publishStatus } from '../services/publishSvc.js'
 import { ensureSystemPages } from '../services/systemPages.js'
 import { SYSTEM_PAGES } from '../../../shared/sitePages.js'
+import { webLink, siteLink, typedLink } from '../../../shared/links.js'
 import { publishQueue } from '../jobs/queues.js'
 import { hashPassword, loadStagingAccess, previewKey, stagingOrigin, MIN_PASSWORD } from '../services/stagingAccess.js'
 import { ICON_MIME, mayBeIcon, isIcon } from '../utils/icon.js'
@@ -68,7 +69,17 @@ const StagingAccessBody = z.object({
     .nullable(),
 })
 
-const SocialLinksSchema = z.record(z.string(), z.string().url().or(z.literal('')))
+// Zod's url() takes javascript: and data: links: a social link must be a web
+// address (shared/links.js, rule 18), the banner's link one the site draws.
+// A bare instagram.com/name is taken, with https:// put in front.
+const SocialLinksSchema = z.record(z.string(), z.string().max(500).transform((v, ctx) => {
+  if (!v.trim()) return ''
+  const link = webLink(typedLink(v, { mail: false, paths: false }))
+  if (!link) ctx.addIssue({ code: 'custom', message: 'Use a web address, such as instagram.com/yourname' })
+  return link || ''
+}))
+const SiteLinkSchema = z.string().max(500)
+  .refine(v => !v.trim() || !!siteLink(v), 'Use a web address, a page (/menu), an anchor (#menu), mailto: or tel:')
 
 const OrderingLink = z.object({
   name:     z.string().min(1).max(100),
@@ -217,6 +228,15 @@ const TenantSiteBody = z.object({
     cal_closed_border:  z.string().max(60).nullable().optional(),
     large_party_text:  z.string().max(300).nullable().optional(),
     debug_enabled:     z.boolean().nullable().optional(),
+    /* The confirmation page (they were dropped by this object until 4 Dec 2026). */
+    confirmation_heading:   z.string().max(200).nullable().optional(),
+    confirmation_body_html: z.string().max(5000).nullable().optional(),
+    confirmation_ctas: z.array(z.object({
+      label: z.string().max(80).nullable().optional(),
+      url:   SiteLinkSchema.nullable().optional(),
+      bg:    z.string().max(60).nullable().optional(),
+      fg:    z.string().max(60).nullable().optional(),
+    })).max(6).nullable().optional(),
   }).optional(),
 
   // SEO
@@ -234,7 +254,7 @@ const TenantSiteBody = z.object({
   // Emergency banner (cascades to every location)
   banner_enabled:   z.boolean().optional(),
   banner_text:      z.string().max(500).nullable().optional(),
-  banner_link_url:  z.string().max(500).nullable().optional(),
+  banner_link_url:  SiteLinkSchema.nullable().optional(),
   banner_link_text: z.string().max(100).nullable().optional(),
   banner_severity:  z.enum(['info', 'warn', 'alert']).optional(),
 
@@ -338,7 +358,7 @@ const VenueConfigBody = z.object({
 })
 
 const GalleryBody = z.object({
-  image_url:  z.string().min(1),
+  image_url:  SiteLinkSchema.pipe(z.string().min(1)),
   caption:    z.string().max(300).nullable().optional(),
   sort_order: z.number().int().default(0),
 })
@@ -425,7 +445,7 @@ function defaultLegalContent(kind, { brandName, email }) {
 
 const MenuBody = z.object({
   label:      z.string().min(1).max(100),
-  file_url:   z.string().min(1),
+  file_url:   SiteLinkSchema.pipe(z.string().min(1)),
   sort_order: z.number().int().default(0),
 })
 
@@ -440,7 +460,7 @@ const OpeningHourRow = z.object({
 
 const AllergenBody = z.object({
   info_type:       z.enum(['document', 'structured']),
-  document_url:    z.string().nullable().optional(),
+  document_url:    SiteLinkSchema.nullable().optional(),
   structured_data: z.array(z.object({
     dish:       z.string().min(1),
     allergens:  z.array(z.string()),

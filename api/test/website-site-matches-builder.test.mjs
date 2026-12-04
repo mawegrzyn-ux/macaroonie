@@ -1,6 +1,6 @@
 // The live site shows what the page builder shows (website builder step B1,
-// docs/WEBSITE_BUILDER.md): a hero with no picture gets the builder's
-// gradient; blocks with nothing to show (find us, contact, opening hours,
+// docs/WEBSITE_BUILDER.md): each block's Design tab (step D1) is drawn on
+// a wrapper, as the builder draws it; blocks with nothing to show (find us, contact, opening hours,
 // reviews) render nothing rather than empty cards or seven days of Closed;
 // one id per page; the inline menu's prices in the location's currency,
 // with "from" and option prices as online ordering shows them
@@ -33,9 +33,9 @@ before(async () => {
 })
 after(closeApp)
 
-test('home: the picture hero falls back to the gradient; empty blocks render nothing; one id per page', async () => {
+test('home: the hero\'s gradient is on its wrapper; empty blocks render nothing; one id per page', async () => {
   await ok(owner.patch('/api/website/tenant-site', { home_blocks: [
-    { id: 'h1', type: 'hero', data: { bg_style: 'image', image_url: null, heading: 'Zqx welcome', ctas: [] } },
+    { id: 'h1', type: 'hero', data: { design: { bg: { type: 'gradient', from: 'primary', to: 'accent', angle: 135 } }, heading: 'Zqx welcome', ctas: [] } },
     // A group with two locations: its home page has no hours to show.
     { id: 'oh1', type: 'opening_hours', data: { heading: 'Zqx hours' } },
     // Everything hidden and no map: nothing to show.
@@ -51,8 +51,11 @@ test('home: the picture hero falls back to the gradient; empty blocks render not
   assert.equal(res.status, 200, res.body.slice(0, 300))
   assert.match(res.body, /Zqx welcome/)
   assert.match(res.body, /class="block hero"[^>]*>/)
-  const hero = res.body.slice(res.body.indexOf('class="block hero"'), res.body.indexOf('Zqx welcome'))
-  assert.match(hero, /linear-gradient\(135deg, var\(--c-primary\), var\(--c-accent\)\)/, 'the builder\'s fallback, not white on the page')
+  const hero = res.body.slice(res.body.indexOf('class="blk blk-h1"'), res.body.indexOf('Zqx welcome'))
+  assert.match(hero, /^class="blk blk-h1" data-type="hero" data-bg="gradient" style="background:linear-gradient\(135deg, var\(--c-primary\), var\(--c-accent\)\);--blk-bg:transparent;"/,
+    'the wrapper paints the gradient, as the builder does')
+  assert.match(hero, /class="block hero"[^>]*background: var\(--blk-bg, transparent\)/, 'the hero lets its wrapper show')
+  assert.match(hero, /color:#fff/, 'white words on a gradient')
   assert.doesNotMatch(res.body, /Zqx hours/, 'no hours: no block')
   assert.doesNotMatch(res.body, />\s*Closed\s*</, 'no seven days of Closed')
   assert.doesNotMatch(res.body, /Zqx find us/, 'nothing to show: no block')
@@ -106,7 +109,7 @@ test('a tab\'s anchor and a block\'s anchor make one id on the page', async () =
 test('an extra page: its own title and canonical link, and the accent font for its hero', async () => {
   const pg = await ok(owner.post('/api/website/pages', {
     venue_id: null, slug: 'zqx-private', title: 'Private dining', kind: 'page', is_published: true,
-    blocks: [{ id: 'ph', type: 'hero', data: { heading_html: 'Book <em>the room</em>', bg_style: 'surface', ctas: [] } }],
+    blocks: [{ id: 'ph', type: 'hero', data: { heading_html: 'Book <em>the room</em>', design: { bg: { type: 'colour', colour: 'surface' } }, ctas: [] } }],
   }))
   assert.ok(pg.id)
   await ok(owner.post('/api/website/tenant-site/publish', {}))
@@ -149,7 +152,7 @@ test('a location page: the menu in the location\'s currency, "from" and option p
 test('the CTA strip: an icon either side of the heading, a picture beside the text, its own fonts; an empty one draws nothing', async () => {
   await ok(owner.patch('/api/website/tenant-site', { home_blocks: [
     { id: 'ct1', type: 'cta_strip', data: {
-      heading: 'Zqx hungry', subheading: 'Zqx line', bg_style: 'light', align: 'left',
+      heading: 'Zqx hungry', subheading: 'Zqx line', design: { bg: { type: 'colour', colour: 'surface' } }, align: 'left',
       visual: 'icon', icon: 'star-anise', icon_place: 'sides', icon_size: 'lg',
       heading_font: 'Playfair Display', text_font: '@heading', button_font: 'Caveat', button_caps: true,
       ctas: [{ text: 'Zqx book', link: '#reservations', style: 'primary' }, { text: '', link: '#x' }],
@@ -158,7 +161,7 @@ test('the CTA strip: an icon either side of the heading, a picture beside the te
       heading: 'Zqx picture', visual: 'image', image_url: '/uploads/zqx/room.jpg', image_side: 'left', image_alt: 'Zqx room', ctas: [],
     } },
     { id: 'ct3', type: 'cta_strip', data: { heading: 'Zqx refused', visual: 'image', image_url: 'javascript:alert(1)', ctas: [] } },
-    { id: 'ct4', type: 'cta_strip', data: { heading: '', subheading: '', ctas: [{ text: '' }], bg_style: 'dark' } },
+    { id: 'ct4', type: 'cta_strip', data: { heading: '', subheading: '', ctas: [{ text: '' }], design: { scheme: 'dark' } } },
   ] }))
   await ok(owner.post('/api/website/tenant-site/publish', {}))
   const res = await page('/')
@@ -187,4 +190,76 @@ test('the CTA strip: an icon either side of the heading, a picture beside the te
 
   assert.match(refused, /Zqx refused/)
   assert.doesNotMatch(refused, /javascript:|<img/, 'a refused address draws no picture')
+})
+
+test('columns: the widths, stacking by the block\'s own width and the order on phones, from the shared rule', async () => {
+  await ok(owner.patch('/api/website/tenant-site', { home_blocks: [
+    { id: 'co1', type: 'columns', data: {
+      ratio: '1-3', gap: 'wide', align: 'center', stackOn: 'tablet', design: { bg: { type: 'colour', colour: 'surface' } },
+      mobile_order: ['cb', 'zz'],
+      columns: [
+        { id: 'ca', blocks: [{ id: 'cat', type: 'text', data: { html: '<p>Zqx left</p>' } }] },
+        { id: 'cb', blocks: [{ id: 'cbt', type: 'text', data: { html: '<p>Zqx right</p>' } }] },
+      ],
+    } },
+    { id: 'co2', type: 'columns', data: { stackOn: 'never', ratio: '1-2', columns: [{ id: 'x1', blocks: [] }, { id: 'x2', blocks: [] }, { id: 'x3', blocks: [] }] } },
+  ] }))
+  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  const res = await page('/')
+  assert.equal(res.status, 200, res.body.slice(0, 300))
+  const one = res.body.slice(res.body.indexOf('class="block cols-co1"'), res.body.indexOf('class="block cols-co2"'))
+  assert.match(res.body, /<div class="blk blk-co1" data-type="columns" data-bg="colour" style="background:var\(--c-surface\);--blk-bg:transparent;">\s*<section class="block cols-co1"/,
+    'the background is the wrapper\'s, from the Design tab')
+  assert.match(one, /\.cols-co1\{container-type:inline-size\}\.cols-co1 \.cols-grid\{display:grid;grid-template-columns:minmax\(0, 1fr\) minmax\(0, 3fr\);gap:56px;align-items:center\}/)
+  assert.match(one, /@container \(max-width: 900px\)\{\.cols-co1 \.cols-grid\{grid-template-columns:minmax\(0, 1fr\)\}\.cols-co1 \.cols-col-0\{order:1\}\.cols-co1 \.cols-col-1\{order:0\}\}/,
+    'stacks at 900 px of the block, the right column first')
+  assert.ok(one.indexOf('Zqx left') < one.indexOf('Zqx right'), 'side by side in the row\'s order')
+  assert.match(one, /class="cols-col cols-col-0"[\s\S]*Zqx left[\s\S]*class="cols-col cols-col-1"[\s\S]*Zqx right/)
+  assert.equal(count(one, /@media/g), 1, 'one window-width rule, for browsers without container queries')
+  assert.match(one, /@supports not \(container-type: inline-size\)\{@media \(max-width: 900px\)\{/)
+  const two = res.body.slice(res.body.indexOf('class="block cols-co2"'))
+  assert.match(two, /grid-template-columns:minmax\(0, 1fr\) minmax\(0, 1fr\) minmax\(0, 1fr\)/, 'a two-column ratio on three columns: equal')
+  assert.doesNotMatch(two.slice(0, two.indexOf('</style>')), /@container/, 'never stacks')
+})
+
+test('the Design tab on the site: each block\'s wrapper holds its scheme, background, spacing, device and anchor', async () => {
+  await ok(owner.patch('/api/website/tenant-site', { home_blocks: [
+    { id: 'dz1', type: 'text', data: { html: '<p>Zqx designed</p>', anchor_id: 'zqx-designed',
+      design: { scheme: 'dark', space: { top: 4, bottom: 0, mobile: { top: 1 } }, visibility: { devices: ['desktop'] } } } },
+    { id: 'dz2', type: 'text', data: { html: '<p>Zqx phones</p>',
+      design: { visibility: { devices: ['mobile'] }, bg: { type: 'image', image_url: '/uploads/zqx/bg.jpg', focal: [0.2, 0.7], overlay: { colour: '#000000', opacity: 0.5 } } } } },
+    { id: 'dz3', type: 'text', data: { html: '<p>Zqx refused</p>', design: { scheme: 'nope', bg: { type: 'image', image_url: 'javascript:alert(1)' } } } },
+    { id: 'dz4', type: 'columns', data: { design: { scheme: 'brand' }, columns: [
+      { id: 'dk', blocks: [{ id: 'dz5', type: 'text', data: { html: '<p>Zqx inside</p>' } }] },
+    ] } },
+  ] }))
+  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  const res = await page('/')
+  assert.equal(res.status, 200, res.body.slice(0, 300))
+  const tag = (id) => (res.body.match(new RegExp('<div class="blk blk-' + id + '"[^>]*>')) || [''])[0]
+
+  const one = tag('dz1')
+  assert.match(one, /data-type="text" id="zqx-designed" data-bg="scheme" data-hide="mobile"/, 'the anchor is the wrapper\'s; hidden on phones')
+  assert.match(one, /--c-bg:#[0-9a-f]{6};--c-surface:#[0-9a-f]{6};[^"]*--c-text:#[0-9a-f]{6};/, 'the scheme\'s colours')
+  assert.match(one, /color:var\(--c-text\);background:var\(--c-bg\);--blk-bg:transparent;/)
+  assert.match(one, /--blk-pt-d:var\(--boxed-step-4\);--blk-pb-d:0px;--blk-pt-m:var\(--boxed-step-1\);/)
+  assert.doesNotMatch(res.body, /class="block-anchor"[^>]*id="zqx-designed"|id="zqx-designed"[^>]*class="block-anchor"/, 'one anchor, on the wrapper')
+
+  const two = tag('dz2')
+  assert.match(two, /data-bg="image" data-hide="desktop"/, 'shown on phones only')
+  assert.match(two, /background:linear-gradient\(rgba\(0, 0, 0, 0\.5\), rgba\(0, 0, 0, 0\.5\)\), url\(&quot;\/uploads\/zqx\/bg\.jpg&quot;\) 20% 70% \/ cover no-repeat;/,
+    'the shade over the picture, at its focal point')
+
+  assert.equal(tag('dz3'), '<div class="blk blk-dz3" data-type="text">', 'an unknown scheme and a refused picture draw nothing')
+  assert.doesNotMatch(res.body, /javascript:alert/)
+
+  assert.match(tag('dz4'), /data-bg="scheme"/)
+  assert.equal(tag('dz5'), '<div class="blk blk-dz5" data-type="text">', 'a block inside has a wrapper of its own')
+
+  // The page-wide rules: every wrapper resets the variables, so a block
+  // inside a designed one starts from the theme; phones take their values.
+  assert.match(res.body, /\.blk\{--blk-bg:initial;--blk-pt-d:initial;/)
+  assert.match(res.body, /@media \(max-width: 700px\)\{\.blk\{--blk-pt:var\(--blk-pt-m,var\(--blk-pt-d\)\);/)
+  assert.match(res.body, /@media \(min-width: 701px\)\{\.blk\[data-hide="desktop"\]\{display:none\}\}/)
+  assert.match(res.body, /<section class="block" style="padding:var\(--blk-pt, 48px\) 0 var\(--blk-pb, 48px\);">/, 'the text block spaces itself by the variables')
 })

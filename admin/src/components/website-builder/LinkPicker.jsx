@@ -9,6 +9,7 @@
 //   /menu  /  /locations  /  /order    built-ins
 
 import { pagePath } from '@shared/sitePages.js'
+import { siteLink } from '@shared/links.js'
 import { useContext, useMemo, useState, useRef, useEffect, useLayoutEffect, createContext } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -117,8 +118,10 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
   const catalog = useContext(LinkCatalogContext)
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState('')
+  const [customRefused, setCustomRefused] = useState(false)
   const triggerRef = useRef(null)
   const popRef     = useRef(null)
+  const refusalRef = useRef(null)
   const [coords, setCoords] = useState({ left: 0, top: 0, bottom: null, width: 0, maxHeight: 448 })
 
   // The trigger usually lives inside a scrollable panel (BlockInspector's
@@ -171,6 +174,11 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
     }
   }, [open])
 
+  // The reason sits under the box at the foot of the list: scroll to it.
+  useEffect(() => {
+    if (customRefused) refusalRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [customRefused])
+
   const { data: tenantPages = [] } = useQuery({
     queryKey: ['website-pages', 'tenant'],
     queryFn:  () => api.get('/website/pages?venue_id=tenant'),
@@ -217,6 +225,18 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
     onChange(href)
     setOpen(false)
   }
+  // A typed address is used only when the site will draw it (shared/links.js):
+  // never javascript: or data:, a bare example.com gets https://.
+  function takeCustom() {
+    if (!custom.trim()) return
+    const href = siteLink(custom)
+    if (!href) { setCustomRefused(true); return }
+    setCustomRefused(false)
+    setCustom('')
+    pick(href)
+  }
+  // A link saved before the check, or by hand, that the site won't draw.
+  const refused = !!value && !siteLink(value)
 
   const label = summarise(value, pages, currentAnchors)
 
@@ -237,7 +257,13 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
           </button>
         )}
       </div>
-      {missing && (
+      {refused && (
+        <p className="mt-1 text-xs text-destructive flex items-start gap-1.5" role="alert">
+          <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+          <span>Your site won't use this link, so the button goes nowhere. Pick another link.</span>
+        </p>
+      )}
+      {!refused && missing && (
         <p className="mt-1 text-xs text-amber-800 flex items-start gap-1.5">
           <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
           <span>
@@ -311,14 +337,23 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
             <div className="flex gap-1 px-1 pb-1">
               <input
                 value={custom}
-                onChange={e => setCustom(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter' && custom.trim()) pick(custom.trim()) }}
+                onChange={e => { setCustom(e.target.value); setCustomRefused(false) }}
+                onKeyDown={e => { if (e.key === 'Enter') takeCustom() }}
                 placeholder="https://…  or  /path"
-                className="flex-1 text-xs border rounded-md px-2 py-1.5 font-mono min-h-[32px]"
+                aria-label="A web address, a page or an anchor"
+                aria-invalid={customRefused}
+                className={cn('flex-1 text-xs border rounded-md px-2 py-1.5 font-mono min-h-[48px] touch-manipulation',
+                  customRefused && 'border-destructive')}
               />
-              <button type="button" onClick={() => { if (custom.trim()) pick(custom.trim()) }}
-                className="text-xs px-2 rounded-md bg-primary text-primary-foreground">Use</button>
+              <button type="button" onClick={takeCustom}
+                className="text-xs px-3 min-h-[48px] rounded-md bg-primary text-primary-foreground touch-manipulation">Use</button>
             </div>
+            {customRefused && (
+              <p ref={refusalRef} className="px-1 pb-1 text-xs text-destructive" role="alert">
+                That can&apos;t be a link on your site. Type a web address (example.com/menu), a page (/menu),
+                an anchor (#menu), or mailto: or tel: followed by an address or number.
+              </p>
+            )}
           </Group>
         </div>,
         document.body,

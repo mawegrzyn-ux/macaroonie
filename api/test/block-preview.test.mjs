@@ -65,6 +65,16 @@ test('a link renders the block from the draft site, framed only by the admin, wi
   assert.doesNotMatch(res.body, /Zqx closed on Monday/, 'no emergency banner')
   assert.match(res.body, /mcrn:block-preview/, 'sends its height')
 
+  // The block's Design tab: the frame follows the builder's preview (after
+  // the #), not its own width, and the builder fades a hidden block itself.
+  const designed = await open(await urlOf(owner, { id: 'b1', type: 'online_ordering',
+    data: { heading: 'Zqx designed', design: { scheme: 'dark', visibility: { devices: ['desktop'] }, space: { mobile: { top: 0 } } } } }))
+  assert.match(designed.body, /<div class="blk blk-b1" data-type="online_ordering" data-bg="scheme" style="/)
+  assert.doesNotMatch(designed.body, /<div class="blk [^>]*data-hide=/, 'no hiding inside the frame')
+  assert.match(designed.body, /\[data-preview="mobile"\] \.blk\{--blk-pt:var\(--blk-pt-m/, 'the preview rules')
+  assert.doesNotMatch(designed.body, /\.blk\[data-hide="mobile"\]\{display:none\}/, 'not the site\'s')
+  assert.match(designed.body, /location\.hash === '#mobile'/, 'reads the preview from its address')
+
   // The live site keeps them.
   const live = await open('/', `staging-zqx-site.${env.PUBLIC_ROOT_DOMAIN}`)
   assert.notEqual(live.status, 200, 'staging has a password')

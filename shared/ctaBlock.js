@@ -9,7 +9,8 @@
 //
 // Block data (defaults in CTA_DEFAULTS):
 //   heading, subheading, ctas [{ text, link, style: primary | secondary }]
-//   bg_style        primary | accent | dark | light
+//   design          the Design tab (shared/blockStyle.js): the band's
+//                   colours are its scheme, painted by the block's wrapper
 //   align           left | center | right
 //   visual          none | icon | image
 //   icon            a CTA_ICONS key; icon_url (your own picture) wins over it
@@ -30,13 +31,13 @@
 //   container, boxed_step   shared with every sectional block
 
 import { HEADING_SIZES, HEADING_WEIGHTS, blockFont, blockInner } from './headingBlock.js'
-import { typedLink } from './links.js'
+import { typedLink, siteLink } from './links.js'
+import { onColour, whiteWords } from './blockStyle.js'
 
 export const CTA_DEFAULTS = {
   heading: 'Hungry?',
   subheading: '',
   ctas: [{ text: 'Book a table', link: '#reservations', style: 'primary' }],
-  bg_style: 'primary',
   align: 'center',
   visual: 'none',
   icon: 'chilli',
@@ -107,12 +108,6 @@ export function ctaIconMask(src) {
   return { '-webkit-mask': m, mask: m }
 }
 
-const BANDS = {
-  primary: { bg: 'var(--c-primary)', fg: '#fff', icon: '#fff' },
-  accent:  { bg: 'var(--c-accent)',  fg: '#fff', icon: '#fff' },
-  dark:    { bg: '#111',             fg: '#fff', icon: '#fff' },
-  light:   { bg: 'var(--c-surface)', fg: 'var(--c-text)', icon: 'var(--c-primary)' },
-}
 const ICON_PX = { sm: 40, md: 64, lg: 96 }
 const TEXT_SIZE = {
   sm: 'var(--fs-base, 16px)',
@@ -141,8 +136,13 @@ function pictureUrl(v) {
  */
 export function ctaLayout(data, { preview = false } = {}) {
   const d = { ...CTA_DEFAULTS, ...(data || {}) }
-  const band = own(BANDS, d.bg_style, BANDS.primary)
-  const light = d.bg_style === 'light'
+  // On a colour of its own (a Dark, Brand or Accent scheme, or a picture or
+  // gradient) the words and icons take the scheme's text colour (white with
+  // no scheme), and the main button is drawn in it.
+  const coloured = onColour(d.design)
+  const white = whiteWords(d.design)
+  const ink = white ? '#fff' : 'var(--c-text)'
+  const band = { fg: ink, icon: coloured ? ink : 'var(--c-primary)' }
   const align = oneOf(d.align, ALIGNS, 'center')
   const justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center'
 
@@ -160,7 +160,7 @@ export function ctaLayout(data, { preview = false } = {}) {
   const text = words(d.subheading)
   const buttons = (Array.isArray(d.ctas) ? d.ctas : [])
     .filter(b => b && words(b.text))
-    .map(b => ({ text: words(b.text), link: b.link || '#', style: b.style === 'secondary' ? 'secondary' : 'primary' }))
+    .map(b => ({ text: words(b.text), link: siteLink(b.link) || '#', style: b.style === 'secondary' ? 'secondary' : 'primary' }))
   const iconPlace = visual !== 'icon' ? null
     : oneOf(d.icon_place, ['above', 'sides'], 'above') === 'sides' && heading ? 'sides' : 'above'
 
@@ -185,7 +185,7 @@ export function ctaLayout(data, { preview = false } = {}) {
   const icon = { ...look, width: 'min(' + iconPx + 'px, 16%)', flex: '0 0 auto', 'min-width': '24px' }
 
   const styles = {
-    section: { background: band.bg, color: band.fg, 'padding-top': '48px', 'padding-bottom': '48px' },
+    section: { color: band.fg, 'padding-top': 'var(--blk-pt, 48px)', 'padding-bottom': 'var(--blk-pb, 48px)' },
     inner,
     row: { display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'center', gap: '40px' },
     media: { flex: '1 1 260px', 'min-width': '0' },
@@ -223,8 +223,9 @@ export function ctaLayout(data, { preview = false } = {}) {
   // Between the icons the heading takes the rest of the row, onto more
   // lines at its spaces; a word breaks only when it is wider than the row.
   styles.headingInRow = { ...styles.heading, margin: '0', flex: '0 1 auto', 'min-width': '0', 'overflow-wrap': 'anywhere' }
-  styles.buttonPrimary = { ...button, background: light ? 'var(--c-primary)' : '#fff',
-    color: light ? '#fff' : 'var(--c-primary)', border: '2px solid transparent' }
+  styles.buttonPrimary = coloured
+    ? { ...button, background: ink, color: white ? 'var(--c-primary)' : 'var(--c-bg)', border: '2px solid transparent' }
+    : { ...button, background: 'var(--c-primary)', color: 'var(--c-on-primary, #fff)', border: '2px solid transparent' }
   styles.buttonSecondary = { ...button, background: 'transparent', color: band.fg, border: '2px solid ' + band.fg }
 
   return {

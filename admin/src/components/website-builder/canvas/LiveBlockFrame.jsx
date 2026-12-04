@@ -6,7 +6,7 @@
 // while they have nothing to draw. Public in areas.json: the loyalty card's
 // canvas lives in a loyalty file.
 
-import { useState, useEffect, useRef } from 'react'
+import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react'
@@ -62,8 +62,15 @@ function useDebounced(value, ms) {
   return v
 }
 
+// The builder's preview (desktop or mobile), set by PageBuilder around the
+// canvas. A frame is told it after a # in its address, so the block's
+// Design tab spacing follows the preview, not the frame's own width
+// (block_preview.eta, blockBaseCss({ preview }) in shared/blockStyle.js).
+export const PreviewModeContext = createContext('desktop')
+
 export function LiveBlockFrame({ type, blockId, data, config, selected, sample = false, minHeight = 160, maxHeight = 1400, note, title }) {
   const api = useApi()
+  const previewMode = useContext(PreviewModeContext)
   const venueId = config?.venue_id || null
   const json = useDebounced(JSON.stringify(data || {}), 450)
   const { data: res, error, isLoading } = useQuery({
@@ -108,7 +115,7 @@ export function LiveBlockFrame({ type, blockId, data, config, selected, sample =
       <iframe
         key={reload}
         ref={frame}
-        src={url}
+        src={url + '#' + (previewMode === 'mobile' ? 'mobile' : 'desktop')}
         title={(title || 'Block') + ' preview'}
         onLoad={() => setLoading(false)}
         data-testid="live-block-frame"

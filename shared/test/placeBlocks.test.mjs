@@ -4,7 +4,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { hasText, mapsEmbedSrc, directionsUrl, findUsContent, contactHasContent } from '../placeBlocks.js'
+import { hasText, mapsEmbedSrc, directionsUrl, findUsContent, contactHasContent, contactSocials } from '../placeBlocks.js'
 
 test('a cleared rich text field is not text', () => {
   assert.equal(hasText('<p></p>'), false)
@@ -19,6 +19,9 @@ test('a pasted map iframe gives its src', () => {
   assert.equal(mapsEmbedSrc('https://maps.example/e'), 'https://maps.example/e')
   assert.equal(mapsEmbedSrc('<iframe width="600"></iframe>'), null)
   assert.equal(mapsEmbedSrc(''), null)
+  assert.equal(mapsEmbedSrc('javascript:alert(1)'), null, 'only a web address goes in the frame')
+  assert.equal(mapsEmbedSrc('<iframe src="javascript:alert(1)"></iframe>'), null)
+  assert.equal(mapsEmbedSrc('<iframe src="https://maps.example/e?a=1&amp;b=2"></iframe>'), 'https://maps.example/e?a=1&b=2')
 })
 
 test('directions go to the address, else the pin', () => {
@@ -41,5 +44,9 @@ test('contact has something with a phone, an email or a social link', () => {
   assert.equal(contactHasContent({}), false)
   assert.equal(contactHasContent({ social_links: { instagram: '' } }), false)
   assert.equal(contactHasContent({ social_links: { instagram: 'https://instagram.com/x' } }), true)
+  assert.equal(contactHasContent({ social_links: { instagram: 'javascript:alert(1)' } }), false, 'a link the site refuses shows nothing')
   assert.equal(contactHasContent({ phone: '01920' }), true)
+  assert.deepEqual(contactSocials({ social_links: { tiktok: 'tiktok.com/@zqx', instagram: 'https://instagram.com/x', x: 'javascript:1' } }),
+    [{ key: 'instagram', label: 'Instagram', url: 'https://instagram.com/x' }, { key: 'tiktok', label: 'TikTok', url: 'https://tiktok.com/@zqx' }],
+    'in label order, usable links only, a bare address with https://')
 })
