@@ -88,6 +88,21 @@ export function Section() {
         and below. An empty Heading block shows nothing on the live site.
       </P>
 
+      <H3>CTA strip</H3>
+      <P>
+        A <strong>CTA strip</strong> (Content) is a coloured band that asks guests to do one thing: book,
+        order, sign up. Type the heading, a line of text and the buttons straight onto the page, or in the
+        panel, where you can add up to three buttons, choose where each goes and whether it is a primary
+        or secondary button. Choose the band colour (your brand colour, accent, dark or light) and the
+        alignment. Under <strong>Icon or picture</strong> you can add one of 20 icons (chillies, herbs,
+        spices, chopsticks, flowers and more), drawn in a colour that suits the band, above the heading or
+        on both sides of it, in three sizes; or upload your own icon, which shows in its own colours; or
+        put a picture beside the text, on the left or the right (on a phone it goes above or below the
+        text). The heading, the text and the buttons each take a font of their own: the theme's, the
+        theme's other font, or any font from the list, with a size, weight, italic and capitals where
+        they apply. A strip with no heading, text or button shows nothing on the live site.
+      </P>
+
       <H3>Tabs block</H3>
       <P>
         Add a <strong>Tabs</strong> block (Layout) to put other blocks behind tabs, for example Lunch,

@@ -51,6 +51,7 @@ import { VoucherShopEditor, VoucherBalanceEditor } from './editors/VoucherShopEd
 import { AiChatEditor } from './editors/AiChatEditor'
 import { HeadingEditor } from './editors/HeadingEditor'
 import { HEADING_DEFAULTS } from '@shared/headingBlock.js'
+import { CTA_DEFAULTS } from '@shared/ctaBlock.js'
 import {
   HeaderBlockEditor, FooterBlockEditor,
   StoryWithStampEditor, DishListEditor, ReviewsBandEditor,
@@ -356,15 +357,11 @@ export const BLOCKS = [
   {
     key:         'cta_strip',
     label:       'CTA strip',
-    description: 'Coloured band with up to 3 buttons. Drives bookings or signups.',
+    description: 'Coloured band with a heading, up to 3 buttons and an optional icon or picture, with fonts of its own. Drives bookings or signups.',
     icon:        AlignLeft,
     category:    'content',
-    defaultData: {
-      heading: 'Hungry?', subheading: '',
-      ctas: [{ text: 'Book a table', link: '#reservations', style: 'primary' }],
-      bg_style: 'primary',        // primary | accent | dark | light
-      container: 'boxed',
-    },
+    // Every setting and what it does: shared/ctaBlock.js.
+    defaultData: { ...CTA_DEFAULTS, ctas: CTA_DEFAULTS.ctas.map(b => ({ ...b })) },
     editor: CtaStripEditor,
   },
   {

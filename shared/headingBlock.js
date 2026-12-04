@@ -56,7 +56,8 @@ function roleColour(v, fallback) {
 }
 
 // Large sizes shrink on narrow screens (vw cap) so a long word still fits.
-const SIZE = {
+// The CTA strip's heading uses the same scale (shared/ctaBlock.js).
+export const HEADING_SIZES = {
   sm:  'var(--fs-h3, 24px)',
   md:  'var(--fs-h2, 32px)',
   lg:  'min(var(--fs-h1, 40px), 9vw)',
@@ -86,7 +87,7 @@ export function headingLayout(data) {
   const level = HEADING_LEVELS.includes(d.level) ? d.level : 'h2'
   const align = ['left', 'center', 'right'].includes(d.align) ? d.align : 'center'
   const sizeKey = d.size && d.size !== 'auto' ? d.size : AUTO_SIZE[level]
-  const fontSize = SIZE[sizeKey] || H4_SIZE
+  const fontSize = HEADING_SIZES[sizeKey] || H4_SIZE
   const custom = headingFont(d)
   const fontFamily = custom ? fontStack(custom)
     : d.font_family === '@body' ? 'var(--f-body)' : 'var(--f-heading)'

@@ -78,7 +78,7 @@ export function FontPicker({ value, onChange, fonts, placeholder = 'Pick a font'
         ref={triggerRef}
         type="button"
         onClick={() => setOpen(o => !o)}
-        className="w-full border rounded-md px-3 py-2 text-sm bg-background text-left flex items-center justify-between min-h-[44px] hover:border-primary/40"
+        className="w-full border rounded-md px-3 py-2 text-sm bg-background text-left flex items-center justify-between min-h-[48px] touch-manipulation hover:border-primary/40"
       >
         <span style={{ fontFamily: value ? `"${value}", sans-serif` : 'inherit', fontSize: 16 }}>
           {value || <span className="text-muted-foreground" style={{ fontFamily: 'inherit' }}>{placeholder}</span>}
