@@ -56,6 +56,24 @@ test('a locked container: what is inside it is part of it; moving it out of the 
   assert.deepEqual(lockedChanges(open, [cols('d', [[], [text('x', { locked: true })]])]), [])
 })
 
+test('a locked block taken off the site by the block around it, or a copy under its id, is a change', () => {
+  const x = text('x', { locked: true })
+  const before = [x, cols('c', [[], []])]
+  const into = extra => [{ ...cols('c', [[x], []]), ...extra }]
+  // Into a hidden Columns block: the site wouldn't draw it.
+  assert.deepEqual(lockedChanges(before, into({ hidden: true })).map(b => [b.id, b.what]), [['x', 'changed']])
+  // Into one shown on phones only.
+  const phones = cols('c', [[x], []])
+  phones.data.design = { visibility: { devices: ['mobile'] } }
+  assert.deepEqual(lockedChanges(before, [phones]).map(b => b.id), ['x'])
+  // Into a shown one: a move, not a change.
+  assert.deepEqual(lockedChanges(before, into({})), [])
+  // An edited copy in its place with the original hidden away.
+  const copy = text('x', { locked: true, data: { html: '<p>edited</p>' } })
+  assert.deepEqual(lockedChanges(before, [copy, ...into({ hidden: true })]).map(b => b.what), ['changed'])
+  assert.deepEqual(lockedChanges(before, [x, ...into({})]).map(b => b.what), ['changed'], 'two blocks with its id')
+})
+
 test('jsonb order: keys read back in another order compare equal', () => {
   const sent = [{ id: 'b', type: 'hero', locked: true, data: { heading: 'Hi', ctas: [{ text: 'Go', link: '/' }], design: { scheme: 'dark' } } }]
   const back = [{ data: { design: { scheme: 'dark' }, ctas: [{ link: '/', text: 'Go' }], heading: 'Hi' }, locked: true, type: 'hero', id: 'b' }]

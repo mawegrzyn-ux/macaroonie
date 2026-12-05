@@ -62,7 +62,7 @@ export function HeroEditor({ data, onChange, openDesign }) {
 
       {/* ── Eyebrow + dotted divider ──────── */}
       <div>
-        <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Eyebrow</p>
+        <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Small line above the heading</p>
         <div className="space-y-3">
           <FormRow label="Pre-header text" hint="Small uppercase line above the logo. Leave blank to hide.">
             <Input value={data.eyebrow_text} onChange={set('eyebrow_text')}

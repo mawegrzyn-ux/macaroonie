@@ -40,14 +40,16 @@ test('links that go nowhere, and the ones the check leaves alone', () => {
       { slug: 'deal', kind: 'modal', blocks: [blk('m', 'text', { anchor_id: 'terms' })] },
       { slug: 'ordering', kind: 'page', system_key: 'order', blocks: [] },
     ],
-    venuePages: { soho: [{ slug: 'events', kind: 'page', blocks: [] }] },
+    venuePages: { soho: [{ slug: 'events', kind: 'page', blocks: [] }, { slug: 'brunch', kind: 'modal', blocks: [] }] },
     locationBlocks: { soho: [blk('l', 'opening_hours')] },
   })
   const unit = s.units[0]
   const ok = ['https://example.com/x', 'mailto:a@b.c', 'tel:123', '//cdn.example/x', '#', '#menu', '/', '/#menu',
     '/menu', '/menu/dinner', '/locations', '/order', '/p/about', '/p/about#team', '/p/about/', '/#modal/deal', '#modal/deal:terms',
     '/locations/soho', '/locations/soho#hours', '/locations/soho/menu', '/locations/soho/order', '/locations/soho/p/events',
-    '/uploads/a.pdf', '/reservations/x', '/v/abc', '/files/menu.pdf', '/sitemap.xml']
+    '/uploads/a.pdf', '/reservations/x', '/v/abc', '/files/menu.pdf', '/sitemap.xml',
+    // A pop-up is a page at its address too; one on a location's page is that location's.
+    '/p/deal', '/locations/soho/p/brunch', '/locations/soho#modal/brunch']
   for (const href of ok) assert.equal(brokenLink(href, unit, s), null, href)
   const bad = {
     '#nope': /#nope, which no block on this page has/,
@@ -63,6 +65,7 @@ test('links that go nowhere, and the ones the check leaves alone', () => {
     '/locations/soho/rubbish': /isn't a page on the site/,
     '/p/missing#modal/deal': /isn't on the published site/,
     '/#modal/missing': /pop-up "missing"/,
+    '/#modal/brunch': /pop-up "brunch"/,
     '/about-us': /isn't a page on the site/,
   }
   for (const [href, why] of Object.entries(bad)) {

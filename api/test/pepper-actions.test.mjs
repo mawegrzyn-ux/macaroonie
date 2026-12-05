@@ -453,3 +453,19 @@ test('migration 277 puts Done by Pepper after Pepper in existing menus, once', a
   const siblings = await sql`SELECT route, sort_order FROM nav_items WHERE tenant_id = ${ids.a} AND parent_id IS NOT DISTINCT FROM ${ai.parent_id} ORDER BY sort_order`
   assert.equal(new Set(siblings.map(s => s.sort_order)).size, siblings.length, 'no two links share a place')
 })
+
+test('publishing the website: the card lists what the check before publishing found; confirming publishes anyway', async () => {
+  const was = (await ok(owner.get('/api/website/tenant-site'))).home_blocks || []
+  await ok(owner.patch('/api/website/tenant-site', {
+    home_blocks: [...was, { id: 'zqx-pb', type: 'text', data: { html: '<p><a href="/p/zqx-nowhere">x</a></p>' } }],
+  }))
+  const check = await ok(owner.get('/api/website/tenant-site/publish-check'))
+  assert.ok(check.errors.some(e => e.block_id === 'zqx-pb'), 'the broken link is an error: ' + JSON.stringify(check))
+  // The publish route on its own refuses; the card names the problem.
+  assert.equal((await owner.post('/api/website/tenant-site/publish', {})).status, 409)
+  const { card } = await cardFor('publish_website', {})
+  assert.match(JSON.stringify(card), /goes to \/p\/zqx-nowhere/)
+  await ok(owner.post(`/api/ai/actions/${card.id}/confirm`, {}))
+  assert.equal((await ok(owner.get('/api/website/tenant-site/publish-status'))).in_sync, true, 'published')
+  await ok(owner.patch('/api/website/tenant-site', { home_blocks: was }))
+})

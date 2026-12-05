@@ -16,13 +16,13 @@ import { resolveBlockAnchor, sanitizeAnchorId, SLOT_FIELD } from './blockAnchors
 import { SYSTEM_PAGES } from './sitePages.js'
 import { findUsContent, contactHasContent } from './placeBlocks.js'
 import { ctaLayout } from './ctaBlock.js'
-import { designContrasts, UNSTYLED_BLOCKS } from './blockStyle.js'
+import { designContrasts, UNSTYLED_BLOCKS, MIN_CONTRAST, blockShown } from './blockStyle.js'
 
 // Words that mark a page as not meant for guests yet, in its title or address.
 export const TEST_PAGE_WORDS = /\b(test|tests|testing|dummy|temp|tmp|untitled|lorem|ipsum|asdf)\b/i
 
-// Contrast under this is a warning (WCAG AA for body text).
-export const MIN_CONTRAST = 4.5
+// Contrast under MIN_CONTRAST (shared/blockStyle.js) is a warning.
+export { MIN_CONTRAST }
 
 // Addresses the site serves that are not pages the builder makes.
 const OTHER_PATHS = /^\/(uploads|template-assets|reservations|widget-api|order-api|manage|v|webhooks)(\/|$)|^\/(sitemap\.xml|robots\.txt|llms\.txt|favicon\.ico)$/i
@@ -32,9 +32,9 @@ const FILE_PATH = /\.[a-z0-9]{2,5}$/i
 // (`url` on the Image block) is a file or another site, never judged.
 const LINK_KEYS = new Set(['link', 'url', 'href', 'cta_url', 'button_link', 'link_url'])
 
-/** A page's blocks as the site draws them: hidden ones (and their children) left out. */
+/** A page's blocks as the site draws them: hidden ones (and their children) left out (blockShown()). */
 export function shownBlocks(blocks) {
-  return (Array.isArray(blocks) ? blocks : []).filter(b => b && !b.hidden)
+  return (Array.isArray(blocks) ? blocks : []).filter(blockShown)
 }
 
 /** Every block the site draws, children of Columns and Tabs included, in page order. */
@@ -95,7 +95,7 @@ export function brokenLink(href, unit, site) {
   if (!v || !(v.startsWith('/') || v.startsWith('#')) || v.startsWith('//')) return null
   const anchors = blocks => anchorsOf(blocks).map(a => a.id)
   const missingOn = (blocks, a, where) =>
-    (a && !anchors(blocks).includes(a)) ? 'goes to #' + a + ', which no block on ' + where + ' has' : null
+    (a && !anchors(blocks).includes(a)) ? 'goes to #' + a + ', which no block on ' + where + ' has (change the link, or give a block that anchor on its Advanced tab)' : null
 
   if (v.startsWith('#modal/')) {
     const [slug, a] = v.slice('#modal/'.length).split(':')
@@ -110,8 +110,12 @@ export function brokenLink(href, unit, site) {
   const hashAt = v.indexOf('#')
   // A page's address with a pop-up to open on it (/p/about#modal/deal): the
   // page, then the pop-up.
+  // The pop-up is looked for where the link goes: a location's address
+  // opens that location's pop-ups (and the site's), any other the site's.
   if (hashAt > 0 && v.startsWith('modal/', hashAt + 1)) {
-    return brokenLink(v.slice(0, hashAt), unit, site) || brokenLink(v.slice(hashAt), unit, site)
+    const lm = v.slice(0, hashAt).match(/^\/locations\/([^/?]+)/)
+    return brokenLink(v.slice(0, hashAt), unit, site)
+      || brokenLink(v.slice(hashAt), { venue_slug: lm ? lm[1] : null, blocks: [] }, site)
   }
   const a = hashAt >= 0 ? v.slice(hashAt + 1) : ''
   let path = (hashAt >= 0 ? v.slice(0, hashAt) : v).split('?')[0]
@@ -126,9 +130,10 @@ export function brokenLink(href, unit, site) {
       return page ? missingOn(page.blocks, a, sys.what) : null
     }
   }
+  // A pop-up is a page of its own at its address too (siteRenderer.js).
   let m = path.match(/^\/p\/([^/]+)$/)
   if (m) {
-    const page = site.tenantPages.find(p => p.kind !== 'modal' && !p.system_key && p.slug === m[1])
+    const page = site.tenantPages.find(p => !p.system_key && p.slug === m[1])
     if (!page) return 'goes to ' + path + ', a page that isn\'t on the published site'
     return missingOn(page.blocks, a, 'that page')
   }
@@ -141,7 +146,7 @@ export function brokenLink(href, unit, site) {
     if (rest === '/menu' || rest.startsWith('/menu/') || rest === '/order') return null
     const pm = rest.match(/^\/p\/([^/]+)$/)
     if (pm) {
-      const page = (site.venuePages[venue.slug] || []).find(p => p.kind !== 'modal' && p.slug === pm[1])
+      const page = (site.venuePages[venue.slug] || []).find(p => p.slug === pm[1])
       if (!page) return 'goes to ' + path + ', a page that isn\'t on the published site'
       return missingOn(page.blocks, a, 'that page')
     }
@@ -218,14 +223,14 @@ export function checkSite(site) {
     } else if (unit.kind === 'page' && !String(unit.description || '').trim()) {
       add('warning', 'no_description', String(site.siteDescription || '').trim()
         ? 'has no description of its own: search engines show the site\'s'
-        : 'has no description for search engines: add one in the page\'s search settings', unit, null)
+        : 'has no description for search engines: add one in the page\'s Search and sharing', unit, null)
     }
 
     // Two blocks asking for one anchor: the second gets none.
     const seen = new Map()
     for (const a of anchorsOf(unit.blocks)) {
       if (seen.has(a.id) && seen.get(a.id) !== a.block.id) {
-        add('warning', 'duplicate_anchor', 'asks for the link name #' + a.id + ', which an earlier block on this page has: links go to the first', unit, a.block)
+        add('warning', 'duplicate_anchor', 'asks for the anchor #' + a.id + ', which an earlier block on this page has: links go to the first. Give one of them another anchor (Advanced tab)', unit, a.block)
       } else if (!seen.has(a.id)) seen.set(a.id, a.block.id)
     }
 
@@ -252,7 +257,7 @@ export function checkSite(site) {
         const colours = unit.ctx && unit.ctx.colours
         for (const c of designContrasts(d.design, colours, block.type)) {
           if (c.ratio < MIN_CONTRAST) {
-            add('warning', 'contrast', 'has ' + c.what + ' that are hard to read (' + c.ratio.toFixed(1) + ' to 1, aim for ' + MIN_CONTRAST + ' or more)', unit, block)
+            add('warning', 'contrast', 'has ' + c.what + ' that are hard to read (' + c.ratio.toFixed(1) + ' to 1, aim for ' + MIN_CONTRAST + ' or more): change its colours on the Design tab', unit, block)
           }
         }
       }

@@ -261,7 +261,7 @@ test('the Design tab on the site: each block\'s wrapper holds its scheme, backgr
   // inside a designed one starts from the theme; phones take their values.
   assert.match(res.body, /\.blk\{--blk-bg:initial;--blk-pt-d:initial;/)
   assert.match(res.body, /@media \(max-width: 700px\)\{\.blk\{--blk-pt:var\(--blk-pt-m,var\(--blk-pt-d\)\);/)
-  assert.match(res.body, /@media \(min-width: 701px\)\{\.blk\[data-hide="desktop"\]\{display:none\}\}/)
+  assert.match(res.body, /@media \(min-width: 701px\)\{\.blk\[data-hide="desktop"\]\{display:none!important\}\}/)
   assert.match(res.body, /<section class="block" style="padding:var\(--blk-pt, 48px\) 0 var\(--blk-pb, 48px\);">/, 'the text block spaces itself by the variables')
 })
 

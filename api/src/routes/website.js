@@ -24,7 +24,7 @@ import { loadOpeningHours } from '../services/siteDataSvc.js'
 import { RESERVED_SUBDOMAINS, STAGING_PREFIX } from './siteRenderer.js'
 import { publishTenantSite, overrideStagingWithProduction, publishStatus } from '../services/publishSvc.js'
 import { publishCheck } from '../services/publishCheckSvc.js'
-import { lockedChanges, lockedChangesText, LOCK_ROLES } from '../../../shared/blockLocks.js'
+import { lockedChanges, lockedChangesText, canLockBlocks as canLockRole } from '../../../shared/blockLocks.js'
 import { ensureSystemPages } from '../services/systemPages.js'
 import { SYSTEM_PAGES } from '../../../shared/sitePages.js'
 import { webLink, siteLink, typedLink } from '../../../shared/links.js'
@@ -185,14 +185,39 @@ const BlockSchema = z.object({
 // requireRole() checks) changes, deletes, locks or unlocks one. Every save of
 // a page's blocks (home, location page, extra pages and pop-ups) checks.
 function canLockBlocks(req) {
-  const accountOk = req.isPlatformAdmin || LOCK_ROLES.includes(req.user?.role)
-  const personOk = req.acting?.kind !== 'office' || LOCK_ROLES.includes(req.acting.role)
+  const accountOk = req.isPlatformAdmin || canLockRole(req.user?.role)
+  const personOk = req.acting?.kind !== 'office' || canLockRole(req.acting.role)
   return accountOk && personOk
 }
 function refuseLockedChanges(req, before, after) {
   if (canLockBlocks(req)) return
-  const changes = lockedChanges(before || [], after || [])
+  refuseChanges(lockedChanges(before || [], after || []))
+}
+function refuseChanges(changes) {
   if (changes.length) throw httpError(403, lockedChangesText(changes), { code: 'locked_blocks', locked_ids: changes.map(x => x.id) })
+}
+// Override staging puts every page's blocks back as last published: a block
+// locked since then would lose its lock, or one deleted since would come back
+// unlocked. Refused unless the person may change locked blocks.
+async function refuseLockedOverride(req) {
+  if (canLockBlocks(req)) return
+  const changes = await withTenant(req.tenantId, async tx => {
+    const [ts] = await tx`SELECT home_blocks, published_snapshot FROM tenant_site WHERE tenant_id = ${req.tenantId}`
+    const snap = ts?.published_snapshot
+    if (!snap) return []
+    const out = []
+    if (snap.tenant_site && 'home_blocks' in snap.tenant_site) out.push(...lockedChanges(ts.home_blocks || [], snap.tenant_site.home_blocks || []))
+    const cfgs = await tx`SELECT venue_id, page_blocks FROM website_config WHERE tenant_id = ${req.tenantId}`
+    for (const c of cfgs) {
+      const was = snap.venue_configs?.[c.venue_id]
+      if (was && 'page_blocks' in was) out.push(...lockedChanges(c.page_blocks || [], was.page_blocks || []))
+    }
+    const published = new Map([...(snap.tenant_pages || []), ...Object.values(snap.venue_pages || {}).flat()].map(p => [p.id, p]))
+    const pages = await tx`SELECT id, blocks FROM website_pages WHERE tenant_id = ${req.tenantId}`
+    for (const p of pages) out.push(...lockedChanges(p.blocks || [], published.get(p.id)?.blocks || []))
+    return out
+  })
+  refuseChanges(changes)
 }
 
 // Tenant-level site config (the "one site" table).
@@ -854,9 +879,16 @@ export default async function websiteRoutes(app) {
   // links, test pages) needs accept_errors: true, the Publish window's
   // "Publish anyway" tick (decision 4). Without it: 409, code publish_check
   // (the Publish window fetches the check again).
-  async function refuseOnErrors(tenantId, acceptErrors) {
+  async function refuseOnErrors(tenantId, acceptErrors, log) {
     if (acceptErrors) return
-    const check = await publishCheck(tenantId)
+    // A check that can't run (a location that fails to load, odd block
+    // data) doesn't stop the publish: the Publish window says it didn't run
+    // and offers no tick, so refusing here would refuse every publish.
+    let check
+    try { check = await publishCheck(tenantId) } catch (err) {
+      log?.warn({ err, tenantId }, 'publish check failed; publishing without it')
+      return
+    }
     if (check.errors.length) {
       const n = check.errors.length
       throw httpError(409, 'The check before publishing found ' + n + ' problem' + (n === 1 ? '' : 's') +
@@ -866,7 +898,7 @@ export default async function websiteRoutes(app) {
 
   app.post('/tenant-site/publish', { preHandler: PERM.manage}, async (req) => {
     const { accept_errors } = PublishBody.parse(req.body || {})
-    await refuseOnErrors(req.tenantId, accept_errors)
+    await refuseOnErrors(req.tenantId, accept_errors, req.log)
     await cancelScheduledPublish(req.tenantId)
     return publishTenantSite(req.tenantId)
   })
@@ -877,7 +909,7 @@ export default async function websiteRoutes(app) {
   app.post('/tenant-site/schedule-publish', { preHandler: PERM.manage}, async (req) => {
     const { at, accept_errors } = SchedulePublishBody.parse(req.body)
     if (at.getTime() <= Date.now()) throw httpError(422, 'Scheduled time must be in the future')
-    await refuseOnErrors(req.tenantId, accept_errors)
+    await refuseOnErrors(req.tenantId, accept_errors, req.log)
 
     await cancelScheduledPublish(req.tenantId)
     await publishQueue.add('publish', { tenantId: req.tenantId }, {
@@ -1003,6 +1035,7 @@ export default async function websiteRoutes(app) {
   // whatever's in the last published snapshot. 409 if nothing's been
   // published yet.
   app.post('/tenant-site/override-staging', { preHandler: PERM.manage}, async (req) => {
+    await refuseLockedOverride(req)
     await overrideStagingWithProduction(req.tenantId)
     return withTenant(req.tenantId, tx => ensureTenantSite(tx, req.tenantId))
   })
@@ -1018,8 +1051,10 @@ export default async function websiteRoutes(app) {
   async function brandDefaultsUpsert(req) {
     const body = TenantSiteBody.parse(req.body)
     // The domain changes only through PATCH /tenant-site (cleaning,
-    // uniqueness, verification).
+    // uniqueness, verification), and the home page's blocks only through it
+    // too (the lock check, step E3): Brand & theme sends only the look.
     delete body.custom_domain
+    delete body.home_blocks
     const fields = Object.keys(body)
     if (!fields.length) throw httpError(400, 'No fields to update')
     return withTenant(req.tenantId, async tx => {

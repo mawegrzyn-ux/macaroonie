@@ -112,11 +112,33 @@ test('locked blocks: only owners and admins change, delete, lock or unlock them;
   assert.equal((await save(operator, [...base, { ...locked, hidden: true }, free])).status, 403, 'hiding is a change')
   // Moving it, and changing the blocks around it: fine.
   await ok(save(operator, [...base, { ...free, data: { html: '<p>Zqx moved</p>' } }, locked]))
+  // Taken off the site by a hidden Columns block around it, or a copy put
+  // under its id: changes (review fixes).
+  const hiddenCols = { id: 'zqx-hc', type: 'columns', hidden: true, data: { columns: [{ id: 'zqx-hc1', blocks: [locked] }, { id: 'zqx-hc2', blocks: [] }] } }
+  assert.equal((await save(operator, [...base, hiddenCols, free])).status, 403, 'hidden by the block around it')
+  assert.equal((await save(operator, [...base, changed, { ...hiddenCols, hidden: false }, free])).status, 403, 'a copy under its id')
+  // Brand & theme's address takes the look only, never the blocks.
+  const bd = await ok(operator.get('/api/website/brand-defaults'))
+  await ok(operator.patch('/api/website/brand-defaults', { theme: bd.theme, home_blocks: [...base, free] }))
+  assert.ok((await homeBlocks()).some(b => b.id === 'zqx-lock' && b.locked), 'brand-defaults left the blocks alone')
   // An admin changes and unlocks it.
   await ok(save(admin, [...base, changed]))
   await ok(save(admin, [...base, { ...changed, locked: false }]))
   await ok(save(operator, [...base, { ...changed, locked: false, data: { html: '<p>Zqx again</p>' } }]))
   await ok(owner.patch('/api/website/tenant-site', { home_blocks: base }))
+})
+
+test('override staging can\'t take a lock away: only owners and admins', async () => {
+  const base = await homeBlocks()
+  await ok(owner.post('/api/website/tenant-site/publish', { accept_errors: true }))
+  const locked = { id: 'zqx-olock', type: 'text', locked: true, data: { html: '<p>Zqx newer lock</p>' } }
+  await ok(owner.patch('/api/website/tenant-site', { home_blocks: [...base, locked] }))
+  const r = await operator.post('/api/website/tenant-site/override-staging', {})
+  assert.equal(r.status, 403)
+  assert.deepEqual(r.json.locked_ids, ['zqx-olock'])
+  assert.ok((await homeBlocks()).some(b => b.id === 'zqx-olock'), 'nothing was put back')
+  await ok(admin.post('/api/website/tenant-site/override-staging', {}))
+  assert.ok(!(await homeBlocks()).some(b => b.id === 'zqx-olock'), 'an admin can')
 })
 
 test('locked blocks on pages, pop-ups and location pages', async () => {

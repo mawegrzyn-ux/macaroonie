@@ -249,8 +249,8 @@ export function Section() {
         <Mono>#hours</Mono>, <Mono>#find-us</Mono>, <Mono>#contact</Mono>) unless you set another.
       </P>
       <P>
-        <strong>Add block before</strong> on the toolbar puts the new block just above the selected one,
-        in the same column or tab when it is in one.
+        <strong>Add block before</strong> (under <strong>More</strong>, the three dots on the toolbar) puts
+        the new block just above the selected one, in the same column or tab when it is in one.
       </P>
       <P>
         Under <em>Custom URL</em> you can type a web address (<Mono>example.com/menu</Mono> gets{' '}
@@ -270,11 +270,14 @@ export function Section() {
         go one step at a time, into and out of Columns blocks: down from above a Columns block goes into
         its first column, down from the end of a column goes into the next column, and from the last
         column out below the Columns block (up does the same the other way). A Tabs block is stepped
-        over; use Move to for a tab. <strong>Move to</strong> lists the top and the end of the page and
-        every column and tab on it (the one the block is in says <em>here now</em>): tap one to put the
-        block at its end. Columns and Tabs blocks can only go to the top or the end of the page.{' '}
-        <strong>Select the block around this one</strong> (the arrow pointing up and left, on a block in
-        a column or a tab) selects its Columns or Tabs block.
+        over; use Move to for a tab. <strong>More</strong> (the three dots) holds the rest, in words.{' '}
+        <strong>Move to</strong> lists the top and the end of the page and every column and tab on it, as{' '}
+        <em>Columns › Column 1</em> or <em>Tabs › Lunch tab</em> (the one the block is in says{' '}
+        <em>here now</em>, a locked one says <em>locked</em>): tap one to put the block at its end.
+        Columns and Tabs blocks can only go to the top or the end of the page.{' '}
+        <strong>Select the Columns or Tabs block around it</strong> (on a block in a column or a tab)
+        selects that block. The toolbar sits at the block&apos;s right edge, or its left when there
+        isn&apos;t room (a narrow column, the phone preview).
       </P>
       <P>
         With a keyboard, while a block is selected and you aren&apos;t typing in it:
@@ -282,7 +285,7 @@ export function Section() {
       <DataTable
         head={['Key', 'What it does']}
         rows={[
-          ['Delete or Backspace', 'Deletes the block (Undo brings it back).'],
+          ['Delete or Backspace', 'Deletes the block (Undo brings it back). Not while a setting in the block\'s settings has the focus.'],
           ['Ctrl+D (Cmd+D on a Mac)', 'Duplicates the block and selects the copy.'],
           ['Alt+Up, Alt+Down', 'Move up and Move down, as on the toolbar.'],
           ['Escape', 'Closes the block\'s settings; again, lets the block go.'],
@@ -295,7 +298,9 @@ export function Section() {
         Tap the hero&apos;s words to change them where they are: the line above the heading (it shows
         while the hero is selected, to add one), the heading, the line under it, and the buttons&apos;
         words. In the heading, select words and press Ctrl+I (Cmd+I) to put them in the accent style
-        (your Accent font and colour); press it again to take them out. Enter does nothing in the heading:
+        (your Accent font and colour); press it again to take them out. Without a keyboard, select the
+        words and tap <strong>Accent words</strong>, which shows above the heading while you type in it.
+        Enter does nothing in the heading:
         it stays one line, as on the site. The buttons&apos; links and styles are in the hero&apos;s
         Content tab.
       </P>
@@ -317,9 +322,9 @@ export function Section() {
           ['Background', 'Theme, a colour from your theme (or your own), a gradient between two colours, or a picture. For a picture, tap the part that must always stay in view (its focal point) and choose a shade over it, with its strength, so the words read. If the words would be hard to read on a colour or gradient, a note under it says so.'],
           ['Spacing', 'The space above and below the block, in the Boxed inset steps from Brand & theme (0 to 5, each button shows its size; changing a step there changes every block that uses it). Tap Phones to give phones their own values; Same uses the desktop values. Theme is the block\'s own space, which for some bands is more than step 5.'],
           ['Show on', 'Desktop, phones or both. Phones are screens 700 px wide or less. A block hidden on one is drawn faded in that preview, with a note, so you can still select it.'],
-          ['Colours of parts', 'The colour of the block\'s headings, words, links, buttons, button words and cards (the boxes inside it, such as menu items and reviews). Theme follows the scheme, or Brand & theme. Each one you set has its own Reset. If headings, words, links or button words would be hard to read, a note says so, with how hard (aim for 4.5 to 1 or more).'],
+          ['Colours of parts', 'The colour of the block\'s headings, text, links, buttons, button words and cards (the boxes inside it, such as menu items and reviews). Theme follows the scheme, or Brand & theme. Each one you set has its own Reset. If headings, text, links or button words would be hard to read, a note says so, with how hard (aim for 4.5 to 1 or more).'],
           ['Type', 'The headings\' font, size, weight and letters (as typed or in capitals), and the words\' font and size. The hero, Heading, CTA strip and Scrolling text blocks have their fonts in their Content tab instead.'],
-          ['Box', 'Block width (Narrow, Medium or Wide: the whole block, background too, centred on the page; Container width above is for what is inside it), least height (its content sits in the middle), corners, shadow, and a border with its colour.'],
+          ['Box', 'Largest width (no limit, 720, 960 or 1200 px: the whole block, background too, centred on the page; Container width above is for what is inside it), minimum height (Short, Medium, Tall or Full screen; its content sits in the middle), corners, shadow, and a border with its colour.'],
         ]}
       />
       <P>
@@ -352,15 +357,20 @@ export function Section() {
       <P>
         <strong>Lock</strong> (Advanced, or the padlock in the outline) is for owners and admins. A locked
         block, and everything inside it, can&apos;t be changed, deleted, hidden or moved out of a column
-        by anyone until an owner or an admin unlocks it; its settings show but are greyed, and its toolbar
-        has no Delete. Moving it up or down the page still works. Others see a padlock and a note that
-        only an owner or an admin can change it, and the website refuses their saves that would change it,
-        whatever they use. A copy of a locked block isn&apos;t locked.
+        by anyone until an owner or an admin unlocks it; it shows <em>Locked</em> on the page, its
+        settings show but are greyed, and its Delete is dimmed (a tap says why). Moving it up or down the
+        page still works, but not into a block that is hidden or shown on one device only. Others see a
+        padlock and a note that only an owner or an admin can change it, and the website refuses their
+        saves that would change it, whatever they use: Undo past a lock someone else set, and Override
+        staging when it would take a lock away, are refused too. A copy of a locked block isn&apos;t
+        locked.
       </P>
       <P>
         Under <strong>CSS class name</strong> (Advanced) you can give a block up to three class names for
         a style your web designer adds to the site, such as <Mono>summer-offer</Mono>. Names start with a
-        letter and use letters, numbers, - and _.
+        letter and use letters, numbers, - and _; names starting with <Mono>blk-</Mono> are the
+        site&apos;s own and are left out. When what is saved differs from what you typed, it says so
+        under the box.
       </P>
 
       <H3>Undo, saving and leaving</H3>
@@ -455,7 +465,9 @@ export function Section() {
         While there are problems to fix, <strong>Publish now</strong> and <strong>Schedule</strong> wait
         until you tick <strong>Publish anyway: I know about these problems</strong>. Things to look at
         never stop a publish. Hidden blocks aren&apos;t checked, since your site doesn&apos;t show them. A
-        publish you schedule is checked when you schedule it, not again when it goes live.
+        publish you schedule is checked when you schedule it, not again when it goes live. If the check
+        itself can&apos;t run, the window says so and publishing still works. Asking Pepper to publish
+        lists the problems on its card, and confirming the card publishes anyway.
       </P>
 
       <H3>Staging password</H3>

@@ -13,13 +13,19 @@ import { SLOT_FIELD } from './blockAnchors.js'
 export const LOCK_ROLES = Object.freeze(['owner', 'admin'])
 export const canLockBlocks = role => LOCK_ROLES.includes(role)
 
-function eachBlock(blocks, fn, insideLocked = false) {
+// Every block, with whether it is inside a locked block and how the blocks
+// around it are shown (hidden, or shown on one device only): a locked block
+// put inside a hidden Columns block is taken off the site without itself
+// changing.
+function eachBlock(blocks, fn, insideLocked = false, around = []) {
   for (const b of Array.isArray(blocks) ? blocks : []) {
     if (!b || typeof b !== 'object') continue
-    fn(b, insideLocked)
+    fn(b, insideLocked, around)
     const f = SLOT_FIELD[b.type]
     const slots = f && Array.isArray(b.data?.[f]) ? b.data[f] : []
-    for (const s of slots) eachBlock(s?.blocks, fn, insideLocked || !!b.locked)
+    const shown = (b.hidden ? 'hidden' : '') + '|' + JSON.stringify(b.data?.design?.visibility ?? null)
+    const next = shown === '|null' ? around : [...around, shown]
+    for (const s of slots) eachBlock(s?.blocks, fn, insideLocked || !!b.locked, next)
   }
 }
 
@@ -40,24 +46,30 @@ function canonical(v) {
   }
   return JSON.stringify(v ?? null)
 }
-const blockValue = b => canonical({ type: b.type, data: b.data || {}, name: b.name || null, hidden: !!b.hidden, locked: !!b.locked })
+const blockValue = (b, around) => canonical({ type: b.type, data: b.data || {}, name: b.name || null, hidden: !!b.hidden, locked: !!b.locked, around })
 
 /**
  * What a save would do to locked blocks: [{ id, type, name, what }], what
- * being 'changed', 'removed' or 'locked' (a block locked by this save).
- * Moving a locked block, or blocks around it, is not a change.
+ * being 'changed', 'removed', 'unlocked' (a block this save unlocks, with
+ * or without other changes) or 'locked' (a block locked by this save).
+ * Moving a locked block, or blocks around it, is not a change, unless it
+ * moves into or out of a block that is hidden or shown on one device only
+ * (the site would draw it differently), or a second block takes its id.
  */
 export function lockedChanges(before, after) {
-  const was = new Map(), now = new Map()
-  eachBlock(before, b => { if (b.locked) was.set(b.id, b) })
-  eachBlock(after, b => { now.set(b.id, b) })
+  const was = new Map(), now = new Map(), seen = new Map()
+  eachBlock(before, (b, _in, around) => { if (b.locked) was.set(b.id, { b, around }) })
+  eachBlock(after, (b, _in, around) => { now.set(b.id, { b, around }); seen.set(b.id, (seen.get(b.id) || 0) + 1) })
   const out = []
-  for (const [id, b] of was) {
+  for (const [id, { b, around }] of was) {
     const n = now.get(id)
     if (!n) out.push({ id, type: b.type, name: b.name || null, what: 'removed' })
-    else if (blockValue(b) !== blockValue(n)) out.push({ id, type: b.type, name: b.name || null, what: n.locked ? 'changed' : 'unlocked' })
+    // A second block under its id (a copy put in its place) is a change too.
+    else if (seen.get(id) > 1 || blockValue(b, around) !== blockValue(n.b, n.around)) {
+      out.push({ id, type: b.type, name: b.name || null, what: n.b.locked ? 'changed' : 'unlocked' })
+    }
   }
-  for (const [id, n] of now) {
+  for (const [id, { b: n }] of now) {
     if (n.locked && !was.has(id)) out.push({ id, type: n.type, name: n.name || null, what: 'locked' })
   }
   return out

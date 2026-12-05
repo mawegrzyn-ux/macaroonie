@@ -60,6 +60,17 @@ export const MOBILE_MAX = 700
 // of its own height would stop, and the footer is site chrome.
 export const UNSTYLED_BLOCKS = new Set(['header', 'footer'])
 
+/**
+ * Whether the site draws a block: a hidden one (the builder's Hide on the
+ * site, step E3) is left out with what is inside it. The header and footer
+ * are never hidden: the site's chrome draws them whatever the flag says.
+ * blocks/renderer.eta and the check before publishing (shared/publishCheck.js)
+ * both ask this.
+ */
+export function blockShown(b) {
+  return !!b && (!b.hidden || UNSTYLED_BLOCKS.has(b.type))
+}
+
 // Step D2: the type and box settings, each a short name the Design tab offers
 // and the CSS it stands for. Sizes follow the window (clamp) so a phone gets
 // a smaller heading without a phone value of its own.
@@ -80,6 +91,9 @@ export const SHADOWS = Object.freeze({
 export const BOX_WIDTHS = Object.freeze({ narrow: 720, medium: 960, wide: 1200 })
 export const MIN_HEIGHTS = Object.freeze({ sm: '240px', md: '400px', lg: '560px', screen: '100vh' })
 export const BORDER_WIDTHS = [0, 1, 2, 4, 8]
+// Contrast under this is hard to read (WCAG AA for body text): the Design
+// tab warns, and the publish check (shared/publishCheck.js) lists it.
+export const MIN_CONTRAST = 4.5
 // Blocks with their own fonts in Content (hero, heading, CTA strip, scrolling
 // text): the Design tab's Type leaves their fonts to those settings.
 export const OWN_FONT_BLOCKS = new Set(['hero', 'heading', 'cta_strip', 'scrolling_text'])
@@ -369,7 +383,13 @@ export function blockStyle(design, colours) {
   }
   const c = d.colours || {}
   if (c.text) {
-    Object.assign(css, { '--c-text': colourCss(c.text), '--c-muted': 'color-mix(in srgb, ' + colourCss(c.text) + ' 72%, transparent)', color: 'var(--c-text)' })
+    // A variable set to itself is invalid (the colour would be lost): Text
+    // leaves --c-text as it is (the scheme's, or the theme's), Muted leaves
+    // --c-muted.
+    const tv = colourCss(c.text)
+    if (c.text !== 'text') css['--c-text'] = tv
+    if (c.text !== 'muted') css['--c-muted'] = 'color-mix(in srgb, ' + tv + ' 72%, transparent)'
+    css.color = 'var(--c-text)'
   }
   if (c.heading) { css['--blk-heading'] = colourCss(c.heading); set.push('heading') }
   if (c.link) { css['--blk-link'] = colourCss(c.link); set.push('link') }
@@ -382,14 +402,31 @@ export function blockStyle(design, colours) {
   if (c.card) css['--blk-card'] = colourCss(c.card)
 
   const t = d.type || {}
+  // Fonts: the block's own --blk-hf / --blk-tf, which the page-wide rules
+  // read, and --f-heading / --f-body for what the partials draw with their
+  // own var(--f-...). Never a variable set to itself, or two set to each
+  // other (Theme body for headings with Theme heading for text): invalid
+  // values, and both fonts would be lost.
+  const hf = t.heading?.font ? blockFont(t.heading.font, 'var(--f-heading)').family : null
+  const tf = t.text?.font ? blockFont(t.text.font, 'var(--f-body)').family : null
+  const swapped = hf === 'var(--f-body)' && tf === 'var(--f-heading)'
+  if (hf) {
+    css['--blk-hf'] = hf
+    if (hf !== 'var(--f-heading)' && !swapped) css['--f-heading'] = hf
+  }
+  if (tf) {
+    css['--blk-tf'] = tf
+    if (tf !== 'var(--f-body)' && !swapped) css['--f-body'] = tf
+    css['font-family'] = 'var(--blk-tf)'
+  }
   if (t.heading) {
-    if (t.heading.font) { css['--f-heading'] = blockFont(t.heading.font, 'var(--f-heading)').family; set.push('hfont') }
+    if (t.heading.font) set.push('hfont')
     if (t.heading.size) { css['--blk-h-size'] = HEADING_SIZES[t.heading.size]; set.push('hsize') }
     if (t.heading.weight) { css['--fw-heading'] = String(t.heading.weight); set.push('hweight') }
     if (t.heading.case) set.push(t.heading.case === 'upper' ? 'hupper' : 'hcase')
   }
   if (t.text) {
-    if (t.text.font) { css['--f-body'] = blockFont(t.text.font, 'var(--f-body)').family; css['font-family'] = 'var(--f-body)'; set.push('tfont') }
+    if (t.text.font) set.push('tfont')
     if (t.text.size) { css['--blk-t-size'] = TEXT_SIZES[t.text.size]; set.push('tsize') }
   }
 
@@ -501,8 +538,8 @@ export function blockBaseCss({ preview = false, scope = '' } = {}) {
       + m + '.blk[data-hide="mobile"]>:not(.blk-note),' + dsk + '.blk[data-hide="desktop"]>:not(.blk-note){opacity:.35}'
   }
   return base + '@media (max-width: ' + MOBILE_MAX + 'px){' + p + '.blk' + phoneVars
-    + p + '.blk[data-hide="mobile"]{display:none}}'
-    + '@media (min-width: ' + (MOBILE_MAX + 1) + 'px){' + p + '.blk[data-hide="desktop"]{display:none}}'
+    + p + '.blk[data-hide="mobile"]{display:none!important}}'
+    + '@media (min-width: ' + (MOBILE_MAX + 1) + 'px){' + p + '.blk[data-hide="desktop"]{display:none!important}}'
 }
 
 // The Design tab's type and colour settings reaching a block's headings,
@@ -518,12 +555,12 @@ function designCss(p) {
     + r('link', 'a:not([data-btn])', 'color:var(--blk-link)!important')
     + r('button', '[data-btn]:not([data-btn="2"])', 'background:var(--blk-btn-bg)!important;color:var(--blk-btn-fg)!important;border-color:var(--blk-btn-bg)!important')
     + r('button', '[data-btn="2"]', 'background:transparent!important;color:var(--blk-btn-bg)!important;border-color:var(--blk-btn-bg)!important')
-    + r('hfont', HEADINGS, 'font-family:var(--f-heading)!important')
+    + r('hfont', HEADINGS, 'font-family:var(--blk-hf)!important')
     + r('hsize', ':is(h1,h2)', 'font-size:var(--blk-h-size)!important;line-height:1.15!important')
     + r('hweight', HEADINGS, 'font-weight:var(--fw-heading)!important')
     + r('hupper', HEADINGS, 'text-transform:uppercase!important;letter-spacing:.04em!important')
     + r('hcase', HEADINGS, 'text-transform:none!important;letter-spacing:normal!important')
-    + r('tfont', WORDS, 'font-family:var(--f-body)!important')
+    + r('tfont', WORDS, 'font-family:var(--blk-tf)!important')
     + r('tsize', WORDS, 'font-size:var(--blk-t-size)!important')
 }
 

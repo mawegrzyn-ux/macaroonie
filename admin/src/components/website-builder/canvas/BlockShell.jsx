@@ -6,20 +6,22 @@
 //   - Drag handle on the left edge (on hover, on the selected block, and
 //     always on touch screens, which have no hover)
 //   - Floating toolbar above the block (only when selected): duplicate,
-//     delete, settings, move up/down (through containers, step E2), select
-//     the block around it, add a block before or after, move to
+//     delete, settings, move up/down (through containers, step E2), add a
+//     block after, and More (in words: select the block around it, move to,
+//     add a block before). It sits at the block's right edge, or its left
+//     when it would run past the canvas (a narrow column, the phone preview)
 //   - A locked block (step E3) can't be edited in place: a layer over it
 //     takes the taps (they select it) and its words can't be reached by Tab
 //   - A hidden block (step E3) is faded, with a note: the site doesn't draw it
 //
 // The actual block content is rendered as `children`.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
   GripVertical, Copy, Trash2, ChevronUp, ChevronDown, Settings, Plus, CornerLeftUp, MoveRight, Lock, EyeOff,
-  BetweenHorizontalStart,
+  BetweenHorizontalStart, MoreHorizontal,
 } from 'lucide-react'
 import { Popover, useBlockAvailability, offeredBlocks } from './BlockInserter'
 
@@ -47,6 +49,22 @@ export function BlockShell({
   hidden = false,   // hidden on the site (step E3)
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: blockId })
+  // The toolbar hangs from the block's right edge; when that would run past
+  // the left of the area that clips it (a block in a narrow column, the
+  // phone preview), it hangs from the left edge instead.
+  const barRef = useRef(null)
+  const [barLeft, setBarLeft] = useState(false)
+  useLayoutEffect(() => {
+    if (!selected) { setBarLeft(false); return }
+    const el = barRef.current
+    if (!el) return
+    let min = 0
+    for (let a = el.parentElement?.parentElement; a; a = a.parentElement) {
+      const st = getComputedStyle(a)
+      if (st.overflowX !== 'visible' || st.overflowY !== 'visible') { min = a.getBoundingClientRect().left; break }
+    }
+    if (el.getBoundingClientRect().left < min) setBarLeft(true)
+  }, [selected])
 
   const wrapperStyle = {
     transform: CSS.Transform.toString(transform),
@@ -107,12 +125,13 @@ export function BlockShell({
       {/* Selection toolbar — floats above the block when selected */}
       {selected && (
         <div
+          ref={barRef}
           role="toolbar"
           aria-label={(label || 'Block') + ' tools'}
           onClick={(e) => e.stopPropagation()}
           style={{
             position: 'absolute',
-            top: -40, right: 0,
+            top: -40, ...(barLeft ? { left: 0 } : { right: 0 }),
             display: 'flex', alignItems: 'center', gap: 2,
             background: '#1f2937', color: '#fff',
             padding: '4px 6px',
@@ -139,18 +158,15 @@ export function BlockShell({
               {label}
             </span>
           )}
-          {nested && onSelectParent && (
-            <ToolbarBtn title="Select the block around this one (Columns or Tabs)" onClick={onSelectParent}><CornerLeftUp size={14}/></ToolbarBtn>
-          )}
           <ToolbarBtn title="Move up (Alt+Up)"     disabled={!canMoveUp}   onClick={onMoveUp}><ChevronUp size={14}/></ToolbarBtn>
           <ToolbarBtn title="Move down (Alt+Down)" disabled={!canMoveDown} onClick={onMoveDown}><ChevronDown size={14}/></ToolbarBtn>
-          {onMoveTo && moveTargets && <MoveToButton targets={moveTargets} onPick={onMoveTo} />}
-          {onInsertBefore && <InsertAfterButton onPick={onInsertBefore} nested={nested} before />}
           {onInsertAfter && <InsertAfterButton onPick={onInsertAfter} nested={nested} />}
+          <MoreButton nested={nested} onSelectParent={onSelectParent} moveTargets={moveTargets} onMoveTo={onMoveTo} onInsertBefore={onInsertBefore} />
           <ToolbarSep />
           <ToolbarBtn title="Settings"  onClick={onOpenInspector}><Settings size={14}/></ToolbarBtn>
           <ToolbarBtn title="Duplicate (Ctrl+D)" onClick={onDuplicate}><Copy size={14}/></ToolbarBtn>
-          <ToolbarBtn title={locked ? 'Locked: unlock it to delete it' : 'Delete (Delete key)'} disabled={locked} onClick={onRemove} danger><Trash2 size={14}/></ToolbarBtn>
+          {/* Locked: still tappable, so the tap gets the lock note. */}
+          <ToolbarBtn title={locked ? 'Locked: unlock it to delete it' : 'Delete (Delete key)'} dimmed={locked} onClick={onRemove} danger><Trash2 size={14}/></ToolbarBtn>
         </div>
       )}
 
@@ -162,81 +178,125 @@ export function BlockShell({
           <div aria-hidden="true" data-testid="locked-layer" style={{ position: 'absolute', inset: 0, zIndex: 15, cursor: 'default' }} />
         </div>
       ) : children}
-      {hidden && (
-        <span data-testid="hidden-block-note" style={{
-          position: 'absolute', left: nested ? 40 : 8, top: 8, zIndex: 16, padding: '2px 8px', borderRadius: 999,
-          background: '#7c2d12', color: '#fff', font: '600 11px/18px system-ui, sans-serif', pointerEvents: 'none',
-        }}>Hidden: not on the site</span>
+      {(hidden || locked) && (
+        <span style={{
+          position: 'absolute', left: nested ? 40 : 8, top: 8, zIndex: 16, display: 'inline-flex', gap: 4, pointerEvents: 'none',
+        }}>
+          {hidden && <span data-testid="hidden-block-note" style={{ ...NOTE_STYLE, background: '#7c2d12' }}>Hidden: not on the site</span>}
+          {locked && <span data-testid="locked-block-note" style={{ ...NOTE_STYLE, background: '#1f2937', display: 'inline-flex', alignItems: 'center', gap: 4 }}><Lock size={11} aria-hidden="true" />Locked</span>}
+        </span>
       )}
     </div>
   )
 }
 
-// Move to: the start or end of the page, or into a column or a tab.
-function MoveToButton({ targets, onPick }) {
-  const [open, setOpen] = useState(false)
+const NOTE_STYLE = { padding: '2px 8px', borderRadius: 999, color: '#fff', font: '600 11px/18px system-ui, sans-serif' }
+
+const MENU_STYLE = {
+  position: 'absolute', top: 32, right: 0, zIndex: 40, width: 260, maxHeight: 340, overflowY: 'auto',
+  background: '#fff', color: '#111827', border: '1px solid #e5e7eb', borderRadius: 8,
+  boxShadow: '0 10px 30px rgba(0,0,0,0.18)', padding: 6,
+}
+
+function MenuRow({ onClick, disabled, children, testid }) {
+  return (
+    <button type="button" disabled={disabled} onClick={onClick} data-testid={testid}
+      className="touch-manipulation"
+      style={{
+        display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', minHeight: 48, padding: '6px 10px',
+        border: 'none', borderRadius: 6, background: 'transparent', fontSize: 13, color: '#111827',
+        cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1,
+      }}
+      onMouseEnter={e => { if (!disabled) e.currentTarget.style.background = '#f3f4f6' }}
+      onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}>
+      {children}
+    </button>
+  )
+}
+
+// More (step E2): the toolbar's rarer actions, in words. Select the Columns
+// or Tabs block around it; Move to (the start or end of the page, or the end
+// of a column or a tab); Add block before (the same picker as Add block after).
+function MoreButton({ nested, onSelectParent, moveTargets, onMoveTo, onInsertBefore }) {
+  const { hidden } = useBlockAvailability()
+  const [view, setView] = useState(null)   // null | 'menu' | 'move' | 'before'
   const wrapRef = useRef(null)
   useEffect(() => {
-    if (!open) return
-    function onDoc(e) { if (!wrapRef.current?.contains(e.target)) setOpen(false) }
-    function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); setOpen(false) } }
+    if (!view) return
+    function onDoc(e) { if (!wrapRef.current?.contains(e.target)) setView(null) }
+    function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setView(null) } }
     document.addEventListener('mousedown', onDoc)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey) }
-  }, [open])
-  const list = open ? targets() : []
+    document.addEventListener('keydown', onKey, true)
+    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey, true) }
+  }, [view])
+  const canParent = nested && !!onSelectParent
+  const canMove = !!(onMoveTo && moveTargets)
+  if (!canParent && !canMove && !onInsertBefore) return null
+  const list = view === 'move' ? moveTargets() : []
   return (
     <div ref={wrapRef} style={{ position: 'relative', display: 'inline-flex' }}>
-      <ToolbarBtn title="Move to…" onClick={() => setOpen(o => !o)}><MoveRight size={14}/></ToolbarBtn>
-      {open && (
-        <div role="dialog" aria-label="Move this block to" data-testid="move-to"
-          onClick={e => e.stopPropagation()}
-          style={{
-            position: 'absolute', top: 32, right: 0, zIndex: 40, width: 260, maxHeight: 340, overflowY: 'auto',
-            background: '#fff', color: '#111827', border: '1px solid #e5e7eb', borderRadius: 8,
-            boxShadow: '0 10px 30px rgba(0,0,0,0.18)', padding: 6,
-          }}>
+      <ToolbarBtn title="More" onClick={() => setView(v => v ? null : 'menu')}><MoreHorizontal size={14}/></ToolbarBtn>
+      {view === 'menu' && (
+        <div role="menu" aria-label="More" data-testid="block-more" onClick={e => e.stopPropagation()} style={MENU_STYLE}>
+          {canParent && (
+            <MenuRow testid="more-parent" onClick={() => { setView(null); onSelectParent() }}>
+              <CornerLeftUp size={16} aria-hidden="true" /> Select the Columns or Tabs block around it
+            </MenuRow>
+          )}
+          {canMove && (
+            <MenuRow testid="more-move" onClick={() => setView('move')}>
+              <MoveRight size={16} aria-hidden="true" /> Move to…
+            </MenuRow>
+          )}
+          {onInsertBefore && (
+            <MenuRow testid="more-before" onClick={() => setView('before')}>
+              <BetweenHorizontalStart size={16} aria-hidden="true" /> Add block before
+            </MenuRow>
+          )}
+        </div>
+      )}
+      {view === 'move' && (
+        <div role="dialog" aria-label="Move this block to" data-testid="move-to" onClick={e => e.stopPropagation()} style={MENU_STYLE}>
           <p style={{ margin: '4px 8px 6px', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Move to</p>
           {list.map(t => (
-            <button key={t.key} type="button" disabled={t.current}
-              onClick={() => { onPick(t.key); setOpen(false) }}
-              className="touch-manipulation"
-              style={{
-                display: 'block', width: '100%', textAlign: 'left', minHeight: 48, padding: '6px 10px',
-                border: 'none', borderRadius: 6, background: 'transparent', fontSize: 13,
-                cursor: t.current ? 'default' : 'pointer', opacity: t.current ? 0.5 : 1,
-              }}
-              onMouseEnter={e => { if (!t.current) e.currentTarget.style.background = '#f3f4f6' }}
-              onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}>
+            <MenuRow key={t.key} disabled={t.current} onClick={() => { onMoveTo(t.key); setView(null) }}>
               {t.label}{t.current ? ' (here now)' : ''}
-            </button>
+            </MenuRow>
           ))}
         </div>
       )}
+      {view === 'before' && (
+        <Popover onClose={() => setView(null)} onPick={(k) => { onInsertBefore(k); setView(null) }}
+          blocks={offeredBlocks(hidden, nested)} />
+      )}
     </div>
   )
 }
 
-function ToolbarBtn({ title, onClick, disabled, danger, children }) {
+// dimmed: looks unavailable but still takes the tap (a locked block's
+// Delete, which answers with the lock note).
+function ToolbarBtn({ title, onClick, disabled, dimmed, danger, children }) {
   return (
     <button
       type="button"
       title={title}
       aria-label={title}
       disabled={disabled}
+      aria-disabled={dimmed ? 'true' : undefined}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
+      className="touch-manipulation"
       style={{
         padding: '5px 6px',
         background: 'transparent',
         color: danger ? '#fca5a5' : '#fff',
         border: 'none',
         borderRadius: 4,
-        cursor: disabled ? 'default' : 'pointer',
-        opacity: disabled ? 0.4 : 1,
+        cursor: disabled || dimmed ? 'default' : 'pointer',
+        opacity: disabled || dimmed ? 0.4 : 1,
         display: 'inline-flex', alignItems: 'center',
       }}
-      onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = danger ? '#7f1d1d' : '#374151' }}
+      onMouseEnter={(e) => { if (!disabled && !dimmed) e.currentTarget.style.background = danger ? '#7f1d1d' : '#374151' }}
       onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}
     >{children}</button>
   )
@@ -253,7 +313,7 @@ function ToolbarSep() {
 // inserters offer: never a block the page can't use (BlockAvailabilityContext:
 // PDF menus while they are off, the gift voucher shop and balance blocks
 // while Vouchers are off), and no Columns or Tabs after a block in a column.
-function InsertAfterButton({ onPick, nested, before = false }) {
+function InsertAfterButton({ onPick, nested }) {
   const { hidden } = useBlockAvailability()
   const [open, setOpen] = useState(false)
   const wrapRef = useRef(null)
@@ -274,8 +334,8 @@ function InsertAfterButton({ onPick, nested, before = false }) {
 
   return (
     <div ref={wrapRef} style={{ position: 'relative', display: 'inline-flex' }}>
-      <ToolbarBtn title={before ? 'Add block before' : 'Add block after'} onClick={() => setOpen(o => !o)}>
-        {before ? <BetweenHorizontalStart size={14}/> : <Plus size={14}/>}
+      <ToolbarBtn title="Add block after" onClick={() => setOpen(o => !o)}>
+        <Plus size={14}/>
       </ToolbarBtn>
       {open && (
         <Popover onClose={() => setOpen(false)} onPick={(k) => { onPick(k); setOpen(false) }}

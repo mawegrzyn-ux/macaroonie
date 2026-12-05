@@ -90,8 +90,9 @@ test('the page-wide rules: each wrapper starts afresh; phones follow the window 
   const site = blockBaseCss()
   assert.match(site, /^\.blk\{--blk-bg:initial;--blk-pt-d:initial;/)
   assert.match(site, new RegExp('@media \\(max-width: ' + MOBILE_MAX + 'px\\)\\{\\.blk\\{--blk-pt:var\\(--blk-pt-m,var\\(--blk-pt-d\\)\\);'))
-  assert.match(site, /\.blk\[data-hide="mobile"\]\{display:none\}\}/)
-  assert.match(site, /@media \(min-width: 701px\)\{\.blk\[data-hide="desktop"\]\{display:none\}\}$/)
+  // !important: a Minimum height writes display:flex on the wrapper itself.
+  assert.match(site, /\.blk\[data-hide="mobile"\]\{display:none!important\}\}/)
+  assert.match(site, /@media \(min-width: 701px\)\{\.blk\[data-hide="desktop"\]\{display:none!important\}\}$/)
   const preview = blockBaseCss({ preview: true })
   assert.doesNotMatch(preview, /@media/)
   assert.match(preview, /\[data-preview="mobile"\] \.blk\{--blk-pt:var\(--blk-pt-m,var\(--blk-pt-d\)\)/)
@@ -211,4 +212,27 @@ test('D2: contrast of each part that was set', () => {
   assert.ok(designContrast({ colours: { text: '#dddddd' } }, THEME, 'text') < 4.5)
   // A picture: words not measured.
   assert.deepEqual(designContrasts({ bg: { type: 'image', image_url: '/uploads/a.jpg' }, colours: { text: '#dddddd' } }, THEME, 'text'), [])
+})
+
+test('D2 review: no variable is set to itself, or two to each other', () => {
+  const t = blockStyle({ colours: { text: 'text' } }, THEME).css
+  assert.equal(t['--c-text'], undefined, 'Text keeps the scheme\'s or the theme\'s')
+  assert.match(t['--c-muted'], /var\(--c-text\)/)
+  assert.equal(t.color, 'var(--c-text)')
+  const m = blockStyle({ colours: { text: 'muted' } }, THEME).css
+  assert.equal(m['--c-text'], 'var(--c-muted)')
+  assert.equal(m['--c-muted'], undefined)
+  const sw = blockStyle({ type: { heading: { font: '@body' }, text: { font: '@heading' } } }, THEME).css
+  assert.equal(sw['--f-heading'], undefined)
+  assert.equal(sw['--f-body'], undefined)
+  assert.equal(sw['--blk-hf'], 'var(--f-body)')
+  assert.equal(sw['--blk-tf'], 'var(--f-heading)')
+  const own = blockStyle({ type: { heading: { font: '@heading' }, text: { font: 'Lora' } } }, THEME).css
+  assert.equal(own['--f-heading'], undefined)
+  assert.equal(own['--f-body'], "'Lora', serif")
+  assert.equal(own['font-family'], 'var(--blk-tf)')
+  for (const css of [t, m, sw, own]) {
+    for (const [k, v] of Object.entries(css)) assert.ok(!(k.startsWith('--') && String(v).includes('var(' + k + ')')), k + ': ' + v)
+  }
+  assert.match(blockBaseCss(), /\[data-set~="hfont"\] :is\(h1,h2,h3,h4,h5,h6\)\{font-family:var\(--blk-hf\)!important\}/)
 })

@@ -24,7 +24,7 @@ import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { lockedIds as lockedIdsOf, lockedChanges } from '@shared/blockLocks.js'
 import { useGoTo } from './goTo'
-import { Outline, blockLabel, slotLabel } from './Outline'
+import { Outline, blockLabel, tabName } from './Outline'
 import { cn } from '@/lib/utils'
 import { newBlock, PAGE_TEMPLATES, BLOCK_BY_KEY } from './blockRegistry'
 import { ThemeFrame }     from './canvas/ThemeFrame'
@@ -66,7 +66,8 @@ function samePage(a, b) {
 const NOT_TYPING = /^(checkbox|radio|range|button|submit|reset|color|file|image)$/i
 function typingIn(t) {
   if (!t || !t.tagName) return false
-  if (t.isContentEditable || t.tagName === 'TEXTAREA') return true
+  // A dropdown's own keys (Alt+Down opens it) aren't the builder's.
+  if (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return true
   return t.tagName === 'INPUT' && !NOT_TYPING.test(t.type || 'text')
 }
 
@@ -274,6 +275,18 @@ export function PageBuilder({
     }
     setHist(h => change(h, fn, opts))
   }
+  // Undo and redo: going back past a lock that someone else set (Load the
+  // saved page brought it) would change the locked block again; refused
+  // for those who can't change locked blocks, as the API would refuse it.
+  function stepHistory(fn) {
+    const next = fn(hist)
+    if (!canLock && next.present !== hist.present && lockedChanges(hist.present.blocks, next.present.blocks).length) {
+      setLockNote(true)
+      return false
+    }
+    setHist(next)
+    return true
+  }
   function setBlocks(next, opts) {
     setPage(s => ({ ...s, blocks: typeof next === 'function' ? next(s.blocks) : next }), opts)
   }
@@ -350,7 +363,7 @@ export function PageBuilder({
   //   Ctrl+D (Cmd+D) duplicates it, Alt+Up and Alt+Down move it a step,
   //   Escape closes its settings, then lets it go.
   const keys = useRef(null)
-  keys.current = { selectedId, inspectorOpen, remove, duplicate, move }
+  keys.current = { selectedId, inspectorOpen, remove, duplicate, move, stepHistory }
   const [dragging, setDragging] = useState(false)
   const draggingRef = useRef(false)
   draggingRef.current = dragging
@@ -363,17 +376,20 @@ export function PageBuilder({
       const mod = e.ctrlKey || e.metaKey
       if (!e.altKey && ((k === 'z' && mod) || (k === 'y' && e.ctrlKey && !e.metaKey))) {
         e.preventDefault()
-        setHist(k === 'y' || e.shiftKey ? redo : undo)
+        keys.current.stepHistory(k === 'y' || e.shiftKey ? redo : undo)
         return
       }
       const cur = keys.current
+      // In the block's settings a key is the setting's (Delete on a focused
+      // button there isn't Delete the block), apart from Escape.
+      const inPanel = !!e.target?.closest?.('[data-testid="block-inspector"]')
       const id = cur.selectedId
       if (k === 'escape') {
         if (cur.inspectorOpen) { e.preventDefault(); setInspectorOpen(false) }
         else if (id) { e.preventDefault(); setSelectedId(null) }
         return
       }
-      if (!id) return
+      if (!id || inPanel) return
       if ((k === 'delete' || k === 'backspace') && !mod && !e.altKey) { e.preventDefault(); cur.remove(id); return }
       if (k === 'd' && mod && !e.altKey && !e.shiftKey) { e.preventDefault(); cur.duplicate(id); return }
       if (e.altKey && !mod && (k === 'arrowup' || k === 'arrowdown')) { e.preventDefault(); cur.move(id, k === 'arrowup' ? -1 : 1) }
@@ -612,7 +628,8 @@ export function PageBuilder({
         ? (t.at === 'start' ? 'Top of the page' : 'End of the page')
         : blockLabel(t.container).name + (containers.filter(c => c.type === t.container.type).length > 1
           ? ' ' + (containers.filter(c => c.type === t.container.type).indexOf(t.container) + 1) : '')
-          + ': ' + slotLabel(t.container, t.slot, t.slotIndex),
+          + ' › ' + (t.container.type === 'tabs' ? tabName(t.slot, t.slotIndex) + ' tab' : 'Column ' + (t.slotIndex + 1))
+          + (locked.has(t.container.id) ? ' (locked)' : ''),
     }))
   }
   // Select the Columns or Tabs block around a block (step E2).
@@ -633,7 +650,8 @@ export function PageBuilder({
     if (!canLock) { setLockNote(true); return }
     const b = findBlock(blocks, id)?.block
     // A block inside a locked one is locked with it: only the outer one toggles.
-    if (!b || (!b.locked && locked.has(id))) return
+    if (!b) return
+    if (!b.locked && locked.has(id)) { setLockNote(true); return }
     setPage(s => ({ ...s, blocks: patchBlock(s.blocks, id, x => {
       const n = { ...x }
       if (x.locked) delete n.locked; else n.locked = true
@@ -858,12 +876,12 @@ export function PageBuilder({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center border rounded-md overflow-hidden" role="group" aria-label="Undo and redo">
-            <button type="button" onClick={() => setHist(undo)} disabled={!canUndo(hist)}
+            <button type="button" onClick={() => stepHistory(undo)} disabled={!canUndo(hist)}
               aria-label="Undo" title="Undo (Ctrl+Z)" data-testid="builder-undo"
               className="inline-flex items-center justify-center w-12 h-12 touch-manipulation text-foreground hover:bg-accent disabled:opacity-40 disabled:hover:bg-transparent">
               <Undo2 className="w-4 h-4" />
             </button>
-            <button type="button" onClick={() => setHist(redo)} disabled={!canRedo(hist)}
+            <button type="button" onClick={() => stepHistory(redo)} disabled={!canRedo(hist)}
               aria-label="Redo" title="Redo (Ctrl+Shift+Z)" data-testid="builder-redo"
               className="inline-flex items-center justify-center w-12 h-12 border-l touch-manipulation text-foreground hover:bg-accent disabled:opacity-40 disabled:hover:bg-transparent">
               <Redo2 className="w-4 h-4" />
@@ -1062,7 +1080,7 @@ export function PageBuilder({
         <div data-testid="block-deleted"
           className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] rounded-lg shadow-lg bg-foreground text-background pl-4 pr-1 py-1 text-sm flex items-center gap-3">
           <span>{deleted.label} block deleted</span>
-          <button type="button" onClick={() => { setHist(undo); setDeleted(null) }}
+          <button type="button" onClick={() => { stepHistory(undo); setDeleted(null) }}
             className="min-h-[48px] px-4 rounded-md font-semibold underline underline-offset-2 touch-manipulation">
             Undo
           </button>

@@ -1165,6 +1165,11 @@ export function PublishModal({ tenantSite, onClose, onGoTo }) {
                 {publishNow.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Rocket className="w-4 h-4" />}
                 {publishNow.isPending ? 'Publishing…' : 'Publish now'}
               </button>
+              {blocked && (
+                <p className="text-xs text-destructive -mt-2" data-testid="publish-blocked-note">
+                  Fix the problems above, or tick Publish anyway, to publish or schedule.
+                </p>
+              )}
 
               <div className="border rounded-lg p-3 space-y-2">
                 <p className="text-xs font-medium">Or schedule for later</p>

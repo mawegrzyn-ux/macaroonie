@@ -115,7 +115,7 @@ export function BlockInspector({
             className={cn('min-h-[48px] text-sm touch-manipulation border-b-2 -mb-px inline-flex items-center justify-center gap-1.5',
               shown === k ? 'border-primary text-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground')}>
             {label}
-            {k === 'design' && designSet && <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-label="(changed)" />}
+            {k === 'design' && designSet && <span role="img" className="w-1.5 h-1.5 rounded-full bg-primary" aria-label="(changed)" />}
           </button>
         ))}
       </div>
@@ -124,9 +124,13 @@ export function BlockInspector({
           <p className="text-sm rounded-md border border-primary/30 bg-primary/5 px-3 py-2 flex items-start gap-2" data-testid="locked-note">
             <Lock className="w-4 h-4 shrink-0 mt-0.5 text-primary" />
             <span>{ownLock
-              ? (canLock ? 'This block is locked, so it can\'t be changed. Unlock it on the Advanced tab (Lock) to change it.'
+              ? (canLock
+                ? (shown === 'advanced' ? 'This block is locked, so it can\'t be changed. Unlock it below to change it.'
+                  : 'This block is locked, so it can\'t be changed. Unlock it on the Advanced tab to change it.')
                 : 'This block is locked: only an owner or an admin can change it or unlock it.')
-              : 'This block is inside a locked block, so it can\'t be changed until that one is unlocked.'}</span>
+              : (canLock
+                ? 'This block is inside a locked block, so it can\'t be changed until that one is unlocked: select it (More on the toolbar, then Select the Columns or Tabs block around it) and unlock it on its Advanced tab.'
+                : 'This block is inside a locked block, so it can\'t be changed: only an owner or an admin can unlock it.')}</span>
           </p>
         )}
         <fieldset disabled={locked} inert={locked ? '' : undefined} className="space-y-5 min-w-0 border-0 p-0 m-0">
@@ -213,7 +217,7 @@ export function BlockInspector({
                 className="w-5 h-5 shrink-0 mt-0.5" data-testid="block-hidden" />
               <span>
                 <span className="font-medium">Hide on the site</span>
-                <span className="block text-xs text-muted-foreground">It stays here, faded, to show again later; visitors don&apos;t see it.</span>
+                <span className="block text-xs text-muted-foreground">It stays here, faded, to show again later; visitors don&apos;t see it, and links to it stop working. To hide it only on phones or only on computers, use Show on (Design tab).</span>
               </span>
             </label>
           )}
@@ -238,7 +242,7 @@ export function BlockInspector({
         {shown === 'advanced' && styled && (
         <section>
           <h3 className="text-[13px] font-semibold text-foreground mb-2">CSS class name</h3>
-          <FormRow label="Class name" hint="For a style your web designer adds to the site. Letters, numbers, - and _, up to 3 names; the site's own blk- names are kept for the site.">
+          <FormRow label="Class name" hint="For a style your web designer adds to the site. Letters, numbers, - and _, up to 3 names. Names starting with blk- are the site's own and are left out.">
             <input
               value={cssDraft ?? (block.data?.css_class || '')}
               onChange={e => setCssClass(e.target.value)}
@@ -247,6 +251,11 @@ export function BlockInspector({
               data-testid="block-css-class"
               className="w-full text-sm border rounded-md px-2 py-1.5 font-mono min-h-[48px] touch-manipulation"
             />
+            {cssDraft != null && cssDraft.trim().replace(/\s+/g, ' ') !== (block.data?.css_class || '') && (
+              <p className="text-xs text-amber-800 mt-1" data-testid="block-css-saved-as">
+                {block.data?.css_class ? 'Saved as: ' + block.data.css_class : 'Nothing that can be used yet: it isn\'t saved.'}
+              </p>
+            )}
           </FormRow>
         </section>
         )}
@@ -286,9 +295,9 @@ export function BlockInspector({
           ) : null}
           <p className="text-xs text-muted-foreground mt-2">
             {ownLock
-              ? (canLock ? 'Locked: nobody can change, move out or delete it, or what is inside it, until an owner or an admin unlocks it.'
+              ? (canLock ? 'Locked: its settings, its words and the blocks inside it can\'t be changed or deleted, and blocks can\'t be moved into or out of it, until an owner or an admin unlocks it. It can still be moved itself.'
                 : 'Locked: only an owner or an admin can change it or unlock it.')
-              : 'Only owners and admins lock and unlock blocks. A locked block, and what is inside it, can\'t be changed or deleted until it is unlocked.'}
+              : 'Only owners and admins lock and unlock blocks. A locked block, and what is inside it, can\'t be changed or deleted until it is unlocked; it can still be moved.'}
           </p>
         </section>
         )}

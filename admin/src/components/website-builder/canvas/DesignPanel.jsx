@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import {
   normaliseDesign, schemeColours, designContrasts, withPicture, SCHEMES, SPACE_STEPS, GRADIENT_ANGLES,
   DEFAULT_GRADIENT, DEFAULT_SHADE, HEADING_SIZES, TEXT_SIZES, HEADING_WEIGHTS, RADII, SHADOWS, BOX_WIDTHS,
-  MIN_HEIGHTS, BORDER_WIDTHS, OWN_FONT_BLOCKS,
+  MIN_HEIGHTS, BORDER_WIDTHS, OWN_FONT_BLOCKS, MIN_CONTRAST,
 } from '@shared/blockStyle.js'
 import { DEFAULT_BOXED_STEPS } from '../boxedLayout'
 import { ThemeColourPicker } from '../ThemeColourPicker'
@@ -35,23 +35,21 @@ const ANGLE_LABELS = { 0: 'Upwards', 45: 'To top right', 90: 'Left to right', 13
 const choice = (on) => cn('text-sm border rounded-md min-h-[48px] px-2 touch-manipulation',
   on ? 'bg-primary/10 border-primary text-primary font-medium' : 'bg-background hover:bg-accent')
 
-const MIN_CONTRAST = 4.5
 const SIZE_LABELS = { sm: 'Small', md: 'Medium', lg: 'Large', xl: 'Extra large' }
 const WEIGHT_LABELS = { 400: 'Regular', 500: 'Medium', 600: 'Semi-bold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' }
 const RADIUS_LABELS = { none: 'Square', sm: 'Small', md: 'Medium', lg: 'Large' }
 const SHADOW_LABELS = { sm: 'Soft', md: 'Medium', lg: 'Deep' }
-const WIDTH_LABELS = { narrow: 'Narrow', medium: 'Medium', wide: 'Wide' }
-const HEIGHT_LABELS = { sm: 'Short', md: 'Medium', lg: 'Tall', screen: 'Screen' }
+const HEIGHT_LABELS = { sm: 'Short', md: 'Medium', lg: 'Tall', screen: 'Full screen' }
 // The element colours: [key, label, hint], button ones under colours.button.
 const ELEMENT_COLOURS = [
   ['heading', 'Headings', null],
-  ['text', 'Words', 'The block\'s paragraphs and lists; quieter words follow them.'],
+  ['text', 'Text', 'The block\'s paragraphs and lists; quieter words follow them.'],
   ['link', 'Links', null],
   ['button.bg', 'Buttons', null],
   ['button.fg', 'Button words', 'Theme picks dark or light words that read on the button.'],
   ['card', 'Cards', 'Boxes inside the block (menu items, reviews, hours).'],
 ]
-const CONTRAST_PARTS = { text: 'Words', heading: 'Headings', link: 'Links', button: 'Button words' }
+const CONTRAST_PARTS = { text: 'Text', heading: 'Headings', link: 'Links', button: 'Button words' }
 
 export function DesignPanel({ design, onChange, colours, boxedSteps, scope, type }) {
   const d = normaliseDesign(design)
@@ -189,13 +187,13 @@ export function DesignPanel({ design, onChange, colours, boxedSteps, scope, type
         )}
         {bgLow.map(x => (
           <p key={x.part} className="text-xs mt-1.5 text-amber-700" data-testid="design-contrast">
-            Words on this background: {x.ratio.toFixed(1)} to 1, hard to read (aim for 4.5 or more). Try a scheme, or another colour.
+            Text on this background: {x.ratio.toFixed(1)} to 1, hard to read (aim for {MIN_CONTRAST} or more). Try a scheme, or another colour.
           </p>
         ))}
       </Part>
 
       <Part title="Colours of parts" changed={!!d.colours} onReset={() => put(without('colours'))}>
-        <p className="text-xs text-muted-foreground -mt-1">Theme follows the scheme above, or Brand &amp; theme.</p>
+        <p className="text-xs text-muted-foreground -mt-1">Theme: the colour from the scheme above, or from Brand &amp; theme.</p>
         {ELEMENT_COLOURS.map(([key, label, hint]) => (
           <Setting key={key} label={label} hint={hint} set={!!elementColour(key)} onReset={() => setElementColour(key, '')}
             testid={'design-colour-' + key.replace('.', '-')}>
@@ -205,7 +203,7 @@ export function DesignPanel({ design, onChange, colours, boxedSteps, scope, type
         ))}
         {partLow.map(x => (
           <p key={x.part} className="text-xs text-amber-700" data-testid={'design-contrast-' + x.part}>
-            {CONTRAST_PARTS[x.part]}: {x.ratio.toFixed(1)} to 1 {x.part === 'button' ? 'on the button' : 'on this background'}, hard to read (aim for 4.5 or more).
+            {CONTRAST_PARTS[x.part]}: {x.ratio.toFixed(1)} to 1 {x.part === 'button' ? 'on the button' : 'on this background'}, hard to read (aim for {MIN_CONTRAST} or more). Pick a darker or lighter colour, or Theme.
           </p>
         ))}
       </Part>
@@ -248,12 +246,12 @@ export function DesignPanel({ design, onChange, colours, boxedSteps, scope, type
       </Part>
 
       <Part title="Box" changed={!!d.box} onReset={() => put(without('box'))}>
-        <Setting label="Block width" hint="The whole block, background too, centred on the page. Container width (above) is for what is inside it." set={!!bx.width} onReset={() => setBox('width', '')}>
-          <Choices label="Block width" value={bx.width || ''} onChange={v => setBox('width', v)}
-            options={[['', 'Theme'], ...Object.keys(BOX_WIDTHS).map(k => [k, WIDTH_LABELS[k] + ' (' + BOX_WIDTHS[k] + ' px)'])]} />
+        <Setting label="Largest width" hint="The whole block, background too, centred on the page. Container width (above) is for what is inside it." set={!!bx.width} onReset={() => setBox('width', '')}>
+          <Choices label="Largest width" value={bx.width || ''} onChange={v => setBox('width', v)}
+            options={[['', 'No limit'], ...Object.keys(BOX_WIDTHS).map(k => [k, BOX_WIDTHS[k] + ' px'])]} />
         </Setting>
-        <Setting label="Least height" hint="Its content sits in the middle when the block is taller." set={!!bx.min_height} onReset={() => setBox('min_height', '')}>
-          <Choices label="Least height" value={bx.min_height || ''} onChange={v => setBox('min_height', v)}
+        <Setting label="Minimum height" hint="Its content sits in the middle when the block is taller." set={!!bx.min_height} onReset={() => setBox('min_height', '')}>
+          <Choices label="Minimum height" value={bx.min_height || ''} onChange={v => setBox('min_height', v)}
             options={[['', 'Theme'], ...Object.keys(MIN_HEIGHTS).map(k => [k, HEIGHT_LABELS[k]])]} />
         </Setting>
         <Setting label="Corners" set={!!bx.radius} onReset={() => setBox('radius', '')}>
@@ -320,7 +318,7 @@ export function DesignPanel({ design, onChange, colours, boxedSteps, scope, type
             )
           })}
         </div>
-        <p className="text-xs text-muted-foreground mt-1.5">Phones are screens 700 px wide or less. A hidden block shows faded in that preview.</p>
+        <p className="text-xs text-muted-foreground mt-1.5">Phones are screens 700 px wide or less. A hidden block shows faded in that preview. To hide it everywhere, use Hide on the site (Advanced tab).</p>
       </Part>
     </div>
   )

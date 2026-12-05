@@ -26,7 +26,11 @@ export function blockLabel(b) {
 }
 
 export function slotLabel(container, slot, i) {
-  return container.type === 'tabs' ? `Tab: ${String(slot.label || '').trim() || i + 1}` : `Column ${i + 1}`
+  return container.type === 'tabs' ? `Tab: ${tabName(slot, i)}` : `Column ${i + 1}`
+}
+
+export function tabName(slot, i) {
+  return String(slot.label || '').trim() || String(i + 1)
 }
 
 export function Outline({
@@ -62,7 +66,7 @@ export function Outline({
         )}
       </div>
       <p className="border-t px-4 py-2 text-xs text-muted-foreground">
-        Drag a row to move its block, into a column or a tab too. Keyboard: Space on a handle, the arrows, Space.
+        Drag a row by its handle to move the block, also into a column or a tab. Keyboard: Space on a handle, the arrows, Space.
       </p>
     </aside>
   )
@@ -91,30 +95,39 @@ function OutlineRow({ block, depth, selectedId, lockedIds, canLock, onSelect, on
         className={cn('flex items-center gap-1 pr-1 min-h-[48px]', selected ? 'bg-primary/10' : 'hover:bg-accent/60')}
         style={{ paddingLeft: 4 + depth * 16 }}>
         <button type="button" {...attributes} {...listeners} aria-label={'Drag to move ' + name}
-          className="w-8 h-12 shrink-0 inline-flex items-center justify-center text-muted-foreground cursor-grab touch-none">
+          className="w-12 h-12 shrink-0 inline-flex items-center justify-center text-muted-foreground cursor-grab touch-none">
           <GripVertical className="w-4 h-4" />
         </button>
         <button type="button" onClick={() => onSelect(block.id)} aria-current={selected ? 'true' : undefined}
           className={cn('flex-1 min-w-0 text-left min-h-[48px] touch-manipulation', block.hidden && 'opacity-50')}>
           <span className={cn('block text-sm truncate', selected && 'font-semibold text-primary')}>{name}</span>
-          {type && <span className="block text-[11px] text-muted-foreground truncate">{type}</span>}
+          {(type || block.hidden) && (
+            <span className="block text-[11px] text-muted-foreground truncate">
+              {[block.hidden && 'Hidden', type].filter(Boolean).join(' · ')}
+            </span>
+          )}
         </button>
         {!chrome && (
-          <button type="button" onClick={() => onToggleHidden(block.id)} disabled={locked || insideLocked}
+          // Locked: still tappable, so the tap gets the lock note.
+          <button type="button" onClick={() => onToggleHidden(block.id)} aria-disabled={locked || insideLocked ? 'true' : undefined}
             aria-pressed={!!block.hidden}
-            aria-label={block.hidden ? 'Show ' + name + ' on the site' : 'Hide ' + name + ' on the site'}
+            aria-label={'Hide ' + name + ' on the site'}
             title={block.hidden ? 'Hidden: tap to show it on the site' : 'Hide it on the site'}
-            className={cn('w-10 h-12 shrink-0 inline-flex items-center justify-center rounded touch-manipulation disabled:opacity-40',
+            className={cn('w-12 h-12 shrink-0 inline-flex items-center justify-center rounded touch-manipulation',
+              (locked || insideLocked) && 'opacity-40',
               block.hidden ? 'text-amber-700' : 'text-muted-foreground hover:text-foreground')}>
             {block.hidden ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
           </button>
         )}
         {(canLock || locked || insideLocked) && (
-          <button type="button" onClick={() => onToggleLock(block.id)} disabled={!canLock || insideLocked}
-            aria-pressed={locked}
-            aria-label={locked ? 'Unlock ' + name : 'Lock ' + name}
+          // Without the right, or inside a locked block: still tappable, so the
+          // tap gets the lock note.
+          <button type="button" onClick={() => onToggleLock(block.id)} aria-disabled={!canLock || insideLocked ? 'true' : undefined}
+            aria-pressed={locked || insideLocked}
+            aria-label={'Lock ' + name}
             title={insideLocked ? 'Inside a locked block' : locked ? (canLock ? 'Locked: tap to unlock' : 'Locked: only an owner or an admin can unlock it') : 'Lock it: only owners and admins can change it'}
-            className={cn('w-10 h-12 shrink-0 inline-flex items-center justify-center rounded touch-manipulation disabled:cursor-default',
+            className={cn('w-12 h-12 shrink-0 inline-flex items-center justify-center rounded touch-manipulation',
+              (!canLock || insideLocked) && 'cursor-default',
               locked || insideLocked ? 'text-primary' : 'text-muted-foreground hover:text-foreground')}>
             {locked || insideLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
           </button>
