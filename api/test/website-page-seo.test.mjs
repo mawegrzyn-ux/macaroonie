@@ -166,7 +166,7 @@ test('alt text from the Media library: the Gallery, an Image without its own, th
     'an Image block with no alt text of its own, inside columns too')
   assert.match(home.body, new RegExp('<img src="' + esc + '" alt="Zqx own words"'), 'its own alt text wins')
   assert.match(home.body, /alt="Pad Thai with prawns"\s+loading="lazy"/, 'the gallery')
-  assert.match(home.body, /-cap">Pad Thai with prawns<\/span>/, 'the caption is the alt text, not the file name')
+  assert.match(home.body, /data-gallery-bar style="[^"]*">\s*<span style="[^"]*">Pad Thai with prawns<\/span>/, 'the caption is the alt text, not the file name')
   assert.doesNotMatch(home.body, /IMG_2034/, 'the file name shows nowhere once there is alt text')
 
   // Cleared: the gallery falls back to the file name, the Image to none.

@@ -16,6 +16,7 @@ import { resolveBlockAnchor, sanitizeAnchorId, SLOT_FIELD } from './blockAnchors
 import { SYSTEM_PAGES } from './sitePages.js'
 import { findUsContent, contactHasContent } from './placeBlocks.js'
 import { ctaLayout } from './ctaBlock.js'
+import { galleryLinks } from './galleryBlock.js'
 import { designContrasts, UNSTYLED_BLOCKS, MIN_CONTRAST, blockShown } from './blockStyle.js'
 
 // Words that mark a page as not meant for guests yet, in its title or address.
@@ -80,6 +81,8 @@ function linksOf(block) {
   }
   for (const [k, v] of Object.entries(block.data || {})) {
     if (k === slotKey || k === 'design') continue
+    // A gallery's buttons are read for the pictures it shows (galleryLinks()).
+    if (block.type === 'gallery' && k === 'overlays') continue
     walk(v, k)
   }
   return [...new Set(out.map(s => String(s).trim()).filter(Boolean))]
@@ -235,7 +238,10 @@ export function checkSite(site) {
     }
 
     eachShownBlock(unit.blocks, block => {
-      for (const href of linksOf(block)) {
+      const shownLinks = block.type === 'gallery'
+        ? galleryLinks(block.data, ((unit.ctx && unit.ctx.gallery_items_by_block) || {})[block.id])
+        : []
+      for (const href of new Set([...linksOf(block), ...shownLinks])) {
         const why = brokenLink(href, unit, site)
         if (why) add('error', 'broken_link', 'has a link that ' + why, unit, block)
       }

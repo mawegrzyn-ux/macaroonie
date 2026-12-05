@@ -377,7 +377,7 @@ export const BLOCKS = [
   {
     key:         'gallery',
     label:       'Gallery',
-    description: 'Image gallery sourced from your Media library. Pick a category or hand-pick specific images.',
+    description: 'Image gallery sourced from your Media library. Pick a category or hand-pick specific images, and give any picture words and a button.',
     icon:        Layout,
     category:    'data',
     defaultData: {
@@ -396,6 +396,10 @@ export const BLOCKS = [
       // Display
       show_captions: false,
       lightbox:      true,
+      // Words and a button over each picture (shared/galleryBlock.js)
+      overlays:      {},        // { [media item id]: { text, link, icon, label } }
+      overlay_style: 'shade',   // 'shade' | 'dark' | 'light' | 'brand'
+      overlay_size:  'md',      // 'sm' | 'md' | 'lg'
     },
     editor:      GalleryEditor,
     pullsFromConfig: false,

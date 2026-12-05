@@ -32,6 +32,7 @@ export const USE_LABELS = {
   recipe_reader: 'Reading recipes',
   yield_suggestion: 'Suggesting a typical yield',
   allergen_reader: 'Reading a product\'s allergens',
+  alt_text: 'Writing a picture\'s alt text',
   other: 'Something else',
 }
 

@@ -10,6 +10,7 @@ import publicSiteRoutes from '../routes/publicSite.js'
 import mediaRoutes from '../routes/media.js'
 import reviewsRoutes from '../routes/reviews.js'
 import themeRoutes from '../routes/themes.js'
+import mediaAltAiRoutes from '../routes/mediaAltAi.js'
 
 export const routes = [
   [websiteRoutes, { prefix: '/api/website' }],
@@ -17,4 +18,5 @@ export const routes = [
   [mediaRoutes, { prefix: '/api/media' }],
   [reviewsRoutes, { prefix: '/api/reviews' }],
   [themeRoutes, { prefix: '/api/ai/themes' }],
+  [mediaAltAiRoutes, { prefix: '/api/ai/media' }],
 ]

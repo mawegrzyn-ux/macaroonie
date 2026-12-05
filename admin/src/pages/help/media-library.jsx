@@ -59,6 +59,27 @@ export function Section() {
         <li>Set <strong>Upload to</strong> in the sidebar before uploading to auto-tag new files into a category.</li>
       </ul>
 
+      <H3>Alt text, and Pepper writing it</H3>
+      <P>
+        Pick a picture and its panel has an <strong>Alt text</strong> box: a short line that says what
+        the picture shows, such as <em>Pad Thai with prawns and lime</em>. Screen readers read it out to
+        people who can&apos;t see the picture, search engines read it, and your website&apos;s Gallery,
+        Image block and hero logo use it. Type it and tap <strong>Save alt text</strong>.
+      </P>
+      <P>
+        Or tap <strong>Write it with Pepper</strong>. Pepper looks at the picture and writes its alt text
+        in your website&apos;s language (Website, SEO), and puts it in the box. Nothing is saved yet: read
+        it, change anything Pepper got wrong (the name of a dish it can&apos;t know), then tap{' '}
+        <strong>Save alt text</strong>. When the box already holds words the button reads{' '}
+        <strong>Write it again with Pepper</strong>, and Pepper&apos;s words replace what is in the box.
+        The button shows to people who can change media and use Pepper, when Pepper is switched on for your
+        group. It works on pictures, not videos.
+      </P>
+      <InfoBox type="tip">
+        Check what Pepper wrote before you save it. Pepper says what it sees; it can&apos;t know your
+        dish names or the story behind a picture, and good alt text says what matters to a guest.
+      </InfoBox>
+
       <H3>Multi-select</H3>
       <P>
         Hover a thumbnail to reveal its checkbox; or hold ⌘/Ctrl/Shift while clicking to

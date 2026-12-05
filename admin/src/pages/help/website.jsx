@@ -60,7 +60,7 @@ export function Section() {
           ['Look & layout',    'The site name and social-preview picture, the boxed inset layout, and a location\'s own look. The logo, colours and fonts are on the Brand & theme page (see Brand & Theme); the website uses them once published.'],
           ['Hero',             'The first screen guests see: image, heading, subheading, call-to-action button.'],
           ['About',            'Short story / description with an optional image.'],
-          ['Gallery',          'Photo grid. Drag to reorder, add captions, upload new images.'],
+          ['Gallery',          'Photo grid. Drag to reorder, add captions, upload new images. In the page builder\'s Gallery block, each picture can have words along its bottom and an icon button with a link.'],
           ['PDF menus',        'Upload PDF menus with labels (e.g. Lunch, Dinner, Drinks), only for menus you haven\'t built on the Menus page: those show with the Menu (inline) block and have their own printable PDF. Show PDF menus switches them on or off for the location. On, add the PDF menus block to a page to list them (every page template includes it). Off, the block shows nothing, isn\'t offered when adding blocks, and the location\'s menu page is hidden.'],
           ['Allergens',        'Either a PDF document OR a structured dish-by-dish table with allergen pills.'],
           ['Opening hours',    '7-day grid. Multiple sessions per day (Lunch/Dinner) supported.'],
@@ -104,6 +104,33 @@ export function Section() {
         file from your computer onto the strip. The heading, the text and the buttons each take a font of their own: the theme&apos;s
         heading, body or accent font, or any font from the list, with a size, weight, italic and capitals where
         they apply. A strip with no heading, text or button shows nothing on the live site.
+      </P>
+
+      <H3>Words and a button on gallery pictures</H3>
+      <P>
+        Each picture in a <strong>Gallery</strong> block can have a few words along its bottom and a round
+        button with an icon that takes guests somewhere: book a table, order, see the menu, call you, find
+        you, a page of your site or another website. In the Gallery&apos;s panel, under{' '}
+        <strong>Words and buttons on the pictures</strong>, tap a picture to open its settings:
+      </P>
+      <DataTable
+        head={['Setting', 'What it does']}
+        rows={[
+          ['Words', 'Up to 140 characters along the picture\'s bottom, such as Our Pad Thai, made to order.'],
+          ['Button goes to', 'Where the button takes guests: a page, a pop-up, a section of a page, a phone number, an email or a web address. Leave it empty for no button.'],
+          ['Button icon', 'One of 12 icons: an arrow, a calendar, a bag, a menu, a phone, a pin, information, a gift, a star, play, open and more.'],
+          ['What the button says to screen readers', 'What people who can\'t see the icon hear. Blank, the icon says it (the calendar says Book a table); say where it goes when that is more useful.'],
+        ]}
+      />
+      <P>
+        Above the pictures, <strong>Band behind the words</strong> sets the look for the whole gallery: a
+        shade that darkens towards the bottom, a dark band, a light band or your brand colour, and{' '}
+        <strong>Size of the words</strong> sets Small, Medium or Large. A tap on the words or the picture
+        still opens it full size when the lightbox is on; only the button goes to its link. The button is a
+        finger wide on phones too, and the words wrap when the picture is narrow. A picture you take out of
+        the gallery loses its words and button. <strong>Show each picture&apos;s alt text</strong> (Display)
+        puts the alt text along the bottom of the pictures that have no words of their own. The pre-publish
+        check names a button whose link goes nowhere, such as a section no page has.
       </P>
 
       <H3>Hero block fonts</H3>
@@ -879,10 +906,12 @@ export function Section() {
         Alt text says what a picture shows. Screen readers read it out to people who can&apos;t see the
         picture, and search engines use it to understand your pages. Add it once in the{' '}
         <strong>Media library</strong>: pick a picture, type in <strong>Alt text</strong> (for example{' '}
-        <em>Pad Thai with prawns</em>) and tap <strong>Save alt text</strong>. Your website then uses it:
+        <em>Pad Thai with prawns</em>) and tap <strong>Save alt text</strong>. Or tap{' '}
+        <strong>Write it with Pepper</strong>: Pepper looks at the picture and writes its alt text in your
+        site&apos;s language, in the box, for you to change before you save it. Your website then uses it:
       </P>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
-        <li>the <strong>Gallery</strong> block, for each picture and as its caption (a picture without alt text shows its file name, as before);</li>
+        <li>the <strong>Gallery</strong> block, for each picture, and along its bottom when Show each picture&apos;s alt text is on and the picture has no words of its own (a picture without alt text shows its file name);</li>
         <li>an <strong>Image</strong> block whose own Alt text is empty;</li>
         <li>the <strong>hero</strong>&apos;s centred logo (else the hero&apos;s heading).</li>
       </ul>

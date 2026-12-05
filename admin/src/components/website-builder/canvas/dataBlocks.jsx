@@ -14,7 +14,7 @@
 // ordering, the loyalty card, the AI chat, Guestplan, reviews from the
 // reviews list) are rendered by the site itself in a frame: LiveBlockFrame.
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
@@ -24,6 +24,8 @@ import { isRemovable, menuTags, allergenKey } from '@shared/menuTags.js'
 import { menuItemPrices, menuCurrency } from '@shared/menuBlock.js'
 import { findUsContent, contactHasContent, contactSocials } from '@shared/placeBlocks.js'
 import { themeFontName } from '@shared/fonts.js'
+import { galleryOverlay, galleryOverlayLook, galleryIconSvg, galleryColumnsAt } from '@shared/galleryBlock.js'
+import { styleObject } from '@shared/headingBlock.js'
 import { useBlockAvailability } from './BlockInserter'
 import { InlineText } from './InlineText'
 import { innerContainerStyle } from '../boxedLayout'
@@ -140,7 +142,17 @@ export function GalleryCanvas({ data, onChange }) {
   const categoryId = data.category_id || null
   const itemIds    = Array.isArray(data.item_ids) ? data.item_ids : []
   const layout     = data.layout || 'grid'
-  const cols       = Math.max(2, Math.min(4, data.columns || 3))
+  // The columns the site shows at the canvas's width: two, then one, on a
+  // narrow canvas (the settings open, the phone preview), as on a phone.
+  const [boxEl, setBoxEl] = useState(null)
+  const [boxWidth, setBoxWidth] = useState(0)
+  useEffect(() => {
+    if (!boxEl || typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(([e]) => setBoxWidth(e.contentRect.width))
+    ro.observe(boxEl)
+    return () => ro.disconnect()
+  }, [boxEl])
+  const cols       = galleryColumnsAt(data.columns, boxWidth)
   const gapMap     = { tight: 8, normal: 16, wide: 24 }
   const gap        = gapMap[data.gap || 'normal'] || 16
   const aspect     = data.aspect || 'square'
@@ -170,6 +182,9 @@ export function GalleryCanvas({ data, onChange }) {
                     : aspect === 'natural' ? {}
                     : { aspectRatio: '1 / 1' }
 
+  // The words and button over each picture: shared/galleryBlock.js, as gallery.eta.
+  const look = galleryOverlayLook(data)
+
   const gridStyle = layout === 'masonry'
     ? { columnCount: cols, columnGap: gap }
     : layout === 'horizontal'
@@ -177,7 +192,7 @@ export function GalleryCanvas({ data, onChange }) {
       : { display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gap }
 
   return (
-    <section className="block" style={{ padding: 'var(--blk-pt, 48px) 0 var(--blk-pb, 48px)', background: 'var(--blk-bg, var(--c-surface))' }}>
+    <section ref={setBoxEl} className="block" style={{ padding: 'var(--blk-pt, 48px) 0 var(--blk-pb, 48px)', background: 'var(--blk-bg, var(--c-surface))' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <BlockHeading data={data} onChange={onChange} />
         {isLoading ? (
@@ -199,7 +214,7 @@ export function GalleryCanvas({ data, onChange }) {
                   ? { flex: '0 0 220px' }
                   : {}
               return (
-                <div key={img.id} style={{
+                <div key={img.id} data-gallery-item={img.id} style={{
                   position: 'relative', overflow: 'hidden',
                   borderRadius: 'var(--r-md, 8px)',
                   background: 'var(--c-bg)',
@@ -213,14 +228,7 @@ export function GalleryCanvas({ data, onChange }) {
                         ? { height: 'auto' }
                         : aspectStyle),
                     }} />
-                  {data.show_captions && (img.alt_text || img.filename) && (
-                    <span style={{
-                      position: 'absolute', bottom: 0, left: 0, right: 0,
-                      padding: '8px 10px',
-                      background: 'linear-gradient(transparent, rgba(0,0,0,0.7))',
-                      color: '#fff', fontSize: 13,
-                    }}>{img.alt_text || img.filename}</span>
-                  )}
+                  <GalleryOverlayBar data={data} img={img} look={look} />
                 </div>
               )
             })}
@@ -228,6 +236,23 @@ export function GalleryCanvas({ data, onChange }) {
         )}
       </div>
     </section>
+  )
+}
+
+// One picture's band: its words and a round icon button. The button is
+// drawn, not followed, in the builder (its link is set in the settings).
+function GalleryOverlayBar({ data, img, look }) {
+  const ov = galleryOverlay(data, img)
+  if (!ov) return null
+  return (
+    <div data-gallery-bar style={styleObject(look.bar)}>
+      {ov.text && <span style={styleObject(look.text)}>{ov.text}</span>}
+      {ov.href && (
+        <span role="img" aria-label={ov.label} title={ov.label} data-gallery-action
+          style={styleObject(look.button)}
+          dangerouslySetInnerHTML={{ __html: galleryIconSvg(ov.icon, 20) }} />
+      )}
+    </div>
   )
 }
 
