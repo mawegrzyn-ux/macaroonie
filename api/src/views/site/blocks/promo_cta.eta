@@ -61,7 +61,7 @@ const _boxStyle = _isCard
           </div>
         <% } %>
         <div>
-          <a href="<%= _link %>" style="display:inline-block; min-height:48px; line-height:48px; padding:0 32px; border-radius:var(--btn-radius, 999px); background:<%~ _fg %>; color:<%~ _bg %>; font-weight:700; text-decoration:none;"><%= _btnText %></a>
+          <a href="<%= _link %>" data-btn style="display:inline-block; min-height:48px; line-height:48px; padding:0 32px; border-radius:var(--btn-radius, 999px); background:<%~ _fg %>; color:<%~ _bg %>; font-weight:700; text-decoration:none;"><%= _btnText %></a>
         </div>
         <% if (_terms) { %><p style="font-size:.85rem; opacity:.8; margin:16px 0 0;"><%= _terms %></p><% } %>
       </div>

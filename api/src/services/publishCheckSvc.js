@@ -1,0 +1,95 @@
+// src/services/publishCheckSvc.js
+//
+// The check before publishing (website builder step S2): the staging site as
+// a publish would make it live (the home page, every location page, and the
+// pages and pop-ups ticked Published), drawn from the same bundles the site
+// renders with (siteDataSvc.js), run through the one rule set in
+// shared/publishCheck.js. Shown in the Publish window; POST publish and
+// schedule-publish refuse while it finds errors unless the caller ticks
+// "Publish anyway" (accept_errors).
+
+import { tenantSql } from '../config/db.js'
+import { loadTenantBundle, loadLocationBundle, soleVenueOf } from './siteDataSvc.js'
+import { checkSite } from '../../../shared/publishCheck.js'
+import { siteColours } from '../../../shared/blockStyle.js'
+
+// The data a page's blocks draw from, as the site has it for that page.
+function ctxOf(bundle) {
+  return {
+    config: bundle.config || {},
+    opening_hours: bundle.opening_hours || [],
+    menus_by_id: bundle.menus_by_id || {},
+    gallery_items_by_block: bundle.gallery_items_by_block || {},
+    reviews_by_block: bundle.reviews_by_block || {},
+    media_alt: bundle.media_alt || {},
+    venue_slug: bundle.venue?.slug || null,
+    colours: siteColours(bundle.config || {}),
+  }
+}
+
+const pageName = p => (p.kind === 'modal' ? 'Pop-up' : 'Page') + ' "' + (p.title || p.slug) + '"'
+
+/** { checked, errors, warnings }; checked is false while the site has no address yet. */
+export async function publishCheck(tenantId) {
+  const [ts] = await tenantSql(tenantId)`SELECT subdomain_slug FROM tenant_site WHERE tenant_id = ${tenantId} LIMIT 1`
+  if (!ts?.subdomain_slug) return { checked: false, errors: [], warnings: [] }
+  const tb = await loadTenantBundle({ slug: ts.subdomain_slug, isStaging: true })
+  if (!tb || tb.tenant_id !== tenantId) return { checked: false, errors: [], warnings: [] }
+
+  const tenantCtx = ctxOf(tb)
+  const tenantPages = (tb.pages || []).filter(p => p.is_published)
+  const units = [{
+    place: { label: 'Home page', section: 'tenant-page', venue_id: null, page_id: null },
+    kind: 'home', path: '/', blocks: tb.tenant_site.home_blocks || [], ctx: tenantCtx, venue_slug: null,
+  }]
+  for (const p of tenantPages) {
+    units.push({
+      place: { label: pageName(p), section: 'tenant-pages', venue_id: null, page_id: p.id },
+      kind: p.kind === 'modal' ? 'modal' : 'page', title: p.title, slug: p.slug, description: p.meta_description,
+      blocks: p.blocks || [], ctx: tenantCtx, venue_slug: null,
+    })
+  }
+
+  const venues = tb.venues || []
+  // One location: the site has no location page (/locations/{slug} goes
+  // home, the address's #anchor with it) and the builder doesn't offer one,
+  // so its blocks aren't checked and links into it look on the home page.
+  const sole = !!soleVenueOf(venues)
+  const venuePages = {}, locationBlocks = {}
+  // A few locations at a time: each bundle is a handful of queries.
+  for (let i = 0; i < venues.length; i += 4) {
+    const bundles = await Promise.all(venues.slice(i, i + 4).map(v => loadLocationBundle(tb, v.slug)))
+    bundles.forEach((lb, j) => {
+      const v = venues[i + j]
+      if (!lb) return
+      const ctx = ctxOf(lb)
+      const pages = (lb.location_pages || []).filter(p => p.is_published)
+      venuePages[v.slug] = pages
+      locationBlocks[v.slug] = sole ? (tb.tenant_site.home_blocks || []) : (lb.config?.page_blocks || [])
+      if (!sole) {
+        units.push({
+          place: { label: v.name + ': location page', section: 'page', venue_id: v.id, page_id: null },
+          kind: 'location', path: '/locations/' + v.slug, blocks: locationBlocks[v.slug], ctx, venue_slug: v.slug,
+        })
+      }
+      for (const p of pages) {
+        units.push({
+          place: { label: v.name + ': ' + pageName(p).replace(/^./, c => c.toLowerCase()), section: 'pages', venue_id: v.id, page_id: p.id },
+          kind: p.kind === 'modal' ? 'modal' : 'page', title: p.title, slug: p.slug, description: p.meta_description,
+          blocks: p.blocks || [], ctx, venue_slug: v.slug,
+        })
+      }
+    })
+  }
+
+  const result = checkSite({
+    units,
+    homeBlocks: tb.tenant_site.home_blocks || [],
+    tenantPages,
+    venues: venues.map(v => ({ slug: v.slug })),
+    venuePages,
+    locationBlocks,
+    siteDescription: tb.tenant_site.meta_description,
+  })
+  return { checked: true, ...result }
+}

@@ -1,9 +1,9 @@
 // canvas/BlockInspector.jsx
 
 import { useEffect, useState } from 'react'
-import { X } from 'lucide-react'
+import { X, Lock, Unlock, EyeOff } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { UNSTYLED_BLOCKS, normaliseDesign } from '@shared/blockStyle.js'
+import { UNSTYLED_BLOCKS, normaliseDesign, blockCssClass } from '@shared/blockStyle.js'
 import { DesignPanel } from './DesignPanel'
 import {
   BLOCK_BY_KEY, CONTAINER_OPTIONS, NO_CONTAINER_BLOCKS, OWN_WIDTH_BLOCKS, CAPPED_WIDTH_BLOCKS, DEFAULT_CONTAINER,
@@ -14,12 +14,23 @@ import { FormRow } from '../shared'
 
 // Three tabs (website builder step D1): Content (the block's own editor),
 // Design (its width and data.design, shared/blockStyle.js) and Advanced (the
-// anchor). The tab stays as it is when another block is selected, so
-// several blocks can be styled one after another.
+// anchor; since steps D2 and E3 also its name, Hide, Lock and a CSS class
+// name). The tab stays as it is when another block is selected, so several
+// blocks can be styled one after another.
+//
+// A locked block (step E3, shared/blockLocks.js) shows its settings but can't
+// be changed: Content and Design sit in a disabled fieldset, and only an
+// owner or an admin sees Unlock.
 const TABS = [['content', 'Content'], ['design', 'Design'], ['advanced', 'Advanced']]
 
-export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps, colours, fullHeight = false, nested = false }) {
+export function BlockInspector({
+  block, onChange, onFlags, onToggleLock, locked = false, canLock = false,
+  onClose, onJumpTo, boxedSteps, colours, nested = false,
+}) {
   const [tab, setTab] = useState('content')
+  // The CSS class box keeps what is typed; the block keeps it cleaned.
+  const [cssDraft, setCssDraft] = useState(null)
+  useEffect(() => { setCssDraft(null) }, [block?.id])
   const steps = (Array.isArray(boxedSteps) && boxedSteps.length === DEFAULT_BOXED_STEPS.length)
     ? boxedSteps : DEFAULT_BOXED_STEPS
   useEffect(() => {
@@ -57,6 +68,16 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
     onChange({ ...block, data: { ...block.data, anchor_id: sanitizeAnchorId(raw) } })
   }
 
+  function setCssClass(raw) {
+    setCssDraft(raw)
+    const data = { ...block.data }
+    const clean = blockCssClass(raw)
+    if (clean) data.css_class = clean; else delete data.css_class
+    onChange({ ...block, data })
+  }
+  const chrome = block.type === 'header' || block.type === 'footer'
+  const ownLock = !!block.locked
+
   const fallbackAnchor = ANCHOR_FALLBACK[block.type] || ''
   const showInset = !NO_CONTAINER_BLOCKS.has(block.type) && (ownWidth || nested || containerValue !== 'full')
   const styled = !UNSTYLED_BLOCKS.has(block.type)
@@ -72,10 +93,15 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
   }
 
   return (
-    <aside className={`border-l bg-background flex flex-col w-[340px] shrink-0 ${fullHeight ? 'h-full rounded-lg border' : 'max-h-[calc(100vh-180px)] sticky top-0'}`}>
+    // In the builder's side column (PageBuilder), which sets its height.
+    <aside data-testid="block-inspector" className="border rounded-lg bg-background flex flex-col w-full flex-1 min-h-0">
       <div className="flex items-center gap-2 px-4 py-3 border-b">
         {Icon && <Icon className="w-4 h-4 text-primary" />}
-        <p className="text-sm font-semibold flex-1 truncate">{def?.label || block.type}</p>
+        <p className="text-sm font-semibold flex-1 truncate">
+          {block.name ? <>{block.name} <span className="font-normal text-muted-foreground">({def?.label || block.type})</span></> : (def?.label || block.type)}
+        </p>
+        {locked && <Lock className="w-4 h-4 text-primary shrink-0" aria-label="Locked" />}
+        {block.hidden && <EyeOff className="w-4 h-4 text-amber-700 shrink-0" aria-label="Hidden on the site" />}
         <button type="button" onClick={onClose} aria-label="Close the block settings" title="Close the block settings"
           className="w-12 h-12 -my-3 -mr-3 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent touch-manipulation">
           <X className="w-4 h-4" />
@@ -94,6 +120,16 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
         ))}
       </div>
       <div className="flex-1 overflow-y-auto p-4 space-y-5" role="tabpanel" id="bi-panel" aria-labelledby={`bi-tab-${shown}`}>
+        {locked && (
+          <p className="text-sm rounded-md border border-primary/30 bg-primary/5 px-3 py-2 flex items-start gap-2" data-testid="locked-note">
+            <Lock className="w-4 h-4 shrink-0 mt-0.5 text-primary" />
+            <span>{ownLock
+              ? (canLock ? 'This block is locked, so it can\'t be changed. Unlock it on the Advanced tab (Lock) to change it.'
+                : 'This block is locked: only an owner or an admin can change it or unlock it.')
+              : 'This block is inside a locked block, so it can\'t be changed until that one is unlocked.'}</span>
+          </p>
+        )}
+        <fieldset disabled={locked} inert={locked ? '' : undefined} className="space-y-5 min-w-0 border-0 p-0 m-0">
         {shown === 'design' && (showContainer || showInset) && (
           <section>
             {/* "Width", not "Layout": several blocks' own settings have a Layout
@@ -159,6 +195,32 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
 
         {shown === 'advanced' && (
         <section>
+          <h3 className="text-[13px] font-semibold text-foreground mb-2">This block</h3>
+          <FormRow label="Name" hint="Only in the builder: the outline, the block's label and the publish check show it.">
+            <input
+              value={block.name || ''}
+              onChange={e => onFlags?.({ name: e.target.value.slice(0, 60) })}
+              onBlur={e => { const v = e.target.value.trim(); if (v !== (block.name || '')) onFlags?.({ name: v }) }}
+              placeholder={def?.label || 'Block'}
+              maxLength={60}
+              data-testid="block-name"
+              className="w-full text-sm border rounded-md px-2 py-1.5 min-h-[48px] touch-manipulation"
+            />
+          </FormRow>
+          {!chrome && (
+            <label className="flex items-start gap-3 min-h-[48px] py-2 text-sm cursor-pointer touch-manipulation">
+              <input type="checkbox" checked={!!block.hidden} onChange={e => onFlags?.({ hidden: e.target.checked })}
+                className="w-5 h-5 shrink-0 mt-0.5" data-testid="block-hidden" />
+              <span>
+                <span className="font-medium">Hide on the site</span>
+                <span className="block text-xs text-muted-foreground">It stays here, faded, to show again later; visitors don&apos;t see it.</span>
+              </span>
+            </label>
+          )}
+        </section>
+        )}
+        {shown === 'advanced' && (
+        <section>
           <h3 className="text-[13px] font-semibold text-foreground mb-2">Link to this block</h3>
           <FormRow label="Anchor ID"
             hint={fallbackAnchor
@@ -168,6 +230,21 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
               value={block.data?.anchor_id || ''}
               onChange={e => setAnchor(e.target.value)}
               placeholder={fallbackAnchor || 'e.g. menu'}
+              className="w-full text-sm border rounded-md px-2 py-1.5 font-mono min-h-[48px] touch-manipulation"
+            />
+          </FormRow>
+        </section>
+        )}
+        {shown === 'advanced' && styled && (
+        <section>
+          <h3 className="text-[13px] font-semibold text-foreground mb-2">CSS class name</h3>
+          <FormRow label="Class name" hint="For a style your web designer adds to the site. Letters, numbers, - and _, up to 3 names; the site's own blk- names are kept for the site.">
+            <input
+              value={cssDraft ?? (block.data?.css_class || '')}
+              onChange={e => setCssClass(e.target.value)}
+              onBlur={() => setCssDraft(null)}
+              placeholder="e.g. summer-offer"
+              data-testid="block-css-class"
               className="w-full text-sm border rounded-md px-2 py-1.5 font-mono min-h-[48px] touch-manipulation"
             />
           </FormRow>
@@ -194,6 +271,26 @@ export function BlockInspector({ block, onChange, onClose, onJumpTo, boxedSteps,
             className="w-full text-left text-sm border rounded-md px-3 min-h-[48px] bg-muted/40 hover:bg-accent touch-manipulation">
             Background, colours, spacing and phones: <span className="text-primary font-medium underline underline-offset-2">Design tab</span>
           </button>
+        )}
+        </fieldset>
+        {shown === 'advanced' && (ownLock || (canLock && !locked)) && (
+        <section data-testid="block-lock">
+          <h3 className="text-[13px] font-semibold text-foreground mb-2">Lock</h3>
+          {canLock ? (
+            <button type="button" onClick={onToggleLock}
+              className={cn('w-full text-sm border rounded-md px-3 min-h-[48px] inline-flex items-center gap-2 touch-manipulation',
+                ownLock ? 'bg-primary/10 border-primary text-primary font-medium' : 'hover:bg-accent')}>
+              {ownLock ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+              {ownLock ? 'Unlock this block' : 'Lock this block'}
+            </button>
+          ) : null}
+          <p className="text-xs text-muted-foreground mt-2">
+            {ownLock
+              ? (canLock ? 'Locked: nobody can change, move out or delete it, or what is inside it, until an owner or an admin unlocks it.'
+                : 'Locked: only an owner or an admin can change it or unlock it.')
+              : 'Only owners and admins lock and unlock blocks. A locked block, and what is inside it, can\'t be changed or deleted until it is unlocked.'}
+          </p>
+        </section>
         )}
       </div>
     </aside>

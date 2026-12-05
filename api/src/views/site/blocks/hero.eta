@@ -60,7 +60,7 @@ const fontsHref = h.fonts.length ? it.siteBlocks.googleFontsUrl(h.fonts) : null
     <% if (h.buttons.length) { %>
       <div style="<%~ css(st.buttons) %>">
         <% h.buttons.forEach(function(b){ %>
-          <a href="<%= b.link %>" style="<%~ css(b.style === 'primary' ? st.buttonPrimary : st.buttonSecondary) %>"><%= b.text %></a>
+          <a href="<%= b.link %>" data-btn="<%= b.style === 'primary' ? '' : '2' %>" style="<%~ css(b.style === 'primary' ? st.buttonPrimary : st.buttonSecondary) %>"><%= b.text %></a>
         <% }) %>
       </div>
     <% } %>

@@ -164,7 +164,7 @@ test('the CTA strip: an icon either side of the heading, a picture beside the te
     { id: 'ct3', type: 'cta_strip', data: { heading: 'Zqx refused', visual: 'image', image_url: 'javascript:alert(1)', ctas: [] } },
     { id: 'ct4', type: 'cta_strip', data: { heading: '', subheading: '', ctas: [{ text: '' }], design: { scheme: 'dark' } } },
   ] }))
-  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  await ok(owner.post('/api/website/tenant-site/publish', { accept_errors: true })) // its buttons go to made-up pages
   const res = await page('/')
   assert.equal(res.status, 200, res.body.slice(0, 300))
   // After the pop-ups' templates, when there are any (an earlier test adds one).
@@ -298,7 +298,7 @@ test('the theme\'s accent font, Accent as a block font, and the hero\'s own font
   assert.match(h1, /<h1 class="hero-heading" style="font-family:'Playfair Display', serif;font-size:clamp\(36px, 6\.5vw, 84px\);font-weight:600;font-style:normal;text-transform:uppercase;/)
   assert.match(h1, /--hero-em-font:var\(--f-script\);--hero-em-style:var\(--f-script-style, normal\);/)
   assert.match(h1, /<p style="font-family:var\(--f-heading\);/, 'the line below in the theme heading font')
-  assert.match(h1, /<a href="#" style="[^"]*font-family:var\(--f-script\);/)
+  assert.match(h1, /<a href="#" data-btn="" style="[^"]*font-family:var\(--f-script\);/)
   assert.match(b, /<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\/css2\?family=Playfair\+Display:ital,wght@0,400;[^"]*;1,800&amp;display=swap" \/>\s*<section class="block hero"/, 'the hero loads the font it names, with its italics')
   assert.match(h1, /\.hero-heading em\{font-family:var\(--hero-em-font\);font-style:var\(--hero-em-style\);/)
 

@@ -23,6 +23,8 @@ import { normalizeBimiSvg } from '../services/bimiSvg.js'
 import { loadOpeningHours } from '../services/siteDataSvc.js'
 import { RESERVED_SUBDOMAINS, STAGING_PREFIX } from './siteRenderer.js'
 import { publishTenantSite, overrideStagingWithProduction, publishStatus } from '../services/publishSvc.js'
+import { publishCheck } from '../services/publishCheckSvc.js'
+import { lockedChanges, lockedChangesText, LOCK_ROLES } from '../../../shared/blockLocks.js'
 import { ensureSystemPages } from '../services/systemPages.js'
 import { SYSTEM_PAGES } from '../../../shared/sitePages.js'
 import { webLink, siteLink, typedLink } from '../../../shared/links.js'
@@ -60,7 +62,11 @@ const SlugSchema = z.string()
 
 const SchedulePublishBody = z.object({
   at: z.coerce.date(),
+  accept_errors: z.boolean().optional(),
 })
+const PublishBody = z.object({
+  accept_errors: z.boolean().optional(),
+}).default({})
 
 // null removes the staging password.
 const StagingAccessBody = z.object({
@@ -162,11 +168,32 @@ const ThemeSchema = z.object({
   }).partial().optional(),
 }).strict()
 
+// A block: its type and data, plus (step E3) the name the outline shows,
+// hidden (kept on the page, not drawn on the site) and locked (only owners
+// and admins change or unlock it: lockedBlockChanges() below).
 const BlockSchema = z.object({
-  id:   z.string(),
-  type: z.string(),
-  data: z.record(z.string(), z.any()).default({}),
+  id:     z.string(),
+  type:   z.string(),
+  data:   z.record(z.string(), z.any()).default({}),
+  name:   z.string().trim().max(60).optional(),
+  hidden: z.boolean().optional(),
+  locked: z.boolean().optional(),
 })
+
+// Locked blocks (step E3, shared/blockLocks.js): only an owner or an admin
+// (and, on a shared device, an owner or admin signed in with their PIN, as
+// requireRole() checks) changes, deletes, locks or unlocks one. Every save of
+// a page's blocks (home, location page, extra pages and pop-ups) checks.
+function canLockBlocks(req) {
+  const accountOk = req.isPlatformAdmin || LOCK_ROLES.includes(req.user?.role)
+  const personOk = req.acting?.kind !== 'office' || LOCK_ROLES.includes(req.acting.role)
+  return accountOk && personOk
+}
+function refuseLockedChanges(req, before, after) {
+  if (canLockBlocks(req)) return
+  const changes = lockedChanges(before || [], after || [])
+  if (changes.length) throw httpError(403, lockedChangesText(changes), { code: 'locked_blocks', locked_ids: changes.map(x => x.id) })
+}
 
 // Tenant-level site config (the "one site" table).
 const TenantSiteBody = z.object({
@@ -668,6 +695,7 @@ export default async function websiteRoutes(app) {
     let domainChanged = false
     const saved = await withTenant(req.tenantId, async tx => {
       const current = await ensureTenantSite(tx, req.tenantId)
+      if ('home_blocks' in body) refuseLockedChanges(req, current.home_blocks, body.home_blocks)
 
       // The Domain section sends the domain with every save; only a new
       // domain clears verification (it used to on every save, so switching
@@ -817,7 +845,28 @@ export default async function websiteRoutes(app) {
   // change (Website menu areas, pages, locations). Shown by the Publish button.
   app.get('/tenant-site/publish-status', { preHandler: PERM.view }, async (req) => publishStatus(req.tenantId))
 
+  // ── GET /website/tenant-site/publish-check ──────────────
+  // The check before publishing (step S2, services/publishCheckSvc.js):
+  // { checked, errors, warnings }, each with the page and block to go to.
+  app.get('/tenant-site/publish-check', { preHandler: PERM.view }, async (req) => publishCheck(req.tenantId))
+
+  // Publishing (now or at a time) while the check finds errors (broken
+  // links, test pages) needs accept_errors: true, the Publish window's
+  // "Publish anyway" tick (decision 4). Without it: 409, code publish_check
+  // (the Publish window fetches the check again).
+  async function refuseOnErrors(tenantId, acceptErrors) {
+    if (acceptErrors) return
+    const check = await publishCheck(tenantId)
+    if (check.errors.length) {
+      const n = check.errors.length
+      throw httpError(409, 'The check before publishing found ' + n + ' problem' + (n === 1 ? '' : 's') +
+        ' to fix first. Fix ' + (n === 1 ? 'it' : 'them') + ', or tick Publish anyway.', { code: 'publish_check' })
+    }
+  }
+
   app.post('/tenant-site/publish', { preHandler: PERM.manage}, async (req) => {
+    const { accept_errors } = PublishBody.parse(req.body || {})
+    await refuseOnErrors(req.tenantId, accept_errors)
     await cancelScheduledPublish(req.tenantId)
     return publishTenantSite(req.tenantId)
   })
@@ -826,8 +875,9 @@ export default async function websiteRoutes(app) {
   // Body: { at: ISO timestamp in the future }. Replaces any existing
   // scheduled publish (one pending publish per tenant — jobId dedup).
   app.post('/tenant-site/schedule-publish', { preHandler: PERM.manage}, async (req) => {
-    const { at } = SchedulePublishBody.parse(req.body)
+    const { at, accept_errors } = SchedulePublishBody.parse(req.body)
     if (at.getTime() <= Date.now()) throw httpError(422, 'Scheduled time must be in the future')
+    await refuseOnErrors(req.tenantId, accept_errors)
 
     await cancelScheduledPublish(req.tenantId)
     await publishQueue.add('publish', { tenantId: req.tenantId }, {
@@ -1058,6 +1108,7 @@ export default async function websiteRoutes(app) {
     const [cfg] = await withTenant(req.tenantId, async tx => {
       const existing = await ensureVenueConfig(tx, req.tenantId, venueId)
       if (!existing) throw httpError(404, 'Venue config not found — POST to create it first')
+      if ('page_blocks' in body) refuseLockedChanges(req, existing.page_blocks, body.page_blocks)
 
       return tx`
         UPDATE website_config
@@ -1168,6 +1219,7 @@ export default async function websiteRoutes(app) {
   app.post('/pages', { preHandler: PERM.manage}, async (req, reply) => {
     const body = PageBody.parse(req.body)
     const venueId = pageVenueFilter(req)
+    refuseLockedChanges(req, [], body.blocks)
     const [row] = await withTenant(req.tenantId, tx => tx`
       INSERT INTO website_pages
         (tenant_id, venue_id, slug, title, content, blocks, kind, is_published, sort_order,
@@ -1196,7 +1248,8 @@ export default async function websiteRoutes(app) {
       // A built-in page (migrations 126, 214, 331) always lives at its own
       // address as a published standalone page: only its title and blocks
       // change (shared/sitePages.js).
-      const [cur] = await tx`SELECT system_key FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+      const [cur] = await tx`SELECT system_key, blocks FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+      if (cur && 'blocks' in body) refuseLockedChanges(req, cur.blocks, body.blocks)
       if (cur?.system_key) {
         const sys = SYSTEM_PAGES[cur.system_key]
         const What = sys.what.charAt(0).toUpperCase() + sys.what.slice(1)
@@ -1226,8 +1279,9 @@ export default async function websiteRoutes(app) {
 
   app.delete('/pages/:id', { preHandler: PERM.manage}, async (req) => {
     const [row] = await withTenant(req.tenantId, async tx => {
-      const [cur] = await tx`SELECT system_key FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+      const [cur] = await tx`SELECT system_key, blocks FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
       if (cur?.system_key) throw httpError(422, SYSTEM_PAGES[cur.system_key].what.replace(/^t/, 'T') + ' can\'t be deleted')
+      if (cur) refuseLockedChanges(req, cur.blocks, [])
       return tx`
         DELETE FROM website_pages
          WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}

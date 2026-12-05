@@ -45,7 +45,7 @@ const _fontUrl = _c.fonts.length ? _sb.googleFontsUrl(_c.fonts) : null
       <% if (_c.buttons.length) { %>
         <div style="<%= _css(_st.buttons) %>">
           <% _c.buttons.forEach(function (b) { %>
-            <a href="<%= b.link %>" style="<%= _css(b.style === 'secondary' ? _st.buttonSecondary : _st.buttonPrimary) %>"><%= b.text %></a>
+            <a href="<%= b.link %>" data-btn="<%= b.style === 'secondary' ? '2' : '' %>" style="<%= _css(b.style === 'secondary' ? _st.buttonSecondary : _st.buttonPrimary) %>"><%= b.text %></a>
           <% }) %>
         </div>
       <% } %>

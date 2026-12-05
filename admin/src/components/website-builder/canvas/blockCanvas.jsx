@@ -21,6 +21,7 @@ import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { InlineText }      from './InlineText'
 import { InlineRichText }  from './InlineRichText'
+import { InlineAccentText, accentPlain } from './InlineAccentText'
 import { BlockInserter }   from './BlockInserter'
 import { parentKey, tabKey } from '../blockTree'
 import { innerContainerStyle } from '../boxedLayout'
@@ -38,6 +39,9 @@ import { useBlockFont } from './useBlockFont'
 // Composable hero — eyebrow, dotted divider, centered logo with optional
 // flourishes, rich-html heading (with inline <em> script accents), subheading,
 // multiple CTAs. Mirrors api/src/views/site/blocks/hero.eta.
+
+// A plain heading as HTML (the hero's heading before it had accent words).
+const escapeText = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 export function HeroCanvas({ data, onChange, selected }) {
   // Every style from shared/heroBlock.js heroLayout(), as hero.eta. The
@@ -58,7 +62,11 @@ export function HeroCanvas({ data, onChange, selected }) {
       <style>{HERO_ACCENT_CSS}</style>
 
       <div style={so(st.inner)}>
-        {data.eyebrow_text && <div style={so(st.eyebrow)}>{data.eyebrow_text}</div>}
+        {/* Heading, small line above and button words edit in place (step E2). */}
+        {(data.eyebrow_text || selected) && (
+          <InlineText as="div" value={data.eyebrow_text} onChange={set('eyebrow_text')}
+            placeholder="Add a small line above" style={so(st.eyebrow)} />
+        )}
 
         {data.show_dotted_divider && (
           <div style={so(st.divider)}>
@@ -80,15 +88,11 @@ export function HeroCanvas({ data, onChange, selected }) {
           </div>
         )}
 
-        {h.headingHtml ? (
-          <h1 className="hero-heading" style={so(st.heading)} dangerouslySetInnerHTML={{ __html: h.headingHtml }} />
-        ) : (
-          <InlineText as="h1" className="hero-heading"
-            value={data.heading}
-            onChange={set('heading')}
-            placeholder="Welcome"
-            style={so(st.heading)} />
-        )}
+        <InlineAccentText as="h1" className="hero-heading"
+          html={h.headingHtml || escapeText(data.heading)}
+          onChange={v => onChange({ ...data, heading_html: v, heading: accentPlain(v) })}
+          placeholder="Welcome"
+          style={so(st.heading)} />
 
         <InlineText as="p" multiline
           value={data.subheading}
@@ -99,7 +103,10 @@ export function HeroCanvas({ data, onChange, selected }) {
         {h.buttons.length > 0 && (
           <div style={so(st.buttons)}>
             {h.buttons.map((b, i) => (
-              <span key={i} style={so(b.style === 'primary' ? st.buttonPrimary : st.buttonSecondary)}>{b.text || '(button)'}</span>
+              <InlineText key={i} as="span" value={b.text} placeholder="Button"
+                data-btn={b.style === 'primary' ? '' : '2'}
+                onChange={v => onChange({ ...data, ctas: data.ctas.map((c, j) => (j === i ? { ...c, text: v } : c)) })}
+                style={so(b.style === 'primary' ? st.buttonPrimary : st.buttonSecondary)} />
             ))}
           </div>
         )}
@@ -225,6 +232,7 @@ export function CtaStripCanvas({ data, onChange, selected }) {
               value={cta.text}
               onChange={(v) => (ctas.length > 0 ? patchCta(i, { text: v }) : set('ctas')([{ ...CTA_NEW_BUTTON, text: v }]))}
               placeholder="Button text"
+              data-btn={cta.style === 'secondary' ? '2' : ''}
               style={{ ...(cta.style === 'secondary' ? st.buttonSecondary : st.buttonPrimary), minWidth: 80 }}
             />
           ))}

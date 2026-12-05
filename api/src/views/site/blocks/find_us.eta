@@ -43,7 +43,7 @@ const _blockId = `fu-${(it.block.id || Math.random().toString(36).slice(2, 8)).t
           <div style="margin-top:12px; font-size:15px; line-height:1.6; color:var(--c-muted);"><%~ _fu.directionsHtml %></div>
         <% } %>
         <% if (directionsUrl) { %>
-          <a href="<%= directionsUrl %>" target="_blank" rel="noopener"
+          <a href="<%= directionsUrl %>" target="_blank" rel="noopener" data-btn
              style="display:inline-block; margin-top:16px; background:var(--c-primary); color:#fff;
                     padding:12px 24px; border-radius:var(--btn-radius, 4px); font-weight:600; text-decoration:none;">
             <%= d.directions_button_text || 'Get directions' %>

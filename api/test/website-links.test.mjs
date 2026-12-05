@@ -56,7 +56,8 @@ test('no typed link the site refuses reaches the page: buttons, menus, cards, ba
   // Links saved before the check (or by hand): the site still won't draw them.
   await systemSql`UPDATE tenant_site SET social_links = ${systemSql.json({ instagram: BAD, facebook: 'https://facebook.com/zqx' })},
     banner_link_url = ${'vbscript:x'} WHERE tenant_id = ${ids.a}`
-  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  // Its links go to made-up pages: the check before publishing would stop it.
+  await ok(owner.post('/api/website/tenant-site/publish', { accept_errors: true }))
   const res = await get('/')
   assert.equal(res.status, 200, res.body.slice(0, 300))
   for (const words of ['Zqx hero', 'Zqx strip', 'Zqx menu nav', 'Zqx bad item']) assert.match(res.body, new RegExp(words), words)

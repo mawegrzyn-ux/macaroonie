@@ -11,19 +11,29 @@ import { useMemo } from 'react'
 import { BlockShell }   from './BlockShell'
 import { getCanvasComponent } from './canvasRegistry'
 import { BLOCK_BY_KEY, resolveBlockAnchor } from '../blockRegistry'
-import { blockStyle, blockClass, siteColours, UNSTYLED_BLOCKS } from '@shared/blockStyle.js'
+import { blockStyle, blockClass, blockCssClass, designFonts, siteColours, UNSTYLED_BLOCKS } from '@shared/blockStyle.js'
+import { useBlockFont } from './useBlockFont'
 import { styleObject } from '@shared/headingBlock.js'
 
 export function BlockNode({
   block, parent, index, siblingCount,
   selectedId,
   onSelect, onPatch, onRemove, onDuplicate, onMove, onOpenInspector,
-  onAddInColumn, onInsertAfter,
+  onAddInColumn, onInsertAfter, onInsertBefore, onSelectParent, moveTargetsFor, onMoveTo,
+  canStepFor, lockedIds,
   config,
 }) {
   const Canvas = getCanvasComponent(block.type)
   const def    = BLOCK_BY_KEY[block.type]
   const colours = useMemo(() => siteColours(config), [config])
+  const nested = !!parent && parent.kind !== 'top'
+  // Everything below is handed on to the blocks inside a container.
+  const pass = {
+    selectedId, onSelect, onPatch, onRemove, onDuplicate, onMove, onOpenInspector,
+    onAddInColumn, onInsertAfter, onInsertBefore, onSelectParent, moveTargetsFor, onMoveTo,
+    canStepFor, lockedIds, config,
+  }
+  const label = (block.name && String(block.name).trim()) || def?.label || block.type
 
   return (
     <BlockShell
@@ -34,13 +44,19 @@ export function BlockNode({
       onDuplicate={() => onDuplicate(block.id)}
       onMoveUp={() => onMove(block.id, -1)}
       onMoveDown={() => onMove(block.id, 1)}
-      canMoveUp={index > 0}
-      canMoveDown={index < siblingCount - 1}
+      canMoveUp={canStepFor ? canStepFor(block.id, -1) : index > 0}
+      canMoveDown={canStepFor ? canStepFor(block.id, 1) : index < siblingCount - 1}
       onOpenInspector={() => onOpenInspector(block.id)}
       onInsertAfter={onInsertAfter ? (key) => onInsertAfter(block.id, key) : undefined}
-      label={def?.label || block.type}
-      anchorId={resolveBlockAnchor(block.type, block.data)}
-      nested={!!parent && parent.kind !== 'top'}
+      onInsertBefore={onInsertBefore ? (key) => onInsertBefore(block.id, key) : undefined}
+      onSelectParent={nested && onSelectParent ? () => onSelectParent(block.id) : undefined}
+      moveTargets={moveTargetsFor ? () => moveTargetsFor(block.id) : undefined}
+      onMoveTo={onMoveTo ? (key) => onMoveTo(block.id, key) : undefined}
+      label={label}
+      anchorId={block.hidden ? undefined : resolveBlockAnchor(block.type, block.data)}
+      nested={nested}
+      locked={!!lockedIds?.has(block.id)}
+      hidden={!!block.hidden}
     >
       {Canvas ? (
         <DesignWrap block={block} colours={colours}>
@@ -60,16 +76,7 @@ export function BlockNode({
               parent={parentRef}
               index={childIdx}
               siblingCount={total}
-              selectedId={selectedId}
-              onSelect={onSelect}
-              onPatch={onPatch}
-              onRemove={onRemove}
-              onDuplicate={onDuplicate}
-              onMove={onMove}
-              onOpenInspector={onOpenInspector}
-              onAddInColumn={onAddInColumn}
-              onInsertAfter={onInsertAfter}
-              config={config}
+              {...pass}
             />
           )}
         />
@@ -87,12 +94,16 @@ export function BlockNode({
 // the phone values and fade a block hidden on the device previewed; a note
 // says which device it hides on.
 function DesignWrap({ block, colours, children }) {
+  const fonts = designFonts(block.data?.design)
+  useBlockFont(fonts[0])
+  useBlockFont(fonts[1])
   if (UNSTYLED_BLOCKS.has(block.type)) return children
   const bs = blockStyle(block.data?.design, colours)
   const hide = bs.attrs['data-hide']
+  const own = blockCssClass(block.data?.css_class)
   return (
-    <div className={`blk ${blockClass(block.id)}`} data-type={block.type}
-      data-bg={bs.attrs['data-bg']} data-hide={hide} style={styleObject(bs.css)}>
+    <div className={`blk ${blockClass(block.id)}${own ? ' ' + own : ''}`} data-type={block.type}
+      data-bg={bs.attrs['data-bg']} data-set={bs.attrs['data-set']} data-hide={hide} style={styleObject(bs.css)}>
       {hide && (
         <span className="blk-note" data-testid="hidden-on-note" style={{
           position: 'absolute', right: 8, top: 8, zIndex: 5, padding: '2px 8px', borderRadius: 999,
