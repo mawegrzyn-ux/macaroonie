@@ -5,6 +5,8 @@
 //
 //   const makers = await startFakeImageMakers()
 //   makers.requests       [{ method, path, auth, googKey, body }]
+//                         a form (the edits endpoint) is read into body as
+//                         { fields: { name: value }, files: [{ name, filename, type, bytes }] }
 //   makers.script.push(req => ({ status, body }))   the next answer, instead of the usual one
 //
 // A key with "bad" in it is turned down; instructions with "forbidden" in
@@ -17,6 +19,32 @@ export const PNG = Buffer.from(
   'base64',
 )
 
+// A multipart form, read just enough to see its fields and the files in it.
+function readForm(buf, contentType) {
+  const boundary = /boundary=(?:"([^"]+)"|([^;]+))/.exec(contentType || '')
+  const out = { fields: {}, files: [] }
+  if (!boundary) return out
+  const mark = Buffer.from('--' + (boundary[1] || boundary[2]))
+  let at = buf.indexOf(mark)
+  while (at !== -1) {
+    const start = at + mark.length
+    if (buf.slice(start, start + 2).toString() === '--') break
+    const next = buf.indexOf(mark, start)
+    if (next === -1) break
+    const part = buf.slice(start + 2, next - 2)
+    const split = part.indexOf('\r\n\r\n')
+    const head = part.slice(0, split).toString('utf8')
+    const body = part.slice(split + 4)
+    const name = /name="([^"]*)"/.exec(head)?.[1]
+    const filename = /filename="([^"]*)"/.exec(head)?.[1]
+    if (filename !== undefined) {
+      out.files.push({ name, filename, type: /content-type:\s*([^\r\n]+)/i.exec(head)?.[1] || '', bytes: body.length })
+    } else if (name) out.fields[name] = body.toString('utf8')
+    at = next
+  }
+  return out
+}
+
 export async function startFakeImageMakers({ port = 0 } = {}) {
   const requests = []
   const script = []
@@ -25,12 +53,15 @@ export async function startFakeImageMakers({ port = 0 } = {}) {
     res.end(JSON.stringify(body))
   }
   const server = http.createServer((req, res) => {
-    let raw = ''
-    req.on('data', c => { raw += c })
+    const chunks = []
+    req.on('data', c => { chunks.push(c) })
     req.on('end', () => {
       const path = new URL(req.url, 'http://x').pathname
+      const raw = Buffer.concat(chunks)
+      const type = req.headers['content-type'] || ''
       let body = {}
-      try { body = JSON.parse(raw || '{}') } catch { body = {} }
+      if (type.startsWith('multipart/form-data')) body = readForm(raw, type)
+      else { try { body = JSON.parse(raw.toString('utf8') || '{}') } catch { body = {} } }
       const auth = req.headers.authorization || ''
       const googKey = req.headers['x-goog-api-key'] || ''
       const r = { method: req.method, path, auth, googKey, body }
@@ -50,7 +81,7 @@ export async function startFakeImageMakers({ port = 0 } = {}) {
         if (model === 'nope') return send(res, 404, { error: { code: 404, message: 'models/nope is not found', status: 'NOT_FOUND' } })
         if (req.method === 'GET') return send(res, 200, { name: 'models/' + model })
         if (verb !== 'generateContent') return send(res, 404, { error: { message: 'no such method' } })
-        const text = body.contents?.[0]?.parts?.[0]?.text || ''
+        const text = (body.contents?.[0]?.parts || []).map(p => p?.text || '').join(' ')
         if (/forbidden/.test(text)) return send(res, 200, { promptFeedback: { blockReason: 'SAFETY' } })
         return send(res, 200, {
           candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: 'Here it is.' }, { inlineData: { mimeType: 'image/png', data: PNG.toString('base64') } }] } }],
@@ -70,6 +101,15 @@ export async function startFakeImageMakers({ port = 0 } = {}) {
           return send(res, 400, { error: { message: 'Your request was rejected by the safety system.', code: 'moderation_blocked', type: 'image_generation_user_error' } })
         }
         return send(res, 200, { created: 1, data: [{ b64_json: PNG.toString('base64'), ...(String(body.model).startsWith('grok') ? { revised_prompt: 'A picture.' } : {}) }] })
+      }
+      // OpenAI: a picture from pictures to work from (a form, each picture as image[]).
+      if (req.method === 'POST' && path === '/v1/images/edits') {
+        if (bad) return send(res, 401, { error: { message: 'Incorrect API key provided.', code: 'invalid_api_key' } })
+        if (!body.files?.some(f => f.name === 'image[]')) return send(res, 400, { error: { message: 'image is required', code: 'missing_required_parameter' } })
+        if (/forbidden/.test(body.fields?.prompt || '')) {
+          return send(res, 400, { error: { message: 'Your request was rejected by the safety system.', code: 'moderation_blocked', type: 'image_generation_user_error' } })
+        }
+        return send(res, 200, { created: 1, data: [{ b64_json: PNG.toString('base64') }] })
       }
       send(res, 404, { error: { message: 'Not here: ' + req.method + ' ' + path } })
     })

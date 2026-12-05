@@ -22,8 +22,13 @@
 import { z } from 'zod'
 import { ToolError, callApi, staffPermissionLevels } from '../context.js'
 import { permissionAtLeast } from '../../config/modules.js'
-import { audited, tenantVenueList } from './util.js'
-import { IMAGE_MAKERS, IMAGE_MAKER_KEYS, IMAGE_SHAPES, PROMPT_MIN, PROMPT_MAX, imageMakerLabel, PICTURES_CATEGORY, PICTURE_MODULES } from '../../../../shared/imageMakers.js'
+import { audited, tenantVenueList, pickByName } from './util.js'
+import { withTenant } from '../../config/db.js'
+import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
+import {
+  IMAGE_MAKERS, IMAGE_MAKER_KEYS, IMAGE_SHAPES, PROMPT_MIN, PROMPT_MAX, REFERENCES_MAX,
+  imageMakerLabel, pickMaker, noReferencesWords, PICTURES_CATEGORY, PICTURE_MODULES,
+} from '../../../../shared/imageMakers.js'
 import {
   ArtifactError, normaliseTable, normaliseChart, CELL_FORMATS, CHART_TYPES, SERIES_FORMATS,
   TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, CHART_MAX_SERIES, CHART_MAX_POINTS, tableCell, chartTable,
@@ -40,19 +45,60 @@ async function requireMediaManage(ctx) {
   }
 }
 
-/** The maker a picture will be made with: the one asked for, else the group's first choice. */
-async function makerFor(ctx, asked) {
+/** The maker a picture will be made with: the one asked for, else the group's
+ *  first choice; with pictures to work from, one that takes them (pickMaker()). */
+async function makerFor(ctx, asked, { references = false } = {}) {
   const { makers } = await callApi(ctx, 'GET', '/api/ai/images/makers')
   if (!makers?.length) {
     throw new ToolError('No image maker is set up for your group yet. Ask Macaroonie support to add one (ChatGPT, Gemini or Grok).', 409)
   }
-  if (asked) {
-    const hit = makers.find(m => m.provider === asked)
-    if (!hit) throw new ToolError(imageMakerLabel(asked) + ' isn\'t set up for your group. It has: ' + makers.map(m => m.short).join(', ') + '.', 422)
-    return hit
-  }
-  return makers.find(m => m.is_default) || makers[0]
+  const picked = pickMaker(makers, asked, { references })
+  if (picked?.missing) throw new ToolError(imageMakerLabel(asked) + ' isn\'t set up for your group. It has: ' + makers.map(m => m.short).join(', ') + '.', 422)
+  if (picked?.noReferences !== undefined) throw new ToolError(noReferencesWords(picked.noReferences, makers), 422)
+  return makers.find(m => m.provider === picked)
 }
+
+/**
+ * The pictures a new one is made from, by name: attached in this chat by
+ * this person (the chat tells the model their names), or in the group's
+ * Media library. [{ kind: 'attached' | 'media', id, name }].
+ */
+async function referencesFor(ctx, input) {
+  const attached = input.attached_pictures || []
+  const media = input.media_pictures || []
+  if (!attached.length && !media.length) return []
+  if (attached.length + media.length > REFERENCES_MAX) {
+    throw new ToolError('A picture can be made from at most ' + REFERENCES_MAX + ' others. Pick the ones that matter most.', 422)
+  }
+  const out = []
+  if (attached.length) {
+    if (ctx.channel !== 'staff_chat' || !ctx.conversationId) {
+      throw new ToolError('Pictures can only be attached in ' + ASSISTANT_NAME + '\'s own chat. Name a Media library picture to work from instead.', 422)
+    }
+    const files = await withTenant(ctx.tenantId, tx => tx`
+      SELECT id, filename FROM ai_attachments
+       WHERE tenant_id = ${ctx.tenantId} AND conversation_id = ${ctx.conversationId}
+         AND user_sub = ${ctx.principal?.sub ?? ''} AND kind = 'image'
+       ORDER BY created_at DESC`)
+    for (const n of attached) {
+      const f = pickByName(files, n, x => x.filename, 'picture attached in this chat', 'No pictures are attached in this chat. Attach one with the paper clip, then ask again.')
+      out.push({ kind: 'attached', id: f.id, name: f.filename })
+    }
+  }
+  if (media.length) {
+    const items = await withTenant(ctx.tenantId, tx => tx`
+      SELECT id, filename FROM media_items
+       WHERE tenant_id = ${ctx.tenantId} AND mimetype LIKE 'image/%'
+       ORDER BY created_at DESC LIMIT 2000`)
+    for (const n of media) {
+      const m = pickByName(items, n, x => x.filename, 'Media library picture', 'There are no pictures in the Media library yet.')
+      out.push({ kind: 'media', id: m.id, name: m.filename })
+    }
+  }
+  const seen = new Set()
+  return out.filter(r => !seen.has(r.id) && seen.add(r.id))
+}
+const referenceWords = refs => refs.map(r => r.name + (r.kind === 'attached' ? ' (attached)' : ' (Media library)')).join(', ')
 
 // Cards are drawn only in Pepper's own chat. In an AI app on the staff
 // connector nothing is drawn (_card is never sent), so the tool hands back the
@@ -104,7 +150,9 @@ export const promptNotes = [
     'instructions written for the image maker: the subject, the setting, the style (a photo, an illustration, a ' +
     'flat icon), the light, the colours and the mood, and any words that must appear in it in quotes. Keep to what ' +
     'they asked for; ask first when you can\'t tell what they want. The card shows your instructions and they can ' +
-    'change them before anything is made: each picture costs the group money at the maker. After it is made, ' +
+    'change them before anything is made: each picture costs the group money at the maker. When they attach a ' +
+    'picture or name one in the Media library to work from (their logo, a dish, a style), pass it in ' +
+    'attached_pictures or media_pictures and say in the instructions what to take from it. After it is made, ' +
     'don\'t repeat its name or where it went (the card under it says so and links to it): ask if it needs anything else.',
 ]
 
@@ -245,13 +293,18 @@ export const artifactTools = [
       'detailed (subject, setting, style, light, colours, mood; words to show in quotes). shape: square (default), ' +
       'landscape (wide: a website banner) or portrait (tall: a phone screen, a poster). maker: only when the person ' +
       'names one (openai is ChatGPT, gemini, grok). name: a short name for the file. alt_text: one sentence on what ' +
-      'the picture shows, for the website.',
+      'the picture shows, for the website. To work from pictures (a logo to put on it, a dish to show, a style to ' +
+      'follow), up to ' + REFERENCES_MAX + ' in all: attached_pictures, the names of pictures attached in this chat (the ' +
+      'chat names each attached picture), and media_pictures, the file names of Media library pictures; then say in ' +
+      'prompt what to take from each. Only ChatGPT and Gemini work from pictures (Grok draws from words only).',
     input: z.object({
       prompt:   z.string().trim().min(PROMPT_MIN).max(PROMPT_MAX),
       shape:    z.enum(Object.keys(IMAGE_SHAPES)).optional(),
       maker:    z.enum(IMAGE_MAKER_KEYS).optional(),
       name:     z.string().trim().max(120).optional(),
       alt_text: z.string().trim().max(300).optional(),
+      attached_pictures: z.array(z.string().trim().min(1).max(200)).max(REFERENCES_MAX).optional(),
+      media_pictures:    z.array(z.string().trim().min(1).max(200)).max(REFERENCES_MAX).optional(),
     }),
     // Each picture costs the group money at the maker, and can't be taken back.
     class: 'consequential',
@@ -262,11 +315,13 @@ export const artifactTools = [
     },
     async describe(ctx, input) {
       await requireMediaManage(ctx)
-      const maker = await makerFor(ctx, input.maker || null)
+      const refs = await referencesFor(ctx, input)
+      const maker = await makerFor(ctx, input.maker || null, { references: refs.length > 0 })
       return {
         title: 'Make this picture?',
         lines: [
           'To draw: ' + input.prompt,
+          ...(refs.length ? ['Working from: ' + referenceWords(refs)] : []),
           'Shape: ' + IMAGE_SHAPES[input.shape || 'square'],
           'Made by: ' + maker.label + ', charged to your group. It takes up to a minute or two.',
           'Saved to: Media library, ' + PICTURES_CATEGORY,
@@ -279,16 +334,20 @@ export const artifactTools = [
     },
     async run(ctx, input) {
       await requireMediaManage(ctx)
+      // The same pictures the card named (found again by name: the card's
+      // input keeps the names, never ids).
+      const refs = await referencesFor(ctx, input)
       return audited(ctx, 'make_picture', input, async () => {
         const out = await callApi(ctx, 'POST', '/api/ai/images', {
           body: {
             prompt: input.prompt, provider: input.maker || null, shape: input.shape || 'square',
             name: input.name || null, alt_text: input.alt_text || null,
+            ...(refs.length ? { references: refs.map(r => (r.kind === 'attached' ? { attachment_id: r.id } : { media_item_id: r.id })) } : {}),
           },
         })
         const maker = IMAGE_MAKERS[out.provider]?.label || out.provider_label
         return {
-          message: 'Made with ' + maker + ': ' + out.item.filename + ', in the Media library (' + out.category.name + ').',
+          message: 'Made with ' + maker + (refs.length ? ', from ' + referenceWords(refs) : '') + ': ' + out.item.filename + ', in the Media library (' + out.category.name + ').',
           file_name: out.item.filename,
           category: out.category.name,
           maker,

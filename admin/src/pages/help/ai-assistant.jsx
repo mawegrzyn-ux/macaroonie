@@ -616,8 +616,25 @@ export function Section() {
         One person can ask for 10 pictures in 10 minutes, and a group for 100 a day. The
         shapes are square, wide and tall; Grok makes them from the words only, so its shape
         can differ. If no maker is set up, or one turns your group&apos;s key down, ask
-        Macaroonie support. Pictures can&apos;t be edited by Pepper yet: ask for a new one
-        with different words.
+        Macaroonie support. Pepper can&apos;t change part of a picture yet: ask for a new one
+        with different words, or one made from it (below).
+      </InfoBox>
+      <H3>Making a picture from one you have</H3>
+      <P>
+        Pepper can work from pictures you already have: your logo to put on a box, a dish to
+        show in a new setting, or a style to follow. Either attach the picture in the chat with
+        the paper clip, or name one in the Media library, then say what to do with it, for
+        example <em>&quot;Put this logo on a macaron box&quot;</em> or{' '}
+        <em>&quot;Make a poster in the style of pad-thai.png from the Media library&quot;</em>.
+        The card says what it is working from on its <strong>Working from</strong> line, such
+        as <em>logo.png (attached)</em> or <em>pad-thai.png (Media library)</em>.
+      </P>
+      <InfoBox type="info">
+        Up to 3 pictures for each new one. Only ChatGPT and Gemini work from a picture: Grok
+        draws from words only, so when your group&apos;s first choice is Grok, Pepper uses
+        ChatGPT or Gemini instead, and says so on the card. A picture attached in the chat
+        is yours: other people can&apos;t make pictures from it. In an AI app (Connect),
+        name a Media library picture instead of attaching one.
       </InfoBox>
       <H3>Tables, charts and diagrams in the chat</H3>
       <P>

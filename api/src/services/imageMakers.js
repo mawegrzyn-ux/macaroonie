@@ -5,17 +5,22 @@
 // image answer) and Grok (xAI's images API). Each group uses its own key,
 // added by a platform admin; routes/aiImages.js unseals it and calls here.
 //
-//   makePicture({ provider, apiKey, model, prompt, shape })
+//   makePicture({ provider, apiKey, model, prompt, shape, references })
 //     -> { buffer, mimetype, model, revised_prompt }
+//     references: [{ buffer, mimetype, name }] pictures to work from
+//     (referencePicture()): ChatGPT's edits endpoint, Gemini's parts; Grok
+//     takes none (shared/imageMakers.js takesReferences()).
 //     throws MakerError: status 422 when the maker refused the instructions,
 //     401 for a key it turned down, 504 when it took too long, else 502.
 //   checkMakerKey({ provider, apiKey, model }) -> { ok, message?, warning? }
+//   referencePicture(bytes) -> { buffer, mimetype } | null: a picture to work
+//     from as the makers take it (at most REFERENCE_SIDE on its long side).
 //
 // AI_IMAGE_BASE_URL (env.js) sends every maker's calls to one address
 // instead: the tests' stand-in maker, or a proxy.
 
 import { env } from '../config/env.js'
-import { IMAGE_MAKERS, isImageMaker } from '../../../shared/imageMakers.js'
+import { IMAGE_MAKERS, isImageMaker, takesReferences } from '../../../shared/imageMakers.js'
 
 const BASES = {
   openai: 'https://api.openai.com',
@@ -25,6 +30,10 @@ const BASES = {
 const MAKE_TIMEOUT_MS  = 150_000
 const CHECK_TIMEOUT_MS = 15_000
 export const MAX_PICTURE_BYTES = 20 * 1024 * 1024
+// A picture to work from: made smaller to this on its long side (the makers
+// draw at about 1024 to 1536), and its file at most this big as sent.
+export const REFERENCE_SIDE = 1536
+export const MAX_REFERENCE_BYTES = 8 * 1024 * 1024
 
 // Grok draws in its own shape: the shape asked for goes into the words.
 const SHAPE_WORDS = {
@@ -43,10 +52,45 @@ export class MakerError extends Error {
 
 const base = provider => (env.AI_IMAGE_BASE_URL || BASES[provider]).replace(/\/+$/, '')
 
-function headersFor(provider, apiKey) {
+// form: a multipart body (fetch sets its own content-type with the boundary).
+function headersFor(provider, apiKey, { form = false } = {}) {
+  const type = form ? {} : { 'content-type': 'application/json' }
   return provider === 'gemini'
-    ? { 'x-goog-api-key': apiKey, 'content-type': 'application/json' }
-    : { authorization: 'Bearer ' + apiKey, 'content-type': 'application/json' }
+    ? { 'x-goog-api-key': apiKey, ...type }
+    : { authorization: 'Bearer ' + apiKey, ...type }
+}
+
+// sharp is loaded lazily, as in routes/media.js.
+let _sharp = null
+async function loadSharp() {
+  if (_sharp !== null) return _sharp
+  try { const mod = await import('sharp'); _sharp = mod.default || mod } catch { _sharp = false }
+  return _sharp
+}
+
+/**
+ * A picture to work from, as the makers take it: turned upright, at most
+ * REFERENCE_SIDE on its long side, a PNG when it has see-through parts (a
+ * logo), else a JPEG. Without sharp a PNG, JPEG or WebP goes as it is, up to
+ * MAX_REFERENCE_BYTES. null when it can't be read or is too big.
+ */
+export async function referencePicture(bytes) {
+  if (!Buffer.isBuffer(bytes) || !bytes.length) return null
+  const sharp = await loadSharp()
+  if (sharp) {
+    try {
+      const img = sharp(bytes, { limitInputPixels: 40_000_000 }).rotate()
+        .resize({ width: REFERENCE_SIDE, height: REFERENCE_SIDE, fit: 'inside', withoutEnlargement: true })
+      const { hasAlpha } = await sharp(bytes, { limitInputPixels: 40_000_000 }).metadata()
+      const buffer = hasAlpha ? await img.png().toBuffer() : await img.jpeg({ quality: 90 }).toBuffer()
+      return buffer.length > MAX_REFERENCE_BYTES ? null : { buffer, mimetype: hasAlpha ? 'image/png' : 'image/jpeg' }
+    } catch {
+      return null
+    }
+  }
+  const mimetype = pictureType(bytes)
+  if (!mimetype || bytes.length > MAX_REFERENCE_BYTES) return null
+  return { buffer: bytes, mimetype }
 }
 
 /** The picture's type from its first bytes: PNG, JPEG or WebP; else null. */
@@ -68,10 +112,11 @@ function makerWords(body) {
 
 async function post(provider, path, apiKey, body) {
   const label = IMAGE_MAKERS[provider].short
+  const form = body instanceof FormData
   let res
   try {
     res = await fetch(base(provider) + path, {
-      method: 'POST', headers: headersFor(provider, apiKey), body: JSON.stringify(body),
+      method: 'POST', headers: headersFor(provider, apiKey, { form }), body: form ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(MAKE_TIMEOUT_MS),
     })
   } catch (err) {
@@ -115,12 +160,30 @@ function fromBase64(provider, b64) {
   return { buffer, mimetype }
 }
 
-/** Asks the maker for one picture. */
-export async function makePicture({ provider, apiKey, model, prompt, shape = 'square' }) {
+const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
+
+/** Asks the maker for one picture, from words and any pictures to work from. */
+export async function makePicture({ provider, apiKey, model, prompt, shape = 'square', references = [] }) {
   if (!isImageMaker(provider)) throw new MakerError('That isn\'t an image maker Pepper knows.', { status: 422 })
   const maker = IMAGE_MAKERS[provider]
   const use = model || maker.defaultModel
+  const refs = Array.isArray(references) ? references : []
+  if (refs.length && !takesReferences(provider)) {
+    throw new MakerError(maker.short + ' draws from words only, so it can\'t work from a picture.', { status: 422 })
+  }
   if (provider === 'openai') {
+    // With pictures to work from: the edits endpoint, a form with each picture as image[].
+    if (refs.length) {
+      const form = new FormData()
+      form.append('model', use)
+      form.append('prompt', prompt)
+      form.append('n', '1')
+      form.append('size', maker.sizes[shape] || maker.sizes.square)
+      refs.forEach((r, i) => form.append('image[]', new Blob([r.buffer], { type: r.mimetype }), 'reference-' + (i + 1) + '.' + (EXT[r.mimetype] || 'png')))
+      const out = await post(provider, '/v1/images/edits', apiKey, form)
+      const d = out?.data?.[0] || {}
+      return { ...fromBase64(provider, d.b64_json), model: use, revised_prompt: d.revised_prompt || null }
+    }
     const out = await post(provider, '/v1/images/generations', apiKey, {
       model: use, prompt, n: 1, size: maker.sizes[shape] || maker.sizes.square,
     })
@@ -135,8 +198,13 @@ export async function makePicture({ provider, apiKey, model, prompt, shape = 'sq
     return { ...fromBase64(provider, d.b64_json), model: use, revised_prompt: d.revised_prompt || null }
   }
   // Gemini: the picture comes back as a part of the answer.
+  // The pictures to work from go first, then the words.
+  const parts = [
+    ...refs.map(r => ({ inlineData: { mimeType: r.mimetype, data: r.buffer.toString('base64') } })),
+    { text: prompt },
+  ]
   const out = await post(provider, '/v1beta/models/' + encodeURIComponent(use) + ':generateContent', apiKey, {
-    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    contents: [{ role: 'user', parts }],
     generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: maker.ratios[shape] || maker.ratios.square } },
   })
   const blocked = out?.promptFeedback?.blockReason

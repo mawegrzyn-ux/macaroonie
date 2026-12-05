@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   IMAGE_MAKERS, IMAGE_MAKER_KEYS, IMAGE_SHAPES, PROMPT_MAX,
-  isImageMaker, imageMakerLabel, cleanModel, pickMaker, pictureFileName, keyHint,
+  isImageMaker, imageMakerLabel, cleanModel, pickMaker, pictureFileName, keyHint, takesReferences, noReferencesWords, REFERENCES_MAX,
 } from '../imageMakers.js'
 
 test('the makers, in the order Pepper tries them, each with its words for every shape', () => {
@@ -46,4 +46,18 @@ test('a made picture\'s file name and a key\'s hint', () => {
   assert.equal(pictureFileName('x', 'y', 'image/gif'), 'x.png')
   assert.equal(keyHint(' sk-abc-1234 '), '1234')
   assert.equal(keyHint(null), '')
+})
+
+test('a picture to work from: only ChatGPT and Gemini take one, so Grok is passed over or says why', () => {
+  assert.equal(REFERENCES_MAX, 3)
+  assert.deepEqual(['openai', 'gemini', 'grok'].map(takesReferences), [true, true, false])
+  const keys = [{ provider: 'grok', is_default: true }, { provider: 'gemini' }]
+  assert.equal(pickMaker(keys), 'grok', 'without a reference the first choice')
+  assert.equal(pickMaker(keys, null, { references: true }), 'gemini', 'with one, the first that takes it')
+  assert.equal(pickMaker([{ provider: 'openai' }, { provider: 'gemini', is_default: true }], null, { references: true }), 'gemini', 'the first choice when it takes one')
+  assert.deepEqual(pickMaker(keys, 'grok', { references: true }), { noReferences: 'grok' })
+  assert.deepEqual(pickMaker([{ provider: 'grok' }], null, { references: true }), { noReferences: null })
+  assert.deepEqual(pickMaker([{ provider: 'grok' }], 'openai', { references: true }), { missing: 'openai' })
+  assert.match(noReferencesWords('grok'), /^Grok draws from words only, so it can't work from a picture\. Use ChatGPT or Gemini, or leave the picture out\.$/)
+  assert.match(noReferencesWords(null, [{ provider: 'grok' }]), /^Your group's image maker \(Grok\) draws from words only.*add ChatGPT or Gemini/)
 })
