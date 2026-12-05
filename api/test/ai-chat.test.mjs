@@ -145,6 +145,23 @@ test('a message the main model refuses is left out of the chat; a new chat refus
   assert.equal((await sql`SELECT count(*)::int AS n FROM ai_conversations`)[0].n, before)
 })
 
+test('a chat that has gone, or is someone else\'s, is not found with the code the chat window starts afresh on', async () => {
+  claude.script.push(() => ({ stop_reason: 'end_turn', content: text('Hi.') }))
+  const mine = await ok(owner.post('/api/ai/chat', { message: 'a chat to delete' }))
+  await ok(owner.delete('/api/ai/conversations/' + mine.conversation_id))
+  const other = as(A.admin, ids.a)
+  claude.script.push(() => ({ stop_reason: 'end_turn', content: text('Hi.') }))
+  const theirs = await ok(other.post('/api/ai/chat', { message: 'another person\'s chat' }))
+  for (const [who, id] of [[owner, mine.conversation_id], [owner, theirs.conversation_id]]) {
+    const read = await who.get('/api/ai/conversations/' + id)
+    assert.equal(read.status, 404)
+    assert.equal(read.json.code, 'conversation_gone')
+    const sent = await who.post('/api/ai/chat', { conversation_id: id, message: 'still there?' })
+    assert.equal(sent.status, 404)
+    assert.equal(sent.json.code, 'conversation_gone')
+  }
+})
+
 test('a file sends the chat to the main model from the first request', async () => {
   const [att] = await sql`INSERT INTO ai_attachments (tenant_id, user_sub, kind, media_type, filename, bytes, data)
     VALUES (${ids.a}, ${A.owner}, 'image', 'image/png', 'menu.png', 3, ${Buffer.from('abc')}) RETURNING id`

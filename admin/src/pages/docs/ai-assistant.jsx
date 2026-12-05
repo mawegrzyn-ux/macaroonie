@@ -786,7 +786,9 @@ export function Section() {
         page chip with <Mono>pageAware</Mono>, the <Mono>Sources</Mono> list under an answer
         that used the web),{' '}
         <Mono>AssistantDrawer.jsx</Mono> (Ask Pepper panel from the sidebar, earlier chats,{' '}
-        <Mono>maca_ai_conversation</Mono>), <Mono>pages/AiAssistant.jsx</Mono> (/ai, the
+        <Mono>maca_ai_conversation</Mono>, per browser: the chat it names may have gone, and a 404
+        with code <Mono>conversation_gone</Mono> makes ChatView treat it as a new chat, the first
+        message starting one, also when that message was sent before the check came back), <Mono>pages/AiAssistant.jsx</Mono> (/ai, the
         Pepper page: Chat, Connect, Settings, Activity), <Mono>pages/mobile/MobileAssistant.jsx</Mono>,{' '}
         <Mono>components/platform/AiLimitsPanel.jsx</Mono> with <Mono>AiKeyCard.jsx</Mono>. Website block{' '}
         <Mono>ai_chat</Mono>: <Mono>views/site/blocks/ai_chat.eta</Mono> (vanilla JS, hides
