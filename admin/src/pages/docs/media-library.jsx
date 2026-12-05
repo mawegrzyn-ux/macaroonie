@@ -105,7 +105,7 @@ export function Section() {
         Admin: <Mono>DetailSingle</Mono> in <Mono>MediaLibrary.jsx</Mono> offers the button
         (<Mono>media-alt-write</Mono>) to people who can change media when <Mono>/ai/status</Mono> says{' '}
         <Mono>can_chat</Mono>, for pictures. The answer fills the box only if the same picture is still
-        open; a note (<Mono>media-alt-written</Mono>) says to check it and save, and an error shows in{' '}
+        open, and the box is read only while the call runs; a note (<Mono>media-alt-written</Mono>) says to check it and save, and an error shows in{' '}
         <Mono>media-alt-error</Mono>. Tests: <Mono>api/test/media-alt-text.test.mjs</Mono>.
       </P>
     </section>

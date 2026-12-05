@@ -142,14 +142,18 @@ export function GalleryCanvas({ data, onChange }) {
   const categoryId = data.category_id || null
   const itemIds    = Array.isArray(data.item_ids) ? data.item_ids : []
   const layout     = data.layout || 'grid'
-  // The columns the site shows at the canvas's width: two, then one, on a
-  // narrow canvas (the settings open, the phone preview), as on a phone.
+  // The columns the site shows at the page's width: the site's media
+  // queries read the screen, so the canvas reads the page it stands for
+  // (the builder's preview box, [data-preview]), not the block: a gallery
+  // in a column keeps its columns, a narrow canvas (the settings open, the
+  // phone preview) shows two, then one, as a phone would.
   const [boxEl, setBoxEl] = useState(null)
   const [boxWidth, setBoxWidth] = useState(0)
   useEffect(() => {
     if (!boxEl || typeof ResizeObserver === 'undefined') return undefined
+    const page = boxEl.closest('[data-preview]') || boxEl
     const ro = new ResizeObserver(([e]) => setBoxWidth(e.contentRect.width))
-    ro.observe(boxEl)
+    ro.observe(page)
     return () => ro.disconnect()
   }, [boxEl])
   const cols       = galleryColumnsAt(data.columns, boxWidth)

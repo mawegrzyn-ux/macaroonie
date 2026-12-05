@@ -1031,7 +1031,7 @@ export function GalleryEditor({ data, onChange }) {
         <SectionHead label="Display" />
         <div className="space-y-2">
           <Toggle checked={!!data.show_captions} onChange={set('show_captions')}
-            label="Show each picture's alt text along its bottom (when it has no words of its own)" />
+            label="Show each picture's alt text (its description in the Media library) along its bottom, when it has no words of its own" />
           <Toggle checked={data.lightbox !== false} onChange={set('lightbox')}
             label="Click to open full-size (lightbox)" />
         </div>
@@ -1073,6 +1073,7 @@ export function GalleryEditor({ data, onChange }) {
 
 function GalleryOverlaysEditor({ data, onChange, pictures }) {
   const [openId, setOpenId] = useState(null)
+  const [clearing, setClearing] = useState(null)      // the picture whose words are asked to go
   const style = Object.hasOwn(GALLERY_OVERLAY_STYLES, data.overlay_style) ? data.overlay_style : 'shade'
   const size = Object.hasOwn(GALLERY_OVERLAY_SIZES, data.overlay_size) ? data.overlay_size : 'md'
   function patch(id, change) {
@@ -1083,6 +1084,7 @@ function GalleryOverlaysEditor({ data, onChange, pictures }) {
     const overlays = { ...(data.overlays || {}) }
     delete overlays[id]
     onChange({ ...data, overlays: cleanOverlays(overlays) })
+    setClearing(null)
   }
   const choice = on => `text-sm border rounded-md min-h-[48px] px-2 touch-manipulation
     ${on ? 'bg-primary/10 border-primary text-primary font-medium' : 'hover:bg-accent'}`
@@ -1125,7 +1127,7 @@ function GalleryOverlaysEditor({ data, onChange, pictures }) {
               return (
                 <li key={img.id} data-testid="gallery-overlay-row" data-item={img.id}>
                   <button type="button" aria-expanded={open}
-                    onClick={() => setOpenId(open ? null : img.id)}
+                    onClick={() => { setOpenId(open ? null : img.id); setClearing(null) }}
                     className="w-full flex items-center gap-2 px-2 min-h-[56px] text-left hover:bg-accent touch-manipulation">
                     <img src={img.url} alt="" className="w-10 h-10 rounded object-cover shrink-0" loading="lazy" />
                     <span className="flex-1 min-w-0">
@@ -1146,7 +1148,7 @@ function GalleryOverlaysEditor({ data, onChange, pictures }) {
                         <LinkPicker value={o.link} onChange={v => patch(img.id, { link: v })} placeholder="No button" />
                       </FormRow>
                       <FormRow label="Button icon">
-                        <div className="grid grid-cols-6 gap-1" role="group" aria-label="Button icon">
+                        <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Button icon">
                           {GALLERY_ICONS.map(ic => {
                             const on = galleryIconKey(o.icon) === ic.key
                             return (
@@ -1168,12 +1170,26 @@ function GalleryOverlaysEditor({ data, onChange, pictures }) {
                           placeholder={galleryIconLabel(o.icon)}
                           className="w-full text-sm border rounded-md px-2 min-h-[48px] bg-background touch-manipulation" />
                       </FormRow>
-                      {(o.text || o.link || o.label) && (
-                        <button type="button" onClick={() => clear(img.id)}
+                      {(o.text || o.link || o.label) && (clearing === img.id ? (
+                        <div className="rounded-md border border-destructive/40 bg-background p-2 space-y-2" data-testid="gallery-overlay-clear-confirm">
+                          <p className="text-sm">Take this picture&apos;s words and button off?</p>
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" onClick={() => clear(img.id)} data-testid="gallery-overlay-clear-yes"
+                              className="text-sm font-medium text-destructive border border-destructive/40 rounded-md px-3 min-h-[48px] hover:bg-destructive/10 touch-manipulation">
+                              Yes, take them off
+                            </button>
+                            <button type="button" onClick={() => setClearing(null)}
+                              className="text-sm border rounded-md px-3 min-h-[48px] hover:bg-accent touch-manipulation">
+                              Keep them
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button type="button" onClick={() => setClearing(img.id)} data-testid="gallery-overlay-clear"
                           className="text-sm text-muted-foreground border rounded-md px-3 min-h-[48px] hover:bg-accent touch-manipulation">
                           Take the words and button off this picture
                         </button>
-                      )}
+                      ))}
                     </div>
                   )}
                 </li>

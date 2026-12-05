@@ -71,7 +71,9 @@ export function Section() {
         in your website&apos;s language (Website, SEO), and puts it in the box. Nothing is saved yet: read
         it, change anything Pepper got wrong (the name of a dish it can&apos;t know), then tap{' '}
         <strong>Save alt text</strong>. When the box already holds words the button reads{' '}
-        <strong>Write it again with Pepper</strong>, and Pepper&apos;s words replace what is in the box.
+        <strong>Write it with Pepper instead</strong> (<strong>Write it again with Pepper</strong> after
+        Pepper wrote them), and Pepper&apos;s words replace what is in the box. The box can&apos;t be typed
+        in while Pepper is looking at the picture.
         The button shows to people who can change media and use Pepper, when Pepper is switched on for your
         group. It works on pictures, not videos.
       </P>

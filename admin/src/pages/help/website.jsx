@@ -123,12 +123,14 @@ export function Section() {
         ]}
       />
       <P>
-        Above the pictures, <strong>Band behind the words</strong> sets the look for the whole gallery: a
-        shade that darkens towards the bottom, a dark band, a light band or your brand colour, and{' '}
+        Above the pictures, <strong>Band behind the words</strong> sets the look for the whole gallery:{' '}
+        <strong>Fade to dark</strong> (the picture darkens towards the bottom), a dark band, a light band or
+        your brand colour, and{' '}
         <strong>Size of the words</strong> sets Small, Medium or Large. A tap on the words or the picture
         still opens it full size when the lightbox is on; only the button goes to its link. The button is a
         finger wide on phones too, and the words wrap when the picture is narrow. A picture you take out of
-        the gallery loses its words and button. <strong>Show each picture&apos;s alt text</strong> (Display)
+        the gallery loses its words and button; <strong>Take the words and button off this picture</strong>{' '}
+        asks first. <strong>Show each picture&apos;s alt text</strong> (Display)
         puts the alt text along the bottom of the pictures that have no words of their own. The pre-publish
         check names a button whose link goes nowhere, such as a section no page has.
       </P>

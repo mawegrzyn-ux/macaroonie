@@ -54,7 +54,7 @@ const ICON_BY_KEY = Object.fromEntries(GALLERY_ICONS.map(i => [i.key, i]))
 // The band along the bottom: its background, its words' colour, and the
 // button's colours (a round button that reads on the band).
 export const GALLERY_OVERLAY_STYLES = {
-  shade: { label: 'Shade',        bar: 'linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0.78))', fg: '#fff', btnBg: '#fff', btnFg: '#111' },
+  shade: { label: 'Fade to dark', bar: 'linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0.78))', fg: '#fff', btnBg: '#fff', btnFg: '#111' },
   dark:  { label: 'Dark band',    bar: 'rgba(0,0,0,0.72)',          fg: '#fff', btnBg: '#fff',                btnFg: '#111' },
   light: { label: 'Light band',   bar: 'rgba(255,255,255,0.92)',    fg: '#111', btnBg: 'var(--c-primary)',    btnFg: 'var(--c-on-primary, #fff)' },
   brand: { label: 'Brand colour', bar: 'var(--c-primary)',          fg: 'var(--c-on-primary, #fff)', btnBg: 'var(--c-on-primary, #fff)', btnFg: 'var(--c-primary)' },

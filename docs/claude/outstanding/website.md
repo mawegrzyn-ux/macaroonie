@@ -144,5 +144,6 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - The Image block's own Alt text field and the hero's picture fields have no Pepper button; only the Media library does (the Image block falls back to the library's alt text).
 - The lightbox shows the picture alone: a picture's words and button aren't drawn in it.
 - `data.overlays` keeps the entry of a picture that leaves a category gallery (the editor drops it only for an items gallery, where the picture is unticked). It does no harm (not drawn, not checked) and comes back if the picture returns to the category; nothing clears it.
-- The builder canvas works out its columns from its own width, the site from the viewport (media queries). With the builder's phone preview off, a canvas narrower than the page it stands for can show fewer columns than the site would at the same window width.
+- The builder canvas works out a gallery's columns from its preview box, the site from the screen (media queries). With the settings panel or the outline open, the preview box is narrower than the window, so the canvas can show fewer columns than the site would in the same window.
+- The words editor lists the gallery's pictures from `GET /media/items`, which gives the newest 200: in a larger library, an older hand-picked picture can't be given words there (the canvas and the picture picker had the same limit before).
 - The band's look and size are one setting for the whole gallery, not per picture; the button's colours follow the band (no colour of its own).
