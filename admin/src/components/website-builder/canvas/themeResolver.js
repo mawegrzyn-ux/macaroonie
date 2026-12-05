@@ -83,7 +83,8 @@ export function resolveTheme(config) {
   // accent font (the site only where a block uses it, head.eta
   // ACCENT_BLOCKS). Each font's own weights (shared/fonts.js), or Google
   // refuses the whole sheet.
-  const googleFontsUrl = fontsUrl([headingFont, bodyFont, accentFont])
+  // With their italics, as the site loads them (head.eta).
+  const googleFontsUrl = fontsUrl([headingFont, bodyFont, accentFont], { italic: true })
 
   return {
     primary, accent, background, backgroundImage, surface, textColor, mutedColor, border,

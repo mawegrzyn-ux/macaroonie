@@ -41,6 +41,39 @@ export function change(h, next, { merge = null, now = Date.now() } = {}) {
   return { past, present: value, future: [], mergeKey: merge, at: now }
 }
 
+// The fields a block change touches: its data's keys, one level into a
+// plain object (design.bg, design.spacing), and the block's other keys
+// marked with @ (its id aside).
+function changedFields(before, after) {
+  const plain = v => v && typeof v === 'object' && !Array.isArray(v)
+  const fieldsOf = b => {
+    const out = {}
+    if (!plain(b)) return out
+    for (const [k, v] of Object.entries(b)) {
+      if (k === 'id') continue
+      if (k !== 'data') { out['@' + k] = v; continue }
+      for (const [dk, dv] of Object.entries(plain(v) ? v : {})) {
+        if (plain(dv)) for (const [sk, sv] of Object.entries(dv)) out[dk + '.' + sk] = sv
+        else out[dk] = dv
+        if (plain(dv) && !Object.keys(dv).length) out[dk] = dv
+      }
+    }
+    return out
+  }
+  const a = fieldsOf(before), b = fieldsOf(after)
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => !sameValue(a[k], b[k])).sort()
+}
+
+/**
+ * The merge key of a change to one block (before and after are the whole
+ * block): its id and the fields the change touches. Typing in one field
+ * keeps one key, so it is one step until a pause; separate choices (a size,
+ * then a weight, however quick) are a step each.
+ */
+export function editKey(id, before, after) {
+  return 'edit:' + id + ':' + changedFields(before, after).join(',')
+}
+
 export function canUndo(h) { return h.past.length > 0 }
 export function canRedo(h) { return h.future.length > 0 }
 

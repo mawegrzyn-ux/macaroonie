@@ -5,8 +5,11 @@
  * upstream by `loadGalleryItemsForBlocks` in siteDataSvc.js. Each block
  * gets its own resolved list keyed by block id:
  *
- *   it.gallery_items_by_block[block.id] = [{ id, url, filename,
+ *   it.gallery_items_by_block[block.id] = [{ id, url, filename, alt_text,
  *                                            width, height, ... }, ...]
+ *
+ * A picture's alt text and caption are its alt text in the Media library
+ * (migration 335), else its file name.
  *
  * Layouts:
  *   grid       — equal-size cells, configurable columns + aspect ratio
@@ -167,10 +170,10 @@ const blockId = 'g-' + (it.block.id || Math.random().toString(36).slice(2, 10)).
                 <% if (_open) { %>data-href="<%= _open %>" onclick="window.open(this.getAttribute('data-href'), '_blank', 'noopener')"<% } %>>
           <img class="<%= blockId %>-img"
                src="<%= img.url %>"
-               alt="<%= img.filename || '' %>"
+               alt="<%= img.alt_text || img.filename || '' %>"
                loading="lazy" />
-          <% if (showCaps && img.filename) { %>
-            <span class="<%= blockId %>-cap"><%= img.filename %></span>
+          <% if (showCaps && (img.alt_text || img.filename)) { %>
+            <span class="<%= blockId %>-cap"><%= img.alt_text || img.filename %></span>
           <% } %>
         </button>
       <% }) %>
@@ -189,11 +192,12 @@ const blockId = 'g-' + (it.block.id || Math.random().toString(36).slice(2, 10)).
   (function(){
     var BLOCK = <%~ it.siteBlocks.scriptJson(blockId) %>;
     var URLS  = <%~ it.siteBlocks.scriptJson(items.map(function(i){ return i.url })) %>;
+    var ALTS  = <%~ it.siteBlocks.scriptJson(items.map(function(i){ return i.alt_text || i.filename || '' })) %>;
     var lb    = document.getElementById(BLOCK + '-lb');
     if (!lb) return;
     var imgEl = lb.querySelector('img');
     var idx   = 0;
-    function open(i)  { idx = (i + URLS.length) % URLS.length; imgEl.src = URLS[idx]; lb.classList.add('open'); }
+    function open(i)  { idx = (i + URLS.length) % URLS.length; imgEl.src = URLS[idx]; imgEl.alt = ALTS[idx]; lb.classList.add('open'); }
     function close()  { lb.classList.remove('open'); imgEl.src = ''; }
     function next()   { open(idx + 1); }
     function prev()   { open(idx - 1); }

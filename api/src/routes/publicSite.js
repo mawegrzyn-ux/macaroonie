@@ -41,7 +41,7 @@ export default async function publicSiteRoutes(app) {
       `${base}/`,
       ...((bundle.venues.length > 1 && !bundle.tenant_site.hide_locations_index) ? [`${base}/locations`] : []),
       ...bundle.venues.map(v => `${base}/locations/${v.slug}`),
-      ...bundle.pages.filter(p => p.system_key !== 'loyalty').map(p => base + pagePath(p)),
+      ...bundle.pages.filter(p => p.system_key !== 'loyalty' && !p.noindex).map(p => base + pagePath(p)),
     ]
     const body =
       `<?xml version="1.0" encoding="UTF-8"?>\n` +
@@ -99,10 +99,11 @@ export default async function publicSiteRoutes(app) {
       lines.push('')
     }
 
-    if (bundle.pages.length) {
+    const listed = bundle.pages.filter(p => !p.noindex)
+    if (listed.length) {
       lines.push('## Pages')
       lines.push('')
-      for (const p of bundle.pages) {
+      for (const p of listed) {
         lines.push(`- [${p.title}](${base}${pagePath(p)})`)
       }
       lines.push('')

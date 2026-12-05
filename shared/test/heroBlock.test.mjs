@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { heroLayout, HERO_SIZES, HERO_ACCENT_CSS } from '../heroBlock.js'
 import { blockFont, THEME_FONT_VARS, headingLayout } from '../headingBlock.js'
 import { ctaLayout } from '../ctaBlock.js'
-import { themeFonts, isScriptFont, accentFontStyle, fontStack, ACCENT_FONT_DEFAULT } from '../fonts.js'
+import { themeFonts, themeFontName, isScriptFont, accentFontStyle, fontStack, googleFontsUrl, ACCENT_FONT_DEFAULT } from '../fonts.js'
 
 test('the theme\'s fonts: heading and body fall back to the site\'s font then Inter; the accent font is Caveat unless it is on the list', () => {
   assert.deepEqual(themeFonts(undefined), { heading: 'Inter', body: 'Inter', accent: 'Caveat' })
@@ -104,4 +104,24 @@ test('hero colours: white words on a picture or colour of its own, the theme\'s 
   assert.equal(onPicture.styles.buttonPrimary.background, '#fff')
   assert.equal(onPicture.styles.section['justify-content'], 'flex-start')
   assert.equal(onPicture.styles.inner['text-align'], 'left')
+})
+
+test('fonts load their italics on the website, where the font has them; a theme font choice as a name for the booking widget', () => {
+  const upright = googleFontsUrl(['Inter', 'Fraunces'])
+  assert.equal(upright, 'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600;9..144,700;9..144,800&display=swap',
+    'without italic the address is as before (the voucher print keeps its font files by it)')
+  const ital = googleFontsUrl(['Lora', 'Caveat', 'Fraunces'], { italic: true })
+  assert.match(ital, /family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&/, 'upright tuples first, then italic, by weight')
+  assert.match(ital, /family=Caveat:wght@400;500;600;700&/, 'a font with no italic is asked for none (Google would refuse the whole sheet)')
+  assert.match(ital, /family=Fraunces:ital,opsz,wght@0,9\.\.144,300;.*;1,9\.\.144,800&/)
+  assert.match(googleFontsUrl(['Space Grotesk', 'Manrope'], { italic: true }), /Space\+Grotesk:wght@.*Manrope:wght@/)
+  const t = { heading_font: 'Lora', body_font: 'Karla', script_font: 'Caveat' }
+  assert.equal(themeFontName('@heading', t), 'Lora')
+  assert.equal(themeFontName('@body', t), 'Karla')
+  assert.equal(themeFontName('@script', t), 'Caveat')
+  assert.equal(themeFontName('@script', {}), 'Caveat', 'the accent font\'s default')
+  assert.equal(themeFontName('@heading', {}, 'Rubik'), 'Rubik', 'the site\'s own font')
+  assert.equal(themeFontName('Poppins', t), 'Poppins')
+  assert.equal(themeFontName('', t), null, 'empty: the widget\'s own default')
+  assert.equal(themeFontName('Comic Sans', t), null, 'only a font on the list')
 })

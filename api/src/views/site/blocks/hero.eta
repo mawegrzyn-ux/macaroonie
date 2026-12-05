@@ -37,7 +37,7 @@ const fontsHref = h.fonts.length ? it.siteBlocks.googleFontsUrl(h.fonts) : null
           <img src="<%= d.flourish_left_url %>" alt="" style="<%~ css(st.flourish) %>" />
         <% } %>
         <% if (d.logo_url) { %>
-          <img src="<%= d.logo_url %>" alt="<%= d.heading || '' %>" style="<%~ css(st.logo) %>" />
+          <img src="<%= d.logo_url %>" alt="<%= (it.media_alt || {})[d.logo_url] || d.heading || '' %>" style="<%~ css(st.logo) %>" />
         <% } %>
         <% if (d.flourish_right_url) { %>
           <img src="<%= d.flourish_right_url %>" alt="" style="<%~ css(st.flourish) %> transform:scaleX(-1);" />

@@ -30,6 +30,7 @@ import { headingLayout, styleObject } from '@shared/headingBlock.js'
 import { ctaLayout, CTA_NEW_BUTTON } from '@shared/ctaBlock.js'
 import { withPicture } from '@shared/blockStyle.js'
 import { heroLayout, HERO_ACCENT_CSS } from '@shared/heroBlock.js'
+import { faqAnswerLines } from '@shared/faqBlock.js'
 import { useBlockFont } from './useBlockFont'
 
 // ── Hero ─────────────────────────────────────────────────────
@@ -338,7 +339,7 @@ export function FaqCanvas({ data, onChange, selected }) {
             <div key={i} style={{
               border: '1px solid var(--c-border)',
               borderRadius: 'var(--r-md, 8px)',
-              padding: '14px 18px',
+              padding: selected ? '14px 84px 14px 18px' : '14px 18px',
               position: 'relative',
             }}>
               <InlineText
@@ -348,23 +349,40 @@ export function FaqCanvas({ data, onChange, selected }) {
                 placeholder="Question?"
                 style={{ fontWeight: 600 }}
               />
-              <InlineText
-                as="div"
-                multiline
-                value={it.a}
-                onChange={(v) => setItem(i, { a: v })}
-                placeholder="Answer"
-                style={{ marginTop: 10, color: 'var(--c-muted)', lineHeight: 1.6 }}
-              />
+              {/* Selected, the answer is edited as typed ([words](address) for a
+                  link); otherwise it shows as the site draws it (shared/faqBlock.js). */}
+              {selected ? (
+                <InlineText
+                  as="div"
+                  multiline
+                  value={it.a}
+                  onChange={(v) => setItem(i, { a: v })}
+                  placeholder="Answer"
+                  style={{ marginTop: 10, color: 'var(--c-muted)', lineHeight: 1.6 }}
+                />
+              ) : (
+                <div className="faq-answer" style={{ marginTop: 10, color: 'var(--c-muted)', lineHeight: 1.6 }}>
+                  {faqAnswerLines(it.a).map((line, li) => (
+                    <span key={li}>
+                      {li > 0 && <br />}
+                      {line.map((p, pi) => (p.href
+                        ? <a key={pi} href={p.href} onClick={e => e.preventDefault()}
+                            style={{ color: 'var(--c-primary)', textDecoration: 'underline' }}>{p.text}</a>
+                        : <span key={pi}>{p.text}</span>))}
+                    </span>
+                  ))}
+                </div>
+              )}
               {selected && (
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); removeItem(i) }}
                   style={{
-                    position: 'absolute', top: 6, right: 6,
+                    position: 'absolute', top: 0, right: 0,
+                    minWidth: 48, minHeight: 48, padding: '0 12px',
                     background: 'transparent', border: 'none',
                     color: '#9ca3af', cursor: 'pointer',
-                    fontSize: 11,
+                    fontSize: 12, touchAction: 'manipulation',
                   }}
                 >Remove</button>
               )}

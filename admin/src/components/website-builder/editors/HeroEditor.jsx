@@ -78,7 +78,7 @@ export function HeroEditor({ data, onChange, openDesign }) {
       <div>
         <p className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wide mb-2">Centered logo</p>
         <div className="space-y-3">
-          <FormRow label="Logo image" hint="Optional centered hero logo (overrides the brand logo).">
+          <FormRow label="Logo image" hint="Optional centered hero logo (overrides the brand logo). Its alt text is the picture's in the Media library, else the heading.">
             <ImageField url={data.logo_url} onChange={set('logo_url')}
               scope="website:hero-logo" />
           </FormRow>

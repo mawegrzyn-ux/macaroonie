@@ -24,6 +24,7 @@ const TENANT_SITE_CONTENT_FIELDS = [
   'cookies_banner_enabled', 'cookies_banner_text', 'cookies_banner_accept_text',
   'cookies_banner_decline_text', 'widget_settings', 'bimi_svg',
   'header_config', 'footer_config', 'home_show_header', 'home_show_footer',
+  'language',
 ]
 
 // 'id' is not content — it's the stable website_config row id that
@@ -47,7 +48,7 @@ const WEBSITE_CONFIG_CONTENT_FIELDS = [
 
 const PAGE_CONTENT_FIELDS = [
   'id', 'slug', 'title', 'content', 'blocks', 'kind', 'is_legal', 'sort_order', 'show_header', 'show_footer',
-  'system_key',
+  'system_key', 'meta_title', 'meta_description', 'og_image_url', 'noindex',
 ]
 
 function pick(row, fields) {
@@ -108,7 +109,7 @@ const TENANT_AREAS = [
   ['Footer',              ['footer_config', 'home_show_footer', 'social_links']],
   ['Brand & theme',       ['brand_name', 'logo_url', 'favicon_url', 'primary_colour', 'secondary_colour', 'font_family',
                            'template_key', 'theme', 'site_name', 'tagline', 'bimi_svg']],
-  ['SEO',                 ['meta_title', 'meta_description', 'og_image_url']],
+  ['SEO',                 ['meta_title', 'meta_description', 'og_image_url', 'language']],
   ['Analytics',           ['ga4_measurement_id', 'fb_pixel_id']],
   ['Emergency banner',    ['banner_enabled', 'banner_text', 'banner_link_url', 'banner_link_text', 'banner_severity']],
   ['Legal & cookies',     ['cookies_banner_enabled', 'cookies_banner_text', 'cookies_banner_accept_text', 'cookies_banner_decline_text']],
@@ -255,9 +256,11 @@ export async function overrideStagingWithProduction(tenantId) {
     // status compare by id) and keep system_key (the Order online page).
     const insertPage = (venueId, p) => tx`
       INSERT INTO website_pages
-        (id, tenant_id, venue_id, slug, title, content, blocks, kind, is_legal, sort_order, show_header, show_footer, system_key, is_published)
+        (id, tenant_id, venue_id, slug, title, content, blocks, kind, is_legal, sort_order, show_header, show_footer, system_key,
+         meta_title, meta_description, og_image_url, noindex, is_published)
       VALUES
-        (${p.id || tx`gen_random_uuid()`}, ${tenantId}, ${venueId}, ${p.slug}, ${p.title}, ${p.content}, ${tx.json(p.blocks || [])}, ${p.kind}, ${p.is_legal}, ${p.sort_order}, ${p.show_header}, ${p.show_footer}, ${p.system_key ?? null}, true)
+        (${p.id || tx`gen_random_uuid()`}, ${tenantId}, ${venueId}, ${p.slug}, ${p.title}, ${p.content}, ${tx.json(p.blocks || [])}, ${p.kind}, ${p.is_legal}, ${p.sort_order}, ${p.show_header}, ${p.show_footer}, ${p.system_key ?? null},
+         ${p.meta_title ?? null}, ${p.meta_description ?? null}, ${p.og_image_url ?? null}, ${!!p.noindex}, true)
     `
     for (const p of snap.tenant_pages || []) await insertPage(null, p)
     for (const [venueId, pages] of Object.entries(snap.venue_pages || {})) {

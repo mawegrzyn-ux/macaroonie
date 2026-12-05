@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 // Undo and redo (website builder step E1): one history for the blocks, the
 // header and footer switches and a template's style not yet saved.
-import { startHistory, change, undo, redo, canUndo, canRedo, mapHistory, sameValue } from '@shared/editHistory.js'
+import { startHistory, change, undo, redo, canUndo, canRedo, mapHistory, sameValue, editKey } from '@shared/editHistory.js'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   DndContext, closestCorners, PointerSensor, TouchSensor, useSensor, useSensors,
@@ -478,9 +478,15 @@ export function PageBuilder({
 
   // ── Tree-aware mutators (work on any block, top-level or nested) ─
 
-  // Typing on the canvas or in a block's settings: one step per pause.
-  function patch(id, data) { setBlocks(arr => patchBlockData(arr, id, data), { merge: 'edit:' + id }) }
-  function replace(id, next) { setBlocks(arr => treeReplace(arr, id, next), { merge: 'edit:' + id }) }
+  // Typing on the canvas or in a block's settings: one step per pause in
+  // one field; a change to another field (a size, then a weight) is a step
+  // of its own (editKey, shared/editHistory.js).
+  function blockKey(id, next) { return editKey(id, findBlock(blocks, id)?.block, next) }
+  function patch(id, data) {
+    const before = findBlock(blocks, id)?.block
+    setBlocks(arr => patchBlockData(arr, id, data), { merge: blockKey(id, before && { ...before, data }) })
+  }
+  function replace(id, next) { setBlocks(arr => treeReplace(arr, id, next), { merge: blockKey(id, next) }) }
   function remove(id) {
     const info = findBlock(blocks, id)
     if (!info) return

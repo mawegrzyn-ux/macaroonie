@@ -184,13 +184,6 @@ export function ThemeFrame({ config, children, className = '' }) {
     <div className={`${scopeId} ${className}`} ref={styleRef}>
       <style dangerouslySetInnerHTML={{ __html: css + BLOCK_BASE_CSS }} />
       {templateCss && <style dangerouslySetInnerHTML={{ __html: templateCss }} />}
-      {/* Make sure Fraunces, the Onethai headlines, is loaded when the canvas
-          previews that template — they're already in the global font list,
-          but operators may be on default theme fonts. */}
-      {templateKey === 'onethai' && (
-        <link rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&display=swap" />
-      )}
       {children}
     </div>
   )
@@ -216,8 +209,9 @@ function onethaiCss(scopeId) {
       --hl-soft:     #f5b8c0;
       background:    var(--paper);
     }
+    /* No font here: headings take the theme's heading font (Fraunces in this
+       template's theme), or a block's own, as the site does (styles.eta). */
     .${scopeId} h1, .${scopeId} h2, .${scopeId} h3 {
-      font-family: 'Fraunces', serif;
       letter-spacing: -0.02em;
     }
     /* A block with a colour scheme (its Design tab): the template's names

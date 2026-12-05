@@ -700,6 +700,11 @@ function DetailEmpty() {
 function DetailSingle({ item, categories, scopes, onPatch, onEdit, onDelete, canEdit = true }) {
   const [filename, setFilename] = useState(item.filename)
   useEffect(() => setFilename(item.filename), [item.id, item.filename])
+  // What the picture shows (migration 335): the website's Gallery, Image and
+  // hero logo read it. Saved with its own Save, as the file name.
+  const [alt, setAlt] = useState(item.alt_text || '')
+  useEffect(() => setAlt(item.alt_text || ''), [item.id, item.alt_text])
+  const altChanged = alt.trim() !== (item.alt_text || '')
 
   if (!canEdit) {
     return (
@@ -709,6 +714,9 @@ function DetailSingle({ item, categories, scopes, onPatch, onEdit, onDelete, can
         </div>
         <dl className="text-xs text-muted-foreground space-y-1">
           <div className="flex justify-between gap-3"><dt>Filename</dt><dd className="text-foreground truncate">{item.filename}</dd></div>
+          {!isVideo(item) && (
+            <div className="flex justify-between gap-3"><dt>Alt text</dt><dd className="text-foreground text-right">{item.alt_text || 'None'}</dd></div>
+          )}
           <div className="flex justify-between gap-3"><dt>Category</dt><dd>{item.category_name || 'None'}</dd></div>
           <div className="flex justify-between gap-3"><dt>Scope</dt><dd className="font-mono">{item.scope}</dd></div>
           <div className="flex justify-between"><dt>Dimensions</dt><dd>{item.width && item.height ? `${item.width}×${item.height}` : '—'}</dd></div>
@@ -736,6 +744,27 @@ function DetailSingle({ item, categories, scopes, onPatch, onEdit, onDelete, can
           )}
         </div>
       </div>
+
+      {!isVideo(item) && (
+        <div>
+          <label htmlFor={'media-alt-' + item.id}
+            className="text-[11px] uppercase font-semibold text-muted-foreground tracking-wide block mb-1">Alt text</label>
+          <textarea id={'media-alt-' + item.id} value={alt} rows={2} maxLength={300}
+            onChange={e => setAlt(e.target.value)} placeholder="What the picture shows, such as Pad Thai with prawns"
+            className="w-full text-sm border rounded-md px-2 py-2 min-h-[48px] bg-background touch-manipulation" />
+          <p className="text-[10px] text-muted-foreground mt-0.5">
+            Read out by screen readers and used by search engines. Your website's Gallery, Image and hero logo use it.
+          </p>
+          {altChanged && (
+            <div className="flex justify-end gap-2 mt-1">
+              <button type="button" onClick={() => setAlt(item.alt_text || '')}
+                className="text-sm text-muted-foreground min-h-[48px] px-3 touch-manipulation">Cancel</button>
+              <button type="button" onClick={() => onPatch({ alt_text: alt.trim() || null })}
+                className="text-sm font-medium bg-primary text-primary-foreground rounded-md min-h-[48px] px-4 touch-manipulation">Save alt text</button>
+            </div>
+          )}
+        </div>
+      )}
 
       <div>
         <label className="text-[11px] uppercase font-semibold text-muted-foreground tracking-wide block mb-1">Category</label>

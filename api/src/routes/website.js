@@ -27,6 +27,7 @@ import { ensureSystemPages } from '../services/systemPages.js'
 import { SYSTEM_PAGES } from '../../../shared/sitePages.js'
 import { webLink, siteLink, typedLink } from '../../../shared/links.js'
 import { FONT_WEIGHTS } from '../../../shared/fonts.js'
+import { SITE_LANGUAGE_CODES } from '../../../shared/siteConfig.js'
 import { publishQueue } from '../jobs/queues.js'
 import { hashPassword, loadStagingAccess, previewKey, stagingOrigin, MIN_PASSWORD } from '../services/stagingAccess.js'
 import { ICON_MIME, mayBeIcon, isIcon } from '../utils/icon.js'
@@ -246,6 +247,8 @@ const TenantSiteBody = z.object({
   meta_title:       z.string().max(200).nullable().optional(),
   meta_description: z.string().max(500).nullable().optional(),
   og_image_url:     z.string().nullable().optional(),
+  // The site's language (one per site): <html lang> and og:locale.
+  language:         z.enum(SITE_LANGUAGE_CODES).nullable().optional(),
 
   // Analytics
   ga4_measurement_id: z.string().max(50).nullable().optional(),
@@ -366,6 +369,14 @@ const GalleryBody = z.object({
   sort_order: z.number().int().default(0),
 })
 
+// A picture for a page's social preview: one from the Media library (a
+// /uploads/ path or the storage's web address) or a web address.
+const PageImageSchema = z.string().max(1000)
+  .refine(v => !v.trim() || !!webLink(v) || /^\/uploads\/[^\s"<>]+$/.test(v.trim()),
+    'Pick a picture from the Media library, or use a web address')
+  .transform(v => v.trim() || null)
+const optText = max => z.string().max(max).transform(v => v.trim() || null)
+
 const PageBody = z.object({
   slug:         z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(100),
   title:        z.string().min(1).max(200),
@@ -379,6 +390,11 @@ const PageBody = z.object({
   // current page, not a standalone page with its own chrome).
   show_header:  z.boolean().optional(),
   show_footer:  z.boolean().optional(),
+  // Search and sharing (migration 335). Empty uses the site's own (SEO).
+  meta_title:       optText(200).nullable().optional(),
+  meta_description: optText(500).nullable().optional(),
+  og_image_url:     PageImageSchema.nullable().optional(),
+  noindex:          z.boolean().optional(),
   // venue_id provided as query param, not in body
 })
 
@@ -1154,13 +1170,15 @@ export default async function websiteRoutes(app) {
     const venueId = pageVenueFilter(req)
     const [row] = await withTenant(req.tenantId, tx => tx`
       INSERT INTO website_pages
-        (tenant_id, venue_id, slug, title, content, blocks, kind, is_published, sort_order)
+        (tenant_id, venue_id, slug, title, content, blocks, kind, is_published, sort_order,
+         meta_title, meta_description, og_image_url, noindex)
       VALUES
         (${req.tenantId}, ${venueId}, ${body.slug}, ${body.title},
          ${body.content ?? null},
          ${body.blocks ? tx.json(body.blocks) : null},
          ${body.kind || 'page'},
-         ${body.is_published}, ${body.sort_order})
+         ${body.is_published}, ${body.sort_order},
+         ${body.meta_title ?? null}, ${body.meta_description ?? null}, ${body.og_image_url ?? null}, ${!!body.noindex})
       RETURNING *
     `)
     return reply.code(201).send(row)

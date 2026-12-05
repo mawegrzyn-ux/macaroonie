@@ -69,6 +69,10 @@ const ItemPatch = z.object({
   filename:    z.string().min(1).max(255).optional(),
   category_id: z.string().uuid().nullable().optional(),
   scope:       z.string().min(1).max(100).optional(),
+  // What the picture shows (migration 335): the website's Gallery, Image and
+  // hero logo use it as alt text. Empty clears it.
+  alt_text:    z.string().max(300).nullable().optional()
+    .transform(v => (v == null ? v : (v.trim() || null))),
 })
 
 const BulkBody = z.object({

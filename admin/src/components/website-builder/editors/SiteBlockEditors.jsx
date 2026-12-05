@@ -13,9 +13,7 @@ import { useApi } from '@/lib/api'
 import { FormRow, ImageField } from '../shared'
 import { FontChoice } from '../FontChoice'
 import { LinkPicker } from '../LinkPicker'
-import { FontPicker } from '../FontPicker'
 import { ThemeColourPicker, THEME_ROLES } from '../ThemeColourPicker'
-import { FONT_OPTIONS } from '@shared/fonts.js'
 
 // ── Tiny field primitives (kept local to avoid touching shared.jsx) ──
 
@@ -1258,16 +1256,14 @@ export function ReservationsWidgetEditor({ data, onChange, config }) {
       <div>
         <SectionHead label="Typography" />
         <p className="text-xs text-muted-foreground mb-2">
-          Three independent font tracks. Each falls back to the tenant default
-          when blank, then to the brand body font.
+          Three fonts of their own: your theme&apos;s heading, body or accent font, or any font from
+          the list. Widget default uses the Reservations widget settings.
         </p>
         <div className="space-y-3">
           <FormRow label="Body font"
-            hint={`Headers, button labels, form fields. Blank = ${ws.font_family || 'tenant default'}.`}>
-            <FontPicker fonts={FONT_OPTIONS}
-              value={data.font_family}
-              onChange={set('font_family')}
-              placeholder={ws.font_family || 'Inherit tenant'} />
+            hint={`Headers, button labels, form fields. Widget default: ${ws.font_family || 'the widget settings'}.`}>
+            <FontChoice label="Body font" value={data.font_family} onChange={set('font_family')}
+              inheritLabel="Widget default" />
           </FormRow>
           <FormRow label={`Body size — ${data.font_size_px ?? ws.font_size_px ?? 16}px`}>
             <input type="range" min={11} max={22} step={1}
@@ -1276,11 +1272,9 @@ export function ReservationsWidgetEditor({ data, onChange, config }) {
               className="w-full" />
           </FormRow>
           <FormRow label="Calendar font"
-            hint="Used for the date numbers in the date picker.">
-            <FontPicker fonts={FONT_OPTIONS}
-              value={data.font_calendar_family}
-              onChange={set('font_calendar_family')}
-              placeholder={ws.font_calendar_family || 'Inherit body font'} />
+            hint={`Used for the date numbers in the date picker. Widget default: ${ws.font_calendar_family || 'the body font'}.`}>
+            <FontChoice label="Calendar font" value={data.font_calendar_family} onChange={set('font_calendar_family')}
+              inheritLabel="Widget default" />
           </FormRow>
           <FormRow label={`Calendar size — ${data.font_calendar_size_px ?? ws.font_calendar_size_px ?? 15}px`}>
             <input type="range" min={10} max={28} step={1}
@@ -1288,11 +1282,10 @@ export function ReservationsWidgetEditor({ data, onChange, config }) {
               onChange={e => set('font_calendar_size_px')(Number(e.target.value))}
               className="w-full" />
           </FormRow>
-          <FormRow label="Time slots font" hint="Used for the HH:MM time buttons.">
-            <FontPicker fonts={FONT_OPTIONS}
-              value={data.font_slots_family}
-              onChange={set('font_slots_family')}
-              placeholder={ws.font_slots_family || 'Inherit body font'} />
+          <FormRow label="Time slots font"
+            hint={`Used for the HH:MM time buttons. Widget default: ${ws.font_slots_family || 'the body font'}.`}>
+            <FontChoice label="Time slots font" value={data.font_slots_family} onChange={set('font_slots_family')}
+              inheritLabel="Widget default" />
           </FormRow>
           <FormRow label={`Time slots size — ${data.font_slots_size_px ?? ws.font_slots_size_px ?? 14}px`}>
             <input type="range" min={10} max={28} step={1}

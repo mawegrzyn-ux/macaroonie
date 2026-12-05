@@ -13,7 +13,7 @@ const containerStyle = d.container === 'full'
 <section class="block" style="padding:var(--blk-pt, 32px) 0 var(--blk-pb, 32px);">
   <div style="<%= containerStyle %> display:flex; justify-content:<%= align %>;">
     <figure style="margin:0; <%= maxW ? 'max-width:' + maxW + 'px;' : 'width:100%;' %> width:100%;">
-      <img src="<%= d.url %>" alt="<%= d.alt || '' %>"
+      <img src="<%= d.url %>" alt="<%= d.alt || (it.media_alt || {})[d.url] || '' %>"
            style="width:100%; height:auto; border-radius:var(--r-md, 8px); display:block;" loading="lazy" />
       <% if (d.caption) { %>
         <figcaption style="margin-top:8px; font-size:14px; color:var(--c-muted); text-align:center;">

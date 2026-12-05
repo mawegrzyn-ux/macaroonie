@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   startHistory, change, undo, redo, canUndo, canRedo, mapHistory, sameValue, stableJson,
-  HISTORY_LIMIT, MERGE_MS,
+  HISTORY_LIMIT, MERGE_MS, editKey
 } from '../editHistory.js'
 
 test('a change is a step: undo goes back, redo forward, a new change clears what was undone', () => {
@@ -68,4 +68,25 @@ test('mapHistory changes every state and adds no step', () => {
   assert.deepEqual([...m.past, m.present, ...m.future].map(s => s.style), [null, null, null])
   assert.equal(m.past.length, h.past.length)
   assert.equal(m.future.length, h.future.length)
+})
+
+test('a block change merges by the fields it touches: typing in one field is one step, separate choices are a step each', () => {
+  const b = { id: 'h1', type: 'hero', data: { heading: 'Hi', heading_size: 'md', design: { bg: { type: 'colour' }, spacing: { top: 2 } } } }
+  const typed = { ...b, data: { ...b.data, heading: 'Hi there' } }
+  const typedMore = { ...b, data: { ...b.data, heading: 'Hi there you' } }
+  assert.equal(editKey('h1', b, typed), 'edit:h1:heading')
+  assert.equal(editKey('h1', typed, typedMore), editKey('h1', b, typed), 'the same field: one key, so typing merges')
+  const sized = { ...b, data: { ...b.data, heading_size: 'xl' } }
+  const weighted = { ...sized, data: { ...sized.data, heading_weight: '300' } }
+  assert.notEqual(editKey('h1', b, sized), editKey('h1', sized, weighted), 'a size then a weight: two steps')
+  const spaced = { ...b, data: { ...b.data, design: { ...b.data.design, spacing: { top: 4 } } } }
+  assert.equal(editKey('h1', b, spaced), 'edit:h1:design.spacing', 'the Design tab\'s parts are fields of their own')
+  assert.equal(editKey('h1', b, { ...b, anchor: 'top' }), 'edit:h1:@anchor')
+  assert.equal(editKey('h2', b, typed), 'edit:h2:heading', 'the block\'s id is part of the key')
+  // Through change(): two quick separate choices are two steps; quick typing one.
+  let h = startHistory([b])
+  h = change(h, [sized], { merge: editKey('h1', b, sized), now: 1000 })
+  h = change(h, [weighted], { merge: editKey('h1', sized, weighted), now: 1100 })
+  assert.equal(h.past.length, 2)
+  assert.deepEqual(undo(h).present, [sized], 'Undo takes back only the weight')
 })

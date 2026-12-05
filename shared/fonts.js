@@ -50,6 +50,11 @@ const SERIF = new Set([
 ])
 const SCRIPT = new Set(['Caveat'])
 
+// Fonts Google has no italic for (checked against Google Fonts, 5 Dec 2026:
+// every other font here has an italic in each of its weights). Asking for
+// one it lacks refuses the whole stylesheet, as a missing weight does.
+const NO_ITALIC = new Set(['Caveat', 'Space Grotesk', 'Manrope'])
+
 /** A handwriting (script) font: words in it are drawn upright, never slanted. */
 export const isScriptFont = name => SCRIPT.has(name)
 
@@ -83,6 +88,20 @@ export function themeFonts(typography, siteFont) {
   }
 }
 
+/**
+ * A block's font choice as a font's name, for a page drawn outside the
+ * site's theme (the booking widget's frame): '@heading', '@body' and
+ * '@script' become the theme's font (themeFonts()); a name on the list
+ * stays. Empty, or a name not on the list: null (the page's own default).
+ */
+export function themeFontName(value, typography, siteFont) {
+  const v = String(value || '').trim()
+  if (!v) return null
+  const tf = themeFonts(typography, siteFont)
+  const name = v === '@heading' ? tf.heading : v === '@body' ? tf.body : v === '@script' ? tf.accent : v
+  return Object.hasOwn(FONT_WEIGHTS, name) ? name : null
+}
+
 // CSS font-family value with a fallback of the same kind. Single quotes,
 // so it can sit inside a double-quoted style="" attribute.
 export function fontStack(name) {
@@ -91,16 +110,29 @@ export function fontStack(name) {
 }
 
 // Fraunces also loads its optical-size axis (finer letters at small sizes),
-// as the printed menu always has.
-function familyParam(name) {
-  const w = FONT_WEIGHTS[name]
-  if (name === 'Fraunces') return 'family=Fraunces:opsz,wght@' + w.split(';').map(x => '9..144,' + x).join(';')
-  return 'family=' + encodeURIComponent(name).replace(/%20/g, '+') + ':wght@' + w
+// as the printed menu always has. With italic, a font that has one also
+// loads its italic in each weight (Google wants the upright tuples first,
+// then the italic ones, each by weight), so italic words use the font's
+// own italic letters rather than the browser's slant.
+function familyParam(name, italic) {
+  const w = FONT_WEIGHTS[name].split(';')
+  const opsz = name === 'Fraunces' ? '9..144,' : ''
+  const ital = italic && !NO_ITALIC.has(name)
+  const axes = (ital ? 'ital,' : '') + (opsz ? 'opsz,' : '') + 'wght'
+  const tuples = ital
+    ? [...w.map(x => '0,' + opsz + x), ...w.map(x => '1,' + opsz + x)]
+    : w.map(x => opsz + x)
+  return 'family=' + encodeURIComponent(name).replace(/%20/g, '+') + ':' + axes + '@' + tuples.join(';')
 }
 
-// One stylesheet URL for the given fonts; unknown names are dropped.
-export function googleFontsUrl(names) {
+/**
+ * One stylesheet URL for the given fonts; unknown names are dropped.
+ * { italic: true } also asks for each font's italic where it has one: the
+ * website (its pages and the builder), where words can be set in italics.
+ * Prints that embed every file (voucher cards) leave it off.
+ */
+export function googleFontsUrl(names, { italic = false } = {}) {
   const list = [...new Set(names || [])].filter(n => FONT_WEIGHTS[n])
   if (!list.length) return null
-  return 'https://fonts.googleapis.com/css2?' + list.map(familyParam).join('&') + '&display=swap'
+  return 'https://fonts.googleapis.com/css2?' + list.map(n => familyParam(n, italic)).join('&') + '&display=swap'
 }
