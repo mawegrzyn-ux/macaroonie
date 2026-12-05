@@ -179,6 +179,7 @@ const co = it.company
             <tr><td data-label="Data">Files attached to a Pepper message that is never sent</td><td data-label="How long">1 day</td></tr>
             <tr><td data-label="Data">Pepper captures (a photo, voice note or text saved for later)</td><td data-label="How long">30 days after they are opened or dismissed</td></tr>
             <tr><td data-label="Data">The details of each action Pepper took</td><td data-label="How long">Cleared after 365 days</td></tr>
+            <tr><td data-label="Data">The instructions for each picture Pepper made, and who asked for it</td><td data-label="How long">Cleared after 365 days</td></tr>
             <tr><td data-label="Data">Counts of each person's AI use</td><td data-label="How long">400 days</td></tr>
             <tr><td data-label="Data">Our agreements with customers, invoices and payments</td><td data-label="How long">As long as the law requires, normally six years after the end of the financial year they relate to</td></tr>
             <tr><td data-label="Data">Data we hold for our customers (their staff and guest records)</td><td data-label="How long">As long as the customer keeps it in Macaroonie, as it decides. Some is removed automatically: for example, an email address given for a kiosk receipt is removed once the receipt is sent. When a customer's agreement ends, we delete its data as our <a href="/terms#data-on-exit">Terms and conditions</a> set out.</td></tr>

@@ -137,6 +137,11 @@ then add a line here.
   migrations, which can name a column that is gone. `infra.md`, "A step that drops a column
   searches the tests for it first".
 
+- [ ] **A new table with a `*_sub text` column (a person's Auth0 sub) is on the delete-account
+  page, in the emailed-request steps and in the test's `COVERED`:** run
+  `test/platform-site.test.mjs`. `ai_images` (pictures by Pepper) failed it before the pull
+  request. `shell.md`, "Every table that keeps a person's sub".
+
 **The area map, the bundle and the build**
 - [ ] `node scripts/check-areas.mjs`: no new unclaimed files.
 - [ ] `node scripts/check-areas.mjs imports`: no crossing that isn't listed in

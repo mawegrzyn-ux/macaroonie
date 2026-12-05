@@ -1271,7 +1271,7 @@ export function Section() {
           ['Admin', 'components/ai/artifacts.jsx (lazy from ChatView.jsx): PictureCard, TableCard, ChartCard, DiagramCard in one frame with a full-size view (focus on Close, back to the opener after; Escape caught in the capture phase and stopped, so the Ask Pepper drawer stays open), and downloads (CSV with a byte order mark, SVG, PNG at twice the size through a canvas, a chart\'s with legend inside, the picture by fetch; a failed one says so). ChatView.jsx also draws a markdown table in an answer (markdownTable(), chat-md-table).'],
           ['In AI apps', 'The staff connector offers the three show tools too, but draws nothing there (_card is never sent): outside staff_chat each returns the figures instead (a table\'s columns and formatted rows, a chart\'s figures, a diagram\'s boxes and arrows) and tells the app to put them in its answer.'],
           ['Chart dates', 'dateBucket() in shared/chatArtifacts.js: labels that are all real days (isDay()) step by year, quarter, month (all the 1st), week (one weekday) or day, and chartResult() gives the date column that bucket, so six months are six slots; dates too uneven for a timeline are words, one slot each.'],
-          ['Erasure', 'eraseFromAi() scrubs a guest\'s identifiers from ai_images.prompt; cleanUpAi() clears prompt and user_email after 365 days, as the audit.'],
+          ['Erasure', 'eraseFromAi() scrubs a guest\'s identifiers from ai_images.prompt; cleanUpAi() clears prompt, user_email and user_sub after 365 days, as the audit; an emailed request clears user_sub and user_email (the steps in outstanding/shell.md item 86), and the delete-account page and Privacy 9 say so.'],
         ]}
       />
       <P>

@@ -223,11 +223,12 @@ export async function cleanUpAi(log) {
           DELETE FROM ai_usage_people WHERE tenant_id = ${t.id} AND day < current_date - 400 RETURNING day
         `
         // A picture's instructions and who asked (migration 336) after a year,
-        // as the audit; the row stays for the counts.
+        // as the audit; the row stays for the counts (the limit per person
+        // reads only the last few minutes).
         await tx`
-          UPDATE ai_images SET prompt = '', user_email = NULL
+          UPDATE ai_images SET prompt = '', user_email = NULL, user_sub = NULL
            WHERE tenant_id = ${t.id} AND created_at < now() - interval '365 days'
-             AND (prompt <> '' OR user_email IS NOT NULL)
+             AND (prompt <> '' OR user_email IS NOT NULL OR user_sub IS NOT NULL)
         `
         // Each model request (migration 271) after 90 days; the month's totals stay.
         await tx`DELETE FROM ai_requests WHERE tenant_id = ${t.id} AND created_at < now() - interval '90 days'`
