@@ -62,3 +62,30 @@ export function mergeLocationConfig(tenantSite, venueConfig) {
 
   return merged
 }
+
+// The site's language (tenant_site.language, migration 335): one per site,
+// for <html lang> and og:locale on every page (api/src/views/site/shared/
+// head.eta), picked in Website, SEO. Pages in more than one language are
+// a later step (N4 in docs/WEBSITE_BUILDER.md).
+export const SITE_LANGUAGES = [
+  { code: 'en-GB', name: 'English (UK)' },
+  { code: 'en-IE', name: 'English (Ireland)' },
+  { code: 'en-US', name: 'English (US)' },
+  { code: 'es-ES', name: 'Español' },
+  { code: 'ca-ES', name: 'Català' },
+  { code: 'fr-FR', name: 'Français' },
+  { code: 'de-DE', name: 'Deutsch' },
+  { code: 'it-IT', name: 'Italiano' },
+  { code: 'pt-PT', name: 'Português' },
+  { code: 'nl-NL', name: 'Nederlands' },
+  { code: 'pl-PL', name: 'Polski' },
+]
+export const DEFAULT_SITE_LANGUAGE = 'en-GB'
+export const SITE_LANGUAGE_CODES = SITE_LANGUAGES.map(l => l.code)
+
+/** The site's language as a page writes it: lang for <html lang> ('it-IT'),
+ *  locale for og:locale ('it_IT'). Empty or not on the list: English (UK). */
+export function siteLanguage(code) {
+  const lang = SITE_LANGUAGE_CODES.includes(code) ? code : DEFAULT_SITE_LANGUAGE
+  return { lang, locale: lang.replace('-', '_') }
+}

@@ -299,17 +299,45 @@ test('the theme\'s accent font, Accent as a block font, and the hero\'s own font
   assert.match(h1, /--hero-em-font:var\(--f-script\);--hero-em-style:var\(--f-script-style, normal\);/)
   assert.match(h1, /<p style="font-family:var\(--f-heading\);/, 'the line below in the theme heading font')
   assert.match(h1, /<a href="#" style="[^"]*font-family:var\(--f-script\);/)
-  assert.match(b, /<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\/css2\?family=Playfair\+Display:wght@[^"]*" \/>\s*<section class="block hero"/, 'the hero loads the font it names')
+  assert.match(b, /<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\/css2\?family=Playfair\+Display:ital,wght@0,400;[^"]*;1,800&amp;display=swap" \/>\s*<section class="block hero"/, 'the hero loads the font it names, with its italics')
   assert.match(h1, /\.hero-heading em\{font-family:var\(--hero-em-font\);font-style:var\(--hero-em-style\);/)
 
   // The second: its accent words in Caveat, upright; the theme heading font and weight.
   const h2 = part('class="blk blk-fh2"', '</section>')
   assert.match(h2, /style="font-family:var\(--f-heading\);font-size:clamp\(32px, 5vw, 64px\);font-weight:var\(--fw-heading, 700\);/)
   assert.match(h2, /--hero-em-font:'Caveat', cursive;--hero-em-style:normal;--hero-em-colour:var\(--c-primary\)/)
-  assert.match(b, /family=Caveat:wght@/, 'the font the hero names is loaded')
+  assert.match(b, /family=Caveat:wght@/, 'the font the hero names is loaded (Caveat has no italic to ask for)')
 
   // Scrolling text with no font of its own, and a heading set to Accent.
   assert.match(part('class="blk blk-fs1"', 'Zqx scroll'), /font-family: var\(--f-script\) !important;/)
   assert.match(part('class="blk blk-fd1"', 'Zqx accent heading'), /font-family:var\(--f-script\);/)
 })
 
+test('the booking widget\'s fonts: a theme font choice reaches its frame as the font\'s name; Onethai forces no font', async () => {
+  await ok(owner.patch('/api/website/tenant-site', {
+    theme: { typography: { heading_font: 'Inter', body_font: 'Karla', script_font: 'Lora' } },
+    home_blocks: [
+      { id: 'rw1', type: 'reservations_widget', data: { font_family: '@script', font_calendar_family: '@body', font_slots_family: 'Poppins' } },
+      { id: 'rw2', type: 'reservations_widget', data: { font_family: 'Comic Sans' } },
+    ],
+  }))
+  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  let res = await page('/')
+  assert.equal(res.status, 200, res.body.slice(0, 300))
+  const srcs = [...res.body.matchAll(/<iframe[^>]*src="([^"]*)"/g)].map(m => m[1].replaceAll('&amp;', '&'))
+  const w1 = srcs.find(s => s.includes('font=')) || ''
+  assert.match(w1, /[?&]font=Lora(&|$)/, 'Accent: the theme\'s accent font by name (the frame has no theme)')
+  assert.match(w1, /[?&]calFont=Karla(&|$)/, 'Theme body: the theme\'s body font')
+  assert.match(w1, /[?&]slotFont=Poppins(&|$)/, 'a font from the list as it is')
+  assert.ok(!srcs.some(s => /@script|@body|Comic/.test(s)), 'no theme key and no font off the list reaches the frame')
+
+  // Onethai: headings take the theme's font or their block's own, as in the builder.
+  await ok(owner.patch('/api/website/tenant-site', { template_key: 'onethai',
+    home_blocks: [{ id: 'oh1', type: 'heading', data: { heading: 'Zqx own font', font_family: 'Lora' } }] }))
+  await ok(owner.post('/api/website/tenant-site/publish', {}))
+  res = await page('/')
+  assert.equal(res.status, 200)
+  assert.ok(!/font-family:\s*'Fraunces', serif !important/.test(res.body), 'no forced Fraunces')
+  assert.match(res.body, /section\.block h1, section\.block h2, section\.block h3 \{\s*color: var\(--plum\);/)
+  await ok(owner.patch('/api/website/tenant-site', { template_key: 'classic' }))
+})

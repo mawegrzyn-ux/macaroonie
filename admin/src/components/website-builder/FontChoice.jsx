@@ -8,16 +8,19 @@ import { FONT_OPTIONS } from '@shared/fonts.js'
 // theme's three fonts (Brand & theme: '@heading', '@body', '@script' for the
 // Accent font), or one picked from the list. What each value draws is
 // blockFont() in shared/headingBlock.js. `part` is the theme font that ''
-// means: heading, body or accent.
+// means: heading, body or accent. With `inheritLabel`, '' means something
+// else the block falls back to (the booking widget's own default, named by
+// the label), and all three theme fonts are offered by their keys
+// (themeFontName() in shared/fonts.js turns them into names).
 const THEME_FONT_CHOICES = [['@heading', 'Theme heading'], ['@body', 'Theme body'], ['@script', 'Accent']]
 const PART_KEY = { heading: '@heading', body: '@body', accent: '@script' }
-export function FontChoice({ label, value, onChange, part = 'heading' }) {
-  const own = PART_KEY[part] || '@heading'
+export function FontChoice({ label, value, onChange, part = 'heading', inheritLabel = null }) {
+  const own = inheritLabel ? null : (PART_KEY[part] || '@heading')
   const v = String(value || '').trim()
   // The theme's own font for this part is '' (Theme ...), never its key.
   const mode = !v || v === own ? 'theme' : THEME_FONT_CHOICES.some(([k]) => k === v) ? v : 'custom'
   const options = [
-    ['theme', THEME_FONT_CHOICES.find(([k]) => k === own)[1]],
+    ['theme', inheritLabel || THEME_FONT_CHOICES.find(([k]) => k === own)[1]],
     ...THEME_FONT_CHOICES.filter(([k]) => k !== own),
     ['custom', 'Pick a font'],
   ]

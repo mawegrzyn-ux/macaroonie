@@ -43,6 +43,7 @@ import { BrandFooterSection } from '@/components/website-builder/BrandFooterSect
 import { FONT_OPTIONS, googleFontsUrl, themeFonts, fontStack, ACCENT_FONT_DEFAULT } from '@shared/fonts.js'
 import { websiteThemeFromKit } from '@shared/themeKit.js'
 import { SYSTEM_PAGES, pagePath } from '@shared/sitePages.js'
+import { SITE_LANGUAGES, DEFAULT_SITE_LANGUAGE } from '@shared/siteConfig.js'
 import { ThemeMakerButton, useFontLink } from '@/components/themes/ThemeMaker'
 
 // ── Section lists ────────────────────────────────────────────
@@ -219,7 +220,7 @@ function TextInput({ className = '', ...props }) {
       className={cn(
         'w-full border rounded-md px-3 py-2 text-sm bg-background',
         'focus:outline-none focus:ring-1 focus:ring-primary',
-        'min-h-[44px] touch-manipulation',
+        'min-h-[48px] touch-manipulation',
         className,
       )}
       {...props}
@@ -318,7 +319,7 @@ function FileUpload({ kind = 'images', scope = 'shared', accept, onUploaded, lab
           <button
             type="button" onClick={() => inputRef.current?.click()}
             disabled={uploading}
-            className="inline-flex items-center gap-2 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[40px] disabled:opacity-50"
+            className="inline-flex items-center gap-2 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation disabled:opacity-50"
           >
             {uploading
               ? <Loader2 className="w-4 h-4 animate-spin" />
@@ -358,12 +359,12 @@ function ImageField({ url, kind = 'images', onChange, hint, scope = 'shared', ac
               onUploaded={r => onChange(r.url)}
               label="Replace" />
             <button type="button" onClick={() => setPickerOpen(true)}
-              className="inline-flex items-center gap-1 text-xs text-primary hover:underline self-start">
+              className="inline-flex items-center gap-1 text-xs text-primary hover:underline self-start min-h-[48px] touch-manipulation">
               <ImageIcon className="w-3 h-3" /> Choose from library
             </button>
             <button
               type="button" onClick={() => onChange(null)}
-              className="text-xs text-destructive hover:underline self-start"
+              className="text-xs text-destructive hover:underline self-start min-h-[48px] touch-manipulation"
             >Remove</button>
           </div>
         </div>
@@ -374,7 +375,7 @@ function ImageField({ url, kind = 'images', onChange, hint, scope = 'shared', ac
             label="Upload image" />
           <span className="text-xs text-muted-foreground">or</span>
           <button type="button" onClick={() => setPickerOpen(true)}
-            className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[40px]">
+            className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation">
             <ImageIcon className="w-4 h-4" /> Choose from library
           </button>
           <span className="text-xs text-muted-foreground">or drop a picture here</span>
@@ -1511,16 +1512,20 @@ function TenantSeoSection({ tenantSite }) {
   const [title,  setTitle]  = useState(tenantSite.meta_title       || '')
   const [desc,   setDesc]   = useState(tenantSite.meta_description || '')
   const [ogUrl,  setOgUrl]  = useState(tenantSite.og_image_url     || '')
+  const savedLang = tenantSite.language || DEFAULT_SITE_LANGUAGE
+  const [lang,   setLang]   = useState(savedLang)
 
   const dirty = title !== (tenantSite.meta_title || '') ||
                 desc  !== (tenantSite.meta_description || '') ||
-                ogUrl !== (tenantSite.og_image_url || '')
+                ogUrl !== (tenantSite.og_image_url || '') ||
+                lang  !== savedLang
 
   const save = useMutation({
     mutationFn: () => api.patch('/website/tenant-site', {
       meta_title:       title || null,
       meta_description: desc  || null,
       og_image_url:     ogUrl || null,
+      language:         lang,
     }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['tenant-site'] }),
   })
@@ -1540,6 +1545,13 @@ function TenantSeoSection({ tenantSite }) {
           <ImageField url={ogUrl} kind="images" scope="brand:og"
             onChange={setOgUrl} />
         </FormRow>
+        <FormRow label="Language of the site"
+          hint="The language your pages are written in. Browsers, screen readers, search engines and link previews read it. Pages each have their own title and description under Pages.">
+          <select value={lang} onChange={e => setLang(e.target.value)} data-testid="site-language" aria-label="Language of the site"
+            className="w-full text-sm border rounded-md px-2 bg-background min-h-[48px] touch-manipulation">
+            {SITE_LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.name}</option>)}
+          </select>
+        </FormRow>
       </SectionCard>
 
       <SaveBar dirty={dirty} saving={save.isPending} error={save.error}
@@ -1547,6 +1559,7 @@ function TenantSeoSection({ tenantSite }) {
           setTitle(tenantSite.meta_title || '')
           setDesc(tenantSite.meta_description || '')
           setOgUrl(tenantSite.og_image_url || '')
+          setLang(savedLang)
         }}
         onSave={() => save.mutate()} />
     </div>
@@ -3463,6 +3476,50 @@ function DeliverySection({ config }) {
 
 // ── Extra pages (standalone or modal) ───────────────────────
 
+// A page's search and sharing fields (migration 335): empty ones use the
+// site's own (SEO). The site draws them in head.eta.
+const PAGE_SEO_TEXT = ['meta_title', 'meta_description', 'og_image_url']
+const NO_PAGE_SEO = { meta_title: '', meta_description: '', og_image_url: '', noindex: false }
+const pageSeo = p => ({
+  meta_title: p.meta_title || '', meta_description: p.meta_description || '',
+  og_image_url: p.og_image_url || '', noindex: !!p.noindex,
+})
+
+function PageSeoFields({ form, setForm, siteTitle }) {
+  const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
+  return (
+    <div className="rounded-lg border p-3 space-y-3" data-testid="page-seo">
+      <div>
+        <p className="text-sm font-medium">Search and sharing</p>
+        <p className="text-xs text-muted-foreground">
+          What search results and link previews show for this page. Leave a field empty to use your site's own (Website, SEO).
+        </p>
+      </div>
+      <FormRow label="Title in search results"
+        hint={'Used as you type it. Empty: ' + (form.title || 'the page title') + (siteTitle ? ' – ' + siteTitle : '') + '.'}>
+        <TextInput value={form.meta_title} onChange={set('meta_title')} maxLength={200} aria-label="Title in search results" />
+      </FormRow>
+      <FormRow label="Description" hint="One or two sentences on what the page is about.">
+        <TextArea value={form.meta_description} onChange={set('meta_description')} maxLength={500} aria-label="Description in search results" />
+      </FormRow>
+      <FormRow label="Picture for link previews" hint="Shown when the page is shared on social media or in a message.">
+        <ImageField url={form.og_image_url} kind="images" scope="brand:og"
+          onChange={url => setForm(f => ({ ...f, og_image_url: url || '' }))} />
+      </FormRow>
+      <label className="flex items-start gap-3 min-h-[48px] py-2 cursor-pointer touch-manipulation">
+        <input type="checkbox" className="mt-1 w-5 h-5 shrink-0" checked={form.noindex}
+          onChange={e => setForm(f => ({ ...f, noindex: e.target.checked }))} />
+        <span className="text-sm">
+          Hide from search engines
+          <span className="block text-xs text-muted-foreground">
+            The page still opens from your links, but search engines are asked not to list it, and it is left out of your sitemap.
+          </span>
+        </span>
+      </label>
+    </div>
+  )
+}
+
 function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
   const api = useApi()
   const qc  = useQueryClient()
@@ -3474,7 +3531,7 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
   })
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState({
-    slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: 0,
+    slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: 0, ...NO_PAGE_SEO,
   })
   // Back to list and Cancel close the page's builder: ask first when it has
   // changes not saved.
@@ -3493,6 +3550,8 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
     || form.kind !== (editingPage.kind === 'modal' ? 'modal' : 'page')
     || form.is_published !== !!editingPage.is_published
     || (form.content || '') !== (editingPage.content || '')
+    || PAGE_SEO_TEXT.some(k => (form[k] || '') !== (editingPage[k] || ''))
+    || form.noindex !== !!editingPage.noindex
   )
 
   const saveMeta = useMutation({
@@ -3504,12 +3563,14 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
           slug: form.slug, title: form.title, kind: form.kind,
           is_published: form.is_published, sort_order: form.sort_order,
           content: form.content || null,
+          meta_title: form.meta_title || null, meta_description: form.meta_description || null,
+          og_image_url: form.og_image_url || null, noindex: form.noindex,
         }),
     onSuccess: (row) => {
       qc.invalidateQueries({ queryKey: ['website-pages', scope] })
       if (editing === 'new' && row?.id) {
         setEditing(row.id)
-        setForm(f => ({ ...f, ...row, content: row.content || '', kind: row.kind || f.kind }))
+        setForm(f => ({ ...f, ...row, content: row.content || '', kind: row.kind || f.kind, ...pageSeo(row) }))
       }
     },
   })
@@ -3530,12 +3591,13 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
       kind:         p.kind === 'modal' ? 'modal' : 'page',
       is_published: !!p.is_published,
       sort_order:   p.sort_order ?? 0,
+      ...pageSeo(p),
     })
   }
 
   function newPage() {
     setEditing('new')
-    setForm({ slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: pages.length })
+    setForm({ slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: pages.length, ...NO_PAGE_SEO })
   }
 
   // The page's details (title, address, kind...) not saved count as changes
@@ -3603,12 +3665,15 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
               ))}
             </div>
           </FormRow>
-          <label className="inline-flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={form.is_published}
+          <label className="inline-flex items-center gap-2 text-sm min-h-[48px] cursor-pointer touch-manipulation">
+            <input type="checkbox" className="w-5 h-5" checked={form.is_published}
               onChange={e => setForm(f => ({ ...f, is_published: e.target.checked }))} />
             Published
           </label>
           </>)}
+          {form.kind !== 'modal' && (
+            <PageSeoFields form={form} setForm={setForm} siteTitle={tenantSite?.site_name || tenantName} />
+          )}
           {!systemPage && (!editingPage?.blocks || editingPage.blocks.length === 0) && (
             <FormRow label="HTML fallback"
               hint="Used only when the page has no blocks. Prefer the builder below after creating.">
@@ -3622,7 +3687,7 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
               className="text-sm text-muted-foreground px-3 min-h-[48px] touch-manipulation">Cancel</button>
             <button type="button" onClick={() => saveMeta.mutate()}
               disabled={saveMeta.isPending || !detailsDirty || !form.title || !form.slug}
-              className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[40px] inline-flex items-center gap-2 disabled:opacity-50">
+              className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[48px] inline-flex items-center gap-2 disabled:opacity-50 touch-manipulation">
               {saveMeta.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {editing === 'new' ? 'Create & build' : 'Save details'}
             </button>
@@ -3681,6 +3746,11 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-medium">LIVE</span>
                   ) : (
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">DRAFT</span>
+                  )}
+                  {p.noindex && p.kind !== 'modal' && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium" title="Hidden from search engines">
+                      NOT IN SEARCH
+                    </span>
                   )}
                   <button type="button" onClick={() => edit(p)}
                     className="text-xs text-primary hover:underline px-2 py-1">

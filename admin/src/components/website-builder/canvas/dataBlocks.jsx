@@ -23,6 +23,7 @@ import { promoSummary, promoTerms, promoLink, promoRunning } from '@shared/promo
 import { isRemovable, menuTags, allergenKey } from '@shared/menuTags.js'
 import { menuItemPrices, menuCurrency } from '@shared/menuBlock.js'
 import { findUsContent, contactHasContent, contactSocials } from '@shared/placeBlocks.js'
+import { themeFontName } from '@shared/fonts.js'
 import { useBlockAvailability } from './BlockInserter'
 import { InlineText } from './InlineText'
 import { innerContainerStyle } from '../boxedLayout'
@@ -204,7 +205,7 @@ export function GalleryCanvas({ data, onChange }) {
                   background: 'var(--c-bg)',
                   ...wrap,
                 }}>
-                  <img src={img.url} alt={img.filename || ''} loading="lazy"
+                  <img src={img.url} alt={img.alt_text || img.filename || ''} loading="lazy"
                     style={{
                       display: 'block', width: '100%',
                       objectFit: 'cover',
@@ -212,13 +213,13 @@ export function GalleryCanvas({ data, onChange }) {
                         ? { height: 'auto' }
                         : aspectStyle),
                     }} />
-                  {data.show_captions && img.filename && (
+                  {data.show_captions && (img.alt_text || img.filename) && (
                     <span style={{
                       position: 'absolute', bottom: 0, left: 0, right: 0,
                       padding: '8px 10px',
                       background: 'linear-gradient(transparent, rgba(0,0,0,0.7))',
                       color: '#fff', fontSize: 13,
-                    }}>{img.filename}</span>
+                    }}>{img.alt_text || img.filename}</span>
                   )}
                 </div>
               )
@@ -504,11 +505,13 @@ export function ReservationsWidgetCanvas({ data, onChange, config }) {
   if (brdHex) qp.set('brd',   brdHex)
   if (typeof data.button_radius_px === 'number') qp.set('btnR',  String(data.button_radius_px))
   if (typeof data.card_radius_px   === 'number') qp.set('cardR', String(data.card_radius_px))
-  if (data.font_family)    qp.set('font', data.font_family)
+  // A theme font choice as the font's name, as the site's partial sends it.
+  const fontName = v => themeFontName(v, theme.typography, config?.font_family)
+  if (fontName(data.font_family)) qp.set('font', fontName(data.font_family))
   if (typeof data.font_size_px === 'number')           qp.set('fontS',   String(data.font_size_px))
-  if (data.font_calendar_family) qp.set('calFont',  data.font_calendar_family)
+  if (fontName(data.font_calendar_family)) qp.set('calFont',  fontName(data.font_calendar_family))
   if (typeof data.font_calendar_size_px === 'number') qp.set('calSz',   String(data.font_calendar_size_px))
-  if (data.font_slots_family)    qp.set('slotFont', data.font_slots_family)
+  if (fontName(data.font_slots_family))    qp.set('slotFont', fontName(data.font_slots_family))
   if (typeof data.font_slots_size_px    === 'number') qp.set('slotSz',  String(data.font_slots_size_px))
   // Calendar day colours (role names → hex for the URL)
   const coBg = roleToHex(data.cal_open_bg);     if (coBg) qp.set('coBg', coBg)

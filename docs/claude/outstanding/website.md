@@ -103,12 +103,22 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 
 **127. Website builder: what the fonts step left** *(noted 4 Dec 2026)*
 - `admin/src/components/website-builder/shared.jsx` is claimed by the reports area in `areas.json`, though only the website builder uses it. Move it to the website area (and its baseline crossings) in a small change of its own.
-- The page builder's undo merges changes to one block within a second into one step, even separate taps (`editHistory`, E1): two quick choices in the hero's Fonts undo together. Merge only typing.
+- ~~The page builder's undo merges changes to one block within a second into one step, even separate taps~~ Done 5 Dec 2026: `editKey()` in `shared/editHistory.js` merges only changes to the same fields.
 - Only the hero has a font for its words in italics. The story, the dish list and the order options draw their accent words in the theme's accent font with no choice of their own.
 - The accent font loads on a page only when a block in `ACCENT_BLOCKS` (`head.eta`) or a block naming `@script` is on it; a block added later that uses `var(--f-script)` must be added to that list.
-- Italics are drawn by the browser, not the font's own italic: `googleFontsUrl()` (`shared/fonts.js`) never asks for the `ital` axis. It shows on an accent font that isn't handwriting (`--f-script-style: italic`), the hero's and Heading block's Italic, and the CTA strip's.
-- On the live Onethai site, `section.block h2, h3 { font-family: 'Fraunces' !important }` (`onethai/partials/styles.eta`) still overrides the Heading block's and the dish list's own fonts, which the builder shows (older than the fonts step; the hero's h1 is left out now).
-- The Reservations widget block's three font pickers offer no Accent, and `siteDataSvc.js` and `reservations_widget.eta` keep their own `FONT_WEIGHTS` copies.
+- ~~Italics are drawn by the browser, not the font's own italic~~ Done 5 Dec 2026: `googleFontsUrl(names, { italic: true })` on the site and in the builder.
+- ~~On the live Onethai site, `section.block h2, h3 { font-family: 'Fraunces' !important }` overrides the Heading block's and the dish list's own fonts~~ Done 5 Dec 2026: the rule sets no font (`onethai/partials/styles.eta`, `ThemeFrame.jsx`).
+- ~~The Reservations widget block's three font pickers offer no Accent~~ Done 5 Dec 2026 (`themeFontName()` for the widget's frame). `siteDataSvc.js` still keeps its own `FONT_WEIGHTS` copy and `buildGoogleFontsUrl()` for rich text fonts: item 128.
 - A theme kit made from a kiosk design brings the kiosk's script font, or Caveat when it has none, so Use this on Brand & theme replaces the accent font as it does the heading and body fonts.
 - The block preview's font collection (`collectBlockFonts` in `head.eta`) doesn't walk `it.block`; no live-frame block uses the accent font today.
 - Onethai heroes made before the fonts step take the theme's heading weight (they were held at 400 on the live site); new ones start at 400.
+
+**128. Website builder: what S1 and the fonts tidy-up left** *(noted 5 Dec 2026)*
+- `voucher_app.eta`, `loyalty.eta`, `not-found.eta` and `reservations_widget.eta` still write `<html lang="en">`; only the pages through `head.eta` take the site's language (`siteLanguage()` in `shared/siteConfig.js`).
+- The home page and location pages have no search title, description or picture of their own: they use the site's (SEO & Analytics, with a location's own settings laid over it), a location page with its name in the title. Only extra pages have the fields (`website_pages`).
+- Alt text is matched by the picture's address (`loadMediaAltForBlocks()`): two library items with the same address take the newest one's, and a block holding an address that isn't in the library (pasted, or the file was replaced under a new address) has none. The Image block's own alt text wins.
+- Alt text isn't published: it shows on the live site as soon as it is saved, like the media library itself.
+- A FAQ answer's links are typed syntax (`[words](address)`), with Add a link to write it (brackets in the address stored as `%28` / `%29`); there is no rich text in answers, and an address typed by hand can't hold a `)`.
+- The page form's title hint names the tenant site's name (`site_name`, else the tenant's); a location page whose location has a name of its own is titled with that on the site.
+- `siteDataSvc.js` keeps its own `FONT_WEIGHTS` table and `buildGoogleFontsUrl()` for fonts named in rich text, apart from `shared/fonts.js`; it asks for no italics.
+- Hiding a page from search engines leaves it in the site's menus and its links; a page hidden this way is still reachable by its address.

@@ -138,6 +138,14 @@ export function Section() {
         fonts when you choose a font, so you can use it there too. A handwriting font stands upright; any other accent
         font is drawn in italics where the words were written in italics.
       </P>
+      <P>
+        The <strong>Reservations widget</strong> block offers the same three theme fonts for its text, its
+        calendar and its time buttons, beside <strong>Widget default</strong> and the fonts on the list.
+        Words in italics use the font&apos;s own italic letters, on your live site and in the builder, rather
+        than a slanted copy of the upright letters (Caveat, Space Grotesk and Manrope have no italics, so
+        theirs are slanted). On the Thai cafe template, block headings use your theme&apos;s heading font, or
+        the font a block picks for its own heading: they were always Fraunces before.
+      </P>
 
       <H3>Columns block</H3>
       <P>
@@ -286,7 +294,8 @@ export function Section() {
         and forward through your changes since you opened the page: blocks added, moved, deleted or changed,
         the header and footer switches, and a template. Ctrl+Z and Ctrl+Shift+Z (Cmd on a Mac) do the same,
         except while the cursor is in a box or in text on the page, where they undo your typing there.
-        Typing counts as one change until you pause. After you delete a block, <strong>Undo</strong> also
+        Typing in one box counts as one change until you pause; each separate choice (a size, then a
+        weight) is a change of its own, however quickly you make them. After you delete a block, <strong>Undo</strong> also
         shows at the bottom of the screen for a few seconds. <strong>Back to saved</strong> goes back to
         your last save, and Undo brings your changes back.
       </P>
@@ -744,12 +753,60 @@ export function Section() {
         and Checking what is left on a gift voucher.
       </P>
 
+      <H3>Search and sharing for each page</H3>
+      <P>
+        Each standalone page, the built-in pages included, has a <strong>Search and sharing</strong> box in
+        its details: the <strong>Title in search results</strong> (used exactly as you type it), a{' '}
+        <strong>Description</strong> and a <strong>Picture for link previews</strong>. Leave one empty and
+        the page uses its own title with your site&apos;s name after it, and your site&apos;s description and
+        picture (Website, SEO). Tick <strong>Hide from search engines</strong> for a page you only want
+        people to reach from your links, such as a staff page: search engines are asked not to list it, and
+        it is left out of your sitemap and <Mono>llms.txt</Mono>. The list of pages marks it{' '}
+        <em>Not in search</em>. Save details keeps the changes, and Publish puts them live. Pop-ups have no
+        box: they open inside another page.
+      </P>
+
+      <H3>Alt text for pictures</H3>
+      <P>
+        Alt text says what a picture shows. Screen readers read it out to people who can&apos;t see the
+        picture, and search engines use it to understand your pages. Add it once in the{' '}
+        <strong>Media library</strong>: pick a picture, type in <strong>Alt text</strong> (for example{' '}
+        <em>Pad Thai with prawns</em>) and tap <strong>Save alt text</strong>. Your website then uses it:
+      </P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>the <strong>Gallery</strong> block, for each picture and as its caption (a picture without alt text shows its file name, as before);</li>
+        <li>an <strong>Image</strong> block whose own Alt text is empty;</li>
+        <li>the <strong>hero</strong>&apos;s centred logo (else the hero&apos;s heading).</li>
+      </ul>
+      <P>
+        Alt text changes show on your site straight away, without publishing, as new pictures in the Media
+        library do.
+      </P>
+
+      <H3>FAQ block</H3>
+      <P>
+        Add questions and answers in the block&apos;s settings, and drag a question by its handle to move it.
+        An answer can hold links: tap <strong>Add a link</strong> under it, type the words to show, choose
+        where they go (a page, a part of a page, a pop-up, a web address, an email or a phone number) and tap{' '}
+        <strong>Add to the answer</strong>. The link is written into the answer as{' '}
+        <Mono>[our menu](/menu)</Mono>, and you can type it that way too. A new line in an answer starts a
+        new line on the page. Your site also gives search engines the questions and answers of every FAQ
+        block on a page in one list (FAQ pop-ups are left out), which they may show in search results.
+      </P>
+
       <H3>SEO &amp; Analytics</H3>
       <P>
         Set the meta title (what shows in browser tabs and search results) and meta
         description (the preview snippet under the title). Upload a social preview image
         (ideally 1200×630 — this is what appears when someone shares your URL on Facebook,
         WhatsApp, iMessage, LinkedIn etc.).
+      </P>
+      <P>
+        <strong>Language of the site</strong> is the language your pages are written in (English (UK)
+        unless you choose another; one language per site). Browsers, screen readers, search engines and
+        link previews read it, so a site in Italian is read out and listed as Italian. Publish to put a
+        change live. Each page can have its own title, description and picture: see Search and sharing for
+        each page.
       </P>
       <P>
         <strong>Restaurant details for search</strong> — fill in <em>Cuisine type</em>

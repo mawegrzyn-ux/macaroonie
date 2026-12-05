@@ -185,7 +185,8 @@ async function loadVenuePublicExtras(tx, tenantId, venue, {
     !includePages ? Promise.resolve([])
       : pagesOverride !== null ? Promise.resolve(pagesOverride)
       : tx`
-      SELECT id, slug, title, content, blocks, kind, is_published, sort_order, show_header, show_footer
+      SELECT id, slug, title, content, blocks, kind, is_published, sort_order, show_header, show_footer,
+             meta_title, meta_description, og_image_url, noindex
         FROM website_pages
        WHERE tenant_id = ${tenantId}
          AND venue_id  = ${venue.id}
@@ -253,7 +254,8 @@ async function buildLiveTenantBundle(ts, { includeUnpublished, isStaging }) {
          ORDER BY v.name
       `,
       tx`
-        SELECT id, slug, title, content, blocks, kind, is_published, is_legal, sort_order, show_header, show_footer, system_key
+        SELECT id, slug, title, content, blocks, kind, is_published, is_legal, sort_order, show_header, show_footer, system_key,
+               meta_title, meta_description, og_image_url, noindex
           FROM website_pages
          WHERE tenant_id = ${ts.tenant_id}
            AND venue_id IS NULL
@@ -279,6 +281,9 @@ async function buildLiveTenantBundle(ts, { includeUnpublished, isStaging }) {
 
   // Pre-resolve DB-backed reviews_band blocks
   const reviewsByBlock = await loadReviewsForBlocks(ts.tenant_id, ts.home_blocks, ...pageBlocks)
+
+  // The Media library's alt text for the pictures Image blocks and heroes show.
+  const mediaAlt = await loadMediaAltForBlocks(ts.tenant_id, ts.home_blocks, ...pageBlocks)
 
   const sole = soleVenueOf(bundle.venues)
   let config = ts
@@ -314,6 +319,7 @@ async function buildLiveTenantBundle(ts, { includeUnpublished, isStaging }) {
     menus_by_id: menusById,
     gallery_items_by_block: galleryByBlock,
     reviews_by_block:       reviewsByBlock,
+    media_alt:              mediaAlt,
     is_staging:  isStaging,
   }
 }
@@ -360,6 +366,8 @@ async function buildPublishedTenantBundle(ts) {
   const menusById      = await loadInlineMenus(ts.tenant_id, {}, tenantSiteFrozen.home_blocks, ...pageBlocks)
   const galleryByBlock = await loadGalleryItemsForBlocks(ts.tenant_id, tenantSiteFrozen.home_blocks, ...pageBlocks)
   const reviewsByBlock = await loadReviewsForBlocks(ts.tenant_id, tenantSiteFrozen.home_blocks, ...pageBlocks)
+  // Alt text stays live, as the Media library is (not in the snapshot).
+  const mediaAlt       = await loadMediaAltForBlocks(ts.tenant_id, tenantSiteFrozen.home_blocks, ...pageBlocks)
 
   const sole = soleVenueOf(venuesWithFrozenConfig)
   let config = tenantSiteFrozen
@@ -397,6 +405,7 @@ async function buildPublishedTenantBundle(ts) {
     menus_by_id: menusById,
     gallery_items_by_block: galleryByBlock,
     reviews_by_block:       reviewsByBlock,
+    media_alt:              mediaAlt,
     is_staging:  false,
   }
 }
@@ -572,7 +581,7 @@ async function loadGalleryItemsForBlocks(tenantId, ...blockArrays) {
     let allRows = []
     if (needAllImages) {
       allRows = await tx`
-        SELECT id, url, filename, width, height, category_id, mimetype
+        SELECT id, url, filename, alt_text, width, height, category_id, mimetype
           FROM media_items
          WHERE tenant_id = ${tenantId}
            AND mimetype LIKE 'image/%'
@@ -580,7 +589,7 @@ async function loadGalleryItemsForBlocks(tenantId, ...blockArrays) {
       `
     } else if (categoryIds.size || itemIds.size) {
       allRows = await tx`
-        SELECT id, url, filename, width, height, category_id, mimetype
+        SELECT id, url, filename, alt_text, width, height, category_id, mimetype
           FROM media_items
          WHERE tenant_id = ${tenantId}
            AND mimetype LIKE 'image/%'
@@ -697,6 +706,11 @@ export async function loadLocationBundle(tenantBundle, venueSlug) {
     ...(await loadReviewsForBlocks(tenantId, result.mergedConfig.page_blocks, ...venuePageBlocks)),
   }
 
+  const mediaAlt = {
+    ...(tenantBundle.media_alt || {}),
+    ...(await loadMediaAltForBlocks(tenantId, result.mergedConfig.page_blocks, ...venuePageBlocks)),
+  }
+
   return {
     ...tenantBundle,
     config:        result.mergedConfig,
@@ -709,7 +723,40 @@ export async function loadLocationBundle(tenantBundle, venueSlug) {
     menus_by_id:   menusById,
     gallery_items_by_block: galleryByBlock,
     reviews_by_block:       reviewsByBlock,
+    media_alt:              mediaAlt,
   }
+}
+
+/* ── Alt text from the Media library ──────────────────────────
+ * The pictures Image blocks and heroes (the logo) show, looked up by
+ * address in media_items (alt_text, migration 335), for the blocks that
+ * have no alt text of their own (image.eta, hero.eta read
+ * it.media_alt[url]). Walks Columns and Tabs too. One query.
+ * Returns { [url]: alt text }. */
+export async function loadMediaAltForBlocks(tenantId, ...blockArrays) {
+  const urls = new Set()
+  function walk(blocks) {
+    if (!Array.isArray(blocks)) return
+    for (const b of blocks) {
+      const d = b?.data || {}
+      if (b?.type === 'image' && d.url && !d.alt) urls.add(String(d.url))
+      if (b?.type === 'hero' && d.logo_url) urls.add(String(d.logo_url))
+      for (const slots of [d.columns, d.tabs]) {
+        if (Array.isArray(slots)) for (const col of slots) walk(col?.blocks)
+      }
+    }
+  }
+  for (const arr of blockArrays) walk(arr)
+  if (!urls.size) return {}
+  const rows = await withTenant(tenantId, tx => tx`
+    SELECT DISTINCT ON (url) url, alt_text
+      FROM media_items
+     WHERE tenant_id = ${tenantId}
+       AND url = ANY(${[...urls]}::text[])
+       AND alt_text IS NOT NULL AND alt_text <> ''
+     ORDER BY url, updated_at DESC
+  `)
+  return Object.fromEntries(rows.map(r => [r.url, r.alt_text]))
 }
 
 /* ── Reviews hydration ────────────────────────────────────────

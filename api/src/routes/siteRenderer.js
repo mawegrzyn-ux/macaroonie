@@ -30,7 +30,7 @@ import { sql, withTenant, systemSql, tenantSql } from '../config/db.js'
 import { listPromotions } from '../services/promoSvc.js'
 import { promoSummary, promoTerms, promoLink, promoRunning, venueNow } from '../../../shared/promotions.js'
 import { formatPence } from '../../../shared/orderPricing.js'
-import { googleFontsUrl, FONT_WEIGHTS, themeFonts, fontStack, accentFontStyle } from '../../../shared/fonts.js'
+import { googleFontsUrl, FONT_WEIGHTS, themeFonts, themeFontName, fontStack, accentFontStyle } from '../../../shared/fonts.js'
 import { heroLayout, HERO_ACCENT_CSS } from '../../../shared/heroBlock.js'
 import { headingLayout, styleString, blockFont } from '../../../shared/headingBlock.js'
 import { allergenKey } from '../../../shared/menuTags.js'
@@ -39,6 +39,8 @@ import { sanitizeAnchorId, resolveBlockAnchor, claimAnchor } from '../../../shar
 import { siteLink, scriptJson } from '../../../shared/links.js'
 import { findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS } from '../../../shared/placeBlocks.js'
 import { ctaLayout } from '../../../shared/ctaBlock.js'
+import { faqAnswerLines, faqPageSchema } from '../../../shared/faqBlock.js'
+import { siteLanguage } from '../../../shared/siteConfig.js'
 import { columnsLayout, columnsClass, columnsCss } from '../../../shared/columnsBlock.js'
 import { blockStyle, blockClass, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS } from '../../../shared/blockStyle.js'
 import { shopInk } from '../../../shared/voucherLayout.js'
@@ -315,9 +317,12 @@ export default async function siteRendererRoutes(app) {
 
   // Shared block renderers the Eta partials call (it.siteBlocks), so a
   // block's styles live in one file used by the site and the builder canvas.
-  const SITE_BLOCKS = { headingLayout, ctaLayout, heroLayout, HERO_ACCENT_CSS, blockFont, styleString, googleFontsUrl, FONT_WEIGHTS, themeFonts, fontStack, accentFontStyle, allergenKey, shopInk, menuItemPrices, menuCurrency,
+  // The site's fonts load with their italics (words can be set in italics).
+  const siteFontsUrl = names => googleFontsUrl(names, { italic: true })
+  const SITE_BLOCKS = { headingLayout, ctaLayout, heroLayout, HERO_ACCENT_CSS, blockFont, styleString, googleFontsUrl: siteFontsUrl, FONT_WEIGHTS, themeFonts, themeFontName, fontStack, accentFontStyle, allergenKey, shopInk, menuItemPrices, menuCurrency,
     sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS, siteLink, scriptJson,
-    columnsLayout, columnsClass, columnsCss, blockStyle, blockClass, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS }
+    columnsLayout, columnsClass, columnsCss, blockStyle, blockClass, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS,
+    faqAnswerLines, faqPageSchema, siteLanguage }
 
   const renderSite = async (reply, view, data) => {
     const tpl = templateOf(data.config)
@@ -326,7 +331,9 @@ export default async function siteRendererRoutes(app) {
     reply.header('X-Frame-Options', 'SAMEORIGIN')
     // anchorsUsed: the element ids the page's blocks have taken, so two
     // blocks never give the page one id twice (blocks/renderer.eta).
-    return reply.view(`site/templates/${tpl}/${view}.eta`, { ...data, siteBlocks: SITE_BLOCKS, anchorsUsed: new Set() })
+    // faqSchema: the questions the page's FAQ blocks show, for its one
+    // FAQPage (blocks/faq.eta, shared/chrome_footer.eta).
+    return reply.view(`site/templates/${tpl}/${view}.eta`, { ...data, siteBlocks: SITE_BLOCKS, anchorsUsed: new Set(), faqSchema: [] })
   }
 
   const renderNotFound = async (reply, message = 'Site not found') => {
@@ -421,13 +428,14 @@ export default async function siteRendererRoutes(app) {
   /**
    * The tenant pages the sitemap or llms.txt lists: the Gift vouchers page
    * only while Vouchers are on (it is not found while they are off); the
-   * members' Loyalty page only where `loyalty` (llms.txt, not the sitemap).
+   * members' Loyalty page only where `loyalty` (llms.txt, not the sitemap);
+   * never a page hidden from search engines (noindex, migration 335).
    */
   const listedPages = async (bundle, { loyalty = false } = {}) => {
     const vouchersOn = bundle.tenant_id && bundle.pages.some(p => p.system_key === VOUCHERS_PAGE_KEY)
       ? !!(await withTenant(bundle.tenant_id, tx => siteVouchers(tx, bundle.tenant_id)))
       : false
-    return bundle.pages.filter(p => (loyalty || p.system_key !== LOYALTY_PAGE_KEY) && (p.system_key !== VOUCHERS_PAGE_KEY || vouchersOn))
+    return bundle.pages.filter(p => !p.noindex && (loyalty || p.system_key !== LOYALTY_PAGE_KEY) && (p.system_key !== VOUCHERS_PAGE_KEY || vouchersOn))
   }
 
   const baseCtx = (req, bundle) => {

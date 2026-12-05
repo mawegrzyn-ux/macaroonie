@@ -258,13 +258,11 @@ const ASSETS = '/template-assets/onethai'
        a, .btn                  — call-to-action buttons
      ───────────────────────────────────────────────────────── */
 
-  /* Plum headings throughout, Fraunces serif (theme already does this
-     for h1/h2/h3 via shared/head.eta, but reinforce in case a block
-     overrides inline). Not the hero's heading: its font, weight and
-     leading are its own (Fonts in its panel, shared/heroBlock.js), and the
-     template's hero asks for weight 400. */
-  section.block h1:not(.hero-heading), section.block h2, section.block h3 {
-    font-family: 'Fraunces', serif !important;
+  /* Plum headings throughout. Their font is the theme's heading font
+     (Fraunces in this template's theme, shared/head.eta), or the font a
+     block chooses for its own heading, as the builder shows: nothing here
+     forces a font. */
+  section.block h1, section.block h2, section.block h3 {
     color: var(--plum);
     letter-spacing: -0.02em;
   }

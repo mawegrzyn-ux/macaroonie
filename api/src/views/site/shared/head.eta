@@ -171,9 +171,20 @@ const _isExtra = !!(it.page && it.page.title && (it.page.kind === 'custom' || it
 const _ownTitle = _isExtra ? it.page.title
   : (_isLoc && it.venue && it.venue.name) ? it.venue.name
   : null
-const pageTitle = it.pageTitle || (_ownTitle ? _ownTitle + ' – ' + _siteName : null) ||
+/* An extra page's own search and sharing fields (Pages, Search and sharing;
+   migration 335) win; empty ones use the site's (SEO). Its own title is
+   used as typed, without the site's name after it. */
+const _seo = _isExtra ? it.page : null
+const pageTitle = (_seo && _seo.meta_title) || it.pageTitle || (_ownTitle ? _ownTitle + ' – ' + _siteName : null) ||
   it.config.meta_title || _siteName
-const pageDesc  = it.config.meta_description || ''
+const pageDesc  = (_seo && _seo.meta_description) || it.config.meta_description || ''
+/* The social picture as a full address: a Media library picture stored
+   locally is a /uploads/ path, which a link preview can't fetch. */
+const _absUrl = u => (u && u.charAt(0) === '/' && u.charAt(1) !== '/') ? it.siteUrl + u : u
+const ogImage = _absUrl((_seo && _seo.og_image_url) || it.config.og_image_url || it.config.hero_image_url || '')
+const noIndex = !!(it.isStaging || it.blockPreview || (_seo && _seo.noindex))
+/* The site's language (SEO, one per site): <html lang> and og:locale. */
+const _language = it.siteBlocks.siteLanguage(it.config.language)
 
 /* OpeningHoursSpecification — location pages, and sole-venue homes
    once loadTenantBundle hydrates it.opening_hours. */
@@ -235,7 +246,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
   ],
 } : null
 %><!DOCTYPE html>
-<html lang="en">
+<html lang="<%= _language.lang %>">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -243,7 +254,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
   <% if (pageDesc) { %>
     <meta name="description" content="<%= pageDesc %>" />
   <% } %>
-  <% if (it.isStaging || it.blockPreview) { %>
+  <% if (noIndex) { %>
     <meta name="robots" content="noindex, nofollow" />
   <% } %>
   <link rel="canonical" href="<%= canonicalUrl %>" />
@@ -253,7 +264,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
   <% if (it.loyaltyPwa) { %>
     <% /* The built-in Loyalty page (/loyalty) stays installable as the loyalty app. */ %>
     <link rel="manifest" href="/loyalty/manifest.webmanifest" />
-    <meta name="robots" content="noindex" />
+    <% if (!noIndex) { %><meta name="robots" content="noindex" /><% } %>
   <% } %>
 
   <% if (gfUrl) { %>
@@ -266,9 +277,9 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
   <meta property="og:title"       content="<%= pageTitle %>" />
   <meta property="og:type"        content="website" />
   <meta property="og:url"         content="<%= canonicalUrl %>" />
-  <meta property="og:locale"      content="en_GB" />
-  <% if (it.config.og_image_url || it.config.hero_image_url) { %>
-    <meta property="og:image" content="<%= it.config.og_image_url || it.config.hero_image_url %>" />
+  <meta property="og:locale"      content="<%= _language.locale %>" />
+  <% if (ogImage) { %>
+    <meta property="og:image" content="<%= ogImage %>" />
   <% } %>
   <% if (pageDesc) { %>
     <meta property="og:description" content="<%= pageDesc %>" />
@@ -279,8 +290,8 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
   <% if (pageDesc) { %>
     <meta name="twitter:description" content="<%= pageDesc %>" />
   <% } %>
-  <% if (it.config.og_image_url || it.config.hero_image_url) { %>
-    <meta name="twitter:image" content="<%= it.config.og_image_url || it.config.hero_image_url %>" />
+  <% if (ogImage) { %>
+    <meta name="twitter:image" content="<%= ogImage %>" />
   <% } %>
 
   <script type="application/ld+json"><%~ it.siteBlocks.scriptJson(_ldRestaurant) %></script>
