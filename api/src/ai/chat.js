@@ -79,6 +79,7 @@ import { ROUTE_CATALOG } from '../routes/nav.js'
 import { CATALOGUE, CATALOGUE_MODULES } from '../reports/catalogue/index.js'
 import { runsFor } from '../reports/access.js'
 import { rangeText } from '../../../shared/reports/period.js'
+import { cleanTitle } from '../../../shared/chatExport.js'
 import {
   claimAttachments, releaseAttachments, attachmentBlocks, loadAttachmentData, withFileData, attachmentItems,
 } from './attachments.js'
@@ -875,8 +876,9 @@ async function turn(ctx, conv, text, attachments, emit, page, voice = false) {
   const userSeq = await appendMessage(conv, 'user', userBlocks())
   const newTitle = !conv.title
   if (newTitle) {
-    const title = (text || files.map(f => f.filename).join(', ')).replace(/\s+/g, ' ').trim().slice(0, 80)
-    await withTenant(conv.tenant_id, tx => tx`UPDATE ai_conversations SET title = ${title} WHERE id = ${conv.id}`)
+    // Only a chat with no name yet: a name the person gave stays (PATCH /conversations/:id).
+    const title = cleanTitle(text || files.map(f => f.filename).join(', '))
+    await withTenant(conv.tenant_id, tx => tx`UPDATE ai_conversations SET title = ${title} WHERE id = ${conv.id} AND title IS NULL`)
     conv.title = title
   }
   // From here on the message is in the conversation: a listening browser can

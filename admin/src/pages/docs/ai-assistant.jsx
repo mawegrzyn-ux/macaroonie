@@ -761,6 +761,7 @@ export function Section() {
           ['POST /api/ai/receipts/read', 'A petty cash receipt: { venue_id, file } -> { merchant, description, date, amount, vat_amount, paid_by_card, category_id, notes }; nothing saved. Cash reconciliation manage + ai_assistant view (services/receiptReadAi.js). See Cash Reconciliation.'],
           ['POST /api/ai/store-openings/wizard, /:id/describe', 'The venue setup wizard: a draft without Pepper; Pepper filling the steps from a description. See New locations.'],
           ['GET/DELETE /api/ai/conversations[/:id], POST /api/ai/chat', 'The caller\'s own chats (user_sub); the list and a chat carry closed (erased, read only), a chat also running (a turn or card holds it). chat { conversation_id?, message, attachments?, page? } returns the whole conversation as display items plus stop_reason and notice; with Accept: text/event-stream it streams (see Streaming above). conversation_id null = a new chat\'s only message was refused and the chat removed. 409 while another turn or a card holds the chat, or when it is closed.'],
+          ['PATCH /api/ai/conversations/:id, GET /api/ai/conversations/:id/export', 'Name the caller\'s own chat { title } (cleanTitle(): one line, 1 to 80 characters; 400 for a blank one or any other key), or download it as Markdown (chatMarkdown(), text/markdown, no-store, an attachment named by chatExportName()). Both 404 conversation_gone for another person\'s chat or another group\'s. See Chat names and export.'],
           ['POST /api/ai/attachments, GET/DELETE /api/ai/attachments/:id', 'Upload one file (multipart field file) -> { id, name, kind, media_type, bytes }; the file itself, uploader only; remove an unsent upload. See Attached files above.'],
           ['POST /api/ai/actions/:id/confirm | cancel', 'Confirm cards; hold the chat like a turn (409 while a turn holds it). confirm { via?, word?, values? }: word = what was typed on a destructive card (422 without it, 422 for any voice confirm of one); values = editable fields changed on the card (422 for a field the tool doesn\'t list, 400 from the tool\'s schema). A card already done or failed answers with its first outcome (step 4c); a second press while the first holds the chat waits for it. The reply carries closed: an anonymise card closes the chat it ran in.'],
           ['POST /api/ai/actions/:id/undo', 'Undo on a done card (step 4d): a reversible tool with an inverse, within UNDO_MINUTES (10) of decided_at, the caller\'s own chat only (404 otherwise, also for another tenant). 410 once the window has closed, 422 for a change without Undo. Runs once (undone_at claimed); ai_assistant above none, no model key needed.'],
@@ -1299,6 +1300,20 @@ export function Section() {
         and files); <Mono>shared/test/imageMakers.test.mjs</Mono>,{' '}
         <Mono>chatArtifacts.test.mjs</Mono> and <Mono>diagram.test.mjs</Mono>.
       </P>
+      <H3>Chat names and export</H3>
+      <P>
+        No migration: the name is <Mono>ai_conversations.title</Mono>, which the first message has always set.
+      </P>
+      <DataTable
+        head={['Part', 'Where']}
+        rows={[
+          ['The name', 'cleanTitle() in shared/chatExport.js: white space folded to single spaces, cut to TITLE_MAX (80). runTurn() (chat.js) names a chat from its first message (or its files\' names) with it, only WHERE title IS NULL, so a name given before or after stays. PATCH /api/ai/conversations/:id sets it and leaves updated_at alone, so naming a chat doesn\'t move it up the list.'],
+          ['The file', 'chatMarkdown({ title, items, exportedAt, origin }) turns the display items (displayItems(), the same the chat draws, so no _context or page lines) into Markdown: You and Pepper turns, steps in italics, notes quoted, a confirm card as its title, status words, lines, result or error and the picture it made; a table through tableCell(), a chart through chartTable(), a diagram as its arrows then the boxes without one, a page link and a picture made whole with publicOrigin(req) (only http(s) and app paths; anything else is words only), a form with its venue, day and saved line. Times in UTC.'],
+          ['The file name', 'chatExportName(title, day): pepper-<fileStem(title, \'chat\')>-<yyyy-mm-dd>.md. The route sends it in content-disposition and the admin names the download the same way.'],
+          ['Admin', 'ConversationList in components/ai/AssistantDrawer.jsx (the Earlier chats list on the Pepper page, in the drawer and on the phone): Name this chat (an inline form, Save and Cancel, Escape cancels, a blank name refused on the spot), Export this chat (api.download(), a spinner while it runs, a message on the row if it fails) and Delete chat, each 48 px.'],
+          ['Tests', 'api/test/pepper-chat-names.test.mjs (a name kept through the next message and cut to 80, the list order unchanged, 400s, 404 for another person and another group; the export\'s headers and content) and shared/test/chatExport.test.mjs.'],
+        ]}
+      />
     </section>
   )
 }

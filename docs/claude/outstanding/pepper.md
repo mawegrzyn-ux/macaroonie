@@ -151,3 +151,10 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - **Two platform admins making different makers first choice at once**: one save fails on the unique index (a retry works).
 - **The legal pages don't name the image makers**: the Privacy policy's providers table and Terms 9.1 name only Anthropic for AI. A group's key is its own account with OpenAI, Google or xAI (as the services a customer connects under Terms 10.3), and Pepper sends that maker the instructions it wrote. The owner to decide whether the pages should name them, and how. The delete-account page and Privacy 9 do say how long a picture's instructions and who asked are kept.
 - **No cross-tenant sweep rows for `ai_image_keys` / `ai_images`**: making them through the API needs a maker to answer, and no route takes their ids; `pepper-pictures.test.mjs` checks the other group sees and uses none of them.
+
+**132. Chat names and export, follow-ups** *(noted 5 Dec 2026)*
+
+- **Markdown only**: no PDF or Word file, and no export of several chats at once. Pictures are links to the group's address, not inside the file, so a picture deleted from the Media library leaves a broken link.
+- **Times in UTC**: the file's "Exported on" line is UTC, not the venue's time zone, and the turns carry no times of their own.
+- **Downloads in the Macaroonie Office app**: Export uses a blob download, which the app's web view may not handle (as the cards' downloads, item 131). An Office app task.
+- **Staff chats only**: the website chat (guest_chat) and the AI apps on the connector have no names or export. Chat names aren't searched: Earlier chats has no search box.
