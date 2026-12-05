@@ -11,9 +11,19 @@
 //   IMAGE_SHAPES     square | landscape | portrait, with their words
 //   imageMakerLabel(key), cleanModel(model), pickMaker(keys, asked),
 //   pictureFileName(name, prompt, mimetype), keyHint(key)
+//   PICTURES_CATEGORY  the Media library category pictures go in
+//   PICTURE_MODULES    Manage on one of these lets someone add a picture
+
+import { ASSISTANT_NAME } from './assistant.js'
+
+export const PICTURES_CATEGORY = ASSISTANT_NAME + ' pictures'
+// As the Media library's own routes (api/src/routes/media.js, website area):
+// the modules that build with Media pictures.
+export const PICTURE_MODULES = ['website', 'menus', 'screens', 'pos_setup', 'vouchers']
 
 export const IMAGE_MAKERS = {
   openai: {
+    keyFrom: 'An API key from platform.openai.com (not a ChatGPT sign-in). Its organisation must be verified for gpt-image-1.',
     label: 'ChatGPT (OpenAI)',
     short: 'ChatGPT',
     defaultModel: 'gpt-image-1',
@@ -22,6 +32,7 @@ export const IMAGE_MAKERS = {
     sizes: { square: '1024x1024', landscape: '1536x1024', portrait: '1024x1536' },
   },
   gemini: {
+    keyFrom: 'An API key from Google AI Studio (aistudio.google.com), on a project with billing on.',
     label: 'Gemini (Google)',
     short: 'Gemini',
     defaultModel: 'gemini-2.5-flash-image',
@@ -29,6 +40,7 @@ export const IMAGE_MAKERS = {
     ratios: { square: '1:1', landscape: '3:2', portrait: '2:3' },
   },
   grok: {
+    keyFrom: 'An API key from the xAI console (console.x.ai).',
     label: 'Grok (xAI)',
     short: 'Grok',
     defaultModel: 'grok-2-image',

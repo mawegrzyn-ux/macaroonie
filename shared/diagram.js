@@ -147,12 +147,15 @@ export function layoutDiagram(diagram) {
   // 2. Layers: one below the lowest box that points here.
   const preds = new Map(diagram.nodes.map(n => [n.id, []]))
   for (const e of dag) preds.get(e.to).push(e.from)
+  // The arrows are a DAG now (each loop's back arrow turned round), so a
+  // box's layer only needs remembering, not a guard against going round:
+  // a guard that skipped boxes already worked out put a box beside the one
+  // it points to.
   const layerOf = new Map()
-  const depth = (id, seen = new Set()) => {
+  const depth = id => {
     if (layerOf.has(id)) return layerOf.get(id)
-    seen.add(id)
     let l = 0
-    for (const p of preds.get(id)) if (!seen.has(p)) l = Math.max(l, depth(p, seen) + 1)
+    for (const p of preds.get(id)) if (p !== id) l = Math.max(l, depth(p) + 1)
     layerOf.set(id, l)
     return l
   }
@@ -372,6 +375,6 @@ export function diagramSvg(diagram, { title = false } = {}) {
   }
   inner += '</g>'
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img"'
-    + ' aria-label="' + esc(label) + '" font-family="' + esc(FONT) + '" style="max-width:100%;height:auto;display:block">'
+    + ' aria-label="' + esc(label) + '" font-family="' + esc(FONT) + '">'
     + '<title>' + esc(label) + '</title>' + inner + '</svg>'
 }

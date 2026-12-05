@@ -14,7 +14,7 @@ import { startFakeImageMakers } from './support/fake-image-makers.mjs'
 
 const claude = await startFakeClaude()
 const makers = await startFakeImageMakers()
-const { as, ok, closeApp, sql } = await import('./support/app.mjs')
+const { as, ok, closeApp, sql, getApp } = await import('./support/app.mjs')
 const { resetAndSeed, A, B, PLATFORM } = await import('./support/seed.mjs')
 
 let ids, owner, viewer, ownerB, pa
@@ -143,6 +143,32 @@ test('a refused or failed picture says why, and is logged', async () => {
   assert.equal((await owner.post('/api/ai/images', { prompt: 'short' })).status, 422, 'instructions too short')
 })
 
+test('pictures are counted in Postgres per person and per group; an account the maker won\'t serve says so', async () => {
+  // An account problem (not the key) passes the maker's own words on.
+  makers.script.push(() => ({ status: 403, body: { error: { message: 'Your organization must be verified to use the model gpt-image-1.' } } }))
+  const unverified = await owner.post('/api/ai/images', { prompt: 'A bowl of noodles from above', provider: 'openai' })
+  assert.equal(unverified.status, 502)
+  assert.match(unverified.json.error, /won't make pictures for this group's account: Your organization must be verified/)
+  assert.doesNotMatch(unverified.json.error, /turned down this group's key/)
+
+  // Ten in ten minutes for one person, whichever way they ask (Pepper's own
+  // calls skip the route's rate limit, so the count is the limit).
+  const admin = as(A.admin, ids.a)
+  await sql`INSERT INTO ai_images (tenant_id, user_sub, provider, model, prompt, ok)
+            SELECT ${ids.a}, ${A.admin}, 'gemini', 'm', 'limit test', true FROM generate_series(1, 10)`
+  const tooMany = await admin.post('/api/ai/images', { prompt: 'A bowl of noodles from above' })
+  assert.equal(tooMany.status, 429)
+  assert.match(tooMany.json.error, /10 pictures in the last 10 minutes/)
+  assert.equal(makers.requests.filter(r => r.body?.contents?.[0]?.parts?.[0]?.text === 'A bowl of noodles from above').length, 0, 'the maker is never asked')
+  // A hundred a day for the group.
+  await sql`INSERT INTO ai_images (tenant_id, user_sub, provider, model, prompt, ok, created_at)
+            SELECT ${ids.a}, 'someone-else', 'gemini', 'm', 'limit test', true, now() - interval '2 hours' FROM generate_series(1, 100)`
+  const groupFull = await owner.post('/api/ai/images', { prompt: 'A bowl of noodles from above' })
+  assert.equal(groupFull.status, 429)
+  assert.match(groupFull.json.error, /100 pictures today/)
+  await sql`DELETE FROM ai_images WHERE tenant_id = ${ids.a} AND prompt = 'limit test'`
+})
+
 test('only people who can change the Media library make pictures, and only with their own group\'s keys', async () => {
   const no = await viewer.post('/api/ai/images', { prompt: 'A cup of coffee on a wooden table' })
   assert.equal(no.status, 403)
@@ -175,12 +201,16 @@ test('make_picture: a card first, then the picture under the done card, and the 
   assert.ok(card, JSON.stringify(r.items))
   assert.equal(card.status, 'pending')
   assert.equal(card.class, 'consequential')
-  assert.deepEqual(card.lines, ['To draw: A tall poster of a bowl of ramen, steam rising, warm light', 'Shape: Portrait (tall)', 'Made by: Gemini (Google) (gemini-2.5-flash-image)', 'Saved to: Media library, Pepper pictures'])
+  assert.deepEqual(card.lines, ['To draw: A tall poster of a bowl of ramen, steam rising, warm light', 'Shape: Portrait (tall)', 'Made by: Gemini (Google), charged to your group. It takes up to a minute or two.', 'Saved to: Media library, Pepper pictures'])
   assert.deepEqual(card.fields.map(f => f.key), ['prompt', 'alt_text'])
   assert.equal(card.shown, undefined, 'nothing shown before it is made')
 
+  // The card named Gemini: a first choice changed while it waits doesn't move it.
+  await ok(pa.put(keysOf(ids.a) + '/openai', { is_default: true }))
   makers.requests.length = 0
   const done = await ok(owner.post(`/api/ai/actions/${card.id}/confirm`, { values: { prompt: 'A tall poster of a bowl of ramen, steam rising, warm evening light' } }))
+  await ok(pa.put(keysOf(ids.a) + '/gemini', { is_default: true }))
+  assert.equal(makers.requests.filter(r => r.path === '/v1/images/generations').length, 0, 'not ChatGPT')
   const after = done.items.find(i => i.type === 'action' && i.id === card.id)
   assert.equal(after.status, 'done', JSON.stringify(after))
   assert.equal(after.shown.type, 'picture')
@@ -243,6 +273,33 @@ test('show_table, show_chart and show_diagram put cards in the chat; the model g
   const again = await ok(owner.get('/api/ai/conversations/' + r.conversation_id))
   assert.deepEqual(again.items.filter(i => ['table', 'chart', 'diagram'].includes(i.type)).map(i => i.type), ['table', 'chart', 'diagram'])
   assert.deepEqual(again.items.find(i => i.type === 'table').table, t.table)
+})
+
+test('in an AI app on the staff connector the show tools hand back the figures, not a card', async () => {
+  const { token } = await ok(owner.post('/api/ai/tokens', { name: 'Cards' }))
+  const { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } = await import('../src/middleware/auth.js')
+  const app = await getApp()
+  const call = async (name, args) => {
+    const res = await app.inject({
+      method: 'POST', url: '/mcp/staff/thai-house',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET },
+      payload: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    })
+    assert.equal(res.statusCode, 200, res.body.slice(0, 300))
+    const out = res.json().result
+    assert.ok(!out.isError, JSON.stringify(out).slice(0, 300))
+    return JSON.parse(out.content[0].text)
+  }
+  const t = await call('show_table', { title: 'Covers', columns: [{ label: 'Venue' }, { label: 'Covers', format: 'number' }], rows: [['Soho', 1204], ['Leeds', 880]] })
+  assert.match(t.shown, /^Nothing is drawn in this app: show this table/)
+  assert.deepEqual(t.columns, ['Venue', 'Covers'])
+  assert.deepEqual(t.rows, [['Soho', '1,204'], ['Leeds', '880']])
+  assert.equal(t._card, undefined)
+  const c = await call('show_chart', { kind: 'bar', title: 'Covers', labels: ['Soho', 'Leeds'], series: [{ label: 'Covers', values: [1204, 880] }] })
+  assert.match(c.shown, /show these figures in your answer/)
+  assert.deepEqual(c.rows, [['Soho', '1,204'], ['Leeds', '880']])
+  const d = await call('show_diagram', { nodes: [{ id: 'a', label: 'Last orders' }, { id: 'b', label: 'Cash up' }], edges: [{ from: 'a', to: 'b', label: 'then' }] })
+  assert.deepEqual(d.arrows, ['Last orders -> Cash up (then)'])
 })
 
 test('removing a key stops its maker; the pictures it made stay in the Media library', async () => {

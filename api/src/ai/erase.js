@@ -11,12 +11,13 @@
 // closed (closed_reason 'erased'). A chat's history is replayed to the model
 // exactly as stored, so one that has been edited can be read but not carried
 // on. The audit (ai_actions) has the identifiers replaced in its input and
-// result. A first name on its own, or a phone written another way, isn't
-// matched.
+// result, and so has a picture's instructions (ai_images, migration 336). A
+// first name on its own, or a phone written another way, isn't matched.
 //
 // cleanUpAi(log): the hourly clean-up (jobs/ai-cleanup.js). Chats idle longer
 // than the tenant's chat_retention_days are deleted with their messages,
-// cards and files; the audit's input and result are cleared after a year;
+// cards and files; the audit's input and result are cleared after a year,
+// and so are a picture's instructions and who asked for it;
 // unsent uploads go after a day, used or expired guest codes after a day,
 // per-person usage after 400 days.
 
@@ -150,6 +151,15 @@ export async function eraseFromAi(tx, tenantId, values) {
        WHERE id = ${a.id} AND tenant_id = ${tenantId}
     `
   }
+  // A picture's instructions (migration 336) are written from the chat and
+  // may name the guest.
+  const pictures = await tx`
+    SELECT id, prompt FROM ai_images
+     WHERE tenant_id = ${tenantId} AND prompt ILIKE ANY(${likes}::text[])
+  `
+  for (const p of pictures.filter(p => hit(p.prompt))) {
+    await tx`UPDATE ai_images SET prompt = ${scrub(p.prompt, re)} WHERE id = ${p.id} AND tenant_id = ${tenantId}`
+  }
   // Menu searches (migration 270) whose words name the guest: a staff
   // member may have searched for them. The row is only a count, so it goes.
   const searches = await tx`
@@ -211,6 +221,13 @@ export async function cleanUpAi(log) {
         await tx`DELETE FROM ai_booking_grants WHERE tenant_id = ${t.id} AND expires_at < now() - interval '1 day'`
         const usage = await tx`
           DELETE FROM ai_usage_people WHERE tenant_id = ${t.id} AND day < current_date - 400 RETURNING day
+        `
+        // A picture's instructions and who asked (migration 336) after a year,
+        // as the audit; the row stays for the counts.
+        await tx`
+          UPDATE ai_images SET prompt = '', user_email = NULL
+           WHERE tenant_id = ${t.id} AND created_at < now() - interval '365 days'
+             AND (prompt <> '' OR user_email IS NOT NULL)
         `
         // Each model request (migration 271) after 90 days; the month's totals stay.
         await tx`DELETE FROM ai_requests WHERE tenant_id = ${t.id} AND created_at < now() - interval '90 days'`

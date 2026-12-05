@@ -83,14 +83,25 @@ async function post(provider, path, apiKey, body) {
   if (res.ok) return json || {}
   const words = makerWords(json)
   const code = String(json?.error?.code || json?.error?.status || '')
-  if (res.status === 401 || res.status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/.test(code) || /api key not valid/i.test(words)) {
-    throw new MakerError(label + ' turned down this group\'s key. A platform admin can check it on the Platform page.', { status: 401 })
+  // The key itself turned down: a 401, or a 400 or 403 whose words say so
+  // (Google answers a bad key with 400 API_KEY_INVALID, xAI with a plain
+  // string). Any other 403 is the account (OpenAI's "organization must be
+  // verified" for gpt-image-1, a key without the image models): its words go
+  // through, since the key check still passes for it.
+  const keyWords = /api.?key (not valid|is invalid)|invalid.{0,20}api.?key|incorrect api.?key|API_KEY_INVALID/i
+  if (res.status === 401 || /API_KEY_INVALID/.test(code) || ((res.status === 400 || res.status === 403) && keyWords.test(words))) {
+    throw new MakerError(label + ' turned down this group\'s key: it may have been deleted or replaced. Ask Macaroonie support to check it.', { status: 401 })
   }
-  if (res.status === 429) throw new MakerError(label + ' says this group has asked for too many pictures for now, or its account is out of credit. Try again later.', { status: 429 })
+  if (res.status === 403) {
+    throw new MakerError(label + ' won\'t make pictures for this group\'s account' + (words ? ': ' + words : '.') + ' Ask Macaroonie support to check the account.', { status: 502 })
+  }
+  if (res.status === 429) {
+    throw new MakerError(label + ' says this group has asked for too many pictures for now, or its account has run out of credit. Try again in a few minutes; if it keeps happening, ask Macaroonie support to check the account.', { status: 429 })
+  }
   if (res.status === 400 && /moderation|safety|content.?policy|blocked|not allowed|violat/i.test(code + ' ' + words)) {
     throw new MakerError(label + ' wouldn\'t draw that' + (words ? ': ' + words : '.'), { status: 422, refused: true })
   }
-  if (res.status === 404) throw new MakerError(label + ' doesn\'t know the model this group uses. A platform admin can change it on the Platform page.', { status: 502 })
+  if (res.status === 404) throw new MakerError(label + ' doesn\'t know the model this group uses. Ask Macaroonie support to change it.', { status: 502 })
   throw new MakerError(label + ' answered with an error (' + res.status + ')' + (words ? ': ' + words : '.'), { status: 502 })
 }
 

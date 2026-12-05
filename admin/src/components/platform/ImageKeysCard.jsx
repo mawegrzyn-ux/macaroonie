@@ -7,11 +7,12 @@
 // is never sent back: only its last four characters. Each maker has its own
 // Save; Remove asks first.
 // GET/PUT/DELETE /api/ai/images/platform/:tenantId[/:provider], POST .../test.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
 import { Loader2, CircleAlert, CircleCheck } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { IMAGE_MAKERS } from '@shared/imageMakers.js'
 import { cn } from '@/lib/utils'
 
 export default function ImageKeysCard({ tenantId }) {
@@ -46,6 +47,9 @@ function MakerForm({ tenantId, maker }) {
   const [notice, setNotice]     = useState(null)   // { tone: 'ok' | 'warn' | 'error', text }
   const [confirmRemove, setConfirmRemove] = useState(false)
   const base = '/ai/images/platform/' + tenantId + '/' + maker.provider
+  // Another maker made first choice clears this one on the server: follow it,
+  // or this form would count as changed and send it back on its next Save.
+  useEffect(() => { setDefault(maker.is_default) }, [maker.is_default])
 
   const fresh = view => {
     qc.setQueryData(['ai-image-keys', tenantId], view)
@@ -65,7 +69,9 @@ function MakerForm({ tenantId, maker }) {
       if (key.trim()) body.api_key = key.trim()
       if ((model.trim() || null) !== (maker.model || null)) body.model = model.trim() || null
       if (!maker.has_key || enabled !== maker.enabled) body.enabled = enabled
-      if (!maker.has_key || isDefault !== maker.is_default) body.is_default = isDefault
+      // A new key leaves first choice to the server (the group's first key
+      // becomes it) unless the box is ticked.
+      if (maker.has_key ? isDefault !== maker.is_default : isDefault) body.is_default = isDefault
       return api.put(base, body)
     },
     onSuccess: res => {
@@ -96,7 +102,7 @@ function MakerForm({ tenantId, maker }) {
         <div className="text-sm font-semibold">{maker.label}</div>
         <div className="text-xs text-muted-foreground" data-testid="image-key-state">
           {maker.has_key
-            ? <>Key ending <span className="font-mono">{maker.key_hint}</span>{' · '}{maker.enabled ? 'on' : 'off'}{maker.is_default ? ' · default' : ''}
+            ? <>Key ending <span className="font-mono">{maker.key_hint}</span>{' · '}{maker.enabled ? 'on' : 'off'}{maker.is_default ? ' · Pepper\'s first choice' : ''}
                 {maker.updated_at && <> · saved{maker.updated_by ? ' by ' + maker.updated_by : ''} {format(parseISO(maker.updated_at), 'd MMM yyyy')}</>}</>
             : 'No key'}
         </div>
@@ -106,6 +112,7 @@ function MakerForm({ tenantId, maker }) {
         <input id={id + '-key'} type="password" autoComplete="new-password" spellCheck={false}
           value={key} onChange={e => setKey(e.target.value)} placeholder={maker.has_key ? 'Leave empty to keep it' : 'Paste the key'}
           className="mt-1 w-full rounded-md border bg-background px-3 min-h-[48px] text-sm font-mono" />
+        {IMAGE_MAKERS[maker.provider]?.keyFrom && <span className="text-xs text-muted-foreground">{IMAGE_MAKERS[maker.provider].keyFrom}</span>}
       </label>
       <label className="block text-sm" htmlFor={id + '-model'}>
         <span className="font-medium">Model</span>

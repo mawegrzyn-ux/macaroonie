@@ -33,14 +33,20 @@ import { getStorage } from '../services/storageSvc.js'
 import { seal, unseal } from '../services/vault.js'
 import { makePicture, checkMakerKey, MakerError } from '../services/imageMakers.js'
 import { usageMonth } from '../ai/context.js'
-import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 import {
   IMAGE_MAKERS, IMAGE_MAKER_KEYS, IMAGE_SHAPES, PROMPT_MIN, PROMPT_MAX,
-  imageMakerLabel, cleanModel, pickMaker, pictureFileName, keyHint,
+  imageMakerLabel, cleanModel, pickMaker, pictureFileName, keyHint, PICTURES_CATEGORY, PICTURE_MODULES,
 } from '../../../shared/imageMakers.js'
 
-const MEDIA_MANAGE = requireAnyPermission(['website', 'menus', 'screens', 'pos_setup', 'vouchers'], 'manage')
-export const PICTURES_CATEGORY = ASSISTANT_NAME + ' pictures'
+const MEDIA_MANAGE = requireAnyPermission(PICTURE_MODULES, 'manage')
+// Each picture is charged to the group by the maker. Counted in ai_images
+// (every attempt), in Postgres so every API process sees the same count, and
+// for Pepper's own calls too: the route's rate limit lets in-process calls
+// through (the internal header), and Pepper is this route's main caller.
+export const PICTURES_PER_PERSON = 10          // in PICTURE_WINDOW_MINUTES
+export const PICTURE_WINDOW_MINUTES = 10
+export const PICTURES_PER_GROUP_DAY = 100
+const NO_MAKER = 'No image maker is set up for your group yet. Ask Macaroonie support to add one (ChatGPT, Gemini or Grok).'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const MakeBody = z.object({
@@ -155,13 +161,26 @@ export default async function aiImageRoutes(app) {
        WHERE tenant_id = ${req.tenantId} AND enabled = true
     `)
     const picked = pickMaker(keys, body.provider || null)
-    if (!picked) throw httpError(409, 'No image maker is set up for your group yet: a platform admin adds one on the Platform page (AI usage).')
+    if (!picked) throw httpError(409, NO_MAKER)
     if (typeof picked === 'object') {
-      const have = keys.map(k => IMAGE_MAKERS[k.provider]?.short).filter(Boolean).join(', ')
+      const have = IMAGE_MAKER_KEYS.filter(p => keys.some(k => k.provider === p)).map(p => IMAGE_MAKERS[p].short).join(', ')
       throw httpError(422, imageMakerLabel(picked.missing) + ' isn\'t set up for your group. It has: ' + have + '.')
     }
     const key = keys.find(k => k.provider === picked)
     const model = cleanModel(key.model) || IMAGE_MAKERS[picked].defaultModel
+    const [{ mine, in_group: group }] = await withTenant(req.tenantId, tx => tx`
+      SELECT count(*) FILTER (WHERE user_sub = ${req.user?.sub || ''}
+                                AND created_at > now() - make_interval(mins => ${PICTURE_WINDOW_MINUTES}))::int AS mine,
+             count(*) FILTER (WHERE created_at > now() - interval '1 day')::int AS in_group
+        FROM ai_images
+       WHERE tenant_id = ${req.tenantId} AND created_at > now() - interval '1 day'
+    `)
+    if (mine >= PICTURES_PER_PERSON) {
+      throw httpError(429, 'You have asked for ' + PICTURES_PER_PERSON + ' pictures in the last ' + PICTURE_WINDOW_MINUTES + ' minutes. Wait a few minutes, then ask again.')
+    }
+    if (group >= PICTURES_PER_GROUP_DAY) {
+      throw httpError(429, 'Your group has asked for ' + PICTURES_PER_GROUP_DAY + ' pictures today, the most a day. Ask again tomorrow.')
+    }
     const started = Date.now()
     const log = (fields) => withTenant(req.tenantId, tx => tx`
       INSERT INTO ai_images (tenant_id, user_sub, user_email, provider, model, prompt, shape, media_item_id, ok, error, ms)
@@ -181,33 +200,46 @@ export default async function aiImageRoutes(app) {
       throw httpError(status, message)
     }
 
+    // The maker has answered (and charged): from here a failure is still
+    // logged, and a file already stored is taken away again.
     const hash = crypto.createHash('sha256').update(made.buffer).digest('hex')
-    const { width, height } = await pictureSize(made.buffer)
-    const stored = await getStorage().put(req.tenantId, 'media', EXT[made.mimetype] || 'png', made.mimetype, made.buffer)
     const filename = pictureFileName(body.name, body.prompt, made.mimetype)
-
-    const { item, category } = await withTenant(req.tenantId, async tx => {
-      const [cat] = await tx`
-        INSERT INTO media_categories (tenant_id, name)
-        VALUES (${req.tenantId}, ${PICTURES_CATEGORY})
-        ON CONFLICT (tenant_id, name) DO UPDATE SET name = EXCLUDED.name
-        RETURNING id, name
-      `
-      const [row] = await tx`
-        INSERT INTO media_items
-          (tenant_id, category_id, scope, filename, url, storage_key, mimetype, bytes, width, height, hash, alt_text)
-        VALUES
-          (${req.tenantId}, ${cat.id}, 'shared', ${filename}, ${stored.url}, ${stored.key}, ${made.mimetype},
-           ${made.buffer.length}, ${width}, ${height}, ${hash}, ${body.alt_text || null})
-        RETURNING id, category_id, scope, filename, url, mimetype, bytes, width, height, alt_text, created_at
-      `
-      await tx`
-        INSERT INTO ai_images (tenant_id, user_sub, user_email, provider, model, prompt, shape, media_item_id, ok, ms)
-        VALUES (${req.tenantId}, ${req.user?.sub || null}, ${req.user?.email || null}, ${picked}, ${model},
-                ${body.prompt}, ${body.shape}, ${row.id}, true, ${Date.now() - started})
-      `
-      return { item: row, category: cat }
-    })
+    let stored = null
+    let saved
+    try {
+      const { width, height } = await pictureSize(made.buffer)
+      stored = await getStorage().put(req.tenantId, 'media', EXT[made.mimetype] || 'png', made.mimetype, made.buffer)
+      saved = await withTenant(req.tenantId, async tx => {
+        const [cat] = await tx`
+          INSERT INTO media_categories (tenant_id, name)
+          VALUES (${req.tenantId}, ${PICTURES_CATEGORY})
+          ON CONFLICT (tenant_id, name) DO UPDATE SET name = EXCLUDED.name
+          RETURNING id, name
+        `
+        const [row] = await tx`
+          INSERT INTO media_items
+            (tenant_id, category_id, scope, filename, url, storage_key, mimetype, bytes, width, height, hash, alt_text)
+          VALUES
+            (${req.tenantId}, ${cat.id}, 'shared', ${filename}, ${stored.url}, ${stored.key}, ${made.mimetype},
+             ${made.buffer.length}, ${width}, ${height}, ${hash}, ${body.alt_text || null})
+          RETURNING id, category_id, scope, filename, url, mimetype, bytes, width, height, alt_text, created_at
+        `
+        await tx`
+          INSERT INTO ai_images (tenant_id, user_sub, user_email, provider, model, prompt, shape, media_item_id, ok, ms)
+          VALUES (${req.tenantId}, ${req.user?.sub || null}, ${req.user?.email || null}, ${picked}, ${model},
+                  ${body.prompt}, ${body.shape}, ${row.id}, true, ${Date.now() - started})
+        `
+        return { item: row, category: cat }
+      })
+    } catch (err) {
+      const message = IMAGE_MAKERS[picked].short + ' made the picture, but it couldn\'t be saved to the Media library. Try again.'
+      req.log.error({ err: err?.message, provider: picked }, 'Picture made but not saved')
+      if (stored?.url) await getStorage().delete(stored.url).catch(() => {})
+      await log({ ok: false, error: message + ' (' + String(err?.message || 'unknown').slice(0, 200) + ')' })
+        .catch(e => req.log.warn({ err: e?.message }, 'ai_images log failed'))
+      throw httpError(502, message)
+    }
+    const { item, category } = saved
 
     const out = {
       item, provider: picked, provider_label: IMAGE_MAKERS[picked].label, model,

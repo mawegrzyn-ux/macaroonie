@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  ArtifactError, toNumber, normaliseTable, tableCell, tableCsv, normaliseChart, chartResult, chartTable, fileStem,
+  ArtifactError, toNumber, normaliseTable, tableCell, tableCsv, normaliseChart, chartResult, chartTable, fileStem, dateBucket, isDay,
   TABLE_MAX_ROWS, TABLE_MAX_COLUMNS, CHART_MAX_POINTS,
 } from '../chatArtifacts.js'
 import { chartModel, renderChart } from '../reports/chart.js'
@@ -103,4 +103,31 @@ test('a chart\'s figures as a table, and a download\'s name', () => {
   assert.equal(fileStem('Sales by venue: week 48!'), 'sales-by-venue-week-48')
   assert.equal(fileStem('', 'chart'), 'chart')
   assert.equal(fileStem('Crème brûlée'), 'creme-brulee')
+})
+
+test('dates along a chart step by month, week or day; uneven dates are words', () => {
+  const months = ['2026-01-01', '2026-02-01', '2026-03-01', '2026-04-01', '2026-05-01', '2026-06-01']
+  assert.equal(dateBucket(months), 'month')
+  const line = normaliseChart({ kind: 'line', labels: months, series: [{ label: 'Covers', values: [1, 2, 3, 4, 5, 6] }] })
+  const m = chartModel(chartResult(line))
+  assert.equal(m.ok, true)
+  assert.equal(m.cats.length, 6, 'six months, not every day between them')
+  assert.deepEqual(m.cats.map(c => c.short), ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'])
+  // A missing month is a gap, still one slot a month.
+  assert.equal(chartModel(chartResult(normaliseChart({ kind: 'bar', labels: ['2026-01-01', '2026-03-01'], series: [{ label: 'x', values: [1, 2] }] }))).cats.length, 3)
+  assert.equal(dateBucket(['2026-11-02', '2026-11-09', '2026-11-16']), 'week')
+  assert.equal(dateBucket(['2026-01-01', '2026-04-01', '2026-07-01']), 'quarter')
+  assert.equal(dateBucket(['2025-01-01', '2026-01-01']), 'year')
+  assert.equal(dateBucket(['2026-11-30', '2026-12-01', '2026-12-02']), 'day')
+  // Three days spread over two months: not a mostly empty timeline.
+  const uneven = ['2026-01-15', '2026-02-03', '2026-03-20']
+  assert.equal(dateBucket(uneven), null)
+  const u = chartModel(chartResult(normaliseChart({ kind: 'line', labels: uneven, series: [{ label: 'x', values: [1, 2, 3] }] })))
+  assert.equal(u.cats.length, 3)
+  assert.deepEqual(u.cats.map(c => c.label), ['15 Jan', '3 Feb', '20 Mar'])
+  // Not a day at all.
+  assert.equal(isDay('2026-13-45'), false)
+  assert.equal(isDay('2026-02-29'), false)
+  assert.equal(isDay('2028-02-29'), true)
+  assert.equal(tableCell('2026-13-45', { format: 'date' }), '2026-13-45')
 })

@@ -19,7 +19,7 @@
 //
 // Each throws ArtifactError (a sentence for the model) for input it can't show.
 
-import { formatValue } from './reports/format.js'
+import { formatValue, csvCell, plainHeading } from './reports/format.js'
 
 export const TITLE_MAX = 120
 export const NOTE_MAX = 300
@@ -35,6 +35,45 @@ export const CHART_MAX_POINTS = 60
 export class ArtifactError extends Error {}
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/
+/** A real day written YYYY-MM-DD (not 2026-13-45). */
+export const isDay = v => {
+  if (!YMD.test(String(v))) return false
+  const t = Date.parse(String(v) + 'T00:00:00Z')
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === String(v)
+}
+const MONTH_WORDS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const DAY_MS = 86400000
+const stepsBetween = (a, z, bucket) => {
+  const [ya, ma] = [+a.slice(0, 4), +a.slice(5, 7)], [yz, mz] = [+z.slice(0, 4), +z.slice(5, 7)]
+  if (bucket === 'year') return yz - ya
+  if (bucket === 'quarter') return ((yz - ya) * 12 + mz - ma) / 3
+  if (bucket === 'month') return (yz - ya) * 12 + mz - ma
+  const days = (Date.parse(z + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / DAY_MS
+  return bucket === 'week' ? days / 7 : days
+}
+
+/**
+ * How dates along a chart step: 'year', 'quarter', 'month', 'week' or 'day',
+ * the largest every label sits on (the 1st of a month is a month, the same
+ * weekday each time a week). Null when they aren't all real days, or when
+ * filling the run between them would leave more gaps than points: the chart
+ * then draws them as words, one slot each, rather than a mostly empty line.
+ */
+export function dateBucket(labels) {
+  if (!labels.length || !labels.every(isDay)) return null
+  const day1 = labels.every(l => l.slice(8) === '01')
+  const bucket = labels.every(l => l.slice(5) === '01-01') ? 'year'
+    : day1 && labels.every(l => ['01', '04', '07', '10'].includes(l.slice(5, 7))) && labels.length > 1 ? 'quarter'
+      : day1 ? 'month'
+        : labels.length > 1 && new Set(labels.map(l => new Date(l + 'T00:00:00Z').getUTCDay())).size === 1 ? 'week'
+          : 'day'
+  const sorted = [...labels].sort()
+  const run = stepsBetween(sorted[0], sorted[sorted.length - 1], bucket) + 1
+  return run > Math.max(2 * labels.length, labels.length + 2) ? null : bucket
+}
+
+/** A day as a chart's slot reads it, "9 Nov", with the year when the labels span more than one. */
+const dayWords = (l, years) => +l.slice(8) + ' ' + MONTH_WORDS[+l.slice(5, 7) - 1] + (years ? ' ' + l.slice(2, 4) : '')
 const squash = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 const isNum = v => typeof v === 'number' && Number.isFinite(v)
 
@@ -116,26 +155,22 @@ export function tableCell(value, column, currency = 'GBP') {
     case 'money':   return formatValue(value, { type: 'money' }, { currency })
     case 'percent': return formatValue(value / 100, { type: 'percent', decimals: decimalsOf([value]) > 1 ? 2 : 1 })
     case 'number':  return formatValue(value, { type: 'number', decimals: column.decimals ?? null })
-    case 'date':    return YMD.test(String(value)) ? formatValue(value, { type: 'date' }) : String(value)
+    case 'date':    return isDay(value) ? formatValue(value, { type: 'date' }) : String(value)
     default:        return String(value)
   }
 }
 
 // A spreadsheet runs a cell that starts with = + - @ (or a tab or a return)
 // as a formula: words are written with a ' in front so they stay words.
-const csvText = s => (/^[=+\-@\t\r]/.test(s) ? "'" + s : s)
-const csvQuote = s => (/[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s)
-
-/** The table as CSV: a heading row, then the rows. Figures are plain numbers (a percentage as shown: 4.7). */
+/** The table as CSV: a heading row, then the rows. Figures are plain numbers (a percentage as shown: 4.7). Cells as the report files write them (csvCell(), plainHeading()). */
 export function tableCsv(table) {
-  const head = table.columns.map(c => csvQuote(csvText(c.label + (c.format === 'money' ? ' (' + table.currency + ')' : c.format === 'percent' ? ' (%)' : ''))))
+  const head = table.columns.map(c => csvCell(plainHeading(c, { currency: table.currency })))
   const lines = [head.join(',')]
   for (const r of table.rows) {
     lines.push(table.columns.map((c, j) => {
       const v = r[j]
       if (v == null) return ''
-      if (c.format === 'text' || c.format === 'date') return csvQuote(csvText(String(v)))
-      return String(v)
+      return c.format === 'text' || c.format === 'date' ? csvCell(String(v)) : csvCell(v)
     }).join(','))
   }
   return lines.join('\r\n') + '\r\n'
@@ -187,9 +222,14 @@ const seriesType = f => (f === 'money' ? 'money' : f === 'percent' ? 'percent' :
 
 /** The chart as a report result (api/src/reports/shape.js), for chartModel() and the drawing. */
 export function chartResult(chart) {
-  const dates = chart.labels.every(l => YMD.test(l))
+  // Dates on a regular step are a timeline (a missing month shows as a gap);
+  // other dates are words, one slot each, in the order given.
+  const bucket = dateBucket(chart.labels)
+  const days = !bucket && chart.labels.length > 0 && chart.labels.every(isDay)
+  const years = days && new Set(chart.labels.map(l => l.slice(0, 4))).size > 1
+  const labelOf = l => (days ? dayWords(l, years) : l)
   const keys = chart.series.map((_, i) => 's' + i)
-  const rowCol = { key: 'label', field: 'label', label: chart.label || '', type: dates ? 'date' : 'text', role: 'row', empty: '(none)' }
+  const rowCol = { key: 'label', field: 'label', label: chart.label || '', type: bucket ? 'date' : 'text', ...(bucket ? { bucket } : {}), role: 'row', empty: '(none)' }
   const valueCols = chart.series.map((s, i) => ({
     key: keys[i], field: keys[i], label: s.label, type: seriesType(s.format), role: 'value',
     ...(s.format === 'percent' ? { decimals: 1 } : s.format === 'number' ? { decimals: s.decimals ?? null } : {}),
@@ -206,8 +246,8 @@ export function chartResult(chart) {
     spec: { view },
     columns: [rowCol, ...valueCols],
     rows: chart.labels.map((l, j) => ({
-      kind: 'row', level: 1, k: [l],
-      cells: [l, ...chart.series.map(s => {
+      kind: 'row', level: 1, k: [labelOf(l)],
+      cells: [labelOf(l), ...chart.series.map(s => {
         const v = s.values[j]
         return v == null ? null : s.format === 'percent' ? v / 100 : v
       })],
@@ -222,7 +262,7 @@ export function chartTable(chart) {
   return {
     title: chart.title,
     columns: [
-      { label: chart.label || 'Label', format: chart.labels.every(l => YMD.test(l)) ? 'date' : 'text' },
+      { label: chart.label || 'Label', format: chart.labels.every(isDay) ? 'date' : 'text' },
       ...chart.series.map(s => ({ label: s.label, format: s.format, ...(s.format === 'number' ? { decimals: s.decimals } : {}) })),
     ],
     rows: chart.labels.map((l, j) => [l, ...chart.series.map(s => s.values[j])]),
@@ -232,7 +272,7 @@ export function chartTable(chart) {
 
 /** A download's file name from its title: small letters and dashes, else the fallback. */
 export function fileStem(title, fallback = 'pepper') {
-  const s = String(title ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+  const s = String(title ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '')
   return s || fallback
 }

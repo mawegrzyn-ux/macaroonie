@@ -49,3 +49,15 @@ test('the drawing escapes every word', () => {
   assert.match(svg, /stroke-dasharray/, 'the loop is dashed')
   assert.ok(!diagramSvg(normaliseDiagram(flow)).includes('font-weight="600"'), 'no title unless asked')
 })
+
+test('a box listed before the boxes above it still sits below them', () => {
+  // An org chart listed bottom up: R above P and Q, both above X.
+  const d = normaliseDiagram({ nodes: [{ id: 'x', label: 'Team' }, { id: 'p', label: 'Kitchen' }, { id: 'q', label: 'Floor' }, { id: 'r', label: 'Manager' }],
+    edges: [{ from: 'r', to: 'p' }, { from: 'r', to: 'q' }, { from: 'p', to: 'x' }, { from: 'q', to: 'x' }] })
+  const at = Object.fromEntries(layoutDiagram(d).nodes.map(n => [n.id, n]))
+  assert.ok(at.r.y < at.p.y && at.r.y < at.q.y, 'the manager above both')
+  assert.equal(at.p.y, at.q.y, 'kitchen and floor on one layer')
+  assert.ok(at.x.y > at.p.y, 'the team below')
+  // A box that points to itself doesn't loop the layout.
+  assert.equal(layoutDiagram(normaliseDiagram({ nodes: [{ id: 'a', label: 'A' }], edges: [{ from: 'a', to: 'a' }] })).nodes.length >= 1, true)
+})

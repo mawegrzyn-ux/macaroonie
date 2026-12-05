@@ -613,9 +613,11 @@ export function Section() {
       <InfoBox type="info">
         Making a picture needs Manage on the Media library. Each picture is charged to your
         group by the image maker, so Pepper always asks first and never makes one by itself.
-        The shapes are square, wide and tall; Grok makes them from the words only, so its
-        shape can differ. If no maker is set up, ask your platform admin to add a key.
-        Pictures can't be edited by Pepper yet: ask for a new one with different words.
+        One person can ask for 10 pictures in 10 minutes, and a group for 100 a day. The
+        shapes are square, wide and tall; Grok makes them from the words only, so its shape
+        can differ. If no maker is set up, or one turns your group&apos;s key down, ask
+        Macaroonie support. Pictures can&apos;t be edited by Pepper yet: ask for a new one
+        with different words.
       </InfoBox>
       <H3>Tables, charts and diagrams in the chat</H3>
       <P>
@@ -634,6 +636,7 @@ export function Section() {
       />
       <P>
         Tap the arrows in a card&apos;s corner to see it full size; Escape or the cross closes it.
+        A chart&apos;s PNG and SVG carry its key (the names of the series or the parts).
         A short list in an answer may also come as a plain table. The figures come from what
         Pepper looked up in the chat, so check them against the report or page before you
         act on them.
@@ -945,7 +948,9 @@ export function Section() {
         Gemini (Google) and Grok (xAI): paste the group&apos;s key and press{' '}
         <strong>Check and save</strong>. The key is checked with the maker first and stored
         encrypted; afterwards only its last four characters show. Leave the model empty to use
-        the maker&apos;s usual one.
+        the maker&apos;s usual one. Under each key the form says where to get one: ChatGPT
+        needs an API key from platform.openai.com (not a ChatGPT sign-in), with the
+        organisation verified for gpt-image-1.
       </P>
       <P>
         <strong>Switched on</strong> lets Pepper use that maker; <strong>Pepper&apos;s first

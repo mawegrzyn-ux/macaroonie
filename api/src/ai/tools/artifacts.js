@@ -23,17 +23,15 @@ import { z } from 'zod'
 import { ToolError, callApi, staffPermissionLevels } from '../context.js'
 import { permissionAtLeast } from '../../config/modules.js'
 import { audited, tenantVenueList } from './util.js'
-import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
-import { IMAGE_MAKERS, IMAGE_MAKER_KEYS, IMAGE_SHAPES, PROMPT_MIN, PROMPT_MAX, imageMakerLabel } from '../../../../shared/imageMakers.js'
+import { IMAGE_MAKERS, IMAGE_MAKER_KEYS, IMAGE_SHAPES, PROMPT_MIN, PROMPT_MAX, imageMakerLabel, PICTURES_CATEGORY, PICTURE_MODULES } from '../../../../shared/imageMakers.js'
 import {
   ArtifactError, normaliseTable, normaliseChart, CELL_FORMATS, CHART_TYPES, SERIES_FORMATS,
-  TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, CHART_MAX_SERIES, CHART_MAX_POINTS,
+  TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, CHART_MAX_SERIES, CHART_MAX_POINTS, tableCell, chartTable,
 } from '../../../../shared/chatArtifacts.js'
 import { DiagramError, normaliseDiagram, SHAPES, TONES, DIRECTIONS, MAX_NODES, MAX_EDGES } from '../../../../shared/diagram.js'
 
 // The Media library's changes need Manage on one of these (routes/media.js).
-const MEDIA_MODULES = ['website', 'menus', 'screens', 'pos_setup', 'vouchers']
-const PICTURES_CATEGORY = ASSISTANT_NAME + ' pictures'
+const MEDIA_MODULES = PICTURE_MODULES
 
 async function requireMediaManage(ctx) {
   const levels = await staffPermissionLevels(ctx, MEDIA_MODULES)
@@ -46,7 +44,7 @@ async function requireMediaManage(ctx) {
 async function makerFor(ctx, asked) {
   const { makers } = await callApi(ctx, 'GET', '/api/ai/images/makers')
   if (!makers?.length) {
-    throw new ToolError('No image maker is set up for your group yet: a platform admin adds one (ChatGPT, Gemini or Grok) on the Platform page.', 409)
+    throw new ToolError('No image maker is set up for your group yet. Ask Macaroonie support to add one (ChatGPT, Gemini or Grok).', 409)
   }
   if (asked) {
     const hit = makers.find(m => m.provider === asked)
@@ -55,6 +53,14 @@ async function makerFor(ctx, asked) {
   }
   return makers.find(m => m.is_default) || makers[0]
 }
+
+// Cards are drawn only in Pepper's own chat. In an AI app on the staff
+// connector nothing is drawn (_card is never sent), so the tool hands back the
+// figures for the app to put in its own answer, rather than saying a card is
+// on screen.
+const inOwnChat = ctx => ctx.channel === 'staff_chat'
+const OUTSIDE = 'Nothing is drawn in this app: '
+const cellsOf = (table) => table.rows.map(r => r.map((v, i) => tableCell(v, table.columns[i], table.currency)))
 
 /** The group's currency, for money in a table or chart: its first venue's. */
 async function currencyOf(ctx) {
@@ -85,20 +91,21 @@ export const promptLines = [
   'Pictures: make_picture (a picture from the group\'s image maker, into the Media library).',
 ]
 export const promptNotes = [
-  'Tables, charts and diagrams: when an answer compares more than a few things, or the person asks for a table, ' +
-    'chart, graph or diagram, show it with show_table, show_chart or show_diagram instead of writing it all out; ' +
-    'each card can be opened full size and downloaded. Use figures you read with your tools or that the person gave ' +
-    'you, never made-up ones. Around a card, write a line or two on what it shows; don\'t repeat its figures. A ' +
-    'chart: bar to compare things, line or area for a trend over days, weeks or months, pie only for the parts of ' +
-    'one whole (six at most), combo for an amount with a rate. A short table (up to about five rows and four ' +
-    'columns) can be a markdown table in your reply instead. A diagram: boxes (nodes) joined by arrows (edges), for ' +
-    'a process, a flow with decisions (shape diamond), who reports to whom, or how things connect.',
+  'Tables, charts and diagrams: a table of up to five rows and four columns can be a markdown table in your ' +
+    'reply; anything larger, or anything the person may want to download, is show_table. A chart (show_chart) for ' +
+    'a trend or for which is biggest, a table for exact figures: not both for the same figures, since a chart card ' +
+    'can show its figures. A diagram (show_diagram) when they ask for one, or for a process, a flow with decisions ' +
+    '(shape diamond), who reports to whom, or how things connect. Each card opens full size and downloads. Use ' +
+    'figures you read with your tools or that the person gave you, never made-up ones. Around a card, write a line ' +
+    'or two with the one figure or point that answers the question, not the whole card again. A chart: bar to ' +
+    'compare things, line or area for a trend over days, weeks or months, pie only for the parts of one whole (six ' +
+    'at most), combo for an amount with a rate.',
   'Pictures: when someone asks for a picture, photo, illustration or image to be made, call make_picture with ' +
     'instructions written for the image maker: the subject, the setting, the style (a photo, an illustration, a ' +
     'flat icon), the light, the colours and the mood, and any words that must appear in it in quotes. Keep to what ' +
     'they asked for; ask first when you can\'t tell what they want. The card shows your instructions and they can ' +
-    'change them before anything is made: each picture costs the group money at the maker. After it is made, say ' +
-    'in one short line that it is in the Media library; the card shows the picture and its link.',
+    'change them before anything is made: each picture costs the group money at the maker. After it is made, ' +
+    'don\'t repeat its name or where it went (the card under it says so and links to it): ask if it needs anything else.',
 ]
 
 export const artifactTools = [
@@ -122,6 +129,9 @@ export const artifactTools = [
     async run(ctx, input) {
       const table = checked(() => normaliseTable(input, { currency: null }))
       if (table.columns.some(c => c.format === 'money')) table.currency = await currencyOf(ctx)
+      if (!inOwnChat(ctx)) {
+        return { shown: OUTSIDE + 'show this table in your answer.', title: table.title, columns: table.columns.map(c => c.label), rows: cellsOf(table), note: table.note }
+      }
       return {
         shown: 'A table' + (table.title ? ' "' + table.title + '"' : '') + ' of ' + table.rows.length + (table.rows.length === 1 ? ' row' : ' rows') + ' is on screen, with a download.',
         _card: { table },
@@ -165,6 +175,10 @@ export const artifactTools = [
     async run(ctx, input) {
       const chart = checked(() => normaliseChart(input, { currency: null }))
       if (chart.series.some(s => s.format === 'money')) chart.currency = await currencyOf(ctx)
+      if (!inOwnChat(ctx)) {
+        const figures = chartTable(chart)
+        return { shown: OUTSIDE + 'show these figures in your answer, as a chart if this app draws one, else as a table.', kind: chart.kind, title: chart.title, columns: figures.columns.map(c => c.label), rows: cellsOf(figures), note: chart.note }
+      }
       return {
         shown: 'A ' + (chart.kind === 'pie' ? 'pie' : chart.kind) + ' chart' + (chart.title ? ' "' + chart.title + '"' : '') + ' is on screen, with downloads.',
         _card: { chart },
@@ -201,6 +215,14 @@ export const artifactTools = [
     readOnly: true,
     async run(ctx, input) {
       const diagram = checked(() => normaliseDiagram(input))
+      if (!inOwnChat(ctx)) {
+        const label = new Map(diagram.nodes.map(n => [n.id, n.label]))
+        return {
+          shown: OUTSIDE + 'describe it in your answer as steps, or draw it if this app can.', title: diagram.title,
+          boxes: diagram.nodes.map(n => n.label),
+          arrows: diagram.edges.map(e => label.get(e.from) + ' -> ' + label.get(e.to) + (e.label ? ' (' + e.label + ')' : '')),
+        }
+      }
       return {
         shown: 'A diagram' + (diagram.title ? ' "' + diagram.title + '"' : '') + ' of ' + diagram.nodes.length + ' boxes is on screen, with downloads.',
         _card: { diagram },
@@ -217,9 +239,9 @@ export const artifactTools = [
     section: 'pictures',
     title: 'Make a picture',
     description:
-      'Makes a picture with the group\'s image maker (ChatGPT, Gemini or Grok, set up by a platform admin) and saves ' +
+      'Makes a picture with the group\'s image maker (ChatGPT, Gemini or Grok, set up by Macaroonie support) and saves ' +
       'it to the Media library, in the category "' + PICTURES_CATEGORY + '". The person sees a card with the ' +
-      'instructions and presses Confirm before anything is made. prompt: the instructions for the image maker, ' +
+      'instructions and taps Make it before anything is made. prompt: the instructions for the image maker, ' +
       'detailed (subject, setting, style, light, colours, mood; words to show in quotes). shape: square (default), ' +
       'landscape (wide: a website banner) or portrait (tall: a phone screen, a poster). maker: only when the person ' +
       'names one (openai is ChatGPT, gemini, grok). name: a short name for the file. alt_text: one sentence on what ' +
@@ -246,10 +268,13 @@ export const artifactTools = [
         lines: [
           'To draw: ' + input.prompt,
           'Shape: ' + IMAGE_SHAPES[input.shape || 'square'],
-          'Made by: ' + maker.label + ' (' + maker.model + ')',
+          'Made by: ' + maker.label + ', charged to your group. It takes up to a minute or two.',
           'Saved to: Media library, ' + PICTURES_CATEGORY,
         ],
         confirmLabel: 'Make it',
+        // The maker the card named, even if the group's first choice
+        // changes while the card waits.
+        pin: { maker: maker.provider },
       }
     },
     async run(ctx, input) {
