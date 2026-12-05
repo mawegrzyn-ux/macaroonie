@@ -138,3 +138,12 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - The Type part of the Design tab isn't offered on blocks with fonts of their own (hero, heading, CTA strip, scrolling text): they keep their own font settings. A heading font of Theme body with a text font of Theme heading on one block draws both from `--blk-hf` / `--blk-tf` only: the partials' own `var(--f-heading)` and `var(--f-body)` keep the theme's there.
 - The CSS class name is written on the block's wrapper only; there is no custom CSS (decision 3), so a class is only useful to a template's own stylesheet or a script.
 - Backspace deletes the selected block as Delete does (a Mac's delete key is Backspace); Undo brings it back, there is no confirmation.
+
+**130. Website: what the gallery's words and buttons and Pepper's alt text left** *(noted 5 Dec 2026)*
+- No alt text for many pictures at once: Write it with Pepper works on one picture at a time in the Media library. A bulk "write alt text for every picture without it" (one model call each, a progress list, nothing saved until confirmed) would help a library of hundreds.
+- The Image block's own Alt text field and the hero's picture fields have no Pepper button; only the Media library does (the Image block falls back to the library's alt text).
+- The lightbox shows the picture alone: a picture's words and button aren't drawn in it.
+- `data.overlays` keeps the entry of a picture that leaves a category gallery (the editor drops it only for an items gallery, where the picture is unticked). It does no harm (not drawn, not checked) and comes back if the picture returns to the category; nothing clears it.
+- The builder canvas works out a gallery's columns from its preview box, the site from the screen (media queries). With the settings panel or the outline open, the preview box is narrower than the window, so the canvas can show fewer columns than the site would in the same window.
+- The words editor lists the gallery's pictures from `GET /media/items`, which gives the newest 200: in a larger library, an older hand-picked picture can't be given words there (the canvas and the picture picker had the same limit before).
+- The band's look and size are one setting for the whole gallery, not per picture; the button's colours follow the band (no colour of its own).

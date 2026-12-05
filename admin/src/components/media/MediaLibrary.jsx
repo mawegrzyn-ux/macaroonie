@@ -23,13 +23,14 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   X, Upload, Maximize2, Minimize2, Search, Plus, Folder, Image as ImageIcon,
   Trash2, Tag, MoveRight, Loader2, Check, AlertTriangle, Pencil, Edit3,
-  LayoutGrid, List, ChevronDown, Film,
+  LayoutGrid, List, ChevronDown, Film, Sparkles,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ImageEditor } from './ImageEditor'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
+import { ASSISTANT_NAME } from '@shared/assistant.js'
 
 const ALL_FORMS = '__all__'
 const VIDEO_TYPES = ['video/mp4', 'video/webm']
@@ -705,6 +706,22 @@ function DetailSingle({ item, categories, scopes, onPatch, onEdit, onDelete, can
   const [alt, setAlt] = useState(item.alt_text || '')
   useEffect(() => setAlt(item.alt_text || ''), [item.id, item.alt_text])
   const altChanged = alt.trim() !== (item.alt_text || '')
+  // Pepper writes it from the picture (POST /api/ai/media/items/:id/alt-text):
+  // the words go in the box, unsaved, for the person to check and save.
+  const api = useApi()
+  const { data: ai } = useQuery({ queryKey: ['ai-status'], queryFn: () => api.get('/ai/status'), staleTime: 60_000, enabled: canEdit })
+  const [written, setWritten] = useState(null)        // the item id Pepper last wrote for
+  const writeAlt = useMutation({
+    mutationFn: id => api.post('/ai/media/items/' + id + '/alt-text', {}),
+    onSuccess: (res, id) => {
+      if (id !== item.id) return                      // another picture is open now
+      setAlt(res.alt_text || '')
+      setWritten(id)
+    },
+  })
+  useEffect(() => { setWritten(null); writeAlt.reset() }, [item.id])   // eslint-disable-line react-hooks/exhaustive-deps
+  const writing = writeAlt.isPending && writeAlt.variables === item.id
+  const writeError = writeAlt.isError && writeAlt.variables === item.id ? (writeAlt.error?.message || 'That didn\'t work. Try again.') : null
 
   if (!canEdit) {
     return (
@@ -749,12 +766,34 @@ function DetailSingle({ item, categories, scopes, onPatch, onEdit, onDelete, can
         <div>
           <label htmlFor={'media-alt-' + item.id}
             className="text-[11px] uppercase font-semibold text-muted-foreground tracking-wide block mb-1">Alt text</label>
+          {/* Read only while Pepper writes: its answer replaces the box, so typing then would be lost. */}
           <textarea id={'media-alt-' + item.id} value={alt} rows={2} maxLength={300}
-            onChange={e => setAlt(e.target.value)} placeholder="What the picture shows, such as Pad Thai with prawns"
-            className="w-full text-sm border rounded-md px-2 py-2 min-h-[48px] bg-background touch-manipulation" />
+            readOnly={writing} aria-busy={writing}
+            onChange={e => { setAlt(e.target.value); setWritten(null) }} placeholder="What the picture shows, such as Pad Thai with prawns"
+            className={'w-full text-sm border rounded-md px-2 py-2 min-h-[48px] bg-background touch-manipulation' + (writing ? ' opacity-60' : '')} />
           <p className="text-[10px] text-muted-foreground mt-0.5">
             Read out by screen readers and used by search engines. Your website's Gallery, Image and hero logo use it.
           </p>
+          {ai?.can_chat && (
+            <button type="button" data-testid="media-alt-write"
+              onClick={() => writeAlt.mutate(item.id)}
+              disabled={writeAlt.isPending}
+              className="mt-2 inline-flex items-center justify-center gap-1.5 w-full text-sm border rounded-md px-3 min-h-[48px] hover:bg-accent touch-manipulation disabled:opacity-60">
+              {writing
+                ? <><Loader2 className="w-4 h-4 animate-spin" /> {ASSISTANT_NAME} is looking at the picture...</>
+                : <><Sparkles className="w-4 h-4" /> {written === item.id
+                    ? 'Write it again with ' + ASSISTANT_NAME
+                    : 'Write it with ' + ASSISTANT_NAME + (alt.trim() ? ' instead' : '')}</>}
+            </button>
+          )}
+          {written === item.id && altChanged && (
+            <p data-testid="media-alt-written" className="text-xs text-muted-foreground mt-1">
+              {ASSISTANT_NAME} wrote this from the picture. Check it says what matters, change anything, then save it.
+            </p>
+          )}
+          {writeError && (
+            <p data-testid="media-alt-error" role="alert" className="text-xs text-destructive mt-1">{writeError}</p>
+          )}
           {altChanged && (
             <div className="flex justify-end gap-2 mt-1">
               <button type="button" onClick={() => setAlt(item.alt_text || '')}

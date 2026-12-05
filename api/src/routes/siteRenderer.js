@@ -39,6 +39,7 @@ import { sanitizeAnchorId, resolveBlockAnchor, claimAnchor } from '../../../shar
 import { siteLink, scriptJson } from '../../../shared/links.js'
 import { findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS } from '../../../shared/placeBlocks.js'
 import { ctaLayout } from '../../../shared/ctaBlock.js'
+import { galleryOverlay, galleryOverlayLook, galleryIconSvg, GALLERY_BREAKS } from '../../../shared/galleryBlock.js'
 import { faqAnswerLines, faqPageSchema } from '../../../shared/faqBlock.js'
 import { siteLanguage } from '../../../shared/siteConfig.js'
 import { columnsLayout, columnsClass, columnsCss } from '../../../shared/columnsBlock.js'
@@ -322,7 +323,7 @@ export default async function siteRendererRoutes(app) {
   const SITE_BLOCKS = { headingLayout, ctaLayout, heroLayout, HERO_ACCENT_CSS, blockFont, styleString, googleFontsUrl: siteFontsUrl, FONT_WEIGHTS, themeFonts, themeFontName, fontStack, accentFontStyle, allergenKey, shopInk, menuItemPrices, menuCurrency,
     sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS, siteLink, scriptJson,
     columnsLayout, columnsClass, columnsCss, blockStyle, blockClass, blockCssClass, designFonts, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS, blockShown,
-    faqAnswerLines, faqPageSchema, siteLanguage }
+    faqAnswerLines, faqPageSchema, siteLanguage, galleryOverlay, galleryOverlayLook, galleryIconSvg, GALLERY_BREAKS }
 
   const renderSite = async (reply, view, data) => {
     const tpl = templateOf(data.config)
