@@ -786,7 +786,9 @@ export function Section() {
         page chip with <Mono>pageAware</Mono>, the <Mono>Sources</Mono> list under an answer
         that used the web),{' '}
         <Mono>AssistantDrawer.jsx</Mono> (Ask Pepper panel from the sidebar, earlier chats,{' '}
-        <Mono>maca_ai_conversation</Mono>), <Mono>pages/AiAssistant.jsx</Mono> (/ai, the
+        <Mono>maca_ai_conversation</Mono>, per browser: the chat it names may have gone, and a 404
+        with code <Mono>conversation_gone</Mono> makes ChatView treat it as a new chat, the first
+        message starting one, also when that message was sent before the check came back), <Mono>pages/AiAssistant.jsx</Mono> (/ai, the
         Pepper page: Chat, Connect, Settings, Activity), <Mono>pages/mobile/MobileAssistant.jsx</Mono>,{' '}
         <Mono>components/platform/AiLimitsPanel.jsx</Mono> with <Mono>AiKeyCard.jsx</Mono>. Website block{' '}
         <Mono>ai_chat</Mono>: <Mono>views/site/blocks/ai_chat.eta</Mono> (vanilla JS, hides
@@ -1246,13 +1248,29 @@ export function Section() {
       <DataTable
         head={['Part', 'Where']}
         rows={[
-          ['The makers', 'shared/imageMakers.js: IMAGE_MAKERS (label, default model, models, sizes or ratios), IMAGE_SHAPES, PROMPT_MIN / PROMPT_MAX (2000, what a card field holds), pickMaker(keys, asked), pictureFileName(), keyHint(), cleanModel().'],
-          ['Calling them', 'api/src/services/imageMakers.js: makePicture({ provider, apiKey, model, prompt, shape }) returns { buffer, mimetype, model, revised_prompt }; checkMakerKey() for Check and save. OpenAI POST /v1/images/generations (b64_json, size from the shape); Gemini POST /v1beta/models/{model}:generateContent with responseModalities IMAGE and imageConfig.aspectRatio (x-goog-api-key); xAI /v1/images/generations with response_format b64_json, the shape in the words. MakerError maps a key turned down to 401, too many requests 429, a refusal 422, an unknown model 502, a timeout 504 (150 s to make, 15 s to check). pictureType() checks the bytes are PNG, JPEG or WebP. env AI_IMAGE_BASE_URL (tests only) sends every call to one address.'],
+          ['The makers', 'shared/imageMakers.js: IMAGE_MAKERS (label, default model, models, sizes or ratios), IMAGE_SHAPES, PROMPT_MIN / PROMPT_MAX (2000, what a card field holds), pickMaker(keys, asked, { references }), pictureFileName(), keyHint(), cleanModel().'],
+          ['Calling them', 'api/src/services/imageMakers.js: makePicture({ provider, apiKey, model, prompt, shape, references }) returns { buffer, mimetype, model, revised_prompt }; checkMakerKey() for Check and save. OpenAI POST /v1/images/generations (b64_json, size from the shape); Gemini POST /v1beta/models/{model}:generateContent with responseModalities IMAGE and imageConfig.aspectRatio (x-goog-api-key); xAI /v1/images/generations with response_format b64_json, the shape in the words. MakerError maps a key turned down to 401, too many requests 429, a refusal 422, an unknown model 502, a timeout 504 (150 s to make, 15 s to check). pictureType() checks the bytes are PNG, JPEG or WebP. env AI_IMAGE_BASE_URL (tests only) sends every call to one address.'],
           ['Making one', 'POST /api/ai/images (routes/aiImages.js; Media manage (PICTURE_MODULES) and Pepper View, Pepper switched on): picks the maker (409 none, 422 the one asked for has no key), counts ai_images (PICTURES_PER_PERSON 10 in PICTURE_WINDOW_MINUTES 10 by user_sub, PICTURES_PER_GROUP_DAY 100; 429 before the maker is asked: the route\'s rate limit lets Pepper\'s in-process calls through, so the count is the real limit), unseals the key, makes the picture, stores it with getStorage().put, upserts the PICTURES_CATEGORY category, inserts media_items (scope shared, alt text) and ai_images; 201 { item, provider, provider_label, model, category, ms }. A maker failure is logged with ok false; a key the maker turns down is a 409 for the group; another 403 (an account problem) is a 502 with the maker\'s words. A save that fails after the maker answered is logged, its stored file deleted, and answered 502.'],
           ['The group\'s makers', 'GET /api/ai/images/makers (enabled makers and shapes); GET /api/ai/status adds image_makers.'],
           ['Platform', 'GET /api/ai/images/platform/:tenantId (the view: each maker with has_key, key_hint, model, enabled, is_default, and this month\'s made and failed), PUT /platform/:tenantId/:provider { api_key?, model?, enabled?, is_default? } (a new key is checked first; the first key becomes the default; is_default clears the others), POST /platform/:tenantId/:provider/test, DELETE /platform/:tenantId/:provider. requirePlatformAdmin, system mode by the tenant in the URL. GET /api/ai/platform/tenants adds image_keys and pictures. Admin: components/platform/ImageKeysCard.jsx, opened from each row of AiLimitsPanel.jsx.'],
           ['Pepper', 'make_picture (tools/artifacts.js, consequential, confirm): describe() checks Media manage and finds the maker through GET /makers, and pins it (pin.maker), so a first choice changed while the card waits doesn\'t move it; editable prompt (note) and alt_text; run() posts to /api/ai/images through callApi and returns the message for the model plus _card (url, item, file name, size, alt text, maker, category, link /media?item=&category=). display() turns the result into a picture item under the done card.'],
           ['Media library at one picture', 'pages/Media.jsx reads ?item= and ?category= (UUIDs only) and passes openItem / openCategory to MediaLibrary.jsx, which starts on that category and selects and scrolls to the item once loaded (data-media-item on each tile).'],
+        ]}
+      />
+      <H3>Pictures to work from</H3>
+      <P>
+        A picture can be made from up to <Mono>REFERENCES_MAX</Mono> (3) others: a picture the person attached in the chat,
+        or one in the group&apos;s Media library. No migration: the names are kept in the action&apos;s input.
+      </P>
+      <DataTable
+        head={['Part', 'Where']}
+        rows={[
+          ['Which makers', 'shared/imageMakers.js: references true on openai and gemini, false on grok; takesReferences(key). pickMaker(keys, asked, { references }) returns { noReferences: asked } for a named maker that can\'t, { noReferences: null } when none of the group\'s can, and otherwise the first choice if it can, else the first that can in IMAGE_MAKER_KEYS order. noReferencesWords() says why.'],
+          ['The route', 'POST /api/ai/images takes references: [{ attachment_id } | { media_item_id }] (each object strict, at most 3). loadReferences() in routes/aiImages.js: an attachment must be the caller\'s own (loadOwnAttachment(), by user_sub) and kind image; a media item the tenant\'s and image/*, its bytes read with mediaBytes() (till\'s public printDesignSvc.js), never from an address a browser sent. Each failure is a 404 or 422 before the maker is asked and before anything is logged. GET /makers adds references per maker.'],
+          ['Preparing them', 'referencePicture(bytes) in services/imageMakers.js: sharp turns it upright and fits it inside 1536 px, PNG when it has transparency, JPEG at 90 otherwise; null over 8 MB. Without sharp the bytes go as they are when pictureType() knows them.'],
+          ['Sending them', 'ChatGPT: POST /v1/images/edits as multipart/form-data (model, prompt, n, size, each picture as image[] named reference-N.ext). Gemini: an inlineData part for each picture before the words. makePicture() refuses references for a maker without them (422).'],
+          ['Pepper', 'make_picture takes attached_pictures (names of pictures attached in this chat: staff_chat only, the person\'s own, matched by pickByName() newest first) and media_pictures (Media library file names, image/* only). referencesFor() finds them in describe(), which adds the Working from line and picks a maker that can, and again in run(), which sends their ids. The done message names them.'],
+          ['Picture names for the model', 'A picture block carries no file name, so runTurn() (chat.js) adds a hidden _context line after the attachments of a message with pictures, staff chat only: picturesNote() with the names as JSON, marked as data.'],
         ]}
       />
       <H3>Tables, charts and diagrams in the chat</H3>
@@ -1277,7 +1295,8 @@ export function Section() {
       <P>
         Tests: <Mono>api/test/pepper-pictures.test.mjs</Mono> with the stand-in makers in{' '}
         <Mono>api/test/support/fake-image-makers.mjs</Mono> (a key with &quot;bad&quot; is turned down, words with
-        &quot;forbidden&quot; refused, the model &quot;nope&quot; unknown); <Mono>shared/test/imageMakers.test.mjs</Mono>,{' '}
+        &quot;forbidden&quot; refused, the model &quot;nope&quot; unknown; the edits endpoint reads its form into fields
+        and files); <Mono>shared/test/imageMakers.test.mjs</Mono>,{' '}
         <Mono>chatArtifacts.test.mjs</Mono> and <Mono>diagram.test.mjs</Mono>.
       </P>
     </section>

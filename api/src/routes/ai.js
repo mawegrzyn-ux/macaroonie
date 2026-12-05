@@ -140,10 +140,13 @@ async function staffChatAllowed(req) {
   if (await permissionLevel(req, 'ai_assistant') === 'none') throw httpError(403, 'You don\'t have access to ' + ASSISTANT_NAME + '.')
 }
 
-/** The caller's own staff chat. */
+/** The caller's own staff chat. conversation_gone: the chat a browser
+ *  remembers may have gone (cleared after the group's days, deleted on
+ *  another device, another group's or another person's), and the chat
+ *  window then starts a new one. */
 async function ownConversation(req, id) {
   const conv = await loadConversation(req.tenantId, id)
-  if (!conv || conv.channel !== 'staff_chat' || conv.user_sub !== req.user.sub) throw httpError(404, 'Conversation not found')
+  if (!conv || conv.channel !== 'staff_chat' || conv.user_sub !== req.user.sub) throw httpError(404, 'Conversation not found', { code: 'conversation_gone' })
   return conv
 }
 

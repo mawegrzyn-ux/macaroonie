@@ -5,15 +5,19 @@
 // longer proxy timeout for Pepper applies (rule 19): a picture takes up to a
 // minute or two.
 //
-//   POST   /                    { prompt, provider?, shape?, name?, alt_text? }
+//   POST   /                    { prompt, provider?, shape?, name?, alt_text?, references? }
 //          -> 201 { item, provider, provider_label, model, category, ms }
+//          references: up to REFERENCES_MAX pictures to work from, each
+//          { attachment_id } (one the caller attached in a Pepper chat) or
+//          { media_item_id } (a Media library picture of the group); only a
+//          maker that takes them is used (Grok draws from words only).
 //          Asks the group's image maker (the one named, else its default)
 //          for a picture, saves it to the Media library in the category
 //          "Pepper pictures" (made when missing) and logs it in ai_images,
 //          a failure too. Changing media (Website, Menus, Menu screens, Till
 //          setup or Gift vouchers manage, as routes/media.js) + Pepper view,
 //          Pepper on. The make_picture tool calls it after Confirm.
-//   GET    /makers              -> { makers: [{ provider, label, short, model, is_default }] }
+//   GET    /makers              -> { makers: [{ provider, label, short, model, is_default, references }] }
 //          the group's makers that are switched on, never their keys.
 //
 // Platform admin (system mode, filtered by the tenant in the address):
@@ -31,11 +35,14 @@ import { httpError } from '../middleware/error.js'
 import { pepperOn } from '../services/aiJson.js'
 import { getStorage } from '../services/storageSvc.js'
 import { seal, unseal } from '../services/vault.js'
-import { makePicture, checkMakerKey, MakerError } from '../services/imageMakers.js'
+import { makePicture, checkMakerKey, MakerError, referencePicture } from '../services/imageMakers.js'
+import { mediaBytes } from '../services/printDesignSvc.js'
+import { loadOwnAttachment } from '../ai/attachments.js'
 import { usageMonth } from '../ai/context.js'
 import {
   IMAGE_MAKERS, IMAGE_MAKER_KEYS, IMAGE_SHAPES, PROMPT_MIN, PROMPT_MAX,
   imageMakerLabel, cleanModel, pickMaker, pictureFileName, keyHint, PICTURES_CATEGORY, PICTURE_MODULES,
+  REFERENCES_MAX, noReferencesWords,
 } from '../../../shared/imageMakers.js'
 
 const MEDIA_MANAGE = requireAnyPermission(PICTURE_MODULES, 'manage')
@@ -57,7 +64,44 @@ const MakeBody = z.object({
   shape:    z.enum(Object.keys(IMAGE_SHAPES)).default('square'),
   name:     z.string().trim().max(120).nullable().optional(),
   alt_text: z.string().trim().max(300).nullable().optional(),
+  references: z.array(z.union([
+    z.object({ attachment_id: z.string().uuid() }).strict(),
+    z.object({ media_item_id: z.string().uuid() }).strict(),
+  ])).max(REFERENCES_MAX, 'A picture can be made from at most ' + REFERENCES_MAX + ' others.').optional(),
 })
+
+/**
+ * The pictures to work from, read and made ready for the maker: an
+ * attachment must be the caller's own picture, a Media item the group's own
+ * picture. [{ buffer, mimetype, name }]; a 404 or 422 says which one failed.
+ */
+async function loadReferences(req, refs) {
+  const out = []
+  for (const r of refs || []) {
+    let name, bytes
+    if (r.attachment_id) {
+      const a = await loadOwnAttachment(req.tenantId, req.user?.sub || '', r.attachment_id)
+      if (!a) throw httpError(404, 'The attached picture to work from wasn\'t found.')
+      if (a.kind !== 'image') throw httpError(422, a.filename + ' isn\'t a picture, so a picture can\'t be made from it.')
+      name = a.filename
+      bytes = Buffer.from(a.data)
+    } else {
+      const [m] = await withTenant(req.tenantId, tx => tx`
+        SELECT id, url, filename, mimetype FROM media_items WHERE id = ${r.media_item_id} AND tenant_id = ${req.tenantId}
+      `)
+      if (!m) throw httpError(404, 'The Media library picture to work from wasn\'t found.')
+      if (!/^image\//.test(m.mimetype || '')) throw httpError(422, m.filename + ' is a video, so a picture can\'t be made from it.')
+      name = m.filename
+      // The file behind the group's own row, never an address a browser sent.
+      bytes = await mediaBytes(m).catch(() => null)
+      if (!bytes) throw httpError(422, 'Couldn\'t open ' + m.filename + ' in the Media library. Try again, or upload it again.')
+    }
+    const ready = await referencePicture(bytes)
+    if (!ready) throw httpError(422, 'Couldn\'t read ' + name + ' as a picture to work from (a PNG, JPEG or WebP, not too big).')
+    out.push({ ...ready, name })
+  }
+  return out
+}
 
 const KeyBody = z.object({
   api_key:    z.string().trim().min(20, 'That doesn\'t look like a whole key.').max(400, 'That\'s too long for a key.')
@@ -90,7 +134,7 @@ const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
 
 function makerOut(k) {
   const m = IMAGE_MAKERS[k.provider]
-  return { provider: k.provider, label: m.label, short: m.short, model: k.model || m.defaultModel, is_default: !!k.is_default }
+  return { provider: k.provider, label: m.label, short: m.short, model: k.model || m.defaultModel, is_default: !!k.is_default, references: !!m.references }
 }
 
 // ── Platform admin ─────────────────────────────────────────
@@ -160,8 +204,10 @@ export default async function aiImageRoutes(app) {
       SELECT id, provider, api_key, model, is_default FROM ai_image_keys
        WHERE tenant_id = ${req.tenantId} AND enabled = true
     `)
-    const picked = pickMaker(keys, body.provider || null)
+    const withRefs = !!body.references?.length
+    const picked = pickMaker(keys, body.provider || null, { references: withRefs })
     if (!picked) throw httpError(409, NO_MAKER)
+    if (picked?.noReferences !== undefined) throw httpError(422, noReferencesWords(picked.noReferences, keys))
     if (typeof picked === 'object') {
       const have = IMAGE_MAKER_KEYS.filter(p => keys.some(k => k.provider === p)).map(p => IMAGE_MAKERS[p].short).join(', ')
       throw httpError(422, imageMakerLabel(picked.missing) + ' isn\'t set up for your group. It has: ' + have + '.')
@@ -181,6 +227,8 @@ export default async function aiImageRoutes(app) {
     if (group >= PICTURES_PER_GROUP_DAY) {
       throw httpError(429, 'Your group has asked for ' + PICTURES_PER_GROUP_DAY + ' pictures today, the most a day. Ask again tomorrow.')
     }
+    // Read before the maker is asked: a picture that can't be used costs nothing.
+    const references = withRefs ? await loadReferences(req, body.references) : []
     const started = Date.now()
     const log = (fields) => withTenant(req.tenantId, tx => tx`
       INSERT INTO ai_images (tenant_id, user_sub, user_email, provider, model, prompt, shape, media_item_id, ok, error, ms)
@@ -190,7 +238,7 @@ export default async function aiImageRoutes(app) {
 
     let made
     try {
-      made = await makePicture({ provider: picked, apiKey: unseal(key.api_key), model, prompt: body.prompt, shape: body.shape })
+      made = await makePicture({ provider: picked, apiKey: unseal(key.api_key), model, prompt: body.prompt, shape: body.shape, references })
     } catch (err) {
       const message = err instanceof MakerError ? err.message : 'Couldn\'t make the picture: ' + (err?.message || 'unknown error')
       await log({ ok: false, error: message }).catch(e => req.log.warn({ err: e?.message }, 'ai_images log failed'))

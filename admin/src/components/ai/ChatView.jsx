@@ -59,6 +59,7 @@ function Artifact({ item, linkFor }) {
 import { photoCapture } from '../../lib/officeApp'
 
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
+const chatGone = err => err?.status === 404 && err.body?.code === 'conversation_gone'
 
 const SUGGESTIONS = [
   'Brief me on today',
@@ -173,15 +174,20 @@ export default function ChatView({ conversationId, onConversationId, className, 
   const stopHearing = useRef(null)
   const listenable = canListen()
 
-  const { data: conv, isLoading } = useQuery({
+  const { data: conv, isLoading, error: convError } = useQuery({
     queryKey: ['ai-conversation', conversationId],
     queryFn:  () => api.get('/ai/conversations/' + conversationId),
     enabled:  !!conversationId,
     // A turn still running (another tab, or a stream that dropped): look
     // again until it's done.
     refetchInterval: q => (q.state.data?.running && !sending.current ? 3000 : false),
+    retry: (n, err) => !chatGone(err) && n < 1,
   })
-  const items = conversationId ? (conv?.items ?? []) : []
+  // The remembered chat has gone (cleared after the group's days, deleted
+  // on another device, another group's or another person's): this is a new
+  // chat, and the first message starts one.
+  const liveId = chatGone(convError) ? null : conversationId
+  const items = liveId ? (conv?.items ?? []) : []
   const running = !!conv?.running
 
   useEffect(() => { carried.delete(conversationId ?? null) }, [conversationId])
@@ -229,11 +235,20 @@ export default function ChatView({ conversationId, onConversationId, className, 
   }
 
   const send = useMutation({
-    mutationFn: ({ message, files, page, voice }) => api.stream('/ai/chat', {
-      conversation_id: conversationId || undefined, message, attachments: files.map(f => f.id),
-      ...(page ? { page } : {}),
-      ...(voice ? { voice: true } : {}),
-    }, onEvent),
+    mutationFn: async ({ message, files, page, voice }) => {
+      const body = id => ({
+        conversation_id: id || undefined, message, attachments: files.map(f => f.id),
+        ...(page ? { page } : {}),
+        ...(voice ? { voice: true } : {}),
+      })
+      try {
+        return await api.stream('/ai/chat', body(liveId), onEvent)
+      } catch (err) {
+        // The chat went while it was being opened: the message starts a new one.
+        if (liveId && chatGone(err) && !started.current) return api.stream('/ai/chat', body(null), onEvent)
+        throw err
+      }
+    },
     onMutate:   ({ message, files }) => {
       sending.current = true
       started.current = null

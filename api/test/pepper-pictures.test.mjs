@@ -7,10 +7,13 @@
 //     the done card; the model is never told its address or ids
 //   - show_table, show_chart and show_diagram: a card in the chat from what
 //     the tool kept; the model gets a short line instead
+//   - pictures to work from (up to 3): the person's own attached picture or a
+//     Media library one; ChatGPT gets them on its edits endpoint, Gemini as
+//     parts; Grok draws from words only
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { startFakeClaude } from './support/fake-claude.mjs'
-import { startFakeImageMakers } from './support/fake-image-makers.mjs'
+import { startFakeImageMakers, PNG } from './support/fake-image-makers.mjs'
 
 const claude = await startFakeClaude()
 const makers = await startFakeImageMakers()
@@ -230,6 +233,160 @@ test('make_picture: a card first, then the picture under the done card, and the 
 
   const again = await ok(owner.get('/api/ai/conversations/' + r.conversation_id))
   assert.equal(again.items.find(i => i.id === card.id).shown.picture.item_id, pic.item_id, 'the picture stays with the card')
+})
+
+const PROMPT = 'Our logo on a macaron box, studio light'
+const attach = async (sub, kind, filename, data, mediaType) => (await sql`
+  INSERT INTO ai_attachments (tenant_id, user_sub, kind, media_type, filename, bytes, data)
+  VALUES (${ids.a}, ${sub}, ${kind}, ${mediaType}, ${filename}, ${data.length}, ${data}) RETURNING id`)[0].id
+const madeEarlier = async () => (await sql`
+  SELECT id, filename FROM media_items WHERE tenant_id = ${ids.a} AND filename = 'red-velvet-macarons-on-a-white-plate.png'`)[0]
+
+test('a picture from pictures to work from: the person\'s own attached one or a Media library one; ChatGPT gets a form, Gemini picture parts', async () => {
+  // Someone who hasn't made pictures yet, so the ten-in-ten-minutes limit stays out of it.
+  const admin = as(A.admin, ids.a)
+  const mine = await attach(A.admin, 'image', 'logo.png', PNG, 'image/png')
+  const theirs = await attach(A.owner, 'image', 'their-logo.png', PNG, 'image/png')
+  const notes = await attach(A.admin, 'text', 'notes.txt', Buffer.from('Opening hours'), 'text/plain')
+  const made = await madeEarlier()
+  const [video] = await sql`INSERT INTO media_items (tenant_id, filename, url, storage_key, mimetype, bytes)
+    VALUES (${ids.a}, 'clip.mp4', '/uploads/a/clip.mp4', 'a/clip.mp4', 'video/mp4', 10) RETURNING id`
+  const [otherGroups] = await sql`INSERT INTO media_items (tenant_id, filename, url, storage_key, mimetype, bytes)
+    VALUES (${ids.b}, 'b-logo.png', '/uploads/b/b-logo.png', 'b/b-logo.png', 'image/png', 10) RETURNING id`
+
+  // Gemini, the first choice: the pictures go before the words.
+  makers.requests.length = 0
+  const g = await admin.post('/api/ai/images', { prompt: PROMPT, references: [{ attachment_id: mine }, { media_item_id: made.id }] })
+  assert.equal(g.status, 201, g.body)
+  assert.equal(g.json.provider, 'gemini')
+  const parts = makers.requests.find(r => r.path.endsWith(':generateContent')).body.contents[0].parts
+  assert.equal(parts.length, 3)
+  for (const p of parts.slice(0, 2)) {
+    assert.match(p.inlineData?.mimeType || '', /^image\/(png|jpeg)$/)
+    assert.ok(Buffer.from(p.inlineData.data, 'base64').length > 100, 'the picture itself')
+  }
+  assert.deepEqual(parts[2], { text: PROMPT })
+
+  // ChatGPT: its edits endpoint, each picture as image[] in a form.
+  makers.requests.length = 0
+  const o = await ok(admin.post('/api/ai/images', { prompt: PROMPT, provider: 'openai', shape: 'portrait', references: [{ attachment_id: mine }] }))
+  assert.equal(o.provider, 'openai')
+  assert.equal(makers.requests.filter(r => r.path === '/v1/images/generations').length, 0)
+  const edit = makers.requests.find(r => r.path === '/v1/images/edits')
+  assert.ok(edit, JSON.stringify(makers.requests.map(r => r.path)))
+  assert.equal(edit.auth, 'Bearer ' + GOOD_OPENAI)
+  assert.deepEqual(edit.body.files.map(f => f.name), ['image[]'])
+  assert.match(edit.body.files[0].filename, /^reference-1\.(png|jpg)$/)
+  assert.match(edit.body.files[0].type, /^image\/(png|jpeg)$/)
+  assert.ok(edit.body.files[0].bytes > 100)
+  assert.deepEqual(edit.body.fields, { model: 'gpt-image-1', prompt: PROMPT, n: '1', size: '1024x1536' })
+
+  // What can't be worked from: the maker is never asked, and nothing is logged.
+  const asked = makers.requests.length
+  const [{ n: logged }] = await sql`SELECT count(*)::int AS n FROM ai_images WHERE tenant_id = ${ids.a}`
+  const refuse = async (references, status, words) => {
+    const r = await admin.post('/api/ai/images', { prompt: PROMPT, references })
+    assert.equal(r.status, status, JSON.stringify(references) + ' ' + r.body)
+    if (words) assert.match(r.json.error, words)
+  }
+  await refuse([{ attachment_id: theirs }], 404, /attached picture to work from wasn't found/)
+  await refuse([{ attachment_id: notes }], 422, /notes\.txt isn't a picture/)
+  await refuse([{ media_item_id: video.id }], 422, /clip\.mp4 is a video/)
+  await refuse([{ media_item_id: otherGroups.id }], 404, /Media library picture to work from wasn't found/)
+  await refuse([{ attachment_id: mine }, { attachment_id: mine }, { attachment_id: mine }, { attachment_id: mine }], 422)
+  await refuse([{ url: 'https://example.com/logo.png' }], 422)
+  await refuse([{ attachment_id: mine, media_item_id: made.id }], 422)
+  assert.equal(makers.requests.length, asked, 'the maker is never asked')
+  const [{ n: loggedAfter }] = await sql`SELECT count(*)::int AS n FROM ai_images WHERE tenant_id = ${ids.a}`
+  assert.equal(loggedAfter, logged)
+
+  // Grok draws from words only.
+  await ok(pa.put(keysOf(ids.a) + '/grok', { api_key: 'xai-good-grok-key-00000000wxyz' }))
+  const named = await admin.post('/api/ai/images', { prompt: PROMPT, provider: 'grok', references: [{ attachment_id: mine }] })
+  assert.equal(named.status, 422)
+  assert.equal(named.json.error, 'Grok draws from words only, so it can\'t work from a picture. Use ChatGPT or Gemini, or leave the picture out.')
+  // Grok as the first choice: a picture to work from goes to one that can.
+  await ok(pa.put(keysOf(ids.a) + '/grok', { is_default: true }))
+  makers.requests.length = 0
+  const moved = await ok(admin.post('/api/ai/images', { prompt: PROMPT, references: [{ media_item_id: made.id }] }))
+  assert.equal(moved.provider, 'openai')
+  assert.ok(makers.requests.some(r => r.path === '/v1/images/edits'))
+  // Grok alone.
+  await ok(pa.put(keysOf(ids.a) + '/openai', { enabled: false }))
+  await ok(pa.put(keysOf(ids.a) + '/gemini', { enabled: false }))
+  const alone = await admin.post('/api/ai/images', { prompt: PROMPT, references: [{ media_item_id: made.id }] })
+  assert.equal(alone.status, 422)
+  assert.match(alone.json.error, /^Your group's image maker \(Grok\) draws from words only.*Ask Macaroonie support to add ChatGPT or Gemini/)
+  assert.deepEqual((await ok(admin.get('/api/ai/images/makers'))).makers.map(m => [m.provider, m.references]), [['grok', false]])
+  await ok(pa.put(keysOf(ids.a) + '/openai', { enabled: true }))
+  await ok(pa.put(keysOf(ids.a) + '/gemini', { enabled: true, is_default: true }))
+  await ok(pa.delete(keysOf(ids.a) + '/grok'))
+  await sql`DELETE FROM media_items WHERE id IN (${video.id}, ${otherGroups.id})`
+})
+
+test('make_picture works from a picture attached in the chat or one in the Media library, and the card says which', async () => {
+  const admin = as(A.admin, ids.a)
+  const logo = await attach(A.admin, 'image', 'shop-logo.png', PNG, 'image/png')
+  const made = await madeEarlier()
+  claude.requests.length = 0
+  claude.script.length = 0
+  claude.script.push(
+    () => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_ref1', name: 'make_picture',
+      input: { prompt: 'Put the logo on a box of the macarons in the second picture', attached_pictures: ['shop-logo.png'], media_pictures: ['red velvet macarons'] } }] }),
+    () => ({ stop_reason: 'end_turn', content: text('Check the card.') }),
+  )
+  const r = await ok(admin.post('/api/ai/chat', { message: 'make a box picture with this logo and our red velvet macarons', attachments: [logo] }))
+
+  // The model was told the attached picture's name: a picture block has none.
+  const sent = claude.requests[0].body.messages.at(-1).content
+  const named = sent.find(b => b.type === 'text' && /pictures attached to this message/.test(b.text))
+  assert.ok(named, JSON.stringify(sent.map(b => b.type)))
+  assert.match(named.text, /\["shop-logo\.png"\]/)
+  assert.ok(sent.findIndex(b => b.type === 'image') < sent.indexOf(named), 'after the picture')
+  const chat = await ok(admin.get('/api/ai/conversations/' + r.conversation_id))
+  assert.ok(!JSON.stringify(chat.items).includes('pictures attached to this message'), 'not shown in the chat')
+
+  const card = r.items.find(i => i.type === 'action' && i.tool === 'make_picture')
+  assert.ok(card, JSON.stringify(r.items))
+  assert.ok(card.lines.includes('Working from: shop-logo.png (attached), ' + made.filename + ' (Media library)'), JSON.stringify(card.lines))
+  assert.ok(card.lines.includes('Made by: Gemini (Google), charged to your group. It takes up to a minute or two.'))
+
+  makers.requests.length = 0
+  const done = await ok(admin.post(`/api/ai/actions/${card.id}/confirm`, {}))
+  const after = done.items.find(i => i.type === 'action' && i.id === card.id)
+  assert.equal(after.status, 'done', JSON.stringify(after))
+  assert.equal(after.shown.type, 'picture')
+  const parts = makers.requests.find(r => r.path.endsWith(':generateContent')).body.contents[0].parts
+  assert.equal(parts.filter(p => p.inlineData).length, 2)
+  const [{ content }] = await sql`
+    SELECT content FROM ai_messages WHERE conversation_id = ${r.conversation_id} AND role = 'user' ORDER BY seq DESC LIMIT 1`
+  assert.match(content.map(b => b.text).join(' '), /from shop-logo\.png \(attached\), red-velvet-macarons-on-a-white-plate\.png \(Media library\)/)
+
+  // A name that matches nothing: the card isn't made, and the model is told what there is.
+  claude.requests.length = 0
+  claude.script.push(
+    () => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_ref2', name: 'make_picture',
+      input: { prompt: 'The logo on a paper cup, plain background', attached_pictures: ['menu.jpg'] } }] }),
+    () => ({ stop_reason: 'end_turn', content: text('Which picture?') }),
+  )
+  const miss = await ok(admin.post('/api/ai/chat', { conversation_id: r.conversation_id, message: 'and on a cup' }))
+  assert.equal(miss.items.filter(i => i.type === 'action' && i.status === 'pending').length, 0)
+  const result = claude.requests.at(-1).body.messages.at(-1).content.find(b => b.type === 'tool_result')
+  assert.equal(result.is_error, true)
+  assert.match(result.content[0].text, /No picture attached in this chat called "menu\.jpg"\. There is: shop-logo\.png/)
+
+  // In an AI app on the staff connector nothing is attached in Pepper's chat.
+  const { token } = await ok(admin.post('/api/ai/tokens', { name: 'Pictures' }))
+  const { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } = await import('../src/middleware/auth.js')
+  const res = await (await getApp()).inject({
+    method: 'POST', url: '/mcp/staff/thai-house',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET },
+    payload: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'make_picture',
+      arguments: { prompt: 'The logo on a paper cup, plain background', attached_pictures: ['shop-logo.png'] } } }),
+  })
+  const out = res.json().result
+  assert.equal(out.isError, true, JSON.stringify(out).slice(0, 300))
+  assert.match(out.content[0].text, /can only be attached in Pepper's own chat/)
 })
 
 test('show_table, show_chart and show_diagram put cards in the chat; the model gets a short line', async () => {
