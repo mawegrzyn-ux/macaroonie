@@ -39,12 +39,17 @@ export function faqAnswerText(answer) {
   return faqAnswerLines(answer).map(l => l.map(p => p.text).join('')).join('\n').trim()
 }
 
-/** The link a person adds from the editor, as the answer stores it. */
+/**
+ * The link a person adds from the editor, as the answer stores it. A
+ * bracket in the address is written %28 / %29 (the same address to a
+ * browser): the stored link ends at the first ")".
+ */
 export function faqLink(words, href) {
   const w = String(words ?? '').replace(/[[\]\n]/g, ' ').trim()
   const h = siteLink(href)
   if (!h) return null
-  return '[' + (w || h) + '](' + h + ')'
+  const stored = h.replace(/\(/g, '%28').replace(/\)/g, '%29')
+  return '[' + (w || h.replace(/[[\]]/g, ' ')) + '](' + stored + ')'
 }
 
 /**

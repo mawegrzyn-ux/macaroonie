@@ -355,6 +355,7 @@ export function FaqCanvas({ data, onChange, selected }) {
                 <InlineText
                   as="div"
                   multiline
+                  lineBreaks
                   value={it.a}
                   onChange={(v) => setItem(i, { a: v })}
                   placeholder="Answer"

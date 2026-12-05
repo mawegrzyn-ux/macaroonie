@@ -3665,14 +3665,14 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
               ))}
             </div>
           </FormRow>
-          <label className="inline-flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={form.is_published}
+          <label className="inline-flex items-center gap-2 text-sm min-h-[48px] cursor-pointer touch-manipulation">
+            <input type="checkbox" className="w-5 h-5" checked={form.is_published}
               onChange={e => setForm(f => ({ ...f, is_published: e.target.checked }))} />
             Published
           </label>
           </>)}
           {form.kind !== 'modal' && (
-            <PageSeoFields form={form} setForm={setForm} siteTitle={tenantSite?.meta_title || tenantSite?.site_name || tenantName} />
+            <PageSeoFields form={form} setForm={setForm} siteTitle={tenantSite?.site_name || tenantName} />
           )}
           {!systemPage && (!editingPage?.blocks || editingPage.blocks.length === 0) && (
             <FormRow label="HTML fallback"
@@ -3687,7 +3687,7 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
               className="text-sm text-muted-foreground px-3 min-h-[48px] touch-manipulation">Cancel</button>
             <button type="button" onClick={() => saveMeta.mutate()}
               disabled={saveMeta.isPending || !detailsDirty || !form.title || !form.slug}
-              className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[40px] inline-flex items-center gap-2 disabled:opacity-50">
+              className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[48px] inline-flex items-center gap-2 disabled:opacity-50 touch-manipulation">
               {saveMeta.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {editing === 'new' ? 'Create & build' : 'Save details'}
             </button>

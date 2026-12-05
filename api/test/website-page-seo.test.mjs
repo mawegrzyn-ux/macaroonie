@@ -209,23 +209,32 @@ test('FAQ: answers with links and line breaks; one FAQPage for the page, pop-ups
   assert.doesNotMatch(other.body, /"FAQPage"/, 'no FAQ blocks, no FAQPage')
 })
 
-test('migration 335: a snapshot published before it gets noindex on every page, so nothing reads as changed', async () => {
+test('migration 335: a snapshot published before it gets noindex on every page and the language, so nothing reads as changed', async () => {
   await publish()
   // The snapshot as it was before 335: pages without noindex (one hidden
-  // page keeps its own, as a snapshot made after 335 would hold).
+  // page keeps its own, as a snapshot made after 335 would hold), and no
+  // language in its tenant_site.
   await sql`
     UPDATE tenant_site
        SET published_snapshot = jsonb_set(published_snapshot, '{tenant_pages}', (
              SELECT COALESCE(jsonb_agg(CASE WHEN (p->>'noindex')::boolean THEN p ELSE p - 'noindex' END ORDER BY i), '[]'::jsonb)
                FROM jsonb_array_elements(published_snapshot->'tenant_pages') WITH ORDINALITY AS x(p, i)))
+               #- '{tenant_site,language}'
      WHERE tenant_id = ${ids.a}`
   let status = await ok(owner.get('/api/website/tenant-site/publish-status'))
   assert.equal(status.in_sync, false, 'without the update every page reads as changed')
+  // A language saved in the draft, not published.
+  await ok(owner.patch('/api/website/tenant-site', { language: 'de-DE' }))
+  assert.match((await page('/')).body, /<html lang="de-DE">/, 'without the update the draft language reaches the live site')
 
   const text = fs.readFileSync(new URL('../../migrations/335_website_page_seo.sql', import.meta.url), 'utf8')
   const updates = text.split(/;\s*\n/).map(s => s.replace(/^\s*--.*$/gm, '').trim()).filter(s => /^UPDATE tenant_site/.test(s))
-  assert.equal(updates.length, 2, 'tenant pages and location pages')
+  assert.equal(updates.length, 3, 'tenant pages, location pages and the language')
   for (const u of updates) await sql.unsafe(u)
+  assert.match((await page('/')).body, /<html lang="en-GB">/, 'the live site keeps the published language')
+  status = await ok(owner.get('/api/website/tenant-site/publish-status'))
+  assert.deepEqual(status.changes.map(c => c.label), ['SEO'], 'only the language waits: ' + JSON.stringify(status.changes))
+  await ok(owner.patch('/api/website/tenant-site', { language: null }))
   status = await ok(owner.get('/api/website/tenant-site/publish-status'))
   assert.equal(status.in_sync, true, JSON.stringify(status.changes))
   const [row] = await sql`SELECT published_snapshot->'tenant_pages' AS pages FROM tenant_site WHERE tenant_id = ${ids.a}`

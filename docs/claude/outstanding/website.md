@@ -118,6 +118,7 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - The home page and location pages have no search title, description or picture of their own: they use the site's (SEO & Analytics, with a location's own settings laid over it), a location page with its name in the title. Only extra pages have the fields (`website_pages`).
 - Alt text is matched by the picture's address (`loadMediaAltForBlocks()`): two library items with the same address take the newest one's, and a block holding an address that isn't in the library (pasted, or the file was replaced under a new address) has none. The Image block's own alt text wins.
 - Alt text isn't published: it shows on the live site as soon as it is saved, like the media library itself.
-- A FAQ answer's links are typed syntax (`[words](address)`), with Add a link to write it; there is no rich text in answers, and an address can't hold a `)`.
+- A FAQ answer's links are typed syntax (`[words](address)`), with Add a link to write it (brackets in the address stored as `%28` / `%29`); there is no rich text in answers, and an address typed by hand can't hold a `)`.
+- The page form's title hint names the tenant site's name (`site_name`, else the tenant's); a location page whose location has a name of its own is titled with that on the site.
 - `siteDataSvc.js` keeps its own `FONT_WEIGHTS` table and `buildGoogleFontsUrl()` for fonts named in rich text, apart from `shared/fonts.js`; it asks for no italics.
 - Hiding a page from search engines leaves it in the site's menus and its links; a page hidden this way is still reachable by its address.

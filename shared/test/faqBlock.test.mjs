@@ -34,6 +34,12 @@ test('the link the editor adds', () => {
   assert.equal(faqLink('a [b]\nc', '/x'), '[a  b  c](/x)', 'brackets and line breaks would end the link')
   assert.equal(faqLink('x', 'javascript:alert(1)'), null)
   assert.equal(faqLink('x', ''), null)
+  const pad = faqLink('Pad thai', 'https://en.wikipedia.org/wiki/Pad_thai_(dish)')
+  assert.equal(pad, '[Pad thai](https://en.wikipedia.org/wiki/Pad_thai_%28dish%29)', 'brackets in the address would end the link')
+  assert.deepEqual(faqAnswerLines('See ' + pad + '.'), [[
+    { text: 'See ' }, { text: 'Pad thai', href: 'https://en.wikipedia.org/wiki/Pad_thai_%28dish%29' }, { text: '.' },
+  ]])
+  assert.equal(faqLink('', '/a(b)'), '[/a(b)](/a%28b%29)', 'no words: the address as typed')
 })
 
 test('FAQPage: questions with an answer, links as their words', () => {

@@ -16,7 +16,10 @@
 --
 -- The published snapshot gets noindex = false on every page it holds, so
 -- the publish status (publishSvc.js compares pages field by field) doesn't
--- report every page as changed until the next publish.
+-- report every page as changed until the next publish. Its tenant_site gets
+-- language = null: the live site lays the snapshot over the draft row
+-- (siteDataSvc.js), so without the key a language saved in the draft would
+-- reach the live site before it is published.
 
 ALTER TABLE website_pages
   ADD COLUMN meta_title       text,
@@ -42,3 +45,8 @@ UPDATE tenant_site
            FROM jsonb_each(published_snapshot->'venue_pages') AS e(k, v)
           WHERE jsonb_typeof(v) = 'array'))
  WHERE jsonb_typeof(published_snapshot->'venue_pages') = 'object';
+
+UPDATE tenant_site
+   SET published_snapshot = jsonb_set(published_snapshot, '{tenant_site,language}', 'null'::jsonb)
+ WHERE jsonb_typeof(published_snapshot->'tenant_site') = 'object'
+   AND NOT (published_snapshot->'tenant_site' ? 'language');
