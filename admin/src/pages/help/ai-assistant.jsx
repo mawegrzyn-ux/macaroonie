@@ -56,7 +56,8 @@ export function Section() {
         What it can do follows your role: if you can only view the rota, it can tell you who is
         working but can't change the rota, and it shows pay and tips only if your role can see
         them. Earlier chats are under <strong>Earlier chats</strong> (the clock button in the
-        panel); delete one with the bin button.
+        panel): name one with the pencil, save a copy with the download arrow, and delete one
+        with the bin button (see Naming and exporting a chat below).
       </P>
       <P>
         Pepper&apos;s answer appears as it is written, with a line under it saying what it is
@@ -658,6 +659,40 @@ export function Section() {
         Pepper looked up in the chat, so check them against the report or page before you
         act on them.
       </P>
+      <H3>Naming and exporting a chat</H3>
+      <P>
+        A chat is named after its first message until you give it a name of your own. Open{' '}
+        <strong>Earlier chats</strong>, tap the pencil next to the chat, type the name (up to 80
+        characters) and press <strong>Save</strong>. <strong>Cancel</strong> or Escape keeps the
+        old name. A name you give stays as the chat goes on, and the chat keeps its place in
+        the list.
+      </P>
+      <P>
+        To keep a copy, tap the download arrow next to the chat. It saves as a Markdown file
+        named after the chat and the day, for example{' '}
+        <Mono>pepper-sales-last-week-2026-12-05.md</Mono>. The file has the chat&apos;s name, when
+        it was exported (in UTC), and what you and Pepper said, in order:
+      </P>
+      <DataTable
+        head={['In the chat', 'In the file']}
+        rows={[
+          ['A table', 'A table, with money, numbers and percentages as the chat shows them.'],
+          ['A chart', 'Its figures as a table.'],
+          ['A diagram', 'Its steps and arrows as a list.'],
+          ['A picture', 'A link to the picture, with where it is in the Media library.'],
+          ['A confirm card', 'What it asked, and what became of it: done, cancelled, failed or not confirmed in time.'],
+          ['A page link or a form', 'The link, or the form with its venue, day and what was saved.'],
+        ]}
+      />
+      <P>
+        Any text editor opens the file. Apps that read Markdown, such as Notion or Obsidian,
+        show its headings and tables.
+      </P>
+      <InfoBox>
+        The file holds everything the chat holds, figures and names included. Keep it as
+        carefully as the reports it came from. Pepper&apos;s notes to itself and the page you
+        were on aren&apos;t in it.
+      </InfoBox>
       <H3>Talking to Pepper</H3>
       <P>
         The <strong>microphone</strong> next to the message box works two ways. <strong>Tap</strong> it to start,

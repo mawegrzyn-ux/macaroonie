@@ -5,6 +5,9 @@
 //   GET    /status                     can this person chat? (assistant panel)
 //   GET    /conversations              their own recent chats
 //   GET    /conversations/:id          one chat as display items (+ running)
+//   PATCH  /conversations/:id          { title } the chat's name (a name given here
+//                                      stays: the first message names only an unnamed chat)
+//   GET    /conversations/:id/export   the chat as a Markdown file (shared/chatExport.js)
 //   DELETE /conversations/:id
 //   POST   /chat                       { conversation_id?, message, attachments? } -> items;
 //                                      streamed with Accept: text/event-stream
@@ -73,6 +76,8 @@ import { wantsStream, eventStream, errorEvent } from '../ai/sse.js'
 import { staffInstructions, ownFieldsFor } from '../ai/prompts.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 import { IMAGE_MAKER_KEYS } from '../../../shared/imageMakers.js'
+import { chatMarkdown, chatExportName, cleanTitle, TITLE_MAX } from '../../../shared/chatExport.js'
+import { publicOrigin } from './mcpOauth.js'
 import { venueWordList, firstNameOf, MAX_WORDS } from '../../../shared/venueWords.js'
 import { saveUpload, loadOwnAttachment, deleteUnsent, MAX_BYTES, MAX_PER_MESSAGE } from '../ai/attachments.js'
 
@@ -217,6 +222,32 @@ export default async function aiRoutes(app) {
       id: conv.id, title: conv.title, closed: !!conv.closed_at, running: isRunning(conv),
       items: await displayItems(conv),
     }
+  })
+
+  // A chat's name. Only the person's own chat; the list keeps its order.
+  app.patch('/conversations/:id', async req => {
+    const conv = await ownConversation(req, req.params.id)
+    const { title } = z.object({
+      title: z.string().transform(cleanTitle).pipe(z.string().min(1, 'Give the chat a name.').max(TITLE_MAX)),
+    }).strict().parse(req.body ?? {})
+    const [row] = await withTenant(req.tenantId, tx => tx`
+      UPDATE ai_conversations SET title = ${title}
+       WHERE id = ${conv.id} AND tenant_id = ${req.tenantId}
+      RETURNING id, title`)
+    return row
+  })
+
+  // The chat as a Markdown file: the same items the chat shows, in words.
+  app.get('/conversations/:id/export', async (req, reply) => {
+    const conv = await ownConversation(req, req.params.id)
+    const items = await displayItems(conv)
+    const now = new Date()
+    const text = chatMarkdown({ title: conv.title, items, exportedAt: now, origin: publicOrigin(req) })
+    return reply
+      .header('content-type', 'text/markdown; charset=utf-8')
+      .header('content-disposition', 'attachment; filename="' + chatExportName(conv.title, now) + '"')
+      .header('cache-control', 'no-store')
+      .send(text)
   })
 
   app.delete('/conversations/:id', async req => {

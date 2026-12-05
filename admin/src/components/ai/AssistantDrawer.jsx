@@ -10,12 +10,13 @@
 // AppShell forget them once sent.
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { X, Plus, History, Sparkles, Trash2 } from 'lucide-react'
+import { X, Plus, History, Sparkles, Trash2, Pencil, Download, Loader2 } from 'lucide-react'
 import { format } from 'date-fns'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import ChatView from './ChatView'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { chatExportName, cleanTitle, TITLE_MAX } from '@shared/chatExport.js'
 
 const KEY = 'maca_ai_conversation'
 
@@ -30,11 +31,16 @@ export function useRememberedConversation() {
   return [id, set]
 }
 
-/** Recent conversations, with an inline double-confirm delete. */
+/** Recent conversations: open one, name it (an explicit Save), export it as a
+ *  Markdown file, or delete it (an inline double confirm). */
 export function ConversationList({ activeId, onPick, className }) {
   const api = useApi()
   const qc  = useQueryClient()
+  // One row at a time is being named or deleted.
   const [confirmId, setConfirmId] = useState(null)
+  const [renaming, setRenaming] = useState(null)        // { id, title }
+  const [exporting, setExporting] = useState(null)      // the chat being exported
+  const [problem, setProblem] = useState(null)          // { id, text }
   const { data: list = [] } = useQuery({ queryKey: ['ai-conversations'], queryFn: () => api.get('/ai/conversations') })
   const del = useMutation({
     mutationFn: id => api.delete('/ai/conversations/' + id),
@@ -44,34 +50,92 @@ export function ConversationList({ activeId, onPick, className }) {
       if (id === activeId) onPick(null)
     },
   })
+  const rename = useMutation({
+    mutationFn: ({ id, title }) => api.patch('/ai/conversations/' + id, { title }),
+    onSuccess: () => {
+      setRenaming(null)
+      setProblem(null)
+      qc.invalidateQueries({ queryKey: ['ai-conversations'] })
+    },
+    onError: (err, { id }) => setProblem({ id, text: err?.body?.error || 'Couldn\'t save the name. Try again.' }),
+  })
+  async function exportChat(c) {
+    setExporting(c.id)
+    setProblem(null)
+    try {
+      await api.download('/ai/conversations/' + c.id + '/export', chatExportName(c.title))
+    } catch (err) {
+      setProblem({ id: c.id, text: err?.body?.error || 'Couldn\'t export this chat. Try again.' })
+    } finally {
+      setExporting(null)
+    }
+  }
+  function startRename(c) {
+    setConfirmId(null)
+    setProblem(null)
+    setRenaming({ id: c.id, title: c.title || '' })
+  }
+  function saveName() {
+    const title = cleanTitle(renaming.title)
+    if (!title) { setProblem({ id: renaming.id, text: 'Give the chat a name.' }); return }
+    rename.mutate({ id: renaming.id, title })
+  }
+
   if (!list.length) return <p className={cn('text-sm text-muted-foreground p-3', className)}>No conversations yet.</p>
   return (
     <ul className={cn('divide-y', className)}>
       {list.map(c => (
-        <li key={c.id} className={cn('flex items-center', c.id === activeId && 'bg-accent')}>
+        <li key={c.id} className={cn(c.id === activeId && 'bg-accent')} data-testid="chat-list-row">
           {confirmId === c.id ? (
-            <div className="flex-1 flex items-center gap-2 px-3 py-2 text-sm">
+            <div className="flex items-center gap-2 px-3 py-2 text-sm">
               <span className="flex-1">Delete this chat?</span>
               <button type="button" onClick={() => del.mutate(c.id)}
-                className="min-h-[40px] px-3 rounded-md bg-destructive text-destructive-foreground text-xs touch-manipulation">Delete</button>
+                className="min-h-[48px] px-3 rounded-md bg-destructive text-destructive-foreground text-xs touch-manipulation">Delete</button>
               <button type="button" onClick={() => setConfirmId(null)}
-                className="min-h-[40px] px-3 rounded-md border text-xs touch-manipulation">Keep</button>
+                className="min-h-[48px] px-3 rounded-md border text-xs touch-manipulation">Keep</button>
             </div>
+          ) : renaming?.id === c.id ? (
+            <form className="flex flex-wrap items-center gap-2 px-3 py-2" data-testid="chat-rename"
+              onSubmit={e => { e.preventDefault(); saveName() }}>
+              <input autoFocus value={renaming.title} maxLength={TITLE_MAX} aria-label="Chat name"
+                onChange={e => { setRenaming(r => ({ ...r, title: e.target.value })); setProblem(null) }}
+                onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setRenaming(null); setProblem(null) } }}
+                className="flex-1 min-w-[10rem] h-12 px-3 rounded-md border bg-background text-sm touch-manipulation" />
+              <button type="submit" disabled={rename.isPending}
+                className="min-h-[48px] px-4 rounded-md bg-primary text-primary-foreground text-sm touch-manipulation disabled:opacity-60">
+                {rename.isPending ? 'Saving...' : 'Save'}
+              </button>
+              <button type="button" onClick={() => { setRenaming(null); setProblem(null) }}
+                className="min-h-[48px] px-3 rounded-md border text-sm touch-manipulation">Cancel</button>
+            </form>
           ) : (
-            <>
+            <div className="flex items-center">
               <button type="button" onClick={() => onPick(c.id)}
                 className="flex-1 min-w-0 text-left px-3 py-2 min-h-[48px] touch-manipulation">
-                <div className="text-sm truncate">{c.title || 'New chat'}</div>
+                <div className="text-sm truncate" data-testid="chat-list-title">{c.title || 'New chat'}</div>
                 <div className="text-xs text-muted-foreground">
                   {format(new Date(c.updated_at), 'd MMM, HH:mm')}{c.closed && ' · closed (guest details erased)'}
                 </div>
               </button>
-              <button type="button" onClick={() => setConfirmId(c.id)}
-                className="w-11 h-11 flex items-center justify-center text-muted-foreground hover:text-destructive touch-manipulation"
-                aria-label="Delete chat">
+              <button type="button" onClick={() => startRename(c)}
+                className="shrink-0 w-12 h-12 flex items-center justify-center text-muted-foreground hover:text-foreground touch-manipulation"
+                aria-label="Name this chat" title="Name this chat">
+                <Pencil className="w-4 h-4" />
+              </button>
+              <button type="button" onClick={() => exportChat(c)} disabled={exporting === c.id}
+                className="shrink-0 w-12 h-12 flex items-center justify-center text-muted-foreground hover:text-foreground touch-manipulation disabled:opacity-60"
+                aria-label="Export this chat" title="Export this chat (Markdown)">
+                {exporting === c.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              </button>
+              <button type="button" onClick={() => { setRenaming(null); setProblem(null); setConfirmId(c.id) }}
+                className="shrink-0 w-12 h-12 flex items-center justify-center text-muted-foreground hover:text-destructive touch-manipulation"
+                aria-label="Delete chat" title="Delete chat">
                 <Trash2 className="w-4 h-4" />
               </button>
-            </>
+            </div>
+          )}
+          {problem?.id === c.id && (
+            <p className="px-3 pb-2 text-xs text-red-700" role="alert">{problem.text}</p>
           )}
         </li>
       ))}

@@ -2,6 +2,58 @@
 
 What is not built, known limits and follow-ups in this area (`docs/claude/areas/pepper.md`). Item numbers are the old CLAUDE.md numbering, kept so earlier references still work; a new item takes the next number after the highest in any file of this folder. Check the live code before calling anything here pending.
 
+## What to do next, in order (5 Dec 2026)
+
+The Pepper-first plan is built, steps 0 to 8 (`docs/PEPPER_FIRST.md` section 13), and so are pictures, the chat's cards, and chat names and export. What is left is below, ranked. The numbered items under it hold the detail. Check the live code before starting any of these.
+
+**1. Try it against the real models.** Almost everything since step 3 has run only against the stand-in model. This needs `ANTHROPIC_API_KEY`, and a key per image maker, on the live site or a test group. Nothing to build; anything that fails becomes a fix.
+- Run the evaluation set live with `--trials 3` (item 51). The last live run was 23 Nov 2026 (27 of 27, one trial each), and its result files stayed on the owner's computer. The tasks added after it (rules on 24 Nov, recipes on 27 Nov) haven't run live. Pictures and the table, chart and diagram cards have no task.
+- Then add the missing tasks: reports and schedules, new locations, purchase orders, tips and pay, `open_form` with values, and a conversation of more than one message (items 51, 53).
+- On the live site, watch:
+  - an answer stream through the real nginx, and a chat moving to the main model (item 15);
+  - web search on, off and on again in one chat (item 15);
+  - the report tools, and tool search in each area (item 15);
+  - the staff connector added in claude.ai and ChatGPT (item 15);
+  - a real menu photo, a supplier PDF and an invoice through the readers (items 15, 31);
+  - a few awkward rule sentences (item 62);
+  - one picture from each maker, with and without pictures to work from (item 131).
+
+**2. Owner decisions.** These need the owner, not code first.
+- Whether the Privacy policy and Terms should name the image makers (OpenAI, Google, xAI), and how (item 131).
+- The short list of reversible changes a group may let run as "Done, with Undo" without a card. This is decision 4, and it waits on reversal figures from the first customers (item 54).
+
+**3. Small builds, about 15 to 45 minutes each.**
+- **Downloads in the Macaroonie Office app.** Its web view has no download handler (checked: `office-app/` has none). So the chat cards' CSV, PNG and SVG downloads and the chat export may do nothing there. This is a shell / Office app task (items 131, 132).
+- **Counting Pepper's work.** Give the `pepper.actions` report subject the card's class, whether it was edited, and `undone_at` (checked: it has none). Add a starter for approved, edited and rejected cards and Undo use (item 54). Add the median age of cards waiting For review (item 56).
+- **Tool search hit rate** in `ai_requests`: each turn's `tool_search_tool_*` uses against the tools then called (item 51; checked: not counted).
+- **Search box in Earlier chats**, over the chats' names (item 132).
+- **Before and after on more cards**: `change_prices`, `update_supplier_price`, the rota, booking rules and staff details (item 54).
+- **Picture limits as a group setting**, and pictures counted in `addUsage()` (item 131).
+
+**4. Bigger builds.**
+- **Forms that take Pepper's values**: cooking checks, a checklist, the cash-up, wages, sold out and a rota day. The cash-up's counts are measured values, so they need the "only from the person's words" check that temperatures have (item 53).
+- **From a chart card to a report or a dashboard**: save a table or chart Pepper drew as a report, re-reading the figures from the report engine rather than Pepper's numbers (item 131).
+- **Pictures**: change part of one (a mask), extend one, and make variations (item 131).
+- **The registry behind the Confirm card and the audit entry**, as the strategy planned; only `what_can_i_do` reads it today (item 61).
+- **Own fields on more objects** (bookings, dishes, orders), and more rule triggers and actions (item 62).
+- **Web search extras**: where the person is, allowed or blocked sites per group, and reading one given page (item 15).
+- **Memory across chats.** Left out of the Pepper-first plan (`docs/PEPPER_FIRST.md` section 9). It needs a design first.
+
+**5. Checks never run.**
+- **For review and Done by Pepper**: at 1015 px and on the phone (items 54, 56).
+- **Filled forms**: in the phone app and on a real touch screen (items 53, 61).
+- **Voice**: the venue's words as hints on a real Android and iPhone recogniser, in a noisy kitchen (item 58).
+
+**Pepper work filed in other areas:**
+- `outstanding/core.md` 57: shared devices and the person switch.
+- `outstanding/shell.md`:
+  - 49: deep links;
+  - 50: the usage record;
+  - 52: Home and the ask bar;
+  - 59: the Office app on the iPhone, which needs the owner's Apple account;
+  - 60: suggestions and Your sites.
+- `outstanding/purchasing.md` 63: product codes and stock on hand.
+
 **15. Pepper (AI assistant) — follow-ups** *(the review of 17 Oct 2026 lists more ideas: memory, streaming, voice, help-button prompts)*
 - The report tools (13 Nov 2026) are tested only against a stand-in Claude: first real use, ask a few questions about sales in a fresh chat ("which dishes sold best last week?", "save that as a report", "share it with managers") and check each goes to the right tool, the cards say what will happen, and a starter page's chip reaches the answer.
 - Tool search and the new tools are tested only against a stand-in Claude API (exact block shapes from the SDK 0.133.0 types). First real use: ask something in each area in a fresh chat and check the search finds the tool; then check an old conversation still replays after a deploy that changes tools (since migration 242 a chat whose tool list changed sends its earlier replies without their thinking, `thinkingFor()`, so this should hold; that rule too has only run against the stand-in).
@@ -151,3 +203,10 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - **Two platform admins making different makers first choice at once**: one save fails on the unique index (a retry works).
 - **The legal pages don't name the image makers**: the Privacy policy's providers table and Terms 9.1 name only Anthropic for AI. A group's key is its own account with OpenAI, Google or xAI (as the services a customer connects under Terms 10.3), and Pepper sends that maker the instructions it wrote. The owner to decide whether the pages should name them, and how. The delete-account page and Privacy 9 do say how long a picture's instructions and who asked are kept.
 - **No cross-tenant sweep rows for `ai_image_keys` / `ai_images`**: making them through the API needs a maker to answer, and no route takes their ids; `pepper-pictures.test.mjs` checks the other group sees and uses none of them.
+
+**132. Chat names and export, follow-ups** *(noted 5 Dec 2026)*
+
+- **Markdown only**: no PDF or Word file, and no export of several chats at once. Pictures are links to the group's address, not inside the file, so a picture deleted from the Media library leaves a broken link.
+- **Times in UTC**: the file's "Exported on" line is UTC, not the venue's time zone, and the turns carry no times of their own.
+- **Downloads in the Macaroonie Office app**: Export uses a blob download, which the app's web view may not handle (as the cards' downloads, item 131). An Office app task.
+- **Staff chats only**: the website chat (guest_chat) and the AI apps on the connector have no names or export. Chat names aren't searched: Earlier chats has no search box.
