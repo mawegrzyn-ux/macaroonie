@@ -594,6 +594,53 @@ export function Section() {
         if one is refused, take a screenshot of it instead. If a file can't be read, the
         message and the file go back into the message box so you can try again.
       </InfoBox>
+      <H3>Pictures from Pepper</H3>
+      <P>
+        Ask Pepper for a picture, for example <em>"Make a wide photo of our pad Thai for the
+        website banner"</em>. Pepper writes the instructions for an image maker (ChatGPT,
+        Gemini or Grok, whichever your group has) and shows a card first: what it will draw,
+        the shape, which maker, and where it goes. Tap <strong>Change what to draw, what it
+        shows (alt text)</strong> to rewrite the instructions, then <strong>Make it</strong>.
+        A picture takes up to a minute or two.
+      </P>
+      <P>
+        The picture shows in the chat with a link, <strong>Open in the Media library</strong>,
+        which opens the library at that picture. Every picture goes in the{' '}
+        <strong>Pepper pictures</strong> category, with its alt text, ready for the website,
+        menus, screens and vouchers. Tap the picture to see it full size, or{' '}
+        <strong>Picture</strong> to download it.
+      </P>
+      <InfoBox type="info">
+        Making a picture needs Manage on the Media library. Each picture is charged to your
+        group by the image maker, so Pepper always asks first and never makes one by itself.
+        One person can ask for 10 pictures in 10 minutes, and a group for 100 a day. The
+        shapes are square, wide and tall; Grok makes them from the words only, so its shape
+        can differ. If no maker is set up, or one turns your group&apos;s key down, ask
+        Macaroonie support. Pictures can&apos;t be edited by Pepper yet: ask for a new one
+        with different words.
+      </InfoBox>
+      <H3>Tables, charts and diagrams in the chat</H3>
+      <P>
+        When figures are easier to read as a table or a chart, Pepper draws them in the chat:
+        for example <em>"Compare last week's sales by venue as a chart"</em> or{' '}
+        <em>"Show the closing up steps as a diagram"</em>. Each one is a card:
+      </P>
+      <DataTable
+        head={['Card', 'What you can do']}
+        rows={[
+          ['Table', 'Money, numbers and percentages are set out in columns. Download it as CSV for a spreadsheet.'],
+          ['Chart', 'Bars, lines, areas, a pie, or bars and a line together. Show the figures under it, or download it as PNG, SVG or its figures as CSV.'],
+          ['Diagram', 'Steps and choices joined by arrows, such as a process or who reports to whom. Download it as PNG or SVG.'],
+          ['Picture', 'A picture Pepper made. Open it in the Media library or download it.'],
+        ]}
+      />
+      <P>
+        Tap the arrows in a card&apos;s corner to see it full size; Escape or the cross closes it.
+        A chart&apos;s PNG and SVG carry its key (the names of the series or the parts).
+        A short list in an answer may also come as a plain table. The figures come from what
+        Pepper looked up in the chat, so check them against the report or page before you
+        act on them.
+      </P>
       <H3>Talking to Pepper</H3>
       <P>
         The <strong>microphone</strong> next to the message box works two ways. <strong>Tap</strong> it to start,
@@ -892,6 +939,26 @@ export function Section() {
         without it and says <em>Web search wasn&apos;t available for this one</em>. The AI usage
         tab says which groups have web search on and how many searches each has made this month;
         Anthropic charges for each search on top of the usual use.
+      </P>
+      <H3>Image makers for pictures (platform admins)</H3>
+      <P>
+        Each restaurant group pays for its own pictures, with its own key. On the{' '}
+        <strong>Platform</strong> page, <strong>AI usage</strong> tab, open{' '}
+        <strong>Image makers</strong> under the group. There is a form for ChatGPT (OpenAI),
+        Gemini (Google) and Grok (xAI): paste the group&apos;s key and press{' '}
+        <strong>Check and save</strong>. The key is checked with the maker first and stored
+        encrypted; afterwards only its last four characters show. Leave the model empty to use
+        the maker&apos;s usual one. Under each key the form says where to get one: ChatGPT
+        needs an API key from platform.openai.com (not a ChatGPT sign-in), with the
+        organisation verified for gpt-image-1.
+      </P>
+      <P>
+        <strong>Switched on</strong> lets Pepper use that maker; <strong>Pepper&apos;s first
+        choice</strong> is the one it uses unless someone names another. The group&apos;s first
+        key becomes its first choice. <strong>Check the key</strong> tests a saved key,
+        and <strong>Remove</strong> (asks you to confirm) deletes it; pictures already made stay
+        in the group&apos;s Media library. The row shows the makers set up and how many pictures
+        the group made this month.
       </P>
     </section>
   )

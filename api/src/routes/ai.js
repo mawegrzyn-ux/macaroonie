@@ -43,6 +43,10 @@
 //   PUT    /platform/key               { api_key } checked with Anthropic, then saved
 //   POST   /platform/key/test          checks the key the chats use now
 //   DELETE /platform/key               removes the saved key (back to .env)
+//   Image maker keys per group and the pictures route: routes/aiImages.js
+//   (migration 336). /status lists the group's makers that are on
+//   (image_makers), /platform/tenants each group's keys (image_keys) and
+//   this month's pictures.
 //
 // Chats are gated by ai_settings.staff_enabled and the ai_assistant module
 // (view); each booking tool then checks the person's Bookings permission.
@@ -68,6 +72,7 @@ import { ACTION_LABELS } from '../../../shared/pepperActions.js'
 import { wantsStream, eventStream, errorEvent } from '../ai/sse.js'
 import { staffInstructions, ownFieldsFor } from '../ai/prompts.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
+import { IMAGE_MAKER_KEYS } from '../../../shared/imageMakers.js'
 import { venueWordList, firstNameOf, MAX_WORDS } from '../../../shared/venueWords.js'
 import { saveUpload, loadOwnAttachment, deleteUnsent, MAX_BYTES, MAX_PER_MESSAGE } from '../ai/attachments.js'
 
@@ -172,6 +177,11 @@ export default async function aiRoutes(app) {
     const settings = await getAiSettings(req.tenantId)
     const level = await permissionLevel(req, 'ai_assistant')
     const share = level === 'none' ? null : await personUnitsLeft(req.tenantId, req.user.sub)
+    // The image makers the group has switched on (migration 336): the chat
+    // offers to make pictures when there is one.
+    const makers = level === 'none' ? [] : await withTenant(req.tenantId, tx => tx`
+      SELECT provider FROM ai_image_keys WHERE tenant_id = ${req.tenantId} AND enabled = true
+    `)
     return {
       configured,
       enabled:      settings.staff_enabled,
@@ -183,6 +193,7 @@ export default async function aiRoutes(app) {
       voice_confirm: settings.staff_enabled && settings.voice_confirm,
       units_left:   level === 'none' ? null : Math.max(0, await chatUnitsLeft(req.tenantId)),
       share_left:   share === null ? null : Math.max(0, share),
+      image_makers: IMAGE_MAKER_KEYS.filter(p => makers.some(m => m.provider === p)),
     }
   })
 
@@ -673,7 +684,12 @@ export default async function aiRoutes(app) {
                           AND u.channel IN ('staff_chat', 'guest_chat')), 0) AS chat_units,
              COALESCE((SELECT sum(u.requests) FROM ai_usage u
                         WHERE u.tenant_id = t.id AND u.month = ${usageMonth()}
-                          AND u.channel IN ('staff_mcp', 'guest_mcp')), 0) AS mcp_calls
+                          AND u.channel IN ('staff_mcp', 'guest_mcp')), 0) AS mcp_calls,
+             -- Its image makers (migration 336): which have a key, which are on.
+             COALESCE((SELECT json_agg(json_build_object('provider', k.provider, 'enabled', k.enabled, 'is_default', k.is_default) ORDER BY k.provider)
+                         FROM ai_image_keys k WHERE k.tenant_id = t.id), '[]'::json) AS image_keys,
+             (SELECT count(*) FROM ai_images i
+               WHERE i.tenant_id = t.id AND i.ok AND i.created_at >= ${usageMonth()}::date)::int AS pictures
         FROM tenants t
         LEFT JOIN ai_settings s ON s.tenant_id = t.id
        WHERE t.is_active = true

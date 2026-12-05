@@ -132,3 +132,21 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - **The cap counts runs per rule per day at the event's venue** (a day by the venue's clock, a task's by the feed's day); capped events are recorded but not offered later.
 - The live model has not read a sentence (the stand-in did, in the tests, the evaluation set's `rule_from_sentence` and the browser check): its reading of awkward sentences ("if a delivery is short", "every Monday") is unmeasured.
 - ~~Browser check at 1280 px only~~ Step 9 (24 Nov 2026) checked Settings' Rules list with the edit panel open, the Inventory page's New item with a required own field and the Stock tab at 1280 and 1015 px (Chromium, the harness): no sideways scroll, every control in the panel 48 px. Left: the phone app and a tablet's real touch weren't checked; change_rule, stock_on_hand and count_stock haven't been run by the live model.
+
+**131. Pictures from image makers and the chat's cards, follow-ups (5 Dec 2026, migration 336)**
+
+- **No editing or variations**: Pepper makes a new picture from words; it can't change part of one, extend it, or start from a photo in the Media library or one attached to the chat (the makers offer edits; not wired).
+- **Grok's shape is in the words only**: its images API takes no size, so a wide or tall picture from Grok may come back square.
+- **Picture limits are fixed**: 10 in 10 minutes per person, 100 a day per group (`PICTURES_PER_PERSON`, `PICTURES_PER_GROUP_DAY` in `routes/aiImages.js`), counted in `ai_images`. No setting per group, no cost figure (the Platform row shows pictures this month), and pictures are not in `addUsage()`. Over the staff connector a confirm tool runs without a card (as every confirm tool), so only these counts stop an AI app.
+- **The real makers haven't been called from a test**: the shapes were written from each maker's published API and checked against the stand-in (`fake-image-makers.mjs`). The first real key per maker should be tried on the live site.
+- **The Media link says nothing when the picture has gone**: a picture deleted or moved to another category since opens the category with nothing selected. On the phone the link opens the office Media page, which is laid out for 1015 px and up.
+- **Tables, charts and diagrams aren't saved anywhere but the chat**: no "save as a report" or "add to a dashboard" from a chart card, and a table's figures are what Pepper passed in, not re-read from a report.
+- **Diagram layout is layered, down or across** (`direction`): no groups, swimlanes or boxes inside boxes; 40 boxes and 60 arrows at most.
+- **Markdown tables in answers**: `:---:` is drawn right-aligned, `|-|-|` (single dashes) isn't taken as the rule row, rows past 100 are dropped without a note, more than 12 columns stays as text, and a second table in the same paragraph stays as text. Pepper is told to keep markdown tables to five rows and four columns.
+- **Table cells**: a percentage column's decimals are set per cell (4.7% beside 4.75%); a figure written the continental way ("1.234,56") is read as 1.23456.
+- **Wide tables on a phone**: the first column scrolls away with the rest, with no hint that the table scrolls sideways.
+- **Downloads in the Macaroonie Office app**: the app's web view has no download handler, so a card's downloads (and other blob downloads in the admin) may do nothing there. An Office app task.
+- **A picture's download on S3 without CORS** falls back to opening the picture, which a browser may block after the wait.
+- **Two platform admins making different makers first choice at once**: one save fails on the unique index (a retry works).
+- **The legal pages don't name the image makers**: the Privacy policy's providers table and Terms 9.1 name only Anthropic for AI. A group's key is its own account with OpenAI, Google or xAI (as the services a customer connects under Terms 10.3), and Pepper sends that maker the instructions it wrote. The owner to decide whether the pages should name them, and how. The delete-account page and Privacy 9 do say how long a picture's instructions and who asked are kept.
+- **No cross-tenant sweep rows for `ai_image_keys` / `ai_images`**: making them through the API needs a maker to answer, and no route takes their ids; `pepper-pictures.test.mjs` checks the other group sees and uses none of them.

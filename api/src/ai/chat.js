@@ -317,10 +317,13 @@ async function appendMessage(conv, role, content) {
 //   _web: 'on'|'off'  on a _context block: the line saying web search went on
 //                     or off in this chat (webNoteBlocks())
 //   _attachment       an attached file: its data is filled in from `files`
+//   _card             on a tool_result: what the tool's card shows (a table,
+//                     a chart, a diagram), kept for the chat; the model got
+//                     the result without it (shownResult())
 const clean = (block, files) => {
   if (!block || typeof block !== 'object') return block
   if (block._attachment) return withFileData(block, files)
-  const { _note, _page, _context, _web, _form, ...rest } = block
+  const { _note, _page, _context, _web, _form, _card, ...rest } = block
   return rest
 }
 
@@ -720,7 +723,11 @@ async function handleToolUse(ctx, conv, block, emit) {
       // A tool with a card of its own (open_form): built from its result.
       const item = tool.display?.(out)
       if (item) emit?.({ type: 'card', card: { ...item, tool_use_id: block.id } })
-      return result(JSON.stringify(out))
+      // What the card shows (`_card`: a table, a chart) stays with the
+      // result for the chat; the model gets the result without it.
+      const res = result(JSON.stringify(shownResult(out)))
+      if (out && typeof out === 'object' && !Array.isArray(out) && out._card) res._card = out._card
+      return res
     }
 
     const card = await tool.describe(ctx, input)
@@ -1275,6 +1282,20 @@ function actionView(a) {
     // Undo (step 4d): until when it can still be undone; why the last Undo failed.
     undo_until: undoUntil(a)?.toISOString() ?? null,
     ...(a.undo_error && !a.undone_at ? { undo_error: a.undo_error } : {}),
+    // What a done card shows under it (make_picture's picture): the tool's
+    // display() of the stored result, never the model's words.
+    ...(a.status === 'done' ? doneShown(a) : {}),
+  }
+}
+
+function doneShown(a) {
+  const tool = DISPLAY_TOOLS.get(a.tool)
+  if (!tool?.confirm) return {}
+  try {
+    const shown = tool.display(a.result)
+    return shown ? { shown } : {}
+  } catch {
+    return {}
   }
 }
 
@@ -1339,7 +1360,10 @@ export async function displayItems(conv) {
     const res = tool && toolResults.get(b.id)
     if (!res) return null
     let item = null
-    try { item = tool.display(JSON.parse(res.content?.[0]?.text ?? 'null')) } catch { return null }
+    try {
+      const out = JSON.parse(res.content?.[0]?.text ?? 'null')
+      item = tool.display(res._card && out && typeof out === 'object' ? { ...out, _card: res._card } : out)
+    } catch { return null }
     if (!item) return null
     const saved = formSaves.get(b.id)
     return { ...item, tool_use_id: b.id, ...(saved ? { saved } : {}) }

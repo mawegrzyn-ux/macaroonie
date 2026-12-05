@@ -78,8 +78,9 @@
 // reports.js (the report builder: figures from the data, saved reports,
 // past runs), reportSchedules.js (report schedules and sends), site.js
 // (website, promotions, reviews, menu screens, booking emails, support),
-// general.js (open_page, how_do_i, what_can_i_do), forms.js (open_form) and briefing.js
-// (day_briefing).
+// general.js (open_page, how_do_i, what_can_i_do), forms.js (open_form), briefing.js
+// (day_briefing) and artifacts.js (make_picture, and the tables, charts and
+// diagrams shown in the chat).
 
 import { FILES } from './files.js'
 import { zodToJsonSchema } from 'zod-to-json-schema'
@@ -165,10 +166,11 @@ export function toolDescription(t) {
 }
 
 /** A tool's result as the model or an MCP client sees it: without `_undo`
- *  (ids for Undo, kept with the card and the audit only). */
+ *  (ids for Undo, kept with the card and the audit only) or `_card` (what a
+ *  done card shows under it: a made picture's address and ids). */
 export function shownResult(out) {
-  if (!out || typeof out !== 'object' || Array.isArray(out) || !('_undo' in out)) return out
-  const { _undo, ...rest } = out
+  if (!out || typeof out !== 'object' || Array.isArray(out) || !('_undo' in out || '_card' in out)) return out
+  const { _undo, _card, ...rest } = out
   return rest
 }
 

@@ -1234,6 +1234,52 @@ export function Section() {
         (<Mono>api/eval/tasks/safety.mjs</Mono>, with <Mono>readers</Mono>: the stand-in answers the tool&apos;s own
         model call), and <Mono>change_rule</Mono> (step 9a: the same rule, only its number changed).
       </P>
+      <H3>Pictures from image makers (migration 336)</H3>
+      <P>
+        Tables <Mono>ai_image_keys</Mono> (one row per group and maker: <Mono>provider</Mono> openai, gemini or grok,{' '}
+        <Mono>api_key</Mono> sealed with <Mono>seal()</Mono> and listed in <Mono>SEALED</Mono>, <Mono>key_hint</Mono> the
+        last four characters, <Mono>model</Mono>, <Mono>enabled</Mono>, <Mono>is_default</Mono> with a partial unique
+        index so a group has one first choice) and <Mono>ai_images</Mono> (the log: who, maker, model, words, shape,
+        the <Mono>media_items</Mono> row made, ok or the error, milliseconds). RLS forced on both. Report decisions in{' '}
+        <Mono>api/src/reports/catalogue/pepper.js</Mono>; registry object <Mono>pepper.pictures</Mono>.
+      </P>
+      <DataTable
+        head={['Part', 'Where']}
+        rows={[
+          ['The makers', 'shared/imageMakers.js: IMAGE_MAKERS (label, default model, models, sizes or ratios), IMAGE_SHAPES, PROMPT_MIN / PROMPT_MAX (2000, what a card field holds), pickMaker(keys, asked), pictureFileName(), keyHint(), cleanModel().'],
+          ['Calling them', 'api/src/services/imageMakers.js: makePicture({ provider, apiKey, model, prompt, shape }) returns { buffer, mimetype, model, revised_prompt }; checkMakerKey() for Check and save. OpenAI POST /v1/images/generations (b64_json, size from the shape); Gemini POST /v1beta/models/{model}:generateContent with responseModalities IMAGE and imageConfig.aspectRatio (x-goog-api-key); xAI /v1/images/generations with response_format b64_json, the shape in the words. MakerError maps a key turned down to 401, too many requests 429, a refusal 422, an unknown model 502, a timeout 504 (150 s to make, 15 s to check). pictureType() checks the bytes are PNG, JPEG or WebP. env AI_IMAGE_BASE_URL (tests only) sends every call to one address.'],
+          ['Making one', 'POST /api/ai/images (routes/aiImages.js; Media manage (PICTURE_MODULES) and Pepper View, Pepper switched on): picks the maker (409 none, 422 the one asked for has no key), counts ai_images (PICTURES_PER_PERSON 10 in PICTURE_WINDOW_MINUTES 10 by user_sub, PICTURES_PER_GROUP_DAY 100; 429 before the maker is asked: the route\'s rate limit lets Pepper\'s in-process calls through, so the count is the real limit), unseals the key, makes the picture, stores it with getStorage().put, upserts the PICTURES_CATEGORY category, inserts media_items (scope shared, alt text) and ai_images; 201 { item, provider, provider_label, model, category, ms }. A maker failure is logged with ok false; a key the maker turns down is a 409 for the group; another 403 (an account problem) is a 502 with the maker\'s words. A save that fails after the maker answered is logged, its stored file deleted, and answered 502.'],
+          ['The group\'s makers', 'GET /api/ai/images/makers (enabled makers and shapes); GET /api/ai/status adds image_makers.'],
+          ['Platform', 'GET /api/ai/images/platform/:tenantId (the view: each maker with has_key, key_hint, model, enabled, is_default, and this month\'s made and failed), PUT /platform/:tenantId/:provider { api_key?, model?, enabled?, is_default? } (a new key is checked first; the first key becomes the default; is_default clears the others), POST /platform/:tenantId/:provider/test, DELETE /platform/:tenantId/:provider. requirePlatformAdmin, system mode by the tenant in the URL. GET /api/ai/platform/tenants adds image_keys and pictures. Admin: components/platform/ImageKeysCard.jsx, opened from each row of AiLimitsPanel.jsx.'],
+          ['Pepper', 'make_picture (tools/artifacts.js, consequential, confirm): describe() checks Media manage and finds the maker through GET /makers, and pins it (pin.maker), so a first choice changed while the card waits doesn\'t move it; editable prompt (note) and alt_text; run() posts to /api/ai/images through callApi and returns the message for the model plus _card (url, item, file name, size, alt text, maker, category, link /media?item=&category=). display() turns the result into a picture item under the done card.'],
+          ['Media library at one picture', 'pages/Media.jsx reads ?item= and ?category= (UUIDs only) and passes openItem / openCategory to MediaLibrary.jsx, which starts on that category and selects and scrolls to the item once loaded (data-media-item on each tile).'],
+        ]}
+      />
+      <H3>Tables, charts and diagrams in the chat</H3>
+      <P>
+        Three tools in <Mono>tools/artifacts.js</Mono>, section <Mono>artifacts</Mono>: <Mono>show_table</Mono> (core,
+        read only), <Mono>show_chart</Mono> (core) and <Mono>show_diagram</Mono>. Each checks its input with a shared
+        rule and returns a short line for the model and the card in <Mono>_card</Mono>.
+      </P>
+      <DataTable
+        head={['Part', 'Where']}
+        rows={[
+          ['Tables', 'shared/chatArtifacts.js normaliseTable(): up to 12 columns and 100 rows, formats text, number, money, percent, date (cells drawn with formatValue() from shared/reports/format.js); tableCsv() with CRLF, quoting and a quote mark before a cell starting = + - @ tab or return.'],
+          ['Charts', 'normaliseChart() (bar, line, area, combo, pie; 6 series, 60 points) and chartResult(), which builds the report result shape so the chat draws with ReportChart (shared/reports/chart.js); percentages become fractions as the report engine keeps them. chartTable() for Show the figures and the CSV.'],
+          ['Diagrams', 'shared/diagram.js: normaliseDiagram() (boxes, rounds, diamonds, circles; tones), layoutDiagram() (loops turned round, longest-path layers, a point for each layer a long arrow crosses, barycentre ordering, arrows spread along a box\'s side), diagramSvg() with every word escaped.'],
+          ['The _card path', 'A non-confirm tool\'s result keeps _card on its tool_result for the chat; clean() in chat.js strips it before any block goes to the model, and shownResult() (tools/index.js) strips _undo and _card from what the model reads. displayOf() merges _card back into the item. A done confirm card gets shown from tool.display(result) through doneShown() in actionView().'],
+          ['Admin', 'components/ai/artifacts.jsx (lazy from ChatView.jsx): PictureCard, TableCard, ChartCard, DiagramCard in one frame with a full-size view (focus on Close, back to the opener after; Escape caught in the capture phase and stopped, so the Ask Pepper drawer stays open), and downloads (CSV with a byte order mark, SVG, PNG at twice the size through a canvas, a chart\'s with legend inside, the picture by fetch; a failed one says so). ChatView.jsx also draws a markdown table in an answer (markdownTable(), chat-md-table).'],
+          ['In AI apps', 'The staff connector offers the three show tools too, but draws nothing there (_card is never sent): outside staff_chat each returns the figures instead (a table\'s columns and formatted rows, a chart\'s figures, a diagram\'s boxes and arrows) and tells the app to put them in its answer.'],
+          ['Chart dates', 'dateBucket() in shared/chatArtifacts.js: labels that are all real days (isDay()) step by year, quarter, month (all the 1st), week (one weekday) or day, and chartResult() gives the date column that bucket, so six months are six slots; dates too uneven for a timeline are words, one slot each.'],
+          ['Erasure', 'eraseFromAi() scrubs a guest\'s identifiers from ai_images.prompt; cleanUpAi() clears prompt, user_email and user_sub after 365 days, as the audit; an emailed request clears user_sub and user_email (the steps in outstanding/shell.md item 86), and the delete-account page and Privacy 9 say so.'],
+        ]}
+      />
+      <P>
+        Tests: <Mono>api/test/pepper-pictures.test.mjs</Mono> with the stand-in makers in{' '}
+        <Mono>api/test/support/fake-image-makers.mjs</Mono> (a key with &quot;bad&quot; is turned down, words with
+        &quot;forbidden&quot; refused, the model &quot;nope&quot; unknown); <Mono>shared/test/imageMakers.test.mjs</Mono>,{' '}
+        <Mono>chatArtifacts.test.mjs</Mono> and <Mono>diagram.test.mjs</Mono>.
+      </P>
     </section>
   )
 }

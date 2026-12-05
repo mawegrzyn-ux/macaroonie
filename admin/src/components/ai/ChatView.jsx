@@ -30,7 +30,7 @@
 // (usePepperPage(), lib/pepperPage.js), so "who is on here?" needs no venue
 // or date; on a report page, which report and period are open. A chip above
 // the message box shows what goes; tapping it stops sending it for this chat.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
@@ -45,6 +45,17 @@ import * as LucideIcons from 'lucide-react'
 import { canListen, canSpeak, listen, speak, stopSpeaking, readAloudOn, setReadAloud, yesOrNo } from '@/lib/speech'
 import { useMic, MicButton } from './mic'
 import ActionCard from './ActionCard'
+// Pictures, tables, charts and diagrams (artifacts.jsx): loaded when a chat has one.
+const ArtifactCard = lazy(() => import('./artifacts'))
+const ARTIFACTS = new Set(['picture', 'table', 'chart', 'diagram'])
+
+function Artifact({ item, linkFor }) {
+  return (
+    <Suspense fallback={<div className="h-24 rounded-lg border bg-background flex items-center justify-center"><Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /></div>}>
+      <ArtifactCard item={item} linkFor={linkFor} />
+    </Suspense>
+  )
+}
 import { photoCapture } from '../../lib/officeApp'
 
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
@@ -533,7 +544,17 @@ function ChatItem({ item, decide, busy = false, linkFor = null, onFormSaved = nu
       </div>
     )
   }
-  if (item.type === 'action') return <ActionCard card={item} decide={decide} busy={busy} />
+  if (item.type === 'action') {
+    // A done card can show what it made under it (make_picture's picture).
+    if (!item.shown) return <ActionCard card={item} decide={decide} busy={busy} />
+    return (
+      <div className="space-y-2">
+        <ActionCard card={item} decide={decide} busy={busy} />
+        {ARTIFACTS.has(item.shown.type) && <Artifact item={item.shown} linkFor={linkFor} />}
+      </div>
+    )
+  }
+  if (ARTIFACTS.has(item.type)) return <Artifact item={item} linkFor={linkFor} />
   if (item.type === 'form') return <FormCard card={{ ...item.form, tool_use_id: item.tool_use_id, saved: item.saved }} linkFor={linkFor} onFormSaved={onFormSaved} />
   if (item.type === 'nav') return <NavCard pages={item.pages} linkFor={linkFor} />
   return null
@@ -720,6 +741,16 @@ export function RichText({ text }) {
     <div className="space-y-2">
       {blocks.map((b, i) => {
         const lines = b.split('\n')
+        const md = markdownTable(lines)
+        if (md) {
+          return (
+            <div key={i} className="space-y-2">
+              {md.before && <p className="whitespace-pre-wrap break-words"><Inline text={md.before} /></p>}
+              <MarkdownTable table={md} />
+              {md.after && <p className="whitespace-pre-wrap break-words"><Inline text={md.after} /></p>}
+            </div>
+          )
+        }
         if (lines.every(l => /^\s*([-*]|\d+\.)\s+/.test(l))) {
           const ordered = /^\s*\d+\./.test(lines[0])
           const List = ordered ? 'ol' : 'ul'
@@ -731,6 +762,56 @@ export function RichText({ text }) {
         }
         return <p key={i} className="whitespace-pre-wrap break-words"><Inline text={b} /></p>
       })}
+    </div>
+  )
+}
+
+// A markdown table in a paragraph of an answer (| a | b |, then |---|---|,
+// then rows), with the words before and after it: { before, head, align,
+// rows, after }, or null when there is none.
+const cellsOf = line => {
+  let t = line.trim()
+  if (t.startsWith('|')) t = t.slice(1)
+  if (t.endsWith('|') && !t.endsWith('\\|')) t = t.slice(0, -1)
+  return t.split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').trim())
+}
+const isRule = line => {
+  if (!line?.includes('-') || !line.includes('|')) return false
+  const c = cellsOf(line)
+  return c.length > 0 && c.every(x => /^:?-{2,}:?$/.test(x))
+}
+function markdownTable(lines) {
+  const at = lines.findIndex((l, k) => l.includes('|') && isRule(lines[k + 1]))
+  if (at < 0) return null
+  const head = cellsOf(lines[at])
+  const rule = cellsOf(lines[at + 1])
+  if (head.length !== rule.length || head.length > 12) return null
+  let end = at + 2
+  while (end < lines.length && lines[end].includes('|')) end++
+  const align = rule.map(c => (c.endsWith(':') ? 'right' : 'left'))
+  return {
+    before: lines.slice(0, at).join('\n').trim(),
+    head, align,
+    rows: lines.slice(at + 2, end).slice(0, 100).map(l => { const c = cellsOf(l); return head.map((_, j) => c[j] ?? '') }),
+    after: lines.slice(end).join('\n').trim(),
+  }
+}
+
+function MarkdownTable({ table }) {
+  return (
+    <div className="overflow-x-auto rounded-md border" data-testid="chat-md-table">
+      <table className="w-full text-sm border-collapse">
+        <thead className="bg-muted">
+          <tr>{table.head.map((h, j) => <th key={j} scope="col" className={cn('px-3 py-1.5 text-xs font-semibold whitespace-nowrap', table.align[j] === 'right' ? 'text-right' : 'text-left')}><Inline text={h} /></th>)}</tr>
+        </thead>
+        <tbody>
+          {table.rows.map((r, i) => (
+            <tr key={i} className="border-t">
+              {r.map((c, j) => <td key={j} className={cn('px-3 py-1.5 align-top', table.align[j] === 'right' ? 'text-right tabular-nums whitespace-nowrap' : 'break-words')}><Inline text={c} /></td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
