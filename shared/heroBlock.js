@@ -92,6 +92,30 @@ function accentStyle(v) {
  * and the CSS of each part (objects of CSS properties; styleString() for the
  * site, styleObject() for the builder).
  */
+/**
+ * The hero heading's HTML as the site and the builder draw it: its words,
+ * with <em> for the accent words (an <i> becomes one) and <br>; any other
+ * tag is dropped (its words kept) and every attribute with it. Text is
+ * escaped, keeping the entities already written. Unclosed <em>s are closed.
+ */
+export function heroHeadingHtml(raw) {
+  const s = String(raw == null ? '' : raw)
+  let out = ''
+  let open = 0
+  const text = t => t.replace(/&(?!(?:[a-z][a-z0-9]*|#\d+|#x[0-9a-f]+);)/gi, '&amp;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  for (const m of s.matchAll(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>|([^<]+)|</g)) {
+    if (m[3] != null) { out += text(m[3]); continue }
+    if (!m[2]) { out += '&lt;'; continue }
+    const tag = m[2].toLowerCase()
+    if (tag === 'br') { if (!m[1]) out += '<br>'; continue }
+    if (tag !== 'em' && tag !== 'i') continue
+    if (m[1]) { if (open > 0) { open--; out += '</em>' } }
+    else { open++; out += '<em>' }
+  }
+  while (open-- > 0) out += '</em>'
+  return out
+}
+
 export function heroLayout(d = {}) {
   const left = d.align === 'left'
   const white = whiteWords(d.design)
@@ -104,7 +128,8 @@ export function heroLayout(d = {}) {
   const bFont = blockFont(d.button_font, 'var(--f-body)')
   const fontNames = { heading: hFont.google, accent: aFont.google, text: tFont.google, button: bFont.google }
 
-  const headingHtml = typeof d.heading_html === 'string' && d.heading_html.trim() ? d.heading_html : null
+  const cleanHtml = heroHeadingHtml(d.heading_html)
+  const headingHtml = cleanHtml.replace(/<[^>]*>/g, '').trim() ? cleanHtml : null
   const logoPx = own(LOGO_PX, d.logo_size, LOGO_PX.medium)
   const buttons = (Array.isArray(d.ctas) ? d.ctas : []).map(b => {
     const primary = b?.style !== 'secondary'

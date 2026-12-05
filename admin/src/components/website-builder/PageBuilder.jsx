@@ -11,16 +11,20 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { startHistory, change, undo, redo, canUndo, canRedo, mapHistory, sameValue, editKey } from '@shared/editHistory.js'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  DndContext, closestCorners, PointerSensor, TouchSensor, useSensor, useSensors,
+  DndContext, closestCorners, PointerSensor, TouchSensor, KeyboardSensor, useSensor, useSensors,
 } from '@dnd-kit/core'
 import {
-  SortableContext, verticalListSortingStrategy,
+  SortableContext, verticalListSortingStrategy, sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable'
 import {
   Save, RefreshCw, Layers, Loader2, Sparkles, X, ExternalLink, Monitor, Smartphone,
-  Maximize2, Minimize2, Undo2, Redo2, AlertTriangle,
+  Maximize2, Minimize2, Undo2, Redo2, AlertTriangle, ListTree, Lock,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { usePermission } from '@/hooks/usePermission'
+import { lockedIds as lockedIdsOf, lockedChanges } from '@shared/blockLocks.js'
+import { useGoTo } from './goTo'
+import { Outline, blockLabel, tabName } from './Outline'
 import { cn } from '@/lib/utils'
 import { newBlock, PAGE_TEMPLATES, BLOCK_BY_KEY } from './blockRegistry'
 import { ThemeFrame }     from './canvas/ThemeFrame'
@@ -62,7 +66,8 @@ function samePage(a, b) {
 const NOT_TYPING = /^(checkbox|radio|range|button|submit|reset|color|file|image)$/i
 function typingIn(t) {
   if (!t || !t.tagName) return false
-  if (t.isContentEditable || t.tagName === 'TEXTAREA') return true
+  // A dropdown's own keys (Alt+Down opens it) aren't the builder's.
+  if (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return true
   return t.tagName === 'INPUT' && !NOT_TYPING.test(t.type || 'text')
 }
 
@@ -100,8 +105,9 @@ import {
   removeBlock as treeRemove,
   duplicateBlock as treeDuplicate,
   copyOfBlock,
-  moveWithinParent, reorderWithinParent, insertAt, listForParent,
-  moveAcrossParents, parentKey, parseParentKey,
+  reorderWithinParent, insertAt, listForParent,
+  moveAcrossParents, parseParentKey, patchBlock,
+  stepMove, canStep, moveTargets, moveToTarget,
 } from './blockTree'
 
 // PageBuilder targets either:
@@ -247,14 +253,53 @@ export function PageBuilder({
   // has unsaved changes: the person picks theirs or the record's.
   const [elsewhere, setElsewhere] = useState(null)
   const { blocks, showHeader, showFooter, style: pendingStyle } = hist.present
+  // Locked blocks (step E3, shared/blockLocks.js): a change that would
+  // alter, delete or move content out of a locked block is refused here, as
+  // the API refuses it, with a note; only the lock switch itself changes one
+  // (opts.lock). Going back to a saved state (Back to saved, Load the saved
+  // page, undo and redo) isn't a change made here.
+  const { isOwnerOrAdmin: canLock } = usePermission('website')
+  const [lockNote, setLockNote] = useState(false)
+  function refusedByLock(cur, next) {
+    if (!next || next === cur) return false
+    if (!lockedChanges(cur.blocks, next.blocks).length) return false
+    setLockNote(true)
+    return true
+  }
   // Every change to the page is a step; opts.merge joins quick changes to one
   // block (typing) into one step.
-  function setPage(fn, opts) { setHist(h => change(h, fn, opts)) }
+  function setPage(fn, opts) {
+    if (!opts?.lock && !opts?.restore) {
+      const cur = hist.present
+      if (refusedByLock(cur, typeof fn === 'function' ? fn(cur) : fn)) return
+    }
+    setHist(h => change(h, fn, opts))
+  }
+  // Undo and redo: going back past a lock that someone else set (Load the
+  // saved page brought it) would change the locked block again; refused
+  // for those who can't change locked blocks, as the API would refuse it.
+  function stepHistory(fn) {
+    const next = fn(hist)
+    if (!canLock && next.present !== hist.present && lockedChanges(hist.present.blocks, next.present.blocks).length) {
+      setLockNote(true)
+      return false
+    }
+    setHist(next)
+    return true
+  }
   function setBlocks(next, opts) {
     setPage(s => ({ ...s, blocks: typeof next === 'function' ? next(s.blocks) : next }), opts)
   }
   const [selectedId, setSelectedId] = useState(null)
   const [inspectorOpen, setInspectorOpen] = useState(false)
+  // The outline (step E3), remembered per browser like full screen.
+  const [outlineOpen, setOutlineOpenState] = useState(() => {
+    try { return localStorage.getItem('maca_builder_outline') === '1' } catch { return false }
+  })
+  function setOutlineOpen(on) {
+    setOutlineOpenState(on)
+    try { localStorage.setItem('maca_builder_outline', on ? '1' : '0') } catch { /* private mode */ }
+  }
   const [templatesOpen, setTemplatesOpen] = useState(false)
   // Approximate mobile preview — narrows the canvas box to a phone-ish
   // width. This does NOT change the browser's actual viewport, so CSS
@@ -310,20 +355,44 @@ export function PageBuilder({
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
-  // Ctrl+Z (Cmd+Z) undoes, Ctrl+Shift+Z (Cmd+Shift+Z) and Ctrl+Y redo,
-  // except while typing in a box or in text on the page, where the box's own
-  // undo works, and while a dialog is open over the builder.
+  // Keys, except while typing in a box or in text on the page (the box's own
+  // keys work), while a dialog or picker is open over the builder, and while
+  // a block is being moved by the keyboard:
+  //   Ctrl+Z (Cmd+Z) undo; Ctrl+Shift+Z (Cmd+Shift+Z) and Ctrl+Y redo
+  //   with a block selected (step E2): Delete or Backspace deletes it,
+  //   Ctrl+D (Cmd+D) duplicates it, Alt+Up and Alt+Down move it a step,
+  //   Escape closes its settings, then lets it go.
+  const keys = useRef(null)
+  keys.current = { selectedId, inspectorOpen, remove, duplicate, move, stepHistory }
+  const [dragging, setDragging] = useState(false)
+  const draggingRef = useRef(false)
+  draggingRef.current = dragging
   useEffect(() => {
     function onKey(e) {
-      if (e.altKey) return
-      const k = String(e.key).toLowerCase()
-      const undoKey = k === 'z' && (e.ctrlKey || e.metaKey)
-      const redoY = k === 'y' && e.ctrlKey && !e.metaKey
-      if (!undoKey && !redoY) return
+      if (draggingRef.current) return
       if (typingIn(e.target)) return
       if (document.querySelector('[aria-modal="true"], [role="dialog"], [role="alertdialog"]')) return
-      e.preventDefault()
-      setHist(redoY || e.shiftKey ? redo : undo)
+      const k = String(e.key).toLowerCase()
+      const mod = e.ctrlKey || e.metaKey
+      if (!e.altKey && ((k === 'z' && mod) || (k === 'y' && e.ctrlKey && !e.metaKey))) {
+        e.preventDefault()
+        keys.current.stepHistory(k === 'y' || e.shiftKey ? redo : undo)
+        return
+      }
+      const cur = keys.current
+      // In the block's settings a key is the setting's (Delete on a focused
+      // button there isn't Delete the block), apart from Escape.
+      const inPanel = !!e.target?.closest?.('[data-testid="block-inspector"]')
+      const id = cur.selectedId
+      if (k === 'escape') {
+        if (cur.inspectorOpen) { e.preventDefault(); setInspectorOpen(false) }
+        else if (id) { e.preventDefault(); setSelectedId(null) }
+        return
+      }
+      if (!id || inPanel) return
+      if ((k === 'delete' || k === 'backspace') && !mod && !e.altKey) { e.preventDefault(); cur.remove(id); return }
+      if (k === 'd' && mod && !e.altKey && !e.shiftKey) { e.preventDefault(); cur.duplicate(id); return }
+      if (e.altKey && !mod && (k === 'arrowup' || k === 'arrowdown')) { e.preventDefault(); cur.move(id, k === 'arrowup' ? -1 : 1) }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -346,7 +415,43 @@ export function PageBuilder({
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor,   { activationConstraint: { delay: 200, tolerance: 8 } }),
+    // Keyboard drag (step E2): Space or Enter on a handle picks the block
+    // up, the arrows move it, Space or Enter drops it, Escape puts it back.
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
+  // Locked blocks and the blocks inside them (step E3).
+  const locked = useMemo(() => lockedIdsOf(blocks), [blocks])
+
+  // Go to block from the Publish window's check (step S2, goTo.js): select
+  // the block, open its settings and bring it into view.
+  const goTo = useGoTo()
+  const goToBlock = goTo.target && !goTo.target.page ? goTo.target.block : null
+  // The scroll's timer lives in a ref: clearing the target (below) runs the
+  // effect again, which must not cancel the scroll on its way.
+  const goToTimer = useRef(null)
+  useEffect(() => () => clearTimeout(goToTimer.current), [])
+  useEffect(() => {
+    if (!goToBlock || !config) return
+    goTo.clear('block')
+    if (!findBlock(blocks, goToBlock)) return
+    setSelectedId(goToBlock)
+    setInspectorOpen(true)
+    // The canvas draws after the page's data and theme arrive: look for the
+    // block for up to 3 s, then scroll it in again once the settings panel
+    // (and fonts) have settled the layout.
+    let tries = 0
+    const find = () => {
+      const el = document.querySelector('.pcf-block[data-block-id="' + CSS.escape(goToBlock) + '"]')
+      if (el) {
+        el.scrollIntoView({ block: 'center' })
+        goToTimer.current = setTimeout(() => el.isConnected && el.scrollIntoView({ block: 'center' }), 400)
+      } else if (++tries < 30) goToTimer.current = setTimeout(find, 100)
+    }
+    clearTimeout(goToTimer.current)
+    goToTimer.current = setTimeout(find, 50)
+  // Only a new target: the blocks are read as they are then.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goToBlock, config])
 
   // Saves the page as it is (and a template's look, on Home). What was sent
   // becomes the baseline, so the record coming back changes nothing here.
@@ -491,6 +596,7 @@ export function PageBuilder({
     const info = findBlock(blocks, id)
     if (!info) return
     const next = { ...hist.present, blocks: treeRemove(hist.present.blocks, id) }
+    if (refusedByLock(hist.present, next)) return
     setHist(h => change(h, next))
     setDeleted({ present: next, label: BLOCK_BY_KEY[info.block.type]?.label || 'Block' })
     if (selectedId === id) { setSelectedId(null); setInspectorOpen(false) }
@@ -500,38 +606,100 @@ export function PageBuilder({
     const info = findBlock(blocks, id)
     if (!info) return
     const copy = copyOfBlock(info.block)
+    const cur = hist.present
+    if (refusedByLock(cur, { ...cur, blocks: treeDuplicate(cur.blocks, id, copy) })) return
     setBlocks(arr => treeDuplicate(arr, id, copy))
     setSelectedId(copy.id)
   }
+  // Move up and down step into and out of containers (step E2, stepMove()).
   function move(id, dir) {
-    setBlocks(arr => moveWithinParent(arr, id, dir))
+    setBlocks(arr => stepMove(arr, id, dir))
+  }
+  // Move to (step E2): the page's start or end, or the end of a column or tab.
+  function moveTo(id, key) {
+    const target = moveTargets(blocks, id).find(t => t.key === key)
+    if (target) setBlocks(arr => moveToTarget(arr, id, target))
+  }
+  function moveTargetsFor(id) {
+    const containers = flattenBlocks(blocks).filter(b => b.type === 'columns' || b.type === 'tabs')
+    return moveTargets(blocks, id).map(t => ({
+      ...t,
+      label: t.parent.kind === 'top'
+        ? (t.at === 'start' ? 'Top of the page' : 'End of the page')
+        : blockLabel(t.container).name + (containers.filter(c => c.type === t.container.type).length > 1
+          ? ' ' + (containers.filter(c => c.type === t.container.type).indexOf(t.container) + 1) : '')
+          + ' › ' + (t.container.type === 'tabs' ? tabName(t.slot, t.slotIndex) + ' tab' : 'Column ' + (t.slotIndex + 1))
+          + (locked.has(t.container.id) ? ' (locked)' : ''),
+    }))
+  }
+  // Select the Columns or Tabs block around a block (step E2).
+  function selectParent(id) {
+    const info = findBlock(blocks, id)
+    if (info?.parent?.kind === 'column') setSelectedId(info.parent.blockId)
+  }
+  // The block's own switches (step E3): its name and hidden; locked only by
+  // an owner or an admin, through the lock itself.
+  function setFlags(id, flags) {
+    setBlocks(arr => patchBlock(arr, id, b => {
+      const n = { ...b, ...flags }
+      for (const k of Object.keys(flags)) if (flags[k] == null || flags[k] === false || flags[k] === '') delete n[k]
+      return n
+    }))
+  }
+  function toggleLock(id) {
+    if (!canLock) { setLockNote(true); return }
+    const b = findBlock(blocks, id)?.block
+    // A block inside a locked one is locked with it: only the outer one toggles.
+    if (!b) return
+    if (!b.locked && locked.has(id)) { setLockNote(true); return }
+    setPage(s => ({ ...s, blocks: patchBlock(s.blocks, id, x => {
+      const n = { ...x }
+      if (x.locked) delete n.locked; else n.locked = true
+      return n
+    }) }), { lock: true })
+  }
+  function toggleHidden(id) {
+    const b = findBlock(blocks, id)?.block
+    if (b) setFlags(id, { hidden: !b.hidden })
+  }
+  function selectAndShow(id) {
+    setSelectedId(id)
+    const el = document.querySelector('.pcf-block[data-block-id="' + CSS.escape(id) + '"]')
+    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }
 
   // Add a block inside a column. Called from ColumnsCanvas.
   function addInColumn(parentRef, atIndex, key) {
     if (BLOCK_BY_KEY[key]?.isContainer) return
     const block = newBlock(key)
+    const cur = hist.present
+    if (refusedByLock(cur, { ...cur, blocks: insertAt(cur.blocks, parentRef, atIndex, block) })) return
     setBlocks(arr => insertAt(arr, parentRef, atIndex, block))
     setSelectedId(block.id)
     setInspectorOpen(true)
   }
 
-  // Insert a new block immediately after `afterId`, in whichever parent
-  // that block currently lives in — top-level or inside a Columns child.
-  // Used by BlockShell's per-block toolbar "add block after" button.
-  function insertAfter(afterId, key) {
+  // Insert a new block immediately after (or, with before, before) `afterId`,
+  // in whichever parent that block currently lives in: top-level or inside a
+  // column or tab. Used by BlockShell's toolbar "Add block after" and "Add
+  // block before" buttons (step E2).
+  function insertAfter(afterId, key, before = false) {
     const info = findBlock(blocks, afterId)
     if (!info) return
     if (info.parent.kind === 'column' && BLOCK_BY_KEY[key]?.isContainer) return
     const block = newBlock(key)
-    setBlocks(arr => {
+    const cur = hist.present
+    const add = arr => {
       const list = listForParent(arr, info.parent)
       const idx  = list.findIndex(b => b.id === afterId)
-      return insertAt(arr, info.parent, idx === -1 ? list.length : idx + 1, block)
-    })
+      return insertAt(arr, info.parent, idx === -1 ? list.length : idx + (before ? 0 : 1), block)
+    }
+    if (refusedByLock(cur, { ...cur, blocks: add(cur.blocks) })) return
+    setBlocks(add)
     setSelectedId(block.id)
     setInspectorOpen(true)
   }
+  function insertBefore(beforeId, key) { insertAfter(beforeId, key, true) }
 
   // ── Pictures dropped from the computer ─────────────────────
   // Onto an Image, Hero, Story or CTA strip block: that block's picture. Onto any
@@ -624,6 +792,12 @@ export function PageBuilder({
     onOpenInspector: (id) => { setSelectedId(id); setInspectorOpen(true) },
     onAddInColumn:   addInColumn,
     onInsertAfter:   insertAfter,
+    onInsertBefore:  insertBefore,
+    onSelectParent:  selectParent,
+    moveTargetsFor,
+    onMoveTo:        moveTo,
+    canStepFor:      (id, dir) => canStep(blocks, id, dir),
+    lockedIds:       locked,
     // A template not yet saved: the header and footer preview its look too.
     config: pendingStyle ? { ...canvasConfig, ...pendingLook } : canvasConfig,
   }
@@ -702,12 +876,12 @@ export function PageBuilder({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center border rounded-md overflow-hidden" role="group" aria-label="Undo and redo">
-            <button type="button" onClick={() => setHist(undo)} disabled={!canUndo(hist)}
+            <button type="button" onClick={() => stepHistory(undo)} disabled={!canUndo(hist)}
               aria-label="Undo" title="Undo (Ctrl+Z)" data-testid="builder-undo"
               className="inline-flex items-center justify-center w-12 h-12 touch-manipulation text-foreground hover:bg-accent disabled:opacity-40 disabled:hover:bg-transparent">
               <Undo2 className="w-4 h-4" />
             </button>
-            <button type="button" onClick={() => setHist(redo)} disabled={!canRedo(hist)}
+            <button type="button" onClick={() => stepHistory(redo)} disabled={!canRedo(hist)}
               aria-label="Redo" title="Redo (Ctrl+Shift+Z)" data-testid="builder-redo"
               className="inline-flex items-center justify-center w-12 h-12 border-l touch-manipulation text-foreground hover:bg-accent disabled:opacity-40 disabled:hover:bg-transparent">
               <Redo2 className="w-4 h-4" />
@@ -728,6 +902,12 @@ export function PageBuilder({
               <Smartphone className="w-4 h-4" />
             </button>
           </div>
+          <button type="button" onClick={() => setOutlineOpen(!outlineOpen)} aria-pressed={outlineOpen}
+            title="Outline: the page as a list, to select, move, hide and lock blocks" aria-label="Outline" data-testid="builder-outline-toggle"
+            className={cn('inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm min-h-[48px] touch-manipulation',
+              outlineOpen ? 'bg-primary/10 text-primary border-primary/40' : 'hover:bg-accent')}>
+            <ListTree className="w-3.5 h-3.5" /> <span className="hidden 2xl:inline">Outline</span>
+          </button>
           {showTemplates && (
             <button type="button" onClick={() => setTemplatesOpen(true)}
               className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation">
@@ -735,7 +915,7 @@ export function PageBuilder({
             </button>
           )}
           {dirty && (
-            <button type="button" onClick={() => setPage(() => baseline)}
+            <button type="button" onClick={() => setPage(() => baseline, { restore: true })}
               title="Back to the last save (Undo brings your changes back)"
               className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground px-2 py-2 min-h-[48px] touch-manipulation">
               <RefreshCw className="w-3.5 h-3.5" /> Back to saved
@@ -763,7 +943,7 @@ export function PageBuilder({
             This page was saved somewhere else (another tab, or someone else) while you were editing it.
             Load the saved page, or keep your changes: saving them then replaces the other version.
           </span>
-          <button type="button" onClick={() => { setPage(() => elsewhere); setBaseline(elsewhere); setElsewhere(null) }}
+          <button type="button" onClick={() => { setPage(() => elsewhere, { restore: true }); setBaseline(elsewhere); setElsewhere(null) }}
             className="min-h-[48px] px-3 rounded-md border border-amber-400 bg-background font-medium touch-manipulation">
             Load the saved page
           </button>
@@ -789,7 +969,9 @@ export function PageBuilder({
 
       {/* Canvas + Inspector */}
       <div className={fullScreen ? 'flex gap-3 flex-1 min-h-0' : 'flex gap-3 items-start'}>
-        <div className={`flex-1 min-w-0 border rounded-lg ${fullScreen ? 'bg-background overflow-y-auto' : 'bg-muted/30'}`}>
+        {/* isolate: the blocks' own layers (toolbars, handles, the Hidden and
+            Locked marks) stay under the builder's sticky toolbar. */}
+        <div className={`flex-1 min-w-0 border rounded-lg isolate ${fullScreen ? 'bg-background overflow-y-auto' : 'bg-muted/30'}`}>
           <div
             onClick={() => { setSelectedId(null); setInspectorOpen(false) }}
             onDragStart={noImageDrag} {...fileDrop.dropProps} data-testid="page-canvas"
@@ -809,7 +991,10 @@ export function PageBuilder({
                 </div>
               ) : (
                 <>
-                  <DndContext sensors={sensors} collisionDetection={closestCorners} onDragEnd={handleAnyDragEnd}>
+                  <DndContext sensors={sensors} collisionDetection={closestCorners}
+                    onDragStart={() => setDragging(true)}
+                    onDragCancel={() => setDragging(false)}
+                    onDragEnd={e => { setDragging(false); handleAnyDragEnd(e) }}>
                     <SortableContext id="top" items={blocks.map(b => b.id)} strategy={verticalListSortingStrategy}>
                       <BlockInserter onPick={(k) => addTop(k, 0)} />
                       {blocks.map((block, i) => (
@@ -843,17 +1028,34 @@ export function PageBuilder({
           </div>
         </div>
 
+        {/* The outline and the block's settings share one column on the
+            right, the outline on top, so the canvas keeps its width (step E3). */}
+        {(outlineOpen || (inspectorOpen && selectedBlock)) && (
+        <div data-testid="builder-side" className={cn('flex flex-col gap-3 w-[340px] shrink-0 min-h-0',
+          fullScreen ? 'h-full' : 'max-h-[calc(100vh-180px)] sticky top-0')}>
+        {outlineOpen && (
+          <Outline blocks={blocks} selectedId={selectedId} lockedIds={locked} canLock={canLock}
+            onSelect={selectAndShow} onToggleHidden={toggleHidden} onToggleLock={toggleLock}
+            onDragStart={() => setDragging(true)} onDragCancel={() => setDragging(false)}
+            onDragEnd={e => { setDragging(false); handleAnyDragEnd(e) }}
+            onClose={() => setOutlineOpen(false)} shared={!!(inspectorOpen && selectedBlock)} />
+        )}
         {inspectorOpen && selectedBlock && (
           <BlockInspector
             block={selectedBlock}
             nested={findBlock(blocks, selectedBlock.id)?.parent?.kind === 'column'}
             onChange={(next) => replace(selectedBlock.id, next)}
+            onFlags={(flags) => setFlags(selectedBlock.id, flags)}
+            onToggleLock={() => toggleLock(selectedBlock.id)}
+            locked={locked.has(selectedBlock.id)}
+            canLock={canLock}
             onClose={() => setInspectorOpen(false)}
             onJumpTo={onJumpTo}
             boxedSteps={boxedSteps}
             colours={inspectorColours}
-            fullHeight={fullScreen}
           />
+        )}
+        </div>
         )}
       </div>
 
@@ -878,11 +1080,25 @@ export function PageBuilder({
         <div data-testid="block-deleted"
           className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] rounded-lg shadow-lg bg-foreground text-background pl-4 pr-1 py-1 text-sm flex items-center gap-3">
           <span>{deleted.label} block deleted</span>
-          <button type="button" onClick={() => { setHist(undo); setDeleted(null) }}
+          <button type="button" onClick={() => { stepHistory(undo); setDeleted(null) }}
             className="min-h-[48px] px-4 rounded-md font-semibold underline underline-offset-2 touch-manipulation">
             Undo
           </button>
           <button type="button" onClick={() => setDeleted(null)} aria-label="Close this note"
+            className="w-12 h-12 flex items-center justify-center rounded-md touch-manipulation">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {lockNote && (
+        <div role="status" data-testid="lock-note"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] rounded-lg shadow-lg bg-foreground text-background pl-4 pr-1 py-1 text-sm flex items-center gap-3">
+          <Lock className="w-4 h-4 shrink-0" />
+          <span>{canLock
+            ? 'That block is locked. Unlock it first (its Advanced tab, or the outline).'
+            : 'That block is locked: only an owner or an admin can change it or unlock it.'}</span>
+          <button type="button" onClick={() => setLockNote(false)} aria-label="Close this note"
             className="w-12 h-12 flex items-center justify-center rounded-md touch-manipulation">
             <X className="w-4 h-4" />
           </button>

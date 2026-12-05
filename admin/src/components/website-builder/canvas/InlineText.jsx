@@ -24,6 +24,7 @@ export function InlineText({
   style,
   onFocus,
   onBlur,
+  ...rest   // data-* attributes (data-btn: a button, step D2)
 }) {
   const ref = useRef(null)
   const read = el => (lineBreaks ? el.innerText : el.textContent) || ''
@@ -42,6 +43,7 @@ export function InlineText({
 
   return (
     <Tag
+      {...rest}
       ref={ref}
       contentEditable
       suppressContentEditableWarning

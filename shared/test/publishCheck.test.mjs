@@ -1,0 +1,160 @@
+// The website's check before publishing (shared/publishCheck.js, website
+// builder step S2): errors (broken links, test pages) and warnings (empty
+// data blocks, missing alt text, descriptions, repeated anchors, contrast).
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { checkSite, brokenLink, emptyBlock, anchorsOf, eachShownBlock, TEST_PAGE_WORDS } from '../publishCheck.js'
+import { siteColours } from '../blockStyle.js'
+
+const COLOURS = siteColours({ theme: { colors: { primary: '#630812', accent: '#f4a7b9', background: '#ffffff', text: '#1a1a1a' } } })
+const blk = (id, type, data = {}, extra = {}) => ({ id, type, data, ...extra })
+const home = (blocks, extra = {}) => ({
+  place: { label: 'Home page', section: 'tenant-page', venue_id: null, page_id: null },
+  kind: 'home', path: '/', blocks, ctx: { colours: COLOURS }, venue_slug: null, ...extra,
+})
+function site({ homeBlocks = [], tenantPages = [], venues = [{ slug: 'soho' }], venuePages = {}, locationBlocks = {}, units, siteDescription = 'A site' } = {}) {
+  return {
+    units: units || [home(homeBlocks)],
+    homeBlocks, tenantPages, venues, venuePages, locationBlocks, siteDescription,
+  }
+}
+
+test('anchors: the ones blocks ask for and fall back to, tabs too; hidden blocks give none', () => {
+  const blocks = [
+    blk('a', 'text', { anchor_id: '#Our Menu' }),
+    blk('b', 'opening_hours'),
+    blk('c', 'tabs', { tabs: [{ id: 't1', label: 'One', anchor: 'one', blocks: [blk('d', 'find_us')] }] }),
+    blk('e', 'text', { anchor_id: 'gone' }, { hidden: true }),
+  ]
+  assert.deepEqual(anchorsOf(blocks).map(a => a.id), ['Our-Menu', 'hours', 'one', 'find-us'])
+  const seen = []
+  eachShownBlock(blocks, b => seen.push(b.id))
+  assert.deepEqual(seen, ['a', 'b', 'c', 'd'])
+})
+
+test('links that go nowhere, and the ones the check leaves alone', () => {
+  const s = site({
+    homeBlocks: [blk('h', 'text', { anchor_id: 'menu' })],
+    tenantPages: [
+      { slug: 'about', kind: 'page', blocks: [blk('p', 'text', { anchor_id: 'team' })] },
+      { slug: 'deal', kind: 'modal', blocks: [blk('m', 'text', { anchor_id: 'terms' })] },
+      { slug: 'ordering', kind: 'page', system_key: 'order', blocks: [] },
+    ],
+    venuePages: { soho: [{ slug: 'events', kind: 'page', blocks: [] }, { slug: 'brunch', kind: 'modal', blocks: [] }] },
+    locationBlocks: { soho: [blk('l', 'opening_hours')] },
+  })
+  const unit = s.units[0]
+  const ok = ['https://example.com/x', 'mailto:a@b.c', 'tel:123', '//cdn.example/x', '#', '#menu', '/', '/#menu',
+    '/menu', '/menu/dinner', '/locations', '/order', '/p/about', '/p/about#team', '/p/about/', '/#modal/deal', '#modal/deal:terms',
+    '/locations/soho', '/locations/soho#hours', '/locations/soho/menu', '/locations/soho/order', '/locations/soho/p/events',
+    '/uploads/a.pdf', '/reservations/x', '/v/abc', '/files/menu.pdf', '/sitemap.xml',
+    // A pop-up is a page at its address too; one on a location's page is that location's.
+    '/p/deal', '/locations/soho/p/brunch', '/locations/soho#modal/brunch']
+  for (const href of ok) assert.equal(brokenLink(href, unit, s), null, href)
+  const bad = {
+    '#nope': /#nope, which no block on this page has/,
+    '/#nope': /the home page/,
+    '/p/missing': /isn't on the published site/,
+    '/p/about#nope': /that page/,
+    '#modal/missing': /pop-up "missing"/,
+    '#modal/deal:nope': /that pop-up/,
+    '/loyalty': null,
+    '/locations/elsewhere': /a location that isn't on the site/,
+    '/locations/soho#nope': /that location page/,
+    '/locations/soho/p/missing': /isn't on the published site/,
+    '/locations/soho/rubbish': /isn't a page on the site/,
+    '/p/missing#modal/deal': /isn't on the published site/,
+    '/#modal/missing': /pop-up "missing"/,
+    '/#modal/brunch': /pop-up "brunch"/,
+    '/about-us': /isn't a page on the site/,
+  }
+  for (const [href, why] of Object.entries(bad)) {
+    const got = brokenLink(href, unit, s)
+    if (why === null) assert.equal(got, null, href + ' (no loyalty page published: the site still serves the address)')
+    else assert.match(got || '', why, href)
+  }
+})
+
+test('test pages are errors; a page without a description is a warning', () => {
+  const units = [
+    home([]),
+    { place: { label: 'Page "Test page"' }, kind: 'page', title: 'Test page', slug: 'x', description: 'd', blocks: [], ctx: {} },
+    { place: { label: 'Page' }, kind: 'page', title: 'Lunch', slug: 'lorem-ipsum', description: 'd', blocks: [], ctx: {} },
+    { place: { label: 'Page' }, kind: 'page', title: 'Contest winners', slug: 'contest', description: '', blocks: [], ctx: {} },
+    { place: { label: 'Pop-up' }, kind: 'modal', title: 'Temp', slug: 'temp', blocks: [], ctx: {} },
+  ]
+  const r = checkSite(site({ units }))
+  assert.deepEqual(r.errors.map(e => [e.code, e.place.label]), [['test_page', 'Page "Test page"'], ['test_page', 'Page'], ['test_page', 'Pop-up']])
+  assert.deepEqual(r.warnings.map(w => w.code), ['no_description'], 'Contest is not a test page; it has no description of its own')
+  assert.match(r.warnings[0].text, /search engines show the site's/)
+  assert.equal(TEST_PAGE_WORDS.test('Testimonials'), false)
+  // The home page with no site description.
+  const r2 = checkSite(site({ siteDescription: '' }))
+  assert.deepEqual(r2.warnings.map(w => [w.code, w.block_id]), [['no_description', null]])
+})
+
+test('broken links inside columns and text, with the block named; hidden blocks are skipped', () => {
+  const homeBlocks = [
+    blk('t', 'text', { html: '<p><a href="/p/missing">x</a> <a href="#menu">y</a></p>' }, { name: 'Intro' }),
+    blk('c', 'columns', { columns: [{ id: 'c1', blocks: [blk('b', 'hero', { ctas: [{ text: 'Go', link: '#nowhere' }] })] }] }),
+    blk('f', 'faq', { items: [{ q: 'Where?', a: 'See [the map](/locations/nowhere)' }] }),
+    blk('x', 'text', { html: '<a href="/nope">z</a>' }, { hidden: true }),
+    blk('m', 'text', { anchor_id: 'menu' }),
+  ]
+  const r = checkSite(site({ homeBlocks }))
+  assert.deepEqual(r.errors.map(e => [e.code, e.block_id, e.block_type]),
+    [['broken_link', 't', 'text'], ['broken_link', 'b', 'hero'], ['broken_link', 'f', 'faq']])
+  assert.equal(r.errors[0].block_name, 'Intro')
+  assert.match(r.errors[0].text, /^has a link that goes to \/p\/missing/)
+})
+
+test('warnings: repeated anchors, empty data blocks, alt text, contrast', () => {
+  const homeBlocks = [
+    blk('a', 'text', { anchor_id: 'menu' }),
+    blk('b', 'heading', { anchor_id: 'menu' }),
+    blk('h', 'opening_hours'),
+    blk('i', 'image', { url: '/uploads/a.jpg' }),
+    blk('j', 'image', { url: '/uploads/b.jpg' }),
+    blk('k', 'image', {}),
+    blk('g', 'gallery'),
+    blk('m', 'menu_inline', { menu_id: 'gone' }),
+    blk('d', 'text', { design: { colours: { text: '#dddddd' } } }),
+    blk('e', 'text', { design: { colours: { button: { bg: '#ffff00', fg: '#ffffff' } } } }),
+    blk('ok', 'text', { design: { scheme: 'dark' } }),
+  ]
+  const ctx = {
+    colours: COLOURS, opening_hours: [], media_alt: { '/uploads/b.jpg': 'A plate' },
+    gallery_items_by_block: { g: [{ alt_text: '' }, { alt_text: 'x' }, {}] }, menus_by_id: {},
+  }
+  const r = checkSite(site({ units: [home(homeBlocks, { ctx })], homeBlocks }))
+  assert.deepEqual(r.errors, [])
+  const got = r.warnings.map(w => [w.code, w.block_id])
+  assert.deepEqual(got, [
+    ['duplicate_anchor', 'b'],
+    ['empty_block', 'h'],
+    ['missing_alt', 'i'],
+    ['empty_block', 'k'],
+    ['missing_alt', 'g'],
+    ['empty_block', 'm'],
+    ['contrast', 'd'],
+    ['contrast', 'e'],
+  ])
+  assert.match(r.warnings.find(w => w.block_id === 'g').text, /has 2 pictures with no alt text/)
+  assert.match(r.warnings.find(w => w.block_id === 'h').text, /only on a location page/)
+  assert.match(r.warnings.find(w => w.block_id === 'e').text, /button words that are hard to read \(1\.\d to 1, aim for 4\.5/)
+})
+
+test('empty data blocks, by the rule each partial draws with', () => {
+  assert.equal(emptyBlock(blk('h', 'opening_hours'), { opening_hours: [{ day: 1 }] }), null)
+  assert.match(emptyBlock(blk('h', 'opening_hours'), { venue_slug: 'soho' }), /set them on the Schedule page/)
+  assert.equal(emptyBlock(blk('f', 'find_us'), { config: { phone: '123' } }), null)
+  assert.match(emptyBlock(blk('f', 'find_us', { hide_phone: true }), { config: { phone: '123' } }), /no address or map/)
+  assert.match(emptyBlock(blk('c', 'contact'), { config: {} }), /no phone, email or social/)
+  assert.match(emptyBlock(blk('m', 'menu_inline'), {}), /no menu picked/)
+  assert.equal(emptyBlock(blk('m', 'menu_inline', { menu_id: 'x' }), { menus_by_id: { x: {} } }), null)
+  assert.equal(emptyBlock(blk('r', 'reviews_band', { items: [{ text: 'Good' }] }), {}), null)
+  assert.match(emptyBlock(blk('r', 'reviews_band', { source: 'db', items: [{ text: 'Good' }] }), {}), /no reviews/)
+  assert.equal(emptyBlock(blk('s', 'cta_strip', {}), {}), null, 'a new CTA strip draws its starter words')
+  assert.match(emptyBlock(blk('s', 'cta_strip', { heading: '', subheading: '', ctas: [{ text: '' }] }), {}), /no heading, text or button words/)
+  assert.equal(emptyBlock(blk('t', 'text', {}), {}), null)
+})

@@ -41,7 +41,7 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 
 **120. Website builder: fixes, safe editing, the Design tab, publishing** *(planned 4 Dec 2026)*
 - The analysis and the plan are in `docs/WEBSITE_BUILDER.md`: verified findings with their causes, the style model, steps B0 to S7 with estimates, nice-to-haves N1 to N4, and the owner's eight decisions (4 Dec 2026).
-- B0, B1 and B2 are built (4 Dec 2026): the live site matches the builder, and the builder fixes. E1, L1 and D1 followed the same day (item 126 has what D1 left). Next are S1 and S2 (publishing), then D2.
+- B0, B1 and B2 are built (4 Dec 2026): the live site matches the builder, and the builder fixes. E1, L1 and D1 followed the same day (item 126 has what D1 left), S1 on 5 Dec 2026 (item 128), then S2, D2, E2 and E3 the same day (item 129). Next is S3 (publish history, rollback and preview links).
 - Left by B1 and B2: the link picker's missing-anchor warning doesn't judge `#x` links in the header and footer (they sit on every page), links to the built-in pages, or to another location's pages. On a group with several locations the home page's opening hours, find us and contact show nothing until S4 lets them pick a location. A group menu (no location) on the home page is priced in the first location's currency. The builder's mobile preview still doesn't stack columns (L1).
 
 **121. Website builder: small things the B0 to B2 review found, older than it** *(noted 4 Dec 2026)*
@@ -92,7 +92,7 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - The Heading block keeps its own Space above and below beside the Design tab's Spacing (the Design tab's wins when set); one should go.
 - The template partials (`templates/*/partials`) don't space themselves by the variables yet. Divider, Online ordering and sections with no padding of their own do (review fixes).
 - Mobile values follow the window on the site (`@media (max-width: 700px)`) and the preview box in the builder, not container queries on the wrapper as the plan said: a block in a narrow pop-up on a desktop keeps its desktop spacing. The other window-width rules item 125 lists (Tabs' accordion, menu, dish list, reviews band, story) are not moved either.
-- The contrast warning skips pictures (it can't know the picture's colours) and only checks the words, not the links or buttons; a picture with no shade and white words can be hard to read.
+- The contrast warning skips pictures (it can't know the picture's colours); a picture with no shade and white words can be hard to read. Since D2 (5 Dec 2026) headings, links and buttons are checked too, when their colours are set.
 - Onethai's alternating cream bands come from its own stylesheet, so the builder (which draws no template stylesheet) doesn't show them.
 - The block toolbar's 26 px buttons and the drag handle (item 121) are as they were; `CAPPED_WIDTH_BLOCKS` and `columns.eta`'s own outer box (item 125) are not yet folded into the wrapper.
 - A block hidden on phones still loads its pictures and scripts on a phone (it is `display: none`, not left out of the page).
@@ -122,3 +122,19 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - The page form's title hint names the tenant site's name (`site_name`, else the tenant's); a location page whose location has a name of its own is titled with that on the site.
 - `siteDataSvc.js` keeps its own `FONT_WEIGHTS` table and `buildGoogleFontsUrl()` for fonts named in rich text, apart from `shared/fonts.js`; it asks for no italics.
 - Hiding a page from search engines leaves it in the site's menus and its links; a page hidden this way is still reachable by its address.
+
+---
+**129. Website builder: what S2, D2, E2 and E3 left** *(noted 5 Dec 2026)*
+- A scheduled publish isn't checked when it fires: the check runs in the Publish window and on the publish route only (`publishCheckSvc.js`).
+- The check doesn't read the header's and footer's own links (their config, not blocks), and doesn't know whether `/loyalty` or `/vouchers` are switched on: a link to either is taken as good.
+- `emptyBlock()` (`shared/publishCheck.js`) restates five partials' one-line "nothing to draw" conditions (`image.eta`, `opening_hours.eta`, `gallery.eta`, `reviews_band.eta`, `menu_inline.eta`; find us, contact and the CTA strip already call shared rules). Move each into a shared helper the partial calls too if any grows past a one-liner.
+- `publishCheckSvc.js` loads the staging bundle with `loadTenantBundle({ slug })`, a system-mode slug lookup, though the tenant is known (it checks the bundle is the caller's). A tenant-scoped loader would be tidier.
+- Locks: the API checks every save of blocks in `routes/website.js` and Override staging. `storeSetup.website()`'s copy mode copies a location's blocks (locks included) into a new location without the check; a page's own fields (PATCH `/pages/:id` `is_published`, `kind`, `slug`) can take a page holding locked blocks off the site; the checks read the current blocks without `FOR UPDATE`, so a save at the same moment as a lock can overwrite it.
+- The builder offers Lock by the account's role (`usePermission().isOwnerOrAdmin`, from `/me`), not the PIN person's on a shared office device: an admin account with an operator signed in by PIN sees Lock, and the API refuses the save (403 `locked_blocks`). `/me` doesn't report the PIN person's role for any page yet.
+- Move up and down step over a Tabs block (into a Columns block's column, not into a tab); Move to lists the tabs.
+- The outline shows every tab's blocks, but the canvas still shows the open tab only: selecting a block in a closed tab from the outline doesn't open its tab.
+- At 1015 px the builder's toolbar still wraps onto two rows while Back to saved shows. The Outline button shows its word only from 1536 px (an icon with a label below that), to keep the toolbar on one row.
+- The block toolbar's own buttons are still about 26 px (item 121); More holds the rarer actions as 48 px rows in words.
+- The Type part of the Design tab isn't offered on blocks with fonts of their own (hero, heading, CTA strip, scrolling text): they keep their own font settings. A heading font of Theme body with a text font of Theme heading on one block draws both from `--blk-hf` / `--blk-tf` only: the partials' own `var(--f-heading)` and `var(--f-body)` keep the theme's there.
+- The CSS class name is written on the block's wrapper only; there is no custom CSS (decision 3), so a class is only useful to a template's own stylesheet or a script.
+- Backspace deletes the selected block as Delete does (a Mac's delete key is Backspace); Undo brings it back, there is no confirmation.

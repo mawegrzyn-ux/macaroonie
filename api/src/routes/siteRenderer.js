@@ -42,7 +42,7 @@ import { ctaLayout } from '../../../shared/ctaBlock.js'
 import { faqAnswerLines, faqPageSchema } from '../../../shared/faqBlock.js'
 import { siteLanguage } from '../../../shared/siteConfig.js'
 import { columnsLayout, columnsClass, columnsCss } from '../../../shared/columnsBlock.js'
-import { blockStyle, blockClass, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS } from '../../../shared/blockStyle.js'
+import { blockStyle, blockClass, blockCssClass, designFonts, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS, blockShown } from '../../../shared/blockStyle.js'
 import { shopInk } from '../../../shared/voucherLayout.js'
 import { env }            from '../config/env.js'
 import {
@@ -321,7 +321,7 @@ export default async function siteRendererRoutes(app) {
   const siteFontsUrl = names => googleFontsUrl(names, { italic: true })
   const SITE_BLOCKS = { headingLayout, ctaLayout, heroLayout, HERO_ACCENT_CSS, blockFont, styleString, googleFontsUrl: siteFontsUrl, FONT_WEIGHTS, themeFonts, themeFontName, fontStack, accentFontStyle, allergenKey, shopInk, menuItemPrices, menuCurrency,
     sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS, siteLink, scriptJson,
-    columnsLayout, columnsClass, columnsCss, blockStyle, blockClass, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS,
+    columnsLayout, columnsClass, columnsCss, blockStyle, blockClass, blockCssClass, designFonts, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS, blockShown,
     faqAnswerLines, faqPageSchema, siteLanguage }
 
   const renderSite = async (reply, view, data) => {

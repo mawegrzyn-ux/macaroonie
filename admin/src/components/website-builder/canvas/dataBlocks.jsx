@@ -72,7 +72,7 @@ export function FindUsCanvas({ data, onChange, config }) {
                   dangerouslySetInnerHTML={{ __html: directionsHtml }} />
               )}
               {directionsUrl && (
-                <span style={{
+                <span data-btn="" style={{
                   display: 'inline-block', marginTop: 16, background: 'var(--c-primary)', color: '#fff',
                   padding: '12px 24px', borderRadius: 'var(--r-md, 4px)', fontWeight: 600,
                 }}>{data.directions_button_text || 'Get directions'}</span>
@@ -376,7 +376,7 @@ export function AllergensCanvas({ data, onChange, config }) {
           </div>
         ) : allergens.info_type === 'document' && allergens.document_url ? (
           <div style={{ textAlign: 'center' }}>
-            <span style={{
+            <span data-btn="" style={{
               display: 'inline-flex', alignItems: 'center', gap: 8,
               padding: '12px 22px', borderRadius: 999,
               background: 'var(--c-primary)', color: '#fff', fontWeight: 500,
@@ -641,7 +641,7 @@ export function PromoCtaCanvas({ data, onChange }) {
         </div>
       )}
       <div>
-        <span title={(data.button_link || '').trim() || promoLink(p)} style={{ display: 'inline-block', minHeight: 48, lineHeight: '48px', padding: '0 32px', borderRadius: 'var(--btn-radius, 999px)', background: fg, color: bg, fontWeight: 700 }}>
+        <span data-btn="" title={(data.button_link || '').trim() || promoLink(p)} style={{ display: 'inline-block', minHeight: 48, lineHeight: '48px', padding: '0 32px', borderRadius: 'var(--btn-radius, 999px)', background: fg, color: bg, fontWeight: 700 }}>
           {(data.button_text || '').trim() || 'Order now'}
         </span>
       </div>
@@ -706,7 +706,7 @@ export function LoyaltyCtaCanvas({ data, onChange }) {
         </ul>
       )}
       <div>
-        <span title={t.link} style={{ display: 'inline-block', minHeight: 48, lineHeight: '48px', padding: '0 32px', borderRadius: 'var(--btn-radius, 999px)', background: fg, color: bg, fontWeight: 700 }}>
+        <span data-btn="" title={t.link} style={{ display: 'inline-block', minHeight: 48, lineHeight: '48px', padding: '0 32px', borderRadius: 'var(--btn-radius, 999px)', background: fg, color: bg, fontWeight: 700 }}>
           {(data.button_text || '').trim() || 'Join or sign in'}
         </span>
       </div>

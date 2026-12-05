@@ -154,6 +154,8 @@ export function ThemeFrame({ config, children, className = '' }) {
     .${scopeId} .pcf-block[data-selected="true"] > .pcf-drag-handle { opacity: 1; }
     @media (hover: none) { .${scopeId} .pcf-drag-handle { opacity: 0.85 !important; } }
     .${scopeId} .pcf-block img { -webkit-touch-callout: none; }
+    /* A hidden block (step E3) shows faded: the site doesn't draw it. */
+    .${scopeId} .pcf-block[data-hidden="true"] > :not(.pcf-drag-handle):not([role="toolbar"]):not([data-testid="hidden-block-note"]) { opacity: .4; }
     .${scopeId} .pcf-block:not([data-selected="true"]):hover:not(:has(.pcf-block:hover)) {
       outline-color: rgba(99, 8, 18, 0.35) !important;
     }

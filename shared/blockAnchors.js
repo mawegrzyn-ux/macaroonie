@@ -6,6 +6,12 @@
 // the page builder (blockRegistry.js, BlockNode, the inspector and the link
 // picker), so a link the builder offers is one the site has.
 
+// Container block type -> the data field holding its slots ([{ id, blocks }]):
+// the Columns block's columns, the Tabs block's tabs. The page builder's tree
+// helpers (blockTree.js) and the publish check (shared/publishCheck.js) walk
+// nested blocks by it.
+export const SLOT_FIELD = Object.freeze({ columns: 'columns', tabs: 'tabs' })
+
 // Blocks with an anchor of their own when the operator sets none.
 export const ANCHOR_FALLBACK = {
   reservations_widget: 'reservations',

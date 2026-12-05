@@ -400,6 +400,26 @@ GET /robots.txt`}</Code>
           ['Tests', 'shared/test/blockStyle.test.mjs; the Design tab test in api/test/website-site-matches-builder.test.mjs (the wrapper, its variables, data-hide, the anchor on the wrapper, a refused picture).'],
         ]}
       />
+      <P>
+        Step D2 adds three parts to the shape, the same rule for the site and the builder. The
+        wrapper writes variables and names what is set in <Mono>data-set</Mono>; page-wide rules in{' '}
+        <Mono>blockBaseCss()</Mono> (<Mono>designCss()</Mono>) reach the block&apos;s headings, words, links
+        and buttons with <Mono>!important</Mono>, over the partials&apos; own inline styles, so no partial
+        changed beyond marking its buttons <Mono>data-btn</Mono> (<Mono>data-btn=&quot;2&quot;</Mono> an
+        outline button: hero, cta_strip, loyalty_cta, promo_cta, find_us, allergens, and their canvas
+        twins).
+      </P>
+      <DataTable
+        head={['Part', 'Detail']}
+        rows={[
+          ['colours', '{ heading, text, link, button: { bg, fg }, card }, each a theme role or #rrggbb. heading sets --blk-heading (data-set heading), link --blk-link (link: a:not([data-btn])), button --blk-btn-bg and --blk-btn-fg (fg left out: inkOn() of the button colour; data-set button). text sets --c-text, --c-muted (72% of it) and color, so the partials that use the theme variables follow; never a variable set to itself (Text leaves --c-text alone, Muted leaves --c-muted), which would be invalid and lose the colour. card sets --blk-card, which BAND.card reads. A scheme starts --blk-heading, --blk-link and the button at its own colours, so blocks inside it don\'t take an outer block\'s.'],
+          ['type', '{ heading: { font, size sm..xl (HEADING_SIZES, clamp()), weight 400..900, case none | upper }, text: { font, size sm..xl (TEXT_SIZES) } }. A font is a theme key (@heading, @body, @script) or a font in shared/fonts.js (blockFont()). It is written as --blk-hf / --blk-tf, which the hfont and tfont rules read, and as --f-heading / --f-body for the partials\' own var(--f-...), except where that would set a variable to itself (@heading for headings) or two to each other (@body for headings with @heading for text). data-set flags: hfont, hsize (h1 and h2), hweight, hupper or hcase, tfont, tsize (p, li, blockquote, dd, dt, figcaption, td, th). designFonts(design) lists the Google Fonts to load: renderer.eta writes a stylesheet link before the wrapper, DesignWrap uses useBlockFont(). OWN_FONT_BLOCKS (hero, heading, cta_strip, scrolling_text) keep their fonts in Content: the panel shows a note instead of Type.'],
+          ['box', '{ border: { width 1, 2, 4 or 8, colour (border when not given) }, radius none..lg (RADII; anything but none adds overflow: hidden), shadow sm..lg, width narrow 720 | medium 960 | wide 1200 (max-width: min(Npx, calc(100% - 2 * var(--boxed-pad, 16px))), centred), min_height sm 240px..screen 100vh (the wrapper becomes a centred flex column, display: flex inline, which is why the page-wide data-hide rules are display: none !important) }. The panel calls width Largest width (No limit, 720, 960, 1200 px) and min_height Minimum height (Short, Medium, Tall, Full screen).'],
+          ['designContrasts(design, colours, type)', '[{ part, what, ratio }] for each pair set that can be measured: words (only once a scheme, background or text colour is set), headings, links (against the block\'s background), button words (against the button). Pictures are skipped. The panel warns under MIN_CONTRAST (4.5, shared/blockStyle.js) next to the part; the check before publishing lists them (code contrast). designContrast() is its words entry.'],
+          ['data.css_class', 'Advanced tab. blockCssClass(raw): up to 3 names, each starting with a letter, letters, digits, - and _, at most 40 characters, none starting blk- (the site\'s own). renderer.eta and DesignWrap add it to the wrapper\'s class.'],
+          ['Tests', 'shared/test/blockStyle.test.mjs (D2 parts), api/test/website-publish-check.test.mjs (the published wrapper: class, data-set, variables, the font link and the page-wide rule).'],
+        ]}
+      />
 
       <H3>Links on the site, and the booking widget&apos;s address</H3>
       <P>
@@ -760,6 +780,52 @@ GET /robots.txt`}</Code>
         every stored and published block, and clears <Mono>heading</Mono> on blocks that had it on (it was the button&apos;s
         label there).
       </P>
+
+      <H3>Page builder: moving, keys, the outline, hidden and locked blocks</H3>
+      <P>
+        Website builder steps E2 and E3 (<Mono>docs/WEBSITE_BUILDER.md</Mono>). A block is{' '}
+        <Mono>{'{ id, type, data, name?, hidden?, locked? }'}</Mono>: <Mono>name</Mono> (at most 60
+        characters), <Mono>hidden</Mono> and <Mono>locked</Mono> are on the block, not in its data, and
+        BlockSchema in <Mono>routes/website.js</Mono> lists them (Zod drops keys it doesn&apos;t list).
+      </P>
+      <DataTable
+        head={['Piece', 'What it does']}
+        rows={[
+          ['blockTree.js', 'stepMove(tree, id, dir): past a neighbour; into a Columns block next to it (the last column\'s end going up, the first column\'s start going down); column to column; out of a container at either end. Tabs are stepped over (STEP_INTO is columns only); a container never goes into another. canStep(): false only at the page\'s own ends. moveTargets(tree, id): top:start, top:end, then every column and tab ({ key: parentKey(parent), parent, at: end, container, slot, slotIndex, current }); only the page for a container. moveToTarget(). SLOT_FIELD now comes from shared/blockAnchors.js. copyOfBlock() clears anchors and locked at every level.'],
+          ['BlockShell.jsx toolbar', 'Move up and down (Alt+arrows in the title), Add block after, More (MoreButton: a role menu block-more with 48 px rows in words: Select the Columns or Tabs block around it on nested blocks, Move to (role dialog move-to, labels Columns › Column 1, Tabs › Lunch tab, (locked) on a locked container), Add block before (the block picker)), Settings, Duplicate, Delete (aria-disabled on a locked block: still tappable, so the tap gets the lock note). The toolbar hangs from the right edge, or the left when it would run past the nearest clipping ancestor (measured on selection). A locked block\'s content sits under an inert layer (locked-layer) with a Locked pill (locked-block-note); a hidden one shows Hidden: not on the site and is faded by ThemeFrame. The block\'s label is its name, else its type.'],
+          ['Keys (PageBuilder.jsx)', 'One document listener through a ref of the latest handlers: Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; with a block selected Delete or Backspace, Ctrl/Cmd+D, Alt+Up and Alt+Down, Escape (closes the settings, preventDefault so BlockInspector\'s own window listener skips it; then deselects). Skipped while typing (typingIn(): text boxes, contentEditable and selects, whose Alt+Down opens them), the block keys also while the focus is in the block\'s settings (Delete on a focused button there isn\'t Delete the block), while a dialog is open (the Move to and block picker popovers are role dialog) and while a drag is under way (dragging, set by onDragStart, onDragEnd and onDragCancel of the canvas and the outline). The canvas DndContext and the outline\'s have a KeyboardSensor with sortableKeyboardCoordinates.'],
+          ['Hero in place', 'canvas/InlineAccentText.jsx edits heading_html as one line: the DOM is replaced only while it isn\'t focused; on input and blur it is read through heroHeadingHtml() (shared/heroBlock.js: words, <em> (an <i> becomes <em>) and <br>, every attribute and other tag dropped, open <em> closed); Ctrl/Cmd+I runs execCommand(italic), as does the Accent words button (accent-bar) drawn above the heading while it is focused (absolutely placed from its offsetTop and offsetLeft in the hero\'s positioned inner box; mousedown is prevented so the focus stays, and the last selection in the heading is put back first); paste is plain text; heading is kept as the plain words (accentPlain()). heroLayout() draws heading_html through heroHeadingHtml too, so the site never prints it raw. The eyebrow and the buttons\' words are InlineText.'],
+          ['Outline.jsx', 'The page as a tree: rows (outline-row, data-block-id) with a grip, the name and type, Hide (not for header and footer) and Lock (owners and admins; others see a padlock on locked rows, aria-disabled so a tap gets the lock note; a fixed label with aria-pressed; buttons 48 px; a hidden row says Hidden under its name); a row per column or tab (outline-slot, a droppable with the id parentKey(parent), so a drop on it puts the block at its end). Its own DndContext with SortableContext ids outline:<parentKey>, ending in PageBuilder\'s handleAnyDragEnd, the same drop rule as the canvas. It shares the right-hand column with BlockInspector (up to 40% of it when both are open), remembered in localStorage maca_builder_outline.'],
+          ['BlockInspector Advanced', 'Name, Hide on the site (not header or footer), the anchor, CSS class name (styled blocks), Lock (owners and admins). A locked block\'s settings (and one inside a locked block) are in a disabled, inert fieldset with a note naming who can unlock it.'],
+          ['Hidden', 'blockShown(b) in shared/blockStyle.js: not hidden, or a header or footer (the chrome draws those whatever the flag). renderer.eta (through it.siteBlocks) draws nothing for a block it refuses (its children with it), and the check before publishing (shownBlocks()) skips the same; the builder gives them no anchor.'],
+          ['shared/blockLocks.js', 'LOCK_ROLES (owner, admin), canLockBlocks(role), lockedIds(blocks) (locked blocks and everything inside them), lockedChanges(before, after): [{ id, type, name, what }] with what changed, removed, unlocked or locked, comparing type, data, name, hidden, locked and how the blocks around it are shown (hidden, design.visibility) through a canonical JSON (keys sorted, nulls dropped); a move is not a change unless it goes into or out of a hidden or one-device block, and a second block with a locked block\'s id is a change. lockedChangesText().'],
+          ['The lock on the API', 'refuseLockedChanges(req, before, after) in routes/website.js: 403 with code locked_blocks and locked_ids, unless the caller is a platform admin or an owner or admin (and, signed in on a shared office device, the PIN person is one too). Every save of blocks there: PATCH /tenant-site (home_blocks), PATCH /config (page_blocks), POST, PATCH and DELETE /pages. POST /tenant-site/override-staging runs refuseLockedOverride() first (the current blocks of home, each location page and each page against the published snapshot\'s). PATCH and POST /brand-defaults drop home_blocks (Brand & theme sends only the look). The role test is canLockBlocks(role) from shared/blockLocks.js for the account and the PIN person. storeSetup\'s copy mode writes blocks without it (outstanding).'],
+          ['The lock in the builder', 'usePermission(website).isOwnerOrAdmin is canLock. setPage() refuses a change that lockedChanges() finds (with the lock-note toast) unless opts.lock (the lock switch) or opts.restore (Back to saved, Load the saved page); remove(), duplicate(), insertAfter() and addInColumn() check before changing the selection. Undo and redo go through stepHistory(): for someone who can\'t lock, a step that lockedChanges() finds (back past a lock that Load the saved page brought) is refused with the note.'],
+          ['Tests', 'shared/test/blockLocks.test.mjs, api/test/website-publish-check.test.mjs (the refusals for an operator with Website Manage, an admin\'s changes, pages, pop-ups and location pages, hidden blocks on the site).'],
+        ]}
+      />
+
+      <H3>The check before publishing</H3>
+      <P>
+        Website builder step S2. <Mono>GET /website/tenant-site/publish-check</Mono> (Website View) →{' '}
+        <Mono>publishCheck(tenantId)</Mono> in <Mono>services/publishCheckSvc.js</Mono>: the staging site as a
+        publish would make it live, from the same bundles the site draws with (<Mono>loadTenantBundle()</Mono>{' '}
+        by the tenant&apos;s own slug, staging, checked to be the caller&apos;s tenant; <Mono>loadLocationBundle()</Mono>{' '}
+        four locations at a time), run through <Mono>checkSite()</Mono> in <Mono>shared/publishCheck.js</Mono>.
+        Answers <Mono>{'{ checked, errors, warnings }'}</Mono>; checked is false while the site has no address.
+      </P>
+      <DataTable
+        head={['Piece', 'What it does']}
+        rows={[
+          ['Units', 'Home (place section tenant-page), each published page and pop-up (tenant-pages, page_id), each location page (page, venue_id; not for a group with one location, whose /locations/{slug} goes home: links into it are checked against the home page) and each location\'s published pages (pages). Each with its ctx: config, opening hours, menus, gallery items, reviews, media alt text, colours.'],
+          ['Errors (decision 4)', 'test_page: a page or pop-up whose title or address matches TEST_PAGE_WORDS (test, dummy, temp, tmp, untitled, lorem, ipsum, asdf as whole words). broken_link: brokenLink(href, unit, site) over each shown block\'s link fields (link, url, href, cta_url, button_link, link_url), href="..." in its text and ](...) in FAQ answers: #anchor on the page, #modal/slug(:anchor), /, /p/slug, the system pages (/order, /loyalty, /vouchers), /locations/slug (#anchor, /menu, /order, /p/slug), a path with #modal/slug; other sites, mailto:, tel:, files, /uploads, /reservations and the site\'s own addresses are left alone.'],
+          ['Warnings', 'empty_block (emptyBlock(): the partials\' own rules, e.g. findUsContent(), contactHasContent(), ctaLayout().has), missing_alt (Image without alt and no Media library alt; Gallery pictures without alt_text), no_description (home without the site\'s, a page without its own), duplicate_anchor (anchorsOf(), the second asker), contrast (designContrasts() under MIN_CONTRAST 4.5, from shared/blockStyle.js, which the Design tab warns with too).'],
+          ['An issue', '{ level, code, text, place: { label, section, venue_id, page_id }, block_id, block_type, block_name }.'],
+          ['Publishing', 'POST /tenant-site/publish and POST /tenant-site/schedule-publish take accept_errors; without it, errors give 409 with code publish_check (refuseOnErrors()). A check that throws is logged and the publish goes ahead (the window offers no tick then). A scheduled publish is checked when it is scheduled, not when the job runs. Pepper\'s publish_website (ai/tools/site.js) lists the check\'s errors on its card (checkLine()) and sends accept_errors: true once confirmed. A pop-up is a page at /p/slug too (siteRenderer.js), so the check takes those addresses; a path with #modal/slug looks for the pop-up in the location the path goes to.'],
+          ['Admin', 'PublishCheck.jsx: usePublishCheck() (query publish-check, fetched each time the window opens), the lists (6 shown, then Show all), Check again, the Publish anyway tick (publish-anyway). PublishModal sends accept_errors with Publish now and Schedule, both off while there are errors and no tick; a 409 fetches the check again and unticks. Go to block or Go to page closes the window and goes to /website/builder?section&venue&page&block through the leave guard; Website.jsx turns the address into a GoToContext target (goTo.js): PagesSection opens the page, PageBuilder selects the block, opens its settings and scrolls it into view (looking for it for up to 3 s).'],
+          ['Tests', 'shared/test/publishCheck.test.mjs, api/test/website-publish-check.test.mjs.'],
+        ]}
+      />
 
       <H3>Publishing (admin)</H3>
       <P>

@@ -22,7 +22,9 @@ const _TYPES = [
    with the same anchor gets none rather than a duplicate id. A container's
    children claim theirs as they are drawn. */
 const _sbA = it.siteBlocks
-const _body = _TYPES.indexOf(t) >= 0 ? include('./' + t, it) : ''
+/* A hidden block (the builder's Hide, step E3) is not drawn at all, nor are
+   the blocks inside it (blockShown(), shared/blockStyle.js). */
+const _body = _sbA.blockShown(it.block) && _TYPES.indexOf(t) >= 0 ? include('./' + t, it) : ''
 const _drawn = !!String(_body).trim()
 const _aid = _drawn ? _sbA.claimAnchor(it.anchorsUsed, _sbA.resolveBlockAnchor(t, d)) : ''
 /* The block's wrapper (shared/blockStyle.js, as the builder's BlockNode
@@ -31,11 +33,16 @@ const _aid = _drawn ? _sbA.claimAnchor(it.anchorsUsed, _sbA.resolveBlockAnchor(t
    builder's live frames: the builder fades the frame itself). The header
    (sticky) and the footer have none. */
 const _bs = _drawn && !_sbA.UNSTYLED_BLOCKS.has(t) ? _sbA.blockStyle(d.design, _sbA.siteColours(it.config)) : null
-const _cls = _bs ? _sbA.blockClass(it.block.id, Math.random().toString(36).slice(2, 8)) : ''
+const _own = _bs ? _sbA.blockCssClass(d.css_class) : ''
+const _cls = _bs ? _sbA.blockClass(it.block.id, Math.random().toString(36).slice(2, 8)) + (_own ? ' ' + _own : '') : ''
 const _css = _bs ? _sbA.styleString(_bs.css) : ''
+/* The fonts the Design tab's Type names (step D2), loaded like the partials load their own. */
+const _fonts = _bs ? _sbA.designFonts(d.design) : []
+const _fontHref = _fonts.length ? _sbA.googleFontsUrl(_fonts) : null
 %>
 <% if (_bs) { %>
-<div class="blk <%= _cls %>" data-type="<%= t %>"<% if (_aid) { %> id="<%= _aid %>"<% } %><% if (_bs.attrs['data-bg']) { %> data-bg="<%= _bs.attrs['data-bg'] %>"<% } %><% if (_bs.attrs['data-hide'] && !it.blockPreview) { %> data-hide="<%= _bs.attrs['data-hide'] %>"<% } %><% if (_css) { %> style="<%= _css %>"<% } %>>
+<% if (_fontHref) { %><link rel="stylesheet" href="<%= _fontHref %>"><% } %>
+<div class="blk <%= _cls %>" data-type="<%= t %>"<% if (_aid) { %> id="<%= _aid %>"<% } %><% if (_bs.attrs['data-bg']) { %> data-bg="<%= _bs.attrs['data-bg'] %>"<% } %><% if (_bs.attrs['data-set']) { %> data-set="<%= _bs.attrs['data-set'] %>"<% } %><% if (_bs.attrs['data-hide'] && !it.blockPreview) { %> data-hide="<%= _bs.attrs['data-hide'] %>"<% } %><% if (_css) { %> style="<%= _css %>"<% } %>>
 <%~ _body %>
 </div>
 <% } else { %>

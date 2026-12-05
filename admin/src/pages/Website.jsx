@@ -36,6 +36,8 @@ import { FileDropArea } from '@/components/FileDropArea'
 import { RichTextEditor } from '@/components/RichTextEditor'
 import { PageBuilder } from '@/components/website-builder/PageBuilder'
 import { useLeaveGuardRoot, LeaveGuardProvider, useGuard, useReportUnsaved, useUnsavedCheck } from '@/components/website-builder/leaveGuard'
+import { PublishCheck, usePublishCheck } from '@/components/website-builder/PublishCheck'
+import { GoToContext, useGoTo } from '@/components/website-builder/goTo'
 import { FontPicker } from '@/components/website-builder/FontPicker'
 import { BrandLayoutSection } from '@/components/website-builder/BrandLayoutSection'
 import { BrandHeaderSection } from '@/components/website-builder/BrandHeaderSection'
@@ -994,11 +996,24 @@ function PendingChanges({ status }) {
   )
 }
 
-export function PublishModal({ tenantSite, onClose }) {
+export function PublishModal({ tenantSite, onClose, onGoTo }) {
   const api = useApi()
   const qc  = useQueryClient()
   const [scheduleAt, setScheduleAt] = useState(defaultScheduleValue())
   const [confirmOverride, setConfirmOverride] = useState(false)
+  // The check before publishing (step S2): errors need the Publish anyway
+  // tick; a refusal from the API (the site changed since) shows its check.
+  const check = usePublishCheck()
+  const [accepted, setAccepted] = useState(false)
+  const errorCount = check.data?.errors?.length || 0
+  const blocked = errorCount > 0 && !accepted
+  function takeRefusal(err) {
+    // Something changed since the window opened: the check again, untick.
+    if (err?.body?.code === 'publish_check') {
+      qc.invalidateQueries({ queryKey: ['publish-check'] })
+      setAccepted(false)
+    }
+  }
 
   const status = usePublishStatus()
   const access = useStagingAccess()
@@ -1007,18 +1022,21 @@ export function PublishModal({ tenantSite, onClose }) {
   // published: say so when the modal opens.
   const unsavedNow = useUnsavedCheck()()
   const publishNow = useMutation({
-    mutationFn: () => api.post('/website/tenant-site/publish', {}),
+    mutationFn: () => api.post('/website/tenant-site/publish', { accept_errors: accepted }),
     onSuccess:  () => {
       qc.invalidateQueries({ queryKey: ['tenant-site'] })
       qc.invalidateQueries({ queryKey: ['publish-status'] })
     },
+    onError: takeRefusal,
   })
 
   const schedulePublish = useMutation({
     mutationFn: () => api.post('/website/tenant-site/schedule-publish', {
       at: new Date(scheduleAt).toISOString(),
+      accept_errors: accepted,
     }),
     onSuccess:  () => qc.invalidateQueries({ queryKey: ['tenant-site'] }),
+    onError: takeRefusal,
   })
 
   const cancelSchedule = useMutation({
@@ -1121,6 +1139,8 @@ export function PublishModal({ tenantSite, onClose }) {
                   : <span className="text-amber-600 inline-flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Never published — production will 404 until you publish.</span>}
               </div>
               <PendingChanges status={status} />
+              <PublishCheck query={check} accepted={accepted} onAccept={setAccepted}
+                onGoTo={onGoTo ? (issue) => onGoTo(issue) : undefined} />
 
               {hasPendingSchedule && (
                 <div className="flex items-center justify-between gap-3 text-xs bg-primary/5 border border-primary/20 rounded-md px-3 py-2">
@@ -1138,12 +1158,18 @@ export function PublishModal({ tenantSite, onClose }) {
               <button
                 type="button"
                 onClick={() => publishNow.mutate()}
-                disabled={publishNow.isPending}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 bg-primary text-primary-foreground text-sm font-medium rounded-md px-3 py-2 disabled:opacity-50 touch-manipulation"
+                disabled={publishNow.isPending || blocked || check.isLoading}
+                title={blocked ? 'Fix the problems above, or tick Publish anyway' : undefined}
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-1.5 bg-primary text-primary-foreground text-sm font-medium rounded-md px-3 py-2 disabled:opacity-50 touch-manipulation"
               >
                 {publishNow.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Rocket className="w-4 h-4" />}
                 {publishNow.isPending ? 'Publishing…' : 'Publish now'}
               </button>
+              {blocked && (
+                <p className="text-xs text-destructive -mt-2" data-testid="publish-blocked-note">
+                  Fix the problems above, or tick Publish anyway, to publish or schedule.
+                </p>
+              )}
 
               <div className="border rounded-lg p-3 space-y-2">
                 <p className="text-xs font-medium">Or schedule for later</p>
@@ -1157,13 +1183,17 @@ export function PublishModal({ tenantSite, onClose }) {
                   <button
                     type="button"
                     onClick={() => schedulePublish.mutate()}
-                    disabled={schedulePublish.isPending || !scheduleAt}
+                    disabled={schedulePublish.isPending || !scheduleAt || blocked || check.isLoading}
+                    title={blocked ? 'Fix the problems above, or tick Publish anyway' : undefined}
                     className="shrink-0 min-h-[44px] inline-flex items-center gap-1.5 border text-sm font-medium rounded-md px-3 disabled:opacity-50 touch-manipulation hover:bg-accent"
                   >
                     {schedulePublish.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
                     {hasPendingSchedule ? 'Reschedule' : 'Schedule'}
                   </button>
                 </div>
+                {schedulePublish.isError && (
+                  <p className="text-sm text-destructive">{schedulePublish.error?.body?.error || schedulePublish.error?.message || 'Could not schedule'}</p>
+                )}
               </div>
 
               <div className="border-t pt-4">
@@ -3606,6 +3636,18 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
     ? !!(form.title || form.slug || form.content)
     : (editingPage ? detailsDirty : false))
 
+  // Go to block from the Publish window (goTo.js): open the page it names.
+  const goTo = useGoTo()
+  const goToPage = goTo.target?.page || null
+  useEffect(() => {
+    if (!goToPage || isLoading) return
+    const p = pages.find(x => x.id === goToPage)
+    goTo.clear('page')
+    if (p) edit(p)
+  // edit() reads the page list as it is now; only a new target matters.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goToPage, isLoading, pages])
+
   const pathHint = form.kind === 'modal'
     ? `Opens as an overlay via #modal/${form.slug || 'your-slug'} (also at /p/${form.slug || 'your-slug'})`
     : `Lives at /p/${form.slug || 'your-slug'}`
@@ -4318,6 +4360,17 @@ export default function Website({ builder = false }) {
   const [active, setActive] = useState(() => sectionParam || firstTenant)
   const [publishOpen, setPublishOpen] = useState(false)
   const [venueId, setVenueId] = useState(() => searchParams.get('venue') || null)
+  // Go to block from the Publish window's check (step S2): the page to open
+  // and the block to select, passed down in GoToContext (goTo.js).
+  const [goToTarget, setGoToTarget] = useState(null)
+  const goTo = useMemo(() => ({
+    target: goToTarget,
+    clear: (part) => setGoToTarget(t => {
+      if (!t) return t
+      const n = { ...t, [part]: null }
+      return n.page || n.block ? n : null
+    }),
+  }), [goToTarget])
 
   useEffect(() => {
     if (!sectionParam || elsewhere) return
@@ -4325,11 +4378,22 @@ export default function Website({ builder = false }) {
     setMode(String(sectionParam).startsWith('tenant-') ? 'tenant' : 'venue')
     const venue = searchParams.get('venue')
     if (venue) setVenueId(venue)
+    const page = searchParams.get('page'), block = searchParams.get('block')
+    setGoToTarget(page || block ? { page, block } : null)
     const next = new URLSearchParams(searchParams)
-    next.delete('section')
-    next.delete('venue')
+    for (const k of ['section', 'venue', 'page', 'block']) next.delete(k)
     setSearchParams(next, { replace: true })
   }, [sectionParam, elsewhere, searchParams, setSearchParams])
+
+  // A problem the check found: its page in the page builder, its block selected.
+  function goToIssue(issue) {
+    const place = issue.place || {}
+    const q = new URLSearchParams({ section: place.section || 'tenant-page' })
+    if (place.venue_id) q.set('venue', place.venue_id)
+    if (place.page_id) q.set('page', place.page_id)
+    if (issue.block_id) q.set('block', issue.block_id)
+    leave.guard(() => { setPublishOpen(false); navigate(`/website/builder?${q}`) })
+  }
 
   const { data: venues = [] } = useQuery({
     queryKey: ['venues'],
@@ -4429,6 +4493,7 @@ export default function Website({ builder = false }) {
 
   return (
     <LeaveGuardProvider value={leave.value}>
+    <GoToContext.Provider value={goTo}>
     <div className="flex h-full overflow-hidden" data-testid={builder ? 'page-builder' : 'website-settings'}>
       <aside className="w-56 shrink-0 border-r overflow-y-auto py-4 px-2">
         {canManage && tenantSite?.id && <PublishButton tenantSite={tenantSite} onClick={() => setPublishOpen(true)} />}
@@ -4467,7 +4532,7 @@ export default function Website({ builder = false }) {
 
         <NavGroups groups={navGroups} active={active} onSelect={selectNav} />
       </aside>
-      {publishOpen && tenantSite?.id && <PublishModal tenantSite={tenantSite} onClose={() => setPublishOpen(false)} />}
+      {publishOpen && tenantSite?.id && <PublishModal tenantSite={tenantSite} onClose={() => setPublishOpen(false)} onGoTo={goToIssue} />}
 
       <main className="flex-1 overflow-y-auto">
         <div className={cn('p-6', active !== 'page' && active !== 'tenant-page' && active !== 'tenant-pages' && active !== 'pages' && 'max-w-3xl mx-auto')}>
@@ -4549,6 +4614,7 @@ export default function Website({ builder = false }) {
       </main>
       {leave.question}
     </div>
+    </GoToContext.Provider>
     </LeaveGuardProvider>
   )
 }

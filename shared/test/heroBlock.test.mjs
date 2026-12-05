@@ -125,3 +125,19 @@ test('fonts load their italics on the website, where the font has them; a theme 
   assert.equal(themeFontName('', t), null, 'empty: the widget\'s own default')
   assert.equal(themeFontName('Comic Sans', t), null, 'only a font on the list')
 })
+
+import { heroHeadingHtml } from '../heroBlock.js'
+
+test('the hero heading edited in place keeps words, accent words and line breaks only', () => {
+  assert.equal(heroHeadingHtml('Fresh <em>every</em> day'), 'Fresh <em>every</em> day')
+  assert.equal(heroHeadingHtml('Fresh <i class="x">every</i><br/>day'), 'Fresh <em>every</em><br>day')
+  assert.equal(heroHeadingHtml('<script>alert(1)</script>Hi <img src=x onerror=alert(1)>'), 'alert(1)Hi ')
+  assert.equal(heroHeadingHtml('<em onclick="x()">a</em>'), '<em>a</em>')
+  assert.equal(heroHeadingHtml('Fish & chips < 10 &amp; more'), 'Fish &amp; chips &lt; 10 &amp; more')
+  assert.equal(heroHeadingHtml('<em>open'), '<em>open</em>', 'an open accent is closed')
+  assert.equal(heroHeadingHtml('a</em>b'), 'ab', 'a stray close is dropped')
+  assert.equal(heroHeadingHtml(null), '')
+  // The layout draws it only when it has words; else the plain heading.
+  assert.equal(heroLayout({ heading_html: '<em></em>', heading: 'Plain' }).heading, 'Plain')
+  assert.equal(heroLayout({ heading_html: '<b>Big</b> <em>day</em>' }).headingHtml, 'Big <em>day</em>')
+})

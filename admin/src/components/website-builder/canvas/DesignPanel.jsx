@@ -1,20 +1,26 @@
 // canvas/DesignPanel.jsx
 //
-// The block settings' Design tab (website builder step D1): the block's
-// data.design, the same for every block (shared/blockStyle.js). Each part
-// starts at "Theme"; one that is set shows a dot and a Reset. The site's
-// blocks/renderer.eta and the canvas's BlockNode draw it from the same rule.
+// The block settings' Design tab (website builder steps D1 and D2): the
+// block's data.design, the same for every block (shared/blockStyle.js):
+// scheme, background, spacing and devices (D1), then the colours of its
+// headings, words, links, buttons and cards, its fonts and type, and its box
+// (border, corners, shadow, width and height) (D2). Each part starts at
+// "Theme"; one that is set shows a dot and a Reset, and so does each setting
+// in it. The site's blocks/renderer.eta and the canvas's BlockNode draw it
+// from the same rule.
 
 import { useState } from 'react'
 import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
-  normaliseDesign, schemeColours, designContrast, withPicture, SCHEMES, SPACE_STEPS, GRADIENT_ANGLES,
-  DEFAULT_GRADIENT, DEFAULT_SHADE,
+  normaliseDesign, schemeColours, designContrasts, withPicture, SCHEMES, SPACE_STEPS, GRADIENT_ANGLES,
+  DEFAULT_GRADIENT, DEFAULT_SHADE, HEADING_SIZES, TEXT_SIZES, HEADING_WEIGHTS, RADII, SHADOWS, BOX_WIDTHS,
+  MIN_HEIGHTS, BORDER_WIDTHS, OWN_FONT_BLOCKS, MIN_CONTRAST,
 } from '@shared/blockStyle.js'
 import { DEFAULT_BOXED_STEPS } from '../boxedLayout'
 import { ThemeColourPicker } from '../ThemeColourPicker'
 import { ImageField, FormRow } from '../shared'
+import { FontChoice } from '../FontChoice'
 
 const SCHEME_LABELS = {
   light: ['Light', "The page's own colours"],
@@ -28,6 +34,22 @@ const ANGLE_LABELS = { 0: 'Upwards', 45: 'To top right', 90: 'Left to right', 13
 
 const choice = (on) => cn('text-sm border rounded-md min-h-[48px] px-2 touch-manipulation',
   on ? 'bg-primary/10 border-primary text-primary font-medium' : 'bg-background hover:bg-accent')
+
+const SIZE_LABELS = { sm: 'Small', md: 'Medium', lg: 'Large', xl: 'Extra large' }
+const WEIGHT_LABELS = { 400: 'Regular', 500: 'Medium', 600: 'Semi-bold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' }
+const RADIUS_LABELS = { none: 'Square', sm: 'Small', md: 'Medium', lg: 'Large' }
+const SHADOW_LABELS = { sm: 'Soft', md: 'Medium', lg: 'Deep' }
+const HEIGHT_LABELS = { sm: 'Short', md: 'Medium', lg: 'Tall', screen: 'Full screen' }
+// The element colours: [key, label, hint], button ones under colours.button.
+const ELEMENT_COLOURS = [
+  ['heading', 'Headings', null],
+  ['text', 'Text', 'The block\'s paragraphs and lists; quieter words follow them.'],
+  ['link', 'Links', null],
+  ['button.bg', 'Buttons', null],
+  ['button.fg', 'Button words', 'Theme picks dark or light words that read on the button.'],
+  ['card', 'Cards', 'Boxes inside the block (menu items, reviews, hours).'],
+]
+const CONTRAST_PARTS = { text: 'Text', heading: 'Headings', link: 'Links', button: 'Button words' }
 
 export function DesignPanel({ design, onChange, colours, boxedSteps, scope, type }) {
   const d = normaliseDesign(design)
@@ -49,7 +71,35 @@ export function DesignPanel({ design, onChange, colours, boxedSteps, scope, type
   const cur = pending ? { ...d, bg: { type: 'image', image_url: null } } : d
   const without = (key) => { const n = { ...cur }; delete n[key]; return n }
 
-  const ratio = designContrast(d, colours, type)
+  const contrasts = designContrasts(d, colours, type).filter(x => x.ratio < MIN_CONTRAST)
+  const textOwn = !!d.colours?.text
+  // The words on the background are noted under Background, unless their
+  // colour is set here: then under Colours of parts, with the rest.
+  const bgLow = textOwn ? [] : contrasts.filter(x => x.part === 'text')
+  const partLow = contrasts.filter(x => x.part !== 'text' || textOwn)
+
+  // Step D2's parts: each setting is set, or left to the theme ('' / null).
+  const ec = d.colours || {}
+  function elementColour(key) { return key.startsWith('button.') ? ec.button?.[key.slice(7)] : ec[key] }
+  function setElementColour(key, v) {
+    const next = { ...ec, button: { ...(ec.button || {}) } }
+    if (key.startsWith('button.')) { if (v) next.button[key.slice(7)] = v; else delete next.button[key.slice(7)] }
+    else if (v) next[key] = v; else delete next[key]
+    put({ ...cur, colours: next })
+  }
+  const ty = d.type || {}
+  function setType(part, key, v) {
+    const next = { ...ty, [part]: { ...(ty[part] || {}) } }
+    if (v == null || v === '') delete next[part][key]; else next[part][key] = v
+    put({ ...cur, type: next })
+  }
+  const bx = d.box || {}
+  function setBox(key, v) {
+    const next = { ...bx }
+    if (v == null || v === '') delete next[key]; else next[key] = v
+    put({ ...cur, box: next })
+  }
+  const ownFonts = OWN_FONT_BLOCKS.has(type)
   // Picture chosen with no picture yet: kept as chosen (the stored design
   // keeps it; the site draws nothing for it until a picture is picked).
   const bgType = design?.bg?.type === 'image' ? 'image' : (d.bg?.type || '')
@@ -135,11 +185,94 @@ export function DesignPanel({ design, onChange, colours, boxedSteps, scope, type
           <PictureBackground bg={d.bg?.type === 'image' ? d.bg : null} scope={scope}
             onChange={bg => put(bg ? { ...cur, bg } : withPicture(cur, null))} />
         )}
-        {ratio != null && ratio < 4.5 && (
-          <p className="text-xs mt-1.5 text-amber-700" data-testid="design-contrast">
-            Words on this background: {ratio.toFixed(1)} to 1, hard to read (aim for 4.5 or more). Try a scheme, or another colour.
+        {bgLow.map(x => (
+          <p key={x.part} className="text-xs mt-1.5 text-amber-700" data-testid="design-contrast">
+            Text on this background: {x.ratio.toFixed(1)} to 1, hard to read (aim for {MIN_CONTRAST} or more). Try a scheme, or another colour.
           </p>
+        ))}
+      </Part>
+
+      <Part title="Colours of parts" changed={!!d.colours} onReset={() => put(without('colours'))}>
+        <p className="text-xs text-muted-foreground -mt-1">Theme: the colour from the scheme above, or from Brand &amp; theme.</p>
+        {ELEMENT_COLOURS.map(([key, label, hint]) => (
+          <Setting key={key} label={label} hint={hint} set={!!elementColour(key)} onReset={() => setElementColour(key, '')}
+            testid={'design-colour-' + key.replace('.', '-')}>
+            <ThemeColourPicker value={elementColour(key) || ''} noneLabel="Theme"
+              onChange={v => setElementColour(key, v)} />
+          </Setting>
+        ))}
+        {partLow.map(x => (
+          <p key={x.part} className="text-xs text-amber-700" data-testid={'design-contrast-' + x.part}>
+            {CONTRAST_PARTS[x.part]}: {x.ratio.toFixed(1)} to 1 {x.part === 'button' ? 'on the button' : 'on this background'}, hard to read (aim for {MIN_CONTRAST} or more). Pick a darker or lighter colour, or Theme.
+          </p>
+        ))}
+      </Part>
+
+      <Part title="Type" changed={!!d.type} onReset={() => put(without('type'))}>
+        {ownFonts ? (
+          <p className="text-xs text-muted-foreground" data-testid="design-type-own">
+            This block&apos;s fonts and sizes are in its Content tab.
+          </p>
+        ) : (
+          <>
+            <Setting label="Heading font" set={!!ty.heading?.font} onReset={() => setType('heading', 'font', '')}>
+              <FontChoice label="Heading font" part="heading" value={ty.heading?.font || ''} onChange={v => setType('heading', 'font', v)} />
+            </Setting>
+            <Setting label="Heading size" set={!!ty.heading?.size} onReset={() => setType('heading', 'size', '')}>
+              <Choices label="Heading size" value={ty.heading?.size || ''} onChange={v => setType('heading', 'size', v)}
+                options={[['', 'Theme'], ...Object.keys(HEADING_SIZES).map(k => [k, SIZE_LABELS[k]])]} />
+            </Setting>
+            <Setting label="Heading weight" set={!!ty.heading?.weight} onReset={() => setType('heading', 'weight', null)}>
+              <select value={ty.heading?.weight || ''} aria-label="Heading weight" data-testid="design-heading-weight"
+                onChange={e => setType('heading', 'weight', e.target.value ? Number(e.target.value) : null)}
+                className="w-full text-sm border rounded-md px-2 bg-background min-h-[48px] touch-manipulation">
+                <option value="">Theme</option>
+                {HEADING_WEIGHTS.map(w => <option key={w} value={w}>{WEIGHT_LABELS[w]} ({w})</option>)}
+              </select>
+            </Setting>
+            <Setting label="Heading letters" set={!!ty.heading?.case} onReset={() => setType('heading', 'case', '')}>
+              <Choices label="Heading letters" value={ty.heading?.case || ''} onChange={v => setType('heading', 'case', v)}
+                options={[['', 'Theme'], ['none', 'As typed'], ['upper', 'CAPITALS']]} />
+            </Setting>
+            <Setting label="Text font" set={!!ty.text?.font} onReset={() => setType('text', 'font', '')}>
+              <FontChoice label="Text font" part="body" value={ty.text?.font || ''} onChange={v => setType('text', 'font', v)} />
+            </Setting>
+            <Setting label="Text size" set={!!ty.text?.size} onReset={() => setType('text', 'size', '')}>
+              <Choices label="Text size" value={ty.text?.size || ''} onChange={v => setType('text', 'size', v)}
+                options={[['', 'Theme'], ...Object.keys(TEXT_SIZES).map(k => [k, SIZE_LABELS[k]])]} />
+            </Setting>
+          </>
         )}
+      </Part>
+
+      <Part title="Box" changed={!!d.box} onReset={() => put(without('box'))}>
+        <Setting label="Largest width" hint="The whole block, background too, centred on the page. Container width (above) is for what is inside it." set={!!bx.width} onReset={() => setBox('width', '')}>
+          <Choices label="Largest width" value={bx.width || ''} onChange={v => setBox('width', v)}
+            options={[['', 'No limit'], ...Object.keys(BOX_WIDTHS).map(k => [k, BOX_WIDTHS[k] + ' px'])]} />
+        </Setting>
+        <Setting label="Minimum height" hint="Its content sits in the middle when the block is taller." set={!!bx.min_height} onReset={() => setBox('min_height', '')}>
+          <Choices label="Minimum height" value={bx.min_height || ''} onChange={v => setBox('min_height', v)}
+            options={[['', 'Theme'], ...Object.keys(MIN_HEIGHTS).map(k => [k, HEIGHT_LABELS[k]])]} />
+        </Setting>
+        <Setting label="Corners" set={!!bx.radius} onReset={() => setBox('radius', '')}>
+          <Choices label="Corners" value={bx.radius || ''} onChange={v => setBox('radius', v)}
+            options={[['', 'Theme'], ...Object.keys(RADII).map(k => [k, RADIUS_LABELS[k]])]} />
+        </Setting>
+        <Setting label="Shadow" set={!!bx.shadow} onReset={() => setBox('shadow', '')}>
+          <Choices label="Shadow" value={bx.shadow || ''} onChange={v => setBox('shadow', v)}
+            options={[['', 'None'], ...Object.keys(SHADOWS).map(k => [k, SHADOW_LABELS[k]])]} />
+        </Setting>
+        <Setting label="Border" set={!!bx.border} onReset={() => setBox('border', null)}>
+          <Choices label="Border" value={bx.border?.width || 0}
+            onChange={w => setBox('border', w ? { width: w, colour: bx.border?.colour || 'border' } : null)}
+            options={BORDER_WIDTHS.map(w => [w, w ? w + ' px' : 'None'])} />
+          {bx.border && (
+            <div className="mt-2">
+              <ThemeColourPicker value={bx.border.colour} allowNone={false}
+                onChange={v => setBox('border', { ...bx.border, colour: v })} />
+            </div>
+          )}
+        </Setting>
       </Part>
 
       <Part title="Spacing" changed={!!d.space} onReset={() => put(without('space'))}>
@@ -185,8 +318,44 @@ export function DesignPanel({ design, onChange, colours, boxedSteps, scope, type
             )
           })}
         </div>
-        <p className="text-xs text-muted-foreground mt-1.5">Phones are screens 700 px wide or less. A hidden block shows faded in that preview.</p>
+        <p className="text-xs text-muted-foreground mt-1.5">Phones are screens 700 px wide or less. A hidden block shows faded in that preview. To hide it everywhere, use Hide on the site (Advanced tab).</p>
       </Part>
+    </div>
+  )
+}
+
+// One setting in a part: its label, a dot and its own Reset when it is set.
+function Setting({ label, hint, set, onReset, testid, children }) {
+  return (
+    <div data-testid={testid}>
+      <div className="flex items-center gap-2 min-h-[32px]">
+        <p className="text-xs font-medium text-foreground flex items-center gap-1.5">
+          {label}
+          {set && <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-label="set" />}
+        </p>
+        {set && (
+          <button type="button" onClick={onReset} aria-label={'Reset ' + label.toLowerCase()}
+            className="ml-auto text-xs text-primary underline underline-offset-2 min-h-[48px] -my-2 px-2 touch-manipulation">
+            Reset
+          </button>
+        )}
+      </div>
+      {hint && <p className="text-[11px] text-muted-foreground mb-1">{hint}</p>}
+      {children}
+    </div>
+  )
+}
+
+// Choice buttons in a wrapping row (values may be numbers or '').
+function Choices({ label, value, options, onChange }) {
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
+      {options.map(([k, text]) => (
+        <button key={String(k)} type="button" onClick={() => onChange(k)} aria-pressed={value === k}
+          className={cn(choice(value === k), 'px-3')}>
+          {text}
+        </button>
+      ))}
     </div>
   )
 }
