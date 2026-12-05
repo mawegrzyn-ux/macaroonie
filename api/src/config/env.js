@@ -59,6 +59,10 @@ const schema = z.object({
   // AI chat (migration 148). Unset = the assistant and the website chat are
   // off; the MCP connectors work without it (the client's AI does the talking).
   ANTHROPIC_API_KEY:     z.string().optional(),
+  // Pepper's image makers (migration 336): every maker's calls go to this
+  // address instead of its own (tests' stand-in, or a proxy). Unset in
+  // production: each maker's own API. The keys are per group, sealed.
+  AI_IMAGE_BASE_URL:     z.string().url().optional(),
   // Seals stored integration keys (services/vault.js, migration 179): 32
   // bytes, base64 or hex. Required in production; the deploy adds one to
   // api/.env when missing (scripts/ensure-secrets-key.sh). Back it up with

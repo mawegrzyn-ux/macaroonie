@@ -5,13 +5,16 @@
 // its monthly limit, AI app calls, and the limit itself (the platform pays
 // for chats, so only a platform admin sets it). Use and limit are units:
 // tokens weighted by price (migration 174, usageUnits() in ai/context.js).
-// GET/PATCH /api/ai/platform/tenants.
+// GET/PATCH /api/ai/platform/tenants. Under each group, its image maker keys
+// (ImageKeysCard, migration 336), opened from the row.
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
+import { Loader2, ChevronDown } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import AiKeyCard from './AiKeyCard'
+import ImageKeysCard from './ImageKeysCard'
+import { IMAGE_MAKERS, IMAGE_MAKER_KEYS } from '@shared/imageMakers.js'
 
 export default function AiLimitsPanel() {
   const api = useApi()
@@ -42,7 +45,11 @@ function TenantRow({ t }) {
     mutationFn: () => api.patch('/ai/platform/tenants/' + t.id, { monthly_token_limit: value }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['ai-platform'] }),
   })
+  const [pictures, setPictures] = useState(false)
   const pct = t.monthly_token_limit ? Math.min(100, Math.round((t.chat_units / t.monthly_token_limit) * 100)) : 100
+  const keys = t.image_keys || []
+  const makers = IMAGE_MAKER_KEYS.filter(p => keys.some(k => k.provider === p && k.enabled))
+    .map(p => IMAGE_MAKERS[p].short + (keys.find(k => k.provider === p)?.is_default ? ' (first choice)' : ''))
   return (
     <li className="px-5 py-3 flex flex-wrap items-center gap-3">
       <div className="flex-1 min-w-[200px]">
@@ -67,6 +74,16 @@ function TenantRow({ t }) {
         {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save'}
       </button>
       {save.error && <span className="text-xs text-destructive w-full">{save.error.message}</span>}
+      <button type="button" onClick={() => setPictures(v => !v)} aria-expanded={pictures} data-testid="image-keys-toggle"
+        className="w-full flex items-center gap-2 min-h-[48px] px-3 rounded-md border text-sm text-left hover:bg-accent touch-manipulation">
+        <span className="font-medium">Image makers</span>
+        <span className="text-muted-foreground flex-1 truncate">
+          {makers.length ? makers.join(', ') : 'none set up'}
+          {t.pictures > 0 && ' · ' + t.pictures.toLocaleString() + (t.pictures === 1 ? ' picture' : ' pictures') + ' this month'}
+        </span>
+        <ChevronDown className={cn('w-4 h-4 shrink-0 transition-transform', pictures && 'rotate-180')} />
+      </button>
+      {pictures && <div className="w-full"><ImageKeysCard tenantId={t.id} /></div>}
     </li>
   )
 }

@@ -52,6 +52,10 @@ export function MediaLibraryModal({
   multiPick = false,
   inline = false,
   kind: kindProp,
+  // Opened at one picture (/media?item=<id>&category=<id>, Pepper's picture
+  // card): that category shown and the picture selected, with its details.
+  openItem = null,
+  openCategory = null,
 }) {
   const kind = kindProp || (mode === 'picker' ? 'image' : 'all')
   const api = useApi()
@@ -70,7 +74,7 @@ export function MediaLibraryModal({
   const [view, setView]               = useState('grid')           // 'grid' | 'list'
   const [search, setSearch]           = useState('')
   const [scopeFilter, setScopeFilter] = useState(ALL_FORMS)        // ALL_FORMS | 'shared' | '<form_key>'
-  const [categoryFilter, setCategory] = useState(null)             // null = all, NO_CATEGORY = uncategorized, uuid = specific
+  const [categoryFilter, setCategory] = useState(openCategory || null) // null = all, NO_CATEGORY = uncategorized, uuid = specific
   const [uploadCategoryId, setUploadCategoryId] = useState(null)
   const [selectedIds, setSelectedIds] = useState(new Set())
   const [uploads, setUploads]         = useState([])               // [{ id, name, status: 'uploading'|'done'|'error', error? }]
@@ -133,6 +137,18 @@ export function MediaLibraryModal({
   }, [items, search])
 
   const selected = useMemo(() => items.filter(i => selectedIds.has(i.id)), [items, selectedIds])
+
+  // The picture the page was opened at, selected once its list has loaded.
+  const openedAt = useRef(null)
+  useEffect(() => {
+    if (!open || !openItem || openedAt.current === openItem || itemsLoading) return
+    if (!items.some(i => i.id === openItem)) return
+    openedAt.current = openItem
+    setSelectedIds(new Set([openItem]))
+    requestAnimationFrame(() => {
+      document.querySelector('[data-media-item="' + openItem + '"]')?.scrollIntoView({ block: 'center' })
+    })
+  }, [open, openItem, items, itemsLoading])
   const singleSelected = selected.length === 1 ? selected[0] : null
 
   // ── Mutations ──────────────────────────────────────────
@@ -654,7 +670,7 @@ function CatRow({ active, onClick, icon, children, onRename, onDelete, count }) 
 
 function ItemThumb({ item, selected, onClick, onCheckbox }) {
   return (
-    <button onClick={onClick}
+    <button onClick={onClick} data-media-item={item.id}
       className={cn('group relative aspect-square rounded-md overflow-hidden border-2 transition-all',
         selected ? 'border-primary ring-2 ring-primary/30' : 'border-transparent hover:border-muted-foreground/40')}>
       {isVideo(item) ? (

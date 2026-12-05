@@ -132,3 +132,13 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - **The cap counts runs per rule per day at the event's venue** (a day by the venue's clock, a task's by the feed's day); capped events are recorded but not offered later.
 - The live model has not read a sentence (the stand-in did, in the tests, the evaluation set's `rule_from_sentence` and the browser check): its reading of awkward sentences ("if a delivery is short", "every Monday") is unmeasured.
 - ~~Browser check at 1280 px only~~ Step 9 (24 Nov 2026) checked Settings' Rules list with the edit panel open, the Inventory page's New item with a required own field and the Stock tab at 1280 and 1015 px (Chromium, the harness): no sideways scroll, every control in the panel 48 px. Left: the phone app and a tablet's real touch weren't checked; change_rule, stock_on_hand and count_stock haven't been run by the live model.
+
+**131. Pictures from image makers and the chat's cards, follow-ups (5 Dec 2026, migration 336)**
+
+- **No editing or variations**: Pepper makes a new picture from words; it can't change part of one, extend it, or start from a photo in the Media library or one attached to the chat (the makers offer edits; not wired).
+- **Grok's shape is in the words only**: its images API takes no size, so a wide or tall picture from Grok may come back square.
+- **No picture allowance per group** beyond the route's rate limit (20 in 10 minutes per person), Confirm on every picture and the group paying the maker. The Platform row shows pictures this month; there is no cap or cost figure.
+- **The real makers haven't been called from a test**: the shapes were written from each maker's published API and checked against the stand-in (`fake-image-makers.mjs`). The first real key per maker should be tried on the live site.
+- **The Media library lists at most 200 items** (its route's limit): a link to a picture in a category with more opens the category, and the picture may not be in the list to select.
+- **Tables, charts and diagrams aren't saved anywhere but the chat**: no "save as a report" or "add to a dashboard" from a chart card, and a table's figures are what Pepper passed in, not re-read from a report.
+- **Diagram layout is layered top to bottom only**: no left-to-right, groups or swimlanes; past about 40 boxes it gets crowded on a phone (the full-size view scrolls).
