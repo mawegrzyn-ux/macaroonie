@@ -206,7 +206,9 @@ test('no customer name, email, phone or card number is stored anywhere, raw or n
   for (const t of tables) {
     const rows = await sql.unsafe(`SELECT row_to_json(x)::text AS j FROM "${t}" x WHERE tenant_id = $1`, [ids.a])
     assert.ok(rows.length, t + ' has rows')
-    for (const r of rows) assert.doesNotMatch(r.j, /Bloggs|BLOGGS|jo@example|owner@example|07700|4242|fp-1|1 High St/, t)
+    // The numbers are matched only where they start a value: a row's own ids, hashes and
+    // fetched_at hold random hex and microseconds, which can contain 4242 or 07700 by chance.
+    for (const r of rows) assert.doesNotMatch(r.j, /Bloggs|BLOGGS|jo@example|owner@example|(?<![0-9a-f.-])(?:07700|4242)|fp-1|1 High St/, t)
   }
   const [raw] = await sql`SELECT payload FROM ext_documents WHERE connection_id = ${conn.id} AND kind = 'sale' AND external_id = 'ORD-1'`
   assert.equal(raw.payload.customer_id, 'cust-9', 'the customer id is kept')
