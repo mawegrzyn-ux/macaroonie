@@ -35,6 +35,13 @@ export function Section() {
         ]}
       />
       <P>
+        Every purchase order and return a supplier gets, however it goes (email, print, PDF, or an order&apos;s
+        Excel file), carries your <strong>Legal business name</strong> at the top, from{' '}
+        <strong>Settings → Your business</strong>, because suppliers invoice the company. Left empty, your brand
+        name is used (Brand &amp; theme), else your account name. The name is put in each time a copy is made:
+        change it and the next copy has the new name, while copies already sent keep the one they had.
+      </P>
+      <P>
         Also set the <strong>delivery days</strong>, the <strong>order cutoff</strong> (orders placed after
         it count as the next day's), the <strong>days from order to delivery</strong>, and optionally a
         minimum order and delivery charge. These work out the delivery date each order is placed for.

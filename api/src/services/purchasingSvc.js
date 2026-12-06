@@ -18,6 +18,7 @@ import { sendEmail, emailCredentials } from './emailSvc.js'
 import { env } from '../config/env.js'
 import { withTenant, withSystem } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
+import { loadBusinessNames } from './businessNamesSvc.js'
 
 const num = v => (v == null || v === '' ? 0 : Number(v))
 
@@ -578,6 +579,18 @@ export async function loadPo(tx, tenantId, poId) {
 
 // ── Documents ────────────────────────────────────────────────────
 
+/**
+ * The name a supplier's document goes out under: the group's Legal business
+ * name, else its Brand name, else its Account name (the names rule,
+ * loadBusinessNames(); docs/BUSINESS_NAMES.md decision 4: suppliers invoice
+ * the company). Purchase orders and returns (purchaseReturnsSvc.js) both
+ * call it, read when the document is made, so a rename shows on the next
+ * copy. '' only for a group with no name at all.
+ */
+export async function supplierDocumentName(tx, tenantId) {
+  return (await loadBusinessNames(tx, tenantId))?.legal.name || ''
+}
+
 // The supplier's copy lists what was ordered: lines added when the delivery
 // was booked in (added_on_receipt, ordered 0) aren't on it.
 async function documentData(tenantId, poId) {
@@ -585,8 +598,8 @@ async function documentData(tenantId, poId) {
     const po = await loadPo(tx, tenantId, poId)
     const lines = (await loadPoLines(tx, tenantId, poId)).filter(l => !l.added_on_receipt)
     const venue = await loadVenue(tx, tenantId, po.venue_id)
-    const [tenant] = await tx`SELECT name FROM tenants WHERE id = ${tenantId}`
-    return { po, lines, venue, tenant }
+    const company = await supplierDocumentName(tx, tenantId)
+    return { po, lines, venue, company }
   })
 }
 
@@ -623,8 +636,8 @@ const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 /** A line's product as the supplier knows it: their product name, else our item name. */
 export const productOf = l => (l.product_name && l.product_name.trim()) || l.item_name
 
-/** The PO as an HTML page (print, and the email body table). */
-export function poHtml({ po, lines, venue, tenant }, { forEmail = false } = {}) {
+/** The PO as an HTML page (print, and the email body table). company: supplierDocumentName(). */
+export function poHtml({ po, lines, venue, company }, { forEmail = false } = {}) {
   const rows = lines.map(l => {
     const a = lineAmounts(l)
     return `<tr>
@@ -641,7 +654,7 @@ export function poHtml({ po, lines, venue, tenant }, { forEmail = false } = {}) 
   <div class="po">
     <div class="head">
       <div>
-        <div class="muted">${escapeHtml(tenant?.name || '')}</div>
+        ${company ? `<div class="muted">${escapeHtml(company)}</div>` : ''}
         <h1>Purchase order ${poNumberLabel(po.number)}${po.amended_at ? ' (amended)' : ''}</h1>
         <div>Ordered ${fmtDate(String(po.created_at.toISOString?.() ?? po.created_at))}</div>
         ${poChangeNotes(po).map(t => `<div class="change">${escapeHtml(t)}</div>`).join('')}
@@ -693,11 +706,11 @@ export function poHtml({ po, lines, venue, tenant }, { forEmail = false } = {}) 
 }
 
 /** The PO as an Excel workbook (Buffer). */
-export function poXlsx({ po, lines, venue, tenant }) {
+export function poXlsx({ po, lines, venue, company }) {
   const aoa = [
     [`Purchase order ${poNumberLabel(po.number)}${po.amended_at ? ' (amended)' : ''}`],
     ...poChangeNotes(po).map(t => [t]),
-    ['From', tenant?.name || '', 'Venue', venue.name],
+    ['From', company || '', 'Venue', venue.name],
     ['Supplier', po.supplier_name, 'Account', po.account_ref || ''],
     ['Delivery date', po.delivery_date, 'Deliver to', address(venue).join(', ')],
     ...(slotText(po) || deliveryPhone(po, venue) ? [['Delivery time', slotText(po) || '', 'Phone', deliveryPhone(po, venue) || '']] : []),
@@ -720,11 +733,12 @@ export function poXlsx({ po, lines, venue, tenant }) {
 }
 
 /** The PO as a PDF (Buffer). */
-export function poPdf({ po, lines, venue, tenant }) {
+export function poPdf({ po, lines, venue, company }) {
   const doc = new PdfDoc()
   const L = 40, R = A4.w - 40
   let y = 50
-  doc.text(L, y, tenant?.name || '', { size: 10, gray: 0.4 })
+  // A long legal name stops short of the DELIVERY label on its right.
+  if (company) doc.text(L, y, fitText(company, R - L - 80, 10), { size: 10, gray: 0.4 })
   y += 22
   doc.text(L, y, `Purchase order ${poNumberLabel(po.number)}${po.amended_at ? ' (amended)' : ''}`, { size: 18, bold: true })
   doc.text(R, y - 22, 'DELIVERY', { size: 8, align: 'right', gray: 0.4 })

@@ -190,6 +190,19 @@ export function Section() {
         attachments). <Mono>POST /pos/:id/mark-sent</Mono> records print / PDF / Excel / phone / website
         sends, with the supplier's reference and an earlier send time (below).
       </P>
+      <P>
+        <strong>The name on the supplier's copy</strong> (business names, 6 Dec 2026; docs/BUSINESS_NAMES.md
+        decision 4). <Mono>supplierDocumentName(tx, tenantId)</Mono> in <Mono>purchasingSvc.js</Mono> is the
+        website area's <Mono>loadBusinessNames()</Mono> <Mono>legal.name</Mono>: the Legal business name
+        (<Mono>tenant_business_details.legal_name</Mono>, Settings, Your business), else the Brand name, else the
+        Account name (<Mono>tenants.name</Mono>). Both <Mono>documentData()</Mono>s (the purchase order's and the
+        return's in <Mono>purchaseReturnsSvc.js</Mono>) read it each time a copy is made and pass it as{' '}
+        <Mono>company</Mono>: the top line of <Mono>poHtml()</Mono> / <Mono>returnHtml()</Mono> (escaped; the
+        emails' tables are the same), <Mono>poPdf()</Mono> / <Mono>returnPdf()</Mono> (cut with ... before the
+        DELIVERY / RETURNED label) and the Excel's From row. A group with no name at all prints no line. Nothing
+        is stored on the order, so a rename shows on the next copy. Test:{' '}
+        <Mono>purchasing-returns.test.mjs</Mono> (the supplier's copies).
+      </P>
       <H3>Delivery details, the duplicate guard and sent tracking (migration 233)</H3>
       <P>
         <Mono>supplierForVenue(supplier, venueRow)</Mono> (<Mono>shared/procurement.js</Mono>) gives the
@@ -799,7 +812,7 @@ export function Section() {
           ['GET /pos/:id/returns', 'Any purchasing view. The delivery\'s returns (returnView()s) and, once received, its returnable lines (returnableLines(): received_qty over 0, an item still, returned_qty from returns not cancelled, left), each with returnPrefill() (a damaged line as damaged, a substituted one as wrong_item, all that is left, the receive note) and the price paid with prices; can_start, can_approve, show_prices.'],
           ['POST /pos/:id/returns', 'Purchasing Use or Purchasing approval Manage (canStart). StartBody { lines: [{ po_line_id, qty, reason, note }], note, returned_at? }. Locks the purchase order FOR UPDATE; 409 not_received unless received; 422 returned_at (returnedAtProblem()), 422 lines (returnLinesProblem(): a line of this delivery once, qty above 0 and no more than left, a reason, Other with a note). Number under an advisory lock (nextReturnNumber()). 201 with the view, sent after the transaction commits.'],
           ['GET /returns', 'Any purchasing view. ?venue_id (another group\'s venue is refused by the venue middleware) &supplier_id &po_id &status (csv) &owed=1 (open or sent) &overdue=1 (owed and returned_at at least CREDIT_OVERDUE_DAYS 14 before `at`, default now) &at &limit (500). { returns, can_start, can_approve, show_prices, overdue_days }.'],
-          ['GET /returns/:id, GET /returns/:id/file?format=pdf | html', 'Any purchasing view. The file is the supplier\'s copy (returnPdf() through pdfDoc.js, returnHtml()): it always carries the prices, as a purchase order\'s file does.'],
+          ['GET /returns/:id, GET /returns/:id/file?format=pdf | html', 'Any purchasing view. The file is the supplier\'s copy (returnPdf() through pdfDoc.js, returnHtml()): it always carries the prices, as a purchase order\'s file does, and the name the group trades under with suppliers at the top (supplierDocumentName(): the Legal business name, else the Brand name, else the Account name).'],
           ['POST /returns/:id/send', 'Purchasing approval Manage. Checked in one transaction (can_email: open or sent), then emailReturn() after it commits: the venue\'s email provider, the supplier\'s email and cc list, the PDF attached; an open return becomes sent (sent_via email); a failure keeps send_error and answers 422 email_failed; no email address 422 no_email.'],
           ['POST /returns/:id/mark-sent', 'Purchasing approval Manage. MarkSentBody { via, sent_at? } (not in the future, the last 14 days, not before returned_at): an open return only (409 otherwise).'],
           ['POST /returns/:id/credit', 'Purchasing approval Manage. CreditBody { credit_note_number, credit_note_date? (not after today at the venue), credit_amount? }: open, sent, refused or credited (a correction; credit_changed in the history). An amount from someone without purchasing prices is 403 prices; left out, the stored amount stays.'],
