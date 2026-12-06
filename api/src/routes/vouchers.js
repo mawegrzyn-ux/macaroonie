@@ -8,9 +8,12 @@
 // Manage plus owner or admin issues from the office, adjusts, cancels,
 // freezes and forgets (V2).
 //
-//   GET    /settings               { enabled, settings, site, accounts_open, programme_on }
+//   GET    /settings               { enabled, settings, site, accounts_open, programme_on,
+//                                  names, privacy_url, sender } (settingsWords())
 //   PUT    /settings               { enabled, settings } (whole; switching on needs the
-//                                  website address, 422 code site; sets guest accounts)
+//                                  website address, 422 code site; sets guest accounts;
+//                                  a box over its limit, a misspelt name placeholder or
+//                                  a reply address that isn't one: 422, code the box)
 //   GET    /catalog                dishes and sections (DishPicker), venues, order types
 //   GET    /brand                  the card designer's "Use the brand" (V3): name, logo,
 //                                  brand colours, the website's fonts, the terms
@@ -107,6 +110,8 @@ import {
 } from '../services/voucherSvc.js'
 import { voucherPrintJob, recordVoucherPrint, batchPrintJob, printFile, NO_PDF, CSP } from '../services/voucherPrint.js'
 import { refundSale, builderShop, withRefundAccount } from '../services/voucherSales.js'
+import { privacyPagePath } from '../services/businessNamesSvc.js'
+import { senderFallback } from '../services/voucherEmails.js'
 import { pdfAvailable } from '../services/pdfBrowser.js'
 import {
   KINDS, FORMS, LIST_STATUSES, DESIGN_STATUSES, SELL_CHANNELS, PAID_BY, MAX_ISSUE, MESSAGE_MAX, REASON_MAX,
@@ -236,24 +241,40 @@ function sendFile(reply, file) {
   return reply.send(file.body)
 }
 
+/**
+ * What the settings show beside the boxes (business names): the names rule's
+ * answer (brand, legal, values, newsletter: What buyers agree to's hint and
+ * "Buyers see" line, the newsletter sentence), the privacy page buyers are
+ * shown (privacyPagePath(): the live site's, null while it serves none) and
+ * what an empty From name uses (sender:
+ * { name, source, venue, line }).
+ */
+async function settingsWords(tx, tenantId) {
+  const b = await brand(tx, tenantId)
+  const [privacy_url, sender] = await Promise.all([privacyPagePath(tx, tenantId), senderFallback(tx, tenantId, b)])
+  return { names: b.names, privacy_url, sender }
+}
+
 export default async function voucherRoutes(app) {
   app.addHook('preHandler', requireAuth)
 
   // ── Settings ────────────────────────────────────────────────────────────
 
   app.get('/settings', { preHandler: PERM.view }, async req => withTenant(req.tenantId, async tx => {
-    const [s, site, accounts] = await Promise.all([
-      ensureSettings(tx, req.tenantId), siteAddress(tx, req.tenantId), accountsState(tx, req.tenantId),
+    const [s, site, accounts, words] = await Promise.all([
+      ensureSettings(tx, req.tenantId), siteAddress(tx, req.tenantId), accountsState(tx, req.tenantId), settingsWords(tx, req.tenantId),
     ])
-    return { ...s, site, ...accounts }
+    return { ...s, site, ...accounts, ...words }
   }))
 
   app.put('/settings', { preHandler: PERM.manage }, async req => {
     const body = SettingsBody.parse(req.body || {})
     return withTenant(req.tenantId, async tx => {
       const saved = await saveSettings(tx, req.tenantId, body, whoDid(req))
-      const [site, accounts] = await Promise.all([siteAddress(tx, req.tenantId), accountsState(tx, req.tenantId)])
-      return { enabled: saved.enabled, settings: saved.settings, updated_at: saved.updated_at, updated_by: saved.updated_by, site, ...accounts }
+      const [site, accounts, words] = await Promise.all([
+        siteAddress(tx, req.tenantId), accountsState(tx, req.tenantId), settingsWords(tx, req.tenantId),
+      ])
+      return { enabled: saved.enabled, settings: saved.settings, updated_at: saved.updated_at, updated_by: saved.updated_by, site, ...accounts, ...words }
     })
   })
 

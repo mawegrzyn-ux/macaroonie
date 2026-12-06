@@ -3,10 +3,16 @@
 // The Gift vouchers page's Settings tab (gift vouchers step V1): Vouchers on
 // or off (on needs the website address, D29), guest accounts, a new
 // design's validity, the terms, the till's word for the tender, the
-// website's words and the email sender. One Save sends the whole settings
-// (PUT /api/vouchers/settings). A reply address that isn't one is shown as a
+// website's words, What buyers agree to and the email sender. One Save sends
+// the whole settings (PUT /api/vouchers/settings). A reply address that isn't
+// one, a box over its limit or a misspelt name placeholder is shown as a
 // problem under its box and stops Save (voucherSettingsProblems(), the rule
-// the API refuses it by). onDirty tells the page about changes not saved, so
+// the API refuses it by; never cut short). What buyers agree to (business
+// names) shows what {brand} and {legal_name} become and the sentence as
+// buyers see it (shared/businessNames.js fillNames() with the names the API
+// sends), the group's newsletter sentence read only (Settings > Your
+// business) and the privacy page the shop links. An empty From name shows
+// what it uses (the API's sender.line). onDirty tells the page about changes not saved, so
 // its tab buttons ask before leaving. Card payments on your website is the
 // ordering area's Your Stripe account card (StripeAccountCard, public), with
 // its own buttons, so a group that sells only vouchers never opens Ordering
@@ -15,16 +21,23 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Settings2, Users, Globe, Mail, Loader2, CircleCheck, Ticket, CreditCard } from 'lucide-react'
+import { Settings2, Users, Globe, Mail, Loader2, CircleCheck, Ticket, CreditCard, ShieldCheck } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import StripeAccountCard from '@/components/orders/StripeAccountCard'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { Field, ErrorNote, inputCls } from '@/components/staff/shared'
 import { DEFAULT_VOUCHER_TERMS, VALIDITY_MIN, VALIDITY_MAX, voucherSettingsProblems } from '@shared/vouchers.js'
+import { fillNames, fillHint, DEFAULT_VOUCHER_CONSENT, VOUCHER_CONSENT_MAX } from '@shared/businessNames.js'
 import { Card, Switch, Check, IntInput, Note, primaryBtn, textareaCls } from './parts'
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h)
 const hourText = h => String(h).padStart(2, '0') + ':00'
+
+/** The problems under one box, in words (voucherSettingsProblems()). */
+function Problems({ list, testId }) {
+  if (!list?.length) return null
+  return list.map(p => <span key={p} className="block text-xs text-destructive mt-1" data-testid={testId}>{p}</span>)
+}
 
 export default function SettingsTab({ data, canManage, onDirty }) {
   const api = useApi()
@@ -47,6 +60,13 @@ export default function SettingsTab({ data, canManage, onDirty }) {
   const noSite = !data.site
   const dirty = enabled !== data.enabled || JSON.stringify(s) !== JSON.stringify(data.settings)
   const problems = voucherSettingsProblems(s)
+  const under = field => problems.filter(p => p.field === field).map(p => p.words)
+  const values = data.names?.values || {}
+  const consentLength = String(s.consent_text || '').trim().length
+  const buyersSee = fillNames(String(s.consent_text || '').trim() || DEFAULT_VOUCHER_CONSENT, values).text
+  const fromUsing = !String(s.email.from_name || '').trim() ? data.sender?.line : null
+  // Grey text in the empty box: the name the emails use (only when the line under it names it too).
+  const fromPlaceholder = data.sender?.line ? data.sender.name : ''
   useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
   useEffect(() => () => onDirty?.(false), [onDirty])
 
@@ -95,22 +115,69 @@ export default function SettingsTab({ data, canManage, onDirty }) {
               className="w-28" aria-label="Validity in months" data-testid="vch-validity" />
           </Field>
           <Field label="The till's name for vouchers" hint="On the till's Pay screen and receipts.">
-            <input value={s.tender_label} maxLength={30} onChange={e => set({ tender_label: e.target.value })} className={inputCls} data-testid="vch-tender" />
+            <input value={s.tender_label} onChange={e => set({ tender_label: e.target.value })} className={inputCls}
+              aria-invalid={under('tender_label').length > 0} data-testid="vch-tender" />
+            <Problems list={under('tender_label')} testId="vch-tender-problem" />
           </Field>
         </div>
         <Field label="Terms" hint="Shown on every voucher whose design has no terms of its own.">
-          <textarea value={s.terms_text} maxLength={2000} rows={4} onChange={e => set({ terms_text: e.target.value })}
-            placeholder={DEFAULT_VOUCHER_TERMS} className={textareaCls} data-testid="vch-terms" />
+          <textarea value={s.terms_text} rows={4} onChange={e => set({ terms_text: e.target.value })}
+            placeholder={DEFAULT_VOUCHER_TERMS} className={textareaCls} aria-invalid={under('terms_text').length > 0} data-testid="vch-terms" />
+          <Problems list={under('terms_text')} testId="vch-terms-problem" />
         </Field>
       </Card>
 
       <Card title="Website" icon={Globe} testId="vch-settings-site">
         <Field label="Page title">
-          <input value={s.site.title} maxLength={80} onChange={e => setSite({ title: e.target.value })} className={inputCls} data-testid="vch-site-title" />
+          <input value={s.site.title} onChange={e => setSite({ title: e.target.value })} className={inputCls}
+            aria-invalid={under('site_title').length > 0} data-testid="vch-site-title" />
+          <Problems list={under('site_title')} testId="vch-site-title-problem" />
         </Field>
         <Field label="A line under it" hint="Optional, for example: Treat someone to a meal with us.">
-          <textarea value={s.site.intro} maxLength={500} rows={2} onChange={e => setSite({ intro: e.target.value })} className={textareaCls} data-testid="vch-site-intro" />
+          <textarea value={s.site.intro} rows={2} onChange={e => setSite({ intro: e.target.value })} className={textareaCls}
+            aria-invalid={under('site_intro').length > 0} data-testid="vch-site-intro" />
+          <Problems list={under('site_intro')} testId="vch-site-intro-problem" />
         </Field>
+      </Card>
+
+      {/* What buyers agree to (business names): the shop's first tick, with
+          {brand} and {legal_name} filled in by the names rule; the newsletter
+          tick is the group's sentence (Settings > Your business). */}
+      <Card title="What buyers agree to" icon={ShieldCheck} testId="vch-settings-consent">
+        <div>
+          <label className="block">
+            <span className="block text-xs font-medium text-muted-foreground mb-1">The sentence buyers tick before they pay</span>
+            <textarea value={s.consent_text} rows={3} onChange={e => set({ consent_text: e.target.value })}
+              placeholder={DEFAULT_VOUCHER_CONSENT} className={textareaCls}
+              aria-invalid={under('consent_text').length > 0} data-testid="vch-consent" />
+          </label>
+          <span className="block text-[11px] text-muted-foreground mt-1" data-testid="vch-consent-hint">
+            Leave it empty to use the sentence shown in grey. {fillHint(values)}
+          </span>
+          <span className="block text-xs text-muted-foreground mt-1" data-testid="vch-consent-sees">Buyers see: {buyersSee}</span>
+          <span className={'block text-xs mt-1 ' + (consentLength > VOUCHER_CONSENT_MAX ? 'text-destructive' : 'text-muted-foreground')} data-testid="vch-consent-count">
+            {consentLength} of {VOUCHER_CONSENT_MAX} characters
+          </span>
+          <Problems list={under('consent_text')} testId="vch-consent-problem" />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          A change applies to new purchases only: each sale keeps the words its buyer ticked. A buyer who has the shop open while you save is asked to read and tick again.
+        </p>
+        <div className="rounded-lg border bg-muted/30 px-3 py-2 space-y-1" data-testid="vch-consent-newsletter">
+          <p className="text-xs font-medium">The newsletter tick (optional for buyers)</p>
+          <p className="text-sm">{data.names?.newsletter?.filled || ''}</p>
+          <p className="text-xs text-muted-foreground">
+            Your group&apos;s newsletter sentence, the one online orders show too. Change it in{' '}
+            {dirty
+              ? <span>Settings, Your business (save your changes here first)</span>
+              : <Link to="/settings" className="underline font-medium" data-testid="vch-consent-newsletter-link">Settings, Your business</Link>}.
+          </p>
+        </div>
+        <p className="text-xs text-muted-foreground" data-testid="vch-consent-privacy">
+          {data.privacy_url
+            ? <>Under the ticks buyers see a link to your privacy page: <span className="font-mono">{data.privacy_url}</span></>
+            : <>Buyers see no privacy link yet: your live website has no privacy page. Make one in Website, Legal &amp; cookies, then publish your website, and the shop links to it.</>}
+        </p>
       </Card>
 
       {/* Card payments for vouchers sold on the website: the same Your Stripe
@@ -126,13 +193,16 @@ export default function SettingsTab({ data, canManage, onDirty }) {
 
       <Card title="Emails" icon={Mail} testId="vch-settings-email">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="From name" hint="Empty: your brand name.">
-            <input value={s.email.from_name} maxLength={80} onChange={e => setEmail({ from_name: e.target.value })} className={inputCls} data-testid="vch-from" />
+          <Field label="From name" hint="Optional. Empty: your venue's email From name, else your brand name.">
+            <input value={s.email.from_name} onChange={e => setEmail({ from_name: e.target.value })} className={inputCls}
+              placeholder={fromPlaceholder} aria-invalid={under('from_name').length > 0} data-testid="vch-from" />
+            {fromUsing && <span className="block text-xs text-muted-foreground mt-1" data-testid="vch-from-using">{fromUsing}</span>}
+            <Problems list={under('from_name')} testId="vch-from-problem" />
           </Field>
           <Field label="Replies go to" hint="Optional. Empty: your venue's email settings.">
-            <input type="email" inputMode="email" value={s.email.reply_to} maxLength={200} onChange={e => setEmail({ reply_to: e.target.value })} className={inputCls}
-              aria-invalid={problems.length > 0} data-testid="vch-reply" />
-            {problems.length > 0 && <span className="block text-xs text-amber-800 mt-1" data-testid="vch-reply-problem">{problems[0]}</span>}
+            <input type="email" inputMode="email" value={s.email.reply_to} onChange={e => setEmail({ reply_to: e.target.value })} className={inputCls}
+              aria-invalid={under('reply_to').length > 0} data-testid="vch-reply" />
+            <Problems list={under('reply_to')} testId="vch-reply-problem" />
           </Field>
         </div>
         <Field label="A gift sent later goes at" hint="On its send date, in the selling venue's time.">
@@ -150,7 +220,7 @@ export default function SettingsTab({ data, canManage, onDirty }) {
           </button>
           {saved && !dirty && <span className="text-sm text-emerald-700 inline-flex items-center gap-1" data-testid="vch-settings-saved"><CircleCheck className="w-4 h-4" /> Saved</span>}
           {dirty && <span className="text-xs text-muted-foreground">Changes not saved yet</span>}
-          {problems.length > 0 && <span className="text-xs text-amber-800" data-testid="vch-settings-problem">{problems[0]}</span>}
+          {problems.length > 0 && <span className="text-xs text-amber-800" data-testid="vch-settings-problem">{problems[0].words}</span>}
           <div className="w-full"><ErrorNote error={save.error} /></div>
         </div>
       )}

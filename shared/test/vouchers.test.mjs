@@ -23,7 +23,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CODE_ALPHABET, CODE_PREFIX, checkChar, codeFrom, normaliseCode, formatCode, codeHint, qrText, parseVoucherCode,
-  voucherNo, validVoucherNo, normaliseVoucherNo, normaliseVoucherSettings, voucherSettingsProblems, DEFAULT_VOUCHER_TERMS,
+  voucherNo, validVoucherNo, normaliseVoucherNo, normaliseVoucherSettings, voucherSettingsProblems, DEFAULT_VOUCHER_TERMS, SETTINGS_MAX,
   normaliseProduct, productProblems, itemVatText, rulesAtIssue, expiryFor, addMonths, voucherState, available, heldOn,
   spendProblem, itemCoverProblem, voucherText, STATUS_WORDS, MIN_PENCE, MAX_PENCE, MAX_AMOUNTS,
   saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, dayEnd, localDay, monthWindow, dayWords,
@@ -37,6 +37,7 @@ import {
   lookupShows, giftWaiting, LOOKUP_TRIES, LOOKUP_WRONG,
 } from '../vouchers.js'
 import { parseCardCode, cardCode } from '../loyalty.js'
+import { DEFAULT_VOUCHER_CONSENT, VOUCHER_CONSENT_MAX } from '../businessNames.js'
 
 const uuid = () => globalThis.crypto.randomUUID()
 const values = seed => Array.from({ length: 15 }, (_, i) => (seed * 7 + i * 13) % 32)
@@ -143,13 +144,15 @@ test('settings: defaults, bounds and unknown keys dropped', () => {
   assert.equal(d.tender_label, 'Gift voucher')
   assert.equal(d.site.title, 'Gift vouchers')
   assert.deepEqual(d.email, { from_name: '', reply_to: '' })
+  assert.equal(d.consent_text, '', 'What buyers agree to: empty uses DEFAULT_VOUCHER_CONSENT')
   const s = normaliseVoucherSettings({ accounts: false, validity_months: 99, send_hour: 30, email: { reply_to: 'not an email', from_name: 'x'.repeat(200) }, junk: 1 })
   assert.equal(s.accounts, false)
   assert.equal(s.validity_months, 60)
   assert.equal(s.send_hour, 23)
   assert.equal(s.email.reply_to, '')
-  assert.equal(s.email.from_name.length, 80)
+  assert.equal(s.email.from_name.length, 200, 'never cut: voucherSettingsProblems() refuses it in words first')
   assert.equal(s.junk, undefined)
+  assert.equal(normaliseVoucherSettings({ consent_text: '  I agree, {legal_name}.  ' }).consent_text, 'I agree, {legal_name}.', 'trimmed, placeholders kept for the fill')
   assert.equal(normaliseVoucherSettings({ validity_months: 0 }).validity_months, 1)
   assert.equal(normaliseVoucherSettings({ email: { reply_to: ' Hi@Example.com ' } }).email.reply_to, 'hi@example.com')
 })
@@ -159,8 +162,44 @@ test('settings: a reply address that isn\'t one is a problem in words, never dro
   assert.deepEqual(voucherSettingsProblems({ email: { reply_to: '' } }), [])
   assert.deepEqual(voucherSettingsProblems({ email: { reply_to: ' Hi@Example.com ' } }), [])
   for (const bad of ['bookings@thaihouse', 'not an email', 'a@b', '@example.com']) {
-    assert.deepEqual(voucherSettingsProblems({ email: { reply_to: bad } }), ['Replies go to isn\'t an email address: check it, or leave it empty'], bad)
+    assert.deepEqual(voucherSettingsProblems({ email: { reply_to: bad } }),
+      [{ field: 'reply_to', words: 'Replies go to isn\'t an email address: check it, or leave it empty' }], bad)
   }
+})
+
+test('settings: a box over its limit is refused in words under that box, never cut short (business names)', () => {
+  const over = max => 'x'.repeat(max + 3)
+  const raw = {
+    terms_text: over(SETTINGS_MAX.terms_text), tender_label: over(SETTINGS_MAX.tender_label),
+    site: { title: over(SETTINGS_MAX.site_title), intro: over(SETTINGS_MAX.site_intro) },
+    email: { from_name: over(SETTINGS_MAX.from_name), reply_to: '' },
+  }
+  const got = voucherSettingsProblems(raw)
+  assert.deepEqual(got.map(p => p.field), ['terms_text', 'tender_label', 'site_title', 'site_intro', 'from_name'])
+  assert.equal(got[1].words, 'The till\'s name for vouchers is 33 characters long: the most is 30. Take 3 out.')
+  assert.equal(got[4].words, 'The From name is 83 characters long: the most is 80. Take 3 out.')
+  // At the limit, once trimmed, it is fine.
+  assert.deepEqual(voucherSettingsProblems({ tender_label: '  ' + 'x'.repeat(30) + '  ' }), [])
+  // The normaliser keeps the whole text: nothing is lost between the check and the save.
+  assert.equal(normaliseVoucherSettings(raw).terms_text.length, SETTINGS_MAX.terms_text + 3)
+})
+
+test('settings: What buyers agree to takes {brand} and {legal_name}; a misspelt one or text over 600 is refused in words', () => {
+  assert.equal(SETTINGS_MAX.consent_text, VOUCHER_CONSENT_MAX)
+  assert.equal(VOUCHER_CONSENT_MAX, 600)
+  assert.deepEqual(voucherSettingsProblems({ consent_text: '' }), [], 'empty: the default')
+  assert.deepEqual(voucherSettingsProblems({ consent_text: DEFAULT_VOUCHER_CONSENT }), [], 'the default passes its own check')
+  assert.deepEqual(voucherSettingsProblems({ consent_text: 'I agree that {brand} ({legal_name}) keeps my details.' }), [])
+  assert.deepEqual(voucherSettingsProblems({ consent_text: 'I agree that {brnad} keeps my details.' }),
+    [{ field: 'consent_text', words: '{brnad} isn\'t a name we can fill in: use {brand} or {legal_name}' }])
+  // {year} is the footer's only: here it is a name this box doesn't take.
+  assert.equal(voucherSettingsProblems({ consent_text: 'Agreed in {year}.' })[0].field, 'consent_text')
+  // Other fillers' words in braces are left alone.
+  assert.deepEqual(voucherSettingsProblems({ consent_text: 'I agree, {venue} and {value}.' }), [])
+  const long = voucherSettingsProblems({ consent_text: 'y'.repeat(601) })
+  assert.deepEqual(long, [{ field: 'consent_text', words: 'The wording buyers agree to is 601 characters long: the most is 600. Take 1 out.' }])
+  // Both at once: the placeholder first, then the length.
+  assert.deepEqual(voucherSettingsProblems({ consent_text: '{legal} ' + 'y'.repeat(600) }).map(p => p.field), ['consent_text', 'consent_text'])
 })
 
 test('a money design: amounts kept in their order, an open range, channels', () => {

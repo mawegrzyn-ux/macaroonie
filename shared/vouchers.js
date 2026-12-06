@@ -24,7 +24,8 @@
 //   checkChar(body)  codeFrom(values)  normaliseCode(raw)  formatCode(code)
 //   codeHint(code)   qrText(code)      parseVoucherCode(raw)
 //   voucherNo(seq)   validVoucherNo(v) normaliseVoucherNo(v)
-//   normaliseVoucherSettings(raw)  voucherSettingsProblems(raw)
+//   normaliseVoucherSettings(raw)  voucherSettingsProblems(raw)  SETTINGS_MAX   (business names: What buyers
+//                                  agree to, consent_text; every box refused in words over its limit, never cut)
 //   normaliseProduct(raw, kind, { validity })  productProblems(product, kind, { status, vat })
 //   itemVatText(vat)               the words for an item design whose dishes pay more than one VAT rate
 //   rulesAtIssue(design, settings, venue)   the design's rules a voucher keeps for life
@@ -85,6 +86,7 @@
 //                                           was (off the Vouchers list unless asked for, "Never sold", nobody's)
 
 import { zonedInstant, localDateTime } from './localInfo.js'
+import { lengthProblem, wordingProblems, WORDING_KEYS, VOUCHER_CONSENT_MAX } from './businessNames.js'
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -295,6 +297,24 @@ const int = (v, min, max, dflt) => {
 }
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+/** A settings box's text as typed, trimmed: never cut (a box over its limit is refused in words, SETTINGS_MAX). */
+const kept = (v, dflt = '') => (typeof v === 'string' ? v.trim() : dflt)
+
+/**
+ * The most each settings box takes, once trimmed. Over it, the save is
+ * refused in words under the box (voucherSettingsProblems()), never cut
+ * short (business names: the cleaner used to slice silently).
+ */
+export const SETTINGS_MAX = {
+  terms_text: 2000, tender_label: 30, site_title: 80, site_intro: 500, from_name: 80, reply_to: 200,
+  consent_text: VOUCHER_CONSENT_MAX,
+}
+const SETTINGS_WHAT = {
+  terms_text: 'The terms', tender_label: 'The till\'s name for vouchers', site_title: 'The page title',
+  site_intro: 'The line under it', from_name: 'The From name', reply_to: 'Replies go to',
+  consent_text: 'The wording buyers agree to',
+}
+
 /**
  * voucher_settings.settings in its full shape:
  *   accounts         offer guest accounts (loyalty_programmes.accounts_open while vouchers are on)
@@ -304,38 +324,65 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
  *   site             { title, intro }: the website's words (from W2)
  *   email            { from_name, reply_to } for voucher emails (from V5)
  *   send_hour        the hour a gift is sent on its send date, in the selling venue's time (D25)
+ *   consent_text     What buyers agree to in the shop ('' = DEFAULT_VOUCHER_CONSENT in
+ *                    shared/businessNames.js), with {brand} and {legal_name} filled in
+ *                    by the names rule wherever buyers read it (business names)
+ * Text is trimmed, never cut: voucherSettingsProblems() refuses a box over
+ * its SETTINGS_MAX first.
  */
 export function normaliseVoucherSettings(raw) {
   const s = raw && typeof raw === 'object' ? raw : {}
   const site = s.site && typeof s.site === 'object' ? s.site : {}
   const email = s.email && typeof s.email === 'object' ? s.email : {}
-  const replyTo = text(email.reply_to, 200).toLowerCase()
+  const replyTo = kept(email.reply_to).toLowerCase()
   return {
     accounts: bool(s.accounts, true),
     validity_months: int(s.validity_months, VALIDITY_MIN, VALIDITY_MAX, VALIDITY_DEFAULT),
-    terms_text: text(s.terms_text, 2000, DEFAULT_VOUCHER_TERMS) || DEFAULT_VOUCHER_TERMS,
-    tender_label: text(s.tender_label, 30, 'Gift voucher') || 'Gift voucher',
+    terms_text: kept(s.terms_text) || DEFAULT_VOUCHER_TERMS,
+    tender_label: kept(s.tender_label) || 'Gift voucher',
     site: {
-      title: text(site.title, 80, 'Gift vouchers') || 'Gift vouchers',
-      intro: text(site.intro, 500),
+      title: kept(site.title) || 'Gift vouchers',
+      intro: kept(site.intro),
     },
     email: {
-      from_name: text(email.from_name, 80),
+      from_name: kept(email.from_name),
       reply_to: EMAIL.test(replyTo) ? replyTo : '',
     },
     send_hour: int(s.send_hour, 0, 23, 9),
+    consent_text: kept(s.consent_text),
   }
 }
 
 /**
- * What stops settings being saved, in words ([] = fine): a reply address
- * that isn't an email (normaliseVoucherSettings() would store it empty, so
- * the save refuses it rather than blank it quietly).
+ * What stops settings being saved, in words, each with the box it belongs
+ * to: [{ field, words }] ([] = fine). field: terms_text, tender_label,
+ * site_title, site_intro, from_name, reply_to or consent_text. A reply
+ * address that isn't an email (normaliseVoucherSettings() would store it
+ * empty), a box over its SETTINGS_MAX, and in What buyers agree to a
+ * misspelt name placeholder ("{brnad} isn't a name we can fill in: use
+ * {brand} or {legal_name}", wordingProblems() of the names rule). The save
+ * refuses them (422, code the first one's field) rather than blank or cut
+ * them quietly, and the Settings tab shows each under its box.
  */
 export function voucherSettingsProblems(raw) {
-  const email = raw?.email && typeof raw.email === 'object' ? raw.email : {}
-  const replyTo = text(email.reply_to, 200).toLowerCase()
-  return replyTo && !EMAIL.test(replyTo) ? ['Replies go to isn\'t an email address: check it, or leave it empty'] : []
+  const s = raw && typeof raw === 'object' ? raw : {}
+  const site = s.site && typeof s.site === 'object' ? s.site : {}
+  const email = s.email && typeof s.email === 'object' ? s.email : {}
+  const boxes = {
+    terms_text: s.terms_text, tender_label: s.tender_label, site_title: site.title, site_intro: site.intro,
+    from_name: email.from_name, reply_to: email.reply_to,
+  }
+  const problems = []
+  for (const [field, v] of Object.entries(boxes)) {
+    const long = lengthProblem(typeof v === 'string' ? v : '', SETTINGS_MAX[field], SETTINGS_WHAT[field])
+    if (long) problems.push({ field, words: long })
+  }
+  const replyTo = kept(email.reply_to).toLowerCase()
+  if (replyTo && !EMAIL.test(replyTo)) problems.push({ field: 'reply_to', words: 'Replies go to isn\'t an email address: check it, or leave it empty' })
+  for (const words of wordingProblems(typeof s.consent_text === 'string' ? s.consent_text : '', {
+    keys: WORDING_KEYS, max: VOUCHER_CONSENT_MAX, what: SETTINGS_WHAT.consent_text,
+  })) problems.push({ field: 'consent_text', words })
+  return problems
 }
 
 // ── A design's product ──────────────────────────────────────────────────────

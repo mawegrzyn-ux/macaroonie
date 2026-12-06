@@ -1,0 +1,8 @@
+# One name for the group, gift vouchers: What buyers agree to, the privacy link and tick again
+
+- Gift vouchers, Settings has a new card, What buyers agree to: the sentence buyers tick before they pay. Empty, it uses the sentence shown in grey, which names your Legal business name. Write {brand} and {legal_name} in your own (up to 600 characters): the card says what each becomes and shows "Buyers see:" with the names filled in. Under it, read only, is your group's newsletter sentence (change it in Settings, Your business) and the privacy page the shop links to.
+- A misspelt name in braces ("{brnad} isn't a name we can fill in: use {brand} or {legal_name}"), or any settings box over its limit (the terms over 2,000 characters, the From name over 80...), is pointed out under its box and Save waits: nothing is cut short any more.
+- The shop on your website shows the two ticks in your words, with your names filled in, and a link to your privacy page once your live website has one: a privacy page you make or rename is linked after you publish your website, and a website that isn't published or is switched off gives no link. Each sale keeps the words its buyer ticked and the privacy page. If the words change while a guest has the shop open, their purchase shows the new words with the ticks cleared, and they tick again.
+- Voucher emails, the voucher's page and the gift vouchers page name your brand by the one rule (Brand name, else your account name); a printed card shows your logo. An empty From name shows in grey, and says under it, what it uses: your venue's email From name, else your brand name.
+- The page builder's gift voucher shop block draws the two ticks with your words.
+- No migration.

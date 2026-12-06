@@ -6,8 +6,9 @@
 // mirrors its look with real cards: the designs on sale on the website, each
 // drawn by shared/voucherLayout.js (the card's one renderer) with
 // shopContext() and sample names, never a real code.
-//   useVoucherShop()       GET /api/vouchers/shop: { on, designs, site, brand, payment { ready } }
-//   VoucherShopCanvas      the shop block
+//   useVoucherShop()       GET /api/vouchers/shop: { on, designs, site, brand, words, payment { ready } }
+//   VoucherShopCanvas      the shop block, Your details with the two ticks in the group's
+//                          words and the privacy link (business names)
 //   VoucherBalanceCanvas   the balance look-up block (W3): its look, with an example answer
 //                          (nothing is looked up in the builder)
 // Like the SSR partial, a block shows nothing on the website while Vouchers
@@ -185,6 +186,20 @@ export function VoucherShopCanvas({ data }) {
                 </div>
                 {shop.accounts?.open && (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 10, border: '1px solid var(--c-border)', marginTop: 10, fontWeight: 600 }}>Continue as a guest</div>
+                )}
+                {/* The two ticks in the group's words, its names filled in
+                    (business names: shopWords() on the server), and the
+                    privacy link, as the shop shows them; not ticked. */}
+                {[['terms', shop.words?.terms_text], ['marketing', shop.words?.marketing_text]].filter(([, t]) => t).map(([k, t]) => (
+                  <div key={k} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: '12px 0', fontSize: 14, lineHeight: 1.4 }} data-testid={'voucher-shop-canvas-' + k}>
+                    <span aria-hidden="true" style={{ flex: '0 0 auto', width: 22, height: 22, borderRadius: 4, border: '2px solid var(--c-border)', background: 'var(--c-bg)' }} />
+                    <span>{t}</span>
+                  </div>
+                ))}
+                {shop.words?.policy_url && (
+                  <div style={{ color: 'var(--c-muted)', fontSize: 14 }} data-testid="voucher-shop-canvas-privacy">
+                    See our <span style={{ textDecoration: 'underline' }}>privacy policy</span> for how we look after your details and your rights.
+                  </div>
                 )}
               </div>
               <div style={box}>

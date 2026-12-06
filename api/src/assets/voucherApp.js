@@ -7,6 +7,11 @@
 // in or made here with mountSignIn() from /loyalty-api/app.js, or Continue as
 // a guest), then Stripe's Payment Element, mounted once per payment, and a
 // confirmation saying what happens next, with Make an account to keep it.
+// Your details shows the two ticks in the group's words with its names filled
+// in, and its privacy link (business names; shop.words from the server's
+// shopWords()); the purchase sends back their fingerprint and, when the words
+// changed while the page was open (409 words_changed), shows the new ones
+// with both ticks cleared, so the buyer reads them and ticks again.
 // One copy for every place a guest buys a voucher:
 //   - the Gift voucher shop block (views/site/blocks/voucher_shop.eta), on the
 //     built-in /vouchers page or any other page
@@ -55,6 +60,7 @@ export const VOUCHER_CSS = `
 .mvch .mvch-h3 { font-size: 17px; margin: 0 0 10px; line-height: 1.3; color: inherit; font-family: inherit; font-weight: 700; text-transform: none; letter-spacing: 0; }
 .mvch .mvch-p { margin: 0 0 10px; line-height: 1.45; }
 .mvch .mvch-muted { color: var(--mvch-muted, #6b7280); font-size: 14px; }
+.mvch .mvch-muted a { color: inherit; text-decoration: underline; touch-action: manipulation; }
 .mvch .mvch-layout { display: grid; gap: 0 24px; grid-template-columns: minmax(0, 1fr); }
 .mvch .mvch-side-in:not(.mvch-hidden) { margin: 0 0 14px; }
 @container (min-width: 760px) {
@@ -259,6 +265,7 @@ export function mountVoucherShop(root, opts = {}) {
       const e = new Error(data?.error || 'Something went wrong. Please try again.')
       e.status = res.status
       e.code = data?.code
+      e.data = data
       throw e
     }
     return data
@@ -284,7 +291,9 @@ export function mountVoucherShop(root, opts = {}) {
       deliver_on: forMe || !st.sendLater ? null : st.sendOn,
       copy_to_buyer: !forMe && st.copy,
       buyer: st.member ? { name: st.member.name, email: st.member.email } : { name: st.buyerName.trim(), email: st.buyerEmail.trim() },
-      consent: { terms: st.terms, marketing: st.marketing },
+      // words: the fingerprint of the words shown (business names): the
+      // server asks for the ticks again when its words have changed since.
+      consent: { terms: st.terms, marketing: st.marketing, ...(shop.words.fingerprint ? { words: shop.words.fingerprint } : {}) },
     }
   }
 
@@ -396,6 +405,7 @@ export function mountVoucherShop(root, opts = {}) {
       '<div class="mvch-box"><h3 class="mvch-h3">Your details</h3><div data-mvch-who></div>' +
         '<label class="mvch-check"><input type="checkbox" data-field="terms" ' + (st.terms ? 'checked' : '') + ' data-testid="mvch-terms" /> <span>' + esc(shop.words.terms_text) + '</span></label>' +
         '<label class="mvch-check"><input type="checkbox" data-field="marketing" ' + (st.marketing ? 'checked' : '') + ' data-testid="mvch-marketing" /> <span>' + esc(shop.words.marketing_text) + '</span></label>' +
+        (shop.words.policy_url ? '<p class="mvch-muted" style="margin:0" data-testid="mvch-privacy">See our <a href="' + esc(shop.words.policy_url) + '" target="_blank" rel="noopener">privacy policy</a> for how we look after your details and your rights.</p>' : '') +
       '</div>' +
       '</fieldset>' +
       // 4. Pay: the Payment Element is mounted once into data-mvch-pay-el and never redrawn.
@@ -570,6 +580,16 @@ export function mountVoucherShop(root, opts = {}) {
       st.error = e.status === 401 ? 'Please sign in again, or continue as a guest.' : e.message
       // A sign-in that has ended: the account box shows the sign-in again.
       if (e.status === 401) signIn?.refresh()
+      if (e.code === 'words_changed' && e.data?.words) {
+        // The words changed while the page was open (business names): the
+        // new ones shown, both ticks cleared, the buyer reads and ticks again.
+        shop.words = e.data.words
+        st.terms = false
+        st.marketing = false
+        render()
+        focusProblem({ field: 'terms' })
+        return
+      }
       drawPay()
     }
   }

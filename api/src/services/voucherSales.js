@@ -82,6 +82,8 @@ import {
 } from '../../../shared/vouchers.js'
 import { vatIncluded } from '../../../shared/orderPricing.js'
 import { accountsOpen } from '../../../shared/loyalty.js'
+import { fillNames, DEFAULT_VOUCHER_CONSENT, DEFAULT_NEWSLETTER } from '../../../shared/businessNames.js'
+import { loadBusinessNames, wordsFingerprint, privacyPagePath } from './businessNamesSvc.js'
 
 /** Who the history and the sale name for what the website did. */
 export const WEB_BY = 'Website'
@@ -138,22 +140,26 @@ export async function tenantOfSlug(slug) {
 }
 
 /**
- * The words the buyer agrees to and may tick (recorded on the sale as they
- * were shown): the terms and what the details are used for, and the
- * newsletter in the words online orders use (orderSvc loadPrivacy()).
+ * The words the buyer agrees to and may tick, as the shop shows them and the
+ * sale records them (business names): What buyers agree to (Gift vouchers >
+ * Settings, else DEFAULT_VOUCHER_CONSENT) and the group's newsletter sentence
+ * (Settings > Your business), with {brand} and {legal_name} filled in by the
+ * names rule (shared/businessNames.js, loadBusinessNames()); the privacy
+ * page's address as the live site serves it (privacyPagePath(), null while
+ * there is none); the fingerprint of the two sentences (wordsFingerprint():
+ * both from businessNamesSvc.js, the ones online orders use; the shop sends
+ * it back, and a purchase whose words changed since the page loaded asks the
+ * buyer to tick again, 409 words_changed). `settings`: the
+ * tenant's voucher settings, normalised (ensureSettings()).
  */
-async function shopWords(tx, tenantId) {
-  const [row] = await tx`
-    SELECT COALESCE(NULLIF(ts.brand_name, ''), NULLIF(ts.site_name, ''), t.name) AS business
-      FROM tenants t LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
-     WHERE t.id = ${tenantId}`
-  const business = row?.business || 'We'
-  return {
-    business,
-    terms_text: 'I agree to the gift voucher\'s terms, and that ' + business + ' uses my details, and those I give for the person it is for, '
-      + 'only to sell, send and look after this gift voucher.',
-    marketing_text: 'Send me the ' + business + ' newsletter: occasional, carefully crafted emails with news and offers. Optional. I can unsubscribe at any time.',
+export async function shopWords(tx, tenantId, settings) {
+  const [n, policyUrl] = await Promise.all([loadBusinessNames(tx, tenantId), privacyPagePath(tx, tenantId)])
+  const values = n?.values || {}
+  const words = {
+    terms_text: fillNames(settings.consent_text || DEFAULT_VOUCHER_CONSENT, values).text,
+    marketing_text: n?.newsletter.filled || fillNames(DEFAULT_NEWSLETTER, values).text,
   }
+  return { business: n?.brand.name || '', ...words, policy_url: policyUrl, fingerprint: wordsFingerprint(words.terms_text, words.marketing_text) }
 }
 
 /** A design as the shop shows it: what it sells for, where it is valid, its card. */
@@ -214,7 +220,7 @@ async function shopFacts(tx, tenantId, at) {
   const [designs, b, home, accounts, venues, words] = await Promise.all([
     loadDesigns(tx, tenantId), brand(tx, tenantId), homeVenue(tx, tenantId), accountsState(tx, tenantId),
     tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId} AND is_active ORDER BY name, id`,
-    shopWords(tx, tenantId),
+    shopWords(tx, tenantId, settings.settings),
   ])
   const venueNames = Object.fromEntries(venues.map(v => [v.id, v.name]))
   const tz = home?.timezone || 'Europe/London'
@@ -242,7 +248,10 @@ async function shopFacts(tx, tenantId, at) {
  *   brand     name, logo, colours, fonts, venues [{ id, name }] and the terms (the live face's words)
  *   send      { today, last_day, hour, time_zone }: a gift's send date runs from today
  *             to SEND_AHEAD_MONTHS ahead on Head office's calendar (D8, D25)
- *   words     the terms and newsletter words the buyer is shown (and that are recorded)
+ *   words     { terms_text, marketing_text, policy_url, fingerprint, business }: the
+ *             two sentences the buyer is shown with the names filled in (shopWords()),
+ *             the live privacy page's address (null: none the live site serves) and their
+ *             fingerprint, which the purchase sends back
  *   limits    message and name lengths
  *   accounts  { open }: a buyer may sign in to (or make) a guest account while buying
  *   payment   { ready, publishable_key, account }: the tenant's Stripe account, for Stripe.js
@@ -347,15 +356,24 @@ export const PurchaseBody = z.object({
   deliver_on: z.string().max(10).nullable().optional(),
   copy_to_buyer: z.boolean().optional(),
   buyer: Person,
-  consent: z.object({ terms: z.boolean(), marketing: z.boolean().optional() }).strict(),
+  // words: the fingerprint of the words the shop showed (shopWords()),
+  // optional so a shop page loaded before it was added still buys.
+  consent: z.object({ terms: z.boolean(), marketing: z.boolean().optional(), words: z.string().max(64).optional() }).strict(),
 }).strict()
+
+/** The answer to a purchase whose words changed while the buyer was on the page (409 words_changed). */
+export const WORDS_CHANGED_WORDS = 'The words you agree to have changed since this page opened: please read them and tick again'
 
 /**
  * POST /voucher-api/t/:slug/purchases. raw: the request body, parsed here
  * (PurchaseBody) after the attempt is counted, so a malformed attempt counts
  * too: { design_id, amount_pence, for_me, recipient { name, email },
  * from_name, message, deliver_on, copy_to_buyer, buyer { name, email },
- * consent { terms, marketing } }. session: a guest account's sign-in
+ * consent { terms, marketing, words } }: words is the fingerprint of the
+ * words the shop showed; when today's differ, 409 words_changed with them
+ * ({ words }) and nothing is stored, so the buyer reads and ticks again
+ * (business names, decision 8). A purchase without it (a shop page loaded
+ * before it) records the words worked out now. session: a guest account's sign-in
  * (Authorization: Loyalty <session>), whose account is the buyer (its email
  * is the buyer's). Returns { sale_id, k, status, amount_pence, currency,
  * payment { payment_intent, client_secret, publishable_key, account } }: k
@@ -400,11 +418,15 @@ export async function startPurchase({ tenantId, body: raw, ip = '', session = nu
     // The platform's fee, as on online orders (D16), never the whole amount;
     // none on the group's own Stripe account (Stripe takes one only through Connect).
     const fee = s.fee_allowed ? Math.max(0, Math.min(Math.round(amount * (Number(pct) || 0) / 100), amount - 1)) : 0
-    const words = await shopWords(tx, tenantId)
+    const words = await shopWords(tx, tenantId, settings.settings)
+    if (body.consent.words && body.consent.words !== words.fingerprint) {
+      throw httpError(409, WORDS_CHANGED_WORDS, { code: 'words_changed', words })
+    }
     const now = toDate(at).toISOString()
     const consent = {
       terms: { text: words.terms_text, at: now },
       marketing: body.consent?.marketing ? { text: words.marketing_text, at: now } : null,
+      policy_url: words.policy_url,
     }
     const forMe = !!body.for_me
     const deliverOn = !forMe && body.deliver_on ? body.deliver_on : null

@@ -256,8 +256,9 @@ export function Section() {
         are asked to read them and tick again.
       </P>
       <P>
-        If your site has a published Privacy Policy page (Website → Legal &amp; cookies), a link to
-        it shows under the boxes. Each order keeps a record of exactly what the guest agreed to
+        If your live website shows a Privacy Policy page (Website → Legal &amp; cookies), a link to
+        it shows under the boxes. A privacy page you make or rename is linked once you publish your
+        website, so guests are never sent to a page they can&apos;t open. Each order keeps a record of exactly what the guest agreed to
         and when, and the order shows it under the guest&apos;s details. Orders placed before a
         change keep the words their guest agreed to.
       </P>
