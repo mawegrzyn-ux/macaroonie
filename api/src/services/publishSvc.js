@@ -21,11 +21,15 @@ import { httpError } from '../middleware/error.js'
 // docs/BUSINESS_NAMES.md), so they never wait for Publish and are neither
 // published, compared nor restored. The group Site name is gone (migration
 // 338 dropped the column and took the names out of every saved copy).
+// The emergency banner is not content either (website S3 part 1): it is
+// read live from tenant_site on staging and the live site alike (its fields
+// are SITE_BANNER_FIELDS in shared/siteConfig.js), so it shows as soon as it
+// is saved and is never published, compared or restored; migration 339 took
+// it out of every saved copy.
 export const TENANT_SITE_CONTENT_FIELDS = [
   'logo_url', 'favicon_url', 'primary_colour', 'secondary_colour',
   'font_family', 'template_key', 'theme', 'social_links', 'og_image_url',
-  'ga4_measurement_id', 'fb_pixel_id', 'banner_enabled', 'banner_text',
-  'banner_link_url', 'banner_link_text', 'banner_severity', 'tagline',
+  'ga4_measurement_id', 'fb_pixel_id', 'tagline',
   'meta_title', 'meta_description', 'home_blocks', 'hide_locations_index',
   'locations_heading', 'locations_intro', 'default_widget_venue_id',
   'cookies_banner_enabled', 'cookies_banner_text', 'cookies_banner_accept_text',
@@ -118,7 +122,6 @@ const TENANT_AREAS = [
                            'template_key', 'theme', 'tagline', 'bimi_svg']],
   ['SEO',                 ['meta_title', 'meta_description', 'og_image_url', 'language']],
   ['Analytics',           ['ga4_measurement_id', 'fb_pixel_id']],
-  ['Emergency banner',    ['banner_enabled', 'banner_text', 'banner_link_url', 'banner_link_text', 'banner_severity']],
   ['Legal & cookies',     ['cookies_banner_enabled', 'cookies_banner_text', 'cookies_banner_accept_text', 'cookies_banner_decline_text']],
   ['Locations index',     ['hide_locations_index', 'locations_heading', 'locations_intro']],
   ['Reservations widget', ['widget_settings', 'default_widget_venue_id']],
@@ -134,9 +137,10 @@ const VENUE_BRAND_FIELDS = [
 
 /** The fields of a snapshot part that are on a content list. A saved copy
  *  can hold a field taken off the lists since, or a column dropped since
- *  (migration 338 took the names out of every copy saved then); such a field
- *  is never compared or written back, so Override staging writes only
- *  columns that exist. Fields the snapshot lacks stay out. */
+ *  (migration 338 took the names out of every copy saved then, 339 the
+ *  emergency banner); such a field is never compared or written back, so
+ *  Override staging writes only columns that exist and never changes the
+ *  live banner. Fields the snapshot lacks stay out. */
 function listed(part, fields) {
   const out = {}
   for (const f of fields) if (part && Object.prototype.hasOwnProperty.call(part, f)) out[f] = part[f]
@@ -260,8 +264,8 @@ export async function overrideStagingWithProduction(tenantId) {
 
   await withTenant(tenantId, async tx => {
     // Only the fields on the content lists go back (listed()): a field a
-    // saved copy holds that is no column any more is skipped, and names
-    // (read live, on no list) are never overwritten.
+    // saved copy holds that is no column any more is skipped, and names and
+    // the emergency banner (read live, on no list) are never overwritten.
     const tsFields = listed(snap.tenant_site, TENANT_SITE_CONTENT_FIELDS)
     if (Object.keys(tsFields).length) {
       await tx`UPDATE tenant_site SET ${tx(tsFields, ...Object.keys(tsFields))}, updated_at = now() WHERE tenant_id = ${tenantId}`

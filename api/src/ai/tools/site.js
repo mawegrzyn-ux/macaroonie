@@ -27,6 +27,7 @@ import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import { env } from '../../config/env.js'
 import { promoSummary, promoTerms, promoRunning } from '../../../../shared/promotions.js'
 import { webLink } from '../../../../shared/links.js'
+import { siteBanner, SITE_BANNER_FIELDS, BANNER_SEVERITIES } from '../../../../shared/siteConfig.js'
 import { localParts, shortDate, plural, pickByName, audited, venueFor, venueToday, VenueText, tenantVenueList } from './util.js'
 
 const when = (ts, tz) => {
@@ -42,6 +43,13 @@ async function tzOf(ctx) {
 const SEVERITY = { info: 'information', warn: 'warning', alert: 'urgent' }
 /** The website banner in words (a card's before / after line). */
 const bannerLine = (on, text) => (on ? 'Banner on: ' + String(text || '').slice(0, 160) : 'No banner')
+/** The banner the site shows now, in words: siteBanner() (shared/siteConfig.js),
+ *  the rule the site draws it by, so one switched on with no words is off.
+ *  Read live from the site's settings: it never waits for a publish. */
+const bannerNow = site => {
+  const b = siteBanner(site)
+  return b ? SEVERITY[b.severity] + ': ' + b.text : 'off'
+}
 const PRIORITY = { p1: 'P1 (critical)', p2: 'P2 (high)', p3: 'P3 (medium)', p4: 'P4 (low)' }
 
 async function reviewPick(ctx, input) {
@@ -98,7 +106,8 @@ export const siteTools = [
     title: 'Website status',
     description:
       'The restaurant\'s website: its address (and custom domain), whether it is live, when it was last published, what is ' +
-      'changed but not published yet, a scheduled publish, and the emergency banner.',
+      'changed but not published yet, a scheduled publish, and the emergency banner (live as soon as it is saved: never ' +
+      'waiting to publish).',
     input: z.object({}),
     readOnly: true,
     async run(ctx) {
@@ -115,7 +124,7 @@ export const siteTools = [
         published: status.never_published ? 'never published' : when(status.published_at, tz),
         ...(status.scheduled_publish_at ? { scheduled_publish: when(status.scheduled_publish_at, tz) } : {}),
         waiting_to_publish: status.in_sync ? 'nothing: the live site matches' : (status.changes || []).map(c => c.label + (c.kind && c.kind !== 'changed' ? ' (' + c.kind + ')' : '')),
-        banner: site.banner_enabled ? SEVERITY[site.banner_severity || 'info'] + ': ' + (site.banner_text || '') : 'off',
+        banner: bannerNow(site),
       }
     },
   },
@@ -166,23 +175,22 @@ export const siteTools = [
     title: 'Website banner',
     description:
       'Turns the emergency banner on every page of the website on (with text, how urgent, an optional link) or off, ' +
-      'e.g. "Closed today due to a power cut". It shows straight away, no publish needed.',
+      'e.g. "Closed today due to a power cut". It shows straight away on the live site and staging, no publish needed.',
     input: z.object({
       on: z.boolean(),
       text: z.string().trim().max(500).optional(),
-      severity: z.enum(['info', 'warn', 'alert']).optional(),
+      severity: z.enum(BANNER_SEVERITIES).optional(),
       link_url: z.string().trim().max(500).optional(),
       link_text: z.string().trim().max(100).optional(),
     }),
     confirm: true,
-    // Undo: the banner's switch, words, urgency and link as they were.
+    // Undo: the banner's switch, words, urgency and link as they were
+    // (SITE_BANNER_FIELDS, the one list of them).
     async inverse(ctx, undo) {
       await requireStaffPermission(ctx, 'website', 'manage')
-      const body = {
-        banner_enabled: !!undo.banner_enabled, banner_text: undo.banner_text ?? null,
-        banner_link_url: undo.banner_link_url ?? null, banner_link_text: undo.banner_link_text ?? null,
-        ...(undo.banner_severity ? { banner_severity: undo.banner_severity } : {}),
-      }
+      const body = Object.fromEntries(SITE_BANNER_FIELDS.map(k => [k, undo[k] ?? null]))
+      body.banner_enabled = !!undo.banner_enabled
+      if (!body.banner_severity) delete body.banner_severity
       await callApi(ctx, 'PATCH', '/api/website/tenant-site', { body })
       return { message: undo.banner_enabled ? 'The earlier banner is back.' : 'The banner is off again.' }
     },
@@ -195,8 +203,8 @@ export const siteTools = [
         lines: input.on
           ? [SEVERITY[input.severity || site.banner_severity || 'info'] + ': ' + (input.text || site.banner_text),
             ...(input.link_url ? ['Link: ' + (input.link_text || input.link_url) + ' (' + input.link_url + ')'] : [])]
-          : ['Now: ' + (site.banner_enabled ? site.banner_text : 'already off')],
-        before: [bannerLine(site.banner_enabled, site.banner_text)],
+          : ['Now: ' + (siteBanner(site)?.text || 'already off')],
+        before: [bannerLine(!!siteBanner(site), site.banner_text)],
         after:  [bannerLine(input.on, input.text || site.banner_text)],
         confirmLabel: input.on ? 'Show banner' : 'Turn off',
       }
@@ -212,8 +220,7 @@ export const siteTools = [
         const was = await callApi(ctx, 'GET', '/api/website/tenant-site')
         await callApi(ctx, 'PATCH', '/api/website/tenant-site', { body })
         // Undo (step 4d): the banner as it was.
-        const keep = ['banner_enabled', 'banner_text', 'banner_severity', 'banner_link_url', 'banner_link_text']
-        return { banner: input.on ? 'on' : 'off', message: 'Saved.', _undo: Object.fromEntries(keep.map(k => [k, was[k] ?? null])) }
+        return { banner: input.on ? 'on' : 'off', message: 'Saved.', _undo: Object.fromEntries(SITE_BANNER_FIELDS.map(k => [k, was[k] ?? null])) }
       })
     },
   },

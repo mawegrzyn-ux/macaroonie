@@ -31,7 +31,7 @@ import { wordingProblems, FOOTER_KEYS } from '../../../shared/businessNames.js'
 import { loadBusinessNames, publicNames } from '../services/businessNamesSvc.js'
 import { webLink, siteLink, typedLink } from '../../../shared/links.js'
 import { FONT_WEIGHTS } from '../../../shared/fonts.js'
-import { SITE_LANGUAGE_CODES } from '../../../shared/siteConfig.js'
+import { SITE_LANGUAGE_CODES, BANNER_SEVERITIES } from '../../../shared/siteConfig.js'
 import { publishQueue } from '../jobs/queues.js'
 import { hashPassword, loadStagingAccess, previewKey, stagingOrigin, MIN_PASSWORD } from '../services/stagingAccess.js'
 import { ICON_MIME, mayBeIcon, isIcon } from '../utils/icon.js'
@@ -337,12 +337,14 @@ const TenantSiteBody = z.object({
   // Brand-level socials cascade to every location
   social_links:     SocialLinksSchema.optional(),
 
-  // Emergency banner (cascades to every location)
+  // Emergency banner (SITE_BANNER_FIELDS in shared/siteConfig.js): on every
+  // page of the site, locations too, read live, so a save shows at once on
+  // the live site and staging, with no publish (website S3 part 1).
   banner_enabled:   z.boolean().optional(),
   banner_text:      z.string().max(500).nullable().optional(),
   banner_link_url:  SiteLinkSchema.nullable().optional(),
   banner_link_text: z.string().max(100).nullable().optional(),
-  banner_severity:  z.enum(['info', 'warn', 'alert']).optional(),
+  banner_severity:  z.enum(BANNER_SEVERITIES).optional(),
 
   // Shared site-wide header / footer — the default every page uses
   // unless that specific page adds its own header/footer block (a
