@@ -802,6 +802,7 @@
     "api/src/views/site/shared/ordering.eta",
     "api/test/online-sales.test.mjs",
     "api/test/ordering-hours.test.mjs",
+    "api/test/ordering-privacy.test.mjs",
     "api/test/stripe-connect.test.mjs",
     "api/test/stripe-own-account.test.mjs",
     "api/test/support/fake-stripe-connect.mjs",

@@ -1723,6 +1723,9 @@ async function startOrdering() {
           customer: { name: f.name.trim(), email: f.email.trim(), phone: f.phone.trim() },
           notes: f.notes.trim() || null, allergy_note: f.allergy_note.trim() || null,
           data_consent: !!f.data_consent, marketing_opt_in: !!f.marketing_opt_in, tip_percent: state.tip, payment_method: state.method,
+          // The fingerprint of the privacy words shown (business names): the
+          // server refuses with words_changed when they changed since.
+          consent_words: (data.privacy && data.privacy.fingerprint) || undefined,
           promo_codes: state.unlocked.map(p => p.code), promo_ids: state.chosen,
           loyalty: LOY && loy.session ? { session: loy.session, rewards: pickedRewards().map(r => (r.member_reward_id ? { member_reward_id: r.member_reward_id } : { reward_id: r.reward_id })) } : null,
           flows_off: Object.keys(state.flowsOff),
@@ -1750,6 +1753,13 @@ async function startOrdering() {
       if (e.data && e.data.code === 'slot_unavailable') { state.when = null; loadSlots() }
       if (e.data && e.data.code === 'promo_invalid') await refreshPromos(state.unlocked.map(p => p.code))
       if (e.data && (e.data.code === 'reward_invalid' || e.data.code === 'loyalty_signed_out')) { loy.picks = []; await loadLoyalty() }
+      if (e.data && e.data.code === 'words_changed' && e.data.privacy) {
+        // The words changed while the page was open: the new ones shown,
+        // both ticks cleared, the guest reads and ticks again.
+        data.privacy = e.data.privacy
+        f.data_consent = false
+        f.marketing_opt_in = false
+      }
       draw()
       toAppTop(true)
     }

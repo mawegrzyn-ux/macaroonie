@@ -20,7 +20,14 @@
 //     fill values and the details the Privacy and Terms pages and the
 //     footer show. No inputs, no newsletter, no updated_by: the site bundle
 //     goes out as JSON (GET /api/site/:slug).
+//   wordsFingerprint(...texts)        the fingerprint of the words a guest
+//     ticks (decision 8): 16 hex of sha256 of the texts joined by line
+//     breaks. The online order checkout and the gift voucher shop send it
+//     back, and a sale whose words changed asks the guest to tick again.
+//   privacyPagePath(tx, tenantId)     the group's published Privacy page
+//     ('/p/<slug>'), or null: the one look-up of it.
 
+import crypto from 'node:crypto'
 import { businessNames } from '../../../shared/businessNames.js'
 
 export const DETAIL_FIELDS = ['legal_name', 'privacy_email', 'company_number', 'registered_office', 'newsletter_text']
@@ -63,4 +70,17 @@ export function publicNames(n) {
     values: n.values,
     details: { privacy_email: d.privacy_email ?? null, company_number: d.company_number ?? null, registered_office: d.registered_office ?? null },
   }
+}
+
+export const wordsFingerprint = (...texts) =>
+  crypto.createHash('sha256').update(texts.map(t => String(t ?? '')).join('\n')).digest('hex').slice(0, 16)
+
+export async function privacyPagePath(tx, tenantId) {
+  const [row] = await tx`
+    SELECT '/p/' || p.slug AS path FROM website_pages p
+     WHERE p.tenant_id = ${tenantId} AND p.venue_id IS NULL AND p.is_published
+       AND (p.slug = 'privacy' OR (p.is_legal AND p.slug ILIKE '%privacy%'))
+     ORDER BY (p.slug = 'privacy') DESC, p.slug LIMIT 1
+  `
+  return row?.path || null
 }
