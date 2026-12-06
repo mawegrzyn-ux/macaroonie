@@ -332,14 +332,12 @@ test('a saved report prints under its own name, and every word on the page is es
   await sql`UPDATE tenant_site SET logo_url = 'https://cdn.example.test/logo.svg' WHERE tenant_id = ${ids.a}`
   assert.ok((await pub(link.path)).body.includes('<img src="https://cdn.example.test/logo.svg" alt="">'))
   // The name comes from the names rule (shared/businessNames.js): a Brand
-  // name of spaces is no name, so the Account name prints, and the group
-  // Site name never does.
-  await sql`UPDATE tenant_site SET brand_name = '   ', site_name = 'Old <site> name', logo_url = NULL WHERE tenant_id = ${ids.a}`
+  // name of spaces is no name, so the Account name prints.
+  await sql`UPDATE tenant_site SET brand_name = '   ', logo_url = NULL WHERE tenant_id = ${ids.a}`
   const blank = (await pub(link.path)).body
   assert.ok(blank.includes('<p class="who">Thai House</p>'), 'a blank Brand name prints the Account name')
   assert.ok(blank.includes('<title>&lt;img src=x onerror=alert(1)&gt; &amp; &quot;sales&quot; · Thai House</title>'))
-  assert.ok(!blank.includes('Old &lt;site&gt; name'), 'the group Site name isn\'t printed')
-  await sql`UPDATE tenant_site SET brand_name = NULL, site_name = NULL, logo_url = NULL WHERE tenant_id = ${ids.a}`
+  await sql`UPDATE tenant_site SET brand_name = NULL, logo_url = NULL WHERE tenant_id = ${ids.a}`
 })
 
 test('who gets a link, and what a link that is wrong, old or broken shows', async () => {

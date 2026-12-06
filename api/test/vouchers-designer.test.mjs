@@ -215,16 +215,16 @@ test('GET /brand: the name by the names rule, the logo, the brand colours and fo
   assert.equal(brand.colours.text, '#101010')
   assert.deepEqual(brand.fonts, { heading: 'Lora', body: null }, 'only fonts the card can load')
   // The name by the names rule (business names): the Brand name, else the
-  // Account name; a group Site name is never read.
+  // Account name.
   assert.deepEqual(plain.names.brand, { name: plain.name, source: 'account' })
-  await sql`UPDATE tenant_site SET site_name = 'Old site name', brand_name = NULL WHERE tenant_id = ${ids.a}`
-  assert.equal((await ok(owner.get('/api/vouchers/brand'))).name, plain.name, 'the group Site name isn\'t read')
+  await sql`UPDATE tenant_site SET brand_name = NULL WHERE tenant_id = ${ids.a}`
+  assert.equal((await ok(owner.get('/api/vouchers/brand'))).name, plain.name, 'no Brand name: the Account name')
   await sql`UPDATE tenant_site SET brand_name = '  One Thai  ' WHERE tenant_id = ${ids.a}`
   const named = await ok(owner.get('/api/vouchers/brand'))
   assert.equal(named.name, 'One Thai')
   assert.deepEqual(named.names.brand, { name: 'One Thai', source: 'brand' })
   assert.equal(named.names.values.legal_name, 'One Thai', 'no Legal business name: the brand name')
-  await sql`UPDATE tenant_site SET site_name = NULL, brand_name = NULL WHERE tenant_id = ${ids.a}`
+  await sql`UPDATE tenant_site SET brand_name = NULL WHERE tenant_id = ${ids.a}`
   assert.equal((await looker.get('/api/vouchers/brand')).status, 200, 'Gift vouchers view is enough')
   assert.equal((await viewer.get('/api/vouchers/brand')).status, 403, 'no Gift vouchers: refused')
   const b = await ok(bOwner.get('/api/vouchers/brand'))

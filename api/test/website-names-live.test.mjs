@@ -1,7 +1,7 @@
 // Business names, pull request 2 (docs/BUSINESS_NAMES.md): the website reads
 // the group's names live through the one rule (shared/businessNames.js,
-// loadBusinessNames()), never the group Site name and never the published
-// copy (decision 3):
+// loadBusinessNames()), never the published copy (decision 3); the group has
+// no Site name of its own (migration 338):
 //   the header, footer, tab titles, search data and og:site_name show the
 //     Brand name; a location with its own look shows its own name; a rename
 //     shows at once, with nothing to publish
@@ -13,6 +13,7 @@
 //     (decision 7); block text on them is filled too, on other pages it is
 //     not; Make fresh copies clears their blocks, with the lock check
 //   publishing never compares names, and Override staging never writes them
+//     (nor a dropped column a saved copy still names)
 //   the check before publishing warns about a misspelt placeholder
 // The (c) line's year is matched as any four digits: nothing here pins the
 // clock.
@@ -47,9 +48,9 @@ before(async () => {
   owner = as(A.owner, ids.a)
   admin = as(A.admin, ids.a)
   operator = as(A.operator, ids.a)
-  // An old group Site name and header Brand text that nothing reads any more.
+  // An old header Brand text that nothing reads any more.
   await ok(owner.patch('/api/website/tenant-site', {
-    is_published: true, meta_title: null, brand_name: 'Zqn Brand', site_name: 'Zqn Old Site',
+    is_published: true, meta_title: null, brand_name: 'Zqn Brand',
     header_config: { brand_text: 'Zqn Old Words' },
   }))
   await ok(owner.put('/api/business-details', {
@@ -74,7 +75,7 @@ test('the home page names the group by its Brand name, with the legal name and c
   assert.equal(title(home.body), 'Zqn Brand', 'no meta title: the website name')
   assert.match(home.body, /og:site_name"\s+content="Zqn Brand"/)
   assert.match(home.body, /"@type":\s*"Restaurant"[^}]*"name":\s*"Zqn Brand"/, 'the search data')
-  assert.doesNotMatch(home.body, /Zqn Old Site|Zqn Old Words/, 'the group Site name and the header Brand text are not read')
+  assert.doesNotMatch(home.body, /Zqn Old Words|Thai House/, 'the header Brand text and the Account name are not read')
   assert.match(home.body, new RegExp('© \\d{4} ' + LEGAL_HTML + '\\.'), 'the default (c) line: the legal name, escaped')
   assert.match(home.body, new RegExp('<span class="company">' + LEGAL_HTML + '\\. Company number 0123\\. Registered office: 1 High St, London\\.</span>'))
 })
@@ -115,7 +116,7 @@ test('both booking widgets, llms.txt and the staging page use the same names', a
   const groupWidget = await page('/reservations/tenant/' + ids.a)
   assert.equal(groupWidget.status, 200, groupWidget.body.slice(0, 300))
   assert.equal(title(groupWidget.body), 'Reservations — Zqn Brand Two')
-  assert.doesNotMatch(groupWidget.body + venueWidget.body, /Zqn Old Site|Thai House/)
+  assert.doesNotMatch(groupWidget.body + venueWidget.body, /Thai House/)
 
   const llms = await page('/llms.txt')
   assert.equal(llms.status, 200)
@@ -124,7 +125,7 @@ test('both booking widgets, llms.txt and the staging page use the same names', a
   const staging = await page('/', 'staging-zqx-site')
   assert.equal(staging.status, 401)
   assert.match(staging.body, /Zqn Brand Two/)
-  assert.doesNotMatch(staging.body, /Zqn Old Site/)
+  assert.doesNotMatch(staging.body, /Thai House/)
 })
 
 test('the footer\'s (c) line: placeholders filled, a misspelt one refused in words wherever a footer is saved', async () => {
@@ -188,7 +189,9 @@ test('legal pages: placeholders filled when shown and escaped; block text filled
 test('publishing never compares names, and Override staging never writes them', async () => {
   await publish()
   assert.equal((await status()).in_sync, true)
-  // A published copy from before the names rule, holding names.
+  // A published copy from before the names rule, holding names: the group
+  // Site name among them, a column that no longer exists (migration 338).
+  // Override staging must skip it, not fail on it.
   await sql`
     UPDATE tenant_site
        SET published_snapshot = jsonb_set(jsonb_set(published_snapshot,
@@ -201,8 +204,8 @@ test('publishing never compares names, and Override staging never writes them', 
   assert.equal((await status()).in_sync, true, 'old names in the published copy are not compared')
 
   await ok(owner.post('/api/website/tenant-site/override-staging', {}))
-  const [ts] = await sql`SELECT brand_name, site_name FROM tenant_site WHERE tenant_id = ${ids.a}`
-  assert.deepEqual({ ...ts }, { brand_name: 'Zqn Brand Two', site_name: 'Zqn Old Site' }, 'the names stay as they are')
+  const [ts] = await sql`SELECT brand_name FROM tenant_site WHERE tenant_id = ${ids.a}`
+  assert.deepEqual({ ...ts }, { brand_name: 'Zqn Brand Two' }, 'the Brand name stays as it is')
   const [vc] = await sql`SELECT site_name FROM website_config WHERE venue_id = ${soho}`
   assert.equal(vc.site_name, 'Zqn Soho Two')
   assert.equal(title((await page('/')).body), 'Zqn Brand Two')

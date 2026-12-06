@@ -1,5 +1,5 @@
 // src/pages/docs/business-names.jsx
-// The Docs page's "Business names" section (migration 337,
+// The Docs page's "Business names" section (migrations 337 and 338,
 // docs/BUSINESS_NAMES.md). Docs.jsx gathers every file in this folder
 // (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, Mono, Code, DataTable, InfoBox } from './parts.jsx'
@@ -14,11 +14,12 @@ export function Section() {
       <H2>Business names</H2>
       <P>
         One rule says which name a group goes by, and fills the name placeholders in wording guests read
-        (<Mono>docs/BUSINESS_NAMES.md</Mono>, migration 337, 6 Dec 2026). The rule is{' '}
+        (<Mono>docs/BUSINESS_NAMES.md</Mono>, migrations 337 and 338, 6 Dec 2026). The rule is{' '}
         <Mono>shared/businessNames.js</Mono> (website area, public); the server reads its inputs in one query
         through <Mono>api/src/services/businessNamesSvc.js</Mono> (public too). Nothing else works a group&apos;s
         name out. Pull request 1 of 12 made the rule, the data and Settings, Your business; each area&apos;s
-        readers move onto it in the pull requests after it (listed in the website outstanding notes).
+        readers moved onto it in pull requests 2 to 11, and pull request 12 dropped the group Site name
+        (migration 338, below).
       </P>
 
       <H3>The three names</H3>
@@ -116,9 +117,37 @@ export function Section() {
         <li>The header&apos;s Brand text (<Mono>header_config.brand_text</Mono>) is cleared.</li>
       </ol>
       <P>
-        The group Site name column stays until pull request 12 removes it. Tests:{' '}
-        <Mono>shared/test/businessNames.test.mjs</Mono>, <Mono>api/test/shell-business-details.test.mjs</Mono> (routes
-        and loader) and <Mono>api/test/website-business-names.test.mjs</Mono> (the migration on the old shapes).
+        Tests: <Mono>shared/test/businessNames.test.mjs</Mono> and{' '}
+        <Mono>api/test/shell-business-details.test.mjs</Mono> (routes and loader). The test that ran 337 on the old
+        shapes went with the column in pull request 12 (it set <Mono>tenant_site.site_name</Mono>):{' '}
+        <Mono>api/test/website-business-names.test.mjs</Mono> now tests 338.
+      </P>
+
+      <H3>Migration 338 (pull request 12)</H3>
+      <P>
+        <Mono>338_website_drop_site_name.sql</Mono> drops the group Site name, <Mono>tenant_site.site_name</Mono>.
+        The Brand name and a location&apos;s own Site name (<Mono>website_config.site_name</Mono>, decision 9) stay.
+        Like 337, each step runs on the draft and on the published copy and touches only rows with something to
+        change; running it again changes nothing.
+      </P>
+      <ol className="space-y-1.5 text-sm text-muted-foreground list-decimal list-inside ml-2 mb-4">
+        <li>The header&apos;s Brand text (<Mono>data.brand_text</Mono>) goes from every saved header: <Mono>tenant_site.header_config</Mono>, and each header block at any depth (Columns and Tabs hold blocks) in <Mono>tenant_site.home_blocks</Mono>, <Mono>website_config.page_blocks</Mono> and <Mono>website_pages.blocks</Mono>, and the same places in the published copy. A function made for the file (<Mono>mcrn_tmp_drop_brand_text</Mono>) walks the blocks and is dropped at its end. A key of that name on any other block stays.</li>
+        <li>The names leave every published copy: <Mono>site_name</Mono> and <Mono>brand_name</Mono> from <Mono>published_snapshot.tenant_site</Mono>, and <Mono>site_name</Mono> from each <Mono>venue_configs</Mono> entry. Publish has written none of them since pull request 2.</li>
+        <li>The column is dropped. No view, function, index or policy names it.</li>
+      </ol>
+      <P>
+        <Mono>PATCH /api/website/tenant-site</Mono> and <Mono>/brand-defaults</Mono> drop a <Mono>site_name</Mono>{' '}
+        in the body like any key their Zod schema doesn&apos;t name (a body with nothing else gets the usual 400, No
+        fields to update), and their GETs no longer carry it. Website, Look &amp; layout&apos;s Whole website pill
+        shows the Sharing picture only (<Mono>IDENTITY_PARTS.site</Mono> in <Mono>Website.jsx</Mono>). The publish
+        lists in <Mono>publishSvc.js</Mono> (<Mono>TENANT_SITE_CONTENT_FIELDS</Mono>,{' '}
+        <Mono>WEBSITE_CONFIG_CONTENT_FIELDS</Mono>, <Mono>PAGE_CONTENT_FIELDS</Mono>, exported for the test) hold
+        columns only, and <Mono>listed()</Mono> means Override staging writes back only listed fields, never a
+        field an older snapshot still holds. The widget API&apos;s public <Mono>site_name</Mono>{' '}
+        (<Mono>widgetApi.js</Mono>) is the rule&apos;s Website name, unchanged. Test:{' '}
+        <Mono>api/test/website-business-names.test.mjs</Mono> (the migration on the old shapes and run again,
+        Publish and Override staging without the column, the Look &amp; layout save keeping every other field,
+        every Help and Docs section that names <Mono>tenant_site.site_name</Mono> saying migration 338 dropped it).
       </P>
 
       <H3>The website on the rule (pull request 2)</H3>
@@ -126,7 +155,7 @@ export function Section() {
         head={['Piece', 'What it does']}
         rows={[
           ['publicNames(n)', 'businessNamesSvc.js: { brand, website, legal, values, details: { privacy_email, company_number, registered_office } }, what a page may show (no inputs, no newsletter).'],
-          ['it.names', 'siteDataSvc.js puts publicNames() on every bundle: the live and published tenant bundles (with the venue when the group has one location) and each location bundle (with that venue, so its own name counts while use_brand_override is on). Read live, never from the snapshot. head.eta (title, Restaurant JSON-LD, breadcrumb, og:site_name), header.eta, footer.eta and empty_state.eta read it.names.website.name; header_config.brand_text and the group site_name are read nowhere.'],
+          ['it.names', 'siteDataSvc.js puts publicNames() on every bundle: the live and published tenant bundles (with the venue when the group has one location) and each location bundle (with that venue, so its own name counts while use_brand_override is on). Read live, never from the snapshot. head.eta (title, Restaurant JSON-LD, breadcrumb, og:site_name), header.eta, footer.eta and empty_state.eta read it.names.website.name; header_config.brand_text was read nowhere (migration 338 took it out of every saved header) and the group site_name column is gone (migration 338).'],
           ['The footer', 'copyrightLine(text, values) (shared/businessNames.js): the typed line or DEFAULT_COPYRIGHT (the copyright sign, {year} {legal_name}.), with {year}, {brand} and {legal_name} filled (FOOTER_KEYS). companyLine({ legal_name, company_number, registered_office }): the company line, or null when neither detail is filled. Both reach the partial through it.siteBlocks, and the canvas footer (canvas/siteBlocks.jsx) calls the same two.'],
           ['Legal pages', 'isLegalPage(page) and LEGAL_SLUGS (shared/sitePages.js): terms, privacy, cookies, or website_pages.is_legal. page_body.eta fills a legal page\'s rendered blocks and its content with fillPageNames(html, values) (fillNames with html: true, so the names are escaped). Other pages are never filled. defaultLegalContent(kind, ctx) in routes/website.js writes {brand} and {legal_name}, and the contact email and company details as they are at the time (escaped).'],
           ['POST /api/website/legal-pages', 'Website manage. Body { fresh?: boolean }. Makes the missing pages; with fresh: true it first runs refuseLockedChanges(req, every legal page\'s blocks, []) (403 locked_blocks for someone who can\'t lock), then rewrites each page\'s content, sets blocks NULL and is_legal true. Answers { pages: [{ slug, status: created | exists | refreshed }] }.'],

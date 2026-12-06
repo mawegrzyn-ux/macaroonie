@@ -1,6 +1,6 @@
 # One name for the group: plan
 
-> **Approved.** On 6 Dec 2026 the owner approved every recommendation in section 3 (decisions 1 to 16, the Recommended answers), with lighter reviews. Pull request 1 (the names rule, the data and Settings > Your business, migration 337) is built; pull requests 2 to 12 are outstanding item 133 (`docs/claude/outstanding/website.md`). The rule is `shared/businessNames.js`, the server loader `api/src/services/businessNamesSvc.js`.
+> **Approved.** On 6 Dec 2026 the owner approved every recommendation in section 3 (decisions 1 to 16, the Recommended answers), with lighter reviews. All twelve pull requests are built (6 Dec 2026): number 1 made the names rule, the data and Settings > Your business (migration 337), numbers 2 to 11 moved each area's readers onto it, and number 12 dropped the group Site name (migration 338, `migrations/338_website_drop_site_name.sql`). What they left is outstanding item 134 (`docs/claude/outstanding/website.md`). Sections 1 and 4 to 6 describe the code as it was at 8f788fe, before the work, and "today" in sections 2 and 3 means then too. The rule is `shared/businessNames.js`, the server loader `api/src/services/businessNamesSvc.js`.
 
 Read from main at commit 8f788fe (5 Dec 2026). Nothing was changed or run. Revised on 6 Dec 2026 after two skeptics checked the first draft against the code. Section 7 says what was taken from them and what was not.
 
@@ -14,7 +14,7 @@ Read from main at commit 8f788fe (5 Dec 2026). Nothing was changed or run. Revis
 
 ---
 
-## 1. What exists today
+## 1. What existed before the work (8f788fe)
 
 ### The name fields
 
@@ -402,6 +402,7 @@ These figures assume the recommended answers to decisions 12 to 14. They include
   - Header Brand text cleared from the group header settings and its published copy
   - blanks cleaned
 - **338** (in number 12; the next free number when its branch starts): the group Site name dropped, and the names taken out of every saved published copy.
+  - Built as `338_website_drop_site_name.sql` (6 Dec 2026). It also takes the header's old Brand text (`brand_text`) out of every saved header block, at any depth in the home, location and extra pages' blocks and in the published copy: 337 cleared it from the group header settings only. The API drops a `site_name` sent for the group (the body schema is not strict) rather than refusing it.
 - If another branch takes a number first, use the next free number when the branch starts. The voucher wording needs no migration: it lives in the existing voucher settings.
 
 ### The one shared rule

@@ -4,8 +4,9 @@
 // (GET /widget-api/venues/:id) and the guest's manage page (/manage/:token)
 // name the group by its Brand name (the Account name when it has none), or,
 // for one venue, that location's own Site name while it uses its own look.
-// Read live: nothing here waits for Publish. The group's old Site name column
-// (removed in pull request 12) is never read.
+// Read live: nothing here waits for Publish. The public site_name fields
+// carry the rule's name (the group's own Site name column is gone, migration
+// 338).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, sql, closeApp } from './support/app.mjs'
@@ -43,12 +44,10 @@ before(async () => {
     INSERT INTO bookings (tenant_id, venue_id, table_id, starts_at, ends_at, covers, guest_name, guest_email)
     VALUES (${ids.a}, ${ware}, ${table.id}, '2027-03-05T19:00:00Z', '2027-03-05T20:30:00Z', 2, 'Zqn Guest', 'guest@zqn.test')
     RETURNING manage_token`
-  // The group Site name as it was before migration 337: no booking page reads it now.
-  await sql`UPDATE tenant_site SET site_name = 'Zqn Old Site' WHERE tenant_id = ${ids.a}`
 })
 after(closeApp)
 
-test('no Brand name: the Account name, never the old Site name or the address slug', async () => {
+test('no Brand name: the Account name, never the address slug', async () => {
   for (const brand of [null, '   ']) {
     await ok(owner.patch('/api/website/tenant-site', { brand_name: brand }))
     assert.equal(await lookup(), 'Thai House', 'the look-up, Brand name ' + JSON.stringify(brand))
@@ -56,7 +55,6 @@ test('no Brand name: the Account name, never the old Site name or the address sl
     const page = await managePage()
     assert.equal(page.h1, 'Thai House', 'the manage page\'s heading')
     assert.equal(page.title, 'Your booking at Zqn Ware &ndash; Thai House', 'its tab: the venue, then the name')
-    assert.doesNotMatch(page.body, /Zqn Old Site/)
   }
 })
 

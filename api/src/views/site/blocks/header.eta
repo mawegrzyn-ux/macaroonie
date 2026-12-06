@@ -9,8 +9,9 @@ const onLocation = !!it.venue
 const venueSlug  = it.venue?.slug
 
 /* The name is the website name from the one names rule (it.names): a
-   location's own name on its pages, else the Brand name. The old Brand text
-   field (d.brand_text) is no longer read (decision 2, docs/BUSINESS_NAMES.md). */
+   location's own name on its pages, else the Brand name. There is no Brand
+   text of the header's own (decision 2, docs/BUSINESS_NAMES.md; migration
+   338 took it out of every saved header). */
 const siteName = it.names.website.name
 const subtitle = d.brand_subtitle || ts.tagline || ''
 const logoUrl  = ts.logo_url

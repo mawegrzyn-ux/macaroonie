@@ -6,8 +6,8 @@
 //     started with
 //   - the website chat speaks for the Brand name
 //   - guests' find_restaurants and get_restaurant: the Brand name, and a
-//     location's own Site name while it uses its own look; the group Site name
-//     and an Account name behind a Brand name are no longer search words
+//     location's own Site name while it uses its own look; an Account name
+//     behind a Brand name is no longer a search word
 //   - a name the group typed goes into the instructions on one line
 // The new location planner's company is pinned in venue-wizard.test.mjs.
 import test from 'node:test'
@@ -74,13 +74,11 @@ test('the staff chat and connector call the group by its Brand name, else its Ac
   }, { authorization: 'Bearer ' + token })).result.instructions
   assert.match(await instructions(), /the app Thai House runs on/)
 
-  // The group Site name is not a name Pepper reads (it goes in pull request 12).
-  await ok(owner.patch('/api/website/tenant-site', { site_name: 'Zqs Grill' }))
   await ok(owner.post('/api/website/brand-defaults', { brand_name: '  Zqb Thai  ' }))
   const second = await staffChat()
   const prompt = await promptOf(second)
   assert.match(prompt, /the app Zqb Thai runs on\. You help staff at Zqb Thai with/, 'the Brand name, trimmed')
-  assert.doesNotMatch(prompt, /Zqs Grill|Thai House/)
+  assert.doesNotMatch(prompt, /Thai House/)
   assert.match(await promptOf(first), /the app Thai House runs on/, 'a chat started before the rename keeps its stored instructions')
   assert.match(await instructions(), /the app Zqb Thai runs on/, 'the connector\'s instructions are built per request')
 })
@@ -91,13 +89,12 @@ test('the website chat speaks for the Brand name', async () => {
   const res = await pub('/ai-api/chat', { tenant_id: ids.a, message: 'Are you open on Sunday?' }, { accept: 'application/json' })
   const prompt = await promptOf(res.conversation_id)
   assert.match(prompt, /the booking assistant on the website of Zqb Thai\./)
-  assert.doesNotMatch(prompt, /Zqs Grill|Thai House/)
+  assert.doesNotMatch(prompt, /Thai House/)
 })
 
 test('guests find a restaurant by its Brand name, or a location\'s own name while it uses its own look', async () => {
   const both = await found('Zqb Thai')
   assert.deepEqual(both.map(r => [r.name, r.brand, r.website_name]), [['Leeds', 'Zqb Thai', undefined], ['Soho', 'Zqb Thai', undefined]])
-  assert.deepEqual(await found('Zqs'), [], 'the group Site name is no longer a search word')
   assert.deepEqual(await found('Thai House'), [], 'nor the Account name while a Brand name is set')
   assert.deepEqual(await found('Zqo'), [], 'a location\'s own Site name counts only with its own look on')
 

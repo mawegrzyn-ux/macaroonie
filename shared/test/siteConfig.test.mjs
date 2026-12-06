@@ -24,8 +24,8 @@ test('a location page keeps the site\'s language', () => {
 })
 
 test('a location\'s own Site name is not merged: the names rule reads it live', () => {
-  const merged = mergeLocationConfig({ site_name: 'Zqx' }, { use_brand_override: true, site_name: 'Zqx Lyon' })
-  assert.equal(merged.site_name, 'Zqx')
+  const merged = mergeLocationConfig({ tagline: 'Zqx' }, { use_brand_override: true, site_name: 'Zqx Lyon' })
+  assert.equal(merged.site_name, undefined, 'the group has no Site name, and the location\'s is not laid over it')
   assert.ok(!BRAND_OVERRIDE_FIELDS.includes('site_name'))
 })
 

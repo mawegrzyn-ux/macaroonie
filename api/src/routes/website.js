@@ -247,10 +247,11 @@ async function refuseLockedOverride(req) {
   refuseChanges(changes)
 }
 
-// Tenant-level site config (the "one site" table).
+// Tenant-level site config (the "one site" table). There is no group Site
+// name (migration 338): the website is called by the Brand name, and a
+// site_name sent here is dropped like any key the schema doesn't name.
 const TenantSiteBody = z.object({
   // Identity
-  site_name:        z.string().max(200).nullable().optional(),
   brand_name:       z.string().max(200).nullable().optional(),
   tagline:          z.string().max(300).nullable().optional(),
   logo_url:         z.string().nullable().optional(),
@@ -401,6 +402,8 @@ const VenueConfigBody = z.object({
 
   og_image_url:     z.string().nullable().optional(),
   tagline:          z.string().max(300).nullable().optional(),
+  // The location's own Website name: read live by the names rule
+  // (shared/businessNames.js) while use_brand_override is on (decision 9).
   site_name:        z.string().max(200).nullable().optional(),
 
   // SEO / AI structured data
@@ -414,8 +417,9 @@ const VenueConfigBody = z.object({
   theme:            ThemeSchema.optional(),
   // When true, this venue's own brand/theme fields (identity, colours,
   // typography, layout — everything above from primary_colour through
-  // theme, plus site_name/tagline/logo_url/favicon_url) fully REPLACE the
-  // tenant default for this location's pages. When false (default), all of
+  // theme, plus tagline/logo_url/favicon_url, and the name through the names
+  // rule) fully REPLACE the tenant default for this location's pages. When
+  // false (default), all of
   // those fields are ignored and the tenant's Brand & theme applies as-is
   // — no per-field blending. See BRAND_OVERRIDE_FIELDS in shared/siteConfig.js.
   use_brand_override: z.boolean().optional(),

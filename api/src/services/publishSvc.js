@@ -13,12 +13,15 @@ import { sql, withTenant, tenantSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 
 // Keep these three field lists in sync with the equivalent SQL column
-// lists in migration 082's backfill — same content/control split.
-// Names are not content: the Brand name, the group's Site name and a
-// location's own Site name are read live by the one names rule
-// (shared/businessNames.js; decision 3 in docs/BUSINESS_NAMES.md), so they
-// never wait for Publish and are neither published, compared nor restored.
-const TENANT_SITE_CONTENT_FIELDS = [
+// lists in migration 082's backfill — same content/control split. Every
+// field on them is a column of its table (Override staging writes them
+// back as columns; website-business-names.test.mjs checks each one).
+// Names are not content: the Brand name and a location's own Site name are
+// read live by the one names rule (shared/businessNames.js; decision 3 in
+// docs/BUSINESS_NAMES.md), so they never wait for Publish and are neither
+// published, compared nor restored. The group Site name is gone (migration
+// 338 dropped the column and took the names out of every saved copy).
+export const TENANT_SITE_CONTENT_FIELDS = [
   'logo_url', 'favicon_url', 'primary_colour', 'secondary_colour',
   'font_family', 'template_key', 'theme', 'social_links', 'og_image_url',
   'ga4_measurement_id', 'fb_pixel_id', 'banner_enabled', 'banner_text',
@@ -35,7 +38,7 @@ const TENANT_SITE_CONTENT_FIELDS = [
 // gallery/menu-doc/allergen/manual-hours queries join against, and those
 // stay live-shared, so the frozen config still needs it (see
 // loadVenuePublicExtras in siteDataSvc.js).
-const WEBSITE_CONFIG_CONTENT_FIELDS = [
+export const WEBSITE_CONFIG_CONTENT_FIELDS = [
   'id', 'tagline', 'logo_url', 'favicon_url', 'primary_colour', 'secondary_colour', 'font_family',
   'hero_image_url', 'hero_heading', 'hero_subheading', 'hero_cta_text', 'hero_cta_link',
   'about_heading', 'about_text', 'about_html', 'about_image_url',
@@ -50,7 +53,7 @@ const WEBSITE_CONFIG_CONTENT_FIELDS = [
   'use_brand_override',
 ]
 
-const PAGE_CONTENT_FIELDS = [
+export const PAGE_CONTENT_FIELDS = [
   'id', 'slug', 'title', 'content', 'blocks', 'kind', 'is_legal', 'sort_order', 'show_header', 'show_footer',
   'system_key', 'meta_title', 'meta_description', 'og_image_url', 'noindex',
 ]
@@ -129,9 +132,11 @@ const VENUE_BRAND_FIELDS = [
   'font_family', 'template_key', 'theme', 'og_image_url',
 ]
 
-/** The fields of a snapshot part that are on a content list: an older
- *  snapshot can hold fields taken off the lists since (the names), which
- *  are never compared or written back. Fields the snapshot lacks stay out. */
+/** The fields of a snapshot part that are on a content list. A saved copy
+ *  can hold a field taken off the lists since, or a column dropped since
+ *  (migration 338 took the names out of every copy saved then); such a field
+ *  is never compared or written back, so Override staging writes only
+ *  columns that exist. Fields the snapshot lacks stay out. */
 function listed(part, fields) {
   const out = {}
   for (const f of fields) if (part && Object.prototype.hasOwnProperty.call(part, f)) out[f] = part[f]
@@ -254,8 +259,9 @@ export async function overrideStagingWithProduction(tenantId) {
   const snap = ts.published_snapshot
 
   await withTenant(tenantId, async tx => {
-    // Only the fields on the content lists go back: an older snapshot's
-    // names (taken off the lists) never overwrite the live ones.
+    // Only the fields on the content lists go back (listed()): a field a
+    // saved copy holds that is no column any more is skipped, and names
+    // (read live, on no list) are never overwritten.
     const tsFields = listed(snap.tenant_site, TENANT_SITE_CONTENT_FIELDS)
     if (Object.keys(tsFields).length) {
       await tx`UPDATE tenant_site SET ${tx(tsFields, ...Object.keys(tsFields))}, updated_at = now() WHERE tenant_id = ${tenantId}`

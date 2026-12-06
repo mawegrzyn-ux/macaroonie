@@ -36,7 +36,7 @@ test('Website name: a location\'s own Site name only while it uses its own look'
   assert.equal(mergeLocationConfig({ logo_url: 'g.png' }, { use_brand_override: false, logo_url: 'l.png' }).logo_url, 'g.png')
   assert.equal(mergeLocationConfig({ logo_url: 'g.png' }, { use_brand_override: true, logo_url: 'l.png' }).logo_url, 'l.png')
   // The name is never merged: it is read live by the rule (decision 3).
-  assert.equal(mergeLocationConfig({ site_name: 'G' }, { use_brand_override: true, site_name: 'L' }).site_name, 'G')
+  assert.equal(mergeLocationConfig({ tagline: 'G' }, { use_brand_override: true, site_name: 'L' }).site_name, undefined)
 })
 
 test('Legal business name: empty uses the Brand name, and through it the Account name', () => {

@@ -4060,11 +4060,13 @@ function BrandSection({ venues, allConfigs }) {
 // ── Brand defaults sections ─────────────────────────────────
 
 // Which identity fields each place edits: the group's brand (Brand & theme
-// page), the website's own (Website > Look & layout) or a location's own
-// website look (every field but the group's name).
+// page), the website's sharing picture (Website > Look & layout) or a
+// location's own website look (its own Site name and every field but the
+// group's name). The group has no Site name of its own: the website is
+// called by the Brand name (migration 338 dropped tenant_site.site_name).
 const IDENTITY_PARTS = {
   brand: ['brand_name', 'tagline', 'logo_url', 'favicon_url'],
-  site:  ['site_name', 'og_image_url'],
+  site:  ['og_image_url'],
   all:   ['site_name', 'tagline', 'logo_url', 'favicon_url', 'og_image_url'],
 }
 
@@ -4073,7 +4075,8 @@ export function BrandIdentitySection({ venueId = null, part = 'all', title, desc
   const qc  = useQueryClient()
   const isVenue  = !!venueId
   const fields = IDENTITY_PARTS[part] || IDENTITY_PARTS.all
-  const has = k => fields.includes(k) && !(isVenue && k === 'brand_name')
+  // A location has no Brand name of its own, the group no Site name.
+  const has = k => fields.includes(k) && !(isVenue && k === 'brand_name') && !(!isVenue && k === 'site_name')
   const queryKey = isVenue ? ['website-config', venueId] : ['brand-defaults']
   const { data: brand = {} } = useQuery({
     queryKey,
@@ -4128,11 +4131,11 @@ export function BrandIdentitySection({ venueId = null, part = 'all', title, desc
   }).website
   return (
     <div className="space-y-5">
-      <SectionCard title={title || (part === 'site' ? 'Website name and sharing' : 'Brand identity')}
+      <SectionCard title={title || (part === 'site' ? 'Sharing picture' : 'Brand identity')}
         description={description || (isVenue
           ? "This location's own website identity, independent of the group's brand."
           : part === 'site'
-            ? 'The picture shown when a page is shared. The website is called by your brand name, set on Brand & theme.'
+            ? 'The picture shown when a page is shared.'
             : 'Your brand everywhere: the website, gift vouchers, loyalty, emails and printed menus.')}>
         {has('brand_name') && (
           <FormRow label="Brand name" hint="Your group's name: on the website, gift vouchers, loyalty, emails, printed menus and reports.">
@@ -4145,13 +4148,7 @@ export function BrandIdentitySection({ venueId = null, part = 'all', title, desc
             )}
           </FormRow>
         )}
-        {has('site_name') && !isVenue && (
-          <FormRow label="Site name" hint="No longer shown on the website: the website uses your brand name, set on Brand & theme. Leave this empty.">
-            <TextInput value={state.site_name} onChange={e => field('site_name')(e.target.value)} />
-            {names && <p className="text-xs text-muted-foreground mt-1" data-testid="site-name-using">{'Using your brand name: ' + names.brand.name}</p>}
-          </FormRow>
-        )}
-        {has('site_name') && isVenue && (
+        {has('site_name') && (
           <FormRow label="Site name" hint="This location's name on its own pages: the header, footer, browser tab and search results.">
             <TextInput value={state.site_name} onChange={e => field('site_name')(e.target.value)}
               placeholder={names?.brand?.name || ''} data-testid="location-site-name" />

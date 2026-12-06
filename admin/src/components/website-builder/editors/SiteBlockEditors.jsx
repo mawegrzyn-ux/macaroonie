@@ -163,7 +163,7 @@ export function HeaderBlockEditor({ data, onChange }) {
         </p>
         <div className="space-y-2">
           <Toggle checked={data.mobile_show_logo     !== false} onChange={set('mobile_show_logo')}     label="Show logo on mobile" />
-          <Toggle checked={data.mobile_show_brand    !== false} onChange={set('mobile_show_brand')}    label="Show brand text on mobile" />
+          <Toggle checked={data.mobile_show_brand    !== false} onChange={set('mobile_show_brand')}    label="Show the name on mobile" />
           <Toggle checked={data.mobile_show_subtitle === true}  onChange={set('mobile_show_subtitle')} label="Show subtitle on mobile" />
           <Toggle checked={data.mobile_show_links    === true}  onChange={set('mobile_show_links')}    label="Show nav links on mobile" />
           <Toggle checked={data.mobile_show_cta      !== false} onChange={set('mobile_show_cta')}      label="Show booking CTA on mobile" />

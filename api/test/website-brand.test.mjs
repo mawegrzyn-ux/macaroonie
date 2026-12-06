@@ -65,7 +65,7 @@ test.after(closeApp)
 
 test('Brand identity saves with the template and font', async () => {
   const saved = await ok(owner.patch('/api/website/brand-defaults', {
-    brand_name: null, site_name: 'Thai House', tagline: 'Delicious', logo_url: '/uploads/logo.png',
+    brand_name: null, tagline: 'Delicious', logo_url: '/uploads/logo.png',
     favicon_url: null, primary_colour: '#630812', secondary_colour: null,
     font_family: 'Space Grotesk', template_key: 'modern', og_image_url: null,
   }), 'brand identity save')
@@ -91,7 +91,9 @@ test('Brand & theme saves the theme alone', async () => {
 
 test('a platform admin saves a group they are not a member of', async () => {
   const pa = as(PLATFORM, ids.a)
-  await ok(pa.patch('/api/website/brand-defaults', { site_name: 'From the platform', template_key: 'classic' }), 'platform save')
+  const saved = await ok(pa.patch('/api/website/brand-defaults', { brand_name: 'From the platform', template_key: 'classic' }), 'platform save')
+  assert.equal(saved.brand_name, 'From the platform')
+  await ok(pa.patch('/api/website/brand-defaults', { brand_name: null }), 'and back')
 })
 
 test("a location's own brand is untouched by the group's saves", async () => {
