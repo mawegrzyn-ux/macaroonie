@@ -28,7 +28,10 @@ const _modals = _allPages.filter(function(p){ return p && p.kind === 'modal' })
 </div>
 <% _modals.forEach(function(p){ %>
 <template id="mc-modal-src-<%= p.slug %>">
-  <%~ include('./page_body', { ...it, page: p, skipChrome: true, hidePageTitle: false }) %>
+  <%/* Each pop-up gets anchors of its own: drawn here, before the page body,
+     it would otherwise take the page's (#contact, #reservations). Its FAQ
+     blocks are not the page's search data (faqSchema). */%>
+  <%~ include('./page_body', { ...it, page: p, skipChrome: true, hidePageTitle: false, anchorsUsed: new Set(), faqSchema: null }) %>
 </template>
 <% }) %>
 <script>

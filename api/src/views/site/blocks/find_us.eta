@@ -1,64 +1,33 @@
 <%
 const d = it.block.data || {}
 const c = it.config
-const addressLines = [c.address_line1, c.address_line2, [c.city, c.postcode].filter(Boolean).join(' ')].filter(Boolean)
 const cw = d.container === 'wide' ? '1400px' : d.container === 'full' ? 'none' : 'var(--cw)'
 const pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 'var(--boxed-pad, 24px)'
 const containerStyle = d.container === 'full'
   ? 'width:100%; padding:0 ' + pad + ';'
   : 'max-width:' + cw + '; margin:0 auto; padding:0 ' + pad + ';'
 
-/* Google's own "Share > Embed a map" dialog offers the WHOLE <iframe>
-   tag as its primary copy action, not the bare src URL — pasting that
-   straight into the "embed URL" field wraps an <iframe> inside our own
-   <iframe src="...">, which browsers can't parse as a URL and instead
-   try to fetch as a bogus relative path (seen as a 404 on our own API).
-   Extract the src="..." value out of a pasted iframe tag defensively so
-   both forms work, without a quote-bearing regex (see CLAUDE.md Eta
-   gotchas — those break the template parser). */
-function extractMapsSrc(raw) {
-  if (!raw) return null
-  const s = String(raw).trim()
-  const iframeIdx = s.indexOf('<iframe')
-  if (iframeIdx === -1) return s
-  const srcIdx = s.indexOf('src=', iframeIdx)
-  if (srcIdx === -1) return null
-  const afterEq = srcIdx + 4
-  const quoteChar = s.charAt(afterEq)
-  if (quoteChar !== '"' && quoteChar !== '\'') return null
-  const endIdx = s.indexOf(quoteChar, afterEq + 1)
-  if (endIdx === -1) return null
-  return s.slice(afterEq + 1, endIdx)
-}
-const mapsSrc = extractMapsSrc(c.google_maps_embed_url)
-
-// Prefer the address text over latitude/longitude — the address is what's
-// visibly printed on the page (so an operator can eyeball it's correct),
-// while lat/long is a separate manually-typed numeric pair with no map
-// picker or "sync from address" helper, so it silently goes stale when
-// the address changes but the coordinates don't. Falling back to lat/long
-// only when there's no address at all avoids sending guests to a stale pin.
-function buildDirectionsUrl(cfg) {
-  const addr = [cfg.address_line1, cfg.address_line2, cfg.city, cfg.postcode, cfg.country].filter(Boolean).join(', ')
-  if (addr) return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(addr)
-  if (cfg.latitude != null && cfg.longitude != null) {
-    return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(cfg.latitude + ',' + cfg.longitude)
-  }
-  return null
-}
-const directionsUrl = d.show_directions_button ? buildDirectionsUrl(c) : null
-const showAddress = d.hide_address !== true
-const showPhone   = d.hide_phone   !== true
-const showEmail   = d.hide_email   !== true
+/* What the block shows and whether it has anything (shared/placeBlocks.js,
+   as the builder's FindUsCanvas): nothing to show (no address, phone, email,
+   directions or map) renders nothing. */
+const _fu = it.siteBlocks.findUsContent(c, d)
+const addressLines = _fu.addressLines
+const mapsSrc = _fu.mapsSrc
+const directionsUrl = _fu.directionsUrl
+const showAddress = _fu.showAddress
+const showPhone   = _fu.showPhone
+const showEmail   = _fu.showEmail
+const _has = _fu.has
 const _blockId = `fu-${(it.block.id || Math.random().toString(36).slice(2, 8)).toString().slice(0, 8)}`
 %>
+<% if (_has) { %>
 <style>
-  .<%= _blockId %> { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: stretch; }
+  .<%= _blockId %> { display: grid; grid-template-columns: <%= mapsSrc ? '1fr 1fr' : '1fr' %>; gap: 32px; align-items: stretch; }
   @media (max-width: 800px) {
     .<%= _blockId %> { grid-template-columns: 1fr !important; }
   }
 </style>
-<section class="block" style="padding:48px 0; background:var(--c-surface);">
+<section class="block" style="padding:var(--blk-pt, 48px) 0 var(--blk-pb, 48px); background:var(--blk-bg, var(--c-surface));">
   <div style="<%= containerStyle %>">
     <% if (d.heading) { %><h2 style="font-family:var(--f-heading); margin:0 0 24px;"><%= d.heading %></h2><% } %>
     <div class="<%= _blockId %>">
@@ -70,11 +39,11 @@ const _blockId = `fu-${(it.block.id || Math.random().toString(36).slice(2, 8)).t
         <% } %>
         <% if (showPhone && c.phone) { %><p style="margin-top:12px;"><strong>Phone:</strong> <a href="tel:<%= c.phone %>" style="color:var(--c-primary);"><%= c.phone %></a></p><% } %>
         <% if (showEmail && c.email) { %><p><strong>Email:</strong> <a href="mailto:<%= c.email %>" style="color:var(--c-primary);"><%= c.email %></a></p><% } %>
-        <% if (d.directions_html) { %>
-          <div style="margin-top:12px; font-size:15px; line-height:1.6; color:var(--c-muted);"><%~ d.directions_html %></div>
+        <% if (_fu.directionsHtml) { %>
+          <div style="margin-top:12px; font-size:15px; line-height:1.6; color:var(--c-muted);"><%~ _fu.directionsHtml %></div>
         <% } %>
         <% if (directionsUrl) { %>
-          <a href="<%= directionsUrl %>" target="_blank" rel="noopener"
+          <a href="<%= directionsUrl %>" target="_blank" rel="noopener" data-btn
              style="display:inline-block; margin-top:16px; background:var(--c-primary); color:#fff;
                     padding:12px 24px; border-radius:var(--btn-radius, 4px); font-weight:600; text-decoration:none;">
             <%= d.directions_button_text || 'Get directions' %>
@@ -91,3 +60,4 @@ const _blockId = `fu-${(it.block.id || Math.random().toString(36).slice(2, 8)).t
     </div>
   </div>
 </section>
+<% } %>

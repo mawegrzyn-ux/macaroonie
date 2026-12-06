@@ -15,8 +15,8 @@
  *
  * Data: mode ('inline' | 'launcher'), heading, intro, button_text,
  *       accent (theme role), container, boxed_step.
- * The admin canvas preview (canvas/dataBlocks.jsx AiChatCanvas) shows a
- * static mock of this; it never calls the chat.
+ * The page builder shows this partial itself, in a frame (GET
+ * /_preview/block, services/blockPreview.js).
  */
 const d = it.block.data || {}
 const _ts = it.tenant_site || {}
@@ -80,7 +80,7 @@ const _wrap = d.container === 'full'
   }
 </style>
 <% if (_mode === 'inline') { %>
-<section class="block aic-block" style="padding: var(--section-y, 48px) 0;">
+<section class="block aic-block" style="padding: var(--blk-pt, var(--section-y, 48px)) 0 var(--blk-pb, var(--section-y, 48px));">
   <div style="<%= _wrap %>">
     <% if (_heading) { %><h2 style="margin:0 0 6px;"><%= _heading %></h2><% } %>
     <% if (_intro) { %><p style="margin:0 0 16px; color:var(--c-muted);"><%= _intro %></p><% } %>

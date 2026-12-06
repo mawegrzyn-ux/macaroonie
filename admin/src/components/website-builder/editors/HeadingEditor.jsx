@@ -1,39 +1,13 @@
 // Editor for the Heading block (api/src/views/site/blocks/heading.eta).
 // Styles come from shared/headingBlock.js, shared with the canvas preview.
-import { cn } from '@/lib/utils'
-import { FormRow } from '../shared'
-import { FontPicker } from '../FontPicker'
+import { FormRow, Pills, Check } from '../shared'
+import { FontChoice } from '../FontChoice'
 import { ThemeColourPicker } from '../ThemeColourPicker'
-import { FONT_OPTIONS } from '@shared/fonts.js'
 
-const input = 'w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px]'
-
-function Pills({ value, options, onChange }) {
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {options.map(([k, label]) => (
-        <button key={k} type="button" onClick={() => onChange(k)} aria-pressed={value === k}
-          className={cn('text-sm border rounded-md px-3 min-h-[36px] touch-manipulation',
-            value === k ? 'bg-primary/10 border-primary text-primary font-medium' : 'bg-background hover:bg-accent')}>
-          {label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-function Check({ label, checked, onChange }) {
-  return (
-    <label className="flex items-center gap-2 text-sm min-h-[36px] cursor-pointer touch-manipulation">
-      <input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} className="w-4 h-4" />
-      {label}
-    </label>
-  )
-}
+const input = 'w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[48px] touch-manipulation'
 
 export function HeadingEditor({ data, onChange }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
-  const fontMode = !data.font_family ? 'heading' : data.font_family === '@body' ? 'body' : 'custom'
   return (
     <div className="space-y-3">
       <FormRow label="Heading">
@@ -66,13 +40,7 @@ export function HeadingEditor({ data, onChange }) {
       </FormRow>
 
       <FormRow label="Font">
-        <Pills value={fontMode} onChange={m => set('font_family')(m === 'heading' ? '' : m === 'body' ? '@body' : (FONT_OPTIONS[0] || 'Inter'))}
-          options={[['heading', 'Theme heading'], ['body', 'Theme body'], ['custom', 'Pick a font']]} />
-        {fontMode === 'custom' && (
-          <div className="mt-2">
-            <FontPicker fonts={FONT_OPTIONS} value={data.font_family} onChange={set('font_family')} />
-          </div>
-        )}
+        <FontChoice label="Font" value={data.font_family} onChange={set('font_family')} part="heading" />
       </FormRow>
       <FormRow label="Weight">
         <select value={String(data.font_weight || '')} onChange={e => set('font_weight')(e.target.value)} className={input}>
@@ -104,10 +72,7 @@ export function HeadingEditor({ data, onChange }) {
       <FormRow label="Small line and decoration colour" hint="Default: accent.">
         <ThemeColourPicker value={data.decoration_colour || ''} onChange={set('decoration_colour')} noneLabel="Default" />
       </FormRow>
-      <FormRow label="Background">
-        <ThemeColourPicker value={data.background || ''} onChange={set('background')} noneLabel="None" />
-      </FormRow>
-      <FormRow label="Space above and below">
+      <FormRow label="Space above and below" hint="Spacing in the Design tab, when set, replaces this.">
         <Pills value={data.spacing || 'md'} onChange={set('spacing')}
           options={[['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large']]} />
       </FormRow>

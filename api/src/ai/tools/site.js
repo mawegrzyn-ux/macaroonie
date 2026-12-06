@@ -69,6 +69,14 @@ const squashText = s => String(s ?? '').trim().replace(/\s+/g, ' ')
 // What Pepper is told about this file's tools, gathered by tools/index.js:
 // the place in the list (order, then the file name), the areas the tools
 // belong to, and the file's lines in the system prompt (prompts.js).
+
+// One problem the check before publishing found, for a confirm card: where,
+// the block, what (shared/publishCheck.js words).
+function checkLine(issue) {
+  const what = issue.block_name ? '"' + issue.block_name + '" '
+    : issue.block_type ? 'a ' + String(issue.block_type).replace(/_/g, ' ') + ' block ' : 'the page '
+  return (issue.place?.label || 'The site') + ': ' + what + issue.text
+}
 export { siteTools as tools }
 export const order = 120
 export const sections = {
@@ -117,25 +125,35 @@ export const siteTools = [
     class: 'consequential',
     section: 'website',
     title: 'Publish the website',
-    description: 'Publishes every saved website change now (the card lists them). Replaces a scheduled publish.',
+    description: 'Publishes every saved website change now (the card lists them, and what the check before publishing found). Replaces a scheduled publish.',
     input: z.object({}),
     confirm: true,
     async describe(ctx) {
       await requireStaffPermission(ctx, 'website', 'manage')
       const status = await callApi(ctx, 'GET', '/api/website/tenant-site/publish-status')
       if (status.in_sync) throw new ToolError('Nothing to publish: the live site already matches.', 422)
+      // The check before publishing (website step S2): its errors (broken
+      // links, test pages) are listed on the card, and confirming publishes
+      // anyway, as the Publish window's Publish anyway tick does.
+      const check = await callApi(ctx, 'GET', '/api/website/tenant-site/publish-check')
       const tz = await tzOf(ctx)
+      const warnings = [
+        ...(status.scheduled_publish_at ? ['The publish scheduled for ' + when(status.scheduled_publish_at, tz) + ' is replaced.'] : []),
+        ...(check.errors || []).map(checkLine),
+        ...((check.warnings || []).length ? [(check.warnings.length === 1 ? '1 smaller warning' : check.warnings.length + ' smaller warnings') + ': see Website, Publish.'] : []),
+      ]
       return {
         title: 'Publish the website?',
         lines: status.never_published ? ['First publish: the whole site goes live'] : (status.changes || []).map(c => c.label),
-        ...(status.scheduled_publish_at ? { warningTitle: 'Check', warnings: ['The publish scheduled for ' + when(status.scheduled_publish_at, tz) + ' is replaced.'] } : {}),
+        ...(warnings.length ? { warningTitle: (check.errors || []).length ? 'Check: publishing goes ahead with these problems' : 'Check', warnings } : {}),
         confirmLabel: 'Publish',
       }
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'website', 'manage')
       return audited(ctx, 'publish_website', input, async () => {
-        await callApi(ctx, 'POST', '/api/website/tenant-site/publish', { body: {} })
+        // The card listed the check's errors: confirming it publishes anyway.
+        await callApi(ctx, 'POST', '/api/website/tenant-site/publish', { body: { accept_errors: true } })
         return { message: 'Published.' }
       })
     },

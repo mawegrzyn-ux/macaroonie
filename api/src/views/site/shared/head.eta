@@ -17,17 +17,24 @@ const logo       = t.logo       || {}
 const buttons    = t.buttons    || {}
 const hero       = t.hero       || {}
 
-const primary    = colors.primary    || it.config.primary_colour    || '#630812'
-const accent     = colors.accent     || it.config.secondary_colour  || '#f4a7b9'
-const background = colors.background || '#ffffff'
+/* The theme's colours with the defaults: shared/blockStyle.js siteColours(),
+   as the builder's themeResolver.js and the blocks' schemes use them. */
+const _sc = it.siteBlocks.siteColours(it.config)
+const primary    = _sc.primary
+const accent     = _sc.accent
+const background = _sc.background
 const backgroundImage = colors.background_image || null
-const surface    = colors.surface    || '#f9f6f1'
-const textColor  = colors.text       || '#1a1a1a'
-const mutedColor = colors.muted      || '#666666'
-const border     = colors.border     || '#e5e7eb'
+const surface    = _sc.surface
+const textColor  = _sc.text
+const mutedColor = _sc.muted
+const border     = _sc.border
 
-const headingFont = typography.heading_font || it.config.font_family || 'Inter'
-const bodyFont    = typography.body_font    || it.config.font_family || 'Inter'
+/* The heading, body and accent fonts with their defaults: shared/fonts.js
+   themeFonts(), as the builder's themeResolver.js. */
+const _tf = it.siteBlocks.themeFonts(typography, it.config.font_family)
+const headingFont = _tf.heading
+const bodyFont    = _tf.body
+const accentFont  = _tf.accent
 const baseSize    = typography.base_size_px   || 16
 const hScale      = typography.heading_scale  || 1.25
 const hWeight     = typography.heading_weight || 700
@@ -94,67 +101,35 @@ const btnW  = buttons.weight   || 600
 const heroOpacity = (hero.overlay_opacity != null ? hero.overlay_opacity : 0.4)
 const heroMinH    = hero.min_height_px || 520
 
-/* Google Fonts URL — loaded for: theme heading + body fonts AND any
-   font_family referenced by a block on this page (e.g. scrolling_text block's
-   custom font choice). Without scanning blocks, a per-block font choice
-   would silently fall back to the browser default because the font file
-   was never requested. Mirrors the FontPicker's FONT_OPTIONS list.
-
-   Each font has a different set of available weights — Google Fonts v2
-   returns HTTP 400 for the WHOLE stylesheet if a single requested weight
-   is missing for any one font. Requesting `wght@300;400;500;600;700;800`
-   for Caveat (which only has 400-700) or DM Serif Display (which only
-   has 400) used to break the entire page's font loading.
-*/
-const FONT_WEIGHTS = {
-  'Inter':              '300;400;500;600;700;800',
-  'Fraunces':           '300;400;500;600;700;800',
-  'Caveat':             '400;500;600;700',
-  'Playfair Display':   '400;500;600;700;800',
-  'Poppins':            '300;400;500;600;700;800',
-  'Lora':               '400;500;600;700',
-  'Montserrat':         '300;400;500;600;700;800',
-  'Roboto':             '300;400;500;700',
-  'Open Sans':          '300;400;500;600;700;800',
-  'Source Sans Pro':    '300;400;600;700',
-  'Raleway':            '300;400;500;600;700;800',
-  'Merriweather':       '300;400;700;900',
-  'Work Sans':          '300;400;500;600;700;800',
-  'Karla':              '300;400;500;600;700;800',
-  'DM Sans':            '400;500;700',
-  'DM Serif Display':   '400',
-  'Space Grotesk':      '300;400;500;600;700',
-  'Manrope':            '300;400;500;600;700;800',
-  'Cormorant Garamond': '300;400;500;600;700',
-  'Libre Baskerville':  '400;700',
-  'Nunito':             '300;400;500;600;700;800',
-  'Rubik':              '300;400;500;600;700;800',
-}
-const GOOGLE_FONTS = new Set(Object.keys(FONT_WEIGHTS))
-
+/* The Google Fonts to load: the theme's heading and body fonts, any
+   font_family a block on this page names (the Heading block, Scrolling
+   text), and the accent font when something on the page uses it. Each font
+   asks only for the weights it has (shared/fonts.js googleFontsUrl()):
+   Google refuses the WHOLE sheet if one weight is missing for one font.
+   The CTA strip and the hero load the fonts they name themselves. */
 const fontsToLoad = []
 function pushFont(f) {
-  if (f && GOOGLE_FONTS.has(f) && !fontsToLoad.includes(f)) fontsToLoad.push(f)
+  if (f && Object.hasOwn(it.siteBlocks.FONT_WEIGHTS, f) && !fontsToLoad.includes(f)) fontsToLoad.push(f)
 }
 pushFont(headingFont)
 pushFont(bodyFont)
 
-/* Block types whose Eta partials hardcode `'Caveat'` (or default to it
-   when the operator hasn't picked a font) — these need Caveat loaded
-   from Google Fonts unconditionally. menu_inline tagline,
-   story_with_stamp pill, dish_list column titles, hero <em>.
-   (`scrolling_text` loads its own font directly inside the block partial,
-   so it doesn't need to be in this set.) */
-const CAVEAT_BLOCKS = new Set([
-  'menu_inline', 'story_with_stamp', 'dish_list', 'hero',
+/* Blocks drawn in the accent font whatever their settings: menu_inline's
+   line, story_with_stamp's stamp, dish_list's column headings, the hero's
+   words in italics, order_options' line, and scrolling text with no font of
+   its own. Any block whose settings choose Accent ('@script') too, and the
+   Onethai template, which writes its own touches in it. */
+const ACCENT_BLOCKS = new Set([
+  'menu_inline', 'story_with_stamp', 'dish_list', 'hero', 'order_options', 'scrolling_text',
 ])
+let usesAccent = (it.config?.template_key || 'classic') === 'onethai'
 
 /* Walk through any blocks the page renders and collect font_family fields. */
 function collectBlockFonts(blocks) {
   if (!Array.isArray(blocks)) return
   for (const b of blocks) {
     pushFont(b?.data?.font_family)
-    if (CAVEAT_BLOCKS.has(b?.type)) pushFont('Caveat')
+    if (ACCENT_BLOCKS.has(b?.type) || JSON.stringify(b?.data || {}).includes('"@script"')) usesAccent = true
     /* `columns` and `tabs` containers hold nested blocks — recurse. */
     for (const slots of [b?.data?.columns, b?.data?.tabs]) {
       if (!Array.isArray(slots)) continue
@@ -166,21 +141,50 @@ function collectBlockFonts(blocks) {
 }
 collectBlockFonts(it.config?.home_blocks)
 collectBlockFonts(it.config?.page_blocks)
+/* An extra page's own blocks (/p/..., /order, /loyalty, /vouchers), and the
+   pop-ups any page can open (shared/modals.eta), need their fonts too. */
+collectBlockFonts(it.page?.blocks)
+for (const _mp of [...(it.pages || []), ...(it.location_pages || [])]) {
+  if (_mp && _mp.kind === 'modal') collectBlockFonts(_mp.blocks)
+}
+if (usesAccent) pushFont(accentFont)
 
-const gfUrl = fontsToLoad.length
-  ? `https://fonts.googleapis.com/css2?${fontsToLoad.map(f => `family=${encodeURIComponent(f)}:wght@${FONT_WEIGHTS[f]}`).join('&')}&display=swap`
-  : null
+const gfUrl = it.siteBlocks.googleFontsUrl(fontsToLoad)
 
 /* ── Page context for SEO / AI metadata ── */
 const _pageKind = (it.page && it.page.kind) || 'home'
 const _isLoc    = _pageKind === 'location'
 
-const canonicalUrl = (_isLoc && it.venue)
+/* Each page is its own canonical address (it.requestPath, from baseCtx() in
+   routes/siteRenderer.js); the location's own address stays the one the
+   Restaurant and breadcrumb data point at. */
+const _venueUrl = (_isLoc && it.venue)
   ? it.siteUrl + '/locations/' + it.venue.slug
   : it.siteUrl + '/'
+const canonicalUrl = it.siteUrl + (it.requestPath || '/')
 
-const pageTitle = it.pageTitle || it.config.meta_title || it.config.site_name || it.tenant_name
-const pageDesc  = it.config.meta_description || ''
+/* An extra page and a location page are named in the title before the
+   site: "Private dining – Wingvibes", "Milan – Wingvibes". */
+const _siteName = it.config.site_name || it.tenant_name
+/* A website_pages row is drawn with its own kind (page), a few routes say custom. */
+const _isExtra = !!(it.page && it.page.title && (it.page.kind === 'custom' || it.page.kind === 'page'))
+const _ownTitle = _isExtra ? it.page.title
+  : (_isLoc && it.venue && it.venue.name) ? it.venue.name
+  : null
+/* An extra page's own search and sharing fields (Pages, Search and sharing;
+   migration 335) win; empty ones use the site's (SEO). Its own title is
+   used as typed, without the site's name after it. */
+const _seo = _isExtra ? it.page : null
+const pageTitle = (_seo && _seo.meta_title) || it.pageTitle || (_ownTitle ? _ownTitle + ' – ' + _siteName : null) ||
+  it.config.meta_title || _siteName
+const pageDesc  = (_seo && _seo.meta_description) || it.config.meta_description || ''
+/* The social picture as a full address: a Media library picture stored
+   locally is a /uploads/ path, which a link preview can't fetch. */
+const _absUrl = u => (u && u.charAt(0) === '/' && u.charAt(1) !== '/') ? it.siteUrl + u : u
+const ogImage = _absUrl((_seo && _seo.og_image_url) || it.config.og_image_url || it.config.hero_image_url || '')
+const noIndex = !!(it.isStaging || it.blockPreview || (_seo && _seo.noindex))
+/* The site's language (SEO, one per site): <html lang> and og:locale. */
+const _language = it.siteBlocks.siteLanguage(it.config.language)
 
 /* OpeningHoursSpecification — location pages, and sole-venue homes
    once loadTenantBundle hydrates it.opening_hours. */
@@ -204,7 +208,7 @@ const _ldRestaurant = {
   '@context':  'https://schema.org',
   '@type':     'Restaurant',
   'name':      (_isLoc && it.venue) ? it.venue.name : (it.config.site_name || it.tenant_name),
-  'url':       canonicalUrl,
+  'url':       _venueUrl,
   'telephone': it.config.phone  || undefined,
   'email':     it.config.email  || undefined,
   'address': it.config.address_line1 ? {
@@ -238,11 +242,11 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
     ...((it.venues && it.venues.length > 1)
       ? [{ '@type': 'ListItem', 'position': 2, 'name': 'Locations', 'item': it.siteUrl + '/locations' }]
       : []),
-    { '@type': 'ListItem', 'position': (it.venues && it.venues.length > 1) ? 3 : 2, 'name': it.venue.name, 'item': canonicalUrl },
+    { '@type': 'ListItem', 'position': (it.venues && it.venues.length > 1) ? 3 : 2, 'name': it.venue.name, 'item': _venueUrl },
   ],
 } : null
 %><!DOCTYPE html>
-<html lang="en">
+<html lang="<%= _language.lang %>">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -250,7 +254,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
   <% if (pageDesc) { %>
     <meta name="description" content="<%= pageDesc %>" />
   <% } %>
-  <% if (it.isStaging) { %>
+  <% if (noIndex) { %>
     <meta name="robots" content="noindex, nofollow" />
   <% } %>
   <link rel="canonical" href="<%= canonicalUrl %>" />
@@ -260,7 +264,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
   <% if (it.loyaltyPwa) { %>
     <% /* The built-in Loyalty page (/loyalty) stays installable as the loyalty app. */ %>
     <link rel="manifest" href="/loyalty/manifest.webmanifest" />
-    <meta name="robots" content="noindex" />
+    <% if (!noIndex) { %><meta name="robots" content="noindex" /><% } %>
   <% } %>
 
   <% if (gfUrl) { %>
@@ -273,9 +277,9 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
   <meta property="og:title"       content="<%= pageTitle %>" />
   <meta property="og:type"        content="website" />
   <meta property="og:url"         content="<%= canonicalUrl %>" />
-  <meta property="og:locale"      content="en_GB" />
-  <% if (it.config.og_image_url || it.config.hero_image_url) { %>
-    <meta property="og:image" content="<%= it.config.og_image_url || it.config.hero_image_url %>" />
+  <meta property="og:locale"      content="<%= _language.locale %>" />
+  <% if (ogImage) { %>
+    <meta property="og:image" content="<%= ogImage %>" />
   <% } %>
   <% if (pageDesc) { %>
     <meta property="og:description" content="<%= pageDesc %>" />
@@ -286,13 +290,13 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
   <% if (pageDesc) { %>
     <meta name="twitter:description" content="<%= pageDesc %>" />
   <% } %>
-  <% if (it.config.og_image_url || it.config.hero_image_url) { %>
-    <meta name="twitter:image" content="<%= it.config.og_image_url || it.config.hero_image_url %>" />
+  <% if (ogImage) { %>
+    <meta name="twitter:image" content="<%= ogImage %>" />
   <% } %>
 
-  <script type="application/ld+json"><%~ JSON.stringify(_ldRestaurant) %></script>
+  <script type="application/ld+json"><%~ it.siteBlocks.scriptJson(_ldRestaurant) %></script>
   <% if (_ldBreadcrumb) { %>
-  <script type="application/ld+json"><%~ JSON.stringify(_ldBreadcrumb) %></script>
+  <script type="application/ld+json"><%~ it.siteBlocks.scriptJson(_ldBreadcrumb) %></script>
   <% } %>
 
   <%
@@ -319,6 +323,10 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
       /* Typography */
       --f-heading: "<%= headingFont %>", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
       --f-body:    "<%= bodyFont %>",    system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      /* A name from shared/fonts.js only (themeFonts()), so its quotes are safe raw. */
+      --f-script:  <%~ it.siteBlocks.fontStack(accentFont) %>;
+      /* Words in the accent font stand upright in a handwriting font, else lean (the hero's accent words). */
+      --f-script-style: <%= it.siteBlocks.accentFontStyle(accentFont) %>;
       --fs-base:   <%= baseSize %>px;
       --fs-h1:     calc(var(--fs-base) * <%= Math.pow(hScale, 3).toFixed(2) %>);
       --fs-h2:     calc(var(--fs-base) * <%= Math.pow(hScale, 2).toFixed(2) %>);
@@ -403,7 +411,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
     .btn {
       display: inline-block;
       padding: var(--btn-py) var(--btn-px);
-      background: var(--c-primary); color: #fff;
+      background: var(--c-primary); color: var(--c-on-primary, #fff);
       border-radius: var(--btn-r);
       font-weight: var(--btn-w);
       font-size: 15px; text-decoration: none;
@@ -414,14 +422,20 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
       background: transparent; color: var(--c-primary);
       border: 2px solid var(--c-primary);
     }
-    section.block { padding: var(--sy) 0; }
+    /* A section with no padding of its own still takes the Design tab's
+       Spacing (--blk-pt / --blk-pb, shared/blockStyle.js). */
+    section.block { padding: var(--blk-pt, var(--sy)) 0 var(--blk-pb, var(--sy)); }
     section.block h2 { color: var(--c-primary); margin-bottom: calc(var(--gap) * 0.75); }
     @media (max-width: 700px) {
-      section.block { padding: var(--sy-m) 0; }
+      section.block { padding: var(--blk-pt, var(--sy-m)) 0 var(--blk-pb, var(--sy-m)); }
     }
+    /* Each block's wrapper (shared/blockStyle.js): spacing, phones, hiding. */
+    <%~ it.siteBlocks.blockBaseCss({ preview: !!it.blockPreview }) %>
   </style>
 
-  <% if (it.config.ga4_measurement_id) { %>
+  <% /* The page builder's block previews (it.blockPreview) aren't visits: no
+        analytics, cookie banner or emergency banner there. */ %>
+  <% if (it.config.ga4_measurement_id && !it.blockPreview) { %>
     <script async src="https://www.googletagmanager.com/gtag/js?id=<%= it.config.ga4_measurement_id %>"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
@@ -431,7 +445,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
     </script>
   <% } %>
 
-  <% if (it.config.fb_pixel_id) { %>
+  <% if (it.config.fb_pixel_id && !it.blockPreview) { %>
     <script>
       !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
         n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
@@ -452,7 +466,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
  * vanilla JS at the bottom hides it once the visitor accepts or declines
  * (cookie name mc_cookies, 1=accept, 0=decline). */
 const _cookies = it.tenant_site || {}
-const _showCookies = !!_cookies.cookies_banner_enabled
+const _showCookies = !!_cookies.cookies_banner_enabled && !it.blockPreview
 const bannerText = _cookies.cookies_banner_text
   || 'We use cookies to make this site work and to understand how visitors use it.'
 const acceptText  = _cookies.cookies_banner_accept_text  || 'Accept'
@@ -534,7 +548,8 @@ const cookiesPolicyHref = (cookiesPage && cookiesPage.kind === 'modal') ? '#moda
 <% /* Emergency banner — set at the franchise / tenant level, applies to
       all venue sites.  brand.banner_enabled must be true. */ %>
 <% const _banner = it.brand || {} %>
-<% if (_banner.banner_enabled && _banner.banner_text) { %>
+<% const _bannerLink = it.siteBlocks.siteLink(_banner.banner_link_url) %>
+<% if (_banner.banner_enabled && _banner.banner_text && !it.blockPreview) { %>
   <%
     const bgMap  = { info: '#eef6ff', warn: '#fff7ed', alert: '#fef2f2' }
     const txtMap = { info: '#1e40af', warn: '#9a3412', alert: '#991b1b' }
@@ -552,8 +567,8 @@ const cookiesPolicyHref = (cookiesPage && cookiesPage.kind === 'modal') ? '#moda
     font-family: var(--f-body);
   ">
     <span><%= _banner.banner_text %></span>
-    <% if (_banner.banner_link_url) { %>
-      <a href="<%= _banner.banner_link_url %>"
+    <% if (_bannerLink) { %>
+      <a href="<%= _bannerLink %>"
          style="margin-left: 12px; color: inherit; text-decoration: underline; font-weight: 700;">
         <%= _banner.banner_link_text || 'Learn more' %>
       </a>

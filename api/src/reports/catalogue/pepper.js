@@ -34,7 +34,8 @@ export const order = 160
 export const decisions = {
   // custom_fields (migration 285): a group's own fields; their values are fields of their objects' subjects (index.js customCatalogue()).
   // pepper_rules (migration 286): rules made from a sentence; their runs are in the audit (ai_actions.rule_id).
-  settings: ['ai_settings', 'custom_fields', 'pepper_rules'],
+  // ai_image_keys (migration 336): a group's keys for the image makers, set on the Platform page.
+  settings: ['ai_settings', 'custom_fields', 'pepper_rules', 'ai_image_keys'],
   out: {
     'Tokens, codes and sessions': ['ai_access_tokens', 'ai_oauth_clients', 'ai_oauth_grants', 'ai_booking_codes', 'ai_booking_grants'],
     // ai_captures (migration 281): a photo, a voice note or a line waiting on For review.
@@ -42,6 +43,8 @@ export const decisions = {
     'Unsaved form drafts, each person\'s own': ['form_drafts'],
     // pepper_rule_firings (migration 286): each rule's claim on an event and the day's count, for the cap.
     'A rule\'s claim on each event and its runs that day (the changes are in Pepper\'s audit)': ['pepper_rule_firings'],
+    // ai_images (migration 336): each picture asked of an image maker; the pictures are in the Media library.
+    'Pictures asked of an image maker, with the instructions it was given (the pictures are in the Media library)': ['ai_images'],
   },
 }
 

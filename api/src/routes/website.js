@@ -23,11 +23,17 @@ import { normalizeBimiSvg } from '../services/bimiSvg.js'
 import { loadOpeningHours } from '../services/siteDataSvc.js'
 import { RESERVED_SUBDOMAINS, STAGING_PREFIX } from './siteRenderer.js'
 import { publishTenantSite, overrideStagingWithProduction, publishStatus } from '../services/publishSvc.js'
+import { publishCheck } from '../services/publishCheckSvc.js'
+import { lockedChanges, lockedChangesText, canLockBlocks as canLockRole } from '../../../shared/blockLocks.js'
 import { ensureSystemPages } from '../services/systemPages.js'
 import { SYSTEM_PAGES } from '../../../shared/sitePages.js'
+import { webLink, siteLink, typedLink } from '../../../shared/links.js'
+import { FONT_WEIGHTS } from '../../../shared/fonts.js'
+import { SITE_LANGUAGE_CODES } from '../../../shared/siteConfig.js'
 import { publishQueue } from '../jobs/queues.js'
 import { hashPassword, loadStagingAccess, previewKey, stagingOrigin, MIN_PASSWORD } from '../services/stagingAccess.js'
 import { ICON_MIME, mayBeIcon, isIcon } from '../utils/icon.js'
+import { PREVIEW_BLOCK_TYPES, PREVIEW_MAX_BLOCK, blockPreviewToken } from '../services/blockPreview.js'
 
 // Website permission: view reads, manage changes. GET /tenant-site stays open
 // (Ordering setup, Emails and Promotions read the site's settings), and image
@@ -56,7 +62,11 @@ const SlugSchema = z.string()
 
 const SchedulePublishBody = z.object({
   at: z.coerce.date(),
+  accept_errors: z.boolean().optional(),
 })
+const PublishBody = z.object({
+  accept_errors: z.boolean().optional(),
+}).default({})
 
 // null removes the staging password.
 const StagingAccessBody = z.object({
@@ -67,7 +77,17 @@ const StagingAccessBody = z.object({
     .nullable(),
 })
 
-const SocialLinksSchema = z.record(z.string(), z.string().url().or(z.literal('')))
+// Zod's url() takes javascript: and data: links: a social link must be a web
+// address (shared/links.js, rule 18), the banner's link one the site draws.
+// A bare instagram.com/name is taken, with https:// put in front.
+const SocialLinksSchema = z.record(z.string(), z.string().max(500).transform((v, ctx) => {
+  if (!v.trim()) return ''
+  const link = webLink(typedLink(v, { mail: false, paths: false }))
+  if (!link) ctx.addIssue({ code: 'custom', message: 'Use a web address, such as instagram.com/yourname' })
+  return link || ''
+}))
+const SiteLinkSchema = z.string().max(500)
+  .refine(v => !v.trim() || !!siteLink(v), 'Use a web address, a page (/menu), an anchor (#menu), mailto: or tel:')
 
 const OrderingLink = z.object({
   name:     z.string().min(1).max(100),
@@ -96,6 +116,8 @@ const ThemeSchema = z.object({
   typography: z.object({
     heading_font:    z.string().max(100).optional(),
     body_font:       z.string().max(100).optional(),
+    // The accent font (handwritten touches); a name from shared/fonts.js.
+    script_font:     z.string().refine(f => Object.hasOwn(FONT_WEIGHTS, f), 'Pick a font from the list').optional(),
     base_size_px:    z.number().int().min(12).max(22).optional(),
     heading_scale:   z.number().min(1).max(2).optional(),
     heading_weight:  z.number().int().min(300).max(900).optional(),
@@ -146,11 +168,57 @@ const ThemeSchema = z.object({
   }).partial().optional(),
 }).strict()
 
+// A block: its type and data, plus (step E3) the name the outline shows,
+// hidden (kept on the page, not drawn on the site) and locked (only owners
+// and admins change or unlock it: lockedBlockChanges() below).
 const BlockSchema = z.object({
-  id:   z.string(),
-  type: z.string(),
-  data: z.record(z.string(), z.any()).default({}),
+  id:     z.string(),
+  type:   z.string(),
+  data:   z.record(z.string(), z.any()).default({}),
+  name:   z.string().trim().max(60).optional(),
+  hidden: z.boolean().optional(),
+  locked: z.boolean().optional(),
 })
+
+// Locked blocks (step E3, shared/blockLocks.js): only an owner or an admin
+// (and, on a shared device, an owner or admin signed in with their PIN, as
+// requireRole() checks) changes, deletes, locks or unlocks one. Every save of
+// a page's blocks (home, location page, extra pages and pop-ups) checks.
+function canLockBlocks(req) {
+  const accountOk = req.isPlatformAdmin || canLockRole(req.user?.role)
+  const personOk = req.acting?.kind !== 'office' || canLockRole(req.acting.role)
+  return accountOk && personOk
+}
+function refuseLockedChanges(req, before, after) {
+  if (canLockBlocks(req)) return
+  refuseChanges(lockedChanges(before || [], after || []))
+}
+function refuseChanges(changes) {
+  if (changes.length) throw httpError(403, lockedChangesText(changes), { code: 'locked_blocks', locked_ids: changes.map(x => x.id) })
+}
+// Override staging puts every page's blocks back as last published: a block
+// locked since then would lose its lock, or one deleted since would come back
+// unlocked. Refused unless the person may change locked blocks.
+async function refuseLockedOverride(req) {
+  if (canLockBlocks(req)) return
+  const changes = await withTenant(req.tenantId, async tx => {
+    const [ts] = await tx`SELECT home_blocks, published_snapshot FROM tenant_site WHERE tenant_id = ${req.tenantId}`
+    const snap = ts?.published_snapshot
+    if (!snap) return []
+    const out = []
+    if (snap.tenant_site && 'home_blocks' in snap.tenant_site) out.push(...lockedChanges(ts.home_blocks || [], snap.tenant_site.home_blocks || []))
+    const cfgs = await tx`SELECT venue_id, page_blocks FROM website_config WHERE tenant_id = ${req.tenantId}`
+    for (const c of cfgs) {
+      const was = snap.venue_configs?.[c.venue_id]
+      if (was && 'page_blocks' in was) out.push(...lockedChanges(c.page_blocks || [], was.page_blocks || []))
+    }
+    const published = new Map([...(snap.tenant_pages || []), ...Object.values(snap.venue_pages || {}).flat()].map(p => [p.id, p]))
+    const pages = await tx`SELECT id, blocks FROM website_pages WHERE tenant_id = ${req.tenantId}`
+    for (const p of pages) out.push(...lockedChanges(p.blocks || [], published.get(p.id)?.blocks || []))
+    return out
+  })
+  refuseChanges(changes)
+}
 
 // Tenant-level site config (the "one site" table).
 const TenantSiteBody = z.object({
@@ -216,12 +284,23 @@ const TenantSiteBody = z.object({
     cal_closed_border:  z.string().max(60).nullable().optional(),
     large_party_text:  z.string().max(300).nullable().optional(),
     debug_enabled:     z.boolean().nullable().optional(),
+    /* The confirmation page (they were dropped by this object until 4 Dec 2026). */
+    confirmation_heading:   z.string().max(200).nullable().optional(),
+    confirmation_body_html: z.string().max(5000).nullable().optional(),
+    confirmation_ctas: z.array(z.object({
+      label: z.string().max(80).nullable().optional(),
+      url:   SiteLinkSchema.nullable().optional(),
+      bg:    z.string().max(60).nullable().optional(),
+      fg:    z.string().max(60).nullable().optional(),
+    })).max(6).nullable().optional(),
   }).optional(),
 
   // SEO
   meta_title:       z.string().max(200).nullable().optional(),
   meta_description: z.string().max(500).nullable().optional(),
   og_image_url:     z.string().nullable().optional(),
+  // The site's language (one per site): <html lang> and og:locale.
+  language:         z.enum(SITE_LANGUAGE_CODES).nullable().optional(),
 
   // Analytics
   ga4_measurement_id: z.string().max(50).nullable().optional(),
@@ -233,7 +312,7 @@ const TenantSiteBody = z.object({
   // Emergency banner (cascades to every location)
   banner_enabled:   z.boolean().optional(),
   banner_text:      z.string().max(500).nullable().optional(),
-  banner_link_url:  z.string().max(500).nullable().optional(),
+  banner_link_url:  SiteLinkSchema.nullable().optional(),
   banner_link_text: z.string().max(100).nullable().optional(),
   banner_severity:  z.enum(['info', 'warn', 'alert']).optional(),
 
@@ -311,7 +390,7 @@ const VenueConfigBody = z.object({
   // theme, plus site_name/tagline/logo_url/favicon_url) fully REPLACE the
   // tenant default for this location's pages. When false (default), all of
   // those fields are ignored and the tenant's Brand & theme applies as-is
-  // — no per-field blending. See BRAND_OVERRIDE_FIELDS in siteDataSvc.js.
+  // — no per-field blending. See BRAND_OVERRIDE_FIELDS in shared/siteConfig.js.
   use_brand_override: z.boolean().optional(),
 
   show_booking_widget: z.boolean().optional(),
@@ -337,10 +416,18 @@ const VenueConfigBody = z.object({
 })
 
 const GalleryBody = z.object({
-  image_url:  z.string().min(1),
+  image_url:  SiteLinkSchema.pipe(z.string().min(1)),
   caption:    z.string().max(300).nullable().optional(),
   sort_order: z.number().int().default(0),
 })
+
+// A picture for a page's social preview: one from the Media library (a
+// /uploads/ path or the storage's web address) or a web address.
+const PageImageSchema = z.string().max(1000)
+  .refine(v => !v.trim() || !!webLink(v) || /^\/uploads\/[^\s"<>]+$/.test(v.trim()),
+    'Pick a picture from the Media library, or use a web address')
+  .transform(v => v.trim() || null)
+const optText = max => z.string().max(max).transform(v => v.trim() || null)
 
 const PageBody = z.object({
   slug:         z.string().regex(/^[a-z0-9][a-z0-9-]*$/).max(100),
@@ -355,6 +442,11 @@ const PageBody = z.object({
   // current page, not a standalone page with its own chrome).
   show_header:  z.boolean().optional(),
   show_footer:  z.boolean().optional(),
+  // Search and sharing (migration 335). Empty uses the site's own (SEO).
+  meta_title:       optText(200).nullable().optional(),
+  meta_description: optText(500).nullable().optional(),
+  og_image_url:     PageImageSchema.nullable().optional(),
+  noindex:          z.boolean().optional(),
   // venue_id provided as query param, not in body
 })
 
@@ -424,7 +516,7 @@ function defaultLegalContent(kind, { brandName, email }) {
 
 const MenuBody = z.object({
   label:      z.string().min(1).max(100),
-  file_url:   z.string().min(1),
+  file_url:   SiteLinkSchema.pipe(z.string().min(1)),
   sort_order: z.number().int().default(0),
 })
 
@@ -439,7 +531,7 @@ const OpeningHourRow = z.object({
 
 const AllergenBody = z.object({
   info_type:       z.enum(['document', 'structured']),
-  document_url:    z.string().nullable().optional(),
+  document_url:    SiteLinkSchema.nullable().optional(),
   structured_data: z.array(z.object({
     dish:       z.string().min(1),
     allergens:  z.array(z.string()),
@@ -628,6 +720,7 @@ export default async function websiteRoutes(app) {
     let domainChanged = false
     const saved = await withTenant(req.tenantId, async tx => {
       const current = await ensureTenantSite(tx, req.tenantId)
+      if ('home_blocks' in body) refuseLockedChanges(req, current.home_blocks, body.home_blocks)
 
       // The Domain section sends the domain with every save; only a new
       // domain clears verification (it used to on every save, so switching
@@ -777,7 +870,35 @@ export default async function websiteRoutes(app) {
   // change (Website menu areas, pages, locations). Shown by the Publish button.
   app.get('/tenant-site/publish-status', { preHandler: PERM.view }, async (req) => publishStatus(req.tenantId))
 
+  // ── GET /website/tenant-site/publish-check ──────────────
+  // The check before publishing (step S2, services/publishCheckSvc.js):
+  // { checked, errors, warnings }, each with the page and block to go to.
+  app.get('/tenant-site/publish-check', { preHandler: PERM.view }, async (req) => publishCheck(req.tenantId))
+
+  // Publishing (now or at a time) while the check finds errors (broken
+  // links, test pages) needs accept_errors: true, the Publish window's
+  // "Publish anyway" tick (decision 4). Without it: 409, code publish_check
+  // (the Publish window fetches the check again).
+  async function refuseOnErrors(tenantId, acceptErrors, log) {
+    if (acceptErrors) return
+    // A check that can't run (a location that fails to load, odd block
+    // data) doesn't stop the publish: the Publish window says it didn't run
+    // and offers no tick, so refusing here would refuse every publish.
+    let check
+    try { check = await publishCheck(tenantId) } catch (err) {
+      log?.warn({ err, tenantId }, 'publish check failed; publishing without it')
+      return
+    }
+    if (check.errors.length) {
+      const n = check.errors.length
+      throw httpError(409, 'The check before publishing found ' + n + ' problem' + (n === 1 ? '' : 's') +
+        ' to fix first. Fix ' + (n === 1 ? 'it' : 'them') + ', or tick Publish anyway.', { code: 'publish_check' })
+    }
+  }
+
   app.post('/tenant-site/publish', { preHandler: PERM.manage}, async (req) => {
+    const { accept_errors } = PublishBody.parse(req.body || {})
+    await refuseOnErrors(req.tenantId, accept_errors, req.log)
     await cancelScheduledPublish(req.tenantId)
     return publishTenantSite(req.tenantId)
   })
@@ -786,8 +907,9 @@ export default async function websiteRoutes(app) {
   // Body: { at: ISO timestamp in the future }. Replaces any existing
   // scheduled publish (one pending publish per tenant — jobId dedup).
   app.post('/tenant-site/schedule-publish', { preHandler: PERM.manage}, async (req) => {
-    const { at } = SchedulePublishBody.parse(req.body)
+    const { at, accept_errors } = SchedulePublishBody.parse(req.body)
     if (at.getTime() <= Date.now()) throw httpError(422, 'Scheduled time must be in the future')
+    await refuseOnErrors(req.tenantId, accept_errors, req.log)
 
     await cancelScheduledPublish(req.tenantId)
     await publishQueue.add('publish', { tenantId: req.tenantId }, {
@@ -868,12 +990,52 @@ export default async function websiteRoutes(app) {
     return { url: url + '?staging_key=' + previewKey(req.tenantId, access.password_hash), protected: true }
   })
 
+  // ── POST /website/block-preview ─────────────────────────
+  // A live-data block (services/blockPreview.js) as the builder has it now,
+  // rendered by the site itself in a frame: answers the address to load,
+  // on the restaurant's own site address in production (the block's
+  // scripts call its public APIs; a third-party script stays away from the
+  // admin), the same address through the dev server elsewhere. venue_id is
+  // the page's location (refuseOtherTenantsVenues checks it and any venue
+  // in the block's data).
+  const BlockPreviewBody = z.object({
+    block: z.object({
+      id:   z.string().max(80).optional(),
+      type: z.enum(PREVIEW_BLOCK_TYPES),
+      data: z.record(z.any()).default({}),
+    }),
+    venue_id: z.string().uuid().nullable().optional(),
+    sample:   z.boolean().optional(),
+  })
+
+  app.post('/block-preview', { preHandler: PERM.view }, async (req) => {
+    const body = BlockPreviewBody.parse(req.body || {})
+    const block = { id: body.block.id || 'preview', type: body.block.type, data: body.block.data }
+    if (JSON.stringify(block).length > PREVIEW_MAX_BLOCK) {
+      throw httpError(422, 'This block holds too much to preview here. Publish to staging to see it.')
+    }
+    const [ts] = await withTenant(req.tenantId, tx => tx`
+      SELECT subdomain_slug FROM tenant_site WHERE tenant_id = ${req.tenantId}
+    `)
+    if (!ts?.subdomain_slug) throw httpError(422, 'Set the website\'s address in Domain to preview this block.')
+    const token = await blockPreviewToken({
+      tenantId: req.tenantId, slug: ts.subdomain_slug,
+      venueId: body.venue_id || null, block, sample: !!body.sample,
+    })
+    const path = '/_preview/block?t=' + token
+    const origin = env.NODE_ENV === 'production'
+      ? `${env.PUBLIC_SITE_SCHEME}://${ts.subdomain_slug}.${env.PUBLIC_ROOT_DOMAIN}`
+      : ''
+    return { url: origin + path }
+  })
+
   // ── POST /website/tenant-site/override-staging ──────────
   // Discards in-progress staging edits, resetting the live draft tables
   // (tenant_site content, each venue's website_config, website_pages) to
   // whatever's in the last published snapshot. 409 if nothing's been
   // published yet.
   app.post('/tenant-site/override-staging', { preHandler: PERM.manage}, async (req) => {
+    await refuseLockedOverride(req)
     await overrideStagingWithProduction(req.tenantId)
     return withTenant(req.tenantId, tx => ensureTenantSite(tx, req.tenantId))
   })
@@ -889,8 +1051,10 @@ export default async function websiteRoutes(app) {
   async function brandDefaultsUpsert(req) {
     const body = TenantSiteBody.parse(req.body)
     // The domain changes only through PATCH /tenant-site (cleaning,
-    // uniqueness, verification).
+    // uniqueness, verification), and the home page's blocks only through it
+    // too (the lock check, step E3): Brand & theme sends only the look.
     delete body.custom_domain
+    delete body.home_blocks
     const fields = Object.keys(body)
     if (!fields.length) throw httpError(400, 'No fields to update')
     return withTenant(req.tenantId, async tx => {
@@ -979,6 +1143,7 @@ export default async function websiteRoutes(app) {
     const [cfg] = await withTenant(req.tenantId, async tx => {
       const existing = await ensureVenueConfig(tx, req.tenantId, venueId)
       if (!existing) throw httpError(404, 'Venue config not found — POST to create it first')
+      if ('page_blocks' in body) refuseLockedChanges(req, existing.page_blocks, body.page_blocks)
 
       return tx`
         UPDATE website_config
@@ -1089,15 +1254,18 @@ export default async function websiteRoutes(app) {
   app.post('/pages', { preHandler: PERM.manage}, async (req, reply) => {
     const body = PageBody.parse(req.body)
     const venueId = pageVenueFilter(req)
+    refuseLockedChanges(req, [], body.blocks)
     const [row] = await withTenant(req.tenantId, tx => tx`
       INSERT INTO website_pages
-        (tenant_id, venue_id, slug, title, content, blocks, kind, is_published, sort_order)
+        (tenant_id, venue_id, slug, title, content, blocks, kind, is_published, sort_order,
+         meta_title, meta_description, og_image_url, noindex)
       VALUES
         (${req.tenantId}, ${venueId}, ${body.slug}, ${body.title},
          ${body.content ?? null},
          ${body.blocks ? tx.json(body.blocks) : null},
          ${body.kind || 'page'},
-         ${body.is_published}, ${body.sort_order})
+         ${body.is_published}, ${body.sort_order},
+         ${body.meta_title ?? null}, ${body.meta_description ?? null}, ${body.og_image_url ?? null}, ${!!body.noindex})
       RETURNING *
     `)
     return reply.code(201).send(row)
@@ -1115,7 +1283,8 @@ export default async function websiteRoutes(app) {
       // A built-in page (migrations 126, 214, 331) always lives at its own
       // address as a published standalone page: only its title and blocks
       // change (shared/sitePages.js).
-      const [cur] = await tx`SELECT system_key FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+      const [cur] = await tx`SELECT system_key, blocks FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+      if (cur && 'blocks' in body) refuseLockedChanges(req, cur.blocks, body.blocks)
       if (cur?.system_key) {
         const sys = SYSTEM_PAGES[cur.system_key]
         const What = sys.what.charAt(0).toUpperCase() + sys.what.slice(1)
@@ -1145,8 +1314,9 @@ export default async function websiteRoutes(app) {
 
   app.delete('/pages/:id', { preHandler: PERM.manage}, async (req) => {
     const [row] = await withTenant(req.tenantId, async tx => {
-      const [cur] = await tx`SELECT system_key FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+      const [cur] = await tx`SELECT system_key, blocks FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
       if (cur?.system_key) throw httpError(422, SYSTEM_PAGES[cur.system_key].what.replace(/^t/, 'T') + ' can\'t be deleted')
+      if (cur) refuseLockedChanges(req, cur.blocks, [])
       return tx`
         DELETE FROM website_pages
          WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}

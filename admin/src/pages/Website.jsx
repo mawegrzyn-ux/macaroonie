@@ -35,13 +35,17 @@ import { MediaLibraryModal } from '@/components/media/MediaLibrary'
 import { FileDropArea } from '@/components/FileDropArea'
 import { RichTextEditor } from '@/components/RichTextEditor'
 import { PageBuilder } from '@/components/website-builder/PageBuilder'
+import { useLeaveGuardRoot, LeaveGuardProvider, useGuard, useReportUnsaved, useUnsavedCheck } from '@/components/website-builder/leaveGuard'
+import { PublishCheck, usePublishCheck } from '@/components/website-builder/PublishCheck'
+import { GoToContext, useGoTo } from '@/components/website-builder/goTo'
 import { FontPicker } from '@/components/website-builder/FontPicker'
 import { BrandLayoutSection } from '@/components/website-builder/BrandLayoutSection'
 import { BrandHeaderSection } from '@/components/website-builder/BrandHeaderSection'
 import { BrandFooterSection } from '@/components/website-builder/BrandFooterSection'
-import { FONT_OPTIONS, googleFontsUrl } from '@shared/fonts.js'
+import { FONT_OPTIONS, googleFontsUrl, themeFonts, fontStack, ACCENT_FONT_DEFAULT } from '@shared/fonts.js'
 import { websiteThemeFromKit } from '@shared/themeKit.js'
 import { SYSTEM_PAGES, pagePath } from '@shared/sitePages.js'
+import { SITE_LANGUAGES, DEFAULT_SITE_LANGUAGE } from '@shared/siteConfig.js'
 import { ThemeMakerButton, useFontLink } from '@/components/themes/ThemeMaker'
 
 // ── Section lists ────────────────────────────────────────────
@@ -164,8 +168,17 @@ function NavGroups({ groups, active, onSelect }) {
 // A link in the rail to one of the website's other pages (Page builder,
 // Website, Reservations widget). A Link, so it works for View users too.
 function RailLink({ to, icon: Icon, children, testId }) {
+  // With page builder changes not saved, ask first (leaveGuard.jsx). A tap
+  // with Ctrl or Cmd (a new tab) leaves this page as it is.
+  const guard = useGuard()
+  const navigate = useNavigate()
+  function onClick(e) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return
+    e.preventDefault()
+    guard(() => navigate(to))
+  }
   return (
-    <Link to={to} data-testid={testId}
+    <Link to={to} data-testid={testId} onClick={onClick}
       className="w-full flex items-center gap-2.5 px-3 min-h-[44px] rounded-md text-sm text-muted-foreground hover:bg-accent hover:text-foreground touch-manipulation">
       <Icon className="w-4 h-4 shrink-0" />
       {/* Wraps onto a second line in the narrow rail rather than cut the page's name short */}
@@ -209,7 +222,7 @@ function TextInput({ className = '', ...props }) {
       className={cn(
         'w-full border rounded-md px-3 py-2 text-sm bg-background',
         'focus:outline-none focus:ring-1 focus:ring-primary',
-        'min-h-[44px] touch-manipulation',
+        'min-h-[48px] touch-manipulation',
         className,
       )}
       {...props}
@@ -308,7 +321,7 @@ function FileUpload({ kind = 'images', scope = 'shared', accept, onUploaded, lab
           <button
             type="button" onClick={() => inputRef.current?.click()}
             disabled={uploading}
-            className="inline-flex items-center gap-2 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[40px] disabled:opacity-50"
+            className="inline-flex items-center gap-2 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation disabled:opacity-50"
           >
             {uploading
               ? <Loader2 className="w-4 h-4 animate-spin" />
@@ -348,12 +361,12 @@ function ImageField({ url, kind = 'images', onChange, hint, scope = 'shared', ac
               onUploaded={r => onChange(r.url)}
               label="Replace" />
             <button type="button" onClick={() => setPickerOpen(true)}
-              className="inline-flex items-center gap-1 text-xs text-primary hover:underline self-start">
+              className="inline-flex items-center gap-1 text-xs text-primary hover:underline self-start min-h-[48px] touch-manipulation">
               <ImageIcon className="w-3 h-3" /> Choose from library
             </button>
             <button
               type="button" onClick={() => onChange(null)}
-              className="text-xs text-destructive hover:underline self-start"
+              className="text-xs text-destructive hover:underline self-start min-h-[48px] touch-manipulation"
             >Remove</button>
           </div>
         </div>
@@ -364,7 +377,7 @@ function ImageField({ url, kind = 'images', onChange, hint, scope = 'shared', ac
             label="Upload image" />
           <span className="text-xs text-muted-foreground">or</span>
           <button type="button" onClick={() => setPickerOpen(true)}
-            className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[40px]">
+            className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation">
             <ImageIcon className="w-4 h-4" /> Choose from library
           </button>
           <span className="text-xs text-muted-foreground">or drop a picture here</span>
@@ -906,12 +919,15 @@ export function PublishButton({ tenantSite, onClick }) {
   if (!ts.published_at) { line = 'Not published yet'; tone = 'text-amber-600' }
   else if (!st) { line = 'Last published ' + when; tone = 'text-muted-foreground' }
   else if (st.in_sync) { line = <><Check className="w-3 h-3 inline -mt-0.5" /> Live matches staging · published {when}</>; tone = 'text-emerald-700' }
-  else { line = `${count} change${count === 1 ? '' : 's'} not live yet · last published ${when}`; tone = 'text-amber-700' }
+  // Counts the parts of the site that differ from the live site (each page,
+  // pop-up, location or setting once), not edits: saving a page already
+  // counted again leaves the number as it was.
+  else { line = `${count} part${count === 1 ? '' : 's'} of your site not live yet · last published ${when}`; tone = 'text-amber-700' }
   return (
     <div className="px-2 mb-3">
       <div className="flex gap-2">
         <button type="button" onClick={onClick}
-          aria-label={count ? `Publish (${count} change${count === 1 ? '' : 's'} not live yet)` : 'Publish'}
+          aria-label={count ? `Publish (${count} part${count === 1 ? '' : 's'} of your site not live yet)` : 'Publish'}
           className="relative flex-1 min-w-0 min-h-[48px] inline-flex items-center justify-center gap-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold shadow-sm hover:opacity-90 touch-manipulation">
           <Rocket className="w-4 h-4" /> Publish
           {count > 0 && (
@@ -959,8 +975,9 @@ function PendingChanges({ status }) {
   return (
     <div className="text-xs rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950">
       <p className="font-semibold mb-1">
-        {status.changes.length} change{status.changes.length === 1 ? '' : 's'} on staging that aren&apos;t live yet:
+        {status.changes.length} part{status.changes.length === 1 ? ' of your site differs' : 's of your site differ'} on staging from the live site:
       </p>
+      <p className="mb-1 text-amber-900/80">Each page, pop-up, location or setting counts once, however many edits it has. A new page still marked Draft isn&apos;t counted.</p>
       <ul className="space-y-0.5">
         {list.map((c, i) => (
           <li key={i} className="flex items-start gap-1.5">
@@ -979,28 +996,47 @@ function PendingChanges({ status }) {
   )
 }
 
-export function PublishModal({ tenantSite, onClose }) {
+export function PublishModal({ tenantSite, onClose, onGoTo }) {
   const api = useApi()
   const qc  = useQueryClient()
   const [scheduleAt, setScheduleAt] = useState(defaultScheduleValue())
   const [confirmOverride, setConfirmOverride] = useState(false)
+  // The check before publishing (step S2): errors need the Publish anyway
+  // tick; a refusal from the API (the site changed since) shows its check.
+  const check = usePublishCheck()
+  const [accepted, setAccepted] = useState(false)
+  const errorCount = check.data?.errors?.length || 0
+  const blocked = errorCount > 0 && !accepted
+  function takeRefusal(err) {
+    // Something changed since the window opened: the check again, untick.
+    if (err?.body?.code === 'publish_check') {
+      qc.invalidateQueries({ queryKey: ['publish-check'] })
+      setAccepted(false)
+    }
+  }
 
   const status = usePublishStatus()
   const access = useStagingAccess()
   const openStaging = useOpenStaging(access)
+  // Changes in the page builder (or a page's details) not saved yet aren't
+  // published: say so when the modal opens.
+  const unsavedNow = useUnsavedCheck()()
   const publishNow = useMutation({
-    mutationFn: () => api.post('/website/tenant-site/publish', {}),
+    mutationFn: () => api.post('/website/tenant-site/publish', { accept_errors: accepted }),
     onSuccess:  () => {
       qc.invalidateQueries({ queryKey: ['tenant-site'] })
       qc.invalidateQueries({ queryKey: ['publish-status'] })
     },
+    onError: takeRefusal,
   })
 
   const schedulePublish = useMutation({
     mutationFn: () => api.post('/website/tenant-site/schedule-publish', {
       at: new Date(scheduleAt).toISOString(),
+      accept_errors: accepted,
     }),
     onSuccess:  () => qc.invalidateQueries({ queryKey: ['tenant-site'] }),
+    onError: takeRefusal,
   })
 
   const cancelSchedule = useMutation({
@@ -1048,6 +1084,12 @@ export function PublishModal({ tenantSite, onClose }) {
           </button>
         </div>
         <div className="p-4 space-y-4">
+          {unsavedNow && (
+            <p data-testid="publish-unsaved" className="text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2">
+              Your changes on this page aren&apos;t saved yet, so they won&apos;t be published. Close this, save them,
+              then publish.
+            </p>
+          )}
           {publishNow.isSuccess && (
             <div className="text-sm bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5"><Check className="w-4 h-4" /> Published. Your edits are live.</span>
@@ -1097,6 +1139,8 @@ export function PublishModal({ tenantSite, onClose }) {
                   : <span className="text-amber-600 inline-flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Never published — production will 404 until you publish.</span>}
               </div>
               <PendingChanges status={status} />
+              <PublishCheck query={check} accepted={accepted} onAccept={setAccepted}
+                onGoTo={onGoTo ? (issue) => onGoTo(issue) : undefined} />
 
               {hasPendingSchedule && (
                 <div className="flex items-center justify-between gap-3 text-xs bg-primary/5 border border-primary/20 rounded-md px-3 py-2">
@@ -1114,12 +1158,18 @@ export function PublishModal({ tenantSite, onClose }) {
               <button
                 type="button"
                 onClick={() => publishNow.mutate()}
-                disabled={publishNow.isPending}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 bg-primary text-primary-foreground text-sm font-medium rounded-md px-3 py-2 disabled:opacity-50 touch-manipulation"
+                disabled={publishNow.isPending || blocked || check.isLoading}
+                title={blocked ? 'Fix the problems above, or tick Publish anyway' : undefined}
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-1.5 bg-primary text-primary-foreground text-sm font-medium rounded-md px-3 py-2 disabled:opacity-50 touch-manipulation"
               >
                 {publishNow.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Rocket className="w-4 h-4" />}
                 {publishNow.isPending ? 'Publishing…' : 'Publish now'}
               </button>
+              {blocked && (
+                <p className="text-xs text-destructive -mt-2" data-testid="publish-blocked-note">
+                  Fix the problems above, or tick Publish anyway, to publish or schedule.
+                </p>
+              )}
 
               <div className="border rounded-lg p-3 space-y-2">
                 <p className="text-xs font-medium">Or schedule for later</p>
@@ -1133,13 +1183,17 @@ export function PublishModal({ tenantSite, onClose }) {
                   <button
                     type="button"
                     onClick={() => schedulePublish.mutate()}
-                    disabled={schedulePublish.isPending || !scheduleAt}
+                    disabled={schedulePublish.isPending || !scheduleAt || blocked || check.isLoading}
+                    title={blocked ? 'Fix the problems above, or tick Publish anyway' : undefined}
                     className="shrink-0 min-h-[44px] inline-flex items-center gap-1.5 border text-sm font-medium rounded-md px-3 disabled:opacity-50 touch-manipulation hover:bg-accent"
                   >
                     {schedulePublish.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
                     {hasPendingSchedule ? 'Reschedule' : 'Schedule'}
                   </button>
                 </div>
+                {schedulePublish.isError && (
+                  <p className="text-sm text-destructive">{schedulePublish.error?.body?.error || schedulePublish.error?.message || 'Could not schedule'}</p>
+                )}
               </div>
 
               <div className="border-t pt-4">
@@ -1488,16 +1542,20 @@ function TenantSeoSection({ tenantSite }) {
   const [title,  setTitle]  = useState(tenantSite.meta_title       || '')
   const [desc,   setDesc]   = useState(tenantSite.meta_description || '')
   const [ogUrl,  setOgUrl]  = useState(tenantSite.og_image_url     || '')
+  const savedLang = tenantSite.language || DEFAULT_SITE_LANGUAGE
+  const [lang,   setLang]   = useState(savedLang)
 
   const dirty = title !== (tenantSite.meta_title || '') ||
                 desc  !== (tenantSite.meta_description || '') ||
-                ogUrl !== (tenantSite.og_image_url || '')
+                ogUrl !== (tenantSite.og_image_url || '') ||
+                lang  !== savedLang
 
   const save = useMutation({
     mutationFn: () => api.patch('/website/tenant-site', {
       meta_title:       title || null,
       meta_description: desc  || null,
       og_image_url:     ogUrl || null,
+      language:         lang,
     }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['tenant-site'] }),
   })
@@ -1517,6 +1575,13 @@ function TenantSeoSection({ tenantSite }) {
           <ImageField url={ogUrl} kind="images" scope="brand:og"
             onChange={setOgUrl} />
         </FormRow>
+        <FormRow label="Language of the site"
+          hint="The language your pages are written in. Browsers, screen readers, search engines and link previews read it. Pages each have their own title and description under Pages.">
+          <select value={lang} onChange={e => setLang(e.target.value)} data-testid="site-language" aria-label="Language of the site"
+            className="w-full text-sm border rounded-md px-2 bg-background min-h-[48px] touch-manipulation">
+            {SITE_LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.name}</option>)}
+          </select>
+        </FormRow>
       </SectionCard>
 
       <SaveBar dirty={dirty} saving={save.isPending} error={save.error}
@@ -1524,6 +1589,7 @@ function TenantSeoSection({ tenantSite }) {
           setTitle(tenantSite.meta_title || '')
           setDesc(tenantSite.meta_description || '')
           setOgUrl(tenantSite.og_image_url || '')
+          setLang(savedLang)
         }}
         onSave={() => save.mutate()} />
     </div>
@@ -1849,8 +1915,8 @@ const TEMPLATES = [
   },
   {
     key: 'onethai',
-    label: 'Onethai',
-    description: 'Thai-restaurant aesthetic — burgundy + cream palette, Fraunces serif headlines with Caveat script accents, decorative herb/spice icons, dotted dividers, and a scrolling-text band. Ships with default sample menu items the operator can override.',
+    label: 'Thai cafe',
+    description: 'Burgundy and cream, a classic serif for headings with handwritten accents, herb and spice icons, dotted dividers and a scrolling text band.',
     accent: '#630812',
   },
 ]
@@ -1935,7 +2001,7 @@ const DEFAULT_THEME = {
     surface: '#f9f6f1', text: '#1a1a1a', muted: '#666666', border: '#e5e7eb',
   },
   typography: {
-    heading_font: 'Inter', body_font: 'Inter',
+    heading_font: 'Inter', body_font: 'Inter', script_font: ACCENT_FONT_DEFAULT,
     base_size_px: 16, heading_scale: 1.25, heading_weight: 700,
     body_weight: 400, line_height: 1.5, letter_spacing: 'normal',
   },
@@ -2023,7 +2089,8 @@ const THEME_PRESETS = [
 
 function ThemePreview({ theme, siteName }) {
   const t = mergeTheme(theme)
-  useFontLink(googleFontsUrl([t.typography.heading_font, t.typography.body_font]))
+  const accent = themeFonts(t.typography).accent
+  useFontLink(googleFontsUrl([t.typography.heading_font, t.typography.body_font, accent]))
   const style = {
     '--c-primary':    t.colors.primary,
     '--c-accent':     t.colors.accent,
@@ -2055,6 +2122,9 @@ function ThemePreview({ theme, siteName }) {
           <h1 style={{ fontFamily: 'var(--f-heading)', fontWeight: t.typography.heading_weight, fontSize: 32, lineHeight: 1.1, margin: 0 }}>
             {siteName}
           </h1>
+          <p data-testid="theme-preview-accent" style={{ fontFamily: fontStack(accent), fontSize: 24, fontWeight: 600, margin: '4px 0 0' }}>
+            made with care
+          </p>
           <p style={{ marginTop: 8, opacity: 0.9, maxWidth: 380 }}>
             Seasonal food, served all day in the heart of the neighbourhood.
           </p>
@@ -2083,7 +2153,7 @@ function ThemePreview({ theme, siteName }) {
         {/* Footer band */}
         <div style={{ padding: '14px 32px', borderTop: '1px solid var(--c-border)', fontSize: 12, color: 'var(--c-muted)' }}>
           Buttons use weight {t.buttons.weight} · radius {t.buttons.radius_px}px ·
-          headings {t.typography.heading_font} · body {t.typography.body_font}
+          headings {t.typography.heading_font} · body {t.typography.body_font} · accent {accent}
         </div>
       </div>
     </SectionCard>
@@ -3436,6 +3506,50 @@ function DeliverySection({ config }) {
 
 // ── Extra pages (standalone or modal) ───────────────────────
 
+// A page's search and sharing fields (migration 335): empty ones use the
+// site's own (SEO). The site draws them in head.eta.
+const PAGE_SEO_TEXT = ['meta_title', 'meta_description', 'og_image_url']
+const NO_PAGE_SEO = { meta_title: '', meta_description: '', og_image_url: '', noindex: false }
+const pageSeo = p => ({
+  meta_title: p.meta_title || '', meta_description: p.meta_description || '',
+  og_image_url: p.og_image_url || '', noindex: !!p.noindex,
+})
+
+function PageSeoFields({ form, setForm, siteTitle }) {
+  const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
+  return (
+    <div className="rounded-lg border p-3 space-y-3" data-testid="page-seo">
+      <div>
+        <p className="text-sm font-medium">Search and sharing</p>
+        <p className="text-xs text-muted-foreground">
+          What search results and link previews show for this page. Leave a field empty to use your site's own (Website, SEO).
+        </p>
+      </div>
+      <FormRow label="Title in search results"
+        hint={'Used as you type it. Empty: ' + (form.title || 'the page title') + (siteTitle ? ' – ' + siteTitle : '') + '.'}>
+        <TextInput value={form.meta_title} onChange={set('meta_title')} maxLength={200} aria-label="Title in search results" />
+      </FormRow>
+      <FormRow label="Description" hint="One or two sentences on what the page is about.">
+        <TextArea value={form.meta_description} onChange={set('meta_description')} maxLength={500} aria-label="Description in search results" />
+      </FormRow>
+      <FormRow label="Picture for link previews" hint="Shown when the page is shared on social media or in a message.">
+        <ImageField url={form.og_image_url} kind="images" scope="brand:og"
+          onChange={url => setForm(f => ({ ...f, og_image_url: url || '' }))} />
+      </FormRow>
+      <label className="flex items-start gap-3 min-h-[48px] py-2 cursor-pointer touch-manipulation">
+        <input type="checkbox" className="mt-1 w-5 h-5 shrink-0" checked={form.noindex}
+          onChange={e => setForm(f => ({ ...f, noindex: e.target.checked }))} />
+        <span className="text-sm">
+          Hide from search engines
+          <span className="block text-xs text-muted-foreground">
+            The page still opens from your links, but search engines are asked not to list it, and it is left out of your sitemap.
+          </span>
+        </span>
+      </label>
+    </div>
+  )
+}
+
 function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
   const api = useApi()
   const qc  = useQueryClient()
@@ -3447,8 +3561,11 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
   })
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState({
-    slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: 0,
+    slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: 0, ...NO_PAGE_SEO,
   })
+  // Back to list and Cancel close the page's builder: ask first when it has
+  // changes not saved.
+  const guard = useGuard()
 
   const editingPage = editing && editing !== 'new' ? pages.find(p => p.id === editing) : null
   // The built-in pages (Order online, migration 126; Loyalty, migration 214;
@@ -3463,6 +3580,8 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
     || form.kind !== (editingPage.kind === 'modal' ? 'modal' : 'page')
     || form.is_published !== !!editingPage.is_published
     || (form.content || '') !== (editingPage.content || '')
+    || PAGE_SEO_TEXT.some(k => (form[k] || '') !== (editingPage[k] || ''))
+    || form.noindex !== !!editingPage.noindex
   )
 
   const saveMeta = useMutation({
@@ -3474,12 +3593,14 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
           slug: form.slug, title: form.title, kind: form.kind,
           is_published: form.is_published, sort_order: form.sort_order,
           content: form.content || null,
+          meta_title: form.meta_title || null, meta_description: form.meta_description || null,
+          og_image_url: form.og_image_url || null, noindex: form.noindex,
         }),
     onSuccess: (row) => {
       qc.invalidateQueries({ queryKey: ['website-pages', scope] })
       if (editing === 'new' && row?.id) {
         setEditing(row.id)
-        setForm(f => ({ ...f, ...row, content: row.content || '', kind: row.kind || f.kind }))
+        setForm(f => ({ ...f, ...row, content: row.content || '', kind: row.kind || f.kind, ...pageSeo(row) }))
       }
     },
   })
@@ -3500,13 +3621,32 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
       kind:         p.kind === 'modal' ? 'modal' : 'page',
       is_published: !!p.is_published,
       sort_order:   p.sort_order ?? 0,
+      ...pageSeo(p),
     })
   }
 
   function newPage() {
     setEditing('new')
-    setForm({ slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: pages.length })
+    setForm({ slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: pages.length, ...NO_PAGE_SEO })
   }
+
+  // The page's details (title, address, kind...) not saved count as changes
+  // too: leaving asks (leaveGuard.jsx), as for its blocks.
+  useReportUnsaved(editing === 'new'
+    ? !!(form.title || form.slug || form.content)
+    : (editingPage ? detailsDirty : false))
+
+  // Go to block from the Publish window (goTo.js): open the page it names.
+  const goTo = useGoTo()
+  const goToPage = goTo.target?.page || null
+  useEffect(() => {
+    if (!goToPage || isLoading) return
+    const p = pages.find(x => x.id === goToPage)
+    goTo.clear('page')
+    if (p) edit(p)
+  // edit() reads the page list as it is now; only a new target matters.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goToPage, isLoading, pages])
 
   const pathHint = form.kind === 'modal'
     ? `Opens as an overlay via #modal/${form.slug || 'your-slug'} (also at /p/${form.slug || 'your-slug'})`
@@ -3517,8 +3657,8 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
       <div className="space-y-5">
         <SectionCard title={editing === 'new' ? 'New page' : 'Edit page'}
           action={
-            <button type="button" onClick={() => setEditing(null)}
-              className="text-xs text-muted-foreground hover:text-foreground">Back to list</button>
+            <button type="button" onClick={() => guard(() => setEditing(null))}
+              className="text-sm text-muted-foreground hover:text-foreground px-3 min-h-[48px] touch-manipulation">Back to list</button>
           }>
           <FormRow label="Title">
             <TextInput value={form.title} autoFocus
@@ -3567,12 +3707,15 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
               ))}
             </div>
           </FormRow>
-          <label className="inline-flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={form.is_published}
+          <label className="inline-flex items-center gap-2 text-sm min-h-[48px] cursor-pointer touch-manipulation">
+            <input type="checkbox" className="w-5 h-5" checked={form.is_published}
               onChange={e => setForm(f => ({ ...f, is_published: e.target.checked }))} />
             Published
           </label>
           </>)}
+          {form.kind !== 'modal' && (
+            <PageSeoFields form={form} setForm={setForm} siteTitle={tenantSite?.site_name || tenantName} />
+          )}
           {!systemPage && (!editingPage?.blocks || editingPage.blocks.length === 0) && (
             <FormRow label="HTML fallback"
               hint="Used only when the page has no blocks. Prefer the builder below after creating.">
@@ -3582,11 +3725,11 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
           )}
           {saveMeta.error && <p className="text-sm text-destructive">{saveMeta.error.message}</p>}
           <div className="flex items-center justify-end gap-2 pt-2 border-t">
-            <button type="button" onClick={() => setEditing(null)}
-              className="text-xs text-muted-foreground px-3 py-1.5">Cancel</button>
+            <button type="button" onClick={() => guard(() => setEditing(null))}
+              className="text-sm text-muted-foreground px-3 min-h-[48px] touch-manipulation">Cancel</button>
             <button type="button" onClick={() => saveMeta.mutate()}
               disabled={saveMeta.isPending || !detailsDirty || !form.title || !form.slug}
-              className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[40px] inline-flex items-center gap-2 disabled:opacity-50">
+              className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[48px] inline-flex items-center gap-2 disabled:opacity-50 touch-manipulation">
               {saveMeta.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {editing === 'new' ? 'Create & build' : 'Save details'}
             </button>
@@ -3595,6 +3738,7 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
 
         {editingPage && (
           <PageBuilder
+            key={editingPage.id}
             config={{ ...editingPage, blocks: editingPage.blocks || [] }}
             blocksField="blocks"
             saveEndpoint={`/website/pages/${editingPage.id}`}
@@ -3645,6 +3789,11 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
                   ) : (
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">DRAFT</span>
                   )}
+                  {p.noindex && p.kind !== 'modal' && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium" title="Hidden from search engines">
+                      NOT IN SEARCH
+                    </span>
+                  )}
                   <button type="button" onClick={() => edit(p)}
                     className="text-xs text-primary hover:underline px-2 py-1">
                     Edit
@@ -3674,7 +3823,7 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
 // a venue's brand/theme fields from the CURRENT tenant default at the
 // moment it's added, then that venue's pills edit independently from then
 // on — no ongoing blending between tenant and venue (see
-// BRAND_OVERRIDE_FIELDS in siteDataSvc.js).
+// BRAND_OVERRIDE_FIELDS in shared/siteConfig.js).
 function BrandSection({ venues, allConfigs }) {
   const api = useApi()
   const qc  = useQueryClient()
@@ -4030,6 +4179,12 @@ export function BrandThemeSection({ venueId = null, onSaved }) {
             value={theme.typography.body_font}
             onChange={f => setPath('typography', 'body_font', f)} />
         </FormRow>
+        <FormRow label="Accent font"
+          hint="The handwritten touches: the hero's accent words, a dish list's column headings, the story stamp, and any block whose font you set to Accent.">
+          <FontPicker fonts={FONT_OPTIONS}
+            value={themeFonts(theme.typography).accent}
+            onChange={f => setPath('typography', 'script_font', f)} />
+        </FormRow>
         <SliderField label="Base font size" unit="px" min={12} max={22} value={theme.typography.base_size_px} onChange={v => setPath('typography', 'base_size_px', v)} />
         <SliderField label="Heading scale" unit="x" min={1.0} max={1.8} step={0.05} value={theme.typography.heading_scale} onChange={v => setPath('typography', 'heading_scale', v)} />
       </SectionCard>
@@ -4183,6 +4338,8 @@ export default function Website({ builder = false }) {
   const api = useApi()
   const qc  = useQueryClient()
   const navigate = useNavigate()
+  // Asks before anything closes a page builder with changes not saved.
+  const leave = useLeaveGuardRoot()
   // Website CMS = View: every section can be opened and read, but its
   // controls are disabled and Publish is hidden.
   const { canManage } = usePermission('website')
@@ -4203,6 +4360,17 @@ export default function Website({ builder = false }) {
   const [active, setActive] = useState(() => sectionParam || firstTenant)
   const [publishOpen, setPublishOpen] = useState(false)
   const [venueId, setVenueId] = useState(() => searchParams.get('venue') || null)
+  // Go to block from the Publish window's check (step S2): the page to open
+  // and the block to select, passed down in GoToContext (goTo.js).
+  const [goToTarget, setGoToTarget] = useState(null)
+  const goTo = useMemo(() => ({
+    target: goToTarget,
+    clear: (part) => setGoToTarget(t => {
+      if (!t) return t
+      const n = { ...t, [part]: null }
+      return n.page || n.block ? n : null
+    }),
+  }), [goToTarget])
 
   useEffect(() => {
     if (!sectionParam || elsewhere) return
@@ -4210,11 +4378,22 @@ export default function Website({ builder = false }) {
     setMode(String(sectionParam).startsWith('tenant-') ? 'tenant' : 'venue')
     const venue = searchParams.get('venue')
     if (venue) setVenueId(venue)
+    const page = searchParams.get('page'), block = searchParams.get('block')
+    setGoToTarget(page || block ? { page, block } : null)
     const next = new URLSearchParams(searchParams)
-    next.delete('section')
-    next.delete('venue')
+    for (const k of ['section', 'venue', 'page', 'block']) next.delete(k)
     setSearchParams(next, { replace: true })
   }, [sectionParam, elsewhere, searchParams, setSearchParams])
+
+  // A problem the check found: its page in the page builder, its block selected.
+  function goToIssue(issue) {
+    const place = issue.place || {}
+    const q = new URLSearchParams({ section: place.section || 'tenant-page' })
+    if (place.venue_id) q.set('venue', place.venue_id)
+    if (place.page_id) q.set('page', place.page_id)
+    if (issue.block_id) q.set('block', issue.block_id)
+    leave.guard(() => { setPublishOpen(false); navigate(`/website/builder?${q}`) })
+  }
 
   const { data: venues = [] } = useQuery({
     queryKey: ['venues'],
@@ -4279,16 +4458,23 @@ export default function Website({ builder = false }) {
     : (soleVenue ? SINGLE_VENUE_NAV : [...TENANT_NAV, ...VENUE_NAV]))
   const sectionLabel = navItems.find(s => s.key === active)?.label
 
-  function selectNav(item) {
-    if (item.mode) setMode(item.mode)
-    else if (String(item.key).startsWith('tenant-')) setMode('tenant')
-    else setMode('venue')
+  // A section's mode: its own, else tenant for a tenant- key, else venue.
+  function openSection(item) {
+    setMode(item.mode || (String(item.key).startsWith('tenant-') ? 'tenant' : 'venue'))
     setActive(item.key)
+  }
+  function selectNav(item) {
+    // The section already open: nothing to ask about.
+    if (item.key === active) return
+    leave.guard(() => openSection(item))
   }
 
   // To a section by its key: here, or on the page that has it (the header
   // and opening hours from the page builder, the widget's own page).
   function jumpTo(key, venue = null) {
+    leave.guard(() => jumpNow(key, venue))
+  }
+  function jumpNow(key, venue) {
     if (key === 'tenant-widget') { navigate('/website/reservations-widget'); return }
     if (BUILDER_SECTIONS.has(key) !== builder) {
       const q = new URLSearchParams({ section: key })
@@ -4297,7 +4483,7 @@ export default function Website({ builder = false }) {
       return
     }
     const item = navItems.find(s => s.key === key)
-    if (item) { selectNav(item); return }
+    if (item) { openSection(item); return }
     if (String(key).startsWith('tenant-')) { setMode('tenant'); setActive(key); return }
     setMode('venue')
     setActive(key)
@@ -4306,6 +4492,8 @@ export default function Website({ builder = false }) {
   const liveHost = tenantSite?.subdomain_slug ? `${tenantSite.subdomain_slug}.macaroonie.com` : null
 
   return (
+    <LeaveGuardProvider value={leave.value}>
+    <GoToContext.Provider value={goTo}>
     <div className="flex h-full overflow-hidden" data-testid={builder ? 'page-builder' : 'website-settings'}>
       <aside className="w-56 shrink-0 border-r overflow-y-auto py-4 px-2">
         {canManage && tenantSite?.id && <PublishButton tenantSite={tenantSite} onClick={() => setPublishOpen(true)} />}
@@ -4320,8 +4508,8 @@ export default function Website({ builder = false }) {
         </div>
         {!soleVenue && (
           <div className="px-2 mb-3 space-y-1">
-            <button type="button" onClick={() => { setMode('tenant'); setActive(firstTenant) }}
-              className={cn('w-full text-left px-3 py-2 rounded-md text-xs font-semibold uppercase tracking-wide',
+            <button type="button" onClick={() => leave.guard(() => { setMode('tenant'); setActive(firstTenant) })}
+              className={cn('w-full text-left px-3 min-h-[48px] rounded-md text-xs font-semibold uppercase tracking-wide touch-manipulation',
                 mode === 'tenant' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent')}>
               Site
             </button>
@@ -4331,8 +4519,8 @@ export default function Website({ builder = false }) {
               </p>
               <select
                 value={venueId ?? ''}
-                onChange={e => { setVenueId(e.target.value); setMode('venue'); setActive(firstVenue) }}
-                className="w-full border rounded-md px-2 py-1.5 text-sm bg-background min-h-[36px]">
+                onChange={e => { const v = e.target.value; leave.guard(() => { setVenueId(v); setMode('venue'); setActive(firstVenue) }) }}
+                className="w-full border rounded-md px-2 py-1.5 text-sm bg-background min-h-[48px] touch-manipulation">
                 {venues.map(v => {
                   const hasPage = allConfigs.some(c => c.venue_id === v.id && c.config_id)
                   return <option key={v.id} value={v.id}>{v.name}{hasPage ? '' : ' (not set up)'}</option>
@@ -4344,7 +4532,7 @@ export default function Website({ builder = false }) {
 
         <NavGroups groups={navGroups} active={active} onSelect={selectNav} />
       </aside>
-      {publishOpen && tenantSite?.id && <PublishModal tenantSite={tenantSite} onClose={() => setPublishOpen(false)} />}
+      {publishOpen && tenantSite?.id && <PublishModal tenantSite={tenantSite} onClose={() => setPublishOpen(false)} onGoTo={goToIssue} />}
 
       <main className="flex-1 overflow-y-auto">
         <div className={cn('p-6', active !== 'page' && active !== 'tenant-page' && active !== 'tenant-pages' && active !== 'pages' && 'max-w-3xl mx-auto')}>
@@ -4424,7 +4612,10 @@ export default function Website({ builder = false }) {
           </ReadOnlyFieldset>
         </div>
       </main>
+      {leave.question}
     </div>
+    </GoToContext.Provider>
+    </LeaveGuardProvider>
   )
 }
 
@@ -4469,6 +4660,7 @@ function VenueActiveSection({ active, config, venueId, tenantSite, pages, venues
     case 'page':
       return (
         <PageBuilder
+          key={venueId}
           config={config}
           blocksField="page_blocks"
           saveEndpoint={saveEndpoint}

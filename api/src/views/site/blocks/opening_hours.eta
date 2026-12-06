@@ -11,8 +11,14 @@ const pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 
 const containerStyle = d.container === 'full'
   ? 'width:100%; padding:0 ' + pad + ';'
   : 'max-width:' + innerMax + '; margin:0 auto; padding:0 ' + pad + ';'
+/* No hours at all (a page with no location, or none set): the block renders
+   nothing rather than seven days of Closed; the builder says so
+   (OpeningHoursCanvas). Hours are loaded on location pages and on a
+   one-location group's home page (siteDataSvc.js). */
+const _has = (it.opening_hours || []).length > 0
 %>
-<section class="block" style="padding:48px 0;">
+<% if (_has) { %>
+<section class="block" style="padding:var(--blk-pt, 48px) 0 var(--blk-pb, 48px);">
   <div style="<%= containerStyle %>">
     <% if (d.heading) { %>
       <h2 style="font-family:var(--f-heading); margin:0 0 16px; text-align:center;"><%= d.heading %></h2>
@@ -41,3 +47,4 @@ const containerStyle = d.container === 'full'
     </table>
   </div>
 </section>
+<% } %>

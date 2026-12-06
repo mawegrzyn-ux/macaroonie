@@ -14,8 +14,9 @@
 
 // ── Containers ───────────────────────────────────────────────
 
-/** Container block type → the data field holding its slots. */
-export const SLOT_FIELD = { columns: 'columns', tabs: 'tabs' }
+/** Container block type → the data field holding its slots (shared/blockAnchors.js). */
+import { SLOT_FIELD } from '@shared/blockAnchors.js'
+export { SLOT_FIELD }
 
 /** A container block's slots ([{ id, blocks }]), or null for any other block. */
 export function slotsOf(b) {
@@ -107,30 +108,51 @@ export function removeBlock(tree, id) {
 }
 
 // Duplicate a block by id, inserting the dup right after it.
-export function duplicateBlock(tree, id) {
+// The copy goes straight after the block. `copy` is the copy to insert
+// (copyOfBlock()), so the caller knows its id and can select it; without
+// one a copy is made here.
+export function duplicateBlock(tree, id, copy = null) {
   return (tree || []).flatMap(b => {
+    if (b.id === id) return [b, copy || copyOfBlock(b)]
     const slots = slotsOf(b)
-    if (slots) {
-      // Recurse into the slots first.
-      const next = withSlots(b, slots.map(col => ({ ...col, blocks: duplicateBlock(col.blocks || [], id) })))
-      return b.id === id ? [next, cloneWithFreshIds(next)] : [next]
-    }
-    return b.id === id ? [b, cloneWithFreshIds(b)] : [b]
+    if (slots) return [withSlots(b, slots.map(col => ({ ...col, blocks: duplicateBlock(col.blocks || [], id, copy) })))]
+    return [b]
   })
 }
 
+// A copy for Duplicate: fresh ids, and no anchor (an anchor names one place
+// on the page; two blocks with it would give the page one id twice). A copy
+// starts unlocked (step E3: only owners and admins lock), keeping its name.
+export function copyOfBlock(block) {
+  return cloneWithFreshIds(block, { clearAnchors: true, unlock: true })
+}
+
 // Deep-clone a block and assign fresh UUIDs to it and any nested blocks.
-export function cloneWithFreshIds(block) {
+export function cloneWithFreshIds(block, { clearAnchors = false, unlock = false } = {}) {
   const data = structuredClone(block.data)
+  if (clearAnchors && data && 'anchor_id' in data) data.anchor_id = ''
   const f = SLOT_FIELD[block.type]
   if (f && Array.isArray(data?.[f])) {
-    data[f] = data[f].map(col => ({
-      ...col,
-      id: crypto.randomUUID(),
-      blocks: (col.blocks || []).map(cloneWithFreshIds),
-    }))
+    const newIds = new Map()
+    data[f] = data[f].map(col => {
+      const id = crypto.randomUUID()
+      if (col.id != null) newIds.set(String(col.id), id)
+      return {
+        ...col,
+        id,
+        // A tab's link anchor (tab.anchor) opens that tab: the copy's tabs get none.
+        ...(clearAnchors && 'anchor' in col ? { anchor: '' } : {}),
+        blocks: (col.blocks || []).map(child => cloneWithFreshIds(child, { clearAnchors, unlock })),
+      }
+    })
+    // Columns' order on phones names columns by id: the copy's, by theirs.
+    if (Array.isArray(data.mobile_order)) {
+      data.mobile_order = data.mobile_order.map(id => newIds.get(String(id))).filter(Boolean)
+    }
   }
-  return { ...block, id: crypto.randomUUID(), data }
+  const out = { ...block, id: crypto.randomUUID(), data }
+  if (unlock) delete out.locked
+  return out
 }
 
 // ── Inserting ────────────────────────────────────────────────
@@ -265,4 +287,93 @@ export function parseParentKey(key) {
   const m = /^(?:col|tab):([^:]+):(.+)$/.exec(key)
   if (!m) return null
   return { kind: 'column', blockId: m[1], columnId: m[2] }
+}
+
+// ── Stepping (website builder step E2) ───────────────────────
+
+// Containers a block steps into with Move up and down: Columns. A Tabs block
+// shows one tab at a time, so a block stepping into it could vanish from
+// view: it steps past one (Move to puts a block into a tab).
+const STEP_INTO = new Set(['columns'])
+
+/**
+ * Move up (dir -1) or down (+1) one step, through containers: past a
+ * neighbour; into the Columns block next to it (its last column's end going
+ * up, its first column's start going down); from one column to the next;
+ * and out of the container at either end. A container never goes into
+ * another. At the page's own ends: no change.
+ */
+export function stepMove(tree, id, dir) {
+  const found = findBlock(tree, id)
+  if (!found) return tree
+  const { block, parent } = found
+  const list = listForParent(tree, parent)
+  const idx = list.findIndex(b => b.id === id)
+  const isContainer = !!SLOT_FIELD[block.type]
+  const neighbour = list[idx + dir]
+  if (neighbour) {
+    const slots = slotsOf(neighbour)
+    if (slots && slots.length && !isContainer && STEP_INTO.has(neighbour.type)) {
+      const slot = dir < 0 ? slots[slots.length - 1] : slots[0]
+      const to = { kind: 'column', blockId: neighbour.id, columnId: slot.id }
+      return moveAcrossParents(tree, id, parent, to, dir < 0 ? (slot.blocks || []).length : 0)
+    }
+    return moveWithinParent(tree, id, dir)
+  }
+  if (parent.kind === 'top') return tree
+  const container = findBlock(tree, parent.blockId)
+  if (!container) return tree
+  const slots = slotsOf(container.block) || []
+  const next = STEP_INTO.has(container.block.type) ? slots[slots.findIndex(s => s.id === parent.columnId) + dir] : null
+  if (next) {
+    return moveAcrossParents(tree, id, parent, { kind: 'column', blockId: parent.blockId, columnId: next.id },
+      dir < 0 ? (next.blocks || []).length : 0)
+  }
+  const outer = container.parent
+  const at = listForParent(tree, outer).findIndex(b => b.id === parent.blockId)
+  return moveAcrossParents(tree, id, parent, outer, dir < 0 ? at : at + 1)
+}
+
+/** Whether stepMove() would move the block: only the page's first block can't go up, its last down. */
+export function canStep(tree, id, dir) {
+  const found = findBlock(tree, id)
+  if (!found) return false
+  if (found.parent.kind !== 'top') return true
+  const idx = (tree || []).findIndex(b => b.id === id)
+  return dir < 0 ? idx > 0 : idx < (tree || []).length - 1
+}
+
+/**
+ * Where Move to can put a block: the page (its start or its end) and, for a
+ * block that isn't a container, every column and tab on the page:
+ * [{ key, parent, at, container, slot, slotIndex }] (at: 'start' or 'end').
+ * The list the block is in now is marked current.
+ */
+export function moveTargets(tree, id) {
+  const found = findBlock(tree, id)
+  if (!found) return []
+  const here = parentKey(found.parent)
+  const out = [
+    { key: 'top:start', parent: { kind: 'top' }, at: 'start', current: false },
+    { key: 'top:end', parent: { kind: 'top' }, at: 'end', current: false },
+  ]
+  if (SLOT_FIELD[found.block.type]) return out
+  for (const b of flattenBlocks(tree)) {
+    const slots = slotsOf(b)
+    if (!slots) continue
+    slots.forEach((slot, slotIndex) => {
+      const parent = { kind: 'column', blockId: b.id, columnId: slot.id }
+      out.push({ key: parentKey(parent), parent, at: 'end', container: b, slot, slotIndex, current: parentKey(parent) === here })
+    })
+  }
+  return out
+}
+
+/** Move a block to the start or end of a list (moveTargets()). */
+export function moveToTarget(tree, id, target) {
+  const found = findBlock(tree, id)
+  if (!found || !target) return tree
+  const without = removeBlock(tree, id)
+  const at = target.at === 'start' ? 0 : listForParent(without, target.parent).length
+  return insertAt(without, target.parent, at, found.block)
 }

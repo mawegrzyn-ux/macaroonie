@@ -1,84 +1,193 @@
-// Editor for the CTA strip block.
-//
-// `ctas[]` mirrors the Hero block's CTA shape ({ text, link, style }) so
-// the two "multiple buttons" implementations stay consistent — see
-// HeroEditor.jsx for the same pattern.
+// Editor for the CTA strip block (api/src/views/site/blocks/cta_strip.eta).
+// What each setting does is in shared/ctaBlock.js, which the site and the
+// canvas both draw with. `ctas[]` has the Hero block's shape ({ text, link,
+// style }), with the same rows as HeroEditor.jsx.
 import { Plus, X } from 'lucide-react'
-import { FormRow } from '../shared'
+import { cn } from '@/lib/utils'
+import { FormRow, ImageField, Pills, Check } from '../shared'
+import { FontChoice } from '../FontChoice'
 import { LinkPicker } from '../LinkPicker'
+import { styleObject } from '@shared/headingBlock.js'
+import { CTA_DEFAULTS, CTA_ICONS, CTA_NEW_BUTTON, ctaIconMask, ctaIconSrc, ctaLayout } from '@shared/ctaBlock.js'
+
+const input = 'w-full text-sm border rounded-md px-2 py-1.5 bg-background min-h-[48px] touch-manipulation'
+const MAX_BUTTONS = 3
+
+function Section({ title, children }) {
+  return (
+    <div className="pt-4 border-t first:pt-0 first:border-t-0">
+      <h3 className="text-[13px] font-semibold text-foreground mb-2">{title}</h3>
+      <div className="space-y-3">{children}</div>
+    </div>
+  )
+}
 
 export function CtaStripEditor({ data, onChange }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
   const ctas = Array.isArray(data.ctas) ? data.ctas : []
+  const visual = ['icon', 'image'].includes(data.visual) ? data.visual : 'none'
+  // What the site will draw, so the grid marks the icon actually in use.
+  const c = ctaLayout(data)
+  const chosen = CTA_ICONS.find(ic => ic.key === c.iconKey)
+  const noHeading = !String(data.heading || '').trim()
 
   function patchCta(i, patch) {
     const next = ctas.slice(); next[i] = { ...next[i], ...patch }
     set('ctas')(next)
   }
-  function addCta() {
-    set('ctas')([...ctas, { text: 'New button', link: '#reservations', style: 'primary' }])
-  }
-  function removeCta(i) {
-    set('ctas')(ctas.filter((_, j) => j !== i))
-  }
 
   return (
-    <div className="space-y-3">
-      <FormRow label="Heading">
-        <input value={data.heading || ''} onChange={e => set('heading')(e.target.value)}
-          className="w-full text-sm border rounded-md px-2 py-1.5" />
-      </FormRow>
-      <FormRow label="Subheading (optional)">
-        <input value={data.subheading || ''} onChange={e => set('subheading')(e.target.value)}
-          className="w-full text-sm border rounded-md px-2 py-1.5" />
-      </FormRow>
-      <FormRow label="Background style">
-        <select value={data.bg_style || 'primary'} onChange={e => set('bg_style')(e.target.value)}
-          className="w-full text-sm border rounded-md px-2 py-1.5 bg-background">
-          <option value="primary">Primary brand colour</option>
-          <option value="accent">Accent colour</option>
-          <option value="dark">Dark</option>
-          <option value="light">Light</option>
-        </select>
-      </FormRow>
+    <div className="space-y-4">
+      <Section title="Text">
+        <FormRow label="Heading">
+          <input value={data.heading || ''} onChange={e => set('heading')(e.target.value)} aria-label="Heading" className={input} />
+        </FormRow>
+        <FormRow label="Line of text (optional)">
+          <textarea rows={2} value={data.subheading || ''} onChange={e => set('subheading')(e.target.value)}
+            aria-label="Line of text" className={input} />
+        </FormRow>
+      </Section>
 
-      <div>
-        <div className="flex items-center justify-between mb-1.5">
-          <span className="text-xs font-medium">Buttons</span>
-          {ctas.length < 3 && (
-            <button type="button" onClick={addCta}
-              className="text-xs inline-flex items-center gap-1 bg-primary/10 text-primary rounded px-2 py-1 font-medium">
-              <Plus className="w-3 h-3" /> Add button
-            </button>
-          )}
-        </div>
+      <Section title="Buttons">
         {ctas.length === 0 && (
-          <p className="text-[11px] text-muted-foreground">No buttons yet — add one above.</p>
+          <p className="text-xs text-muted-foreground">No buttons yet. Add one below.</p>
         )}
-        <div className="space-y-2">
-          {ctas.map((cta, i) => (
-            <div key={i} className="border rounded p-2 space-y-2 bg-muted/30">
-              <div className="flex items-center gap-2">
-                <input value={cta.text || ''} onChange={e => patchCta(i, { text: e.target.value })}
-                  placeholder="Button text"
-                  className="flex-1 text-sm border rounded-md px-2 py-1.5" />
-                <button type="button" onClick={() => removeCta(i)}
-                  className="text-destructive hover:bg-destructive/10 p-1.5 rounded">
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <LinkPicker value={cta.link || ''} onChange={v => patchCta(i, { link: v })} className="flex-1" />
-                <select value={cta.style || 'primary'} onChange={e => patchCta(i, { style: e.target.value })}
-                  className="text-sm border rounded-md px-2 py-1.5 bg-background min-h-[36px] w-32">
-                  <option value="primary">Primary</option>
-                  <option value="secondary">Secondary</option>
-                </select>
-              </div>
+        {ctas.map((cta, i) => (
+          <div key={i} className="border rounded p-2 space-y-2 bg-muted/30">
+            <div className="flex items-center gap-2">
+              <input value={cta.text || ''} onChange={e => patchCta(i, { text: e.target.value })}
+                placeholder="Button text" aria-label="Button text" className={input} />
+              <button type="button" onClick={() => set('ctas')(ctas.filter((_, j) => j !== i))}
+                aria-label="Remove this button" title="Remove this button"
+                className="text-destructive hover:bg-destructive/10 w-12 h-12 shrink-0 inline-flex items-center justify-center rounded touch-manipulation">
+                <X className="w-4 h-4" />
+              </button>
             </div>
-          ))}
+            <LinkPicker value={cta.link || ''} onChange={v => patchCta(i, { link: v })} />
+            <select value={cta.style || 'primary'} aria-label="Button style"
+              onChange={e => patchCta(i, { style: e.target.value })} className={input}>
+              <option value="primary">Primary button</option>
+              <option value="secondary">Secondary button</option>
+            </select>
+          </div>
+        ))}
+        {ctas.length < MAX_BUTTONS ? (
+          <button type="button" onClick={() => set('ctas')([...ctas, { ...CTA_NEW_BUTTON }])}
+            className="w-full min-h-[48px] text-sm inline-flex items-center justify-center gap-1.5 border border-dashed rounded-md text-primary font-medium hover:bg-primary/5 touch-manipulation">
+            <Plus className="w-4 h-4" /> Add button
+          </button>
+        ) : (
+          <p className="text-xs text-muted-foreground">Up to {MAX_BUTTONS} buttons.</p>
+        )}
+      </Section>
+
+      <Section title="Alignment">
+        <p className="text-xs text-muted-foreground">The band&apos;s colours (its scheme) and background are in the Design tab.</p>
+        <Pills value={data.align || CTA_DEFAULTS.align} onChange={set('align')} label="Alignment"
+          options={[['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]} />
+      </Section>
+
+      <Section title="Icon or picture">
+        <Pills value={visual} onChange={set('visual')} label="Icon or picture"
+          options={[['none', 'None'], ['icon', 'Icon'], ['image', 'Picture']]} />
+        {visual === 'icon' && (
+          <>
+            <FormRow label="Icon" hint="Drawn in white, or in your brand colour on a light band.">
+              <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Icon">
+                {CTA_ICONS.map(ic => {
+                  const on = ic.key === c.iconKey
+                  return (
+                    <button key={ic.key} type="button" aria-pressed={on} aria-label={ic.label} title={ic.label}
+                      onClick={() => onChange({ ...data, icon: ic.key, icon_url: null })}
+                      className={cn('h-14 rounded-md border flex items-center justify-center touch-manipulation',
+                        on ? 'border-primary bg-primary/10 text-primary' : 'bg-background text-foreground hover:bg-accent')}>
+                      <span aria-hidden="true" className="block w-9 h-9"
+                        style={{ backgroundColor: 'currentColor', ...styleObject(ctaIconMask(ctaIconSrc(ic.key))) }} />
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1.5">
+                {chosen ? <>Chosen: <span className="font-medium text-foreground">{chosen.label}</span></>
+                  : c.iconIsOwn ? 'Your own icon is in use.' : 'Tap an icon to choose it.'}
+              </p>
+            </FormRow>
+            <FormRow label="Or your own icon" hint="Used instead of the icons above, in its own colours. Tap an icon above to go back to it.">
+              <ImageField url={data.icon_url} onChange={v => set('icon_url')(v || null)} scope="website:cta_strip" />
+            </FormRow>
+            <FormRow label="Where the icon goes"
+              hint={data.icon_place === 'sides' && noHeading ? 'With no heading, the icon goes above the text.' : null}>
+              <Pills value={data.icon_place || CTA_DEFAULTS.icon_place} onChange={set('icon_place')} label="Where the icon goes"
+                options={[['above', 'Above the heading'], ['sides', 'On both sides of the heading']]} />
+            </FormRow>
+            <FormRow label="Size">
+              <Pills value={data.icon_size || CTA_DEFAULTS.icon_size} onChange={set('icon_size')} label="Icon size"
+                options={[['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large']]} />
+            </FormRow>
+          </>
+        )}
+        {visual === 'image' && (
+          <>
+            <FormRow label="Picture">
+              <ImageField url={data.image_url} onChange={v => set('image_url')(v || null)} scope="website:cta_strip" />
+            </FormRow>
+            <FormRow label="Describe the picture (optional)"
+              hint="Read out by screen readers and used by search engines. Leave it blank if the picture is only decoration.">
+              <input value={data.image_alt || ''} onChange={e => set('image_alt')(e.target.value)}
+                aria-label="Describe the picture" className={input} />
+            </FormRow>
+            <FormRow label="Picture side"
+              hint="When there isn't room beside the text, as on a phone, Left puts the picture above the text and Right puts it below.">
+              <Pills value={data.image_side === 'left' ? 'left' : 'right'} onChange={set('image_side')} label="Picture side"
+                options={[['left', 'Left'], ['right', 'Right']]} />
+            </FormRow>
+          </>
+        )}
+      </Section>
+
+      <Section title="Heading font">
+        <FontChoice label="Heading font" value={data.heading_font} onChange={set('heading_font')} part="heading" />
+        <FormRow label="Size">
+          <select value={data.heading_size || CTA_DEFAULTS.heading_size} onChange={e => set('heading_size')(e.target.value)}
+            aria-label="Heading size" className={input}>
+            <option value="sm">Small</option>
+            <option value="md">Medium</option>
+            <option value="lg">Large</option>
+            <option value="xl">Extra large</option>
+            <option value="xxl">Huge</option>
+          </select>
+        </FormRow>
+        <FormRow label="Weight">
+          <select value={String(data.heading_weight || '')} onChange={e => set('heading_weight')(e.target.value)}
+            aria-label="Heading weight" className={input}>
+            <option value="">Theme heading weight</option>
+            <option value="300">Light (300)</option>
+            <option value="400">Regular (400)</option>
+            <option value="500">Medium (500)</option>
+            <option value="600">Semi-bold (600)</option>
+            <option value="700">Bold (700)</option>
+            <option value="800">Extra bold (800)</option>
+          </select>
+        </FormRow>
+        <div className="flex flex-wrap gap-x-5">
+          <Check label="Italic" checked={data.heading_italic} onChange={set('heading_italic')} />
+          <Check label="Capitals" checked={data.heading_caps} onChange={set('heading_caps')} />
         </div>
-      </div>
+      </Section>
+
+      <Section title="Line of text font">
+        <FontChoice label="Line of text font" value={data.text_font} onChange={set('text_font')} part="body" />
+        <FormRow label="Size">
+          <Pills value={data.text_size || CTA_DEFAULTS.text_size} onChange={set('text_size')} label="Line of text size"
+            options={[['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large']]} />
+        </FormRow>
+        <Check label="Italic" checked={data.text_italic} onChange={set('text_italic')} />
+      </Section>
+
+      <Section title="Button font">
+        <FontChoice label="Button font" value={data.button_font} onChange={set('button_font')} part="body" />
+        <Check label="Capitals" checked={data.button_caps} onChange={set('button_caps')} />
+      </Section>
     </div>
   )
 }

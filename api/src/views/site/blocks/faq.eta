@@ -6,16 +6,21 @@ const pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 
 const containerStyle = d.container === 'full'
   ? 'width:100%; padding:0 ' + pad + ';'
   : 'max-width:' + innerMax + '; margin:0 auto; padding:0 ' + pad + ';'
+/* The page's FAQPage search data (shared/chrome_footer.eta writes it once):
+   every FAQ block on the page adds its questions. Pop-ups pass no list
+   (shared/modals.eta). An answer's links, [words](address), and its line
+   breaks: shared/faqBlock.js, as the builder's canvas draws them. */
+if (Array.isArray(it.faqSchema)) for (const _qa of items) it.faqSchema.push(_qa)
 %>
 <% if (items.length) { %>
-<section class="block" style="padding:48px 0;">
+<section class="block" style="padding:var(--blk-pt, 48px) 0 var(--blk-pb, 48px);">
   <div style="<%= containerStyle %>">
     <% if (d.heading) { %><h2 style="font-family:var(--f-heading); margin:0 0 24px; text-align:center;"><%= d.heading %></h2><% } %>
     <div style="display:flex; flex-direction:column; gap:8px;">
-      <% items.forEach(function(it){ %>
+      <% items.forEach(function(qa){ %>
         <details style="border:1px solid var(--c-border); border-radius:var(--r-md, 8px); padding:14px 18px;">
-          <summary style="cursor:pointer; font-weight:600; list-style:none;"><%= it.q %></summary>
-          <div style="margin-top:10px; color:var(--c-muted); line-height:1.6;"><%= it.a %></div>
+          <summary style="cursor:pointer; font-weight:600; list-style:none;"><%= qa.q %></summary>
+          <div class="faq-answer" style="margin-top:10px; color:var(--c-muted); line-height:1.6;"><% it.siteBlocks.faqAnswerLines(qa.a).forEach(function(line, li){ %><% if (li) { %><br /><% } %><% line.forEach(function(p){ %><% if (p.href) { %><a href="<%= p.href %>" style="color:var(--c-primary); text-decoration:underline;"><%= p.text %></a><% } else { %><%= p.text %><% } %><% }) %><% }) %></div>
         </details>
       <% }) %>
     </div>

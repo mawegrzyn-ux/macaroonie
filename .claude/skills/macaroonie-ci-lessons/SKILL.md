@@ -116,6 +116,9 @@ then add a line here.
 - [ ] **A new subject changes Pepper's near-subject ranking:** run `reports-pepper.test.mjs`
   and `reports-smart.test.mjs`. `nearSubjects()` matches whole words. `reports.md`, "Near
   subjects match whole words".
+- [ ] **A new Pepper tool that changes something (`confirm`) has words in `ACTION_LABELS`**
+  (`shared/pepperActions.js`, the reports area's): run `reports-group.test.mjs`. `make_picture`
+  failed it in CI on mawegrzyn-ux/macaroonie#571. `pepper.md`, "Every staff AI tool needs a `section`".
 - [ ] **Run for any reports change:** `reports-areas`, `reports-catalogue`, `reports-pepper`,
   `reports-plan` and `reports-smart`.
 
@@ -136,6 +139,11 @@ then add a line here.
   and run every test that names it. `tech-board`, `nav-default` and `home-pins` replay old
   migrations, which can name a column that is gone. `infra.md`, "A step that drops a column
   searches the tests for it first".
+
+- [ ] **A new table with a `*_sub text` column (a person's Auth0 sub) is on the delete-account
+  page, in the emailed-request steps and in the test's `COVERED`:** run
+  `test/platform-site.test.mjs`. `ai_images` (pictures by Pepper) failed it before the pull
+  request. `shell.md`, "Every table that keeps a person's sub".
 
 **The area map, the bundle and the build**
 - [ ] `node scripts/check-areas.mjs`: no new unclaimed files.

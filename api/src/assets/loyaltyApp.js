@@ -124,6 +124,30 @@ function injectCss() {
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const money = p => '£' + ((Number(p) || 0) / 100).toFixed(2).replace(/\.00$/, '')
 const memberNo = n => String(n || '').replace(/^(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3')
+const SAMPLE_NOTE = 'This is a sample card: nothing here is saved.'
+
+/** A member to show the card signed in without anyone signing in (the page builder's preview). */
+export function sampleMember(info, { vouchers = false } = {}) {
+  const points = info.points ? 120 : 0
+  const day = n => new Date(Date.now() - n * 86400_000).toISOString()
+  return {
+    id: null, name: 'Sam Sample', email: '', phone: '', marketing_opt_in: false,
+    parts: { card: true, vouchers },
+    points, card_code: 'MCRN-SAMPLE-CARD', member_no: '123456789',
+    stamps: (info.stamp_cards || []).slice(0, 3).map((c, i) => ({
+      card_id: c.id, name: c.name, description: c.description,
+      count: Math.max(0, Math.min(c.stamps_needed - 1, 3 - i)), needed: c.stamps_needed,
+    })),
+    rewards: (info.rewards || []).slice(0, 4).map(r => ({
+      ...r, member_reward_id: null, can_afford: r.points_cost <= points, expires_at: null, min_spend_pence: null,
+    })),
+    history: [
+      ...(info.points ? [{ kind: 'earn', points: 70, stamps: 0, created_at: day(2) }] : []),
+      ...((info.stamp_cards || []).length ? [{ kind: 'stamps', points: 0, stamps: 1, created_at: day(2) }] : []),
+      ...(info.points?.welcome ? [{ kind: 'welcome', points: info.points.welcome, stamps: 0, created_at: day(9) }] : []),
+    ],
+  }
+}
 
 /**
  * A gift voucher's heading on the account (step A2): its design's name (an
@@ -270,6 +294,11 @@ function signInFlow(o) {
  *   opts.voucherSite where a voucher's own page (/v/<token>) is: blank = this
  *                   site; the web app on loyalty.<root> passes the site's address
  *   opts.autofocus  focus the email box straight away (the web app; not a block)
+ *   opts.sample     signed in as a sample member made from the programme
+ *                   (the page builder's preview): only the programme is read,
+ *                   nothing is asked of or saved to the API
+ *   opts.sampleVouchers  the sample member's gift vouchers, as /me/vouchers
+ *                   gives held ones (worded on the server), for the Vouchers tab
  */
 export function mountLoyalty(root, opts = {}) {
   injectCss()
@@ -303,7 +332,21 @@ export function mountLoyalty(root, opts = {}) {
   let acted = false
   root.addEventListener('click', () => { acted = true })
   root.addEventListener('submit', () => { acted = true })
-  const g = guestApi(slug, opts.api, id, () => { me = null; resetVouchers() })
+  const sample = !!opts.sample
+  if (sample) {
+    const stop = e => { e.preventDefault(); e.stopImmediatePropagation(); render(SAMPLE_NOTE) }
+    root.addEventListener('click', e => { if (e.target.closest('[data-act]')) stop(e) }, true)
+    root.addEventListener('submit', stop, true)
+  }
+  const api = guestApi(slug, opts.api, id, () => { me = null; resetVouchers() })
+  // A sample reads only the programme: no session, nothing saved or asked of
+  // the API, and it doesn't follow sign-ins made by other copies on the page.
+  const g = !sample ? api : {
+    session: () => null,
+    setSession: () => {},
+    call: (path, o) => (path ? Promise.reject(new Error(SAMPLE_NOTE)) : api.call(path, o)),
+    follow: () => {},
+  }
   const { call, session, setSession } = g
 
   const loyaltyOn = () => !!info.account?.loyalty
@@ -466,6 +509,11 @@ export function mountLoyalty(root, opts = {}) {
 
   async function loadVouchers() {
     if (vs.loading) return
+    if (sample) {
+      vs.data = { held: opts.sampleVouchers || [], gifts: [] }
+      if (tab === 'vouchers') render()
+      return
+    }
     const who = me?.id
     vs.loading = true
     vs.error = ''
@@ -742,7 +790,8 @@ export function mountLoyalty(root, opts = {}) {
   async function start() {
     root.innerHTML = '<p class="mloy-p mloy-muted">Loading…</p>'
     try { info = await call('', { auth: false }) } catch (e) { root.innerHTML = '<div class="mloy-box"><p class="mloy-p">' + esc(e.message) + '</p></div>'; return }
-    if (session()) { try { me = await call('/me') } catch { me = null } }
+    if (sample) me = sampleMember(info, { vouchers: Array.isArray(opts.sampleVouchers) })
+    else if (session()) { try { me = await call('/me') } catch { me = null } }
     render()
   }
   start()

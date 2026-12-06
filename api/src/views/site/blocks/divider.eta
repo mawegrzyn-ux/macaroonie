@@ -2,14 +2,17 @@
 const d = it.block.data || {}
 const sizeMap = { small: '32px', medium: '64px', large: '120px' }
 const v = sizeMap[d.size || 'medium']
+/* Half the size above and half below when it is only space, so the Design
+   tab's Spacing (--blk-pt / --blk-pb) sets each side. */
+const half = (parseInt(v, 10) / 2) + 'px'
 const colour = d.color === 'accent' ? 'var(--c-accent)'
             : d.color === 'muted'  ? 'var(--c-muted)'
             :                         'var(--c-border)'
 %>
 <% if (d.style === 'space') { %>
-  <div aria-hidden="true" style="height:<%= v %>;"></div>
+  <div aria-hidden="true" style="padding:var(--blk-pt, <%= half %>) 0 var(--blk-pb, <%= half %>);"></div>
 <% } else { %>
-  <div aria-hidden="true" style="padding:<%= v %> 24px;">
+  <div aria-hidden="true" style="padding:var(--blk-pt, <%= v %>) 24px var(--blk-pb, <%= v %>);">
     <hr style="margin:0 auto; max-width:600px; border:0; border-top:<%= d.style === 'thick' ? '3px' : '1px' %> solid <%= colour %>;" />
   </div>
 <% } %>

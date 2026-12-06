@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="remote_input_label">Macaroonie remote support</string>
+  <string name="remote_input_description">Lets someone in Macaroonie Store tech control this tablet during a remote support session: taps, swipes, the Back and Home buttons and typing. It only acts while a session is going on, and the Macaroonie app shows who is connected.</string>
+</resources>

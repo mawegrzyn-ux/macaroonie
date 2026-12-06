@@ -9,7 +9,7 @@ export function ImageBlockEditor({ data, onChange, scope }) {
         <ImageField url={data.url} onChange={set('url')} scope={scope || 'website:content'} />
       </FormRow>
       <div className="grid grid-cols-2 gap-2">
-        <FormRow label="Alt text" hint="For screen readers + SEO.">
+        <FormRow label="Alt text" hint="For screen readers and search engines. Empty: the picture's alt text in the Media library.">
           <input value={data.alt || ''} onChange={e => set('alt')(e.target.value)}
             className="w-full text-sm border rounded-md px-2 py-1.5" />
         </FormRow>

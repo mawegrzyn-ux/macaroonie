@@ -105,7 +105,7 @@ export function ThemeColourPicker({ value, onChange, allowNone = true, noneLabel
           // The device's colour picker under a swatch: the rainbow until a
           // custom colour is in use, then that colour.
           <label title="Custom colour"
-            className={`group relative w-10 h-10 rounded-md transition-all cursor-pointer touch-manipulation flex items-center justify-center
+            className={`group relative w-12 h-12 rounded-md transition-all cursor-pointer touch-manipulation flex items-center justify-center
               ${custom ? 'ring-2 ring-primary ring-offset-2' : 'ring-1 ring-border hover:ring-primary/40'}`}
             style={custom ? { background: value } : { backgroundImage: 'conic-gradient(#ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #a855f7, #ef4444)' }}>
             <input type="color" value={custom ? value.toLowerCase() : '#888888'} aria-label="Custom colour"
@@ -144,7 +144,7 @@ function SwatchButton({ active, onClick, label, hint, background, backgroundImag
       onClick={onClick}
       title={hint || label}
       aria-pressed={!!active}
-      className={`group relative w-10 h-10 rounded-md transition-all touch-manipulation
+      className={`group relative w-12 h-12 rounded-md transition-all touch-manipulation
         ${active ? 'ring-2 ring-primary ring-offset-2' : 'ring-1 ring-border hover:ring-primary/40'}
         ${outline ? 'border border-border' : ''}`}
       style={{ background, backgroundImage }}

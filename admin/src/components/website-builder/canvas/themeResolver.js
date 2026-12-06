@@ -5,12 +5,8 @@
 // here too.
 
 import { boxedStepVarCss, boxedStepVarsCss, boxedStepMobileVarsCss, setBoxedSteps, DEFAULT_BOXED_STEP, DEFAULT_BOXED_STEPS, DEFAULT_CONTAINER_MAX_PX } from '../boxedLayout'
-
-const GOOGLE_FONTS = new Set([
-  'Inter', 'Playfair Display', 'Poppins', 'Lora', 'Montserrat', 'Roboto', 'Open Sans',
-  'Source Sans Pro', 'Raleway', 'Merriweather', 'Work Sans', 'Karla', 'DM Sans', 'DM Serif Display',
-  'Space Grotesk', 'Manrope', 'Cormorant Garamond', 'Libre Baskerville', 'Nunito', 'Rubik',
-])
+import { googleFontsUrl as fontsUrl, themeFonts, fontStack, accentFontStyle } from '@shared/fonts.js'
+import { siteColours } from '@shared/blockStyle.js'
 
 export function resolveTheme(config) {
   const t = (config && config.theme) || {}
@@ -22,17 +18,24 @@ export function resolveTheme(config) {
   const buttons    = t.buttons    || {}
   const hero       = t.hero       || {}
 
-  const primary    = colors.primary    || config?.primary_colour    || '#630812'
-  const accent     = colors.accent     || config?.secondary_colour  || '#f4a7b9'
-  const background = colors.background || '#ffffff'
+  // The theme's colours with the site's defaults, as head.eta.
+  const sc = siteColours(config)
+  const primary    = sc.primary
+  const accent     = sc.accent
+  const background = sc.background
   const backgroundImage = colors.background_image || null
-  const surface    = colors.surface    || '#f9f6f1'
-  const textColor  = colors.text       || '#1a1a1a'
-  const mutedColor = colors.muted      || '#666666'
-  const border     = colors.border     || '#e5e7eb'
+  const surface    = sc.surface
+  const textColor  = sc.text
+  const mutedColor = sc.muted
+  const border     = sc.border
 
-  const headingFont = typography.heading_font || config?.font_family || 'Inter'
-  const bodyFont    = typography.body_font    || config?.font_family || 'Inter'
+  // The heading, body and accent fonts with their defaults, as head.eta.
+  const tf = themeFonts(typography, config?.font_family)
+  const headingFont = tf.heading
+  const bodyFont    = tf.body
+  const accentFont  = tf.accent
+  const accentStack = fontStack(accentFont)
+  const accentStyle = accentFontStyle(accentFont)
   const baseSize    = typography.base_size_px   || 16
   const hScale      = typography.heading_scale  || 1.25
   const hWeight     = typography.heading_weight || 700
@@ -76,16 +79,16 @@ export function resolveTheme(config) {
   const heroOpacity = (hero.overlay_opacity != null ? hero.overlay_opacity : 0.4)
   const heroMinH    = hero.min_height_px || 520
 
-  const fontsToLoad = []
-  if (GOOGLE_FONTS.has(headingFont)) fontsToLoad.push(headingFont)
-  if (GOOGLE_FONTS.has(bodyFont) && bodyFont !== headingFont) fontsToLoad.push(bodyFont)
-  const googleFontsUrl = fontsToLoad.length
-    ? `https://fonts.googleapis.com/css2?${fontsToLoad.map(f => `family=${encodeURIComponent(f)}:wght@300;400;500;600;700;800`).join('&')}&display=swap`
-    : null
+  // The heading, body and accent fonts: the builder always loads the
+  // accent font (the site only where a block uses it, head.eta
+  // ACCENT_BLOCKS). Each font's own weights (shared/fonts.js), or Google
+  // refuses the whole sheet.
+  // With their italics, as the site loads them (head.eta).
+  const googleFontsUrl = fontsUrl([headingFont, bodyFont, accentFont], { italic: true })
 
   return {
     primary, accent, background, backgroundImage, surface, textColor, mutedColor, border,
-    headingFont, bodyFont, baseSize, hScale, hWeight, bWeight, lineHeight, letterSp,
+    headingFont, bodyFont, accentFont, accentStack, accentStyle, baseSize, hScale, hWeight, bWeight, lineHeight, letterSp,
     containerMax, boxedStep, boxedPad, boxedStepVars, boxedMobileVars, boxedPadMobileOverride, hasBoxedMobileBlock, boxedSteps, sectionY, sectionYMob, gap,
     rSm, rMd, rLg,
     logoH,

@@ -9,17 +9,22 @@
 //   /menu  /  /locations  /  /order    built-ins
 
 import { pagePath } from '@shared/sitePages.js'
+import { siteLink } from '@shared/links.js'
 import { useContext, useMemo, useState, useRef, useEffect, useLayoutEffect, createContext } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, Link2, X } from 'lucide-react'
+import { AlertTriangle, ChevronDown, Link2, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { collectAnchors } from './blockRegistry'
+import { collectAnchors, ANCHOR_FALLBACK, BLOCK_BY_KEY } from './blockRegistry'
 import { cn } from '@/lib/utils'
 
 export const LinkCatalogContext = createContext({
   currentBlocks: [],
   currentLabel: 'This page',
+  // The address of the page being edited ('/', '/p/events', '#modal/menu'),
+  // so a link to it is checked against its blocks as they are now, not as
+  // last saved. null in the header and footer.
+  currentPath: null,
   homeBlocks: [],
   venueSlug: null,
   venueId: null,
@@ -74,14 +79,50 @@ function summarise(href, pages, currentAnchors) {
   return v
 }
 
-export function LinkPicker({ value, onChange, placeholder = '/path or #anchor', className = '' }) {
+// The anchor a link names that no block on its page has: { anchor, here }
+// (here: the page being edited), or null. On the site a block carries an id
+// only when it has one (renderer.eta), so such a link goes nowhere. The page
+// being edited is judged by its blocks as they are now. Pages the builder
+// can't see are not judged: a #x link in the header and footer (they sit on
+// every page), built-in pages, other locations' pages.
+function missingAnchor(href, { pages, venueSlug, currentPath, currentBlocks, currentAnchors, homeAnchors }) {
+  const v = String(href || '')
+  const has = (list, a) => list.some(x => x.id === a)
+  const here = a => (has(currentAnchors, a) ? null : { anchor: a, here: true })
+  if (v.startsWith('#modal/')) {
+    const [slug, a] = v.slice('#modal/'.length).split(':')
+    if (!a) return null
+    if (currentPath === '#modal/' + slug) return here(a)
+    const p = pages.find(x => x.kind === 'modal' && x.slug === slug)
+    return p && !has(collectAnchors(p.blocks), a) ? { anchor: a, here: false } : null
+  }
+  if (!v.includes('#')) return null
+  const [path, a] = v.split('#')
+  if (!a) return null
+  if (!path) return currentBlocks.length ? here(a) : null
+  if (currentPath && path === currentPath) return here(a)
+  if (path === '/') return !has(homeAnchors, a) ? { anchor: a, here: false } : null
+  const p = pages.find(x => x.kind !== 'modal' && !x.system_key && pageHref(x, venueSlug) === path)
+  return p && !has(collectAnchors(p.blocks), a) ? { anchor: a, here: false } : null
+}
+
+// The block that carries an anchor of its own (#reservations: Reservations
+// widget), or null.
+function blockWithAnchor(anchor) {
+  const type = Object.keys(ANCHOR_FALLBACK).find(k => ANCHOR_FALLBACK[k] === anchor)
+  return type ? (BLOCK_BY_KEY[type]?.label || type) : null
+}
+
+export function LinkPicker({ value, onChange, placeholder = 'Choose a link', className = '' }) {
   const api = useApi()
   const catalog = useContext(LinkCatalogContext)
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState('')
+  const [customRefused, setCustomRefused] = useState(false)
   const triggerRef = useRef(null)
   const popRef     = useRef(null)
-  const [coords, setCoords] = useState({ left: 0, top: 0, width: 0 })
+  const refusalRef = useRef(null)
+  const [coords, setCoords] = useState({ left: 0, top: 0, bottom: null, width: 0, maxHeight: 448 })
 
   // The trigger usually lives inside a scrollable panel (BlockInspector's
   // aside). A plain `absolute` dropdown gets clipped by that panel's
@@ -98,7 +139,15 @@ export function LinkPicker({ value, onChange, placeholder = '/path or #anchor', 
       // Keep the panel on-screen if the trigger sits near the right edge
       // (the inspector column is only 340px wide).
       const left = Math.min(r.left, window.innerWidth - width - 8)
-      setCoords({ left: Math.max(8, left), top: r.bottom + 4, width })
+      // Below the trigger, or above it when there is more room there: a list
+      // running off the bottom of the screen can't be scrolled to.
+      const below = window.innerHeight - r.bottom - 12
+      const above = r.top - 12
+      const up = below < 320 && above > below
+      const maxHeight = Math.max(200, Math.min(448, Math.round(window.innerHeight * 0.7), up ? above : below))
+      setCoords(up
+        ? { left: Math.max(8, left), top: null, bottom: window.innerHeight - r.top + 4, width, maxHeight }
+        : { left: Math.max(8, left), top: r.bottom + 4, bottom: null, width, maxHeight })
     }
     place()
     window.addEventListener('resize', place)
@@ -124,6 +173,11 @@ export function LinkPicker({ value, onChange, placeholder = '/path or #anchor', 
       document.removeEventListener('keydown', onKey)
     }
   }, [open])
+
+  // The reason sits under the box at the foot of the list: scroll to it.
+  useEffect(() => {
+    if (customRefused) refusalRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [customRefused])
 
   const { data: tenantPages = [] } = useQuery({
     queryKey: ['website-pages', 'tenant'],
@@ -159,34 +213,73 @@ export function LinkPicker({ value, onChange, placeholder = '/path or #anchor', 
 
   const standalone = pages.filter(p => p.kind !== 'modal')
   const modals     = pages.filter(p => p.kind === 'modal')
+  // The built-in Order online page is listed with the pages once it exists.
+  const hasOrderPage = standalone.some(p => p.system_key === 'order')
+  const missing = missingAnchor(value, {
+    pages, venueSlug: catalog.venueSlug, currentPath: catalog.currentPath || null,
+    currentBlocks: catalog.currentBlocks || [], currentAnchors, homeAnchors,
+  })
+  const missingBlock = missing ? blockWithAnchor(missing.anchor) : null
 
   function pick(href) {
     onChange(href)
     setOpen(false)
   }
+  // A typed address is used only when the site will draw it (shared/links.js):
+  // never javascript: or data:, a bare example.com gets https://.
+  function takeCustom() {
+    if (!custom.trim()) return
+    const href = siteLink(custom)
+    if (!href) { setCustomRefused(true); return }
+    setCustomRefused(false)
+    setCustom('')
+    pick(href)
+  }
+  // A link saved before the check, or by hand, that the site won't draw.
+  const refused = !!value && !siteLink(value)
 
   const label = summarise(value, pages, currentAnchors)
 
   return (
-    <div className={cn('relative', className)}>
-      <button ref={triggerRef} type="button" onClick={() => setOpen(o => !o)}
-        className="w-full text-left text-sm border rounded-md px-2 py-1.5 min-h-[36px] bg-background inline-flex items-center gap-2 hover:bg-accent/40">
-        <Link2 className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-        <span className={cn('flex-1 truncate', value ? '' : 'text-muted-foreground')}>{value ? label : placeholder}</span>
-        {value ? (
-          <span role="button" tabIndex={0}
-            onClick={e => { e.stopPropagation(); onChange('') }}
-            className="p-0.5 rounded hover:bg-accent text-muted-foreground">
-            <X className="w-3.5 h-3.5" />
-          </span>
-        ) : (
+    <div className={cn('relative min-w-0', className)}>
+      <div className="flex items-stretch gap-1 min-w-0">
+        <button ref={triggerRef} type="button" onClick={() => setOpen(o => !o)}
+          aria-haspopup="dialog" aria-expanded={open}
+          className="flex-1 min-w-0 text-left text-sm border rounded-md px-2 py-1.5 min-h-[48px] bg-background inline-flex items-center gap-2 hover:bg-accent/40 touch-manipulation">
+          <Link2 className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+          <span className={cn('flex-1 min-w-0 truncate', value ? '' : 'text-muted-foreground')}>{value ? label : placeholder}</span>
           <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+        </button>
+        {value && (
+          <button type="button" onClick={() => onChange('')} aria-label="Clear the link" title="Clear the link"
+            className="w-12 shrink-0 inline-flex items-center justify-center border rounded-md text-muted-foreground hover:bg-accent touch-manipulation">
+            <X className="w-4 h-4" />
+          </button>
         )}
-      </button>
+      </div>
+      {refused && (
+        <p className="mt-1 text-xs text-destructive flex items-start gap-1.5" role="alert">
+          <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+          <span>Your site won't use this link, so the button goes nowhere. Pick another link.</span>
+        </p>
+      )}
+      {!refused && missing && (
+        <p className="mt-1 text-xs text-amber-800 flex items-start gap-1.5">
+          <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+          <span>
+            {missing.here ? 'Nothing on this page' : 'Nothing on that page'} has the anchor #{missing.anchor}, so
+            this link goes nowhere.{' '}
+            {missingBlock
+              ? `Add a ${missingBlock} block to ${missing.here ? 'this' : 'that'} page, or pick another link.`
+              : `Type ${missing.anchor} as a block's Anchor ID (its settings, under Link to this block), or pick another link.`}
+          </span>
+        </p>
+      )}
       {open && createPortal(
         <div ref={popRef}
-          style={{ position: 'fixed', left: coords.left, top: coords.top, width: coords.width, zIndex: 9999 }}
-          className="max-h-[min(70vh,28rem)] overflow-y-auto bg-background border rounded-lg shadow-xl p-2 text-sm">
+          style={{ position: 'fixed', left: coords.left, width: coords.width, zIndex: 9999, maxHeight: coords.maxHeight,
+            ...(coords.top != null ? { top: coords.top } : { bottom: coords.bottom }) }}
+          className="overflow-y-auto bg-background border rounded-lg shadow-xl p-2 text-sm">
           <Group title={catalog.currentLabel || 'This page'}>
             <Row label="Top of this page (no section)" hint="#" onClick={() => pick('#')} />
             {currentAnchors.map(a => (
@@ -206,7 +299,7 @@ export function LinkPicker({ value, onChange, placeholder = '/path or #anchor', 
             ))}
             <Row label="Menu" hint="/menu" onClick={() => pick('/menu')} />
             <Row label="Locations" hint="/locations" onClick={() => pick('/locations')} />
-            <Row label="Order online" hint="/order" onClick={() => pick('/order')} />
+            {!hasOrderPage && <Row label="Order online" hint="/order" onClick={() => pick('/order')} />}
             {standalone.map(p => {
               const href = pageHref(p, catalog.venueSlug)
               const anchors = collectAnchors(p.blocks)
@@ -244,14 +337,23 @@ export function LinkPicker({ value, onChange, placeholder = '/path or #anchor', 
             <div className="flex gap-1 px-1 pb-1">
               <input
                 value={custom}
-                onChange={e => setCustom(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter' && custom.trim()) pick(custom.trim()) }}
+                onChange={e => { setCustom(e.target.value); setCustomRefused(false) }}
+                onKeyDown={e => { if (e.key === 'Enter') takeCustom() }}
                 placeholder="https://…  or  /path"
-                className="flex-1 text-xs border rounded-md px-2 py-1.5 font-mono min-h-[32px]"
+                aria-label="A web address, a page or an anchor"
+                aria-invalid={customRefused}
+                className={cn('flex-1 text-xs border rounded-md px-2 py-1.5 font-mono min-h-[48px] touch-manipulation',
+                  customRefused && 'border-destructive')}
               />
-              <button type="button" onClick={() => { if (custom.trim()) pick(custom.trim()) }}
-                className="text-xs px-2 rounded-md bg-primary text-primary-foreground">Use</button>
+              <button type="button" onClick={takeCustom}
+                className="text-xs px-3 min-h-[48px] rounded-md bg-primary text-primary-foreground touch-manipulation">Use</button>
             </div>
+            {customRefused && (
+              <p ref={refusalRef} className="px-1 pb-1 text-xs text-destructive" role="alert">
+                That can&apos;t be a link on your site. Type a web address (example.com/menu), a page (/menu),
+                an anchor (#menu), or mailto: or tel: followed by an address or number.
+              </p>
+            )}
           </Group>
         </div>,
         document.body,

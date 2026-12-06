@@ -1,27 +1,29 @@
 <%
 const d = it.block.data || {}
 const c = it.config
-const social = c.social_links || {}
-const SOCIAL_LABELS = { instagram: 'Instagram', facebook: 'Facebook', x: 'X / Twitter', tiktok: 'TikTok', youtube: 'YouTube' }
 const innerMax = d.container === 'full' ? 'none' : d.container === 'wide' ? '900px' : '640px'
 const pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 'var(--boxed-pad, 24px)'
 const containerStyle = d.container === 'full'
   ? 'width:100%; padding:0 ' + pad + ';'
   : 'max-width:' + innerMax + '; margin:0 auto; padding:0 ' + pad + ';'
+/* Nothing to show (no phone, email or social link): the block renders
+   nothing, the builder says so (ContactCanvas). Its #contact anchor comes
+   from renderer.eta, once per page. */
+const _has = it.siteBlocks.contactHasContent(c)
 %>
-<section class="block" id="contact" style="padding:48px 0;">
+<% if (_has) { %>
+<section class="block" style="padding:var(--blk-pt, 48px) 0 var(--blk-pb, 48px);">
   <div style="<%= containerStyle %> text-align:center;">
     <% if (d.heading) { %><h2 style="font-family:var(--f-heading); margin:0 0 16px;"><%= d.heading %></h2><% } %>
     <% if (c.phone) { %><p style="font-size:17px;"><a href="tel:<%= c.phone %>" style="color:var(--c-primary);"><%= c.phone %></a></p><% } %>
     <% if (c.email) { %><p style="font-size:17px;"><a href="mailto:<%= c.email %>" style="color:var(--c-primary);"><%= c.email %></a></p><% } %>
     <div style="display:flex; gap:18px; justify-content:center; margin-top:18px; flex-wrap:wrap;">
-      <% Object.keys(SOCIAL_LABELS).forEach(function(k){ %>
-        <% if (social[k]) { %>
-          <a href="<%= social[k] %>" target="_blank" rel="noopener" style="color:var(--c-primary); text-decoration:none; font-weight:600;">
-            <%= SOCIAL_LABELS[k] %>
+      <% it.siteBlocks.contactSocials(c).forEach(function(s){ %>
+          <a href="<%= s.url %>" target="_blank" rel="noopener" style="color:var(--c-primary); text-decoration:none; font-weight:600;">
+            <%= s.label %>
           </a>
-        <% } %>
       <% }) %>
     </div>
   </div>
 </section>
+<% } %>

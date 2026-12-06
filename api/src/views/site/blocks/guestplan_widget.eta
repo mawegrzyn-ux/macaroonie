@@ -31,17 +31,17 @@ const containerStyle = d.container === 'full'
   ? 'width:100%; padding:0 ' + pad + ';'
   : 'max-width:' + innerMax + '; margin:0 auto; padding:0 ' + pad + ';'
 const accessKey = String(d.access_key || '').trim()
-const accessKeyJs = JSON.stringify(accessKey)
+const accessKeyJs = it.siteBlocks.scriptJson(accessKey)
 %>
 <% if (!accessKey) { %>
-<section class="block" style="padding:48px 0;">
+<section class="block" style="padding:var(--blk-pt, 48px) 0 var(--blk-pb, 48px);">
   <div style="<%= containerStyle %> text-align:center;">
     <p style="color:var(--c-muted);">Guestplan widget not configured &mdash; add your access key in the block editor.</p>
   </div>
 </section>
 <% } else { %>
 <% if (d.heading) { %>
-<section class="block" style="padding:48px 0;">
+<section class="block" style="padding:var(--blk-pt, 48px) 0 var(--blk-pb, 48px);">
   <div style="<%= containerStyle %> text-align:center;">
     <h2 style="font-family:var(--f-heading); margin:0;"><%= d.heading %></h2>
   </div>

@@ -42,7 +42,8 @@ const _accent = d.accent || 'primary'
 const _panel = d.panel || 'surface'
 const _vars = [
   '--mvch-primary:' + _col(_accent, 'var(--c-primary)'),
-  '--mvch-on-primary:' + _onHex(_hexOf(_accent, _DEF.primary)),
+  /* On the primary colour, a block scheme's button ink (its Design tab) wins. */
+  '--mvch-on-primary:' + (_accent === 'primary' ? 'var(--c-on-primary, ' + _onHex(_DEF.primary) + ')' : _onHex(_hexOf(_accent, _DEF.primary))),
   '--mvch-bg:var(--c-bg)',
   '--mvch-surface:' + _col(_panel, 'var(--c-surface)'),
   '--mvch-text:var(--c-text)',
@@ -74,7 +75,7 @@ const _opts = {
 const _json = JSON.stringify(_opts).replace(/</g, '\\u003c')
 %>
 <% if (_v && _slug) { %>
-<section class="block block-voucher-balance" data-voucher-balance style="padding:40px 0;">
+<section class="block block-voucher-balance" data-voucher-balance style="padding:var(--blk-pt, 40px) 0 var(--blk-pb, 40px);">
   <div style="max-width:<%= _max %>; margin:0 auto; padding:0 <%= _pad %>;">
     <div id="mvbal-<%= _bid %>" style="<%~ _vars %>"><noscript>Checking a gift voucher needs JavaScript switched on.</noscript></div>
   </div>

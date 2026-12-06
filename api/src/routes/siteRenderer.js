@@ -23,15 +23,27 @@
 //   GET /widget/:venueId           — venue-direct widget (deep-link)
 //   GET /widget/tenant/:tenantId   — tenant widget (location picker step 0)
 
-import { loadTenantBundle, loadLocationBundle, soleVenueOf } from '../services/siteDataSvc.js'
+import { loadTenantBundle, loadLocationBundle, soleVenueOf, loadReviewsForBlocks } from '../services/siteDataSvc.js'
+import { readBlockPreview, sampleHeldVoucher } from '../services/blockPreview.js'
+import { officeOrigin } from '../services/platformHost.js'
 import { sql, withTenant, systemSql, tenantSql } from '../config/db.js'
 import { listPromotions } from '../services/promoSvc.js'
 import { promoSummary, promoTerms, promoLink, promoRunning, venueNow } from '../../../shared/promotions.js'
 import { formatPence } from '../../../shared/orderPricing.js'
-import { googleFontsUrl } from '../../../shared/fonts.js'
-import { headingLayout, styleString } from '../../../shared/headingBlock.js'
+import { googleFontsUrl, FONT_WEIGHTS, themeFonts, themeFontName, fontStack, accentFontStyle } from '../../../shared/fonts.js'
+import { heroLayout, HERO_ACCENT_CSS } from '../../../shared/heroBlock.js'
+import { headingLayout, styleString, blockFont } from '../../../shared/headingBlock.js'
 import { allergenKey } from '../../../shared/menuTags.js'
-import { comboMenuPrice } from '../../../shared/orderPricing.js'
+import { menuItemPrices, menuCurrency } from '../../../shared/menuBlock.js'
+import { sanitizeAnchorId, resolveBlockAnchor, claimAnchor } from '../../../shared/blockAnchors.js'
+import { siteLink, scriptJson } from '../../../shared/links.js'
+import { findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS } from '../../../shared/placeBlocks.js'
+import { ctaLayout } from '../../../shared/ctaBlock.js'
+import { galleryOverlay, galleryOverlayLook, galleryIconSvg, GALLERY_BREAKS } from '../../../shared/galleryBlock.js'
+import { faqAnswerLines, faqPageSchema } from '../../../shared/faqBlock.js'
+import { siteLanguage } from '../../../shared/siteConfig.js'
+import { columnsLayout, columnsClass, columnsCss } from '../../../shared/columnsBlock.js'
+import { blockStyle, blockClass, blockCssClass, designFonts, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS, blockShown } from '../../../shared/blockStyle.js'
 import { shopInk } from '../../../shared/voucherLayout.js'
 import { env }            from '../config/env.js'
 import {
@@ -111,10 +123,52 @@ function resolveWidgetDefaults(widgetSettings, themeColours) {
      '#primary', so the button lost its colour). */
   if (Array.isArray(ws.confirmation_ctas)) {
     out.confirmation_ctas = ws.confirmation_ctas.map(c => (c && typeof c === 'object')
-      ? { ...c, bg: resolveRoleHex(c.bg, themeColours), fg: resolveRoleHex(c.fg, themeColours) }
+      ? { ...c, url: siteLink(c.url), bg: resolveRoleHex(c.bg, themeColours), fg: resolveRoleHex(c.fg, themeColours) }
       : c)
   }
   return out
+}
+
+/* The booking widget's confirmation text when it comes in the widget's
+   address (a page's Reservations widget block passes its own, the share link
+   passes the saved one): anyone can write an address, so only plain
+   formatting is kept. Paragraphs, line breaks, bold, italic, underline,
+   lists, headings and links (their address through siteLink(), shared/links.js)
+   stay, without attributes; every other tag goes, its text kept as text. Text
+   saved in the tenant's widget settings is drawn as written. */
+const CONFIRM_TAGS = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'u', 'ul', 'ol', 'li', 'h2', 'h3', 'h4', 'a'])
+// Kept as the nearest tag above, so their lines stay apart.
+const CONFIRM_AS = { div: 'p', h1: 'h2', h5: 'h4', h6: 'h4' }
+function confirmHtmlFromAddress(raw) {
+  // Text keeps its entities (&amp; &nbsp; &#39;); a bare & < or > is escaped.
+  const text = t => t.replace(/&(?![a-z]+;|#\d+;|#x[0-9a-f]+;)/gi, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  let out = ''
+  for (const part of String(raw).slice(0, 2000).split(/(<[^<>]*>)/)) {
+    if (!part) continue
+    const tag = /^<(\/?)([a-z][a-z0-9]*)\b([^>]*)>$/i.exec(part)
+    if (!tag) {
+      if (!/^<[^<>]*>$/.test(part)) out += text(part) // a comment or <!doctype> goes
+      continue
+    }
+    const name = CONFIRM_AS[tag[2].toLowerCase()] || tag[2].toLowerCase()
+    if (!CONFIRM_TAGS.has(name)) continue
+    if (tag[1]) { if (name !== 'br') out += '</' + name + '>'; continue }
+    if (name !== 'a') { out += '<' + name + '>'; continue }
+    const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag[3])
+    const link = href && siteLink(String(href[1] ?? href[2] ?? href[3]).replace(/&(amp|#38|#x26);/gi, '&'))
+    out += link
+      ? '<a href="' + link.replace(/&/g, '&amp;') + '" target="_blank" rel="noopener noreferrer">'
+      : '<a>'
+  }
+  return out.trim() || null
+}
+
+// confBody in the address that is the tenant's saved confirmation text (the
+// Reservations widget page's share link copies it in): the widget uses the
+// saved text, as written, as on the tenant's own site.
+function isSavedConfirmText(raw, ws) {
+  const saved = ws && ws.confirmation_body_html
+  return !!(raw && saved && String(raw) === String(saved))
 }
 
 const SUBDOMAIN_RE = new RegExp(
@@ -264,14 +318,23 @@ export default async function siteRendererRoutes(app) {
 
   // Shared block renderers the Eta partials call (it.siteBlocks), so a
   // block's styles live in one file used by the site and the builder canvas.
-  const SITE_BLOCKS = { headingLayout, styleString, googleFontsUrl, allergenKey, comboMenuPrice, shopInk }
+  // The site's fonts load with their italics (words can be set in italics).
+  const siteFontsUrl = names => googleFontsUrl(names, { italic: true })
+  const SITE_BLOCKS = { headingLayout, ctaLayout, heroLayout, HERO_ACCENT_CSS, blockFont, styleString, googleFontsUrl: siteFontsUrl, FONT_WEIGHTS, themeFonts, themeFontName, fontStack, accentFontStyle, allergenKey, shopInk, menuItemPrices, menuCurrency,
+    sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS, siteLink, scriptJson,
+    columnsLayout, columnsClass, columnsCss, blockStyle, blockClass, blockCssClass, designFonts, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS, blockShown,
+    faqAnswerLines, faqPageSchema, siteLanguage, galleryOverlay, galleryOverlayLook, galleryIconSvg, GALLERY_BREAKS }
 
   const renderSite = async (reply, view, data) => {
     const tpl = templateOf(data.config)
     // Staging may be behind a password: never let a shared cache keep it.
     reply.header('Cache-Control', data.isStaging ? 'private, no-cache' : 'public, max-age=0, must-revalidate')
     reply.header('X-Frame-Options', 'SAMEORIGIN')
-    return reply.view(`site/templates/${tpl}/${view}.eta`, { ...data, siteBlocks: SITE_BLOCKS })
+    // anchorsUsed: the element ids the page's blocks have taken, so two
+    // blocks never give the page one id twice (blocks/renderer.eta).
+    // faqSchema: the questions the page's FAQ blocks show, for its one
+    // FAQPage (blocks/faq.eta, shared/chrome_footer.eta).
+    return reply.view(`site/templates/${tpl}/${view}.eta`, { ...data, siteBlocks: SITE_BLOCKS, anchorsUsed: new Set(), faqSchema: [] })
   }
 
   const renderNotFound = async (reply, message = 'Site not found') => {
@@ -366,13 +429,14 @@ export default async function siteRendererRoutes(app) {
   /**
    * The tenant pages the sitemap or llms.txt lists: the Gift vouchers page
    * only while Vouchers are on (it is not found while they are off); the
-   * members' Loyalty page only where `loyalty` (llms.txt, not the sitemap).
+   * members' Loyalty page only where `loyalty` (llms.txt, not the sitemap);
+   * never a page hidden from search engines (noindex, migration 335).
    */
   const listedPages = async (bundle, { loyalty = false } = {}) => {
     const vouchersOn = bundle.tenant_id && bundle.pages.some(p => p.system_key === VOUCHERS_PAGE_KEY)
       ? !!(await withTenant(bundle.tenant_id, tx => siteVouchers(tx, bundle.tenant_id)))
       : false
-    return bundle.pages.filter(p => (loyalty || p.system_key !== LOYALTY_PAGE_KEY) && (p.system_key !== VOUCHERS_PAGE_KEY || vouchersOn))
+    return bundle.pages.filter(p => !p.noindex && (loyalty || p.system_key !== LOYALTY_PAGE_KEY) && (p.system_key !== VOUCHERS_PAGE_KEY || vouchersOn))
   }
 
   const baseCtx = (req, bundle) => {
@@ -382,9 +446,58 @@ export default async function siteRendererRoutes(app) {
       ...bundle,
       rootDomain: env.PUBLIC_ROOT_DOMAIN,
       siteUrl,
+      // The address of the page being drawn: its canonical link (shared/head.eta).
+      // The address asked for, without its query or a trailing slash: the
+      // page's canonical link (head.eta). Not shared/sitePages.js pagePath().
+      requestPath: String(req.url || '/').split('?')[0].replace(/\/+$/, '') || '/',
       isStaging: !!req.siteHost?.isStaging,
     }
   }
+
+  // ── GET /_preview/block ──────────────────────────────────
+  // One block for the page builder's live preview (services/blockPreview.js):
+  // the draft site, as staging shows it, with the block as the builder has
+  // it (saved or not). Only the admin may frame it; never cached or
+  // indexed. In production only on the site's own address, which is where
+  // the builder's link points.
+  app.get('/_preview/block', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    reply.header('X-Robots-Tag', 'noindex, nofollow')
+    reply.header('Content-Security-Policy', `frame-ancestors 'self' ${officeOrigin()}`)
+    // Helmet's X-Frame-Options: SAMEORIGIN would stop the admin framing it;
+    // frame-ancestors above says who may.
+    reply.removeHeader('X-Frame-Options')
+    reply.raw.removeHeader('X-Frame-Options')
+    const gone = () => {
+      reply.code(404)
+      return reply.view('site/not-found.eta', {
+        message: 'This preview has run out. The page builder makes a new one by itself.',
+        rootDomain: env.PUBLIC_ROOT_DOMAIN,
+      })
+    }
+    const p = await readBlockPreview(req.query?.t)
+    if (!p) return gone()
+    if (env.NODE_ENV === 'production' && (req.siteHost?.slug !== p.s || req.siteHost?.isStaging)) return gone()
+    const tenantBundle = await loadTenantBundle({ slug: p.s, isStaging: true })
+    if (!tenantBundle || tenantBundle.tenant_id !== p.t) return gone()
+    const venue = p.v ? (tenantBundle.venues || []).find(v => v.id === p.v) : null
+    const bundle = (venue && await loadLocationBundle(tenantBundle, venue.slug)) || tenantBundle
+    // What the page's blocks read live (ordering venues, promotions, loyalty, gift vouchers).
+    await addLiveData(bundle)
+    const block = { id: String(p.b.id || 'preview'), type: p.b.type, data: p.b.data || {} }
+    bundle.reviews_by_block = { ...(bundle.reviews_by_block || {}), ...(await loadReviewsForBlocks(p.t, [block])) }
+    return reply.view('site/block_preview.eta', {
+      ...baseCtx(req, bundle),
+      isStaging: true,
+      block,
+      blockPreview: {
+        type: block.type, sample: !!p.o?.sample,
+        // The sample member's gift voucher (the card's Vouchers tab), while Gift vouchers are on.
+        ...(p.o?.sample && block.type === 'loyalty_card' && bundle.site_vouchers ? { sample_vouchers: [sampleHeldVoucher()] } : {}),
+      },
+      siteBlocks: SITE_BLOCKS,
+    })
+  })
 
   // ── Home (tenant) ──────────────────────────────────────
   app.get('/', async (req, reply) => {
@@ -805,14 +918,14 @@ export default async function siteRendererRoutes(app) {
                     : req.query.debug === '0' ? false : null,
       // ── Confirmation page ─────────────────────────────────
       confirmHeading:  req.query.confHead ? String(req.query.confHead).slice(0, 200) : null,
-      confirmBodyHtml: req.query.confBody ? String(req.query.confBody).slice(0, 2000) : null,
+      confirmBodyHtml: req.query.confBody ? confirmHtmlFromAddress(req.query.confBody) : null,
       confirmCtas:     (() => {
         try {
           const raw = JSON.parse(decodeURIComponent(req.query.ctas || ''))
           if (!Array.isArray(raw)) return null
           return raw.slice(0, 6).map(c => ({
             label: String(c.label || '').slice(0, 80),
-            url:   String(c.url   || '').slice(0, 300),
+            url:   siteLink(String(c.url || '').slice(0, 300)),
             bg:    _hex(c.bg) || null,
             fg:    _hex(c.fg) || null,
           })).filter(c => c.label && c.url)
@@ -848,6 +961,7 @@ export default async function siteRendererRoutes(app) {
        `public, max-age=300` once the widget stabilises. */
     reply.header('Cache-Control', 'no-cache, no-store, must-revalidate')
 
+    if (isSavedConfirmText(req.query.confBody, venue.widget_settings)) widgetCustom.confirmBodyHtml = null
     return reply.view('site/reservations_widget.eta', {
       mode: 'venue',
       venues: [{
@@ -872,6 +986,7 @@ export default async function siteRendererRoutes(app) {
       font_family:    venue.font_family || 'system-ui',
       bg, text,
       widgetCustom,
+      scriptJson,
       tenantWidgetDefaults: resolveWidgetDefaults(venue.widget_settings, venue.theme && venue.theme.colors),
     })
   })
@@ -926,14 +1041,14 @@ export default async function siteRendererRoutes(app) {
                     : req.query.debug === '0' ? false : null,
       // ── Confirmation page ─────────────────────────────────
       confirmHeading:  req.query.confHead ? String(req.query.confHead).slice(0, 200) : null,
-      confirmBodyHtml: req.query.confBody ? String(req.query.confBody).slice(0, 2000) : null,
+      confirmBodyHtml: req.query.confBody ? confirmHtmlFromAddress(req.query.confBody) : null,
       confirmCtas:     (() => {
         try {
           const raw = JSON.parse(decodeURIComponent(req.query.ctas || ''))
           if (!Array.isArray(raw)) return null
           return raw.slice(0, 6).map(c => ({
             label: String(c.label || '').slice(0, 80),
-            url:   String(c.url   || '').slice(0, 300),
+            url:   siteLink(String(c.url || '').slice(0, 300)),
             bg:    _hex(c.bg) || null,
             fg:    _hex(c.fg) || null,
           })).filter(c => c.label && c.url)
@@ -982,6 +1097,7 @@ export default async function siteRendererRoutes(app) {
        `public, max-age=300` once the widget stabilises. */
     reply.header('Cache-Control', 'no-cache, no-store, must-revalidate')
 
+    if (isSavedConfirmText(req.query.confBody, tenantSite.widget_settings)) widgetCustom.confirmBodyHtml = null
     return reply.view('site/reservations_widget.eta', {
       mode: 'tenant',
       venues: venues.map(v => ({
@@ -1009,6 +1125,7 @@ export default async function siteRendererRoutes(app) {
       font_family:    tenantSite.font_family || 'system-ui',
       bg, text,
       widgetCustom,
+      scriptJson,
       tenantWidgetDefaults: resolveWidgetDefaults(tenantSite.widget_settings, tenantSite.theme && tenantSite.theme.colors),
     })
   })

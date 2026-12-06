@@ -10,3 +10,11 @@ const _data = _own ? (_own.data || {}) : ((it.tenant_site && it.tenant_site.foot
 <% if (it.showFooter !== false) { %>
   <%~ include('../blocks/renderer', { ...it, block: { type: 'footer', data: _data } }) %>
 <% } %>
+<%
+/* One FAQPage for the page's FAQ blocks (blocks/faq.eta gathers them into
+   it.faqSchema, a list per render from renderSite() in siteRenderer.js). */
+const _faqLd = Array.isArray(it.faqSchema) ? it.siteBlocks.faqPageSchema(it.faqSchema) : null
+%>
+<% if (_faqLd) { %>
+<script type="application/ld+json"><%~ it.siteBlocks.scriptJson(_faqLd) %></script>
+<% } %>

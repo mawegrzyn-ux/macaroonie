@@ -56,11 +56,11 @@ export function Section() {
         rows={[
           ['Setup & domain',   'Subdomain slug, custom domain (with DNS verification), publish toggle.'],
           ['Template',         'Visual layout. Pick Classic (warm, traditional) or Modern (editorial, full-bleed hero).'],
-          ['Theme',            'Your look & feel — independent of template. Colours, fonts, sizes, spacing, corners, buttons, hero overlay.'],
+          ['Theme',            'Your look & feel — independent of template. Colours, fonts, sizes, spacing, corners, buttons.'],
           ['Look & layout',    'The site name and social-preview picture, the boxed inset layout, and a location\'s own look. The logo, colours and fonts are on the Brand & theme page (see Brand & Theme); the website uses them once published.'],
           ['Hero',             'The first screen guests see: image, heading, subheading, call-to-action button.'],
           ['About',            'Short story / description with an optional image.'],
-          ['Gallery',          'Photo grid. Drag to reorder, add captions, upload new images.'],
+          ['Gallery',          'Photo grid. Drag to reorder, add captions, upload new images. In the page builder\'s Gallery block, each picture can have words along its bottom and an icon button with a link.'],
           ['PDF menus',        'Upload PDF menus with labels (e.g. Lunch, Dinner, Drinks), only for menus you haven\'t built on the Menus page: those show with the Menu (inline) block and have their own printable PDF. Show PDF menus switches them on or off for the location. On, add the PDF menus block to a page to list them (every page template includes it). Off, the block shows nothing, isn\'t offered when adding blocks, and the location\'s menu page is hidden.'],
           ['Allergens',        'Either a PDF document OR a structured dish-by-dish table with allergen pills.'],
           ['Opening hours',    '7-day grid. Multiple sessions per day (Lunch/Dinner) supported.'],
@@ -69,7 +69,7 @@ export function Section() {
           ['Online ordering',  'Links to takeaway/pre-order services (e.g. GloriaFood).'],
           ['Delivery',         'Links to Deliveroo, Just Eat, Uber Eats, Gogetters, Foodhub.'],
           ['Reservations widget', 'Embed the live reservations widget inline. Per-block: header, button, fonts (3 tracks), day colours. Every block also has an Anchor ID in its settings for in-page links.'],
-          ['Guestplan widget', 'If you take bookings with Guestplan: paste your access key in the block. Guestplan shows its own floating booking button and form on the page (on a computer it may open the form by itself). The heading is optional and shows where the block sits.'],
+          ['Guestplan widget', 'If you take bookings with Guestplan: paste your access key in the block. Guestplan shows its own floating booking button and form on the page (on a computer it may open the form by itself). The heading is optional and shows where the block sits. In the page builder the widget runs in a frame on the block.'],
           ['Pages',            'Standalone pages or modal overlays. Link picker lists them plus block anchors.'],
           ['SEO',              'Meta title, description and social-preview image (Open Graph).'],
           ['Analytics',        'Google Analytics 4 and Meta (Facebook) Pixel IDs.'],
@@ -83,9 +83,118 @@ export function Section() {
         example OUR MENU) and a line below. In the panel choose the heading level (H1 to H4: use one H1 per
         page, usually its main title, so search engines read the page outline correctly), the size
         (Automatic follows the level; large sizes shrink to fit on phones), alignment, font (the theme's
-        heading or body font, or any font from the list), weight, italic, capitals, a decoration (a short
-        bar underneath, or lines either side), colours from your theme, a background and the space above
-        and below. An empty Heading block shows nothing on the live site.
+        heading, body or accent font, or any font from the list), weight, italic, capitals, a decoration (a short
+        bar underneath, or lines either side), colours from your theme and the space above and below. Its
+        background is in the Design tab, like every block&apos;s; Spacing there, when set, replaces the
+        heading&apos;s own. An empty Heading block shows nothing on the live site.
+      </P>
+
+      <H3>CTA strip</H3>
+      <P>
+        A <strong>CTA strip</strong> (Content) is a coloured band that asks guests to do one thing: book,
+        order, sign up. Type the heading, a line of text and the buttons straight onto the page, or in the
+        panel, where you can add up to three buttons, choose where each goes and whether it is a primary
+        or secondary button, and choose the alignment. The band&apos;s colours are in the Design tab: a
+        new strip uses the Brand scheme; pick Dark, Accent, a light background colour or a picture
+        there. Under <strong>Icon or picture</strong> you can add one of 20 icons (chillies, herbs,
+        spices, chopsticks, flowers and more), drawn in a colour that suits the band, above the heading or
+        on both sides of it, in three sizes; or upload your own icon, which shows in its own colours; or
+        put a picture beside the text, on the left or the right (on a phone it goes above or below the
+        text), with a short description for screen readers and search engines. You can also drop a picture
+        file from your computer onto the strip. The heading, the text and the buttons each take a font of their own: the theme&apos;s
+        heading, body or accent font, or any font from the list, with a size, weight, italic and capitals where
+        they apply. A strip with no heading, text or button shows nothing on the live site.
+      </P>
+
+      <H3>Words and a button on gallery pictures</H3>
+      <P>
+        Each picture in a <strong>Gallery</strong> block can have a few words along its bottom and a round
+        button with an icon that takes guests somewhere: book a table, order, see the menu, call you, find
+        you, a page of your site or another website. In the Gallery&apos;s panel, under{' '}
+        <strong>Words and buttons on the pictures</strong>, tap a picture to open its settings:
+      </P>
+      <DataTable
+        head={['Setting', 'What it does']}
+        rows={[
+          ['Words', 'Up to 140 characters along the picture\'s bottom, such as Our Pad Thai, made to order.'],
+          ['Button goes to', 'Where the button takes guests: a page, a pop-up, a section of a page, a phone number, an email or a web address. Leave it empty for no button.'],
+          ['Button icon', 'One of 12 icons: an arrow, a calendar, a bag, a menu, a phone, a pin, information, a gift, a star, play, open and more.'],
+          ['What the button says to screen readers', 'What people who can\'t see the icon hear. Blank, the icon says it (the calendar says Book a table); say where it goes when that is more useful.'],
+        ]}
+      />
+      <P>
+        Above the pictures, <strong>Band behind the words</strong> sets the look for the whole gallery:{' '}
+        <strong>Fade to dark</strong> (the picture darkens towards the bottom), a dark band, a light band or
+        your brand colour, and{' '}
+        <strong>Size of the words</strong> sets Small, Medium or Large. A tap on the words or the picture
+        still opens it full size when the lightbox is on; only the button goes to its link. The button is a
+        finger wide on phones too, and the words wrap when the picture is narrow. A picture you take out of
+        the gallery loses its words and button; <strong>Take the words and button off this picture</strong>{' '}
+        asks first. <strong>Show each picture&apos;s alt text</strong> (Display)
+        puts the alt text along the bottom of the pictures that have no words of their own. The pre-publish
+        check names a button whose link goes nowhere, such as a section no page has.
+      </P>
+
+      <H3>Hero block fonts</H3>
+      <P>
+        At the end of the hero&apos;s Content tab are four font sections:
+      </P>
+      <DataTable
+        head={['Part', 'What you can set']}
+        rows={[
+          ['Heading font', 'The font (the theme\'s heading font unless you pick another), the size (Small, Medium, Large or Huge, each shrinking to fit on phones), the weight (the theme\'s heading weight unless you pick one), italic and capitals.'],
+          ['Accent words', 'The words you put in <em> in the heading. They use your theme\'s accent font unless you pick another. A handwriting font stands them upright; any other font leans them.'],
+          ['Text font', 'The small line above the heading and the line below it, with the size of the line below and whether it is in italics.'],
+          ['Button font', 'The font of the hero\'s buttons, and capitals.'],
+        ]}
+      />
+      <P>
+        A hero you made before uses your theme&apos;s heading weight now, so its heading may look bolder
+        than it did. Set the weight to Regular (400) to keep the old look. On the Thai cafe template the
+        hero&apos;s heading was always Fraunces at Regular on your live site, whatever you chose; it now
+        follows these settings there too, and a new Thai cafe site starts its hero at Regular. Scrolling
+        text you added before takes the accent font as well.
+      </P>
+
+      <H3>The accent font</H3>
+      <P>
+        Your theme has three fonts on the <strong>Brand &amp; theme</strong> page: heading, body and
+        <strong> Accent font</strong>. The accent font is for the few words you want to stand out, such
+        as the hero&apos;s accent words, the column titles of the dish list, the line under the menu
+        block&apos;s heading, the order options&apos; accent line, the stamp on the story block and the
+        scrolling text. It is Caveat unless you choose another. The Heading block, the CTA strip, the
+        hero and the scrolling text offer <strong>Accent</strong> beside the theme&apos;s heading and body
+        fonts when you choose a font, so you can use it there too. A handwriting font stands upright; any other accent
+        font is drawn in italics where the words were written in italics.
+      </P>
+      <P>
+        The <strong>Reservations widget</strong> block offers the same three theme fonts for its text, its
+        calendar and its time buttons, beside <strong>Widget default</strong> and the fonts on the list.
+        Words in italics use the font&apos;s own italic letters, on your live site and in the builder, rather
+        than a slanted copy of the upright letters (Caveat, Space Grotesk and Manrope have no italics, so
+        theirs are slanted). On the Thai cafe template, block headings use your theme&apos;s heading font, or
+        the font a block picks for its own heading: they were always Fraunces before.
+      </P>
+
+      <H3>Columns block</H3>
+      <P>
+        Add a <strong>Columns</strong> block (Layout) to put blocks side by side, up to four columns. Use
+        the + inside a column to add blocks to it, or drag a block in. In the block&apos;s settings,{' '}
+        <strong>Widths</strong> sets how the row is shared: equal, or for two columns 1/3 and 2/3, 2/3 and
+        1/3, 1/4 and 3/4 or 3/4 and 1/4, and for three columns a wide middle, left or right column.
+      </P>
+      <P>
+        <strong>Stack on</strong> decides when the columns go one under the other: on phones (the block 700
+        px wide or less), on phones and tablets (900 px or less), or never. It follows the block&apos;s own
+        width, so columns in a narrow pop-up stack too. Tap the phone button at the top of the page builder
+        to see it: the desktop view keeps the columns side by side, even when the settings panel leaves
+        little room. A pop-up is at most 720 px wide, so in a pop-up <em>Phones and tablets</em> always
+        stacks. <strong>Order when stacked</strong> lists the columns in the order they stack: drag one by
+        its handle to put it first (a picture on the right that should come first on phones, say).{' '}
+        <strong>Same as side by side</strong> puts them back in the row&apos;s order. Duplicating the block
+        keeps its order. A block inside a column takes the column&apos;s width, so its settings have no
+        Container width, except FAQ, Allergens, PDF menus, Loyalty, AI chat, Contact, Opening hours and
+        Guestplan, which keep their own narrower width unless you pick Full bleed.
       </P>
 
       <H3>Tabs block</H3>
@@ -95,7 +204,7 @@ export function Section() {
         to that tab. To move a block into another tab, drag it onto that tab's name. In the panel you can
         rename tabs, drag them into a new order, add more (up to 10) and remove one (with a confirm, which
         also removes its blocks). Choose the tab style (underline, pills or boxed), alignment, the colour
-        of the open tab, a background, and how phones show it: the tab strip (scrolls sideways) or
+        of the open tab, and how phones show it: the tab strip (scrolls sideways) or
         drop-down sections. Give a tab a <strong>link anchor</strong> (e.g. <Mono>dinner</Mono>) and a
         link to <Mono>#dinner</Mono> opens that tab; a link to any anchor inside a tab opens it too.
         Columns and Tabs can't be put inside a tab or a column.
@@ -110,6 +219,35 @@ export function Section() {
         online ordering, the kiosks and the printed menu keep their pictures.
       </P>
 
+      <H3>Live blocks in the page builder</H3>
+      <P>
+        Some blocks show things that change by themselves: the <strong>Online ordering</strong> block
+        (your live menu, prices and sold out), the <strong>Loyalty card</strong>, the{' '}
+        <strong>AI chat</strong>, the <strong>Guestplan widget</strong> and a{' '}
+        <strong>Reviews band</strong> set to show reviews from your reviews list. In the page builder
+        these aren&apos;t drawn as a copy: your site draws them, in a frame on the page, exactly as guests
+        see them (with your draft site, as staging shows it). A setting you change in the block&apos;s
+        panel shows in the frame a moment later, before you save.
+      </P>
+      <P>
+        Tap the block once to select it, as with any block. Then you can use it in the frame: open a
+        dish, switch tabs, scroll. What you do there is real: an order placed there is a real order,
+        signing in or joining on the loyalty card emails a real code, and a chat answers from your live
+        data and counts towards Pepper&apos;s allowance. <strong>Reload</strong> under the selected block
+        loads it again (for example after changing the menu in another tab). In the Mobile preview the
+        frame is phone-wide, so these blocks show your site&apos;s own phone layout. Links in the frame
+        open in a new tab.
+      </P>
+      <P>
+        The Loyalty card has <strong>Signed out</strong> and <strong>Signed in (sample)</strong> above
+        it: Signed in shows the card of a sample member, Sam Sample, with your programme&apos;s stamp
+        cards and rewards (and, while gift vouchers are on and the block shows them, a sample gift
+        voucher on its Vouchers tab), and nothing done on it is saved. Guestplan&apos;s button sits in
+        the corner of its frame, as it sits in the corner of your pages. When the chat on your website is
+        switched off, the AI chat block says it is hidden instead. A block can only be shown this way
+        once the website has its address (Website, Domain).
+      </P>
+
       <H3>Photos from your computer</H3>
       <P>
         Drag a photo from your computer onto the page: dropped on an <strong>Image</strong>,{' '}
@@ -117,7 +255,195 @@ export function Section() {
         dropped on any other block, a new Image block with it goes after that block. Every picture
         field in the block settings (and on the Website pages) takes a dropped photo too. They go
         into Media like an upload. Blocks move by the grip handle on their left edge: it shows when
-        you point at a block, on the selected block, and always on a touch screen.
+        you point at a block, on the selected block, and always on a touch screen. A block inside a
+        column or a tab has its handle inside its own top corner, in your theme colour, so it can&apos;t
+        be taken for the column&apos;s.
+      </P>
+
+      <H3>Adding, copying and linking blocks</H3>
+      <P>
+        Tap <strong>+</strong> between blocks (or <strong>Add block after</strong> on the selected
+        block&apos;s toolbar) and type to search: the best match comes first and{' '}
+        <strong>Enter</strong> adds it. Inside a column or a tab, Columns and Tabs aren&apos;t offered.
+        <strong> Duplicate</strong> puts a copy after the block and selects the copy, so you can change it
+        straight away; the copy has no anchor of its own (two blocks can&apos;t share one).
+      </P>
+      <P>
+        A button or link can go to a block on a page by its anchor (the block&apos;s{' '}
+        <strong>Anchor ID</strong>, under <em>Link to this block</em> in its settings&apos;{' '}
+        <strong>Advanced</strong> tab). If no block on that
+        page has the anchor, the link picker warns you under the link, since the link would go nowhere,
+        and says which block to add when the anchor is one of the built-in ones below. Reservations widget,
+        Opening hours, Find us and Contact have an anchor of their own (<Mono>#reservations</Mono>,{' '}
+        <Mono>#hours</Mono>, <Mono>#find-us</Mono>, <Mono>#contact</Mono>) unless you set another.
+      </P>
+      <P>
+        <strong>Add block before</strong> (under <strong>More</strong>, the three dots on the toolbar) puts
+        the new block just above the selected one, in the same column or tab when it is in one.
+      </P>
+      <P>
+        Under <em>Custom URL</em> you can type a web address (<Mono>example.com/menu</Mono> gets{' '}
+        <Mono>https://</Mono> added), a page (<Mono>/menu</Mono>), an anchor (<Mono>#menu</Mono>), or{' '}
+        <Mono>mailto:</Mono> or <Mono>tel:</Mono> followed by an email address or phone number (spaces in
+        the number are fine). Anything else, such as an address that starts <Mono>javascript:</Mono> or{' '}
+        <Mono>data:</Mono>, is refused and the picker says why. Your site never draws such a link: a button
+        that still has one goes nowhere, and the picker shows it in red so you can pick another. The same
+        goes for the social links in Website settings and the banner&apos;s link, which can&apos;t be saved
+        with such an address. A social link can be typed without <Mono>https://</Mono>, as{' '}
+        <Mono>instagram.com/yourname</Mono>; it is saved with it.
+      </P>
+
+      <H3>Moving blocks and keyboard keys</H3>
+      <P>
+        The selected block&apos;s toolbar moves it. <strong>Move up</strong> and <strong>Move down</strong>{' '}
+        go one step at a time, into and out of Columns blocks: down from above a Columns block goes into
+        its first column, down from the end of a column goes into the next column, and from the last
+        column out below the Columns block (up does the same the other way). A Tabs block is stepped
+        over; use Move to for a tab. <strong>More</strong> (the three dots) holds the rest, in words.{' '}
+        <strong>Move to</strong> lists the top and the end of the page and every column and tab on it, as{' '}
+        <em>Columns › Column 1</em> or <em>Tabs › Lunch tab</em> (the one the block is in says{' '}
+        <em>here now</em>, a locked one says <em>locked</em>): tap one to put the block at its end.
+        Columns and Tabs blocks can only go to the top or the end of the page.{' '}
+        <strong>Select the Columns or Tabs block around it</strong> (on a block in a column or a tab)
+        selects that block. The toolbar sits at the block&apos;s right edge, or its left when there
+        isn&apos;t room (a narrow column, the phone preview).
+      </P>
+      <P>
+        With a keyboard, while a block is selected and you aren&apos;t typing in it:
+      </P>
+      <DataTable
+        head={['Key', 'What it does']}
+        rows={[
+          ['Delete or Backspace', 'Deletes the block (Undo brings it back). Not while a setting in the block\'s settings has the focus.'],
+          ['Ctrl+D (Cmd+D on a Mac)', 'Duplicates the block and selects the copy.'],
+          ['Alt+Up, Alt+Down', 'Move up and Move down, as on the toolbar.'],
+          ['Escape', 'Closes the block\'s settings; again, lets the block go.'],
+          ['Space on a drag handle', 'Picks the block up: the arrow keys move it, Space puts it down, Escape puts it back.'],
+        ]}
+      />
+
+      <H3>Editing the hero on the page</H3>
+      <P>
+        Tap the hero&apos;s words to change them where they are: the line above the heading (it shows
+        while the hero is selected, to add one), the heading, the line under it, and the buttons&apos;
+        words. In the heading, select words and press Ctrl+I (Cmd+I) to put them in the accent style
+        (your Accent font and colour); press it again to take them out. Without a keyboard, select the
+        words and tap <strong>Accent words</strong>, which shows above the heading while you type in it.
+        Enter does nothing in the heading:
+        it stays one line, as on the site. The buttons&apos; links and styles are in the hero&apos;s
+        Content tab.
+      </P>
+
+      <H3>The Design tab: colours, background, spacing and devices</H3>
+      <P>
+        A block&apos;s settings have three tabs. <strong>Content</strong> is the block&apos;s own words,
+        pictures and choices; a button at its foot opens the Design tab. <strong>Design</strong> is how
+        it looks, the same for every block: its width, and the four parts below. Colours, Background and
+        Spacing start at <strong>Theme</strong> (the block as it is drawn without them) and Show on at both
+        devices. A part you change shows a dot and a <strong>Reset</strong>, and the Design tab&apos;s name
+        shows a dot while any part is changed. <strong>Advanced</strong> holds the block&apos;s name,
+        Hide on the site, the anchor for links, a CSS class name and, for owners and admins, Lock.
+      </P>
+      <DataTable
+        head={['Part', 'What it does']}
+        rows={[
+          ['Colours', 'A scheme for the block: Light (your page colours), Dark (a dark band with light words), Brand (your primary colour) or Accent. The words, links and buttons change with it so they read, and blocks inside a Columns or Tabs block follow it. Theme leaves the block as it is; Light paints your page colours behind it, which shows on a block inside a coloured one or over a page background picture.'],
+          ['Background', 'Theme, a colour from your theme (or your own), a gradient between two colours, or a picture. For a picture, tap the part that must always stay in view (its focal point) and choose a shade over it, with its strength, so the words read. If the words would be hard to read on a colour or gradient, a note under it says so.'],
+          ['Spacing', 'The space above and below the block, in the Boxed inset steps from Brand & theme (0 to 5, each button shows its size; changing a step there changes every block that uses it). Tap Phones to give phones their own values; Same uses the desktop values. Theme is the block\'s own space, which for some bands is more than step 5.'],
+          ['Show on', 'Desktop, phones or both. Phones are screens 700 px wide or less. A block hidden on one is drawn faded in that preview, with a note, so you can still select it.'],
+          ['Colours of parts', 'The colour of the block\'s headings, text, links, buttons, button words and cards (the boxes inside it, such as menu items and reviews). Theme follows the scheme, or Brand & theme. Each one you set has its own Reset. If headings, text, links or button words would be hard to read, a note says so, with how hard (aim for 4.5 to 1 or more).'],
+          ['Type', 'The headings\' font, size, weight and letters (as typed or in capitals), and the words\' font and size. The hero, Heading, CTA strip and Scrolling text blocks have their fonts in their Content tab instead.'],
+          ['Box', 'Largest width (no limit, 720, 960 or 1200 px: the whole block, background too, centred on the page; Container width above is for what is inside it), minimum height (Short, Medium, Tall or Full screen; its content sits in the middle), corners, shadow, and a border with its colour.'],
+        ]}
+      />
+      <P>
+        The hero&apos;s background is its Design tab too: <strong>Open the Design tab</strong> in its
+        Content tab goes there, and a new hero starts with your brand gradient. Dropping a picture file on a
+        hero makes it the hero&apos;s background. On a picture or gradient with no scheme the hero and the
+        CTA strip write in white, as before; with a scheme they take its colours. The Columns and Tabs
+        blocks, the reviews band, the order options and the scrolling text have no background setting of
+        their own any more: their old choices were moved into the Design tab for you.
+      </P>
+
+      <H3>The outline, names, hiding and locking blocks</H3>
+      <P>
+        <strong>Outline</strong> at the top of the page builder lists the page&apos;s blocks, with the
+        blocks inside each column and tab under it. Tap a row to select its block (the page scrolls to
+        it); drag a row by its handle to move the block, into or out of a column or a tab too. It sits
+        above the block&apos;s settings on the right, and the builder remembers whether it is open.
+      </P>
+      <P>
+        Give a block a <strong>Name</strong> in its Advanced tab (&quot;Lunch offer&quot;, &quot;Legal
+        words&quot;): the outline, the block&apos;s toolbar and the check before publishing show it. Only
+        you see it; your site doesn&apos;t.
+      </P>
+      <P>
+        <strong>Hide on the site</strong> (Advanced, or the eye in the outline) keeps a block on the page
+        here, faded with <em>Hidden: not on the site</em>, while visitors don&apos;t see it, so you can get
+        it ready or keep it for later. It is different from Show on in the Design tab, which hides a block
+        on phones or on desktops only. The header and footer have their own switches.
+      </P>
+      <P>
+        <strong>Lock</strong> (Advanced, or the padlock in the outline) is for owners and admins. A locked
+        block, and everything inside it, can&apos;t be changed, deleted, hidden or moved out of a column
+        by anyone until an owner or an admin unlocks it; it shows <em>Locked</em> on the page, its
+        settings show but are greyed, and its Delete is dimmed (a tap says why). Moving it up or down the
+        page still works, but not into a block that is hidden or shown on one device only. Others see a
+        padlock and a note that only an owner or an admin can change it, and the website refuses their
+        saves that would change it, whatever they use: Undo past a lock someone else set, and Override
+        staging when it would take a lock away, are refused too. A copy of a locked block isn&apos;t
+        locked.
+      </P>
+      <P>
+        Under <strong>CSS class name</strong> (Advanced) you can give a block up to three class names for
+        a style your web designer adds to the site, such as <Mono>summer-offer</Mono>. Names start with a
+        letter and use letters, numbers, - and _; names starting with <Mono>blk-</Mono> are the
+        site&apos;s own and are left out. When what is saved differs from what you typed, it says so
+        under the box.
+      </P>
+
+      <H3>Undo, saving and leaving</H3>
+      <P>
+        The <strong>Undo</strong> and <strong>Redo</strong> arrows at the top of the page builder step back
+        and forward through your changes since you opened the page: blocks added, moved, deleted or changed,
+        the header and footer switches, and a template. Ctrl+Z and Ctrl+Shift+Z (Cmd on a Mac) do the same,
+        except while the cursor is in a box or in text on the page, where they undo your typing there.
+        Typing in one box counts as one change until you pause; each separate choice (a size, then a
+        weight) is a change of its own, however quickly you make them. After you delete a block, <strong>Undo</strong> also
+        shows at the bottom of the screen for a few seconds. <strong>Back to saved</strong> goes back to
+        your last save, and Undo brings your changes back.
+      </P>
+      <P>
+        Nothing is saved until you tap <strong>Save</strong>, and that includes a template: picking one
+        shows it on the page straight away (on the home page with its look too), Save keeps it and Undo takes
+        it back. A template&apos;s colours and fonts are laid over your theme when you save, so a change you
+        made in Brand &amp; theme in the meantime is kept where the template has no setting of its own.
+        Saving keeps the block you were working on selected, with its settings open. If the page was saved
+        somewhere else while you have changes here (in another tab, or by someone else), the builder says so
+        when it next reads the page (after a save, or when you come back to the tab):{' '}
+        <strong>Load the saved page</strong> (Undo brings yours back) or <strong>Keep my changes</strong>{' '}
+        (your next Save replaces the other version).
+      </P>
+      <P>
+        With changes not saved (in the builder, or an extra page&apos;s title, address and other details),
+        going to another section, another location, Website settings or the Reservations widget, or tapping{' '}
+        <strong>Back to list</strong> or <strong>Cancel</strong> on an extra page, asks first:{' '}
+        <strong>Keep editing</strong> or <strong>Leave without saving</strong>. Closing or reloading the
+        browser tab asks too. The app&apos;s own menu and the browser&apos;s Back button don&apos;t ask, so
+        save first. <strong>Publish</strong> puts what is saved live: with changes not saved, it says so.
+      </P>
+
+      <H3>What shows on your live site</H3>
+      <P>
+        The live site shows what the builder shows. A block with nothing to show yet, such as Find us
+        with no address or map, Contact with no phone, email or social link, Opening hours with no
+        hours, or a Reviews band with no approved reviews, shows nothing on your site; in the builder
+        it says <em>Not shown on your site until then</em>. On a site with several locations the home
+        page has no single location&apos;s hours, so an Opening hours block there stays hidden: put it on
+        each location&apos;s page. The <strong>Menu (inline)</strong> block shows prices in the
+        location&apos;s own currency, &quot;from&quot; the cheapest price when a dish&apos;s options set its
+        price, and each option&apos;s price as online ordering does (an included option shows no price,
+        an extra a &quot;+&quot;). A hero with no picture has your theme&apos;s colour gradient.
       </P>
 
       <H3>Full screen editing</H3>
@@ -132,9 +458,12 @@ export function Section() {
         Every change you make in the website builder shows on your <strong>staging</strong> address straight
         away. Guests only see it once you publish. The <strong>Publish</strong> button sits at the top of the
         website menu, above Home. Underneath it says whether your live site matches staging:{' '}
-        <em>Live matches staging · published 3 days ago</em>, or <em>4 changes not live yet · last published
+        <em>Live matches staging · published 3 days ago</em>, or <em>4 parts of your site not live yet · last published
         yesterday</em> with the number on the Publish button too (or <em>Not published yet</em>). It updates
-        by itself after each save. The publish window lists what would change: Home page, Brand &amp; theme (also changes made on the Brand &amp; theme page),
+        by itself after each save. The number counts the parts of your site that differ from the live
+        site (each page, pop-up, location or setting once), not edits: saving a page that is already
+        counted again leaves the number as it was. A new page still marked Draft isn&apos;t counted; a live
+        page you switch to Draft is (it comes off the live site when you publish). The publish window lists what would change: Home page, Brand &amp; theme (also changes made on the Brand &amp; theme page),
         each page or pop-up (new, changed, removed or hidden), each location&apos;s page and details. Gallery
         photos, PDF menus, allergens, opening hours from your schedule and menus built on the Menus page
         aren&apos;t part of publishing: they show on the live site as soon as you save them.
@@ -145,6 +474,29 @@ export function Section() {
         throw away unpublished edits (asks you to confirm). Your address, custom domain and the{' '}
         <strong>Site is live</strong> switch are under <strong>Domain</strong>; while the site is switched off,
         the publish window reminds you that visitors see a 404 page.
+      </P>
+
+      <H3>The check before publishing</H3>
+      <P>
+        Each time you open the publish window, it checks what is about to go live and lists what it
+        finds, each with <strong>Go to block</strong> (the page builder opens on that page with the block
+        selected and its settings open) or <strong>Go to page</strong>.{' '}
+        <strong>Check again</strong> runs it again after you fix something in another tab.
+      </P>
+      <DataTable
+        head={['Kind', 'What it finds']}
+        rows={[
+          ['Problems to fix (red)', 'Links that go nowhere: to a page, pop-up or location that isn\'t on the published site, or to an anchor (#menu) that no block on that page has. Pages and pop-ups whose title or address look like a test (test, dummy, temp, untitled, lorem ipsum).'],
+          ['Things to look at (amber)', 'Blocks that will show nothing (Opening hours with no hours, Find us with no address or map, a Gallery or Image with no picture, a menu that no longer exists...), pictures with no alt text, pages with no description for search engines, two blocks on a page asking for the same anchor, and colours that are hard to read.'],
+        ]}
+      />
+      <P>
+        While there are problems to fix, <strong>Publish now</strong> and <strong>Schedule</strong> wait
+        until you tick <strong>Publish anyway: I know about these problems</strong>. Things to look at
+        never stop a publish. Hidden blocks aren&apos;t checked, since your site doesn&apos;t show them. A
+        publish you schedule is checked when you schedule it, not again when it goes live. If the check
+        itself can&apos;t run, the window says so and publishing still works. Asking Pepper to publish
+        lists the problems on its card, and confirming the card publishes anyway.
       </P>
 
       <H3>Staging password</H3>
@@ -175,12 +527,11 @@ export function Section() {
         head={['Group', 'Controls']}
         rows={[
           ['Colours',    '7 colours: Primary (brand/CTA), Accent (highlights), Background, Surface (alt-band background), Body text, Muted text, Borders.'],
-          ['Typography', 'Heading + body font (Google Fonts auto-loaded), base size, heading scale, weights, line-height.'],
+          ['Typography', 'Heading, body and accent fonts (Google Fonts loaded for you), base size, heading scale, weights, line-height.'],
           ['Spacing',    'Container max width, section padding (desktop + mobile), grid gap, and the boxed-inset "Layout" card below (side padding on boxed/wide blocks — see next).'],
           ['Corners',    'Small / medium / large border-radius.'],
           ['Logo',       'Header logo height.'],
           ['Buttons',    'Radius, padding, font weight.'],
-          ['Hero',       'Overlay darkness (so text stays readable over images) and minimum height.'],
         ]}
       />
       <InfoBox type="tip">
@@ -466,6 +817,14 @@ export function Section() {
           <strong>Messages</strong> — "Larger party? Call us" copy override.
         </li>
         <li>
+          <strong>Confirmation</strong>: the heading, the text under the booking summary and up to four
+          buttons. The widget uses the text as you wrote it, on your own site and through the{' '}
+          <em>Share &amp; embed</em> link. A Reservations widget block&apos;s own text travels in the
+          widget&apos;s link, so only plain formatting stays: paragraphs, line breaks, bold, italic,
+          underline, lists, headings and links. A button or link whose address your site can&apos;t use is
+          left out, and a button&apos;s address the site can&apos;t use can&apos;t be saved.
+        </li>
+        <li>
           <strong>Debug</strong> — diagnostic overlay at top of widget showing live
           state. Leave off for normal customers; flip on to debug.
         </li>
@@ -531,12 +890,62 @@ export function Section() {
         and Checking what is left on a gift voucher.
       </P>
 
+      <H3>Search and sharing for each page</H3>
+      <P>
+        Each standalone page, the built-in pages included, has a <strong>Search and sharing</strong> box in
+        its details: the <strong>Title in search results</strong> (used exactly as you type it), a{' '}
+        <strong>Description</strong> and a <strong>Picture for link previews</strong>. Leave one empty and
+        the page uses its own title with your site&apos;s name after it, and your site&apos;s description and
+        picture (Website, SEO). Tick <strong>Hide from search engines</strong> for a page you only want
+        people to reach from your links, such as a staff page: search engines are asked not to list it, and
+        it is left out of your sitemap and <Mono>llms.txt</Mono>. The list of pages marks it{' '}
+        <em>Not in search</em>. Save details keeps the changes, and Publish puts them live. Pop-ups have no
+        box: they open inside another page.
+      </P>
+
+      <H3>Alt text for pictures</H3>
+      <P>
+        Alt text says what a picture shows. Screen readers read it out to people who can&apos;t see the
+        picture, and search engines use it to understand your pages. Add it once in the{' '}
+        <strong>Media library</strong>: pick a picture, type in <strong>Alt text</strong> (for example{' '}
+        <em>Pad Thai with prawns</em>) and tap <strong>Save alt text</strong>. Or tap{' '}
+        <strong>Write it with Pepper</strong>: Pepper looks at the picture and writes its alt text in your
+        site&apos;s language, in the box, for you to change before you save it. Your website then uses it:
+      </P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>the <strong>Gallery</strong> block, for each picture, and along its bottom when Show each picture&apos;s alt text is on and the picture has no words of its own (a picture without alt text shows its file name);</li>
+        <li>an <strong>Image</strong> block whose own Alt text is empty;</li>
+        <li>the <strong>hero</strong>&apos;s centred logo (else the hero&apos;s heading).</li>
+      </ul>
+      <P>
+        Alt text changes show on your site straight away, without publishing, as new pictures in the Media
+        library do.
+      </P>
+
+      <H3>FAQ block</H3>
+      <P>
+        Add questions and answers in the block&apos;s settings, and drag a question by its handle to move it.
+        An answer can hold links: tap <strong>Add a link</strong> under it, type the words to show, choose
+        where they go (a page, a part of a page, a pop-up, a web address, an email or a phone number) and tap{' '}
+        <strong>Add to the answer</strong>. The link is written into the answer as{' '}
+        <Mono>[our menu](/menu)</Mono>, and you can type it that way too. A new line in an answer starts a
+        new line on the page. Your site also gives search engines the questions and answers of every FAQ
+        block on a page in one list (FAQ pop-ups are left out), which they may show in search results.
+      </P>
+
       <H3>SEO &amp; Analytics</H3>
       <P>
         Set the meta title (what shows in browser tabs and search results) and meta
         description (the preview snippet under the title). Upload a social preview image
         (ideally 1200×630 — this is what appears when someone shares your URL on Facebook,
         WhatsApp, iMessage, LinkedIn etc.).
+      </P>
+      <P>
+        <strong>Language of the site</strong> is the language your pages are written in (English (UK)
+        unless you choose another; one language per site). Browsers, screen readers, search engines and
+        link previews read it, so a site in Italian is read out and listed as Italian. Publish to put a
+        change live. Each page can have its own title, description and picture: see Search and sharing for
+        each page.
       </P>
       <P>
         <strong>Restaurant details for search</strong> — fill in <em>Cuisine type</em>

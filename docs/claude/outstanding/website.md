@@ -30,3 +30,120 @@ The site header and footer are currently template-baked (`templates/{key}/partia
   (or auto-baselined on first run via `AUTO_BASELINE_UP_TO=024`).
 - Optional: set `STORAGE_DRIVER=s3` + `S3_*` env vars to use S3 / DO Spaces / R2
   instead of local disk for uploads.
+
+**118. Live blocks in the page builder — follow-ups** *(built 7 Nov 2026, merged 3 Dec 2026)*
+- What is done in a frame is real: an order placed there, a loyalty sign-in or join (a real email and member) and a chat (Pepper's allowance) aren't marked as coming from the builder. Only the loyalty card has a sample.
+- The frame shows the draft site's theme as saved; a theme change made on another page needs Reload.
+- Other data blocks (gallery, hours, find us, contact, PDF menus, allergens, Menu (inline), promo, loyalty CTA, reservations widget, the voucher shop) keep their React canvases (inline heading editing); they could move to frames later if they drift.
+- The loyalty card's builder chips are Signed out and Signed in (sample); the sample gift voucher shows on the card's own Vouchers tab inside the frame (there is no third chip that opens that tab, as the hand-drawn canvas had).
+- Links in the frame open the site in a new tab. After placing an order the ordering app opens its order status page in the same frame; in production that page (like every site page) can't be framed by the admin, so the frame would show a refusal there (not tried).
+- Not tried in production behind nginx or with a real Guestplan key; links need the website's address (Website, Domain) and a site whose host reaches the API (the wildcard block does).
+
+**120. Website builder: fixes, safe editing, the Design tab, publishing** *(planned 4 Dec 2026)*
+- The analysis and the plan are in `docs/WEBSITE_BUILDER.md`: verified findings with their causes, the style model, steps B0 to S7 with estimates, nice-to-haves N1 to N4, and the owner's eight decisions (4 Dec 2026).
+- B0, B1 and B2 are built (4 Dec 2026): the live site matches the builder, and the builder fixes. E1, L1 and D1 followed the same day (item 126 has what D1 left), S1 on 5 Dec 2026 (item 128), then S2, D2, E2 and E3 the same day (item 129). Next is S3 (publish history, rollback and preview links).
+- Left by B1 and B2: the link picker's missing-anchor warning doesn't judge `#x` links in the header and footer (they sit on every page), links to the built-in pages, or to another location's pages. On a group with several locations the home page's opening hours, find us and contact show nothing until S4 lets them pick a location. A group menu (no location) on the home page is priced in the first location's currency. The builder's mobile preview still doesn't stack columns (L1).
+
+**121. Website builder: small things the B0 to B2 review found, older than it** *(noted 4 Dec 2026)*
+- `formatPence()` (`shared/orderPricing.js`) knows the symbols for GBP, EUR and USD only; a location in another currency shows a bare number with no symbol on the menu block. Not the website's file: a change there goes to the ordering area.
+- The block picker's search box takes focus as it opens, which raises the on-screen keyboard on a tablet and hides half the list.
+- The block toolbar's buttons are 26 px and a block's drag handle 28 px, under the 48 px rule; they sit over the block and grow into it if made bigger, so they need a design of their own (D1 is the place).
+- Pages & modals shows a LIVE badge on a page marked Draft when the site is live.
+- At 1015 px the sidebar's menu button sits over the Publish button's corner in the builder's side panel.
+- In a very short panel the link picker's list keeps a 200 px floor and can run past the bottom of the screen.
+
+**122. Website blocks: what the CTA strip review found that is older than it** *(noted 4 Dec 2026)*
+- ~~Button and menu links on the site are written as typed~~ Done 4 Dec 2026: `siteLink()` in `shared/links.js` (item 123 has what is left).
+- White text and icons on the accent band: the default accents (`#f4a7b9` in `head.eta`, `#e8a87c` in the theme kit) give about 2:1. The theme kit has `accent_text`, but the site and the builder (`head.eta`, `ThemeFrame.jsx`) set no variable for it; with one (`--c-on-accent` from `inkOn()`), the CTA strip's accent band in `shared/ctaBlock.js` would use it. The same holds for any block that writes white on the accent.
+- `var(--btn-radius)` is not a theme variable (the theme sets `--btn-r`), so these buttons ignore the theme's corners: `find_us.eta`, `promo_cta.eta` and `canvas/dataBlocks.jsx` (website), `allergens.eta` (menus), `loyalty_cta.eta` (loyalty).
+- Other block editors still have their own `Check` (`PromoCtaEditor.jsx`, `OnlineOrderingEditor.jsx`) and inputs under 48 px or without `touch-manipulation` (`HeroEditor.jsx`); move them to `Pills` / `Check` in `website-builder/shared.jsx`. The colour swatches in `ThemeColourPicker.jsx` (the Heading block's colours and others) are under 48 px too.
+- One small speck of the old crop is left beside the small chilli icon (`icon-chilli-small.png`), visible only at the large size.
+
+**123. Website: what the link check left** *(noted 4 Dec 2026)*
+- Other pages write JSON into a script with their own `<` escape or none: `voucherPage.js`, `ordering.eta`, `loyalty_card.eta`, `voucher_balance.eta` (their own areas) could call `scriptJson()` from `shared/links.js`; `manage/index.eta` writes ids only.
+- Rich text on the site (text blocks, story, directions, the widget's saved confirmation text) is the tenant's own HTML, drawn as written. A tenant's staff with Website manage can put script in it; an HTML allowlist for the rich text fields would close that.
+- A Reservations widget block's own confirmation text travels in the iframe's address, so it keeps plain formatting only (`confirmHtmlFromAddress()`). For the full HTML, the widget would read the block from the page on the server (a page and block id in the address instead of the text).
+- The `loyalty_cta.eta` link is built by the server and not drawn through `siteLink()`.
+- The booking widget's fonts are checked against its own list (`_FONT_WEIGHTS` in `reservations_widget.eta`), a copy of the font list in `shared/fonts.js`; a font added there isn't taken by the widget until it is added here too.
+- A link typed as a bare name with a dot, such as `menu.pdf`, is read as a web address (`https://menu.pdf`); a file on the site wants `/uploads/...` or the media picker.
+- Reservations widget (shell): a confirmation button's address has no check in the form; a refused one shows only as the save's error.
+- `menu_pdfs.eta`, `allergens.eta` and the templates' `menu.eta` draw a stored `file_url` / `document_url` as stored, not through `siteLink()`; new values are checked on the way in, values saved before 4 Dec 2026 are not.
+
+**124. Website builder: what E1 left** *(noted 4 Dec 2026)*
+- The leave guard covers the Website page's own links and switches and the browser tab; the app's sidebar, the browser's Back and Ctrl K leave without asking (no router blocker in the app, as the voucher and report designers).
+- The history lives as long as the builder: leaving the page (or switching location or extra page) starts a new one.
+- After a template is saved, undoing back past it brings the old blocks with the new look (the look is saved; only the blocks are in the history).
+- Pages & modals' delete button deletes a page at once, with no confirmation (design rule 6).
+- The "ask before closing the tab" code (beforeunload) is written again in each designer: PageBuilder.jsx, VoucherDesigner.jsx, Vouchers.jsx, ReportBuilder.jsx, ReportPageEditor.jsx. One hook (a shell part) would serve them all, and could hold the router blocker too.
+- A page saved elsewhere and loaded while nothing is unsaved here starts a new history (no Undo past it).
+- The keyboard undo stands aside while any dialog is open (`aria-modal`, `role="dialog"`); a dialog that has neither (some older pickers) still lets Ctrl+Z through to the page.
+
+**125. Website builder: what L1 left** *(noted 4 Dec 2026)*
+- At 1015 px with the block settings open, the canvas is about 300 px wide: columns side by side are squeezed (Full screen gives the page more room). The desktop preview never stacks, by design.
+- Other blocks still switch at a window width (`@media`): Tabs' accordion on phones, the menu, dish list, reviews band and story partials. The mobile preview doesn't show those; D1's wrapper is the place to move them onto container queries.
+- Four columns have equal widths only; three-column widths are the wide middle, left or right.
+- A block moved into a column keeps its saved Container width (the row is hidden in its settings, and inside a column every width draws the same), except the eight `CAPPED_WIDTH_BLOCKS` (FAQ, Allergens, PDF menus, Loyalty, AI chat, Contact, Opening hours, Guestplan): their partials cap their own width by it, so they keep the row inside a column. D1's style model should drop those caps.
+- A pop-up is at most 720 px wide, so "Phones and tablets" always stacks there; the builder edits a pop-up's blocks at the canvas's full width and doesn't show it (the Stack on hint and Help say so).
+- A column is `minmax(0, Nfr)`: a child wider than its column (a wide table, a long unbroken word) spills out of it rather than widening it.
+- `columns.eta` still works out its own outer box (container width, boxed step) instead of using `blockInner()` / the canvas's `innerContainerStyle`: a rule-12 duplicate from before L1, for D1's wrapper to absorb.
+
+**126. Website builder: what D1 left** *(noted 4 Dec 2026)*
+- Schemes are worked out from the theme's colours (`schemeColours()` in `shared/blockStyle.js`); Brand & theme can't show or change them yet (the plan had them defined there).
+- The Heading block keeps its own Space above and below beside the Design tab's Spacing (the Design tab's wins when set); one should go.
+- The template partials (`templates/*/partials`) don't space themselves by the variables yet. Divider, Online ordering and sections with no padding of their own do (review fixes).
+- Mobile values follow the window on the site (`@media (max-width: 700px)`) and the preview box in the builder, not container queries on the wrapper as the plan said: a block in a narrow pop-up on a desktop keeps its desktop spacing. The other window-width rules item 125 lists (Tabs' accordion, menu, dish list, reviews band, story) are not moved either.
+- The contrast warning skips pictures (it can't know the picture's colours); a picture with no shade and white words can be hard to read. Since D2 (5 Dec 2026) headings, links and buttons are checked too, when their colours are set.
+- Onethai's alternating cream bands come from its own stylesheet, so the builder (which draws no template stylesheet) doesn't show them.
+- The block toolbar's 26 px buttons and the drag handle (item 121) are as they were; `CAPPED_WIDTH_BLOCKS` and `columns.eta`'s own outer box (item 125) are not yet folded into the wrapper.
+- A block hidden on phones still loads its pictures and scripts on a phone (it is `display: none`, not left out of the page).
+- From the review: the Design tab's Spacing uses the Boxed inset steps (side margins in Brand & theme), so changing a step there moves every block's space too; step 5 (96 px by default) is less than the own space of the story (110), order options and dish list (100) and reviews band (90), so on those Spacing can only take space away. The steps switch to their phone values at 600 px; the Design tab's phone values start at 700 px. A spacing scale of its own in Brand & theme (D2) would settle all three.
+- A block hidden on one device still claims its anchor: a desktop-only and a phone-only Reservations widget leave the phone's `#reservations` link pointing at the hidden one.
+- The theme's `hero` settings (`overlay_opacity`, `min_height_px`; `--hero-overlay` in `head.eta` and `ThemeFrame.jsx`) have no control and no reader; the Hero block's shade is its Design tab. Help no longer mentions them; they can be dropped.
+- Voucher and loyalty blocks take a scheme's button ink only on the primary colour (`var(--c-on-primary, ...)` in `voucher_shop.eta`, `voucher_balance.eta`, `loyalty_card.eta`); a block colour of Accent under a scheme keeps the ink worked out from the theme's accent.
+
+**127. Website builder: what the fonts step left** *(noted 4 Dec 2026)*
+- `admin/src/components/website-builder/shared.jsx` is claimed by the reports area in `areas.json`, though only the website builder uses it. Move it to the website area (and its baseline crossings) in a small change of its own.
+- ~~The page builder's undo merges changes to one block within a second into one step, even separate taps~~ Done 5 Dec 2026: `editKey()` in `shared/editHistory.js` merges only changes to the same fields.
+- Only the hero has a font for its words in italics. The story, the dish list and the order options draw their accent words in the theme's accent font with no choice of their own.
+- The accent font loads on a page only when a block in `ACCENT_BLOCKS` (`head.eta`) or a block naming `@script` is on it; a block added later that uses `var(--f-script)` must be added to that list.
+- ~~Italics are drawn by the browser, not the font's own italic~~ Done 5 Dec 2026: `googleFontsUrl(names, { italic: true })` on the site and in the builder.
+- ~~On the live Onethai site, `section.block h2, h3 { font-family: 'Fraunces' !important }` overrides the Heading block's and the dish list's own fonts~~ Done 5 Dec 2026: the rule sets no font (`onethai/partials/styles.eta`, `ThemeFrame.jsx`).
+- ~~The Reservations widget block's three font pickers offer no Accent~~ Done 5 Dec 2026 (`themeFontName()` for the widget's frame). `siteDataSvc.js` still keeps its own `FONT_WEIGHTS` copy and `buildGoogleFontsUrl()` for rich text fonts: item 128.
+- A theme kit made from a kiosk design brings the kiosk's script font, or Caveat when it has none, so Use this on Brand & theme replaces the accent font as it does the heading and body fonts.
+- The block preview's font collection (`collectBlockFonts` in `head.eta`) doesn't walk `it.block`; no live-frame block uses the accent font today.
+- Onethai heroes made before the fonts step take the theme's heading weight (they were held at 400 on the live site); new ones start at 400.
+
+**128. Website builder: what S1 and the fonts tidy-up left** *(noted 5 Dec 2026)*
+- `voucher_app.eta`, `loyalty.eta`, `not-found.eta` and `reservations_widget.eta` still write `<html lang="en">`; only the pages through `head.eta` take the site's language (`siteLanguage()` in `shared/siteConfig.js`).
+- The home page and location pages have no search title, description or picture of their own: they use the site's (SEO & Analytics, with a location's own settings laid over it), a location page with its name in the title. Only extra pages have the fields (`website_pages`).
+- Alt text is matched by the picture's address (`loadMediaAltForBlocks()`): two library items with the same address take the newest one's, and a block holding an address that isn't in the library (pasted, or the file was replaced under a new address) has none. The Image block's own alt text wins.
+- Alt text isn't published: it shows on the live site as soon as it is saved, like the media library itself.
+- A FAQ answer's links are typed syntax (`[words](address)`), with Add a link to write it (brackets in the address stored as `%28` / `%29`); there is no rich text in answers, and an address typed by hand can't hold a `)`.
+- The page form's title hint names the tenant site's name (`site_name`, else the tenant's); a location page whose location has a name of its own is titled with that on the site.
+- `siteDataSvc.js` keeps its own `FONT_WEIGHTS` table and `buildGoogleFontsUrl()` for fonts named in rich text, apart from `shared/fonts.js`; it asks for no italics.
+- Hiding a page from search engines leaves it in the site's menus and its links; a page hidden this way is still reachable by its address.
+
+---
+**129. Website builder: what S2, D2, E2 and E3 left** *(noted 5 Dec 2026)*
+- A scheduled publish isn't checked when it fires: the check runs in the Publish window and on the publish route only (`publishCheckSvc.js`).
+- The check doesn't read the header's and footer's own links (their config, not blocks), and doesn't know whether `/loyalty` or `/vouchers` are switched on: a link to either is taken as good.
+- `emptyBlock()` (`shared/publishCheck.js`) restates five partials' one-line "nothing to draw" conditions (`image.eta`, `opening_hours.eta`, `gallery.eta`, `reviews_band.eta`, `menu_inline.eta`; find us, contact and the CTA strip already call shared rules). Move each into a shared helper the partial calls too if any grows past a one-liner.
+- `publishCheckSvc.js` loads the staging bundle with `loadTenantBundle({ slug })`, a system-mode slug lookup, though the tenant is known (it checks the bundle is the caller's). A tenant-scoped loader would be tidier.
+- Locks: the API checks every save of blocks in `routes/website.js` and Override staging. `storeSetup.website()`'s copy mode copies a location's blocks (locks included) into a new location without the check; a page's own fields (PATCH `/pages/:id` `is_published`, `kind`, `slug`) can take a page holding locked blocks off the site; the checks read the current blocks without `FOR UPDATE`, so a save at the same moment as a lock can overwrite it.
+- The builder offers Lock by the account's role (`usePermission().isOwnerOrAdmin`, from `/me`), not the PIN person's on a shared office device: an admin account with an operator signed in by PIN sees Lock, and the API refuses the save (403 `locked_blocks`). `/me` doesn't report the PIN person's role for any page yet.
+- Move up and down step over a Tabs block (into a Columns block's column, not into a tab); Move to lists the tabs.
+- The outline shows every tab's blocks, but the canvas still shows the open tab only: selecting a block in a closed tab from the outline doesn't open its tab.
+- At 1015 px the builder's toolbar still wraps onto two rows while Back to saved shows. The Outline button shows its word only from 1536 px (an icon with a label below that), to keep the toolbar on one row.
+- The block toolbar's own buttons are still about 26 px (item 121); More holds the rarer actions as 48 px rows in words.
+- The Type part of the Design tab isn't offered on blocks with fonts of their own (hero, heading, CTA strip, scrolling text): they keep their own font settings. A heading font of Theme body with a text font of Theme heading on one block draws both from `--blk-hf` / `--blk-tf` only: the partials' own `var(--f-heading)` and `var(--f-body)` keep the theme's there.
+- The CSS class name is written on the block's wrapper only; there is no custom CSS (decision 3), so a class is only useful to a template's own stylesheet or a script.
+- Backspace deletes the selected block as Delete does (a Mac's delete key is Backspace); Undo brings it back, there is no confirmation.
+
+**130. Website: what the gallery's words and buttons and Pepper's alt text left** *(noted 5 Dec 2026)*
+- No alt text for many pictures at once: Write it with Pepper works on one picture at a time in the Media library. A bulk "write alt text for every picture without it" (one model call each, a progress list, nothing saved until confirmed) would help a library of hundreds.
+- The Image block's own Alt text field and the hero's picture fields have no Pepper button; only the Media library does (the Image block falls back to the library's alt text).
+- The lightbox shows the picture alone: a picture's words and button aren't drawn in it.
+- `data.overlays` keeps the entry of a picture that leaves a category gallery (the editor drops it only for an items gallery, where the picture is unticked). It does no harm (not drawn, not checked) and comes back if the picture returns to the category; nothing clears it.
+- The builder canvas works out a gallery's columns from its preview box, the site from the screen (media queries). With the settings panel or the outline open, the preview box is narrower than the window, so the canvas can show fewer columns than the site would in the same window.
+- The words editor lists the gallery's pictures from `GET /media/items`, which gives the newest 200: in a larger library, an older hand-picked picture can't be given words there (the canvas and the picture picker had the same limit before).
+- The band's look and size are one setting for the whole gallery, not per picture; the button's colours follow the band (no colour of its own).

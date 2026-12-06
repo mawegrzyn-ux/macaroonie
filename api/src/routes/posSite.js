@@ -32,7 +32,7 @@ import { androidApp, APK_MIME } from '../services/androidAppSvc.js'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DIST = path.resolve(__dirname, '..', '..', '..', 'pos', 'dist')
 
-const PASS_PREFIXES = ['/pos-api', '/ws', '/uploads/', '/api/', '/receipt/']
+const PASS_PREFIXES = ['/pos-api', '/ws', '/uploads/', '/api/', '/receipt/', '/remote-api']
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -147,6 +147,12 @@ async function posSite(app) {
     // A short address to type on a mini PC: the page with the hub's installer.
     if (host === 'pos' && (urlPath === '/hub' || urlPath === '/hub/')) {
       reply.code(302).header('location', '/pos-api/hub/setup').send()
+      return reply
+    }
+
+    // A short address to type on a PC: the page with Macaroonie Remote (remote access).
+    if (urlPath === '/remote' || urlPath === '/remote/') {
+      reply.code(302).header('location', '/remote-api/setup').send()
       return reply
     }
 

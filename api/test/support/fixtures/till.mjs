@@ -3,7 +3,7 @@
 // layout, order flows. Hands on made.orderType and made.tillDevice. Last
 // (fillLate), till sales made up and cleared, once the printers, kitchen,
 // kiosk and screens are there too.
-import { ok } from '../app.mjs'
+import { ok, as, sql } from '../app.mjs'
 
 export const order = 140
 // After the menu screens, where the test sales have always been made.
@@ -12,7 +12,7 @@ export const lateOrder = 190
 export const kinds = { dayId: ['pos_days'] }
 
 export async function fill(ctx) {
-  const { V, mark, slug, made, c, step, post, put, patch } = ctx
+  const { V, mark, slug, made, c, step, post, put, patch, ids, tenantId, sub } = ctx
   const { dish, menuSection } = made
   const tax = await step('tax rate', () => post('/api/tax-rates', { name: mark + ' Zero', rate: 0 }))
   if (tax) await step('tax rate value', () => put(`/api/tax-rates/${tax.id}/values`, { values: { [V]: 5 } }))
@@ -117,6 +117,19 @@ export async function fill(ctx) {
       }))
       if (askFlow) await step('order flows order', () => put('/api/pos/order-flows/order', { ids: [addFlow.id, askFlow.id] }))
     }
+  }
+
+  // Remote access (migration 239): a PC linked by the code it shows, renamed
+  // and set not to ask, and a finished session for the record (sessions start
+  // only with the device online, so it is written here).
+  const remoteCode = await step('remote pairing', () => ok(as(null, null).post('/remote-api/pairings', { platform: 'windows', device: { os: 'Windows 11', hostname: mark + '-PC' } }), 'remote pairing'))
+  const remotePc = remoteCode && await step('remote link', () => post(`/api/pos/remote/venues/${V}/link`, { code: remoteCode.code, name: mark + ' Office PC', consent: 'ask' }))
+  if (remotePc) {
+    ids.remoteAgent = remotePc.id
+    await step('remote settings', () => patch(`/api/pos/remote/agents/${remotePc.id}`, { name: mark + ' Back office PC', consent: 'unattended' }))
+    await step('remote session', () => sql`
+      INSERT INTO remote_sessions (tenant_id, agent_id, venue_id, started_by, started_by_name, view_only, asked, accepted_at, ended_at, end_reason)
+      VALUES (${tenantId}, ${remotePc.id}, ${V}, ${sub}, ${mark + ' Owner'}, false, true, now(), now(), 'viewer')`)
   }
 }
 

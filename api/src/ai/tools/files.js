@@ -8,6 +8,7 @@
 // areas and prompt lines stay in its own file. pepper-tools-registry.test.mjs
 // fails if one is left out.
 
+import * as artifacts_ from './artifacts.js'
 import * as briefing_ from './briefing.js'
 import * as cash_ from './cash.js'
 import * as forms_ from './forms.js'
@@ -30,6 +31,7 @@ import * as today_ from './today.js'
 import * as venue_ from './venue.js'
 
 export const FILES = [
+  ['artifacts.js', artifacts_],
   ['briefing.js', briefing_],
   ['cash.js', cash_],
   ['forms.js', forms_],

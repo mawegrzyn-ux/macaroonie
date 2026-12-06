@@ -15,7 +15,7 @@ const _blockId = `dl-${(it.block.id || Math.random().toString(36).slice(2, 8)).t
     .<%= _blockId %> { grid-template-columns: 1fr !important; gap: 24px 0 !important; }
   }
 </style>
-<section class="block" style="padding:100px 0; background:var(--c-surface); border-top:1px solid var(--c-border); border-bottom:1px solid var(--c-border);">
+<section class="block" style="padding:var(--blk-pt, 100px) 0 var(--blk-pb, 100px); background:var(--blk-bg, var(--c-surface)); border-top:1px solid var(--c-border); border-bottom:1px solid var(--c-border);">
   <div style="<%= containerStyle %>">
     <% if (d.heading || d.subheading) { %>
       <div style="margin-bottom:48px;">
@@ -33,7 +33,7 @@ const _blockId = `dl-${(it.block.id || Math.random().toString(36).slice(2, 8)).t
     <div class="<%= _blockId %>">
       <% cols.forEach(function(col){ %>
         <div>
-          <h3 style="font-family:'Caveat', var(--f-heading), cursive; font-weight:600; color:var(--c-primary); font-size:1.7rem; padding-bottom:14px; margin:0 0 24px; border-bottom:1px solid var(--c-border);">
+          <h3 style="font-family:var(--f-script); font-weight:600; color:var(--c-primary); font-size:1.7rem; padding-bottom:14px; margin:0 0 24px; border-bottom:1px solid var(--c-border);">
             <%= col.title || '' %>
           </h3>
           <% const _dishes = col.dishes || [] %>

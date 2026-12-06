@@ -761,6 +761,7 @@ export function Section() {
           ['POST /api/ai/receipts/read', 'A petty cash receipt: { venue_id, file } -> { merchant, description, date, amount, vat_amount, paid_by_card, category_id, notes }; nothing saved. Cash reconciliation manage + ai_assistant view (services/receiptReadAi.js). See Cash Reconciliation.'],
           ['POST /api/ai/store-openings/wizard, /:id/describe', 'The venue setup wizard: a draft without Pepper; Pepper filling the steps from a description. See New locations.'],
           ['GET/DELETE /api/ai/conversations[/:id], POST /api/ai/chat', 'The caller\'s own chats (user_sub); the list and a chat carry closed (erased, read only), a chat also running (a turn or card holds it). chat { conversation_id?, message, attachments?, page? } returns the whole conversation as display items plus stop_reason and notice; with Accept: text/event-stream it streams (see Streaming above). conversation_id null = a new chat\'s only message was refused and the chat removed. 409 while another turn or a card holds the chat, or when it is closed.'],
+          ['PATCH /api/ai/conversations/:id, GET /api/ai/conversations/:id/export', 'Name the caller\'s own chat { title } (cleanTitle(): one line, 1 to 80 characters; 400 for a blank one or any other key), or download it as Markdown (chatMarkdown(), text/markdown, no-store, an attachment named by chatExportName()). Both 404 conversation_gone for another person\'s chat or another group\'s. See Chat names and export.'],
           ['POST /api/ai/attachments, GET/DELETE /api/ai/attachments/:id', 'Upload one file (multipart field file) -> { id, name, kind, media_type, bytes }; the file itself, uploader only; remove an unsent upload. See Attached files above.'],
           ['POST /api/ai/actions/:id/confirm | cancel', 'Confirm cards; hold the chat like a turn (409 while a turn holds it). confirm { via?, word?, values? }: word = what was typed on a destructive card (422 without it, 422 for any voice confirm of one); values = editable fields changed on the card (422 for a field the tool doesn\'t list, 400 from the tool\'s schema). A card already done or failed answers with its first outcome (step 4c); a second press while the first holds the chat waits for it. The reply carries closed: an anonymise card closes the chat it ran in.'],
           ['POST /api/ai/actions/:id/undo', 'Undo on a done card (step 4d): a reversible tool with an inverse, within UNDO_MINUTES (10) of decided_at, the caller\'s own chat only (404 otherwise, also for another tenant). 410 once the window has closed, 422 for a change without Undo. Runs once (undone_at claimed); ai_assistant above none, no model key needed.'],
@@ -786,12 +787,16 @@ export function Section() {
         page chip with <Mono>pageAware</Mono>, the <Mono>Sources</Mono> list under an answer
         that used the web),{' '}
         <Mono>AssistantDrawer.jsx</Mono> (Ask Pepper panel from the sidebar, earlier chats,{' '}
-        <Mono>maca_ai_conversation</Mono>), <Mono>pages/AiAssistant.jsx</Mono> (/ai, the
+        <Mono>maca_ai_conversation</Mono>, per browser: the chat it names may have gone, and a 404
+        with code <Mono>conversation_gone</Mono> makes ChatView treat it as a new chat, the first
+        message starting one, also when that message was sent before the check came back), <Mono>pages/AiAssistant.jsx</Mono> (/ai, the
         Pepper page: Chat, Connect, Settings, Activity), <Mono>pages/mobile/MobileAssistant.jsx</Mono>,{' '}
         <Mono>components/platform/AiLimitsPanel.jsx</Mono> with <Mono>AiKeyCard.jsx</Mono>. Website block{' '}
         <Mono>ai_chat</Mono>: <Mono>views/site/blocks/ai_chat.eta</Mono> (vanilla JS, hides
         itself unless /ai-api status is enabled, <Mono>maca_ai_chat_[tenantId]</Mono>), editor{' '}
-        <Mono>AiChatEditor.jsx</Mono>, canvas <Mono>AiChatCanvas</Mono> (a still mock).
+        <Mono>AiChatEditor.jsx</Mono>, canvas <Mono>AiChatCanvas</Mono> (the partial in a live preview
+        frame; a hidden note instead when the chat is off, read only by people who can see Pepper&apos;s
+        settings).
       </P>
       <H3>Setup</H3>
       <P>
@@ -1232,6 +1237,83 @@ export function Section() {
         (<Mono>api/eval/tasks/safety.mjs</Mono>, with <Mono>readers</Mono>: the stand-in answers the tool&apos;s own
         model call), and <Mono>change_rule</Mono> (step 9a: the same rule, only its number changed).
       </P>
+      <H3>Pictures from image makers (migration 336)</H3>
+      <P>
+        Tables <Mono>ai_image_keys</Mono> (one row per group and maker: <Mono>provider</Mono> openai, gemini or grok,{' '}
+        <Mono>api_key</Mono> sealed with <Mono>seal()</Mono> and listed in <Mono>SEALED</Mono>, <Mono>key_hint</Mono> the
+        last four characters, <Mono>model</Mono>, <Mono>enabled</Mono>, <Mono>is_default</Mono> with a partial unique
+        index so a group has one first choice) and <Mono>ai_images</Mono> (the log: who, maker, model, words, shape,
+        the <Mono>media_items</Mono> row made, ok or the error, milliseconds). RLS forced on both. Report decisions in{' '}
+        <Mono>api/src/reports/catalogue/pepper.js</Mono>; registry object <Mono>pepper.pictures</Mono>.
+      </P>
+      <DataTable
+        head={['Part', 'Where']}
+        rows={[
+          ['The makers', 'shared/imageMakers.js: IMAGE_MAKERS (label, default model, models, sizes or ratios), IMAGE_SHAPES, PROMPT_MIN / PROMPT_MAX (2000, what a card field holds), pickMaker(keys, asked, { references }), pictureFileName(), keyHint(), cleanModel().'],
+          ['Calling them', 'api/src/services/imageMakers.js: makePicture({ provider, apiKey, model, prompt, shape, references }) returns { buffer, mimetype, model, revised_prompt }; checkMakerKey() for Check and save. OpenAI POST /v1/images/generations (b64_json, size from the shape); Gemini POST /v1beta/models/{model}:generateContent with responseModalities IMAGE and imageConfig.aspectRatio (x-goog-api-key); xAI /v1/images/generations with response_format b64_json, the shape in the words. MakerError maps a key turned down to 401, too many requests 429, a refusal 422, an unknown model 502, a timeout 504 (150 s to make, 15 s to check). pictureType() checks the bytes are PNG, JPEG or WebP. env AI_IMAGE_BASE_URL (tests only) sends every call to one address.'],
+          ['Making one', 'POST /api/ai/images (routes/aiImages.js; Media manage (PICTURE_MODULES) and Pepper View, Pepper switched on): picks the maker (409 none, 422 the one asked for has no key), counts ai_images (PICTURES_PER_PERSON 10 in PICTURE_WINDOW_MINUTES 10 by user_sub, PICTURES_PER_GROUP_DAY 100; 429 before the maker is asked: the route\'s rate limit lets Pepper\'s in-process calls through, so the count is the real limit), unseals the key, makes the picture, stores it with getStorage().put, upserts the PICTURES_CATEGORY category, inserts media_items (scope shared, alt text) and ai_images; 201 { item, provider, provider_label, model, category, ms }. A maker failure is logged with ok false; a key the maker turns down is a 409 for the group; another 403 (an account problem) is a 502 with the maker\'s words. A save that fails after the maker answered is logged, its stored file deleted, and answered 502.'],
+          ['The group\'s makers', 'GET /api/ai/images/makers (enabled makers and shapes); GET /api/ai/status adds image_makers.'],
+          ['Platform', 'GET /api/ai/images/platform/:tenantId (the view: each maker with has_key, key_hint, model, enabled, is_default, and this month\'s made and failed), PUT /platform/:tenantId/:provider { api_key?, model?, enabled?, is_default? } (a new key is checked first; the first key becomes the default; is_default clears the others), POST /platform/:tenantId/:provider/test, DELETE /platform/:tenantId/:provider. requirePlatformAdmin, system mode by the tenant in the URL. GET /api/ai/platform/tenants adds image_keys and pictures. Admin: components/platform/ImageKeysCard.jsx, opened from each row of AiLimitsPanel.jsx.'],
+          ['Pepper', 'make_picture (tools/artifacts.js, consequential, confirm): describe() checks Media manage and finds the maker through GET /makers, and pins it (pin.maker), so a first choice changed while the card waits doesn\'t move it; editable prompt (note) and alt_text; run() posts to /api/ai/images through callApi and returns the message for the model plus _card (url, item, file name, size, alt text, maker, category, link /media?item=&category=). display() turns the result into a picture item under the done card.'],
+          ['Media library at one picture', 'pages/Media.jsx reads ?item= and ?category= (UUIDs only) and passes openItem / openCategory to MediaLibrary.jsx, which starts on that category and selects and scrolls to the item once loaded (data-media-item on each tile).'],
+        ]}
+      />
+      <H3>Pictures to work from</H3>
+      <P>
+        A picture can be made from up to <Mono>REFERENCES_MAX</Mono> (3) others: a picture the person attached in the chat,
+        or one in the group&apos;s Media library. No migration: the names are kept in the action&apos;s input.
+      </P>
+      <DataTable
+        head={['Part', 'Where']}
+        rows={[
+          ['Which makers', 'shared/imageMakers.js: references true on openai and gemini, false on grok; takesReferences(key). pickMaker(keys, asked, { references }) returns { noReferences: asked } for a named maker that can\'t, { noReferences: null } when none of the group\'s can, and otherwise the first choice if it can, else the first that can in IMAGE_MAKER_KEYS order. noReferencesWords() says why.'],
+          ['The route', 'POST /api/ai/images takes references: [{ attachment_id } | { media_item_id }] (each object strict, at most 3). loadReferences() in routes/aiImages.js: an attachment must be the caller\'s own (loadOwnAttachment(), by user_sub) and kind image; a media item the tenant\'s and image/*, its bytes read with mediaBytes() (till\'s public printDesignSvc.js), never from an address a browser sent. Each failure is a 404 or 422 before the maker is asked and before anything is logged. GET /makers adds references per maker.'],
+          ['Preparing them', 'referencePicture(bytes) in services/imageMakers.js: sharp turns it upright and fits it inside 1536 px, PNG when it has transparency, JPEG at 90 otherwise; null over 8 MB. Without sharp the bytes go as they are when pictureType() knows them.'],
+          ['Sending them', 'ChatGPT: POST /v1/images/edits as multipart/form-data (model, prompt, n, size, each picture as image[] named reference-N.ext). Gemini: an inlineData part for each picture before the words. makePicture() refuses references for a maker without them (422).'],
+          ['Pepper', 'make_picture takes attached_pictures (names of pictures attached in this chat: staff_chat only, the person\'s own, matched by pickByName() newest first) and media_pictures (Media library file names, image/* only). referencesFor() finds them in describe(), which adds the Working from line and picks a maker that can, and again in run(), which sends their ids. The done message names them.'],
+          ['Picture names for the model', 'A picture block carries no file name, so runTurn() (chat.js) adds a hidden _context line after the attachments of a message with pictures, staff chat only: picturesNote() with the names as JSON, marked as data.'],
+        ]}
+      />
+      <H3>Tables, charts and diagrams in the chat</H3>
+      <P>
+        Three tools in <Mono>tools/artifacts.js</Mono>, section <Mono>artifacts</Mono>: <Mono>show_table</Mono> (core,
+        read only), <Mono>show_chart</Mono> (core) and <Mono>show_diagram</Mono>. Each checks its input with a shared
+        rule and returns a short line for the model and the card in <Mono>_card</Mono>.
+      </P>
+      <DataTable
+        head={['Part', 'Where']}
+        rows={[
+          ['Tables', 'shared/chatArtifacts.js normaliseTable(): up to 12 columns and 100 rows, formats text, number, money, percent, date (cells drawn with formatValue() from shared/reports/format.js); tableCsv() with CRLF, quoting and a quote mark before a cell starting = + - @ tab or return.'],
+          ['Charts', 'normaliseChart() (bar, line, area, combo, pie; 6 series, 60 points) and chartResult(), which builds the report result shape so the chat draws with ReportChart (shared/reports/chart.js); percentages become fractions as the report engine keeps them. chartTable() for Show the figures and the CSV.'],
+          ['Diagrams', 'shared/diagram.js: normaliseDiagram() (boxes, rounds, diamonds, circles; tones), layoutDiagram() (loops turned round, longest-path layers, a point for each layer a long arrow crosses, barycentre ordering, arrows spread along a box\'s side), diagramSvg() with every word escaped.'],
+          ['The _card path', 'A non-confirm tool\'s result keeps _card on its tool_result for the chat; clean() in chat.js strips it before any block goes to the model, and shownResult() (tools/index.js) strips _undo and _card from what the model reads. displayOf() merges _card back into the item. A done confirm card gets shown from tool.display(result) through doneShown() in actionView().'],
+          ['Admin', 'components/ai/artifacts.jsx (lazy from ChatView.jsx): PictureCard, TableCard, ChartCard, DiagramCard in one frame with a full-size view (focus on Close, back to the opener after; Escape caught in the capture phase and stopped, so the Ask Pepper drawer stays open), and downloads (CSV with a byte order mark, SVG, PNG at twice the size through a canvas, a chart\'s with legend inside, the picture by fetch; a failed one says so). ChatView.jsx also draws a markdown table in an answer (markdownTable(), chat-md-table).'],
+          ['In AI apps', 'The staff connector offers the three show tools too, but draws nothing there (_card is never sent): outside staff_chat each returns the figures instead (a table\'s columns and formatted rows, a chart\'s figures, a diagram\'s boxes and arrows) and tells the app to put them in its answer.'],
+          ['Chart dates', 'dateBucket() in shared/chatArtifacts.js: labels that are all real days (isDay()) step by year, quarter, month (all the 1st), week (one weekday) or day, and chartResult() gives the date column that bucket, so six months are six slots; dates too uneven for a timeline are words, one slot each.'],
+          ['Erasure', 'eraseFromAi() scrubs a guest\'s identifiers from ai_images.prompt; cleanUpAi() clears prompt, user_email and user_sub after 365 days, as the audit; an emailed request clears user_sub and user_email (the steps in outstanding/shell.md item 86), and the delete-account page and Privacy 9 say so.'],
+        ]}
+      />
+      <P>
+        Tests: <Mono>api/test/pepper-pictures.test.mjs</Mono> with the stand-in makers in{' '}
+        <Mono>api/test/support/fake-image-makers.mjs</Mono> (a key with &quot;bad&quot; is turned down, words with
+        &quot;forbidden&quot; refused, the model &quot;nope&quot; unknown; the edits endpoint reads its form into fields
+        and files); <Mono>shared/test/imageMakers.test.mjs</Mono>,{' '}
+        <Mono>chatArtifacts.test.mjs</Mono> and <Mono>diagram.test.mjs</Mono>.
+      </P>
+      <H3>Chat names and export</H3>
+      <P>
+        No migration: the name is <Mono>ai_conversations.title</Mono>, which the first message has always set.
+      </P>
+      <DataTable
+        head={['Part', 'Where']}
+        rows={[
+          ['The name', 'cleanTitle() in shared/chatExport.js: white space folded to single spaces, cut to TITLE_MAX (80). runTurn() (chat.js) names a chat from its first message (or its files\' names) with it, only WHERE title IS NULL, so a name given before or after stays. PATCH /api/ai/conversations/:id sets it and leaves updated_at alone, so naming a chat doesn\'t move it up the list.'],
+          ['The file', 'chatMarkdown({ title, items, exportedAt, origin }) turns the display items (displayItems(), the same the chat draws, so no _context or page lines) into Markdown: You and Pepper turns, steps in italics, notes quoted, a confirm card as its title, status words, lines, result or error and the picture it made; a table through tableCell(), a chart through chartTable(), a diagram as its arrows then the boxes without one, a page link and a picture made whole with publicOrigin(req) (only http(s) and app paths; anything else is words only), a form with its venue, day and saved line. Times in UTC.'],
+          ['The file name', 'chatExportName(title, day): pepper-<fileStem(title, \'chat\')>-<yyyy-mm-dd>.md. The route sends it in content-disposition and the admin names the download the same way.'],
+          ['Admin', 'ConversationList in components/ai/AssistantDrawer.jsx (the Earlier chats list on the Pepper page, in the drawer and on the phone): Name this chat (an inline form, Save and Cancel, Escape cancels, a blank name refused on the spot), Export this chat (api.download(), a spinner while it runs, a message on the row if it fails) and Delete chat, each 48 px.'],
+          ['Tests', 'api/test/pepper-chat-names.test.mjs (a name kept through the next message and cut to 80, the list order unchanged, 400s, 404 for another person and another group; the export\'s headers and content) and shared/test/chatExport.test.mjs.'],
+        ]}
+      />
     </section>
   )
 }

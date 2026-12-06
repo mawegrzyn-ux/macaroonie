@@ -56,7 +56,8 @@ export function Section() {
         What it can do follows your role: if you can only view the rota, it can tell you who is
         working but can't change the rota, and it shows pay and tips only if your role can see
         them. Earlier chats are under <strong>Earlier chats</strong> (the clock button in the
-        panel); delete one with the bin button.
+        panel): name one with the pencil, save a copy with the download arrow, and delete one
+        with the bin button (see Naming and exporting a chat below).
       </P>
       <P>
         Pepper&apos;s answer appears as it is written, with a line under it saying what it is
@@ -594,6 +595,104 @@ export function Section() {
         if one is refused, take a screenshot of it instead. If a file can't be read, the
         message and the file go back into the message box so you can try again.
       </InfoBox>
+      <H3>Pictures from Pepper</H3>
+      <P>
+        Ask Pepper for a picture, for example <em>"Make a wide photo of our pad Thai for the
+        website banner"</em>. Pepper writes the instructions for an image maker (ChatGPT,
+        Gemini or Grok, whichever your group has) and shows a card first: what it will draw,
+        the shape, which maker, and where it goes. Tap <strong>Change what to draw, what it
+        shows (alt text)</strong> to rewrite the instructions, then <strong>Make it</strong>.
+        A picture takes up to a minute or two.
+      </P>
+      <P>
+        The picture shows in the chat with a link, <strong>Open in the Media library</strong>,
+        which opens the library at that picture. Every picture goes in the{' '}
+        <strong>Pepper pictures</strong> category, with its alt text, ready for the website,
+        menus, screens and vouchers. Tap the picture to see it full size, or{' '}
+        <strong>Picture</strong> to download it.
+      </P>
+      <InfoBox type="info">
+        Making a picture needs Manage on the Media library. Each picture is charged to your
+        group by the image maker, so Pepper always asks first and never makes one by itself.
+        One person can ask for 10 pictures in 10 minutes, and a group for 100 a day. The
+        shapes are square, wide and tall; Grok makes them from the words only, so its shape
+        can differ. If no maker is set up, or one turns your group&apos;s key down, ask
+        Macaroonie support. Pepper can&apos;t change part of a picture yet: ask for a new one
+        with different words, or one made from it (below).
+      </InfoBox>
+      <H3>Making a picture from one you have</H3>
+      <P>
+        Pepper can work from pictures you already have: your logo to put on a box, a dish to
+        show in a new setting, or a style to follow. Either attach the picture in the chat with
+        the paper clip, or name one in the Media library, then say what to do with it, for
+        example <em>&quot;Put this logo on a macaron box&quot;</em> or{' '}
+        <em>&quot;Make a poster in the style of pad-thai.png from the Media library&quot;</em>.
+        The card says what it is working from on its <strong>Working from</strong> line, such
+        as <em>logo.png (attached)</em> or <em>pad-thai.png (Media library)</em>.
+      </P>
+      <InfoBox type="info">
+        Up to 3 pictures for each new one. Only ChatGPT and Gemini work from a picture: Grok
+        draws from words only, so when your group&apos;s first choice is Grok, Pepper uses
+        ChatGPT or Gemini instead, and says so on the card. A picture attached in the chat
+        is yours: other people can&apos;t make pictures from it. In an AI app (Connect),
+        name a Media library picture instead of attaching one.
+      </InfoBox>
+      <H3>Tables, charts and diagrams in the chat</H3>
+      <P>
+        When figures are easier to read as a table or a chart, Pepper draws them in the chat:
+        for example <em>"Compare last week's sales by venue as a chart"</em> or{' '}
+        <em>"Show the closing up steps as a diagram"</em>. Each one is a card:
+      </P>
+      <DataTable
+        head={['Card', 'What you can do']}
+        rows={[
+          ['Table', 'Money, numbers and percentages are set out in columns. Download it as CSV for a spreadsheet.'],
+          ['Chart', 'Bars, lines, areas, a pie, or bars and a line together. Show the figures under it, or download it as PNG, SVG or its figures as CSV.'],
+          ['Diagram', 'Steps and choices joined by arrows, such as a process or who reports to whom. Download it as PNG or SVG.'],
+          ['Picture', 'A picture Pepper made. Open it in the Media library or download it.'],
+        ]}
+      />
+      <P>
+        Tap the arrows in a card&apos;s corner to see it full size; Escape or the cross closes it.
+        A chart&apos;s PNG and SVG carry its key (the names of the series or the parts).
+        A short list in an answer may also come as a plain table. The figures come from what
+        Pepper looked up in the chat, so check them against the report or page before you
+        act on them.
+      </P>
+      <H3>Naming and exporting a chat</H3>
+      <P>
+        A chat is named after its first message until you give it a name of your own. Open{' '}
+        <strong>Earlier chats</strong>, tap the pencil next to the chat, type the name (up to 80
+        characters) and press <strong>Save</strong>. <strong>Cancel</strong> or Escape keeps the
+        old name. A name you give stays as the chat goes on, and the chat keeps its place in
+        the list.
+      </P>
+      <P>
+        To keep a copy, tap the download arrow next to the chat. It saves as a Markdown file
+        named after the chat and the day, for example{' '}
+        <Mono>pepper-sales-last-week-2026-12-05.md</Mono>. The file has the chat&apos;s name, when
+        it was exported (in UTC), and what you and Pepper said, in order:
+      </P>
+      <DataTable
+        head={['In the chat', 'In the file']}
+        rows={[
+          ['A table', 'A table, with money, numbers and percentages as the chat shows them.'],
+          ['A chart', 'Its figures as a table.'],
+          ['A diagram', 'Its steps and arrows as a list.'],
+          ['A picture', 'A link to the picture, with where it is in the Media library.'],
+          ['A confirm card', 'What it asked, and what became of it: done, cancelled, failed or not confirmed in time.'],
+          ['A page link or a form', 'The link, or the form with its venue, day and what was saved.'],
+        ]}
+      />
+      <P>
+        Any text editor opens the file. Apps that read Markdown, such as Notion or Obsidian,
+        show its headings and tables.
+      </P>
+      <InfoBox>
+        The file holds everything the chat holds, figures and names included. Keep it as
+        carefully as the reports it came from. Pepper&apos;s notes to itself and the page you
+        were on aren&apos;t in it.
+      </InfoBox>
       <H3>Talking to Pepper</H3>
       <P>
         The <strong>microphone</strong> next to the message box works two ways. <strong>Tap</strong> it to start,
@@ -892,6 +991,26 @@ export function Section() {
         without it and says <em>Web search wasn&apos;t available for this one</em>. The AI usage
         tab says which groups have web search on and how many searches each has made this month;
         Anthropic charges for each search on top of the usual use.
+      </P>
+      <H3>Image makers for pictures (platform admins)</H3>
+      <P>
+        Each restaurant group pays for its own pictures, with its own key. On the{' '}
+        <strong>Platform</strong> page, <strong>AI usage</strong> tab, open{' '}
+        <strong>Image makers</strong> under the group. There is a form for ChatGPT (OpenAI),
+        Gemini (Google) and Grok (xAI): paste the group&apos;s key and press{' '}
+        <strong>Check and save</strong>. The key is checked with the maker first and stored
+        encrypted; afterwards only its last four characters show. Leave the model empty to use
+        the maker&apos;s usual one. Under each key the form says where to get one: ChatGPT
+        needs an API key from platform.openai.com (not a ChatGPT sign-in), with the
+        organisation verified for gpt-image-1.
+      </P>
+      <P>
+        <strong>Switched on</strong> lets Pepper use that maker; <strong>Pepper&apos;s first
+        choice</strong> is the one it uses unless someone names another. The group&apos;s first
+        key becomes its first choice. <strong>Check the key</strong> tests a saved key,
+        and <strong>Remove</strong> (asks you to confirm) deletes it; pictures already made stay
+        in the group&apos;s Media library. The row shows the makers set up and how many pictures
+        the group made this month.
       </P>
     </section>
   )

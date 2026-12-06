@@ -1,4 +1,4 @@
-// shared/links.js — which links may be opened (14 Nov 2026).
+// shared/links.js — which links may be opened (14 Nov 2026; siteLink 4 Dec 2026).
 //
 // One rule for every address someone typed or a capture or a browser client
 // found (Local info items, the page a review was recorded from), used on the
@@ -30,4 +30,33 @@ export function typedLink(text, { mail = true, paths = true, tokens = false } = 
   if (paths && /^\/(?!\/)[^\s]*$/.test(u)) return u
   if (/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(:\d+)?([/?#][^\s]*)?$/i.test(u)) return 'https://' + u
   return null
+}
+
+/**
+ * A link on a tenant's website (a button, a menu item, the banner, a social
+ * link), as it may be drawn, or null when it can't be: an anchor or a pop-up
+ * on the page (#menu, #modal/about, #modal/about:menu), a path on the site
+ * (/p/about#menu), a web address (https:// put in front of a bare one),
+ * mailto: or tel:. Never javascript:, data: or a //host link. The site's
+ * partials draw every typed link through it (it.siteBlocks.siteLink), and
+ * the builder's link picker refuses what it refuses.
+ */
+export function siteLink(text) {
+  let u = String(text ?? '').trim()
+  // Never markup or a quote: harmless in an escaped href, not in a script.
+  if (/[<>"`\\]/.test(u)) return null
+  if (/^#[^\s]*$/.test(u)) return u
+  // A phone number typed with spaces, an email subject with spaces.
+  if (/^tel:/i.test(u)) u = u.replace(/\s+/g, '')
+  else if (/^mailto:/i.test(u)) u = u.replace(/\s+/g, '%20')
+  return typedLink(u, { mail: true, paths: true })
+}
+
+/**
+ * A value as JSON that can sit inside a <script> on a page: every < is
+ * written \u003c, so text such as </script> in a name or a typed value can
+ * never end the script early.
+ */
+export function scriptJson(value) {
+  return JSON.stringify(value === undefined ? null : value).replace(/</g, '\\u003c')
 }

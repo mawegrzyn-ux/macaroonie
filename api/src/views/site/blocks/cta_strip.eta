@@ -1,50 +1,59 @@
 <%
-const d = it.block.data || {}
-const bgMap = {
-  primary: 'background:var(--c-primary); color:#fff;',
-  accent:  'background:var(--c-accent); color:#fff;',
-  dark:    'background:#111; color:#fff;',
-  light:   'background:var(--c-surface); color:var(--c-text);',
-}
-const bg = bgMap[d.bg_style || 'primary']
-const fg = d.bg_style === 'light' ? 'var(--c-text)' : '#fff'
-const primaryBg = (d.bg_style === 'light') ? 'var(--c-primary)' : '#fff'
-const primaryFg = (d.bg_style === 'light') ? '#fff' : 'var(--c-primary)'
-const innerMax = d.container === 'full' ? 'none' : d.container === 'wide' ? '1100px' : '780px'
-const pad = d.boxed_step ? ('var(--boxed-step-' + Number(d.boxed_step) + ')') : 'var(--boxed-pad, 24px)'
-const containerStyle = d.container === 'full'
-  ? 'width:100%; padding:0 ' + pad + ';'
-  : 'max-width:' + innerMax + '; margin:0 auto; padding:0 ' + pad + ';'
-const ctas = Array.isArray(d.ctas) ? d.ctas : []
+/* ── CTA strip ────────────────────────────────────────────────────────
+ *
+ * A coloured band with a heading, a line of text and up to three buttons;
+ * optionally an icon (above or either side of the heading) or a picture
+ * beside the text, and fonts of its own for the heading, text and buttons.
+ * What shows and every style come from shared/ctaBlock.js
+ * (it.siteBlocks.ctaLayout), the same rule the builder's CtaStripCanvas
+ * draws with. A font picked here
+ * loads its own stylesheet, so the block works in columns, extra pages and
+ * pop-ups too.
+ */
+const _d = it.block.data || {}
+const _sb = it.siteBlocks
+const _c = _sb.ctaLayout(_d)
+const _css = _sb.styleString
+const _st = _c.styles
+const _fontUrl = _c.fonts.length ? _sb.googleFontsUrl(_c.fonts) : null
 %>
-<section class="block" style="<%= bg %> padding:48px 0; text-align:center;">
-  <div style="<%= containerStyle %>">
-    <% if (d.heading) { %>
-      <h2 style="font-family:var(--f-heading); margin:0 0 8px;">
-        <%= d.heading %>
-      </h2>
+<% if (_c.has) { %>
+<% if (_fontUrl) { %><link rel="stylesheet" href="<%= _fontUrl %>" /><% } %>
+<section class="block block-cta" style="<%= _css(_st.section) %>">
+  <div style="<%= _css(_st.inner) %>">
+    <% if (_c.visual === 'image') { %><div style="<%= _css(_st.row) %>"><% } %>
+    <% if (_c.visual === 'image' && _c.imageFirst) { %>
+      <div style="<%= _css(_st.media) %>"><img src="<%= _c.imageUrl %>" alt="<%= _c.imageAlt %>" style="<%= _css(_st.image) %>" /></div>
     <% } %>
-    <% if (d.subheading) { %>
-      <p style="font-size:17px; opacity:0.9; margin:0 0 20px;"><%= d.subheading %></p>
+    <div style="<%= _css(_st.body) %>">
+      <% if (_c.iconPlace === 'above') { %>
+        <% if (_c.iconIsOwn) { %><img src="<%= _c.iconSrc %>" alt="" style="<%= _css(_st.iconAbove) %>" />
+        <% } else { %><span aria-hidden="true" style="<%= _css(_st.iconAbove) %>"></span><% } %>
+      <% } %>
+      <% if (_c.iconPlace === 'sides') { %>
+        <div style="<%= _css(_st.headingRow) %>">
+          <% if (_c.iconIsOwn) { %><img src="<%= _c.iconSrc %>" alt="" style="<%= _css(_st.iconSide) %>" />
+          <% } else { %><span aria-hidden="true" style="<%= _css(_st.iconSide) %>"></span><% } %>
+          <h2 style="<%= _css(_st.headingInRow) %>"><%= _c.heading %></h2>
+          <% if (_c.iconIsOwn) { %><img src="<%= _c.iconSrc %>" alt="" style="<%= _css(_st.iconSideRight) %>" />
+          <% } else { %><span aria-hidden="true" style="<%= _css(_st.iconSideRight) %>"></span><% } %>
+        </div>
+      <% } else if (_c.heading) { %>
+        <h2 style="<%= _css(_st.heading) %>"><%= _c.heading %></h2>
+      <% } %>
+      <% if (_c.text) { %><p style="<%= _css(_st.sub) %>"><%= _c.text %></p><% } %>
+      <% if (_c.buttons.length) { %>
+        <div style="<%= _css(_st.buttons) %>">
+          <% _c.buttons.forEach(function (b) { %>
+            <a href="<%= b.link %>" data-btn="<%= b.style === 'secondary' ? '2' : '' %>" style="<%= _css(b.style === 'secondary' ? _st.buttonSecondary : _st.buttonPrimary) %>"><%= b.text %></a>
+          <% }) %>
+        </div>
+      <% } %>
+    </div>
+    <% if (_c.visual === 'image' && !_c.imageFirst) { %>
+      <div style="<%= _css(_st.media) %>"><img src="<%= _c.imageUrl %>" alt="<%= _c.imageAlt %>" style="<%= _css(_st.image) %>" /></div>
     <% } %>
-    <% if (ctas.length) { %>
-      <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
-        <% ctas.forEach(function(cta){ %>
-          <% if (cta.text) { %>
-            <% const isPrimary = cta.style !== 'secondary' %>
-            <% const btnBg  = isPrimary ? primaryBg : 'transparent' %>
-            <% const btnFg  = isPrimary ? primaryFg : fg %>
-            <% const border = isPrimary ? 'none' : ('2px solid ' + fg) %>
-            <a href="<%= cta.link || '#' %>"
-               style="display:inline-block;
-                      background:<%= btnBg %>; color:<%= btnFg %>; border:<%= border %>;
-                      padding:14px 32px; border-radius:var(--btn-radius, 4px);
-                      font-weight:600; text-decoration:none;">
-              <%= cta.text %>
-            </a>
-          <% } %>
-        <% }) %>
-      </div>
-    <% } %>
+    <% if (_c.visual === 'image') { %></div><% } %>
   </div>
 </section>
+<% } %>

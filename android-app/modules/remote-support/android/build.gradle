@@ -1,0 +1,18 @@
+// Remote support's native part (remote access, migration 239): seeing the
+// screen (MediaProjection) and playing the viewer's touches (an accessibility
+// service). A local Expo module: autolinking finds it in modules/.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.macaroonie'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.remotesupport"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}

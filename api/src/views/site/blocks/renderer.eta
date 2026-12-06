@@ -4,78 +4,49 @@
 // `it.opening_hours`, `it.allergens`, `it.tenant_site`, `it.venues`, `it.pages`.
 const t = it.block.type
 const d = it.block.data || {}
-const _rawAnchor = String((d && d.anchor_id) || '').replace(/^#/, '')
-const _cleanAnchor = _rawAnchor.replace(/[^A-Za-z0-9_-]/g, '-').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
-const _fallbackAnchor = t === 'reservations_widget' ? 'reservations'
-  : t === 'opening_hours' ? 'hours'
-  : t === 'find_us' ? 'find-us'
-  : ''
-const _aid = _cleanAnchor || _fallbackAnchor
+/* Each block type's partial is named as its type. */
+const _TYPES = [
+  'header', 'footer', 'scrolling_text', 'story_with_stamp', 'dish_list', 'reviews_band',
+  'order_options', 'online_ordering', 'promo_cta', 'loyalty_cta', 'loyalty_card', 'voucher_shop',
+  'voucher_balance', 'ai_chat', 'menu_inline', 'hero', 'heading', 'text',
+  'image', 'cta_strip', 'gallery', 'opening_hours', 'find_us', 'contact',
+  'reservations_widget', 'guestplan_widget', 'menu_pdfs', 'allergens', 'faq', 'divider',
+  'columns', 'tabs',
+]
+/* The block is drawn first and given its anchor (shared/blockAnchors.js, as
+   the builder works it out) only when it drew something: a block with
+   nothing to show (find us with no address) leaves no empty element holding
+   an id. One id per page: it.anchorsUsed (a Set made per render by
+   renderSite() in routes/siteRenderer.js, and one per pop-up, shared by
+   every include) keeps the first block that asks for it; a second block
+   with the same anchor gets none rather than a duplicate id. A container's
+   children claim theirs as they are drawn. */
+const _sbA = it.siteBlocks
+/* A hidden block (the builder's Hide, step E3) is not drawn at all, nor are
+   the blocks inside it (blockShown(), shared/blockStyle.js). */
+const _body = _sbA.blockShown(it.block) && _TYPES.indexOf(t) >= 0 ? include('./' + t, it) : ''
+const _drawn = !!String(_body).trim()
+const _aid = _drawn ? _sbA.claimAnchor(it.anchorsUsed, _sbA.resolveBlockAnchor(t, d)) : ''
+/* The block's wrapper (shared/blockStyle.js, as the builder's BlockNode
+   draws it): its Design settings as CSS variables and its background, the
+   anchor id, and data-hide for the device it hides on (not in the
+   builder's live frames: the builder fades the frame itself). The header
+   (sticky) and the footer have none. */
+const _bs = _drawn && !_sbA.UNSTYLED_BLOCKS.has(t) ? _sbA.blockStyle(d.design, _sbA.siteColours(it.config)) : null
+const _own = _bs ? _sbA.blockCssClass(d.css_class) : ''
+const _cls = _bs ? _sbA.blockClass(it.block.id, Math.random().toString(36).slice(2, 8)) + (_own ? ' ' + _own : '') : ''
+const _css = _bs ? _sbA.styleString(_bs.css) : ''
+/* The fonts the Design tab's Type names (step D2), loaded like the partials load their own. */
+const _fonts = _bs ? _sbA.designFonts(d.design) : []
+const _fontHref = _fonts.length ? _sbA.googleFontsUrl(_fonts) : null
 %>
+<% if (_bs) { %>
+<% if (_fontHref) { %><link rel="stylesheet" href="<%= _fontHref %>"><% } %>
+<div class="blk <%= _cls %>" data-type="<%= t %>"<% if (_aid) { %> id="<%= _aid %>"<% } %><% if (_bs.attrs['data-bg']) { %> data-bg="<%= _bs.attrs['data-bg'] %>"<% } %><% if (_bs.attrs['data-set']) { %> data-set="<%= _bs.attrs['data-set'] %>"<% } %><% if (_bs.attrs['data-hide'] && !it.blockPreview) { %> data-hide="<%= _bs.attrs['data-hide'] %>"<% } %><% if (_css) { %> style="<%= _css %>"<% } %>>
+<%~ _body %>
+</div>
+<% } else { %>
 <% if (_aid) { %><div id="<%= _aid %>" class="block-anchor" style="scroll-margin-top: 5.5rem;"><% } %>
-<% if (t === 'header') { %>
-  <%~ include('./header', it) %>
-<% } else if (t === 'footer') { %>
-  <%~ include('./footer', it) %>
-<% } else if (t === 'scrolling_text') { %>
-  <%~ include('./scrolling_text', it) %>
-<% } else if (t === 'story_with_stamp') { %>
-  <%~ include('./story_with_stamp', it) %>
-<% } else if (t === 'dish_list') { %>
-  <%~ include('./dish_list', it) %>
-<% } else if (t === 'reviews_band') { %>
-  <%~ include('./reviews_band', it) %>
-<% } else if (t === 'order_options') { %>
-  <%~ include('./order_options', it) %>
-<% } else if (t === 'online_ordering') { %>
-  <%~ include('./online_ordering', it) %>
-<% } else if (t === 'promo_cta') { %>
-  <%~ include('./promo_cta', it) %>
-<% } else if (t === 'loyalty_cta') { %>
-  <%~ include('./loyalty_cta', it) %>
-<% } else if (t === 'loyalty_card') { %>
-  <%~ include('./loyalty_card', it) %>
-<% } else if (t === 'voucher_shop') { %>
-  <%~ include('./voucher_shop', it) %>
-<% } else if (t === 'voucher_balance') { %>
-  <%~ include('./voucher_balance', it) %>
-<% } else if (t === 'ai_chat') { %>
-  <%~ include('./ai_chat', it) %>
-<% } else if (t === 'menu_inline') { %>
-  <%~ include('./menu_inline', it) %>
-<% } else if (t === 'hero') { %>
-  <%~ include('./hero', it) %>
-<% } else if (t === 'heading') { %>
-  <%~ include('./heading', it) %>
-<% } else if (t === 'text') { %>
-  <%~ include('./text', it) %>
-<% } else if (t === 'image') { %>
-  <%~ include('./image', it) %>
-<% } else if (t === 'cta_strip') { %>
-  <%~ include('./cta_strip', it) %>
-<% } else if (t === 'gallery') { %>
-  <%~ include('./gallery', it) %>
-<% } else if (t === 'opening_hours') { %>
-  <%~ include('./opening_hours', it) %>
-<% } else if (t === 'find_us') { %>
-  <%~ include('./find_us', it) %>
-<% } else if (t === 'contact') { %>
-  <%~ include('./contact', it) %>
-<% } else if (t === 'reservations_widget') { %>
-  <%~ include('./reservations_widget', it) %>
-<% } else if (t === 'guestplan_widget') { %>
-  <%~ include('./guestplan_widget', it) %>
-<% } else if (t === 'menu_pdfs') { %>
-  <%~ include('./menu_pdfs', it) %>
-<% } else if (t === 'allergens') { %>
-  <%~ include('./allergens', it) %>
-<% } else if (t === 'faq') { %>
-  <%~ include('./faq', it) %>
-<% } else if (t === 'divider') { %>
-  <%~ include('./divider', it) %>
-<% } else if (t === 'columns') { %>
-  <%~ include('./columns', it) %>
-<% } else if (t === 'tabs') { %>
-  <%~ include('./tabs', it) %>
-<% } %>
+<%~ _body %>
 <% if (_aid) { %></div><% } %>
+<% } %>

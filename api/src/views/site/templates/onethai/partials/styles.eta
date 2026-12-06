@@ -1,13 +1,14 @@
 <%
-// One Thai Cafe-inspired template — Thai restaurant aesthetic.
-// Burgundy + cream palette, Fraunces serif headlines, Caveat script accents,
-// decorative herb/spice icons, dotted dividers, vine motifs.
-// Theme colors layer on top of these defaults via shared/head.eta CSS vars.
+/* One Thai Cafe-inspired template: Thai restaurant aesthetic.
+   Burgundy + cream palette, Fraunces serif headlines, script accents in the
+   theme accent font (--f-script, head.eta), decorative herb/spice icons,
+   dotted dividers, vine motifs. Theme colors layer on top of these defaults
+   via shared/head.eta CSS vars. */
 const ASSETS = '/template-assets/onethai'
 %>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
   :root {
     --plum:        var(--c-primary, #630812);
@@ -45,7 +46,7 @@ const ASSETS = '/template-assets/onethai'
   }
 
   .display { font-family: 'Fraunces', serif; font-weight: 400; letter-spacing: -0.02em; }
-  .script  { font-family: 'Caveat', cursive; font-weight: 600; }
+  .script  { font-family: var(--f-script); font-weight: 600; }
   .italic  { font-family: 'Fraunces', serif; font-style: italic; font-weight: 400; }
   .mono-cap{ font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 0.18em; font-size: 0.72rem; font-weight: 500; }
 
@@ -63,7 +64,7 @@ const ASSETS = '/template-assets/onethai'
   .logo-link img { width: 56px; height: 56px; object-fit: contain; }
   .logo-link .nav-tagline { font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 0.25em; font-size: 0.65rem; color: var(--plum-soft); border-left: 1px solid var(--line); padding-left: 14px; }
   .logo-link .wordmark { display: flex; flex-direction: column; line-height: 1; }
-  .logo-link .wordmark .brand-script { font-family: 'Caveat', cursive; font-size: 1.6rem; font-weight: 600; color: var(--plum); }
+  .logo-link .wordmark .brand-script { font-family: var(--f-script); font-size: 1.6rem; font-weight: 600; color: var(--plum); }
   .logo-link .wordmark .brand-mono   { font-family: 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 0.3em; font-size: 0.6rem; color: var(--plum-soft); margin-top: 2px; }
   .nav-links { display: flex; gap: 32px; align-items: center; }
   .nav-links a { color: var(--ink); text-decoration: none; font-size: 0.92rem; transition: color 0.2s; }
@@ -89,7 +90,7 @@ const ASSETS = '/template-assets/onethai'
   @media (max-width: 900px) { .hero-flourish { display: none; } .hero-logo { width: 240px; height: 240px; } }
 
   h1.hero-title { font-family: 'Fraunces', serif; font-size: clamp(2.5rem, 6.5vw, 5rem); line-height: 1.0; font-weight: 400; letter-spacing: -0.03em; text-align: center; margin-bottom: 24px; color: var(--ink); }
-  h1.hero-title .accent { font-family: 'Caveat', cursive; font-style: normal; font-weight: 600; color: var(--plum); font-size: 1.15em; letter-spacing: 0; }
+  h1.hero-title .accent { font-family: var(--f-script); font-style: normal; font-weight: 600; color: var(--plum); font-size: 1.15em; letter-spacing: 0; }
 
   .hero-sub { font-size: 1.1rem; color: var(--muted); max-width: 560px; margin: 0 auto 36px; text-align: center; line-height: 1.7; }
   .hero-actions { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
@@ -115,10 +116,10 @@ const ASSETS = '/template-assets/onethai'
   .section-label:not(.has-icon)::before { content: ""; width: 24px; height: 1px; background: var(--plum); }
   .section-label.has-icon { gap: 8px; }
   .story h2 { font-family: 'Fraunces', serif; font-size: clamp(2rem, 4vw, 3rem); font-weight: 400; line-height: 1.05; letter-spacing: -0.02em; margin-bottom: 24px; }
-  .story h2 em, .menu-head h2 em, .visit h2 em, .order h2 em { font-family: 'Caveat', cursive; font-style: normal; color: var(--plum); font-weight: 600; font-size: 1.15em; }
+  .story h2 em, .menu-head h2 em, .visit h2 em, .order h2 em { font-family: var(--f-script); font-style: normal; color: var(--plum); font-weight: 600; font-size: 1.15em; }
   .story-text p { font-size: 1.05rem; color: var(--muted); margin-bottom: 20px; max-width: 600px; }
   .story-text p:first-child::first-letter { font-family: 'Fraunces', serif; font-size: 3.5rem; color: var(--plum); float: left; line-height: 0.9; padding: 6px 10px 0 0; font-weight: 500; }
-  .story-stamp { display: inline-flex; align-items: center; gap: 14px; margin-top: 24px; padding: 12px 22px; background: var(--paper-warm); border: 1px dashed var(--plum); border-radius: 999px; color: var(--plum); font-family: 'Caveat', cursive; font-size: 1.4rem; }
+  .story-stamp { display: inline-flex; align-items: center; gap: 14px; margin-top: 24px; padding: 12px 22px; background: var(--paper-warm); border: 1px dashed var(--plum); border-radius: 999px; color: var(--plum); font-family: var(--f-script); font-size: 1.4rem; }
   .story-stamp .num { background: var(--plum); color: var(--cream); width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: 'Fraunces', serif; font-size: 1rem; font-weight: 500; }
   @media (max-width: 900px) { .story-grid { grid-template-columns: 1fr; gap: 30px; } }
 
@@ -127,7 +128,7 @@ const ASSETS = '/template-assets/onethai'
   .menu-head { display: flex; justify-content: space-between; align-items: end; margin-bottom: 60px; flex-wrap: wrap; gap: 24px; }
   .menu-head h2 { font-family: 'Fraunces', serif; font-size: clamp(2rem, 4vw, 3rem); font-weight: 400; letter-spacing: -0.02em; }
   .menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 80px; }
-  .menu-col h3 { font-family: 'Caveat', cursive; font-weight: 600; color: var(--plum); font-size: 1.7rem; padding-bottom: 14px; margin-bottom: 24px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+  .menu-col h3 { font-family: var(--f-script); font-weight: 600; color: var(--plum); font-size: 1.7rem; padding-bottom: 14px; margin-bottom: 24px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
   .menu-col h3 img.col-icon { width: 36px; height: 36px; object-fit: contain; margin-right: 4px; opacity: 0.9; }
   .dish { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline; gap: 12px; padding: 18px 0; border-bottom: 1px dotted var(--line); }
   .dish-name { font-family: 'Fraunces', serif; font-size: 1.1rem; font-weight: 500; }
@@ -158,7 +159,7 @@ const ASSETS = '/template-assets/onethai'
   .hours-table { width: 100%; border-collapse: collapse; }
   .hours-table tr { border-bottom: 1px solid var(--line); }
   .hours-table td { padding: 14px 0; font-size: 0.95rem; }
-  .hours-table td:first-child { font-family: 'Caveat', cursive; font-weight: 600; font-size: 1.2rem; color: var(--plum); }
+  .hours-table td:first-child { font-family: var(--f-script); font-weight: 600; font-size: 1.2rem; color: var(--plum); }
   .hours-table td:last-child  { text-align: right; color: var(--muted); }
   .hours-table tr.closed td:last-child { color: var(--muted); opacity: 0.55; }
   .notice { background: var(--plum); color: var(--cream); padding: 24px 28px; border-radius: 4px; margin-bottom: 32px; position: relative; overflow: hidden; }
@@ -195,7 +196,7 @@ const ASSETS = '/template-assets/onethai'
   .footer-col a, .footer-col p { display: block; color: var(--ink); text-decoration: none; margin-bottom: 10px; font-size: 0.92rem; }
   .footer-col a:hover { color: var(--plum); }
   .footer-bottom { display: flex; justify-content: space-between; align-items: center; padding-top: 30px; border-top: 1px solid var(--line); font-size: 0.82rem; color: var(--muted); flex-wrap: wrap; gap: 12px; }
-  .footer-bottom .hand { font-family: 'Caveat', cursive; font-size: 1.1rem; color: var(--plum); }
+  .footer-bottom .hand { font-family: var(--f-script); font-size: 1.1rem; color: var(--plum); }
   .footer-icons { display: flex; justify-content: center; align-items: center; gap: 28px; padding: 24px 0; margin: 0 0 30px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); opacity: 0.55; }
   .footer-icons img { width: 28px; height: 28px; object-fit: contain; }
   @media (max-width: 768px) { .footer-grid { grid-template-columns: 1fr; gap: 40px; } }
@@ -257,11 +258,11 @@ const ASSETS = '/template-assets/onethai'
        a, .btn                  — call-to-action buttons
      ───────────────────────────────────────────────────────── */
 
-  /* Plum headings throughout, Fraunces serif (theme already does this
-     for h1/h2/h3 via shared/head.eta, but reinforce in case a block
-     overrides inline) */
+  /* Plum headings throughout. Their font is the theme's heading font
+     (Fraunces in this template's theme, shared/head.eta), or the font a
+     block chooses for its own heading, as the builder shows: nothing here
+     forces a font. */
   section.block h1, section.block h2, section.block h3 {
-    font-family: 'Fraunces', serif !important;
     color: var(--plum);
     letter-spacing: -0.02em;
   }
@@ -296,16 +297,24 @@ const ASSETS = '/template-assets/onethai'
     transform: translateY(-1px);
   }
 
-  /* Hero heading — tighten leading + lift the script-accent feel */
-  section.block.hero h1 {
-    line-height: 1.0 !important;
-    font-weight: 400 !important;
+  /* A block with a colour scheme (its Design tab, shared/blockStyle.js) sets
+     the theme's colours on its wrapper: the template's names follow them
+     there, so its headings and lines read on the scheme. */
+  .blk[data-bg="scheme"] {
+    --plum:       var(--c-primary, #630812);
+    --chilli:     var(--c-accent,  #c9302c);
+    --paper:      var(--c-bg,      #faf6ef);
+    --paper-warm: var(--c-surface, #f3ead8);
+    --ink:        var(--c-text,    #2a1c1a);
+    --muted:      var(--c-muted,   #7a6b62);
   }
 
   /* Alternate-band Thai cream surface so consecutive blocks visually
      separate. The CSS variable cascade handles the colour for you,
      but we want subtle cream bands on every other block. */
-  main > section.block:nth-of-type(even):not(.hero) {
+  /* Blocks sit in their wrappers (shared/blockStyle.js); a wrapper painting
+     its own background (data-bg, the Design tab) keeps it. */
+  main > .blk:nth-of-type(even):not([data-bg]) > section.block:not(.hero) {
     background: var(--paper-warm);
     border-top: 1px solid var(--line);
     border-bottom: 1px solid var(--line);
@@ -313,10 +322,10 @@ const ASSETS = '/template-assets/onethai'
 
   /* Booking widget block — give it the cream surface + a touch of
      ornament. The block emits id="booking" so we target that. */
-  section.block#booking {
+  #booking:not([data-bg]) > section.block {
     background: var(--paper-warm) !important;
   }
-  section.block#booking iframe {
+  #booking > section.block iframe {
     border: 1px solid var(--line) !important;
     border-radius: 8px;
   }

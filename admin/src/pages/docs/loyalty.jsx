@@ -192,11 +192,13 @@ export function Section() {
       </P>
       <P>
         Builder: <Mono>editors/LoyaltyCardEditor.jsx</Mono> has the Vouchers tab option; the canvas{' '}
-        <Mono>LoyaltyCardCanvas</Mono> reads <Mono>GET /api/vouchers/shop</Mono> (<Mono>on</Mono>, under the voucher
-        blocks&apos; query key) and, while on, names the tab and offers a Vouchers sample worded by{' '}
-        <Mono>moneyShort()</Mono>, <Mono>leftWords()</Mono> and <Mono>expiryWords()</Mono> from{' '}
-        <Mono>shared/vouchers.js</Mono>. Its preview chips (Signed out, Signed in, Vouchers) are 48 px buttons
-        with <Mono>touch-manipulation</Mono>, like any control in the admin. Tests: the A2 test in <Mono>api/test/loyalty-page.test.mjs</Mono> (the
+        <Mono>LoyaltyCardCanvas</Mono> frames the real card (Website CMS, Live blocks in the builder). Signed in
+        (sample), while Gift vouchers are on (<Mono>bundle.site_vouchers</Mono>), gives the sample member a gift
+        voucher: <Mono>sampleHeldVoucher()</Mono> (<Mono>services/blockPreview.js</Mono>, the shape of a held voucher
+        from <Mono>/me/vouchers</Mono>, worded by <Mono>balanceWords()</Mono>, <Mono>expiryWords()</Mono> and{' '}
+        <Mono>spendWords()</Mono> from <Mono>shared/vouchers.js</Mono>) reaches the card as{' '}
+        <Mono>opts.sampleVouchers</Mono>, and its Vouchers tab shows it without asking the API. Its preview chips
+        (Signed out, Signed in (sample)) are 48 px buttons with <Mono>touch-manipulation</Mono>. Tests: the A2 test in <Mono>api/test/loyalty-page.test.mjs</Mono> (the
         block&apos;s option, <Mono>account.vouchers</Mono> with Gift vouchers on and off, the account page on{' '}
         <Mono>loyalty.{'{root}'}/&lt;slug&gt;</Mono> with the programme off listing, showing and refusing through{' '}
         <Mono>/voucher-api</Mono> there) and the loyalty test in <Mono>system-paths.test.mjs</Mono>.
@@ -320,8 +322,11 @@ export function Section() {
         tab, step A2, passed as <Mono>parts.vouchers</Mono>), container narrow | boxed | wide,
         boxed_step, accent (buttons) and panel (boxes) as theme roles or codes, card_bg / card_text (blank:
         the programme&apos;s card colours, <Mono>loyaltyTeaser().card</Mono> from <Mono>cardColours()</Mono>).
-        Canvas <Mono>LoyaltyCardCanvas</Mono> in <Mono>canvas/dataBlocks.jsx</Mono> (a signed out / signed in
-        sample, its own QR code), editor <Mono>editors/LoyaltyCardEditor.jsx</Mono>.
+        Canvas <Mono>LoyaltyCardCanvas</Mono> in <Mono>canvas/dataBlocks.jsx</Mono>: the partial itself in a
+        live preview frame (Website CMS, Live blocks in the builder), Signed out or Signed in (sample:
+        <Mono>opts.sample</Mono> in <Mono>mountLoyalty()</Mono>, <Mono>sampleMember(info)</Mono> from the
+        programme, only the programme read, actions and forms answered with a note, no session kept), editor{' '}
+        <Mono>editors/LoyaltyCardEditor.jsx</Mono>.
       </P>
       <H3>Checkout: member or guest</H3>
       <P>

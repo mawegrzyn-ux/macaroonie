@@ -6,7 +6,10 @@
 //
 // Single-line by default. Pass `multiline` for fields like a hero
 // subheading where wrapping is expected. Single-line mode strips
-// pasted newlines and blocks Enter.
+// pasted newlines and blocks Enter. Pass `lineBreaks` (with multiline)
+// for a field whose new lines are kept and drawn (a FAQ answer): it reads
+// and writes innerText, which turns the line breaks Enter adds into "\n"
+// (textContent drops them, running the lines together).
 
 import { useEffect, useRef } from 'react'
 
@@ -16,12 +19,15 @@ export function InlineText({
   onChange,
   placeholder,
   multiline = false,
+  lineBreaks = false,
   className,
   style,
   onFocus,
   onBlur,
+  ...rest   // data-* attributes (data-btn: a button, step D2)
 }) {
   const ref = useRef(null)
+  const read = el => (lineBreaks ? el.innerText : el.textContent) || ''
 
   // Sync external `value` into the DOM only when it actually differs from
   // what's already there — otherwise typing causes the caret to jump back
@@ -30,11 +36,14 @@ export function InlineText({
     const el = ref.current
     if (!el) return
     if (document.activeElement === el) return
-    if (el.textContent !== (value || '')) el.textContent = value || ''
-  }, [value])
+    if (read(el) === (value || '')) return
+    if (lineBreaks) el.innerText = value || ''
+    else el.textContent = value || ''
+  }, [value, lineBreaks])
 
   return (
     <Tag
+      {...rest}
       ref={ref}
       contentEditable
       suppressContentEditableWarning
@@ -43,10 +52,10 @@ export function InlineText({
       style={style}
       onFocus={onFocus}
       onBlur={(e) => {
-        onChange?.(e.currentTarget.textContent || '')
+        onChange?.(read(e.currentTarget))
         onBlur?.()
       }}
-      onInput={(e) => onChange?.(e.currentTarget.textContent || '')}
+      onInput={(e) => onChange?.(read(e.currentTarget))}
       onPaste={(e) => {
         e.preventDefault()
         const text = e.clipboardData.getData('text/plain')

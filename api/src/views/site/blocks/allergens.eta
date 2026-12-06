@@ -8,11 +8,11 @@ const containerStyle = d.container === 'full'
   : 'max-width:' + innerMax + '; margin:0 auto; padding:0 ' + pad + ';'
 %>
 <% if (a) { %>
-<section class="block" style="padding:48px 0;">
+<section class="block" style="padding:var(--blk-pt, 48px) 0 var(--blk-pb, 48px);">
   <div style="<%= containerStyle %>">
     <% if (d.heading) { %><h2 style="font-family:var(--f-heading); margin:0 0 16px;"><%= d.heading %></h2><% } %>
     <% if (a.info_type === 'document' && a.document_url) { %>
-      <a href="<%= a.document_url %>" target="_blank" rel="noopener"
+      <a href="<%= a.document_url %>" target="_blank" rel="noopener" data-btn
          style="display:inline-block; background:var(--c-primary); color:#fff; padding:12px 24px; border-radius:var(--btn-radius, 4px); text-decoration:none; font-weight:600;">
         Download allergen info (PDF)
       </a>

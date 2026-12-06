@@ -26,6 +26,12 @@ export const objects = [
     page: '/settings',
     actions: ['send_notice'],
   },
+  {
+    key: 'pepper.pictures', label: 'Picture by Pepper', plural: 'Pictures by Pepper', words: ['picture', 'image', 'generate image', 'ai picture'],
+    table: 'ai_images',
+    page: '/media',
+    actions: ['make_picture'],
+  },
 ]
 
 export const notObjects = {

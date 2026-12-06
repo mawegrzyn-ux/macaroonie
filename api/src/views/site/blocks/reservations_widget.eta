@@ -37,6 +37,7 @@ function resolveRoleHex(v) {
   if (_ROLE_DEFAULTS[v]) return _ROLE_DEFAULTS[v].replace(/^#/, '')
   return null
 }
+const _fontName = v => it.siteBlocks.themeFontName(v, _theme.typography, c.font_family)
 function _pushParam(arr, key, val) {
   if (val === undefined || val === null) return
   if (typeof val === 'string' && val === '') return
@@ -60,12 +61,14 @@ const widgetQs = (base) => {
   if (typeof d.button_radius_px === 'number') params.push('btnR='  + d.button_radius_px)
   if (typeof d.card_radius_px   === 'number') params.push('cardR=' + d.card_radius_px)
   _pushRoleAsHex (params, 'brd',    d.border_colour)
-  _pushParam     (params, 'font',   d.font_family)
+  /* A theme font choice (@heading, @body, @script) as the font's name: the
+     widget's frame has no theme (shared/fonts.js themeFontName()). */
+  _pushParam     (params, 'font',   _fontName(d.font_family))
   if (typeof d.font_size_px === 'number') params.push('fontS=' + d.font_size_px)
   // Per-element typography
-  _pushParam     (params, 'calFont',  d.font_calendar_family)
+  _pushParam     (params, 'calFont',  _fontName(d.font_calendar_family))
   if (typeof d.font_calendar_size_px === 'number') params.push('calSz=' + d.font_calendar_size_px)
-  _pushParam     (params, 'slotFont', d.font_slots_family)
+  _pushParam     (params, 'slotFont', _fontName(d.font_slots_family))
   if (typeof d.font_slots_size_px    === 'number') params.push('slotSz=' + d.font_slots_size_px)
   // Calendar day colours (role names → hex for the URL)
   _pushRoleAsHex (params, 'coBg', d.cal_open_bg)
@@ -109,7 +112,7 @@ const containerStyle = d.container === 'full'
 
 const _iframeBg = _surface ? '#' + _surface : 'transparent'
 %>
-<section class="block" style="padding:48px 0; background:var(--c-surface);">
+<section class="block" style="padding:var(--blk-pt, 48px) 0 var(--blk-pb, 48px); background:var(--blk-bg, var(--c-surface));">
   <div style="<%= containerStyle %> text-align:center;">
     <% if (d.heading) { %><h2 style="font-family:var(--f-heading); margin:0 0 24px;"><%= d.heading %></h2><% } %>
     <% if (widgetUrl) { %>

@@ -13,7 +13,7 @@
 // drag handle / selection toolbar / outline come from BlockShell — keep
 // them out of here.
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useApi } from '@/lib/api'
 import { Image as ImageIcon, Upload, Loader2 } from 'lucide-react'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
@@ -21,11 +21,18 @@ import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { InlineText }      from './InlineText'
 import { InlineRichText }  from './InlineRichText'
+import { InlineAccentText, accentPlain } from './InlineAccentText'
 import { BlockInserter }   from './BlockInserter'
 import { parentKey, tabKey } from '../blockTree'
 import { innerContainerStyle } from '../boxedLayout'
+// The Columns block's layout, shared with the site (blocks/columns.eta).
+import { columnsLayout, columnsClass, columnsCss } from '@shared/columnsBlock.js'
 import { headingLayout, styleObject } from '@shared/headingBlock.js'
-import { googleFontsUrl } from '@shared/fonts.js'
+import { ctaLayout, CTA_NEW_BUTTON } from '@shared/ctaBlock.js'
+import { withPicture } from '@shared/blockStyle.js'
+import { heroLayout, HERO_ACCENT_CSS } from '@shared/heroBlock.js'
+import { faqAnswerLines } from '@shared/faqBlock.js'
+import { useBlockFont } from './useBlockFont'
 
 // ── Hero ─────────────────────────────────────────────────────
 //
@@ -33,81 +40,36 @@ import { googleFontsUrl } from '@shared/fonts.js'
 // flourishes, rich-html heading (with inline <em> script accents), subheading,
 // multiple CTAs. Mirrors api/src/views/site/blocks/hero.eta.
 
+// A plain heading as HTML (the hero's heading before it had accent words).
+const escapeText = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
 export function HeroCanvas({ data, onChange, selected }) {
-  const heightMap = { small: '320px', medium: '520px', large: '680px', full: '600px' }
-  const minH = heightMap[data.height || 'medium']
-  const align = data.align === 'left' ? 'flex-start' : 'center'
-  const textAlign = data.align === 'left' ? 'left' : 'center'
-  const overlay = data.overlay_opacity ?? 0.4
+  // Every style from shared/heroBlock.js heroLayout(), as hero.eta. The
+  // background is the Design tab's, painted by the block's wrapper
+  // (BlockNode, shared/blockStyle.js).
+  const h = heroLayout(data)
+  const st = h.styles
+  const so = styleObject
   const set = (k) => (v) => onChange({ ...data, [k]: v })
-
-  // Background style
-  const bgStyle = data.bg_style || 'image'
-  let background, darkText = false
-  if (bgStyle === 'image' && data.image_url) {
-    background = `url('${data.image_url}') center/cover no-repeat`
-  } else if (bgStyle === 'gradient') {
-    background = 'linear-gradient(135deg, var(--c-primary), var(--c-accent))'
-  } else if (bgStyle === 'surface') {
-    background = 'var(--c-surface)'
-    darkText = true
-  } else if (bgStyle === 'transparent') {
-    background = 'transparent'
-    darkText = true
-  } else {
-    // Image style without an image set yet — fall back to gradient.
-    background = 'linear-gradient(135deg, var(--c-primary), var(--c-accent))'
-  }
-  const fg = darkText ? 'var(--c-text)' : '#fff'
-
-  const logoSizeMap = { small: 180, medium: 240, large: 320 }
-  const logoSize = logoSizeMap[data.logo_size || 'medium']
-  const ctas = Array.isArray(data.ctas) ? data.ctas : []
-  const headingHtml = data.heading_html && data.heading_html.trim() ? data.heading_html : null
+  useBlockFont(h.fontNames.heading)
+  useBlockFont(h.fontNames.accent)
+  useBlockFont(h.fontNames.text)
+  useBlockFont(h.fontNames.button)
 
   return (
-    <section
-      className="block hero"
-      style={{
-        position: 'relative',
-        minHeight: minH,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: align,
-        color: fg,
-        background,
-      }}
-    >
-      {/* Inline accent style — applies to <em> in heading_html */}
-      <style>{`
-        .pcf-hero-heading em {
-          font-family: 'Caveat', var(--f-heading), cursive;
-          font-style: normal; font-weight: 600;
-          color: ${darkText ? 'var(--c-primary)' : '#fff'};
-          font-size: 1.15em;
-          letter-spacing: 0;
-        }
-      `}</style>
+    <section className="block hero" style={so(st.section)}>
+      {/* The words in italics (<em> in heading_html), as on the site. */}
+      <style>{HERO_ACCENT_CSS}</style>
 
-      {bgStyle === 'image' && data.image_url && overlay > 0 && (
-        <div style={{ position: 'absolute', inset: 0, background: `rgba(0,0,0,${overlay})` }} />
-      )}
-
-      <div style={{ ...innerContainerStyle(data.container, data.boxed_step), position: 'relative', textAlign, paddingTop: 64, paddingBottom: 64 }}>
-        {data.eyebrow_text && (
-          <div style={{
-            fontFamily: 'var(--f-body), sans-serif', textTransform: 'uppercase',
-            letterSpacing: '0.18em', fontSize: '0.72rem', fontWeight: 500,
-            color: darkText ? 'var(--c-primary)' : '#fff', opacity: 0.85,
-            marginBottom: 8,
-          }}>{data.eyebrow_text}</div>
+      <div style={so(st.inner)}>
+        {/* Heading, small line above and button words edit in place (step E2). */}
+        {(data.eyebrow_text || selected) && (
+          <InlineText as="div" value={data.eyebrow_text} onChange={set('eyebrow_text')}
+            placeholder="Add a small line above" style={so(st.eyebrow)} />
         )}
 
         {data.show_dotted_divider && (
-          <div style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            gap: 14, margin: '12px 0', color: darkText ? 'var(--c-primary)' : '#fff',
-          }}>
+          <div style={so(st.divider)}>
             <span style={{ flex: 1, maxWidth: 80, height: 1, background: 'currentColor', opacity: 0.4 }} />
             <span style={{ width: 3, height: 3, background: 'currentColor', borderRadius: '50%', opacity: 0.6 }} />
             <span style={{ width: 5, height: 5, background: 'currentColor', borderRadius: '50%' }} />
@@ -117,86 +79,45 @@ export function HeroCanvas({ data, onChange, selected }) {
         )}
 
         {(data.logo_url || data.flourish_left_url || data.flourish_right_url) && (
-          <div style={{
-            display: 'flex', justifyContent: 'center', alignItems: 'center',
-            gap: 24, margin: '20px 0 30px', position: 'relative',
-          }}>
-            {data.flourish_left_url && (
-              <img src={data.flourish_left_url} alt=""
-                style={{ width: 60, height: 'auto', opacity: 0.5 }} />
-            )}
-            {data.logo_url && (
-              <img src={data.logo_url} alt=""
-                style={{ width: logoSize, height: logoSize, objectFit: 'contain' }} />
-            )}
+          <div style={so(st.logoRow)}>
+            {data.flourish_left_url && <img src={data.flourish_left_url} alt="" style={so(st.flourish)} />}
+            {data.logo_url && <img src={data.logo_url} alt="" style={so(st.logo)} />}
             {data.flourish_right_url && (
-              <img src={data.flourish_right_url} alt=""
-                style={{ width: 60, height: 'auto', opacity: 0.5, transform: 'scaleX(-1)' }} />
+              <img src={data.flourish_right_url} alt="" style={{ ...so(st.flourish), transform: 'scaleX(-1)' }} />
             )}
           </div>
         )}
 
-        {headingHtml ? (
-          <h1 className="pcf-hero-heading"
-            style={{
-              fontFamily: 'var(--f-heading)', fontSize: 'clamp(32px, 5vw, 64px)',
-              margin: '0 0 16px', letterSpacing: '-0.02em', lineHeight: 1.05,
-              fontWeight: 400, color: fg,
-            }}
-            dangerouslySetInnerHTML={{ __html: headingHtml }} />
-        ) : (
-          <InlineText as="h1"
-            value={data.heading}
-            onChange={set('heading')}
-            placeholder="Welcome"
-            style={{
-              fontFamily: 'var(--f-heading)',
-              fontSize: 'clamp(32px, 5vw, 64px)',
-              margin: '0 0 16px',
-              letterSpacing: '-0.02em',
-              lineHeight: 1.05,
-              fontWeight: 400,
-              color: fg,
-            }} />
-        )}
+        <InlineAccentText as="h1" className="hero-heading"
+          html={h.headingHtml || escapeText(data.heading)}
+          onChange={v => onChange({ ...data, heading_html: v, heading: accentPlain(v) })}
+          placeholder="Welcome"
+          style={so(st.heading)} />
 
         <InlineText as="p" multiline
           value={data.subheading}
           onChange={set('subheading')}
           placeholder={selected ? 'Add a tagline' : ''}
-          style={{
-            fontSize: 'clamp(16px, 1.6vw, 22px)',
-            maxWidth: 640,
-            margin: data.align === 'left' ? '0' : '0 auto 24px',
-            opacity: 0.95, lineHeight: 1.5,
-            color: darkText ? 'var(--c-muted)' : '#fff',
-          }} />
+          style={so(st.sub)} />
 
-        {ctas.length > 0 && (
-          <div style={{
-            display: 'flex', gap: 14, justifyContent: data.align === 'left' ? 'flex-start' : 'center',
-            flexWrap: 'wrap', marginTop: 24,
-          }}>
-            {ctas.map((cta, i) => {
-              const isPrimary = cta.style !== 'secondary'
-              const onLight = darkText
-              const bg     = isPrimary ? (onLight ? 'var(--c-primary)' : '#fff') : 'transparent'
-              const color  = isPrimary ? (onLight ? '#fff' : 'var(--c-primary)') : (onLight ? 'var(--c-primary)' : '#fff')
-              const border = isPrimary ? '1px solid transparent' : (onLight ? '1px solid var(--c-primary)' : '1px solid #fff')
-              return (
-                <span key={i} style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 10,
-                  background: bg, color, border,
-                  padding: '14px 28px', borderRadius: 999,
-                  fontSize: '0.95rem', fontWeight: 500,
-                }}>{cta.text || '(button)'}</span>
-              )
-            })}
+        {h.buttons.length > 0 && (
+          <div style={so(st.buttons)}>
+            {h.buttons.map((b, i) => (
+              <InlineText key={i} as="span" value={b.text} placeholder="Button"
+                data-btn={b.style === 'primary' ? '' : '2'}
+                onChange={v => onChange({ ...data, ctas: data.ctas.map((c, j) => (j === i ? { ...c, text: v } : c)) })}
+                style={so(b.style === 'primary' ? st.buttonPrimary : st.buttonSecondary)} />
+            ))}
           </div>
         )}
       </div>
-      {selected && bgStyle === 'image' && (
-        <ImagePicker label="Background image" url={data.image_url} onChange={set('image_url')} scope="website:hero" position="bottom-right" />
+      {/* A picture behind the hero, whatever its background now: picking one
+          makes it the background (the Design tab has the focal point and
+          the shade). */}
+      {selected && (
+        <ImagePicker label="Background image" url={data.design?.bg?.type === 'image' ? data.design.bg.image_url : null}
+          scope="website:hero" position="bottom-right"
+          onChange={url => onChange({ ...data, design: withPicture(data.design, url) })} />
       )}
     </section>
   )
@@ -207,14 +128,10 @@ export function HeroCanvas({ data, onChange, selected }) {
 export function TextCanvas({ data, onChange }) {
   const widthMap = { narrow: 700, normal: 980, wide: 1200 }
   const maxW = widthMap[data.max_width || 'normal']
-  const bg = data.background === 'surface' ? 'var(--c-surface)'
-           : data.background === 'accent'  ? 'var(--c-accent)'
-           : 'transparent'
-  const color = data.background === 'accent' ? '#fff' : 'inherit'
   const set = (k) => (v) => onChange({ ...data, [k]: v })
 
   return (
-    <section className="block" style={{ background: bg, color, paddingTop: 48, paddingBottom: 48 }}>
+    <section className="block" style={{ paddingTop: 'var(--blk-pt, 48px)', paddingBottom: 'var(--blk-pb, 48px)' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <div style={{ maxWidth: maxW, margin: '0 auto', textAlign: data.align || 'left' }}>
           <InlineRichText
@@ -238,7 +155,7 @@ export function ImageCanvas({ data, onChange, selected }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
 
   return (
-    <section className="block" style={{ paddingTop: 32, paddingBottom: 32 }}>
+    <section className="block" style={{ paddingTop: 'var(--blk-pt, 32px)', paddingBottom: 'var(--blk-pb, 32px)' }}>
       <div style={{ ...innerContainerStyle(data.container, data.boxed_step), display: 'flex', justifyContent: align }}>
         <figure style={{ margin: 0, maxWidth: maxW || undefined, width: '100%' }}>
           {data.url ? (
@@ -262,72 +179,81 @@ export function ImageCanvas({ data, onChange, selected }) {
 
 // ── CTA strip ────────────────────────────────────────────────
 
+// Mirrors api/src/views/site/blocks/cta_strip.eta: both take every style
+// from shared/ctaBlock.js ctaLayout(). The site leaves out a strip with no
+// heading, text or button; here it says so.
 export function CtaStripCanvas({ data, onChange, selected }) {
-  const bgMap = {
-    primary: { bg: 'var(--c-primary)', fg: '#fff' },
-    accent:  { bg: 'var(--c-accent)',  fg: '#fff' },
-    dark:    { bg: '#111',             fg: '#fff' },
-    light:   { bg: 'var(--c-surface)', fg: 'var(--c-text)' },
-  }
-  const { bg, fg } = bgMap[data.bg_style || 'primary']
-  const primaryBg = data.bg_style === 'light' ? 'var(--c-primary)' : '#fff'
-  const primaryFg = data.bg_style === 'light' ? '#fff' : 'var(--c-primary)'
+  const c = ctaLayout(data, { preview: true })
+  const st = Object.fromEntries(Object.entries(c.styles).map(([k, v]) => [k, styleObject(v)]))
+  useBlockFont(c.fontNames.heading)
+  useBlockFont(c.fontNames.text)
+  useBlockFont(c.fontNames.button)
   const set = (k) => (v) => onChange({ ...data, [k]: v })
   const ctas = Array.isArray(data.ctas) ? data.ctas : []
+  const sides = c.iconPlace === 'sides'
 
   function patchCta(i, patch) {
     const next = ctas.slice(); next[i] = { ...next[i], ...patch }
     set('ctas')(next)
   }
+  const icon = (style) => c.iconIsOwn
+    ? <img src={c.iconSrc} alt="" style={style} />
+    : <span aria-hidden="true" style={style} />
+  const media = c.visual !== 'image' ? null : (
+    <div style={st.media}>
+      {c.imageUrl
+        ? <img src={c.imageUrl} alt={c.imageAlt} style={st.image} />
+        : <ImagePlaceholder onChange={set('image_url')} scope="website:cta_strip" />}
+    </div>
+  )
+
+  // One shape whatever is typed: the heading keeps its place in the tree as
+  // the icons come and go either side, so typing the first letter of an
+  // empty heading never swaps the element being edited.
+  const body = (
+    <div style={st.body}>
+      {c.iconPlace === 'above' && icon(st.iconAbove)}
+      <div style={sides ? st.headingRow : undefined}>
+        {sides && icon(st.iconSide)}
+        <InlineText as="h2" value={data.heading} onChange={set('heading')} placeholder="Heading"
+          style={sides ? st.headingInRow : st.heading} />
+        {sides && icon(st.iconSideRight)}
+      </div>
+      {(data.subheading || selected) && (
+        <InlineText as="p" multiline value={data.subheading} onChange={set('subheading')}
+          placeholder="A line of text (optional)" style={st.sub} />
+      )}
+      {(ctas.length > 0 || selected) && (
+        <div style={st.buttons}>
+          {(ctas.length > 0 ? ctas : [{ ...CTA_NEW_BUTTON, text: '' }]).map((cta, i) => (
+            <InlineText
+              key={i}
+              as="span"
+              value={cta.text}
+              onChange={(v) => (ctas.length > 0 ? patchCta(i, { text: v }) : set('ctas')([{ ...CTA_NEW_BUTTON, text: v }]))}
+              placeholder="Button text"
+              data-btn={cta.style === 'secondary' ? '2' : ''}
+              style={{ ...(cta.style === 'secondary' ? st.buttonSecondary : st.buttonPrimary), minWidth: 80 }}
+            />
+          ))}
+        </div>
+      )}
+      {!c.has && (
+        <p style={{ margin: '12px 0 0', fontSize: 13, opacity: 0.85 }}>
+          Not shown on your site until it has a heading, a line of text or a button with words on it.
+        </p>
+      )}
+    </div>
+  )
 
   return (
-    <section className="block" style={{ background: bg, color: fg, paddingTop: 48, paddingBottom: 48, textAlign: 'center' }}>
-      <div style={{ ...innerContainerStyle(data.container, data.boxed_step), maxWidth: data.container === 'full' ? 'none' : (data.container === 'wide' ? 1100 : 780) }}>
-        <InlineText
-          as="h2"
-          value={data.heading}
-          onChange={set('heading')}
-          placeholder="Heading"
-          style={{
-            fontFamily: 'var(--f-heading)',
-            fontSize: 'clamp(22px, 3vw, 36px)',
-            margin: '0 0 8px',
-            color: fg,
-          }}
-        />
-        <InlineText
-          as="p"
-          multiline
-          value={data.subheading}
-          onChange={set('subheading')}
-          placeholder="Subheading (optional)"
-          style={{ fontSize: 17, opacity: 0.9, margin: '0 0 20px', color: fg }}
-        />
-        {(ctas.length > 0 || selected) && (
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-            {(ctas.length > 0 ? ctas : [{ text: '', link: '', style: 'primary' }]).map((cta, i) => {
-              const isPrimary = cta.style !== 'secondary'
-              const btnBg     = isPrimary ? primaryBg : 'transparent'
-              const btnFg     = isPrimary ? primaryFg : fg
-              const border    = isPrimary ? 'none' : `2px solid ${fg}`
-              return (
-                <InlineText
-                  key={i}
-                  as="span"
-                  value={cta.text}
-                  onChange={(v) => (ctas.length > 0 ? patchCta(i, { text: v }) : set('ctas')([{ text: v, link: '', style: 'primary' }]))}
-                  placeholder="Click to set button label"
-                  style={{
-                    display: 'inline-block',
-                    background: btnBg, color: btnFg, border,
-                    padding: '14px 32px', borderRadius: 'var(--btn-r, 4px)',
-                    fontWeight: 600, minWidth: 80,
-                  }}
-                />
-              )
-            })}
+    <section className="block" style={st.section}>
+      <div style={st.inner}>
+        {media ? (
+          <div style={st.row}>
+            {c.imageFirst ? <>{media}{body}</> : <>{body}{media}</>}
           </div>
-        )}
+        ) : body}
       </div>
     </section>
   )
@@ -339,17 +265,6 @@ export function CtaStripCanvas({ data, onChange, selected }) {
 // from shared/headingBlock.js headingLayout(). Empty eyebrow / line
 // below only show (as placeholders) while the block is selected.
 
-function useBlockFont(name) {
-  useEffect(() => {
-    const href = name ? googleFontsUrl([name]) : null
-    if (!href || document.querySelector(`link[data-maca-font="${name}"]`)) return
-    const link = document.createElement('link')
-    link.rel = 'stylesheet'
-    link.href = href
-    link.dataset.macaFont = name
-    document.head.appendChild(link)
-  }, [name])
-}
 
 export function HeadingCanvas({ data, onChange, selected }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
@@ -389,11 +304,13 @@ export function DividerCanvas({ data }) {
   const colour = data.color === 'accent' ? 'var(--c-accent)'
               : data.color === 'muted'  ? 'var(--c-muted)'
               :                            'var(--c-border)'
+  // As divider.eta: the Design tab's Spacing sets each side.
+  const half = `${parseInt(v, 10) / 2}px`
   if (data.style === 'space') {
-    return <div aria-hidden="true" style={{ height: v }} />
+    return <div aria-hidden="true" style={{ padding: `var(--blk-pt, ${half}) 0 var(--blk-pb, ${half})` }} />
   }
   return (
-    <div aria-hidden="true" style={{ padding: `${v} 24px` }}>
+    <div aria-hidden="true" style={{ padding: `var(--blk-pt, ${v}) 24px var(--blk-pb, ${v})` }}>
       <hr style={{
         margin: '0 auto', maxWidth: 600, border: 0,
         borderTop: `${data.style === 'thick' ? 3 : 1}px solid ${colour}`,
@@ -416,7 +333,7 @@ export function FaqCanvas({ data, onChange, selected }) {
   const removeItem = (i) => set('items')(items.filter((_, j) => j !== i))
 
   return (
-    <section className="block" style={{ paddingTop: 48, paddingBottom: 48 }}>
+    <section className="block" style={{ paddingTop: 'var(--blk-pt, 48px)', paddingBottom: 'var(--blk-pb, 48px)' }}>
       <div style={{ ...innerContainerStyle(data.container, data.boxed_step), maxWidth: data.container === 'full' ? 'none' : (data.container === 'wide' ? 1100 : 780) }}>
         <InlineText
           as="h2"
@@ -430,7 +347,7 @@ export function FaqCanvas({ data, onChange, selected }) {
             <div key={i} style={{
               border: '1px solid var(--c-border)',
               borderRadius: 'var(--r-md, 8px)',
-              padding: '14px 18px',
+              padding: selected ? '14px 84px 14px 18px' : '14px 18px',
               position: 'relative',
             }}>
               <InlineText
@@ -440,23 +357,41 @@ export function FaqCanvas({ data, onChange, selected }) {
                 placeholder="Question?"
                 style={{ fontWeight: 600 }}
               />
-              <InlineText
-                as="div"
-                multiline
-                value={it.a}
-                onChange={(v) => setItem(i, { a: v })}
-                placeholder="Answer"
-                style={{ marginTop: 10, color: 'var(--c-muted)', lineHeight: 1.6 }}
-              />
+              {/* Selected, the answer is edited as typed ([words](address) for a
+                  link); otherwise it shows as the site draws it (shared/faqBlock.js). */}
+              {selected ? (
+                <InlineText
+                  as="div"
+                  multiline
+                  lineBreaks
+                  value={it.a}
+                  onChange={(v) => setItem(i, { a: v })}
+                  placeholder="Answer"
+                  style={{ marginTop: 10, color: 'var(--c-muted)', lineHeight: 1.6 }}
+                />
+              ) : (
+                <div className="faq-answer" style={{ marginTop: 10, color: 'var(--c-muted)', lineHeight: 1.6 }}>
+                  {faqAnswerLines(it.a).map((line, li) => (
+                    <span key={li}>
+                      {li > 0 && <br />}
+                      {line.map((p, pi) => (p.href
+                        ? <a key={pi} href={p.href} onClick={e => e.preventDefault()}
+                            style={{ color: 'var(--c-primary)', textDecoration: 'underline' }}>{p.text}</a>
+                        : <span key={pi}>{p.text}</span>))}
+                    </span>
+                  ))}
+                </div>
+              )}
               {selected && (
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); removeItem(i) }}
                   style={{
-                    position: 'absolute', top: 6, right: 6,
+                    position: 'absolute', top: 0, right: 0,
+                    minWidth: 48, minHeight: 48, padding: '0 12px',
                     background: 'transparent', border: 'none',
                     color: '#9ca3af', cursor: 'pointer',
-                    fontSize: 11,
+                    fontSize: 12, touchAction: 'manipulation',
                   }}
                 >Remove</button>
               )}
@@ -489,39 +424,34 @@ export function FaqCanvas({ data, onChange, selected }) {
 // ColumnsCanvas no longer manages its own DndContext — the page-level
 // DndContext (in PageBuilder) coordinates all drags so blocks can move
 // across columns and between columns and the top level.
+//
+// The grid, the ratio and the stacking come from shared/columnsBlock.js, as
+// on the site. Stacking follows the block's width (a container query) only
+// in the mobile preview ([data-preview="mobile"] on the preview box,
+// PageBuilder.jsx): the desktop preview is narrower than a desktop screen,
+// more so with the settings open, and keeps the columns side by side.
+
+const MOBILE_PREVIEW = '[data-preview="mobile"] '
 
 export function ColumnsCanvas({
   data, onChange, selected,
   parentBlockId, onAddInColumn, renderChild,
 }) {
-  const cols = Array.isArray(data.columns) ? data.columns : []
-  const gapMap = { tight: 16, normal: 32, wide: 56 }
-  const gap = gapMap[data.gap || 'normal']
-  const alignMap = { top: 'flex-start', center: 'center', bottom: 'flex-end', stretch: 'stretch' }
-  const alignItems = alignMap[data.align || 'top']
-  const stackBp = data.stackOn === 'tablet' ? 900 : data.stackOn === 'never' ? 0 : 700
-  const bg = data.background === 'surface' ? 'var(--c-surface)'
-           : data.background === 'accent'  ? 'var(--c-accent)'
-           : 'transparent'
-  const fg = data.background === 'accent' ? '#fff' : 'inherit'
+  const layout = columnsLayout(data)
+  const cls = columnsClass(parentBlockId)
 
   return (
-    <section className="block columns-block" style={{
-      background: bg, color: fg,
-      paddingTop: 48, paddingBottom: 48,
-    }}>
+    <section className={`block ${cls}`} style={{ paddingTop: 'var(--blk-pt, 48px)', paddingBottom: 'var(--blk-pb, 48px)' }}>
+      <style>{columnsCss(cls, layout, { scope: MOBILE_PREVIEW })}</style>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
-        <div className="columns-grid" style={{
-          display: 'grid',
-          gridTemplateColumns: `repeat(${cols.length}, 1fr)`,
-          gap, alignItems,
-        }}>
-          {cols.map((col) => {
+        <div className="cols-grid">
+          {layout.columns.map((col, i) => {
             const colBlocks = col.blocks || []
             const parentRef = { kind: 'column', blockId: parentBlockId, columnId: col.id }
             const containerId = parentKey(parentRef)
             return (
               <ColumnDropZone key={col.id}
+                className={`cols-col cols-col-${i}`}
                 containerId={containerId}
                 isEmpty={colBlocks.length === 0}
               >
@@ -531,10 +461,10 @@ export function ColumnsCanvas({
                   ) : (
                     <>
                       <BlockInserter nested onPick={(k) => onAddInColumn?.(parentRef, 0, k)} />
-                      {colBlocks.map((child, i) => (
+                      {colBlocks.map((child, j) => (
                         <div key={child.id}>
-                          {renderChild(child, parentRef, i, colBlocks.length)}
-                          <BlockInserter nested onPick={(k) => onAddInColumn?.(parentRef, i + 1, k)} />
+                          {renderChild(child, parentRef, j, colBlocks.length)}
+                          <BlockInserter nested onPick={(k) => onAddInColumn?.(parentRef, j + 1, k)} />
                         </div>
                       ))}
                     </>
@@ -545,11 +475,6 @@ export function ColumnsCanvas({
           })}
         </div>
       </div>
-      <style>{`
-        @media (max-width: ${stackBp}px) {
-          .columns-block .columns-grid { grid-template-columns: 1fr !important; }
-        }
-      `}</style>
     </section>
   )
 }
@@ -576,10 +501,6 @@ export function TabsCanvas({ data, parentBlockId, onAddInColumn, renderChild }) 
   const active = tabs.find(t => t.id === activeId) || tabs[0]
   const style = data.style || 'underline'
   const colour = tabColour(data.active_colour)
-  const bg = data.background === 'surface' ? 'var(--c-surface)'
-           : data.background === 'accent'  ? 'var(--c-accent)'
-           : 'transparent'
-  const fg = data.background === 'accent' ? '#fff' : 'inherit'
   const justify = data.align === 'left' ? 'flex-start' : 'center'
 
   const blocks = active?.blocks || []
@@ -587,7 +508,7 @@ export function TabsCanvas({ data, parentBlockId, onAddInColumn, renderChild }) 
   const containerId = parentRef ? parentKey(parentRef) : null
 
   return (
-    <section className="block" style={{ background: bg, color: fg, paddingTop: 48, paddingBottom: 48 }}>
+    <section className="block" style={{ paddingTop: 'var(--blk-pt, 48px)', paddingBottom: 'var(--blk-pb, 48px)' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <div role="tablist" style={{
           display: 'flex', gap: style === 'underline' ? 4 : 8, justifyContent: justify,
@@ -650,13 +571,13 @@ function TabButton({ tab, active, style, colour, stretch, dropId, onClick }) {
 // A column body that registers itself as a droppable. This is what lets
 // empty columns receive cross-container drops (the per-block useSortable
 // hooks alone don't cover the empty case).
-function ColumnDropZone({ containerId, isEmpty, children }) {
+function ColumnDropZone({ containerId, isEmpty, className, children }) {
   const { setNodeRef, isOver } = useDroppable({
     id: containerId,
     data: { kind: 'container', containerId },
   })
   return (
-    <div ref={setNodeRef} style={{
+    <div ref={setNodeRef} className={className} style={{
       minHeight: 120,
       outline: isOver ? '2px solid var(--c-primary)' : 'none',
       outlineOffset: -2,

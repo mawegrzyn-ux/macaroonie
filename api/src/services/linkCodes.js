@@ -3,8 +3,10 @@
 // Codes a device shows until someone links it from the installer app
 // (installer.<root>, admin/src/pages/installer) or the admin: menu screens
 // (screen_pairings, migration 166) and tills, kitchen screens and kiosks
-// (pos_pairings, migration 184). Both are six characters from one alphabet
-// and a code is never live in both tables at once, so a code typed into the
+// (pos_pairings, migration 184), and devices for remote access
+// (remote_pairings, migration 239, linked in Store tech > Remote access).
+// All are six characters from one alphabet and a code is never live in two
+// tables at once, so a code typed into the
 // installer finds one device. The API makes the device's secret with the
 // code, gives it to the device only and keeps its hash; linking copies the
 // hash onto the screen or till, which then signs in with the secret it kept.
@@ -21,12 +23,14 @@ export function linkUrl(code) {
   return installerOrigin() + '/link/' + encodeURIComponent(code)
 }
 
-/** Is this code (hash) live in either table? `db` runs in system mode. */
+/** Is this code (hash) live in any of the tables? `db` runs in system mode. */
 export async function linkCodeTaken(db, hash) {
   const [hit] = await db`
     SELECT 1 FROM screen_pairings WHERE code_hash = ${hash} AND claimed_at IS NULL AND expires_at > now()
     UNION ALL
     SELECT 1 FROM pos_pairings WHERE code_hash = ${hash} AND claimed_at IS NULL AND expires_at > now()
+    UNION ALL
+    SELECT 1 FROM remote_pairings WHERE code_hash = ${hash} AND claimed_at IS NULL AND expires_at > now()
     LIMIT 1`
   return !!hit
 }

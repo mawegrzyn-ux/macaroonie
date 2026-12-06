@@ -12,6 +12,11 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import { resolveTheme } from './themeResolver'
+import { blockBaseCss } from '@shared/blockStyle.js'
+
+// Each block's wrapper (shared/blockStyle.js, BlockNode): spacing, the mobile
+// preview's phone values, blocks hidden on the device previewed.
+const BLOCK_BASE_CSS = blockBaseCss({ preview: true })
 
 let _styleCount = 0
 function nextScopeId() { _styleCount += 1; return `pcf-${_styleCount}` }
@@ -21,13 +26,15 @@ export function ThemeFrame({ config, children, className = '' }) {
   const t = useMemo(() => resolveTheme(config), [config])
   const styleRef = useRef(null)
 
-  // Inject Google Fonts <link> once for the active heading + body fonts.
+  // Inject Google Fonts <link> once for the theme's heading, body and accent
+  // fonts. Known by its address: two sets of fonts can have addresses of the
+  // same length.
   useEffect(() => {
     if (!t.googleFontsUrl) return
-    const id = `pcf-fonts-${t.googleFontsUrl.length}`
-    if (document.getElementById(id)) return
+    const have = [...document.head.querySelectorAll('link[data-pcf-fonts]')]
+    if (have.some(l => l.dataset.pcfFonts === t.googleFontsUrl)) return
     const link = document.createElement('link')
-    link.id = id
+    link.dataset.pcfFonts = t.googleFontsUrl
     link.rel = 'stylesheet'
     link.href = t.googleFontsUrl
     document.head.appendChild(link)
@@ -45,6 +52,8 @@ export function ThemeFrame({ config, children, className = '' }) {
 
       --f-heading: "${t.headingFont}", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
       --f-body:    "${t.bodyFont}",    system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      --f-script:  ${t.accentStack};
+      --f-script-style: ${t.accentStyle};
       --fs-base:   ${t.baseSize}px;
       --fs-h1:     calc(var(--fs-base) * ${Math.pow(t.hScale, 3).toFixed(2)});
       --fs-h2:     calc(var(--fs-base) * ${Math.pow(t.hScale, 2).toFixed(2)});
@@ -111,7 +120,7 @@ export function ThemeFrame({ config, children, className = '' }) {
     .${scopeId} .btn {
       display: inline-block;
       padding: var(--btn-py) var(--btn-px);
-      background: var(--c-primary); color: #fff;
+      background: var(--c-primary); color: var(--c-on-primary, #fff);
       border-radius: var(--btn-r);
       font-weight: var(--btn-w);
       font-size: 15px; text-decoration: none;
@@ -122,7 +131,7 @@ export function ThemeFrame({ config, children, className = '' }) {
       background: transparent; color: var(--c-primary);
       border: 2px solid var(--c-primary);
     }
-    .${scopeId} section.block { padding: var(--sy) 0; }
+    .${scopeId} section.block { padding: var(--blk-pt, var(--sy)) 0 var(--blk-pb, var(--sy)); }
     .${scopeId} section.block h2 { color: var(--c-primary); margin-bottom: calc(var(--gap) * 0.75); }
     .${scopeId} .prose ul, .${scopeId} .prose ol { padding-left: 1.4em; margin: 0 0 1em; }
     .${scopeId} .prose li { margin: 0.25em 0; }
@@ -139,11 +148,15 @@ export function ThemeFrame({ config, children, className = '' }) {
       opacity: 0.6;
     }
     .${scopeId} .pcf-drag-handle { opacity: 0; transition: opacity .12s; }
-    .${scopeId} .pcf-block:hover .pcf-drag-handle { opacity: 1; }
+    /* Only the block under the pointer shows its handle and outline, not the
+       Columns or Tabs block around it too (:has, the innermost hovered one). */
+    .${scopeId} .pcf-block:hover:not(:has(.pcf-block:hover)) > .pcf-drag-handle { opacity: 1; }
     .${scopeId} .pcf-block[data-selected="true"] > .pcf-drag-handle { opacity: 1; }
     @media (hover: none) { .${scopeId} .pcf-drag-handle { opacity: 0.85 !important; } }
     .${scopeId} .pcf-block img { -webkit-touch-callout: none; }
-    .${scopeId} .pcf-block:not([data-selected="true"]):hover {
+    /* A hidden block (step E3) shows faded: the site doesn't draw it. */
+    .${scopeId} .pcf-block[data-hidden="true"] > :not(.pcf-drag-handle):not([role="toolbar"]):not([data-testid="hidden-block-note"]) { opacity: .4; }
+    .${scopeId} .pcf-block:not([data-selected="true"]):hover:not(:has(.pcf-block:hover)) {
       outline-color: rgba(99, 8, 18, 0.35) !important;
     }
     .${scopeId} .ProseMirror { outline: none; min-height: 1.4em; }
@@ -152,7 +165,7 @@ export function ThemeFrame({ config, children, className = '' }) {
       display: inline-block;
     }
     @media (max-width: 700px) {
-      .${scopeId} section.block { padding: var(--sy-m) 0; }
+      .${scopeId} section.block { padding: var(--blk-pt, var(--sy-m)) 0 var(--blk-pb, var(--sy-m)); }
     }
     ${t.hasBoxedMobileBlock ? `
     @media (max-width: 600px) and (orientation: portrait) {
@@ -171,15 +184,8 @@ export function ThemeFrame({ config, children, className = '' }) {
 
   return (
     <div className={`${scopeId} ${className}`} ref={styleRef}>
-      <style dangerouslySetInnerHTML={{ __html: css }} />
+      <style dangerouslySetInnerHTML={{ __html: css + BLOCK_BASE_CSS }} />
       {templateCss && <style dangerouslySetInnerHTML={{ __html: templateCss }} />}
-      {/* Make sure the Onethai Google Fonts are loaded when the canvas
-          previews that template — they're already in the global font list,
-          but operators may be on default theme fonts. */}
-      {templateKey === 'onethai' && (
-        <link rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&display=swap" />
-      )}
       {children}
     </div>
   )
@@ -205,17 +211,23 @@ function onethaiCss(scopeId) {
       --hl-soft:     #f5b8c0;
       background:    var(--paper);
     }
+    /* No font here: headings take the theme's heading font (Fraunces in this
+       template's theme), or a block's own, as the site does (styles.eta). */
     .${scopeId} h1, .${scopeId} h2, .${scopeId} h3 {
-      font-family: 'Fraunces', serif;
       letter-spacing: -0.02em;
+    }
+    /* A block with a colour scheme (its Design tab): the template's names
+       follow the scheme's colours, as onethai/partials/styles.eta. */
+    .${scopeId} .blk[data-bg="scheme"] {
+      --plum: var(--c-primary, #630812); --chilli: var(--c-accent, #c9302c);
+      --paper: var(--c-bg, #faf6ef); --paper-warm: var(--c-surface, #f3ead8);
+      --ink: var(--c-text, #2a1c1a); --muted: var(--c-muted, #7a6b62);
     }
     .${scopeId} section.block h1,
     .${scopeId} section.block h2,
     .${scopeId} section.block h3 {
       color: var(--plum);
     }
-    /* Hero heading typography — keep tight leading + lighter weight */
-    .${scopeId} section.block.hero h1 { font-weight: 400; line-height: 1.0; }
 
     /* Heading dotted-line ornament above section h2s (One Thai signature) */
     .${scopeId} section.block > div > h2:first-child::before,

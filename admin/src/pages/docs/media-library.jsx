@@ -78,6 +78,36 @@ export function Section() {
         the browser&apos;s own picture drag used to start on a mouse press on a picture, cancel the
         pointer move (pointercancel) and leave the block where it was.
       </P>
+      <H3>Pepper writes a picture&apos;s alt text</H3>
+      <P>
+        <Mono>POST /api/ai/media/items/:id/alt-text</Mono> (<Mono>routes/mediaAltAi.js</Mono>, registered by
+        the website area at <Mono>/api/ai/media</Mono> for the 5 minute proxy timeout). Guards: media
+        manage (Website, Menus, Menu screens, Till setup or Gift vouchers, as the library&apos;s uploads) and
+        AI assistant view; 30 a minute. The id is checked as a UUID and read inside{' '}
+        <Mono>withTenant()</Mono> with the site&apos;s <Mono>tenant_site.language</Mono>: another
+        group&apos;s picture is 404, a video 422; then <Mono>pepperOn()</Mono> (403 when Pepper is off).{' '}
+        <Mono>mediaBytes()</Mono> (printDesignSvc.js) reads the file from <Mono>/uploads</Mono> or the
+        storage&apos;s address. Answers <Mono>{'{ alt_text, language }'}</Mono> and saves nothing: the
+        page puts the words in its Alt text box and the person saves them with{' '}
+        <Mono>PATCH /api/media/items/:id</Mono>.
+      </P>
+      <P>
+        <Mono>services/mediaAltAi.js</Mono>: <Mono>pictureForModel(bytes, mimetype)</Mono> makes a JPEG at
+        most 1024 px on its long side with sharp (rotated, see-through parts white, an SVG drawn at 144
+        dpi), or without sharp sends a JPEG, PNG, GIF or WebP up to 5 MB as it is; null when it can&apos;t
+        be read (422). <Mono>altTextFor()</Mono> makes one <Mono>askForJson()</Mono> call (fast model, low
+        effort, use <Mono>alt_text</Mono>, counted in <Mono>ai_requests</Mono>) with the picture, the
+        language&apos;s name from <Mono>SITE_LANGUAGES</Mono> (en-GB when none is set) and the file name
+        as data; no ids go to the model. <Mono>toAltText()</Mono> cuts it to 300 (<Mono>ALT_MAX</Mono>),
+        takes off quotes and an opening like Image of, and starts it with a capital; empty is 422.
+      </P>
+      <P>
+        Admin: <Mono>DetailSingle</Mono> in <Mono>MediaLibrary.jsx</Mono> offers the button
+        (<Mono>media-alt-write</Mono>) to people who can change media when <Mono>/ai/status</Mono> says{' '}
+        <Mono>can_chat</Mono>, for pictures. The answer fills the box only if the same picture is still
+        open, and the box is read only while the call runs; a note (<Mono>media-alt-written</Mono>) says to check it and save, and an error shows in{' '}
+        <Mono>media-alt-error</Mono>. Tests: <Mono>api/test/media-alt-text.test.mjs</Mono>.
+      </P>
     </section>
   )
 }

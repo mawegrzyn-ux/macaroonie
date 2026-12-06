@@ -6,38 +6,15 @@
 // rendered to the live site. Inline edits use InlineText / InlineRichText
 // where it makes sense; the rest of the controls live in the editor.
 
-import { useEffect } from 'react'
 import { InlineText }     from './InlineText'
 import { InlineRichText } from './InlineRichText'
 import { innerContainerStyle } from '../boxedLayout'
+import { LiveBlockFrame, EmptyPanel } from './LiveBlockFrame'
+import { Star } from 'lucide-react'
+import { BAND } from '@shared/blockStyle.js'
+import { blockFont } from '@shared/headingBlock.js'
+import { useBlockFont } from './useBlockFont'
 
-const FONT_WEIGHTS = {
-  'Inter': '300;400;500;600;700;800', 'Fraunces': '300;400;500;600;700;800',
-  'Caveat': '400;500;600;700', 'Playfair Display': '400;500;600;700;800',
-  'Poppins': '300;400;500;600;700;800', 'Lora': '400;500;600;700',
-  'Montserrat': '300;400;500;600;700;800', 'Roboto': '300;400;500;700',
-  'Open Sans': '300;400;500;600;700;800', 'Source Sans Pro': '300;400;600;700',
-  'Raleway': '300;400;500;600;700;800', 'Merriweather': '300;400;700;900',
-  'Work Sans': '300;400;500;600;700;800', 'Karla': '300;400;500;600;700;800',
-  'DM Sans': '400;500;700', 'DM Serif Display': '400',
-  'Space Grotesk': '300;400;500;600;700', 'Manrope': '300;400;500;600;700;800',
-  'Cormorant Garamond': '300;400;500;600;700', 'Libre Baskerville': '400;700',
-  'Nunito': '300;400;500;600;700;800', 'Rubik': '300;400;500;600;700;800',
-}
-
-// Lazy-load a Google Font when the canvas mounts a block that uses it.
-// One <link> per font name; subsequent uses reuse the same node.
-const _loadedFonts = new Set()
-function ensureGoogleFont(name) {
-  if (!name || _loadedFonts.has(name)) return
-  const weights = FONT_WEIGHTS[name] || '400;500;700'
-  const link = document.createElement('link')
-  link.rel  = 'stylesheet'
-  link.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(name) + ':wght@' + weights + '&display=swap'
-  link.dataset.macaFont = name
-  document.head.appendChild(link)
-  _loadedFonts.add(name)
-}
 
 const ASSETS = '/template-assets/onethai'
 
@@ -210,9 +187,9 @@ export function FooterCanvas({ data, onChange, config }) {
 
 // ── Scrolling text ─────────────────────────────────────────────
 //
-// Loads its own Google Font in useEffect, then applies it directly to the
-// scrolling band. No theme cascade, no fallbacks that drift to the body
-// font. What the operator picks here is exactly what visitors see.
+// Its font is the theme's accent font unless it names another (a font it
+// names is loaded with useBlockFont()), applied to the scrolling band
+// itself, as scrolling_text.eta.
 
 const SCROLL_SCALE_MAP = { sm: 1, base: 1.125, lg: 1.5, xl: 2, '2xl': 2.5, '3xl': 3.5 }
 const ROLE_KEYS = ['primary','accent','background','surface','text','muted','border']
@@ -226,22 +203,17 @@ function resolveRoleOrHex(v) {
 
 export function ScrollingTextCanvas({ data }) {
   const items = (data.items || []).filter(x => x && String(x).trim() !== '')
-  const fontName  = (data.font_family && data.font_family.trim()) || 'Caveat'
+  // '' is the theme's accent font, as scrolling_text.eta (shared/headingBlock.js blockFont()).
+  const font = blockFont(data.font_family, 'var(--f-script)')
   const fontScale = SCROLL_SCALE_MAP[data.font_scale] || SCROLL_SCALE_MAP.lg
   const fontWeight= data.font_weight || 500
   const fontStyle = data.font_style === 'italic' ? 'italic' : 'normal'
 
-  useEffect(() => { ensureGoogleFont(fontName) }, [fontName])
+  useBlockFont(font.google)
 
-  // Backgrounds are theme roles only — matches scrolling_text.eta exactly.
-  const bg = {
-    primary: 'var(--c-primary)',
-    accent:  'var(--c-accent)',
-    surface: 'var(--c-surface)',
-  }[data.bg_style || 'primary'] || 'var(--c-primary)'
-  const fgPicked  = resolveRoleOrHex(data.text_colour)
-  const fgDefault = data.bg_style === 'surface' ? 'var(--c-text)' : 'var(--c-background)'
-  const fg = fgPicked || fgDefault
+  // The band's background is the wrapper's (the Design tab), as scrolling_text.eta.
+  const bg = 'var(--blk-bg, transparent)'
+  const fg = resolveRoleOrHex(data.text_colour) || 'var(--c-text)'
 
   const showSeparators = data.show_separators !== false
   const looped = items.length ? [...items, ...items] : []
@@ -249,7 +221,7 @@ export function ScrollingTextCanvas({ data }) {
   return (
     <div style={{
       background: bg, color: fg,
-      padding: '18px 0', overflow: 'hidden',
+      padding: 'var(--blk-pt, 18px) 0 var(--blk-pb, 18px)', overflow: 'hidden',
       borderTop: '1px solid rgba(0,0,0,0.15)',
       borderBottom: '1px solid rgba(0,0,0,0.15)',
     }}>
@@ -257,7 +229,7 @@ export function ScrollingTextCanvas({ data }) {
         display: 'flex', gap: 48, whiteSpace: 'nowrap',
         // !important is enforced server-side in the SSR partial; the canvas
         // relies on inline styles which already win over class-based rules.
-        fontFamily: `"${fontName}", system-ui, sans-serif`,
+        fontFamily: font.family,
         fontSize: `calc(var(--fs-base, 16px) * ${fontScale})`,
         fontWeight,
         fontStyle,
@@ -285,7 +257,7 @@ export function StoryWithStampCanvas({ data, onChange, selected }) {
   const imageOrder = data.image_side === 'right' ? 2 : 1
 
   return (
-    <section className="block" style={{ padding: '110px 0', position: 'relative' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 110px) 0 var(--blk-pb, 110px)', position: 'relative' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 80, alignItems: 'start' }}>
           {showImage && (
@@ -316,7 +288,7 @@ export function StoryWithStampCanvas({ data, onChange, selected }) {
                 padding: '12px 22px', background: 'var(--c-surface)',
                 border: '1px dashed var(--c-primary)', borderRadius: 999,
                 color: 'var(--c-primary)',
-                fontFamily: 'Caveat, var(--f-heading), cursive', fontSize: '1.4rem',
+                fontFamily: 'var(--f-script)', fontSize: '1.4rem',
               }}>
                 <span style={{
                   background: 'var(--c-primary)', color: '#fff',
@@ -342,7 +314,7 @@ export function DishListCanvas({ data, onChange }) {
   const heatColors = { '●○○': 'var(--c-accent)', '●●○': '#dc6b00', '●●●': '#dc2626' }
 
   return (
-    <section className="block" style={{ padding: '100px 0', background: 'var(--c-surface)' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 100px) 0 var(--blk-pb, 100px)', background: 'var(--blk-bg, var(--c-surface))' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         <div style={{ marginBottom: 48 }}>
           <InlineText as="h2"
@@ -372,7 +344,7 @@ export function DishListCanvas({ data, onChange }) {
           {cols.map((col, ci) => (
             <div key={ci}>
               <h3 style={{
-                fontFamily: 'Caveat, var(--f-heading), cursive',
+                fontFamily: 'var(--f-script)',
                 fontWeight: 600, color: 'var(--c-primary)',
                 fontSize: '1.7rem',
                 paddingBottom: 14, marginBottom: 24,
@@ -410,16 +382,11 @@ export function DishListCanvas({ data, onChange }) {
 
 export function OrderOptionsCanvas({ data }) {
   const cards = data.cards || []
-  const palettes = {
-    dark:    { bg: '#1f1f1f',           fg: '#f5efe6',     card: 'rgba(245,239,230,0.05)', cardBd: 'rgba(245,239,230,0.15)', tag: 'var(--c-accent, #f5b8c0)', muted: 'rgba(245,239,230,0.65)', badgeBg: 'var(--c-accent, #f5b8c0)', badgeFg: 'var(--c-primary, #630812)' },
-    primary: { bg: 'var(--c-primary)',  fg: '#fff',        card: 'rgba(255,255,255,0.06)', cardBd: 'rgba(255,255,255,0.18)', tag: 'var(--c-accent, #fff)',   muted: 'rgba(255,255,255,0.75)', badgeBg: '#fff',                  badgeFg: 'var(--c-primary, #630812)' },
-    accent:  { bg: 'var(--c-accent)',   fg: '#fff',        card: 'rgba(255,255,255,0.08)', cardBd: 'rgba(255,255,255,0.2)',  tag: '#fff',                     muted: 'rgba(255,255,255,0.8)',  badgeBg: '#fff',                  badgeFg: 'var(--c-accent, #c9302c)' },
-    surface: { bg: 'var(--c-surface)',  fg: 'var(--c-text)', card: 'var(--c-bg)',          cardBd: 'var(--c-border)',         tag: 'var(--c-primary)',         muted: 'var(--c-muted)',         badgeBg: 'var(--c-primary)',      badgeFg: '#fff' },
-  }
-  const p = palettes[data.bg_style || 'dark'] || palettes.dark
+  // Colours from the block's scheme (the Design tab), as order_options.eta.
+  const p = BAND
 
   return (
-    <section className="block" style={{ padding: '100px 0', background: p.bg, color: p.fg, position: 'relative', overflow: 'hidden' }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 100px) 0 var(--blk-pb, 100px)', background: p.bg, color: p.fg, position: 'relative', overflow: 'hidden' }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         {data.eyebrow_text && (
           <div style={{
@@ -438,7 +405,7 @@ export function OrderOptionsCanvas({ data }) {
         )}
         {data.accent_text && (
           <p style={{
-            fontFamily: 'Caveat, var(--f-heading), cursive',
+            fontFamily: 'var(--f-script)',
             fontSize: 'clamp(1.6rem, 3vw, 2.4rem)',
             color: p.tag, margin: '0 0 24px', fontWeight: 500,
           }}>{data.accent_text}</p>
@@ -506,18 +473,31 @@ export function OrderOptionsCanvas({ data }) {
 
 // ── Reviews band ──────────────────────────────────────────────
 
-export function ReviewsBandCanvas({ data }) {
-  const items = data.items || []
-  const bgPalette = {
-    primary: { bg: 'var(--c-primary)', fg: '#f5efe6', star: '#f5b8c0', divider: 'rgba(245,239,230,0.25)' },
-    accent:  { bg: 'var(--c-accent)',  fg: '#fff',    star: '#fff7ed', divider: 'rgba(255,255,255,0.3)' },
-    dark:    { bg: '#1f1f1f',           fg: '#f5f5f5', star: '#fbbf24', divider: 'rgba(245,245,245,0.2)' },
-    surface: { bg: 'var(--c-surface)', fg: 'var(--c-text)', star: 'var(--c-primary)', divider: 'var(--c-border)' },
+export function ReviewsBandCanvas({ data, config, selected, parentBlockId }) {
+  // Reviews from the reviews list (source 'db'): the site renders the block
+  // in a frame with the reviews it would show now.
+  if (data.source === 'db') {
+    return (
+      <LiveBlockFrame type="reviews_band" title="Reviews" blockId={parentBlockId}
+        data={data} config={config} selected={selected} minHeight={200} maxHeight={1400}
+        note="The approved reviews this block shows on your site now." />
+    )
   }
-  const palette = bgPalette[data.bg_style || 'primary'] || bgPalette.primary
+  const items = data.items || []
+  // No reviews typed in: the site draws nothing (reviews_band.eta).
+  if (items.length === 0) {
+    return (
+      <section className="block" style={{ padding: '24px 0' }}>
+        <EmptyPanel Icon={Star} title="Reviews" hint="No reviews added yet."
+          where="Add some in the block settings, or set Source to Live from review database" offSite />
+      </section>
+    )
+  }
+  // Colours from the block's scheme (the Design tab), as reviews_band.eta.
+  const palette = BAND
 
   return (
-    <section className="block" style={{ padding: '90px 0', background: palette.bg, color: palette.fg }}>
+    <section className="block" style={{ padding: 'var(--blk-pt, 90px) 0 var(--blk-pb, 90px)', background: palette.bg, color: palette.fg }}>
       <div style={innerContainerStyle(data.container, data.boxed_step)}>
         {data.heading && (
           <h2 style={{ fontFamily: 'var(--f-heading)', textAlign: 'center', marginBottom: 40, color: palette.fg }}>
