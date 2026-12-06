@@ -1,0 +1,48 @@
+// src/services/businessNamesSvc.js
+//
+// The group's names for a server reader (docs/BUSINESS_NAMES.md, migration
+// 337): one query inside the caller's transaction, worked out by the one
+// rule, shared/businessNames.js businessNames(). Listed as public in
+// areas.json (website), so every area's readers call this instead of reading
+// tenants.name, tenant_site.brand_name or site_name themselves.
+//
+//   loadBusinessNames(tx, tenantId, { venueId })
+//     -> { account, brand, website, legal, values, newsletter,
+//          details: Settings > Your business as saved (nulls when never saved),
+//          inputs:  { account_name, brand_name } as stored }
+//     or null for a tenant that doesn't exist.
+//
+// With venueId the website name is that location's own Site name while it
+// uses its own look, read live from website_config (decision 3: names don't
+// wait for Publish). tx is a withTenant() (or system mode) transaction.
+
+import { businessNames } from '../../../shared/businessNames.js'
+
+export const DETAIL_FIELDS = ['legal_name', 'privacy_email', 'company_number', 'registered_office', 'newsletter_text']
+
+export async function loadBusinessNames(tx, tenantId, { venueId = null } = {}) {
+  const [row] = await tx`
+    SELECT t.name AS account_name, ts.brand_name,
+           bd.legal_name, bd.privacy_email, bd.company_number, bd.registered_office, bd.newsletter_text,
+           bd.updated_by, bd.updated_at,
+           wc.site_name AS location_site_name, wc.use_brand_override AS location_own_look
+      FROM tenants t
+      LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
+      LEFT JOIN tenant_business_details bd ON bd.tenant_id = t.id
+      LEFT JOIN website_config wc ON wc.tenant_id = t.id AND wc.venue_id = ${venueId}::uuid
+     WHERE t.id = ${tenantId}
+  `
+  if (!row) return null
+  const details = Object.fromEntries(DETAIL_FIELDS.map(f => [f, row[f] ?? null]))
+  const names = businessNames({
+    ...details,
+    account_name: row.account_name,
+    brand_name: row.brand_name,
+    location: venueId ? { site_name: row.location_site_name, use_brand_override: row.location_own_look } : null,
+  })
+  return {
+    ...names,
+    details: { ...details, updated_by: row.updated_by ?? null, updated_at: row.updated_at ?? null },
+    inputs: { account_name: row.account_name, brand_name: row.brand_name ?? null },
+  }
+}

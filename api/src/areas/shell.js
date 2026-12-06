@@ -11,6 +11,7 @@ import noticesRoutes from '../routes/notices.js'
 import usageRoutes from '../routes/usage.js'
 import pinsRoutes from '../routes/pins.js'
 import suggestionRoutes from '../routes/suggestions.js'
+import businessDetailsRoutes from '../routes/businessDetails.js'
 
 export const routes = [
   [navRoutes, { prefix: '/api/nav' }],
@@ -19,4 +20,5 @@ export const routes = [
   [usageRoutes, { prefix: '/api/usage' }],
   [pinsRoutes, { prefix: '/api/pins' }],
   [suggestionRoutes, { prefix: '/api/suggestions' }],
+  [businessDetailsRoutes, { prefix: '/api/business-details' }],
 ]

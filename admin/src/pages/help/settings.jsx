@@ -14,14 +14,48 @@ export function Section() {
       <H2>Settings</H2>
       <P>
         Go to <strong>Settings</strong> in the sidebar to customise the look and default behaviour
-        of the admin portal. All changes apply immediately and are saved to your browser — they
+        of the admin portal. The cards at the top (Your business, Notices, Shared devices, Your own fields
+        and Rules) are kept on the server, so they are the same on every device. The look and Timeline settings below them
+        (Interface, the colours and Timeline defaults) apply immediately and are saved to your browser — they
         persist across sessions without needing to log out or refresh.
       </P>
       <P>
-        <strong>Notices</strong>, at the top, are your own push notices for tasks due soon and late (see
-        Mobile App, Notices for tasks due and late). Unlike the rest of this page they are kept on the
-        server, with their own Save.
+        <strong>Notices</strong>, under Your business, are your own push notices for tasks due soon and late (see
+        Mobile App, Notices for tasks due and late).
       </P>
+
+      <H3>Your business</H3>
+      <P>
+        The <strong>Your business</strong> card, at the top of Settings, holds the details of the company behind your
+        brand, for the whole group. Owners and admins can change it (Settings Manage); anyone with Settings View can
+        read it. It has its own <strong>Save</strong>, and is kept on the server.
+      </P>
+      <DataTable
+        head={['Field', 'What it is for']}
+        rows={[
+          ['Legal business name', 'The company that looks after your guests\' details, for example One Thai Restaurants Ltd. Left empty, your brand name is used, and the line under the box says so: "Using your brand name: One Thai".'],
+          ['Privacy contact email', 'The address your Privacy, Terms and Cookies pages give for questions and data requests. While it is empty the card warns: "Your Privacy page has no address to write to. Add one."'],
+          ['Company number', 'Optional. For your Privacy and Terms pages and the footer.'],
+          ['Registered office', 'Optional. The company\'s registered address.'],
+          ['Newsletter sentence', 'The words next to the newsletter tick box, up to 400 characters. Left empty, the sentence shown in grey is used. Write {brand} for your brand name and {legal_name} for the Legal business name: the hint under the box says what each becomes, and "Guests see:" shows the sentence with the names put in.'],
+        ]}
+      />
+      <P>
+        Before saving, the card checks the newsletter sentence. A misspelt placeholder is refused, with the reason
+        under the box, for example &quot;{'{brnad}'} isn&apos;t a name we can fill in: use {'{brand}'} or
+        {' '}{'{legal_name}'}&quot;. So is a sentence over 400 characters: the card says how many characters to take out,
+        and never cuts your words short. Words in braces that look like a name we fill in are refused too, for
+        example {'{Brand}'}, {'{brands}'} or {'{year}'} (this box doesn&apos;t fill in the year). Other words in
+        braces, such as {'{venue}'}, are left as you typed them.
+      </P>
+      <P>
+        Your brand name itself is set on <strong>Brand &amp; theme</strong>. Where it is empty, your account name is
+        used.
+      </P>
+      <InfoBox type="info">
+        These details are not shown to guests yet. The gift voucher shop, loyalty, online orders and your
+        website&apos;s Privacy, Terms and Cookies pages start using them in coming updates.
+      </InfoBox>
 
       <H3>Theme colour</H3>
       <P>

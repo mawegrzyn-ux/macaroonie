@@ -16,6 +16,12 @@ export const BRAND_OVERRIDE_FIELDS = [
   'theme', 'og_image_url',
 ]
 
+/** Whether a location uses its own look (website_config.use_brand_override):
+ *  only then do its Brand & theme fields, its own Site name included, apply.
+ *  The one test of it: mergeLocationConfig() here and the website name in
+ *  shared/businessNames.js. */
+export const ownLook = venueConfig => !!venueConfig?.use_brand_override
+
 // Merge a per-venue website_config OVER a tenant_site so renderers can read
 // a single flat config object regardless of which view they're producing.
 export function mergeLocationConfig(tenantSite, venueConfig) {
@@ -26,7 +32,7 @@ export function mergeLocationConfig(tenantSite, venueConfig) {
   // the tenant default untouched, or its own complete override. No
   // per-field blending: that's what used to let a stale venue-level value
   // silently bleed into the live site (see the removed brandTheme.js).
-  if (venueConfig.use_brand_override) {
+  if (ownLook(venueConfig)) {
     for (const key of BRAND_OVERRIDE_FIELDS) {
       if (venueConfig[key] != null) merged[key] = venueConfig[key]
     }

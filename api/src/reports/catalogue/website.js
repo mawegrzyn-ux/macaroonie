@@ -47,7 +47,7 @@ export const order = 130
  * them): settings (how something is set up) and out ({ reason: [tables] }).
  */
 export const decisions = {
-  settings: ['tenant_site', 'website_config', 'website_opening_hours', 'website_menu_documents', 'website_allergen_info', 'website_gallery_images'],
+  settings: ['tenant_site', 'tenant_business_details', 'website_config', 'website_opening_hours', 'website_menu_documents', 'website_allergen_info', 'website_gallery_images'],
   out: {
     'Secrets and keys': ['staging_access'],
     'Working state that changes from minute to minute': ['review_scrape_jobs'],

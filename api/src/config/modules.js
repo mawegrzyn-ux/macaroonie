@@ -253,7 +253,7 @@ export const MODULES = [
     key:    'settings',
     label:  'Settings',
     core:   true,
-    description: 'Theme, timeline defaults, status colours.',
+    description: 'Theme, timeline defaults, status colours, and Your business: the group\'s legal name, privacy contact and newsletter sentence.',
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'none' },
   },
   {

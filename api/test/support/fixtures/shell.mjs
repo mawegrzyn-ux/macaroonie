@@ -1,6 +1,7 @@
 // The shell: a menu link hidden from the viewer role (made.viewerRole from
 // dashboards.mjs), the usage record, pins, a dismissed suggestion and a team
-// suggestion; last of all (fillLate), push notices and the task store.
+// suggestion, the group's business details (Settings > Your business); last
+// of all (fillLate), push notices and the task store.
 import { sql } from '../app.mjs'
 
 export const order = 110
@@ -32,6 +33,12 @@ export async function fill(ctx) {
       role_id: viewerRole.id, path: '/food-safety', venue_id: V, tab: 'holds', note: mark + ' the hold checks', sign_as: 'role',
     }))
   }
+  // ── Settings > Your business (migration 337): the group's legal details
+  // and its newsletter sentence, with both name placeholders ──
+  await step('business details', () => put('/api/business-details', {
+    legal_name: mark + ' Restaurants Ltd', privacy_email: 'privacy@example.com', company_number: '01234567',
+    registered_office: '1 High Street, London', newsletter_text: 'News from {brand}, run by {legal_name}.',
+  }))
 }
 
 export async function fillLate(ctx) {
