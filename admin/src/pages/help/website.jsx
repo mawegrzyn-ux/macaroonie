@@ -391,9 +391,9 @@ export function Section() {
         settings show but are greyed, and its Delete is dimmed (a tap says why). Moving it up or down the
         page still works, but not into a block that is hidden or shown on one device only. Others see a
         padlock and a note that only an owner or an admin can change it, and the website refuses their
-        saves that would change it, whatever they use: Undo past a lock someone else set, and Override
-        staging when it would take a lock away, are refused too. A copy of a locked block isn&apos;t
-        locked.
+        saves that would change it, whatever they use: Undo past a lock someone else set, and a roll back
+        from the publish window&apos;s History that would change a locked block or take a lock away, are
+        refused too. A copy of a locked block isn&apos;t locked.
       </P>
       <P>
         Under <strong>CSS class name</strong> (Advanced) you can give a block up to three class names for
@@ -469,15 +469,43 @@ export function Section() {
         photos, PDF menus, allergens, opening hours from your schedule and menus built on the Menus page
         aren&apos;t part of publishing: they show on the live site as soon as you save them.
         Nor is the <strong>emergency banner</strong>: it shows on staging and on the live site the moment you
-        save it, and goes the moment you switch it off. It is never counted as waiting to publish, and{' '}
-        <strong>Override staging with production</strong> leaves it as it is.
+        save it, and goes the moment you switch it off. It is never counted as waiting to publish, and a
+        roll back from History leaves it as it is.
         The <strong>Staging</strong> button next to it opens your staging site in a new tab, so you can check
         your edits before publishing (it appears once your site has an address under Domain).
-        Tap Publish to open the publish window: copy or open your staging link, <strong>Publish now</strong>,
-        schedule a publish for later (or cancel one), or <strong>Override staging with production</strong> to
-        throw away unpublished edits (asks you to confirm). Your address, custom domain and the{' '}
-        <strong>Site is live</strong> switch are under <strong>Domain</strong>; while the site is switched off,
-        the publish window reminds you that visitors see a 404 page.
+      </P>
+      <P>
+        Tap Publish to open the publish window. It has three tabs. <strong>Publish</strong> has your staging
+        link to copy or open, what would change, <strong>Publish now</strong>, and a publish scheduled for
+        later (or cancel one). It also says when the live site was last published, by whom and how: <em>Last published
+        6 Dec 2026, 14:05 · Published now by Sam</em>, <em>Scheduled by Sam</em> for a scheduled publish,{' '}
+        <em>Pepper, for Sam</em> when Pepper published it for Sam, or <em>Put live now by Sam</em> for an
+        earlier version put back live. When staging already matches the live site, Publish now says{' '}
+        <em>Nothing new</em> and adds nothing to History. <strong>History</strong> lists the last 10
+        publishes and rolls back to any of them (see Publish history and rolling back below).{' '}
+        <strong>Preview links</strong> makes links to show someone a version of the site without
+        publishing it (see Preview links to share below). Your address,
+        custom domain and the <strong>Site is live</strong> switch are under <strong>Domain</strong>; while
+        the site is switched off, the publish window reminds you that visitors see a 404 page.
+      </P>
+      <P>
+        Each changed page in the list (the home page, a page or pop-up, a location&apos;s page) has{' '}
+        <strong>Show changes</strong>: the blocks on that page that publishing would add, remove, change or
+        move, by name, for example <em>Hero changed</em>, <em>&quot;Summer offer&quot; (Image) added</em>,{' '}
+        <em>Opening hours moved up</em> or <em>FAQ moved into Columns</em>. Which setting changed inside a
+        block isn&apos;t shown. When no block changed, it says the change is in the page&apos;s other
+        settings (its title, address, search details, header and footer). <strong>View live</strong> opens
+        the page on your live site and <strong>View staging</strong> opens it on staging, straight in even
+        while staging has a password. A page that isn&apos;t live yet says <em>Not on the live site
+        yet</em>; one you deleted says <em>Deleted on staging</em>.
+      </P>
+      <P>
+        To throw away edits you haven&apos;t published, open History and tap <strong>Copy to staging</strong> on
+        the version marked <em>Live</em>: staging&apos;s pages, pop-ups and design go back to what your live site
+        shows now. What a roll back keeps (see Publish history below) stays as staging has it, so a brand or
+        theme change you haven&apos;t published stays waiting unless you also tick <strong>Bring back the brand
+        and theme too</strong>. The Publish button, with its History and Preview links tabs, is there only for
+        people with Manage on Website.
       </P>
 
       <H3>The check before publishing</H3>
@@ -503,6 +531,81 @@ export function Section() {
         lists the problems on its card, and confirming the card publishes anyway.
       </P>
 
+      <H3>Publish history and rolling back</H3>
+      <P>
+        Open the publish window and tap <strong>History</strong> to see the last 10 publishes, newest first.
+        Each row says when it went live, who published it and how (published now, scheduled, Pepper for
+        someone, or put back live from an earlier version, with that version&apos;s time), what it changed,
+        and how many check problems it went out with when someone ticked Publish anyway. The version your
+        live site shows now is marked <em>Live</em>. A publish that changes nothing adds no row. Older
+        publishes drop off the list; the Live one is always kept. On a site published before History was
+        added, the oldest row reads <em>Published before history was kept</em>: what it changed wasn&apos;t
+        recorded.
+      </P>
+      <DataTable
+        head={['Button', 'What it does']}
+        rows={[
+          ['Preview', 'Opens that version in a new tab, as guests would have seen it, without changing staging or the live site. It is a preview link of your own that lasts 1 hour, listed in Preview links as Preview from History while it runs.'],
+          ['Share link', 'Opens Preview links with that version chosen, to make a link to send someone (see Preview links to share below).'],
+          ['Copy to staging', 'Puts that version back into staging, to look at on your staging link, change and publish when you are ready. Nothing goes live until someone publishes. On the Live row it throws away the page and design edits you haven\'t published: staging goes back to what your live site shows now, apart from what a roll back keeps (below). A brand or theme change you haven\'t published stays unless you tick Bring back the brand and theme too.'],
+          ['Put live now', 'Puts that version straight back on your live site, and into staging too: the quick undo of a publish that went wrong. It runs the check first, and asks Are you sure? before anything changes. Not on the Live row. If your live site already shows that version (published again since), it stays as it is and only staging takes the version.'],
+        ]}
+      />
+      <P>
+        Before either one, the window lists what happens: the staging changes since your last publish that
+        will be lost, and what is <strong>kept as it is now</strong>. A change is listed only when the roll
+        back writes over it: one where staging already has the version&apos;s words or setting, or one the
+        roll back keeps, isn&apos;t. A draft of a page the version has is
+        replaced too: the window names each draft with work of its own that the version&apos;s page replaces
+        (words or details you changed since your last publish, or any, for a page your live site doesn&apos;t
+        have), and that page is published again (on staging with Copy to staging, so it goes live at your next publish;
+        on staging and your live site with Put live now). A page the version has that is on your live site and
+        that you only hid since your last publish, its words as your live site or the version has them, is
+        shown again: hiding it is one of the staging changes lost, listed as hidden. A draft that already
+        matches the version and isn&apos;t on your live site isn&apos;t named,
+        as staging and your live site already agree it is off. A page on your live site that you deleted
+        since your last publish comes back when the version has it, and is listed as deleted; a page the
+        version has that is on neither staging nor your live site comes back as the version had it. A roll back brings back the words,
+        pages, pop-ups and design of that version. It keeps each location&apos;s address, map, phone,
+        email and where its opening hours come from, the analytics IDs and the booking widget settings,
+        your site address, custom domain, staging password, the Site is live switch, the emergency banner,
+        and your names. Menus, gallery photos, PDF menus, allergens, opening hours, reviews and promotions
+        are never part of a version, so they always stay as they are today.
+      </P>
+      <P>
+        Your <strong>brand and theme</strong> (logo, colours, fonts, template, tagline and each
+        location&apos;s own look) stay as they are too. When the version&apos;s brand differs from
+        staging&apos;s (for Put live now, from staging&apos;s or your live site&apos;s), a tick{' '}
+        <strong>Bring back the brand and theme too</strong> appears. Left unticked, Put live now keeps the
+        brand your live site has and staging keeps its own. Ticked, the old
+        brand comes back at once everywhere it is used, not only on the website: the till, order screens,
+        voucher pages, emails, prints, loyalty and this office&apos;s colours. The window names every place
+        before you confirm.
+      </P>
+      <P>
+        Pages and pop-ups made since that version, or not published then, stay in staging as drafts
+        (one that is on your live site comes off it, at your next publish after Copy to staging, or at once
+        with Put live now; the window marks those). When the version has a page at the same address, the
+        draft gets a new one ending in -2 and the window says so. The pages the app makes for you (Order online, Loyalty and Gift
+        vouchers) are matched by kind, so you never end up with two of them. Other pages are matched as the
+        same page: a privacy page deleted and made again since is a new page, so the version&apos;s privacy
+        page comes back and the new one stays as a draft at a new address (the window lists it). A location
+        deleted since is skipped; a location added since stays as
+        it is. Pictures and PDFs that are no longer in your files are counted among what the roll back
+        takes from the version, which Copy to staging puts into staging and Put live now puts into staging
+        and live: they would show blank. A logo or picture it keeps as it is now, in staging or on your live
+        site, isn&apos;t counted, so the count changes with the brand tick. A location&apos;s own logo, favicon
+        and sharing picture count only while it uses its own look after the roll back. While a publish is
+        scheduled the window says it would publish the rolled back staging
+        too, with a tick to cancel it.
+      </P>
+      <P>
+        A roll back is refused while the page builder or a page&apos;s details has changes not saved: save
+        or discard them first. After it, the page you are on starts afresh, so Undo can&apos;t bring the old
+        blocks back. A roll back that would change or remove a locked block, or lock or unlock one, on the
+        pages it replaces needs an owner or an admin.
+      </P>
+
       <H3>Staging password</H3>
       <P>
         Your staging site is hidden from search engines, but anyone who has its link can open it. To keep it
@@ -517,6 +620,53 @@ export function Section() {
         <strong> Change password</strong> signs everyone out of staging, so they need the new one.{' '}
         <strong>Remove password</strong> (asks you to confirm) opens staging to anyone with the link again. Only
         owners and admins can set, change or remove it. Your live site never asks for a password.
+      </P>
+      <P>
+        Preview links don&apos;t use the staging password: adding, changing or removing it leaves every
+        preview link working. To stop one, stop it in Preview links.
+      </P>
+
+      <H3>Preview links to share</H3>
+      <P>
+        A preview link shows someone (the owner, a landlord, a designer, a franchisor) a version of your
+        site before it goes live, without a password and without seeing your staging site. Open the publish
+        window and tap <strong>Preview links</strong>. Under <strong>New preview link</strong>, choose what it
+        shows: <strong>What Publish would put live now</strong> (a copy taken the moment you make the link:
+        edits you make afterwards don&apos;t show on it) or <strong>A version from History</strong>. Choose how
+        long it lasts, <strong>1 day</strong>, <strong>7 days</strong> (the usual) or <strong>30 days</strong>,
+        add a label if you like (who it is for), and tap <strong>Make the link</strong>. History&apos;s{' '}
+        <strong>Share link</strong> opens the same form with that version chosen.
+      </P>
+      <P>
+        The link is shown <strong>once</strong>: tap <strong>Copy link</strong> and send it. It can&apos;t be shown
+        again (only its last 4 characters are kept, to tell links apart), so if you lose it, make another.
+        It opens on your site&apos;s preview address (<Mono>{'preview-{slug}.macaroonie.com'}</Mono>), never
+        on your own domain. Whoever opens it can move around every page of that version. A band at the top
+        says it is a preview, which version it is, and when the link ends.
+      </P>
+      <DataTable
+        head={['On a preview', 'What it shows']}
+        rows={[
+          ['Pages, pop-ups, locations, design', 'As they are in that version.'],
+          ['Menus, opening hours, prices, reviews, promotions, the emergency banner', 'As they are today, as on your live site.'],
+          ['Online ordering, booking, loyalty, vouchers, the chat', 'The block shows switched off ("Not available in a preview"): nobody can order, book, buy or sign up from a preview.'],
+          ['A link that has ended or been stopped', 'A page that says the preview link has ended. A day later the link is removed, and the page says the link has ended or isn\'t the whole link, with the same advice: ask whoever sent it for a new one.'],
+        ]}
+      />
+      <P>
+        The list shows each link&apos;s label, what it shows, who made it and when it ends, marked{' '}
+        <em>Running</em>, <em>Stopped</em> or <em>Ended</em>. <strong>Stop link</strong> (asks you to confirm)
+        ends a link at once for everyone who has it, and can&apos;t be undone. Ended and stopped links stay in the list for a day.
+        Up to 50 links can run at once. Preview links, like History, need Manage on Website.
+      </P>
+      <InfoBox type="warn">
+        Changing your site&apos;s address (Website, Domain) stops every preview link: they are on the old
+        address. The Domain section says so before you save. Make new ones afterwards.
+      </InfoBox>
+      <P>
+        A version shared on a link is kept while the link runs, even after it drops off History&apos;s 10,
+        and goes a day after its last link ends. Once off History it can&apos;t be copied to staging, put live
+        or shared on a new link: the link it is on is all that shows it.
       </P>
 
       <H3>Theme manager — how it works</H3>
@@ -717,6 +867,12 @@ export function Section() {
       <InfoBox type="warn">
         Typing a different domain clears the verified flag, and you&apos;ll need to verify again.
         Saving the Domain section without changing the domain keeps it verified.
+      </InfoBox>
+      <InfoBox type="warn">
+        Changing the <strong>Subdomain</strong> (your site&apos;s address) stops every preview link, since
+        they open on the old address: the section says so, with how many are running, before you save. An
+        address can be at most 55 characters and can&apos;t start with <Mono>preview-</Mono> or{' '}
+        <Mono>staging-</Mono>.
       </InfoBox>
 
       <H3>Uploading images and PDFs</H3>
@@ -1017,7 +1173,7 @@ export function Section() {
           When you're ready, go to <strong>Setup &amp; domain</strong>, flip
           <em>&nbsp;Site is live</em> on, and save.
         </li>
-        <li>Your site is now public. Any future change you save applies within ~1 minute.</li>
+        <li>Your site is now public. Changes you save show on staging; <strong>Publish</strong> puts them live, and History can put an earlier version back.</li>
       </ol>
       <InfoBox type="warn">
         Publishing is a hard on/off switch. When off, visitors see a 404 page — regardless

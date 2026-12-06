@@ -36,9 +36,12 @@ export function lockedIds(blocks) {
   return out
 }
 
-// JSON with object keys sorted and empty values left out, so a block read
-// back from jsonb (keys reordered) compares equal to the same block sent.
-function canonical(v) {
+/** JSON with object keys sorted and empty (null or missing) values left
+ *  out, so a value read back from jsonb (keys reordered, fields added since)
+ *  compares equal to the same value sent or built fresh. The one compare: the
+ *  lock rule here, and the website's publish status, identical publish and
+ *  change list (api/src/services/publishSvc.js). */
+export function canonical(v) {
   if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']'
   if (v && typeof v === 'object') {
     return '{' + Object.keys(v).filter(k => v[k] != null).sort()

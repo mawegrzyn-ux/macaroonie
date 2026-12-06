@@ -203,10 +203,35 @@ shape for every block. Anything not set means "as the theme". For example:
 setting, not content. It is read from the live `tenant_site` row (`siteBanner()` and
 `SITE_BANNER_FIELDS` in `shared/siteConfig.js`), so it shows on the live site and staging as soon as it
 is saved and goes as soon as it is switched off; no publish list holds it, it is never waiting to
-publish, Override staging never brings it back, and migration 339 took it out of every saved published
+publish, a roll back never brings it back, and migration 339 took it out of every saved published
 copy. Also in part 1: GA4 and the Meta pixel never run on staging (one decision, `analyticsOn` in
-`head.eta`); the cookie banner stays there. Part 2 is the publish history and roll back, part 3 the
-preview links.
+`head.eta`); the cookie banner stays there. Part 2 (6 Dec 2026, migration 340) is the publish history
+and roll back: every publish is a `website_publishes` row (who, how, when, what changed, the check's
+error count) and the live site serves the one `tenant_site.live_publish_id` names; the Publish window's
+History tab lists the last 10, with Copy to staging (into staging, nothing live; on the Live row it
+puts staging's content back to the live copy, but for what a roll back keeps; Override staging is gone)
+and Put live now (checked first, double confirmed). A roll back keeps setup and facts (each location's
+address, phone, email and hours source, analytics and widget settings, the domain, the banner, the
+names) and the brand unless ticked (the tick shows when the version's brand differs from staging's, or
+for Put live now from the live site's); pages made since stay as drafts, and only those on the live
+copy are said to come off the live site; a draft of a page the version has is replaced by the version's
+page and published again, and the confirm names each draft with work of its own that it replaces (a live
+page only hidden on staging since is listed as hidden, as the roll back shows it again). The confirm's
+lost changes are worked out on the restore's own writes (`overwrittenWork()`): a setting or page is
+listed only where the roll back writes over a change staging made since the last publish, so a change
+staging already shares with the version is never listed, and on the Live row every unpublished change
+it writes over is. Pictures gone from storage are counted among what it writes, a location's own look only while it
+shows. Part 3 (6 Dec 2026, migration 341) is the preview links and the change page by page: a link
+anyone can open, with no password or sign-in, shows one History version or a frozen copy of what Publish
+would put live, laid over the live copy, on the site's own preview address `preview-{slug}`
+(`services/sitePreviewSvc.js`, `previewGate()` and `PREVIEW_ROUTES` in `routes/siteRenderer.js`). The
+link is shown once (only its hash is kept), lasts 1, 7 or 30 days (7 by default; one's own Preview from
+History 1 hour), can be stopped, and stops when the site's address changes; the staging password leaves
+it alone. A band says it is a preview; ordering, booking, loyalty, voucher and chat blocks show switched
+off; menus, hours and prices are today's; search engines are told not to list it. `tidyCopies()` is the
+one place copies go (a version a link shows is kept past History's 10). In the Publish tab each changed
+page has Show changes: its blocks added, removed, changed or moved, by name, with View live and View
+staging (`publishChanges()`, `shared/blockChanges.js`). Parts 2 and 3 shipped together.
 
 ## Steps
 

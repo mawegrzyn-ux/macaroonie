@@ -8,7 +8,9 @@
 // BullMQ worker that fires a scheduled website publish. Scheduling itself
 // (delay computation + jobId) lives in the route handler
 // (POST /website/tenant-site/schedule-publish) — this file only processes
-// the job when it comes due. Job data: { tenantId }. jobId is always
+// the job when it comes due. Job data: { tenantId, by } (by: who scheduled
+// it, recorded on the History row as "Scheduled by"; jobs queued before
+// website S3 part 2 have none). jobId is always
 // `publish-{tenantId}` so re-scheduling replaces the pending job rather
 // than stacking a second one (BullMQ dedups adds by jobId).
 
@@ -23,13 +25,16 @@ export const every = null
 export const order = 90
 export const queue = new Queue(name, { connection, prefix })
 
+/** One scheduled publish: staging goes live, recorded as scheduled by `by`. */
+export async function runScheduledPublish({ tenantId, by = null }) {
+  const { publishTenantSite } = await import('../services/publishSvc.js')
+  return publishTenantSite(tenantId, { how: 'scheduled', by })
+}
+
 export function start(log) {
   const worker = new Worker(name, async job => {
-    const { tenantId } = job.data
-    log.info({ tenantId }, 'Running scheduled website publish')
-
-    const { publishTenantSite } = await import('../services/publishSvc.js')
-    await publishTenantSite(tenantId)
+    log.info({ tenantId: job.data.tenantId }, 'Running scheduled website publish')
+    await runScheduledPublish(job.data)
   }, { connection, prefix })
 
   worker.on('failed', (job, err) => {

@@ -218,11 +218,12 @@ test('published: /vouchers is the Gift vouchers page from the snapshot, with the
 })
 
 test('a site published before the page existed shows DEFAULT_VOUCHERS_PAGE until it is published again', async () => {
-  // The snapshot as a site published before migration 331 has it: no Gift vouchers page.
+  // The live copy (its History row, migration 340) as a site published before migration 331 has it: no Gift vouchers page.
   await sql`
-    UPDATE tenant_site SET published_snapshot = jsonb_set(published_snapshot, '{tenant_pages}',
-      COALESCE((SELECT jsonb_agg(p) FROM jsonb_array_elements(published_snapshot->'tenant_pages') p WHERE p->>'system_key' IS DISTINCT FROM 'vouchers'), '[]'::jsonb))
-     WHERE tenant_id = ${ids.a}`
+    UPDATE website_publishes wp SET snapshot = jsonb_set(wp.snapshot, '{tenant_pages}',
+      COALESCE((SELECT jsonb_agg(p) FROM jsonb_array_elements(wp.snapshot->'tenant_pages') p WHERE p->>'system_key' IS DISTINCT FROM 'vouchers'), '[]'::jsonb))
+      FROM tenant_site ts
+     WHERE ts.tenant_id = ${ids.a} AND wp.id = ts.live_publish_id AND wp.tenant_id = ts.tenant_id`
   const res = await pub('GET', '/vouchers', { headers: site })
   assert.equal(res.status, 200, res.body.slice(0, 300))
   assert.match(res.body, /<title>Gift vouchers/, 'the default page\'s title')

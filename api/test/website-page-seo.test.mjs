@@ -2,12 +2,10 @@
 // own title, description, social picture and "hide from search engines";
 // alt text on Media library pictures, used by the Gallery, Image and hero
 // logo; FAQ answers with links and one FAQPage per page; the site's
-// language (<html lang>, og:locale). The published snapshot holds the page
-// fields and the language, and the migration's snapshot update leaves the
-// publish status in step.
+// language (<html lang>, og:locale). The published copy (the live History
+// row, website_publishes) holds the page fields and the language.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import { as, ok, sql, closeApp, getApp } from './support/app.mjs'
 import { resetAndSeed, A } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
@@ -209,34 +207,25 @@ test('FAQ: answers with links and line breaks; one FAQPage for the page, pop-ups
   assert.doesNotMatch(other.body, /"FAQPage"/, 'no FAQ blocks, no FAQPage')
 })
 
-test('migration 335: a snapshot published before it gets noindex on every page and the language, so nothing reads as changed', async () => {
-  await publish()
-  // The snapshot as it was before 335: pages without noindex (one hidden
-  // page keeps its own, as a snapshot made after 335 would hold), and no
-  // language in its tenant_site.
-  await sql`
-    UPDATE tenant_site
-       SET published_snapshot = jsonb_set(published_snapshot, '{tenant_pages}', (
-             SELECT COALESCE(jsonb_agg(CASE WHEN (p->>'noindex')::boolean THEN p ELSE p - 'noindex' END ORDER BY i), '[]'::jsonb)
-               FROM jsonb_array_elements(published_snapshot->'tenant_pages') WITH ORDINALITY AS x(p, i)))
-               #- '{tenant_site,language}'
-     WHERE tenant_id = ${ids.a}`
-  let status = await ok(owner.get('/api/website/tenant-site/publish-status'))
-  assert.equal(status.in_sync, false, 'without the update every page reads as changed')
-  // A language saved in the draft, not published.
+// Migration 335 also updated the published copies made before it ran; that
+// was tested here by replaying its updates, which named
+// tenant_site.published_snapshot. The copies now live in website_publishes
+// (migration 340), so the replay is retired. What it kept true, a published
+// copy holding every page's noindex and the language, is checked on the
+// live History row.
+test('the live History row holds every page\'s noindex and the language', async () => {
   await ok(owner.patch('/api/website/tenant-site', { language: 'de-DE' }))
-  assert.match((await page('/')).body, /<html lang="de-DE">/, 'without the update the draft language reaches the live site')
-
-  const text = fs.readFileSync(new URL('../../migrations/335_website_page_seo.sql', import.meta.url), 'utf8')
-  const updates = text.split(/;\s*\n/).map(s => s.replace(/^\s*--.*$/gm, '').trim()).filter(s => /^UPDATE tenant_site/.test(s))
-  assert.equal(updates.length, 3, 'tenant pages, location pages and the language')
-  for (const u of updates) await sql.unsafe(u)
-  assert.match((await page('/')).body, /<html lang="en-GB">/, 'the live site keeps the published language')
-  status = await ok(owner.get('/api/website/tenant-site/publish-status'))
-  assert.deepEqual(status.changes.map(c => c.label), ['SEO'], 'only the language waits: ' + JSON.stringify(status.changes))
+  await publish()
+  const [row] = await sql`
+    SELECT wp.snapshot FROM website_publishes wp JOIN tenant_site ts ON ts.live_publish_id = wp.id
+     WHERE ts.tenant_id = ${ids.a}`
+  assert.equal(row.snapshot.tenant_site.language, 'de-DE')
+  assert.ok(row.snapshot.tenant_pages.length && row.snapshot.tenant_pages.every(p => typeof p.noindex === 'boolean'),
+    'every page carries its noindex')
+  assert.equal(row.snapshot.tenant_pages.find(p => p.slug === 'zqx-staff')?.noindex, true, 'a hidden page keeps its noindex')
+  assert.match((await page('/')).body, /<html lang="de-DE">/)
   await ok(owner.patch('/api/website/tenant-site', { language: null }))
-  status = await ok(owner.get('/api/website/tenant-site/publish-status'))
+  await publish()
+  const status = await ok(owner.get('/api/website/tenant-site/publish-status'))
   assert.equal(status.in_sync, true, JSON.stringify(status.changes))
-  const [row] = await sql`SELECT published_snapshot->'tenant_pages' AS pages FROM tenant_site WHERE tenant_id = ${ids.a}`
-  assert.ok(row.pages.find(p => p.slug === 'zqx-staff')?.noindex === true, 'a page hidden since keeps its noindex')
 })

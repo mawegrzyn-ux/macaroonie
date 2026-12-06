@@ -4,7 +4,10 @@
 // window: GET /website/tenant-site/publish-check (shared/publishCheck.js).
 // Errors (broken links, test pages) need the "Publish anyway" tick before
 // Publish now or Schedule work (decision 4); warnings only inform. Each
-// problem has Go to block (or Go to page).
+// problem has Go to block (or Go to page). The History tab (PublishHistory.jsx)
+// draws the check of an earlier version with it too, before Put live now:
+// heading and anyway word it, and missing_file warnings (a picture or PDF the
+// version names that is no longer stored) show there; never errors.
 
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -72,9 +75,10 @@ function IssueList({ issues, onGoTo, tone, title, limit = 6 }) {
 
 /**
  * The check's result. `accepted` / `onAccept`: the "Publish anyway" tick,
- * shown while there are errors.
+ * shown while there are errors. `heading` and `anyway` word it for another
+ * use (History's Put live now: "Check of this version", "Put live anyway").
  */
-export function PublishCheck({ query, onGoTo, accepted, onAccept }) {
+export function PublishCheck({ query, onGoTo, accepted, onAccept, heading = 'Check before publishing', anyway = 'Publish anyway' }) {
   const { data, isLoading, isError, isFetching, refetch } = query
   if (isLoading) {
     return (
@@ -96,7 +100,7 @@ export function PublishCheck({ query, onGoTo, accepted, onAccept }) {
   return (
     <div className="space-y-2" data-testid="publish-check">
       <div className="flex items-center gap-2">
-        <p className="text-sm font-semibold flex-1">Check before publishing</p>
+        <p className="text-sm font-semibold flex-1">{heading}</p>
         <button type="button" onClick={() => refetch()} disabled={isFetching}
           className="text-sm text-primary underline underline-offset-2 min-h-[48px] px-2 touch-manipulation disabled:opacity-50">
           {isFetching ? 'Checking…' : 'Check again'}
@@ -113,7 +117,7 @@ export function PublishCheck({ query, onGoTo, accepted, onAccept }) {
         <label className="flex items-center gap-3 min-h-[48px] text-sm touch-manipulation cursor-pointer">
           <input type="checkbox" checked={!!accepted} onChange={e => onAccept(e.target.checked)}
             className="w-5 h-5 shrink-0" data-testid="publish-anyway" />
-          Publish anyway: I know about {errors.length === 1 ? 'this problem' : 'these problems'}
+          {anyway}: I know about {errors.length === 1 ? 'this problem' : 'these problems'}
         </label>
       )}
       <IssueList issues={warnings} onGoTo={onGoTo} tone="warning"

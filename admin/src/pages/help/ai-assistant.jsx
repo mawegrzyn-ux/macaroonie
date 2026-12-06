@@ -536,7 +536,7 @@ export function Section() {
       <DataTable
         head={['You can', 'Who', 'Notes']}
         rows={[
-          ['Website status and publishing', 'Website view, manage to publish', 'Whether it is live, when it was last published and what is waiting to go live. Publishing puts every saved change live now.'],
+          ['Website status and publishing', 'Website view, manage to publish', 'Whether it is live, when it was last published and by whom, the last three publishes (when, how, who and what changed) and what is waiting to go live. Publishing puts every saved change live now; when nothing has changed, Pepper says the live site already matched and nothing is published. A publish by Pepper shows in History as Pepper, for you. Pepper doesn\'t roll back: it points you to Website, Publish, History, where Copy to staging and Put live now are.'],
           ['Emergency banner', 'Website manage', 'On every page straight away (no publish needed), with how urgent it is and an optional link; or off.'],
           ['Promotions', 'Promotions view, manage to switch', 'What each gives, when, uses and discount given; turn one on or off.'],
           ['Reviews', 'Website view, manage to change', 'Recent reviews with the average; the newest held per review site; approve one for the website, hide it, feature it, or save a reply. With Claude in Chrome connected, record the reviews a venue\'s Google, TripAdvisor, Deliveroo or Just Eat page shows into the To check inbox.'],

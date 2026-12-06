@@ -12,8 +12,8 @@
 //   legal pages hold {brand} and {legal_name}, filled when shown and escaped
 //     (decision 7); block text on them is filled too, on other pages it is
 //     not; Make fresh copies clears their blocks, with the lock check
-//   publishing never compares names, and Override staging never writes them
-//     (nor a dropped column a saved copy still names)
+//   publishing never compares names, and Copy to staging (publish history)
+//     never writes them (nor a dropped column a saved copy still names)
 //   the check before publishing warns about a misspelt placeholder
 // The (c) line's year is matched as any four digits: nothing here pins the
 // clock.
@@ -186,24 +186,22 @@ test('legal pages: placeholders filled when shown and escaped; block text filled
   assert.match(after.content, /\{legal_name\}/)
 })
 
-test('publishing never compares names, and Override staging never writes them', async () => {
+test('publishing never compares names, and Copy to staging never writes them', async () => {
   await publish()
   assert.equal((await status()).in_sync, true)
   // A published copy from before the names rule, holding names: the group
   // Site name among them, a column that no longer exists (migration 338).
-  // Override staging must skip it, not fail on it.
+  // Copy to staging must skip it, not fail on it, brand ticked or not.
+  const [{ live }] = await sql`SELECT live_publish_id AS live FROM tenant_site WHERE tenant_id = ${ids.a}`
   await sql`
-    UPDATE tenant_site
-       SET published_snapshot = jsonb_set(jsonb_set(published_snapshot,
-             '{tenant_site,brand_name}', '"Zqn Snapshot Brand"'), '{tenant_site,site_name}', '"Zqn Snapshot Site"')
-     WHERE tenant_id = ${ids.a}`
-  await sql`
-    UPDATE tenant_site
-       SET published_snapshot = jsonb_set(published_snapshot, ${['venue_configs', soho, 'site_name']}, '"Zqn Snapshot Soho"')
-     WHERE tenant_id = ${ids.a}`
+    UPDATE website_publishes
+       SET snapshot = jsonb_set(jsonb_set(jsonb_set(snapshot,
+             '{tenant_site,brand_name}', '"Zqn Snapshot Brand"'), '{tenant_site,site_name}', '"Zqn Snapshot Site"'),
+             ${['venue_configs', soho, 'site_name']}, '"Zqn Snapshot Soho"')
+     WHERE id = ${live}`
   assert.equal((await status()).in_sync, true, 'old names in the published copy are not compared')
 
-  await ok(owner.post('/api/website/tenant-site/override-staging', {}))
+  await ok(owner.post('/api/website/tenant-site/publishes/' + live + '/restore', { brand: true }))
   const [ts] = await sql`SELECT brand_name FROM tenant_site WHERE tenant_id = ${ids.a}`
   assert.deepEqual({ ...ts }, { brand_name: 'Zqn Brand Two' }, 'the Brand name stays as it is')
   const [vc] = await sql`SELECT site_name FROM website_config WHERE venue_id = ${soho}`

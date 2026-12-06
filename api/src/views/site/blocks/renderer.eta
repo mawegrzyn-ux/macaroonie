@@ -22,9 +22,19 @@ const _TYPES = [
    with the same anchor gets none rather than a duplicate id. A container's
    children claim theirs as they are drawn. */
 const _sbA = it.siteBlocks
+/* The blocks that do real things (orders, bookings, payments, sign-ins, the
+   chat) are shown switched off in a preview link's copy (it.sitePreview,
+   website S3 part 3, decision 7): blocks/preview_off.eta, their heading and
+   "Not available in a preview". A new block that takes orders, money,
+   bookings or a guest's details goes on this list. */
+const _PREVIEW_OFF = [
+  'online_ordering', 'loyalty_card', 'voucher_shop', 'voucher_balance', 'ai_chat',
+  'guestplan_widget', 'reservations_widget',
+]
+const _part = it.sitePreview && _PREVIEW_OFF.indexOf(t) >= 0 ? 'preview_off' : t
 /* A hidden block (the builder's Hide, step E3) is not drawn at all, nor are
    the blocks inside it (blockShown(), shared/blockStyle.js). */
-const _body = _sbA.blockShown(it.block) && _TYPES.indexOf(t) >= 0 ? include('./' + t, it) : ''
+const _body = _sbA.blockShown(it.block) && _TYPES.indexOf(t) >= 0 ? include('./' + _part, it) : ''
 const _drawn = !!String(_body).trim()
 const _aid = _drawn ? _sbA.claimAnchor(it.anchorsUsed, _sbA.resolveBlockAnchor(t, d)) : ''
 /* The block's wrapper (shared/blockStyle.js, as the builder's BlockNode

@@ -82,8 +82,8 @@ export function Section() {
         (the page sends it back, and a sale whose words changed since the page opened is refused so the guest ticks
         again, decision 8), and <Mono>privacyPagePath(tx, tenantId)</Mono>, <Mono>/p/&lt;slug&gt;</Mono> of the
         group&apos;s privacy page as the live site serves it, or null (decision 12). It reads what{' '}
-        <Mono>GET /p/:pageSlug</Mono> reads: <Mono>tenant_site.published_snapshot</Mono>&apos;s{' '}
-        <Mono>tenant_pages</Mono>, only while <Mono>tenant_site.is_published</Mono> is on (the slug privacy first,
+        <Mono>GET /p/:pageSlug</Mono> reads: the <Mono>tenant_pages</Mono> of the live History row&apos;s copy
+        (<Mono>website_publishes</Mono> through <Mono>tenant_site.live_publish_id</Mono>, migration 340), only while <Mono>tenant_site.is_published</Mono> is on (the slug privacy first,
         else a legal page whose slug holds privacy), never the draft <Mono>website_pages</Mono> rows. Unlike the
         names, it waits for Publish: a page made with Make legal pages, or renamed, since the last Publish isn&apos;t
         linked until it is served, so a guest is only pointed at a page they can open. Online ordering&apos;s{' '}
@@ -107,8 +107,9 @@ export function Section() {
 
       <H3>Migration 337</H3>
       <P>
-        Each step runs on the draft and on the published copy (<Mono>tenant_site.published_snapshot</Mono>), so the
-        Publish window shows no change nobody made; running it again changes nothing.
+        Each step runs on the draft and on the published copy (<Mono>tenant_site.published_snapshot</Mono>, which
+        migration 340 moved into <Mono>website_publishes</Mono>), so the Publish window shows no change nobody made;
+        running it again changes nothing.
       </P>
       <ol className="space-y-1.5 text-sm text-muted-foreground list-decimal list-inside ml-2 mb-4">
         <li>Blank names (spaces, empty text) become NULL.</li>
@@ -120,7 +121,7 @@ export function Section() {
         Tests: <Mono>shared/test/businessNames.test.mjs</Mono> and{' '}
         <Mono>api/test/shell-business-details.test.mjs</Mono> (routes and loader). The test that ran 337 on the old
         shapes went with the column in pull request 12 (it set <Mono>tenant_site.site_name</Mono>):{' '}
-        <Mono>api/test/website-business-names.test.mjs</Mono> now tests 338.
+        <Mono>api/test/website-business-names.test.mjs</Mono> tests the dropped column (below).
       </P>
 
       <H3>Migration 338 (pull request 12)</H3>
@@ -132,7 +133,7 @@ export function Section() {
       </P>
       <ol className="space-y-1.5 text-sm text-muted-foreground list-decimal list-inside ml-2 mb-4">
         <li>The header&apos;s Brand text (<Mono>data.brand_text</Mono>) goes from every saved header: <Mono>tenant_site.header_config</Mono>, and each header block at any depth (Columns and Tabs hold blocks) in <Mono>tenant_site.home_blocks</Mono>, <Mono>website_config.page_blocks</Mono> and <Mono>website_pages.blocks</Mono>, and the same places in the published copy. A function made for the file (<Mono>mcrn_tmp_drop_brand_text</Mono>) walks the blocks and is dropped at its end. A key of that name on any other block stays.</li>
-        <li>The names leave every published copy: <Mono>site_name</Mono> and <Mono>brand_name</Mono> from <Mono>published_snapshot.tenant_site</Mono>, and <Mono>site_name</Mono> from each <Mono>venue_configs</Mono> entry. Publish has written none of them since pull request 2.</li>
+        <li>The names leave every published copy: <Mono>site_name</Mono> and <Mono>brand_name</Mono> from <Mono>published_snapshot.tenant_site</Mono> (since migration 340 the copies are <Mono>website_publishes</Mono> rows), and <Mono>site_name</Mono> from each <Mono>venue_configs</Mono> entry. Publish has written none of them since pull request 2.</li>
         <li>The column is dropped. No view, function, index or policy names it.</li>
       </ol>
       <P>
@@ -142,12 +143,13 @@ export function Section() {
         shows the Sharing picture only (<Mono>IDENTITY_PARTS.site</Mono> in <Mono>Website.jsx</Mono>). The publish
         lists in <Mono>publishSvc.js</Mono> (<Mono>TENANT_SITE_CONTENT_FIELDS</Mono>,{' '}
         <Mono>WEBSITE_CONFIG_CONTENT_FIELDS</Mono>, <Mono>PAGE_CONTENT_FIELDS</Mono>, exported for the test) hold
-        columns only, and <Mono>listed()</Mono> means Override staging writes back only listed fields, never a
-        field an older snapshot still holds. The widget API&apos;s public <Mono>site_name</Mono>{' '}
+        columns only, and <Mono>listed()</Mono> means a roll back from publish History (Copy to staging, Put live
+        now) writes back only listed fields, never a field an older snapshot still holds. The widget API&apos;s public <Mono>site_name</Mono>{' '}
         (<Mono>widgetApi.js</Mono>) is the rule&apos;s Website name, unchanged. Test:{' '}
-        <Mono>api/test/website-business-names.test.mjs</Mono> (the migration on the old shapes and run again,
-        Publish and Override staging without the column, the Look &amp; layout save keeping every other field,
-        every Help and Docs section that names <Mono>tenant_site.site_name</Mono> saying migration 338 dropped it).
+        <Mono>api/test/website-business-names.test.mjs</Mono> (Publish and Copy to staging without the column, the
+        Look &amp; layout save keeping every other field, every Help and Docs section that names{' '}
+        <Mono>tenant_site.site_name</Mono> saying migration 338 dropped it). Its replay of 338 on the old shapes was
+        retired with migration 340: the file&apos;s steps name <Mono>tenant_site.published_snapshot</Mono>, which is gone.
       </P>
 
       <H3>The website on the rule (pull request 2)</H3>

@@ -110,15 +110,20 @@ async function sitePage(url) {
   return res.statusCode
 }
 const policyUrl = async () => (await call('GET', `/voucher-api/t/${SLUG}`)).json.words.policy_url
-/** A's website switched on and published; put back with siteBack() as the fixtures left it (off, never published: the stand-alone /vouchers page). */
-const siteNow = () => sql`SELECT is_published, published_snapshot, published_at FROM tenant_site WHERE tenant_id = ${ids.a}`.then(r => r[0])
+/** A's website switched on and published; put back with siteBack() as the fixtures left it (switched off: the
+ *  stand-alone /vouchers page), its live History row (website S3 part 2) and History as they were. */
+const siteNow = async () => ({
+  ...(await sql`SELECT is_published, live_publish_id FROM tenant_site WHERE tenant_id = ${ids.a}`)[0],
+  publishes: (await sql`SELECT id FROM website_publishes WHERE tenant_id = ${ids.a}`).map(r => r.id),
+})
 async function goLive() {
   await ok(owner.patch('/api/website/tenant-site', { is_published: true }))
   await ok(owner.post('/api/website/tenant-site/publish', { accept_errors: true }))
 }
-const siteBack = was => sql`
-  UPDATE tenant_site SET is_published = ${was.is_published}, published_snapshot = ${was.published_snapshot ? sql.json(was.published_snapshot) : null},
-         published_at = ${was.published_at} WHERE tenant_id = ${ids.a}`
+async function siteBack(was) {
+  await sql`UPDATE tenant_site SET is_published = ${was.is_published}, live_publish_id = ${was.live_publish_id} WHERE tenant_id = ${ids.a}`
+  await sql`DELETE FROM website_publishes WHERE tenant_id = ${ids.a} AND NOT (id = ANY(${was.publishes}::uuid[]))`
+}
 
 before(async () => {
   fake = await startFakeStripe()
@@ -336,7 +341,7 @@ test('the words buyers agree to (business names): changed while the shop was ope
 
 test('the privacy link is the page the live site serves: none while the page is only a draft or the site is off; a draft renamed since the last Publish keeps the live address', async () => {
   const was = await siteNow()
-  assert.equal(was.published_snapshot, null, 'the fixtures never publish A\'s site')
+  assert.equal(was.is_published, false, 'the fixtures leave A\'s site switched off')
   const made = await ok(owner.post('/api/website/legal-pages', {}))
   assert.deepEqual(made.pages.map(p => p.slug + ' ' + p.status), ['terms created', 'privacy created', 'cookies created'])
   try {

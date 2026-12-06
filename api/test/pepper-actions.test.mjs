@@ -467,5 +467,9 @@ test('publishing the website: the card lists what the check before publishing fo
   assert.match(JSON.stringify(card), /goes to \/p\/zqx-nowhere/)
   await ok(owner.post(`/api/ai/actions/${card.id}/confirm`, {}))
   assert.equal((await ok(owner.get('/api/website/tenant-site/publish-status'))).in_sync, true, 'published')
+  const [latest] = await ok(owner.get('/api/website/tenant-site/publishes'))
+  assert.deepEqual({ how: latest.how, by_name: latest.by_name, is_live: latest.is_live },
+    { how: 'pepper', by_name: A.owner + '@test.local', is_live: true }, 'History says Pepper published it, for the person')
+  assert.ok(latest.check_errors >= 1, 'with the errors the person accepted')
   await ok(owner.patch('/api/website/tenant-site', { home_blocks: was }))
 })

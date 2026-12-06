@@ -128,16 +128,20 @@ test('locked blocks: only owners and admins change, delete, lock or unlock them;
   await ok(owner.patch('/api/website/tenant-site', { home_blocks: base }))
 })
 
-test('override staging can\'t take a lock away: only owners and admins', async () => {
+test('copying a version to staging or putting it live can\'t take a lock away: only owners and admins', async () => {
   const base = await homeBlocks()
   await ok(owner.post('/api/website/tenant-site/publish', { accept_errors: true }))
+  const [latest] = await ok(owner.get('/api/website/tenant-site/publishes'))
+  assert.equal(latest.is_live, true)
   const locked = { id: 'zqx-olock', type: 'text', locked: true, data: { html: '<p>Zqx newer lock</p>' } }
   await ok(owner.patch('/api/website/tenant-site', { home_blocks: [...base, locked] }))
-  const r = await operator.post('/api/website/tenant-site/override-staging', {})
-  assert.equal(r.status, 403)
-  assert.deepEqual(r.json.locked_ids, ['zqx-olock'])
-  assert.ok((await homeBlocks()).some(b => b.id === 'zqx-olock'), 'nothing was put back')
-  await ok(admin.post('/api/website/tenant-site/override-staging', {}))
+  for (const how of ['restore', 'put-live']) {
+    const r = await operator.post('/api/website/tenant-site/publishes/' + latest.id + '/' + how, { accept_errors: true })
+    assert.equal(r.status, 403, how)
+    assert.deepEqual(r.json.locked_ids, ['zqx-olock'], how)
+    assert.ok((await homeBlocks()).some(b => b.id === 'zqx-olock'), how + ': nothing was put back')
+  }
+  await ok(admin.post('/api/website/tenant-site/publishes/' + latest.id + '/restore', {}))
   assert.ok(!(await homeBlocks()).some(b => b.id === 'zqx-olock'), 'an admin can')
 })
 

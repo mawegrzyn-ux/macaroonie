@@ -4,8 +4,10 @@
 // for Pepper (staff assistant and staff MCP). Permissions are the pages':
 //
 //   website_status       site address, live or not, publish status and
-//                        what is waiting to be published, the banner        website, view
-//   publish_website      publish the site now                                website, manage
+//                        what is waiting to be published, the last three
+//                        publishes with who did them, the banner            website, view
+//   publish_website      publish the site now (recorded in History as
+//                        Pepper's, for the person)                          website, manage
 //   set_website_banner   the emergency banner on every page (on / off)       website, manage
 //   list_promotions      promotions with what they give, when, uses          promotions, view
 //   switch_promotion     turn a promotion on or off                          promotions, manage
@@ -28,6 +30,7 @@ import { env } from '../../config/env.js'
 import { promoSummary, promoTerms, promoRunning } from '../../../../shared/promotions.js'
 import { webLink } from '../../../../shared/links.js'
 import { siteBanner, SITE_BANNER_FIELDS, BANNER_SEVERITIES } from '../../../../shared/siteConfig.js'
+import { AS_PEPPER } from '../../middleware/via.js'
 import { localParts, shortDate, plural, pickByName, audited, venueFor, venueToday, VenueText, tenantVenueList } from './util.js'
 
 const when = (ts, tz) => {
@@ -50,6 +53,26 @@ const bannerNow = site => {
   const b = siteBanner(site)
   return b ? SEVERITY[b.severity] + ': ' + b.text : 'off'
 }
+// A publish in History (website S3 part 2): how it went live and who did it.
+const HOW_WORDS = {
+  now: 'Published', scheduled: 'Scheduled publish', pepper: 'Published by Pepper',
+  put_live: 'Put back live', first: 'Published before history was kept',
+}
+const publishWho = p => (p.how === 'pepper' ? 'Pepper, for ' + (p.by_name || 'someone')
+  : p.how === 'scheduled' ? (p.by_name ? 'scheduled by ' + p.by_name : 'not recorded')
+    : p.by_name || 'not recorded')
+function publishLine(p, tz) {
+  const changes = (p.changes || []).map(c => c.label)
+  return {
+    when: when(p.published_at, tz),
+    how: HOW_WORDS[p.how] + (p.how === 'put_live' && p.restored_from_at ? ': the version from ' + when(p.restored_from_at, tz) : ''),
+    who: publishWho(p),
+    what_changed: changes.length ? changes.slice(0, 12) : (p.how === 'first' ? 'not recorded' : 'nothing listed'),
+    ...(p.check_errors ? { published_with_check_errors: p.check_errors } : {}),
+    ...(p.is_live ? { live_now: true } : {}),
+  }
+}
+
 const PRIORITY = { p1: 'P1 (critical)', p2: 'P2 (high)', p3: 'P3 (medium)', p4: 'P4 (low)' }
 
 async function reviewPick(ctx, input) {
@@ -105,23 +128,27 @@ export const siteTools = [
     section: 'website',
     title: 'Website status',
     description:
-      'The restaurant\'s website: its address (and custom domain), whether it is live, when it was last published, what is ' +
-      'changed but not published yet, a scheduled publish, and the emergency banner (live as soon as it is saved: never ' +
-      'waiting to publish).',
+      'The restaurant\'s website: its address (and custom domain), whether it is live, when it was last published and by ' +
+      'whom, the last three publishes (when, how, who, what changed), what is changed but not published yet, a scheduled ' +
+      'publish, and the emergency banner (live as soon as it is saved: never waiting to publish). Rolling back to an ' +
+      'earlier version is done in Website, Publish, History.',
     input: z.object({}),
     readOnly: true,
     async run(ctx) {
       await requireStaffPermission(ctx, 'website', 'view')
-      const [site, status] = await Promise.all([
+      const [site, status, history] = await Promise.all([
         callApi(ctx, 'GET', '/api/website/tenant-site'),
         callApi(ctx, 'GET', '/api/website/tenant-site/publish-status'),
+        callApi(ctx, 'GET', '/api/website/tenant-site/publishes'),
       ])
       const tz = await tzOf(ctx)
+      const recent = (history || []).slice(0, 3)
       return {
         address: site.subdomain_slug ? site.subdomain_slug + '.' + env.PUBLIC_ROOT_DOMAIN : null,
         ...(site.custom_domain ? { custom_domain: site.custom_domain + (site.custom_domain_verified ? '' : ' (not verified yet)') } : {}),
         live: site.is_published ? 'yes' : 'no (the site is switched off)',
-        published: status.never_published ? 'never published' : when(status.published_at, tz),
+        published: status.never_published ? 'never published' : when(status.published_at, tz) + ' (' + publishWho(status) + ')',
+        ...(recent.length ? { recent_publishes: recent.map(p => publishLine(p, tz)) } : {}),
         ...(status.scheduled_publish_at ? { scheduled_publish: when(status.scheduled_publish_at, tz) } : {}),
         waiting_to_publish: status.in_sync ? 'nothing: the live site matches' : (status.changes || []).map(c => c.label + (c.kind && c.kind !== 'changed' ? ' (' + c.kind + ')' : '')),
         banner: bannerNow(site),
@@ -162,8 +189,9 @@ export const siteTools = [
       await requireStaffPermission(ctx, 'website', 'manage')
       return audited(ctx, 'publish_website', input, async () => {
         // The card listed the check's errors: confirming it publishes anyway.
-        await callApi(ctx, 'POST', '/api/website/tenant-site/publish', { body: { accept_errors: true } })
-        return { message: 'Published.' }
+        // AS_PEPPER: History records it as Pepper's, for the person.
+        const done = await callApi(ctx, 'POST', '/api/website/tenant-site/publish', { body: { accept_errors: true }, headers: AS_PEPPER })
+        return { message: done?.identical ? 'Nothing new: the live site already matched.' : 'Published.' }
       })
     },
   },

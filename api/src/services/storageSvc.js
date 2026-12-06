@@ -7,6 +7,11 @@
 // Every driver implements:
 //   put(tenantId, kind, ext, mimetype, buffer) → { url, bytes, key }
 //   delete(url)                                → void
+//   exists(url)                                → true | false | null
+//     whether a file at one of our own addresses is still stored (a website
+//     version's pictures and PDFs, website S3 part 2). null for any other
+//     address (another site, a template asset) or when storage can't say:
+//     unknown, never "gone".
 //
 // Returned `url` is what's stored in the DB. For `local` it's a relative
 // path like `/uploads/{tenant}/{kind}/{uuid}.{ext}`; for `s3` it's an
@@ -46,6 +51,18 @@ class LocalStorage {
     const safe = path.resolve(abs)
     if (!safe.startsWith(path.resolve(this.baseDir) + path.sep)) return
     await fs.rm(safe, { force: true }).catch(() => {})
+  }
+
+  async exists(url) {
+    if (typeof url !== 'string' || !url.startsWith('/uploads/')) return null
+    let rel
+    try { rel = decodeURIComponent(url.slice('/uploads/'.length).split(/[?#]/)[0]) } catch { return null }
+    const safe = path.resolve(path.join(this.baseDir, rel))
+    if (!safe.startsWith(path.resolve(this.baseDir) + path.sep)) return null
+    const stat = await fs.stat(safe).catch(err => (err?.code === 'ENOENT' || err?.code === 'ENOTDIR' ? false : null))
+    if (stat === false) return false
+    if (!stat) return null
+    return stat.isFile()
   }
 }
 
@@ -116,6 +133,24 @@ class S3Storage {
     const { DeleteObjectCommand } = await import('@aws-sdk/client-s3')
     const client = await this._getClient()
     await client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key })).catch(() => {})
+  }
+
+  async exists(url) {
+    if (!this.publicUrlBase || typeof url !== 'string') return null
+    const base = this.publicUrlBase.replace(/\/$/, '')
+    if (!url.startsWith(base + '/')) return null
+    let key
+    try { key = decodeURIComponent(url.slice(base.length + 1).split(/[?#]/)[0]) } catch { return null }
+    if (!key) return null
+    const { HeadObjectCommand } = await import('@aws-sdk/client-s3')
+    const client = await this._getClient()
+    try {
+      await client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }), { abortSignal: AbortSignal.timeout(10_000) })
+      return true
+    } catch (err) {
+      const status = err?.$metadata?.httpStatusCode
+      return status === 404 || err?.name === 'NotFound' || err?.name === 'NoSuchKey' ? false : null
+    }
   }
 }
 

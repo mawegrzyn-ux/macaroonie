@@ -29,10 +29,12 @@
 //   privacyPagePath(tx, tenantId)     the group's privacy page as the live
 //     site serves it ('/p/<slug>'), or null: the one look-up of it (decision
 //     12). It reads what GET /p/:pageSlug reads (siteDataSvc.js
-//     loadTenantBundle()): the published snapshot's tenant_pages, only while
-//     the site is switched on (tenant_site.is_published); the slug privacy
-//     first, else a legal page whose slug holds privacy, in the snapshot's
-//     order. Never the draft website_pages rows: a page made (Make legal
+//     loadTenantBundle()): the tenant_pages of the copy the live site
+//     serves (its History row, website_publishes, tenant_site.live_publish_id;
+//     migration 340), only while the site is switched on
+//     (tenant_site.is_published); the slug privacy first, else a legal page
+//     whose slug holds privacy, in the copy's order. Never the draft
+//     website_pages rows: a page made (Make legal
 //     pages) or renamed since the last Publish isn't served yet, and the
 //     stand-alone /vouchers shop is served with no published site at all.
 //     Online orders, the loyalty join forms and the voucher shop call it.
@@ -89,7 +91,8 @@ export async function privacyPagePath(tx, tenantId) {
   const [row] = await tx`
     SELECT '/p/' || (pg->>'slug') AS path
       FROM tenant_site ts
-     CROSS JOIN LATERAL jsonb_array_elements(COALESCE(ts.published_snapshot->'tenant_pages', '[]'::jsonb))
+      JOIN website_publishes wp ON wp.id = ts.live_publish_id AND wp.tenant_id = ts.tenant_id
+     CROSS JOIN LATERAL jsonb_array_elements(COALESCE(wp.snapshot->'tenant_pages', '[]'::jsonb))
            WITH ORDINALITY AS e(pg, n)
      WHERE ts.tenant_id = ${tenantId} AND ts.is_published
        AND (pg->>'slug' = 'privacy' OR (COALESCE((pg->>'is_legal')::boolean, false) AND pg->>'slug' ILIKE '%privacy%'))

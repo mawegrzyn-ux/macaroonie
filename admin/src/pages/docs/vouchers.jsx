@@ -994,8 +994,8 @@ export function Section() {
         <Mono>privacyPagePath()</Mono> and <Mono>wordsFingerprint()</Mono>, both from{' '}
         <Mono>services/businessNamesSvc.js</Mono> (public in the website area), the ones online orders and the loyalty
         join forms call. <Mono>privacyPagePath(tx, tenantId)</Mono> finds the privacy page as the live site
-        serves <Mono>/p/:pageSlug</Mono>: in <Mono>tenant_site.published_snapshot</Mono>&apos;s{' '}
-        <Mono>tenant_pages</Mono>, only while <Mono>tenant_site.is_published</Mono>; the slug privacy first, else a
+        serves <Mono>/p/:pageSlug</Mono>: in the <Mono>tenant_pages</Mono> of the live History row&apos;s copy
+        (<Mono>website_publishes</Mono> through <Mono>tenant_site.live_publish_id</Mono>, migration 340), only while <Mono>tenant_site.is_published</Mono>; the slug privacy first, else a
         legal page whose slug holds privacy, in the snapshot&apos;s order; null otherwise. Never the draft{' '}
         <Mono>website_pages</Mono>: the stand-alone <Mono>/vouchers</Mono> shop is served with no published site, and a
         page made or renamed since the last Publish isn&apos;t served yet. The shop

@@ -38,7 +38,7 @@ import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import { pickByName, tenantVenueList, audited } from './util.js'
 import { officeOrigin } from '../../services/platformHost.js'
 import { CATALOGUE } from '../../reports/catalogue/index.js'
-import { PEPPER_HEADER } from '../../reports/access.js'
+import { AS_PEPPER } from '../../middleware/via.js'
 import { PLAN, planOf } from '../../reports/plan.js'
 import { rankSubjects, typeText, usesText, stem, indexWords, topicCoverage, contextParts } from '../../reports/smart.js'
 import { resolvePath } from '../../../../shared/reports/paths.js'
@@ -62,9 +62,10 @@ export const clip = (t, n) => {
 export const lowerFirst = s => (s && /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s || '')
 
 export const reportPath = id => '/reports/' + encodeURIComponent(id)
-// Runs Pepper asks for carry this mark: recorded as Pepper's and limited per
-// person per minute (limitPepperRuns()).
-export const AS_PEPPER = { [PEPPER_HEADER]: 'pepper' }
+// Runs Pepper asks for carry this mark (the core one, src/middleware/via.js):
+// recorded as Pepper's and limited per person per minute (limitPepperRuns()).
+// Re-exported for tools/reportSchedules.js.
+export { AS_PEPPER }
 
 export const linkTo = (ctx, label, path) => (ctx.channel === 'staff_chat'
   ? { link: '[' + label + '](' + path + ')' }

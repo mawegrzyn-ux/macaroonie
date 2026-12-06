@@ -664,7 +664,7 @@ GET /robots.txt`}</Code>
       <DataTable
         head={['Piece', 'What it does']}
         rows={[
-          ['website_pages', 'meta_title, meta_description, og_image_url (text, null = the site\'s) and noindex (boolean, default false). PageBody in routes/website.js: text trimmed, empty to null (optText); og_image_url a /uploads/ path or a web address through webLink() (PageImageSchema); POST /pages inserts them, PATCH sets the ones sent (built-in pages too). PAGE_CONTENT_FIELDS (publishSvc.js) puts them in the published snapshot and overrideStagingWithProduction() inserts them back. The site\'s page selects (siteDataSvc.js) read them.'],
+          ['website_pages', 'meta_title, meta_description, og_image_url (text, null = the site\'s) and noindex (boolean, default false). PageBody in routes/website.js: text trimmed, empty to null (optText); og_image_url a /uploads/ path or a web address through webLink() (PageImageSchema); POST /pages inserts them, PATCH sets the ones sent (built-in pages too). PAGE_CONTENT_FIELDS (publishSvc.js) puts them in the published snapshot and a roll back from History (applyRestore()) writes them back. The site\'s page selects (siteDataSvc.js) read them.'],
           ['noindex', 'head.eta writes robots noindex, nofollow; listedPages() (sitemap.xml, llms.txt in siteRenderer.js) and the /api/site/:slug sitemap and llms.txt (publicSite.js) leave the page out. Migration 335 adds noindex: false to every page already in a published snapshot (tenant_pages and venue_pages), keeping one the snapshot has, so publishStatus() doesn\'t report every page as changed.'],
           ['tenant_site.language', 'A BCP 47 tag from SITE_LANGUAGES (shared/siteConfig.js; null = DEFAULT_SITE_LANGUAGE, en-GB). TenantSiteBody takes z.enum(SITE_LANGUAGE_CODES). In TENANT_SITE_CONTENT_FIELDS (published with the site) and the SEO group of TENANT_AREAS. The live site lays the snapshot\'s tenant_site over the draft row (buildPublishedTenantBundle), so migration 335 writes language: null into snapshots made before it; without the key a draft language reached the live site unpublished. siteLanguage(code) -> { lang, locale } for <html lang> and og:locale. Website, SEO has the select.'],
           ['media_items.alt_text', 'PATCH /api/media/items/:id takes alt_text (at most 300, trimmed, empty = null). loadGalleryItemsForBlocks selects it: gallery.eta\'s alt and lightbox alt are alt_text, else the file name, and with show_captions the band along a picture\'s bottom shows it when the picture has no words of its own (galleryOverlay(), shared/galleryBlock.js); the canvas\'s gallery the same. Pepper can write it: POST /api/ai/media/items/:id/alt-text (the Media Library section). loadMediaAltForBlocks(tenantId, ...blockArrays) walks the blocks (Columns and Tabs too) for image blocks without alt and hero logo_url, and returns { url: alt_text } for the media items at those addresses; the tenant bundle (live and published, as media stays live) and the location bundle (merged) carry it as media_alt. image.eta: data.alt, else media_alt[url]; hero.eta\'s logo: media_alt[logo_url], else the heading. MediaLibrary.jsx DetailSingle has the field with its own Save.'],
@@ -826,7 +826,7 @@ GET /robots.txt`}</Code>
           ['BlockInspector Advanced', 'Name, Hide on the site (not header or footer), the anchor, CSS class name (styled blocks), Lock (owners and admins). A locked block\'s settings (and one inside a locked block) are in a disabled, inert fieldset with a note naming who can unlock it.'],
           ['Hidden', 'blockShown(b) in shared/blockStyle.js: not hidden, or a header or footer (the chrome draws those whatever the flag). renderer.eta (through it.siteBlocks) draws nothing for a block it refuses (its children with it), and the check before publishing (shownBlocks()) skips the same; the builder gives them no anchor.'],
           ['shared/blockLocks.js', 'LOCK_ROLES (owner, admin), canLockBlocks(role), lockedIds(blocks) (locked blocks and everything inside them), lockedChanges(before, after): [{ id, type, name, what }] with what changed, removed, unlocked or locked, comparing type, data, name, hidden, locked and how the blocks around it are shown (hidden, design.visibility) through a canonical JSON (keys sorted, nulls dropped); a move is not a change unless it goes into or out of a hidden or one-device block, and a second block with a locked block\'s id is a change. lockedChangesText().'],
-          ['The lock on the API', 'refuseLockedChanges(req, before, after) in routes/website.js: 403 with code locked_blocks and locked_ids, unless the caller is a platform admin or an owner or admin (and, signed in on a shared office device, the PIN person is one too). Every save of blocks there: PATCH /tenant-site (home_blocks), PATCH /config (page_blocks), POST, PATCH and DELETE /pages. POST /tenant-site/override-staging runs refuseLockedOverride() first (the current blocks of home, each location page and each page against the published snapshot\'s). PATCH and POST /brand-defaults drop home_blocks (Brand & theme sends only the look). The role test is canLockBlocks(role) from shared/blockLocks.js for the account and the PIN person. storeSetup\'s copy mode writes blocks without it (outstanding).'],
+          ['The lock on the API', 'refuseLockedChanges(req, before, after) in routes/website.js: 403 with code locked_blocks and locked_ids, unless the caller is a platform admin or an owner or admin (and, signed in on a shared office device, the PIN person is one too). Every save of blocks there: PATCH /tenant-site (home_blocks), PATCH /config (page_blocks), POST, PATCH and DELETE /pages. A roll back from History (POST /tenant-site/publishes/:id/restore and /put-live) runs refuseLocked() in publishSvc.js first: lockedChanges() over each block list it replaces (home, each location page in the version, each page it overwrites) against the version\'s, never a page it keeps as a draft. PATCH and POST /brand-defaults drop home_blocks (Brand & theme sends only the look). The role test is canLockBlocks(role) from shared/blockLocks.js for the account and the PIN person. storeSetup\'s copy mode writes blocks without it (outstanding).'],
           ['The lock in the builder', 'usePermission(website).isOwnerOrAdmin is canLock. setPage() refuses a change that lockedChanges() finds (with the lock-note toast) unless opts.lock (the lock switch) or opts.restore (Back to saved, Load the saved page); remove(), duplicate(), insertAfter() and addInColumn() check before changing the selection. Undo and redo go through stepHistory(): for someone who can\'t lock, a step that lockedChanges() finds (back past a lock that Load the saved page brought) is refused with the note.'],
           ['Tests', 'shared/test/blockLocks.test.mjs, api/test/website-publish-check.test.mjs (the refusals for an operator with Website Manage, an admin\'s changes, pages, pop-ups and location pages, hidden blocks on the site).'],
         ]}
@@ -857,38 +857,64 @@ GET /robots.txt`}</Code>
       <H3>Publishing (admin)</H3>
       <P>
         <Mono>Website.jsx</Mono>: <Mono>PublishButton</Mono> sits at the top of the builder's left menu
-        (above the Site / location switcher and Home) and shows <Mono>tenant_site.published_at</Mono> or{' '}
-        <Mono>scheduled_publish_at</Mono>, with a Staging link beside it (<Mono>staging-{'{subdomain_slug}'}</Mono>,
-        new tab, only when a subdomain is set); it opens <Mono>PublishModal</Mono> (staging link,{' '}
-        <Mono>POST /website/tenant-site/publish</Mono>, <Mono>POST|DELETE /website/tenant-site/schedule-publish</Mono>,{' '}
-        <Mono>POST /website/tenant-site/override-staging</Mono>, all invalidating <Mono>['tenant-site']</Mono>).
-        The <Mono>tenant-domain</Mono> section (<Mono>TenantDomainSection</Mono>, now labelled Domain) keeps the
-        subdomain, custom domain, DNS verify and the <Mono>is_published</Mono> switch with their own Save.
+        (above the Site / location switcher and Home). Its line reads <Mono>usePublishStatus()</Mono> (when the
+        live History row went live, or Not published yet) and <Mono>tenant_site.scheduled_publish_at</Mono>, with
+        a Staging link beside it (<Mono>staging-{'{subdomain_slug}'}</Mono>, new tab, only when a subdomain is
+        set). Only Manage on Website gets the button and the window (<Mono>canManage</Mono> in{' '}
+        <Mono>Website</Mono>); View sees neither, as before History.{' '}
+        <Mono>PublishModal</Mono> (<Mono>sm:max-w-2xl</Mono>) has three tabs (<Mono>role=tablist</Mono>, testids{' '}
+        <Mono>publish-tab-publish</Mono>, <Mono>publish-tab-history</Mono> and{' '}
+        <Mono>publish-tab-links</Mono>). Publish: the staging link, the change list with Show changes,{' '}
+        <Mono>POST /website/tenant-site/publish</Mono> (answers <Mono>{'{ publish, identical }'}</Mono>;{' '}
+        <Mono>identical</Mono> shows Nothing new, testid <Mono>publish-identical</Mono>),{' '}
+        <Mono>POST|DELETE /website/tenant-site/schedule-publish</Mono>, and the Last published line
+        (testid <Mono>publish-last</Mono>: <Mono>published_at</Mono> and <Mono>publishedBy(status)</Mono> from
+        publish-status, with a link to History). Publish now invalidates <Mono>tenant-site</Mono>,{' '}
+        <Mono>publish-status</Mono>, <Mono>publish-check</Mono>, <Mono>publishes</Mono>,{' '}
+        <Mono>publish-version</Mono>, <Mono>publish-changes</Mono> and <Mono>preview-links</Mono> (a publish
+        tidies the copies). History is <Mono>components/website-builder/PublishHistory.jsx</Mono> and Preview
+        links <Mono>PreviewLinks.jsx</Mono>, each loaded with <Mono>React.lazy</Mono> inside{' '}
+        <Mono>Suspense</Mono> (see Preview links below); the who and when wording the tabs use
+        is <Mono>publishWords.js</Mono> (<Mono>whenLabel()</Mono>: Today, Yesterday or Tomorrow, else the date,
+        past and future alike, so a link&apos;s end or a scheduled publish reads as its day; <Mono>publishedBy()</Mono>,{' '}
+        <Mono>restoredFrom()</Mono>; <Mono>pageAddress(site, path)</Mono>, a page on a site&apos;s address with or
+        without its trailing slash), which imports nothing so Website.jsx can import it without pulling History
+        into the main bundle, and <Mono>api/test/website-preview-links.test.mjs</Mono> tests it. The Override
+        staging button and its route are gone. Copy to staging on the Live row puts staging&apos;s content back
+        to the live copy, but unlike Override it keeps what a roll back keeps (keptFields(): the brand and theme
+        unless ticked, the analytics and widget setup, each location&apos;s facts) and keeps pages made since as
+        drafts, so an unpublished change to those stays waiting to publish. The <Mono>tenant-domain</Mono> section (<Mono>TenantDomainSection</Mono>, labelled
+        Domain) keeps the subdomain, custom domain, DNS verify and the <Mono>is_published</Mono> switch with their
+        own Save.
       </P>
       <P>
         Publish status: <Mono>GET /website/tenant-site/publish-status</Mono> → <Mono>publishStatus()</Mono> in{' '}
         <Mono>services/publishSvc.js</Mono> builds the snapshot Publish would save (<Mono>buildPublishSnapshot()</Mono>)
-        and compares it with <Mono>published_snapshot</Mono> through <Mono>canonical()</Mono> (keys sorted, null and
-        missing keys dropped, so jsonb key order and fields added to the lists since don&apos;t count). It returns{' '}
-        <Mono>{'{ published_at, never_published, in_sync, changes: [{ label, kind }] }'}</Mono>: tenant fields
-        grouped by <Mono>TENANT_AREAS</Mono> (Home page, Header, Footer, Brand &amp; theme, SEO, …, anything else
-        Site settings), pages by id (added / changed / removed or hidden), per location its page
+        and compares it with the live History row&apos;s <Mono>snapshot</Mono> (<Mono>tenant_site.live_publish_id</Mono>)
+        through <Mono>canonical()</Mono> (<Mono>shared/blockLocks.js</Mono>: keys sorted, null and missing keys
+        dropped, so jsonb key order and fields added to the lists since don&apos;t count). It returns{' '}
+        <Mono>{'{ exists, publish_id, published_at, how, by_name, scheduled_publish_at, never_published, in_sync, changes: [{ label, kind, ref? }] }'}</Mono>:
+        tenant fields grouped by <Mono>TENANT_AREAS</Mono> (Home page, Header, Footer, Brand &amp; theme, SEO, …,
+        anything else Site settings), pages by id (added / changed / removed or hidden), per location its page
         (<Mono>page_blocks</Mono>, header/footer switches), its own brand (only while <Mono>use_brand_override</Mono>{' '}
-        is on, since a tenant theme save strips colours from every location) and other details.{' '}
+        is on, since a tenant theme save strips colours from every location) and other details
+        (<Mono>changesBetween()</Mono>, also the change list a publish records).{' '}
         <Mono>usePublishStatus()</Mono> in <Mono>Website.jsx</Mono> refetches 600 ms after any successful mutation
         (mutation cache subscription), every 30 s and on focus; <Mono>PublishButton</Mono> shows the line and a count
-        badge, <Mono>PendingChanges</Mono> the list in the publish window. Fixed alongside:{' '}
+        badge, <Mono>PendingChanges</Mono> the list in the publish window. Each change carries a{' '}
+        <Mono>ref</Mono> when it is one page&apos;s blocks (<Mono>home</Mono>, <Mono>{'page:<id>'}</Mono> for a
+        page or pop-up, <Mono>{'venue:<id>'}</Mono> for a location page), and <Mono>PendingChanges</Mono> gives
+        those a Show changes toggle (testid <Mono>show-changes</Mono>, see Preview links below). Fixed alongside:{' '}
         <Mono>use_brand_override</Mono> was missing from <Mono>WEBSITE_CONFIG_CONTENT_FIELDS</Mono>, so a
-        location&apos;s own Brand &amp; theme never showed on production (it does after the next publish), and
-        Override staging re-created pages without their ids or <Mono>system_key</Mono>.
+        location&apos;s own Brand &amp; theme never showed on production (it does after the next publish).
       </P>
       <P>
         Names are in no publish list (Business names, decision 3): <Mono>brand_name</Mono> is out of{' '}
         <Mono>TENANT_SITE_CONTENT_FIELDS</Mono> and the Brand &amp; theme area (the group{' '}
         <Mono>site_name</Mono> column is gone, migration 338), and a location&apos;s <Mono>site_name</Mono> out of <Mono>WEBSITE_CONFIG_CONTENT_FIELDS</Mono> and{' '}
         <Mono>VENUE_BRAND_FIELDS</Mono>. <Mono>listed(part, fields)</Mono> keeps only the listed fields of a
-        published part, so <Mono>publishStatus()</Mono> never compares the names an older snapshot still holds and{' '}
-        <Mono>overrideStagingWithProduction()</Mono> never writes them back (it writes listed fields only, so
+        published part, so <Mono>publishStatus()</Mono> never compares the names an older snapshot still holds and
+        a roll back (<Mono>planRestore()</Mono>) never writes them back (it writes listed fields only, so
         a saved copy holding a dropped column is safe). Every field on the three lists is a column (the lists
         are exported; <Mono>website-business-names.test.mjs</Mono> checks it). Migration 338 also took the old
         names and the header&apos;s <Mono>brand_text</Mono> out of every saved published copy.
@@ -897,8 +923,8 @@ GET /robots.txt`}</Code>
         The emergency banner is in no publish list either (Website S3 part 1): its five columns,{' '}
         <Mono>SITE_BANNER_FIELDS</Mono> in <Mono>shared/siteConfig.js</Mono>, are out of{' '}
         <Mono>TENANT_SITE_CONTENT_FIELDS</Mono>, and <Mono>TENANT_AREAS</Mono> has no Emergency banner row, so
-        a publish copies none of it, <Mono>publishStatus()</Mono> never lists it and{' '}
-        <Mono>overrideStagingWithProduction()</Mono> never writes it back. Both bundle builders in{' '}
+        a publish copies none of it, <Mono>publishStatus()</Mono> never lists it and a roll back from History
+        never writes it back. Both bundle builders in{' '}
         <Mono>siteDataSvc.js</Mono> set <Mono>banner: siteBanner(ts)</Mono> from the live{' '}
         <Mono>tenant_site</Mono> row, by name, never from the published copy laid over it
         (<Mono>tenantSiteFrozen</Mono>), so a banner shows on staging and on the live site the moment it is saved
@@ -907,9 +933,95 @@ GET /robots.txt`}</Code>
         <Mono>it.banner</Mono> (the old <Mono>it.brand</Mono> alias is gone), and{' '}
         <Mono>GET /api/site/:slug</Mono> returns <Mono>banner</Mono>. Migration 339 took the five keys out of
         every saved <Mono>published_snapshot.tenant_site</Mono> (only rows holding one; a second run changes
-        nothing). Pepper&apos;s <Mono>set_website_banner</Mono> and <Mono>website_status</Mono> read the same
+        nothing), the copy migration 340 then moved into <Mono>website_publishes</Mono>. Pepper&apos;s <Mono>set_website_banner</Mono> and <Mono>website_status</Mono> read the same
         rule. Tests: <Mono>api/test/website-banner-live.test.mjs</Mono>.
       </P>
+
+      <H3>Publish history</H3>
+      <P>
+        Website S3 part 2 (<Mono>docs/WEBSITE_BUILDER.md</Mono>), migration{' '}
+        <Mono>340_website_publish_history.sql</Mono>. Every publish is a row; the live site serves the one{' '}
+        <Mono>tenant_site.live_publish_id</Mono> names, so History&apos;s Live badge can never disagree with what
+        is served. <Mono>tenant_site.published_snapshot</Mono> and <Mono>published_at</Mono> are dropped; each
+        site&apos;s copy so far became its first row (<Mono>how = 'first'</Mono>, no name, no change list).
+      </P>
+      <DataTable
+        head={['Piece', 'What it is']}
+        rows={[
+          ['website_publishes', 'id, tenant_id, kind (publish: a History row; frozen: a preview link\'s copy of what Publish would put live, never in History), snapshot (jsonb, what buildPublishSnapshot() makes), how (now, scheduled, pepper, put_live, first), by_name (the name shown: whoDid(), a PIN person\'s or the account\'s email, never a sub; for a scheduled publish who scheduled it; for Pepper\'s the person), published_at, changes (jsonb [{ label, kind, venue_id?, page_id? }], changesBetween() against the live copy it replaced), check_errors (int, null when the check didn\'t run), restored_from (uuid, on delete set null) and restored_from_at (kept when that row goes). RLS enabled and forced. Index (tenant_id, kind, published_at desc).'],
+          ['tenant_site.live_publish_id', 'The row the live site serves (on delete set null). scheduled_publish_at stays on tenant_site.'],
+          ['publishLocked()', 'Every publish, restore and Put live now first locks the site\'s tenant_site row (lockSite(), FOR UPDATE), so two go one after the other. A copy the same as the live one (canonical()) adds no row, leaves Last published alone and answers identical: true. Otherwise it inserts the row, points live_publish_id at it and runs tidyCopies() (History keeps the last 10 and the live one; see Preview links). It clears scheduled_publish_at unless keepSchedule.'],
+          ['publishTenantSite(tenantId, { how, by, checkErrors })', 'Publish now (how now, or pepper when viaPepper(req)), Pepper\'s publish_website and the scheduled job (jobs/website-publish.js runScheduledPublish({ tenantId, by }): the job carries who scheduled it; jobs queued before part 2 have no by).'],
+          ['historyIds(tx, tenantId)', 'The one rule for what History holds, as a subquery for IN and NOT IN: the last HISTORY_KEPT (10) kind publish rows, newest first, and always the live one (never NULL). listPublishes(), loadVersion() (so the preview, Copy to staging and Put live now 404 a version off History, even one a link keeps), inHistory() (a new link\'s version), the links list\'s in_history and tidyCopies() all read it.'],
+          ['listPublishes()', 'The rows historyIds() holds, newest first, without their copies: { id, published_at, how, by_name, changes, check_errors, restored_from, restored_from_at, is_live }.'],
+          ['restorePreview(tenantId, id, { brand })', 'What a roll back would do, writing nothing: version, brand_differs and brand_differs_live (brandDiffers(): the version\'s brand fields, the site\'s and each location\'s, against staging\'s and against the live copy\'s, on the fields both hold, a location\'s own brand fields (BRAND_OVERRIDE_FIELDS) only while either side uses its own look (ownLook(), both from shared/siteConfig.js): venueBrandDiffers(), the rule changesBetween() lists a location\'s own brand by; Copy to staging offers the brand tick on the first, Put live now on either, as it writes both and keeps each one\'s brand unless ticked), kept (keptWords()), lost ([{ label, kind }]: staging\'s changes since the last publish that it overwrites, by one test over the plan\'s writes, overwrittenWork(): a field it writes with a value other than staging\'s where staging\'s differs from the live copy\'s (or the live copy hasn\'t the page or location at all), so a change staging shares with the version, a kept field and a field the version lacks never count. Settings by lostSettings(): changesBetween() over staging\'s site and each location\'s config in the plan, against the same with each overwritten field put back as the live copy has it, so an area is named only for work it loses (a location\'s own brand by the change list\'s rule); on the Live row (the version is the live copy) that is every unpublished change it writes over. Pages by replacedPages() from the plan\'s writes, so the list is what applyRestore() does (pageContent(), the version\'s content, and is_published true), against the live copy\'s page (by id, or by system_key for a built-in page): a draft with work it overwrites (kind draft: its unpublished work is replaced and it is published again); a page on the live copy that staging hid since with no work of its own lost, its words as the live copy\'s or the version\'s (kind removed, Page "X" hidden: the hide is the work lost), or deleted since (kind removed, Page "X" deleted), which the version brings back; a published page whose edits since it overwrites (kind changed). A draft whose content it leaves as it is that the live copy hasn\'t either is not listed (staging and the live site agree it is off), nor are pages kept as drafts; a version\'s page on neither staging nor the live copy comes back unlisted), drafts (draftsOf(): each page kept as a draft with was_live, whether its id is in the live copy, never staging\'s is_published, so a page made since the last publish never reads as coming off the live site; and renamed_to), missing_files { count, words, urls } (storage.exists(), 8 at a time, our own uploads only, on takenFiles(): fileAddresses() of what the roll back takes from the version, the plan\'s tenantFields, venueFields and pageContent() of its writes, which Copy to staging writes into staging and Put live now into staging and, through liveTarget(), onto the live site; one list for both actions, so a field a roll back keeps, such as the logo with the brand unticked, never counts, staging\'s or the live copy\'s, and the count follows the brand tick. A location\'s own brand fields (VENUE_BRAND_FIELDS) count only while the config it writes, its fields over staging\'s, uses its own look (ownLook()): otherwise they show nowhere, and would have been filed under Home as the site\'s look), scheduled_publish_at, check (checkBundle() over what Put live now would put live, with the files gone among takenFiles() over the live copy\'s configs, the same list unless the version predates use_brand_override in the copies; { checked: false } when it can\'t run).'],
+          ['planRestore(snap, staging, { brand, seed })', 'The write plan. Kept fields: keptFields() from KEEP_TENANT_SITE (analytics, widget settings and default widget location), KEEP_WEBSITE_CONFIG (each location\'s address, map, phone, email, opening hours source, analytics and widget fields) and, unless brand, TENANT_BRAND_FIELDS and use_brand_override with VENUE_BRAND_FIELDS (BRAND_OVERRIDE_FIELDS, shared/siteConfig.js). Scope: the version\'s locations that still exist (one deleted since skipped, one added since left alone). Pages: each version page replaces the staging page with its id, or a built-in page with its system_key; one whose id staging uses elsewhere gets newPageId(seed) (a hash of the version, location, page id and slug, so the plan Put live now checks and the one it writes match). Staging pages not replaced are kept as drafts (built-in pages as they are); a draft whose address a restored page takes is renamed -2, -3. lockPairs: home, each location page and each replaced page.'],
+          ['restoreVersion() and applyRestore()', 'Copy to staging, in one locked transaction: refuseLocked() (403 locked_blocks below owner or admin), the tenant and location columns, pages moving address parked on restore-<id> first (so two can swap), kept pages set is_published false, renames, each page updated or inserted, then ensureSystemPages(). Nothing goes live.'],
+          ['putLiveNow()', 'Reads the plan and liveTarget() (the version laid over the live copy: what a roll back keeps comes from the live copy, never staging, so nothing unpublished slips out; locations outside the version stay as they are live), checks it first (409 publish_check without accept_errors; nothing written), then in the locked transaction reads it again and refuses with 409 site_changed when it differs, restores staging and publishes the target (how put_live, restored_from the version, keepSchedule unless cancel_scheduled).'],
+          ['How the live site reads its row', 'siteDataSvc.js resolveTenantSite() joins website_publishes on live_publish_id and tenant_id (system mode, the site is found by slug or domain) and reads its snapshot as live_snapshot; buildPublishedTenantBundle(ts, snapshot) lays it over the draft row, and a published bundle carries it as snapshot so a location page reads its frozen config and pages from the same copy. No row: 404. businessNamesSvc.js and publishCheckSvc.js read the same row.'],
+          ['The Pepper mark', 'api/src/middleware/via.js (core): PEPPER_HEADER x-maca-via, AS_PEPPER, viaPepper(req), believed only beside the internal-call secret. publish_website sends AS_PEPPER, so its row reads Pepper, for <name>; website_status lists the last three publishes.'],
+          ['Admin', 'PublishHistory.jsx (lazy): query publishes; each row shows whenLabel, publishedBy and restoredFrom, the first 5 changes then and N more (history-more-changes, a 48 px button on its own line under them), Published with N check errors, the Live badge (publish-live-badge). Preview (history-preview: a 1-hour own link opened in a new tab, the tab opened during the tap; history-preview-error) and Share link (history-share: onShare(id), the Preview links tab with that version chosen) on every row (part 3). Copy to staging (history-copy) on every row, Put live now (history-put-live) on all but the Live one. VersionConfirm reads publish-version [id, brand] (placeholderData keeps the panel while the brand tick refetches): lost changes, the drafts it replaces (history-drafts-replaced: lost entries of kind draft, each said to be replaced and published again, on staging or on staging and the live site), the brand tick (history-brand: Copy to staging only when brand_differs, Put live now when brand_differs or brand_differs_live, naming whose brand differs and every place the brand is read), kept, drafts (comes off the live site only for was_live), missing files (history-missing-files: missing_files, worded as put into staging or put live), the scheduled publish with a cancel tick (history-cancel-scheduled), and for Put live now the check (PublishCheck with heading and anyway props) and a second Are you sure? (history-put-live-go, then history-put-live-yes). Refused while useUnsavedCheck() finds changes not saved (history-unsaved). After either, it closes the confirm, invalidates publishes, publish-status, publish-check, publish-changes, preview-links, tenant-site, brand-defaults, website-config, website-configs, website-pages (and me with the brand), then removes the publish-version queries no confirm reads (never invalidated: Put live now can push the version out of History, and the closing confirm would read it again for a 404), and calls onRestored: Website.jsx keys its main on a counter, so the open section and its page builder start afresh and undo can\'t put the old blocks back. A Put live now answered identical: true (the live site already showed the version) says the live site stays as it is and staging has the version now. What it did (publish-history-done, role status) shows under the row acted on, in place of its confirm, and is scrolled into view (scrollIntoView, block nearest, a scroll margin for the window\'s sticky header) when it appears and again once History has been read again, as Put live now adds a row at the top; at the top of the list only when that row has left History. The row: the words take the full width with the buttons under them.'],
+          ['Tests', 'api/test/website-publish-history.test.mjs (who, how, changes and check errors, an identical publish, the last 10, Pepper\'s mark and a browser\'s refused, a scheduled publish\'s name, Copy to staging\'s keep lists, drafts and renames (was_live from the live copy, a page made since never live), built-in pages and a deleted location, locks, Put live now checked first and nothing written on a refusal, its brand tick judged against the live site (unticked keeps the live brand, ticked brings the version\'s), the preview\'s missing files, check and scheduled publish, a draft of a page the version has listed as replaced and replaced by both roll backs (a live page, the site\'s or a location\'s, hidden since as it is listed as hidden, on a version\'s row and the Live row; a draft matching the version that the live site hasn\'t either not listed; a page deleted since listed as deleted), the missing files counted among what the roll back takes from the version with the brand ticked and not (the version\'s logo gone counts only when ticked, the live site\'s own logo gone never), a location\'s own brand counted by the tick only while it shows, a setting listed as lost only where the roll back overwrites a change since the last publish (staging set back to the version\'s words lists nothing, a change staging shares with the version is not lost though the version writes another field of the area, the Live row lists every one, the brand ticked when staging already has the version\'s), a live page only hidden listed as hidden though the version\'s words differ, a location\'s own-look picture gone counted only while its own look is on after the roll back, View against Manage and another group\'s version), shared/test/publishCheck.test.mjs (fileAddresses, filesWords, missing_file).'],
+        ]}
+      />
+      <DataTable
+        head={['Route', 'Permission', 'Answer']}
+        rows={[
+          ['GET /api/website/tenant-site/publish-status', 'website view', '{ exists, publish_id, published_at, how, by_name, scheduled_publish_at, never_published, in_sync, changes }'],
+          ['POST /api/website/tenant-site/publish { accept_errors? }', 'website manage', '{ publish, identical }; 409 publish_check'],
+          ['GET /api/website/tenant-site/publishes', 'website view', 'The last 10 rows, newest first'],
+          ['GET /api/website/tenant-site/publishes/:publishId?brand=true|false', 'website view', 'restorePreview(); 404 once the row is no longer kept or is another tenant\'s'],
+          ['POST /api/website/tenant-site/publishes/:publishId/restore { brand?, cancel_scheduled? }', 'website manage', '{ version, drafts }; 403 locked_blocks with locked_ids; 404'],
+          ['POST /api/website/tenant-site/publishes/:publishId/put-live { brand?, accept_errors?, cancel_scheduled? }', 'website manage', '{ publish, identical, drafts }; 409 publish_check or site_changed; 403 locked_blocks; 404'],
+        ]}
+      />
+      <InfoBox type="warn">
+        The saved copies now live in <Mono>website_publishes.snapshot</Mono>, up to 10 a site. A change that
+        rewrites published copies (a field renamed, an old block shape converted, a key taken out) must rewrite
+        every row there, or a roll back brings back a shape the site no longer reads.
+      </InfoBox>
+
+      <H3>Preview links</H3>
+      <P>
+        Website S3 part 3 (<Mono>docs/WEBSITE_BUILDER.md</Mono>), migration{' '}
+        <Mono>341_website_preview_links.sql</Mono>. A link anyone can open, with no password or sign-in, showing
+        one fixed copy of the site on the site&apos;s preview address <Mono>{'preview-{slug}.{root}'}</Mono>: a
+        History version, or a frozen copy of what Publish would put live when the link was made. Never staging,
+        never the live site, never on a custom domain. Service: <Mono>services/sitePreviewSvc.js</Mono>.
+      </P>
+      <DataTable
+        head={['Piece', 'What it is']}
+        rows={[
+          ['website_preview_links', 'id, tenant_id, publish_id (the website_publishes row it shows, on delete cascade), label (80 at most), token_hash (sha256 of the token, unique; the token itself is never kept), token_hint (its last 4 characters, for the list), own (someone\'s own 1-hour Preview from History, left out of the list once it ends), ends_at, stopped_at, stopped_by, created_by (whoDid()), created_at. RLS enabled and forced.'],
+          ['website_publishes kind frozen', 'how frozen: a copy of buildPublishSnapshot() made when a link to what Publish would put live is made. Never in History.'],
+          ['tenant_site_slug_not_preview_prefix', 'A CHECK on every row (validated, as 082\'s staging- one): no address may start preview- (the preview address of foo is preview-foo; resolveSiteHost() reads such a host as a preview). A site already called preview-... stops migration 341, and the deploy, until its address changes. SlugSchema refuses it first, with staging- and over 55 characters (PREVIEW_SLUG_MAX: a DNS label is 63 at most).'],
+          ['createPreviewLink(tenantId, { publishId, days, label, own, by })', 'Locks tenant_site (FOR UPDATE, one at a time with publishes and restores), 422 with no address or one too long, tidyCopies(), 422 past LINKS_RUNNING_MAX (50 running, own ones too), 404 for a publishId not inHistory() (another tenant\'s too); null publishId inserts the frozen row. A token of 192 random bits (32 characters). Lasts 1, 7 or 30 days, own 1 hour, by the database clock. -> { id, url, ends_at, hint, own }: the only time the token leaves the API.'],
+          ['listPreviewLinks(), stopPreviewLink(), stopAllPreviewLinks()', 'The list: running links, and ended or stopped ones for a day (as tidyCopies() keeps them), own ones only while they run, newest first, never a token; each with shows (frozen or version), version_at, in_history and state (live, ended, stopped). Stop: stopped_at now. Stop all: inside PATCH /tenant-site when subdomain_slug changes (the links are on the old address), which answers stopped_previews.'],
+          ['tidyCopies(tx, tenantId)', 'publishSvc.js, the one place copies are deleted, on each publish and each link made: links that ended or were stopped over a day ago; publish rows not in historyIds() (the last 10 and the live one) that no link shows; frozen rows no link shows. A version a link shows is kept past History\'s 10 while the link is kept, for the link only: History\'s routes 404 it.'],
+          ['previewCopy(version, live)', 'publishSvc.js: the copy shown is the version laid over the live copy, never over staging. Every content field is set (the version\'s, else the live copy\'s, else null), so the bundle spread over the draft row never shows an unpublished value; a location the version lacks is as live. Names, the banner and live data (menus, hours, reviews, promotions) are read live, as on the live site.'],
+          ['The preview address', 'routes/siteRenderer.js resolveSiteHost(): preview-{slug} gives isPreview. previewGate() runs first on every request there: X-Robots-Tag noindex, Cache-Control no-store, Referrer-Policy no-referrer. PREVIEW_ROUTES maps each route path to page (the copy), unavailable (Not available in a preview: /v/:token, its print, an order\'s status, the loyalty app\'s files) or open (robots.txt, disallow everything); every other route and every method but GET and HEAD is not found. ?preview= wins over the cookie: a running link sets mcrn_preview (host-only, until the link ends) and 302s to the same URL without the token; an ended or stopped one answers 410 with views/site/preview_ended.eta and clears the cookie; a token that finds no link answers 404 with the same view (it.gone: the link has ended, or it isn\'t the whole link, as one tidied away a day after it ended can\'t be told from one cut short), clearing the cookie when the token came from it; no token or cookie at all is not found. readPreviewLink(slug, token) is system mode and matches the token to that address\'s site only (an active tenant\'s). loadPreviewCopy() then puts the copy on req.siteHost.preview and loadTenantBundle() draws it.'],
+          ['On the page', 'views/site/shared/preview_band.eta at the top of every page (previewBand(): which version, menus and prices as today, when the link ends). blocks/renderer.eta draws a block on _PREVIEW_OFF (online_ordering, loyalty_card, voucher_shop, voucher_balance, ai_chat, guestplan_widget, reservations_widget) as blocks/preview_off.eta: its heading and Not available in a preview. The block preview (/_preview/block) and the voucher shop refuse a preview address.'],
+          ['Show changes', 'publishChanges(tenantId, ref) in publishSvc.js: one changed page\'s blocks, the live copy against buildPublishSnapshot(), through pageBlockChanges() (shared/blockChanges.js, the one compare): added, removed, changed, moved (dir up or down: the longest run that kept its order stays put) and parentChanged (into, out of or between Columns and Tabs, with from and to). live_path and staging_path: the page\'s address on each (/ for home, /locations/<slug> for a location page, pagePath() from shared/sitePages.js for a page, under /locations/<slug> for a location\'s own page), null where it isn\'t served (not live yet; deleted on staging).'],
+          ['Admin', 'Website.jsx PublishModal: the Preview links tab renders PreviewLinks.jsx (lazy). It holds madeLink (the link just made, shown once with Copy link and Open, testids preview-link-url and preview-link-copy, kept while moving between tabs) and shareFrom (History\'s Share link). PreviewLinks: the form (preview-link-new: preview-shows-frozen or preview-shows-version with the preview-version select over the publishes query, preview-days-1/7/30, the label, preview-link-make, preview-link-error), preview-links-no-address with no or too long an address, the list (preview-link-row with data-state; Stop link preview-link-stop, its confirm preview-link-stop-confirm and preview-link-stop-yes), preview-links-empty. PendingChanges: Show changes per change with a ref renders BlockChanges.jsx (lazy, query publish-changes [ref]; block-changes, block-change, block-changes-none, View live block-changes-live and View staging block-changes-staging through useOpenStaging(e, path); both addresses through pageAddress() from publishWords.js, as staging-access\'s url ends in a slash and the paths start with one). blockLabel.js names a block as the outline does (Outline.jsx imports it too). TenantDomainSection: the slug check (55 at most, no preview- or staging-, worked out as the address is typed; only whether it is free asks slug-available, in an effect that sets state when the answer comes), slug-stops-previews before the save with the running count, slug-stopped-previews after it. Save and Verify DNS send subdomain_slug only when it changed, so a site whose address is longer than 55 (allowed before 341) still saves its other settings.'],
+          ['Tests', 'api/test/website-preview-links.test.mjs (a link shown once; the token, its cookie and redirect serving the version, not live or staging; every route on a preview address; no link or another site\'s; the version over the live copy; a frozen copy staying as made; stopped and ended links with an own link; View against Manage and another group\'s version or link; reserved and too long addresses; a password change keeping links and an address change stopping them; tidyCopies keeping a version past the 10 while a link shows it, and History\'s routes refusing it, then a removed link\'s page saying it has ended or isn\'t the whole link; the CHECK validated; Show changes with its paths; whenLabel() ahead and pageAddress()), shared/test/blockChanges.test.mjs (pageBlockChanges).'],
+        ]}
+      />
+      <DataTable
+        head={['Route', 'Permission', 'Answer']}
+        rows={[
+          ['GET /api/website/tenant-site/preview-links', 'website view', '{ links: [{ id, label, hint, own, shows, publish_id, version_at, in_history, ends_at, stopped_at, stopped_by, created_by, created_at, state }], slug, origin, can_share }'],
+          ['POST /api/website/tenant-site/preview-links { publish_id, days, label, own }', 'website manage', '201 { id, url, ends_at, hint, own }; 404 a version not in History; 422 no address, too long, or 50 running'],
+          ['POST /api/website/tenant-site/preview-links/:previewLinkId/stop', 'website manage', 'The link, stopped; 404 another tenant\'s'],
+          ['GET /api/website/tenant-site/publish-changes?ref=', 'website view', '{ ref, label, live_path, staging_path, blocks: { added, removed, changed, moved, parentChanged, count } }; 400 a ref of another shape; 404 another tenant\'s page or location'],
+          ['PATCH /api/website/tenant-site { subdomain_slug }', 'website manage', 'The row, with stopped_previews when the address changed'],
+        ]}
+      />
+      <InfoBox type="warn">
+        A new block that takes orders, money, bookings or a guest&apos;s details goes on <Mono>_PREVIEW_OFF</Mono>{' '}
+        in <Mono>blocks/renderer.eta</Mono>, and a new route in <Mono>siteRenderer.js</Mono> is refused on a
+        preview address until it is added to <Mono>PREVIEW_ROUTES</Mono>. Copies are deleted only by{' '}
+        <Mono>tidyCopies()</Mono>.
+      </InfoBox>
 
       <H3>Staging password</H3>
       <P>
@@ -941,8 +1053,12 @@ GET /robots.txt`}</Code>
         <Mono>{'{ password: null }'}</Mono> to remove, owner/admin; <Mono>POST /website/tenant-site/staging-link</Mono>{' '}
         → the staging URL, with a preview key when protected. Admin UI in <Mono>Website.jsx</Mono>:{' '}
         <Mono>useStagingAccess()</Mono>, <Mono>StagingPassword</Mono> in the publish window&apos;s Staging card, and{' '}
-        <Mono>useOpenStaging()</Mono> on both Staging links (opens the tab during the click, then sends it to the
-        signed link, opener cleared).
+        <Mono>useOpenStaging()</Mono> on both Staging links and Show changes&apos; View staging (opens the tab
+        during the click, then sends it to the signed link, opener cleared; <Mono>(e, path)</Mono> puts the page&apos;s
+        path on the link, since the key works on any staging path and the gate drops it once the cookie is set).
+        The password has nothing to do with preview links: they are on another address with their own token, so
+        adding, changing or removing it leaves them working (decision 17). <Mono>StagingPassword</Mono> says so
+        (testid <Mono>staging-password-previews</Mono>).
       </P>
 
       <H3>Admin page</H3>

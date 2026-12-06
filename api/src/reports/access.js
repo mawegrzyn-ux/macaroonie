@@ -238,7 +238,9 @@ export const PEPPER_RUNS_PER_MINUTE = 20
 // The header Pepper's report tools send with a run (src/ai/tools/reports.js).
 // Believed only beside the internal-call secret, which never leaves the
 // server, so a browser can't mark its runs as Pepper's or dodge the limit.
-export const PEPPER_HEADER = 'x-maca-via'
+// It lives in the core file src/middleware/via.js (the website records
+// Pepper's publishes with it too); re-exported here for the reports' callers.
+export { PEPPER_HEADER } from '../middleware/via.js'
 
 export async function limitPepperRuns(p) {
   const [{ n }] = await withTenant(p.tenantId, tx => tx`
