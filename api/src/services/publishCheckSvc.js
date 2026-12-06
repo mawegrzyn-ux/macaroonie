@@ -7,6 +7,12 @@
 // shared/publishCheck.js. Shown in the Publish window; POST publish and
 // schedule-publish refuse while it finds errors unless the caller ticks
 // "Publish anyway" (accept_errors).
+//
+// checkBundle() runs the same check over any tenant bundle: the staging one
+// (publishCheck(), only the pages ticked Published) or a version's from
+// History (website S3 part 2: Put live now checks the version laid over the
+// live copy before writing anything; its pages are all published, as a
+// published copy holds no others, and it can name files no longer stored).
 
 import { tenantSql } from '../config/db.js'
 import { loadTenantBundle, loadLocationBundle, soleVenueOf } from './siteDataSvc.js'
@@ -35,9 +41,22 @@ export async function publishCheck(tenantId) {
   if (!ts?.subdomain_slug) return { checked: false, errors: [], warnings: [] }
   const tb = await loadTenantBundle({ slug: ts.subdomain_slug, isStaging: true })
   if (!tb || tb.tenant_id !== tenantId) return { checked: false, errors: [], warnings: [] }
+  return checkBundle(tb)
+}
 
+/**
+ * The check over a tenant bundle (siteDataSvc.js): the home page, every
+ * location page (loadLocationBundle(), which follows the bundle: staging, the
+ * live copy or a version) and the pages and pop-ups that go live.
+ * allPublished: every page in the bundle goes live (a version's pages carry
+ * no is_published); else only those ticked Published (staging).
+ * missing: addresses of files storage no longer has (warnings).
+ * -> { checked: true, errors, warnings }
+ */
+export async function checkBundle(tb, { allPublished = false, missing = [] } = {}) {
+  const goesLive = p => allPublished || p.is_published
   const tenantCtx = ctxOf(tb)
-  const tenantPages = (tb.pages || []).filter(p => p.is_published)
+  const tenantPages = (tb.pages || []).filter(goesLive)
   const units = [{
     place: { label: 'Home page', section: 'tenant-page', venue_id: null, page_id: null },
     kind: 'home', path: '/', blocks: tb.tenant_site.home_blocks || [], ctx: tenantCtx, venue_slug: null,
@@ -46,7 +65,7 @@ export async function publishCheck(tenantId) {
     units.push({
       place: { label: pageName(p), section: 'tenant-pages', venue_id: null, page_id: p.id },
       kind: p.kind === 'modal' ? 'modal' : 'page', title: p.title, slug: p.slug, description: p.meta_description,
-      content: p.content, is_legal: p.is_legal,
+      content: p.content, is_legal: p.is_legal, og_image_url: p.og_image_url,
       blocks: p.blocks || [], ctx: tenantCtx, venue_slug: null,
     })
   }
@@ -64,7 +83,7 @@ export async function publishCheck(tenantId) {
       const v = venues[i + j]
       if (!lb) return
       const ctx = ctxOf(lb)
-      const pages = (lb.location_pages || []).filter(p => p.is_published)
+      const pages = (lb.location_pages || []).filter(goesLive)
       venuePages[v.slug] = pages
       locationBlocks[v.slug] = sole ? (tb.tenant_site.home_blocks || []) : (lb.config?.page_blocks || [])
       if (!sole) {
@@ -77,7 +96,7 @@ export async function publishCheck(tenantId) {
         units.push({
           place: { label: v.name + ': ' + pageName(p).replace(/^./, c => c.toLowerCase()), section: 'pages', venue_id: v.id, page_id: p.id },
           kind: p.kind === 'modal' ? 'modal' : 'page', title: p.title, slug: p.slug, description: p.meta_description,
-          content: p.content, is_legal: p.is_legal,
+          content: p.content, is_legal: p.is_legal, og_image_url: p.og_image_url,
           blocks: p.blocks || [], ctx, venue_slug: v.slug,
         })
       }
@@ -93,6 +112,7 @@ export async function publishCheck(tenantId) {
     locationBlocks,
     siteDescription: tb.tenant_site.meta_description,
     footer: tb.tenant_site.footer_config,
+    missingFiles: missing,
   })
   return { checked: true, ...result }
 }

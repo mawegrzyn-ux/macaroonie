@@ -62,14 +62,15 @@
 import crypto from 'node:crypto'
 import { z } from 'zod'
 import { withTenant, systemSql } from '../config/db.js'
-import { requireAuth, requirePermission, INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../middleware/auth.js'
+import { requireAuth, requirePermission } from '../middleware/auth.js'
+import { viaPepper } from '../middleware/via.js'
 import { httpError } from '../middleware/error.js'
 import { FREE } from '../middleware/sharedDevice.js'
 import { ownRoleIds } from '../services/roles.js'
 import { AREAS, CATALOGUE, catalogueView } from '../reports/catalogue/index.js'
 import { STARTERS, starterByKey } from '../reports/starters/index.js'
 import { runReport } from '../reports/run.js'
-import { reportPerson, rightsOn, openTo, runsFor, checkedSpec, recordRun, refuseOtherVenues, groupVenues, limitPepperRuns, PEPPER_HEADER } from '../reports/access.js'
+import { reportPerson, rightsOn, openTo, runsFor, checkedSpec, recordRun, refuseOtherVenues, groupVenues, limitPepperRuns } from '../reports/access.js'
 import { PLAN, planReport } from '../reports/plan.js'
 import { drillSteps, drilled } from '../reports/drilled.js'
 import { prepareFile, makeReportFile, errorText } from '../reports/export/file.js'
@@ -186,7 +187,9 @@ const cleanTags = tags => [...new Set((tags || []).map(t => t.toLowerCase()))]
 // every API test request), so the secret alone doesn't mean Pepper; the
 // header alone isn't believed, so a browser can't mark its runs as Pepper's.
 // Recorded as Pepper's and held to limitPepperRuns().
-export const viaPepper = req => (req.headers[INTERNAL_CALL_HEADER] === INTERNAL_CALL_SECRET && req.headers[PEPPER_HEADER] === 'pepper' ? 'pepper' : null)
+// The rule is the core one (src/middleware/via.js), re-exported for
+// routes/reportSchedules.js.
+export { viaPepper }
 
 // ── What the browser gets ────────────────────────────────────
 

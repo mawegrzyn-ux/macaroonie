@@ -49,8 +49,11 @@ export const order = 130
 export const decisions = {
   settings: ['tenant_site', 'tenant_business_details', 'website_config', 'website_opening_hours', 'website_menu_documents', 'website_allergen_info', 'website_gallery_images'],
   out: {
-    'Secrets and keys': ['staging_access'],
+    // website_preview_links (S3 part 3, migration 341): a link anyone can open, kept as its fingerprint.
+    'Secrets and keys': ['staging_access', 'website_preview_links'],
     'Working state that changes from minute to minute': ['review_scrape_jobs'],
+    // Website S3 part 2 (migration 340): the last 10 publishes' copies.
+    'Copies of the website kept for rolling back (Website, Publish, History)': ['website_publishes'],
   },
 }
 

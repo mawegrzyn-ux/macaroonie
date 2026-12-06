@@ -184,14 +184,15 @@ const pageDesc  = (_seo && _seo.meta_description) || it.config.meta_description 
    locally is a /uploads/ path, which a link preview can't fetch. */
 const _absUrl = u => (u && u.charAt(0) === '/' && u.charAt(1) !== '/') ? it.siteUrl + u : u
 const ogImage = _absUrl((_seo && _seo.og_image_url) || it.config.og_image_url || it.config.hero_image_url || '')
-const noIndex = !!(it.isStaging || it.blockPreview || (_seo && _seo.noindex))
+const noIndex = !!(it.isStaging || it.sitePreview || it.blockPreview || (_seo && _seo.noindex))
 /* Analytics (GA4, the Meta pixel) count visits, so they run only on the live
-   site and its custom domain: never on staging (website S3 part 1) and
-   never in the page builder's block previews. The one place this is decided:
+   site and its custom domain: never on staging (website S3 part 1), never
+   on a preview link's address (part 3, it.sitePreview) and never in the
+   page builder's block previews. The one place this is decided:
    every site page draws its analytics here. Not noIndex: a live page kept out
    of search is still a visit. The cookie banner is not analytics and stays on
    staging. */
-const analyticsOn = !it.isStaging && !it.blockPreview
+const analyticsOn = !it.isStaging && !it.sitePreview && !it.blockPreview
 /* The site's language (SEO, one per site): <html lang> and og:locale. */
 const _language = it.siteBlocks.siteLanguage(it.config.language)
 
@@ -443,7 +444,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
   </style>
 
   <% /* Analytics only where analyticsOn (above): not on staging, not in a
-        block preview. The page builder's block previews (it.blockPreview)
+        preview link's copy, not in a block preview. The page builder's block previews (it.blockPreview)
         show no cookie banner or emergency banner either. */ %>
   <% if (analyticsOn && it.config.ga4_measurement_id) { %>
     <script async src="https://www.googletagmanager.com/gtag/js?id=<%= it.config.ga4_measurement_id %>"></script>
@@ -474,9 +475,10 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
 /* Cookie consent banner — tenant-level, applied to every venue site.
  * Renders only when tenant_site.cookies_banner_enabled = true; the
  * vanilla JS at the bottom hides it once the visitor accepts or declines
- * (cookie name mc_cookies, 1=accept, 0=decline). */
+ * (cookie name mc_cookies, 1=accept, 0=decline). Not in a preview link's
+ * copy, which runs no analytics and stores nothing of its own. */
 const _cookies = it.tenant_site || {}
-const _showCookies = !!_cookies.cookies_banner_enabled && !it.blockPreview
+const _showCookies = !!_cookies.cookies_banner_enabled && !it.blockPreview && !it.sitePreview
 const bannerText = _cookies.cookies_banner_text
   || 'We use cookies to make this site work and to understand how visitors use it.'
 const acceptText  = _cookies.cookies_banner_accept_text  || 'Accept'
@@ -555,8 +557,11 @@ const cookiesPolicyHref = (cookiesPage && cookiesPage.kind === 'modal') ? '#moda
     })();
   </script>
 <% } %>
+<% /* A preview link's band (website S3 part 3): which copy this is, that it
+      isn't the live site, and when the link ends. Above everything. */ %>
+<% if (it.sitePreview) { %><%~ include('./preview_band', it) %><% } %>
 <% /* Emergency banner: the group's, on every page of the site, locations
-      too. it.banner is siteBanner() of the live tenant_site row (shared/
+      too. In a preview too, as the live site shows it now (the band says so). it.banner is siteBanner() of the live tenant_site row (shared/
       siteConfig.js; siteDataSvc.js), null while it is off: it shows on the
       live site as soon as it is saved, with no publish (website S3
       part 1). Never in a block preview. */ %>

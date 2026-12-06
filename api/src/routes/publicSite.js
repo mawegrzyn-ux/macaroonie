@@ -13,11 +13,14 @@ export default async function publicSiteRoutes(app) {
   // ── GET /api/site/:slug ─────────────────────────────────
   // Tenant home bundle: brand identity, home_blocks, venues summary,
   // tenant-level pages.
+  // The copy a bundle is drawn from (bundle.snapshot, the live History row)
+  // is the loaders' own: the answer carries what it draws, not the copy too.
   app.get('/:slug', async (req, reply) => {
     const bundle = await loadTenantBundle(req.params.slug)
     if (!bundle) throw httpError(404, 'Site not found or not published')
     reply.header('Cache-Control', 'public, max-age=30, stale-while-revalidate=120')
-    return bundle
+    const { snapshot: _copy, ...answer } = bundle
+    return answer
   })
 
   // ── GET /api/site/:slug/locations/:venueSlug ────────────
@@ -28,7 +31,8 @@ export default async function publicSiteRoutes(app) {
     const bundle = await loadLocationBundle(tenantBundle, req.params.venueSlug)
     if (!bundle) throw httpError(404, 'Location not found')
     reply.header('Cache-Control', 'public, max-age=30, stale-while-revalidate=120')
-    return bundle
+    const { snapshot: _copy, ...answer } = bundle
+    return answer
   })
 
   // ── GET /api/site/:slug/sitemap.xml ─────────────────────

@@ -16,14 +16,8 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Eye, EyeOff, Lock, Unlock, X, ListTree } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { BLOCK_BY_KEY } from './blockRegistry'
+import { blockLabel } from './blockLabel'
 import { slotsOf, parentKey } from './blockTree'
-
-export function blockLabel(b) {
-  const type = BLOCK_BY_KEY[b?.type]?.label || b?.type || 'Block'
-  const name = String(b?.name || '').trim()
-  return { name: name || type, type: name ? type : null }
-}
 
 export function slotLabel(container, slot, i) {
   return container.type === 'tabs' ? `Tab: ${tabName(slot, i)}` : `Column ${i + 1}`

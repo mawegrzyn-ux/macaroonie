@@ -105,8 +105,9 @@ export function siteLanguage(code) {
 // the banner is read from the live tenant_site row on staging and on the
 // live site alike, so it shows as soon as it is saved. It is not content: it
 // is on no publish list (api/src/services/publishSvc.js), never published,
-// compared or brought back by Override staging, and migration 339 took it
-// out of every saved published copy. Locations have no banner of their own.
+// compared or brought back from History (Copy to staging, Put live now), and
+// migration 339 took it out of every saved published copy. Locations have no
+// banner of their own.
 export const SITE_BANNER_FIELDS = [
   'banner_enabled', 'banner_text', 'banner_link_url', 'banner_link_text', 'banner_severity',
 ]

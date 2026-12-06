@@ -21,6 +21,12 @@
 //   2. tenant_site                                (franchise identity)
 //   3. website_config (when rendering a location, or the sole venue on home)
 //
+// The live site draws from its History row (website S3 part 2, migration
+// 340): tenant_site.live_publish_id names the website_publishes row it
+// serves, and resolveTenantSite() reads that row's snapshot as
+// live_snapshot. A published bundle carries the copy it was drawn from as
+// `snapshot`, so a location page reads its frozen config and pages from it.
+//
 // Names never come from these rows or the published snapshot: every bundle
 // carries `names` (siteNames() below, the one rule in shared/businessNames.js),
 // and templates read it.names.website.name, never config.site_name.
@@ -68,17 +74,27 @@ function deepMerge(base, layer) {
  * @param {object} [opts]
  * @param {boolean} [opts.includeUnpublished]
  */
-async function resolveTenantSite(lookup, { includeUnpublished = false } = {}) {
+async function resolveTenantSite(lookup, { includeUnpublished = false, withLive = true } = {}) {
   const slug         = lookup?.slug
   const customDomain = lookup?.customDomain?.toLowerCase?.()
   if (!slug && !customDomain) return null
 
+  // The copy the live site serves: the History row tenant_site points at
+  // (live_publish_id), never one of another tenant's. Staging has no use for it.
+  const live = withLive
+    ? systemSql`wp.snapshot AS live_snapshot, wp.published_at AS live_published_at`
+    : systemSql`NULL::jsonb AS live_snapshot, NULL::timestamptz AS live_published_at`
+  const liveJoin = withLive
+    ? systemSql`LEFT JOIN website_publishes wp ON wp.id = ts.live_publish_id AND wp.tenant_id = ts.tenant_id`
+    : systemSql``
+
   let row
   if (customDomain) {
     [row] = await systemSql`
-      SELECT ts.*, t.name AS tenant_name, t.slug AS tenant_slug
+      SELECT ts.*, t.name AS tenant_name, t.slug AS tenant_slug, ${live}
         FROM tenant_site ts
         JOIN tenants t ON t.id = ts.tenant_id AND t.is_active = true
+        ${liveJoin}
        WHERE lower(ts.custom_domain) = ${customDomain}
          AND (${includeUnpublished} OR ts.custom_domain_verified = true)
        LIMIT 1
@@ -86,9 +102,10 @@ async function resolveTenantSite(lookup, { includeUnpublished = false } = {}) {
   }
   if (!row && slug) {
     [row] = await systemSql`
-      SELECT ts.*, t.name AS tenant_name, t.slug AS tenant_slug
+      SELECT ts.*, t.name AS tenant_name, t.slug AS tenant_slug, ${live}
         FROM tenant_site ts
         JOIN tenants t ON t.id = ts.tenant_id AND t.is_active = true
+        ${liveJoin}
        WHERE ts.subdomain_slug = ${slug}
        LIMIT 1
     `
@@ -227,13 +244,17 @@ async function loadVenuePublicExtras(tx, tenantId, venue, {
  * the locations summary, custom pages, and any tenant-wide menus pulled
  * up from venues.
  *
- * Two render sources, chosen by `lookup.isStaging`:
+ * Three render sources, chosen by `lookup.isStaging` and `lookup.isPreview`:
  *   - staging (`staging-{slug}.{root}`) → always the live, current draft
  *     tables, regardless of is_published. Custom domains never resolve
  *     to staging — only the wildcard subdomain does.
+ *   - a preview link (`preview-{slug}.{root}`) → the copy the link shows,
+ *     put on the lookup by routes/siteRenderer.js (lookup.preview); the
+ *     bundle carries the link's details (not the copy) as `preview`.
  *   - production (plain subdomain or verified custom domain) → the
- *     frozen `published_snapshot` captured by the last Publish action.
- *     Returns null (404) if the site has never been published.
+ *     frozen copy in the site's live History row (website_publishes,
+ *     tenant_site.live_publish_id), put there by the last publish or Put
+ *     live now. Returns null (404) if the site has never been published.
  *
  * Single-venue tenants: also merge that venue's website_config (address,
  * phone, hours source) and attach opening_hours / menus / allergens so
@@ -245,16 +266,33 @@ export async function loadTenantBundle(lookup, { includeUnpublished = false } = 
   const isStaging = !!lookup.isStaging
 
   if (isStaging) {
-    const ts = await resolveTenantSite({ slug: lookup.slug }, { includeUnpublished: true })
+    const ts = await resolveTenantSite({ slug: lookup.slug }, { includeUnpublished: true, withLive: false })
     if (!ts) return null
     return buildLiveTenantBundle(ts, { includeUnpublished: true, isStaging: true })
   }
 
-  const ts = await resolveTenantSite(lookup, { includeUnpublished })
+  // A preview link's copy (website S3 part 3, services/sitePreviewSvc.js):
+  // only on the site's preview address, with the copy the link shows
+  // (lookup.preview.snapshot, the version laid over the live copy), built as
+  // the live site is from its copy. Not only while the site is switched on:
+  // a reviewer signs off before it goes live. A bare slug (/api/site/:slug)
+  // never gets here, so the public JSON never shows a preview.
+  if (lookup.isPreview) {
+    const p = lookup.preview
+    if (!p?.snapshot) return null
+    const ts = await resolveTenantSite({ slug: lookup.slug }, { includeUnpublished: true, withLive: false })
+    if (!ts || ts.tenant_id !== p.tenantId) return null
+    const { live_snapshot: _s, live_published_at: _at, ...row } = ts
+    const { snapshot, ...about } = p
+    return { ...(await buildPublishedTenantBundle(row, snapshot)), preview: about }
+  }
+
+  const ts = await resolveTenantSite(lookup, { includeUnpublished, withLive: !includeUnpublished })
   if (!ts) return null
   if (includeUnpublished) return buildLiveTenantBundle(ts, { includeUnpublished, isStaging: false })
-  if (!ts.published_snapshot) return null
-  return buildPublishedTenantBundle(ts)
+  if (!ts.live_snapshot) return null
+  const { live_snapshot: snap, live_published_at: _at, ...row } = ts
+  return buildPublishedTenantBundle(row, snap)
 }
 
 async function buildLiveTenantBundle(ts, { includeUnpublished, isStaging }) {
@@ -346,15 +384,17 @@ async function buildLiveTenantBundle(ts, { includeUnpublished, isStaging }) {
 
 /**
  * Production render path: reconstructs the same bundle shape as
- * buildLiveTenantBundle, but sourced from `ts.published_snapshot`
- * instead of the live tenant_site/website_config/website_pages rows.
- * Gallery images, menu PDF docs, allergen info, and schedule-derived
- * hours still resolve live (see loadVenuePublicExtras) — only page
- * layout/copy is frozen.
+ * buildLiveTenantBundle, but sourced from a published copy `snap` (the
+ * live History row's snapshot, or a version Put live now is about to put
+ * live and checks first) instead of the live tenant_site/website_config/
+ * website_pages rows. `ts` is the tenant_site row with tenant_name and
+ * tenant_slug (resolveTenantSite()). Gallery images, menu PDF docs,
+ * allergen info, and schedule-derived hours still resolve live (see
+ * loadVenuePublicExtras) — only page layout/copy is frozen. The bundle
+ * carries the copy as `snapshot`, which loadLocationBundle() reads.
  */
-async function buildPublishedTenantBundle(ts) {
-  const snap = ts.published_snapshot
-  const tenantSiteFrozen = { ...ts, ...snap.tenant_site }
+export async function buildPublishedTenantBundle(ts, snap) {
+  const tenantSiteFrozen = { ...ts, ...(snap.tenant_site || {}) }
 
   const venues = await tenantSql(ts.tenant_id)`
     SELECT v.id, v.slug, v.name, v.timezone, v.currency
@@ -432,6 +472,9 @@ async function buildPublishedTenantBundle(ts) {
     reviews_by_block:       reviewsByBlock,
     media_alt:              mediaAlt,
     is_staging:  false,
+    // The copy the bundle is drawn from: loadLocationBundle() takes each
+    // location's frozen config and pages from it.
+    snapshot:    snap,
   }
 }
 
@@ -661,9 +704,11 @@ async function loadGalleryItemsForBlocks(tenantId, ...blockArrays) {
  * Mode follows `tenantBundle.is_staging` (set by loadTenantBundle):
  * staging always uses the live website_config/website_pages rows
  * (including unpublished pages); production uses this venue's frozen
- * config/pages from the tenant's published_snapshot, falling back to
- * empty/default content for a venue that didn't exist yet at the last
- * publish. Gallery/menu-doc/allergen/hours data stays live either way.
+ * config/pages from the copy the tenant bundle was drawn from
+ * (tenantBundle.snapshot: the live History row, or a version being
+ * checked), falling back to empty/default content for a venue that didn't
+ * exist yet at that publish. Gallery/menu-doc/allergen/hours data stays
+ * live either way.
  *
  * @returns {Promise<object|null>} null when the venue does not exist
  *   or is inactive.
@@ -684,8 +729,9 @@ export async function loadLocationBundle(tenantBundle, venueSlug) {
   `
   if (!venue) return null
 
-  const frozenVenueConfig = isStaging ? null : ((ts.published_snapshot?.venue_configs || {})[venue.id] || null)
-  const frozenPages       = isStaging ? null : ((ts.published_snapshot?.venue_pages   || {})[venue.id] || [])
+  const snap = tenantBundle.snapshot || null
+  const frozenVenueConfig = isStaging ? null : ((snap?.venue_configs || {})[venue.id] || null)
+  const frozenPages       = isStaging ? null : ((snap?.venue_pages   || {})[venue.id] || [])
 
   const result = await withTenant(tenantId, async tx => {
     const extras = await loadVenuePublicExtras(tx, tenantId, venue, isStaging ? {

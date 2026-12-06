@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title><%= it.gone ? 'Preview link not working' : 'Preview ended' %></title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f3f4f6; color: #1a1a1a;
+      padding: 16px;
+    }
+    .card {
+      width: 100%; max-width: 420px; background: #fff; border: 1px solid #d1d5db; border-radius: 12px;
+      padding: 28px 24px; box-shadow: 0 4px 16px rgba(0,0,0,.06); text-align: center;
+    }
+    .tag {
+      display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+      color: #92400e; background: #fef3c7; border-radius: 999px; padding: 4px 10px; margin-bottom: 12px;
+    }
+    h1 { font-size: 20px; margin: 0 0 6px; }
+    p  { font-size: 14px; color: #4b5563; margin: 0 0 12px; line-height: 1.45; }
+    .foot { font-size: 12px; color: #9ca3af; margin: 18px 0 0; }
+  </style>
+</head>
+<body>
+  <% /* A preview link that ended or was stopped, 410 with the website
+        name only; or, it.gone, a token that finds no link, 404: a link
+        removed a day after it ended (tidyCopies()) cannot be told from one
+        cut short, so the words cover both (website S3 part 3,
+        routes/siteRenderer.js previewGate()). */ %>
+  <main class="card">
+    <span class="tag">Website preview</span>
+    <h1><%= it.name || 'Website preview' %></h1>
+    <% if (it.gone) { %>
+    <p>This preview link has ended, or it isn't the whole link.</p>
+    <% } else { %>
+    <p>This preview link has ended.</p>
+    <% } %>
+    <p>Ask whoever sent it for a new one.</p>
+    <p class="foot">Powered by Macaroonie</p>
+  </main>
+</body>
+</html>

@@ -9,7 +9,7 @@
 // First-time visit: GET /website/config returns {} → onboarding card asks
 // for a subdomain slug then POSTs to create the row.
 
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react'
 import { useSearchParams, useNavigate, Link, Navigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -17,7 +17,7 @@ import {
   AlertTriangle, Clock, MapPin, Phone, ShoppingBag, Truck, Calendar,
   Search, BarChart3, Eye, EyeOff, Check, X, Upload, Trash2, GripVertical,
   Plus, ExternalLink, Loader2, HelpCircle, Copy, Shield, Megaphone,
-  PanelTop, PanelBottom, Rocket, CalendarClock, RotateCcw, TriangleAlert,
+  PanelTop, PanelBottom, Rocket, CalendarClock, History, Link2,
   Lock, Unlock, Blocks, CalendarCheck, ArrowRight,
 } from 'lucide-react'
 import {
@@ -37,6 +37,7 @@ import { RichTextEditor } from '@/components/RichTextEditor'
 import { PageBuilder } from '@/components/website-builder/PageBuilder'
 import { useLeaveGuardRoot, LeaveGuardProvider, useGuard, useReportUnsaved, useUnsavedCheck } from '@/components/website-builder/leaveGuard'
 import { PublishCheck, usePublishCheck } from '@/components/website-builder/PublishCheck'
+import { publishedBy } from '@/components/website-builder/publishWords'
 import { GoToContext, useGoTo } from '@/components/website-builder/goTo'
 import { FontPicker } from '@/components/website-builder/FontPicker'
 import { BrandLayoutSection } from '@/components/website-builder/BrandLayoutSection'
@@ -56,6 +57,12 @@ import { ThemeMakerButton, useFontLink } from '@/components/themes/ThemeMaker'
 // on every render until the answer came: React's "Maximum update depth
 // exceeded" (found by the S3 part 1 browser check on Emergency banner).
 const NOT_LOADED = {}
+
+// The Publish window's History tab (website S3 part 2) and Preview links tab
+// (part 3), and a page's Show changes (part 3), each loaded only when opened.
+const PublishHistory = lazy(() => import('@/components/website-builder/PublishHistory'))
+const PreviewLinks = lazy(() => import('@/components/website-builder/PreviewLinks'))
+const BlockChanges = lazy(() => import('@/components/website-builder/BlockChanges'))
 
 // ── Section lists ────────────────────────────────────────────
 //
@@ -725,9 +732,13 @@ function defaultScheduleValue() {
 //
 // Opened from the Publish button at the top of the website menu
 // (PublishButton, which also has a Staging link that opens the staging
-// site in a new tab). Staging preview link, publish now, schedule, and
-// resetting staging to production. The Domain section keeps the address
-// and the Site is live switch.
+// site in a new tab). Three tabs: Publish (the staging link and password,
+// what would change with Show changes per page, publish now, schedule),
+// History (the last 10 publishes: Preview, Share link, Copy to staging and
+// Put live now: PublishHistory.jsx, website S3 part 2) and Preview links
+// (links to share: PreviewLinks.jsx, part 3). Only Manage on Website sees the
+// button, so View sees none of it. The Domain section keeps the address and
+// the Site is live switch.
 
 function publishedLabel(at) {
   return new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -782,21 +793,29 @@ function useStagingAccess() {
 }
 
 /**
- * onClick for a Staging link. With a password, opens a 10-minute signed
- * link from the API instead (POST /website/tenant-site/staging-link), so
- * staff go straight in. The tab is opened during the click so it isn't
- * blocked as a pop-up, then sent to the link once it arrives.
+ * onClick for a Staging link: (e, path). With a password, opens a 10-minute
+ * signed link from the API instead (POST /website/tenant-site/staging-link),
+ * so staff go straight in, on `path` when given (Show changes' View staging:
+ * the key works on any staging address, which drops it once the cookie is
+ * set). The tab is opened during the click so it isn't blocked as a pop-up,
+ * then sent to the link once it arrives.
  */
 function useOpenStaging(access) {
   const api = useApi()
-  return async e => {
+  return async (e, path) => {
     if (!access?.protected) return
     e.preventDefault()
     const w = window.open('', '_blank')
     try {
       const { url } = await api.post('/website/tenant-site/staging-link', {})
-      if (w) { w.opener = null; w.location.href = url }
-      else window.open(url, '_blank', 'noopener')
+      let to = url
+      if (path) {
+        const u = new URL(url)
+        u.pathname = path
+        to = u.toString()
+      }
+      if (w) { w.opener = null; w.location.href = to }
+      else window.open(to, '_blank', 'noopener')
     } catch {
       w?.close()
     }
@@ -817,8 +836,8 @@ function StagingPassword({ access }) {
     onSuccess: (data, password) => {
       qc.setQueryData(['staging-access'], data)
       setDone(password === null
-        ? 'Password removed. Anyone with the staging link can see it again.'
-        : 'Password saved. Anyone who was signed in to staging needs the new one.')
+        ? 'Password removed. Anyone with the staging link can see it again. Preview links keep working.'
+        : 'Password saved. Anyone who was signed in to staging needs the new one. Preview links keep working.')
       setMode(null); setPw(''); setShow(false)
     },
   })
@@ -912,21 +931,29 @@ function StagingPassword({ access }) {
       )}
 
       {errText && <p className="text-xs text-destructive">{errText}</p>}
+
+      <p className="text-[11px] text-muted-foreground" data-testid="staging-password-previews">
+        Preview links (their own tab) don&apos;t use this password: adding, changing or removing it leaves them
+        working. Stop a preview link on its own in Preview links.
+      </p>
     </div>
   )
 }
 
+// Manage on Website only: Website doesn't draw it for View.
 export function PublishButton({ tenantSite, onClick }) {
   const ts = tenantSite || {}
+  // When it was last published comes from the live History row
+  // (publish-status), never from tenant_site (migration 340).
   const st = usePublishStatus()
   const access = useStagingAccess()
   const openStaging = useOpenStaging(access)
   const count = st && !st.never_published && !st.in_sync ? st.changes.length : 0
-  const when = ts.published_at ? agoLabel(ts.published_at) : null
+  const when = st?.published_at ? agoLabel(st.published_at) : null
   const stagingUrl = ts.subdomain_slug ? (access?.url || `https://staging-${ts.subdomain_slug}.macaroonie.com`) : null
-  let line, tone
-  if (!ts.published_at) { line = 'Not published yet'; tone = 'text-amber-600' }
-  else if (!st) { line = 'Last published ' + when; tone = 'text-muted-foreground' }
+  let line = null, tone
+  if (!st) { line = null }
+  else if (st.never_published) { line = 'Not published yet'; tone = 'text-amber-600' }
   else if (st.in_sync) { line = <><Check className="w-3 h-3 inline -mt-0.5" /> Live matches staging · published {when}</>; tone = 'text-emerald-700' }
   // Counts the parts of the site that differ from the live site (each page,
   // pop-up, location or setting once), not edits: saving a page already
@@ -956,10 +983,12 @@ export function PublishButton({ tenantSite, onClick }) {
           </a>
         )}
       </div>
-      <button type="button" onClick={onClick}
-        className={cn('mt-1 w-full px-1 text-[11px] leading-tight text-center hover:underline touch-manipulation', tone)}>
-        {line}
-      </button>
+      {line && (
+        <button type="button" onClick={onClick}
+          className={cn('mt-1 w-full px-1 text-[11px] leading-tight text-center hover:underline touch-manipulation', tone)}>
+          {line}
+        </button>
+      )}
       {ts.scheduled_publish_at && (
         <p className="px-1 text-[11px] leading-tight text-center text-muted-foreground">
           Scheduled {publishedLabel(ts.scheduled_publish_at)}
@@ -969,9 +998,21 @@ export function PublishButton({ tenantSite, onClick }) {
   )
 }
 
-/** What publishing would change, for the Publish window. */
-function PendingChanges({ status }) {
+/**
+ * What publishing would change, for the Publish window. A changed page (the
+ * home page, a page or pop-up, a location page: a change with a ref) has
+ * Show changes: its blocks added, removed, changed and moved, with View live
+ * and View staging (BlockChanges.jsx, loaded when first opened; website S3
+ * part 3, decision 13).
+ */
+function PendingChanges({ status, liveUrl, stagingUrl, access, openStaging }) {
   const [all, setAll] = useState(false)
+  const [shown, setShown] = useState(() => new Set())
+  const toggle = ref => setShown(prev => {
+    const next = new Set(prev)
+    if (next.has(ref)) next.delete(ref); else next.add(ref)
+    return next
+  })
   if (!status || status.never_published) return null
   if (status.in_sync) {
     return (
@@ -989,10 +1030,27 @@ function PendingChanges({ status }) {
       <p className="mb-1 text-amber-900/80">Each page, pop-up, location or setting counts once, however many edits it has. A new page still marked Draft isn&apos;t counted.</p>
       <ul className="space-y-0.5">
         {list.map((c, i) => (
-          <li key={i} className="flex items-start gap-1.5">
-            <span className={cn('mt-1 w-1.5 h-1.5 rounded-full shrink-0',
-              c.kind === 'added' ? 'bg-emerald-600' : c.kind === 'removed' ? 'bg-red-600' : 'bg-amber-600')} />
-            <span>{c.label}</span>
+          <li key={c.ref || i} data-testid="pending-change">
+            <div className="flex items-center gap-1.5">
+              <span className={cn('w-1.5 h-1.5 rounded-full shrink-0',
+                c.kind === 'added' ? 'bg-emerald-600' : c.kind === 'removed' ? 'bg-red-600' : 'bg-amber-600')} />
+              <span className="flex-1 min-w-0">{c.label}</span>
+              {c.ref && (
+                <button type="button" onClick={() => toggle(c.ref)} aria-expanded={shown.has(c.ref)}
+                  data-testid="show-changes"
+                  className="shrink-0 min-h-[48px] px-2 underline text-amber-900 touch-manipulation">
+                  {shown.has(c.ref) ? 'Hide changes' : 'Show changes'}
+                </button>
+              )}
+            </div>
+            {c.ref && shown.has(c.ref) && (
+              <div className="ml-3 mb-2">
+                <Suspense fallback={<p className="text-xs inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…</p>}>
+                  <BlockChanges change={c} liveUrl={liveUrl} stagingUrl={stagingUrl}
+                    stagingProtected={!!access?.protected} openStaging={openStaging} />
+                </Suspense>
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -1005,11 +1063,20 @@ function PendingChanges({ status }) {
   )
 }
 
-export function PublishModal({ tenantSite, onClose, onGoTo }) {
+// Manage on Website only, as the button. onRestored: after Copy to staging
+// or Put live now (Website starts the open section and its page builder
+// afresh, so its undo history can't put the old blocks back).
+export function PublishModal({ tenantSite, onClose, onGoTo, onRestored }) {
   const api = useApi()
   const qc  = useQueryClient()
+  const [tab, setTab] = useState('publish')
+  // History's Share link: the Preview links tab with that version chosen.
+  const [shareFrom, setShareFrom] = useState(null)
+  // A preview link just made, shown once: held here so moving between tabs
+  // doesn't lose it (closing the window does).
+  const [madeLink, setMadeLink] = useState(null)
+  const goTab = key => { setShareFrom(null); setTab(key) }
   const [scheduleAt, setScheduleAt] = useState(defaultScheduleValue())
-  const [confirmOverride, setConfirmOverride] = useState(false)
   // The check before publishing (step S2): errors need the Publish anyway
   // tick; a refusal from the API (the site changed since) shows its check.
   const check = usePublishCheck()
@@ -1030,11 +1097,19 @@ export function PublishModal({ tenantSite, onClose, onGoTo }) {
   // Changes in the page builder (or a page's details) not saved yet aren't
   // published: say so when the modal opens.
   const unsavedNow = useUnsavedCheck()()
+  // -> { publish, identical }: the same content as the live copy adds no
+  // History row (identical), and Last published stays as it was.
   const publishNow = useMutation({
     mutationFn: () => api.post('/website/tenant-site/publish', { accept_errors: accepted }),
     onSuccess:  () => {
       qc.invalidateQueries({ queryKey: ['tenant-site'] })
       qc.invalidateQueries({ queryKey: ['publish-status'] })
+      qc.invalidateQueries({ queryKey: ['publish-check'] })
+      qc.invalidateQueries({ queryKey: ['publishes'] })
+      qc.invalidateQueries({ queryKey: ['publish-version'] })
+      qc.invalidateQueries({ queryKey: ['publish-changes'] })
+      // A publish tidies the copies: a version past History's 10 goes once no link shows it.
+      qc.invalidateQueries({ queryKey: ['preview-links'] })
     },
     onError: takeRefusal,
   })
@@ -1053,19 +1128,6 @@ export function PublishModal({ tenantSite, onClose, onGoTo }) {
     onSuccess:  () => qc.invalidateQueries({ queryKey: ['tenant-site'] }),
   })
 
-  const overrideStaging = useMutation({
-    mutationFn: () => api.post('/website/tenant-site/override-staging', {}),
-    onSuccess:  () => {
-      setConfirmOverride(false)
-      qc.invalidateQueries({ queryKey: ['tenant-site'] })
-      qc.invalidateQueries({ queryKey: ['brand-defaults'] })
-      qc.invalidateQueries({ queryKey: ['website-config'] })
-      qc.invalidateQueries({ queryKey: ['website-configs'] })
-      qc.invalidateQueries({ queryKey: ['website-pages'] })
-      qc.invalidateQueries({ queryKey: ['publish-status'] })
-    },
-  })
-
   useEffect(() => {
     const onKey = e => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
@@ -1079,32 +1141,66 @@ export function PublishModal({ tenantSite, onClose, onGoTo }) {
     ? (access?.url || `https://staging-${tenantSite.subdomain_slug}.macaroonie.com`)
     : null
   const hasPendingSchedule = !!tenantSite.scheduled_publish_at
+  const tabs = [['publish', 'Publish', Rocket], ['history', 'History', History], ['links', 'Preview links', Link2]]
+  const title = 'Publish your website'
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}
-      role="dialog" aria-modal="true" aria-label="Publish your website">
-      <div className="bg-background sm:rounded-xl shadow-2xl w-full sm:max-w-xl max-h-[85vh] overflow-y-auto"
+      role="dialog" aria-modal="true" aria-label={title}>
+      <div className="bg-background sm:rounded-xl shadow-2xl w-full sm:max-w-2xl max-h-[85vh] overflow-y-auto"
         onClick={e => e.stopPropagation()}>
-        <div className="sticky top-0 z-10 bg-background px-5 h-14 border-b flex items-center justify-between">
-          <h2 className="font-semibold text-sm inline-flex items-center gap-2"><Rocket className="w-4 h-4 text-primary" /> Publish your website</h2>
-          <button type="button" onClick={onClose} aria-label="Close"
-            className="w-11 h-11 -mr-2 inline-flex items-center justify-center rounded-lg hover:bg-accent touch-manipulation">
-            <X className="w-4 h-4" />
-          </button>
+        <div className="sticky top-0 z-10 bg-background border-b">
+          <div className="px-5 h-14 flex items-center justify-between">
+            <h2 className="font-semibold text-sm inline-flex items-center gap-2">
+              <Rocket className="w-4 h-4 text-primary" /> {title}
+            </h2>
+            <button type="button" onClick={onClose} aria-label="Close"
+              className="w-11 h-11 -mr-2 inline-flex items-center justify-center rounded-lg hover:bg-accent touch-manipulation">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="px-3 flex gap-1" role="tablist" aria-label="Publish window">
+            {tabs.map(([key, label, Icon]) => (
+              <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={'publish-tab-' + key}
+                onClick={() => goTab(key)}
+                className={cn('min-h-[48px] px-4 inline-flex items-center gap-1.5 text-sm font-medium border-b-2 -mb-px touch-manipulation',
+                  tab === key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground')}>
+                <Icon className="w-4 h-4" /> {label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="p-4 space-y-4">
+          {tab === 'history' ? (
+            <Suspense fallback={
+              <p className="text-sm text-muted-foreground inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading History…</p>
+            }>
+              <PublishHistory onRestored={onRestored}
+                onShare={id => { setShareFrom(id); setTab('links') }} />
+            </Suspense>
+          ) : tab === 'links' ? (
+            <Suspense fallback={
+              <p className="text-sm text-muted-foreground inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading preview links…</p>
+            }>
+              <PreviewLinks shareFrom={shareFrom} made={madeLink} onMade={setMadeLink} />
+            </Suspense>
+          ) : (<>
           {unsavedNow && (
             <p data-testid="publish-unsaved" className="text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2">
               Your changes on this page aren&apos;t saved yet, so they won&apos;t be published. Close this, save them,
               then publish.
             </p>
           )}
-          {publishNow.isSuccess && (
+          {publishNow.isSuccess && (publishNow.data?.identical ? (
+            <p className="text-sm bg-muted border rounded-lg px-3 py-2 inline-flex items-center gap-1.5 w-full" data-testid="publish-identical">
+              <Check className="w-4 h-4 shrink-0" /> Nothing new: your live site already matched staging, so nothing was published.
+            </p>
+          ) : (
             <div className="text-sm bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5"><Check className="w-4 h-4" /> Published. Your edits are live.</span>
               {liveUrl && <a href={liveUrl} target="_blank" rel="noopener" className="text-xs underline inline-flex items-center gap-1">View site <ExternalLink className="w-3 h-3" /></a>}
             </div>
-          )}
+          ))}
           {publishNow.isError && (
             <p className="text-sm text-destructive">{publishNow.error?.body?.error || publishNow.error?.message || 'Could not publish'}</p>
           )}
@@ -1140,14 +1236,15 @@ export function PublishModal({ tenantSite, onClose, onGoTo }) {
           </SectionCard>
 
           <SectionCard title="Publish to production"
-            description="Freezes the current staging content and makes it live at your production URL(s).">
+            description="Freezes the current staging content and makes it live at your production URL(s). Each publish is kept in History, where you can put an earlier one back.">
             <div className="space-y-4">
-              <div className="text-xs text-muted-foreground">
-                {tenantSite.published_at
-                  ? <>Last published {new Date(tenantSite.published_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</>
-                  : <span className="text-amber-600 inline-flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Never published — production will 404 until you publish.</span>}
+              <div className="text-xs text-muted-foreground" data-testid="publish-last">
+                {!status ? null : status.never_published
+                  ? <span className="text-amber-600 inline-flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Never published — production will 404 until you publish.</span>
+                  : <>Last published {publishedLabel(status.published_at)} · {publishedBy(status)}.{' '}
+                      <button type="button" onClick={() => goTab('history')} className="underline min-h-[48px] touch-manipulation">See History</button></>}
               </div>
-              <PendingChanges status={status} />
+              <PendingChanges status={status} liveUrl={liveUrl} stagingUrl={stagingUrl} access={access} openStaging={openStaging} />
               <PublishCheck query={check} accepted={accepted} onAccept={setAccepted}
                 onGoTo={onGoTo ? (issue) => onGoTo(issue) : undefined} />
 
@@ -1158,7 +1255,7 @@ export function PublishModal({ tenantSite, onClose, onGoTo }) {
                     Scheduled for {new Date(tenantSite.scheduled_publish_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                   </span>
                   <button type="button" onClick={() => cancelSchedule.mutate()} disabled={cancelSchedule.isPending}
-                    className="text-muted-foreground hover:text-foreground underline disabled:opacity-50 touch-manipulation">
+                    className="text-muted-foreground hover:text-foreground underline disabled:opacity-50 min-h-[48px] px-2 touch-manipulation">
                     Cancel
                   </button>
                 </div>
@@ -1205,60 +1302,36 @@ export function PublishModal({ tenantSite, onClose, onGoTo }) {
                 )}
               </div>
 
-              <div className="border-t pt-4">
-                {!confirmOverride ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmOverride(true)}
-                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 text-sm border border-destructive/40 text-destructive rounded-lg hover:bg-destructive/5 touch-manipulation"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" /> Override staging with production
-                  </button>
-                ) : (
-                  <div className="border border-destructive/40 rounded-lg p-3 space-y-2">
-                    <p className="text-xs text-destructive flex items-start gap-1.5">
-                      <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      This discards every staging edit made since the last publish and resets staging to match what's live in production now. It cannot be undone.
-                    </p>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => overrideStaging.mutate()}
-                        disabled={overrideStaging.isPending}
-                        className="flex-1 min-h-[44px] py-1.5 text-sm bg-destructive text-destructive-foreground rounded-lg disabled:opacity-50 touch-manipulation"
-                      >
-                        {overrideStaging.isPending ? 'Working…' : 'Confirm override'}
-                      </button>
-                      <button
-                        onClick={() => setConfirmOverride(false)}
-                        className="flex-1 min-h-[44px] py-1.5 text-sm border rounded-lg hover:bg-accent touch-manipulation"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
-                {overrideStaging.isError && (
-                  <p className="text-xs text-destructive mt-2">
-                    {overrideStaging.error?.body?.error || overrideStaging.error?.message}
-                  </p>
-                )}
-              </div>
+              <p className="text-xs text-muted-foreground border-t pt-3">
+                To throw away staging&apos;s unpublished changes, or to put an earlier version back, use{' '}
+                <button type="button" onClick={() => goTab('history')} className="underline min-h-[48px] touch-manipulation">History</button>:{' '}
+                Copy to staging on the Live version puts staging&apos;s pages and design back to what is live now. What a
+                roll back keeps stays as staging has it: the brand and theme too, unless you tick Bring back the brand
+                and theme too. To show someone what would go live before you publish, make a link in{' '}
+                <button type="button" onClick={() => goTab('links')} className="underline min-h-[48px] touch-manipulation">Preview links</button>.
+              </p>
             </div>
           </SectionCard>
-
+          </>)}
         </div>
       </div>
     </div>
   )
 }
 
+// The site's address, custom domain and the Site is live switch. Changing
+// an address the site already has stops every preview link (website S3
+// part 3): they are on preview-{old address}, no longer the site's. The form
+// says so, with how many are running, before the save, and how many stopped
+// after it.
 function TenantDomainSection({ tenantSite }) {
   const api = useApi()
   const qc  = useQueryClient()
   const [slug,   setSlug]   = useState(tenantSite.subdomain_slug || '')
   const [domain, setDomain] = useState(tenantSite.custom_domain  || '')
   const [pubd,   setPubd]   = useState(!!tenantSite.is_published)
-  const [slugCheck, setSlugCheck] = useState(null)
+  // Whether a typed address is free: { slug, ok } from slug-available.
+  const [availability, setAvailability] = useState(null)
   const [verifying,  setVerifying]  = useState(false)
   const [verifyResult, setVerifyResult] = useState(null)
   const [guideOpen, setGuideOpen] = useState(false)
@@ -1282,32 +1355,60 @@ function TenantDomainSection({ tenantSite }) {
   const dirty = slug !== (tenantSite.subdomain_slug || '') ||
                 domain !== (tenantSite.custom_domain || '') ||
                 pubd !== !!tenantSite.is_published
+  // A new address for a site that has one: its preview links stop on Save.
+  const slugMoves = !!tenantSite.subdomain_slug && slug !== tenantSite.subdomain_slug
+  const { data: previewData } = useQuery({
+    queryKey: ['preview-links'],
+    queryFn:  () => api.get('/website/tenant-site/preview-links'),
+    enabled:  slugMoves,
+    staleTime: 30_000,
+  })
+  const runningPreviews = (previewData?.links || []).filter(l => l.state === 'live').length
+  const [stopped, setStopped] = useState(null)
 
+  // What a new address can't be, worked out as it is typed (the API's
+  // SlugSchema refuses the same). Only whether it is free asks the API, in
+  // an effect that sets state once its answer comes: setting a fresh object
+  // in the effect itself re-ran it on every render (useApi() is a new object
+  // each render), and React stopped with "Maximum update depth exceeded".
+  const slugNew = !!slug && slug !== tenantSite.subdomain_slug
+  const slugRefusal = !slugNew ? null
+    : slug.length > 55 ? 'At most 55 characters, so the staging and preview addresses fit'
+    : slug.startsWith('preview-') || slug.startsWith('staging-') ? 'An address can\'t start with preview- or staging-'
+    : !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug) ? 'Invalid format'
+    : null
+  const apiRef = useRef(api)
+  apiRef.current = api
   useEffect(() => {
-    if (!slug || slug === tenantSite.subdomain_slug) { setSlugCheck(null); return }
-    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug)) {
-      setSlugCheck({ ok: false, msg: 'Invalid format' }); return
-    }
+    if (!slugNew || slugRefusal) return
+    let gone = false
     const id = setTimeout(async () => {
       try {
-        const r = await api.get(`/website/tenant-site/slug-available?slug=${encodeURIComponent(slug)}`)
-        setSlugCheck(r.available
-          ? { ok: true, msg: 'Available' }
-          : { ok: false, msg: 'Already taken' })
-      } catch { setSlugCheck(null) }
+        const r = await apiRef.current.get(`/website/tenant-site/slug-available?slug=${encodeURIComponent(slug)}`)
+        if (!gone) setAvailability({ slug, ok: !!r.available })
+      } catch { if (!gone) setAvailability(null) }
     }, 400)
-    return () => clearTimeout(id)
-  }, [slug, tenantSite.subdomain_slug, api])
+    return () => { gone = true; clearTimeout(id) }
+  }, [slug, slugNew, slugRefusal])
+  const slugCheck = slugRefusal ? { ok: false, msg: slugRefusal }
+    : slugNew && availability?.slug === slug ? { ok: availability.ok, msg: availability.ok ? 'Available' : 'Already taken' }
+    : null
+  // The address goes in a save only when it changed: an address the site
+  // already has may be longer than today's 55 (migration 341), and the API
+  // checks any address sent.
+  const slugField = slug !== (tenantSite.subdomain_slug || '') ? { subdomain_slug: slug } : {}
 
   const save = useMutation({
     mutationFn: () => api.patch('/website/tenant-site', {
-      subdomain_slug: slug,
+      ...slugField,
       custom_domain:  domain || null,
       is_published:   pubd,
     }),
-    onSuccess: () => {
+    onSuccess: r => {
+      setStopped(r?.stopped_previews > 0 ? r.stopped_previews : null)
       qc.invalidateQueries({ queryKey: ['tenant-site'] })
       qc.invalidateQueries({ queryKey: ['tenant-dns-setup'] })
+      qc.invalidateQueries({ queryKey: ['preview-links'] })
     },
   })
 
@@ -1317,7 +1418,7 @@ function TenantDomainSection({ tenantSite }) {
       if (!next) throw Object.assign(new Error('Enter a custom domain first'), { body: { error: 'Enter a custom domain first' } })
       if (next !== (tenantSite.custom_domain || '')) {
         await api.patch('/website/tenant-site', {
-          subdomain_slug: slug,
+          ...slugField,
           custom_domain:  next,
           is_published:   pubd,
         })
@@ -1330,6 +1431,7 @@ function TenantDomainSection({ tenantSite }) {
       setVerifyResult(r)
       qc.invalidateQueries({ queryKey: ['tenant-site'] })
       qc.invalidateQueries({ queryKey: ['tenant-dns-setup'] })
+      qc.invalidateQueries({ queryKey: ['preview-links'] })
     },
     onError:    (e) => setVerifyResult({ verified: false, error: e?.body?.error || e.message }),
   })
@@ -1371,6 +1473,19 @@ function TenantDomainSection({ tenantSite }) {
           {slugCheck && (
             <p className={cn('text-xs mt-1', slugCheck.ok ? 'text-emerald-600' : 'text-destructive')}>
               {slugCheck.msg}
+            </p>
+          )}
+          {slugMoves && (
+            <p className="mt-2 text-xs bg-amber-50 border border-amber-200 rounded p-2 text-amber-900" data-testid="slug-stops-previews">
+              Saving a new address stops every preview link
+              {runningPreviews > 0
+                ? ' (' + runningPreviews + ' running now)'
+                : ''}: they are on the old address. Make new ones in Publish, Preview links, afterwards.
+            </p>
+          )}
+          {stopped && !slugMoves && (
+            <p className="mt-2 text-xs text-muted-foreground" data-testid="slug-stopped-previews">
+              {stopped === 1 ? '1 preview link was stopped' : stopped + ' preview links were stopped'} by the new address.
             </p>
           )}
         </FormRow>
@@ -4471,7 +4586,7 @@ export default function Website({ builder = false }) {
   // Asks before anything closes a page builder with changes not saved.
   const leave = useLeaveGuardRoot()
   // Website CMS = View: every section can be opened and read, but its
-  // controls are disabled and Publish is hidden.
+  // controls are disabled, and there is no Publish button.
   const { canManage } = usePermission('website')
   const [searchParams, setSearchParams] = useSearchParams()
   const sectionParam = searchParams.get('section')
@@ -4489,6 +4604,11 @@ export default function Website({ builder = false }) {
     sectionParam && !String(sectionParam).startsWith('tenant-') ? 'venue' : 'tenant')
   const [active, setActive] = useState(() => sectionParam || firstTenant)
   const [publishOpen, setPublishOpen] = useState(false)
+  // A roll back from History (Copy to staging, Put live now) rewrote
+  // staging: the open section, its page builder and their undo history start
+  // afresh from the records read again (a roll back is refused while
+  // anything here has changes not saved, so nothing is lost).
+  const [freshAfter, setFreshAfter] = useState(0)
   const [venueId, setVenueId] = useState(() => searchParams.get('venue') || null)
   // Go to block from the Publish window's check (step S2): the page to open
   // and the block to select, passed down in GoToContext (goTo.js).
@@ -4654,9 +4774,12 @@ export default function Website({ builder = false }) {
 
         <NavGroups groups={navGroups} active={active} onSelect={selectNav} />
       </aside>
-      {publishOpen && tenantSite?.id && <PublishModal tenantSite={tenantSite} onClose={() => setPublishOpen(false)} onGoTo={goToIssue} />}
+      {canManage && publishOpen && tenantSite?.id && (
+        <PublishModal tenantSite={tenantSite} onClose={() => setPublishOpen(false)} onGoTo={goToIssue}
+          onRestored={() => setFreshAfter(n => n + 1)} />
+      )}
 
-      <main className="flex-1 overflow-y-auto">
+      <main key={freshAfter} className="flex-1 overflow-y-auto">
         <div className={cn('p-6', active !== 'page' && active !== 'tenant-page' && active !== 'tenant-pages' && active !== 'pages' && 'max-w-3xl mx-auto')}>
           <div className="mb-6">
             {mode === 'tenant' || soleVenue ? (

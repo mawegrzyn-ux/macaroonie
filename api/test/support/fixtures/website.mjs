@@ -1,9 +1,13 @@
 // The website: the tenant's site and a venue's, pages (the built-in Loyalty
-// page too), reviews, a media category.
+// page too), reviews, a media category, one publish (History's first row,
+// website S3 part 2: made.publishId) and a preview link to it (part 3:
+// made.previewLinkId).
 export const order = 90
+// Named id parameters and the tables their ids come from (the cross-tenant sweep).
+export const kinds = { publishId: ['website_publishes'], previewLinkId: ['website_preview_links'] }
 
 export async function fill(ctx) {
-  const { V, mark, slug, step, post, put, patch, get } = ctx
+  const { V, mark, slug, made, step, post, put, patch, get } = ctx
   await step('tenant site', () => patch('/api/website/tenant-site', { subdomain_slug: slug + '-site', meta_title: mark + ' Thai House' }))
   await step('website config', () => post('/api/website/config', { venue_id: V }))
   const WV = '?venue_id=' + V
@@ -27,4 +31,15 @@ export async function fill(ctx) {
     reviews: [{ author: mark + ' Tess', rating: 5, text: mark + ' lovely pad thai', date: '2026-10-30', date_text: 'a week ago' }],
   }))
   await step('media category', () => post('/api/media/categories', { name: mark + ' Food' }))
+  // A publish, so the publish history routes have a row to be tried with
+  // (accept_errors: the check may find these pages' test wording).
+  const published = await step('publish', () => post('/api/website/tenant-site/publish', { accept_errors: true }))
+  if (published?.publish?.id) made.publishId = published.publish.id
+  // A preview link to that version (its token is in this answer only).
+  if (made.publishId) {
+    const link = await step('preview link', () => post('/api/website/tenant-site/preview-links', {
+      publish_id: made.publishId, days: 7, label: mark + ' For head office',
+    }))
+    if (link?.id) made.previewLinkId = link.id
+  }
 }

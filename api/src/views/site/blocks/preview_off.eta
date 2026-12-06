@@ -1,0 +1,12 @@
+<% /* A block that does real things (orders, bookings, payments, sign-ins,
+      the chat), shown switched off in a preview link's copy (website S3
+      part 3, decision 7; blocks/renderer.eta PREVIEW_OFF): its own heading,
+      if it has one, and "Not available in a preview". */ %>
+<% const _d = it.block.data || {} %>
+<% const _h = String(_d.heading || '').trim() %>
+<section class="block block-preview-off" data-preview-off="<%= it.block.type %>" style="padding: var(--blk-pt, 32px) 0 var(--blk-pb, 32px);">
+  <div style="max-width: 880px; margin: 0 auto; padding: 0 var(--boxed-pad, 24px); text-align: center;">
+    <% if (_h) { %><h2 style="margin: 0 0 12px;"><%= _h %></h2><% } %>
+    <p style="margin: 0; padding: 16px; border: 1px dashed currentColor; border-radius: 8px; opacity: .75;">Not available in a preview</p>
+  </div>
+</section>

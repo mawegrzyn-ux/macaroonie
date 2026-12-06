@@ -286,8 +286,8 @@ test('a new code is emailed to the holder on file, and a gift still waiting take
 })
 
 test('the guest\'s page by token: on the site\'s address with no published site, noindex, opened counted; a wrong or another tenant\'s token is not found', async () => {
-  const [pub] = await sql`SELECT is_published, published_snapshot FROM tenant_site WHERE tenant_id = ${ids.b}`
-  assert.ok(!pub.is_published && !pub.published_snapshot, 'tenant B has never published a site')
+  const [pub] = await sql`SELECT is_published, live_publish_id FROM tenant_site WHERE tenant_id = ${ids.b}`
+  assert.ok(!pub.is_published && !pub.live_publish_id, 'tenant B has never published a site')
   const b = (await ok(bOwner.post('/api/vouchers/issue', { design_id: bMoney.id, amount_pence: 1000, count: 1, paid_by: 'cash', message: 'Enjoy <b>it</b>' }))).vouchers[0]
   const token = await tokenOf(b.id)
   const res = await page('/v/' + token, siteB)

@@ -11,7 +11,11 @@
 //            pages without a description, two blocks asking for one anchor,
 //            block colours that are hard to read, a misspelt name
 //            placeholder in the footer's copyright line or on a legal page
-//            (shared/businessNames.js; guests would see it as typed)
+//            (shared/businessNames.js; guests would see it as typed), a
+//            picture or PDF no longer stored (site.missingFiles: a website
+//            version brought back from History can name files deleted or
+//            replaced since, website S3 part 2; the API asks storage, the
+//            rule only names where they are used, so it is never an error)
 // A hidden block (E3) is left out of everything: the site doesn't draw it.
 
 import { resolveBlockAnchor, sanitizeAnchorId, SLOT_FIELD } from './blockAnchors.js'
@@ -36,6 +40,46 @@ const FILE_PATH = /\.[a-z0-9]{2,5}$/i
 // Data keys that hold a link (the LinkPicker's fields). A block's picture
 // (`url` on the Image block) is a file or another site, never judged.
 const LINK_KEYS = new Set(['link', 'url', 'href', 'cta_url', 'button_link', 'link_url'])
+
+// A stored file's address inside a value: one of our uploads, or any web
+// address (storage decides which are ours: its exists() answers null for the
+// rest). Inside HTML too, so a picture in a page's text counts.
+const FILE_REF = /(?:\/uploads\/|https?:\/\/)[^\s"'<>()\\]+/g
+// At most this many addresses are looked up for one version.
+export const MAX_FILE_LOOKUPS = 400
+
+/** Every file address a value holds (block data, a page's HTML, a whole site copy), once each, in order. */
+export function fileAddresses(value) {
+  const out = new Set()
+  const walk = v => {
+    if (out.size >= MAX_FILE_LOOKUPS) return
+    if (typeof v === 'string') {
+      for (const m of v.matchAll(FILE_REF)) { if (out.size < MAX_FILE_LOOKUPS) out.add(m[0].replace(/[.,;:!?]+$/, '')) }
+    } else if (Array.isArray(v)) v.forEach(walk)
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk)
+  }
+  walk(value)
+  return [...out]
+}
+
+const PICTURE_FILE = /\.(jpe?g|png|gif|webp|avif|svg|ico|bmp)$/i
+/** 'picture', 'pdf' or 'file', by the address's ending. */
+export function fileKind(url) {
+  const path = String(url || '').split(/[?#]/)[0]
+  if (/\.pdf$/i.test(path)) return 'pdf'
+  return PICTURE_FILE.test(path) ? 'picture' : 'file'
+}
+
+/** "2 pictures and 1 PDF": the missing files in words. */
+export function filesWords(urls) {
+  const n = { picture: 0, pdf: 0, file: 0 }
+  for (const u of urls) n[fileKind(u)]++
+  const parts = []
+  if (n.picture) parts.push(n.picture + (n.picture === 1 ? ' picture' : ' pictures'))
+  if (n.pdf) parts.push(n.pdf + (n.pdf === 1 ? ' PDF' : ' PDFs'))
+  if (n.file) parts.push(n.file + (n.file === 1 ? ' file' : ' files'))
+  return parts.join(' and ')
+}
 
 /** A page's blocks as the site draws them: hidden ones (and their children) left out (blockShown()). */
 export function shownBlocks(blocks) {
@@ -235,8 +279,10 @@ const nameProblem = (tokens, where, keys) =>
  *   locationBlocks { [venue slug]: the location page's blocks }
  *   siteDescription the site's own description (SEO), the pages' fallback
  *   footer         the site's own footer (tenant_site.footer_config), for its copyright line
+ *   missingFiles   addresses of files storage no longer has (optional; a version's check)
  * A page unit can also carry content (its HTML) and is_legal: a legal page's
- * names are filled in when it is shown (shared/sitePages.js isLegalPage()).
+ * names are filled in when it is shown (shared/sitePages.js isLegalPage()),
+ * and og_image_url (its sharing picture).
  * Returns { errors, warnings }, each [{ level, code, text, place, block_id, block_type, block_name }].
  */
 export function checkSite(site) {
@@ -248,6 +294,19 @@ export function checkSite(site) {
     }
     ;(level === 'error' ? errors : warnings).push(issue)
   }
+  // Files no longer stored: named on the block (or page) that shows them;
+  // any left (the logo, the favicon, the site's sharing picture) on the home page.
+  const missing = [...new Set(site.missingFiles || [])]
+  const namedFiles = new Set()
+  const goneIn = value => {
+    if (!missing.length || value == null) return []
+    const text = typeof value === 'string' ? value : JSON.stringify(value)
+    const gone = missing.filter(u => text.includes(u))
+    gone.forEach(u => namedFiles.add(u))
+    return gone
+  }
+  const missingText = (gone, where) => 'uses ' + filesWords(gone) + ' no longer stored (deleted or replaced in the Media library since)' +
+    where + ': ' + (gone.length === 1 ? 'it shows' : 'they show') + ' blank. Pick ' + (gone.length === 1 ? 'it' : 'them') + ' again'
 
   // The site's own footer: its copyright line takes {year}, {brand} and {legal_name}.
   const siteFooter = misspeltNames(site.footer?.copyright_text, FOOTER_KEYS)
@@ -263,6 +322,12 @@ export function checkSite(site) {
     if (legal && !(unit.blocks || []).length) {
       const inHtml = misspeltNames(unit.content, WORDING_KEYS)
       if (inHtml.length) add('warning', 'name_placeholder', nameProblem(inHtml, 'in its HTML', WORDING_KEYS), unit, null)
+    }
+
+    // A page's own HTML and sharing picture, gone from storage.
+    if (unit.kind === 'page' || unit.kind === 'modal') {
+      const gone = goneIn([unit.blocks && unit.blocks.length ? null : unit.content, unit.og_image_url])
+      if (gone.length) add('warning', 'missing_file', missingText(gone, ' in its text or sharing picture'), unit, null)
     }
 
     // Test pages about to go live.
@@ -296,6 +361,8 @@ export function checkSite(site) {
       }
       const empty = emptyBlock(block, unit.ctx || {})
       if (empty) add('warning', 'empty_block', empty + ', so the site shows nothing for it', unit, block)
+      const gone = goneIn(block.data)
+      if (gone.length) add('warning', 'missing_file', missingText(gone, ''), unit, block)
 
       // Names the site fills in: a footer's copyright line, a legal page's block text.
       if (block.type === 'footer') {
@@ -327,5 +394,8 @@ export function checkSite(site) {
       }
     })
   }
+  const rest = missing.filter(u => !namedFiles.has(u))
+  const homeUnit = (site.units || []).find(u => u.kind === 'home')
+  if (rest.length && homeUnit) add('warning', 'missing_file', missingText(rest, ' in the site\'s look (logo, favicon, sharing picture or background)'), homeUnit, null)
   return { errors, warnings }
 }

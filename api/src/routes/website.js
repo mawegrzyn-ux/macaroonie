@@ -18,11 +18,19 @@ import { withTenant, sql, systemSql } from '../config/db.js'
 import { env }    from '../config/env.js'
 import { getStorage } from '../services/storageSvc.js'
 import { requireAuth, requirePermission, requireAnyPermission } from '../middleware/auth.js'
+import { whoDid } from '../middleware/sharedDevice.js'
+import { viaPepper } from '../middleware/via.js'
 import { httpError } from '../middleware/error.js'
 import { normalizeBimiSvg } from '../services/bimiSvg.js'
 import { loadOpeningHours } from '../services/siteDataSvc.js'
 import { RESERVED_SUBDOMAINS, STAGING_PREFIX } from './siteRenderer.js'
-import { publishTenantSite, overrideStagingWithProduction, publishStatus } from '../services/publishSvc.js'
+import {
+  publishTenantSite, publishStatus, publishChanges, listPublishes, restorePreview, restoreVersion, putLiveNow, checkErrorsText,
+} from '../services/publishSvc.js'
+import {
+  PREVIEW_PREFIX, PREVIEW_SLUG_MAX, PREVIEW_DAYS, DEFAULT_DAYS,
+  createPreviewLink, listPreviewLinks, stopPreviewLink, stopAllPreviewLinks,
+} from '../services/sitePreviewSvc.js'
 import { publishCheck } from '../services/publishCheckSvc.js'
 import { lockedChanges, lockedChangesText, canLockBlocks as canLockRole } from '../../../shared/blockLocks.js'
 import { ensureSystemPages } from '../services/systemPages.js'
@@ -56,10 +64,14 @@ const HEX_COLOUR = /^#(?:[0-9a-fA-F]{3}){1,2}$/
 // claim e.g. subdomain_slug = 'staging-foo', which would collide with
 // tenant "foo"'s staging host. RESERVED_SUBDOMAINS is the same infra-name
 // list resolveSiteHost() itself refuses to treat as a tenant site.
+// "preview-" likewise: preview links open on preview-{slug} (website S3
+// part 3, migration 341). An address is at most PREVIEW_SLUG_MAX (55)
+// characters, so its staging- and preview- addresses stay within DNS's 63.
 const SlugSchema = z.string()
-  .min(1).max(63)
+  .min(1).max(PREVIEW_SLUG_MAX, 'An address can be ' + PREVIEW_SLUG_MAX + ' characters at most, so its staging and preview addresses fit')
   .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/, 'Slug must be lowercase alphanumeric with hyphens')
   .refine(s => !s.startsWith(STAGING_PREFIX), '"staging-" is a reserved prefix')
+  .refine(s => !s.startsWith(PREVIEW_PREFIX), 'Addresses starting preview- are kept for preview links')
   .refine(s => !RESERVED_SUBDOMAINS.has(s), 'That subdomain is reserved')
 
 const SchedulePublishBody = z.object({
@@ -67,6 +79,20 @@ const SchedulePublishBody = z.object({
   accept_errors: z.boolean().optional(),
 })
 const PublishBody = z.object({
+  accept_errors: z.boolean().optional(),
+}).default({})
+// Publish history (website S3 part 2): one version, and rolling back to it.
+// brand: bring back the brand and theme too; cancel_scheduled: cancel a
+// scheduled publish waiting (it would publish the restored staging).
+const PublishIdParams = z.object({ publishId: z.string().uuid() })
+const VersionQuery = z.object({ brand: z.enum(['true', 'false', '1', '0']).optional() })
+const RestoreBody = z.object({
+  brand: z.boolean().optional(),
+  cancel_scheduled: z.boolean().optional(),
+}).default({})
+const PutLiveBody = z.object({
+  brand: z.boolean().optional(),
+  cancel_scheduled: z.boolean().optional(),
   accept_errors: z.boolean().optional(),
 }).default({})
 
@@ -223,30 +249,6 @@ function refuseFooterNameTypos(...footers) {
     throw httpError(422, 'The footer\'s copyright line: ' + problems.join('. '), { code: 'name_placeholder', problems })
   }
 }
-// Override staging puts every page's blocks back as last published: a block
-// locked since then would lose its lock, or one deleted since would come back
-// unlocked. Refused unless the person may change locked blocks.
-async function refuseLockedOverride(req) {
-  if (canLockBlocks(req)) return
-  const changes = await withTenant(req.tenantId, async tx => {
-    const [ts] = await tx`SELECT home_blocks, published_snapshot FROM tenant_site WHERE tenant_id = ${req.tenantId}`
-    const snap = ts?.published_snapshot
-    if (!snap) return []
-    const out = []
-    if (snap.tenant_site && 'home_blocks' in snap.tenant_site) out.push(...lockedChanges(ts.home_blocks || [], snap.tenant_site.home_blocks || []))
-    const cfgs = await tx`SELECT venue_id, page_blocks FROM website_config WHERE tenant_id = ${req.tenantId}`
-    for (const c of cfgs) {
-      const was = snap.venue_configs?.[c.venue_id]
-      if (was && 'page_blocks' in was) out.push(...lockedChanges(c.page_blocks || [], was.page_blocks || []))
-    }
-    const published = new Map([...(snap.tenant_pages || []), ...Object.values(snap.venue_pages || {}).flat()].map(p => [p.id, p]))
-    const pages = await tx`SELECT id, blocks FROM website_pages WHERE tenant_id = ${req.tenantId}`
-    for (const p of pages) out.push(...lockedChanges(p.blocks || [], published.get(p.id)?.blocks || []))
-    return out
-  })
-  refuseChanges(changes)
-}
-
 // Tenant-level site config (the "one site" table). There is no group Site
 // name (migration 338): the website is called by the Brand name, and a
 // site_name sent here is dropped like any key the schema doesn't name.
@@ -816,6 +818,12 @@ export default async function websiteRoutes(app) {
          WHERE tenant_id = ${req.tenantId}
         RETURNING *
       `
+      // A new address stops every preview link (decision 17): they point at
+      // the old one's preview address, no longer the site's. The answer says
+      // how many stopped; the address form says so before the save.
+      if ('subdomain_slug' in body && body.subdomain_slug !== current.subdomain_slug) {
+        row.stopped_previews = await stopAllPreviewLinks(tx, req.tenantId, whoDid(req))
+      }
       return row
     })
     // The old domain's server block comes off on the sync's next run.
@@ -904,23 +912,37 @@ export default async function websiteRoutes(app) {
   })
 
   // ── Staging → production publishing ─────────────────────
-  // See migrations/082_website_staging_production.sql. Editing always
-  // happens on the live "staging" tables; production renders the frozen
-  // published_snapshot until the next publish. cancelScheduledPublish
+  // See migrations/082_website_staging_production.sql and 340. Editing
+  // always happens on the "staging" tables; the live site serves the
+  // History row tenant_site.live_publish_id names (website_publishes,
+  // services/publishSvc.js) until the next publish. cancelScheduledPublish
   // removes any pending delayed job so re-scheduling / publishing now /
-  // cancelling never leaves a stale job to fire later.
+  // cancelling never leaves a stale job to fire later (it can't stop a job
+  // already running: the publish lock puts the two one after the other).
   async function cancelScheduledPublish(tenantId) {
     const job = await publishQueue.getJob(`publish-${tenantId}`)
     if (job) await job.remove()
   }
 
-  // ── POST /website/tenant-site/publish ───────────────────
-  // Publish immediately — freezes current staging content as the new
-  // published_snapshot and cancels any pending scheduled publish.
   // ── GET /website/tenant-site/publish-status ─────────────
   // Whether the live site matches staging; if not, what publishing would
-  // change (Website menu areas, pages, locations). Shown by the Publish button.
+  // change (Website menu areas, pages, locations), with the live History
+  // row's who, how and when (Last published). Shown by the Publish button.
   app.get('/tenant-site/publish-status', { preHandler: PERM.view }, async (req) => publishStatus(req.tenantId))
+
+  // ── GET /website/tenant-site/publish-changes?ref= ───────
+  // Show changes for one changed page in the publish status's list (website
+  // S3 part 3, decision 13): its blocks on the live site against what
+  // Publish would put live, as a plain list. ref is the change's ref:
+  // 'home', 'page:<id>' or 'venue:<id>' (400 for another; 404 for another
+  // tenant's location or page). live_path / staging_path: the page's address
+  // on each (View live, View staging), null where it isn't served.
+  // -> { ref, label, live_path, staging_path, blocks: { added, removed, changed, moved, parentChanged, count } }
+  const ChangesQuery = z.object({ ref: z.string().min(1).max(80) })
+  app.get('/tenant-site/publish-changes', { preHandler: PERM.view }, async (req) => {
+    const { ref } = ChangesQuery.parse(req.query || {})
+    return publishChanges(req.tenantId, ref)
+  })
 
   // ── GET /website/tenant-site/publish-check ──────────────
   // The check before publishing (step S2, services/publishCheckSvc.js):
@@ -930,41 +952,48 @@ export default async function websiteRoutes(app) {
   // Publishing (now or at a time) while the check finds errors (broken
   // links, test pages) needs accept_errors: true, the Publish window's
   // "Publish anyway" tick (decision 4). Without it: 409, code publish_check
-  // (the Publish window fetches the check again).
+  // (the Publish window fetches the check again). The check runs either way:
+  // History records how many errors a publish went out with.
+  // -> the error count, or null when the check couldn't run.
   async function refuseOnErrors(tenantId, acceptErrors, log) {
-    if (acceptErrors) return
     // A check that can't run (a location that fails to load, odd block
     // data) doesn't stop the publish: the Publish window says it didn't run
     // and offers no tick, so refusing here would refuse every publish.
     let check
     try { check = await publishCheck(tenantId) } catch (err) {
       log?.warn({ err, tenantId }, 'publish check failed; publishing without it')
-      return
+      return null
     }
-    if (check.errors.length) {
-      const n = check.errors.length
-      throw httpError(409, 'The check before publishing found ' + n + ' problem' + (n === 1 ? '' : 's') +
-        ' to fix first. Fix ' + (n === 1 ? 'it' : 'them') + ', or tick Publish anyway.', { code: 'publish_check' })
-    }
+    if (!check.checked) return null
+    const n = check.errors.length
+    if (n && !acceptErrors) throw httpError(409, checkErrorsText(n), { code: 'publish_check' })
+    return n
   }
 
+  // ── POST /website/tenant-site/publish ───────────────────
+  // Publish immediately: staging's content goes live as a new History row
+  // (who, how, the change list, the check's error count; Pepper's publish is
+  // recorded as Pepper's, for the person) and any scheduled publish is
+  // cancelled. The same content as the live copy adds no row (identical).
+  // -> { publish: { id, published_at, how, by_name, changes, check_errors, ... }, identical }
   app.post('/tenant-site/publish', { preHandler: PERM.manage}, async (req) => {
     const { accept_errors } = PublishBody.parse(req.body || {})
-    await refuseOnErrors(req.tenantId, accept_errors, req.log)
+    const checkErrors = await refuseOnErrors(req.tenantId, accept_errors, req.log)
     await cancelScheduledPublish(req.tenantId)
-    return publishTenantSite(req.tenantId)
+    return publishTenantSite(req.tenantId, { how: viaPepper(req) || 'now', by: whoDid(req), checkErrors })
   })
 
   // ── POST /website/tenant-site/schedule-publish ──────────
   // Body: { at: ISO timestamp in the future }. Replaces any existing
-  // scheduled publish (one pending publish per tenant — jobId dedup).
+  // scheduled publish (one pending publish per tenant — jobId dedup). The
+  // job carries who scheduled it (History: "Scheduled by Sam").
   app.post('/tenant-site/schedule-publish', { preHandler: PERM.manage}, async (req) => {
     const { at, accept_errors } = SchedulePublishBody.parse(req.body)
     if (at.getTime() <= Date.now()) throw httpError(422, 'Scheduled time must be in the future')
     await refuseOnErrors(req.tenantId, accept_errors, req.log)
 
     await cancelScheduledPublish(req.tenantId)
-    await publishQueue.add('publish', { tenantId: req.tenantId }, {
+    await publishQueue.add('publish', { tenantId: req.tenantId, by: whoDid(req) }, {
       delay:            at.getTime() - Date.now(),
       jobId:            `publish-${req.tenantId}`,
       removeOnComplete: true,
@@ -981,7 +1010,7 @@ export default async function websiteRoutes(app) {
   })
 
   // ── DELETE /website/tenant-site/schedule-publish ────────
-  // Cancels a pending scheduled publish. Does not touch published_snapshot.
+  // Cancels a pending scheduled publish. The live site is untouched.
   app.delete('/tenant-site/schedule-publish', { preHandler: PERM.manage}, async (req) => {
     await cancelScheduledPublish(req.tenantId)
     const [row] = await withTenant(req.tenantId, tx => tx`
@@ -991,6 +1020,62 @@ export default async function websiteRoutes(app) {
       RETURNING *
     `)
     return row
+  })
+
+  // ── Publish history and roll back (website S3 part 2) ───
+  // GET publishes: the last 10 publishes, newest first, without their
+  // copies ([{ id, published_at, how, by_name, changes, check_errors,
+  // restored_from, restored_from_at, is_live }]).
+  app.get('/tenant-site/publishes', { preHandler: PERM.view }, async (req) => listPublishes(req.tenantId))
+
+  // GET publishes/:publishId?brand=true: what Copy to staging and Put live
+  // now would do with that version, writing nothing (restorePreview(): the
+  // brand tick, what is kept, staging's changes it replaces, pages kept as
+  // drafts, files no longer stored, a scheduled publish, the check of what
+  // Put live now would put live). 404 once it has dropped off History.
+  app.get('/tenant-site/publishes/:publishId', { preHandler: PERM.view }, async (req) => {
+    const { publishId } = PublishIdParams.parse(req.params)
+    const { brand } = VersionQuery.parse(req.query || {})
+    return restorePreview(req.tenantId, publishId, { brand: brand === 'true' || brand === '1' }, req.log)
+  })
+
+  // Rolling back puts a version's blocks back: a locked block changed or
+  // removed since, or one locked or unlocked, is refused below owner or
+  // admin (403 locked_blocks), on the pages it replaces only.
+  async function cancelIfAsked(req, cancel) {
+    if (!cancel) return
+    await cancelScheduledPublish(req.tenantId)
+    await withTenant(req.tenantId, tx => tx`
+      UPDATE tenant_site SET scheduled_publish_at = NULL, updated_at = now() WHERE tenant_id = ${req.tenantId}`)
+  }
+
+  // POST publishes/:publishId/restore { brand?, cancel_scheduled? }: Copy to
+  // staging. The version replaces staging's content; what a roll back keeps
+  // stays; pages made since are kept as drafts. Nothing goes live.
+  // -> { version, drafts }
+  app.post('/tenant-site/publishes/:publishId/restore', { preHandler: PERM.manage }, async (req) => {
+    const { publishId } = PublishIdParams.parse(req.params)
+    const { brand, cancel_scheduled } = RestoreBody.parse(req.body || {})
+    const result = await restoreVersion(req.tenantId, publishId, { brand: !!brand, mayChangeLocked: canLockBlocks(req) })
+    await cancelIfAsked(req, cancel_scheduled)
+    return result
+  })
+
+  // POST publishes/:publishId/put-live { brand?, accept_errors?, cancel_scheduled? }:
+  // Put live now. The check runs on what would go live first (409
+  // publish_check without accept_errors, nothing written); then the version
+  // is copied to staging and published in one step (how put_live). What a
+  // roll back keeps goes live as the live site has it, never staging's.
+  // -> { publish, identical, drafts }
+  app.post('/tenant-site/publishes/:publishId/put-live', { preHandler: PERM.manage }, async (req) => {
+    const { publishId } = PublishIdParams.parse(req.params)
+    const { brand, accept_errors, cancel_scheduled } = PutLiveBody.parse(req.body || {})
+    const result = await putLiveNow(req.tenantId, publishId, {
+      brand: !!brand, acceptErrors: !!accept_errors, by: whoDid(req),
+      mayChangeLocked: canLockBlocks(req), keepSchedule: !cancel_scheduled,
+    }, req.log)
+    if (cancel_scheduled) await cancelScheduledPublish(req.tenantId)
+    return result
   })
 
   // ── Staging password (migration 158, services/stagingAccess.js) ──
@@ -1042,6 +1127,45 @@ export default async function websiteRoutes(app) {
     return { url: url + '?staging_key=' + previewKey(req.tenantId, access.password_hash), protected: true }
   })
 
+  // ── Preview links to share (website S3 part 3, migration 341) ──
+  // services/sitePreviewSvc.js: a link anyone can open, on the site's
+  // preview address, showing one History version or a frozen copy of what
+  // Publish would put live now. The staging password doesn't touch them.
+  //   GET  preview-links  every link running, or ended or stopped in the
+  //        last day, newest first, never a token:
+  //        { links: [{ id, label, hint, own, shows, publish_id, version_at,
+  //        in_history, ends_at, stopped_at, stopped_by, created_by,
+  //        created_at, state: live | ended | stopped }], slug, origin, can_share }
+  //   POST preview-links { publish_id (a History version, or null: a frozen
+  //        copy), days (1, 7 or 30), label, own (1 hour, Preview from
+  //        History) } -> 201 { id, url, ends_at, hint, own }: the only time
+  //        the link is shown. 404 for a version not in History (another
+  //        tenant's too); 422 with no site address.
+  //   POST preview-links/:previewLinkId/stop -> the link, stopped
+  const PreviewLinkBody = z.object({
+    publish_id: z.string().uuid().nullable().default(null),
+    days:       z.number().int().refine(d => PREVIEW_DAYS.includes(d), 'A preview link lasts 1, 7 or 30 days').default(DEFAULT_DAYS),
+    label:      z.string().trim().max(80).default(''),
+    own:        z.boolean().default(false),
+  })
+  const PreviewLinkParams = z.object({ previewLinkId: z.string().uuid() })
+
+  app.get('/tenant-site/preview-links', { preHandler: PERM.view }, async (req) => listPreviewLinks(req.tenantId))
+
+  app.post('/tenant-site/preview-links', { preHandler: PERM.manage }, async (req, reply) => {
+    const body = PreviewLinkBody.parse(req.body || {})
+    const link = await createPreviewLink(req.tenantId, {
+      publishId: body.publish_id, days: body.days, label: body.label, own: body.own, by: whoDid(req),
+    })
+    reply.code(201)
+    return link
+  })
+
+  app.post('/tenant-site/preview-links/:previewLinkId/stop', { preHandler: PERM.manage }, async (req) => {
+    const { previewLinkId } = PreviewLinkParams.parse(req.params)
+    return stopPreviewLink(req.tenantId, previewLinkId, whoDid(req))
+  })
+
   // ── POST /website/block-preview ─────────────────────────
   // A live-data block (services/blockPreview.js) as the builder has it now,
   // rendered by the site itself in a frame: answers the address to load,
@@ -1079,17 +1203,6 @@ export default async function websiteRoutes(app) {
       ? `${env.PUBLIC_SITE_SCHEME}://${ts.subdomain_slug}.${env.PUBLIC_ROOT_DOMAIN}`
       : ''
     return { url: origin + path }
-  })
-
-  // ── POST /website/tenant-site/override-staging ──────────
-  // Discards in-progress staging edits, resetting the live draft tables
-  // (tenant_site content, each venue's website_config, website_pages) to
-  // whatever's in the last published snapshot. 409 if nothing's been
-  // published yet.
-  app.post('/tenant-site/override-staging', { preHandler: PERM.manage}, async (req) => {
-    await refuseLockedOverride(req)
-    await overrideStagingWithProduction(req.tenantId)
-    return withTenant(req.tenantId, tx => ensureTenantSite(tx, req.tenantId))
   })
 
   // ── GET /website/names?venue_id= ─────────────────────────

@@ -3,7 +3,7 @@
 // admin sent it, and the builder greys.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { lockedIds, lockedChanges, lockedChangesText, canLockBlocks, LOCK_ROLES } from '../blockLocks.js'
+import { lockedIds, lockedChanges, lockedChangesText, canLockBlocks, LOCK_ROLES, canonical } from '../blockLocks.js'
 
 const text = (id, extra = {}) => ({ id, type: 'text', data: { html: '<p>' + id + '</p>' }, ...extra })
 const cols = (id, slots, extra = {}) => ({
@@ -85,4 +85,12 @@ test('jsonb order: keys read back in another order compare equal', () => {
 test('the words for a refused save', () => {
   assert.match(lockedChangesText([{}]), /^This page has a locked block that only an owner or an admin can change/)
   assert.match(lockedChangesText([{}, {}]), /^This page has 2 locked blocks/)
+})
+
+test('canonical: the one compare (locks here, the website\'s publish status and History): key order and empty values ignored', () => {
+  assert.equal(canonical({ b: 1, a: [2, { d: null, c: 'x' }] }), canonical({ a: [2, { c: 'x' }], b: 1 }))
+  assert.equal(canonical({ a: 1, gone: undefined }), canonical({ a: 1 }), 'a field added since, still empty, compares equal')
+  assert.notEqual(canonical({ a: 1 }), canonical({ a: '1' }))
+  assert.notEqual(canonical([1, 2]), canonical([2, 1]), 'order in a list matters')
+  assert.notEqual(canonical({ a: false }), canonical({}), 'false is a value, unlike null')
 })

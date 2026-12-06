@@ -1,0 +1,19 @@
+<% /* A preview link's band (website S3 part 3, services/sitePreviewSvc.js
+      previewBand()): across the top of every page on a preview address,
+      above the emergency banner and the header. Which copy it shows, that
+      it is not the live site, and when the link ends; never the link's
+      label. All text escaped. */ %>
+<% const _pv = it.sitePreview %>
+<div data-preview-band role="note" style="
+  background: #1f2937; color: #f9fafb;
+  padding: 10px 16px;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14px; line-height: 1.45; text-align: center;
+">
+  <strong style="display: inline-block; margin-right: 8px; padding: 2px 8px; border-radius: 999px;
+                 background: #fbbf24; color: #1f2937; font-size: 11px; letter-spacing: .06em; text-transform: uppercase;">Preview</strong>
+  <span><%= _pv.version %></span>
+  <span><%= _pv.note %></span>
+  <% if (it.banner) { %><span>The notice below is on the live site now.</span><% } %>
+  <span style="white-space: nowrap;"><%= _pv.ends %></span>
+</div>

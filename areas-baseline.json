@@ -86,7 +86,6 @@
     "api/src/ai/tools/guest.js -> api/src/jobs/emailWorker.js",
     "api/src/ai/tools/menus.js -> api/src/routes/menus.js",
     "api/src/ai/tools/reportSchedules.js -> api/src/ai/tools/reports.js",
-    "api/src/ai/tools/reports.js -> api/src/reports/access.js",
     "api/src/ai/tools/reports.js -> api/src/reports/plan.js",
     "api/src/ai/tools/reports.js -> api/src/reports/smart.js",
     "api/src/reports/catalogue/online.js -> api/src/services/paymentGateways/index.js",

@@ -19,6 +19,11 @@
 //   GET /v/:token, /v/:token/print — the guest's gift voucher (services/voucherPage.js)
 //   GET /vouchers                  — the gift voucher shop (the built-in page, or stand-alone)
 //
+// The same routes on `staging-{slug}.{root}` show the draft (behind the
+// staging password, when there is one), and on `preview-{slug}.{root}` the
+// copy a preview link shows (website S3 part 3, services/sitePreviewSvc.js;
+// PREVIEW_ROUTES says what each route does there).
+//
 // Plus the embeddable booking widget (no host gate):
 //   GET /widget/:venueId           — venue-direct widget (deep-link)
 //   GET /widget/tenant/:tenantId   — tenant widget (location picker step 0)
@@ -60,6 +65,7 @@ import {
   loadStagingAccess, checkPassword, cookieValue, cookieOk, previewKeyOk,
   setCookieHeader, readCookie, safeNext,
 } from '../services/stagingAccess.js'
+import { PREVIEW_PREFIX, PREVIEW_COOKIE, readPreviewLink, loadPreviewCopy, previewBand } from '../services/sitePreviewSvc.js'
 import { depositPublic, depositsOnline } from '../services/depositSvc.js'
 
 // Exported so api/src/routes/website.js can validate against the same
@@ -87,6 +93,45 @@ export const RESERVED_SUBDOMAINS = new Set([
 // tenant's own subdomain can never collide with another tenant's
 // staging host. Exported for the same reason as RESERVED_SUBDOMAINS above.
 export const STAGING_PREFIX = 'staging-'
+
+// A preview link's address, preview-{subdomain_slug}.{root} (website S3
+// part 3, decision 15): reserved as "staging-" is (migration 341's CHECK,
+// website.js's SlugSchema), never on a custom domain.
+export { PREVIEW_PREFIX }
+
+/*
+ * What each route of this plugin does on a preview address (preview-{slug}),
+ * by its route path; any other route, and any request but GET and HEAD, is
+ * not found there (the staging password form, BIMI, the page builder's block
+ * preview, the sitemap, llms.txt, the booking widget's own pages):
+ *   page         the page from the link's copy (with a link: the ?preview=
+ *                token or its cookie), its live blocks switched off
+ *   unavailable  "Not available in a preview": pages only a real guest has
+ *                a use for (a voucher, an order's status, the loyalty app's files)
+ *   open         answered with no link (robots.txt: disallow everything)
+ * A new site route is refused on a preview address until it is added here.
+ */
+const PREVIEW_ROUTES = {
+  '/': 'page',
+  '/locations': 'page',
+  '/locations/:venueSlug': 'page',
+  '/locations/:venueSlug/menu': 'page',
+  '/locations/:venueSlug/menu/:id': 'page',
+  '/menu': 'page',
+  '/order': 'page',
+  '/locations/:venueSlug/order': 'page',
+  '/loyalty': 'page',
+  '/vouchers': 'page',
+  '/p/:pageSlug': 'page',
+  '/locations/:venueSlug/p/:pageSlug': 'page',
+  '/order/status/:token': 'unavailable',
+  '/v/:token': 'unavailable',
+  '/v/:token/print': 'unavailable',
+  '/loyalty/c/:token': 'unavailable',
+  '/loyalty/manifest.webmanifest': 'unavailable',
+  '/loyalty/sw.js': 'unavailable',
+  '/robots.txt': 'open',
+}
 
 /* Theme-role → hex resolution for widget settings. Operators pick role
    names ('primary', 'accent', etc.) in the editor; the widget itself only
@@ -183,10 +228,12 @@ const DEFAULT_TEMPLATE = 'classic'
 
 /**
  * Extracts a tenant site identifier from the request's Host header.
- * Returns `{ slug, customDomain, isStaging }` or null if the host is
- * bare-root / reserved subdomain. A `staging-{slug}` host resolves to
- * that tenant's slug with `isStaging: true` — staging only ever lives on
- * the wildcard subdomain, never on a custom domain.
+ * Returns `{ slug, customDomain, isStaging, isPreview }` or null if the
+ * host is bare-root / reserved subdomain. A `staging-{slug}` host resolves
+ * to that tenant's slug with `isStaging: true`, a `preview-{slug}` host
+ * with `isPreview: true` (a preview link's address) — both only ever on
+ * the wildcard subdomain, never on a custom domain. A slug that still
+ * starts with either prefix is no site's (the prefixes are reserved).
  */
 export function resolveSiteHost(host) {
   if (!host) return null
@@ -197,14 +244,18 @@ export function resolveSiteHost(host) {
   if (m) {
     let slug = m[1].toLowerCase()
     let isStaging = false
-    if (slug.startsWith(STAGING_PREFIX)) {
+    let isPreview = false
+    if (slug.startsWith(PREVIEW_PREFIX)) {
+      isPreview = true
+      slug = slug.slice(PREVIEW_PREFIX.length)
+    } else if (slug.startsWith(STAGING_PREFIX)) {
       isStaging = true
       slug = slug.slice(STAGING_PREFIX.length)
     }
-    if (!slug || RESERVED_SUBDOMAINS.has(slug)) return null
-    return { slug, customDomain: null, isStaging }
+    if (!slug || RESERVED_SUBDOMAINS.has(slug) || slug.startsWith(STAGING_PREFIX) || slug.startsWith(PREVIEW_PREFIX)) return null
+    return { slug, customDomain: null, isStaging, isPreview }
   }
-  return { slug: null, customDomain: hostname, isStaging: false }
+  return { slug: null, customDomain: hostname, isStaging: false, isPreview: false }
 }
 
 // Back-compat for any importer
@@ -243,12 +294,13 @@ async function stagingName(tenantId) {
   return n?.website.name || ''
 }
 
-/** req.url without ?staging_key, for the redirect after a preview link. */
-function withoutKey(url) {
+/** req.url without one query parameter (?staging_key, ?preview), for the redirect after a link is opened. */
+function withoutParam(url, name) {
   const u = new URL(url, 'http://x')
-  u.searchParams.delete('staging_key')
+  u.searchParams.delete(name)
   return safeNext(u.pathname + u.search)
 }
+const withoutKey = url => withoutParam(url, 'staging_key')
 
 function renderStagingLogin(reply, { name, next, error }) {
   reply.header('Cache-Control', 'no-store')
@@ -260,6 +312,7 @@ export default async function siteRendererRoutes(app) {
 
   app.addHook('onRequest', async (req, reply) => {
     req.siteHost = resolveSiteHost(req.hostname || req.headers.host)
+    if (req.siteHost?.isPreview) return previewGate(req, reply)
     // Belt-and-suspenders on top of the <meta name="robots"> tag in
     // head.eta (which only covers HTML page renders) — this header
     // covers every response on a staging host, including robots.txt/
@@ -288,6 +341,71 @@ export default async function siteRendererRoutes(app) {
     })
     return reply
   })
+
+  /*
+   * A preview address (website S3 part 3). Every answer: not indexed, not
+   * stored, no referrer. Then, for a route PREVIEW_ROUTES lets through, the
+   * link: a ?preview= token wins over the cookie and, when it is running,
+   * sets the cookie (until the link ends) and sends the visitor to the same
+   * address without it, so the token doesn't stay in the address bar or the
+   * history. An ended or stopped link shows "This preview link has ended"
+   * (410) and clears the cookie. A token that finds no link (one tidied away
+   * a day after it ended or was stopped, tidyCopies(), or a link cut short)
+   * gets the same page worded for both, 404, as the two can't be told apart;
+   * no token or cookie at all is not found. A token is one of this
+   * address's site's or nothing (readPreviewLink()).
+   * A page route then gets the link's copy on req.siteHost.preview, which
+   * loadTenantBundle() draws.
+   */
+  async function previewGate(req, reply) {
+    reply.header('X-Robots-Tag', 'noindex, nofollow')
+    reply.header('Cache-Control', 'no-store')
+    reply.header('Referrer-Policy', 'no-referrer')
+    const read = req.method === 'GET' || req.method === 'HEAD'
+    const use = read ? PREVIEW_ROUTES[req.routeOptions?.url] : null
+    if (use === 'open') return
+    const clear = () => reply.header('Set-Cookie', setCookieHeader('', { name: PREVIEW_COOKIE, maxAge: 0 }))
+    const notFound = async message => {
+      await renderNotFound(reply, message)
+      return reply
+    }
+    const ended = async tenantId => {
+      clear()
+      reply.code(410)
+      await reply.view('site/preview_ended.eta', { name: await stagingName(tenantId) })
+      return reply
+    }
+    // No link for the token: never made, cut short, or ended and since
+    // removed. A cookie that found none is cleared; an address's token
+    // leaves the cookie of another link alone.
+    const gone = async ({ fromCookie = false } = {}) => {
+      if (fromCookie) clear()
+      reply.code(404)
+      await reply.view('site/preview_ended.eta', { gone: true })
+      return reply
+    }
+    if (!use) return notFound('Page not found')
+
+    const slug = req.siteHost.slug
+    const asked = Array.isArray(req.query?.preview) ? req.query.preview[0] : req.query?.preview
+    if (asked) {
+      const found = await readPreviewLink(slug, asked)
+      if (found.state === 'ended') return ended(found.tenantId)
+      if (found.state !== 'ok') return gone()
+      reply.header('Set-Cookie', setCookieHeader(String(asked), { name: PREVIEW_COOKIE, maxAge: Math.max(1, found.link.secondsLeft) }))
+      reply.redirect(withoutParam(req.url, 'preview'), 302)
+      return reply
+    }
+    const held = readCookie(req, PREVIEW_COOKIE)
+    const found = held ? await readPreviewLink(slug, held) : { state: 'none' }
+    if (found.state === 'ended') return ended(found.tenantId)
+    if (held && found.state !== 'ok') return gone({ fromCookie: true })
+    if (found.state !== 'ok') return notFound('Open the preview link you were sent to see this preview.')
+    if (use === 'unavailable') return notFound('Not available in a preview')
+    const snapshot = await loadPreviewCopy(found.link)
+    if (!snapshot) return ended(found.link.tenantId)
+    req.siteHost.preview = { ...found.link, snapshot }
+  }
 
   // ── POST /_staging/login ─────────────────────────────────
   // The staging password form. Right password: cookie, back to the page.
@@ -342,7 +460,8 @@ export default async function siteRendererRoutes(app) {
   const renderSite = async (reply, view, data) => {
     const tpl = templateOf(data.config)
     // Staging may be behind a password: never let a shared cache keep it.
-    reply.header('Cache-Control', data.isStaging ? 'private, no-cache' : 'public, max-age=0, must-revalidate')
+    // A preview is never stored at all.
+    reply.header('Cache-Control', data.sitePreview ? 'no-store' : data.isStaging ? 'private, no-cache' : 'public, max-age=0, must-revalidate')
     reply.header('X-Frame-Options', 'SAMEORIGIN')
     // anchorsUsed: the element ids the page's blocks have taken, so two
     // blocks never give the page one id twice (blocks/renderer.eta).
@@ -465,6 +584,10 @@ export default async function siteRendererRoutes(app) {
       // page's canonical link (head.eta). Not shared/sitePages.js pagePath().
       requestPath: String(req.url || '/').split('?')[0].replace(/\/+$/, '') || '/',
       isStaging: !!req.siteHost?.isStaging,
+      // A preview link's band (shared/preview_band.eta), and what the page
+      // leaves out in a preview (no analytics, no cookie banner, no app
+      // install, live blocks switched off: shared/head.eta, blocks/renderer.eta).
+      sitePreview: bundle.preview ? previewBand(bundle.preview, bundle.venues?.[0]?.timezone) : null,
     }
   }
 
@@ -489,6 +612,8 @@ export default async function siteRendererRoutes(app) {
         rootDomain: env.PUBLIC_ROOT_DOMAIN,
       })
     }
+    // Never on a preview link's address (PREVIEW_ROUTES refuses it there first).
+    if (req.siteHost?.isPreview) return gone()
     const p = await readBlockPreview(req.query?.t)
     if (!p) return gone()
     if (env.NODE_ENV === 'production' && (req.siteHost?.slug !== p.s || req.siteHost?.isStaging)) return gone()
@@ -664,7 +789,8 @@ export default async function siteRendererRoutes(app) {
       ...baseCtx(req, bundle),
       page: { kind: 'custom', ...page },
       pageTitle: page.title + ' – ' + bundle.names.website.name,
-      loyaltyPwa: true,
+      // Installable, except in a preview (its card is switched off there).
+      loyaltyPwa: !bundle.preview,
     })
   })
   async function loyaltyApp(req, reply, what) {
@@ -728,6 +854,8 @@ export default async function siteRendererRoutes(app) {
         pageTitle: page.title + ' – ' + bundle.names.website.name,
       })
     }
+    // A preview shows the copy's page or nothing, never the stand-alone shop.
+    if (req.siteHost.isPreview) return renderNotFound(reply, NOT_SOLD)
     const tenantId = await hostTenant(req)
     if (tenantId) await serveVoucherShop(reply, { tenantId })
     // Sent or not is reply.sent: the awaited reply resolves to undefined (website steps' merge fixes).
@@ -775,12 +903,13 @@ export default async function siteRendererRoutes(app) {
   })
 
   // ── Sitemap / robots ───────────────────────────────────
-  // Staging is never meant to be discoverable — no point exposing a
-  // sitemap or llms.txt for it, and robots.txt unconditionally disallows
-  // everything regardless of the tenant's real is_published state.
+  // Staging and preview addresses are never meant to be discoverable — no
+  // point exposing a sitemap or llms.txt for them, and robots.txt
+  // unconditionally disallows everything regardless of the tenant's real
+  // is_published state.
   app.get('/sitemap.xml', async (req, reply) => {
     if (!req.siteHost) return reply.callNotFound()
-    if (req.siteHost.isStaging) return reply.callNotFound()
+    if (req.siteHost.isStaging || req.siteHost.isPreview) return reply.callNotFound()
     const bundle = await loadTenantBundle(req.siteHost)
     if (!bundle) { reply.code(404); return 'Not found' }
     const host = (req.hostname || req.headers.host || '').split(':')[0]
@@ -802,7 +931,7 @@ export default async function siteRendererRoutes(app) {
 
   app.get('/robots.txt', async (req, reply) => {
     if (!req.siteHost) return reply.callNotFound()
-    if (req.siteHost.isStaging) {
+    if (req.siteHost.isStaging || req.siteHost.isPreview) {
       return reply.type('text/plain').send('User-agent: *\nDisallow: /\n')
     }
     const host = (req.hostname || req.headers.host || '').split(':')[0]
@@ -815,7 +944,7 @@ export default async function siteRendererRoutes(app) {
 
   app.get('/llms.txt', async (req, reply) => {
     if (!req.siteHost) return reply.callNotFound()
-    if (req.siteHost.isStaging) return reply.callNotFound()
+    if (req.siteHost.isStaging || req.siteHost.isPreview) return reply.callNotFound()
     const bundle = await loadTenantBundle(req.siteHost)
     if (!bundle) { reply.code(404); return 'Not found' }
 

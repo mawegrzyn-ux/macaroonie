@@ -1,10 +1,11 @@
 // The website's check before publishing (shared/publishCheck.js, website
 // builder step S2): errors (broken links, test pages) and warnings (empty
 // data blocks, missing alt text, descriptions, repeated anchors, contrast,
-// misspelt name placeholders such as {brnad}).
+// misspelt name placeholders such as {brnad}), and files no longer stored
+// (a version brought back from History, website S3 part 2).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkSite, brokenLink, emptyBlock, anchorsOf, eachShownBlock, TEST_PAGE_WORDS } from '../publishCheck.js'
+import { checkSite, brokenLink, emptyBlock, anchorsOf, eachShownBlock, TEST_PAGE_WORDS, fileAddresses, fileKind, filesWords, MAX_FILE_LOOKUPS } from '../publishCheck.js'
 import { siteColours } from '../blockStyle.js'
 
 const COLOURS = siteColours({ theme: { colors: { primary: '#630812', accent: '#f4a7b9', background: '#ffffff', text: '#1a1a1a' } } })
@@ -186,4 +187,61 @@ test('a misspelt name placeholder: the footer\'s (c) line, a legal page\'s HTML 
   assert.match(found[2].text, /\{legal_nme\}.*\{brand\} or \{legal_name\}/)
   assert.match(found[3].text, /\{Brand\}/)
   assert.ok(!checkSite(s).errors.some(e => e.code === 'name_placeholder'), 'warnings only')
+})
+
+test('file addresses: uploads and web addresses in data, HTML and whole copies, once each, capped', () => {
+  const value = {
+    logo: '/uploads/t1/logo.png',
+    blocks: [
+      blk('a', 'image', { url: 'https://cdn.example.com/a.jpg?w=200' }),
+      blk('b', 'text', { html: '<p><img src="/uploads/t1/pic.webp"> see /uploads/t1/menu.pdf.</p>' }),
+      blk('c', 'image', { url: '/uploads/t1/logo.png' }),
+    ],
+    note: 'no address here',
+  }
+  assert.deepEqual(fileAddresses(value), [
+    '/uploads/t1/logo.png', 'https://cdn.example.com/a.jpg?w=200', '/uploads/t1/pic.webp', '/uploads/t1/menu.pdf',
+  ], 'in order, once each, a sentence\'s full stop left off')
+  assert.deepEqual(fileAddresses(null), [])
+  const many = Array.from({ length: MAX_FILE_LOOKUPS + 50 }, (_, i) => '/uploads/t1/p' + i + '.png')
+  assert.equal(fileAddresses(many).length, MAX_FILE_LOOKUPS, 'at most MAX_FILE_LOOKUPS')
+})
+
+test('file kinds and the words for missing files', () => {
+  assert.equal(fileKind('/uploads/a.JPG'), 'picture')
+  assert.equal(fileKind('https://x.example/b.pdf?dl=1'), 'pdf')
+  assert.equal(fileKind('/uploads/c.mp4'), 'file')
+  assert.equal(fileKind(null), 'file')
+  assert.equal(filesWords(['/uploads/a.png']), '1 picture')
+  assert.equal(filesWords(['/uploads/a.png', '/uploads/b.svg', '/uploads/c.pdf']), '2 pictures and 1 PDF')
+  assert.equal(filesWords(['/uploads/c.pdf', '/uploads/d.pdf', '/uploads/e.mov']), '2 PDFs and 1 file')
+  assert.equal(filesWords([]), '')
+})
+
+test('files no longer stored: a warning on the block or page that shows them, the rest on the home page; never an error', () => {
+  const gonePic = '/uploads/t1/gone.png'
+  const goneDoc = '/uploads/t1/gone.pdf'
+  const goneLogo = '/uploads/t1/old-logo.png'
+  const homeBlocks = [blk('img', 'image', { url: gonePic, alt: 'Gone' }), blk('ok', 'image', { url: '/uploads/t1/here.png', alt: 'Here' })]
+  const page = {
+    place: { label: 'Menu', section: 'tenant-page', venue_id: null, page_id: 'p1' },
+    kind: 'page', path: '/p/menu', title: 'Menu', slug: 'menu', blocks: [], meta_description: 'Menu',
+    content: '<p><a href="' + goneDoc + '">Download</a></p>', og_image_url: null, ctx: { colours: COLOURS },
+  }
+  const r = checkSite({ ...site({ units: [home(homeBlocks), page], homeBlocks }), missingFiles: [gonePic, goneDoc, goneLogo, gonePic] })
+  assert.equal(r.errors.filter(e => e.code === 'missing_file').length, 0, 'never an error')
+  const missing = r.warnings.filter(w => w.code === 'missing_file')
+  assert.equal(missing.length, 3, JSON.stringify(missing))
+  const onBlock = missing.find(w => w.block_id === 'img')
+  assert.ok(onBlock, 'named on the block that shows it')
+  assert.match(onBlock.text, /uses 1 picture no longer stored/)
+  assert.match(onBlock.text, /it shows blank\. Pick it again/)
+  const onPage = missing.find(w => w.place.page_id === 'p1')
+  assert.match(onPage.text, /1 PDF no longer stored .* in its text or sharing picture/)
+  const rest = missing.find(w => !w.block_id && w.place.label === 'Home page')
+  assert.match(rest.text, /1 picture .* in the site's look \(logo, favicon, sharing picture or background\)/, 'the logo: on the home page')
+  assert.ok(!missing.some(w => w.block_id === 'ok'), 'a file still stored is not named')
+
+  const none = checkSite(site({ homeBlocks, units: [home(homeBlocks)] }))
+  assert.equal(none.warnings.filter(w => w.code === 'missing_file').length, 0, 'no missingFiles given: nothing looked up, nothing said')
 })

@@ -1408,8 +1408,10 @@ row.open  = { id: '01J...', venue: '8f0c...' }      // only when every value is 
       />
       <P>
         Pepper&apos;s runs: <Mono>run_report</Mono>, <Mono>ask_data</Mono> and the change cards&apos; plans send{' '}
-        <Mono>x-maca-via: pepper</Mono> (<Mono>PEPPER_HEADER</Mono> in <Mono>reports/access.js</Mono>), believed
-        only beside the internal-call secret (<Mono>viaPepper()</Mono> in <Mono>routes/reports.js</Mono>):
+        <Mono>x-maca-via: pepper</Mono> (<Mono>PEPPER_HEADER</Mono>, since website S3 part 2 in core&apos;s{' '}
+        <Mono>api/src/middleware/via.js</Mono> with <Mono>AS_PEPPER</Mono>; <Mono>reports/access.js</Mono> re-exports
+        it), believed only beside the internal-call secret (<Mono>viaPepper()</Mono> in <Mono>middleware/via.js</Mono>,
+        re-exported by <Mono>routes/reports.js</Mono>; the website&apos;s publish uses it too):
         every in-process call, and every API test request, carries the secret, so the secret alone
         doesn&apos;t mean Pepper, and the header alone isn&apos;t believed, so a browser can&apos;t mark its runs
         as Pepper&apos;s. Such runs are recorded with <Mono>params.via = &apos;pepper&apos;</Mono> and held to{' '}

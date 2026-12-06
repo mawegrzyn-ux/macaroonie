@@ -84,12 +84,14 @@ export function previewKeyOk(key, tenantId, hash) {
   return sameSig(sig, sign(hash, `link:${tenantId}:${at}`))
 }
 
-/** The Set-Cookie header for a signed-in staging visitor (host-only). */
-export function setCookieHeader(value) {
+/** The Set-Cookie header for a signed-in staging visitor (host-only), or,
+ *  with name and maxAge (seconds; 0 clears it), another cookie of the
+ *  site's own: a preview link's (services/sitePreviewSvc.js). */
+export function setCookieHeader(value, { name = STAGING_COOKIE, maxAge = COOKIE_DAYS * 86400 } = {}) {
   return [
-    `${STAGING_COOKIE}=${value}`,
+    `${name}=${value}`,
     'Path=/',
-    `Max-Age=${COOKIE_DAYS * 86400}`,
+    `Max-Age=${Math.max(0, Math.floor(maxAge))}`,
     'HttpOnly',
     'SameSite=Lax',
     env.PUBLIC_SITE_SCHEME === 'https' ? 'Secure' : null,
