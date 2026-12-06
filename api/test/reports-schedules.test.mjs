@@ -330,6 +330,43 @@ test('addresses outside the team get no people\'s details and no link into Macar
   assert.doesNotMatch(html(outside), /\/reports\//, 'no link into Macaroonie for an address outside the team')
 })
 
+test('a report\'s email names the group as its printed copy does: the Brand name, else the Account name', async () => {
+  const { mailSender } = await import('../src/reports/send.js')
+  const { groupAbout } = await import('../src/reports/export/printPage.js')
+  const said = async () => [(await mailSender(ids.a)).business, (await groupAbout({ tenantId: ids.a })).group]
+  try {
+    // No Brand name: the Account name. The group Site name, which emails read
+    // before the names rule, is never used.
+    await sql`UPDATE tenant_site SET brand_name = NULL, site_name = 'Old site name' WHERE tenant_id = ${ids.a}`
+    assert.deepEqual(await said(), ['Thai House', 'Thai House'])
+    // A Brand name of spaces is no name (printed reports showed the spaces).
+    await sql`UPDATE tenant_site SET brand_name = '   ' WHERE tenant_id = ${ids.a}`
+    assert.deepEqual(await said(), ['Thai House', 'Thai House'])
+    await sql`UPDATE tenant_site SET brand_name = ' One <Thai> ' WHERE tenant_id = ${ids.a}`
+    assert.deepEqual(await said(), ['One <Thai>', 'One <Thai>'])
+
+    // The email is headed with it, escaped; the copy for an address outside
+    // the team says who sends it; with no From name on the venue it is the
+    // From name too.
+    await sql`UPDATE venue_email_settings SET from_name = NULL WHERE tenant_id = ${ids.a} AND venue_id = ${filled.ids.venue}`
+    const s = await addSchedule({ recipients: [{ user_id: userId[A.operator] }, { email: 'accountant@outside.example' }] })
+    const out = await sweep()
+    assert.deepEqual(problems.filter(p => p[0] === 'error'), [])
+    assert.equal(out.sent, 1, JSON.stringify(await scheduleRow(s.id)))
+    assert.equal(mails.length, 2)
+    for (const m of mails) {
+      assert.match(html(m), /color:#52525b">One &lt;Thai&gt;<\/p><h1/, 'the email\'s heading names the brand')
+      assert.doesNotMatch(html(m), /Old site name/)
+      assert.equal(m.body.from.name, 'One <Thai>')
+    }
+    const outside = mails.find(m => toOf(m)[0] === 'accountant@outside.example')
+    assert.match(html(outside), /at One &lt;Thai&gt; sends you this report from Macaroonie/)
+  } finally {
+    await sql`UPDATE tenant_site SET brand_name = NULL, site_name = NULL WHERE tenant_id = ${ids.a}`
+    await sql`UPDATE venue_email_settings SET from_name = 'Ware kitchen' WHERE tenant_id = ${ids.a} AND venue_id = ${filled.ids.venue}`
+  }
+})
+
 test('a schedule only sees its own group\'s rows and venues', async () => {
   // Group B's owner can't be a group A schedule's owner: not on A's team.
   const s = await addSchedule({ owner_sub: B.owner, owner_email: B.owner + '@test.local' })

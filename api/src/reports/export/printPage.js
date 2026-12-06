@@ -6,9 +6,13 @@
 // The drawing itself is ./print.js; this is what it is told.
 //
 //   groupAbout(person, { pdf })   { group, logo, brand, venues } for the
-//                                 page's top. With `pdf`, the logo is data
-//                                 (a file of ours under /uploads/) or left
-//                                 out: a PDF's page fetches nothing
+//                                 page's top. `group` is the group's Brand
+//                                 name, else its Account name, by the names
+//                                 rule (loadBusinessNames(), the same name a
+//                                 report's email gives). With `pdf`, the
+//                                 logo is data (a file of ours under
+//                                 /uploads/) or left out: a PDF's page
+//                                 fetches nothing
 //   printFacts(...)               what the page says a report was run for:
 //                                 [[label, words, kind]]
 //   reportPrint(about, r, opts)   one report's page from a result already
@@ -29,6 +33,7 @@ import path from 'node:path'
 import { withTenant } from '../../config/db.js'
 import { env } from '../../config/env.js'
 import { brandColours } from '../../services/themeColours.js'
+import { loadBusinessNames } from '../../services/businessNamesSvc.js'
 import { catalogueView } from '../catalogue/index.js'
 import { runReport } from '../run.js'
 import { printHtml } from './print.js'
@@ -62,17 +67,16 @@ async function logoData(url) {
 
 export async function groupAbout(p, { pdf = false } = {}) {
   const about = await withTenant(p.tenantId, async tx => {
-    const [group] = await tx`
-      SELECT t.name, ts.brand_name, ts.logo_url
-        FROM tenants t LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
-       WHERE t.id = ${p.tenantId}`
+    // The group's name by the one rule (shared/businessNames.js): never
+    // worked out here.
+    const names = await loadBusinessNames(tx, p.tenantId)
+    const [site] = await tx`SELECT logo_url FROM tenant_site WHERE tenant_id = ${p.tenantId}`
     const venues = await tx`SELECT id, name FROM venues WHERE tenant_id = ${p.tenantId} ORDER BY name`
-    return { group, venues, colours: await brandColours(tx, p.tenantId) }
+    return { group: names?.brand.name || '', logo: site?.logo_url || null, venues, colours: await brandColours(tx, p.tenantId) }
   })
-  const logo = about.group?.logo_url || null
   return {
-    group: about.group?.brand_name || about.group?.name || '',
-    logo: pdf ? await logoData(logo) : logo,
+    group: about.group,
+    logo: pdf ? await logoData(about.logo) : about.logo,
     brand: about.colours.primary,
     venues: about.venues,
   }
