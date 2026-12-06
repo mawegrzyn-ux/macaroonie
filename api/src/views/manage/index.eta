@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>Your booking at <%= it.booking.venue_name || it.booking.site_name || 'Restaurant' %></title>
+  <title>Your booking at <%= it.booking.venue_name %><% if (it.siteName && it.siteName !== it.booking.venue_name) { %> &ndash; <%= it.siteName %><% } %></title>
   <meta name="robots" content="noindex, nofollow"/>
   <style>
     :root {
@@ -83,7 +83,7 @@
     <% if (it.booking.logo_url) { %>
       <img src="<%= it.booking.logo_url %>" alt=""/>
     <% } %>
-    <h1><%= it.booking.site_name || it.booking.venue_name %></h1>
+    <h1><%= it.siteName || it.booking.venue_name %></h1>
     <p class="venue"><%= it.booking.venue_name %></p>
   </div>
 

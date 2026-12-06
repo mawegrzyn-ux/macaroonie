@@ -150,8 +150,16 @@ export function Section() {
         <li><strong>Cancel</strong> the booking with a double-confirmation (if allowed + within cutoff).</li>
       </ul>
       <P>
-        The page is themed with the venue's brand colour and logo. No login is needed —
-        the link itself authenticates the guest.
+        The page is themed with your brand colour and logo from <strong>Brand &amp; theme</strong>.
+        No login is needed — the link itself authenticates the guest.
+      </P>
+      <P>
+        Its heading is your brand name (<strong>Brand &amp; theme</strong> &gt; Brand identity &gt;{' '}
+        <strong>Brand name</strong>; left empty, your account name), with the venue&apos;s name
+        under it, and the browser tab reads, for example, &quot;Your booking at Soho &ndash; One
+        Thai&quot;. A location with its own look and its own Site name is headed with that name
+        instead, for example &quot;One Thai Soho&quot;. A name change shows at once: it
+        doesn&apos;t wait for Publish.
       </P>
 
       <H3>Guest permissions</H3>

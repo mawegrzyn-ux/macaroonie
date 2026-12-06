@@ -25,3 +25,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Times on the phone pages are the phone's own clock and time zone, as on the office Timeline; a venue in another time zone shows shifted.
 - Editing a booking (guest details, time, table, notes) from the phone isn't built: the sheet shows details and changes the status only.
 
+**135. Booking pages and emails: the rest of the group's name and look** *(noted 6 Dec 2026, business names pull request 3)*
+- Booking emails (confirmation, reminder, modification, cancellation) name only the venue: `MERGE_FIELDS` in `services/emailSvc.js` has `{{venue_name}}` and no group name. A field fed by `loadBusinessNames()` (the website name for the booking's venue) would let a template say "One Thai Soho" (`docs/BUSINESS_NAMES.md` section 4, Reports and emails).
+- The manage page's logo and colour are the group's draft Brand & theme (`tenant_site.logo_url`, `primary_colour` in `bookingSelect()`), even for a location with its own look, which now gives the page its own name. Its own logo and colour (published, as the website shows them) would match.
+

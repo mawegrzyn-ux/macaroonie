@@ -35,6 +35,7 @@ import { bookFromHold, afterNewBooking, widgetBooking } from '../services/holdBo
 import {
   depositPublic, depositsOnline, loadDepositRule, depositFor, startDeposit, confirmDeposit, cancelDepositIntent,
 } from '../services/depositSvc.js'
+import { loadBusinessNames } from '../services/businessNamesSvc.js'
 
 const HoldBody = z.object({
   starts_at:     z.string(),                // ISO 8601
@@ -123,7 +124,7 @@ export default async function widgetApiRoutes(app) {
             summary: 'Find a venue by site slug',
             description:
               'Look up a restaurant by its site slug — the subdomain part of its macaroonie.com URL. ' +
-              'For example, "hai" for hai.macaroonie.com. Returns venue IDs, names, and party size limits. ' +
+              'For example, "hai" for hai.macaroonie.com. Returns the restaurant group\'s name, venue IDs, names, and party size limits. ' +
               'Call this first to get the venueId required by all other endpoints.',
             parameters: [
               {
@@ -139,7 +140,7 @@ export default async function widgetApiRoutes(app) {
                   type: 'object',
                   properties: {
                     slug:      { type: 'string' },
-                    site_name: { type: 'string' },
+                    site_name: { type: 'string', description: 'The restaurant group\'s name: its brand name, or its account name when it has none' },
                     venues: {
                       type: 'array',
                       items: { type: 'object', properties: {
@@ -268,15 +269,15 @@ export default async function widgetApiRoutes(app) {
   })
 
   // ── GET /venues/lookup?slug= ────────────────────────────
-  // Cross-tenant lookup — uses sql directly (no withTenant) so it can
-  // see all tenant sites. Same pattern as resolveTenant().
+  // Cross-tenant lookup — system mode, so it can see all tenant sites
+  // (same pattern as resolveTenant()); the group it finds is then read
+  // inside its own tenant.
   app.get('/venues/lookup', async (req) => {
     const slug = String(req.query.slug || '').toLowerCase().trim()
     if (!slug) throw httpError(400, 'slug query parameter is required')
 
     const rows = await systemSql`
-      SELECT v.id, v.name, v.timezone, v.currency,
-             COALESCE(ts.site_name, t.slug) AS site_name,
+      SELECT v.id, v.name, v.timezone, v.currency, t.id AS tenant_id,
              br.min_covers, br.max_covers
         FROM tenant_site ts
         JOIN tenants     t  ON t.id  = ts.tenant_id  AND t.is_active = true
@@ -287,9 +288,15 @@ export default async function widgetApiRoutes(app) {
     `
     if (!rows.length) throw httpError(404, 'No venue found for slug "' + slug + '"')
 
+    // The whole site's name by the names rule (docs/BUSINESS_NAMES.md): the
+    // Brand name, else the Account name. Never empty: the slug asked for
+    // stands in only for a group with no name at all.
+    const tenantId = rows[0].tenant_id
+    const names = await withTenant(tenantId, tx => loadBusinessNames(tx, tenantId))
+
     return {
       slug,
-      site_name: rows[0].site_name,
+      site_name: names?.website.name || slug,
       venues: rows.map(v => ({
         id:         v.id,
         name:       v.name,
@@ -307,26 +314,33 @@ export default async function widgetApiRoutes(app) {
     if (!venue) throw httpError(404, 'Venue not found')
 
     // Theme + branding now come from tenant_site (one site per tenant);
-    // per-venue website_config holds only location-page content.
-    const [extras] = await withTenant(venue.tenant_id, tx => tx`
-      SELECT br.slot_duration_mins, br.min_covers, br.max_covers,
-             br.book_until_days, br.cutoff_before_mins, br.hold_ttl_secs,
-             dr.requires_deposit, dr.deposit_type, dr.deposit_amount, dr.currency, dr.refund_hours_before,
-             ts.primary_colour, ts.secondary_colour, ts.font_family,
-             ts.theme, ts.site_name
-        FROM venues v
-        LEFT JOIN booking_rules br ON br.venue_id  = v.id
-        LEFT JOIN deposit_rules dr ON dr.venue_id  = v.id
-        LEFT JOIN tenant_site   ts ON ts.tenant_id = v.tenant_id
-       WHERE v.id = ${req.params.venueId}
-    `)
+    // per-venue website_config holds only location-page content. The name
+    // is the names rule's website name for this venue (docs/BUSINESS_NAMES.md):
+    // its own Site name while it uses its own look, else the Brand name, read
+    // live (no Publish needed).
+    const { extras, names } = await withTenant(venue.tenant_id, async tx => {
+      const [extras] = await tx`
+        SELECT br.slot_duration_mins, br.min_covers, br.max_covers,
+               br.book_until_days, br.cutoff_before_mins, br.hold_ttl_secs,
+               dr.requires_deposit, dr.deposit_type, dr.deposit_amount, dr.currency, dr.refund_hours_before,
+               ts.primary_colour, ts.secondary_colour, ts.font_family,
+               ts.theme
+          FROM venues v
+          LEFT JOIN booking_rules br ON br.venue_id  = v.id
+          LEFT JOIN deposit_rules dr ON dr.venue_id  = v.id
+          LEFT JOIN tenant_site   ts ON ts.tenant_id = v.tenant_id
+         WHERE v.id = ${venue.id} AND v.tenant_id = ${venue.tenant_id}
+      `
+      return { extras, names: await loadBusinessNames(tx, venue.tenant_id, { venueId: venue.id }) }
+    })
 
     return {
       id:       venue.id,
       name:     venue.name,
       timezone: venue.timezone,
       currency: venue.currency,
-      site_name: extras?.site_name || venue.name,
+      // Never empty: the venue's name stands in only for a group with no name at all.
+      site_name: names?.website.name || venue.name,
       slot_duration_mins: extras?.slot_duration_mins ?? 90,
       min_covers:         extras?.min_covers ?? 1,
       max_covers:         extras?.max_covers ?? 8,

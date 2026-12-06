@@ -68,6 +68,16 @@ export function Section() {
   --booking-font: 'Your Font';   /* Font family */
 }`}
       </pre>
+
+      <H3>Your name on other websites and apps</H3>
+      <P>
+        Websites and apps that book with you through the public booking address (a widget
+        embedded on another site, or an AI assistant that looks you up by your website address)
+        are given your brand name: <strong>Brand &amp; theme</strong> &gt; Brand identity &gt;{' '}
+        <strong>Brand name</strong>, or your account name when it is left empty. For a venue whose
+        location has its own look and its own Site name, they are given that name instead. A name
+        change reaches them at once, without Publish.
+      </P>
     </section>
   )
 }

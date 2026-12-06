@@ -11,12 +11,14 @@
 
 import { z }                from 'zod'
 import { env }              from '../config/env.js'
+import { withTenant }       from '../config/db.js'
 import { httpError }        from '../middleware/error.js'
 import {
   loadBookingByToken, canModify, canCancel, venueLocalParts,
   rescheduleBooking, cancelBooking,
 } from '../services/guestBookingSvc.js'
 import { bookingDeposit, refundRule, money } from '../services/depositSvc.js'
+import { loadBusinessNames } from '../services/businessNamesSvc.js'
 
 // The change / cancel rules live in services/guestBookingSvc.js, shared
 // with the AI booking tools.
@@ -55,8 +57,14 @@ async function renderManage(reply, { booking, token, flash, error, depositFlash 
   const startDate = new Date(booking.starts_at)
   const endDate   = booking.ends_at ? new Date(booking.ends_at) : null
   const local     = await venueLocalParts(booking.starts_at, booking.venue_timezone)
+  // The page is headed with the website name for the booking's venue, by the
+  // names rule (docs/BUSINESS_NAMES.md): its own Site name while it uses its
+  // own look, else the group's Brand name (else Account name), read live.
+  const names = await withTenant(booking.t_tenant_id, tx =>
+    loadBusinessNames(tx, booking.t_tenant_id, { venueId: booking.t_venue_id }))
   return reply.view('manage/index.eta', {
     booking,
+    siteName:  names?.website.name || '',
     startDate,
     endDate,
     localDate: local.local_date,
