@@ -1,8 +1,9 @@
 // withDraftTags(): a live menu with only its dishes' allergens and dietary
-// tags taken from the draft (allergen-only publishing).
+// tags taken from the draft (allergen-only publishing); releaseContent()
+// leaving the print page's extras (the group's name) out.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { withDraftTags, contentKey } from '../menuDiff.js'
+import { withDraftTags, contentKey, releaseContent } from '../menuDiff.js'
 
 const live = {
   id: 'm1', name: 'Lunch',
@@ -68,4 +69,14 @@ test('tags taken off, levels changed, and nothing changed', () => {
   // A dish whose live copy has no tag fields counts the same as empty.
   const bare = { sections: [{ items: [{ id: 'x', name: 'X' }] }] }
   assert.deepEqual(withDraftTags(bare, { sections: [{ items: [{ id: 'x', dietary: [], allergen_levels: {} }] }] }).dishes, [])
+})
+
+test('the printed header\'s group name is never menu content: a brand rename changes no release', () => {
+  // loadPrintMenu() adds the group's Brand name (or the Account name) and
+  // where it came from; neither may make a menu read as changed.
+  const printed = { ...live, tenant_name: 'One Thai', tenant_name_source: 'brand', logo_url: '/l.png', primary_colour: '#225566' }
+  const renamed = { ...printed, tenant_name: 'Thai House', tenant_name_source: 'account' }
+  assert.equal(contentKey(releaseContent(printed)), contentKey(releaseContent(live)))
+  assert.equal(contentKey(releaseContent(renamed)), contentKey(releaseContent(printed)))
+  assert.equal(releaseContent(printed).tenant_name_source, undefined)
 })

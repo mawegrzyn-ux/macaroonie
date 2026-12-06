@@ -526,6 +526,15 @@ export function Section() {
         <strong>starts on a new page</strong>, and whether to keep that section in one piece.
       </P>
       <P>
+        <strong>Your name on the print.</strong> The header prints the menu&apos;s name and,
+        beside it, your <strong>Brand name</strong> (Brand &amp; theme &gt; Brand identity &gt;
+        Brand name), or your account name when the Brand name is empty. A menu for one location
+        adds that location&apos;s address and phone, but still prints your Brand name, even when
+        the location has its own name on the website. Change the Brand name and printed menus
+        use the new name from then on, without publishing the menu again; menus already printed
+        on paper keep the old one.
+      </P>
+      <P>
         The print page shows each printed sheet separately and says at the top how many
         pages there are. If a page is too long for one sheet it is marked in red with how
         much too long it is. Fix it by starting a section on a new page, letting a long
@@ -651,6 +660,7 @@ export function Section() {
           ['Place a whole section', 'Use "Title and dishes". Its dishes flow inside the block (choose 1 to 4 columns). A dish you place on its own is left out of it, so you can pull a dish out and put it somewhere else.'],
           ['Repeat a section heading', 'Add the section\'s "Section title" again on the next page, and type something like "(continued)" in "Text after the title".'],
           ['Repeat on every page', 'Select the block and tick "Show on every page", e.g. a header, footer or page number. Tick "Hide repeated blocks on this page" on a page (a cover, say) to leave them off it.'],
+          ['Change the name in the header', 'The Menu header block prints your Brand name beside the menu\'s name. Select it to see which name it uses ("Using your brand name: One Thai", or your account name when the Brand name is empty), and change it on the Brand & theme page.'],
           ['Change paper, margins or the grid', 'Page setup at the top: A4 or A3, landscape or portrait, margins, 6 / 12 / 24 columns, row height and the text size for the whole menu.'],
           ['Design a folded menu', 'Page setup > Folded sheet: "Fold left | right" or "Fold top / bottom", and the gap at the fold (for example 10 mm). The page splits into two halves with a striped FOLD strip between them. Blocks snap to either side of the gap and new blocks are kept off it; a block can still stretch across both halves. Tick "Print a fold line" for a faint dashed line to fold along.'],
           ['Put variant options side by side', 'Page setup has "Variant options per row" (1, 2 or 3) for every dish. A dish block, or a section showing its dishes, can pick its own number or use the default.'],

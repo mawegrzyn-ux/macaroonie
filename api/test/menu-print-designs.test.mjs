@@ -3,7 +3,9 @@
 // block outside the page, on a flat or folded sheet, by the same geometry
 // the designer clamps to (layoutGeometry() on shared/printGrid.js since
 // 30 Nov 2026); the designed print page draws each block where the grid
-// puts it, in mm, at the paper's size.
+// puts it, in mm, at the paper's size. The printed header names the group
+// by the names rule (docs/BUSINESS_NAMES.md decision 11): the Brand name,
+// else the Account name, never a location's own Site name.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, closeApp } from './support/app.mjs'
@@ -100,4 +102,56 @@ test('another tenant can neither save to nor see the menu\'s designs', async () 
   const { designs } = await ok(owner.get(`/api/menus/${menu.id}/design`))
   assert.equal((await other.put(`/api/menus/${menu.id}/designs/${designs[0].id}`, { layout: flat([]) })).status, 404)
   assert.equal((await other.post(`/api/menus/${menu.id}/designs`, { name: 'Zqp theirs', layout: flat([]) })).status, 404)
+})
+
+test('the printed header names the group by its Brand name, else its Account name, escaped; never a location\'s own name', async () => {
+  const guest = as(null, null)
+  const named = async m => {
+    const d = await ok(owner.get(`/api/menus/${m}/design`))
+    return [d.tenant_name, d.tenant_name_source]
+  }
+  // The automatic layout prints (the first design saved above was printing).
+  await ok(owner.put(`/api/menus/${menu.id}/print-design`, { design_id: null }))
+  // No Brand name yet: the Account name (Platform), and the designer says so.
+  assert.deepEqual(await named(menu.id), ['Thai House', 'account'])
+  const plain = await guest.get(`/api/menus/${menu.id}/print`)
+  assert.equal(plain.status, 200)
+  assert.match(plain.body, /<strong>Thai House<\/strong>/)
+
+  try {
+    await ok(owner.patch('/api/website/tenant-site', { brand_name: 'Zqp <One> & Thai' }))
+    assert.deepEqual(await named(menu.id), ['Zqp <One> & Thai', 'brand'])
+    const shown = 'Zqp &lt;One&gt; &amp; Thai'
+    // The automatic layout (live version: the name isn't menu content, so no
+    // publish is needed), the dietary list and a designed header block.
+    const auto = await guest.get(`/api/menus/${menu.id}/print`)
+    assert.ok(auto.body.includes('<strong>' + shown + '</strong>'), 'automatic print header')
+    assert.ok(!auto.body.includes('Thai House'), 'the Account name is gone')
+    assert.ok(!auto.body.includes('<One>'), 'escaped')
+    const dietary = await guest.get(`/api/menus/${menu.id}/print?view=dietary`)
+    assert.ok(dietary.body.includes('<strong>' + shown + '</strong>'), 'dietary list')
+    const design = await ok(owner.post(`/api/menus/${menu.id}/designs`, { name: 'Zqp header', layout: flat([
+      { id: 'h', type: 'header', x: 0, y: 0, w: 12, h: 6 },
+      { id: 'c', type: 'header', x: 0, y: 6, w: 12, h: 2, opts: { variant: 'compact' } },
+    ]) }))
+    const designed = await guest.get(`/api/menus/${menu.id}/print?design=${design.id}`)
+    assert.ok(designed.body.includes('<div class="ml-head-right"><strong>' + shown + '</strong>'), 'designed header')
+    assert.ok(designed.body.includes('<span class="ml-compact-right">' + shown + '</span>'), 'one-line header')
+    assert.ok(!designed.body.includes('Thai House'))
+
+    // A menu for one location prints the group's Brand name even when the
+    // location has its own look and its own Site name (decision 15).
+    const venue = await ok(owner.post('/api/venues', { name: 'Zqp Soho', slug: 'zqp-soho', timezone: 'Europe/London' }))
+    await ok(owner.post('/api/website/config', { venue_id: venue.id }))
+    await ok(owner.patch('/api/website/config?venue_id=' + venue.id, { site_name: 'Zqp Thai Soho', use_brand_override: true, phone: '020 7946 0000' }))
+    const local = await ok(owner.post('/api/menus', { name: 'Zqp Soho lunch', slug: 'zqp-soho-lunch', venue_id: venue.id }))
+    assert.deepEqual(await named(local.id), ['Zqp <One> & Thai', 'brand'])
+    assert.equal((await ok(owner.get(`/api/menus/${local.id}/design`))).phone, '020 7946 0000', 'the location still gives its phone')
+
+    // A Brand name of spaces is no name: the Account name again.
+    await ok(owner.patch('/api/website/tenant-site', { brand_name: '   ' }))
+    assert.deepEqual(await named(menu.id), ['Thai House', 'account'])
+  } finally {
+    await ok(owner.patch('/api/website/tenant-site', { brand_name: null }))
+  }
 })
