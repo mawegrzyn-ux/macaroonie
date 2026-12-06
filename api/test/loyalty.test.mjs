@@ -16,6 +16,13 @@
 // earlier sales keep what they gave, less refunds; the report's Members and
 // the Loyalty page count alike, and the members starter drills to the day
 // each joined the programme.
+// Names (docs/BUSINESS_NAMES.md, pull request 5): the joining words take
+// {brand} and {legal_name}, are checked before they are saved and refused in
+// words, and are shown and recorded with the group's names filled in by the
+// names rule (the web app, the till's join form, the ordering page, the
+// member's consent); the newsletter box left empty is the group's sentence;
+// the join forms link to the group's privacy policy and record it; the
+// card's brand follows a rename at once.
 import { test, before, after } from 'node:test'
 import crypto from 'node:crypto'
 import assert from 'node:assert/strict'
@@ -147,8 +154,11 @@ test('accounts with the programme off: sign in and make an account only, the acc
   assert.deepEqual(info.json.account, { loyalty: false, vouchers: true })
   assert.equal(info.json.points, null, 'nothing of the programme is shown')
   assert.deepEqual([info.json.rewards, info.json.stamp_cards, info.json.wallet], [[], [], { apple: false, google: false }])
-  assert.match(info.json.signup.account_terms_text, /^I agree to make an account with \S/)
-  assert.doesNotMatch(info.json.signup.account_terms_text, /\{brand\}/, 'the brand is filled in')
+  // The names rule: no Brand name, so the Account name ("Thai House").
+  assert.equal(info.json.signup.account_terms_text,
+    'I agree to make an account with Thai House. My name and email are used to keep my vouchers. I can delete my account at any time.')
+  assert.equal(info.json.brand.name, 'Thai House')
+  assert.equal(info.json.signup.privacy_url, null, 'no published Privacy page: no link')
   // The code email speaks of the account, not loyalty.
   sent.length = 0
   // The programme's tick is sent (a form loaded earlier): with it off, an account only all the same.
@@ -273,6 +283,9 @@ test('the web app: a code by email, join with consent, welcome points; signing i
   const row = await memberRow(sam.id)
   assert.equal(row.marketing_opt_in, true)
   assert.match(row.consent.terms.text, /loyalty programme/)
+  // The newsletter box left empty: the group's sentence (Settings > Your business), names filled in.
+  assert.equal(row.consent.marketing.text, 'News from Thai House, run by Zqx Restaurants Ltd.')
+  assert.equal(row.consent.terms.policy_url, undefined, 'no Privacy page was linked')
   assert.ok(row.customer_id, 'linked to a customer')
   assert.equal(row.email_hash.length, 64)
   // Signing in again: no join, a session.
@@ -729,4 +742,77 @@ test('GDPR: the guest downloads their data and deletes their account; staff eras
   const row = await memberRow(third.member.id)
   assert.equal((await owner.post(`/api/customers/${row.customer_id}/anonymise`, {})).status, 204)
   assert.equal((await memberRow(third.member.id)).status, 'erased')
+})
+
+test('joining words on the names rule: checked before Save, filled in wherever guests see them and as recorded; the privacy link; a rename shows at once', async () => {
+  const before = await ok(owner.get('/api/loyalty/programme'))
+  const settings = before.programme.settings
+  assert.deepEqual([settings.signup.terms_text, settings.signup.marketing_text], ['', ''], 'empty boxes: the defaults')
+  assert.deepEqual(before.names.values, { brand: 'Thai House', legal_name: 'Zqx Restaurants Ltd' })
+  assert.equal(before.names.newsletter.filled, 'News from Thai House, run by Zqx Restaurants Ltd.')
+  const put = signup => owner.put('/api/loyalty/programme', { enabled: true, settings: { ...settings, signup: { ...settings.signup, ...signup } } })
+  // A misspelt placeholder and text over a box's limit: refused in words, under their boxes, nothing saved or cut.
+  const typo = await put({ terms_text: 'I agree that {brnad} keeps my points.', marketing_text: 'n'.repeat(401) })
+  assert.equal(typo.status, 400, typo.body)
+  assert.equal(typo.json.code, 'signup_words')
+  assert.deepEqual(typo.json.problems.terms_text, ['{brnad} isn\'t a name we can fill in: use {brand} or {legal_name}'])
+  assert.deepEqual(typo.json.problems.marketing_text, ['The newsletter sentence is 401 characters long: the most is 400. Take 1 out.'])
+  assert.equal(typo.json.problems.account_terms_text, undefined)
+  assert.equal((await ok(owner.get('/api/loyalty/programme'))).programme.settings.signup.terms_text, '', 'nothing saved')
+  // Their own words with both names.
+  const saved = await ok(put({
+    terms_text: '  I agree that {legal_name} keeps my points for {brand}.  ',
+    account_terms_text: 'An account with {brand}, kept by {legal_name}.',
+  }))
+  assert.equal(saved.settings.signup.terms_text, 'I agree that {legal_name} keeps my points for {brand}.', 'stored as typed, trimmed')
+  const terms = 'I agree that Zqx Restaurants Ltd keeps my points for Thai House.'
+  const news = 'News from Thai House, run by Zqx Restaurants Ltd.'
+  // The web app, the till's join form and the ordering page show them filled in.
+  const info = await guest(null, 'GET', '')
+  assert.deepEqual([info.json.signup.terms_text, info.json.signup.marketing_text, info.json.signup.account_terms_text],
+    [terms, news, 'An account with Thai House, kept by Zqx Restaurants Ltd.'])
+  const config = await device(till, 'GET', '/pos-api/config')
+  assert.equal(config.status, 200)
+  assert.deepEqual([config.json.loyalty.signup.terms_text, config.json.loyalty.signup.marketing_text], [terms, news])
+  const ordering = await call('GET', `/order-api/venues/${mine.ids.venue}`)
+  assert.deepEqual([ordering.json.loyalty?.terms_text, ordering.json.loyalty?.marketing_text], [terms, news])
+  // The group's privacy policy: linked on the join forms, on the site's own address, and recorded with the words.
+  await sql`INSERT INTO website_pages (tenant_id, venue_id, slug, title, content, is_published, is_legal)
+            VALUES (${ids.a}, NULL, 'privacy', 'Privacy Policy', '<p>Privacy</p>', true, true)`
+  const policy = `${env.PUBLIC_SITE_SCHEME}://${SLUG}.${env.PUBLIC_ROOT_DOMAIN}/p/privacy`
+  assert.equal((await guest(null, 'GET', '')).json.signup.privacy_url, policy)
+  const web = await joinByWeb('words@zqx.test', 'Wen Words', { marketing: true })
+  const webRow = await memberRow(web.member.id)
+  assert.deepEqual(webRow.consent.terms, { text: terms, at: webRow.consent.terms.at, policy_url: policy })
+  assert.equal(webRow.consent.marketing.text, news)
+  const acct = await joinByWeb('words.acc@zqx.test', 'Ash Words', { loyalty: false })
+  assert.deepEqual((await memberRow(acct.member.id)).consent.account,
+    { text: 'An account with Thai House, kept by Zqx Restaurants Ltd.', at: (await memberRow(acct.member.id)).consent.account.at, policy_url: policy })
+  const later = await guest(acct.session, 'POST', '/me/join-loyalty', { agreed: true })
+  assert.equal(later.status, 200, later.body)
+  const laterRow = await memberRow(acct.member.id)
+  assert.deepEqual([laterRow.consent.terms.text, laterRow.consent.terms.policy_url], [terms, policy], 'joining later records the link too')
+  // The till's join records the same words, with no link (the guest saw none).
+  const atTill = await device(till, 'POST', '/pos-api/loyalty/members', { name: 'Tia Till', email: 'words.till@zqx.test', marketing: true, agreed: true })
+  assert.equal(atTill.status, 201, atTill.body)
+  const tillRow = await memberRow(atTill.json.member.id)
+  assert.deepEqual([tillRow.consent.terms.text, tillRow.consent.terms.policy_url, tillRow.consent.marketing.text], [terms, undefined, news])
+  // The newsletter box's own words win over the group's sentence; a yes given later records them filled in.
+  await ok(put({ terms_text: '', marketing_text: 'Offers from {brand} by email.' }))
+  assert.equal((await guest(null, 'GET', '')).json.signup.marketing_text, 'Offers from Thai House by email.')
+  const ash = await guest(acct.session, 'PATCH', '/me', { marketing: true })
+  assert.equal(ash.status, 200, ash.body)
+  assert.equal((await memberRow(acct.member.id)).consent.marketing.text, 'Offers from Thai House by email.')
+  // A Brand name, read live (no Publish): the card's brand and the words follow at once.
+  await ok(owner.patch('/api/website/tenant-site', { brand_name: 'Zqx Thai' }))
+  const renamed = await guest(null, 'GET', '')
+  assert.equal(renamed.json.brand.name, 'Zqx Thai')
+  assert.equal(renamed.json.signup.marketing_text, 'Offers from Zqx Thai by email.')
+  assert.equal((await device(till, 'GET', '/pos-api/config')).json.loyalty.signup.marketing_text, 'Offers from Zqx Thai by email.')
+  const page = await onHost('loyalty', '/' + SLUG)
+  assert.match(page.body, /<title>Zqx Club \u2013 Zqx Thai<\/title>/, 'the web app names the brand')
+  // Put the shared rows back.
+  await ok(owner.patch('/api/website/tenant-site', { brand_name: null }))
+  await ok(put({ terms_text: '', marketing_text: '', account_terms_text: '' }))
+  await sql`DELETE FROM website_pages WHERE tenant_id = ${ids.a} AND slug = 'privacy' AND venue_id IS NULL`
 })

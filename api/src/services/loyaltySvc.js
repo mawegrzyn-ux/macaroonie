@@ -19,12 +19,19 @@
 //                                       sales to settle, points past their expiry
 //   requestSignInCode() / verifySignInCode() / sessionMember()  the web app's sign-in
 //   exportMember() / eraseMember()      GDPR
+//   joiningWords(tx, tenantId, programme)  the joining words with the group's names in
+//   tenantSite(tx, tenantId)            the site's address, look and the group's names
 //
 // Guest accounts (migration 325, docs/VOUCHERS.md section 3): a member row
 // is the guest's account. It is in the points programme once
 // loyalty_joined_at is set; an account only (made for gift vouchers, or not
 // joined yet) earns nothing, holds no rewards and shows no card. Sign-in is
 // open while accountsOpen(): the programme on, or accounts_open.
+//
+// Names (docs/BUSINESS_NAMES.md): the brand on the card, the web app, the
+// sign-in email and the wallet passes, and the {brand} and {legal_name} in the
+// joining words, come from the names rule through the website area's loader
+// (loadBusinessNames()), read live; nothing here works a name out itself.
 
 import crypto from 'node:crypto'
 import { withTenant, systemSql } from '../config/db.js'
@@ -33,8 +40,9 @@ import { httpError } from '../middleware/error.js'
 import {
   normaliseProgramme, normaliseReward, normaliseStampCard, pointsFor, stampsFor, stampProgress,
   memberNo, parseCardCode, cardCode, channelOn, rewardSummary, earnText, LOYALTY_CHANNELS, cardTheme,
-  accountsOpen, inProgramme, accountTerms,
+  accountsOpen, inProgramme, signupWords,
 } from '../../../shared/loyalty.js'
+import { loadBusinessNames } from './businessNamesSvc.js'
 import { checkTotals, isActiveLine } from '../../../shared/pos/pricing.js'
 import { upsertCustomer } from '../routes/customers.js'
 import { sendEmail, emailCredentials } from './emailSvc.js'
@@ -160,18 +168,21 @@ async function ensureIdentity(tx, hash) {
  *   loyalty   the guest agreed to the programme's words (the default): they
  *             join the points programme, with its welcome points, when it is
  *             on. False, or the programme off: an account only, on the
- *             account words (accountTerms()). An account only that comes
- *             back with loyalty while the programme is on joins it then,
- *             and what the form gave is kept (joinAnswers()).
+ *             account words. An account only that comes back with loyalty
+ *             while the programme is on joins it then, and what the form
+ *             gave is kept (joinAnswers()).
  * Refused only while accounts are closed (the programme off and accounts_open
  * off). consent: { terms (the programme's) | account, marketing }; the words
- * agreed to are stored with the time. A closed membership coming back on
- * the account words is an account only, whatever it was before (D18).
+ * agreed to are stored with the time, as the guest saw them (joiningWords():
+ * the group's names filled in). policyUrl: the privacy policy the form
+ * linked to (the web's join forms), recorded with the words agreed to. A
+ * closed membership coming back on the account words is an account only,
+ * whatever it was before (D18).
  * -> { member, created, joined } (joined: in the programme from this call)
  */
 export async function joinMember(tx, {
   tenantId, programme, name, email, phone = null, marketing = false, channel = 'web', venueId = null, by = null,
-  loyalty = true, brandName = null,
+  loyalty = true, policyUrl = null,
 }) {
   if (!accountsOpen(programme)) throw httpError(422, 'Loyalty isn\'t switched on here')
   const mail = cleanEmail(email)
@@ -183,25 +194,26 @@ export async function joinMember(tx, {
   const [existing] = await tx`SELECT * FROM loyalty_members WHERE tenant_id = ${tenantId} AND email_hash = ${hash}`
   if (existing && existing.status === 'active') {
     if (joining && !inProgramme(existing)) {
-      const member = await joinLoyalty(tx, existing, { programme, channel, venueId, by })
+      const member = await joinLoyalty(tx, existing, { programme, channel, venueId, by, policyUrl })
       return { member: await joinAnswers(tx, member, { programme, name: nm, phone, marketing }), created: false, joined: true }
     }
     return { member: existing, created: false, joined: false }
   }
-  const s = programme.settings
+  const now = new Date().toISOString()
+  const words = await joiningWords(tx, tenantId, programme)
+  const agreed = text => ({ text, at: now, ...(policyUrl ? { policy_url: policyUrl } : {}) })
   const [{ member_seq: seq }] = await tx`
     UPDATE loyalty_programmes SET member_seq = member_seq + 1, updated_at = now()
      WHERE id = ${programme.id} AND tenant_id = ${tenantId} RETURNING member_seq`
   const identityId = await ensureIdentity(tx, hash)
   const customerId = await upsertCustomer(tx, tenantId, { name: nm, email: mail, phone: phone || null })
-  const now = new Date().toISOString()
   const consent = {
     // A closed membership coming back keeps the account words it agreed to
     // before. The programme's words count only when agreed to now: coming
     // back on the account words, it is an account only.
     ...(existing?.consent?.account ? { account: existing.consent.account } : {}),
-    ...(joining ? { terms: { text: s.signup.terms_text, at: now } } : { account: { text: accountTerms(s, brandName), at: now } }),
-    marketing: marketing ? { text: s.signup.marketing_text, at: now } : null,
+    ...(joining ? { terms: agreed(words.terms_text) } : { account: agreed(words.account_terms_text) }),
+    marketing: marketing ? { text: words.marketing_text, at: now } : null,
     channel, by: by || null,
   }
   const values = {
@@ -240,16 +252,22 @@ export async function joinMember(tx, {
 
 /**
  * An account joins the points programme later (the guest's Join, the till's
- * or staff's): loyalty_joined_at set, the programme's words recorded with
- * the time, welcome points given once. Only while the programme is on.
- * Already in it: returned as is.
+ * or staff's): loyalty_joined_at set, the programme's words recorded as the
+ * guest saw them (the group's names filled in) with the time and the
+ * privacy policy the form linked to (policyUrl, the web's Join), welcome
+ * points given once. Only while the programme is on. Already in it:
+ * returned as is.
  */
-export async function joinLoyalty(tx, member, { programme, channel = 'web', venueId = null, by = null }) {
+export async function joinLoyalty(tx, member, { programme, channel = 'web', venueId = null, by = null, policyUrl = null }) {
   if (!programme?.enabled) throw httpError(422, 'Loyalty isn\'t switched on here')
   const m = await loadMember(tx, member.tenant_id, member.id, { lock: true })
   if (!m || m.status !== 'active') throw httpError(404, 'Member not found')
   if (inProgramme(m)) return m
-  const terms = { text: programme.settings.signup.terms_text, at: new Date().toISOString(), channel, by: by || null }
+  const words = await joiningWords(tx, m.tenant_id, programme)
+  const terms = {
+    text: words.terms_text, at: new Date().toISOString(), channel, by: by || null,
+    ...(policyUrl ? { policy_url: policyUrl } : {}),
+  }
   const [joined] = await tx`
     UPDATE loyalty_members
        SET loyalty_joined_at = now(), consent = jsonb_set(consent, '{terms}', ${tx.json(terms)}),
@@ -270,7 +288,7 @@ async function joinAnswers(tx, member, { programme, name, phone, marketing }) {
   const ph = typed || member.phone || null
   const optIn = !!marketing && !member.marketing_opt_in
   if (nm === member.name && ph === (member.phone || null) && !optIn) return member
-  const words = { text: programme.settings.signup.marketing_text, at: new Date().toISOString() }
+  const words = { text: (await joiningWords(tx, member.tenant_id, programme)).marketing_text, at: new Date().toISOString() }
   const [row] = await tx`
     UPDATE loyalty_members
        SET name = ${nm}, phone = ${ph},
@@ -1063,14 +1081,21 @@ export { LOYALTY_CHANNELS }
 
 // ── Addresses and what devices are told ─────────────────────────────────────
 
-/** The tenant's site: { slug, origin, name, brand } (origin = the verified custom domain, else the subdomain). */
+/**
+ * The tenant's site and names: { slug, origin, name, names, logo_url,
+ * favicon_url, colors } (origin = the verified custom domain, else the
+ * subdomain). name is the group's Brand name by the names rule (empty: the
+ * Account name), what the card, the web app, the sign-in email and the
+ * wallet passes show; names is the rule's whole answer (loadBusinessNames():
+ * values for {brand} and {legal_name}, the newsletter sentence), read live.
+ */
 export async function tenantSite(tx, tenantId) {
   const [s] = await tx`
-    SELECT ts.subdomain_slug, ts.custom_domain, ts.custom_domain_verified, ts.brand_name, ts.site_name, ts.logo_url,
-           ts.favicon_url, ts.theme, t.name AS tenant_name
+    SELECT ts.subdomain_slug, ts.custom_domain, ts.custom_domain_verified, ts.logo_url, ts.favicon_url, ts.theme
       FROM tenants t LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
      WHERE t.id = ${tenantId}`
   if (!s) return null
+  const names = await loadBusinessNames(tx, tenantId)
   const root = env.PUBLIC_ROOT_DOMAIN.toLowerCase()
   const origin = s.custom_domain && s.custom_domain_verified
     ? 'https://' + s.custom_domain
@@ -1078,7 +1103,8 @@ export async function tenantSite(tx, tenantId) {
   return {
     slug: s.subdomain_slug || null,
     origin,
-    name: s.brand_name || s.site_name || s.tenant_name,
+    name: names?.brand.name || '',
+    names,
     logo_url: s.logo_url || null,
     favicon_url: s.favicon_url || null,
     colors: s.theme?.colors || {},
@@ -1127,15 +1153,27 @@ export async function deviceLoyalty(tx, tenantId, venueId, channel) {
   if (!earn && !redeem) return null
   const s = programme.settings
   const site = await tenantSite(tx, tenantId)
+  const { terms_text, marketing_text } = signupWords(s, site?.names)
   return {
     name: s.name,
     points: s.features.points, points_label: s.points.label, per_pound: s.points.per_pound, min_spend_pence: s.points.min_spend_pence,
     stamps: s.features.stamps,
     earn, redeem,
     join_url: s.features.web_app && site?.origin ? site.origin + '/loyalty' : null,
-    // What a guest agrees to when staff add them at the till (tills only use it).
-    signup: { ask_phone: s.signup.ask_phone, terms_text: s.signup.terms_text, marketing_text: s.signup.marketing_text },
+    // What a guest agrees to when they join at the till or on the ordering
+    // page, as they see it: the group's names filled in (signupWords()).
+    signup: { ask_phone: s.signup.ask_phone, terms_text, marketing_text },
   }
+}
+
+/**
+ * The joining words as guests see them and agree to them, with the group's
+ * names filled in (shared/loyalty.js signupWords(), the names read live by
+ * loadBusinessNames()): what joinMember(), joinLoyalty() and the newsletter
+ * yes record on the member.
+ */
+export async function joiningWords(tx, tenantId, programme) {
+  return signupWords(programme.settings, await loadBusinessNames(tx, tenantId))
 }
 
 // ── Online ordering ─────────────────────────────────────────────────────────

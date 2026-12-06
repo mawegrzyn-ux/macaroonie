@@ -113,19 +113,48 @@ export function Section() {
         programme is on and they are in it, join while it is on and they aren&apos;t, vouchers while accounts are
         open and the caller says Gift vouchers are on: from step A2 <Mono>routes/loyaltyApi.js</Mono> passes{' '}
         <Mono>vouchersHere()</Mono>, vouchers&apos; <Mono>siteVouchers()</Mono> read live, not{' '}
-        <Mono>accounts_open</Mono>) and <Mono>accountTerms(settings, brand)</Mono> (<Mono>signup.account_terms_text</Mono>, default{' '}
-        <Mono>DEFAULT_ACCOUNT_TERMS</Mono>, with <Mono>{'{brand}'}</Mono> filled in).
+        <Mono>accounts_open</Mono>).
+      </P>
+      <H3>Joining words and the names rule (docs/BUSINESS_NAMES.md, PR 5)</H3>
+      <P>
+        The three wording boxes, <Mono>signup.terms_text</Mono>, <Mono>signup.marketing_text</Mono> and{' '}
+        <Mono>signup.account_terms_text</Mono>, are stored as typed (trimmed; <Mono>&apos;&apos;</Mono> when empty, never cut)
+        and filled in when they are read: <Mono>signupWords(settings, names)</Mono> in <Mono>shared/loyalty.js</Mono> gives{' '}
+        {'{ terms_text, marketing_text, account_terms_text }'} with <Mono>{'{brand}'}</Mono> and{' '}
+        <Mono>{'{legal_name}'}</Mono> filled by <Mono>fillNames()</Mono> from <Mono>names.values</Mono>. An empty box gives its
+        default (<Mono>DEFAULT_TERMS</Mono>, <Mono>DEFAULT_ACCOUNT_TERMS</Mono>); an empty newsletter box gives the
+        group&apos;s newsletter sentence, <Mono>names.newsletter.filled</Mono> (decision 13).{' '}
+        <Mono>signupProblems(signup)</Mono> runs <Mono>wordingProblems()</Mono> on each box with its limit in{' '}
+        <Mono>SIGNUP_BOXES</Mono> (600, 400, 600) and returns {'{ [box]: [sentences] }'} for the boxes with problems.
+      </P>
+      <P>
+        The names come from <Mono>loadBusinessNames(tx, tenantId)</Mono> (no venue: loyalty uses the group&apos;s Brand
+        name, decision 15), read live (decision 3). <Mono>joiningWords(tx, tenantId, programme)</Mono> in{' '}
+        <Mono>services/loyaltySvc.js</Mono> is the one server read: joinMember(), joinLoyalty() and joinAnswers() record
+        its filled words in <Mono>consent.terms</Mono> / <Mono>consent.account</Mono> / <Mono>consent.marketing</Mono>, so a
+        member keeps what they saw. <Mono>tenantSite()</Mono> carries <Mono>names</Mono> and its <Mono>name</Mono> is{' '}
+        <Mono>names.brand.name</Mono> (no Site name, no account name of its own): the web app&apos;s title, the sign-in email,
+        the wallet passes and <Mono>deviceLoyalty()</Mono>&apos;s <Mono>signup</Mono> (the till&apos;s join form, the kiosk and
+        the ordering page) all read it.
+      </P>
+      <P>
+        The privacy link (decision 12): <Mono>privacyUrl()</Mono> in <Mono>routes/loyaltyApi.js</Mono> is ordering&apos;s{' '}
+        <Mono>loadPrivacy()</Mono> (the published group Privacy page) made absolute on <Mono>tenantSite().origin</Mono>, or null.{' '}
+        <Mono>GET /t/:slug</Mono> returns it as <Mono>signup.privacy_url</Mono> (the web app shows{' '}
+        <Mono>See our privacy policy</Mono> on both join forms), and the web joins record it as{' '}
+        <Mono>policy_url</Mono> beside the agreed words. The till&apos;s join records none.
       </P>
       <DataTable
         head={['Function (services/loyaltySvc.js)', 'Does']}
         rows={[
           ['setAccountsOpen(tx, tenantId, on)', 'Public, for Vouchers: opens or closes accounts while the programme is off. Nothing else sets accounts_open; the programme\'s PUT leaves it alone.'],
-          ['joinMember(tx, { ..., loyalty, brandName })', 'Refused only while accounts are closed. loyalty (the programme tick, default true) joins the programme, with its welcome points, only while it is on; otherwise an account only, consent.account = the account words with the time. An active account only coming back with loyalty while the programme is on joins it ({ created: false, joined: true }), and joinAnswers() keeps what the form gave: the name and phone typed (the customer row too; a blank phone keeps theirs) and a newsletter yes with consent.marketing (a no never unsubscribes). A closed membership coming back with loyalty keeps its first loyalty_joined_at; coming back on the account words (loyalty false or the programme off) it is an account only: loyalty_joined_at NULL, the old consent.terms dropped (consent.account kept), its points left on the row, hidden until it joins again (D18).'],
-          ['joinLoyalty(tx, member, { programme, channel, by })', 'A later join (the guest\'s Join, the till, staff): loyalty_joined_at = now(), consent.terms recorded with the channel, welcome points once (giveWelcome() checks the ledger for a welcome row).'],
+          ['joinMember(tx, { ..., loyalty, policyUrl })', 'Refused only while accounts are closed. loyalty (the programme tick, default true) joins the programme, with its welcome points, only while it is on; otherwise an account only, consent.account = the account words (joiningWords(), filled in) with the time and, from the web, policy_url. An active account only coming back with loyalty while the programme is on joins it ({ created: false, joined: true }), and joinAnswers() keeps what the form gave: the name and phone typed (the customer row too; a blank phone keeps theirs) and a newsletter yes with consent.marketing (a no never unsubscribes). A closed membership coming back with loyalty keeps its first loyalty_joined_at; coming back on the account words (loyalty false or the programme off) it is an account only: loyalty_joined_at NULL, the old consent.terms dropped (consent.account kept), its points left on the row, hidden until it joins again (D18).'],
+          ['joinLoyalty(tx, member, { programme, channel, by, policyUrl })', 'A later join (the guest\'s Join, the till, staff): loyalty_joined_at = now(), consent.terms (the filled words) recorded with the channel and, from the web, policy_url, welcome points once (giveWelcome() checks the ledger for a welcome row).'],
           ['settleCheck() / settleOrder()', 'Earning targets only for a member inProgramme, and only for a sale that became theirs at or after loyalty_joined_at: a check by the later of its first check.closed event and the last check.member_set naming the member (pos_events.created_at, the server\'s clock, so a till\'s clock doesn\'t matter; a card shown after paying still counts); an order by placed_at. A sale settled again after a late join gives nothing for before it. A member on a sale who doesn\'t earn for it is passed to settleSource() in upTo: they keep no more than the ledger already gave for that source (a sale of a membership closed before keeps its points less refunds; nothing is ever added, and no visit is counted). Otherwise unchanged: what the sale should give now minus the ledger.'],
           ['memberSummary()', 'An account only: { id, member_no, name, email, phone, status, joined_at, marketing_opt_in, in_programme: false, account_only: true } (no card token, points, stamps or rewards). spendableRewards() is empty and reserveReward() refuses (422).'],
           ['exportMember()', 'Adds account { in_programme, joined_programme_at, account_consent, programme_consent } and the loyalty_joined_at column.'],
-          ['requestSignInCode()', 'Open while accountsOpen(); with the programme off the email says "your account at <brand>".'],
+          ['requestSignInCode()', 'Open while accountsOpen(); with the programme off the email says "your account at <brand>" (tenantSite().name, the names rule).'],
+          ['joiningWords(tx, tenantId, programme)', 'signupWords() with loadBusinessNames(): the joining words as guests see them and as recorded.'],
         ]}
       />
       <P>
@@ -244,7 +273,7 @@ export function Section() {
       <DataTable
         head={['Route', 'Does']}
         rows={[
-          ['GET /t/:slug', 'The programme in public words: name, points (label, per pound, welcome), how (earnText()), rewards for points, stamp cards, the sign-up words (and account_terms_text, the brand filled in), web_app, which wallets are on, and account { loyalty (the programme on), vouchers (Gift vouchers on and accounts open: the card\'s Vouchers tab, step A2) }. With the programme off and accounts open, nothing of the programme. 404 while both are closed (accountsOf()). Signing in needs the web app on, or online ordering earning or spending, or accounts open.'],
+          ['GET /t/:slug', 'The programme in public words: name, points (label, per pound, welcome), how (earnText()), rewards for points, stamp cards, the sign-up words (signupWords(): terms_text, marketing_text, account_terms_text, the names filled in) and privacy_url (the published Privacy page, or null), web_app, which wallets are on, and account { loyalty (the programme on), vouchers (Gift vouchers on and accounts open: the card\'s Vouchers tab, step A2) }. With the programme off and accounts open, nothing of the programme. 404 while both are closed (accountsOf()). Signing in needs the web app on, or online ordering earning or spending, or accounts open.'],
           ['POST /t/:slug/code', 'Email a six-digit code (15 minutes; the reply is the same for members and others; at most 4 an hour per address, 6 a minute per IP).'],
           ['POST /t/:slug/verify', 'A member gets { session, member }; anyone else a join ticket (30 minutes). Five wrong tries end the code.'],
           ['POST /t/:slug/join', 'With the join ticket, a name, agreed: true and loyalty (the programme tick: true = the programme\'s words, the default; false = the account\'s), optional phone and newsletter: 201. In the programme (with the welcome points) only while it is on and loyalty is true; otherwise an account only.'],
@@ -285,8 +314,8 @@ export function Section() {
       <DataTable
         head={['Route', 'Permission']}
         rows={[
-          ['GET /programme, /catalog, /wallet', 'loyalty view'],
-          ['PUT /programme; POST / PUT / DELETE /rewards[/:id], PATCH /rewards/reorder; /stamp-cards', 'loyalty manage (a reward someone used can\'t be deleted: switch it off)'],
+          ['GET /programme, /catalog, /wallet', 'loyalty view (GET /programme also returns names { values, newsletter } for the Joining card\'s Guests see lines)'],
+          ['PUT /programme; POST / PUT / DELETE /rewards[/:id], PATCH /rewards/reorder; /stamp-cards', 'loyalty manage (a reward someone used can\'t be deleted: switch it off; PUT /programme refuses joining words with a misspelt placeholder or over a limit: 400, code signup_words, problems { [box]: [sentences] })'],
           ['GET /teaser', 'website or loyalty view (the Loyalty block\'s preview: loyaltyTeaser())'],
           ['GET /members (?programme=in | account), /members/:id', 'loyalty_members view (rows carry in_programme and loyalty_joined_at; the list also returns accounts_only, how many of the matches have an account only; the programme\'s figures, points_out too, count members in it, accounts_only the rest)'],
           ['POST /members, PATCH /members/:id, POST .../adjust, .../rewards, DELETE .../rewards/:rid, POST .../new-card, .../redemptions/:rid/release, GET .../export, /members.csv', 'loyalty_members manage (adjust and rewards refuse an account only, 409)'],

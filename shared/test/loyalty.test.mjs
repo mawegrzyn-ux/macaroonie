@@ -9,8 +9,10 @@ import {
   normaliseProgramme, normaliseReward, normaliseStampCard, rewardProblems, stampCardProblems,
   pointsFor, stampsFor, stampProgress, rewardDiscount, tillDiscount, channelOn, spread,
   memberNo, validMemberNo, parseCardCode, cardCode, formatMemberNo, pointsText, rewardSummary, earnText,
-  DEFAULT_TERMS, FEATURE_KEYS, DEFAULT_ACCOUNT_TERMS, accountsOpen, inProgramme, accountParts, accountTerms,
+  DEFAULT_TERMS, FEATURE_KEYS, DEFAULT_ACCOUNT_TERMS, accountsOpen, inProgramme, accountParts,
+  signupWords, signupProblems, SIGNUP_BOXES,
 } from '../loyalty.js'
+import { businessNames, DEFAULT_NEWSLETTER } from '../businessNames.js'
 
 const uuid = () => globalThis.crypto.randomUUID()
 
@@ -25,7 +27,7 @@ test('a programme: defaults, bounds and unknown keys dropped', () => {
   assert.equal(d.features.network, false, 'the Macaroonie-wide programme starts off')
   assert.deepEqual(d.channels.kiosk, { earn: true, redeem: true })
   assert.equal(d.venue_ids, null, 'every venue')
-  assert.equal(d.signup.terms_text, DEFAULT_TERMS)
+  assert.equal(d.signup.terms_text, '', 'no words of its own: guests see the default (signupWords())')
   const v = uuid()
   const p = normaliseProgramme({
     name: '  Thai Club ', points: { per_pound: 5000, min_spend_pence: -3, welcome: 50, expiry_months: 0 },
@@ -208,16 +210,55 @@ test('accounts: open while the programme is on or accounts are open; in the prog
   assert.equal(inProgramme({ loyalty_joined_at: '2026-11-30T10:00:00Z' }), true)
 })
 
-test('account terms: their own words, the brand filled in', () => {
+// The joining words on the names rule (docs/BUSINESS_NAMES.md 2.4, pull request 5).
+test('joining words: their own words or the default, the group\'s names filled in by the names rule', () => {
   const d = normaliseProgramme({})
-  assert.equal(d.signup.account_terms_text, DEFAULT_ACCOUNT_TERMS)
-  assert.match(DEFAULT_ACCOUNT_TERMS, /\{brand\}/)
-  assert.notEqual(d.signup.account_terms_text, d.signup.terms_text, 'not the programme\'s words')
+  assert.deepEqual([d.signup.terms_text, d.signup.marketing_text, d.signup.account_terms_text], ['', '', ''], 'stored as typed: empty')
   assert.equal(normaliseProgramme({ signup: { account_terms_text: '  Keep my vouchers at {brand}.  ' } }).signup.account_terms_text, 'Keep my vouchers at {brand}.')
-  assert.equal(normaliseProgramme({ signup: { account_terms_text: 'x'.repeat(900) } }).signup.account_terms_text.length, 600)
-  assert.equal(accountTerms(d, 'Thai Kitchen'), 'I agree to make an account with Thai Kitchen. My name and email are used to keep my vouchers. I can delete my account at any time.')
-  assert.match(accountTerms(d, ''), /account with us\./, 'no brand: "us"')
-  assert.equal(accountTerms(normaliseProgramme({ signup: { account_terms_text: '{brand} and {brand}' } }), 'Ware'), 'Ware and Ware')
+  assert.equal(normaliseProgramme({ signup: { terms_text: 'x'.repeat(900) } }).signup.terms_text.length, 900, 'never cut short: refused in words instead')
+  // The rule's names: the Brand name, else the Account name; the Legal business name, else the Brand name.
+  const thai = businessNames({ account_name: 'Thai Kitchen' })
+  const w = signupWords(d, thai)
+  assert.equal(w.terms_text, DEFAULT_TERMS)
+  assert.equal(w.account_terms_text, 'I agree to make an account with Thai Kitchen. My name and email are used to keep my vouchers. I can delete my account at any time.')
+  assert.match(DEFAULT_ACCOUNT_TERMS, /\{brand\}/)
+  assert.equal(w.marketing_text, thai.newsletter.filled, 'the newsletter box empty: the group\'s sentence')
+  assert.equal(w.marketing_text, DEFAULT_NEWSLETTER.replace('{brand}', 'Thai Kitchen'))
+  // The group's own newsletter sentence (Settings > Your business) and a Legal business name.
+  const ltd = businessNames({ account_name: 'Acct', brand_name: 'One Thai', legal_name: 'One Thai Restaurants Ltd', newsletter_text: 'News from {brand}, sent by {legal_name}.' })
+  assert.equal(signupWords(d, ltd).marketing_text, 'News from One Thai, sent by One Thai Restaurants Ltd.')
+  // Every box takes both names; a box's own words win over the group's sentence.
+  const own = normaliseProgramme({ signup: {
+    terms_text: 'I agree {legal_name} keeps my points.', marketing_text: 'Tell me about {brand} offers.', account_terms_text: '{brand} and {brand}',
+  } })
+  assert.deepEqual(signupWords(own, ltd), {
+    terms_text: 'I agree One Thai Restaurants Ltd keeps my points.',
+    marketing_text: 'Tell me about One Thai offers.',
+    account_terms_text: 'One Thai and One Thai',
+  })
+  // No Legal business name: {legal_name} is the Brand name. Plain text: the page escapes it.
+  const amp = businessNames({ account_name: 'Smith & Sons' })
+  assert.equal(signupWords(own, amp).terms_text, 'I agree Smith & Sons keeps my points.')
+  // Other placeholders are left alone.
+  assert.equal(signupWords(normaliseProgramme({ signup: { terms_text: 'At {venue}, {brand}.' } }), thai).terms_text, 'At {venue}, Thai Kitchen.')
+})
+
+test('joining words: a misspelt placeholder and text over a box\'s limit are refused in words, under their box', () => {
+  assert.deepEqual(signupProblems(normaliseProgramme({}).signup), {}, 'empty boxes are fine')
+  assert.deepEqual(signupProblems({ terms_text: 'I agree with {brand} and {legal_name}.' }), {})
+  const p = signupProblems({
+    terms_text: 'I agree with {brnad}.',
+    marketing_text: 'N'.repeat(SIGNUP_BOXES.marketing_text.max + 3),
+    account_terms_text: 'Made in {year} by {legal name}.',
+  })
+  assert.deepEqual(p.terms_text, ['{brnad} isn\'t a name we can fill in: use {brand} or {legal_name}'])
+  assert.deepEqual(p.marketing_text, ['The newsletter sentence is 403 characters long: the most is 400. Take 3 out.'])
+  assert.deepEqual(p.account_terms_text, [
+    '{year} isn\'t a name we can fill in: use {brand} or {legal_name}',
+    '{legal name} isn\'t a name we can fill in: use {brand} or {legal_name}',
+  ], '{year} is the footer\'s only')
+  assert.deepEqual(Object.keys(signupProblems({ terms_text: 'x'.repeat(601) })), ['terms_text'])
+  assert.match(signupProblems({ terms_text: 'x'.repeat(601) }).terms_text[0], /^What guests agree to is 601 characters long/)
 })
 
 test('accountParts: the card, points and wallet only in the programme; Join while on and not in it; vouchers while accounts are open', () => {
