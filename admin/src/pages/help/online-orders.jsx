@@ -237,15 +237,29 @@ export function Section() {
       <DataTable
         head={['Box', 'What it means']}
         rows={[
-          ['Order details (required)', "The guest agrees you use their name, email, phone and any allergy information only to prepare the order and contact them about it. Place order stays greyed out until it is ticked."],
-          ['Newsletter (optional, unticked)', "The guest chooses to receive occasional, carefully crafted emails with news and offers. It adds them to the newsletter (see Customers & GDPR)."],
+          ['Order details (required)', "The guest agrees that your business uses their name, email, phone and any allergy information only to prepare the order and contact them about it. Place order stays greyed out until it is ticked."],
+          ['Newsletter (optional, unticked)', "Your group's newsletter sentence (Settings → Your business). Ticking it adds the guest to the newsletter (see Customers & GDPR)."],
         ]}
       />
       <P>
-        The wording uses your brand name from the Brand &amp; theme page. If your site has a
-        published Privacy Policy page (Website → Legal &amp; cookies), a link to it shows under
-        the boxes. Each order keeps a record of exactly what the guest agreed to and when, and the
-        order shows it under the guest&apos;s details.
+        The order box names your <strong>Legal business name</strong> (Settings → Your business),
+        for example &ldquo;I agree that One Thai Restaurants Ltd uses my details&hellip;&rdquo;. When
+        it is empty the box uses your Brand name (Brand &amp; theme), and when that is empty too,
+        your account name. Its wording is fixed: only the name in it changes. The newsletter box
+        shows the newsletter sentence from Settings → Your business, or its default (&ldquo;Send me
+        the One Thai newsletter&hellip;&rdquo;), with your names filled in.
+      </P>
+      <P>
+        A change to these names or to the newsletter sentence shows at checkout straight away; it
+        doesn&apos;t wait for Publish. If you change them while a guest has the checkout open, the
+        guest&apos;s order isn&apos;t placed: they see the new words with both boxes unticked, and
+        are asked to read them and tick again.
+      </P>
+      <P>
+        If your site has a published Privacy Policy page (Website → Legal &amp; cookies), a link to
+        it shows under the boxes. Each order keeps a record of exactly what the guest agreed to
+        and when, and the order shows it under the guest&apos;s details. Orders placed before a
+        change keep the words their guest agreed to.
       </P>
       <H3>Handling orders</H3>
       <DataTable

@@ -94,14 +94,31 @@ export function Section() {
       <P>
         Checkout has a required "order-only use of my details" box (it covers allergy notes,
         which are health data) and an optional, unticked newsletter box.{' '}
-        <Mono>loadPrivacy(tx, tenantId)</Mono> in <Mono>orderSvc.js</Mono> owns the wording
-        (business name = <Mono>tenant_site.brand_name</Mono>, then <Mono>site_name</Mono>, then{' '}
-        <Mono>tenants.name</Mono>) and finds the privacy policy link (a published tenant-level{' '}
-        <Mono>website_pages</Mono> row with slug <Mono>privacy</Mono>, else a legal page whose slug
-        contains "privacy"). <Mono>GET /order-api/venues/:id</Mono> returns it as{' '}
-        <Mono>privacy</Mono> for the page to show; <Mono>createOrder()</Mono> records the same text.
-        <Mono>OrderBody.data_consent</Mono> must be <Mono>true</Mono> (400 otherwise).
+        <Mono>loadPrivacy(tx, tenantId)</Mono> in <Mono>orderSvc.js</Mono> owns the wording and
+        finds the privacy policy link (a published tenant-level <Mono>website_pages</Mono> row
+        with slug <Mono>privacy</Mono>, else a legal page whose slug contains "privacy").{' '}
+        <Mono>GET /order-api/venues/:id</Mono> returns it as <Mono>privacy</Mono> for the page to
+        show; <Mono>createOrder()</Mono> records the same text. <Mono>OrderBody.data_consent</Mono>{' '}
+        must be <Mono>true</Mono> (400 otherwise).
       </P>
+      <P>
+        The names come from the business names rule (<Mono>docs/BUSINESS_NAMES.md</Mono>, decisions 6
+        and 8), through <Mono>loadBusinessNames()</Mono> (<Mono>services/businessNamesSvc.js</Mono>,
+        website, public); <Mono>tenant_site.site_name</Mono> and <Mono>tenants.name</Mono> are never read
+        here. The order sentence is fixed, <Mono>ORDER_CONSENT</Mono> ("I agree that {'{legal_name}'} uses my
+        details..."), filled by <Mono>fillNames()</Mono> (<Mono>shared/businessNames.js</Mono>) with the Legal
+        business name (empty: the Brand name, then the Account name). The newsletter sentence is the
+        group's (<Mono>tenant_business_details.newsletter_text</Mono>, Settings, Your business, else{' '}
+        <Mono>DEFAULT_NEWSLETTER</Mono>), filled the same way (<Mono>names.newsletter.filled</Mono>). Both
+        are read live: a change shows at once, with no Publish.
+      </P>
+      <DataTable
+        head={['Part', 'Notes']}
+        rows={[
+          ['privacy (GET /order-api/venues/:id)', "{ business (the Brand name), policy_url | null, data_text, marketing_text, fingerprint }. fingerprint: wordsFingerprint(data_text, marketing_text) and policy_url: privacyPagePath(), both in businessNamesSvc.js (the one fingerprint and the one Privacy page look-up, which the gift voucher shop uses too)."],
+          ['OrderBody.consent_words', "Optional: the fingerprint of the words the page showed (ordering.eta sends privacy.fingerprint). createOrder() works the words out again before anything is taken or stored; when they differ, 409 code words_changed, error WORDS_CHANGED_WORDS and privacy (today's words): nothing is stored (no customer, no newsletter tick, no order). The page shows the new words with both ticks cleared. Without it (a page loaded before it), the order records the words worked out at that moment."],
+        ]}
+      />
       <DataTable
         head={['Column', 'Notes']}
         rows={[
@@ -294,7 +311,7 @@ export function Section() {
       <DataTable
         head={['Step', 'Code']}
         rows={[
-          ['Guest places order', "POST /order-api/venues/:venueId/orders (OrderBody). createOrder(): settings, gateway, slot check and order number under the advisory lock, server pricing, min order, customer upsert, INSERT as pending_payment. Then startPayment() outside the transaction (the gateway may call a provider)."],
+          ['Guest places order', "POST /order-api/venues/:venueId/orders (OrderBody). createOrder(): settings, the privacy words against consent_words (409 words_changed), gateway, slot check and order number under the advisory lock, server pricing, min order, customer upsert, INSERT as pending_payment. Then startPayment() outside the transaction (the gateway may call a provider)."],
           ['Payment result', "none: placeOrder() at once. pending: order_payments row + client action. applyPaymentResult() is idempotent; a second success for an already-paid order (a retry and a late earlier attempt both going through) is refunded automatically, never counted twice. A failed payment leaves the order pending_payment; POST /orders/:token/pay starts a new attempt."],
           ['Placed', "placed (or accepted when auto_accept). WS broadcast order.created to the venue room; order_confirmation email."],
           ['Staff', "changeStatus() with TRANSITIONS; accept can push promised_at by prep minutes. Reject/cancel of a paid order refunds through refundOrder(). markPaid() records cash / card_terminal. refundOrder() refunds online payments through their gateway and records counter refunds."],

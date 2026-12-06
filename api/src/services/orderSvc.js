@@ -27,6 +27,8 @@ import { taxFor } from '../../../shared/tax.js'
 import { loadTaxRates, saleContext } from './taxSvc.js'
 import { onlineFlows } from './orderFlowSvc.js'
 import { cleanFlowsOff, cleanFlowsAsked } from '../../../shared/pos/orderFlows.js'
+import { loadBusinessNames, wordsFingerprint, privacyPagePath } from './businessNamesSvc.js'
+import { fillNames } from '../../../shared/businessNames.js'
 
 // An unpaid online order holds its slot this long, then expires.
 export const PENDING_TTL_MINS = 30
@@ -656,35 +658,60 @@ async function placeOrder(tx, order, settings, actor) {
 
 const CreateError = (status, message, extra) => Object.assign(httpError(status, message), extra || {})
 
-// Create an order from the guest's basket. Returns { order, items, payment }.
-// Pricing, slot and minimum-order checks all run here, against the live
-// menu, under a per-venue-per-day lock so two guests can't both take the
-// last place in a slot.
 // ── GDPR (migration 125) ───────────────────────────────────────
 // The wording the guest sees at checkout. The server owns it: the guest
 // page shows what GET /order-api/venues/:id returns, and createOrder()
 // records this same text on the order, so what was agreed to can be shown
 // later. Change the wording here only.
+//
+// Business names (docs/BUSINESS_NAMES.md, decisions 6 and 8): the order
+// sentence is fixed (not an editable box yet), and names the Legal business
+// name through the names rule; the newsletter sentence is the group's own
+// (Settings > Your business, else its default), with {brand} and
+// {legal_name} filled in. Both come from loadBusinessNames() (website,
+// public), never from tenant_site or tenants.name read here.
+
+/** What a guest agrees to for an online order. {legal_name}: the Legal business name, else the Brand name. */
+export const ORDER_CONSENT =
+  'I agree that {legal_name} uses my details, including any allergy information I give, only to prepare this order and to contact me about it.'
+
+/** The answer to an order whose words changed while the guest was on the page (409 words_changed). */
+export const WORDS_CHANGED_WORDS = 'The words you agree to have changed since this page opened: please read them and tick again'
+
+// The fingerprint of the two sentences the guest is shown (wordsFingerprint(),
+// businessNamesSvc.js, the same one the gift voucher shop uses): the page
+// sends it back with the order, and an order whose words changed since the
+// page loaded asks the guest to tick again (decision 8).
+
+/**
+ * The checkout's privacy words: { business (the Brand name), policy_url
+ * (the published privacy page, or null), data_text (ORDER_CONSENT filled),
+ * marketing_text (the group's newsletter sentence, filled), fingerprint }.
+ */
 export async function loadPrivacy(tx, tenantId) {
-  const [row] = await tx`
-    SELECT COALESCE(NULLIF(ts.brand_name, ''), NULLIF(ts.site_name, ''), t.name) AS business,
-           (SELECT '/p/' || p.slug FROM website_pages p
-             WHERE p.tenant_id = t.id AND p.venue_id IS NULL AND p.is_published
-               AND (p.slug = 'privacy' OR (p.is_legal AND p.slug ILIKE '%privacy%'))
-             ORDER BY (p.slug = 'privacy') DESC LIMIT 1) AS policy_url
-      FROM tenants t
-      LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
-     WHERE t.id = ${tenantId}
-  `
-  const business = row?.business || 'We'
+  const names = await loadBusinessNames(tx, tenantId)
+  const policyUrl = await privacyPagePath(tx, tenantId)
+  const words = {
+    data_text: fillNames(ORDER_CONSENT, names?.values).text,
+    marketing_text: names?.newsletter.filled ?? '',
+  }
   return {
-    business,
-    policy_url: row?.policy_url || null,
-    data_text: 'I agree that ' + business + ' uses my details, including any allergy information I give, only to prepare this order and to contact me about it.',
-    marketing_text: 'Send me the ' + business + ' newsletter: occasional, carefully crafted emails with news and offers. Optional. I can unsubscribe at any time.',
+    business: names?.brand.name || '',
+    policy_url: policyUrl,
+    ...words,
+    fingerprint: wordsFingerprint(words.data_text, words.marketing_text),
   }
 }
 
+// Create an order from the guest's basket. Returns { order, items, payment }.
+// Pricing, slot and minimum-order checks all run here, against the live
+// menu, under a per-venue-per-day lock so two guests can't both take the
+// last place in a slot.
+// The guest's words: body.consent_words is the fingerprint of the privacy
+// words the page showed (loadPrivacy()); when today's differ, 409
+// words_changed with them ({ privacy }) and nothing is stored, so the guest
+// reads and ticks again. An order without it (a page from before) records
+// the words worked out now.
 export async function createOrder({ venue, body, gatewayCtx = {} }) {
   // The group's payment accounts (Stripe, migration 215) for the gateways.
   gatewayCtx = { ...(await paymentContext(venue)), ...gatewayCtx }
@@ -700,6 +727,12 @@ export async function createOrder({ venue, body, gatewayCtx = {} }) {
     const settings = await loadSettings(tx, venue.id)
     if (!settings.is_enabled) throw CreateError(422, 'Online ordering is not available here')
     if (settings.is_paused) throw CreateError(422, settings.pause_message || 'We are not taking online orders right now')
+    // The words the guest agrees to, checked against what the page showed
+    // before anything is taken or stored (business names, decision 8).
+    const privacy = await loadPrivacy(tx, venue.tenant_id)
+    if (body.consent_words && body.consent_words !== privacy.fingerprint) {
+      throw httpError(409, WORDS_CHANGED_WORDS, { code: 'words_changed', privacy })
+    }
 
     const gateway = checkoutGateways(settings, { venue, ...gatewayCtx }).find(g => g.key === body.payment_method)
     if (!gateway) throw CreateError(422, 'That payment method is not available')
@@ -801,7 +834,6 @@ export async function createOrder({ venue, body, gatewayCtx = {} }) {
          WHERE id = ${customerId}
       `
     }
-    const privacy = await loadPrivacy(tx, venue.tenant_id)
     const consentAt = now.toISOString()
     const consent = {
       data: { text: privacy.data_text, at: consentAt },

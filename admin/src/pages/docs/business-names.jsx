@@ -75,6 +75,14 @@ export function Section() {
         and <Mono>inputs</Mono> (<Mono>account_name</Mono>, <Mono>brand_name</Mono>). Null for a tenant that
         doesn&apos;t exist.
       </P>
+      <P>
+        The same file holds the two other things every guest form with words to tick needs, so no area works them out
+        again: <Mono>wordsFingerprint(...texts)</Mono>, the first 16 hex of sha256 of the texts joined by line breaks
+        (the page sends it back, and a sale whose words changed since the page opened is refused so the guest ticks
+        again, decision 8), and <Mono>privacyPagePath(tx, tenantId)</Mono>, the group&apos;s published Privacy page
+        (<Mono>/p/privacy</Mono>, else a legal page whose slug has &quot;privacy&quot; in it), or null. Online
+        ordering&apos;s <Mono>loadPrivacy()</Mono> uses both.
+      </P>
 
       <H3>Table and routes</H3>
       <DataTable

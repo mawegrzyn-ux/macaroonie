@@ -12,7 +12,7 @@
 //   GET  /venues/:venueId                           menu, settings, dates, payment methods
 //   GET  /venues/:venueId/slots?date=YYYY-MM-DD     collection times for a day
 //   POST /venues/:venueId/quote                     price a basket (display only)
-//   POST /venues/:venueId/orders                    place an order, start its payment
+//   POST /venues/:venueId/orders                    place an order, start its payment (409 words_changed: the privacy words changed)
 //   GET  /orders/:token                             order status for the guest
 //   POST /orders/:token/pay                         restart an unpaid order's payment
 //   POST /orders/:token/payments/:paymentId/confirm the browser finished a payment step
@@ -116,6 +116,10 @@ const OrderBody = z.object({
   // their details; the newsletter stays optional.
   data_consent:     z.literal(true, { errorMap: () => ({ message: 'Please agree to how we use your details for this order' }) }),
   marketing_opt_in: z.boolean().default(false),
+  // Business names (decision 8): the fingerprint of the privacy words the
+  // page showed (privacy.fingerprint); optional, so a page loaded before it
+  // still orders. When the words changed since, 409 words_changed.
+  consent_words:    z.string().trim().max(64).optional(),
   tip_percent:      z.number().int().min(0).max(50).default(0),
   payment_method:   z.string().min(1).max(40),
   ...PromoFields,
