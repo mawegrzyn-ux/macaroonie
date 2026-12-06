@@ -10,6 +10,7 @@ import { Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { HeaderBlockEditor } from './editors/SiteBlockEditors'
 import { LinkCatalogProvider } from './LinkPicker'
+import { SiteNamesContext, useWebsiteNames } from './siteNames'
 
 export function BrandHeaderSection() {
   const api = useApi()
@@ -18,6 +19,9 @@ export function BrandHeaderSection() {
     queryKey: ['tenant-site'],
     queryFn:  () => api.get('/website/tenant-site'),
   })
+  // The group's names (siteNames.js), for the editor's name lines: the
+  // shared header is drawn with the Brand name.
+  const { data: names = null } = useWebsiteNames()
   const baseline = useMemo(() => tenantSite.header_config || {}, [tenantSite.header_config])
   const [data, setData] = useState(baseline)
   useEffect(() => setData(baseline), [baseline])
@@ -37,6 +41,7 @@ export function BrandHeaderSection() {
   }), [tenantSite.home_blocks])
 
   return (
+    <SiteNamesContext.Provider value={names}>
     <LinkCatalogProvider value={catalogValue}>
       <div className="bg-background border rounded-xl overflow-hidden">
         <div className="px-5 py-3 section-head">
@@ -67,5 +72,6 @@ export function BrandHeaderSection() {
         </div>
       </div>
     </LinkCatalogProvider>
+    </SiteNamesContext.Provider>
   )
 }

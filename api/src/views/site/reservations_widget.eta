@@ -72,7 +72,9 @@ function _pickNum(a, b, fb) {
 }
 
 const _headerShow    = _pickBool(_wc.headerShow,     _wd.header_show,       true)
-const _headerText    = _pickStr (_wc.headerText,     _wd.header_text,       it.tenantName || '')
+/* The header falls back to the website name (siteRenderer.js: the names
+   rule, a location's own name on its widget, else the Brand name). */
+const _headerText    = _pickStr (_wc.headerText,     _wd.header_text,       it.siteName || '')
 const _subheaderText = _pickStr (_wc.subheaderText,  _wd.subheader_text,    'Book a table')
 const _btnBg         = _pickStr (_wc.buttonBg,       _wd.button_bg,         null)
 const _btnFg         = _pickStr (_wc.buttonFg,       _wd.button_fg,         '#ffffff')
@@ -188,7 +190,7 @@ const _accentEffective = _btnBg || it.accent
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
-  <title>Reservations — <%= it.tenantName %></title>
+  <title>Reservations — <%= it.siteName %></title>
   <% if (_gfUrl) { %>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -432,7 +434,6 @@ const _accentEffective = _btnBg || it.accent
       var MODE      = <%~ it.scriptJson(it.mode) %>;          // 'venue' | 'tenant'
       var VENUES    = <%~ it.scriptJson(it.venues) %>;
       var API       = <%~ it.scriptJson(it.apiBase) %>;
-      var TENANT    = <%~ it.scriptJson(it.tenantName) %>;
       var INITIAL_VENUE_ID = <%~ it.scriptJson(it.initialVenueId || null) %>;
       var LARGE_PARTY_TEXT = <%~ it.scriptJson(_largePartyTxt || '') %>;
       var CONFIRM_HEADING   = <%~ it.scriptJson(_confirmHeading  || '') %>;

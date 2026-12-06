@@ -107,6 +107,22 @@ export function Section() {
         <Mono>shared/test/businessNames.test.mjs</Mono>, <Mono>api/test/shell-business-details.test.mjs</Mono> (routes
         and loader) and <Mono>api/test/website-business-names.test.mjs</Mono> (the migration on the old shapes).
       </P>
+
+      <H3>The website on the rule (pull request 2)</H3>
+      <DataTable
+        head={['Piece', 'What it does']}
+        rows={[
+          ['publicNames(n)', 'businessNamesSvc.js: { brand, website, legal, values, details: { privacy_email, company_number, registered_office } }, what a page may show (no inputs, no newsletter).'],
+          ['it.names', 'siteDataSvc.js puts publicNames() on every bundle: the live and published tenant bundles (with the venue when the group has one location) and each location bundle (with that venue, so its own name counts while use_brand_override is on). Read live, never from the snapshot. head.eta (title, Restaurant JSON-LD, breadcrumb, og:site_name), header.eta, footer.eta and empty_state.eta read it.names.website.name; header_config.brand_text and the group site_name are read nowhere.'],
+          ['The footer', 'copyrightLine(text, values) (shared/businessNames.js): the typed line or DEFAULT_COPYRIGHT (the copyright sign, {year} {legal_name}.), with {year}, {brand} and {legal_name} filled (FOOTER_KEYS). companyLine({ legal_name, company_number, registered_office }): the company line, or null when neither detail is filled. Both reach the partial through it.siteBlocks, and the canvas footer (canvas/siteBlocks.jsx) calls the same two.'],
+          ['Legal pages', 'isLegalPage(page) and LEGAL_SLUGS (shared/sitePages.js): terms, privacy, cookies, or website_pages.is_legal. page_body.eta fills a legal page\'s rendered blocks and its content with fillPageNames(html, values) (fillNames with html: true, so the names are escaped). Other pages are never filled. defaultLegalContent(kind, ctx) in routes/website.js writes {brand} and {legal_name}, and the contact email and company details as they are at the time (escaped).'],
+          ['POST /api/website/legal-pages', 'Website manage. Body { fresh?: boolean }. Makes the missing pages; with fresh: true it first runs refuseLockedChanges(req, every legal page\'s blocks, []) (403 locked_blocks for someone who can\'t lock), then rewrites each page\'s content, sets blocks NULL and is_legal true. Answers { pages: [{ slug, status: created | exists | refreshed }] }.'],
+          ['GET /api/website/names', 'Website view. ?venue_id= optional (refuseOtherTenantsVenues checks it). { account, brand, website, legal, values, details }. The office reads it through useWebsiteNames(venueId) (components/website-builder/siteNames.js, public in areas.json, query key [website-names, venueId or group]); useRefreshNames() after a name changes; SiteNamesContext carries the names of the page being built to the canvas (PageBuilder).'],
+          ['Saving a footer', 'refuseFooterNameTypos() in routes/website.js: 422 code name_placeholder with problems (wordingProblems() with FOOTER_KEYS) for a misspelt placeholder in footer_config.copyright_text or any footer block\'s, children included: PATCH /tenant-site, PATCH and POST /brand-defaults, PATCH /config, POST and PATCH /pages.'],
+          ['Other readers', 'siteRenderer.js: the order, loyalty and voucher page titles, llms.txt (and publicSite.js\'s), both booking widgets (siteName: a venue\'s own name with a venue), the staging login (stagingName()). routes/themes.js sends the Brand name to the theme maker. The office: the theme maker, the wizard summary, the widget page and booking block Header text, SEO Meta title and a page\'s title hint, each with its Using line.'],
+          ['Tests', 'api/test/website-names-live.test.mjs (the site, widgets, llms.txt, staging, the footer, legal pages, publishing), shared/test/publishCheck.test.mjs (name_placeholder), shared/test/businessNames.test.mjs (copyrightLine, companyLine), shared/test/siteConfig.test.mjs (no name merged, legal pages).'],
+        ]}
+      />
     </section>
   )
 }

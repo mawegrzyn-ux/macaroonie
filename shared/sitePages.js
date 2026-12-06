@@ -23,3 +23,10 @@ export function pagePath(p, anchor) {
   const base = sys ? sys.path : '/p/' + (p && p.slug)
   return anchor ? base + '#' + anchor : base
 }
+
+// The legal pages (Website > Legal & cookies): the three a group can
+// generate, and any page marked legal. The footer links them, and their
+// names ({brand}, {legal_name}) are filled in each time they are shown
+// (shared/businessNames.js fillNames(), decision 7 in docs/BUSINESS_NAMES.md).
+export const LEGAL_SLUGS = Object.freeze(['terms', 'privacy', 'cookies'])
+export const isLegalPage = page => !!page && (LEGAL_SLUGS.includes(page.slug) || !!page.is_legal)

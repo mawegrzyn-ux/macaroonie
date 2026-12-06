@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils'
 import { FileDropArea } from '@/components/FileDropArea'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
 import { useAiStatus } from '@/components/ai/ChatView'
+import { useWebsiteNames } from '@/components/website-builder/siteNames'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import {
   extractPalette, kitsFromPalette, normaliseKit, kitFontsUrl, kitFromCurrent, kitFromBrand,
@@ -278,8 +279,11 @@ export function ThemeMaker({ target, current, onApply, onClose }) {
   const api = useApi()
   const { data: ai } = useAiStatus()
   const canAi = !!ai?.can_chat
+  // The group's look (its colours and logo) from tenant_site; the brand name
+  // the samples show, read live by the names rule.
   const { data: site } = useQuery({ queryKey: ['tenant-site'], queryFn: () => api.get('/website/tenant-site'), staleTime: 60_000 })
-  const brandName = site?.brand_name || site?.site_name || 'Your restaurant'
+  const { data: names } = useWebsiteNames()
+  const brandName = names?.brand?.name || 'Your restaurant'
 
   const [picture, setPicture] = useState(null)       // { preview, data, media_type, palette }
   const [reading, setReading] = useState(false)

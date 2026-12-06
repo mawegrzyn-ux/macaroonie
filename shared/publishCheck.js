@@ -9,7 +9,9 @@
 //   error    broken links and test pages: publishing needs a tick to go ahead
 //   warning  data blocks that will show nothing, pictures without alt text,
 //            pages without a description, two blocks asking for one anchor,
-//            block colours that are hard to read
+//            block colours that are hard to read, a misspelt name
+//            placeholder in the footer's copyright line or on a legal page
+//            (shared/businessNames.js; guests would see it as typed)
 // A hidden block (E3) is left out of everything: the site doesn't draw it.
 
 import { resolveBlockAnchor, sanitizeAnchorId, SLOT_FIELD } from './blockAnchors.js'
@@ -18,6 +20,8 @@ import { findUsContent, contactHasContent } from './placeBlocks.js'
 import { ctaLayout } from './ctaBlock.js'
 import { galleryLinks } from './galleryBlock.js'
 import { designContrasts, UNSTYLED_BLOCKS, MIN_CONTRAST, blockShown } from './blockStyle.js'
+import { fillNames, WORDING_KEYS, FOOTER_KEYS } from './businessNames.js'
+import { isLegalPage } from './sitePages.js'
 
 // Words that mark a page as not meant for guests yet, in its title or address.
 export const TEST_PAGE_WORDS = /\b(test|tests|testing|dummy|temp|tmp|untitled|lorem|ipsum|asdf)\b/i
@@ -192,6 +196,33 @@ export function emptyBlock(block, ctx) {
 }
 
 /**
+ * The misspelt name placeholders in text the site fills in ({brnad},
+ * {legal name}), each as typed: the footer's copyright line takes
+ * FOOTER_KEYS, a legal page WORDING_KEYS. Other words in braces are fine.
+ */
+export function misspeltNames(text, keys = WORDING_KEYS) {
+  return fillNames(text, {}, { keys }).unknown
+}
+
+/** Every piece of text in a block's own data (not its Columns' or Tabs' blocks, which are checked as blocks). */
+export function blockTexts(block) {
+  const out = []
+  const slot = SLOT_FIELD[block?.type]
+  const walk = v => {
+    if (typeof v === 'string') out.push(v)
+    else if (Array.isArray(v)) v.forEach(walk)
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk)
+  }
+  for (const [k, v] of Object.entries(block?.data || {})) if (k !== slot) walk(v)
+  return out
+}
+
+const fillWords = keys => keys.map(k => '{' + k + '}').join(', ').replace(/, ([^,]*)$/, ' or $1')
+const nameProblem = (tokens, where, keys) =>
+  'has ' + tokens.join(' and ') + ' ' + where + ', which ' + (tokens.length === 1 ? 'isn\'t a name' : 'aren\'t names') +
+  ' we can fill in: use ' + fillWords(keys) + '. Guests would see it as typed'
+
+/**
  * The check. `site` is what a publish makes live:
  *   units          the pages to check: [{ place, path, kind ('home' | 'location' | 'page' | 'modal'),
  *                  title, slug, description, venue_slug, blocks, ctx }], where ctx is the
@@ -203,6 +234,9 @@ export function emptyBlock(block, ctx) {
  *   venuePages     { [venue slug]: published pages and pop-ups }
  *   locationBlocks { [venue slug]: the location page's blocks }
  *   siteDescription the site's own description (SEO), the pages' fallback
+ *   footer         the site's own footer (tenant_site.footer_config), for its copyright line
+ * A page unit can also carry content (its HTML) and is_legal: a legal page's
+ * names are filled in when it is shown (shared/sitePages.js isLegalPage()).
  * Returns { errors, warnings }, each [{ level, code, text, place, block_id, block_type, block_name }].
  */
 export function checkSite(site) {
@@ -215,7 +249,22 @@ export function checkSite(site) {
     ;(level === 'error' ? errors : warnings).push(issue)
   }
 
+  // The site's own footer: its copyright line takes {year}, {brand} and {legal_name}.
+  const siteFooter = misspeltNames(site.footer?.copyright_text, FOOTER_KEYS)
+  if (siteFooter.length) {
+    add('warning', 'name_placeholder', nameProblem(siteFooter, 'in its copyright line', FOOTER_KEYS),
+      { place: { label: 'Footer', section: 'tenant-footer', venue_id: null, page_id: null } }, { id: null, type: 'footer' })
+  }
+
   for (const unit of site.units || []) {
+    // A legal page's own HTML is filled in when it is shown (only while it
+    // has no blocks: a page with blocks never shows its HTML).
+    const legal = (unit.kind === 'page' || unit.kind === 'modal') && isLegalPage(unit)
+    if (legal && !(unit.blocks || []).length) {
+      const inHtml = misspeltNames(unit.content, WORDING_KEYS)
+      if (inHtml.length) add('warning', 'name_placeholder', nameProblem(inHtml, 'in its HTML', WORDING_KEYS), unit, null)
+    }
+
     // Test pages about to go live.
     if ((unit.kind === 'page' || unit.kind === 'modal') && (TEST_PAGE_WORDS.test(unit.title || '') || TEST_PAGE_WORDS.test(String(unit.slug || '').replace(/[-_]/g, ' ')))) {
       add('error', 'test_page', 'looks like a test page and goes live with this publish. Untick Published on it, or rename it if it is meant for guests', unit, null)
@@ -247,6 +296,15 @@ export function checkSite(site) {
       }
       const empty = emptyBlock(block, unit.ctx || {})
       if (empty) add('warning', 'empty_block', empty + ', so the site shows nothing for it', unit, block)
+
+      // Names the site fills in: a footer's copyright line, a legal page's block text.
+      if (block.type === 'footer') {
+        const bad = misspeltNames(block.data?.copyright_text, FOOTER_KEYS)
+        if (bad.length) add('warning', 'name_placeholder', nameProblem(bad, 'in its copyright line', FOOTER_KEYS), unit, block)
+      } else if (legal) {
+        const bad = [...new Set(blockTexts(block).flatMap(t => misspeltNames(t, WORDING_KEYS)))]
+        if (bad.length) add('warning', 'name_placeholder', nameProblem(bad, 'in its text', WORDING_KEYS), unit, block)
+      }
 
       const d = block.data || {}
       const alt = (unit.ctx && unit.ctx.media_alt) || {}

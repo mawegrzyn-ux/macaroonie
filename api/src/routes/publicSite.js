@@ -68,7 +68,7 @@ export default async function publicSiteRoutes(app) {
 
     const base = `${env.PUBLIC_SITE_SCHEME}://${req.params.slug}.${env.PUBLIC_ROOT_DOMAIN}`
     const ts   = bundle.tenant_site
-    const name = ts.site_name || bundle.tenant_name || ''
+    const name = bundle.names.website.name
     const desc = ts.meta_description || ''
 
     const lines = []

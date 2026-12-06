@@ -46,6 +46,7 @@ export async function publishCheck(tenantId) {
     units.push({
       place: { label: pageName(p), section: 'tenant-pages', venue_id: null, page_id: p.id },
       kind: p.kind === 'modal' ? 'modal' : 'page', title: p.title, slug: p.slug, description: p.meta_description,
+      content: p.content, is_legal: p.is_legal,
       blocks: p.blocks || [], ctx: tenantCtx, venue_slug: null,
     })
   }
@@ -76,6 +77,7 @@ export async function publishCheck(tenantId) {
         units.push({
           place: { label: v.name + ': ' + pageName(p).replace(/^./, c => c.toLowerCase()), section: 'pages', venue_id: v.id, page_id: p.id },
           kind: p.kind === 'modal' ? 'modal' : 'page', title: p.title, slug: p.slug, description: p.meta_description,
+          content: p.content, is_legal: p.is_legal,
           blocks: p.blocks || [], ctx, venue_slug: v.slug,
         })
       }
@@ -90,6 +92,7 @@ export async function publishCheck(tenantId) {
     venuePages,
     locationBlocks,
     siteDescription: tb.tenant_site.meta_description,
+    footer: tb.tenant_site.footer_config,
   })
   return { checked: true, ...result }
 }

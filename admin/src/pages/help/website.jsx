@@ -57,7 +57,7 @@ export function Section() {
           ['Setup & domain',   'Subdomain slug, custom domain (with DNS verification), publish toggle.'],
           ['Template',         'Visual layout. Pick Classic (warm, traditional) or Modern (editorial, full-bleed hero).'],
           ['Theme',            'Your look & feel — independent of template. Colours, fonts, sizes, spacing, corners, buttons.'],
-          ['Look & layout',    'The site name and social-preview picture, the boxed inset layout, and a location\'s own look. The logo, colours and fonts are on the Brand & theme page (see Brand & Theme); the website uses them once published.'],
+          ['Look & layout',    'The social-preview picture, the boxed inset layout, and a location\'s own look and name. The brand name, logo, colours and fonts are on the Brand & theme page (see Brand & Theme): the website shows the brand name at once, and the logo, colours and fonts once published.'],
           ['Hero',             'The first screen guests see: image, heading, subheading, call-to-action button.'],
           ['About',            'Short story / description with an optional image.'],
           ['Gallery',          'Photo grid. Drag to reorder, add captions, upload new images. In the page builder\'s Gallery block, each picture can have words along its bottom and an icon button with a link.'],
@@ -487,7 +487,7 @@ export function Section() {
         head={['Kind', 'What it finds']}
         rows={[
           ['Problems to fix (red)', 'Links that go nowhere: to a page, pop-up or location that isn\'t on the published site, or to an anchor (#menu) that no block on that page has. Pages and pop-ups whose title or address look like a test (test, dummy, temp, untitled, lorem ipsum).'],
-          ['Things to look at (amber)', 'Blocks that will show nothing (Opening hours with no hours, Find us with no address or map, a Gallery or Image with no picture, a menu that no longer exists...), pictures with no alt text, pages with no description for search engines, two blocks on a page asking for the same anchor, and colours that are hard to read.'],
+          ['Things to look at (amber)', 'Blocks that will show nothing (Opening hours with no hours, Find us with no address or map, a Gallery or Image with no picture, a menu that no longer exists...), pictures with no alt text, pages with no description for search engines, two blocks on a page asking for the same anchor, colours that are hard to read, and a name placeholder typed wrong ({brnad} for {brand}) in the footer\'s copyright line or on a legal page, which guests would see as typed.'],
         ]}
       />
       <P>
@@ -642,9 +642,11 @@ export function Section() {
         Every location&apos;s page starts on the group&apos;s brand (the logo, colours and fonts on the{' '}
         <strong>Brand &amp; theme</strong> page) and the website&apos;s layout. If you run more than one
         venue and want one location&apos;s page to look different (its own logo, colours, even its own
-        site name), open Website &gt; <strong>Look &amp; layout</strong> and tap{' '}
+        name), open Website &gt; <strong>Look &amp; layout</strong> and tap{' '}
         <strong>Give a location its own look</strong>, then pick the venue. This copies today&apos;s
-        settings as a starting point and adds the venue as its own pill: from then on, editing that pill
+        look as a starting point (not the name: the location shows your brand name until you type one in
+        its <strong>Site name</strong> box, and the line under the box says which name it uses) and adds
+        the venue as its own pill: from then on, editing that pill
         only changes that location, and the group&apos;s brand only changes locations without their own
         look. A new venue can get its own look while it is set up (New venue &gt; Brand &amp; theme).
       </P>
@@ -793,7 +795,9 @@ export function Section() {
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
         <li>
           <strong>Header</strong> — show/hide the brand line at top, override the
-          header text, override the "Book a table" sub-line.
+          header text, override the "Book a table" sub-line. Left empty, the header shows the website
+          name: your brand name, or a location&apos;s own name where it has its own look (the line under the
+          box says which).
         </li>
         <li>
           <strong>Button</strong> — background and text colour (pick from your brand
@@ -895,7 +899,8 @@ export function Section() {
         Each standalone page, the built-in pages included, has a <strong>Search and sharing</strong> box in
         its details: the <strong>Title in search results</strong> (used exactly as you type it), a{' '}
         <strong>Description</strong> and a <strong>Picture for link previews</strong>. Leave one empty and
-        the page uses its own title with your site&apos;s name after it, and your site&apos;s description and
+        the page uses its own title with your brand name after it (the box shows it, for example{' '}
+        <em>Private dining – One Thai</em>), and your site&apos;s description and
         picture (Website, SEO). Tick <strong>Hide from search engines</strong> for a page you only want
         people to reach from your links, such as a staff page: search engines are asked not to list it, and
         it is left out of your sitemap and <Mono>llms.txt</Mono>. The list of pages marks it{' '}
@@ -968,9 +973,36 @@ export function Section() {
         on every page automatically. Make sure you comply with your cookie-consent rules.
       </P>
 
+      <H3>Your name on the site, the footer and legal pages</H3>
+      <P>
+        The website shows your <strong>brand name</strong> (Brand &amp; theme) in the header, the footer,
+        tab titles, search results, both booking widgets and the staging page. A location with its own look
+        shows its own name on its pages. A new name shows at once: names are never waiting to publish.
+        The header has no separate brand text box any more.
+      </P>
+      <P>
+        The footer&apos;s <strong>Copyright text</strong> can use <Mono>{'{year}'}</Mono>,{' '}
+        <Mono>{'{brand}'}</Mono> and <Mono>{'{legal_name}'}</Mono>; left empty it reads, for example,{' '}
+        <em>{'\u00a9 2026 One Thai Restaurants Ltd.'}</em> (your legal business name from Settings &gt; Your
+        business). The box shows what guests will see, and a placeholder typed wrong is refused in words.
+        When Settings &gt; Your business has a company number or registered office, the footer shows them on
+        a line of their own.
+      </P>
+      <P>
+        Website &gt; <strong>Legal &amp; cookies</strong> makes your Terms, Privacy and Cookies pages. They
+        hold <Mono>{'{brand}'}</Mono> and <Mono>{'{legal_name}'}</Mono>, filled in when a guest opens the page,
+        so a new name shows on them at once; the same goes for text in blocks on those pages, if you rebuild
+        one in the page builder. The card shows the legal name the pages use and warns when there is no
+        privacy contact email. <strong>Make fresh copies</strong> (with an &quot;Are you sure?&quot; step)
+        replaces the three pages with new ones, with your current contact email and company details, and
+        clears any blocks they had (a page with blocks never shows its own text). A locked block on one of
+        them stops it, in words, unless you are an owner or admin. Fresh copies go live on the next Publish.
+        Have the wording checked for your business: it is a starting point, not legal advice.
+      </P>
+
       <H3>Publishing &amp; going live</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Fill in at minimum: site name, logo, hero image + heading, opening hours, contact details.</li>
+        <li>Fill in at minimum: the brand name and logo (Brand &amp; theme), hero image + heading, opening hours, contact details.</li>
         <li>Preview by visiting <Mono>{'https://{slug}.macaroonie.com'}</Mono> — works even while unpublished for admins.</li>
         <li>
           When you're ready, go to <strong>Setup &amp; domain</strong>, flip

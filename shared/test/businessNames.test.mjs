@@ -4,8 +4,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  businessNames, usingLine, fillNames, nameKeyLike, fillHint, wordingProblems, lengthProblem, cleanName, cleanWording,
-  NAME_KEYS, WORDING_KEYS, FOOTER_KEYS, DEFAULT_VOUCHER_CONSENT, DEFAULT_NEWSLETTER, VOUCHER_CONSENT_MAX, NEWSLETTER_MAX,
+  businessNames, usingLine, fillNames, nameKeyLike, fillHint, wordingProblems, lengthProblem, cleanName, cleanWording, copyrightLine, companyLine,
+  NAME_KEYS, WORDING_KEYS, FOOTER_KEYS, DEFAULT_VOUCHER_CONSENT, DEFAULT_NEWSLETTER, VOUCHER_CONSENT_MAX, NEWSLETTER_MAX, DEFAULT_COPYRIGHT,
 } from '../businessNames.js'
 import { ownLook, mergeLocationConfig } from '../siteConfig.js'
 
@@ -33,8 +33,10 @@ test('Website name: a location\'s own Site name only while it uses its own look'
   assert.equal(ownLook({ use_brand_override: true }), true)
   assert.equal(ownLook({ use_brand_override: false }), false)
   assert.equal(ownLook(null), false)
-  assert.equal(mergeLocationConfig({ site_name: 'G' }, { use_brand_override: false, site_name: 'L' }).site_name, 'G')
-  assert.equal(mergeLocationConfig({ site_name: 'G' }, { use_brand_override: true, site_name: 'L' }).site_name, 'L')
+  assert.equal(mergeLocationConfig({ logo_url: 'g.png' }, { use_brand_override: false, logo_url: 'l.png' }).logo_url, 'g.png')
+  assert.equal(mergeLocationConfig({ logo_url: 'g.png' }, { use_brand_override: true, logo_url: 'l.png' }).logo_url, 'l.png')
+  // The name is never merged: it is read live by the rule (decision 3).
+  assert.equal(mergeLocationConfig({ site_name: 'G' }, { use_brand_override: true, site_name: 'L' }).site_name, 'G')
 })
 
 test('Legal business name: empty uses the Brand name, and through it the Account name', () => {
@@ -181,4 +183,23 @@ test('cleanName and cleanWording', () => {
   assert.equal(cleanName(null), '')
   assert.equal(cleanWording('  '), null)
   assert.equal(cleanWording(' Hi {brand} '), 'Hi {brand}')
+})
+
+test('copyrightLine: the typed line or the default, names and the year filled', () => {
+  const values = { brand: 'One Thai', legal_name: 'One Thai Restaurants Ltd', year: 2026 }
+  assert.equal(DEFAULT_COPYRIGHT, '© {year} {legal_name}.')
+  assert.equal(copyrightLine('', values), '© 2026 One Thai Restaurants Ltd.', 'empty: the default')
+  assert.equal(copyrightLine('  ', values), '© 2026 One Thai Restaurants Ltd.')
+  assert.equal(copyrightLine('© {year} {brand}. All rights reserved.', values), '© 2026 One Thai. All rights reserved.')
+  assert.equal(copyrightLine('Made by {brnad}', values), 'Made by {brnad}', 'a misspelt one stays as typed (Save refuses it)')
+  assert.equal(copyrightLine('Smith & Sons', values), 'Smith & Sons', 'plain text: the template escapes it')
+})
+
+test('companyLine: only with a company number or a registered office', () => {
+  assert.equal(companyLine({ legal_name: 'One Thai Restaurants Ltd' }), null)
+  assert.equal(companyLine({ legal_name: 'One Thai Restaurants Ltd', company_number: ' 01234567 ' }),
+    'One Thai Restaurants Ltd. Company number 01234567.')
+  assert.equal(companyLine({ legal_name: 'One Thai Ltd.', registered_office: '1 High Street\n London \n\nW1 1AA' }),
+    'One Thai Ltd. Registered office: 1 High Street, London, W1 1AA.', 'lines joined, no stop doubled')
+  assert.equal(companyLine({ company_number: '42', registered_office: '1 High Street.' }), 'Company number 42. Registered office: 1 High Street.')
 })

@@ -1,6 +1,7 @@
 // The website's check before publishing (shared/publishCheck.js, website
 // builder step S2): errors (broken links, test pages) and warnings (empty
-// data blocks, missing alt text, descriptions, repeated anchors, contrast).
+// data blocks, missing alt text, descriptions, repeated anchors, contrast,
+// misspelt name placeholders such as {brnad}).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { checkSite, brokenLink, emptyBlock, anchorsOf, eachShownBlock, TEST_PAGE_WORDS } from '../publishCheck.js'
@@ -157,4 +158,32 @@ test('empty data blocks, by the rule each partial draws with', () => {
   assert.equal(emptyBlock(blk('s', 'cta_strip', {}), {}), null, 'a new CTA strip draws its starter words')
   assert.match(emptyBlock(blk('s', 'cta_strip', { heading: '', subheading: '', ctas: [{ text: '' }] }), {}), /no heading, text or button words/)
   assert.equal(emptyBlock(blk('t', 'text', {}), {}), null)
+})
+
+test('a misspelt name placeholder: the footer\'s (c) line, a legal page\'s HTML and block text; other pages are left alone', () => {
+  const legal = (slug, extra) => ({
+    place: { label: 'Page: ' + slug, section: 'tenant-pages', venue_id: null, page_id: 'p-' + slug },
+    kind: 'page', path: '/p/' + slug, slug, title: slug, blocks: [], ctx: { colours: COLOURS }, venue_slug: null, ...extra,
+  })
+  const s = site({
+    homeBlocks: [blk('f1', 'footer', { copyright_text: '© {year} {brnad}' })],
+    units: [
+      home([blk('f1', 'footer', { copyright_text: '© {year} {brnad}' }), blk('f2', 'footer', { copyright_text: '© {year} {legal_name}' })]),
+      legal('privacy', { content: '<p>{legal_nme} keeps your data.</p>' }),
+      legal('terms', { content: '<p>{Legal Name} is ignored here: the page has blocks.</p>', blocks: [blk('t1', 'text', { html: '<p>{Brand} sells vouchers.</p>' })] }),
+      legal('house-rules', { is_legal: true, content: '<p>{brand} and {legal_name} are fine.</p>' }),
+      legal('about', { content: '<p>{brnad} is not checked on an ordinary page.</p>', blocks: [blk('a1', 'text', { html: '<p>{brnad}</p>' })] }),
+    ],
+  })
+  s.footer = { copyright_text: '{year} {legal-name} {venue}' }
+  const found = checkSite(s).warnings.filter(w => w.code === 'name_placeholder')
+  assert.deepEqual(found.map(w => [w.place.label, w.block_id]), [
+    ['Footer', null], ['Home page', 'f1'], ['Page: privacy', null], ['Page: terms', 't1'],
+  ])
+  assert.match(found[0].text, /\{legal-name\}/)
+  assert.doesNotMatch(found[0].text, /\{venue\}/, 'a word that is no name is left alone')
+  assert.match(found[1].text, /\{brnad\}.*\{brand\}, \{legal_name\} or \{year\}/)
+  assert.match(found[2].text, /\{legal_nme\}.*\{brand\} or \{legal_name\}/)
+  assert.match(found[3].text, /\{Brand\}/)
+  assert.ok(!checkSite(s).errors.some(e => e.code === 'name_placeholder'), 'warnings only')
 })

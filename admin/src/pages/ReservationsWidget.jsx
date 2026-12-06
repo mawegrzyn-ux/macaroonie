@@ -25,6 +25,8 @@ import { Save, Loader2, Copy, ExternalLink, X, CalendarCheck, Blocks, Globe, Arr
 import { FontPicker } from '@/components/website-builder/FontPicker'
 import { ThemeColourPicker, resolveRole } from '@/components/website-builder/ThemeColourPicker'
 import { FONT_OPTIONS } from '@shared/fonts.js'
+import { usingLine } from '@shared/businessNames.js'
+import { useWebsiteNames } from '@/components/website-builder/siteNames'
 
 const DEFAULT_SETTINGS = {
   header_show:      true,
@@ -72,6 +74,10 @@ export default function ReservationsWidget() {
     queryFn:  () => api.get('/venues'),
     staleTime: 60_000,
   })
+
+  // The group's website name, read live (shared/businessNames.js): what a
+  // blank Header text shows.
+  const { data: names } = useWebsiteNames()
 
   // Saving the defaults needs Website manage (PATCH /website/tenant-site).
   const { canManage } = usePermission('website')
@@ -169,11 +175,16 @@ export default function ReservationsWidget() {
             <ToggleSwitch checked={!!form.header_show} onChange={set('header_show')} />
           </Field>
           <Field label="Header text"
-            hint="Override the brand/site name shown at the top of the widget. Blank = use site name.">
+            hint="Blank = the website name: your brand name, or a location's own name where it has its own look.">
             <input className={inputClass}
               value={form.header_text || ''}
               onChange={e => set('header_text')(e.target.value)}
-              placeholder={tenantSite?.site_name || tenantSite?.brand_name || 'Site name'} />
+              placeholder={names?.website?.name || ''} />
+            {!form.header_text && usingLine(names?.website) && (
+              <p className="text-[11px] text-muted-foreground mt-1" data-testid="widget-header-using">
+                {usingLine(names.website)}
+              </p>
+            )}
           </Field>
           <Field label="Sub-header"
             hint='Smaller line below the header. Default: "Book a table".'>

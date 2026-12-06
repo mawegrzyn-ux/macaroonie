@@ -7,6 +7,7 @@ import { Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { FooterBlockEditor } from './editors/SiteBlockEditors'
 import { LinkCatalogProvider } from './LinkPicker'
+import { SiteNamesContext, useWebsiteNames } from './siteNames'
 
 export function BrandFooterSection() {
   const api = useApi()
@@ -15,6 +16,9 @@ export function BrandFooterSection() {
     queryKey: ['tenant-site'],
     queryFn:  () => api.get('/website/tenant-site'),
   })
+  // The group's names (siteNames.js), for the editor's name lines: the
+  // shared footer is drawn with the Brand name.
+  const { data: names = null } = useWebsiteNames()
   const baseline = useMemo(() => tenantSite.footer_config || {}, [tenantSite.footer_config])
   const [data, setData] = useState(baseline)
   useEffect(() => setData(baseline), [baseline])
@@ -34,6 +38,7 @@ export function BrandFooterSection() {
   }), [tenantSite.home_blocks])
 
   return (
+    <SiteNamesContext.Provider value={names}>
     <LinkCatalogProvider value={catalogValue}>
       <div className="bg-background border rounded-xl overflow-hidden">
         <div className="px-5 py-3 section-head">
@@ -64,5 +69,6 @@ export function BrandFooterSection() {
         </div>
       </div>
     </LinkCatalogProvider>
+    </SiteNamesContext.Provider>
   )
 }

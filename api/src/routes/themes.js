@@ -24,6 +24,7 @@ import { detectFile } from '../ai/attachments.js'
 import { suggestThemes } from '../services/themeAi.js'
 import { KIT_TARGETS } from '../../../shared/themeKit.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
+import { loadBusinessNames } from '../services/businessNamesSvc.js'
 
 // Which page's Manage a theme for each target needs.
 export const TARGET_MODULE = { website: 'website', kiosk: 'pos_setup', board: 'screens', print: 'menus' }
@@ -76,12 +77,14 @@ export default async function themeRoutes(app) {
       image = { media_type: kind.media_type, data: body.image.data }
     }
 
-    const [site] = await withTenant(req.tenantId, tx => tx`
-      SELECT t.name AS tenant_name, s.site_name, s.brand_name, s.tagline
-        FROM tenants t LEFT JOIN tenant_site s ON s.tenant_id = t.id
-       WHERE t.id = ${req.tenantId}
-    `)
-    const brand = site ? { name: site.brand_name || site.site_name || site.tenant_name || '', tagline: site.tagline || '' } : null
+    // The brand the themes are for: the Brand name from the one names rule
+    // (shared/businessNames.js), and the group's tagline.
+    const brand = await withTenant(req.tenantId, async tx => {
+      const names = await loadBusinessNames(tx, req.tenantId)
+      if (!names) return null
+      const [site] = await tx`SELECT tagline FROM tenant_site WHERE tenant_id = ${req.tenantId}`
+      return { name: names.brand.name, tagline: site?.tagline || '' }
+    })
 
     return suggestThemes({
       tenantId: req.tenantId,

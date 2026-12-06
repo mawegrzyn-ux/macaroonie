@@ -1,11 +1,16 @@
 <%
 const _pageBlocks = Array.isArray(it.page?.blocks) ? it.page.blocks : []
 const _skipChrome = it.skipChrome === true
+/* A legal page holds {brand} and {legal_name}, filled in each time it is
+   shown, in its HTML and in its blocks' text, the names escaped for HTML
+   (decision 7 in docs/BUSINESS_NAMES.md; siteRenderer.js fillPageNames()). */
+const _legal = it.siteBlocks.isLegalPage(it.page)
+const _fill = function (html) { return _legal ? it.siteBlocks.fillPageNames(html, it.names.values) : html }
 %>
 <% if (_pageBlocks.length) { %>
   <% for (const block of _pageBlocks) { %>
     <% if (_skipChrome && (block.type === 'header' || block.type === 'footer' || block.type === 'scrolling_text')) { continue } %>
-    <%~ include('../blocks/renderer', { ...it, block }) %>
+    <%~ _fill(include('../blocks/renderer', { ...it, block })) %>
   <% } %>
 <% } else if (it.page && it.page.content) { %>
   <section class="block" style="padding:48px 0;">
@@ -14,7 +19,7 @@ const _skipChrome = it.skipChrome === true
         <h1 style="font-family:var(--f-heading); margin:0 0 24px;"><%= it.page.title %></h1>
       <% } %>
       <article style="font-size:17px; line-height:1.7; color:var(--c-text); white-space: pre-wrap;">
-        <%~ it.page.content %>
+        <%~ _fill(it.page.content) %>
       </article>
     </div>
   </section>

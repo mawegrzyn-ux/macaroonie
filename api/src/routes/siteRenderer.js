@@ -49,7 +49,9 @@ import { env }            from '../config/env.js'
 import {
   ORDER_PAGE_KEY, DEFAULT_ORDER_PAGE, LOYALTY_PAGE_KEY, DEFAULT_LOYALTY_PAGE, VOUCHERS_PAGE_KEY, DEFAULT_VOUCHERS_PAGE,
 } from '../services/systemPages.js'
-import { pagePath, SYSTEM_PAGES } from '../../../shared/sitePages.js'
+import { pagePath, SYSTEM_PAGES, isLegalPage } from '../../../shared/sitePages.js'
+import { fillNames, copyrightLine, companyLine } from '../../../shared/businessNames.js'
+import { loadBusinessNames } from '../services/businessNamesSvc.js'
 import { serveLoyaltyApp } from '../services/loyaltyPage.js'
 import { serveVoucherPage, serveVoucherShop } from '../services/voucherPage.js'
 import { siteVouchers } from '../services/voucherSales.js'
@@ -223,7 +225,7 @@ const STAGING_OPEN = new Set(['/bimi.svg', '/.well-known/bimi.svg', '/robots.txt
 /** The staging password for a slug's tenant, or null when there is none. */
 async function stagingGate(slug) {
   const [ts] = await systemSql`
-    SELECT ts.tenant_id, ts.site_name, t.name AS tenant_name
+    SELECT ts.tenant_id
       FROM tenant_site ts
       JOIN tenants t ON t.id = ts.tenant_id AND t.is_active = true
      WHERE ts.subdomain_slug = ${slug}
@@ -232,7 +234,13 @@ async function stagingGate(slug) {
   if (!ts) return null
   const access = await loadStagingAccess(ts.tenant_id)
   if (!access) return null
-  return { tenantId: ts.tenant_id, hash: access.password_hash, name: ts.site_name || ts.tenant_name }
+  return { tenantId: ts.tenant_id, hash: access.password_hash }
+}
+
+/** The name the staging password page shows: the website name (the Brand name), read only when the page is drawn. */
+async function stagingName(tenantId) {
+  const n = await withTenant(tenantId, tx => loadBusinessNames(tx, tenantId))
+  return n?.website.name || ''
 }
 
 /** req.url without ?staging_key, for the redirect after a preview link. */
@@ -274,7 +282,7 @@ export default async function siteRendererRoutes(app) {
     }
     reply.code(401)
     await renderStagingLogin(reply, {
-      name: gate.name,
+      name: await stagingName(gate.tenantId),
       next: key ? withoutKey(req.url) : req.url,
       error: key ? 'That preview link has expired. Open staging from the Website page again, or enter the password.' : null,
     })
@@ -290,7 +298,7 @@ export default async function siteRendererRoutes(app) {
     if (!gate) return reply.redirect(next, 303)
     if (!(await checkPassword(req.body?.password, gate.hash))) {
       reply.code(401)
-      return renderStagingLogin(reply, { name: gate.name, next, error: 'That password isn\'t right.' })
+      return renderStagingLogin(reply, { name: await stagingName(gate.tenantId), next, error: 'That password isn\'t right.' })
     }
     reply.header('Set-Cookie', setCookieHeader(cookieValue(gate.tenantId, gate.hash)))
     return reply.redirect(next, 303)
@@ -320,10 +328,16 @@ export default async function siteRendererRoutes(app) {
   // block's styles live in one file used by the site and the builder canvas.
   // The site's fonts load with their italics (words can be set in italics).
   const siteFontsUrl = names => googleFontsUrl(names, { italic: true })
+  // A legal page's drawn HTML with {brand} and {legal_name} filled in, the
+  // names escaped for HTML (decision 7 in docs/BUSINESS_NAMES.md;
+  // shared/page_body.eta). Other words in braces are left as they are.
+  const fillPageNames = (html, values) => fillNames(html, values, { html: true }).text
   const SITE_BLOCKS = { headingLayout, ctaLayout, heroLayout, HERO_ACCENT_CSS, blockFont, styleString, googleFontsUrl: siteFontsUrl, FONT_WEIGHTS, themeFonts, themeFontName, fontStack, accentFontStyle, allergenKey, shopInk, menuItemPrices, menuCurrency,
     sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS, siteLink, scriptJson,
     columnsLayout, columnsClass, columnsCss, blockStyle, blockClass, blockCssClass, designFonts, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS, blockShown,
-    faqAnswerLines, faqPageSchema, siteLanguage, galleryOverlay, galleryOverlayLook, galleryIconSvg, GALLERY_BREAKS }
+    faqAnswerLines, faqPageSchema, siteLanguage, galleryOverlay, galleryOverlayLook, galleryIconSvg, GALLERY_BREAKS,
+    // The names (it.names, siteDataSvc.js): the footer's lines, the legal pages.
+    copyrightLine, companyLine, isLegalPage, fillPageNames }
 
   const renderSite = async (reply, view, data) => {
     const tpl = templateOf(data.config)
@@ -596,7 +610,7 @@ export default async function siteRendererRoutes(app) {
   const renderOrder = (req, reply, bundle, extra) => renderSite(reply, 'order', {
     ...baseCtx(req, bundle),
     page: { kind: 'order' },
-    pageTitle: 'Order online – ' + (bundle.config?.site_name || bundle.tenant_name || ''),
+    pageTitle: 'Order online – ' + bundle.names.website.name,
     ...extra,
   })
 
@@ -609,7 +623,7 @@ export default async function siteRendererRoutes(app) {
     return renderSite(reply, 'page', {
       ...baseCtx(req, bundle),
       page: { kind: 'custom', ...orderPage },
-      pageTitle: orderPage.title + ' – ' + (bundle.config?.site_name || bundle.tenant_name || ''),
+      pageTitle: orderPage.title + ' – ' + bundle.names.website.name,
       ...extra,
     })
   }
@@ -649,7 +663,7 @@ export default async function siteRendererRoutes(app) {
     return renderSite(reply, 'page', {
       ...baseCtx(req, bundle),
       page: { kind: 'custom', ...page },
-      pageTitle: page.title + ' – ' + (bundle.config?.site_name || bundle.tenant_name || ''),
+      pageTitle: page.title + ' – ' + bundle.names.website.name,
       loyaltyPwa: true,
     })
   })
@@ -711,7 +725,7 @@ export default async function siteRendererRoutes(app) {
       return renderSite(reply, 'page', {
         ...baseCtx(req, bundle),
         page: { kind: 'custom', ...page },
-        pageTitle: page.title + ' – ' + (bundle.config?.site_name || bundle.tenant_name || ''),
+        pageTitle: page.title + ' – ' + bundle.names.website.name,
       })
     }
     const tenantId = await hostTenant(req)
@@ -808,7 +822,7 @@ export default async function siteRendererRoutes(app) {
     const host = (req.hostname || req.headers.host || '').split(':')[0]
     const base = env.PUBLIC_SITE_SCHEME + '://' + host
     const ts   = bundle.tenant_site
-    const name = ts.site_name || bundle.tenant_name || ''
+    const name = bundle.names.website.name
     const desc = ts.meta_description || ''
 
     const lines = []
@@ -937,7 +951,7 @@ export default async function siteRendererRoutes(app) {
       SELECT v.id, v.tenant_id, v.name, v.timezone,
              br.slot_duration_mins, br.min_covers, br.max_covers,
              br.book_until_days, br.hold_ttl_secs,
-             ts.primary_colour, ts.font_family, ts.site_name AS tenant_site_name,
+             ts.primary_colour, ts.font_family,
              ts.widget_settings, ts.theme,
              wc.hero_heading,
              dr.requires_deposit, dr.deposit_type, dr.deposit_amount, dr.currency, dr.refund_hours_before
@@ -961,13 +975,16 @@ export default async function siteRendererRoutes(app) {
        `public, max-age=300` once the widget stabilises. */
     reply.header('Cache-Control', 'no-cache, no-store, must-revalidate')
 
+    // The widget's own name: the website name for this location (its own
+    // Site name while it uses its own look, else the Brand name), live.
+    const names = await withTenant(venue.tenant_id, tx => loadBusinessNames(tx, venue.tenant_id, { venueId: venue.id }))
+
     if (isSavedConfirmText(req.query.confBody, venue.widget_settings)) widgetCustom.confirmBodyHtml = null
     return reply.view('site/reservations_widget.eta', {
       mode: 'venue',
       venues: [{
         id:                  venue.id,
         name:                venue.name,
-        site_name:           venue.tenant_site_name || venue.name,
         slot_duration_mins:  venue.slot_duration_mins ?? 90,
         min_covers:          venue.min_covers ?? 1,
         max_covers:          venue.max_covers ?? 8,
@@ -976,7 +993,7 @@ export default async function siteRendererRoutes(app) {
         deposit:             depositPublic(venue, venue.requires_deposit ? await depositsOnline(venue.tenant_id) : false),
       }],
       initialVenueId: venue.id,
-      tenantName:     venue.tenant_site_name || venue.name,
+      siteName:       names?.website.name || '',
       // Relative path — the widget iframe and the API share an origin
       // (whichever subdomain the iframe is served from also proxies
       // /widget-api/* to the API), so a relative URL avoids CORS entirely.
@@ -1058,9 +1075,8 @@ export default async function siteRendererRoutes(app) {
     const initialVenueId = req.query.venue || null
 
     const [tenantSite] = await tenantSql(tenantId)`
-      SELECT ts.primary_colour, ts.font_family, ts.site_name, ts.widget_settings,
-             ts.theme,
-             t.name AS tenant_name
+      SELECT ts.primary_colour, ts.font_family, ts.widget_settings,
+             ts.theme
         FROM tenants t
         LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
        WHERE t.id = ${tenantId} AND t.is_active = true
@@ -1089,6 +1105,8 @@ export default async function siteRendererRoutes(app) {
       return reply.view('site/not-found.eta', { message: 'No bookable locations', rootDomain: env.PUBLIC_ROOT_DOMAIN })
     }
     const online = venues.some(v => v.requires_deposit) ? await depositsOnline(tenantId) : false
+    // The widget's own name: the whole group's, so the Brand name.
+    const names = await withTenant(tenantId, tx => loadBusinessNames(tx, tenantId))
 
     reply.header('X-Frame-Options', 'ALLOWALL')
     reply.header('Content-Security-Policy', "frame-ancestors *")
@@ -1103,7 +1121,6 @@ export default async function siteRendererRoutes(app) {
       venues: venues.map(v => ({
         id:                  v.id,
         name:                v.name,
-        site_name:           tenantSite.site_name || tenantSite.tenant_name,
         address_line1:       v.address_line1 || null,
         city:                v.city || null,
         postcode:            v.postcode || null,
@@ -1115,7 +1132,7 @@ export default async function siteRendererRoutes(app) {
         deposit:             depositPublic(v, online),
       })),
       initialVenueId,
-      tenantName:     tenantSite.site_name || tenantSite.tenant_name,
+      siteName:       names?.website.name || '',
       // Relative path — the widget iframe and the API share an origin
       // (whichever subdomain the iframe is served from also proxies
       // /widget-api/* to the API), so a relative URL avoids CORS entirely.

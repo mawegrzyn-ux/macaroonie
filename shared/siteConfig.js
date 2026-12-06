@@ -10,14 +10,17 @@
 // tenant's Brand & theme with its own values for these fields — wholesale,
 // not blended (see BrandSection.jsx "Add site override", which seeds these
 // from the tenant default at the moment the override is created).
+// A location's own Site name is not one of them: names are read live by the
+// one names rule (shared/businessNames.js businessNames(), decision 3 in
+// docs/BUSINESS_NAMES.md), never from the merged or published config.
 export const BRAND_OVERRIDE_FIELDS = [
-  'site_name', 'tagline', 'logo_url', 'favicon_url',
+  'tagline', 'logo_url', 'favicon_url',
   'primary_colour', 'secondary_colour', 'font_family', 'template_key',
   'theme', 'og_image_url',
 ]
 
 /** Whether a location uses its own look (website_config.use_brand_override):
- *  only then do its Brand & theme fields, its own Site name included, apply.
+ *  only then do its Brand & theme fields and its own Site name apply.
  *  The one test of it: mergeLocationConfig() here and the website name in
  *  shared/businessNames.js. */
 export const ownLook = venueConfig => !!venueConfig?.use_brand_override

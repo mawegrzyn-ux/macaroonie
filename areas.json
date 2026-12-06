@@ -1813,6 +1813,7 @@
     "admin/src/components/website-builder/LinkPicker.jsx",
     "admin/src/components/website-builder/PageBuilder.jsx",
     "admin/src/components/website-builder/ThemeColourPicker.jsx",
+    "admin/src/components/website-builder/siteNames.js",
     "admin/src/components/website-builder/blockRegistry.js",
     "admin/src/components/website-builder/blockTree.js",
     "admin/src/components/website-builder/boxedLayout.js",
@@ -1974,6 +1975,7 @@
     "shared/test/businessNames.test.mjs",
     "api/src/services/businessNamesSvc.js",
     "api/test/website-business-names.test.mjs",
+    "api/test/website-names-live.test.mjs",
     "docs/BUSINESS_NAMES.md",
     "admin/src/pages/docs/business-names.jsx"
    ],
@@ -2003,7 +2005,8 @@
     "shared/blockLocks.js",
     "shared/publishCheck.js",
     "shared/businessNames.js",
-    "api/src/services/businessNamesSvc.js"
+    "api/src/services/businessNamesSvc.js",
+    "admin/src/components/website-builder/siteNames.js"
    ]
   }
  }

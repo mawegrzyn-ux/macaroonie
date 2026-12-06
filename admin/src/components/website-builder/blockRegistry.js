@@ -109,8 +109,7 @@ export const BLOCKS = [
     icon:        PanelTop,
     category:    'shell',
     defaultData: {
-      brand_text: '',         // override site_name
-      brand_subtitle: '',     // override tagline
+      brand_subtitle: '',     // override tagline (the name is the website name, read live)
       show_logo: true,
       sticky:    true,
       links: [
@@ -688,7 +687,7 @@ export function collectAnchors(blocks) {
       const id = resolveBlockAnchor(b?.type, b?.data)
       if (id && !seen.has(id)) {
         seen.add(id)
-        const heading = (b.data?.heading || b.data?.brand_text || '').toString().trim()
+        const heading = (b.data?.heading || '').toString().trim()
         const typeLabel = BLOCK_BY_KEY[b.type]?.label || b.type
         out.push({ id, label: heading || typeLabel, type: b.type })
       }
@@ -825,7 +824,7 @@ export const PAGE_TEMPLATES = [
     },
     blocks: [
       { type: 'header',           data: {
-        brand_text: '', brand_subtitle: '', show_logo: true, sticky: true,
+        brand_subtitle: '', show_logo: true, sticky: true,
         links: [
           { label: 'Menu',  url: '/menu' },
           { label: 'Visit', url: '#find-us' },

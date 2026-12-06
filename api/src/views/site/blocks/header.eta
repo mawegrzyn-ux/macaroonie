@@ -1,13 +1,17 @@
 <%
 const d = it.block.data || {}
-const ts = it.tenant_site || {}
+/* The merged config: a location with its own look shows its own logo and
+   tagline on its pages (shared/siteConfig.js mergeLocationConfig()). */
+const ts = it.config || it.tenant_site || {}
 const venues = it.venues || []
 const sole   = venues.length === 1
 const onLocation = !!it.venue
 const venueSlug  = it.venue?.slug
 
-/* Brand fields fall back to tenant_site identity. */
-const siteName = d.brand_text     || ts.site_name || ts.brand_name || it.tenant_name || ''
+/* The name is the website name from the one names rule (it.names): a
+   location's own name on its pages, else the Brand name. The old Brand text
+   field (d.brand_text) is no longer read (decision 2, docs/BUSINESS_NAMES.md). */
+const siteName = it.names.website.name
 const subtitle = d.brand_subtitle || ts.tagline || ''
 const logoUrl  = ts.logo_url
 const sticky   = d.sticky !== false

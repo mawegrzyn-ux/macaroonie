@@ -34,6 +34,7 @@ import { useVoucherShop } from './canvas/voucherBlocks'
 import { BlockInspector } from './canvas/BlockInspector'
 import { BlockNode }      from './canvas/BlockNode'
 import { LinkCatalogProvider } from './LinkPicker'
+import { SiteNamesContext, useWebsiteNames } from './siteNames'
 import { useReportUnsaved } from './leaveGuard'
 import { uploadSiteImage } from './shared'
 import { useFileDrop, noImageDrag } from '@/lib/fileDrop'
@@ -133,7 +134,6 @@ export function PageBuilder({
   tenantSite,
   pages           = [],
   venues          = [],
-  tenantName      = '',
   onJumpTo,
   showTemplates   = true,
   currentLabel    = 'This page',
@@ -201,6 +201,15 @@ export function PageBuilder({
     // An extra page or pop-up: the page's own record on top (title, slug, blocks).
     return { ...base, ...(config || {}), venue_id: venueId }
   }, [blocksField, config, effectiveTenantSite, soleVenue, soleVenueConfig, brandVenueIsConfig, brandVenueFetched])
+
+  // The names the page is drawn with (siteNames.js, the one names rule):
+  // the website name of this page's location (its own while it uses its own
+  // look), of the only location on a group page, else the Brand name. The
+  // header, footer and booking blocks read them through SiteNamesContext.
+  const namesVenueId = blocksField === 'page_blocks'
+    ? (config?.venue_id || null)
+    : ((blocksField === 'blocks' && config?.venue_id) || soleVenue?.id || null)
+  const { data: siteNames = null } = useWebsiteNames(namesVenueId)
 
   // PDF menus (website_config.show_menu): the PDF menus block lists the
   // PDFs of this page's location, or of the only venue on tenant pages. A
@@ -843,6 +852,7 @@ export function PageBuilder({
 
   return (
     <BlockAvailabilityContext.Provider value={availability}>
+    <SiteNamesContext.Provider value={siteNames}>
     <LinkCatalogProvider value={catalogValue}>
     {/* Full screen edit mode covers the app sidebar and the website menu
         (z-[45]: over the AppShell burger at z-40, under modals at z-50):
@@ -1119,6 +1129,7 @@ export function PageBuilder({
       )}
     </div>
     </LinkCatalogProvider>
+    </SiteNamesContext.Provider>
     </BlockAvailabilityContext.Provider>
   )
 }
