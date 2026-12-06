@@ -47,8 +47,15 @@ import { websiteThemeFromKit } from '@shared/themeKit.js'
 import { SYSTEM_PAGES, pagePath, isLegalPage, LEGAL_SLUGS } from '@shared/sitePages.js'
 import { businessNames, usingLine, fillHint, wordingProblems, WORDING_KEYS } from '@shared/businessNames.js'
 import { useWebsiteNames, useRefreshNames } from '@/components/website-builder/siteNames'
-import { SITE_LANGUAGES, DEFAULT_SITE_LANGUAGE } from '@shared/siteConfig.js'
+import { SITE_LANGUAGES, DEFAULT_SITE_LANGUAGE, BANNER_SEVERITIES } from '@shared/siteConfig.js'
 import { ThemeMakerButton, useFontLink } from '@/components/themes/ThemeMaker'
+
+// What a section reads while its query is still loading: one object for
+// every render. A fresh {} as the default made the sections that copy the
+// record into state (useMemo on it, then setState in an effect) render again
+// on every render until the answer came: React's "Maximum update depth
+// exceeded" (found by the S3 part 1 browser check on Emergency banner).
+const NOT_LOADED = {}
 
 // ── Section lists ────────────────────────────────────────────
 //
@@ -3099,7 +3106,7 @@ function AllergenRow({ row, onChange, onRemove }) {
 function AllergensSection({ config }) {
   const api = useApi()
   const qc  = useQueryClient()
-  const { data = {} } = useQuery({
+  const { data = NOT_LOADED } = useQuery({
     queryKey: ['website-allergens'],
     queryFn:  () => api.get('/website/allergens'),
   })
@@ -4078,7 +4085,7 @@ export function BrandIdentitySection({ venueId = null, part = 'all', title, desc
   // A location has no Brand name of its own, the group no Site name.
   const has = k => fields.includes(k) && !(isVenue && k === 'brand_name') && !(!isVenue && k === 'site_name')
   const queryKey = isVenue ? ['website-config', venueId] : ['brand-defaults']
-  const { data: brand = {} } = useQuery({
+  const { data: brand = NOT_LOADED } = useQuery({
     queryKey,
     queryFn: () => isVenue ? api.get(`/website/config?venue_id=${venueId}`) : api.get('/website/brand-defaults'),
   })
@@ -4196,7 +4203,7 @@ export function BrandThemeSection({ venueId = null, onSaved }) {
   const { canManage } = usePermission('website')
   const isVenue  = !!venueId
   const queryKey = isVenue ? ['website-config', venueId] : ['brand-defaults']
-  const { data: brand = {} } = useQuery({
+  const { data: brand = NOT_LOADED } = useQuery({
     queryKey,
     queryFn: () => isVenue ? api.get(`/website/config?venue_id=${venueId}`) : api.get('/website/brand-defaults'),
   })
@@ -4336,7 +4343,7 @@ export function BrandThemeSection({ venueId = null, onSaved }) {
 function BrandAnalyticsSection() {
   const api = useApi()
   const qc  = useQueryClient()
-  const { data: brand = {} } = useQuery({
+  const { data: brand = NOT_LOADED } = useQuery({
     queryKey: ['brand-defaults'],
     queryFn:  () => api.get('/website/brand-defaults'),
   })
@@ -4362,7 +4369,7 @@ function BrandAnalyticsSection() {
   return (
     <div className="space-y-5">
       <SectionCard title="Brand-wide analytics"
-        description="Applied to every venue site by default. Venues can override with their own IDs.">
+        description="Runs on every page of your live site and custom domain once published. Never on staging, so your own checks there aren't counted as visits.">
         <FormRow label="GA4 measurement ID"><TextInput value={state.ga4_measurement_id} onChange={e => setState(s => ({ ...s, ga4_measurement_id: e.target.value }))} placeholder="G-XXXXXXXXXX" /></FormRow>
         <FormRow label="Meta Pixel ID"><TextInput value={state.fb_pixel_id} onChange={e => setState(s => ({ ...s, fb_pixel_id: e.target.value }))} placeholder="1234567890" /></FormRow>
       </SectionCard>
@@ -4388,7 +4395,7 @@ function BrandAnalyticsSection() {
 function BrandBannerSection() {
   const api = useApi()
   const qc  = useQueryClient()
-  const { data: brand = {} } = useQuery({
+  const { data: brand = NOT_LOADED } = useQuery({
     queryKey: ['brand-defaults'],
     queryFn:  () => api.get('/website/brand-defaults'),
   })
@@ -4416,13 +4423,13 @@ function BrandBannerSection() {
   })
   const SEV_COLOURS = { info: 'bg-blue-100 text-blue-800', warn: 'bg-amber-100 text-amber-800', alert: 'bg-red-100 text-red-800' }
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" data-testid="emergency-banner-section">
       <SectionCard title="Emergency banner"
-        description="A banner strip at the top of every venue website. Turns on/off instantly across all venues.">
+        description="A strip at the top of every page of your website, live and staging, as soon as you save. Publishing doesn't change it.">
         <div className="flex items-start gap-4">
           <div className="flex-1">
             <p className="text-sm font-medium">Banner enabled</p>
-            <p className="text-xs text-muted-foreground">When on, all venue sites show this banner at the very top.</p>
+            <p className="text-xs text-muted-foreground">When on, every page of your website shows it at the very top, every location&apos;s too.</p>
           </div>
           <Toggle value={state.banner_enabled}
             onChange={v => setState(s => ({ ...s, banner_enabled: v }))}
@@ -4431,11 +4438,11 @@ function BrandBannerSection() {
         {state.banner_enabled && (<>
           <FormRow label="Message"><TextInput value={state.banner_text} onChange={e => setState(s => ({ ...s, banner_text: e.target.value }))} placeholder="e.g. All locations closed Dec 25" /></FormRow>
           <FormRow label="Severity">
-            <div className="flex gap-2">
-              {['info', 'warn', 'alert'].map(s => (
-                <button key={s} type="button"
+            <div className="flex flex-wrap gap-2">
+              {BANNER_SEVERITIES.map(s => (
+                <button key={s} type="button" aria-pressed={state.banner_severity === s} data-testid={'banner-severity-' + s}
                   onClick={() => setState(st => ({ ...st, banner_severity: s }))}
-                  className={cn('px-3 py-1.5 rounded-md text-xs font-medium capitalize',
+                  className={cn('min-h-[48px] min-w-[72px] px-4 rounded-md text-sm font-medium capitalize touch-manipulation',
                     state.banner_severity === s ? SEV_COLOURS[s] : 'bg-muted text-muted-foreground')}>
                   {s}
                 </button>

@@ -24,10 +24,14 @@
 // Names never come from these rows or the published snapshot: every bundle
 // carries `names` (siteNames() below, the one rule in shared/businessNames.js),
 // and templates read it.names.website.name, never config.site_name.
+// The emergency banner is read live too (website S3 part 1): every bundle
+// carries `banner`, siteBanner() of the live tenant_site row (shared/
+// siteConfig.js), on staging and the live site alike, and head.eta reads
+// it.banner. It is in no published copy (migration 339).
 
 import { sql, withTenant, systemSql, tenantSql } from '../config/db.js'
 import { loadMenuVersions } from './menuReleases.js'
-import { mergeLocationConfig } from '../../../shared/siteConfig.js'
+import { mergeLocationConfig, siteBanner } from '../../../shared/siteConfig.js'
 import { loadBusinessNames, publicNames } from './businessNamesSvc.js'
 
 // The names a page is drawn with (`names` on every bundle): the one rule,
@@ -322,7 +326,8 @@ async function buildLiveTenantBundle(ts, { includeUnpublished, isStaging }) {
     tenant_site: ts,
     config,
     names,
-    brand:       ts,            // alias: emergency banner reads `it.brand`
+    // The emergency banner, from the live row (as buildPublishedTenantBundle).
+    banner:      siteBanner(ts),
     tenant_name: ts.tenant_name,
     tenant_slug: ts.tenant_slug,
     venues:      bundle.venues,
@@ -410,7 +415,10 @@ async function buildPublishedTenantBundle(ts) {
     tenant_site: tenantSiteFrozen,
     config,
     names,
-    brand:       tenantSiteFrozen,
+    // The emergency banner is read by name from the live row (ts, from
+    // resolveTenantSite()), never from tenantSiteFrozen: a key an older
+    // published copy still held would win there. It needs no publish.
+    banner:      siteBanner(ts),
     tenant_name: ts.tenant_name,
     tenant_slug: ts.tenant_slug,
     venues:      venuesWithFrozenConfig,

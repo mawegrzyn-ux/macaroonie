@@ -199,6 +199,15 @@ shape for every block. Anything not set means "as the theme". For example:
 - **History:** the last 10 publishes keep their snapshots (who, when), each viewable on a preview link
   and restorable into staging to publish again (decision 5).
 
+**S3 is built in three parts.** Part 1 (6 Dec 2026, migration 339): the emergency banner is a live
+setting, not content. It is read from the live `tenant_site` row (`siteBanner()` and
+`SITE_BANNER_FIELDS` in `shared/siteConfig.js`), so it shows on the live site and staging as soon as it
+is saved and goes as soon as it is switched off; no publish list holds it, it is never waiting to
+publish, Override staging never brings it back, and migration 339 took it out of every saved published
+copy. Also in part 1: GA4 and the Meta pixel never run on staging (one decision, `analyticsOn` in
+`head.eta`); the cookie banner stays there. Part 2 is the publish history and roll back, part 3 the
+preview links.
+
 ## Steps
 
 Estimates are build plus merge, in minutes, on the fourth revision of the scale

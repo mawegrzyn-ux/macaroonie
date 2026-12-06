@@ -185,6 +185,13 @@ const pageDesc  = (_seo && _seo.meta_description) || it.config.meta_description 
 const _absUrl = u => (u && u.charAt(0) === '/' && u.charAt(1) !== '/') ? it.siteUrl + u : u
 const ogImage = _absUrl((_seo && _seo.og_image_url) || it.config.og_image_url || it.config.hero_image_url || '')
 const noIndex = !!(it.isStaging || it.blockPreview || (_seo && _seo.noindex))
+/* Analytics (GA4, the Meta pixel) count visits, so they run only on the live
+   site and its custom domain: never on staging (website S3 part 1) and
+   never in the page builder's block previews. The one place this is decided:
+   every site page draws its analytics here. Not noIndex: a live page kept out
+   of search is still a visit. The cookie banner is not analytics and stays on
+   staging. */
+const analyticsOn = !it.isStaging && !it.blockPreview
 /* The site's language (SEO, one per site): <html lang> and og:locale. */
 const _language = it.siteBlocks.siteLanguage(it.config.language)
 
@@ -435,9 +442,10 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
     <%~ it.siteBlocks.blockBaseCss({ preview: !!it.blockPreview }) %>
   </style>
 
-  <% /* The page builder's block previews (it.blockPreview) aren't visits: no
-        analytics, cookie banner or emergency banner there. */ %>
-  <% if (it.config.ga4_measurement_id && !it.blockPreview) { %>
+  <% /* Analytics only where analyticsOn (above): not on staging, not in a
+        block preview. The page builder's block previews (it.blockPreview)
+        show no cookie banner or emergency banner either. */ %>
+  <% if (analyticsOn && it.config.ga4_measurement_id) { %>
     <script async src="https://www.googletagmanager.com/gtag/js?id=<%= it.config.ga4_measurement_id %>"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
@@ -447,7 +455,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
     </script>
   <% } %>
 
-  <% if (it.config.fb_pixel_id && !it.blockPreview) { %>
+  <% if (analyticsOn && it.config.fb_pixel_id) { %>
     <script>
       !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
         n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
@@ -547,18 +555,21 @@ const cookiesPolicyHref = (cookiesPage && cookiesPage.kind === 'modal') ? '#moda
     })();
   </script>
 <% } %>
-<% /* Emergency banner — set at the franchise / tenant level, applies to
-      all venue sites.  brand.banner_enabled must be true. */ %>
-<% const _banner = it.brand || {} %>
-<% const _bannerLink = it.siteBlocks.siteLink(_banner.banner_link_url) %>
-<% if (_banner.banner_enabled && _banner.banner_text && !it.blockPreview) { %>
+<% /* Emergency banner: the group's, on every page of the site, locations
+      too. it.banner is siteBanner() of the live tenant_site row (shared/
+      siteConfig.js; siteDataSvc.js), null while it is off: it shows on the
+      live site as soon as it is saved, with no publish (website S3
+      part 1). Never in a block preview. */ %>
+<% const _banner = it.banner %>
+<% if (_banner && !it.blockPreview) { %>
   <%
+    const _bannerLink = it.siteBlocks.siteLink(_banner.link_url)
     const bgMap  = { info: '#eef6ff', warn: '#fff7ed', alert: '#fef2f2' }
     const txtMap = { info: '#1e40af', warn: '#9a3412', alert: '#991b1b' }
     const bdMap  = { info: '#bfdbfe', warn: '#fdba74', alert: '#fecaca' }
-    const sev = _banner.banner_severity || 'info'
+    const sev = _banner.severity
   %>
-  <div style="
+  <div data-site-banner="<%= sev %>" style="
     background: <%= bgMap[sev] || bgMap.info %>;
     color: <%= txtMap[sev] || txtMap.info %>;
     border-bottom: 1px solid <%= bdMap[sev] || bdMap.info %>;
@@ -568,11 +579,11 @@ const cookiesPolicyHref = (cookiesPage && cookiesPage.kind === 'modal') ? '#moda
     font-weight: 500;
     font-family: var(--f-body);
   ">
-    <span><%= _banner.banner_text %></span>
+    <span><%= _banner.text %></span>
     <% if (_bannerLink) { %>
       <a href="<%= _bannerLink %>"
          style="margin-left: 12px; color: inherit; text-decoration: underline; font-weight: 700;">
-        <%= _banner.banner_link_text || 'Learn more' %>
+        <%= _banner.link_text || 'Learn more' %>
       </a>
     <% } %>
   </div>

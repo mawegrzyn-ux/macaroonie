@@ -72,7 +72,8 @@ export function Section() {
           ['Guestplan widget', 'If you take bookings with Guestplan: paste your access key in the block. Guestplan shows its own floating booking button and form on the page (on a computer it may open the form by itself). The heading is optional and shows where the block sits. In the page builder the widget runs in a frame on the block.'],
           ['Pages',            'Standalone pages or modal overlays. Link picker lists them plus block anchors.'],
           ['SEO',              'Meta title, description and social-preview image (Open Graph).'],
-          ['Analytics',        'Google Analytics 4 and Meta (Facebook) Pixel IDs.'],
+          ['Analytics',        'Google Analytics 4 and Meta (Facebook) Pixel IDs. They run on your live site and custom domain once published, never on staging, so your own checks there are not counted as visits.'],
+          ['Emergency banner', 'A strip at the top of every page of your website (every location too): your words, how urgent it is (Info, Warn or Alert) and an optional link. It shows on the live site and staging as soon as you save, with no publish, and goes as soon as you switch it off.'],
         ]}
       />
 
@@ -467,6 +468,9 @@ export function Section() {
         each page or pop-up (new, changed, removed or hidden), each location&apos;s page and details. Gallery
         photos, PDF menus, allergens, opening hours from your schedule and menus built on the Menus page
         aren&apos;t part of publishing: they show on the live site as soon as you save them.
+        Nor is the <strong>emergency banner</strong>: it shows on staging and on the live site the moment you
+        save it, and goes the moment you switch it off. It is never counted as waiting to publish, and{' '}
+        <strong>Override staging with production</strong> leaves it as it is.
         The <strong>Staging</strong> button next to it opens your staging site in a new tab, so you can check
         your edits before publishing (it appears once your site has an address under Domain).
         Tap Publish to open the publish window: copy or open your staging link, <strong>Publish now</strong>,
@@ -969,8 +973,11 @@ export function Section() {
       </P>
       <P>
         Analytics: paste your <strong>Google Analytics 4 measurement ID</strong> (starts
-        with <Mono>G-</Mono>) and / or a <strong>Meta Pixel ID</strong>. Both are injected
-        on every page automatically. Make sure you comply with your cookie-consent rules.
+        with <Mono>G-</Mono>) and / or a <strong>Meta Pixel ID</strong>. Once published, both are added
+        to every page of your live site and custom domain automatically. Your <strong>staging</strong>{' '}
+        address never runs them, so the checks you and your team make there are not counted as visits
+        (the cookie banner still shows there, so you can check it). Make sure you comply with your
+        cookie-consent rules.
       </P>
 
       <H3>Your name on the site, the footer and legal pages</H3>

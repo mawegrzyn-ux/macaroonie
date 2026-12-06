@@ -98,3 +98,32 @@ export function siteLanguage(code) {
   const lang = SITE_LANGUAGE_CODES.includes(code) ? code : DEFAULT_SITE_LANGUAGE
   return { lang, locale: lang.replace('-', '_') }
 }
+
+// The emergency banner (Website > Emergency banner, Pepper's
+// set_website_banner): the strip at the top of every page of the site.
+// Its columns on tenant_site, the one list of them (website S3 part 1):
+// the banner is read from the live tenant_site row on staging and on the
+// live site alike, so it shows as soon as it is saved. It is not content: it
+// is on no publish list (api/src/services/publishSvc.js), never published,
+// compared or brought back by Override staging, and migration 339 took it
+// out of every saved published copy. Locations have no banner of their own.
+export const SITE_BANNER_FIELDS = [
+  'banner_enabled', 'banner_text', 'banner_link_url', 'banner_link_text', 'banner_severity',
+]
+export const BANNER_SEVERITIES = ['info', 'warn', 'alert']
+
+/** The banner a page shows, from a tenant_site row: null while it is off or
+ *  has no words, else { text, severity (an unknown one is 'info'), link_url,
+ *  link_text }. The link is as saved: a page draws it through siteLink()
+ *  (shared/links.js; head.eta). */
+export function siteBanner(tenantSite) {
+  const ts = tenantSite || {}
+  const text = String(ts.banner_text ?? '').trim()
+  if (!ts.banner_enabled || !text) return null
+  return {
+    text,
+    severity: BANNER_SEVERITIES.includes(ts.banner_severity) ? ts.banner_severity : 'info',
+    link_url: String(ts.banner_link_url ?? '').trim() || null,
+    link_text: String(ts.banner_link_text ?? '').trim() || null,
+  }
+}
