@@ -14,7 +14,10 @@
 //   - Pepper's start_return, confirmed first, by names;
 //   - who may do what: Purchasing Use starts and cancels an open return, Purchasing
 //     approval sends and credits it, View reads; and another group's ids refused.
-//   - the report subject and the starter Credits still owed.
+//   - the report subject and the starter Credits still owed;
+//   - the supplier's copies (a purchase order's and a return's: HTML, PDF,
+//     Excel and the emails) go out under the Legal business name, else the
+//     Brand name, else the Account name (docs/BUSINESS_NAMES.md decision 4).
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -391,4 +394,72 @@ test('the report subject Returns to suppliers and the starter Credits still owed
   // Another group sees none of it.
   const theirs = await runner(ids.b)(starter.spec, {})
   assert.equal(rowsOf(theirs).some(r => r['supplier.name'] === 'Brakes'), false)
+})
+
+test('the supplier\'s copies go out under the Legal business name, else the Brand name, else the Account name', async () => {
+  const XLSX = await import('xlsx')
+  const { poFile } = await import('../src/services/purchasingSvc.js')
+  const CARD = { legal_name: null, privacy_email: null, company_number: null, registered_office: null, newsletter_text: null }
+  // The name line at the top of the HTML copy (the purchase order's and the return's; the email's table is the same).
+  const top = html => html.match(/<div class="muted">([^<]*)<\/div>/)?.[1] ?? null
+  const fileTop = async (who, url) => {
+    const res = await who.get(url)
+    assert.equal(res.status, 200, url)
+    return top(res.body)
+  }
+  const poTop = () => fileTop(owner, `/api/purchasing/pos/${po.id}/file?format=html`)
+  const returnTop = () => fileTop(porter, `/api/purchasing/returns/${r1.id}/file?format=html`)
+  // pdfDoc.js writes its text uncompressed: a name of plain letters reads as it is.
+  const pdfText = async url => (await owner.get(url)).body
+  const excelFrom = async () => {
+    const book = XLSX.read((await poFile(ids.a, po.id, 'xlsx')).content)
+    return XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1 }).find(r => r[0] === 'From')?.[1]
+  }
+
+  // Nothing set: the Account name.
+  assert.equal(await poTop(), 'Thai House')
+  assert.equal(await returnTop(), 'Thai House')
+  assert.equal(await excelFrom(), 'Thai House')
+
+  // A Brand name, no Legal business name: the Brand name.
+  await ok(owner.patch('/api/website/tenant-site', { brand_name: 'Zqb Thai' }))
+  assert.equal(await poTop(), 'Zqb Thai')
+  assert.equal(await returnTop(), 'Zqb Thai')
+  assert.match(await pdfText(`/api/purchasing/pos/${po.id}/file?format=pdf`), /\(Zqb Thai\)/)
+
+  // A Legal business name: on every copy, escaped in HTML, and in the emails a new order and a new return send.
+  const legal = 'Smith & Sons Ltd'
+  await ok(owner.put('/api/business-details', { ...CARD, legal_name: legal }))
+  assert.equal(await poTop(), 'Smith &amp; Sons Ltd')
+  assert.equal(await returnTop(), 'Smith &amp; Sons Ltd')
+  assert.equal(await excelFrom(), legal)
+  for (const url of [`/api/purchasing/pos/${po.id}/file?format=pdf`, `/api/purchasing/returns/${r1.id}/file?format=pdf`]) {
+    const text = await pdfText(url)
+    assert.ok(text.includes('(' + legal + ')'), url)
+    assert.ok(!text.includes('(Zqb Thai)') && !text.includes('(Thai House)'), url + ': no other name')
+  }
+  const before = mails.length
+  const fresh = await delivered()
+  const poMail = mails.slice(before).find(m => /^Order /.test(m.subject))
+  assert.ok(poMail, 'placing emailed the order (Brakes takes email)')
+  assert.equal(top(poMail.content[0].value), 'Smith &amp; Sons Ltd')
+  const ret = await ok(operator.post(`/api/purchasing/pos/${fresh.id}/returns`, { lines: [{ po_line_id: lineOf(fresh, 'Chicken thighs').id, qty: 1, reason: 'damaged' }] }))
+  await ok(operator.post(`/api/purchasing/returns/${ret.id}/send`), 'return emailed')
+  const retMail = mails.at(-1)
+  assert.match(retMail.subject, /^Return /)
+  assert.equal(top(retMail.content[0].value), 'Smith &amp; Sons Ltd')
+  const pdf = Buffer.from(retMail.attachments.find(a => a.type === 'application/pdf').content, 'base64').toString('latin1')
+  assert.ok(pdf.includes('(' + legal + ')'), 'the attached PDF')
+
+  // A long legal name: whole on the HTML copy, cut short with ... on the PDF's top line (it stops before DELIVERY).
+  const long = 'Zqb Thai Restaurants Holdings Limited, trading as Zqb Thai Street Kitchen and Zqb Thai Noodle Bar'
+  await ok(owner.put('/api/business-details', { ...CARD, legal_name: long }))
+  assert.equal(await poTop(), long)
+  const cut = (await pdfText(`/api/purchasing/pos/${po.id}/file?format=pdf`)).match(/\((Zqb Thai Restaurants[^)]*)\)/)?.[1]
+  assert.ok(cut && cut.endsWith('...') && long.startsWith(cut.slice(0, -3)), String(cut))
+
+  // Put the names back as they were.
+  await ok(owner.put('/api/business-details', CARD))
+  await ok(owner.patch('/api/website/tenant-site', { brand_name: null }))
+  assert.equal(await poTop(), 'Thai House')
 })

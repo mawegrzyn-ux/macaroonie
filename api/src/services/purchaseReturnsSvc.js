@@ -16,7 +16,7 @@
 import { withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { env } from '../config/env.js'
-import { loadVenue, loadPoLines, productOf } from './purchasingSvc.js'
+import { loadVenue, loadPoLines, productOf, supplierDocumentName } from './purchasingSvc.js'
 import { PdfDoc, A4, fitText, wrapText } from './pdfDoc.js'
 import { sendEmail, emailCredentials } from './emailSvc.js'
 import { poNumberLabel, fmtNum } from '../../../shared/procurement.js'
@@ -199,24 +199,28 @@ const momentDay = (at, tz) => {
 }
 export const returnFileName = (r, ext) => `${returnNumberLabel(r.number)}-${String(r.supplier_name).replace(/[^\w-]+/g, '-').slice(0, 40)}.${ext}`
 
-/** What the supplier's copy needs: the return, its lines, the venue, the group, the supplier's account and cc. */
+/**
+ * What the supplier's copy needs: the return, its lines, the venue, the name
+ * it goes out under (supplierDocumentName(): the Legal business name, else
+ * the Brand name, else the Account name), the supplier's account and cc.
+ */
 async function documentData(tenantId, id) {
   return withTenant(tenantId, async tx => {
     const ret = await loadReturn(tx, tenantId, id)
     const lines = (await loadReturnLines(tx, tenantId, [id])).get(id) || []
     const venue = await loadVenue(tx, tenantId, ret.venue_id)
-    const [tenant] = await tx`SELECT name FROM tenants WHERE id = ${tenantId}`
+    const company = await supplierDocumentName(tx, tenantId)
     const [sup] = await tx`
       SELECT s.cc_emails, COALESCE(sv.account_ref, s.account_ref) AS account_ref
         FROM suppliers s
         LEFT JOIN supplier_venues sv ON sv.supplier_id = s.id AND sv.venue_id = ${ret.venue_id} AND sv.tenant_id = s.tenant_id
        WHERE s.id = ${ret.supplier_id} AND s.tenant_id = ${tenantId}`
-    return { ret, lines, venue, tenant, account_ref: sup?.account_ref ?? null, cc_emails: sup?.cc_emails ?? null }
+    return { ret, lines, venue, company, account_ref: sup?.account_ref ?? null, cc_emails: sup?.cc_emails ?? null }
   })
 }
 
 /** The return as an HTML page (print, and the email's table). */
-export function returnHtml({ ret, lines, venue, tenant, account_ref }, { forEmail = false } = {}) {
+export function returnHtml({ ret, lines, venue, company, account_ref }, { forEmail = false } = {}) {
   const rows = lines.map(l => `<tr>
       <td>${escapeHtml(l.supplier_code || '')}</td>
       <td>${escapeHtml(productOf(l))}</td>
@@ -231,7 +235,7 @@ export function returnHtml({ ret, lines, venue, tenant, account_ref }, { forEmai
   <div class="po">
     <div class="head">
       <div>
-        <div class="muted">${escapeHtml(tenant?.name || '')}</div>
+        ${company ? `<div class="muted">${escapeHtml(company)}</div>` : ''}
         <h1>Return ${returnNumberLabel(ret.number)}</h1>
         <div>Returned ${momentDay(ret.returned_at, venue.timezone)}</div>
         <div>From our order ${poNumberLabel(ret.po_number)}, delivered ${dayText(ret.po_delivery_date)}</div>
@@ -275,11 +279,12 @@ export function returnHtml({ ret, lines, venue, tenant, account_ref }, { forEmai
 }
 
 /** The return as a PDF (Buffer), through pdfDoc.js. */
-export function returnPdf({ ret, lines, venue, tenant, account_ref }) {
+export function returnPdf({ ret, lines, venue, company, account_ref }) {
   const doc = new PdfDoc()
   const L = 40, R = A4.w - 40
   let y = 50
-  doc.text(L, y, tenant?.name || '', { size: 10, gray: 0.4 })
+  // A long legal name stops short of the RETURNED label on its right.
+  if (company) doc.text(L, y, fitText(company, R - L - 80, 10), { size: 10, gray: 0.4 })
   y += 22
   doc.text(L, y, `Return ${returnNumberLabel(ret.number)}`, { size: 18, bold: true })
   doc.text(R, y - 22, 'RETURNED', { size: 8, align: 'right', gray: 0.4 })
