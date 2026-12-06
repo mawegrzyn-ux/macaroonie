@@ -53,6 +53,7 @@ import { runReport, reportZone } from './run.js'
 import { SCREEN_ROWS } from './compile.js'
 import { layoutFor } from './layouts.js'
 import { groupAbout, reportPrint } from './export/printPage.js'
+import { loadBusinessNames } from '../services/businessNamesSvc.js'
 import { pdfAvailable, htmlToPdf } from '../services/pdfBrowser.js'
 import { csvOf, hasPersonal } from './export/csv.js'
 import { xlsxOf, XLSX_CELLS } from './export/xlsx.js'
@@ -253,8 +254,11 @@ export async function prepareSend(p, target, opts = {}) {
 
 // Whose email settings send it: the report's venue with email set up (for a
 // report across venues, the first chosen venue with email set up, then any
-// venue with it, then the group's main one); and the group's name. No
-// report (a notice): any venue with email set up.
+// venue with it, then the group's main one); and the group's name, its
+// Brand name, else its Account name, by the names rule (loadBusinessNames():
+// the same name the printed report and its PDF give; Macaroonie only for a
+// group with no name at all). No report (a notice): any venue with email
+// set up.
 export async function mailSender(tenantId, spec = null, params = {}) {
   const vp = (spec?.params || []).find(x => x.type === 'venues')
   const chosen = vp && Array.isArray(params?.[vp.key]) ? params[vp.key].filter(id => UUID_RE.test(String(id))) : []
@@ -272,11 +276,8 @@ export async function mailSender(tenantId, spec = null, params = {}) {
              v.created_at, v.id
        LIMIT 1`
     const [settings] = v ? await tx`SELECT * FROM venue_email_settings WHERE tenant_id = ${tenantId} AND venue_id = ${v.id}` : []
-    const [names] = await tx`
-      SELECT COALESCE(NULLIF(btrim(ts.brand_name), ''), NULLIF(btrim(ts.site_name), ''), t.name) AS business
-        FROM tenants t LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
-       WHERE t.id = ${tenantId}`
-    return { settings: settings || null, business: names?.business || 'Macaroonie' }
+    const names = await loadBusinessNames(tx, tenantId)
+    return { settings: settings || null, business: names?.brand.name || 'Macaroonie' }
   })
 }
 

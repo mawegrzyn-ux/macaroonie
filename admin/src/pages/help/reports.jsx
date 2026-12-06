@@ -279,8 +279,9 @@ export function Section() {
         or Save as PDF for a file. The page is the report as you have it on screen: the period,
         venues and other choices, the rows you opened up, the chart without any series you took
         off, and the table if it is showing under the chart. It starts with your group's name
-        and logo, the report's name and what it was run for, and ends with when the figures
-        were read and who printed it.
+        (the Brand name on Brand &amp; theme, or your account name when that is empty) and logo,
+        the report's name and what it was run for, and ends with when the figures were read and
+        who printed it.
       </P>
       <P>
         The table prints upright when it fits, on its side when it is wider, in smaller text
@@ -344,7 +345,10 @@ export function Section() {
         leaves, loses access to the report or the report needs changing, the schedule pauses, and
         they and your owners get an email saying why. A send that fails is tried again for up to
         about six hours; one that is more than six hours late is skipped rather than sent late.
-        Emails go out through the venue&apos;s own email settings (the Emails page, Settings tab).
+        Emails go out through the venue&apos;s own email settings (the Emails page, Settings tab),
+        from the venue&apos;s From name, or your group&apos;s name when it has none. Each email is
+        headed with your group&apos;s name, the same name printed reports and PDFs show: the Brand
+        name on Brand &amp; theme, or your account name when that is empty.
       </P>
       <P>
         <strong>Schedules</strong> (top of the Reports page, or More on a report, then{' '}

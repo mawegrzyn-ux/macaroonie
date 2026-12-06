@@ -636,7 +636,11 @@ export function Section() {
         rows (<Mono>LIST_CAP</Mono>) and an attachment 5 MB (<Mono>MAX_ATTACH_MB</Mono>).{' '}
         <Mono>mailSender()</Mono> picks the venue whose email settings send: a venue in the report&apos;s
         scope with a provider, else any venue with one, else a venue in scope, the default widget
-        venue, the first made; replies go to the owner. Sending to yourself needs Use, to people on
+        venue, the first made; replies go to the owner. It also gives the group&apos;s name (the
+        email&apos;s heading, the From name when the venue has none, the footers) from{' '}
+        <Mono>loadBusinessNames()</Mono> (<Mono>api/src/services/businessNamesSvc.js</Mono>, the names rule
+        in <Mono>shared/businessNames.js</Mono>): the Brand name, else the Account name, the same name{' '}
+        <Mono>groupAbout()</Mono> gives the print page. Sending to yourself needs Use, to people on
         the team Manage, to outside addresses an owner or admin, and people&apos;s details are held
         back from outside addresses unless an owner or admin switched <Mono>personal_outside</Mono> on.
         Messages to outside addresses carry no link into the app.
@@ -1136,8 +1140,10 @@ meta.drill = { down: [{ field, bucket?, label }], rows: true, of: 'Dishes sold',
       </P>
       <P>
         <Mono>api/src/reports/export/print.js</Mono>: <Mono>printHtml(page)</Mono> writes the page (the
-        group&apos;s name and logo, the report&apos;s name and description, the facts: Period, Compared
-        with, each other choice, Opened up, Rows; the engine&apos;s notes; the chart through{' '}
+        group&apos;s name and logo, from <Mono>groupAbout()</Mono> in{' '}
+        <Mono>api/src/reports/export/printPage.js</Mono>: the Brand name, else the Account name, by{' '}
+        <Mono>loadBusinessNames()</Mono>, as the report&apos;s email names the group; the
+        report&apos;s name and description, the facts: Period, Compared with, each other choice, Opened up, Rows; the engine&apos;s notes; the chart through{' '}
         <Mono>renderChart()</Mono> with <Mono>legend: &apos;inside&apos;</Mono> and its notes; the table
         from <Mono>tableModel()</Mono>; Figures as of and Printed by) and{' '}
         <Mono>messageHtml()</Mono> a page that only says something. <Mono>printLayout(model)</Mono>{' '}
