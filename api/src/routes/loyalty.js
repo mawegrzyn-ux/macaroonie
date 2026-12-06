@@ -4,8 +4,11 @@
 // shared/loyalty.js; writes of points and members go through
 // services/loyaltySvc.js.
 //
-//   GET    /programme                 the programme, its rewards and stamp cards, figures
-//   PUT    /programme                 { enabled, settings } (loyalty manage)
+//   GET    /programme                 the programme, its rewards and stamp cards, figures, and the
+//                                      group's names for the joining words (names: values, newsletter)
+//   PUT    /programme                 { enabled, settings } (loyalty manage); 400 code signup_words,
+//                                      problems { box: [words] }: a misspelt placeholder or a box over
+//                                      its limit in the joining words (signupProblems()), never cut
 //   GET    /teaser                    what the website's Loyalty block shows (website or loyalty view)
 //   GET    /catalog                   dishes, sections and venues for the pickers
 //   POST   /rewards  PUT /rewards/:id  DELETE /rewards/:id  PATCH /rewards/reorder
@@ -34,7 +37,7 @@ import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission, requireAnyPermission, requireRole, requirePlatformAdmin } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import {
-  normaliseProgramme, normaliseReward, normaliseStampCard, rewardProblems, stampCardProblems, rewardSummary,
+  normaliseProgramme, normaliseReward, normaliseStampCard, rewardProblems, stampCardProblems, rewardSummary, signupProblems,
 } from '../../../shared/loyalty.js'
 import {
   ensureProgramme, loadRewards, loadStampCards, rewardView, stampCardView, loadMember, joinMember, joinLoyalty, addPoints,
@@ -140,14 +143,23 @@ export default async function loyaltyRoutes(app) {
       // The same app on Macaroonie's loyalty address (services/loyaltyPage.js).
       hub_url: site?.slug ? loyaltyOrigin() + '/' + site.slug : null,
       wallet,
+      // The group's names (the names rule), for the Joining card's hint and
+      // its "Guests see" lines (shared/loyalty.js signupWords()).
+      names: { values: site?.names?.values || {}, newsletter: site?.names?.newsletter || null },
     }
   }))
 
   app.put('/programme', { preHandler: PERM.manage }, async req => {
     const body = ProgrammeBody.parse(req.body || {})
+    const settings = normaliseProgramme(body.settings)
+    // The joining words are refused in words, under the box they belong to,
+    // never cut short.
+    const problems = signupProblems(settings.signup)
+    if (Object.keys(problems).length) {
+      throw httpError(400, Object.values(problems).flat().join(' And: '), { code: 'signup_words', problems })
+    }
     return withTenant(req.tenantId, async tx => {
       const programme = await ensureProgramme(tx, req.tenantId)
-      const settings = normaliseProgramme(body.settings)
       settings.venue_ids = (await ownIds(tx, req.tenantId, { venue_ids: settings.venue_ids })).venue_ids
       // The Macaroonie-wide programme isn't open yet.
       settings.features.network = false

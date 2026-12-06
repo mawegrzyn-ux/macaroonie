@@ -21,6 +21,9 @@
 //   memberNo() / parseCardCode()  the member number and the card's QR code
 //   accountsOpen() / inProgramme() / accountParts()  guest accounts apart
 //                         from the points programme (migration 325)
+//   signupWords() /       the joining words as guests see them, with the
+//   signupProblems()      group's names filled in (shared/businessNames.js),
+//                         and each box's problems before it is saved
 //
 // Scope: a programme is a tenant's (scope 'tenant', earned and redeemed at
 // every venue taking part) or Macaroonie's own network programme (scope
@@ -28,7 +31,7 @@
 // loyalty_identities). Only tenant programmes are built so far; the
 // network one exists in the data model and stays switched off.
 
-import { cleanName, fillNames } from './businessNames.js'
+import { fillNames, wordingProblems, DEFAULT_NEWSLETTER, NEWSLETTER_MAX } from './businessNames.js'
 
 export const LOYALTY_CHANNELS = ['till', 'kiosk', 'online']
 export const CHANNEL_LABELS = { till: 'Tills', kiosk: 'Self-order kiosks', online: 'Online ordering' }
@@ -128,14 +131,27 @@ function normaliseThemes(list) {
   return out
 }
 
+// The joining words (Loyalty > Programme > Joining). Each box keeps the
+// group's own words, '' when empty; guests see the box's default then
+// (signupWords()). The newsletter box has no default of its own: empty, it is
+// the group's newsletter sentence (Settings > Your business, decision 13 of
+// docs/BUSINESS_NAMES.md). All three take {brand} and {legal_name}.
 export const DEFAULT_TERMS =
   'I agree to join the loyalty programme. My name, email and what I buy are used to keep my points, stamps and rewards. I can leave and delete my account at any time.'
-export const DEFAULT_MARKETING =
-  'Send me occasional emails with offers and news. Optional. I can unsubscribe at any time.'
 // What a guest agrees to for an account without the points programme (gift
-// vouchers, migration 325). {brand} is the brand's name (accountTerms()).
+// vouchers, migration 325).
 export const DEFAULT_ACCOUNT_TERMS =
   'I agree to make an account with {brand}. My name and email are used to keep my vouchers. I can delete my account at any time.'
+// Each box's limit, checked in words before it is saved (signupProblems()),
+// never cut short; and what a problem calls it.
+export const SIGNUP_BOXES = {
+  terms_text: { max: 600, what: 'What guests agree to' },
+  marketing_text: { max: NEWSLETTER_MAX, what: 'The newsletter sentence' },
+  account_terms_text: { max: 600, what: 'What guests agree to for an account only' },
+}
+// A box's words as typed, trimmed: '' when empty. Not cut: the limits are
+// refused in words (signupProblems()).
+const words = v => (typeof v === 'string' ? v.trim() : '')
 
 /** A programme's settings, every field checked. Unknown keys are dropped. */
 export function normaliseProgramme(raw = {}) {
@@ -165,13 +181,15 @@ export function normaliseProgramme(raw = {}) {
     channels,
     // Venues taking part: null = every venue.
     venue_ids: Array.isArray(r.venue_ids) ? ids(r.venue_ids) : null,
+    // The joining words as the group wrote them ('' = the default); guests
+    // see signupWords().
     signup: {
       ask_phone: bool(s.ask_phone, false),
-      terms_text: text(s.terms_text, 600) || DEFAULT_TERMS,
-      marketing_text: text(s.marketing_text, 400) || DEFAULT_MARKETING,
+      terms_text: words(s.terms_text),
+      marketing_text: words(s.marketing_text),
       welcome_text: text(s.welcome_text, 300),
       // An account only (the programme off, accounts open for gift vouchers).
-      account_terms_text: text(s.account_terms_text, 600) || DEFAULT_ACCOUNT_TERMS,
+      account_terms_text: words(s.account_terms_text),
     },
     // The card's colours; null = the brand's (tenant_site theme).
     card: { background: hex(card.background), text: hex(card.text), accent: hex(card.accent) },
@@ -193,12 +211,41 @@ export const accountsOpen = p => !!(p && (p.enabled || p.accounts_open))
 /** Has this person joined the points programme (not an account only)? */
 export const inProgramme = m => !!m?.loyalty_joined_at
 
-/** The account words with the brand's name in them, as the guest sees and
- *  agrees to them: filled by the names rule (shared/businessNames.js), {brand}
- *  only for now; no brand: "us". */
-export function accountTerms(settings, brand) {
-  const words = settings?.signup?.account_terms_text || DEFAULT_ACCOUNT_TERMS
-  return fillNames(words, { brand: cleanName(brand) || 'us' }, { keys: ['brand'] }).text
+/**
+ * The joining words as guests see them and agree to them, on the web app,
+ * the till's join form and the ordering page, and as recorded on the member:
+ * each box's own words or its default, with {brand} and {legal_name} filled
+ * in by the names rule (shared/businessNames.js fillNames(), plain text: the
+ * page escapes it). The newsletter box left empty is the group's newsletter
+ * sentence. `names` is businessNames() or the server's loadBusinessNames().
+ * -> { terms_text, marketing_text, account_terms_text }
+ */
+export function signupWords(settings, names) {
+  const s = settings?.signup || {}
+  const values = names?.values || {}
+  const fill = t => fillNames(t, values).text
+  return {
+    terms_text: fill(words(s.terms_text) || DEFAULT_TERMS),
+    marketing_text: words(s.marketing_text)
+      ? fill(words(s.marketing_text))
+      : (names?.newsletter?.filled ?? fill(DEFAULT_NEWSLETTER)),
+    account_terms_text: fill(words(s.account_terms_text) || DEFAULT_ACCOUNT_TERMS),
+  }
+}
+
+/**
+ * The joining boxes' problems before they are saved, in words: a misspelt
+ * placeholder ({brnad}) and text over a box's limit (SIGNUP_BOXES), never cut
+ * short. { [box]: [words] } for the boxes with problems; {} when all can be
+ * saved. An empty box is fine (its default is used).
+ */
+export function signupProblems(signup) {
+  const out = {}
+  for (const [box, { max, what }] of Object.entries(SIGNUP_BOXES)) {
+    const problems = wordingProblems(signup?.[box], { max, what })
+    if (problems.length) out[box] = problems
+  }
+  return out
 }
 
 /**

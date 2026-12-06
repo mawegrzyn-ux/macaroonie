@@ -12,6 +12,11 @@
 // with the same sign-in: account.vouchers and the member's parts.vouchers
 // say whether the card offers them (Gift vouchers on, vouchersHere()).
 //
+// The joining words are sent and recorded as guests see them, with the
+// group's names filled in (shared/loyalty.js signupWords(), the names rule),
+// and with the link to the group's privacy policy when it has one
+// (privacyUrl(): the published Privacy page online orders link to).
+//
 //   GET  /t/:slug                      the programme as guests see it, and account { loyalty, vouchers }
 //   POST /t/:slug/code                 { email } email a 6-digit sign-in code
 //   POST /t/:slug/verify               { email, code } -> { session, member } | { join_ticket }
@@ -38,13 +43,14 @@ import { z } from 'zod'
 import { systemSql, withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import {
-  rewardSummary, earnText, cardColours, cardTheme, themeColours, accountParts, accountTerms, inProgramme,
+  rewardSummary, earnText, cardColours, cardTheme, themeColours, accountParts, signupWords, inProgramme,
 } from '../../../shared/loyalty.js'
 import {
   ensureProgramme, loadRewards, loadStampCards, joinMember, joinLoyalty, memberSummary, requestSignInCode, verifySignInCode,
   readJoinTicket, newSession, sessionMember, endSession, exportMember, eraseMember, newToken, emailHash, looksLikeEmail,
-  tenantSite, loadMember, ensureWalletToken, walletToken,
+  tenantSite, loadMember, ensureWalletToken, walletToken, joiningWords,
 } from '../services/loyaltySvc.js'
+import { loadPrivacy } from '../services/orderSvc.js'
 import { applePass, googleSaveUrl, walletStatus, appleAccount } from '../services/walletSvc.js'
 import { siteVouchers } from '../services/voucherSales.js'
 import { makeLink, readLink } from '../services/previewLinks.js'
@@ -104,6 +110,19 @@ async function itemNames(tx, tenantId) {
 const vouchersHere = async (tx, tenantId) => !!(await siteVouchers(tx, tenantId))
 
 /**
+ * The group's privacy policy for the join forms' "See our privacy policy"
+ * link, or null: the published Privacy page online orders link to
+ * (orderSvc.js loadPrivacy(), the one look-up of it), on the site's own
+ * address, so the link works from loyalty.<root>/<slug> too. Recorded with
+ * the words agreed to, as online orders record it.
+ */
+async function privacyUrl(tx, tenantId, site) {
+  const path = (await loadPrivacy(tx, tenantId))?.policy_url
+  if (!path) return null
+  return site?.origin ? site.origin + path : path
+}
+
+/**
  * What the member's own pages show (their card code included), with the parts
  * of the account they see (shared/loyalty.js accountParts()). Without the
  * card (an account only, or the programme off): who they are and no more.
@@ -153,6 +172,7 @@ export default async function loyaltyApiRoutes(app) {
         loadRewards(tx, tenantId, { activeOnly: true }), loadStampCards(tx, tenantId, { activeOnly: true }),
         itemNames(tx, tenantId), tenantSite(tx, tenantId), walletStatus(tx, tenantId), vouchersHere(tx, tenantId),
       ])
+      const privacy = await privacyUrl(tx, tenantId, site)
       return {
         name: s.name,
         web_app: s.features.web_app,
@@ -165,9 +185,10 @@ export default async function loyaltyApiRoutes(app) {
         how: on && s.features.points ? earnText(s) : '',
         rewards: on && s.features.rewards ? rewards.filter(r => r.points_cost).map(r => ({ id: r.id, name: r.name, description: r.description, image_url: r.image_url, summary: rewardSummary(r, names), points_cost: r.points_cost })) : [],
         stamp_cards: on && s.features.stamps ? cards.map(c => ({ id: c.id, name: c.name, description: c.description, stamps_needed: c.stamps_needed })) : [],
+        // The joining words as guests see them (the group's names filled in),
+        // and the privacy policy the join forms link to (null: no link).
         signup: {
-          ask_phone: s.signup.ask_phone, terms_text: s.signup.terms_text, marketing_text: s.signup.marketing_text, welcome_text: s.signup.welcome_text,
-          account_terms_text: accountTerms(s, site?.name),
+          ask_phone: s.signup.ask_phone, welcome_text: s.signup.welcome_text, ...signupWords(s, site?.names), privacy_url: privacy,
         },
         brand: { name: site?.name || null, logo_url: site?.logo_url || null },
         wallet: { apple: on && s.features.wallet_apple && wallet.apple.available, google: on && s.features.wallet_google && wallet.google.available },
@@ -221,7 +242,7 @@ export default async function loyaltyApiRoutes(app) {
       const site = await tenantSite(tx, tenantId)
       const { member } = await joinMember(tx, {
         tenantId, programme, name: body.name, email: body.email, phone: programme.settings.signup.ask_phone ? body.phone : null,
-        marketing: body.marketing, channel: 'web', loyalty: body.loyalty, brandName: site?.name,
+        marketing: body.marketing, channel: 'web', loyalty: body.loyalty, policyUrl: await privacyUrl(tx, tenantId, site),
       })
       return { session: await newSession(tx, member), member: await meView(tx, member, programme) }
     })
@@ -245,7 +266,8 @@ export default async function loyaltyApiRoutes(app) {
     z.object({ agreed: z.literal(true, { errorMap: () => ({ message: 'Tick the box to agree to join' }) }) }).parse(req.body || {})
     if (!programme.enabled) throw httpError(422, 'Loyalty isn\'t switched on here')
     return withTenant(tenantId, async tx => {
-      const joined = await joinLoyalty(tx, member, { programme, channel: 'web' })
+      const policyUrl = await privacyUrl(tx, tenantId, await tenantSite(tx, tenantId))
+      const joined = await joinLoyalty(tx, member, { programme, channel: 'web', policyUrl })
       return meView(tx, joined, programme)
     })
   })
@@ -287,7 +309,9 @@ export default async function loyaltyApiRoutes(app) {
       if (body.marketing !== undefined && body.marketing !== member.marketing_opt_in) {
         set.marketing_opt_in = body.marketing
         set.marketing_opt_in_at = body.marketing ? new Date() : null
-        set.consent = tx.json({ ...(member.consent || {}), marketing: body.marketing ? { text: programme.settings.signup.marketing_text, at: new Date().toISOString() } : null })
+        // The newsletter words as the guest sees them (the group's names filled in).
+        const text = body.marketing ? (await joiningWords(tx, tenantId, programme)).marketing_text : null
+        set.consent = tx.json({ ...(member.consent || {}), marketing: body.marketing ? { text, at: new Date().toISOString() } : null })
       }
       if (Object.keys(set).length) {
         set.wallet_updated_at = new Date()

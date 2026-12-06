@@ -12,6 +12,12 @@
 // A member row is the guest's account (migration 325): someone with an
 // account only (made for gift vouchers) isn't in the programme, earns
 // nothing and shows as Account only; staff can join them when they agree.
+//
+// The Joining card's three wording boxes take {brand} and {legal_name}
+// (docs/BUSINESS_NAMES.md 2.4): each shows its default in grey, a "Guests
+// see" line with the group's names filled in by the names rule
+// (shared/loyalty.js signupWords(), the names from GET /programme), and its
+// problems under it before Save (signupProblems()); nothing is cut short.
 
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -32,10 +38,11 @@ import { ColourPicker, useThemeColours, inkOn } from '@/components/ColourPicker'
 import { ImageField } from '@/components/website-builder/shared'
 import { AppleWalletForm, GoogleWalletForm } from '@/components/loyalty/WalletForms'
 import {
-  FEATURES, LOYALTY_CHANNELS, CHANNEL_LABELS, REWARD_KINDS, STAMP_PER, DEFAULT_TERMS, DEFAULT_MARKETING, DEFAULT_ACCOUNT_TERMS,
+  FEATURES, LOYALTY_CHANNELS, CHANNEL_LABELS, REWARD_KINDS, STAMP_PER, DEFAULT_TERMS, DEFAULT_ACCOUNT_TERMS,
   normaliseReward, normaliseStampCard, rewardProblems, stampCardProblems, formatMemberNo,
-  MAX_CARD_THEMES, themeColours,
+  MAX_CARD_THEMES, themeColours, signupWords, signupProblems, SIGNUP_BOXES,
 } from '@shared/loyalty.js'
+import { fillHint, DEFAULT_NEWSLETTER } from '@shared/businessNames.js'
 
 const money = p => '£' + ((Number(p) || 0) / 100).toFixed(2)
 const day = v => (v ? format(typeof v === 'string' ? parseISO(v) : new Date(v), 'd MMM yyyy') : '')
@@ -356,6 +363,30 @@ function CardLooks({ themes, onChange, canManage }) {
   )
 }
 
+/**
+ * A joining wording box: its default in grey, what guests see with the
+ * group's names filled in, how long it is against its limit, and its
+ * problems (after a Save) under it.
+ */
+function WordsBox({ box, label, hint, value, onChange, placeholder, sees, problems, testId, minH = 'min-h-[64px]' }) {
+  const max = SIGNUP_BOXES[box].max
+  const length = value.trim().length
+  return (
+    <Field label={label}>
+      <span className="block text-[11px] text-muted-foreground mb-1">{hint}</span>
+      <textarea value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
+        className={cn(inputCls, minH, 'py-2 touch-manipulation')} data-testid={testId} />
+      <span className="block text-xs text-muted-foreground mt-1" data-testid={testId + '-sees'}>Guests see: {sees}</span>
+      <span className={cn('block text-[11px] mt-0.5', length > max ? 'text-destructive' : 'text-muted-foreground')}>
+        {length} of {max} characters
+      </span>
+      {problems.map(p => (
+        <span key={p} className="block text-xs text-destructive mt-1" data-testid={testId + '-problem'}>{p}</span>
+      ))}
+    </Field>
+  )
+}
+
 function ProgrammeTab({ data, catalog, canManage }) {
   const api = useApi()
   const qc = useQueryClient()
@@ -367,10 +398,27 @@ function ProgrammeTab({ data, catalog, canManage }) {
   const s = draft.settings
   const set = patch => setDraft(d => ({ ...d, settings: { ...d.settings, ...patch } }))
   const setIn = (key, patch) => set({ [key]: { ...s[key], ...patch } })
+  // The joining words' problems under their boxes, shown once Save is
+  // pressed (or the server refuses them), each cleared when its box changes.
+  const [shown, setShown] = useState({})
   const save = useMutation({
     mutationFn: () => api.put('/loyalty/programme', draft),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['loyalty'] }),
+    onSuccess: () => { setShown({}); qc.invalidateQueries({ queryKey: ['loyalty'] }) },
+    onError: e => { if (e?.body?.code === 'signup_words') setShown(e.body.problems || {}) },
   })
+  const problems = useMemo(() => signupProblems(s.signup), [s.signup])
+  const onSave = () => {
+    if (Object.keys(problems).length) { setShown(problems); return }
+    save.mutate()
+  }
+  const setWords = (box, text) => {
+    setIn('signup', { [box]: text })
+    setShown(p => { const n = { ...p }; delete n[box]; return n })
+  }
+  // What guests see, as typed: the group's names filled in by the names rule.
+  const names = data.names
+  const sees = signupWords(s, names)
+  const wordsWrong = Object.keys(shown).length > 0
   const venues = catalog?.venues || []
   const look = cardLook(s, theme)
   return (
@@ -471,21 +519,27 @@ function ProgrammeTab({ data, catalog, canManage }) {
 
         <Card title="Joining">
           <Check checked={s.signup.ask_phone} onChange={v => setIn('signup', { ask_phone: v })}>Ask for a phone number too (optional for guests)</Check>
-          <Field label="What guests agree to" hint="Shown beside the box they must tick to join. Keep it plain: what you keep and why.">
-            <textarea value={s.signup.terms_text} onChange={e => setIn('signup', { terms_text: e.target.value.slice(0, 600) })}
-              className={cn(inputCls, 'min-h-[88px] py-2')} data-testid="loy-terms" placeholder={DEFAULT_TERMS} />
-          </Field>
-          <Field label="The newsletter box" hint="Never ticked for them: marketing needs the guest's own yes.">
-            <textarea value={s.signup.marketing_text} onChange={e => setIn('signup', { marketing_text: e.target.value.slice(0, 400) })}
-              className={cn(inputCls, 'min-h-[64px] py-2')} placeholder={DEFAULT_MARKETING} />
-          </Field>
+          <p className="text-xs text-muted-foreground" data-testid="loy-words-hint">
+            These boxes take your names: {fillHint(names?.values)} Leave a box empty to use the words shown in grey.
+            Guests see them on the loyalty app, the till&apos;s join form and the online ordering page, and they are
+            kept with each member as agreed to.
+          </p>
+          <WordsBox box="terms_text" label="What guests agree to" testId="loy-terms" minH="min-h-[88px]"
+            hint="Shown beside the box they must tick to join. Keep it plain: what you keep and why."
+            value={s.signup.terms_text} onChange={v => setWords('terms_text', v)} placeholder={DEFAULT_TERMS}
+            sees={sees.terms_text} problems={shown.terms_text || []} />
+          <WordsBox box="marketing_text" label="The newsletter box" testId="loy-marketing"
+            hint="Never ticked for them: marketing needs the guest's own yes. Empty: your group's newsletter sentence, from Settings > Your business."
+            value={s.signup.marketing_text} onChange={v => setWords('marketing_text', v)}
+            placeholder={names?.newsletter?.text || DEFAULT_NEWSLETTER}
+            sees={sees.marketing_text} problems={shown.marketing_text || []} />
           <Field label="Welcome words" hint="Shown on the card after joining. Optional.">
             <input value={s.signup.welcome_text} onChange={e => setIn('signup', { welcome_text: e.target.value.slice(0, 300) })} className={inputCls} />
           </Field>
-          <Field label="What guests agree to for an account only" hint="For gift vouchers: shown when a guest makes an account while the programme is off. {brand} becomes your brand's name.">
-            <textarea value={s.signup.account_terms_text} onChange={e => setIn('signup', { account_terms_text: e.target.value.slice(0, 600) })}
-              className={cn(inputCls, 'min-h-[64px] py-2')} data-testid="loy-account-terms" placeholder={DEFAULT_ACCOUNT_TERMS} />
-          </Field>
+          <WordsBox box="account_terms_text" label="What guests agree to for an account only" testId="loy-account-terms"
+            hint="For gift vouchers: shown when a guest makes an account while the programme is off."
+            value={s.signup.account_terms_text} onChange={v => setWords('account_terms_text', v)} placeholder={DEFAULT_ACCOUNT_TERMS}
+            sees={sees.account_terms_text} problems={shown.account_terms_text || []} />
         </Card>
 
         <Card title="The card's colours" icon={Wallet}>
@@ -510,12 +564,14 @@ function ProgrammeTab({ data, catalog, canManage }) {
       </ReadOnlyFieldset>
       {canManage && (
         <div className="sticky bottom-0 bg-page/95 py-3 flex flex-wrap items-center gap-2 border-t">
-          <button type="button" className={primaryBtn} disabled={!dirty || save.isPending} onClick={() => save.mutate()} data-testid="loy-save-programme">
+          <button type="button" className={primaryBtn} disabled={!dirty || save.isPending} onClick={onSave} data-testid="loy-save-programme">
             {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
           </button>
-          {dirty && <button type="button" className={btn} onClick={() => setDraft(saved)}>Discard</button>}
+          {dirty && <button type="button" className={btn} onClick={() => { setDraft(saved); setShown({}) }}>Discard</button>}
           {save.isSuccess && !dirty && <span className="text-sm text-emerald-700">Saved</span>}
-          <ErrorNote error={save.error} />
+          {wordsWrong
+            ? <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" data-testid="loy-words-wrong">Check the joining words: each problem is under its box.</p>
+            : <ErrorNote error={save.error} />}
         </div>
       )}
     </div>

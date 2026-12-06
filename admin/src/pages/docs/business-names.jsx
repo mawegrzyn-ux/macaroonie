@@ -58,7 +58,7 @@ export function Section() {
       <P>
         The two default sentences are <Mono>DEFAULT_VOUCHER_CONSENT</Mono> (limit <Mono>VOUCHER_CONSENT_MAX</Mono>,
         600) and <Mono>DEFAULT_NEWSLETTER</Mono> (limit <Mono>NEWSLETTER_MAX</Mono>, 400). Loyalty&apos;s{' '}
-        <Mono>accountTerms()</Mono> fills its <Mono>{'{brand}'}</Mono> through <Mono>fillNames()</Mono>.
+        <Mono>signupWords()</Mono> fills its three joining boxes through <Mono>fillNames()</Mono> (Docs, Loyalty).
       </P>
       <InfoBox type="warn">
         <Mono>shared/loyalty.js</Mono> imports the rule, and the rule imports <Mono>shared/siteConfig.js</Mono>. Pages

@@ -102,7 +102,9 @@ export function Section() {
         six-digit code that works for 15 minutes; there is no password. A new guest then gives a
         name (and a phone number, if you ask for one in <strong>Joining</strong>) and must agree
         to the words in <strong>What guests agree to</strong>. The newsletter box is optional and
-        never ticked for them.
+        never ticked for them. When your website has a published Privacy page, the join form has a{' '}
+        <strong>See our privacy policy</strong> link to it, and the link is kept with what the
+        guest agreed to.
       </P>
       <P>
         Their card shows a QR code and member number, their points, stamp cards, rewards and
@@ -114,6 +116,37 @@ export function Section() {
       <P>
         Sign-in codes are emailed through your email settings (Booking emails, Settings), from the
         location used by your website&apos;s booking widget, or else one with email settings.
+      </P>
+
+      <H3>The words guests agree to</H3>
+      <P>
+        The <strong>Joining</strong> card on the Programme tab has three wording boxes:{' '}
+        <strong>What guests agree to</strong>, <strong>The newsletter box</strong> and{' '}
+        <strong>What guests agree to for an account only</strong>. Leave a box empty to use the
+        words shown in grey. Each box takes your names: write <Mono>{'{brand}'}</Mono> for your
+        brand name and <Mono>{'{legal_name}'}</Mono> for your Legal business name (Settings, Your
+        business). The line above the boxes says what each becomes, and{' '}
+        <strong>Guests see:</strong> under each box shows the words with your names put in.
+      </P>
+      <P>
+        The names are the group&apos;s: your Brand name (Brand &amp; theme), or your account name
+        while it is empty, never a location&apos;s own site name. A change to them shows at once on
+        the loyalty app, the till&apos;s join form and the online ordering page; it doesn&apos;t
+        wait for the website to be published. What a guest agreed to is kept with them as they saw
+        it, names and all, so a later change doesn&apos;t change what they agreed to.
+      </P>
+      <P>
+        An empty newsletter box uses your group&apos;s <strong>Newsletter sentence</strong> from
+        Settings, Your business (or the sentence shown in grey there). Type your own words in the
+        box only when loyalty should say something different.
+      </P>
+      <P>
+        <strong>Save</strong> checks the three boxes first. A misspelt placeholder such as{' '}
+        <Mono>{'{brnad}'}</Mono> is refused, and so are words over a box&apos;s limit (600
+        characters for the two agreement boxes, 400 for the newsletter): the reason is under the
+        box, the count under each box turns red when it is too long, and your words are never cut
+        short. Other words in braces, such as <Mono>{'{venue}'}</Mono>, are left as you typed
+        them.
       </P>
 
       <H3>Joining at the till, or added by staff</H3>
@@ -260,8 +293,8 @@ export function Section() {
         guest&apos;s card, below). Vouchers can open guest
         accounts while the loyalty programme is off: guests then sign in with the same emailed
         code and make an <strong>account only</strong>, agreeing to the words in{' '}
-        <strong>What guests agree to for an account only</strong> (Programme, Joining). The{' '}
-        <Mono>{'{brand}'}</Mono> in those words becomes your brand&apos;s name.
+        <strong>What guests agree to for an account only</strong> (Programme, Joining; see The
+        words guests agree to, above).
       </P>
       <P>
         An account only has no card, no QR code and no points: their account page has two tabs,{' '}

@@ -122,6 +122,14 @@ function injectCss() {
 }
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+// The group's privacy policy under a join form's tick boxes, before its
+// button (signup.privacy_url: the site's published Privacy page, on the
+// site's own address; none, no link). The words beside the boxes come from
+// the server with the group's names already in them.
+const privacyHtml = info => (info.signup?.privacy_url
+  ? '<a class="mloy-a" href="' + esc(info.signup.privacy_url) + '" target="_blank" rel="noopener" data-testid="loy-privacy">See our privacy policy</a>'
+  : '')
 const money = p => '£' + ((Number(p) || 0) / 100).toFixed(2).replace(/\.00$/, '')
 const memberNo = n => String(n || '').replace(/^(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3')
 const SAMPLE_NOTE = 'This is a sample card: nothing here is saved.'
@@ -239,7 +247,8 @@ function signInFlow(o) {
         <input class="mloy-input" id="mloy-name-${o.id}" name="name" type="text" autocomplete="name" required maxlength="120" data-testid="loy-name" />
         ${info.signup.ask_phone ? '<label class="mloy-label" for="mloy-phone-' + o.id + '">Phone (optional)</label><input class="mloy-input" id="mloy-phone-' + o.id + '" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="30" />' : ''}
         <label class="mloy-check"><input type="checkbox" name="agreed" required data-testid="loy-agree" /> <span data-testid="loy-terms">${esc(terms)}</span></label>
-        <label class="mloy-check"><input type="checkbox" name="marketing" data-testid="loy-marketing" /> <span>${esc(info.signup.marketing_text)}</span></label>
+        <label class="mloy-check"><input type="checkbox" name="marketing" data-testid="loy-marketing" /> <span data-testid="loy-marketing-text">${esc(info.signup.marketing_text)}</span></label>
+        ${privacyHtml(info)}
         <button type="submit" class="mloy-btn" data-testid="loy-join">${loyalty ? 'Join' : 'Make my account'}</button>
         ${msg ? '<p class="mloy-err">' + esc(msg) + '</p>' : ''}
       </form>`
@@ -472,6 +481,7 @@ export function mountLoyalty(root, opts = {}) {
         ${info.how ? '<p class="mloy-p">' + esc(info.how) + '</p>' : ''}
         <p class="mloy-p mloy-muted">You have an account with us. Join to collect ${esc(pointsWord())} and rewards with it, and get your card.</p>
         <label class="mloy-check"><input type="checkbox" name="agreed" required data-testid="loy-join-agree" /> <span>${esc(info.signup.terms_text)}</span></label>
+        ${privacyHtml(info)}
         <button type="submit" class="mloy-btn" data-testid="loy-join-programme">Join ${esc(info.name)}</button>
         ${msg ? '<p class="mloy-err">' + esc(msg) + '</p>' : ''}
       </form>`
