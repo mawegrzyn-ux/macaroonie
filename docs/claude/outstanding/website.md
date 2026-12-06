@@ -147,3 +147,18 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - The builder canvas works out a gallery's columns from its preview box, the site from the screen (media queries). With the settings panel or the outline open, the preview box is narrower than the window, so the canvas can show fewer columns than the site would in the same window.
 - The words editor lists the gallery's pictures from `GET /media/items`, which gives the newest 200: in a larger library, an older hand-picked picture can't be given words there (the canvas and the picture picker had the same limit before).
 - The band's look and size are one setting for the whole gallery, not per picture; the button's colours follow the band (no colour of its own).
+
+**133. One name for the group: pull requests 2 to 12** *(noted 6 Dec 2026, after pull request 1, migration 337; plan in `docs/BUSINESS_NAMES.md`)*
+Pull request 1 made the rule (`shared/businessNames.js`), the loader (`loadBusinessNames()`), the data and Settings → Your business. Nothing guests see reads them yet: until each step below ships, its readers keep their own order of names (the header still reads `brand_text || site_name || brand_name || tenants.name`, though 337 cleared `brand_text` and made `brand_name` equal `site_name`).
+- **2. The website on the rule** (website; core, shell, dashboards, pepper, kitchen named in the title): header and footer from the merged config (a location's own name read live), the footer's © fill, tab titles, search data, the AI crawler file, page titles, the staging page, both booking widgets, the theme maker, the builder canvas, the office boxes with "Using" lines, the Platform "Account name" label; names out of the publish lists and the compare; legal pages with placeholders and "Make fresh copies"; the publish check warns about misspelt placeholders; the location look and the wizard stop copying the name; Header → Brand text and Website name and sharing → Site name come off the screens.
+- **3. Bookings**: the widget look-up, the venue widget and the manage-booking page on the rule.
+- **4. Gift vouchers**: "What buyers agree to" (`DEFAULT_VOUCHER_CONSENT`, `VOUCHER_CONSENT_MAX`, checked in words under its box), the group newsletter sentence, the privacy link, the wording fingerprint and "tick again", voucher emails, pages and print on the rule; the voucher settings cleaner stops cutting long text.
+- **5. Loyalty**: all three Joining boxes take `{brand}` and `{legal_name}` (`accountTerms()` takes only `{brand}` so far), with checks and "Guests see" lines; the newsletter box falls back to the group sentence; the privacy link on the join form; `normaliseProgramme()` stops cutting long text silently.
+- **6. Online orders**: the consent default, the group newsletter sentence, the Legal business name, the fingerprint check.
+- **7. Pepper**: guest search and chat, staff chat, the new location planner's company.
+- **8. Reports**: report emails and printed reports.
+- **9. Printed menus**: the print menu's name and its designer preview.
+- **10. Supplier documents**: purchase orders and returns name the Legal business name.
+- **11. Kiosk preview links**: the share page's company name.
+- **12. Remove the group Site name** (migration 338, after 2 to 11): a search for every remaining reader, the column dropped, names taken out of every saved published copy, "Override staging with prod" writing only columns that exist, the admin and API field gone.
+- The company number and registered office are saved but shown nowhere until step 2 (Privacy and Terms pages, the footer).

@@ -1400,7 +1400,10 @@
     "shared/navSearch.js",
     "shared/test/navLinks.test.mjs",
     "shared/test/navSearch.test.mjs",
-    "shared/todayTasks.js"
+    "shared/todayTasks.js",
+    "api/src/routes/businessDetails.js",
+    "admin/src/components/settings/**",
+    "api/test/shell-business-details.test.mjs"
    ],
    "public": [
     "admin/src/components/FileDropArea.jsx",
@@ -1966,7 +1969,13 @@
     "shared/blockLocks.js",
     "shared/publishCheck.js",
     "shared/test/blockLocks.test.mjs",
-    "shared/test/publishCheck.test.mjs"
+    "shared/test/publishCheck.test.mjs",
+    "shared/businessNames.js",
+    "shared/test/businessNames.test.mjs",
+    "api/src/services/businessNamesSvc.js",
+    "api/test/website-business-names.test.mjs",
+    "docs/BUSINESS_NAMES.md",
+    "admin/src/pages/docs/business-names.jsx"
    ],
    "public": [
     "admin/src/components/ColourPicker.jsx",
@@ -1992,7 +2001,9 @@
     "shared/siteConfig.js",
     "shared/themeKit.js",
     "shared/blockLocks.js",
-    "shared/publishCheck.js"
+    "shared/publishCheck.js",
+    "shared/businessNames.js",
+    "api/src/services/businessNamesSvc.js"
    ]
   }
  }

@@ -19,6 +19,7 @@ import { SharedDeviceSettings, OfficePinSettings } from '@/components/SharedDevi
 // Loaded when Settings opens (the main bundle stays under the precache limit).
 const CustomFieldSettings = lazy(() => import('@/components/forms/CustomFields').then(m => ({ default: m.CustomFieldSettings })))
 const RuleSettings = lazy(() => import('@/components/ai/RuleSettings').then(m => ({ default: m.RuleSettings })))
+const BusinessDetails = lazy(() => import('@/components/settings/BusinessDetails'))
 
 // ── Shared layout primitives ───────────────────────────────────
 
@@ -339,6 +340,9 @@ export default function Settings() {
       </div>
 
       <div className="flex-1 p-5 max-w-xl space-y-5">
+
+        {/* ── Your business (migration 337): the group's legal name and privacy details ── */}
+        <Suspense fallback={null}><BusinessDetails /></Suspense>
 
         {/* ── Notices (migration 262): this person's own push notices ── */}
         <div className="space-y-2">

@@ -28,6 +28,8 @@
 // loyalty_identities). Only tenant programmes are built so far; the
 // network one exists in the data model and stays switched off.
 
+import { cleanName, fillNames } from './businessNames.js'
+
 export const LOYALTY_CHANNELS = ['till', 'kiosk', 'online']
 export const CHANNEL_LABELS = { till: 'Tills', kiosk: 'Self-order kiosks', online: 'Online ordering' }
 
@@ -191,10 +193,12 @@ export const accountsOpen = p => !!(p && (p.enabled || p.accounts_open))
 /** Has this person joined the points programme (not an account only)? */
 export const inProgramme = m => !!m?.loyalty_joined_at
 
-/** The account words with the brand's name in them, as the guest sees and agrees to them. */
+/** The account words with the brand's name in them, as the guest sees and
+ *  agrees to them: filled by the names rule (shared/businessNames.js), {brand}
+ *  only for now; no brand: "us". */
 export function accountTerms(settings, brand) {
   const words = settings?.signup?.account_terms_text || DEFAULT_ACCOUNT_TERMS
-  return words.split('{brand}').join(String(brand || '').trim() || 'us')
+  return fillNames(words, { brand: cleanName(brand) || 'us' }, { keys: ['brand'] }).text
 }
 
 /**
