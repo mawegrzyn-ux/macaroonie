@@ -76,6 +76,24 @@ export function Section() {
         the venue&apos;s <Mono>allow_guest_modify</Mono> /
         <Mono> allow_guest_cancel</Mono> flags.
       </P>
+
+      <H3>Names guests see</H3>
+      <P>
+        The booking pages name the group by the names rule (<Mono>shared/businessNames.js</Mono>; see
+        Business names), read through <Mono>loadBusinessNames(tx, tenantId, {'{ venueId }'})</Mono>{' '}
+        (<Mono>services/businessNamesSvc.js</Mono>) inside <Mono>withTenant()</Mono> for the tenant the token,
+        slug or venue found. Read live: a change doesn&apos;t wait for Publish. Nothing here reads{' '}
+        <Mono>tenant_site.site_name</Mono> (business names pull request 12 removes it), and{' '}
+        <Mono>loadBookingByToken()</Mono> / <Mono>loadBookingById()</Mono> carry no group name.
+      </P>
+      <DataTable
+        head={['Where', 'Name']}
+        rows={[
+          ['Manage page (renderManage())', "siteName = website.name for the booking's venue: its own Site name while it uses its own look, else the Brand name, else the Account name. The h1 (the venue's name only if the group has no name at all), the venue under it, and the tab \"Your booking at <venue> – <siteName>\" (the name left out when it equals the venue's). Escaped by Eta."],
+          ['GET /widget-api/venues/lookup?slug=', "site_name = website.name with no venue: the whole site's name (Brand name, else Account name); the slug only for a group with no name at all. Described in /widget-api/openapi.json."],
+          ['GET /widget-api/venues/:id', "site_name = website.name for that venue, in the same transaction as its rules; the venue's name only for a group with no name at all."],
+        ]}
+      />
     </section>
   )
 }

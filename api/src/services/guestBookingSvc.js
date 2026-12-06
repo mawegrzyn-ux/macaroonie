@@ -16,18 +16,18 @@ import { notificationQueue } from '../jobs/queues.js'
 import { allocateBestFit, combinationIsFree, ensureUnallocatedTable, tableIsFree } from './occupancySvc.js'
 import { bookingDeposit, refundDeposit, refundRule } from './depositSvc.js'
 
-// A fragment per query (postgres.js fragments are built inline).
+// A fragment per query (postgres.js fragments are built inline). No group
+// name here: a page that shows one reads it through loadBusinessNames()
+// (services/businessNamesSvc.js, the names rule), as the manage page does.
 const bookingSelect = () => sql`
   SELECT b.*,
          t.id        AS t_tenant_id,
-         t.name      AS tenant_name,
          v.id        AS t_venue_id,
          v.name      AS venue_name,
          v.slug      AS venue_slug,
          v.timezone  AS venue_timezone,
          tbl.label   AS table_label,
          ts.primary_colour,
-         ts.site_name,
          ts.logo_url,
          ts.subdomain_slug,
          ves.allow_guest_modify,
