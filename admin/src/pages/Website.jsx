@@ -44,7 +44,9 @@ import { BrandHeaderSection } from '@/components/website-builder/BrandHeaderSect
 import { BrandFooterSection } from '@/components/website-builder/BrandFooterSection'
 import { FONT_OPTIONS, googleFontsUrl, themeFonts, fontStack, ACCENT_FONT_DEFAULT } from '@shared/fonts.js'
 import { websiteThemeFromKit } from '@shared/themeKit.js'
-import { SYSTEM_PAGES, pagePath } from '@shared/sitePages.js'
+import { SYSTEM_PAGES, pagePath, isLegalPage, LEGAL_SLUGS } from '@shared/sitePages.js'
+import { businessNames, usingLine, fillHint, wordingProblems, WORDING_KEYS } from '@shared/businessNames.js'
+import { useWebsiteNames, useRefreshNames } from '@/components/website-builder/siteNames'
 import { SITE_LANGUAGES, DEFAULT_SITE_LANGUAGE } from '@shared/siteConfig.js'
 import { ThemeMakerButton, useFontLink } from '@/components/themes/ThemeMaker'
 
@@ -1539,6 +1541,7 @@ function TenantLocationsSection({ tenantSite }) {
 function TenantSeoSection({ tenantSite }) {
   const api = useApi()
   const qc  = useQueryClient()
+  const { data: names } = useWebsiteNames()
   const [title,  setTitle]  = useState(tenantSite.meta_title       || '')
   const [desc,   setDesc]   = useState(tenantSite.meta_description || '')
   const [ogUrl,  setOgUrl]  = useState(tenantSite.og_image_url     || '')
@@ -1565,7 +1568,11 @@ function TenantSeoSection({ tenantSite }) {
       <SectionCard title="Search engines"
         description="What Google, Bing and social previews show for your site.">
         <FormRow label="Meta title" hint="Shown in browser tabs and search results.">
-          <TextInput value={title} onChange={e => setTitle(e.target.value)} maxLength={200} />
+          <TextInput value={title} onChange={e => setTitle(e.target.value)} maxLength={200}
+            placeholder={names?.website?.name || ''} />
+          {!title && names?.website?.name && (
+            <p className="text-xs text-muted-foreground mt-1" data-testid="seo-title-using">{'Using: ' + names.website.name}</p>
+          )}
         </FormRow>
         <FormRow label="Meta description" hint="One or two sentences.">
           <TextArea value={desc} onChange={e => setDesc(e.target.value)} maxLength={500} />
@@ -1631,10 +1638,21 @@ function TenantLegalSection({ tenantSite }) {
     mutationFn: () => api.post('/website/legal-pages', {}),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['website-pages', 'tenant'] }),
   })
+  // "Make fresh copies": the three pages from the template again, their
+  // blocks cleared (decision 7 in docs/BUSINESS_NAMES.md). Asked twice.
+  const [confirmFresh, setConfirmFresh] = useState(false)
+  const fresh = useMutation({
+    mutationFn: () => api.post('/website/legal-pages', { fresh: true }),
+    onSuccess: () => { setConfirmFresh(false); qc.invalidateQueries({ queryKey: ['website-pages', 'tenant'] }) },
+  })
 
-  const LEGAL_SLUGS = ['terms', 'privacy', 'cookies']
-  const legalPages = pages.filter(p => LEGAL_SLUGS.includes(p.slug) || p.is_legal)
+  // The names the legal pages fill in when they are shown (the one rule).
+  const { data: names = null } = useWebsiteNames(null)
+  const legalUsing = names ? usingLine(names.legal, 'legal') : null
+
+  const legalPages = pages.filter(isLegalPage)
   const missingSlugs = LEGAL_SLUGS.filter(s => !pages.some(p => p.slug === s))
+  const generated = pages.filter(p => !p.venue_id && LEGAL_SLUGS.includes(p.slug))
 
   return (
     <div className="space-y-5">
@@ -1675,6 +1693,53 @@ function TenantLegalSection({ tenantSite }) {
             Edit each under <em>Pages</em>. Set Opens as → Modal if you want them as overlays.
             The cookie banner links to the cookies page automatically.
           </p>
+        )}
+        {names && (
+          <div className="pt-2 border-t space-y-1 text-xs" data-testid="legal-names">
+            <p><span className="text-muted-foreground">Legal name on these pages: </span><strong>{names.legal.name}</strong></p>
+            {legalUsing && <p className="text-muted-foreground">{legalUsing}. Add your company's own name in <Link to="/settings" className="underline">Settings, Your business</Link>.</p>}
+            <p className="text-muted-foreground">
+              The pages say {'{legal_name}'} and {'{brand}'} where the names go, filled in each time they are shown, so a name change shows without making them again.
+            </p>
+            {!names.details?.privacy_email && (
+              <p className="text-amber-700" data-testid="legal-no-email">
+                Your Privacy page has no address to write to. Add a privacy contact email in <Link to="/settings" className="underline">Settings, Your business</Link>, then make fresh copies.
+              </p>
+            )}
+          </div>
+        )}
+        {generated.length > 0 && (
+          <div className="pt-2 border-t space-y-2" data-testid="legal-fresh">
+            <p className="text-xs text-muted-foreground">
+              Make fresh copies after changing your contact email, company number or registered office, or to start again from our latest wording.
+              It replaces Terms, Privacy and Cookies, and clears any blocks they were built with. They go live on your next Publish.
+            </p>
+            {!confirmFresh ? (
+              <button type="button" onClick={() => { fresh.reset(); setConfirmFresh(true) }}
+                className="min-h-[48px] px-4 rounded-md border text-sm font-medium hover:bg-accent touch-manipulation"
+                data-testid="legal-fresh-start">
+                Make fresh copies
+              </button>
+            ) : (
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 space-y-2" role="alert">
+                <p className="text-sm">Are you sure? Your edits to these three pages will be lost.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => fresh.mutate()} disabled={fresh.isPending}
+                    className="min-h-[48px] px-4 rounded-md bg-destructive text-destructive-foreground text-sm font-medium disabled:opacity-50 touch-manipulation inline-flex items-center gap-2"
+                    data-testid="legal-fresh-confirm">
+                    {fresh.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+                    Yes, make fresh copies
+                  </button>
+                  <button type="button" onClick={() => setConfirmFresh(false)}
+                    className="min-h-[48px] px-4 rounded-md border text-sm touch-manipulation">
+                    Keep my pages
+                  </button>
+                </div>
+              </div>
+            )}
+            {fresh.isSuccess && <p className="text-xs text-emerald-700">Fresh copies made. Publish to put them live.</p>}
+            {fresh.error && <p className="text-xs text-destructive" role="alert">{fresh.error.message}</p>}
+          </div>
         )}
       </SectionCard>
 
@@ -3515,8 +3580,26 @@ const pageSeo = p => ({
   og_image_url: p.og_image_url || '', noindex: !!p.noindex,
 })
 
+// Under a legal page's HTML: what its name placeholders become (they are
+// filled in each time the page is shown, decision 7 in
+// docs/BUSINESS_NAMES.md), and any misspelt one, which guests would see as
+// typed (the check before publishing warns about it too).
+function LegalNamesHint({ text, values }) {
+  const problems = wordingProblems(text, { keys: WORDING_KEYS })
+  return (
+    <div className="mt-1 space-y-1" data-testid="legal-names-hint">
+      <p className="text-xs text-muted-foreground">{fillHint(values, WORDING_KEYS)}</p>
+      {problems.map(p => (
+        <p key={p} className="text-xs text-amber-700" role="alert">{p + '. Guests would see it as typed.'}</p>
+      ))}
+    </div>
+  )
+}
+
 function PageSeoFields({ form, setForm, siteTitle }) {
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
+  // Empty: the page's title and the website name, as head.eta writes it.
+  const usedTitle = (form.title || 'the page title') + (siteTitle ? ' \u2013 ' + siteTitle : '')
   return (
     <div className="rounded-lg border p-3 space-y-3" data-testid="page-seo">
       <div>
@@ -3526,8 +3609,9 @@ function PageSeoFields({ form, setForm, siteTitle }) {
         </p>
       </div>
       <FormRow label="Title in search results"
-        hint={'Used as you type it. Empty: ' + (form.title || 'the page title') + (siteTitle ? ' – ' + siteTitle : '') + '.'}>
-        <TextInput value={form.meta_title} onChange={set('meta_title')} maxLength={200} aria-label="Title in search results" />
+        hint={form.meta_title.trim() ? 'Used as you type it.' : 'Using: ' + usedTitle}>
+        <TextInput value={form.meta_title} onChange={set('meta_title')} maxLength={200} aria-label="Title in search results"
+          placeholder={usedTitle} />
       </FormRow>
       <FormRow label="Description" hint="One or two sentences on what the page is about.">
         <TextArea value={form.meta_description} onChange={set('meta_description')} maxLength={500} aria-label="Description in search results" />
@@ -3550,9 +3634,13 @@ function PageSeoFields({ form, setForm, siteTitle }) {
   )
 }
 
-function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
+function PagesSection({ venueId, tenantSite, venues = [] }) {
   const api = useApi()
   const qc  = useQueryClient()
+  // The website name a page's title ends with: this location's (its own
+  // while it uses its own look), or the only location's on a group page.
+  const namesVenueId = venueId || (venues.length === 1 ? venues[0].id : null)
+  const { data: names = null } = useWebsiteNames(namesVenueId)
   const scope = venueId || 'tenant'
   const queryParam = `venue_id=${scope}`
   const { data: pages = [], isLoading } = useQuery({
@@ -3714,13 +3802,16 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
           </label>
           </>)}
           {form.kind !== 'modal' && (
-            <PageSeoFields form={form} setForm={setForm} siteTitle={tenantSite?.site_name || tenantName} />
+            <PageSeoFields form={form} setForm={setForm} siteTitle={names?.website?.name || ''} />
           )}
           {!systemPage && (!editingPage?.blocks || editingPage.blocks.length === 0) && (
             <FormRow label="HTML fallback"
               hint="Used only when the page has no blocks. Prefer the builder below after creating.">
               <TextArea value={form.content} className="min-h-[120px] font-mono text-xs"
                 onChange={e => setForm(f => ({ ...f, content: e.target.value }))} />
+              {isLegalPage({ slug: form.slug, is_legal: editingPage?.is_legal }) && names && (
+                <LegalNamesHint text={form.content} values={names.values} />
+              )}
             </FormRow>
           )}
           {saveMeta.error && <p className="text-sm text-destructive">{saveMeta.error.message}</p>}
@@ -3745,7 +3836,6 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
             invalidateKey={['website-pages', scope]}
             tenantSite={tenantSite}
             venues={venues}
-            tenantName={tenantName}
             showTemplates={false}
             currentLabel={form.title || 'This page'}
           />
@@ -3827,6 +3917,7 @@ function PagesSection({ venueId, tenantSite, venues = [], tenantName = '' }) {
 function BrandSection({ venues, allConfigs }) {
   const api = useApi()
   const qc  = useQueryClient()
+  const refreshNames = useRefreshNames()
   const [target, setTarget] = useState(null) // null = tenant default, else venueId
   const [addingVenueId, setAddingVenueId] = useState('')
   const [removing, setRemoving] = useState(false)
@@ -3846,9 +3937,10 @@ function BrandSection({ venues, allConfigs }) {
   const addOverride = useMutation({
     mutationFn: async (venueId) => {
       await api.post('/website/config', { venue_id: venueId })
+      // The location's own name is not copied: left empty, its pages use
+      // the Brand name through the names rule (shared/businessNames.js).
       return api.patch(`/website/config?venue_id=${venueId}`, {
         use_brand_override: true,
-        site_name:        tenantSite.site_name ?? null,
         tagline:          tenantSite.tagline ?? null,
         logo_url:         tenantSite.logo_url ?? null,
         favicon_url:      tenantSite.favicon_url ?? null,
@@ -3863,6 +3955,7 @@ function BrandSection({ venues, allConfigs }) {
     onSuccess: (_data, venueId) => {
       qc.invalidateQueries({ queryKey: ['website-configs'] })
       qc.invalidateQueries({ queryKey: ['website-config', venueId] })
+      refreshNames()
       setTarget(venueId)
       setAddingVenueId('')
     },
@@ -3872,6 +3965,7 @@ function BrandSection({ venues, allConfigs }) {
     mutationFn: (venueId) => api.patch(`/website/config?venue_id=${venueId}`, { use_brand_override: false }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['website-configs'] })
+      refreshNames()
       setTarget(null)
       setRemoving(false)
     },
@@ -3942,8 +4036,8 @@ function BrandSection({ venues, allConfigs }) {
           <div className="bg-background border rounded-xl px-5 py-4 flex flex-wrap items-center gap-3" data-testid="website-brand-moved">
             <Palette className="w-5 h-5 text-primary shrink-0" />
             <p className="text-sm flex-1 min-w-[220px]">
-              The logo, colours and fonts are your brand: set them on <strong>Brand &amp; theme</strong>, where they also reach
-              kiosks, menu screens and printed menus. The website uses them after you publish it.
+              The name, logo, colours and fonts are your brand: set them on <strong>Brand &amp; theme</strong>.
+              The website shows a new name at once, and a new logo, colours or fonts after you publish it.
             </p>
             <Link to="/brand" className="min-h-[44px] px-4 rounded-md border bg-background text-sm font-medium inline-flex items-center gap-1.5 touch-manipulation hover:bg-muted">
               Open Brand &amp; theme
@@ -3986,6 +4080,10 @@ export function BrandIdentitySection({ venueId = null, part = 'all', title, desc
     queryFn: () => isVenue ? api.get(`/website/config?venue_id=${venueId}`) : api.get('/website/brand-defaults'),
   })
   const hasBrand = !!brand?.id
+  // The names as the site has them (the one rule), for the "Using" lines
+  // under the name boxes, worked out again as the boxes are typed in.
+  const { data: names = null } = useWebsiteNames(venueId)
+  const refreshNames = useRefreshNames()
   const initial = useMemo(() => Object.fromEntries(fields.map(k => [k, brand[k] ?? ''])), [brand, fields])
   const [state, setState] = useState(initial)
   useEffect(() => setState(initial), [initial])
@@ -4006,6 +4104,7 @@ export function BrandIdentitySection({ venueId = null, part = 'all', title, desc
     onSuccess: () => {
       qc.invalidateQueries({ queryKey })
       qc.invalidateQueries({ queryKey: isVenue ? ['website-configs'] : ['tenant-site'] })
+      if (has('brand_name') || has('site_name')) refreshNames()
       setSavedFlash(true)
       setTimeout(() => setSavedFlash(false), 2000)
     },
@@ -4019,22 +4118,46 @@ export function BrandIdentitySection({ venueId = null, part = 'all', title, desc
   })
 
   const field = k => v => setState(s => ({ ...s, [k]: v }))
+  // The names as they would be with what is typed (shared/businessNames.js).
+  const typedBrand = names && businessNames({ account_name: names.account, brand_name: state.brand_name }).brand
+  const brandUsing = has('brand_name') && typedBrand ? usingLine(typedBrand, 'brand') : null
+  const savedBrandName = names?.brand?.source === 'brand' ? names.brand.name : null
+  const typedSite = names && isVenue && businessNames({
+    account_name: names.account, brand_name: savedBrandName,
+    location: { site_name: state.site_name, use_brand_override: true },
+  }).website
   return (
     <div className="space-y-5">
       <SectionCard title={title || (part === 'site' ? 'Website name and sharing' : 'Brand identity')}
         description={description || (isVenue
           ? "This location's own website identity, independent of the group's brand."
           : part === 'site'
-            ? 'What the website calls itself, and the picture shown when a page is shared.'
-            : 'Your brand everywhere: the website, kiosks, menu screens and printed menus.')}>
+            ? 'The picture shown when a page is shared. The website is called by your brand name, set on Brand & theme.'
+            : 'Your brand everywhere: the website, gift vouchers, loyalty, emails and printed menus.')}>
         {has('brand_name') && (
-          <FormRow label="Brand name" hint="Your restaurant group's name, shown across every location.">
-            <TextInput value={state.brand_name} data-testid="brand-name" onChange={e => field('brand_name')(e.target.value)} />
+          <FormRow label="Brand name" hint="Your group's name: on the website, gift vouchers, loyalty, emails, printed menus and reports.">
+            <TextInput value={state.brand_name} data-testid="brand-name" onChange={e => field('brand_name')(e.target.value)}
+              placeholder={names?.account || ''} />
+            {brandUsing && (
+              <p className="text-xs text-muted-foreground mt-1" data-testid="brand-name-using">
+                {brandUsing}. Macaroonie sets the account name; type a Brand name to use another.
+              </p>
+            )}
           </FormRow>
         )}
-        {has('site_name') && (
-          <FormRow label="Site name" hint="Shown in the website header next to the logo and in the footer. Leave empty to use the brand name.">
+        {has('site_name') && !isVenue && (
+          <FormRow label="Site name" hint="No longer shown on the website: the website uses your brand name, set on Brand & theme. Leave this empty.">
             <TextInput value={state.site_name} onChange={e => field('site_name')(e.target.value)} />
+            {names && <p className="text-xs text-muted-foreground mt-1" data-testid="site-name-using">{'Using your brand name: ' + names.brand.name}</p>}
+          </FormRow>
+        )}
+        {has('site_name') && isVenue && (
+          <FormRow label="Site name" hint="This location's name on its own pages: the header, footer, browser tab and search results.">
+            <TextInput value={state.site_name} onChange={e => field('site_name')(e.target.value)}
+              placeholder={names?.brand?.name || ''} data-testid="location-site-name" />
+            {typedSite && usingLine(typedSite, 'location') && (
+              <p className="text-xs text-muted-foreground mt-1" data-testid="location-site-name-using">{usingLine(typedSite, 'location')}</p>
+            )}
           </FormRow>
         )}
         {has('tagline') && (
@@ -4081,6 +4204,9 @@ export function BrandThemeSection({ venueId = null, onSaved }) {
     queryFn: () => isVenue ? api.get(`/website/config?venue_id=${venueId}`) : api.get('/website/brand-defaults'),
   })
   const hasBrand = !!brand?.id
+  // The preview shows the website name (the one rule): this location's own
+  // while it uses its own look, else the Brand name.
+  const { data: names = null } = useWebsiteNames(venueId)
   const [theme, setTheme] = useState(() => mergeTheme(brand.theme))
   const baseline = useMemo(() => mergeTheme(brand.theme), [brand.theme])
   useEffect(() => setTheme(mergeTheme(brand.theme)), [brand.theme])
@@ -4150,7 +4276,7 @@ export function BrandThemeSection({ venueId = null, onSaved }) {
           ))}
         </div>
       </SectionCard>
-      <ThemePreview theme={theme} siteName={brand.site_name || brand.brand_name || 'Your restaurant'} />
+      <ThemePreview theme={theme} siteName={names?.website?.name || 'Your restaurant'} />
       <SectionCard title="Colours"
         description={isVenue
           ? "This location's own website colours, independent of the group's brand."
@@ -4416,14 +4542,6 @@ export default function Website({ builder = false }) {
     queryFn:  () => api.get('/website/pages?venue_id=tenant'),
   })
 
-  // Tenant name for chrome fallbacks.
-  const { data: me } = useQuery({
-    queryKey: ['me'],
-    queryFn:  () => api.get('/me'),
-    staleTime: 60_000,
-  })
-  const tenantName = me?.tenant?.name || ''
-
   // The first venue, also when the address named one that isn't this group's.
   useEffect(() => {
     if (!venues.length) return
@@ -4583,7 +4701,7 @@ export default function Website({ builder = false }) {
           {mode === 'tenant' ? (
             tenantSite
               ? <TenantActiveSection active={active} tenantSite={tenantSite}
-                  pages={tenantPages} venues={venues} allConfigs={allConfigs} tenantName={tenantName}
+                  pages={tenantPages} venues={venues} allConfigs={allConfigs}
                   config={config} venueId={venueId}
                   onJumpTo={jumpTo} />
               : <div className="flex items-center justify-center py-12">
@@ -4607,7 +4725,7 @@ export default function Website({ builder = false }) {
           ) : (
             <VenueActiveSection active={active} config={config} venueId={venueId}
               tenantSite={tenantSite} pages={tenantPages} venues={venues}
-              tenantName={tenantName} onJumpTo={jumpTo} />
+              onJumpTo={jumpTo} />
           )}
           </ReadOnlyFieldset>
         </div>
@@ -4619,7 +4737,7 @@ export default function Website({ builder = false }) {
   )
 }
 
-function TenantActiveSection({ active, tenantSite, pages, venues, allConfigs, tenantName, onJumpTo, config, venueId }) {
+function TenantActiveSection({ active, tenantSite, pages, venues, allConfigs, onJumpTo, config, venueId }) {
   switch (active) {
     case 'tenant-page':
       return (
@@ -4633,7 +4751,6 @@ function TenantActiveSection({ active, tenantSite, pages, venues, allConfigs, te
           tenantSite={tenantSite}
           pages={pages}
           venues={venues}
-          tenantName={tenantName}
           onJumpTo={(key) => onJumpTo(key, venueId)}
         />
       )
@@ -4644,7 +4761,7 @@ function TenantActiveSection({ active, tenantSite, pages, venues, allConfigs, te
     case 'tenant-header':    return <BrandHeaderSection />
     case 'tenant-footer':    return <BrandFooterSection />
     case 'tenant-locations': return <TenantLocationsSection tenantSite={tenantSite} />
-    case 'tenant-pages':     return <PagesSection venueId={null} tenantSite={tenantSite} venues={venues} tenantName={tenantName} />
+    case 'tenant-pages':     return <PagesSection venueId={null} tenantSite={tenantSite} venues={venues} />
     case 'tenant-legal':     return <TenantLegalSection     tenantSite={tenantSite} />
     case 'tenant-seo':       return <TenantSeoSection       tenantSite={tenantSite} />
     case 'tenant-analytics': return <BrandAnalyticsSection />
@@ -4653,7 +4770,7 @@ function TenantActiveSection({ active, tenantSite, pages, venues, allConfigs, te
   }
 }
 
-function VenueActiveSection({ active, config, venueId, tenantSite, pages, venues, tenantName, onJumpTo }) {
+function VenueActiveSection({ active, config, venueId, tenantSite, pages, venues, onJumpTo }) {
   const saveEndpoint = `/website/config?venue_id=${venueId}`
   const invalidateKey = ['website-config', venueId]
   switch (active) {
@@ -4668,7 +4785,6 @@ function VenueActiveSection({ active, config, venueId, tenantSite, pages, venues
           tenantSite={tenantSite}
           pages={pages}
           venues={venues}
-          tenantName={tenantName}
           // "Edit header / footer" and "Edit opening hours" are on the Website
           // page: the chrome is shared, the hours this location's.
           onJumpTo={(key) => onJumpTo(key, venueId)}
@@ -4683,7 +4799,7 @@ function VenueActiveSection({ active, config, venueId, tenantSite, pages, venues
     case 'booking':   return <BookingSection   config={config} />
     case 'ordering':  return <OrderingSection  config={config} />
     case 'delivery':  return <DeliverySection  config={config} />
-    case 'pages':     return <PagesSection venueId={venueId} tenantSite={tenantSite} venues={venues} tenantName={tenantName} />
+    case 'pages':     return <PagesSection venueId={venueId} tenantSite={tenantSite} venues={venues} />
     default:
       return (
         <div className="text-sm text-muted-foreground border rounded-xl p-8 text-center bg-background">

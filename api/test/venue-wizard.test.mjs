@@ -99,7 +99,9 @@ test('from scratch: a draft without Pepper, the steps\' settings, then the venue
   assert.equal(cfg.use_brand_override, true)
   assert.equal(cfg.theme.typography.heading_font, 'Montserrat')
   assert.equal(cfg.address_line1, '1 Briggate')
-  assert.equal(cfg.site_name, 'Zqx Group')
+  assert.equal(cfg.site_name, null, 'the name is not copied: the location\'s pages use the Brand name through the names rule')
+  const names = await ok(owner.get('/api/website/names?venue_id=' + v))
+  assert.deepEqual(names.website, { name: 'Zqx Group', source: 'brand' }, 'its website name is the Brand name')
   const [menu] = await sql`SELECT venue_id FROM menus WHERE id = ${menuA}`
   assert.equal(menu.venue_id, v, 'a menu made in the wizard for this venue only')
   const [theirs] = await sql`SELECT venue_id FROM menus WHERE id = ${menuB}`

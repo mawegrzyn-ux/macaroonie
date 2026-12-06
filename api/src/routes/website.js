@@ -26,7 +26,9 @@ import { publishTenantSite, overrideStagingWithProduction, publishStatus } from 
 import { publishCheck } from '../services/publishCheckSvc.js'
 import { lockedChanges, lockedChangesText, canLockBlocks as canLockRole } from '../../../shared/blockLocks.js'
 import { ensureSystemPages } from '../services/systemPages.js'
-import { SYSTEM_PAGES } from '../../../shared/sitePages.js'
+import { SYSTEM_PAGES, LEGAL_SLUGS } from '../../../shared/sitePages.js'
+import { wordingProblems, FOOTER_KEYS } from '../../../shared/businessNames.js'
+import { loadBusinessNames, publicNames } from '../services/businessNamesSvc.js'
 import { webLink, siteLink, typedLink } from '../../../shared/links.js'
 import { FONT_WEIGHTS } from '../../../shared/fonts.js'
 import { SITE_LANGUAGE_CODES } from '../../../shared/siteConfig.js'
@@ -195,6 +197,31 @@ function refuseLockedChanges(req, before, after) {
 }
 function refuseChanges(changes) {
   if (changes.length) throw httpError(403, lockedChangesText(changes), { code: 'locked_blocks', locked_ids: changes.map(x => x.id) })
+}
+
+// The footer's copyright line takes {year}, {brand} and {legal_name}
+// (shared/businessNames.js copyrightLine()): a misspelt one would show to
+// guests as typed, so a save holding one is refused in words (the editor
+// shows the same words under the box first). `footers` are footer data
+// objects (tenant_site.footer_config) and block arrays, children included.
+function refuseFooterNameTypos(...footers) {
+  const texts = []
+  const walk = blocks => {
+    for (const b of Array.isArray(blocks) ? blocks : []) {
+      if (b?.type === 'footer') texts.push(b.data?.copyright_text)
+      for (const v of Object.values(b?.data || {})) {
+        if (Array.isArray(v)) for (const slot of v) if (Array.isArray(slot?.blocks)) walk(slot.blocks)
+      }
+    }
+  }
+  for (const f of footers) {
+    if (Array.isArray(f)) walk(f)
+    else if (f && typeof f === 'object') texts.push(f.copyright_text)
+  }
+  const problems = [...new Set(texts.flatMap(t => wordingProblems(t, { keys: FOOTER_KEYS })))]
+  if (problems.length) {
+    throw httpError(422, 'The footer\'s copyright line: ' + problems.join('. '), { code: 'name_placeholder', problems })
+  }
 }
 // Override staging puts every page's blocks back as last published: a block
 // locked since then would lose its lock, or one deleted since would come back
@@ -450,26 +477,42 @@ const PageBody = z.object({
   // venue_id provided as query param, not in body
 })
 
-// ── Default content for the seeded legal pages ──────────────
-// These are sensible templates the operator can edit afterwards. Restaurant-
-// industry standard wording with placeholders for the operator's brand
-// + contact details (replaced at seed time).
-function defaultLegalContent(kind, { brandName, email }) {
+// ── Default content for the generated legal pages ───────────
+// Templates the operator can edit afterwards (decision 7 in
+// docs/BUSINESS_NAMES.md). The names stay as {brand} and {legal_name},
+// filled in each time the page is shown (shared/page_body.eta), so a name
+// change shows without making the pages again. The contact email, company
+// number and registered office (Settings > Your business) are written in
+// when the copies are made, escaped for HTML: changing them needs fresh
+// copies. Legal wording: the group checks it before relying on it.
+const escapeHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+function defaultLegalContent(kind, { email, companyNumber, registeredOffice } = {}) {
   const today = new Date().toISOString().slice(0, 10)
-  const contactLine = email
-    ? `If you have any questions, contact us at <a href="mailto:${email}">${email}</a>.`
-    : 'If you have any questions, please contact us.'
+  const mail = email ? escapeHtml(email) : null
+  const contactLine = mail
+    ? 'If you have any questions, or want to use any of your rights, email us at <a href="mailto:' + mail + '">' + mail + '</a>.'
+    : 'If you have any questions, or want to use any of your rights, please contact us.'
+  const number = companyNumber ? escapeHtml(companyNumber) : null
+  const office = registeredOffice ? escapeHtml(String(registeredOffice).split(/\s*\n\s*/).filter(Boolean).join(', ')) : null
+  const company = [number ? 'a company registered with number ' + number : null, office ? 'registered office ' + office : null]
+    .filter(Boolean).join(', ')
+  const whoWeAre = '{legal_name}' + (company ? ' (' + company + ')' : '')
 
   if (kind === 'terms') {
     return `<h2>Terms &amp; Conditions</h2>
 <p><em>Last updated ${today}</em></p>
-<p>Welcome to ${brandName}. These terms govern your use of our website and the bookings made through it.</p>
+<p>Welcome to {brand}. This website is run by ${whoWeAre}. These terms cover your use of the site and the bookings, orders and gift vouchers made through it.</p>
 <h3>Bookings</h3>
-<p>Reservations made on this site are an offer to dine which we may accept or decline at our discretion. A booking is only confirmed once you receive an email confirmation from us. Where a deposit is required, the booking is held for the duration of the agreed window.</p>
+<p>Reservations made on this site are an offer to dine which we may accept or decline. A booking is only confirmed once you receive an email confirmation from us. Where a deposit is required, the booking is held for the agreed window.</p>
 <h3>Cancellations and amendments</h3>
-<p>You may cancel or amend a booking using the link in your confirmation email, subject to the cancellation window for that venue. Late cancellations or no-shows may result in the deposit being retained.</p>
+<p>You may cancel or change a booking using the link in your confirmation email, within the cancellation window for that venue. Late cancellations or no-shows may mean the deposit is kept.</p>
+<h3>Online orders</h3>
+<p>An order is confirmed when you receive our confirmation. Collection times are estimates. If we can't make an item, we will tell you and refund it.</p>
+<h3>Gift vouchers</h3>
+<p>A gift voucher can be used as its card or email says, until its expiry date. It can't be exchanged for cash, and we can't replace one that is lost.</p>
 <h3>Allergens and dietary requirements</h3>
-<p>If you or anyone in your party has a food allergy or intolerance, please tell us at the time of booking and again on arrival. Our kitchens handle allergens; we cannot guarantee any dish is free from cross-contamination.</p>
+<p>If you or anyone in your party has a food allergy or intolerance, please tell us when you book or order, and again on arrival. Our kitchens handle allergens; we cannot guarantee any dish is free from cross-contamination.</p>
 <h3>Liability</h3>
 <p>Nothing in these terms excludes our liability for death or personal injury caused by negligence, fraud, or any other liability that cannot be excluded by law.</p>
 <h3>Changes</h3>
@@ -479,36 +522,38 @@ function defaultLegalContent(kind, { brandName, email }) {
   if (kind === 'privacy') {
     return `<h2>Privacy Policy</h2>
 <p><em>Last updated ${today}</em></p>
-<p>${brandName} is the controller of any personal data you provide via this site. This page explains what we collect and how we use it.</p>
+<p>${whoWeAre} runs {brand} and is the controller of the personal data you give us through this site. This page explains what we collect and how we use it.</p>
 <h3>What we collect</h3>
 <ul>
-<li><strong>Booking details</strong> — name, email, phone, party size, date/time, any notes you supply (e.g. allergens).</li>
-<li><strong>Online orders</strong> — name, email, phone, what you ordered, any notes and allergy information you give. Used only to prepare your order and contact you about it.</li>
-<li><strong>Marketing preferences</strong> — only when you explicitly opt in, for example by ticking the newsletter box at checkout.</li>
-<li><strong>Site analytics</strong> — anonymous usage stats via Google Analytics / Meta Pixel where enabled. See our cookies policy.</li>
+<li><strong>Bookings</strong>: name, email, phone, party size, date and time, and any notes you give (for example allergies).</li>
+<li><strong>Online orders</strong>: name, email, phone, what you ordered, and any notes and allergy information you give. Used only to prepare your order and contact you about it.</li>
+<li><strong>Gift vouchers</strong>: your name and email, and the name, email and message for the person a voucher is for. Used only to sell, send and look after the voucher.</li>
+<li><strong>Loyalty accounts</strong>: name, email, phone if you give it, and your points, rewards and visits.</li>
+<li><strong>Marketing preferences</strong>: only when you opt in, for example by ticking the newsletter box.</li>
+<li><strong>Site analytics</strong>: anonymous usage statistics (Google Analytics or Meta Pixel) where switched on. See our cookies policy.</li>
 </ul>
 <h3>How we use it</h3>
-<p>To confirm and manage your reservation or order, to contact you about your visit or order, and where you have opted in, to send our newsletter. You can unsubscribe at any time by asking us.</p>
+<p>To confirm and manage your reservation, order, gift voucher or loyalty account, to contact you about them, and, where you have opted in, to send our newsletter. You can unsubscribe at any time.</p>
 <h3>Sharing</h3>
-<p>We use third parties (e.g. Stripe for payments, our email provider for transactional emails) under data-processor agreements. We do not sell your data.</p>
+<p>We use these processors, under data processing agreements: Stripe for payments, our email provider for emails, an AI provider (Anthropic) for the chat assistant on this site where it is switched on, and Macaroonie, the platform that runs this site. We do not sell your data.</p>
 <h3>Your rights</h3>
-<p>You have the right to access, correct, export, or delete your personal data at any time. Email us using the address below.</p>
+<p>You have the right to access, correct, export or delete your personal data, and to complain to your data protection authority.</p>
 <h3>Retention</h3>
-<p>We keep booking records for the period needed to comply with tax and accounting law, then delete or anonymise.</p>
+<p>We keep booking, order and voucher records for as long as tax and accounting law requires, then delete or anonymise them.</p>
 <p>${contactLine}</p>`
   }
   if (kind === 'cookies') {
     return `<h2>Cookies Policy</h2>
 <p><em>Last updated ${today}</em></p>
-<p>This page explains the cookies set by ${brandName} and how to manage them.</p>
+<p>This page explains the cookies set by {brand} (${whoWeAre}) and how to manage them.</p>
 <h3>Strictly necessary</h3>
-<p>These cookies make the site work — for example to remember your booking step or that you have accepted this banner. They cannot be turned off.</p>
+<p>These cookies make the site work, for example to remember your booking step or that you have answered this banner. They cannot be turned off.</p>
 <h3>Analytics</h3>
 <p>If you accept analytics cookies, we use Google Analytics (or similar) to understand traffic. These cookies do not personally identify you.</p>
 <h3>Marketing</h3>
-<p>If marketing pixels (e.g. Meta) are enabled, they set cookies that help us measure ad performance. You can opt out at any time.</p>
+<p>If marketing pixels (for example Meta) are switched on, they set cookies that help us measure adverts. You can opt out at any time.</p>
 <h3>Managing cookies</h3>
-<p>You can change your choice in your browser settings, or by clearing this site's cookies and reloading the page — the consent banner will appear again.</p>
+<p>You can change your choice in your browser settings, or by clearing this site's cookies and reloading the page: the consent banner will appear again.</p>
 <p>${contactLine}</p>`
   }
   return ''
@@ -721,6 +766,7 @@ export default async function websiteRoutes(app) {
     const saved = await withTenant(req.tenantId, async tx => {
       const current = await ensureTenantSite(tx, req.tenantId)
       if ('home_blocks' in body) refuseLockedChanges(req, current.home_blocks, body.home_blocks)
+      refuseFooterNameTypos(body.footer_config, body.home_blocks)
 
       // The Domain section sends the domain with every save; only a new
       // domain clears verification (it used to on every save, so switching
@@ -1040,6 +1086,20 @@ export default async function websiteRoutes(app) {
     return withTenant(req.tenantId, tx => ensureTenantSite(tx, req.tenantId))
   })
 
+  // ── GET /website/names?venue_id= ─────────────────────────
+  // The names the office boxes show in their "Using" lines and the
+  // builder's canvas draws (shared/businessNames.js, read live): the
+  // Account, Brand, website and Legal business names with where each comes
+  // from, the fill values, and the details the legal pages and footer use.
+  // With venue_id, the website name is that location's own while it uses
+  // its own look (refuseOtherTenantsVenues checks the venue).
+  app.get('/names', { preHandler: PERM.view }, async (req) => {
+    const { venue_id } = z.object({ venue_id: z.string().uuid().optional() }).parse(req.query || {})
+    const n = await withTenant(req.tenantId, tx => loadBusinessNames(tx, req.tenantId, { venueId: venue_id || null }))
+    if (!n) throw httpError(404, 'Group not found')
+    return { account: n.account, ...publicNames(n) }
+  })
+
   // ── Back-compat: brand-defaults endpoints alias tenant-site ─
   // (Old admin-portal builds use these. Both POST and PATCH do the same
   // upsert via ensureTenantSite — admin code may call POST when it thinks
@@ -1055,6 +1115,7 @@ export default async function websiteRoutes(app) {
     // too (the lock check, step E3): Brand & theme sends only the look.
     delete body.custom_domain
     delete body.home_blocks
+    refuseFooterNameTypos(body.footer_config)
     const fields = Object.keys(body)
     if (!fields.length) throw httpError(400, 'No fields to update')
     return withTenant(req.tenantId, async tx => {
@@ -1144,6 +1205,7 @@ export default async function websiteRoutes(app) {
       const existing = await ensureVenueConfig(tx, req.tenantId, venueId)
       if (!existing) throw httpError(404, 'Venue config not found — POST to create it first')
       if ('page_blocks' in body) refuseLockedChanges(req, existing.page_blocks, body.page_blocks)
+      refuseFooterNameTypos(body.page_blocks)
 
       return tx`
         UPDATE website_config
@@ -1255,6 +1317,7 @@ export default async function websiteRoutes(app) {
     const body = PageBody.parse(req.body)
     const venueId = pageVenueFilter(req)
     refuseLockedChanges(req, [], body.blocks)
+    refuseFooterNameTypos(body.blocks)
     const [row] = await withTenant(req.tenantId, tx => tx`
       INSERT INTO website_pages
         (tenant_id, venue_id, slug, title, content, blocks, kind, is_published, sort_order,
@@ -1285,6 +1348,7 @@ export default async function websiteRoutes(app) {
       // change (shared/sitePages.js).
       const [cur] = await tx`SELECT system_key, blocks FROM website_pages WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
       if (cur && 'blocks' in body) refuseLockedChanges(req, cur.blocks, body.blocks)
+      refuseFooterNameTypos(body.blocks)
       if (cur?.system_key) {
         const sys = SYSTEM_PAGES[cur.system_key]
         const What = sys.what.charAt(0).toUpperCase() + sys.what.slice(1)
@@ -1328,18 +1392,15 @@ export default async function websiteRoutes(app) {
   })
 
   // ── POST /website/legal-pages ───────────────────────────
-  // Seeds Terms / Privacy / Cookies as tenant-level pages with sensible
-  // default content the operator can edit. Idempotent: if a page with
-  // one of the reserved slugs already exists, we leave it alone.
-  app.post('/legal-pages', { preHandler: PERM.manage}, async (req) => {
-    const [tenantSite, tenant] = await withTenant(req.tenantId, async tx => {
-      const [ts] = await tx`SELECT brand_name, site_name FROM tenant_site WHERE tenant_id = ${req.tenantId}`
-      const [t]  = await tx`SELECT name FROM tenants       WHERE id = ${req.tenantId}`
-      return [ts, t]
-    })
-    const brandName = tenantSite?.brand_name || tenantSite?.site_name || tenant?.name || 'Our Restaurant'
-    const ctx = { brandName, email: null }
-
+  // Makes Terms / Privacy / Cookies as group pages from the template
+  // (defaultLegalContent()), which holds {brand} and {legal_name}.
+  //   {}              makes the missing ones; existing pages are left alone
+  //   { fresh: true } "Make fresh copies": the three existing pages get the
+  //                   template again and lose their blocks (a page with
+  //                   blocks never shows its HTML). A locked block refuses
+  //                   it in words. Live on the next Publish.
+  app.post('/legal-pages', { preHandler: PERM.manage }, async (req) => {
+    const { fresh } = z.object({ fresh: z.boolean().optional() }).parse(req.body || {})
     const KINDS = [
       { slug: 'terms',    title: 'Terms & Conditions' },
       { slug: 'privacy',  title: 'Privacy Policy' },
@@ -1347,17 +1408,33 @@ export default async function websiteRoutes(app) {
     ]
 
     const created = await withTenant(req.tenantId, async tx => {
+      const names = await loadBusinessNames(tx, req.tenantId)
+      const d = names?.details || {}
+      const ctx = { email: d.privacy_email, companyNumber: d.company_number, registeredOffice: d.registered_office }
+      const existing = await tx`
+        SELECT id, slug, blocks FROM website_pages
+         WHERE tenant_id = ${req.tenantId}
+           AND venue_id IS NULL
+           AND slug = ANY(${LEGAL_SLUGS})
+      `
+      const bySlug = new Map(existing.map(p => [p.slug, p]))
+      // Every lock first: nothing changes when one page refuses.
+      if (fresh) refuseLockedChanges(req, existing.flatMap(p => p.blocks || []), [])
+
       const out = []
       for (const k of KINDS) {
-        const [existing] = await tx`
-          SELECT id, slug FROM website_pages
-           WHERE tenant_id = ${req.tenantId}
-             AND venue_id IS NULL
-             AND slug = ${k.slug}
-           LIMIT 1
-        `
-        if (existing) {
-          out.push({ slug: existing.slug, status: 'exists' })
+        const page = bySlug.get(k.slug)
+        if (page && !fresh) {
+          out.push({ slug: page.slug, status: 'exists' })
+          continue
+        }
+        if (page) {
+          await tx`
+            UPDATE website_pages
+               SET content = ${defaultLegalContent(k.slug, ctx)}, blocks = NULL, is_legal = true, updated_at = now()
+             WHERE id = ${page.id} AND tenant_id = ${req.tenantId}
+          `
+          out.push({ slug: page.slug, status: 'refreshed' })
           continue
         }
         const [row] = await tx`

@@ -23,6 +23,8 @@
 //                     fillQrText() in pos/ticketGraphics.js
 //   nameKeyLike()     the name key a misspelt placeholder looks like
 //   wordingProblems() a wording box's problems in words, before Save
+//   copyrightLine()   the website footer's (c) line, typed or the default
+//   companyLine()     the footer's company number and registered office
 //
 // Other placeholder sets ({venue} in the ordering block, {from} and {value}
 // on voucher cards, {name} on the kiosk, {{venue_name}} in booking emails,
@@ -47,6 +49,9 @@ export const DEFAULT_NEWSLETTER =
 
 export const VOUCHER_CONSENT_MAX = 600
 export const NEWSLETTER_MAX = 400
+
+/** The website footer's copyright line when the group hasn't typed its own (Website > Footer). */
+export const DEFAULT_COPYRIGHT = '\u00a9 {year} {legal_name}.'
 
 /** A name as typed, trimmed: '' when there is none. */
 export const cleanName = v => String(v ?? '').trim()
@@ -197,4 +202,31 @@ export function wordingProblems(text, { keys = WORDING_KEYS, max = null, what = 
   const long = lengthProblem(t, max, what)
   if (long) problems.push(long)
   return problems
+}
+
+/**
+ * The footer's copyright line as guests read it: the typed text, or
+ * DEFAULT_COPYRIGHT when the box is empty, with {year}, {brand} and
+ * {legal_name} filled in. Plain text: the template escapes it.
+ */
+export function copyrightLine(text, values = {}) {
+  return fillNames(cleanName(text) || DEFAULT_COPYRIGHT, values, { keys: FOOTER_KEYS }).text
+}
+
+/**
+ * The footer's company line, when Settings > Your business has a company
+ * number or a registered office: "One Thai Restaurants Ltd. Company number
+ * 01234567. Registered office: 1 High Street, London." null when neither is
+ * filled. Plain text; an office typed on several lines is joined with commas.
+ */
+export function companyLine({ legal_name, company_number, registered_office } = {}) {
+  const number = cleanName(company_number)
+  const office = cleanName(registered_office).split(/\s*\n\s*/).filter(Boolean).join(', ')
+  if (!number && !office) return null
+  const stop = t => (/[.!?]$/.test(t) ? t : t + '.')
+  return [
+    cleanName(legal_name) ? stop(cleanName(legal_name)) : '',
+    number ? 'Company number ' + stop(number) : '',
+    office ? 'Registered office: ' + stop(office) : '',
+  ].filter(Boolean).join(' ')
 }

@@ -19,6 +19,8 @@ import {
   overlayFor, cleanOverlays, galleryIconSvg, galleryIconLabel, galleryIconKey,
 } from '@shared/galleryBlock.js'
 import { ThemeColourPicker, THEME_ROLES } from '../ThemeColourPicker'
+import { useSiteNames } from '../siteNames'
+import { usingLine, fillHint, wordingProblems, copyrightLine, FOOTER_KEYS } from '@shared/businessNames.js'
 
 // ── Tiny field primitives (kept local to avoid touching shared.jsx) ──
 
@@ -106,6 +108,7 @@ function arrAppend(arr, item)     { return [...(arr || []), item] }
 
 export function HeaderBlockEditor({ data, onChange }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
+  const names = useSiteNames()
   const links = data.links || []
   const cta = data.cta || {}
   return (
@@ -113,10 +116,10 @@ export function HeaderBlockEditor({ data, onChange }) {
       <div>
         <SectionHead label="Brand display" />
         <div className="space-y-3">
-          <FormRow label="Brand text" hint="Leave blank to use the site name from Brand identity.">
-            <Input value={data.brand_text} onChange={set('brand_text')} placeholder="Auto: site name" />
-          </FormRow>
-          <FormRow label="Subtitle" hint="Small line under the brand text. Blank = use tagline.">
+          <p className="text-xs text-muted-foreground" data-testid="header-name-using">
+            {(usingLine(names?.website) || 'Shows your brand name') + '. Change it on Brand & theme, or a location\'s own name in Look & layout.'}
+          </p>
+          <FormRow label="Subtitle" hint="Small line under the name. Blank = use tagline.">
             <Input value={data.brand_subtitle} onChange={set('brand_subtitle')} placeholder="Auto: tagline" />
           </FormRow>
           <Toggle checked={data.show_logo !== false} onChange={set('show_logo')} label="Show logo" />
@@ -182,6 +185,8 @@ export function HeaderBlockEditor({ data, onChange }) {
 
 export function FooterBlockEditor({ data, onChange }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
+  const names = useSiteNames()
+  const copyrightProblems = wordingProblems(data.copyright_text, { keys: FOOTER_KEYS, what: 'The copyright line' })
   const cols = data.columns || []
   return (
     <div className="space-y-5">
@@ -231,9 +236,20 @@ export function FooterBlockEditor({ data, onChange }) {
 
       <div>
         <SectionHead label="Copyright" />
-        <FormRow label="Copyright text" hint="Leave blank for © {year} {brand}.">
-          <Input value={data.copyright_text} onChange={set('copyright_text')} />
+        <FormRow label="Copyright text"
+          hint={'Blank = \u00a9 {year} {legal_name}.' + (names ? ' ' + fillHint(names.values, FOOTER_KEYS) : '')}>
+          <Input value={data.copyright_text} onChange={set('copyright_text')} placeholder={'\u00a9 {year} {legal_name}.'} />
         </FormRow>
+        {names && (
+          <p className="text-xs text-muted-foreground mt-1" data-testid="footer-copyright-using">
+            {(data.copyright_text ? 'Guests see: ' : 'Using: ') + copyrightLine(data.copyright_text, names.values)}
+          </p>
+        )}
+        {copyrightProblems.map(p => (
+          <p key={p} className="text-xs text-destructive mt-1" data-testid="footer-copyright-problem">
+            {p + '. Guests would see it as typed.'}
+          </p>
+        ))}
       </div>
     </div>
   )
@@ -1259,6 +1275,7 @@ function BlockCtaEditor({ value, onChange }) {
 export function ReservationsWidgetEditor({ data, onChange, config }) {
   const api = useApi()
   const set = (k) => (v) => onChange({ ...data, [k]: v })
+  const names = useSiteNames()
 
   // Pull tenant defaults so we can show the inherited values as placeholders.
   const { data: tenantSite } = useQuery({
@@ -1356,10 +1373,16 @@ export function ReservationsWidgetEditor({ data, onChange, config }) {
               ))}
             </div>
           </FormRow>
-          <FormRow label="Header text" hint={`Blank = ${ws.header_text || 'tenant site name'}.`}>
+          <FormRow label="Header text"
+            hint={ws.header_text ? 'Blank = ' + ws.header_text + ' (the booking widget page).' : 'Blank = your website name.'}>
             <Input value={data.header_text} onChange={set('header_text')}
-              placeholder={ws.header_text || 'Tenant site name'} />
+              placeholder={ws.header_text || names?.website?.name || ''} />
           </FormRow>
+          {!data.header_text && !ws.header_text && usingLine(names?.website) && (
+            <p className="text-xs text-muted-foreground -mt-2" data-testid="widget-header-using">
+              {usingLine(names.website)}
+            </p>
+          )}
           <FormRow label="Sub-header" hint={`Blank = ${ws.subheader_text || '"Book a table"'}.`}>
             <Input value={data.subheader_text} onChange={set('subheader_text')}
               placeholder={ws.subheader_text || 'Book a table'} />

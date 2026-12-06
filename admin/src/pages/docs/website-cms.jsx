@@ -149,9 +149,10 @@ export function Section() {
         <Mono>BrandIdentitySection part="brand"</Mono> (brand_name, tagline, logo_url, favicon_url) and{' '}
         <Mono>BrandThemeSection</Mono> (Theme ideas, Colours, Fonts) from <Mono>Website.jsx</Mono>, inside a{' '}
         <Mono>ReadOnlyFieldset</Mono> for people without Website manage. Storage is unchanged:{' '}
-        <Mono>tenant_site</Mono> through <Mono>/website/brand-defaults</Mono>, so the public site shows a change
-        after Publish, while <Mono>/api/me</Mono>'s <Mono>site_theme</Mono> (swatches, card headers) and the
-        designers' Use the brand read the saved draft straight away. Each identity part saves only its own fields
+        <Mono>tenant_site</Mono> through <Mono>/website/brand-defaults</Mono>, so the public site shows a new logo,
+        colours or fonts after Publish, while <Mono>/api/me</Mono>'s <Mono>site_theme</Mono> (swatches, card
+        headers) and the designers' Use the brand read the saved draft straight away. The Brand name is read live
+        by the names rule (Business names): it is in no publish list. Each identity part saves only its own fields
         (<Mono>IDENTITY_PARTS</Mono>: brand, site, all). <Mono>BrandThemeSection</Mono> also writes the legacy{' '}
         <Mono>primary_colour</Mono> / <Mono>font_family</Mono> columns from the theme.
       </P>
@@ -171,9 +172,11 @@ export function Section() {
         <Mono>false</Mono>) is the single switch deciding whether a venue's own brand/theme
         fields apply. When <Mono>false</Mono> (the default, and the only state for
         single-venue tenants), every field in{' '}
-        <Mono>BRAND_OVERRIDE_FIELDS</Mono> (<Mono>siteDataSvc.js</Mono>) — site_name,
-        tagline, logo_url, favicon_url, primary_colour, secondary_colour, font_family,
-        template_key, theme — is read from <Mono>tenant_site</Mono> only; the venue's own
+        <Mono>BRAND_OVERRIDE_FIELDS</Mono> (<Mono>shared/siteConfig.js</Mono>) — tagline,
+        logo_url, favicon_url, primary_colour, secondary_colour, font_family,
+        template_key, theme — is read from <Mono>tenant_site</Mono> only (a location&apos;s own{' '}
+        <Mono>site_name</Mono> is not merged: the names rule reads it live, while{' '}
+        <Mono>use_brand_override</Mono> is on); the venue's own
         stored values (if any, from a previously-removed override) are ignored entirely.
         When <Mono>true</Mono>, the venue's own values replace the tenant's wholesale — no
         per-field blending. <Mono>mergeLocationConfig()</Mono> in <Mono>siteDataSvc.js</Mono>{' '}
@@ -184,13 +187,16 @@ export function Section() {
         <Mono>tenant-brand</Mono>, labelled Look &amp; layout) shows a pill selector — "Whole website"
         plus one pill per venue with an active override — only when the tenant has more than one venue.
         Whole website shows a card pointing at <Mono>/brand</Mono>, <Mono>BrandIdentitySection part="site"</Mono>{' '}
-        (site name, social picture) and <Mono>BrandLayoutSection</Mono>; a venue pill shows identity (part all),
-        theme and layout for that venue.{' '}
+        (the group Site name, kept saving until pull request 12 drops it but read by nothing, and the social
+        picture) and <Mono>BrandLayoutSection</Mono>; a venue pill shows identity (part all: the location&apos;s
+        own Site name with its Using line), theme and layout for that venue.{' '}
         <Mono>Give a location its own look</Mono> calls <Mono>POST /website/config</Mono> (ensures the
         venue's row exists) then <Mono>PATCH /website/config?venue_id=X</Mono> with{' '}
-        <Mono>use_brand_override: true</Mono> and every override field COPIED from the
+        <Mono>use_brand_override: true</Mono> and every look field COPIED from the
         tenant's current values at that moment — a snapshot, not a live link; editing the
-        tenant default afterwards does not change an already-created override.{' '}
+        tenant default afterwards does not change an already-created override. The name is not copied
+        (nor by the New location wizard, <Mono>storeSetup.js</Mono> ownLook): an empty location Site name
+        shows the Brand name, live.{' '}
         <Mono>Remove override</Mono> just flips the flag back to <Mono>false</Mono> (inline
         double-confirm); the venue's stored values are left in place in case the operator
         re-adds the override later. <Mono>BrandIdentitySection</Mono>,{' '}
@@ -840,7 +846,7 @@ GET /robots.txt`}</Code>
         rows={[
           ['Units', 'Home (place section tenant-page), each published page and pop-up (tenant-pages, page_id), each location page (page, venue_id; not for a group with one location, whose /locations/{slug} goes home: links into it are checked against the home page) and each location\'s published pages (pages). Each with its ctx: config, opening hours, menus, gallery items, reviews, media alt text, colours.'],
           ['Errors (decision 4)', 'test_page: a page or pop-up whose title or address matches TEST_PAGE_WORDS (test, dummy, temp, tmp, untitled, lorem, ipsum, asdf as whole words). broken_link: brokenLink(href, unit, site) over each shown block\'s link fields (link, url, href, cta_url, button_link, link_url), href="..." in its text and ](...) in FAQ answers, and a Gallery\'s shown pictures\' button links (galleryLinks()): #anchor on the page, #modal/slug(:anchor), /, /p/slug, the system pages (/order, /loyalty, /vouchers), /locations/slug (#anchor, /menu, /order, /p/slug), a path with #modal/slug; other sites, mailto:, tel:, files, /uploads, /reservations and the site\'s own addresses are left alone.'],
-          ['Warnings', 'empty_block (emptyBlock(): the partials\' own rules, e.g. findUsContent(), contactHasContent(), ctaLayout().has), missing_alt (Image without alt and no Media library alt; Gallery pictures without alt_text), no_description (home without the site\'s, a page without its own), duplicate_anchor (anchorsOf(), the second asker), contrast (designContrasts() under MIN_CONTRAST 4.5, from shared/blockStyle.js, which the Design tab warns with too).'],
+          ['Warnings', 'empty_block (emptyBlock(): the partials\' own rules, e.g. findUsContent(), contactHasContent(), ctaLayout().has), missing_alt (Image without alt and no Media library alt; Gallery pictures without alt_text), no_description (home without the site\'s, a page without its own), duplicate_anchor (anchorsOf(), the second asker), contrast (designContrasts() under MIN_CONTRAST 4.5, from shared/blockStyle.js, which the Design tab warns with too), name_placeholder (misspeltNames(text, keys): a word in braces that looks like a name key but is none, through fillNames() from shared/businessNames.js; in the site footer\'s copyright_text (site.footer, place Footer, section tenant-footer), a footer block\'s copyright_text (FOOTER_KEYS), a legal page\'s HTML while it has no blocks, and a legal page\'s block text, blockTexts() (WORDING_KEYS)). publishCheckSvc.js gives page units content and is_legal and the site its footer_config.'],
           ['An issue', '{ level, code, text, place: { label, section, venue_id, page_id }, block_id, block_type, block_name }.'],
           ['Publishing', 'POST /tenant-site/publish and POST /tenant-site/schedule-publish take accept_errors; without it, errors give 409 with code publish_check (refuseOnErrors()). A check that throws is logged and the publish goes ahead (the window offers no tick then). A scheduled publish is checked when it is scheduled, not when the job runs. Pepper\'s publish_website (ai/tools/site.js) lists the check\'s errors on its card (checkLine()) and sends accept_errors: true once confirmed. A pop-up is a page at /p/slug too (siteRenderer.js), so the check takes those addresses; a path with #modal/slug looks for the pop-up in the location the path goes to.'],
           ['Admin', 'PublishCheck.jsx: usePublishCheck() (query publish-check, fetched each time the window opens), the lists (6 shown, then Show all), Check again, the Publish anyway tick (publish-anyway). PublishModal sends accept_errors with Publish now and Schedule, both off while there are errors and no tick; a 409 fetches the check again and unticks. Go to block or Go to page closes the window and goes to /website/builder?section&venue&page&block through the leave guard; Website.jsx turns the address into a GoToContext target (goTo.js): PagesSection opens the page, PageBuilder selects the block, opens its settings and scrolls it into view (looking for it for up to 3 s).'],
@@ -875,6 +881,14 @@ GET /robots.txt`}</Code>
         <Mono>use_brand_override</Mono> was missing from <Mono>WEBSITE_CONFIG_CONTENT_FIELDS</Mono>, so a
         location&apos;s own Brand &amp; theme never showed on production (it does after the next publish), and
         Override staging re-created pages without their ids or <Mono>system_key</Mono>.
+      </P>
+      <P>
+        Names are in no publish list (Business names, decision 3): <Mono>brand_name</Mono> and{' '}
+        <Mono>site_name</Mono> are out of <Mono>TENANT_SITE_CONTENT_FIELDS</Mono> and the Brand &amp; theme
+        area, and a location&apos;s <Mono>site_name</Mono> out of <Mono>WEBSITE_CONFIG_CONTENT_FIELDS</Mono> and{' '}
+        <Mono>VENUE_BRAND_FIELDS</Mono>. <Mono>listed(part, fields)</Mono> keeps only the listed fields of a
+        published part, so <Mono>publishStatus()</Mono> never compares the names an older snapshot still holds and{' '}
+        <Mono>overrideStagingWithProduction()</Mono> never writes them back (it writes listed fields only).
       </P>
 
       <H3>Staging password</H3>

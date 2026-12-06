@@ -64,7 +64,8 @@ before(async () => {
   await sql`UPDATE website_config SET use_brand_override = true WHERE venue_id IN (${v.own}, ${v.caseOnly})`
 
   // Other Co: Site name only, a blank Brand name; published, then the draft's
-  // Site name changed, with a location named after the published one.
+  // Site name and tagline changed, with a location named after the published
+  // Site name.
   await ok(other.patch('/api/website/tenant-site', { subdomain_slug: 'zqm-b' }))
   await venue(other, 'oldCopy', 'Zqm York')
   await sql`UPDATE tenant_site SET site_name = 'Zqm Old Site', brand_name = '  ' WHERE tenant_id = ${ids.b}`
@@ -75,7 +76,18 @@ before(async () => {
 
   await ok(owner.post('/api/website/tenant-site/publish', {}))
   await ok(other.post('/api/website/tenant-site/publish', {}))
-  await sql`UPDATE tenant_site SET site_name = 'Zqm Other Site' WHERE tenant_id = ${ids.b}`
+  // A publish before pull request 2 copied the names into the published
+  // copy; publishing leaves them out now (names are read live).
+  await sql`
+    UPDATE tenant_site ts
+       SET published_snapshot = jsonb_set(jsonb_set(jsonb_set(ts.published_snapshot,
+             '{tenant_site,brand_name}', COALESCE(to_jsonb(ts.brand_name), 'null'::jsonb)),
+             '{tenant_site,site_name}', COALESCE(to_jsonb(ts.site_name), 'null'::jsonb)),
+             '{venue_configs}', (SELECT COALESCE(jsonb_object_agg(e.k, e.v || jsonb_build_object('site_name', wc.site_name)), '{}'::jsonb)
+                                   FROM jsonb_each(ts.published_snapshot->'venue_configs') AS e(k, v)
+                                   LEFT JOIN website_config wc ON wc.venue_id::text = e.k))
+     WHERE ts.tenant_id IN (${ids.a}, ${ids.b})`
+  await sql`UPDATE tenant_site SET site_name = 'Zqm Other Site', tagline = 'Zqm new tagline' WHERE tenant_id = ${ids.b}`
   await sql`UPDATE website_config SET site_name = ' Zqm Old Site' WHERE venue_id = ${v.oldCopy}`
 })
 after(closeApp)
@@ -83,7 +95,8 @@ after(closeApp)
 test('migration 337: the old shapes become one Brand name, copied location names clear, the header text goes', async () => {
   const beforeA = await status(owner), beforeB = await status(other)
   assert.equal(beforeA.in_sync, true, 'the first group is published and unchanged: ' + JSON.stringify(beforeA.changes))
-  assert.equal(beforeB.in_sync, false, 'the second has a Site name and a location name waiting')
+  assert.equal(beforeB.in_sync, false, 'the second has a tagline waiting')
+  assert.ok(!JSON.stringify(beforeB.changes).match(/site_name|brand_name/), 'names are read live, never compared: ' + JSON.stringify(beforeB.changes))
 
   await migrate()
 

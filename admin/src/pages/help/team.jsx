@@ -127,8 +127,9 @@ export function Section() {
         <li>Open <strong>Platform</strong> from the sidebar (platform admins only) and stay on its <strong>Tenants</strong> tab.</li>
         <li>Click <strong>+ New tenant</strong>.</li>
         <li>
-          Enter the franchise name (e.g. "Wingstop UK"), a slug
-          (lowercase, hyphenated — e.g. <code>wingstop-uk</code>), and pick a plan.
+          Enter the <strong>Account name</strong> (e.g. "Wingstop UK"), a slug
+          (lowercase, hyphenated — e.g. <code>wingstop-uk</code>), and pick a plan. The account name is used
+          wherever the group has no Brand name of its own (Brand &amp; theme).
         </li>
         <li>
           Leave <strong>Auto-provision Auth0 organisation</strong> ticked (recommended).

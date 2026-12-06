@@ -14,11 +14,15 @@ import { httpError } from '../middleware/error.js'
 
 // Keep these three field lists in sync with the equivalent SQL column
 // lists in migration 082's backfill — same content/control split.
+// Names are not content: the Brand name, the group's Site name and a
+// location's own Site name are read live by the one names rule
+// (shared/businessNames.js; decision 3 in docs/BUSINESS_NAMES.md), so they
+// never wait for Publish and are neither published, compared nor restored.
 const TENANT_SITE_CONTENT_FIELDS = [
-  'brand_name', 'logo_url', 'favicon_url', 'primary_colour', 'secondary_colour',
+  'logo_url', 'favicon_url', 'primary_colour', 'secondary_colour',
   'font_family', 'template_key', 'theme', 'social_links', 'og_image_url',
   'ga4_measurement_id', 'fb_pixel_id', 'banner_enabled', 'banner_text',
-  'banner_link_url', 'banner_link_text', 'banner_severity', 'site_name', 'tagline',
+  'banner_link_url', 'banner_link_text', 'banner_severity', 'tagline',
   'meta_title', 'meta_description', 'home_blocks', 'hide_locations_index',
   'locations_heading', 'locations_intro', 'default_widget_venue_id',
   'cookies_banner_enabled', 'cookies_banner_text', 'cookies_banner_accept_text',
@@ -32,7 +36,7 @@ const TENANT_SITE_CONTENT_FIELDS = [
 // stay live-shared, so the frozen config still needs it (see
 // loadVenuePublicExtras in siteDataSvc.js).
 const WEBSITE_CONFIG_CONTENT_FIELDS = [
-  'id', 'site_name', 'tagline', 'logo_url', 'favicon_url', 'primary_colour', 'secondary_colour', 'font_family',
+  'id', 'tagline', 'logo_url', 'favicon_url', 'primary_colour', 'secondary_colour', 'font_family',
   'hero_image_url', 'hero_heading', 'hero_subheading', 'hero_cta_text', 'hero_cta_link',
   'about_heading', 'about_text', 'about_html', 'about_image_url',
   'address_line1', 'address_line2', 'city', 'postcode', 'country', 'latitude', 'longitude', 'google_maps_embed_url',
@@ -107,8 +111,8 @@ const TENANT_AREAS = [
   ['Home page',           ['home_blocks']],
   ['Header',              ['header_config', 'home_show_header']],
   ['Footer',              ['footer_config', 'home_show_footer', 'social_links']],
-  ['Brand & theme',       ['brand_name', 'logo_url', 'favicon_url', 'primary_colour', 'secondary_colour', 'font_family',
-                           'template_key', 'theme', 'site_name', 'tagline', 'bimi_svg']],
+  ['Brand & theme',       ['logo_url', 'favicon_url', 'primary_colour', 'secondary_colour', 'font_family',
+                           'template_key', 'theme', 'tagline', 'bimi_svg']],
   ['SEO',                 ['meta_title', 'meta_description', 'og_image_url', 'language']],
   ['Analytics',           ['ga4_measurement_id', 'fb_pixel_id']],
   ['Emergency banner',    ['banner_enabled', 'banner_text', 'banner_link_url', 'banner_link_text', 'banner_severity']],
@@ -121,9 +125,18 @@ const VENUE_PAGE_FIELDS = ['page_blocks', 'show_header', 'show_footer']
 // only shown on the site while use_brand_override is on, so changes to them
 // count only then (a tenant theme save strips colours from every location).
 const VENUE_BRAND_FIELDS = [
-  'site_name', 'tagline', 'logo_url', 'favicon_url', 'primary_colour', 'secondary_colour',
+  'tagline', 'logo_url', 'favicon_url', 'primary_colour', 'secondary_colour',
   'font_family', 'template_key', 'theme', 'og_image_url',
 ]
+
+/** The fields of a snapshot part that are on a content list: an older
+ *  snapshot can hold fields taken off the lists since (the names), which
+ *  are never compared or written back. Fields the snapshot lacks stay out. */
+function listed(part, fields) {
+  const out = {}
+  for (const f of fields) if (part && Object.prototype.hasOwnProperty.call(part, f)) out[f] = part[f]
+  return out
+}
 
 /** JSON with object keys sorted and null / missing keys dropped, so a value
  *  read back from jsonb (keys reordered, fields added to the lists since)
@@ -170,7 +183,7 @@ export async function publishStatus(tenantId) {
   const pub = ts.published_snapshot
   const changes = []
 
-  const liveTs = live.tenant_site || {}, pubTs = pub.tenant_site || {}
+  const liveTs = live.tenant_site || {}, pubTs = listed(pub.tenant_site, TENANT_SITE_CONTENT_FIELDS)
   const changed = Object.keys({ ...liveTs, ...pubTs }).filter(f => !same(liveTs[f], pubTs[f]))
   for (const [label, fields] of TENANT_AREAS) {
     if (changed.some(f => fields.includes(f))) changes.push({ label, kind: 'changed' })
@@ -192,7 +205,7 @@ export async function publishStatus(tenantId) {
   for (const vid of venueIds) {
     if (!venueName[vid]) continue                       // venue deleted since
     const name = venueName[vid]
-    const a = live.venue_configs?.[vid] || {}, b = pub.venue_configs?.[vid] || {}
+    const a = live.venue_configs?.[vid] || {}, b = listed(pub.venue_configs?.[vid], WEBSITE_CONFIG_CONTENT_FIELDS)
     const ovA = !!a.use_brand_override, ovB = !!b.use_brand_override
     const fields = Object.keys({ ...a, ...b }).filter(f => f !== 'use_brand_override' && !same(a[f], b[f]))
     if (ovA !== ovB || ((ovA || ovB) && fields.some(f => VENUE_BRAND_FIELDS.includes(f)))) {
@@ -241,11 +254,15 @@ export async function overrideStagingWithProduction(tenantId) {
   const snap = ts.published_snapshot
 
   await withTenant(tenantId, async tx => {
-    const tsFields = snap.tenant_site || {}
-    await tx`UPDATE tenant_site SET ${tx(tsFields, ...Object.keys(tsFields))}, updated_at = now() WHERE tenant_id = ${tenantId}`
+    // Only the fields on the content lists go back: an older snapshot's
+    // names (taken off the lists) never overwrite the live ones.
+    const tsFields = listed(snap.tenant_site, TENANT_SITE_CONTENT_FIELDS)
+    if (Object.keys(tsFields).length) {
+      await tx`UPDATE tenant_site SET ${tx(tsFields, ...Object.keys(tsFields))}, updated_at = now() WHERE tenant_id = ${tenantId}`
+    }
 
     for (const [venueId, cfg] of Object.entries(snap.venue_configs || {})) {
-      const { id, ...contentFields } = cfg
+      const { id, ...contentFields } = listed(cfg, WEBSITE_CONFIG_CONTENT_FIELDS)
       if (!Object.keys(contentFields).length) continue
       await tx`UPDATE website_config SET ${tx(contentFields, ...Object.keys(contentFields))}, updated_at = now() WHERE venue_id = ${venueId}`
     }

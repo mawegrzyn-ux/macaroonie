@@ -1,6 +1,8 @@
 <%
 const d = it.block.data || {}
-const ts = it.tenant_site || {}
+/* The merged config: a location with its own look shows its own logo,
+   tagline and links on its pages (shared/siteConfig.js mergeLocationConfig()). */
+const ts = it.config || it.tenant_site || {}
 const venues = it.venues || []
 const sl = ts.social_links || {}
 /* Typed links are drawn only when the site may draw them (shared/links.js). */
@@ -8,19 +10,25 @@ const socials = Object.entries(sl).map(function(e){ return [e[0], it.siteBlocks.
 const showLocations = !ts.hide_locations_index && venues.length > 1
 const onLocation = !!it.venue
 
-const siteName = ts.site_name || ts.brand_name || it.tenant_name || ''
+/* The website name from the one names rule (it.names, siteDataSvc.js). */
+const siteName = it.names.website.name
 const tagline  = ts.tagline || ''
 const logoUrl  = ts.logo_url
 const cols     = Array.isArray(d.columns) ? d.columns : []
 const showBrand   = d.show_brand_block !== false
 const showLegal   = d.show_legal_links !== false
 const showPowered = d.show_powered_by !== false
-const copyrightText = d.copyright_text || `© ${new Date().getFullYear()} ${siteName}.`
-const legalPages = (it.pages || []).filter(p => ['terms','privacy','cookies'].includes(p.slug) || p.is_legal)
+/* The (c) line: the typed one or the default, with {year}, {brand} and
+   {legal_name} filled in (shared/businessNames.js copyrightLine()). The
+   company line shows only when Settings > Your business has a company
+   number or registered office (decision 12). */
+const copyrightText = it.siteBlocks.copyrightLine(d.copyright_text, it.names.values)
+const companyText = it.siteBlocks.companyLine({ ...it.names.details, legal_name: it.names.legal.name })
+const legalPages = (it.pages || []).filter(it.siteBlocks.isLegalPage)
 const totalCols = (showBrand ? 1 : 0) + cols.length + (showLocations && !onLocation ? 1 : 0)
 const gridCols = totalCols <= 1 ? '1fr'
-              : showBrand ? `2fr ${Array(totalCols - 1).fill('1fr').join(' ')}`
-              : `repeat(${totalCols}, 1fr)`
+              : showBrand ? '2fr ' + Array(totalCols - 1).fill('1fr').join(' ')
+              : 'repeat(' + totalCols + ', 1fr)'
 
 /* Background colour — a theme role name, same convention as every other
    themed block (ThemeColourPicker). NOTE: the "background" role maps to
@@ -45,6 +53,7 @@ const footerBg = /^#[0-9a-fA-F]{6}$/.test(d.bg_colour || '') ? d.bg_colour
   .mc-footer .col a, .mc-footer .col span { display:block; color:var(--c-text); text-decoration:none; margin-bottom:10px; font-size:0.92rem; }
   .mc-footer .col a:hover { color:var(--c-primary); }
   .mc-footer .bottom { padding-top:24px; border-top:1px solid var(--c-border); font-size:13px; color:var(--c-muted); display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+  .mc-footer .company { display:block; margin-top:4px; }
   .mc-footer .legal { display:flex; gap:14px; flex-wrap:wrap; }
   .mc-footer .legal a { color:var(--c-muted); text-decoration:underline; }
   .mc-footer .powered { font-family:var(--f-heading); }
@@ -91,7 +100,7 @@ const footerBg = /^#[0-9a-fA-F]{6}$/.test(d.bg_colour || '') ? d.bg_colour
     </div>
 
     <div class="bottom">
-      <span><%= copyrightText %></span>
+      <span><%= copyrightText %><% if (companyText) { %><span class="company"><%= companyText %></span><% } %></span>
       <% if (showLegal && legalPages.length) { %>
         <span class="legal">
           <% legalPages.forEach(function(p){ %>

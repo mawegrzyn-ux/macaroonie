@@ -164,8 +164,10 @@ const _venueUrl = (_isLoc && it.venue)
 const canonicalUrl = it.siteUrl + (it.requestPath || '/')
 
 /* An extra page and a location page are named in the title before the
-   site: "Private dining – Wingvibes", "Milan – Wingvibes". */
-const _siteName = it.config.site_name || it.tenant_name
+   site: "Private dining – Wingvibes", "Milan – Wingvibes". The site's name
+   is the website name from the one names rule (it.names, siteDataSvc.js
+   siteNames()): a location's own name on its pages, else the Brand name. */
+const _siteName = it.names.website.name
 /* A website_pages row is drawn with its own kind (page), a few routes say custom. */
 const _isExtra = !!(it.page && it.page.title && (it.page.kind === 'custom' || it.page.kind === 'page'))
 const _ownTitle = _isExtra ? it.page.title
@@ -207,7 +209,7 @@ if (Array.isArray(it.opening_hours)) {
 const _ldRestaurant = {
   '@context':  'https://schema.org',
   '@type':     'Restaurant',
-  'name':      (_isLoc && it.venue) ? it.venue.name : (it.config.site_name || it.tenant_name),
+  'name':      (_isLoc && it.venue) ? it.venue.name : _siteName,
   'url':       _venueUrl,
   'telephone': it.config.phone  || undefined,
   'email':     it.config.email  || undefined,
@@ -238,7 +240,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
   '@context': 'https://schema.org',
   '@type':    'BreadcrumbList',
   'itemListElement': [
-    { '@type': 'ListItem', 'position': 1, 'name': it.config.site_name || it.tenant_name, 'item': it.siteUrl + '/' },
+    { '@type': 'ListItem', 'position': 1, 'name': _siteName, 'item': it.siteUrl + '/' },
     ...((it.venues && it.venues.length > 1)
       ? [{ '@type': 'ListItem', 'position': 2, 'name': 'Locations', 'item': it.siteUrl + '/locations' }]
       : []),
@@ -273,7 +275,7 @@ const _ldBreadcrumb = (_isLoc && it.venue) ? {
     <link rel="stylesheet" href="<%= gfUrl %>" />
   <% } %>
 
-  <meta property="og:site_name"   content="<%= it.config.site_name || it.tenant_name %>" />
+  <meta property="og:site_name"   content="<%= _siteName %>" />
   <meta property="og:title"       content="<%= pageTitle %>" />
   <meta property="og:type"        content="website" />
   <meta property="og:url"         content="<%= canonicalUrl %>" />

@@ -337,18 +337,21 @@ const AREA_ORDER = [
 /**
  * The wizard's own look for the venue's web page (plan.brand.kit): the
  * group's identity with the kit's colours and fonts, as Website > Look &
- * layout's "Give a location its own look" does.
+ * layout's "Give a location its own look" does. The location's own Site
+ * name is not copied: left empty, its pages use the Brand name through the
+ * one names rule (shared/businessNames.js), so a later Brand name change
+ * reaches them.
  */
 async function ownLook(s, plan) {
   const kit = plan.brand?.kit
   if (!kit) return null
   const { tx, tenantId, to } = s
-  const [site] = await tx`SELECT site_name, brand_name, tagline, logo_url, favicon_url, template_key, og_image_url, theme FROM tenant_site WHERE tenant_id = ${tenantId}`
+  const [site] = await tx`SELECT tagline, logo_url, favicon_url, template_key, og_image_url, theme FROM tenant_site WHERE tenant_id = ${tenantId}`
   const theme = websiteThemeFromKit(kit, site?.theme || {})
   await tx`
     UPDATE website_config
        SET use_brand_override = true, theme = ${tx.json(theme)},
-           site_name = ${site?.site_name ?? site?.brand_name ?? null}, tagline = ${site?.tagline ?? null},
+           tagline = ${site?.tagline ?? null},
            logo_url = ${site?.logo_url ?? null}, favicon_url = ${site?.favicon_url ?? null},
            template_key = ${site?.template_key || 'classic'}, og_image_url = ${site?.og_image_url ?? null},
            primary_colour = ${theme.colors.primary}, font_family = ${theme.typography.body_font}

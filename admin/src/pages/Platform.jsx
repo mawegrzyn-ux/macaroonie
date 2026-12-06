@@ -256,9 +256,10 @@ function CreateTenantCard({ onClose, onCreated }) {
       </div>
       <div className="p-5 space-y-4">
         <div>
-          <label className="text-sm font-medium block mb-1">Name</label>
+          <label className="text-sm font-medium block mb-1">Account name</label>
           <input value={name} autoFocus onChange={e => setName(e.target.value)} placeholder="Wingstop UK"
             className="w-full border rounded-md px-3 py-2 text-sm min-h-[44px] touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary" />
+          <p className="text-xs text-muted-foreground mt-1">Used wherever a group has no Brand name.</p>
         </div>
         <div>
           <label className="text-sm font-medium block mb-1">Slug</label>
@@ -442,9 +443,10 @@ function EditTenantCard({ tenant, onClose, onSaved }) {
       </div>
       <div className="p-5 space-y-4">
         <div>
-          <label className="text-sm font-medium block mb-1">Name</label>
-          <input value={name} onChange={e => setName(e.target.value)}
+          <label className="text-sm font-medium block mb-1">Account name</label>
+          <input value={name} onChange={e => setName(e.target.value)} data-testid="platform-account-name"
             className="w-full border rounded-md px-3 py-2 text-sm min-h-[44px] touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary" />
+          <p className="text-xs text-muted-foreground mt-1">Used wherever a group has no Brand name.</p>
         </div>
         <div>
           <label className="text-sm font-medium block mb-1">Slug</label>

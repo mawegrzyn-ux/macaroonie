@@ -30,6 +30,7 @@ import { cn, openPicker } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { BrandIdentitySection, BrandThemeSection } from '@/pages/Website'
 import { ThemeMakerButton, KitPreview, KitSwatches, useBrandKit } from '@/components/themes/ThemeMaker'
+import { useWebsiteNames } from '@/components/website-builder/siteNames'
 import { MenuImport } from '@/components/menus/MenuImport'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { MODE_LABELS, DAY_NAMES } from '@shared/storeOpening.js'
@@ -240,6 +241,8 @@ export function BrandStep({ o, venues, readOnly, patch, guard, onNext, onBack })
   const brandKit = useBrandKit()
   const api = useApi()
   const { data: site } = useQuery({ queryKey: ['tenant-site'], queryFn: () => api.get('/website/tenant-site'), staleTime: 60_000 })
+  // The Brand name, or the account name, read live by the names rule.
+  const { data: names } = useWebsiteNames()
   const first = venues.length === 0
   const [editing, setEditing] = useState(first)
   const initialKit = o.plan.brand?.kit || null
@@ -253,14 +256,14 @@ export function BrandStep({ o, venues, readOnly, patch, guard, onNext, onBack })
   return (
     <StepFrame title="Brand & theme" icon={Palette} testid="wz-step-brand" readOnly={readOnly}
       intro={first
-        ? 'This is your restaurant group\'s brand: the website uses it, and every designer (kiosks, menu screens, printed menus) offers it. Set it once here; every venue shares it.'
+        ? 'This is your restaurant group\'s brand: its name shows on the website, and every designer (kiosks, menu screens, printed menus) offers its logo, colours and fonts. Set it once here; every venue shares it.'
         : 'Every venue shares the group\'s brand. You can change it here (for every venue), or give this venue\'s web page a look of its own.'}
       dirty={dirty} saving={saving} error={error} onSave={() => (own && !kit ? null : run(body()))} onBack={onBack}>
       <div className="space-y-4">
         <div className="rounded-lg border p-3 flex flex-wrap items-center gap-3" data-testid="wz-brand-summary">
           {brandKit ? <KitSwatches kit={brandKit} /> : <span className="text-xs text-muted-foreground">No brand colours yet</span>}
           <span className="text-sm flex-1 min-w-[180px]">
-            <span className="font-medium">{site?.brand_name || site?.site_name || 'Your brand'}</span>
+            <span className="font-medium">{names?.brand?.name || 'Your brand'}</span>
             {site?.tagline ? <span className="text-muted-foreground"> · {site.tagline}</span> : null}
           </span>
           {website.canManage && (

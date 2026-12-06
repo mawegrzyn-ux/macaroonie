@@ -14,16 +14,21 @@ import { Star } from 'lucide-react'
 import { BAND } from '@shared/blockStyle.js'
 import { blockFont } from '@shared/headingBlock.js'
 import { useBlockFont } from './useBlockFont'
+import { useSiteNames } from '../siteNames'
+import { copyrightLine, companyLine, DEFAULT_COPYRIGHT } from '@shared/businessNames.js'
 
 
 const ASSETS = '/template-assets/onethai'
 
-// Helper: pull tenant-site brand text + tagline + logo. Falls back to
-// auto-derive from `it.config.site_name` etc. — same logic Eta uses.
-function brandFrom(data, config) {
+// Helper: the name, tagline and logo, as header.eta and footer.eta draw
+// them: the name is the website name from the one names rule (the names
+// the page builder provides, siteNames.js), a location's own on its pages,
+// else the Brand name; the tagline and logo come from the page's merged
+// config. The old Brand text (data.brand_text) is not read.
+function brandFrom(data, config, names) {
   const ts = config?.template_key !== undefined && config?.template_key !== null ? config : null
   return {
-    siteName:    data.brand_text     || ts?.site_name || ts?.brand_name || '',
+    siteName:    names?.website?.name || '',
     subtitle:    data.brand_subtitle || ts?.tagline   || '',
     logoUrl:     ts?.logo_url || null,
   }
@@ -32,7 +37,8 @@ function brandFrom(data, config) {
 // ── Header ────────────────────────────────────────────────────
 
 export function HeaderCanvas({ data, onChange, selected, config }) {
-  const { siteName, subtitle, logoUrl } = brandFrom(data, config)
+  const names = useSiteNames()
+  const { siteName, subtitle, logoUrl } = brandFrom(data, config, names)
   const links = data.links || []
   const cta = data.cta || {}
   const setLinkLabel = (i, label) => {
@@ -113,9 +119,12 @@ export function HeaderCanvas({ data, onChange, selected, config }) {
 // ── Footer ────────────────────────────────────────────────────
 
 export function FooterCanvas({ data, onChange, config }) {
-  const { siteName, subtitle, logoUrl } = brandFrom(data, config)
+  const names = useSiteNames()
+  const { siteName, subtitle, logoUrl } = brandFrom(data, config, names)
   const cols = data.columns || []
-  const copyright = data.copyright_text || `© ${new Date().getFullYear()} ${siteName || 'Your brand'}.`
+  // The (c) line and the company line as footer.eta draws them (shared/businessNames.js).
+  const copyright = names ? copyrightLine(data.copyright_text, names.values) : (data.copyright_text || DEFAULT_COPYRIGHT)
+  const company = names ? companyLine({ ...names.details, legal_name: names.legal?.name }) : null
   // Mirrors footer.eta's ROLE_VAR map — 'background' role is --c-bg, not
   // --c-background (that var doesn't exist; head.eta only emits --c-bg).
   const ROLE_VAR = {
@@ -170,7 +179,7 @@ export function FooterCanvas({ data, onChange, config }) {
           fontSize: 13, color: 'var(--c-muted)',
           display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap',
         }}>
-          <span>{copyright}</span>
+          <span>{copyright}{company && <span style={{ display: 'block', marginTop: 4 }}>{company}</span>}</span>
           {data.show_legal_links !== false && (
             <span style={{ display: 'flex', gap: 14 }}>
               <span>Terms</span><span>Privacy</span><span>Cookies</span>

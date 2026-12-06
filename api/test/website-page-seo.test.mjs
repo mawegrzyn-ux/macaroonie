@@ -52,7 +52,7 @@ before(async () => {
   assert.deepEqual(filled.failed, [], 'fixtures')
   owner = as(A.owner, ids.a)
   await ok(owner.patch('/api/website/tenant-site', {
-    is_published: true, site_name: 'Zqx Kitchen', meta_title: 'Zqx Kitchen, Thai food', meta_description: 'Zqx site words.',
+    is_published: true, brand_name: 'Zqx Kitchen', meta_title: 'Zqx Kitchen, Thai food', meta_description: 'Zqx site words.',
   }))
 })
 after(closeApp)

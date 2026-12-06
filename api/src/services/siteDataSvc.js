@@ -20,10 +20,23 @@
 //   1. Hard-coded DEFAULTS                        (in shared/head.eta)
 //   2. tenant_site                                (franchise identity)
 //   3. website_config (when rendering a location, or the sole venue on home)
+//
+// Names never come from these rows or the published snapshot: every bundle
+// carries `names` (siteNames() below, the one rule in shared/businessNames.js),
+// and templates read it.names.website.name, never config.site_name.
 
 import { sql, withTenant, systemSql, tenantSql } from '../config/db.js'
 import { loadMenuVersions } from './menuReleases.js'
 import { mergeLocationConfig } from '../../../shared/siteConfig.js'
+import { loadBusinessNames, publicNames } from './businessNamesSvc.js'
+
+// The names a page is drawn with (`names` on every bundle): the one rule,
+// read live (decision 3 in docs/BUSINESS_NAMES.md), so a Brand name or a
+// location's own Site name shows without waiting for Publish. With a
+// venueId, that location's own name while it uses its own look.
+async function siteNames(tenantId, venueId = null) {
+  return withTenant(tenantId, async tx => publicNames(await loadBusinessNames(tx, tenantId, { venueId })))
+}
 
 export function soleVenueOf(venues) {
   return Array.isArray(venues) && venues.length === 1 ? venues[0] : null
@@ -185,7 +198,7 @@ async function loadVenuePublicExtras(tx, tenantId, venue, {
     !includePages ? Promise.resolve([])
       : pagesOverride !== null ? Promise.resolve(pagesOverride)
       : tx`
-      SELECT id, slug, title, content, blocks, kind, is_published, sort_order, show_header, show_footer,
+      SELECT id, slug, title, content, blocks, kind, is_published, is_legal, sort_order, show_header, show_footer,
              meta_title, meta_description, og_image_url, noindex
         FROM website_pages
        WHERE tenant_id = ${tenantId}
@@ -302,11 +315,13 @@ async function buildLiveTenantBundle(ts, { includeUnpublished, isStaging }) {
     menus = extras.menus
     allergens = extras.allergens
   }
+  const names = await siteNames(ts.tenant_id, sole?.id)
 
   return {
     tenant_id:   ts.tenant_id,
     tenant_site: ts,
     config,
+    names,
     brand:       ts,            // alias: emergency banner reads `it.brand`
     tenant_name: ts.tenant_name,
     tenant_slug: ts.tenant_slug,
@@ -388,11 +403,13 @@ async function buildPublishedTenantBundle(ts) {
     menus = extras.menus
     allergens = extras.allergens
   }
+  const names = await siteNames(ts.tenant_id, sole?.id)
 
   return {
     tenant_id:   ts.tenant_id,
     tenant_site: tenantSiteFrozen,
     config,
+    names,
     brand:       tenantSiteFrozen,
     tenant_name: ts.tenant_name,
     tenant_slug: ts.tenant_slug,
@@ -678,6 +695,8 @@ export async function loadLocationBundle(tenantBundle, venueSlug) {
       openingHours: extras.openingHours,
       allergens:    extras.allergens,
       pages:        extras.pages,
+      // This location's own name, live, while it uses its own look.
+      names:        publicNames(await loadBusinessNames(tx, tenantId, { venueId: venue.id })),
     }
   })
 
@@ -714,6 +733,7 @@ export async function loadLocationBundle(tenantBundle, venueSlug) {
   return {
     ...tenantBundle,
     config:        result.mergedConfig,
+    names:         result.names,
     venue:         { id: venue.id, slug: venue.slug, name: venue.name, timezone: venue.timezone, currency: venue.currency },
     gallery:       result.gallery,
     menus:         result.menus,

@@ -162,3 +162,14 @@ Pull request 1 made the rule (`shared/businessNames.js`), the loader (`loadBusin
 - **11. Kiosk preview links**: the share page's company name.
 - **12. Remove the group Site name** (migration 338, after 2 to 11): a search for every remaining reader, the column dropped, names taken out of every saved published copy, "Override staging with prod" writing only columns that exist, the admin and API field gone.
 - The company number and registered office are saved but shown nowhere until step 2 (Privacy and Terms pages, the footer).
+
+**134. One name for the group, pull request 2 (the website on the rule): what it left** *(noted 6 Dec 2026, no migration)*
+- The legal pages' contact email, company number and registered office are written into their HTML when the pages are made: a change in Settings > Your business reaches them only through Make fresh copies (which also clears their blocks). The names (`{brand}`, `{legal_name}`) are filled live. A `{privacy_email}` placeholder would end that.
+- The page builder's canvas shows a legal page's block text as typed (`{brand}`), while the site fills it in: the canvas has no fill for legal pages.
+- Settings > Your business (`components/settings/BusinessDetails.jsx`, shell) doesn't invalidate `['website-names']` after a save, so the Using lines, the footer's Using line and the canvas show the old legal name or details for up to 30 s (the query's stale time). A one-line shell change.
+- The generated Terms, Privacy and Cookies wording (gift vouchers, loyalty, the AI provider and Macaroonie named among the processors, the right to complain) is a starting point: it needs a legal review before the first real franchise.
+- Header blocks and `header_config` copies saved before this change may still hold `brand_text` in their data; nothing reads it. Pull request 12 can drop it with the column.
+- The group Site name field still shows and saves on Website > Look & layout (with a hint that the website no longer uses it) until pull request 12 removes it.
+- A location's own SEO Meta title (Website, a location's SEO) has no Using line, only the group's has: a location page's tab title goes through several fallbacks in `head.eta` (the page's own, the location's, the group's meta title, the website name), so the line needs that rule written once in `shared/` first.
+- The manage-booking page and the widget API's `site_name` (bookings) are pull request 3; the voucher shop block's canvas is pull request 4.
+
