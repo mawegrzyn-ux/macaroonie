@@ -61,6 +61,30 @@ test('a link: made once, opens without signing in, counts its views', async () =
   assert.equal(setup.kiosk_designs.find(d => d.id === design.id).shared, true)
 })
 
+test('the share page names the group by its Brand name, read live (business names, decision 11)', async () => {
+  const company = async () => {
+    const res = await pub('/pos-api/kiosk-share?token=' + token)
+    assert.equal(res.status, 200, res.body)
+    return res.json.share.company
+  }
+  // No Brand name: the Account name (the seed's tenants.name). The group
+  // Site name (going in pull request 12) is never read, even on its own.
+  await ok(owner.patch('/api/website/tenant-site', { brand_name: null, site_name: 'Zqb Old Site Name' }))
+  assert.equal(await company(), 'Thai House')
+  // A Brand name wins at once, no Publish.
+  await ok(owner.patch('/api/website/tenant-site', { brand_name: 'Zqb Thai Kitchen' }))
+  assert.equal(await company(), 'Zqb Thai Kitchen')
+  // A location's own Site name names its web pages only, not the kiosk link.
+  await ok(owner.post('/api/website/config', { venue_id: venue.id }))
+  await ok(owner.patch(`/api/website/config?venue_id=${venue.id}`, { use_brand_override: true, site_name: 'Zqb Ware Kitchen' }))
+  assert.equal(await company(), 'Zqb Thai Kitchen')
+  // A blank Brand name (the API keeps it as typed) counts as none.
+  await ok(owner.patch('/api/website/tenant-site', { brand_name: '   ' }))
+  assert.equal((await sql`SELECT brand_name FROM tenant_site WHERE tenant_id = ${ids.a}`)[0].brand_name, '   ')
+  assert.equal(await company(), 'Thai House')
+  await ok(owner.patch('/api/website/tenant-site', { brand_name: null, site_name: null }))
+})
+
 test('bad links, a new link, an end date, stopping', async () => {
   assert.equal((await pub('/pos-api/kiosk-share?token=short')).status, 404)
   assert.equal((await pub('/pos-api/kiosk-share?token=' + 'x'.repeat(32))).status, 404)

@@ -121,6 +121,7 @@ import {
   startSale, refreshPayment, devicePayment, devicePayments, cancelSale, answerSignature, simulateSale, startRefund, paymentView, cardMachineOf,
 } from '../services/cardSvc.js'
 import { jobsWithLogos } from '../services/printDesignSvc.js'
+import { loadBusinessNames } from '../services/businessNamesSvc.js'
 import { JOB_DEVICE_KINDS } from '../../../shared/pos/printing.js'
 
 const UUID = z.string().uuid()
@@ -501,7 +502,11 @@ export default async function posApiRoutes(app) {
   // kiosk designer, migration 187). The token is the key: found in system
   // mode (it names its tenant), then everything else in that tenant. Like the
   // editor's preview it never places an order; the app ignores design
-  // messages in this mode, so what is shown is the design as saved.
+  // messages in this mode, so what is shown is the design as saved. The
+  // share page's company is the group's Brand name from the names rule
+  // (loadBusinessNames(), docs/BUSINESS_NAMES.md decision 11), read live:
+  // the Account name only while no Brand name is set, and never a
+  // location's own Site name (that names its web pages only).
   app.get('/kiosk-share', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async req => {
     const token = String(req.query.token || '')
     if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) throw httpError(404, 'This preview link isn\'t right: check you have all of it')
@@ -512,12 +517,13 @@ export default async function posApiRoutes(app) {
     if (d.share_expires_at && new Date(d.share_expires_at) <= new Date()) throw httpError(410, 'This preview link has run out: ask for a new one')
     if (!d.share_venue_id) throw httpError(404, 'This preview isn\'t set up any more: ask for a new link')
     const out = await withTenant(d.tenant_id, async tx => {
-      const [v] = await tx`SELECT v.name, t.name AS company FROM venues v JOIN tenants t ON t.id = v.tenant_id WHERE v.id = ${d.share_venue_id} AND v.tenant_id = ${d.tenant_id}`
+      const [v] = await tx`SELECT v.name FROM venues v WHERE v.id = ${d.share_venue_id} AND v.tenant_id = ${d.tenant_id}`
       if (!v) throw httpError(404, 'This preview isn\'t set up any more: ask for a new link')
+      const names = await loadBusinessNames(tx, d.tenant_id)
       const device = previewDevice({ designId: d.id, streamId: d.share_stream_id })
       const config = await kioskConfig(tx, d.tenant_id, d.share_venue_id, device, { preview: true, menuVersion: d.share_menu })
       await tx`UPDATE kiosk_designs SET share_views = share_views + 1, share_last_viewed_at = now() WHERE id = ${d.id} AND tenant_id = ${d.tenant_id}`
-      return { ...config, share: { design: d.name, venue: v.name, company: v.company, expires_at: d.share_expires_at, menu: config.menu_version } }
+      return { ...config, share: { design: d.name, venue: v.name, company: names?.brand.name || null, expires_at: d.share_expires_at, menu: config.menu_version } }
     })
     return out
   })

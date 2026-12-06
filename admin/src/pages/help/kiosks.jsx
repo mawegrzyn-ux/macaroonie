@@ -232,6 +232,7 @@ export function Section() {
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Copy link</strong>, <strong>Open</strong>, or the QR code for someone holding a phone or tablet. The dialog shows how many times the link was opened.</li>
+        <li>The line under the design&apos;s name shows your group&apos;s <strong>Brand name</strong> (Brand &amp; theme → Brand identity; your account name while it has none), then the location whose menu and prices it shows. A new Brand name shows the next time the link is opened, without publishing the website. A location&apos;s own Site name is for its web pages only, so the link keeps the Brand name.</li>
         <li>Each design has one link. Saving the design updates what the link shows; changes you haven't saved aren't in it.</li>
         <li><strong>Menu</strong>: the published menu (what the kiosks show), or the menu with unpublished changes, to show a new menu before it goes live. The changes show on the link as soon as they are saved on the Menus page, unfinished ones too, and the page tells whoever opens it that it includes changes not published yet.</li>
         <li><strong>Works until</strong> gives the link an end date (leave it empty for none). <strong>New link</strong> stops the old one for everyone and makes another; <strong>Stop sharing</strong> stops it.</li>
