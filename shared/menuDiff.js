@@ -24,8 +24,8 @@ import { cleanTax } from './tax.js'
 const MENU_DROP = new Set([
   'dietary_tags', 'allergen_notice', 'design_count', 'designs', 'print_design_id',
   'created_at', 'updated_at', 'needs_first_release', 'venue_name',
-  // print page extras (loadPrintMenu)
-  'tenant_name', 'logo_url', 'primary_colour', 'site_fonts', 'address_line1', 'postcode', 'phone',
+  // print page extras (loadPrintMenu; tenant_name is the group's Brand name)
+  'tenant_name', 'tenant_name_source', 'logo_url', 'primary_colour', 'site_fonts', 'address_line1', 'postcode', 'phone',
   // added by the live loader
   'release_id', 'release_goes_live_at', 'version',
 ])

@@ -48,6 +48,7 @@ import { KIOSK_LANGUAGES, ALLERGEN_NAMES, TK, normaliseDesign, uiText, TILE_STYL
 import { VARIATION_TYPE_KEYS } from '../../../shared/procurement.js'
 // The recipes area's: a copied menu's dishes keep their recipe links (inventory phase 2).
 import { copyRecipeLinks } from '../services/dishCostSvc.js'
+import { loadBusinessNames } from '../services/businessNamesSvc.js'
 
 // Changes need Menus manage. Reads stay open to every member of the tenant:
 // the website builder, ordering setup, Deliveroo and dashboards read menus.
@@ -712,20 +713,26 @@ function remapLayout(layout, newId) {
   }
 }
 
-// The menu plus what the printed header shows: tenant name, logo and brand
-// colour, and for a venue-scoped menu the venue's address and phone.
+// The menu plus what the printed header shows: the group's name, logo and
+// brand colour, and for a venue-scoped menu the venue's address and phone.
 // Used by the print page and by the menu designer, so both show the same.
+// The name is the Brand name by the names rule (loadBusinessNames(), empty:
+// the Account name), never a location's own Site name: decisions 11 and 15
+// of docs/BUSINESS_NAMES.md. It stays under the key tenant_name, which the
+// print templates read and menuDiff.js's MENU_DROP leaves out of releases;
+// tenant_name_source ('brand' | 'account') is where it came from, for the
+// designer's "Using ..." line.
 async function loadPrintMenu(tx, menuId, tenantId, { version = 'draft', releaseId = null } = {}) {
   // Printed as guests see it: no allergens or calories on retail goods and services.
   const menu = resolveItemTypes(await loadMenuVersion(tx, menuId, tenantId, { version, releaseId }))
   if (!menu) return null
+  const names = await loadBusinessNames(tx, tenantId)
   const [meta] = await tx`
-    SELECT t.name AS tenant_name, ts.logo_url, ts.primary_colour,
+    SELECT ts.logo_url, ts.primary_colour,
            ts.theme->'typography'->>'heading_font' AS site_heading_font,
            ts.theme->'typography'->>'body_font'    AS site_body_font
-      FROM tenants t
-      LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
-     WHERE t.id = ${tenantId}
+      FROM tenant_site ts
+     WHERE ts.tenant_id = ${tenantId}
      LIMIT 1
   `
   let address_line1 = null, postcode = null, phone = null
@@ -745,9 +752,10 @@ async function loadPrintMenu(tx, menuId, tenantId, { version = 'draft', releaseI
     // the tags shown on menus (migration 146).
     dietary_tags: menuTags(menu.dietary_tags),
     designs,
-    tenant_name:    meta?.tenant_name ?? null,
-    logo_url:       meta?.logo_url ?? null,
-    primary_colour: meta?.primary_colour ?? null,
+    tenant_name:        names?.brand.name || null,
+    tenant_name_source: names?.brand.name ? names.brand.source : null,
+    logo_url:           meta?.logo_url ?? null,
+    primary_colour:     meta?.primary_colour ?? null,
     // The website's Brand & theme fonts, offered by the designer's Page setup.
     site_fonts: { heading: meta?.site_heading_font || null, body: meta?.site_body_font || null },
     address_line1, postcode, phone,

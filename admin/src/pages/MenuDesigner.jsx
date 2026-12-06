@@ -60,6 +60,7 @@ import {
   PX_PER_MM, colAtMm, rowAtMm, crossesFold, blockBox, clampToGrid, gridAreas, toReactStyle,
 } from '@shared/printGrid.js'
 import { FONT_OPTIONS } from '@shared/fonts.js'
+import { usingLine } from '@shared/businessNames.js'
 import { printFromKit } from '@shared/themeKit.js'
 import { ThemeMakerButton } from '@/components/themes/ThemeMaker'
 import { ColourPicker } from '@/components/ColourPicker'
@@ -1257,14 +1258,26 @@ function ImageDrop({ onUploaded, children }) {
 
 function TypeOptions({ block, o, menu, layout, onOpts, openMedia }) {
   switch (block.type) {
-    case 'header':
+    case 'header': {
+      // The group's name beside the menu's: the Brand name by the names rule
+      // (loadPrintMenu() on the server), where it came from said in words.
+      const using = usingLine({ name: menu.tenant_name, source: menu.tenant_name_source })
       return (
         <PanelSection title="Header">
           <Segmented value={o.variant || 'full'} options={[['full', 'Full'], ['compact', 'One line']]} onChange={v => onOpts({ variant: v })} />
           {o.variant !== 'compact' && <Check2 label="Show logo" checked={o.show_logo !== false} onChange={v => onOpts({ show_logo: v })} />}
           {o.variant !== 'compact' && <Check2 label="Line underneath" checked={o.show_rule !== false} onChange={v => onOpts({ show_rule: v })} />}
+          {using && (
+            <p className="text-[11px] text-muted-foreground" data-testid="md-header-name">
+              {using}.{' '}
+              {menu.tenant_name_source === 'account'
+                ? 'Macaroonie sets the account name; type a Brand name on the Brand & theme page to print another.'
+                : 'Change it on the Brand & theme page.'}
+            </p>
+          )}
         </PanelSection>
       )
+    }
     case 'section':
       return (
         <PanelSection title="Section">
