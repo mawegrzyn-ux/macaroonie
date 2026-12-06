@@ -69,7 +69,10 @@ node --import ./test/support/register.mjs --test --test-force-exit --test-concur
   earlier run is still going on the same database (`ps -eo pid,args | grep 'test/'`): two runs
   deadlock each other's resets.
 - The whole suite: `npm test` (every file in turn; slow). CI splits it into four parts with
-  `--test-shard=N/4` and runs `test/tenant-sweep.test.mjs` on its own.
+  `--test-shard=N/4` and runs `test/tenant-sweep.test.mjs` on its own. On a machine other runs
+  share, run the shards one after another, never side by side: each has its own app, system and
+  report pools, Postgres allows 100 connections, and once they run out fixture steps fail with
+  404s and 500s that are not the code's ("too many clients" in the Postgres log; seen 6 Dec 2026).
 - The cross-tenant sweep, `test/tenant-sweep.test.mjs`, uses every area's fixtures. Run it
   after adding a fixture, a table or a route that takes ids.
 - Pick a test with `--test-name-pattern '<words>'`.

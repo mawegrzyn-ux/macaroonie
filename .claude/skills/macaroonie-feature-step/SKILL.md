@@ -1,6 +1,6 @@
 ---
 name: macaroonie-feature-step
-description: Build one Macaroonie feature step end to end, from the area notes to a branch ready to commit or open a pull request (code, migration, tests, fixtures, Help, Docs, notes, changelog, estimate row, checks). Use when asked to build, add or change a feature, a backlog item, a phase of a design document in docs/, or a follow-up from docs/claude/outstanding/.
+description: Build one Macaroonie feature step end to end, from the area notes to a branch ready to commit or open a pull request (code, migration, tests, fixtures, Help, Docs, notes, changelog, estimate row, checks), or a group of related steps built back to back and tested once as a group (consolidated testing). Use when asked to build, add or change a feature, a backlog item, a phase of a design document in docs/, or a follow-up from docs/claude/outstanding/.
 ---
 
 # Build one feature step
@@ -60,7 +60,8 @@ notes in `till.md`, `kitchen.md`, `kiosk.md`, `screens.md`, `hub.md` and `shell.
 
 ## 4. Checks before the commit
 
-Run every check (the test database and the commands are in macaroonie-test-db):
+Run every check (the test database and the commands are in macaroonie-test-db). For a group of
+steps, checks 3 to 5 run once for the whole group (section 7):
 
 1. `node scripts/check-areas.mjs` (no unclaimed files) and `node scripts/check-areas.mjs imports`
    (no crossing missing from `areas-baseline.json`).
@@ -93,7 +94,8 @@ Have three independent reviewers read the diff:
 - **people:** design rules, words, touch.
 
 Then put each finding to a skeptic who tries to refute it. Fix the findings that survive, and put
-the confirmed and fixed counts in the pull request.
+the confirmed and fixed counts in the pull request. For a group of steps, review the group once
+(section 7).
 
 ## 6. Commit and hand off
 
@@ -104,3 +106,41 @@ the confirmed and fixed counts in the pull request.
 - If the user did not ask for a pull request, hand off as in the EOS protocol: say "ready to
   commit", list the files and suggest a subject line. Print no git commands for them to run.
 - If they asked for a PR or a merge, follow macaroonie-pr-merge.
+
+## 7. Several steps as one group (consolidated testing)
+
+The owner asked (6 Dec 2026) for testing to be consolidated across large logical groups where
+possible: build related steps back to back, then test and review them once, not a full round
+per step. Website S3 parts 2 and 3 were the first group (`docs/claude/estimates.md`, S3.2).
+
+- **What groups.** Steps in one area (rule 29) that build on each other or share screens and
+  services: the parts of one plan or design-document phase, or one wave of a feature. Keep out
+  a change another area needs first (its own small pull request, rule 30) and anything unrelated.
+  Payments, money and security still get the full review of section 5, in the group's review.
+- **One branch, one estimate row,** written before the first build: the parts' estimates added up.
+- **While building each step,** run only the tests of what it adds or changes: its new test
+  file and the existing files it edits or that cover the functions it changes, one at a time;
+  the admin build when the admin changed; `check-areas`. No whole suite and no browser check yet.
+  Each step is committed with its own docs (section 3).
+- **Then one pass over the whole group** (`git diff <base>..HEAD`, the base being where the group
+  branched), section 4's checks once:
+  - every migration on an empty Postgres 16 without pg_cron, then the runner again, applying
+    nothing (as CI does);
+  - the whole API suite and `test/tenant-sweep.test.mjs`, on a test database of the run's own
+    (macaroonie-test-db: not CI's four shards side by side on a shared machine);
+  - shared and hub tests, `check-areas` and imports, the admin build, the typographic check;
+  - one browser check of every screen the group changed, at 1280, 1015 and 390 px.
+  A failure that happens the same way at the base is noted, not counted as the group's.
+- **One review of the group,** beside the pass: section 5's lenses over the whole diff (for a
+  large group two lenses cover them: data safety, then rules, words and people). Each reviewer
+  reproduces what it reports.
+- **Fix rounds.** One commit per round, fixing at its cause every test failure and finding that
+  holds, with a test where behaviour changes. Then rerun only what the fix touches: the test files
+  it changed or that cover what it changed, the sweep, the admin build if the admin changed, and a
+  browser check of the screens it changed. Review the fix commits, not the whole group again; the
+  whole suite runs again in CI on the pull request.
+- **Stop when only nits are left.** When a round finds no test failure and nothing important,
+  fix the nits that are quick and record the rest as outstanding items, rather than start
+  another round.
+- **One pull request for the group** (macaroonie-pr-merge). Its body lists what the pass ran and
+  the findings fixed in each round.
