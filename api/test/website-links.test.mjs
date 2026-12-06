@@ -29,7 +29,7 @@ before(async () => {
   filled = await fillTenant(A.owner, ids.a)
   assert.deepEqual(filled.failed, [], 'fixtures')
   owner = as(A.owner, ids.a)
-  await ok(owner.patch('/api/website/tenant-site', { is_published: true, site_name: 'Zqx Links', subdomain_slug: 'zqx-links' }))
+  await ok(owner.patch('/api/website/tenant-site', { is_published: true, subdomain_slug: 'zqx-links' }))
 })
 after(closeApp)
 

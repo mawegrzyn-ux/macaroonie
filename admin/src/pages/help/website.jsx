@@ -57,7 +57,7 @@ export function Section() {
           ['Setup & domain',   'Subdomain slug, custom domain (with DNS verification), publish toggle.'],
           ['Template',         'Visual layout. Pick Classic (warm, traditional) or Modern (editorial, full-bleed hero).'],
           ['Theme',            'Your look & feel — independent of template. Colours, fonts, sizes, spacing, corners, buttons.'],
-          ['Look & layout',    'The social-preview picture, the boxed inset layout, and a location\'s own look and name. The brand name, logo, colours and fonts are on the Brand & theme page (see Brand & Theme): the website shows the brand name at once, and the logo, colours and fonts once published.'],
+          ['Look & layout',    'The Sharing picture (shown when a page is shared), the boxed inset layout, and a location\'s own look and name. There is no separate website name for the group: the website is called by your brand name. The brand name, logo, colours and fonts are on the Brand & theme page (see Brand & Theme): the website shows the brand name at once, and the logo, colours and fonts once published.'],
           ['Hero',             'The first screen guests see: image, heading, subheading, call-to-action button.'],
           ['About',            'Short story / description with an optional image.'],
           ['Gallery',          'Photo grid. Drag to reorder, add captions, upload new images. In the page builder\'s Gallery block, each picture can have words along its bottom and an icon button with a link.'],
@@ -978,7 +978,9 @@ export function Section() {
         The website shows your <strong>brand name</strong> (Brand &amp; theme) in the header, the footer,
         tab titles, search results, both booking widgets and the staging page. A location with its own look
         shows its own name on its pages. A new name shows at once: names are never waiting to publish.
-        The header has no separate brand text box any more.
+        The header has no separate brand text box any more, and the group has no website name of its own (the
+        old Site name box on Look &amp; layout is gone): only a location with its own look can have a name of
+        its own, in its <strong>Site name</strong> box.
       </P>
       <P>
         The footer&apos;s <strong>Copyright text</strong> can use <Mono>{'{year}'}</Mono>,{' '}

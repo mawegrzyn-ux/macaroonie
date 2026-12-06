@@ -105,11 +105,11 @@ export function Section() {
       <P>
         The names come from the business names rule (<Mono>docs/BUSINESS_NAMES.md</Mono>, decisions 6
         and 8), through <Mono>loadBusinessNames()</Mono> (<Mono>services/businessNamesSvc.js</Mono>,
-        website, public); <Mono>tenant_site.site_name</Mono> and <Mono>tenants.name</Mono> are never read
-        here. The order sentence is fixed, <Mono>ORDER_CONSENT</Mono> ("I agree that {'{legal_name}'} uses my
-        details..."), filled by <Mono>fillNames()</Mono> (<Mono>shared/businessNames.js</Mono>) with the Legal
-        business name (empty: the Brand name, then the Account name). The newsletter sentence is the
-        group's (<Mono>tenant_business_details.newsletter_text</Mono>, Settings, Your business, else{' '}
+        website, public); <Mono>tenants.name</Mono> is never read here (the group has no Site name of its
+        own: <Mono>tenant_site.site_name</Mono> was dropped by migration 338). The order sentence is fixed,{' '}
+        <Mono>ORDER_CONSENT</Mono> ("I agree that {'{legal_name}'} uses my details..."), filled
+        by <Mono>fillNames()</Mono> (<Mono>shared/businessNames.js</Mono>) with the Legal business name
+        (empty: the Brand name, then the Account name). The newsletter sentence is the group's (<Mono>tenant_business_details.newsletter_text</Mono>, Settings, Your business, else{' '}
         <Mono>DEFAULT_NEWSLETTER</Mono>), filled the same way (<Mono>names.newsletter.filled</Mono>). Both
         are read live: a change shows at once, with no Publish.
       </P>

@@ -24,7 +24,8 @@ const ASSETS = '/template-assets/onethai'
 // them: the name is the website name from the one names rule (the names
 // the page builder provides, siteNames.js), a location's own on its pages,
 // else the Brand name; the tagline and logo come from the page's merged
-// config. The old Brand text (data.brand_text) is not read.
+// config. The header has no Brand text of its own (migration 338 took the
+// old data.brand_text out of every saved header).
 function brandFrom(data, config, names) {
   const ts = config?.template_key !== undefined && config?.template_key !== null ? config : null
   return {

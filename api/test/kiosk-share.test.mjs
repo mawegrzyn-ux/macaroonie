@@ -67,9 +67,8 @@ test('the share page names the group by its Brand name, read live (business name
     assert.equal(res.status, 200, res.body)
     return res.json.share.company
   }
-  // No Brand name: the Account name (the seed's tenants.name). The group
-  // Site name (going in pull request 12) is never read, even on its own.
-  await ok(owner.patch('/api/website/tenant-site', { brand_name: null, site_name: 'Zqb Old Site Name' }))
+  // No Brand name: the Account name (the seed's tenants.name).
+  await ok(owner.patch('/api/website/tenant-site', { brand_name: null }))
   assert.equal(await company(), 'Thai House')
   // A Brand name wins at once, no Publish.
   await ok(owner.patch('/api/website/tenant-site', { brand_name: 'Zqb Thai Kitchen' }))
@@ -82,7 +81,7 @@ test('the share page names the group by its Brand name, read live (business name
   await ok(owner.patch('/api/website/tenant-site', { brand_name: '   ' }))
   assert.equal((await sql`SELECT brand_name FROM tenant_site WHERE tenant_id = ${ids.a}`)[0].brand_name, '   ')
   assert.equal(await company(), 'Thai House')
-  await ok(owner.patch('/api/website/tenant-site', { brand_name: null, site_name: null }))
+  await ok(owner.patch('/api/website/tenant-site', { brand_name: null }))
 })
 
 test('bad links, a new link, an end date, stopping', async () => {

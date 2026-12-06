@@ -136,7 +136,7 @@ export function Section() {
         <Mono>routes/media.js</Mono>) take vouchers manage as well as website, menus, screens or pos_setup.{' '}
         <Mono>brand()</Mono> gives the designer the group&apos;s name (the Brand name by the names rule,{' '}
         <Mono>loadBusinessNames()</Mono> of <Mono>services/businessNamesSvc.js</Mono>: Brand name, else the Account
-        name; never the group Site name), <Mono>tenant_site.logo_url</Mono>,{' '}
+        name), <Mono>tenant_site.logo_url</Mono>,{' '}
         <Mono>brandColours()</Mono> (<Mono>themeColours.js</Mono>), the website&apos;s heading and body fonts when{' '}
         <Mono>shared/fonts.js</Mono> has them, the settings&apos; terms, and <Mono>names</Mono> (the rule&apos;s brand,
         legal, values and newsletter). The emails, the voucher&apos;s page and title and the stand-alone{' '}
@@ -1016,7 +1016,7 @@ export function Section() {
         for the page the live site serves: none for a draft, a site never published or switched off, the live address
         for a page renamed since the last Publish),{' '}
         <Mono>vouchers-emails.test.mjs</Mono> (the From name), <Mono>vouchers-designer.test.mjs</Mono> (brand() by the
-        rule, the Site name not read) and <Mono>vouchers-shop.test.mjs</Mono> (the builder&apos;s words).
+        rule) and <Mono>vouchers-shop.test.mjs</Mono> (the builder&apos;s words).
       </P>
     </section>
   )

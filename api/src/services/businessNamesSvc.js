@@ -4,7 +4,9 @@
 // 337): one query inside the caller's transaction, worked out by the one
 // rule, shared/businessNames.js businessNames(). Listed as public in
 // areas.json (website), so every area's readers call this instead of reading
-// tenants.name, tenant_site.brand_name or site_name themselves.
+// tenants.name, tenant_site.brand_name or a location's
+// website_config.site_name themselves. (The group's own Site name,
+// tenant_site.site_name, was dropped by migration 338.)
 //
 //   loadBusinessNames(tx, tenantId, { venueId })
 //     -> { account, brand, website, legal, values, newsletter,

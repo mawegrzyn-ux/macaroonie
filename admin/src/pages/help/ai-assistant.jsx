@@ -922,8 +922,7 @@ export function Section() {
         Guests&apos; AI apps find your restaurants by the venue&apos;s name, your Brand name, the town or the
         postcode, and by a location&apos;s own Site name while that location has a look of its own (Website →
         the location → Give a location its own look): they then name it that way, for example &quot;One Thai
-        Soho&quot;. The website&apos;s Site name, and your account name once you have a Brand name, are no longer
-        words they search by.
+        Soho&quot;. Your account name, once you have a Brand name, is not a word they search by.
       </P>
       <H3>Settings, usage and activity</H3>
       <P>

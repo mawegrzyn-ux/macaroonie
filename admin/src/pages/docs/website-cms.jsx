@@ -187,8 +187,8 @@ export function Section() {
         <Mono>tenant-brand</Mono>, labelled Look &amp; layout) shows a pill selector — "Whole website"
         plus one pill per venue with an active override — only when the tenant has more than one venue.
         Whole website shows a card pointing at <Mono>/brand</Mono>, <Mono>BrandIdentitySection part="site"</Mono>{' '}
-        (the group Site name, kept saving until pull request 12 drops it but read by nothing, and the social
-        picture) and <Mono>BrandLayoutSection</Mono>; a venue pill shows identity (part all: the location&apos;s
+        (the Sharing picture only: the group Site name was dropped by migration 338, Business names) and{' '}
+        <Mono>BrandLayoutSection</Mono>; a venue pill shows identity (part all: the location&apos;s
         own Site name with its Using line), theme and layout for that venue.{' '}
         <Mono>Give a location its own look</Mono> calls <Mono>POST /website/config</Mono> (ensures the
         venue's row exists) then <Mono>PATCH /website/config?venue_id=X</Mono> with{' '}
@@ -883,12 +883,15 @@ GET /robots.txt`}</Code>
         Override staging re-created pages without their ids or <Mono>system_key</Mono>.
       </P>
       <P>
-        Names are in no publish list (Business names, decision 3): <Mono>brand_name</Mono> and{' '}
-        <Mono>site_name</Mono> are out of <Mono>TENANT_SITE_CONTENT_FIELDS</Mono> and the Brand &amp; theme
-        area, and a location&apos;s <Mono>site_name</Mono> out of <Mono>WEBSITE_CONFIG_CONTENT_FIELDS</Mono> and{' '}
+        Names are in no publish list (Business names, decision 3): <Mono>brand_name</Mono> is out of{' '}
+        <Mono>TENANT_SITE_CONTENT_FIELDS</Mono> and the Brand &amp; theme area (the group{' '}
+        <Mono>site_name</Mono> column is gone, migration 338), and a location&apos;s <Mono>site_name</Mono> out of <Mono>WEBSITE_CONFIG_CONTENT_FIELDS</Mono> and{' '}
         <Mono>VENUE_BRAND_FIELDS</Mono>. <Mono>listed(part, fields)</Mono> keeps only the listed fields of a
         published part, so <Mono>publishStatus()</Mono> never compares the names an older snapshot still holds and{' '}
-        <Mono>overrideStagingWithProduction()</Mono> never writes them back (it writes listed fields only).
+        <Mono>overrideStagingWithProduction()</Mono> never writes them back (it writes listed fields only, so
+        a saved copy holding a dropped column is safe). Every field on the three lists is a column (the lists
+        are exported; <Mono>website-business-names.test.mjs</Mono> checks it). Migration 338 also took the old
+        names and the header&apos;s <Mono>brand_text</Mono> out of every saved published copy.
       </P>
 
       <H3>Staging password</H3>

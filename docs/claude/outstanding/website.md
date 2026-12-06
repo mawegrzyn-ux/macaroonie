@@ -119,7 +119,7 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - Alt text is matched by the picture's address (`loadMediaAltForBlocks()`): two library items with the same address take the newest one's, and a block holding an address that isn't in the library (pasted, or the file was replaced under a new address) has none. The Image block's own alt text wins.
 - Alt text isn't published: it shows on the live site as soon as it is saved, like the media library itself.
 - A FAQ answer's links are typed syntax (`[words](address)`), with Add a link to write it (brackets in the address stored as `%28` / `%29`); there is no rich text in answers, and an address typed by hand can't hold a `)`.
-- The page form's title hint names the tenant site's name (`site_name`, else the tenant's); a location page whose location has a name of its own is titled with that on the site.
+- ~~The page form's title hint names the tenant site's name (`site_name`, else the tenant's); a location page whose location has a name of its own is titled with that on the site.~~ Done 6 Dec 2026 by business names pull request 2: the hint (`PageSeoFields` in `Website.jsx`) ends with the names rule's website name (`useWebsiteNames()`), on a location's pages that location's own name while it uses its own look, as `head.eta` titles them; `tenant_site.site_name` went with migration 338.
 - `siteDataSvc.js` keeps its own `FONT_WEIGHTS` table and `buildGoogleFontsUrl()` for fonts named in rich text, apart from `shared/fonts.js`; it asks for no italics.
 - Hiding a page from search engines leaves it in the site's menus and its links; a page hidden this way is still reachable by its address.
 
@@ -149,6 +149,7 @@ The site header and footer are currently template-baked (`templates/{key}/partia
 - The band's look and size are one setting for the whole gallery, not per picture; the button's colours follow the band (no colour of its own).
 
 **133. One name for the group: pull requests 2 to 12** *(noted 6 Dec 2026, after pull request 1, migration 337; plan in `docs/BUSINESS_NAMES.md`)*
+Done 6 Dec 2026: all twelve shipped, pull request 12 (migration 338) last. What they left is in item 134 and in each area's own file. The list stays as the record of what each step covered.
 Pull request 1 made the rule (`shared/businessNames.js`), the loader (`loadBusinessNames()`), the data and Settings → Your business. Nothing guests see reads them yet: until each step below ships, its readers keep their own order of names (the header still reads `brand_text || site_name || brand_name || tenants.name`, though 337 cleared `brand_text` and made `brand_name` equal `site_name`).
 - **2. The website on the rule** (website; core, shell, dashboards, pepper, kitchen named in the title): header and footer from the merged config (a location's own name read live), the footer's © fill, tab titles, search data, the AI crawler file, page titles, the staging page, both booking widgets, the theme maker, the builder canvas, the office boxes with "Using" lines, the Platform "Account name" label; names out of the publish lists and the compare; legal pages with placeholders and "Make fresh copies"; the publish check warns about misspelt placeholders; the location look and the wizard stop copying the name; Header → Brand text and Website name and sharing → Site name come off the screens.
 - **3. Bookings**: the widget look-up, the venue widget and the manage-booking page on the rule.
@@ -160,16 +161,19 @@ Pull request 1 made the rule (`shared/businessNames.js`), the loader (`loadBusin
 - **9. Printed menus**: the print menu's name and its designer preview.
 - **10. Supplier documents**: purchase orders and returns name the Legal business name.
 - **11. Kiosk preview links**: the share page's company name.
-- **12. Remove the group Site name** (migration 338, after 2 to 11): a search for every remaining reader, the column dropped, names taken out of every saved published copy, "Override staging with prod" writing only columns that exist, the admin and API field gone.
-- The company number and registered office are saved but shown nowhere until step 2 (Privacy and Terms pages, the footer).
+- ~~**12. Remove the group Site name** (migration 338, after 2 to 11): a search for every remaining reader, the column dropped, names taken out of every saved published copy, "Override staging with prod" writing only columns that exist, the admin and API field gone.~~ Done 6 Dec 2026: `migrations/338_website_drop_site_name.sql`, which also took the header's `brand_text` out of every saved header.
+- ~~The company number and registered office are saved but shown nowhere until step 2 (Privacy and Terms pages, the footer).~~ Done 6 Dec 2026 by step 2: the footer's company line and the legal pages.
 
 **134. One name for the group, pull request 2 (the website on the rule): what it left** *(noted 6 Dec 2026, no migration)*
 - The legal pages' contact email, company number and registered office are written into their HTML when the pages are made: a change in Settings > Your business reaches them only through Make fresh copies (which also clears their blocks). The names (`{brand}`, `{legal_name}`) are filled live. A `{privacy_email}` placeholder would end that.
 - The page builder's canvas shows a legal page's block text as typed (`{brand}`), while the site fills it in: the canvas has no fill for legal pages.
 - Settings > Your business (`components/settings/BusinessDetails.jsx`, shell) doesn't invalidate `['website-names']` after a save, so the Using lines, the footer's Using line and the canvas show the old legal name or details for up to 30 s (the query's stale time). A one-line shell change.
 - The generated Terms, Privacy and Cookies wording (gift vouchers, loyalty, the AI provider and Macaroonie named among the processors, the right to complain) is a starting point: it needs a legal review before the first real franchise.
-- Header blocks and `header_config` copies saved before this change may still hold `brand_text` in their data; nothing reads it. Pull request 12 can drop it with the column.
-- The group Site name field still shows and saves on Website > Look & layout (with a hint that the website no longer uses it) until pull request 12 removes it.
+- ~~Header blocks and `header_config` copies saved before this change may still hold `brand_text` in their data; nothing reads it. Pull request 12 can drop it with the column.~~ Done 6 Dec 2026: migration 338 took it out of every saved header, in the draft and the published copy.
+- ~~The group Site name field still shows and saves on Website > Look & layout (with a hint that the website no longer uses it) until pull request 12 removes it.~~ Done 6 Dec 2026: the field and its hint are gone, the API drops a `site_name` sent for the group, and migration 338 dropped the column.
 - A location's own SEO Meta title (Website, a location's SEO) has no Using line, only the group's has: a location page's tab title goes through several fallbacks in `head.eta` (the page's own, the location's, the group's meta title, the website name), so the line needs that rule written once in `shared/` first.
-- The manage-booking page and the widget API's `site_name` (bookings) are pull request 3; the voucher shop block's canvas is pull request 4.
+- ~~The manage-booking page and the widget API's `site_name` (bookings) are pull request 3; the voucher shop block's canvas is pull request 4.~~ Done 6 Dec 2026: pull requests 3 and 4 shipped.
+
+**141. Website: the Sharing picture is edited in two places** *(noted 6 Dec 2026, business names pull request 12, migration 338)*
+- With the group Site name gone, Website > Look & layout's Whole website pill has a card holding one field, the Sharing picture (`tenant_site.og_image_url`, `IDENTITY_PARTS.site` in `Website.jsx`), which Website > SEO (`TenantSeoSection`) edits too. Each saves only its own fields, so nothing is lost, but a picture changed in one shows in the other only after a reload. One place (SEO) would do: take the card off Look & layout, or point it at SEO.
 

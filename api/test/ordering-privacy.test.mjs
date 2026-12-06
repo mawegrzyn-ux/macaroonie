@@ -3,7 +3,7 @@
 // in services/orderSvc.js. The order sentence is fixed and names the Legal
 // business name (else the Brand name, else the Account name); the newsletter
 // sentence is the group's own (Settings > Your business, else the default),
-// with {brand} and {legal_name} filled in; the group Site name is never read.
+// with {brand} and {legal_name} filled in.
 // The page sends back the fingerprint of the words it showed, an order whose
 // words changed since is refused (409 words_changed, the new words, nothing
 // stored), and the order records the words shown with the privacy page.
@@ -45,11 +45,10 @@ before(async () => {
 })
 after(() => closeApp())
 
-test('the checkout words: the Legal business name, else the Brand name, else the Account name; the group newsletter sentence; never the Site name', async () => {
+test('the checkout words: the Legal business name, else the Brand name, else the Account name; the group newsletter sentence', async () => {
   // Nothing set: the Account name (the seed's "Thai House") in both, the default newsletter sentence.
   await ok(owner.put('/api/business-details', EMPTY), 'business details cleared')
-  // The group Site name is no name of the rule's (decision 1): set, it is never shown.
-  await ok(owner.patch('/api/website/tenant-site', { brand_name: null, site_name: 'Zqp Wingstop' }), 'names cleared')
+  await ok(owner.patch('/api/website/tenant-site', { brand_name: null }), 'names cleared')
   const plain = await page()
   assert.equal(plain.data_text, ORDER_CONSENT.replace('{legal_name}', 'Thai House'))
   assert.equal(plain.marketing_text, DEFAULT_NEWSLETTER.replace('{brand}', 'Thai House'))
@@ -70,7 +69,7 @@ test('the checkout words: the Legal business name, else the Brand name, else the
   assert.equal(legal.data_text, 'I agree that Zqp Thai Restaurants Ltd uses my details, including any allergy information I give, only to prepare this order and to contact me about it.')
   assert.equal(legal.marketing_text, 'News from Zqp Thai, run by Zqp Thai Restaurants Ltd.')
   assert.equal(legal.business, 'Zqp Thai', 'the brand, not the company')
-  for (const p of [plain, brand, legal]) assert.doesNotMatch(p.data_text + p.marketing_text, /Wingstop|\{/, 'no Site name, nothing left in braces')
+  for (const p of [plain, brand, legal]) assert.doesNotMatch(p.data_text + p.marketing_text, /\{/, 'nothing left in braces')
   assert.deepEqual(await page(), legal, 'the same words, the same fingerprint')
 })
 

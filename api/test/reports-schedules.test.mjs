@@ -335,9 +335,8 @@ test('a report\'s email names the group as its printed copy does: the Brand name
   const { groupAbout } = await import('../src/reports/export/printPage.js')
   const said = async () => [(await mailSender(ids.a)).business, (await groupAbout({ tenantId: ids.a })).group]
   try {
-    // No Brand name: the Account name. The group Site name, which emails read
-    // before the names rule, is never used.
-    await sql`UPDATE tenant_site SET brand_name = NULL, site_name = 'Old site name' WHERE tenant_id = ${ids.a}`
+    // No Brand name: the Account name.
+    await sql`UPDATE tenant_site SET brand_name = NULL WHERE tenant_id = ${ids.a}`
     assert.deepEqual(await said(), ['Thai House', 'Thai House'])
     // A Brand name of spaces is no name (printed reports showed the spaces).
     await sql`UPDATE tenant_site SET brand_name = '   ' WHERE tenant_id = ${ids.a}`
@@ -356,13 +355,12 @@ test('a report\'s email names the group as its printed copy does: the Brand name
     assert.equal(mails.length, 2)
     for (const m of mails) {
       assert.match(html(m), /color:#52525b">One &lt;Thai&gt;<\/p><h1/, 'the email\'s heading names the brand')
-      assert.doesNotMatch(html(m), /Old site name/)
       assert.equal(m.body.from.name, 'One <Thai>')
     }
     const outside = mails.find(m => toOf(m)[0] === 'accountant@outside.example')
     assert.match(html(outside), /at One &lt;Thai&gt; sends you this report from Macaroonie/)
   } finally {
-    await sql`UPDATE tenant_site SET brand_name = NULL, site_name = NULL WHERE tenant_id = ${ids.a}`
+    await sql`UPDATE tenant_site SET brand_name = NULL WHERE tenant_id = ${ids.a}`
     await sql`UPDATE venue_email_settings SET from_name = 'Ware kitchen' WHERE tenant_id = ${ids.a} AND venue_id = ${filled.ids.venue}`
   }
 })

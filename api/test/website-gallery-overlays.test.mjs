@@ -53,7 +53,7 @@ function itemHtml(body, id) {
 before(async () => {
   ids = await resetAndSeed()
   owner = as(A.owner, ids.a)
-  await ok(owner.patch('/api/website/tenant-site', { is_published: true, site_name: 'Zgo Kitchen', subdomain_slug: 'zgo-site' }))
+  await ok(owner.patch('/api/website/tenant-site', { is_published: true, subdomain_slug: 'zgo-site' }))
   const cat = await ok(owner.post('/api/media/categories', { name: 'Dishes' }))
   p1 = await upload('zgo-padthai.png', cat.id)
   p2 = await upload('zgo-room.png', cat.id)

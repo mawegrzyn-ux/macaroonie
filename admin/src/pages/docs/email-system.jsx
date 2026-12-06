@@ -82,8 +82,8 @@ export function Section() {
         The booking pages name the group by the names rule (<Mono>shared/businessNames.js</Mono>; see
         Business names), read through <Mono>loadBusinessNames(tx, tenantId, {'{ venueId }'})</Mono>{' '}
         (<Mono>services/businessNamesSvc.js</Mono>) inside <Mono>withTenant()</Mono> for the tenant the token,
-        slug or venue found. Read live: a change doesn&apos;t wait for Publish. Nothing here reads{' '}
-        <Mono>tenant_site.site_name</Mono> (business names pull request 12 removes it), and{' '}
+        slug or venue found. Read live: a change doesn&apos;t wait for Publish. There is no group Site name to read (business names
+        pull request 12 dropped <Mono>tenant_site.site_name</Mono>, migration 338), and{' '}
         <Mono>loadBookingByToken()</Mono> / <Mono>loadBookingById()</Mono> carry no group name.
       </P>
       <DataTable

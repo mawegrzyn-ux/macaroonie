@@ -1318,8 +1318,8 @@ export function Section() {
       <P>
         No migration (6 Dec 2026, pull request 7 of <Mono>docs/BUSINESS_NAMES.md</Mono>, decision 10). Every group
         name Pepper and the guest chats use comes from the names rule (Docs, Business names): the Brand name, else
-        the Account name (<Mono>tenants.name</Mono>). The group Site name (<Mono>tenant_site.site_name</Mono>) is no
-        longer read. The sign-in, account and device surfaces (the Connect page, the image makers card, the
+        the Account name (<Mono>tenants.name</Mono>). The group Site name (<Mono>tenant_site.site_name</Mono>) was
+        dropped by migration 338 (pull request 12). The sign-in, account and device surfaces (the Connect page, the image makers card, the
         Platform lists) keep the Account name.
       </P>
       <DataTable
