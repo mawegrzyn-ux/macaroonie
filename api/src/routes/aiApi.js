@@ -17,7 +17,7 @@
 
 import { z } from 'zod'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { sql, systemSql, tenantSql } from '../config/db.js'
+import { sql, systemSql, withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { ToolError } from '../ai/context.js'
 import { getAiSettings, chatConfigured, chatUnitsLeft } from '../ai/settings.js'
@@ -25,6 +25,7 @@ import {
   createConversation, loadConversation, runTurn, confirmAction, cancelAction, displayItems, chatContext, isRunning,
 } from '../ai/chat.js'
 import { guestInstructions } from '../ai/prompts.js'
+import { loadBusinessNames } from '../services/businessNamesSvc.js'
 import { wantsStream, eventStream, errorEvent } from '../ai/sse.js'
 
 const Uuid = z.string().uuid()
@@ -45,13 +46,13 @@ async function run(fn) {
   }
 }
 
+/** The site's tenant while it is active, with its Brand name by the names
+ *  rule (the name the chat speaks for; docs/BUSINESS_NAMES.md decision 10). */
 async function chatTenant(tenantId) {
-  const [t] = await tenantSql(tenantId)`
-    SELECT t.id, COALESCE(NULLIF(ts.brand_name, ''), NULLIF(ts.site_name, ''), t.name) AS brand
-      FROM tenants t
-      LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
-     WHERE t.id = ${tenantId} AND t.is_active = true
-  `
+  const t = await withTenant(tenantId, async tx => {
+    const [row] = await tx`SELECT id FROM tenants WHERE id = ${tenantId} AND is_active = true`
+    return row ? { id: row.id, brand: (await loadBusinessNames(tx, row.id))?.brand.name || null } : null
+  })
   if (!t) return null
   const settings = await getAiSettings(t.id)
   return { ...t, enabled: settings.guest_chat_enabled && await chatConfigured() }

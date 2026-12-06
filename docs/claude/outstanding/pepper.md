@@ -210,3 +210,9 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - **Times in UTC**: the file's "Exported on" line is UTC, not the venue's time zone, and the turns carry no times of their own.
 - **Downloads in the Macaroonie Office app**: Export uses a blob download, which the app's web view may not handle (as the cards' downloads, item 131). An Office app task.
 - **Staff chats only**: the website chat (guest_chat) and the AI apps on the connector have no names or export. Chat names aren't searched: Earlier chats has no search box.
+
+**138. The group's name in Pepper, follow-ups** *(noted 6 Dec 2026, business names pull request 7)*
+
+- **Chats keep the name they started with**: a staff or website chat stores its instructions once (the prompt is never re-rendered, so the cache and earlier thinking hold); after a rename only new chats use the new Brand name. Staff can start a new chat.
+- **find_restaurants looks at 200 venues at most before the names rule** (`SEARCH_ROWS` in `ai/tools/guest.js`): SQL matches the raw names (an Account name behind a Brand name, a location's Site name with its own look off) as well as the real ones, ordered by venue name, and the rule then drops those. Only on a platform with more than 200 venues matching a short word, most of them that way, could a real match be missed. If that becomes likely, match the rule's names in SQL from a column the rule keeps up to date, rather than copying its fallback into the query.
+- **Guests' AI apps don't search the Legal business name**, a past name, or the Account name once a Brand name is set (decision 10): a group whose guests know it by its company name puts that name in its Brand name or a venue's name.

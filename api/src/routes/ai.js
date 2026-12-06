@@ -74,6 +74,7 @@ import { audienceTools } from '../ai/tools/index.js'
 import { ACTION_LABELS } from '../../../shared/pepperActions.js'
 import { wantsStream, eventStream, errorEvent } from '../ai/sse.js'
 import { staffInstructions, ownFieldsFor } from '../ai/prompts.js'
+import { loadBusinessNames } from '../services/businessNamesSvc.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 import { IMAGE_MAKER_KEYS } from '../../../shared/imageMakers.js'
 import { chatMarkdown, chatExportName, cleanTitle, TITLE_MAX } from '../../../shared/chatExport.js'
@@ -268,13 +269,18 @@ export default async function aiRoutes(app) {
     if (body.conversation_id) {
       conv = await ownConversation(req, body.conversation_id)
     } else {
-      const [t] = await sql`SELECT name FROM tenants WHERE id = ${req.tenantId}`
-      const [u] = await withTenant(req.tenantId, tx => tx`
-        SELECT full_name FROM users WHERE tenant_id = ${req.tenantId} AND auth0_user_id = ${req.user.sub} LIMIT 1
-      `)
+      // The group's Brand name by the names rule (docs/BUSINESS_NAMES.md
+      // decision 10), stored with the chat: a rename reaches the next chat.
+      const { brand, person } = await withTenant(req.tenantId, async tx => {
+        const names = await loadBusinessNames(tx, req.tenantId)
+        const [u] = await tx`
+          SELECT full_name FROM users WHERE tenant_id = ${req.tenantId} AND auth0_user_id = ${req.user.sub} LIMIT 1
+        `
+        return { brand: names?.brand.name || null, person: u?.full_name || null }
+      })
       conv = await createConversation({
         tenantId: req.tenantId, channel: 'staff_chat', userSub: req.user.sub, userEmail: req.user.email,
-        systemPrompt: staffInstructions({ tenant: t?.name, person: u?.full_name || null, chat: true, ownFields: await ownFieldsFor(req) }),
+        systemPrompt: staffInstructions({ brand, person, chat: true, ownFields: await ownFieldsFor(req) }),
       })
     }
     const stream = wantsStream(req) ? eventStream(reply) : null

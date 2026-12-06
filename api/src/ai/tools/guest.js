@@ -16,6 +16,7 @@ import {
   loadBookingById, canModify, canCancel, cancelBlockReason, rescheduleBooking, cancelBooking,
 } from '../../services/guestBookingSvc.js'
 import { loadOpeningHours } from '../../services/siteDataSvc.js'
+import { businessNames } from '../../../../shared/businessNames.js'
 import { guestManageOrigin } from '../../jobs/emailWorker.js'
 import {
   DateStr, TimeStr, PartySize, localParts, longDate, whenText, zonedInstant, reference,
@@ -25,19 +26,43 @@ import {
 const VenueId = z.string().uuid().describe('The restaurant\'s venue_id from find_restaurants')
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
+// What the names rule reads (shared/businessNames.js, docs/BUSINESS_NAMES.md),
+// as columns of a venue row: the group's Account and Brand names and the
+// location's own Site name with its own-look switch, read live (names don't
+// wait for Publish). The group Site name is not one of them.
+const NAME_COLUMNS = sql`
+  t.name AS account_name, ts.brand_name,
+  wc.site_name AS location_site_name, wc.use_brand_override AS location_own_look
+`
+
+/** A venue row's names by the one rule: the group's Brand name, and the
+ *  location's website name (its own Site name while it uses its own look). */
+const namesOf = v => businessNames({
+  account_name: v.account_name,
+  brand_name:   v.brand_name,
+  location:     { site_name: v.location_site_name, use_brand_override: v.location_own_look },
+})
+
+/** The names a guest tool gives for a venue: `brand`, and `website_name` only
+ *  when the location goes by a name of its own ("One Thai Soho"). */
+function guestNames(v) {
+  const n = namesOf(v)
+  return { brand: n.brand.name || null, ...(n.website.source === 'location' ? { website_name: n.website.name } : {}) }
+}
+
 /** A venue a guest tool may use: active, and either this site's own
  *  (website chat) or on a tenant with AI booking switched on (MCP). */
 async function guestVenue(ctx, venueId) {
   // System mode: a guest's venue can be any tenant's (MCP), checked below.
   const [v] = await systemSql`
-    SELECT v.id, v.tenant_id, v.name, v.slug, v.timezone,
-           COALESCE(ts.brand_name, ts.site_name, t.name) AS brand,
+    SELECT v.id, v.tenant_id, v.name, v.slug, v.timezone, ${NAME_COLUMNS},
            ts.subdomain_slug, ts.custom_domain, ts.custom_domain_verified, ts.is_published,
            COALESCE(s.guest_mcp_enabled, true) AS guest_mcp_enabled
       FROM venues v
       JOIN tenants t ON t.id = v.tenant_id AND t.is_active = true
-      LEFT JOIN tenant_site ts ON ts.tenant_id = v.tenant_id
-      LEFT JOIN ai_settings s  ON s.tenant_id  = v.tenant_id
+      LEFT JOIN tenant_site ts    ON ts.tenant_id = v.tenant_id
+      LEFT JOIN website_config wc ON wc.venue_id  = v.id AND wc.tenant_id = v.tenant_id
+      LEFT JOIN ai_settings s     ON s.tenant_id  = v.tenant_id
      WHERE v.id = ${venueId} AND v.is_active = true
      LIMIT 1
   `
@@ -46,6 +71,15 @@ async function guestVenue(ctx, venueId) {
   ctx.touchedTenantId = v.tenant_id
   return v
 }
+
+// find_restaurants matches in two steps: SQL finds the venues whose own name,
+// town or postcode, or any name the rule draws from, holds the words (at most
+// SEARCH_ROWS); then only those whose venue name, Brand name or website name
+// by the rule, town or postcode hold them are kept. So a group's Account name
+// finds its venues only while it is their Brand name, and a location's own
+// Site name only while its own look is on.
+const SEARCH_ROWS = 200
+const has = (text, words) => String(text ?? '').toLowerCase().includes(words)
 
 function siteUrl(v) {
   if (!v.is_published) return null
@@ -145,16 +179,16 @@ export const guestTools = [
       if (ctx.channel === 'guest_mcp' && q.length < 2) {
         throw new ToolError('Give at least part of a restaurant name, town or postcode.', 422)
       }
-      const like = '%' + q.toLowerCase() + '%'
-      const rows = await systemSql`
-        SELECT v.id, v.name, v.slug, v.timezone, v.tenant_id,
-               COALESCE(ts.brand_name, ts.site_name, t.name) AS brand,
+      const words = q.toLowerCase(), compact = words.replace(/\s+/g, '')
+      const like = '%' + words + '%'
+      const found = await systemSql`
+        SELECT v.id, v.name, v.slug, v.timezone, v.tenant_id, ${NAME_COLUMNS},
                wc.address_line1, wc.city, wc.postcode, wc.phone,
                ts.subdomain_slug, ts.custom_domain, ts.custom_domain_verified, ts.is_published
           FROM venues v
           JOIN tenants t ON t.id = v.tenant_id AND t.is_active = true
           LEFT JOIN tenant_site ts    ON ts.tenant_id = v.tenant_id
-          LEFT JOIN website_config wc ON wc.venue_id  = v.id
+          LEFT JOIN website_config wc ON wc.venue_id  = v.id AND wc.tenant_id = v.tenant_id
           LEFT JOIN ai_settings s     ON s.tenant_id  = v.tenant_id
          WHERE v.is_active = true
            AND EXISTS (SELECT 1 FROM booking_rules br WHERE br.venue_id = v.id)
@@ -163,18 +197,23 @@ export const guestTools = [
                  : sql`COALESCE(s.guest_mcp_enabled, true)`}
            AND (${q === ''} OR lower(v.name) LIKE ${like}
                 OR lower(COALESCE(ts.brand_name, '')) LIKE ${like}
-                OR lower(COALESCE(ts.site_name, ''))  LIKE ${like}
                 OR lower(t.name) LIKE ${like}
+                OR lower(COALESCE(wc.site_name, ''))  LIKE ${like}
                 OR lower(COALESCE(wc.city, ''))       LIKE ${like}
-                OR lower(replace(COALESCE(wc.postcode, ''), ' ', '')) LIKE ${'%' + q.toLowerCase().replace(/\s+/g, '') + '%'})
-         ORDER BY v.name
-         LIMIT ${limit}
+                OR lower(replace(COALESCE(wc.postcode, ''), ' ', '')) LIKE ${'%' + compact + '%'})
+         ORDER BY v.name, v.id
+         LIMIT ${SEARCH_ROWS}
       `
+      const rows = found.map(v => ({ v, names: guestNames(v) }))
+        .filter(({ v, names }) => q === '' ||
+          [v.name, names.brand, names.website_name, v.city].some(t => has(t, words)) ||
+          has(String(v.postcode ?? '').replace(/\s+/g, ''), compact))
+        .slice(0, limit)
       return {
-        restaurants: rows.map(v => ({
+        restaurants: rows.map(({ v, names }) => ({
           venue_id: v.id,
           name:     v.name,
-          brand:    v.brand,
+          ...names,
           address:  [v.address_line1, v.city, v.postcode].filter(Boolean).join(', ') || null,
           phone:    v.phone || null,
           website:  siteUrl(v),
@@ -212,7 +251,7 @@ export const guestTools = [
       return {
         venue_id:      venue.id,
         name:          venue.name,
-        brand:         venue.brand,
+        ...guestNames(venue),
         address:       [cfg?.address_line1, cfg?.address_line2, cfg?.city, cfg?.postcode].filter(Boolean).join(', ') || null,
         phone:         cfg?.phone || null,
         email:         cfg?.email || null,

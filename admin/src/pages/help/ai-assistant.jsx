@@ -910,6 +910,21 @@ export function Section() {
         we email them a 6-digit code to type into the chat. Without the code nothing can be
         changed, so nobody else can move or cancel someone's booking.
       </P>
+      <H3>The name Pepper uses for your group</H3>
+      <P>
+        Pepper, the chat on your website and guests&apos; AI apps call your group by its{' '}
+        <strong>Brand name</strong> (Brand &amp; theme → Brand identity). While that box is empty they use your
+        account name, the one Macaroonie set your account up with. A new chat with Pepper starts with the name
+        as it is then; a chat already open keeps the name it started with. Your own AI app gets the new name
+        the next time it connects.
+      </P>
+      <P>
+        Guests&apos; AI apps find your restaurants by the venue&apos;s name, your Brand name, the town or the
+        postcode, and by a location&apos;s own Site name while that location has a look of its own (Website →
+        the location → Give a location its own look): they then name it that way, for example &quot;One Thai
+        Soho&quot;. The website&apos;s Site name, and your account name once you have a Brand name, are no longer
+        words they search by.
+      </P>
       <H3>Settings, usage and activity</H3>
       <P>
         People who can manage Pepper (owners and admins, unless your roles say otherwise) see{' '}

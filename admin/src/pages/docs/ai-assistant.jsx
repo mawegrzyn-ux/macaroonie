@@ -1314,6 +1314,27 @@ export function Section() {
           ['Tests', 'api/test/pepper-chat-names.test.mjs (a name kept through the next message and cut to 80, the list order unchanged, 400s, 404 for another person and another group; the export\'s headers and content) and shared/test/chatExport.test.mjs.'],
         ]}
       />
+      <H3>The group&apos;s name in Pepper (business names)</H3>
+      <P>
+        No migration (6 Dec 2026, pull request 7 of <Mono>docs/BUSINESS_NAMES.md</Mono>, decision 10). Every group
+        name Pepper and the guest chats use comes from the names rule (Docs, Business names): the Brand name, else
+        the Account name (<Mono>tenants.name</Mono>). The group Site name (<Mono>tenant_site.site_name</Mono>) is no
+        longer read. The sign-in, account and device surfaces (the Connect page, the image makers card, the
+        Platform lists) keep the Account name.
+      </P>
+      <DataTable
+        head={['Where', 'How']}
+        rows={[
+          ['Staff chat (routes/ai.js POST /chat)', 'A new chat: loadBusinessNames(tx, tenantId) in the same withTenant() as the person\'s name, then staffInstructions({ brand }). Stored with the chat as system_prompt, so a chat keeps the name it started with and a rename reaches the next chat (the prompt is never re-rendered).'],
+          ['Staff connector (routes/mcp.js POST /mcp/staff/:tenantSlug)', 'The same, per request: the instructions are built for each call, so a rename reaches the next connection. The server\'s name (macaroonie-staff-<slug>) is the account\'s.'],
+          ['Website chat (routes/aiApi.js chatTenant())', 'withTenant(): the tenant while it is active, then loadBusinessNames().brand.name for guestInstructions({ restaurant }), "the booking assistant on the website of <Brand name>". Stored with the guest\'s chat.'],
+          ['Prompt text (ai/prompts.js)', 'staffInstructions({ brand, person, chat, ownFields }) (the parameter was tenant) and guestInstructions({ restaurant }) put the name in through oneLineName(): white space folded to single spaces, so a name the group typed can\'t start a paragraph. Empty: "the restaurant", or the neutral guest scope.'],
+          ['Guest tools (ai/tools/guest.js)', 'guestVenue() and find_restaurants read NAME_COLUMNS (t.name AS account_name, ts.brand_name, wc.site_name AS location_site_name, wc.use_brand_override AS location_own_look; website_config joined by venue and tenant, read live) and namesOf() calls businessNames() on them. guestNames() gives brand, and website_name only when the location has a Site name of its own and its own look on (source location). get_restaurant returns the same pair.'],
+          ['find_restaurants search', 'Two steps. SQL finds venues whose name, town or postcode, brand_name, tenants.name or the location\'s own site_name holds the words (ordered by name, then id, at most SEARCH_ROWS = 200). Code then keeps those whose venue name, Brand name or website name by the rule, town or postcode hold them, and cuts to limit. So the Account name finds a group only while it is the Brand name, and a location\'s own Site name only while its own look is on. The words match as plain text (SQL LIKE wildcards in a guest\'s words no longer widen the search).'],
+          ['New location planner (services/storeSetup.js tenantContext())', 'company: loadBusinessNames().brand.name. storeOpeningAi.js tells the model venue.name is "usually the brand (context.company) and the place", so new locations are named "One Thai Soho", not after the account.'],
+          ['Tests', 'api/test/pepper-business-names.test.mjs (the staff chat and connector before and after a Brand name, a chat keeping its name, the website chat, the search and get_restaurant with and without a location\'s own look, the Account name once the Brand name is emptied, one-line names) and api/test/venue-wizard.test.mjs (the planner\'s company).'],
+        ]}
+      />
     </section>
   )
 }

@@ -28,6 +28,7 @@ import { httpError } from '../middleware/error.js'
 import { ensureSettings } from './posSvc.js'
 import { hoursText } from '../../../shared/storeOpening.js'
 import { websiteThemeFromKit } from '../../../shared/themeKit.js'
+import { loadBusinessNames } from './businessNamesSvc.js'
 
 /** The plan's menus that are the tenant's own and this venue can use. */
 async function planMenus(s, plan) {
@@ -267,9 +268,11 @@ export async function venueSummary(tx, tenantId, venueId) {
   }
 }
 
-/** Everything Pepper reads before scoping a new location. */
+/** Everything Pepper reads before scoping a new location. `company` is the
+ *  group's Brand name by the names rule (docs/BUSINESS_NAMES.md decision 10),
+ *  so new locations are named after the brand, never the account. */
 export async function tenantContext(tx, tenantId) {
-  const [tenant] = await tx`SELECT name FROM tenants WHERE id = ${tenantId}`
+  const names = await loadBusinessNames(tx, tenantId)
   const venues = await tx`SELECT id FROM venues WHERE tenant_id = ${tenantId} ORDER BY is_active DESC, name LIMIT 25`
   const [summaries, menus, taxRates, orderTypes, kioskDesigns, roles, suppliers, lists, screenDesigns] = await Promise.all([
     Promise.all(venues.map(v => venueSummary(tx, tenantId, v.id))),
@@ -284,7 +287,7 @@ export async function tenantContext(tx, tenantId) {
     tx`SELECT name FROM screen_designs WHERE tenant_id = ${tenantId} ORDER BY name LIMIT 20`,
   ])
   return {
-    company: tenant?.name || null,
+    company: names?.brand.name || null,
     locations: summaries.filter(Boolean).map(s => ({
       id: s.id, name: s.name, slug: s.slug, timezone: s.timezone, currency: s.currency, active: s.is_active,
       city: s.city, postcode: s.postcode,

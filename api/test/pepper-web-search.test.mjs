@@ -425,6 +425,6 @@ test('with Pepper switched off for the group, web search counts as off too', asy
 })
 
 test('new chats\' instructions explain the web search line; the connector\'s don\'t mention it', () => {
-  assert.match(staffInstructions({ tenant: 'Thai House', chat: true }), /Web search: a message may also carry a bracketed line/)
-  assert.doesNotMatch(staffInstructions({ tenant: 'Thai House', chat: false }), /Web search/)
+  assert.match(staffInstructions({ brand: 'Thai House', chat: true }), /Web search: a message may also carry a bracketed line/)
+  assert.doesNotMatch(staffInstructions({ brand: 'Thai House', chat: false }), /Web search/)
 })

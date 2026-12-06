@@ -301,6 +301,6 @@ test('Pepper\'s per-group instructions name the own fields (as data, clipped), b
   assert.ok(!/Inventory items|Suppliers/.test(op), 'an operator has no Purchasing setup: ' + op)
   assert.match(op, /Customers:/)
   assert.equal(await ownFieldsFor({ tenantId: ids.b, user: { sub: B.owner }, isPlatformAdmin: false }), '', 'another group has none of these')
-  assert.ok(staffInstructions({ tenant: 'X', chat: true, ownFields: mine }).endsWith(mine))
+  assert.ok(staffInstructions({ brand: 'X', chat: true, ownFields: mine }).endsWith(mine))
   assert.ok(!toolDefs.includes('Payment terms') && !toolDefs.includes('Country of origin'), 'tool descriptions stay the same for every group')
 })

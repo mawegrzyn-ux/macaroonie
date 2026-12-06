@@ -40,8 +40,8 @@ test('every staff tool has a known area, and the areas come from the files', () 
 })
 
 test('the prompt holds every file\'s lines and notes, in the files\' order, the same every time', () => {
-  const prompt = staffInstructions({ tenant: 'Thai House', person: 'Sam Lee', chat: true })
-  assert.equal(prompt, staffInstructions({ tenant: 'Thai House', person: 'Sam Lee', chat: true }))
+  const prompt = staffInstructions({ brand: 'Thai House', person: 'Sam Lee', chat: true })
+  assert.equal(prompt, staffInstructions({ brand: 'Thai House', person: 'Sam Lee', chat: true }))
   const lines = toolFiles.flatMap(f => mods[f].promptLines || [])
   const notes = toolFiles.flatMap(f => mods[f].promptNotes || [])
   assert.deepEqual(idx.PROMPT_LINES, lines)
@@ -51,7 +51,7 @@ test('the prompt holds every file\'s lines and notes, in the files\' order, the 
   for (const s of [...lines, ...notes]) assert.ok(!s.includes('\n') && s === s.trim(), 'one line each: ' + s.slice(0, 40))
   // The chat says which tools are loaded at the start.
   assert.ok(prompt.includes('Only a few tools are loaded at the start (' + [...idx.CORE_TOOLS].join(', ') + ').'))
-  assert.ok(!staffInstructions({ tenant: 'Thai House' }).includes('Only a few tools are loaded'))
+  assert.ok(!staffInstructions({ brand: 'Thai House' }).includes('Only a few tools are loaded'))
 })
 
 test('core tools and activity words come from the tools', () => {
