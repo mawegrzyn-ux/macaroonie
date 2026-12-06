@@ -80,7 +80,9 @@ export function Section() {
       <P>
         On The venue step, <strong>Describe it to Pepper</strong> takes a few sentences ("a new store in Leeds like
         Ware, about 80 seats, two kiosks, opening 1 December"). Pepper fills in what you haven&apos;t set yourself:
-        what to copy, the hours, the tables, the devices. If it needs to know more it asks a few questions, grouped
+        what to copy, the hours, the tables, the devices. It names a new venue after your Brand name (Brand &amp; theme)
+        and the place, for example &quot;One Thai Leeds&quot;, or your account name while the Brand name is empty.
+        If it needs to know more it asks a few questions, grouped
         by area; tick <strong>Leave it to Pepper</strong> on any of them, or <strong>Skip these</strong>. On
         Everything else, <strong>Ask Pepper about this</strong> on an area card gets a few questions about just that
         area. Pepper&apos;s short summary shows on the last step, and <strong>Print</strong> gives the plan as a page

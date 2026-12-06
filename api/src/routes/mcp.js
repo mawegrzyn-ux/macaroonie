@@ -34,7 +34,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { sql } from '../config/db.js'
+import { sql, withTenant } from '../config/db.js'
 import { requireAuth, permissionLevel, permissionLevels, ACCESS_TOKEN_PREFIX } from '../middleware/auth.js'
 import { makeContext, addUsage, ToolError } from '../ai/context.js'
 import { audienceTools, jsonSchemaOf, parseInput, errorText, toolAllowed, TOOL_MODULE_KEYS, toolDescription, shownResult } from '../ai/tools/index.js'
@@ -42,6 +42,7 @@ import { getAiSettings } from '../ai/settings.js'
 import { guestInstructions, staffInstructions, ownFieldsFor } from '../ai/prompts.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 import { publicOrigin } from './mcpOauth.js'
+import { loadBusinessNames } from '../services/businessNamesSvc.js'
 
 const VERSION = '1.0.0'
 
@@ -183,9 +184,12 @@ export default async function mcpRoutes(app) {
 
     const principal = { sub: req.user.sub, email: req.user.email, isPlatformAdmin: !!req.isPlatformAdmin }
     const readOnly = !!req.user.accessTokenReadOnly
+    // The group's Brand name by the names rule (docs/BUSINESS_NAMES.md
+    // decision 10); the connector's instructions are built per request.
+    const names = await withTenant(tenant.id, tx => loadBusinessNames(tx, tenant.id))
     const server = buildServer({
       name: 'macaroonie-staff-' + tenant.slug,
-      instructions: staffInstructions({ tenant: tenant.name, ownFields: await ownFieldsFor(req) }),
+      instructions: staffInstructions({ brand: names?.brand.name || null, ownFields: await ownFieldsFor(req) }),
       tools: audienceTools('staff'),
       // Only the tools this person can use (their module levels, the same
       // check each tool makes when it runs), and only the reading ones for a

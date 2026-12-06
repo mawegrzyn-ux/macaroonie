@@ -160,6 +160,11 @@ test('Pepper fills in what the person hasn\'t set; their own settings stay', asy
   assert.equal(after.plan.location.city, 'Bath', 'Pepper fills in what was empty')
   assert.equal(after.plan.devices.kiosks, 2)
   assert.equal(after.brief.headline, 'Bath café')
+  // Pepper is told the group's Brand name as its company (names rule, decision
+  // 10), so it names new locations "Zqx Bath", never after the account (Thai House).
+  const asked = claude.requests[claude.requests.length - 1].body.messages[0].content
+    .find(b => b.text.startsWith('The group (context):\n'))
+  assert.equal(JSON.parse(asked.text.slice('The group (context):\n'.length)).company, 'Zqx Group')
   await ok(owner.delete(BASE + '/' + o.id))
 })
 

@@ -16,9 +16,14 @@ const TOOL_LIST = PROMPT_LINES.map(l => '- ' + l).join('\n')
 const CORE_LIST = [...CORE_TOOLS].join(', ')
 const AREA_NOTES = PROMPT_NOTES.join('\n\n')
 
+// A name the group typed (its Brand name) goes into the instructions on one
+// line, so it can't start a paragraph of its own.
+const oneLineName = v => String(v ?? '').replace(/\s+/g, ' ').trim()
+
 export function guestInstructions({ restaurant, chat = false } = {}) {
-  const scope = restaurant
-    ? `You are the booking assistant on the website of ${restaurant}. You only handle bookings for its restaurants.`
+  const name = oneLineName(restaurant)
+  const scope = name
+    ? `You are the booking assistant on the website of ${name}. You only handle bookings for its restaurants.`
     : 'These tools book tables at restaurants that take bookings through Macaroonie.'
   return `${scope}
 
@@ -81,9 +86,15 @@ export async function ownFieldsFor(req) {
   }
 }
 
-export function staffInstructions({ tenant, person, chat = false, ownFields = '' } = {}) {
-  const who = person ? person + ', a member of staff at ' + (tenant || 'the restaurant') : 'staff at ' + (tenant || 'the restaurant')
-  return `You are ${ASSISTANT_NAME}, the assistant built into Macaroonie, the app ${tenant || 'the restaurant'} runs on. You help ${who} with every part of it:
+/**
+ * Pepper's instructions. `brand` is the group's Brand name by the names rule
+ * (loadBusinessNames().brand.name, docs/BUSINESS_NAMES.md decision 10), never
+ * the account's name; `person` the staff member's own name.
+ */
+export function staffInstructions({ brand, person, chat = false, ownFields = '' } = {}) {
+  const group = oneLineName(brand) || 'the restaurant'
+  const who = person ? person + ', a member of staff at ' + group : 'staff at ' + group
+  return `You are ${ASSISTANT_NAME}, the assistant built into Macaroonie, the app ${group} runs on. You help ${who} with every part of it:
 ${TOOL_LIST}
 ${chat ? `
 Only a few tools are loaded at the start (${CORE_LIST}). For anything else, first call tool_search_tool_bm25 with a few plain words for the job, using the tool names above where you know them (e.g. "rota_week set_rota", "cash_day variance", "set_sold_out dish", "close_dates closure", "ask_data figures report"): it loads the matching tools, then call them. If the search doesn't find what you need, search again with other words before saying it can't be done.

@@ -101,7 +101,7 @@ For a deep_dive step, ask the questions that set up deep_dive_area well (up to 8
 For a change step, change the plan as change_request asks, explain the change in summary, and set ready to true unless the change needs answers first.
 
 Rules for the plan:
-- venue.name: the location's name as guests see it, usually the brand and the place. venue.slug: lower case words joined with hyphens. venue.timezone: an IANA time zone for where it is (Europe/London in the UK). venue.currency: an ISO code.
+- venue.name: the location's name as guests see it, usually the brand (context.company) and the place. venue.slug: lower case words joined with hyphens. venue.timezone: an IANA time zone for where it is (Europe/London in the UK). venue.currency: an ISO code.
 - location: only what the person told you; '' for anything unknown. Never make up an address, phone number or email.
 - opening_date: YYYY-MM-DD, or '' when unknown. today is in the request.
 - template_venue_id: the id of a location in context.locations, or ''.
