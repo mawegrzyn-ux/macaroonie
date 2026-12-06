@@ -25,7 +25,7 @@ import { env } from '../src/config/env.js'
 import { unseal } from '../src/services/vault.js'
 import { pageToken, tokenHash, sweepVouchers } from '../src/services/voucherSvc.js'
 import { printScale, voucherPageData, PRINT_WIDTH, PRINT_GAP, PRINT_FACE_H } from '../src/services/voucherPage.js'
-import { sendDueEmails, voucherEmail, EMAIL_TRIES } from '../src/services/voucherEmails.js'
+import { sendDueEmails, voucherEmail, senderName, EMAIL_TRIES } from '../src/services/voucherEmails.js'
 import { formatCode, normaliseCode, localDay, addMonths, dayEnd, RESENDS_A_DAY, EMAIL_HELD, GIFT_SENT_WORDS } from '../../shared/vouchers.js'
 
 const LOOKER = 'a-voucher-looker'
@@ -194,6 +194,7 @@ test('the buyer\'s copy of a gift has no code; bought for themselves it is the v
   for (const m of [toBuyer, toRay]) {
     assert.ok(!m.subject.includes(code) && !/Bea|Ray/.test(m.subject), 'no code and no names in a subject: ' + m.subject)
     assert.equal(m.from.email, 'hello@ware.example', 'the tenant\'s mail settings')
+    assert.equal(m.from.name, 'Ware kitchen', 'no From name in the settings: the venue\'s email From name')
   }
   const d = await ok(owner.get('/api/vouchers/' + v.id))
   assert.ok(d.delivered_at, 'delivered when the voucher itself went')
@@ -208,6 +209,26 @@ test('the buyer\'s copy of a gift has no code; bought for themselves it is the v
   // A copy is for one voucher, to a buyer with an email.
   assert.equal((await owner.post('/api/vouchers/issue', issueBody({ count: 2, buyer: { email: 'x@zqx.test' }, copy_to_buyer: true }))).status, 422)
   assert.equal((await owner.post('/api/vouchers/issue', issueBody({ copy_to_buyer: true }))).status, 422)
+})
+
+test('the From name (business names): the settings\' own, else the venue\'s email From name, else the Brand name; Settings says what an empty box uses', async () => {
+  const s = await ok(owner.get('/api/vouchers/settings'))
+  const [{ name: venueName }] = await sql`SELECT name FROM venues WHERE id = ${mine.ids.venue}`
+  assert.deepEqual(s.sender, { name: 'Ware kitchen', source: 'venue', venue: venueName, line: 'Using the ' + venueName + ' venue\'s email From name: Ware kitchen' })
+  await ok(owner.put('/api/vouchers/settings', { enabled: s.enabled, settings: { ...s.settings, email: { ...s.settings.email, from_name: 'Thai House gifts' } } }))
+  try {
+    await ok(owner.post('/api/vouchers/issue', issueBody({ recipient: { name: 'Fen', email: 'fen.from@zqx.test' } })))
+    const [m] = (await flush()).filter(x => x.to === 'fen.from@zqx.test')
+    assert.equal(m.from.name, 'Thai House gifts', 'the settings\' own From name first')
+  } finally {
+    await ok(owner.put('/api/vouchers/settings', { enabled: s.enabled, settings: s.settings }))
+  }
+  // No From name in the settings or the venue's: the Brand name by the names rule (brand().names.brand).
+  const b = { names: { brand: { name: 'One Thai', source: 'brand' } } }
+  assert.deepEqual(senderName('', null, b), { name: 'One Thai', source: 'brand', venue: null })
+  assert.deepEqual(senderName('  ', { from_name: ' ', venue_name: 'Ware' }, b), { name: 'One Thai', source: 'brand', venue: null })
+  assert.deepEqual(senderName('', { from_name: 'Ware kitchen', venue_name: 'Ware' }, b), { name: 'Ware kitchen', source: 'venue', venue: 'Ware' })
+  assert.deepEqual(senderName('', null, null, 'Ware'), { name: 'Ware', source: 'none', venue: null })
 })
 
 test('Send again: Use, to the address on file, 5 in 24 hours; not before a gift\'s send date; listed for View with hints only', async () => {

@@ -18,7 +18,8 @@
 //       LEASE_MINUTES), so two processes never send one email; each is then
 //       read and sent as its tenant, with emailSvc sendEmail() and the
 //       tenant's mail settings (the selling venue's, else the default widget
-//       venue's, else any venue's). A failure is tried again after
+//       venue's, else any venue's); From: senderName() (the settings' From
+//       name, the venue's, the Brand name by the names rule). A failure is tried again after
 //       retryMinutes(tries), up to EMAIL_TRIES, with last_error; then given up
 //       (failed_at). A voucher on hold holds its emails back (emailProblem():
 //       looked at again every HOLD_MINUTES, no try counted, last_error
@@ -43,6 +44,7 @@ import { unseal } from './vault.js'
 import { loadVoucher, brand, ensureSettings, homeVenue, pageToken, queueEmail } from './voucherSvc.js'
 import { tenantSite } from './loyaltySvc.js'
 import { contextFor } from '../../../shared/voucherLayout.js'
+import { usingLine } from '../../../shared/businessNames.js'
 import { emailShowsCode, emailProblem, balanceWords, dayWords, formatCode, spendWords } from '../../../shared/vouchers.js'
 
 /** Tries before an email is given up (about ten hours of backing off). */
@@ -205,13 +207,48 @@ export function voucherEmail({ kind, role, voucher, code = '', brand: b = {}, or
 /** The tenant's mail settings: the selling venue's, else the default widget venue's, else any venue's (none: the platform's). */
 async function mailSettings(tx, tenantId, venueId = null) {
   const [row] = await tx`
-    SELECT s.* FROM venue_email_settings s
+    SELECT s.*, v.name AS venue_name FROM venue_email_settings s
       JOIN venues v ON v.id = s.venue_id AND v.tenant_id = s.tenant_id
       LEFT JOIN tenant_site ts ON ts.tenant_id = s.tenant_id
      WHERE s.tenant_id = ${tenantId}
      ORDER BY (s.venue_id = ${venueId}::uuid) DESC NULLS LAST, (v.id = ts.default_widget_venue_id) DESC NULLS LAST, v.created_at, v.id
      LIMIT 1`
   return row || null
+}
+
+/**
+ * Who a voucher email comes from, by name (business names): the settings'
+ * From name; else the venue's email From name (the selling venue's mail
+ * settings, mailSettings()); else the Brand name by the names rule
+ * (brand().names.brand: Brand & theme's Brand name, else the Account name);
+ * else `fallback`. { name, source: 'own' | 'venue' | 'brand' | 'account' |
+ * 'none', venue: the venue's name for 'venue' }.
+ */
+export function senderName(fromName, mail, b, fallback = 'Gift vouchers') {
+  const own = String(fromName || '').trim()
+  if (own) return { name: own, source: 'own', venue: null }
+  const venue = String(mail?.from_name || '').trim()
+  if (venue) return { name: venue, source: 'venue', venue: mail.venue_name || null }
+  const entry = b?.names?.brand
+  if (entry?.name) return { name: entry.name, source: entry.source, venue: null }
+  return { name: fallback, source: 'none', venue: null }
+}
+
+/**
+ * What an empty From name uses, for the line under the box on Gift vouchers >
+ * Settings: senderName() with no From name of its own and the default
+ * venue's mail settings (a voucher sold at a venue with its own email From
+ * name uses that venue's). line: "Using your brand name: One Thai" (the names
+ * rule's usingLine()), "Using the Ware kitchen venue's email From name:
+ * Ware", or null.
+ */
+export async function senderFallback(tx, tenantId, b = null) {
+  const [mail, theBrand] = await Promise.all([mailSettings(tx, tenantId), b || brand(tx, tenantId)])
+  const who = senderName('', mail, theBrand)
+  const line = who.source === 'venue'
+    ? 'Using ' + (who.venue ? 'the ' + who.venue + ' venue\'s' : 'your venue\'s') + ' email From name: ' + who.name
+    : usingLine({ name: who.name, source: who.source })
+  return { ...who, line }
 }
 
 /**
@@ -243,15 +280,15 @@ async function emailParts(tx, r) {
   const token = pageToken(v)
   const tz = v.sold_venue_tz || home?.timezone || 'Europe/London'
   const built = voucherEmail({ kind: e.kind, role: e.to_role, voucher: v, code, brand: b, origin: site?.origin || null, token, tz, venues })
-  const business = b.name || home?.name || 'Gift vouchers'
   const words = settings.settings.email || {}
+  const sender = senderName(words.from_name, mail, b, home?.name || 'Gift vouchers')
   const to = unseal(e.to_secret)
   return {
     to,
     subject: built.subject,
     html: built.html,
     delivers: built.showCode,
-    from: { name: words.from_name || mail?.from_name || business, email: mail?.from_email || env.EMAIL_FROM },
+    from: { name: sender.name, email: mail?.from_email || env.EMAIL_FROM },
     replyTo: words.reply_to || mail?.reply_to || null,
     mail,
     // Taken out of a provider's error: the code, its formatted form, the page

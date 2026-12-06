@@ -95,8 +95,9 @@ export function Section() {
         Checkout has a required "order-only use of my details" box (it covers allergy notes,
         which are health data) and an optional, unticked newsletter box.{' '}
         <Mono>loadPrivacy(tx, tenantId)</Mono> in <Mono>orderSvc.js</Mono> owns the wording and
-        finds the privacy policy link (a published tenant-level <Mono>website_pages</Mono> row
-        with slug <Mono>privacy</Mono>, else a legal page whose slug contains "privacy").{' '}
+        finds the privacy policy link through <Mono>privacyPagePath()</Mono> (<Mono>businessNamesSvc.js</Mono>):
+        the page the live site serves, from the published snapshot while the site is switched on (slug{' '}
+        <Mono>privacy</Mono>, else a legal page whose slug contains "privacy"), never the draft rows.{' '}
         <Mono>GET /order-api/venues/:id</Mono> returns it as <Mono>privacy</Mono> for the page to
         show; <Mono>createOrder()</Mono> records the same text. <Mono>OrderBody.data_consent</Mono>{' '}
         must be <Mono>true</Mono> (400 otherwise).

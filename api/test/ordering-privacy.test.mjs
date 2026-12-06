@@ -76,8 +76,12 @@ test('the checkout words: the Legal business name, else the Brand name, else the
 
 test('an order records the words shown; words changed since the page loaded ask for the ticks again; a page without the fingerprint still orders', async () => {
   await ok(owner.post('/api/website/legal-pages', {}), 'legal pages')
+  // Made but not published: the live site doesn't serve it, so no link (privacyPagePath()).
+  assert.equal((await page()).policy_url, null, 'a draft page: no link')
+  await ok(owner.patch('/api/website/tenant-site', { is_published: true }), 'site on')
+  await ok(owner.post('/api/website/tenant-site/publish', { accept_errors: true }), 'published')
   const shown = await page()
-  assert.equal(shown.policy_url, '/p/privacy', 'the published privacy page')
+  assert.equal(shown.policy_url, '/p/privacy', 'the privacy page the live site serves')
 
   // The words shown, with the newsletter ticked.
   const placed = await order('zqp1@example.test', { consent_words: shown.fingerprint, marketing_opt_in: true })

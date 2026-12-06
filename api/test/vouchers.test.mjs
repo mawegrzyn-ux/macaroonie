@@ -99,7 +99,7 @@ test('a custom role takes its loyalty level on vouchers (migration 327), and kee
   assert.deepEqual([level(manager.id), level(looker.id), level(none.id), level(given.id)], ['manage', 'view', 'none', 'view'])
 })
 
-test('settings: off at first; switching on needs the website address; guest accounts follow', async () => {
+test('settings: off at first; switching on needs the website address; guest accounts follow; What buyers agree to checked', async () => {
   const first = await ok(owner.get('/api/vouchers/settings'))
   assert.equal(first.enabled, false)
   assert.equal(first.site, null)
@@ -142,6 +142,36 @@ test('settings: off at first; switching on needs the website address; guest acco
   assert.equal((await ok(owner.get('/api/vouchers/settings'))).settings.email.from_name, '', 'nothing was saved')
   const goodReply = await ok(owner.put('/api/vouchers/settings', { enabled: true, settings: { ...saved.settings, email: { from_name: '', reply_to: 'Bookings@Teahouse.example' } } }))
   assert.equal(goodReply.settings.email.reply_to, 'bookings@teahouse.example')
+  await ok(owner.put('/api/vouchers/settings', { enabled: true, settings: saved.settings }))
+
+  // What buyers agree to (business names): empty uses the default; the
+  // settings carry the names the office's lines fill in, the privacy page
+  // (none published here) and what an empty From name uses.
+  const words = await ok(owner.get('/api/vouchers/settings'))
+  assert.equal(words.settings.consent_text, '', 'empty: the default sentence')
+  assert.deepEqual(words.names.brand, { name: 'Thai House', source: 'account' }, 'no Brand name: the Account name')
+  assert.equal(words.names.values.legal_name, 'Thai House', 'no Legal business name: the brand name')
+  assert.equal(words.privacy_url, null)
+  assert.deepEqual(words.sender, { name: 'Thai House', source: 'account', venue: null, line: 'Using your account name: Thai House' })
+  // A misspelt placeholder, or a sentence over 600 characters, is refused in words under its box; nothing saved.
+  const misspelt = await owner.put('/api/vouchers/settings', { enabled: true, settings: { ...saved.settings, consent_text: 'I agree that {brnad} keeps my details.' } })
+  assert.equal(misspelt.status, 422, misspelt.body)
+  assert.equal(misspelt.json.code, 'consent_text')
+  assert.equal(misspelt.json.error, '{brnad} isn\'t a name we can fill in: use {brand} or {legal_name}')
+  assert.deepEqual(misspelt.json.problems.map(p => p.field), ['consent_text'])
+  const long = await owner.put('/api/vouchers/settings', { enabled: true, settings: { ...saved.settings, consent_text: 'x'.repeat(601) } })
+  assert.equal(long.status, 422, long.body)
+  assert.equal(long.json.code, 'consent_text')
+  assert.equal(long.json.error, 'The wording buyers agree to is 601 characters long: the most is 600. Take 1 out.')
+  // Every other box too: over its limit is refused, never cut short.
+  const longTerms = await owner.put('/api/vouchers/settings', { enabled: true, settings: { ...saved.settings, terms_text: 't'.repeat(2001) } })
+  assert.equal(longTerms.status, 422, longTerms.body)
+  assert.equal(longTerms.json.code, 'terms_text')
+  assert.equal((await ok(owner.get('/api/vouchers/settings'))).settings.consent_text, '', 'nothing was saved')
+  const own = await ok(owner.put('/api/vouchers/settings', { enabled: true, settings: { ...saved.settings, consent_text: '  I agree that {legal_name} keeps my details for this voucher.  ', email: { from_name: '  Tea Room  ', reply_to: '' } } }))
+  assert.equal(own.settings.consent_text, 'I agree that {legal_name} keeps my details for this voucher.', 'trimmed, placeholders kept')
+  assert.equal(own.settings.email.from_name, 'Tea Room')
+  assert.equal(own.sender.source, 'account', 'sender: what an empty From name would use')
   await ok(owner.put('/api/vouchers/settings', { enabled: true, settings: saved.settings }))
   // Another tenant's settings are its own.
   assert.equal((await ok(bOwner.get('/api/vouchers/settings'))).enabled, false)

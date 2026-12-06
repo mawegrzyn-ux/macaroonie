@@ -79,9 +79,14 @@ export function Section() {
         The same file holds the two other things every guest form with words to tick needs, so no area works them out
         again: <Mono>wordsFingerprint(...texts)</Mono>, the first 16 hex of sha256 of the texts joined by line breaks
         (the page sends it back, and a sale whose words changed since the page opened is refused so the guest ticks
-        again, decision 8), and <Mono>privacyPagePath(tx, tenantId)</Mono>, the group&apos;s published Privacy page
-        (<Mono>/p/privacy</Mono>, else a legal page whose slug has &quot;privacy&quot; in it), or null. Online
-        ordering&apos;s <Mono>loadPrivacy()</Mono> uses both.
+        again, decision 8), and <Mono>privacyPagePath(tx, tenantId)</Mono>, <Mono>/p/&lt;slug&gt;</Mono> of the
+        group&apos;s privacy page as the live site serves it, or null (decision 12). It reads what{' '}
+        <Mono>GET /p/:pageSlug</Mono> reads: <Mono>tenant_site.published_snapshot</Mono>&apos;s{' '}
+        <Mono>tenant_pages</Mono>, only while <Mono>tenant_site.is_published</Mono> is on (the slug privacy first,
+        else a legal page whose slug holds privacy), never the draft <Mono>website_pages</Mono> rows. Unlike the
+        names, it waits for Publish: a page made with Make legal pages, or renamed, since the last Publish isn&apos;t
+        linked until it is served, so a guest is only pointed at a page they can open. Online ordering&apos;s{' '}
+        <Mono>loadPrivacy()</Mono>, the loyalty join forms and the gift voucher shop all call it.
       </P>
 
       <H3>Table and routes</H3>

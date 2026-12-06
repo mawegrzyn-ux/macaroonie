@@ -101,8 +101,11 @@ export function Section() {
         the email address (Change recipient) or your venue&apos;s email settings, then tap <strong>Send again</strong>.
         A reason that names the email address shows it as s***@... only, and forgetting the person clears it.
         Emails go through your venue&apos;s email settings (the selling venue&apos;s, else your website&apos;s default
-        venue&apos;s). The recipient&apos;s email is used only to deliver the voucher: they aren&apos;t added to your
-        customers or your mailing list.
+        venue&apos;s). They come from the <strong>From name</strong> in Settings; left empty, from that venue&apos;s
+        email From name, else your brand name (Brand name in Website, Brand &amp; theme, else your account name). The
+        voucher&apos;s page and its emails name your brand the same way; a printed card shows your logo, not your
+        name. The recipient&apos;s email is
+        used only to deliver the voucher: they aren&apos;t added to your customers or your mailing list.
       </P>
 
       <H3>The guest&apos;s voucher page</H3>
@@ -251,8 +254,10 @@ export function Section() {
         offered only while gift vouchers are on). The guest picks a design and an amount, chooses <strong>For someone
         else</strong> (their name and email, a message, and Now or a day to send it, with a receipt for themselves if
         they like) or <strong>For me</strong>, and sees the card change as they type. They sign in to their account,
-        make one, or carry on as a guest, tick the terms (and the newsletter if they want it), then pay by card on the
-        same page. A day to send it must be picked once <strong>On a day</strong> is chosen: a gift is never sent at
+        make one, or carry on as a guest, tick what they agree to (and the newsletter if they want it), then pay by card
+        on the same page. The two ticks are in your words, with your names filled in (see What buyers agree to below),
+        and under them is a link to your privacy page once your live website has one (a privacy page you make or
+        rename shows there after you publish your website). A day to send it must be picked once <strong>On a day</strong> is chosen: a gift is never sent at
         once because its date was cleared. The confirmation says when and where the voucher goes (a gift for today
         bought before the sending hour says it goes at that hour); a guest who bought a voucher for themselves without
         an account is offered one with the same email, to keep it (a gift belongs to the person it is for, so it
@@ -266,6 +271,11 @@ export function Section() {
         their payment went through and a <strong>Try again</strong> button, which only asks us again and never charges
         the card twice; Change something is gone by then. The voucher is emailed once the payment is confirmed either
         way, even if they close the page.
+      </P>
+      <P>
+        Each sale keeps the words its buyer ticked and the privacy page they were pointed to. If you change what
+        buyers agree to, or your newsletter sentence, while a guest has the shop open, their purchase stops before
+        payment and shows the new words with both ticks cleared: they read them, tick again and carry on.
       </P>
       <DataTable
         head={['Block setting', 'What it does']}
@@ -631,6 +641,24 @@ export function Section() {
         published.
       </P>
 
+      <H3>What buyers agree to</H3>
+      <P>
+        The <strong>What buyers agree to</strong> card in Settings holds the sentence buyers tick before they pay. Leave
+        it empty to use the sentence shown in grey, which names your Legal business name. You can write your own, up
+        to 600 characters. Write <strong>{'{brand}'}</strong> for your brand name and{' '}
+        <strong>{'{legal_name}'}</strong> for your Legal business name (Settings, Your business): the line under the box
+        says what each becomes, and <strong>Buyers see</strong> shows the sentence as guests will read it. A misspelt
+        name in braces, or a sentence over 600 characters, is pointed out under the box and can&apos;t be saved.
+      </P>
+      <P>
+        A change applies to new purchases only: past sales keep the words their buyers ticked. The newsletter tick
+        under it is your group&apos;s newsletter sentence, the one online orders show too: the card shows it as buyers
+        see it, and you change it in Settings, Your business. The card also says which privacy page the shop links to,
+        or that there is none yet. The shop links only the privacy page your live website shows: make one in Website,
+        Legal &amp; cookies, then publish your website. A website that isn&apos;t published, or is switched off, gives
+        no link, and a privacy page made or renamed since you last published is linked once you publish again.
+      </P>
+
       <H3>Gift voucher settings</H3>
       <DataTable
         head={['Setting', 'What it does']}
@@ -638,12 +666,17 @@ export function Section() {
           ['Offer guest accounts', 'Guests can make an account while they buy, to keep their vouchers and check balances. It is the same account as your loyalty programme\'s and works with loyalty switched off.'],
           ['A new design lasts', 'How many months a new design starts with.'],
           ['The till\'s name for vouchers', 'What the till calls the tender on its Pay screen and receipts.'],
-          ['Terms', 'Shown on every voucher whose design has no terms of its own.'],
+          ['Terms', 'Shown on every voucher whose design has no terms of its own (up to 2,000 characters).'],
           ['Website', 'The title and line of the gift vouchers page on your website.'],
-          ['Emails', 'The sender\'s name and reply address for voucher emails (an address that isn\'t an email is pointed out and can\'t be saved; leave it empty for your venue\'s email settings), and the hour a gift sent later goes out on its date (09:00 unless you change it), in the selling venue\'s time.'],
+          ['What buyers agree to', 'The sentence buyers tick before they pay, with your names filled in (see above).'],
+          ['Emails', 'The sender\'s name and reply address for voucher emails, and the hour a gift sent later goes out on its date (09:00 unless you change it), in the selling venue\'s time. Left empty, the From name shows in grey, and says under it, what is used instead: your venue\'s email From name, else your brand name. An address that isn\'t an email is pointed out and can\'t be saved; leave it empty for your venue\'s email settings.'],
           ['Card payments on your website', 'Your Stripe account, with its own buttons (Save settings doesn\'t save it): connect Stripe, or add your own Stripe account\'s keys when the platform has set that up for your group. Owners and admins with Gift vouchers Manage can change it; anyone with View sees whether it is ready. A website sale paid on an account your group can\'t reach any more (it moved between Connect and its own Stripe account, or to another account of its own, or it was a test sale and the Stripe keys in use are live now: your own keys, or the platform\'s through Connect) can\'t be refunded from the Sales tab: it says where to refund it, and then you cancel its voucher. A Stripe account you unlinked or replaced through Connect still takes refunds from here.'],
         ]}
       />
+      <P>
+        A box holding more than it takes (the terms over 2,000 characters, the page title over 80, the From name over
+        80) is pointed out under it, with how much to take out, and Save waits: nothing is cut short.
+      </P>
 
       <H3>Who can do what with gift vouchers</H3>
       <P>

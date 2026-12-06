@@ -94,10 +94,31 @@ async function bought(body = gift()) {
   return { b: r.json, pi: fake.st.pis[r.json.payment.payment_intent], sale: await saleRow(r.json.sale_id), voucher: await voucherOf(r.json.sale_id) }
 }
 const saleRow = id => sql`SELECT * FROM voucher_sales WHERE id = ${id}`.then(r => r[0])
+// What A's buyers agree to, by the names rule: no Brand name (the Account
+// name, Thai House) and the fixtures' Legal business name and newsletter
+// sentence (Settings > Your business, shell.mjs).
+const TERMS_A = 'I agree to the gift voucher\'s terms, and that Zqx Restaurants Ltd uses my details, and those I give for the person it is for, only to sell, send and look after this gift voucher.'
+const NEWS_A = 'News from Thai House, run by Zqx Restaurants Ltd.'
 const voucherOf = saleId => sql`SELECT * FROM vouchers WHERE sale_id = ${saleId}`.then(r => r[0])
 const historyOf = id => sql`SELECT kind, amount_pence, uses, source_kind, source_id, channel, venue_id, created_by, note FROM voucher_history WHERE voucher_id = ${id} ORDER BY created_at, id`
 const emailsOf = id => sql`SELECT kind, to_role, to_hint, due_at FROM voucher_emails WHERE voucher_id = ${id} ORDER BY created_at, id`
 const laterDay = (day, n2) => new Date(Date.parse(day + 'T12:00:00Z') + n2 * 86_400_000).toISOString().slice(0, 10)
+/** The status of a page on A's site (the shop's privacy link is relative to it). */
+async function sitePage(url) {
+  const app = await getApp()
+  const res = await app.inject({ method: 'GET', url, headers: { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET, host: SLUG + '.' + env.PUBLIC_ROOT_DOMAIN } })
+  return res.statusCode
+}
+const policyUrl = async () => (await call('GET', `/voucher-api/t/${SLUG}`)).json.words.policy_url
+/** A's website switched on and published; put back with siteBack() as the fixtures left it (off, never published: the stand-alone /vouchers page). */
+const siteNow = () => sql`SELECT is_published, published_snapshot, published_at FROM tenant_site WHERE tenant_id = ${ids.a}`.then(r => r[0])
+async function goLive() {
+  await ok(owner.patch('/api/website/tenant-site', { is_published: true }))
+  await ok(owner.post('/api/website/tenant-site/publish', { accept_errors: true }))
+}
+const siteBack = was => sql`
+  UPDATE tenant_site SET is_published = ${was.is_published}, published_snapshot = ${was.published_snapshot ? sql.json(was.published_snapshot) : null},
+         published_at = ${was.published_at} WHERE tenant_id = ${ids.a}`
 
 before(async () => {
   fake = await startFakeStripe()
@@ -164,8 +185,12 @@ test('the shop: what is on sale on the website, its words, the send dates and th
   const tz = shop.send.time_zone
   assert.equal(shop.send.last_day, localDay(addMonths(new Date(shop.send.today + 'T12:00:00Z'), 12, tz), tz), '12 months on')
   assert.equal(Number(shop.send.last_day.slice(0, 4)), Number(shop.send.today.slice(0, 4)) + 1)
-  assert.match(shop.words.terms_text, /gift voucher/)
-  assert.match(shop.words.marketing_text, /newsletter/)
+  // The words, by the names rule (business names): the default sentence names
+  // the Legal business name; the newsletter tick is the group's own sentence.
+  assert.equal(shop.words.terms_text, TERMS_A)
+  assert.equal(shop.words.marketing_text, NEWS_A)
+  assert.equal(shop.words.policy_url, null, 'no privacy page published')
+  assert.match(shop.words.fingerprint, /^[0-9a-f]{16}$/)
   assert.equal(shop.limits.message, 300)
   // Never a code, a sale or another tenant's design.
   const [bDesign] = await sql`SELECT id FROM voucher_designs WHERE tenant_id = ${ids.b} LIMIT 1`
@@ -212,8 +237,9 @@ test('a purchase: the sale and its voucher pending with everything they need, a 
   assert.equal(sale.buyer_name, 'Alex Kay')
   assert.equal(unseal(sale.buyer_email_secret), body.buyer.email, 'sealed')
   assert.equal(sale.created_by, 'Website')
-  assert.match(sale.consent.terms.text, /agree/)
-  assert.match(sale.consent.marketing.text, /newsletter/)
+  assert.equal(sale.consent.terms.text, TERMS_A, 'the words the buyer was shown')
+  assert.equal(sale.consent.marketing.text, NEWS_A)
+  assert.equal(sale.consent.policy_url, null)
   assert.deepEqual(sale.items, [{ design_id: money.id, amount_pence: 5000, for_me: false, deliver_on: sendOn, copy_to_buyer: true }])
   const v = await voucherOf(sale.id)
   assert.equal(v.status, 'pending')
@@ -257,6 +283,96 @@ test('a purchase: the sale and its voucher pending with everything they need, a 
   assert.ok(!s.body.includes(code))
   assert.equal((await status(r.json, { k: 'x'.repeat(32) })).status, 404)
   assert.equal((await status(r.json, { slug: B_SLUG })).status, 404)
+})
+
+test('the words buyers agree to (business names): changed while the shop was open, the purchase asks for the ticks again; the privacy link recorded; a shop page without the fingerprint still buys', async () => {
+  const shop0 = (await call('GET', `/voucher-api/t/${SLUG}`)).json
+  assert.equal(shop0.words.terms_text, TERMS_A)
+  const s = await ok(owner.get('/api/vouchers/settings'))
+  const OWN = 'I agree that {legal_name} keeps my details to sell and send this {brand} voucher.'
+  const OWN_FILLED = 'I agree that Zqx Restaurants Ltd keeps my details to sell and send this Thai House voucher.'
+  await ok(owner.put('/api/vouchers/settings', { enabled: true, settings: { ...s.settings, consent_text: OWN } }))
+  const was = await siteNow()
+  const [page] = await sql`
+    INSERT INTO website_pages (tenant_id, venue_id, slug, title, content, is_published, is_legal, sort_order)
+    VALUES (${ids.a}, NULL, 'privacy', 'Privacy', '<p>How we look after your details.</p>', true, true, 90) RETURNING id`
+  try {
+    await goLive()
+    // The shop as it is now: the group's own sentence, its names filled in, and the live privacy page.
+    const shop1 = (await call('GET', `/voucher-api/t/${SLUG}`)).json
+    assert.equal(shop1.words.terms_text, OWN_FILLED)
+    assert.equal(shop1.words.marketing_text, NEWS_A)
+    assert.equal(shop1.words.policy_url, '/p/privacy')
+    assert.notEqual(shop1.words.fingerprint, shop0.words.fingerprint)
+    // A buyer who opened the shop before the change: asked to tick again, with the new words; nothing stored.
+    const [{ n: before }] = await sql`SELECT count(*)::int AS n FROM voucher_sales WHERE tenant_id = ${ids.a}`
+    const stale = await buy(gift({ consent: { terms: true, marketing: true, words: shop0.words.fingerprint } }))
+    assert.equal(stale.status, 409, stale.body)
+    assert.equal(stale.json.code, 'words_changed')
+    assert.match(stale.json.error, /tick again/)
+    assert.deepEqual(stale.json.words, shop1.words)
+    const [{ n: after }] = await sql`SELECT count(*)::int AS n FROM voucher_sales WHERE tenant_id = ${ids.a}`
+    assert.equal(after, before, 'no sale started')
+    // Ticked again: the sale records the words the buyer was shown, and the privacy page they were pointed to.
+    const again = await buy(gift({ consent: { terms: true, marketing: true, words: stale.json.words.fingerprint } }))
+    assert.equal(again.status, 201, again.body)
+    const sale = await saleRow(again.json.sale_id)
+    assert.equal(sale.consent.terms.text, OWN_FILLED)
+    assert.equal(sale.consent.marketing.text, NEWS_A)
+    assert.equal(sale.consent.policy_url, '/p/privacy')
+    // A shop page loaded before the fingerprint was sent (its script is cached): not refused; today's words recorded.
+    const old = await buy(gift())
+    assert.equal(old.status, 201, old.body)
+    const oldSale = await saleRow(old.json.sale_id)
+    assert.equal(oldSale.consent.terms.text, OWN_FILLED)
+    assert.equal(oldSale.consent.marketing, null, 'no newsletter tick')
+  } finally {
+    await sql`DELETE FROM website_pages WHERE id = ${page.id}`
+    await siteBack(was)
+    await ok(owner.put('/api/vouchers/settings', { enabled: true, settings: s.settings }))
+  }
+  assert.equal((await call('GET', `/voucher-api/t/${SLUG}`)).json.words.fingerprint, shop0.words.fingerprint, 'the same words, the same fingerprint')
+})
+
+test('the privacy link is the page the live site serves: none while the page is only a draft or the site is off; a draft renamed since the last Publish keeps the live address', async () => {
+  const was = await siteNow()
+  assert.equal(was.published_snapshot, null, 'the fixtures never publish A\'s site')
+  const made = await ok(owner.post('/api/website/legal-pages', {}))
+  assert.deepEqual(made.pages.map(p => p.slug + ' ' + p.status), ['terms created', 'privacy created', 'cookies created'])
+  try {
+    // Made (Website > Pages, Make legal pages) but never published: a group
+    // selling vouchers through the stand-alone /vouchers page. The live site
+    // doesn't serve the page, so the shop links nothing, Settings says so
+    // and the sale records no link.
+    assert.equal(await sitePage('/vouchers'), 200, 'the shop is served')
+    assert.equal(await sitePage('/p/privacy'), 404, 'the privacy page is not')
+    assert.equal(await policyUrl(), null, 'no link to a page guests can\'t open')
+    assert.equal((await ok(owner.get('/api/vouchers/settings'))).privacy_url, null)
+    const r = await buy(gift())
+    assert.equal(r.status, 201, r.body)
+    assert.equal((await saleRow(r.json.sale_id)).consent.policy_url, null, 'the sale records no link')
+    // Switched on and published: the link, and it opens.
+    await goLive()
+    assert.equal(await sitePage('/p/privacy'), 200)
+    assert.equal(await policyUrl(), '/p/privacy')
+    assert.equal((await ok(owner.get('/api/vouchers/settings'))).privacy_url, '/p/privacy')
+    // Renamed in the draft, not published again: the live address, which still opens.
+    await sql`UPDATE website_pages SET slug = 'privacy-notice' WHERE tenant_id = ${ids.a} AND venue_id IS NULL AND slug = 'privacy'`
+    assert.equal(await policyUrl(), '/p/privacy')
+    assert.equal(await sitePage('/p/privacy-notice'), 404)
+    // Published again: a legal page whose slug holds privacy.
+    await ok(owner.post('/api/website/tenant-site/publish', { accept_errors: true }))
+    assert.equal(await policyUrl(), '/p/privacy-notice')
+    assert.equal(await sitePage('/p/privacy-notice'), 200)
+    // The site switched off: the live site serves no pages, so no link.
+    await ok(owner.patch('/api/website/tenant-site', { is_published: false }))
+    assert.equal(await sitePage('/p/privacy-notice'), 404)
+    assert.equal(await policyUrl(), null)
+  } finally {
+    await sql`DELETE FROM website_pages WHERE tenant_id = ${ids.a} AND venue_id IS NULL AND slug IN ('terms', 'privacy', 'privacy-notice', 'cookies')`
+    await siteBack(was)
+  }
+  assert.equal(await sitePage('/vouchers'), 200, 'the stand-alone shop again')
 })
 
 test('words for what is wrong, in the order the shop asks; a malformed purchase refused', async () => {

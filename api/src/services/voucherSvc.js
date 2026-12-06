@@ -10,8 +10,10 @@
 //   saveSettings(tx, tenantId, body, by)  { enabled, settings } whole; switching
 //                                       on needs the website address (a
 //                                       tenant_site row with a subdomain, D29);
-//                                       a reply address that isn't one is refused
-//                                       (422 reply_to); guest accounts follow
+//                                       a reply address that isn't one, a box over its
+//                                       limit or a misspelt name placeholder is refused
+//                                       (422, code the box, voucherSettingsProblems());
+//                                       guest accounts follow
 //                                       (setAccountsOpen())
 //   siteAddress(tx, tenantId)           the tenant's site address, or null
 //   loadDesigns / loadDesign / designView
@@ -132,6 +134,7 @@ import { tillMenuData } from './posSvc.js'
 import { setAccountsOpen, ensureProgramme, emailHash as loyaltyEmailHash } from './loyaltySvc.js'
 import { seal, deriveKey } from './vault.js'
 import { brandColours } from './themeColours.js'
+import { loadBusinessNames } from './businessNamesSvc.js'
 import { systemSql, withTenant } from '../config/db.js'
 import { spendProblem, available, heldOn, itemCoverProblem, saleProblem } from '../../../shared/vouchers.js'
 
@@ -177,10 +180,12 @@ export async function siteAddress(tx, tenantId) {
  */
 export async function saveSettings(tx, tenantId, { enabled, settings }, by = null) {
   const before = await ensureSettings(tx, tenantId)
-  // A value the cleaning would drop (a reply address that isn't one) is
-  // refused in words, never stored empty while the office sees Saved.
+  // A value the cleaning would drop (a reply address that isn't one), a box
+  // over its limit or a misspelt name in What buyers agree to is refused in
+  // words, never stored empty or cut while the office sees Saved; code: the
+  // first problem's box (reply_to, consent_text, terms_text...).
   const problems = voucherSettingsProblems(settings)
-  if (problems.length) throw httpError(422, problems[0], { code: 'reply_to', problems })
+  if (problems.length) throw httpError(422, problems[0].words, { code: problems[0].field, problems })
   const clean = normaliseVoucherSettings(settings)
   if (enabled && !(await siteAddress(tx, tenantId))) {
     throw httpError(422, 'Gift vouchers need your website address first: set it in Website > Settings', { code: 'site' })
@@ -539,29 +544,37 @@ export async function catalog(tx, tenantId) {
 }
 
 /**
- * What the card designer's "Use the brand" and its samples take: the group's
- * name and logo (Brand & theme, tenant_site), its brand colours
- * (brandColours(), with the defaults), the website's heading and text fonts
- * when the card can load them (shared/fonts.js; else null) and the terms a
- * design without its own shows.
+ * What the card designer's "Use the brand" and its samples take, and every
+ * voucher email, page and print file: the group's Brand name by the names
+ * rule (shared/businessNames.js through loadBusinessNames(): Brand & theme's
+ * Brand name, else the Account name; business names), its logo
+ * (tenant_site), its brand colours (brandColours(), with the defaults), the
+ * website's heading and text fonts when the card can load them
+ * (shared/fonts.js; else null) and the terms a design without its own shows.
+ * names: the rule's answer (brand, legal, values, newsletter), for the
+ * emails' sender and the settings' "Buyers see" line; never the rest of
+ * Settings > Your business (its details: privacy email, company number,
+ * registered office).
  */
 export async function brand(tx, tenantId) {
-  const [[row], colours, settings] = await Promise.all([
-    tx`SELECT t.name AS tenant_name, ts.brand_name, ts.site_name, ts.logo_url,
+  const [[row], colours, settings, n] = await Promise.all([
+    tx`SELECT ts.logo_url,
               ts.theme->'typography'->>'heading_font' AS heading_font,
               ts.theme->'typography'->>'body_font' AS body_font
          FROM tenants t LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
         WHERE t.id = ${tenantId}`,
     brandColours(tx, tenantId),
     ensureSettings(tx, tenantId),
+    loadBusinessNames(tx, tenantId),
   ])
   const font = f => (isCardFont(f) ? f : null)
   return {
-    name: row?.brand_name || row?.site_name || row?.tenant_name || '',
+    name: n?.brand.name || '',
     logo_url: row?.logo_url || null,
     colours,
     fonts: { heading: font(row?.heading_font), body: font(row?.body_font) },
     terms: settings.settings.terms_text,
+    names: n ? { brand: n.brand, legal: n.legal, values: n.values, newsletter: n.newsletter } : null,
   }
 }
 

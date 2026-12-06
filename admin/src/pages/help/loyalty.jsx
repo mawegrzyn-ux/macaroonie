@@ -102,7 +102,7 @@ export function Section() {
         six-digit code that works for 15 minutes; there is no password. A new guest then gives a
         name (and a phone number, if you ask for one in <strong>Joining</strong>) and must agree
         to the words in <strong>What guests agree to</strong>. The newsletter box is optional and
-        never ticked for them. When your website has a published Privacy page, the join form has a{' '}
+        never ticked for them. When your live website shows a Privacy page (after you publish it), the join form has a{' '}
         <strong>See our privacy policy</strong> link to it, and the link is kept with what the
         guest agreed to.
       </P>

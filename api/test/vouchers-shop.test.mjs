@@ -268,6 +268,11 @@ test('the page builder\'s preview: GET /api/vouchers/shop for Website or Gift vo
   assert.ok(shop.brand.venues.length >= 1 && shop.brand.venues.every(v => v.id && v.name), 'the venues, for the card\'s "valid at"')
   assert.equal(typeof shop.payment.ready, 'boolean')
   assert.ok(!('publishable_key' in shop.payment) && !('account' in shop.payment), 'never Stripe\'s keys or account')
+  // The two ticks as the shop shows them, for the canvas to draw (business
+  // names): the shop's own words, the names filled in.
+  const live = JSON.parse((await pub('GET', '/voucher-api/t/' + SLUG)).body)
+  assert.deepEqual(shop.words, live.words)
+  assert.ok(!/\{(brand|legal_name)\}/.test(shop.words.terms_text + shop.words.marketing_text), 'no placeholder left')
   // Gift vouchers Use without Website (an operator): allowed; neither (a viewer): refused.
   assert.equal((await as(A.operator, ids.a).get('/api/vouchers/shop')).status, 200)
   assert.equal((await as(A.viewer, ids.a).get('/api/vouchers/shop')).status, 403)

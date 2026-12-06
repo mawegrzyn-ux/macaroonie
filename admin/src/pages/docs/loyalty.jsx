@@ -139,7 +139,7 @@ export function Section() {
       </P>
       <P>
         The privacy link (decision 12): <Mono>privacyUrl()</Mono> in <Mono>routes/loyaltyApi.js</Mono> is ordering&apos;s{' '}
-        <Mono>loadPrivacy()</Mono> (the published group Privacy page) made absolute on <Mono>tenantSite().origin</Mono>, or null.{' '}
+        <Mono>loadPrivacy()</Mono> (the group Privacy page the live site serves, <Mono>privacyPagePath()</Mono>) made absolute on <Mono>tenantSite().origin</Mono>, or null.{' '}
         <Mono>GET /t/:slug</Mono> returns it as <Mono>signup.privacy_url</Mono> (the web app shows{' '}
         <Mono>See our privacy policy</Mono> on both join forms), and the web joins record it as{' '}
         <Mono>policy_url</Mono> beside the agreed words. The till&apos;s join records none.

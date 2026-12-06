@@ -777,8 +777,13 @@ test('joining words on the names rule: checked before Save, filled in wherever g
   const ordering = await call('GET', `/order-api/venues/${mine.ids.venue}`)
   assert.deepEqual([ordering.json.loyalty?.terms_text, ordering.json.loyalty?.marketing_text], [terms, news])
   // The group's privacy policy: linked on the join forms, on the site's own address, and recorded with the words.
+  // Only once the live site serves it (privacyPagePath(): the published copy, while the site is switched on).
+  const [siteWas] = await sql`SELECT is_published, published_snapshot, published_at FROM tenant_site WHERE tenant_id = ${ids.a}`
   await sql`INSERT INTO website_pages (tenant_id, venue_id, slug, title, content, is_published, is_legal)
             VALUES (${ids.a}, NULL, 'privacy', 'Privacy Policy', '<p>Privacy</p>', true, true)`
+  assert.equal((await guest(null, 'GET', '')).json.signup.privacy_url, null, 'a draft page the live site doesn\'t serve: no link')
+  await ok(owner.patch('/api/website/tenant-site', { is_published: true }))
+  await ok(owner.post('/api/website/tenant-site/publish', { accept_errors: true }))
   const policy = `${env.PUBLIC_SITE_SCHEME}://${SLUG}.${env.PUBLIC_ROOT_DOMAIN}/p/privacy`
   assert.equal((await guest(null, 'GET', '')).json.signup.privacy_url, policy)
   const web = await joinByWeb('words@zqx.test', 'Wen Words', { marketing: true })
@@ -815,4 +820,7 @@ test('joining words on the names rule: checked before Save, filled in wherever g
   await ok(owner.patch('/api/website/tenant-site', { brand_name: null }))
   await ok(put({ terms_text: '', marketing_text: '', account_terms_text: '' }))
   await sql`DELETE FROM website_pages WHERE tenant_id = ${ids.a} AND slug = 'privacy' AND venue_id IS NULL`
+  await sql`UPDATE tenant_site SET is_published = ${siteWas.is_published},
+              published_snapshot = ${siteWas.published_snapshot ? sql.json(siteWas.published_snapshot) : null},
+              published_at = ${siteWas.published_at} WHERE tenant_id = ${ids.a}`
 })

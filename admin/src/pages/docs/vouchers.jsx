@@ -26,11 +26,11 @@ export function Section() {
       <DataTable
         head={['Table', 'What it holds']}
         rows={[
-          ['voucher_settings', 'One row per tenant (tenant_id key): enabled (starts false), settings (normaliseVoucherSettings(): accounts, validity_months, terms_text, tender_label, site, email, send_hour), voucher_seq (the number sequence).'],
+          ['voucher_settings', 'One row per tenant (tenant_id key): enabled (starts false), settings (normaliseVoucherSettings(): accounts, validity_months, terms_text, tender_label, site, email, send_hour, consent_text), voucher_seq (the number sequence).'],
           ['voucher_designs', 'What is sold: name, kind money | item, status draft | on_sale | retired, product (normaliseProduct()), layout (the card: normaliseVoucherLayout(), step V3), sort_order.'],
           ['vouchers', 'Each voucher: voucher_no, design_id (RESTRICT), kind, form digital | card, status inactive | pending | active | frozen | used | expired | cancelled, code_hash / code_hint / code_secret (sealed), page_token_hash, face and balance in pence, uses_left, currency, rules (rulesAtIssue()), vat_kind and vat_rate, the sale, the people (emails as hash, hint and sealed copy; from_name, message), deliver_on / deliver_at, guest accounts, dates.'],
           ['voucher_history', 'Every movement and note: kind (issue, redeem, credit, expire, reinstate, adjust, cancel move value; extend, resend, reissue, recipient, printed, viewed, shortfall, frozen, unfrozen, forgotten move nothing), amount_pence (the balance is their sum), uses, lost_pence (shortfall only), source_kind / source_id, venue, channel, created_by, note. A unique index on (voucher_id, kind, source_id) for hold, refund, check, order, sale, payment and dispute sources: each moves a voucher once.'],
-          ['voucher_sales', 'A website or office purchase: channel, status, venue, items, money (total, VAT, platform fee, refunds, disputes, gateway_ref unique), the buyer (email sealed, customer_id, account_id), office paid_by and reference, consent.'],
+          ['voucher_sales', 'A website or office purchase: channel, status, venue, items, money (total, VAT, platform fee, refunds, disputes, gateway_ref unique), the buyer (email sealed, customer_id, account_id), office paid_by and reference, consent ({ terms { text, at }, marketing { text, at } or null, policy_url }: the words the buyer was shown, business names).'],
           ['voucher_batches', 'Migration 328 (step V4): a run of printed cards. design_id (RESTRICT), name, count 1-1000, value_pence (null: set at the sale), status made | cancelled, made_by, made_at, downloads ([{ by, at, what: pdf | sheet | csv, part }]), cancelled_at, cancelled_by, cancel_reason. vouchers.batch_id has its foreign key (RESTRICT) and a check that only a form card has one; an index on (tenant_id, batch_id, voucher_no). Report decision: out (its cards are vouchers).'],
           ['voucher_emails', 'Migration 329 (step V5): one email to send, or sent: kind buyer | recipient | resend, to_role buyer | recipient (whose address: a forget clears by it), to_secret (the address, sealed, cleared once sent, given up or forgotten), to_hint, due_at, sent_at, tries, last_error, failed_at (given up), sale_id, created_by. A partial index on due_at WHERE sent_at IS NULL. The code is never stored here.'],
           ['voucher_holds', 'Migration 330 (step V6): a spend reserved on a voucher for a device\'s event: kind money | item, amount_pence (money: the payment; item: what the discount takes off), uses (1 for item), channel till | kiosk | online, venue, check_id and payment_id (one live hold per payment of a check, a unique index), line_ids (item), order_id (O1), device_id, staff_id, status reserved | used | released, used_event_id, reserved_at, expires_at, kept_at, used_at, released_at, release_reason.'],
@@ -134,9 +134,15 @@ export function Section() {
         address) shows its new address, and a picture deleted from the library is left off the card and counted in{' '}
         <Mono>missing_pictures</Mono>, so the design as loaded always saves. Media uploads (
         <Mono>routes/media.js</Mono>) take vouchers manage as well as website, menus, screens or pos_setup.{' '}
-        <Mono>brand()</Mono> gives the designer the group&apos;s name, <Mono>tenant_site.logo_url</Mono>,{' '}
+        <Mono>brand()</Mono> gives the designer the group&apos;s name (the Brand name by the names rule,{' '}
+        <Mono>loadBusinessNames()</Mono> of <Mono>services/businessNamesSvc.js</Mono>: Brand name, else the Account
+        name; never the group Site name), <Mono>tenant_site.logo_url</Mono>,{' '}
         <Mono>brandColours()</Mono> (<Mono>themeColours.js</Mono>), the website&apos;s heading and body fonts when{' '}
-        <Mono>shared/fonts.js</Mono> has them, and the settings&apos; terms.
+        <Mono>shared/fonts.js</Mono> has them, the settings&apos; terms, and <Mono>names</Mono> (the rule&apos;s brand,
+        legal, values and newsletter). The emails, the voucher&apos;s page and title and the stand-alone{' '}
+        <Mono>/vouchers</Mono> page take the name from it. The print files carry it in the card&apos;s context
+        (<Mono>cardSite()</Mono>), but the card never draws it: <Mono>shared/voucherLayout.js</Mono> has no brand
+        placeholder and its only brand block is the logo.
       </P>
       <P>
         Admin: <Mono>pages/VoucherDesigner.jsx</Mono> (<Mono>/vouchers/designs/:id</Mono>, lazy in{' '}
@@ -239,10 +245,10 @@ export function Section() {
       <DataTable
         head={['Route', 'Level', 'What it does']}
         rows={[
-          ['GET /api/vouchers/settings', 'view', 'The settings, the site address ({ slug } or null), accounts_open, programme_on.'],
-          ['PUT /api/vouchers/settings', 'manage', '{ enabled, settings }, whole. enabled needs a tenant_site row with a subdomain (422 code site). A reply address that isn\'t an email is refused (422 code reply_to, voucherSettingsProblems()), never stored empty. Sets loyalty_programmes.accounts_open to enabled && settings.accounts (setAccountsOpen()).'],
+          ['GET /api/vouchers/settings', 'view', 'The settings, the site address ({ slug } or null), accounts_open, programme_on; from business names settingsWords(): names (brand, legal, values, newsletter: the hint, Buyers see and the newsletter line), privacy_url (the page the shop links: privacyPagePath() of services/businessNamesSvc.js, the live site\'s, or null) and sender ({ name, source own | venue | brand | account | none, venue, line }: what an empty From name uses, senderFallback()).'],
+          ['PUT /api/vouchers/settings', 'manage', '{ enabled, settings }, whole; the same reply. enabled needs a tenant_site row with a subdomain (422 code site). voucherSettingsProblems() refuses, 422 with the first problem\'s words, code its box and problems [{ field, words }]: a reply address that isn\'t an email (reply_to), a box over SETTINGS_MAX (terms_text 2000, tender_label 30, site_title 80, site_intro 500, from_name 80, reply_to 200, consent_text 600) and a misspelt name placeholder in consent_text (wordingProblems() of shared/businessNames.js). Never stored empty or cut. Sets loyalty_programmes.accounts_open to enabled && settings.accounts (setAccountsOpen()).'],
           ['GET /api/vouchers/catalog', 'view', 'Dishes and sections (the DishPicker shape), active venues, active order types.'],
-          ['GET /api/vouchers/brand', 'view', 'The card designer\'s brand (V3): { name, logo_url, colours (brandColours()), fonts { heading, body } (null when shared/fonts.js lacks them), terms }.'],
+          ['GET /api/vouchers/brand', 'view', 'The card designer\'s brand (V3): { name, logo_url, colours (brandColours()), fonts { heading, body } (null when shared/fonts.js lacks them), terms, names { brand, legal, values, newsletter } (loadBusinessNames(), business names) }.'],
           ['GET /api/vouchers/designs', 'view', 'Every design in order, each with problems (what stops it going on sale), its voucher count and missing_pictures (pictures on its card deleted from the Media library, left off).'],
           ['POST /api/vouchers/designs', 'manage', '{ name, kind, status?, product?, layout? }: a new design, last.'],
           ['GET /api/vouchers/designs/:designId', 'view', 'One design.'],
@@ -494,7 +500,11 @@ export function Section() {
         claims due rows (<Mono>FOR UPDATE SKIP LOCKED</Mono>, moving <Mono>due_at</Mono> on by LEASE_MINUTES and
         counting the try), so two processes never send one email; each is then read and sent as its tenant with{' '}
         <Mono>sendEmail()</Mono> and the tenant&apos;s mail settings (the selling venue&apos;s, else the default widget
-        venue&apos;s, else any venue&apos;s; the vouchers settings&apos; from name and reply address first). Sent:{' '}
+        venue&apos;s, else any venue&apos;s; the vouchers settings&apos; reply address first). The From name is{' '}
+        <Mono>senderName(fromName, mail, brand)</Mono>: the settings&apos; own, else the venue&apos;s{' '}
+        <Mono>from_name</Mono>, else the Brand name by the names rule (<Mono>brand().names.brand</Mono>), else the home
+        venue&apos;s name; <Mono>senderFallback(tx, tenantId)</Mono> words what an empty box uses for Settings (the
+        rule&apos;s <Mono>usingLine()</Mono>, or the venue&apos;s). Sent:{' '}
         <Mono>sent_at</Mono>, the address cleared, <Mono>vouchers.delivered_at</Mono> when the voucher itself went.
         Failed: <Mono>last_error</Mono> with the code, its formatted form and the token taken out and the address put
         back as its hint, in any case (<Mono>scrub()</Mono>; providers name the address), tried again after{' '}
@@ -666,8 +676,8 @@ export function Section() {
       <DataTable
         head={['Route', 'Who', 'What it does']}
         rows={[
-          ['GET /voucher-api/t/:slug', 'anyone', 'shopView(): 404 while Vouchers are off. designs (on sale, Website ticked, nothing stopping them: id, name, kind, amounts, open, item, description, terms, validity_months, venues or null, layout), site (the settings\' words), brand, send { today, last_day, hour, time_zone } (Head office\'s calendar, D25), words (terms_text and marketing_text the buyer is shown), limits, accounts { open }, payment { ready, publishable_key, account }.'],
-          ['POST /voucher-api/t/:slug/purchases', 'anyone (10 a minute)', 'startPurchase(): the attempt counted first (voucher_tries key addressKey(\'buy-ip\', req.ip), a keyed hash from the W3 review fixes, 5 an hour, 429 code tries; one attempt per address at a time under pg_advisory_xact_lock, so a burst can\'t all read the lock unset; an attempt refused while locked isn\'t counted), then PurchaseBody (400) and purchaseProblem() (422, code the field). Authorization: Loyalty <session> buys as that guest account (its email is the buyer\'s; 401 signed_out). 409 payments without a Stripe account that takes payments; 409 vat_changed for an item design whose VAT moved; 429 email_tries after 3 web sales in 24 hours for the buyer\'s email hash (under an advisory lock per email). Writes the sale (pending, Head office, the buyer sealed, consent, status_token_hash, account_id) and the voucher pending (makeVoucher()), then the PaymentIntent: metadata kind voucher, voucher_sale_id, tenant_id; payment_method_options card request_three_d_secure any; allow_redirects never; application_fee_amount; receipt_email; idempotency mcrn-voucher-sale-<sale id>. A PaymentIntent that can\'t be made gives the sale up (failed), with Stripe\'s words (or the platform key\'s) in the voucher\'s cancel reason and the log, never to the guest: 502 code payment_start (START_AGAIN_WORDS) when Stripe can\'t be reached or failed, else 409 code payments (the shop\'s not-online words). The email limit\'s words (EMAIL_LIMIT_WORDS) say purchases started, paid or not. 201 { sale_id, k, status, amount_pence, currency, payment { payment_intent, client_secret, publishable_key, account } }.'],
+          ['GET /voucher-api/t/:slug', 'anyone', 'shopView(): 404 while Vouchers are off. designs (on sale, Website ticked, nothing stopping them: id, name, kind, amounts, open, item, description, terms, validity_months, venues or null, layout), site (the settings\' words), brand, send { today, last_day, hour, time_zone } (Head office\'s calendar, D25), words (shopWords(): terms_text, What buyers agree to or DEFAULT_VOUCHER_CONSENT, and marketing_text, the group\'s newsletter sentence, both filled by fillNames(); policy_url, the privacy page the live site serves or null (privacyPagePath()); fingerprint, wordsFingerprint(): 16 hex of their sha256, both from businessNamesSvc.js; business), limits, accounts { open }, payment { ready, publishable_key, account }.'],
+          ['POST /voucher-api/t/:slug/purchases', 'anyone (10 a minute)', 'startPurchase(): the attempt counted first (voucher_tries key addressKey(\'buy-ip\', req.ip), a keyed hash from the W3 review fixes, 5 an hour, 429 code tries; one attempt per address at a time under pg_advisory_xact_lock, so a burst can\'t all read the lock unset; an attempt refused while locked isn\'t counted), then PurchaseBody (400) and purchaseProblem() (422, code the field). consent { terms, marketing, words }: words, the fingerprint the shop showed, is optional (a shop page loaded before it); when today\'s words differ, 409 code words_changed with words (shopWords()) and nothing stored, WORDS_CHANGED_WORDS; the sale records the words worked out at purchase and policy_url. Authorization: Loyalty <session> buys as that guest account (its email is the buyer\'s; 401 signed_out). 409 payments without a Stripe account that takes payments; 409 vat_changed for an item design whose VAT moved; 429 email_tries after 3 web sales in 24 hours for the buyer\'s email hash (under an advisory lock per email). Writes the sale (pending, Head office, the buyer sealed, consent, status_token_hash, account_id) and the voucher pending (makeVoucher()), then the PaymentIntent: metadata kind voucher, voucher_sale_id, tenant_id; payment_method_options card request_three_d_secure any; allow_redirects never; application_fee_amount; receipt_email; idempotency mcrn-voucher-sale-<sale id>. A PaymentIntent that can\'t be made gives the sale up (failed), with Stripe\'s words (or the platform key\'s) in the voucher\'s cancel reason and the log, never to the guest: 502 code payment_start (START_AGAIN_WORDS) when Stripe can\'t be reached or failed, else 409 code payments (the shop\'s not-online words). The email limit\'s words (EMAIL_LIMIT_WORDS) say purchases started, paid or not. 201 { sale_id, k, status, amount_pence, currency, payment { payment_intent, client_secret, publishable_key, account } }.'],
           ['POST /voucher-api/t/:slug/purchases/:saleId/confirm', 'the purchase\'s key { k }', 'confirmPurchase(): reads the PaymentIntent from Stripe on the sale\'s account and settles it; the purchase back, with declined (Stripe\'s words) for a refused card. 404 for a wrong key or another tenant\'s slug.'],
           ['POST /voucher-api/t/:slug/purchases/:saleId/cancel', 'the purchase\'s key { k }', 'givePurchaseUp() (W2 review fixes): the shop\'s Change something. The PaymentIntent read from Stripe first: paid already (a confirm whose answer was lost) is settled, processing left to settle, both with given_up false; else cancelled at Stripe (a cancel refused because it was paid meanwhile settles it; Stripe not reached is 502 and nothing changes), then the sale given up as the minute job does (closeSale(): expired, its voucher cancelled with no value and history note CHANGED_WORDS, the people cleared). No card tried on it (no last_payment_error, never requires_action): its buyer_email_hash goes at once, so it doesn\'t count towards the 3 a day; tried: the hash stays a day and counts. The purchase back with given_up. 404 for a wrong key or another tenant\'s slug.'],
           ['GET /voucher-api/t/:slug/purchases/:saleId?k=', 'the purchase\'s key', 'purchaseOf(): status and its words, amount, design, for_me, deliver_on, sends_at (a gift\'s deliver_at while it is still to come: its email waits for it, a gift for today bought before the send hour too; W2 review fixes), the recipient\'s first name, where the voucher and the receipt were emailed (hints), and the voucher\'s number, status and last day once paid. Never a code.'],
@@ -751,7 +761,7 @@ export function Section() {
           ['GET /vouchers (site host)', 'anyone', 'routes/siteRenderer.js: 404 while Vouchers are off (siteVouchers() null). Then the Gift vouchers page from the bundle (the published snapshot; the draft on staging) in the site\'s page.eta; DEFAULT_VOUCHERS_PAGE (the shop and balance blocks) for a site published before the page existed, until it is published again; with no published site (loadTenantBundle() null), the stand-alone page: services/voucherPage.js serveVoucherShop(), views/site/voucher_app.eta\'s shop view with the brand only, the tenant found from tenant_site by the host (hostTenant(), as /v/:token; an active tenant only, as the rest of the site and the shop\'s API find it, so a deactivated tenant\'s /vouchers and /v/:token are 404: W2 review fixes). Inside siteRendererRoutes, so the staging password covers it.'],
           ['GET /voucher-api/app.js', 'anyone', 'api/src/assets/voucherApp.js (mountVoucherShop(), VOUCHER_CSS scoped to .mvch), read once at API start.'],
           ['GET /voucher-api/<file>.js', 'anyone', 'SHOP_FILES in routes/voucherApi.js: voucherLayout.js, vouchers.js, printGrid.js, fonts.js, qr.js, localInfo.js, links.js from shared/ (the card\'s renderer and its whole import tree). browser-modules.test.mjs follows every import, /loyalty-api/app.js included.'],
-          ['GET /api/vouchers/shop', 'Website or Gift vouchers View', 'builderShop(): { on: false } while Vouchers are off or the site has no address; else the shop\'s facts (designs with their cards, site words with the slug, brand with venues and terms, send, accounts) and payment { ready } (never Stripe\'s keys). For the page builder\'s canvas, its editor and which blocks the builder offers.'],
+          ['GET /api/vouchers/shop', 'Website or Gift vouchers View', 'builderShop(): { on: false } while Vouchers are off or the site has no address; else the shop\'s facts (designs with their cards, site words with the slug, brand with venues and terms, send, words as GET /voucher-api/t/:slug gives them (shopWords(): the two sentences, policy_url, fingerprint, business; the canvas draws the ticks from them), accounts) and payment { ready } (never Stripe\'s keys). For the page builder\'s canvas, its editor and which blocks the builder offers.'],
         ]}
       />
       <P>
@@ -802,7 +812,9 @@ export function Section() {
         shop&apos;s container query; <Mono>VoucherBalanceCanvas</Mono> a placeholder); <Mono>PageBuilder.jsx</Mono>{' '}
         hides <Mono>voucher_shop</Mono> while Vouchers are off and <Mono>voucher_balance</Mono> always (W3 offers it),
         and the toolbar&apos;s Add block after (<Mono>BlockShell.jsx</Mono>) honours the same list now.
-        Website.jsx shows the page&apos;s note. From the W2 review fixes, the canvas colours its button words with{' '}
+        Website.jsx shows the page&apos;s note. From business names, Your details on the canvas draws the two ticks with{' '}
+        <Mono>shop.words</Mono> (the same words as the shop) and the privacy line, never ticked or linked. From the W2
+        review fixes, the canvas colours its button words with{' '}
         <Mono>shopInk()</Mono> on the colour it paints (a code, or the theme role read from the frame&apos;s{' '}
         <Mono>--c-*</Mono>), and <Mono>OWN_WIDTH_BLOCKS</Mono> in <Mono>blockRegistry.js</Mono> keeps the inspector&apos;s
         Container width row (with its Full bleed the partial doesn&apos;t draw) off the shop, whose editor has its own
@@ -964,6 +976,47 @@ export function Section() {
         a look-up not held up by an Add a voucher waiting on a locked voucher), <Mono>vouchers-lookup.test.mjs</Mono>{' '}
         (the site&apos;s count exact at once; an untouched voucher&apos;s words), <Mono>vouchers-shop.test.mjs</Mono>{' '}
         (sent once, by the API&apos;s log) and <Mono>shared/test/vouchers.test.mjs</Mono>.
+      </P>
+
+      <H3>Business names on gift vouchers</H3>
+      <P>
+        No migration: What buyers agree to is <Mono>settings.consent_text</Mono> of <Mono>voucher_settings</Mono>{' '}
+        (&apos;&apos; uses <Mono>DEFAULT_VOUCHER_CONSENT</Mono>, up to <Mono>VOUCHER_CONSENT_MAX</Mono>, both from{' '}
+        <Mono>shared/businessNames.js</Mono>). <Mono>normaliseVoucherSettings()</Mono> trims every box and never cuts one;{' '}
+        <Mono>voucherSettingsProblems()</Mono> (<Mono>shared/vouchers.js</Mono>, which now imports the names rule, so the
+        shop&apos;s <Mono>SHOP_FILES</Mono> in <Mono>routes/voucherApi.js</Mono> serve <Mono>businessNames.js</Mono> and{' '}
+        <Mono>siteConfig.js</Mono>) returns <Mono>[&#123; field, words &#125;]</Mono> for the Settings tab and the save.
+      </P>
+      <P>
+        <Mono>shopWords(tx, tenantId, settings)</Mono> in <Mono>voucherSales.js</Mono> is the one place the shop&apos;s two
+        sentences are made, for the shop, the builder&apos;s preview and the purchase: <Mono>loadBusinessNames()</Mono>,{' '}
+        <Mono>fillNames()</Mono> on the consent text, <Mono>names.newsletter.filled</Mono>,{' '}
+        <Mono>privacyPagePath()</Mono> and <Mono>wordsFingerprint()</Mono>, both from{' '}
+        <Mono>services/businessNamesSvc.js</Mono> (public in the website area), the ones online orders and the loyalty
+        join forms call. <Mono>privacyPagePath(tx, tenantId)</Mono> finds the privacy page as the live site
+        serves <Mono>/p/:pageSlug</Mono>: in <Mono>tenant_site.published_snapshot</Mono>&apos;s{' '}
+        <Mono>tenant_pages</Mono>, only while <Mono>tenant_site.is_published</Mono>; the slug privacy first, else a
+        legal page whose slug holds privacy, in the snapshot&apos;s order; null otherwise. Never the draft{' '}
+        <Mono>website_pages</Mono>: the stand-alone <Mono>/vouchers</Mono> shop is served with no published site, and a
+        page made or renamed since the last Publish isn&apos;t served yet. The shop
+        (<Mono>assets/voucherApp.js</Mono>) shows the privacy link under the ticks, sends{' '}
+        <Mono>consent.words</Mono> and, on 409 <Mono>words_changed</Mono>, puts the reply&apos;s words in, clears both
+        ticks and focuses the first.
+      </P>
+      <P>
+        Admin: <Mono>components/vouchers/SettingsTab.jsx</Mono> has the What buyers agree to card (the textarea, its
+        placeholder, <Mono>fillHint()</Mono>, Buyers see with <Mono>fillNames()</Mono> on the reply&apos;s{' '}
+        <Mono>names.values</Mono>, a count of 600, the problems under it, the newsletter sentence read only with a link
+        to Settings while nothing is unsaved, the privacy line), each box&apos;s problems under it with no{' '}
+        <Mono>maxLength</Mono>, and an empty From name with <Mono>sender.name</Mono> as its grey text and{' '}
+        <Mono>sender.line</Mono> under it (no grey text when there is no line). Tests:{' '}
+        <Mono>shared/test/vouchers.test.mjs</Mono> (limits refused, never cut; the placeholder check),{' '}
+        <Mono>vouchers.test.mjs</Mono> (the settings&apos; names, refusals and sender), <Mono>vouchers-web.test.mjs</Mono>{' '}
+        (the shop&apos;s words, tick again, policy_url recorded, a purchase with no fingerprint; the privacy link only
+        for the page the live site serves: none for a draft, a site never published or switched off, the live address
+        for a page renamed since the last Publish),{' '}
+        <Mono>vouchers-emails.test.mjs</Mono> (the From name), <Mono>vouchers-designer.test.mjs</Mono> (brand() by the
+        rule, the Site name not read) and <Mono>vouchers-shop.test.mjs</Mono> (the builder&apos;s words).
       </P>
     </section>
   )

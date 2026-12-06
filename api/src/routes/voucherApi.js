@@ -64,7 +64,7 @@ import { lookupBalance, accountOf, accountVouchers, addToAccount, accountVoucher
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const read = rel => fs.readFileSync(path.join(HERE, rel), 'utf8')
 /** The shared files the shop's script loads, by the name it imports them as. */
-export const SHOP_FILES = ['voucherLayout.js', 'vouchers.js', 'printGrid.js', 'fonts.js', 'qr.js', 'localInfo.js', 'links.js']
+export const SHOP_FILES = ['voucherLayout.js', 'vouchers.js', 'printGrid.js', 'fonts.js', 'qr.js', 'localInfo.js', 'links.js', 'businessNames.js', 'siteConfig.js']
 const SCRIPTS = new Map([
   ['app.js', read('../assets/voucherApp.js')],
   ...SHOP_FILES.map(f => [f, read('../../../shared/' + f)]),

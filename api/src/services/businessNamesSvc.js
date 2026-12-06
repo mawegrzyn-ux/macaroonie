@@ -24,8 +24,16 @@
 //     ticks (decision 8): 16 hex of sha256 of the texts joined by line
 //     breaks. The online order checkout and the gift voucher shop send it
 //     back, and a sale whose words changed asks the guest to tick again.
-//   privacyPagePath(tx, tenantId)     the group's published Privacy page
-//     ('/p/<slug>'), or null: the one look-up of it.
+//   privacyPagePath(tx, tenantId)     the group's privacy page as the live
+//     site serves it ('/p/<slug>'), or null: the one look-up of it (decision
+//     12). It reads what GET /p/:pageSlug reads (siteDataSvc.js
+//     loadTenantBundle()): the published snapshot's tenant_pages, only while
+//     the site is switched on (tenant_site.is_published); the slug privacy
+//     first, else a legal page whose slug holds privacy, in the snapshot's
+//     order. Never the draft website_pages rows: a page made (Make legal
+//     pages) or renamed since the last Publish isn't served yet, and the
+//     stand-alone /vouchers shop is served with no published site at all.
+//     Online orders, the loyalty join forms and the voucher shop call it.
 
 import crypto from 'node:crypto'
 import { businessNames } from '../../../shared/businessNames.js'
@@ -77,10 +85,14 @@ export const wordsFingerprint = (...texts) =>
 
 export async function privacyPagePath(tx, tenantId) {
   const [row] = await tx`
-    SELECT '/p/' || p.slug AS path FROM website_pages p
-     WHERE p.tenant_id = ${tenantId} AND p.venue_id IS NULL AND p.is_published
-       AND (p.slug = 'privacy' OR (p.is_legal AND p.slug ILIKE '%privacy%'))
-     ORDER BY (p.slug = 'privacy') DESC, p.slug LIMIT 1
+    SELECT '/p/' || (pg->>'slug') AS path
+      FROM tenant_site ts
+     CROSS JOIN LATERAL jsonb_array_elements(COALESCE(ts.published_snapshot->'tenant_pages', '[]'::jsonb))
+           WITH ORDINALITY AS e(pg, n)
+     WHERE ts.tenant_id = ${tenantId} AND ts.is_published
+       AND (pg->>'slug' = 'privacy' OR (COALESCE((pg->>'is_legal')::boolean, false) AND pg->>'slug' ILIKE '%privacy%'))
+     ORDER BY (pg->>'slug' = 'privacy') DESC, n
+     LIMIT 1
   `
   return row?.path || null
 }
