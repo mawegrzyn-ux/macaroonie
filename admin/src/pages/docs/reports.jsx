@@ -258,7 +258,14 @@ export function Section() {
         loader of a venue&apos;s week (<Mono>computeWeek()</Mono> for the Rota page&apos;s routes,{' '}
         <Mono>loadRotaWeeks()</Mono> for many weeks at once, with the carry from earlier weeks and a memo for
         the run), then <Mono>computeRotaWeek()</Mono>; days come from <Mono>computeRotaDays()</Mono> and carry
-        hours only, since pay belongs to the week. A tip move counts as the Rota page counts it (taken out is a
+        hours only, since pay belongs to the week. Each week is worked out with the rules in force on its own
+        Monday (migration 342): <Mono>loadRuleBook()</Mono> reads the rules and their changes by week once per
+        run on the run&apos;s memo, and <Mono>book.at(monday)</Mono> / <Mono>book.person()</Mono> give each
+        week&apos;s settings, shifts, pots, role multipliers, pay and rates (rota_days groups its rows by venue
+        and Monday and uses that week&apos;s shifts). <Mono>rota_rule_changes</Mono> is in the rota subjects&apos;
+        WEEK_TABLES and DAY_TABLES (their from.tables), so the catalogue counts it as read by those subjects and it
+        has no decision of its own; the weeks a run looks at
+        include the sources that fed a pot in any week. A tip move counts as the Rota page counts it (taken out is a
         minus). H&amp;S days: <Mono>computeHsStatus()</Mono> (<Mono>services/hsStatus.js</Mono>, with{' '}
         <Mono>{'{ venueIds }'}</Mono>) for each day of the period up to today at each venue, expecting the checks
         set up now. It counts a reading as done only for a fridge, hold station and check time still set up
