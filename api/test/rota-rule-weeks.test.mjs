@@ -33,7 +33,8 @@
 //      shares refused, from the week after allowed  26 a new group's pot
 //      just made with a source ticked is deleted at once  27 pay type, paid
 //      per and rate move together: a rate from an earlier week replaces a
-//      later switch of pay type; a rate alone writes only the rate
+//      later switch of pay type; a rate alone writes only the rate. Case 26
+//      also has every pot off in a week: its pay says so (no_pots)
 //   28 own shift rates are part of the pay: the office's whole pay body,
 //      own rates included, from an earlier week replaces the later pay; an
 //      own rate alone keeps that week's pay type; removing a week's pay
@@ -1142,6 +1143,16 @@ test('a new group: a pot just made with a source ticked is deleted at once, and 
   assert.equal(await count('tip_pots', sql`id = ${oops.id}`), 0)
   assert.equal(await live(), null, 'feeds no pot: the every-week save kept no earlier pot')
   assert.equal(await count('rota_rule_changes', sql`tenant_id = ${tid}`), 0)
+
+  // Every pot off this week: the week's pay has no pot, and says how many
+  // pots are off and the service charge that feeds no pot (the Tips panel).
+  const payC = async () => ok(ownerC.get(`${R}/venues/${VC}/weeks/${thisWeek}/pay`))
+  const on = await payC()
+  assert.deepEqual([on.pots.map(p => p.name), on.no_pots], [['Main'], undefined])
+  await ok(ownerC.patch(`${R}/pots/${main.id}`, { is_active: false }), 'Main off')
+  await ok(ownerC.put(`/api/venues/${VC}/cash-recon/daily/${thisWeek}`, { sc: [{ source_id: card.id, amount: 40 }] }), 'card tips')
+  const off = await payC()
+  assert.deepEqual([off.pots, off.no_pots], [[], { pots: 1, sc_total: 40 }])
 })
 
 test('pay type, paid per and rate move together: a rate from an earlier week replaces a later switch of pay type', async () => {

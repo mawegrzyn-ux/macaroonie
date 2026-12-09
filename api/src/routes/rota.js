@@ -583,13 +583,37 @@ export function redactWeek(week, { pay, tips }) {
     out.moves = []
     out.tip_rounding = null
     out.tip_settled_in = null
+    delete out.no_pots
   }
   return out
 }
 
+/**
+ * With no pot on a week's pay (buildWeek() keeps the pots on that week and
+ * any holding money, so none means every pot is off that week and holds
+ * nothing): { pots, sc_total }. pots: how many tip pots the group has (0:
+ * none set up yet); sc_total: the venue's service charge and tips entered
+ * in Cash Recon that week, which then feeds no pot. The Rota page's Tips
+ * panel says which.
+ */
+async function noPotsWeek(tx, tenantId, venueId, monday) {
+  const [row] = await tx`
+    SELECT (SELECT COUNT(*) FROM tip_pots WHERE tenant_id = ${tenantId})::int AS pots,
+           COALESCE((SELECT SUM(e.amount)
+                       FROM cash_sc_entries e
+                       JOIN cash_sc_sources s ON s.id = e.source_id AND s.tenant_id = ${tenantId} AND s.venue_id = ${venueId}
+                       JOIN cash_daily_reports r ON r.id = e.report_id AND r.tenant_id = ${tenantId}
+                      WHERE e.tenant_id = ${tenantId} AND r.venue_id = ${venueId}
+                        AND r.report_date BETWEEN ${monday}::date AND ${monday}::date + 6), 0)::float8 AS sc_total
+  `
+  return row
+}
+
 async function weekFor(req, tx, monday) {
   const [pay, tips] = await Promise.all([permissionLevel(req, 'rota_pay'), permissionLevel(req, 'rota_tips')])
-  return redactWeek(await computeWeek(tx, req.tenantId, req.params.venueId, monday), { pay, tips })
+  const week = await computeWeek(tx, req.tenantId, req.params.venueId, monday)
+  if (!week.pots.length && tips !== 'none') week.no_pots = await noPotsWeek(tx, req.tenantId, req.params.venueId, monday)
+  return redactWeek(week, { pay, tips })
 }
 
 async function ensureWeekStaff(tx, tenantId, venueId, monday, staffId) {

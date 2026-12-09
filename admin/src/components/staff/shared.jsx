@@ -9,10 +9,11 @@
 // earlier week or every week asks first with what it changes), DeleteButton
 // with RuleDelete (a delete that says first whether it deletes or switches
 // off from a week what was used), RuleChangeList (changes by week, each
-// with Remove) and the words for rules and values.
+// with Remove, which asks the API first; a person's pay from a week is one
+// entry) and the words for rules and values (impactText(), removeText()).
 
 import { useEffect, useRef, useState } from 'react'
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
 import {
   DndContext, closestCenter, PointerSensor, TouchSensor, useSensor, useSensors,
@@ -352,13 +353,17 @@ export function ErrorNote({ error }) {
 // services/rotaRules.js) takes from_week ('start' = every week, a day = its
 // week, none = this week) and dry_run, and replies with the impact:
 // { from_week, every_week, this_week, changes: [{ rule, subj, from, to,
-// kept, filled? }], replaces, past_weeks, wage_weeks, this_week_changes }.
-// past_weeks are the weeks before this one; wage_weeks come only for a
-// change that can move pay. A person's pay type, paid per and rate change
-// together (the API's RULE_GROUPS: one it isn't sent comes back filled:
-// true), so the words put them as one pay with its unit. "This week" is
-// the API's (GET /setup's this_week, or a staff row's): the browser's date
-// stands in only until it has arrived.
+// kept, filled?, none_from? }], replaces, past_weeks, wage_weeks,
+// this_week_changes }. past_weeks are the weeks before this one; wage_weeks
+// come only for a change that can move pay. A person's pay type, paid per,
+// rate and own shift rates are one pay and change together (the API's
+// RULE_GROUPS: one it isn't sent comes back filled: true), so the words put
+// them as one pay with its unit, and each own rate in the unit the pay reads
+// it in. none_from, on a source's pot change: the later week it feeds no pot
+// from (the pot it goes back to is off from then). Removing a change
+// (DELETE /rule-changes/:id) takes a dry run too, worded by removeText(). "This
+// week" is the API's (GET /setup's this_week, or a staff row's): the
+// browser's date stands in only until it has arrived.
 
 const money = v => (v == null || v === '' ? null : '£' + Number(v).toFixed(2))
 const ROUND_MODES = { nearest: 'nearest', up: 'always up', down: 'always down' }
@@ -374,9 +379,15 @@ const PAYOUT = new Set(['pot.payout_method', 'pot.payout_to'])
 // carry is worked out from the exact shares (rotaCalc.js).
 const ROUNDING = new Set(['tip_round_to', 'tip_round_mode'])
 
-// A person's pay: its three rules, which change together, and the field
-// each is on a staff row.
+// A person's pay: pay type, paid per and rate (the field each is on a staff
+// row), and their own rate for each shift (staff.shift_rate), read in the
+// unit of the pay type. All four rules change together (RULE_GROUPS).
 const PAY_FIELDS = { 'staff.pay_type': 'pay_type', 'staff.pay_basis': 'pay_basis', 'staff.default_rate': 'default_rate' }
+const OWN_RATE = 'staff.shift_rate'
+const inPayGroup = rule => rule in PAY_FIELDS || rule === OWN_RATE
+
+/** Said when a source is left feeding no pot: its money is shared by nobody. */
+export const NO_POT_TEXT = 'A source that feeds no pot shares its money with nobody until you tick it in a pot again.'
 
 /** Pay with its unit: "£12.00 an hour", "£500.00 a week", "no rate". */
 export function payText(p) {
@@ -394,28 +405,68 @@ export function payText(p) {
 export function payIn(person, monday) {
   const out = {}
   for (const [rule, f] of Object.entries(PAY_FIELDS)) {
-    let found = null
-    for (const c of person?.changes ?? []) {
-      if (c.rule !== rule) continue
-      const from = c.from_week === '-infinity' ? '' : String(c.from_week).slice(0, 10)
-      if (from <= monday && (!found || from > found.from)) found = { from, value: c.value }
-    }
-    out[f] = found ? found.value : person?.[f]
+    out[f] = changeIn(person, c => c.rule === rule, monday, person?.[f])
   }
   return out
+}
+
+// The value of the latest of a person's changes that match, from on or
+// before `monday`, else `now` (the value set up now).
+function changeIn(person, match, monday, now) {
+  let found = null
+  for (const c of person?.changes ?? []) {
+    if (!match(c)) continue
+    const from = c.from_week === '-infinity' ? '' : String(c.from_week).slice(0, 10)
+    if (from <= monday && (!found || from > found.from)) found = { from, value: c.value }
+  }
+  return found ? found.value : now
+}
+
+/** A person's own rate for a shift in the week of `monday`, as payIn(); null for none. */
+export function ownRateIn(person, shiftId, monday) {
+  return changeIn(person, c => c.rule === OWN_RATE && c.shift_id === shiftId, monday,
+    person?.shift_rates?.[shiftId] ?? null)
+}
+
+/**
+ * The shifts a person has an own rate for now or has own-rate changes of,
+ * with any others given, in a steady order.
+ */
+function ownShifts(person, also = []) {
+  return [...new Set([
+    ...Object.keys(person?.shift_rates ?? {}),
+    ...(person?.changes ?? []).filter(c => c.rule === OWN_RATE).map(c => c.shift_id),
+    ...also,
+  ])].filter(Boolean).sort()
+}
+
+/**
+ * An own shift rate in the unit the pay reads it in (rotaCalc.js): an
+ * hourly rate for hourly pay, an amount a shift for fixed pay by the shift;
+ * fixed pay by the week or day doesn't use it.
+ */
+export function ownRateText(rate, pay) {
+  const amount = money(rate)
+  if (amount == null) return 'no own rate'
+  if (pay?.pay_type === 'hourly') return `${amount} an hour`
+  const basis = pay?.pay_basis || 'week'
+  return basis === 'shift' ? `${amount} a shift` : `${amount}, not used with pay by the ${basis}`
 }
 
 /**
  * Look-ups that name a rule's subjects, from the lists the page has. With
  * person (a staff row with its changes), payAt(monday) gives their pay that
- * week as it is before a save, so impactText() words pay with its unit.
+ * week as it is before a save, so impactText() words pay with its unit, and
+ * person is kept for their own shift rates (ownRateIn()).
  */
 export function ruleNames({ shifts = [], roles = [], pots = [], sources = [], person = null } = {}) {
   const by = list => new Map(list.map(x => [x.id, x]))
   const s = by(shifts), r = by(roles), p = by(pots), src = by(sources)
   return {
+    person,
     payAt: person ? monday => payIn(person, monday) : null,
     shift:  id => s.get(id)?.name ?? 'A shift',
+    ownRate: id => `Own rate for ${s.get(id)?.name ?? 'a shift'}`,
     role:   id => (id == null ? null : r.get(id)?.name ?? 'a role'),
     pot:    id => (id == null ? null : p.get(id)?.name ?? 'a tip pot'),
     source: id => {
@@ -441,7 +492,7 @@ export function ruleLabel(rule, subj = {}, names = ruleNames()) {
     case 'staff.default_rate':     return 'Rate'
     case 'staff.pay_method':       return 'Paid by'
     case 'staff.bank_amount':      return 'Bank transfer each week'
-    case 'staff.shift_rate':       return `${names.shift(subj.shift_id)} rate`
+    case 'staff.shift_rate':       return names.ownRate(subj.shift_id)
     case 'pot.distribution':       return `${names.pot(subj.pot_id)} shared`
     case 'pot.surcharges':         return `${names.pot(subj.pot_id)} fees`
     case 'pot.payout_method':      return `${names.pot(subj.pot_id)} paid in`
@@ -524,20 +575,31 @@ const wageWeeksText = mondays => {
 /**
  * What a change from a week does, in words, from a dry run's impact:
  * { lines, head, sub, venues, notes }. lines: what each rule goes from and
- * to in the week picked (every week: what it becomes). A change whose week
- * picked already has the new value only moves later changes back: then a
- * line for each later change it replaces that held another value says what
- * the weeks from it go from and to ("This week:" when that is only this
- * week). With the person known (names.payAt, ruleNames({ person })), their
- * pay type, paid per and rate are one line, "Pay", with its unit: they
- * change together, so every week from the start pays in the new unit.
- * head and sub: which weeks already on the rota change, by venue (venues
- * when more than one), and this week when it changes too; weeks that don't
- * run on are "between" the first and the last. notes: wages filled into
- * Cash Recon (only for pay, as the API gives wage_weeks: some of those past
- * weeks, named by venue, with three or more weeks in a row as a range), tip
- * moves and taps, what the weeks carry on, and the later changes it
- * replaces (a person's pay replaced from a week as one pay with its unit).
+ * to in the week picked (every week: what it becomes); a source going back
+ * to a pot that is off from a later week feeds it only until then
+ * (none_from: "Floor tips until w/c 21 Sep 2026, then no pot"). A change
+ * whose week picked already has the new value only moves later changes
+ * back: then a line for each later change it replaces that held another
+ * value says what the weeks from it go from and to ("This week:" when that
+ * is only this week). With the person known (names.payAt and names.person,
+ * ruleNames({ person })), their pay type, paid per and rate are one line,
+ * "Pay", with its unit, and each own shift rate whose words change at the
+ * start (its amount, or the unit a new pay type reads it in) has a line,
+ * "Own rate for Lunch: £11.00 an hour → £11.00 a shift": the pay and the own
+ * rates change together, so every week from the start pays in one unit.
+ * When the pay is moved back, each own rate gets a line for each later week
+ * of replaced pay where it read otherwise. head and sub: which weeks already
+ * on the rota change, by venue (venues when more than one), and this week
+ * when it changes too; weeks that don't run on are "between" the first and
+ * the last. notes: wages filled into Cash Recon (only for pay, as the API
+ * gives wage_weeks: some of those past weeks, named by venue, with three or
+ * more weeks in a row as a range), tip moves and taps, what the weeks carry
+ * on, and the later changes it replaces (a person's pay replaced from a
+ * week as one pay with its unit, and with it each own rate replaced that
+ * week that read otherwise than it will: "Own rate for Lunch: £70.00 a
+ * shift from w/c 21 Sep 2026 is removed; it is £11.00 an hour from w/c 14
+ * Sep 2026."), and, when a source is left feeding no pot (to null, or
+ * none_from), what that does (NO_POT_TEXT).
  */
 export function impactText({ week, impact }, names) {
   const changes = impact.changes ?? []
@@ -550,13 +612,17 @@ export function impactText({ week, impact }, names) {
   const byWeek = (a, b) => String(a.week).localeCompare(String(b.week))
   // A person's pay, worded as one when the person is known.
   const payAt = names?.payAt ?? null
+  const person = names?.person ?? null
   const isPay = x => !!payAt && x.rule in PAY_FIELDS
+  const isOwn = x => !!payAt && x.rule === OWN_RATE
 
   // The week picked already has the new value, so the change moves later
   // changes back: each of them ({ week, old }) that held another value goes
-  // to the new one from its week.
+  // to the new one from its week; one that reads as the week before it is
+  // said by that week's line already.
   const movedBack = (label, later, to) => {
-    const moved = later.filter(r => r.old !== to).sort(byWeek)
+    const sorted = [...later].sort(byWeek)
+    const moved = sorted.filter((r, i) => r.old !== to && !(i > 0 && sorted[i - 1].old === r.old))
     if (moved.length === 1 && moved[0].week === impact.this_week) return [`This week: ${label}: ${moved[0].old} → ${to}.`]
     return moved.map(r => `From ${wcText(r.week)}: ${label}: ${r.old} → ${to}.`)
   }
@@ -566,39 +632,71 @@ export function impactText({ week, impact }, names) {
     return movedBack(label, later(), to)
   }
 
-  // The pay replaced from each later week ({ week, rules }), and the week
-  // the changes' from and to are read at (setRules(): the start, else the
-  // week picked, else this week).
+  // The pay replaced from each later week ({ week, rules, own: the own rate
+  // changes replaced from it }), and the week the changes' from and to are
+  // read at (setRules(): the start, else the week picked, else this week).
   const payWeeks = []
-  for (const r of replaces.filter(isPay)) {
+  for (const r of replaces.filter(x => isPay(x) || isOwn(x))) {
     let w = payWeeks.find(x => x.week === r.from_week)
-    if (!w) payWeeks.push(w = { week: r.from_week, rules: new Set() })
-    w.rules.add(r.rule)
+    if (!w) payWeeks.push(w = { week: r.from_week, rules: new Set(), own: [] })
+    if (isOwn(r)) w.own.push(r)
+    else w.rules.add(r.rule)
   }
   payWeeks.sort(byWeek)
   const at = (every ? impact.from_week : from) ?? impact.this_week
 
+  // The pay at the start, before and after: both from the pay the start week
+  // has (a field with no change has its value in every week from it
+  // already). Each own rate there ({ id, before, after, named }): the
+  // person's (held now or with changes) and any the change names.
+  const start = payAt ? payAt(at) : {}
+  const was = { ...start }, now = { ...start }
+  for (const p of changes.filter(isPay)) {
+    was[PAY_FIELDS[p.rule]] = p.from
+    now[PAY_FIELDS[p.rule]] = p.to
+  }
+  const own = new Map(changes.filter(isOwn).map(c => [c.subj?.shift_id, c]))
+  const rates = payAt ? ownShifts(person, [...own.keys()]).map(id => {
+    const c = own.get(id)
+    const before = c ? c.from : ownRateIn(person, id, at)
+    return { id, before, after: c ? c.to : before, named: !!c }
+  }) : []
+  // The pay reads the same at the start: the change moves later pay back.
+  const back = payText(was) === payText(now)
+
   const lines = []
   let paySaid = false
   for (const c of changes) {
-    if (isPay(c)) {
+    if (isPay(c) || isOwn(c)) {
       if (paySaid) continue
       paySaid = true
-      // Both sides start from the pay the start week has: a field with no
-      // change has its value in every week from it already.
-      const start = payAt(at)
-      const was = { ...start }, now = { ...start }
-      for (const p of changes.filter(isPay)) {
-        was[PAY_FIELDS[p.rule]] = p.from
-        now[PAY_FIELDS[p.rule]] = p.to
+      if (changes.some(isPay)) {
+        lines.push(...lineOf('Pay', payText(was), payText(now),
+          () => payWeeks.filter(w => w.rules.size).map(w => ({ week: w.week, old: payText(payAt(w.week)) }))))
       }
-      lines.push(...lineOf('Pay', payText(was), payText(now),
-        () => payWeeks.map(w => ({ week: w.week, old: payText(payAt(w.week)) }))))
+      for (const r of rates) {
+        const label = names.ownRate(r.id)
+        const a = ownRateText(r.before, was), b = ownRateText(r.after, now)
+        if (every) {
+          if (r.named || a !== b) lines.push(`Every week: ${label} becomes ${b}.`)
+        } else if (a !== b) {
+          lines.push(`From ${wcText(from)}: ${label}: ${a} → ${b}.`)
+        } else if (back) {
+          // Moved back: each later week of replaced pay where this own rate
+          // read otherwise (its own change, or the unit that week's pay read it in).
+          lines.push(...movedBack(label, payWeeks.map(w => ({
+            week: w.week, old: ownRateText(ownRateIn(person, r.id, w.week), payAt(w.week)),
+          })), b))
+        }
+      }
       continue
     }
     const label = ruleLabel(c.rule, c.subj, names)
     const value = v => ruleValue(c.rule, v, names)
-    lines.push(...lineOf(label, value(c.from), value(c.to),
+    // A source going back to a pot that is off from a later week.
+    const to = c.rule === 'source.pot' && c.to != null && c.none_from
+      ? `${value(c.to)} until ${wcText(c.none_from)}, then no pot` : value(c.to)
+    lines.push(...lineOf(label, value(c.from), to,
       () => replaces.filter(r => field(r) === field(c)).map(r => ({ week: r.from_week, old: value(r.value) }))))
   }
 
@@ -651,12 +749,16 @@ export function impactText({ week, impact }, names) {
   if (past.length && shares.some(c => !ROUNDING.has(c.rule))) {
     notes.push('The tips those weeks carry into later weeks can change too.')
   }
+  // A source left feeding no pot, from the start or from a later week.
+  if (changes.some(c => c.rule === 'source.pot' && (c.to == null || c.none_from))) notes.push(NO_POT_TEXT)
   // The later changes it replaces, as the API lists them; a person's pay
   // replaced from a week is one pay, with the unit those weeks had, in week
-  // order where the first of them is.
+  // order where the first of them is, each week with the own rates it
+  // replaces there that read otherwise than they will from the start.
+  const since = every ? ' in every week' : ` from ${wcText(from)}`
   let payNoted = false
   for (const r of replaces) {
-    if (!isPay(r)) {
+    if (!isPay(r) && !isOwn(r)) {
       notes.push(`It replaces the change from ${wcText(r.from_week)} (${ruleLabel(r.rule, r.subj, names)}: ${ruleValue(r.rule, r.value, names)}).`)
       continue
     }
@@ -664,12 +766,116 @@ export function impactText({ week, impact }, names) {
     payNoted = true
     for (const w of payWeeks) {
       const had = payAt(w.week)
-      notes.push(w.rules.has('staff.pay_type')
-        ? `It replaces the switch to ${had.pay_type === 'hourly' ? 'hourly' : 'fixed'} pay, ${payText(had)}, from ${wcText(w.week)}.`
-        : `It replaces the change from ${wcText(w.week)} (Pay: ${payText(had)}).`)
+      const said = []
+      if (w.rules.size) {
+        said.push(w.rules.has('staff.pay_type')
+          ? `It replaces the switch to ${had.pay_type === 'hourly' ? 'hourly' : 'fixed'} pay, ${payText(had)}, from ${wcText(w.week)}.`
+          : `It replaces the change from ${wcText(w.week)} (Pay: ${payText(had)}).`)
+      }
+      for (const o of w.own) {
+        const after = rates.find(x => x.id === o.subj?.shift_id)?.after ?? null
+        const old = ownRateText(o.value, had), then = ownRateText(after, now)
+        if (old === then) continue
+        const label = names.ownRate(o.subj?.shift_id)
+        said.push((o.value == null
+          ? `${label}, taken off from ${wcText(w.week)}: that change is removed; `
+          : `${label}: ${old} from ${wcText(w.week)} is removed; `)
+          + (after == null ? `there is none${since}.` : `it is ${then}${since}.`))
+      }
+      if (said.length) notes.push(said.join(' '))
     }
   }
   return { lines, head, sub, venues, notes }
+}
+
+// A rule's field: its rule and subject, from a row's columns or a change's subj.
+const keyOf = (rule, s = {}) => rule + '|' + [s.shift_id, s.role_id, s.staff_id, s.pot_id, s.source_id].map(x => x ?? '').join(':')
+const fieldKey = c => keyOf(c.rule, c)
+const ymd = w => (w === '-infinity' ? '' : String(w).slice(0, 10))
+
+// Lines for a value over stretches of weeks: weeks are the Mondays it can
+// change on (the first the change's), before(w) / after(w) its words in a
+// week; stretches in a row that read the same are one, and only those whose
+// words change get a line ("w/c 21 Sep to w/c 5 Oct 2026: Pay: a → b.", the
+// last "From w/c 12 Oct 2026: ...").
+function stretchLines(label, weeks, before, after) {
+  const runs = []
+  for (const w of weeks) {
+    const a = before(w), b = after(w)
+    const run = runs[runs.length - 1]
+    if (run && run.a === a && run.b === b) continue
+    runs.push({ week: w, a, b })
+  }
+  return runs.flatMap((r, i) => {
+    if (r.a === r.b) return []
+    const next = runs[i + 1]
+    return [`${next ? rangeText(r.week, addYmd(next.week, -7)) : `From ${wcText(r.week)}`}: ${label}: ${r.a} → ${r.b}.`]
+  })
+}
+
+/**
+ * What removing a change does, in words, from the dry run of DELETE
+ * /rule-changes/:id (removeRuleChange(): { from_week, this_week, removed:
+ * [{ id, rule, subj, value, before }], changes: [{ rule, subj, from, to,
+ * now, none_from? }], past_weeks, wage_weeks, this_week_changes }), as
+ * impactText() words a change: { what, lines, head, sub, venues, notes }.
+ * what: the rows it takes, when more than one (a person's pay changes as
+ * one: their pay type, paid per, rate and own rates changed that week go
+ * together). lines, for a person's pay (names.person): the pay, and each own
+ * rate, over the stretches of weeks from the change on, read from their
+ * changes without the ones removed, so a later change left in place shows
+ * how it reads after ("From w/c 12 Oct 2026: Pay: £600.00 a week → £600.00
+ * an hour." for a later rate the removal leaves in the earlier unit). For
+ * any other rule, what the weeks from it go from and to, up to the next
+ * change of the same rule in rows (the list's), and for a source going back
+ * to a pot that is off from a later week, until when it feeds it
+ * (none_from). head, sub, venues and notes as impactText().
+ */
+export function removeText(reply, names, rows = []) {
+  const t = impactText({ week: reply.from_week, impact: { ...reply, replaces: [] } }, names)
+  const from = ymd(reply.from_week)
+  const changes = reply.changes ?? []
+  const removed = reply.removed ?? []
+  const gone = new Set(removed.map(r => r.id))
+  const person = names?.payAt ? names.person : null
+  const pay = !!person && changes.some(c => inPayGroup(c.rule))
+  const lines = []
+
+  if (pay) {
+    // The person as they are after it: their changes without the rows removed.
+    const after = { ...person, changes: (person.changes ?? []).filter(c => !gone.has(c.id)) }
+    const weeks = [...new Set([from, ...(person.changes ?? [])
+      .filter(c => inPayGroup(c.rule) && !gone.has(c.id) && ymd(c.from_week) > from)
+      .map(c => ymd(c.from_week))])].sort()
+    lines.push(...stretchLines('Pay', weeks, w => payText(payIn(person, w)), w => payText(payIn(after, w))))
+    for (const id of ownShifts(person)) {
+      lines.push(...stretchLines(names.ownRate(id), weeks,
+        w => ownRateText(ownRateIn(person, id, w), payIn(person, w)),
+        w => ownRateText(ownRateIn(after, id, w), payIn(after, w))))
+    }
+    if (!lines.length) lines.push(`The pay reads the same in every week from ${wcText(from)} without it.`)
+  }
+  for (const c of changes) {
+    if (pay && inPayGroup(c.rule)) continue
+    const label = ruleLabel(c.rule, c.subj, names)
+    const value = v => ruleValue(c.rule, v, names)
+    const next = rows
+      .filter(r => !gone.has(r.id) && ymd(r.from_week) > from && fieldKey(r) === keyOf(c.rule, c.subj))
+      .map(r => ymd(r.from_week)).sort()[0]
+    const to = c.rule === 'source.pot' && c.to != null && c.none_from
+      ? `${value(c.to)} until ${wcText(c.none_from)}, then no pot (${value(c.to)} is off from then)`
+      : value(c.to)
+    lines.push(`From ${wcText(from)}: ${label}: ${value(c.from)} → ${to}${next ? `, until the change from ${wcText(next)}` : ''}.`)
+  }
+
+  const PART = { 'staff.pay_type': 'pay type', 'staff.pay_basis': 'paid per', 'staff.default_rate': 'rate' }
+  const what = removed.length > 1
+    ? (removed.some(r => inPayGroup(r.rule))
+      ? `A person's pay changes as one, so this removes their whole pay change from ${wcText(from)}: `
+      : `This removes the changes from ${wcText(from)}: `)
+      + `${listText(removed.map(r => PART[r.rule] ?? ruleLabel(r.rule, r.subj, names).replace(/^Own rate/, 'own rate')))}.`
+    : null
+  return { ...t, what, lines }
 }
 
 /**
@@ -803,10 +1009,11 @@ export function useRuleSave(send, { onSaved, thisWeek } = {}) {
 /**
  * The words of a dry run's impact (impactText()), as the confirms show them.
  * No scroll box of their own: they sit in an editor's scrolling body, which
- * a swipe over them scrolls.
+ * a swipe over them scrolls. skip: a note said already above them.
  */
-function ImpactWords({ week, impact, names }) {
+function ImpactWords({ week, impact, names, skip = null }) {
   const t = impactText({ week, impact }, names)
+  if (skip) t.notes = t.notes.filter(n => n !== skip)
   return (
     <div className="space-y-1.5 text-xs text-amber-900">
       {t.lines.map(l => <p key={l} className="font-medium">{l}</p>)}
@@ -940,9 +1147,11 @@ export function DeleteButton({ label, onClick, disabled }) {
  * the words must say for this week too (a pot's sources) goes in words().
  * A switch-off the API refuses from the week picked (reply.blocked, a pot
  * with shares typed by hand in a week it would take money out of) shows
- * the API's words in place of Yes, with the week field kept so a later
- * week can be picked; the same refusal on the write (422) shows under the
- * buttons. send(dated) makes the DELETE with from_week / dry_run in its
+ * the API's words in place of Yes, with the week field kept: the words name
+ * the week after the latest one typed ("Switch it off from w/c 30 Nov 2026
+ * or later"), which the field can pick, or, when shares were typed this
+ * week, say to clear them on the Rota page first (no week can be picked
+ * then). The same refusal on the write (422) shows under the buttons. send(dated) makes the DELETE with from_week / dry_run in its
  * query; onDone() after it, onCancel() to close the panel.
  */
 export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
@@ -1022,7 +1231,8 @@ export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
       )}
       {planned && !blocked && week && reply && reaches(reply) && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
-          <ImpactWords week={week} impact={reply} names={names} />
+          {/* words() says what a source left in no pot does already. */}
+          <ImpactWords week={week} impact={reply} names={names} skip={NO_POT_TEXT} />
         </div>
       )}
       {/* The refusal sits with the buttons, so it comes into view with them. */}
@@ -1055,50 +1265,165 @@ export function datedQuery(dated) {
   return s ? `?${s}` : ''
 }
 
-const fieldKey = c => c.rule + '|' + [c.shift_id, c.role_id, c.staff_id, c.pot_id, c.source_id].map(x => x ?? '').join(':')
+/**
+ * The list's entries, in its order: each change on its own, except a
+ * person's pay, whose changes from one week (pay type, paid per, rate, own
+ * rates) are one entry, removed as one.
+ */
+function changeEntries(rows) {
+  const out = []
+  const pay = new Map()
+  for (const c of rows) {
+    if (!inPayGroup(c.rule)) { out.push({ key: c.id, rows: [c] }); continue }
+    const k = `pay|${c.staff_id}|${ymd(c.from_week)}`
+    if (!pay.has(k)) { const e = { key: k, pay: true, rows: [] }; pay.set(k, e); out.push(e) }
+    pay.get(k).rows.push(c)
+  }
+  return out
+}
+
+/**
+ * An entry's words, one line each. A week's pay (with the person known): the
+ * pay before and from it with their units, and each own rate whose words
+ * change ("Pay: £10.00 an hour → £500.00 a week", "Own rate for Lunch:
+ * £11.00 an hour → £70.00 a shift"); any other change, its value before and
+ * from then.
+ */
+function entryWords(e, names) {
+  const one = c => `${ruleLabel(c.rule, c, names)}: ${ruleValue(c.rule, c.before, names)} → ${ruleValue(c.rule, c.value, names)}`
+  if (!e.pay || !names?.payAt) return e.rows.map(one)
+  const person = names.person
+  const week = ymd(e.rows[0].from_week)
+  const prev = addYmd(week, -7)
+  const a = names.payAt(prev), b = names.payAt(week)
+  const out = []
+  if (payText(a) !== payText(b)) out.push(`Pay: ${payText(a)} → ${payText(b)}`)
+  for (const id of ownShifts(person)) {
+    const x = ownRateText(ownRateIn(person, id, prev), a), y = ownRateText(ownRateIn(person, id, week), b)
+    if (x !== y) out.push(`${names.ownRate(id)}: ${x} → ${y}`)
+  }
+  return out.length ? out : [`Pay stays ${payText(b)}`]
+}
+
+/**
+ * Remove's confirm, under its entry: it asks the API first (DELETE
+ * /rule-changes/:id with dry_run) and says what removing does
+ * (removeText()), then Yes, remove does it. It comes into view when it
+ * opens and when the answer arrives, its buttons too.
+ */
+function RemoveConfirm({ entry, rows, names, onDone, onCancel }) {
+  const api = useApi()
+  const id = entry.rows[0].id
+  const [reply, setReply] = useState(null)
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [ref, buttonsRef] = useIntoView(reply ?? 'open')
+
+  useEffect(() => {
+    let live = true
+    setReply(null)
+    setError(null)
+    api.delete(`/rota/rule-changes/${id}?dry_run=true`)
+      .then(r => { if (live) setReply(r) })
+      .catch(err => { if (live) setError(err) })
+    return () => { live = false }
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function yes() {
+    setBusy(true)
+    setError(null)
+    try {
+      onDone(await api.delete(`/rota/rule-changes/${id}`))
+    } catch (err) {
+      setError(err)
+      setBusy(false)
+    }
+  }
+
+  const t = reply ? removeText(reply, names, rows) : null
+  return (
+    <div ref={ref} className="basis-full rounded-lg border border-red-200 bg-red-50 p-3 space-y-2" data-testid="rule-remove">
+      {!reply && !error && (
+        <p className="text-xs text-red-900 flex items-center gap-1.5">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Checking what this would change.
+        </p>
+      )}
+      {t && (
+        <div className="space-y-1.5 text-xs text-red-900">
+          {t.what && <p>{t.what}</p>}
+          {t.lines.map(l => <p key={l} className="font-medium">{l}</p>)}
+          <p className="font-medium">{t.head}</p>
+          {t.sub && <p>{t.sub}</p>}
+          {t.venues.length > 0 && (
+            <ul className="list-disc pl-5 space-y-0.5">{t.venues.map(v => <li key={v}>{v}</li>)}</ul>
+          )}
+          {t.notes.map(n => <p key={n}>{n}</p>)}
+        </div>
+      )}
+      <div ref={buttonsRef} className="flex flex-wrap gap-2">
+        {reply && (
+          <button type="button" onClick={yes} disabled={busy}
+            className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
+            {busy && <Loader2 className="w-4 h-4 animate-spin" />} Yes, remove
+          </button>
+        )}
+        <button type="button" onClick={onCancel} disabled={busy}
+          className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
+          Cancel
+        </button>
+      </div>
+      <ErrorNote error={error} />
+    </div>
+  )
+}
 
 /**
  * Rule changes by week, latest week first, each with Remove: the weeks it
- * covered go back to the value before it. The row for how a rule was
- * before its first change ('-infinity') isn't listed. A change with no
- * changed_by (the ones migration 342 made) shows only its date. Without
- * canRemove (View access) the list is read only.
+ * covered go back to the value before it. A person's pay changed from one
+ * week (pay type, paid per, rate and own shift rates) is one entry worded
+ * with its units, and its Remove takes all of it (the API removes a week's
+ * pay as one). Remove asks the API first and says what each week goes back
+ * to, before Yes, remove (RemoveConfirm). The row for how a rule was before
+ * its first change ('-infinity') isn't listed. A change with no changed_by
+ * (the ones migration 342 made) shows only its date. Without canRemove
+ * (View access) the list is read only.
  */
 export function RuleChangeList({ changes, names, canRemove, onRemoved, empty = 'No rule has been changed from a week yet.' }) {
-  const api = useApi()
-  const remove = useMutation({
-    mutationFn: id => api.delete(`/rota/rule-changes/${id}`),
-    onSuccess: r => onRemoved?.(r),
-  })
-  const rows = (changes ?? []).filter(c => c.from_week !== '-infinity')
+  const [asking, setAsking] = useState(null) // the entry whose Remove is open
+  const all = changes ?? []
+  const rows = all.filter(c => c.from_week !== '-infinity')
   if (!rows.length) return <p className="text-sm text-muted-foreground py-2">{empty}</p>
   return (
-    <div className="space-y-2">
-      <div className="rounded-lg border divide-y" data-testid="rule-changes">
-        {rows.map(c => {
-          const later = rows.some(o => o.id !== c.id && fieldKey(o) === fieldKey(c) && o.from_week > c.from_week)
-          const was = ruleValue(c.rule, c.before, names)
-          return (
-            <div key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 min-h-[48px]">
-              <div className="flex-1 min-w-[12rem]">
-                <p className="text-sm">
-                  <span className="font-medium">From {wcText(c.from_week)}</span>
-                  {' · '}{ruleLabel(c.rule, c, names)}: {was} → {ruleValue(c.rule, c.value, names)}
-                </p>
-                <p className="text-[11px] text-muted-foreground truncate">
-                  Changed {c.changed_at ? format(parseISO(String(c.changed_at)), 'd MMM yyyy') : ''}{c.changed_by ? `, ${c.changed_by}` : ''}
-                </p>
-              </div>
-              {canRemove && (
-                <ConfirmDelete big text="Remove" label={`Remove the change from ${wcText(c.from_week)}`} confirmLabel="Yes, remove"
-                  disabled={remove.isPending} onConfirm={() => remove.mutate(c.id)}
-                  message={`Weeks from ${wcText(c.from_week)}${later ? ' until the next change' : ''} go back to ${was}.`} />
-              )}
+    <div className="rounded-lg border divide-y" data-testid="rule-changes">
+      {changeEntries(rows).map(e => {
+        const c = e.rows[0]
+        const words = entryWords(e, names)
+        const last = e.rows.reduce((x, y) => (String(y.changed_at ?? '') > String(x.changed_at ?? '') ? y : x))
+        return (
+          <div key={e.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 min-h-[48px]">
+            <div className="flex-1 min-w-[12rem]">
+              <p className="text-sm">
+                <span className="font-medium">From {wcText(c.from_week)}</span>{' · '}{words[0]}
+              </p>
+              {words.slice(1).map(w => <p key={w} className="text-sm">{w}</p>)}
+              <p className="text-[11px] text-muted-foreground truncate">
+                Changed {last.changed_at ? format(parseISO(String(last.changed_at)), 'd MMM yyyy') : ''}{last.changed_by ? `, ${last.changed_by}` : ''}
+              </p>
             </div>
-          )
-        })}
-      </div>
-      <ErrorNote error={remove.error} />
+            {canRemove && asking !== e.key && (
+              <button type="button" onClick={() => setAsking(e.key)}
+                aria-label={`Remove the ${e.pay ? 'pay ' : ''}change from ${wcText(c.from_week)}`}
+                className="h-12 px-3 shrink-0 rounded-lg border text-xs font-medium text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation">
+                Remove
+              </button>
+            )}
+            {canRemove && asking === e.key && (
+              <RemoveConfirm entry={e} rows={all} names={names} onCancel={() => setAsking(null)}
+                onDone={r => { setAsking(null); onRemoved?.(r) }} />
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }

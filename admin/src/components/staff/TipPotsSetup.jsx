@@ -20,7 +20,9 @@
 // and a line with amounts too. Either way its sources come out of it from
 // the week, and the delete box names each from the dry run's changes
 // (potSourceWords()): a source never goes back into a pot that is off then
-// (it feeds no pot). A switch-off the API refuses from the week picked
+// (it feeds no pot), and one that goes back to a pot switched off from a
+// later week feeds no pot from that week (none_from). A switch-off the API
+// refuses from the week picked
 // (shares typed by hand in a week it would take money out of) shows the
 // API's words in place of Yes (RuleDelete, reply.blocked).
 
@@ -31,7 +33,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
   SortableRows, Modal, Field, inputCls, ConfirmDelete, ErrorNote, Segmented, useScSources,
-  wcText, RuleWeekField, useRuleSave, RuleSaveButtons, DeleteButton, RuleDelete, datedQuery, listText,
+  wcText, RuleWeekField, useRuleSave, RuleSaveButtons, DeleteButton, RuleDelete, datedQuery, listText, NO_POT_TEXT,
 } from '@/components/staff/shared'
 import { cleanSurcharges } from '@shared/tipPots.js'
 
@@ -64,27 +66,36 @@ const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 /**
  * Where a pot's sources go when it is deleted or switched off, from the
  * dry run's source.pot changes (from: this pot; to: the pot the source
- * fed before, or null): "Card tips (Ware) goes back to Floor tips and Tab
- * (Ware) feeds no pot". to is null for a source that fed no pot before,
- * one whose pot before is off then (the API never puts a source back into
- * an off pot), one that fed this pot all along, and one moved into it for
- * every week (a group with nothing on the rota yet keeps no earlier pot).
- * { text, none }: text empty when no source moves (then no source feeds it
- * from the week picked, and nothing is said of them); none when some
- * source feeds no pot.
+ * fed before, or null; none_from: the later week that pot is off from):
+ * "Card tips (Ware) goes back to Floor tips until w/c 21 Sep 2026, then
+ * feeds no pot (Floor tips is off from then) and Tab (Ware) feeds no pot".
+ * to is null for a source that fed no pot before, one whose pot before is
+ * off in the week picked (the API never puts a source back into an off
+ * pot), one that fed this pot all along, and one moved into it for every
+ * week (a group with nothing on the rota yet keeps no earlier pot). A
+ * source whose pot before is on in the week picked but off from a later
+ * week goes back to it only until then (none_from). { text, none }: text
+ * empty when no source moves (then no source feeds it from the week
+ * picked, and nothing is said of them); none when some source feeds no
+ * pot in some week from the week picked.
  */
 function potSourceWords(changes, names) {
   const moves = (changes ?? []).filter(c => c.rule === 'source.pot')
   return {
-    text: listText(moves.map(c => (c.to != null
-      ? `${names.source(c.subj.source_id)} goes back to ${names.pot(c.to)}`
-      : `${names.source(c.subj.source_id)} feeds no pot`))),
-    none: moves.some(c => c.to == null),
+    text: listText(moves.map(c => {
+      const source = names.source(c.subj.source_id)
+      if (c.to == null) return `${source} feeds no pot`
+      const pot = names.pot(c.to)
+      return c.none_from
+        ? `${source} goes back to ${pot} until ${wcText(c.none_from)}, then feeds no pot (${pot} is off from then)`
+        : `${source} goes back to ${pot}`
+    })),
+    none: moves.some(c => c.to == null || !!c.none_from),
   }
 }
 
 // Said when a source is left feeding no pot: its money is shared by nobody.
-const NO_POT = ' A source that feeds no pot shares its money with nobody until you tick it in a pot again.'
+const NO_POT = ' ' + NO_POT_TEXT
 
 function invalidateAll(qc) {
   qc.invalidateQueries({ queryKey: ['rota-setup'] })

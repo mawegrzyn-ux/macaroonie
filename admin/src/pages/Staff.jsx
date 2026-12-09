@@ -16,11 +16,13 @@
 // Role and pay by week (migration 342): a change of role, pay type, rate,
 // paid by or a per-shift rate applies from a week (this week unless an
 // earlier one is picked); earlier weeks keep what they had. Save sends only
-// the role and pay fields changed, with from_week, except that pay type,
-// paid per and rate go together (the API's RULE_GROUPS): when any of them
-// changed all three are sent as the form has them, so the pay the form
-// shows is the pay from the week picked. The person's changes are listed
-// with Remove.
+// the role and paid-by fields changed, with from_week, except the pay: pay
+// type, paid per, rate and the own shift rates are one (the API's
+// RULE_GROUPS, an own rate being read in the unit of the pay type), so when
+// any part of it changed all of it is sent as the form shows it, the own
+// rates as the whole shift_rates list. What the form shows is then the pay
+// from the week picked. The person's changes are listed with Remove (a
+// week's pay as one entry, removed as one).
 
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -327,7 +329,7 @@ function rateLabel(payType, basis) {
 }
 
 const num = v => (v === '' || v == null ? null : Number(v))
-// Pay type, paid per and rate: one pay, saved together.
+// Pay type, paid per and rate: with the own shift rates, one pay, saved together.
 const PAY_GROUP = ['pay_type', 'pay_basis', 'default_rate']
 const paysPerShift = p => p.pay_type === 'hourly' || p.pay_basis === 'shift'
 
@@ -347,27 +349,31 @@ function payOf(p) {
 const cents = v => (v === '' || v == null ? null : Math.round(Number(v) * 100))
 
 /**
- * The own shift rates edited in the form, against the person as loaded
- * ({ shift_id: rate, or null for none }): only the rates that differ. The
- * rates count only when paid hourly or per shift and are hidden otherwise:
- * changing the pay away from that takes them all off, and hidden rates are
- * otherwise left as they are.
+ * The own shift rates the form has, as they apply: paid hourly or per shift,
+ * the rates in the form; otherwise they are hidden and not used, so
+ * changing the pay away from hourly or per shift takes them all off, and
+ * hidden rates are otherwise kept as the person has them.
  */
-function rateEdits(form, base) {
+function formRates(form, base) {
+  if (paysPerShift(form)) return form.shift_rates ?? {}
+  return paysPerShift(base) ? {} : base.shift_rates ?? {}
+}
+
+/** Whether the own shift rates the form has differ from the person's as loaded. */
+function ratesEdited(form, base) {
   const was = base.shift_rates ?? {}
-  const now = paysPerShift(form) ? (form.shift_rates ?? {}) : paysPerShift(base) ? {} : was
-  return Object.fromEntries([...new Set([...Object.keys(was), ...Object.keys(now)])]
-    .filter(id => cents(now[id]) !== cents(was[id]))
-    .map(id => [id, cents(now[id]) == null ? null : Number(now[id])]))
+  const now = formRates(form, base)
+  return [...new Set([...Object.keys(was), ...Object.keys(now)])].some(id => cents(now[id]) !== cents(was[id]))
 }
 
 /**
- * The whole shift_rates list the API takes: the rates the person holds now
- * with only the form's edits applied. The API writes a change only for a
- * rate that differs, so a rate left alone keeps its earlier weeks.
+ * The whole shift_rates list the API takes: the own rates the form has
+ * (formRates(); a blank is no own rate). Sent with the rest of the pay, so
+ * every own rate from the week picked is what the form shows; a shift left
+ * out has no own rate from then.
  */
-function ratesList(held, edits) {
-  return Object.entries({ ...held, ...edits })
+function ratesList(form, base) {
+  return Object.entries(formRates(form, base))
     .filter(([, rate]) => rate != null && rate !== '')
     .map(([shift_id, rate]) => ({ shift_id, rate: Number(rate) }))
 }
@@ -429,13 +435,14 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
   const pay = payOf(form)
   const basePay = payOf(base)
   const changedPay = Object.fromEntries(Object.entries(pay).filter(([k, v]) => v !== basePay[k]))
-  // Any of pay type, paid per and rate changed: all three as the form has
-  // them, so a rate from an earlier week can't be read in a later week's
-  // other unit (the API would fill the others in from the week picked).
-  if (PAY_GROUP.some(k => k in changedPay)) for (const k of PAY_GROUP) changedPay[k] = pay[k]
-  const edits = rateEdits(form, base)
-  const ratesChanged = Object.keys(edits).length > 0
-  const dated = Object.keys(changedPay).length > 0 || ratesChanged
+  // Any part of the pay changed (pay type, paid per, rate or an own shift
+  // rate): all of it as the form shows it, own rates too, so the pay from
+  // the week picked is the form's. Sent in part, the API would fill in the
+  // rest at that week's values, which could read an own rate of £11.00 an
+  // hour as £11.00 a shift.
+  const payChanged = PAY_GROUP.some(k => k in changedPay) || ratesEdited(form, base)
+  if (payChanged) for (const k of PAY_GROUP) changedPay[k] = pay[k]
+  const dated = Object.keys(changedPay).length > 0
   // Back to this week once nothing dated is changed.
   useEffect(() => { if (!dated) setWeek(null) }, [dated])
 
@@ -449,7 +456,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
     name: form.name.trim(),
     is_active: form.is_active,
     ...changedPay,
-    ...(ratesChanged ? { shift_rates: ratesList(live?.shift_rates ?? base.shift_rates ?? {}, edits) } : {}),
+    ...(payChanged ? { shift_rates: ratesList(form, base) } : {}),
     ...d,
   }), { onSaved: () => { refresh(); onClose() }, thisWeek })
   const set = patch => { setForm(f => ({ ...f, ...patch })); rs.cancel() }
@@ -506,7 +513,8 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
           onChange={e => set({ default_rate: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="0.00" />
       </Field>
       {perShift && (
-        <Field group label={form.pay_type === 'hourly' ? 'Hourly rate per shift (blank = default rate)' : 'Amount per shift (blank = default amount)'}>
+        <Field group label={form.pay_type === 'hourly' ? 'Hourly rate per shift (blank = default rate)' : 'Amount per shift (blank = default amount)'}
+          hint="Part of the pay: these apply from the same week as it.">
           {activeShifts.length === 0 ? (
             <p className="text-xs text-muted-foreground">No shifts yet. Add them on the Rota setup page.</p>
           ) : (
@@ -562,7 +570,8 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
               <h3 className="text-sm font-semibold flex-1">Role and pay changes</h3>
             </div>
             <p className="text-xs text-muted-foreground">
-              Changes made from a week, latest week first. Remove one to put its weeks back to what they had before it.
+              Changes made from a week, latest week first. A week's pay (pay type, rate and own shift rates) is one
+              entry. Remove one to put its weeks back to what they had before it; it shows what that changes first.
             </p>
             <RuleChangeList changes={live.changes} names={names} canRemove onRemoved={afterRemove}
               empty="No role or pay change from a week yet." />

@@ -1991,7 +1991,28 @@ export function RotaTipsTable({ venueId, weekStart, canEdit, sections = ALL_TIP_
 
   const pots = data.pots ?? []
   if (!pots.length) {
-    return <p className="text-sm text-muted-foreground py-4 text-center">No tip pots set up yet. Add one in Rota setup.</p>
+    // No pot on this week: none set up yet, or every pot is off this week
+    // (no_pots from the API), when this week's service charge feeds no pot.
+    const none = data.no_pots ?? null
+    const sc = none?.sc_total ?? 0
+    return (
+      <div className="py-4 text-center space-y-1" data-testid="rota-tips-no-pots">
+        {none?.pots > 0 ? (
+          <>
+            <p className="text-sm text-muted-foreground">
+              Every tip pot is off in {wcText(weekStart)}. Switch one on from this week in Rota setup to share tips here.
+            </p>
+            {Math.round(sc * 100) !== 0 && (
+              <p className="text-sm text-amber-800">
+                {fmt(sc)} of service charge and tips this week goes to no pot, so nobody shares it.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">No tip pots set up yet. Add one in Rota setup.</p>
+        )}
+      </div>
+    )
   }
   const sharedPots = pots.filter(p => p.distribution !== 'house')
   const hasPoints = pots.some(p => p.distribution === 'points')
