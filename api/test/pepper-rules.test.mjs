@@ -373,7 +373,9 @@ test('a notice carrying an order\'s total leaves it out for people who can\'t se
   assert.equal(toOperator.length, 1, JSON.stringify(sent.map(n => n.device)))
   assert.equal(toOwner.length, 1)
   assert.equal(toOperator[0].title, 'Order PO-9 for (amount not shown)')
-  assert.ok(!JSON.stringify(toOperator[0]).includes('777'), 'no total for someone without purchasing prices')
+  // tag is 'notice:' + Date.now(), which can hold 777 by chance: check what the person sees.
+  const { tag, device, ...shown } = toOperator[0]
+  assert.ok(!JSON.stringify(shown).includes('777'), 'no total for someone without purchasing prices')
   assert.match(toOperator[0].body, /Price Co: \(amount not shown\) due/)
   assert.equal(toOwner[0].title, 'Order PO-9 for £777.5', 'the owner sees prices')
   // The one rule of who sees prices is the purchasing routes' own.
