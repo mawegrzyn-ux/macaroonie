@@ -447,26 +447,42 @@ const rangeText = (from, to) => {
   const sameYear = String(from).slice(0, 4) === String(to).slice(0, 4)
   return `${sameYear ? `w/c ${shortWeek(from)}` : wcText(from)} to ${wcText(to)}`
 }
-const listText = items => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`)
-// A venue's wage weeks: each week, or from when to when and how many when
-// there are more than three ("w/c 5 Oct to w/c 23 Nov 2026, 8 weeks").
+/** "a, b and c". */
+export const listText = items => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`)
+// A venue's wage weeks, which need not follow on (a week typed into Cash
+// Recon by hand, or one the change doesn't move, is left out): runs of
+// three or more weeks in a row from when to when, shorter runs week by
+// week, the year once when every week is in it, and how many weeks when a
+// run was put as a range ("w/c 19 Oct to w/c 2 Nov, w/c 16 Nov and w/c 23
+// Nov 2026, 5 weeks").
 const wageWeeksText = mondays => {
-  const weeks = [...mondays].sort()
-  return weeks.length > 3
-    ? `${rangeText(weeks[0], weeks[weeks.length - 1])}, ${weeksText(weeks.length)}`
-    : listText(weeks.map(wcText))
+  const weeks = [...new Set(mondays)].sort()
+  const runs = []
+  for (const w of weeks) {
+    const run = runs[runs.length - 1]
+    if (run && addYmd(run[run.length - 1], 7) === w) run.push(w)
+    else runs.push([w])
+  }
+  const year = weeks.every(w => w.slice(0, 4) === weeks[0].slice(0, 4)) ? weeks[0].slice(0, 4) : null
+  const day = w => (year ? `w/c ${shortWeek(w)}` : wcText(w))
+  const parts = runs.flatMap(r => (r.length >= 3 ? [`${day(r[0])} to ${day(r[r.length - 1])}`] : r.map(day)))
+  const text = listText(parts) + (year ? ` ${year}` : '')
+  return runs.some(r => r.length >= 3) ? `${text}, ${weeksText(weeks.length)}` : text
 }
 
 /**
  * What a change from a week does, in words, from a dry run's impact:
  * { lines, head, sub, venues, notes }. lines: what each rule goes from and
- * to in the week picked (every week: what it becomes); a change whose week
- * already has the new value isn't listed. head and sub: which weeks
- * already on the rota change, by venue (venues when more than one), and
- * this week when it changes too. notes: wages filled into Cash Recon (only
- * for pay, as the API gives wage_weeks: some of those past weeks, named by
- * venue, a range per venue past three weeks), tip moves and taps, what the
- * weeks carry on, and the later changes it replaces.
+ * to in the week picked (every week: what it becomes). A change whose week
+ * picked already has the new value isn't listed from that week; when it
+ * moves a later change back and this week changes, a line says what this
+ * week goes from (the latest change it replaces) and to. head and sub:
+ * which weeks already on the rota change, by venue (venues when more than
+ * one), and this week when it changes too. notes: wages filled into Cash
+ * Recon (only for pay, as the API gives wage_weeks: some of those past
+ * weeks, named by venue, with three or more weeks in a row as a range),
+ * tip moves and taps, what the weeks carry on, and the later changes it
+ * replaces.
  */
 export function impactText({ week, impact }, names) {
   const changes = impact.changes ?? []
@@ -474,6 +490,7 @@ export function impactText({ week, impact }, names) {
   const every = week === 'start' || !!impact.every_week
   const from = impact.from_week ?? (week === 'start' ? null : week)
   const thisToo = impact.this_week_changes ? ', and this week too' : ''
+  const field = x => x.rule + '|' + JSON.stringify(Object.entries(x.subj ?? {}).sort())
 
   const lines = []
   for (const c of changes) {
@@ -482,6 +499,14 @@ export function impactText({ week, impact }, names) {
     const to = ruleValue(c.rule, c.to, names)
     if (every) lines.push(`Every week: ${label} becomes ${to}.`)
     else if (was !== to) lines.push(`From ${wcText(from)}: ${label}: ${was} → ${to}.`)
+    else if (impact.this_week_changes) {
+      // The week picked already has it, so the change moves a later one
+      // back: this week has the value of the latest change it replaces.
+      const latest = (impact.replaces ?? []).filter(r => field(r) === field(c))
+        .sort((a, b) => String(a.from_week).localeCompare(String(b.from_week))).pop()
+      const now = latest ? ruleValue(c.rule, latest.value, names) : null
+      if (now && now !== to) lines.push(`This week: ${label}: ${now} → ${to}.`)
+    }
   }
 
   const venueLine = p => `${p.venue_name}: ${weeksText(p.weeks)}, ${rangeText(p.from, p.to)}`
@@ -503,7 +528,7 @@ export function impactText({ week, impact }, names) {
     sub = pastText('It changes')
   } else {
     head = pastText('This changes')
-      ?? (impact.this_week_changes ? 'No week before this one on the rota changes; this week does.' : 'No week already on the rota changes.')
+      ?? (impact.this_week_changes ? 'No earlier week on the rota changes; this week does.' : 'No week already on the rota changes.')
   }
   const venues = past.length > 1 ? past.map(venueLine) : []
 
@@ -789,14 +814,19 @@ export function DeleteButton({ label, onClick, disabled }) {
  * picked, so earlier weeks keep it. The panel asks the API which (a dry
  * run, again when the week changes) and says so before anything is done.
  * words(reply) gives its words for the dry run's reply ({ action, used,
- * already_off, off_from, changes, ... }):
+ * already_off, off_from, changes, ... }; a pot's delete has changes too,
+ * the sources it gives back):
  *   delete     never used: it is deleted
  *   switchOff  used (reply.used says how: 'rota' for a shift, 'money' or
- *              'source' for a pot): it goes off from the week picked
- *   already    used, and already off this week; the panel adds since when
- *              (off_from: an earlier week picked moves the switch-off back
- *              to it), or that it is off in every week (nothing to do)
+ *              'source' for a pot), and the switch-off changes something
+ *              from the week picked (reply.changes: its On, a pot's
+ *              sources): it goes off from then
+ *   already    used, and nothing to do from the week picked; the panel adds
+ *              since when it is off (off_from: an earlier week picked moves
+ *              the switch-off back to it), or that it is off in every week
  *   yesFrom, yesEvery  the Yes button's words, when not the switch-off's
+ * The amber impact words show only for a week before this one, so anything
+ * the words must say for this week too (a pot's sources) goes in words().
  * send(dated) makes the DELETE with from_week / dry_run in its query;
  * onDone() after it, onCancel() to close the panel.
  */
@@ -842,8 +872,8 @@ export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
   const switchOff = known?.action === 'switch_off'
   // A switch-off that changes something from the week picked.
   const planned = switchOff && (known.changes?.length ?? 0) > 0
-  // Already off: since a week (an earlier one can still be picked), or in
-  // every week (nothing to do).
+  // Nothing to do from the week picked: off since a week (an earlier one can
+  // still be picked), or in every week.
   const offSince = switchOff && !planned && known.already_off !== false ? known.off_from ?? null : null
   const nothing = switchOff && !planned && !offSince
   const every = !!reply?.every_week

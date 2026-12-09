@@ -15,8 +15,11 @@
 // whole list, as the API takes it: the pot's sources as they are now, with
 // only the ticks changed here added or taken out, so a save writes no change
 // for a source it didn't touch. Fees are compared as the API keeps them
-// (cleanSurcharges() in shared/tipPots.js). A pot that has held money is
-// switched off rather than deleted, and a line with amounts too.
+// (cleanSurcharges() in shared/tipPots.js). A pot that has held money, or
+// was fed by a source before this week, is switched off rather than deleted,
+// and a line with amounts too. Either way its sources come out of it from
+// the week, and the delete box names each from the dry run's changes
+// (potSourceWords()).
 
 import { useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -25,7 +28,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
   SortableRows, Modal, Field, inputCls, ConfirmDelete, ErrorNote, Segmented, useScSources,
-  wcText, RuleWeekField, useRuleSave, RuleSaveButtons, DeleteButton, RuleDelete, datedQuery,
+  wcText, RuleWeekField, useRuleSave, RuleSaveButtons, DeleteButton, RuleDelete, datedQuery, listText,
 } from '@/components/staff/shared'
 import { cleanSurcharges } from '@shared/tipPots.js'
 
@@ -54,6 +57,20 @@ let feeSeq = 0
 const newFeeId = () => `fee-${++feeSeq}`
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * Where a pot's sources go when it is deleted or switched off, from the
+ * dry run's source.pot changes (from: this pot; to: the pot the source
+ * fed before, or null for no pot): "Card tips (Ware) goes back to Floor
+ * tips and Tab (Ware) feeds no pot". Empty when no source moves: then no
+ * source feeds it from the week picked, and nothing is said of them.
+ */
+function potSourceWords(changes, names, { deleting = false } = {}) {
+  const moves = (changes ?? []).filter(c => c.rule === 'source.pot')
+  return listText(moves.map(c => (c.to != null
+    ? `${names.source(c.subj.source_id)} goes back to ${names.pot(c.to)}`
+    : `${names.source(c.subj.source_id)} ${deleting ? 'goes back to feeding no pot' : 'feeds no pot'}`)))
+}
 
 function invalidateAll(qc) {
   qc.invalidateQueries({ queryKey: ['rota-setup'] })
@@ -349,7 +366,9 @@ function PotForm({ pot, pots, names, thisWeek, onClose, onCreated }) {
         hint={pot ? undefined : w => `Weeks before ${wcText(w)} don't have this pot.`} />
       {pot && !deleting && (
         <p className="text-[11px] text-muted-foreground">
-          A pot that has held money, or is fed by a source, is switched off from the week you pick, and its sources stop feeding it then; earlier weeks keep it and their amounts.
+          A pot that has held money, or was fed by a source before this week, is switched off from the week you pick
+          rather than deleted; earlier weeks keep it and their amounts. Either way its sources come out of it from
+          then: one ticked into it from that week on goes back to the pot it fed before, the others feed no pot.
         </p>
       )}
       <ErrorNote error={rs.error} />
@@ -357,15 +376,25 @@ function PotForm({ pot, pots, names, thisWeek, onClose, onCreated }) {
         <RuleDelete thisWeek={thisWeek} names={names} onDone={() => { invalidateAll(qc); onClose() }} onCancel={() => setDeleting(false)}
           send={d => api.delete(`/rota/pots/${pot.id}${datedQuery(d)}`)}
           words={r => {
-            // What the API found: money on it, or a source (feeding it now, or in an earlier week).
-            const fed = pot.source_ids?.length ? 'is fed by a source' : 'has been fed by a source'
+            // What the API found (money on it, or a source that fed it
+            // before this week), and what the dry run changes: its On, and
+            // where each source naming it goes from the week picked.
+            const changes = r.changes ?? []
+            const used = r.used === 'source' ? 'has been fed by a source before this week' : 'has held money'
+            const goes = potSourceWords(changes, names, { deleting: r.action === 'delete' })
+            // Off from the week picked already, with a source that still
+            // feeds it in some week from then: only its sources change.
+            const sourcesOnly = !changes.some(c => c.rule === 'pot.active') && changes.some(c => c.rule === 'source.pot')
             return {
-              delete: `${pot.name} has never held money and no source has fed it, so it is deleted.`,
-              switchOff: r.already_off
-                ? `${pot.name} is already off this week, but its sources still feed it. They stop feeding it from the week you pick; earlier weeks keep it and their amounts.`
-                : `${pot.name} ${r.used === 'source' ? fed : 'has held money'}, so it can't be deleted. It is switched off from the week you pick, and its sources stop feeding it then; earlier weeks keep it and their amounts.`,
-              already: `${pot.name} is already off this week, and a pot that ${r.used === 'source' ? 'has been fed by a source' : 'has held money'} can't be deleted.`,
-              ...(r.already_off ? { yesFrom: 'Yes, stop its sources from', yesEvery: 'Yes, stop its sources in every week' } : {}),
+              delete: `${pot.name} has never held money and no source fed it before this week, so it is deleted.`
+                + (goes ? ` Its sources go back to where they were: ${goes}.` : ''),
+              switchOff: sourcesOnly
+                ? `${pot.name} is already off from the week you pick, but a source still feeds it in some of those weeks. `
+                  + `From then ${goes}; earlier weeks keep it and their amounts.`
+                : `${pot.name} ${used}, so it can't be deleted. It is switched off from the week you pick; earlier weeks keep it and their amounts.`
+                  + (goes ? ` From then ${goes}.` : ''),
+              already: `${pot.name} is already off this week, no source feeds it, and a pot that ${used} can't be deleted.`,
+              ...(sourcesOnly ? { yesFrom: 'Yes, stop its sources from', yesEvery: 'Yes, stop its sources in every week' } : {}),
             }
           }} />
       )}
@@ -382,48 +411,53 @@ export function TipPotsSection({ pots, names, thisWeek }) {
     onSettled: () => qc.invalidateQueries({ queryKey: ['rota-setup'] }),
   })
 
+  // The editor's Modal is drawn after the section, not in it: in a
+  // space-y-3 box it would take a top margin, and its overlay would start
+  // 12px down the page.
   return (
-    <section className="space-y-3">
-      <div className="flex items-center gap-3">
-        <h2 className="text-sm font-semibold flex-1">Tip pots</h2>
-        <button type="button" onClick={() => setEditing('new')}
-          className="h-12 px-3 rounded-xl bg-primary text-primary-foreground text-sm font-medium touch-manipulation flex items-center gap-1.5">
-          <Plus className="w-4 h-4" /> Add tip pot
-        </button>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        A pot collects service charges and tips from Cash Recon plus any manual lines, and is shared by points, shared by hand, or kept by the house.
-      </p>
-      {pots.length === 0 ? (
-        <p className="text-sm text-muted-foreground py-6 text-center">No tip pots yet. Add one, e.g. "Staff tips" shared by points.</p>
-      ) : (
-        <SortableRows items={pots} onReorder={ids => reorder.mutate(ids)} renderItem={p => (
-          <button type="button" onClick={() => setEditing(p.id)}
-            className={cn('w-full min-h-[48px] flex flex-wrap items-center gap-x-3 gap-y-1 text-left rounded-lg px-2 py-1 hover:bg-muted touch-manipulation', !p.is_active && 'opacity-60')}>
-            <Coins className="w-4 h-4 text-muted-foreground shrink-0" />
-            <span className="flex-1 basis-24 min-w-0 truncate text-sm font-medium">{p.name}</span>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary">{POT_DIST_LABEL[p.distribution]}</span>
-            {p.distribution !== 'house' && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
-                {p.payout_method === 'bank' ? 'Bank transfer' : 'Cash'}{p.payout_to === 'people' ? ' to specific people' : ''}
-              </span>
-            )}
-            {(p.surcharges ?? []).map((s, i) => (
-              <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                {s.name || 'Fee'} {s.pct}%
-              </span>
-            ))}
-            <span className="text-xs text-muted-foreground">
-              {p.source_ids.length} source{p.source_ids.length === 1 ? '' : 's'} · {p.lines.length} manual line{p.lines.length === 1 ? '' : 's'}
-            </span>
-            {!p.is_active && <span className="text-[11px] text-muted-foreground">Off</span>}
+    <div>
+      <section className="space-y-3">
+        <div className="flex items-center gap-3">
+          <h2 className="text-sm font-semibold flex-1">Tip pots</h2>
+          <button type="button" onClick={() => setEditing('new')}
+            className="h-12 px-3 rounded-xl bg-primary text-primary-foreground text-sm font-medium touch-manipulation flex items-center gap-1.5">
+            <Plus className="w-4 h-4" /> Add tip pot
           </button>
-        )} />
-      )}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          A pot collects service charges and tips from Cash Recon plus any manual lines, and is shared by points, shared by hand, or kept by the house.
+        </p>
+        {pots.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-6 text-center">No tip pots yet. Add one, e.g. "Staff tips" shared by points.</p>
+        ) : (
+          <SortableRows items={pots} onReorder={ids => reorder.mutate(ids)} renderItem={p => (
+            <button type="button" onClick={() => setEditing(p.id)}
+              className={cn('w-full min-h-[48px] flex flex-wrap items-center gap-x-3 gap-y-1 text-left rounded-lg px-2 py-1 hover:bg-muted touch-manipulation', !p.is_active && 'opacity-60')}>
+              <Coins className="w-4 h-4 text-muted-foreground shrink-0" />
+              <span className="flex-1 basis-24 min-w-0 truncate text-sm font-medium">{p.name}</span>
+              <span className="text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary">{POT_DIST_LABEL[p.distribution]}</span>
+              {p.distribution !== 'house' && (
+                <span className="text-xs px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
+                  {p.payout_method === 'bank' ? 'Bank transfer' : 'Cash'}{p.payout_to === 'people' ? ' to specific people' : ''}
+                </span>
+              )}
+              {(p.surcharges ?? []).map((s, i) => (
+                <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                  {s.name || 'Fee'} {s.pct}%
+                </span>
+              ))}
+              <span className="text-xs text-muted-foreground">
+                {p.source_ids.length} source{p.source_ids.length === 1 ? '' : 's'} · {p.lines.length} manual line{p.lines.length === 1 ? '' : 's'}
+              </span>
+              {!p.is_active && <span className="text-[11px] text-muted-foreground">Off</span>}
+            </button>
+          )} />
+        )}
+      </section>
       {editing && (
         <PotEditor potId={editing === 'new' ? null : editing} pots={pots} names={names} thisWeek={thisWeek}
           onClose={() => setEditing(null)} onCreated={id => setEditing(id)} />
       )}
-    </section>
+    </div>
   )
 }

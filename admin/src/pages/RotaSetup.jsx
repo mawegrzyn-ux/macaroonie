@@ -279,15 +279,21 @@ function ShiftEditor({ initial, names, thisWeek, onClose }) {
         label={editing ? 'Points, times and On apply from' : 'On the rota from'}
         hint={editing ? undefined : w => `Weeks before ${wcText(w)} don't have this shift.`} />
       {editing && !deleting && (
-        <p className="text-[11px] text-muted-foreground">A shift already used on a rota is switched off from the week you pick, so earlier weeks keep their pay.</p>
+        <p className="text-[11px] text-muted-foreground">
+          A shift already used on a rota (ticked, or on in a week with hours on the rota) is switched off from the week you pick, so earlier weeks keep their pay.
+        </p>
       )}
       <ErrorNote error={rs.error} />
       {deleting && (
         <RuleDelete thisWeek={thisWeek} names={names} onDone={done} onCancel={() => setDeleting(false)}
           send={d => api.delete(`/rota/shifts/${initial.id}${datedQuery(d)}`)}
           words={() => ({
-            delete: `${initial.name} has never been on a rota, so it is deleted.`,
-            switchOff: `${initial.name} has been on a rota, so it can't be deleted. It goes off the rota from the week you pick; earlier weeks keep it and their pay.`,
+            // Used: ticked on any week, or on in a week with hours on the
+            // rota (each period is split by the shifts on that week). A shift
+            // just added (unless its week has hours already), or one off in
+            // every week with hours, is neither.
+            delete: `${initial.name} has never been on a rota: nobody has been ticked on it, and no week it was on has hours on the rota. So it is deleted.`,
+            switchOff: `${initial.name} has been on a rota (ticked, or on in a week with hours on the rota), so it can't be deleted. It goes off the rota from the week you pick; earlier weeks keep it and their pay.`,
             already: `${initial.name} is already off the rota this week, and a shift that has been on a rota can't be deleted.`,
           })} />
       )}
