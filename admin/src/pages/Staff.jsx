@@ -13,11 +13,16 @@
 // day) or a period off takes the person off the rota for those days only;
 // weeks outside them still show them. Each has its own button in the editor
 // and saves straight away, after saying how many rota entries it clears.
+// Role and pay by week (migration 342): a change of role, pay type, rate,
+// paid by or a per-shift rate applies from a week (this week unless an
+// earlier one is picked); earlier weeks keep what they had. Save sends only
+// the role and pay fields changed, with from_week; the person's changes
+// are listed with Remove.
 
 import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import { UsersRound, Plus, Loader2, LogOut, CalendarOff, ChevronDown } from 'lucide-react'
+import { UsersRound, Plus, Loader2, LogOut, CalendarOff, ChevronDown, History } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
@@ -30,6 +35,7 @@ import {
   useVenues, useVenueChoice, useRotaSetup, PageHeader, VenuePicker, Segmented,
   SortableRows, Modal, Field, inputCls, ConfirmDelete, ErrorNote, PAY_BASES, hhmm,
   DateButton, fmtDay, addDay, staffStanding,
+  thisMonday, wcText, FromWeekField, useRuleSave, RuleSaveButtons, RuleChangeList, ruleNames,
 } from '@/components/staff/shared'
 
 const todayStr = () => format(new Date(), 'yyyy-MM-dd')
@@ -317,48 +323,86 @@ function rateLabel(payType, basis) {
   return 'Amount per week worked (£)'
 }
 
+const num = v => (v === '' || v == null ? null : Number(v))
+const paysPerShift = p => p.pay_type === 'hourly' || p.pay_basis === 'shift'
+
+/** A person's role and pay as the API keeps them, from the form or a loaded row. */
+function payOf(p) {
+  const method = p.pay_method ?? 'cash'
+  return {
+    role_id:      p.role_id || null,
+    pay_type:     p.pay_type,
+    pay_basis:    p.pay_basis,
+    default_rate: num(p.default_rate),
+    pay_method:   method,
+    bank_amount:  method === 'split' ? num(p.bank_amount) : null,
+  }
+}
+
+/** Own rates per shift that count ({ shift_id: rate }): none unless paid hourly or per shift. */
+function ratesOf(p) {
+  if (!paysPerShift(p)) return {}
+  return Object.fromEntries(Object.entries(p.shift_rates ?? {})
+    .filter(([, v]) => v !== '' && v != null)
+    .map(([id, v]) => [id, Number(v)])
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+}
+
+/** The form's role and pay fields, from a loaded row. */
+const payForm = p => ({
+  role_id:      p.role_id ?? null,
+  pay_type:     p.pay_type,
+  pay_basis:    p.pay_basis,
+  default_rate: p.default_rate ?? '',
+  pay_method:   p.pay_method ?? 'cash',
+  bank_amount:  p.bank_amount ?? '',
+  shift_rates:  p.shift_rates ?? {},
+})
+
 function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [form, setForm] = useState(() => ({
-    ...EMPTY, ...initial,
-    default_rate: initial?.default_rate ?? '',
-    pay_method:   initial?.pay_method ?? 'cash',
-    bank_amount:  initial?.bank_amount ?? '',
-  }))
-  const set = patch => setForm(f => ({ ...f, ...patch }))
-  const perShift = form.pay_type === 'hourly' || form.pay_basis === 'shift'
+  const [form, setForm] = useState(() => ({ ...EMPTY, ...initial, ...payForm({ ...EMPTY, ...initial }) }))
+  // What the dated fields are compared with: the person as loaded (or after a Remove).
+  const [base, setBase] = useState(initial)
+  const [week, setWeek] = useState(thisMonday)
+  const perShift = paysPerShift(form)
   const activeShifts = shifts.filter(s => s.is_active || form.shift_rates[s.id] != null)
+  const names = useMemo(() => ruleNames({ shifts, roles }), [shifts, roles])
 
-  const save = useMutation({
-    mutationFn: () => {
-      const body = {
-        name:         form.name.trim(),
-        role_id:      form.role_id || null,
-        pay_type:     form.pay_type,
-        pay_basis:    form.pay_basis,
-        default_rate: form.default_rate === '' ? null : Number(form.default_rate),
-        pay_method:   form.pay_method,
-        bank_amount:  form.pay_method === 'split' && form.bank_amount !== '' ? Number(form.bank_amount) : null,
-        is_active:    form.is_active,
-        shift_rates:  perShift
-          ? Object.entries(form.shift_rates)
-              .filter(([, v]) => v !== '' && v != null)
-              .map(([shift_id, rate]) => ({ shift_id, rate: Number(rate) }))
-          : [],
-      }
-      return initial?.id
-        ? api.patch(`/rota/venues/${venueId}/staff/${initial.id}`, body)
-        : api.post(`/rota/venues/${venueId}/staff`, body)
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['rota-staff', venueId] })
-      qc.invalidateQueries({ queryKey: ['cash-recon-config', venueId] })
-      qc.invalidateQueries({ queryKey: ['rota-week'] })
-      qc.invalidateQueries({ queryKey: ['rota-pay'] })
-      onClose()
-    },
-  })
+  const pay = payOf(form)
+  const basePay = payOf(base)
+  const changedPay = Object.fromEntries(Object.entries(pay).filter(([k, v]) => v !== basePay[k]))
+  const rates = ratesOf(form)
+  const ratesChanged = JSON.stringify(rates) !== JSON.stringify(ratesOf(base))
+  const dated = Object.keys(changedPay).length > 0 || ratesChanged
+
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['cash-recon-config', venueId] })
+    qc.invalidateQueries({ queryKey: ['rota-week'] })
+    qc.invalidateQueries({ queryKey: ['rota-pay'] })
+    return qc.invalidateQueries({ queryKey: ['rota-staff', venueId] })
+  }
+  const rs = useRuleSave(d => api.patch(`/rota/venues/${venueId}/staff/${initial.id}`, {
+    name: form.name.trim(),
+    is_active: form.is_active,
+    ...changedPay,
+    ...(ratesChanged ? { shift_rates: Object.entries(rates).map(([shift_id, rate]) => ({ shift_id, rate })) } : {}),
+    ...d,
+  }), { onSaved: () => { refresh(); onClose() } })
+  const set = patch => { setForm(f => ({ ...f, ...patch })); rs.cancel() }
+
+  // A change removed: its weeks went back, and so may this week's role and
+  // pay. Start the form's role and pay again from the person as they are now.
+  async function afterRemove() {
+    rs.cancel()
+    await refresh()
+    const fresh = qc.getQueryData(['rota-staff', venueId])?.find(x => x.id === initial.id)
+    if (fresh) {
+      setBase(fresh)
+      setForm(f => ({ ...f, ...payForm(fresh) }))
+    }
+  }
 
   const remove = useMutation({
     mutationFn: () => api.delete(`/rota/venues/${venueId}/staff/${initial.id}`),
@@ -370,16 +414,11 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
   })
 
   return (
-    <Modal title={initial?.id ? `Edit ${initial.name}` : 'Add staff member'} onClose={onClose}
+    <Modal title={`Edit ${initial.name}`} onClose={onClose}
       footer={<>
-        <button type="button" onClick={() => save.mutate()} disabled={!form.name.trim() || save.isPending}
-          className="flex-1 h-11 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center justify-center gap-1.5">
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
-        </button>
-        {initial?.id && (
-          <ConfirmDelete onConfirm={() => remove.mutate()} disabled={remove.isPending}
-            label="Delete staff member" confirmLabel="Yes, delete" />
-        )}
+        <RuleSaveButtons rs={rs} week={week} dated={dated} disabled={!form.name.trim()} names={names} />
+        <ConfirmDelete big onConfirm={() => remove.mutate()} disabled={remove.isPending}
+          label="Delete staff member" confirmLabel="Yes, delete" />
       </>}>
       <Field label="Name">
         <input className={inputCls} value={form.name} onChange={e => set({ name: e.target.value })} maxLength={200} />
@@ -392,11 +431,11 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
           ))}
         </select>
       </Field>
-      <Field label="Pay type">
+      <Field group label="Pay type">
         <Segmented value={form.pay_type} options={PAY_TYPES} onChange={v => set({ pay_type: v })} />
       </Field>
       {form.pay_type === 'fixed' && (
-        <Field label="Fixed pay is">
+        <Field group label="Fixed pay is">
           <Segmented value={form.pay_basis} options={PAY_BASES} onChange={v => set({ pay_basis: v })} />
         </Field>
       )}
@@ -405,7 +444,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
           onChange={e => set({ default_rate: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="0.00" />
       </Field>
       {perShift && (
-        <Field label={form.pay_type === 'hourly' ? 'Hourly rate per shift (blank = default rate)' : 'Amount per shift (blank = default amount)'}>
+        <Field group label={form.pay_type === 'hourly' ? 'Hourly rate per shift (blank = default rate)' : 'Amount per shift (blank = default amount)'}>
           {activeShifts.length === 0 ? (
             <p className="text-xs text-muted-foreground">No shifts yet. Add them on the Rota setup page.</p>
           ) : (
@@ -416,7 +455,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
                     {s.name} <span className="text-xs text-muted-foreground">{hhmm(s.start_time)}–{hhmm(s.end_time)}</span>
                   </span>
                   <span className="text-sm text-muted-foreground">£</span>
-                  <input className="h-11 w-24 rounded-lg border bg-background px-2 text-sm text-right tabular-nums touch-manipulation"
+                  <input className="h-12 w-24 rounded-lg border bg-background px-2 text-sm text-right tabular-nums touch-manipulation"
                     inputMode="decimal" aria-label={`${s.name} rate`}
                     value={form.shift_rates[s.id] ?? ''} placeholder={form.default_rate || '0.00'}
                     onChange={e => set({ shift_rates: { ...form.shift_rates, [s.id]: e.target.value.replace(/[^0-9.]/g, '') } })} />
@@ -426,7 +465,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
           )}
         </Field>
       )}
-      <Field label="Paid by" hint={form.pay_method === 'split'
+      <Field group label="Paid by" hint={form.pay_method === 'split'
         ? 'This amount goes by bank transfer each week; the rest is cash in hand. A week that pays less goes all to the bank.'
         : 'Shown on the rota pay and wages as bank transfer or cash in hand.'}>
         <Segmented value={form.pay_method} options={PAY_METHODS} onChange={v => set({ pay_method: v })} />
@@ -437,19 +476,32 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
             onChange={e => set({ bank_amount: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="0.00" />
         </Field>
       )}
-      <label className="flex items-center gap-3 min-h-[44px] touch-manipulation">
+      {dated && (
+        <FromWeekField value={week} onChange={w => { setWeek(w); rs.cancel() }} label="Role and pay apply from"
+          hint={`Weeks before ${wcText(week)} keep the role and pay they had. Name and Active apply to every week.`} />
+      )}
+      <label className="flex items-center gap-3 min-h-[48px] touch-manipulation">
         <input type="checkbox" className="w-5 h-5" checked={form.is_active} onChange={e => set({ is_active: e.target.checked })} />
         <span className="text-sm">Active (shown on the rota and new wage weeks)</span>
       </label>
-      {initial?.id && (
-        <p className="text-[11px] text-muted-foreground -mt-2">
-          Turning Active off hides them from every week. To keep earlier weeks, set a leaving date below instead.
-        </p>
-      )}
-      <ErrorNote error={save.error || remove.error} />
+      <p className="text-[11px] text-muted-foreground -mt-2">
+        Turning Active off hides them from every week. To keep earlier weeks, set a leaving date below instead.
+      </p>
+      <ErrorNote error={rs.error || remove.error} />
       {live && (
         <div className="space-y-3 pt-1">
           <p className="text-[11px] text-muted-foreground">These save straight away, separately from Save below.</p>
+          <section className="rounded-xl border p-3 space-y-3" data-testid="staff-rule-changes">
+            <div className="flex items-center gap-2">
+              <History className="w-4 h-4 text-muted-foreground" />
+              <h3 className="text-sm font-semibold flex-1">Role and pay changes</h3>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Changes made from a week, newest first. Remove one to put its weeks back to what they had before it.
+            </p>
+            <RuleChangeList changes={live.changes} names={names} canRemove onRemoved={afterRemove}
+              empty="No role or pay change from a week yet." />
+          </section>
           <LeavingSection venueId={venueId} person={live} />
           <OffPeriodsSection venueId={venueId} person={live} />
           <CustomFieldsCard objectKey="staff.people" values={live.custom} canEdit

@@ -33,7 +33,7 @@ import { cn } from '@/lib/utils'
 import { fmt, getMonday } from '@/pages/CashRecon'
 import {
   Modal, TimeSelect, ErrorNote, hhmm, toMin, rangeMinutes, fmtHours, inputCls, useVenues, Segmented, ConfirmDelete,
-  fmtDay, offDayText,
+  fmtDay, offDayText, wcText,
 } from '@/components/staff/shared'
 import {
   buildRotaSheet, printRota, saveRotaImage, visibleRotaDates, isClosedDay, ENTRY_STATUSES, STATUS_BY_KEY, statusOf,
@@ -1078,6 +1078,20 @@ function MoneyEdit({ value, onSave, onClear, saving, placeholder }) {
  * their pay method, from the API's bank_pay / cash_pay); 'auto' shows them
  * when anyone this week has a bank part.
  */
+/**
+ * Under the Pay and Tips tables: a week is worked out with the group's rules
+ * as they were that week (migration 342). `from` is the latest week on or
+ * before it from which a rule was changed; nothing shows before any change.
+ */
+function RulesInForce({ from }) {
+  if (!from) return null
+  return (
+    <p className="text-[11px] text-muted-foreground" data-testid="rules-in-force">
+      Worked out with the rules in force that week (changed from {wcText(from)}, Rota setup → Rule changes).
+    </p>
+  )
+}
+
 export function RotaPayTable({ venueId, weekStart, canEdit, showSplit = 'auto' }) {
   const api = useApi()
   const qc = useQueryClient()
@@ -1252,6 +1266,7 @@ export function RotaPayTable({ venueId, weekStart, canEdit, showSplit = 'auto' }
         Wages not paid in full last week in Cash Recon are added as Owed from last week.
         Filling wages writes each person's total pay into this week's wage rows (a row already paid in full stays paid) and adds anyone missing; tips are not added to wages.
       </p>
+      <RulesInForce from={data.rules_changed_from} />
       {adjusting && data.rows.find(r => r.staff_id === adjusting) && (
         <PayAdjustModal venueId={venueId} weekStart={weekStart} canEdit={canEdit} setPay={setPay}
           row={data.rows.find(r => r.staff_id === adjusting)} onClose={() => setAdjusting(null)} />
@@ -2236,6 +2251,7 @@ export function RotaTipsTable({ venueId, weekStart, canEdit, sections = ALL_TIP_
         <TipMoveModal data={data} base={base} setPay={setPay} hasPoints={hasPoints} onClose={() => setMoveOpen(false)} />
       )}
       <ErrorNote error={reset.error} />
+      <RulesInForce from={data.rules_changed_from} />
       {manualPot && (
         <ManualShareModal pot={manualPot} data={data} base={base} setPay={setPay} onClose={() => setManualPot(null)} />
       )}

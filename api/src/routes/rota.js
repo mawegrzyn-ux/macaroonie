@@ -18,9 +18,10 @@
 // off from the week instead of deleted, so earlier weeks keep it.
 //
 // Setup (tenant-wide; `staff` module):
-//   GET    /setup                               settings, shifts, roles, pots as set up this week,
-//                                                and changes: the group-wide rules' changes by
-//                                                week (never a person's) (any signed-in user)
+//   GET    /setup                               settings, shifts, roles, pots as set up this week
+//                                                (each pot line with has_amounts), and changes:
+//                                                the group-wide rules' changes by week (never a
+//                                                person's) (any signed-in user)
 //   PATCH  /settings                             { mode, slot_minutes, hide_closed_*; tip_round_to,
 //                                                tip_round_mode from a week }
 //   POST   /shifts   PATCH /shifts/:id   DELETE /shifts/:id?from_week=   PUT /shifts/reorder { ids }
@@ -518,12 +519,19 @@ export default async function rotaRoutes(app) {
   // ── Setup ──────────────────────────────────────────────────
 
   // The rules as set up this week, and the group-wide rules' changes by week.
+  // Each pot line says whether any week has an amount on it (has_amounts):
+  // such a line is switched off rather than deleted, and keeps its kind.
   app.get('/setup', async (req) => withTenant(req.tenantId, async tx => {
-    const [settings, shifts, roles, pots, changes] = await Promise.all([
+    const [settings, shifts, roles, pots, changes, filled] = await Promise.all([
       loadSettings(tx, req.tenantId), loadShifts(tx, req.tenantId), loadRoles(tx, req.tenantId),
       loadPots(tx, req.tenantId), ruleChangeRows(tx, req.tenantId),
+      tx`SELECT DISTINCT line_id FROM rota_week_pot_lines WHERE tenant_id = ${req.tenantId}`,
     ])
-    return { settings, shifts, roles, pots, changes }
+    const hasAmounts = new Set(filled.map(r => r.line_id))
+    return {
+      settings, shifts, roles, changes,
+      pots: pots.map(p => ({ ...p, lines: p.lines.map(l => ({ ...l, has_amounts: hasAmounts.has(l.id) })) })),
+    }
   }))
 
   // mode, slot_minutes and hide_closed_* apply to every week; tip rounding

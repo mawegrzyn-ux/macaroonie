@@ -317,6 +317,8 @@ test('deleting something used switches it off from a week; something never used 
 
   // A line with amounts is switched off and keeps them; its kind is fixed.
   const cash = seed.line.cash.id
+  // The setup says so, for the admin's Switch off.
+  assert.equal((await setup()).pots.find(p => p.id === floor.id).lines.find(l => l.id === cash).has_amounts, true, 'has_amounts')
   assert.equal((await owner.delete(`${R}/pot-lines/${cash}`)).status, 204)
   assert.equal((await setup()).pots.find(p => p.id === floor.id).lines.find(l => l.id === cash).is_active, false)
   assert.equal(await count('rota_week_pot_lines', sql`line_id = ${cash}`), 2)

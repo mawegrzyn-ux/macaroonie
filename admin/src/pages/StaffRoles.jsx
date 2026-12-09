@@ -3,7 +3,10 @@
 // Job titles / roles (/staff/roles, `staff` module). Tenant-wide: every
 // venue of the company shares one list. Each role has a tip points
 // multiplier (e.g. Manager x1.1, Pot wash x1.0) used by the rota's tip
-// share calculation (services/rotaCalc.js in the API).
+// share calculation (services/rotaCalc.js in the API). A change of the
+// multiplier applies from a week (migration 342); earlier weeks keep the
+// one they had. A role someone has, or had in a past week, can't be
+// deleted: switching it off hides it from the pickers.
 
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -13,51 +16,55 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import {
   useRotaSetup, PageHeader, SortableRows, Modal, Field, inputCls, ConfirmDelete, ErrorNote,
+  thisMonday, FromWeekField, useRuleSave, RuleSaveButtons, ruleNames,
 } from '@/components/staff/shared'
 
-function RoleEditor({ initial, onClose }) {
+// The name and Active (offered in the pickers) apply to every week; the
+// multiplier from a week, sent only when it changed.
+function RoleEditor({ initial, roles, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
+  const editing = !!initial?.id
   const [name, setName] = useState(initial?.name ?? '')
   const [multiplier, setMultiplier] = useState(String(initial?.points_multiplier ?? '1'))
   const [active, setActive] = useState(initial?.is_active ?? true)
+  const [week, setWeek] = useState(thisMonday)
   const done = () => { qc.invalidateQueries({ queryKey: ['rota-setup'] }); qc.invalidateQueries({ queryKey: ['rota-pay'] }); onClose() }
 
-  const save = useMutation({
-    mutationFn: () => {
-      const body = { name: name.trim(), points_multiplier: Number(multiplier) || 0, is_active: active }
-      return initial?.id ? api.patch(`/rota/roles/${initial.id}`, body) : api.post('/rota/roles', body)
-    },
-    onSuccess: done,
-  })
+  const mult = Number(multiplier) || 0
+  const dated = editing && mult !== Number(initial.points_multiplier)
+  const rs = useRuleSave(d => (editing
+    ? api.patch(`/rota/roles/${initial.id}`, { name: name.trim(), is_active: active, ...(dated ? { points_multiplier: mult } : {}), ...d })
+    : api.post('/rota/roles', { name: name.trim(), points_multiplier: mult })
+  ), { onSaved: done })
   const remove = useMutation({ mutationFn: () => api.delete(`/rota/roles/${initial.id}`), onSuccess: done })
 
   return (
-    <Modal title={initial?.id ? `Edit ${initial.name}` : 'Add role'} onClose={onClose}
+    <Modal title={editing ? `Edit ${initial.name}` : 'Add role'} onClose={onClose}
       footer={<>
-        <button type="button" onClick={() => save.mutate()} disabled={!name.trim() || save.isPending}
-          className="flex-1 h-11 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center justify-center gap-1.5">
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
-        </button>
-        {initial?.id && <ConfirmDelete onConfirm={() => remove.mutate()} disabled={remove.isPending} label="Delete role" />}
+        <RuleSaveButtons rs={rs} week={week} dated={dated} disabled={!name.trim()} names={ruleNames({ roles })} />
+        {editing && <ConfirmDelete big onConfirm={() => remove.mutate()} disabled={remove.isPending} label="Delete role" />}
       </>}>
-      <Field label="Job title / role">
+      <Field label="Job title / role" hint={editing ? 'The name applies to every week.' : undefined}>
         <input className={inputCls} value={name} onChange={e => setName(e.target.value)} maxLength={100} placeholder="e.g. Manager" />
       </Field>
       <Field label="Tip points multiplier" hint="Shift points are multiplied by this. 1.0 = standard share, 1.1 = 10% more.">
         <input className={inputCls} inputMode="decimal" value={multiplier}
-          onChange={e => setMultiplier(e.target.value.replace(/[^0-9.]/g, ''))} />
+          onChange={e => { setMultiplier(e.target.value.replace(/[^0-9.]/g, '')); rs.cancel() }} />
       </Field>
-      {initial?.id && (
-        <label className="flex items-center gap-3 min-h-[44px] touch-manipulation">
+      {dated && (
+        <FromWeekField value={week} onChange={w => { setWeek(w); rs.cancel() }} label="The multiplier applies from" />
+      )}
+      {editing && (
+        <label className="flex items-center gap-3 min-h-[48px] touch-manipulation">
           <input type="checkbox" className="w-5 h-5" checked={active} onChange={e => setActive(e.target.checked)} />
           <span className="text-sm">Active (offered when editing staff)</span>
         </label>
       )}
-      {initial?.id && (
-        <p className="text-[11px] text-muted-foreground">Deleting a role removes it from anyone who has it.</p>
+      {editing && (
+        <p className="text-[11px] text-muted-foreground">A role someone has, or had in a past week, can't be deleted: switch it off to hide it.</p>
       )}
-      <ErrorNote error={save.error || remove.error} />
+      <ErrorNote error={rs.error || remove.error} />
     </Modal>
   )
 }
@@ -80,7 +87,7 @@ export default function StaffRoles() {
       <PageHeader icon={BadgeCheck} title="Roles">
         {canManage && (
           <button type="button" onClick={() => setEditing('new')}
-            className="h-10 px-3 rounded-xl bg-primary text-primary-foreground text-sm font-medium touch-manipulation flex items-center gap-1.5">
+            className="h-12 px-3 rounded-xl bg-primary text-primary-foreground text-sm font-medium touch-manipulation flex items-center gap-1.5">
             <Plus className="w-4 h-4" /> Add role
           </button>
         )}
@@ -89,7 +96,8 @@ export default function StaffRoles() {
         <div className="max-w-2xl mx-auto p-4 space-y-3">
           {!canManage && <ReadOnlyNotice what="the roles" />}
           <p className="text-xs text-muted-foreground">
-            Roles are shared by every venue. The multiplier scales the tip points a person earns per shift.
+            Roles are shared by every venue. The multiplier scales the tip points a person earns per shift;
+            a change to it applies from the week you pick, and earlier weeks keep the one they had (Rota setup lists the changes).
           </p>
           {isLoading ? (
             <div className="flex justify-center py-12"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
@@ -107,7 +115,7 @@ export default function StaffRoles() {
           )}
         </div>
       </div>
-      {editing && <RoleEditor initial={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <RoleEditor initial={editing === 'new' ? null : editing} roles={roles} onClose={() => setEditing(null)} />}
     </div>
   )
 }
