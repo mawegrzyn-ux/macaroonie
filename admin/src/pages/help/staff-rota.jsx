@@ -346,7 +346,9 @@ export function Section() {
         stays as it is, and the box names it: &quot;App tips (Ware) was changed after the switch-off,
         so it stays as it is.&quot; A pot binned this week and then again from an earlier week has
         one switch-off in the list, and removing it puts the pot and its sources back as they were
-        before both. A pot switched off by unticking <strong>On</strong> in its editor keeps its
+        before both. A source that some other change left feeding no pot from that same week because
+        the pot was off then (another pot binned, which sent it back to this one) goes back into it
+        too. A pot switched off by unticking <strong>On</strong> in its editor keeps its
         sources (an off pot still shares their money), so removing that change puts back only a
         source left in no pot from that same week, such as one unticked in the same save. A
         source&apos;s

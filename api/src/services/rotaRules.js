@@ -1346,8 +1346,9 @@ export async function removeRuleChange(tx, req, id, { dryRun = false } = {}) {
     // On again in weeks it was off, from an Off row the bin's switch-off
     // wrote (took): each source that switch-off changed goes back to its
     // timeline before it from that week on, unless it was changed since.
+    const tookIds = new Set(Array.isArray(row.took) ? row.took.map(t => t?.source_id).filter(s => UUID.safeParse(s).success) : [])
     if (weeks.some(w => offBefore(w) && !offAfter(w)) && Array.isArray(row.took)) {
-      const ids = [...new Set(row.took.map(t => t?.source_id).filter(s => UUID.safeParse(s).success))]
+      const ids = [...tookIds]
       const [live, fedRows] = ids.length ? await Promise.all([
         tx`SELECT s.id, s.tip_pot_id, s.name, v.name AS venue FROM cash_sc_sources s
              LEFT JOIN venues v ON v.id = s.venue_id AND v.tenant_id = s.tenant_id
@@ -1386,9 +1387,14 @@ export async function removeRuleChange(tx, req, id, { dryRun = false } = {}) {
         takes.push({ r: { id: own?.id ?? null, rule: 'source.pot', source_id: s.id, from_week: from, value: valueIn(full, from, null) }, p })
       }
       left.sort((a, b) => a.text.localeCompare(b.text))
-    } else if (weeks.some(w => offBefore(w) && !offAfter(w))) {
-      // An Off row written any other way (no took): the no-pot rows from the
-      // same week whose value before is this pot go with it.
+    }
+    // On again in weeks it was off, for every Off row (with or without took):
+    // the no-pot rows from the same week whose value before is this pot go
+    // with it. Other saves write them because this pot is off then (another
+    // pot's switch-off sends a source back here, or an earlier Off's undo
+    // takes it out again), and took never lists them. A source took lists
+    // is put back or left above, never here.
+    if (weeks.some(w => offBefore(w) && !offAfter(w))) {
       const nulls = await tx`
         SELECT DISTINCT source_id FROM rota_rule_changes
          WHERE tenant_id = ${tenantId} AND rule = 'source.pot' AND from_week = ${from}::text::date
@@ -1401,6 +1407,7 @@ export async function removeRuleChange(tx, req, id, { dryRun = false } = {}) {
          ORDER BY from_week, id
       `) : new Map()
       for (const sourceId of ids) {
+        if (tookIds.has(sourceId)) continue
         const subj = { source_id: sourceId }
         const before = fed.get('source.pot|' + subjectKey(subj)) ?? []
         const own = before.find(e => e.from === from && e.value == null)

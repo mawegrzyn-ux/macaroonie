@@ -57,6 +57,10 @@
 //      by hand since stays as it is and is listed in left; a pot binned this
 //      week and again from last week is put back whole by one Remove (the
 //      second Off row takes in what the first kept)
+//   32 a no-pot row another save wrote at a pot's Off week because the pot
+//      was off then (another pot binned sends a source back to it; an
+//      earlier Off of the same pot undone takes the source out again) goes
+//      with that Off's undo too, though its took doesn't list the source
 // Case 23 also has a source going back to a pot that is off from a later
 // week (none_from), and case 25 the words for shares typed this week.
 // A save writes only what it changes: a pot's whole source list sent back
@@ -1639,4 +1643,58 @@ test('undoing the bin\'s switch-off undoes all of it from what it recorded: a mo
   await ok(owner.delete(`${R}/rule-changes/${denOff.id}`))
   assert.deepEqual([await potRows(den.id), await srcRows(denCharge.id), await srcRows(tab.id)], [[], [], tabRows], 'as before either bin')
   assert.deepEqual([await sourceNow(denCharge.id), await sourceNow(tab.id)], [den.id, den.id])
+})
+
+test('undoing a pot\'s switch-off also puts back a source that another save left in no pot at that week because the pot was off', async () => {
+  const C = `/api/venues/${V}/cash-recon`
+  const t7 = addDays(thisWeek, -7)
+  const t14 = addDays(thisWeek, -14)
+  const srcRows = async id => (await setup()).changes.filter(c => c.rule === 'source.pot' && c.source_id === id).map(c => [c.from_week, c.value])
+  const potRows = async id => (await setup()).changes.filter(c => c.rule === 'pot.active' && c.pot_id === id)
+  const sourceNow = async id => (await ok(owner.get(R + '/sc-sources'))).find(s => s.id === id).tip_pot_id
+  const tookOf = async id => (await sql`SELECT took FROM rota_rule_changes WHERE id = ${id}`)[0].took
+
+  // Two pots: Card32 feeds Patio32, and Quay32 from last week. Patio32 is
+  // binned this week (Card32 is in Quay32 then, so its took is empty); Quay32
+  // is binned from last week, which sends Card32 back to Patio32, off this
+  // week, so no pot from this week.
+  const card = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Card32', type: 'tips' }))
+  const patio = await ok(owner.post(R + '/pots', { name: 'Patio32', distribution: 'points', source_ids: [card.id], from_week: 'start' }))
+  const quay = await ok(owner.post(R + '/pots', { name: 'Quay32', distribution: 'points', from_week: 'start' }))
+  await ok(owner.patch(`${R}/pots/${quay.id}`, { source_ids: [card.id], from_week: t7 }))
+  assert.equal((await owner.delete(`${R}/pots/${patio.id}`)).status, 204)
+  const patioOff = (await potRows(patio.id)).find(c => c.from_week === thisWeek)
+  assert.deepEqual(await tookOf(patioOff.id), [])
+  assert.equal((await owner.delete(`${R}/pots/${quay.id}?from_week=${t7}`)).status, 204)
+  assert.deepEqual(await srcRows(card.id), [[thisWeek, null], ['-infinity', patio.id]])
+  const stuck = (await setup()).changes.find(c => c.rule === 'source.pot' && c.source_id === card.id && c.from_week === thisWeek)
+  assert.match((await ok(owner.delete(`${R}/rule-changes/${stuck.id}?dry_run=true`))).blocked, /Remove Patio32's switch-off instead/)
+  // Removing Patio32's switch-off, as those words say, takes Card32's no-pot row with it.
+  const dry = await ok(owner.delete(`${R}/rule-changes/${patioOff.id}?dry_run=true`))
+  assert.deepEqual(dry.removed.map(r => [r.rule, r.value]), [['pot.active', false], ['source.pot', null]])
+  assert.deepEqual(dry.changes.filter(c => c.rule === 'source.pot').map(c => [c.subj.source_id, c.week, c.was, c.to]), [[card.id, thisWeek, null, patio.id]])
+  assert.deepEqual(dry.left, [])
+  await ok(owner.delete(`${R}/rule-changes/${patioOff.id}`))
+  assert.deepEqual([await potRows(patio.id), await srcRows(card.id), await sourceNow(card.id)], [[], [], patio.id])
+
+  // One pot: Card32b feeds Porch32 in every week. Porch32 is binned from two
+  // weeks back (took lists Card32b), on again in its editor from last week,
+  // then binned this week (took empty: Card32b feeds no pot then). Removing
+  // the earlier Off puts Card32b back in Porch32, and out again from this
+  // week, which is still off; removing this week's Off then puts it back.
+  const card2 = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Card32b', type: 'tips' }))
+  const porch = await ok(owner.post(R + '/pots', { name: 'Porch32', distribution: 'points', source_ids: [card2.id], from_week: 'start' }))
+  assert.equal((await owner.delete(`${R}/pots/${porch.id}?from_week=${t14}`)).status, 204)
+  await ok(owner.patch(`${R}/pots/${porch.id}`, { is_active: true, from_week: t7 }))
+  assert.equal((await owner.delete(`${R}/pots/${porch.id}`)).status, 204)
+  const offs = await potRows(porch.id)
+  const off14 = offs.find(c => c.from_week === t14), off0 = offs.find(c => c.from_week === thisWeek)
+  assert.equal((await tookOf(off14.id)).length, 1)
+  assert.deepEqual(await tookOf(off0.id), [])
+  await ok(owner.delete(`${R}/rule-changes/${off14.id}`))
+  assert.deepEqual(await srcRows(card2.id), [[thisWeek, null], ['-infinity', porch.id]])
+  const dry2 = await ok(owner.delete(`${R}/rule-changes/${off0.id}?dry_run=true`))
+  assert.deepEqual(dry2.removed.map(r => [r.rule, r.value]), [['pot.active', false], ['source.pot', null]])
+  await ok(owner.delete(`${R}/rule-changes/${off0.id}`))
+  assert.deepEqual([await potRows(porch.id), await srcRows(card2.id), await sourceNow(card2.id)], [[], [], porch.id])
 })
