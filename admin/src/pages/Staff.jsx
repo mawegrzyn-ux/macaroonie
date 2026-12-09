@@ -570,8 +570,8 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
               <h3 className="text-sm font-semibold flex-1">Role and pay changes</h3>
             </div>
             <p className="text-xs text-muted-foreground">
-              Changes made from a week, latest week first. A week's pay (pay type, rate and own shift rates) is one
-              entry. Remove one to put its weeks back to what they had before it; it shows what that changes first.
+              Changes made from a week, latest week first. A week's pay (pay type, paid per, rate and own shift
+              rates) is one entry. Remove one to put its weeks back to what they had before it; it shows what that changes first.
             </p>
             <RuleChangeList changes={live.changes} names={names} canRemove onRemoved={afterRemove}
               empty="No role or pay change from a week yet." />

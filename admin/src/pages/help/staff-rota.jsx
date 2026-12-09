@@ -334,11 +334,22 @@ export function Section() {
         to the pot it fed before while that pot is on, and feeds no pot where that pot is off; a
         source ticked into it in a later week when it is on again stays. The box names each one from
         the week it moves, for example &quot;From w/c 7 Dec 2026: Online tips (Ware) tip pot: Patio →
-        Bar tips.&quot; Removing the week a pot was switched off puts it on again and, in the same
-        Remove, puts back the sources that switch-off took out of it: the box says &quot;Switching
-        House off from w/c 30 Nov 2026 also took House share (Ware) out of it, so this puts that
-        source back as well.&quot; with a line for each (&quot;From w/c 30 Nov 2026: House share (Ware)
-        tip pot: no pot → House.&quot;), up to any later week the pot is off again. A source&apos;s
+        Bar tips.&quot; Removing the week a pot was switched off with its bin puts it on again and, in
+        the same Remove, puts back every source that switch-off changed, as it was before: one it
+        left feeding no pot, and one ticked into the pot that it sent back to where it was before
+        (another pot, or no pot), whatever week that move was from. The box says &quot;Switching Bar tips off from w/c 30 Nov
+        2026 also took Online tips (Ware) and Service charge (Ware) out of it, so this puts those
+        sources back as well.&quot; with a line for each from the week it moves (&quot;From w/c 30 Nov
+        2026: Online tips (Ware) tip pot: Floor tips → Bar tips.&quot;, &quot;From w/c 30 Nov 2026:
+        Service charge (Ware) tip pot: no pot → Bar tips.&quot;), up to any later week the pot is off
+        again. A source you changed after the switch-off (ticked into another pot, or out of one)
+        stays as it is, and the box names it: &quot;App tips (Ware) was changed after the switch-off,
+        so it stays as it is.&quot; A pot binned this week and then again from an earlier week has
+        one switch-off in the list, and removing it puts the pot and its sources back as they were
+        before both. A pot switched off by unticking <strong>On</strong> in its editor keeps its
+        sources (an off pot still shares their money), so removing that change puts back only a
+        source left in no pot from that same week, such as one unticked in the same save. A
+        source&apos;s
         &quot;no pot&quot; change can&apos;t be removed on its own while the pot it fed is still off,
         as it would still feed no pot: the box says so in place of Yes, remove, for example
         &quot;Service charge (Ware) stays in no pot while Bar tips is off from w/c 7 Dec 2026. Remove

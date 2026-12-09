@@ -363,7 +363,8 @@ export function ErrorNote({ error }) {
 // from (the pot it goes back to is off from then). Removing a change
 // (DELETE /rule-changes/:id) takes a dry run too, worded by removeText()
 // from the first week each field moves (week, was, to), with off_pot, the
-// pot that is off when a source is left in no pot. "This
+// pot that is off when a source is left in no pot, and left, the sources a
+// pot's Off undo leaves as they are (changed since the switch-off). "This
 // week" is the API's (GET /setup's this_week, or a staff row's): the
 // browser's date stands in only until it has arrived.
 
@@ -819,9 +820,12 @@ function stretchLines(label, weeks, before, after) {
  * What removing a change does, in words, from the dry run of DELETE
  * /rule-changes/:id (removeRuleChange(): { rule, subj, value, from_week,
  * this_week, removed: [{ id, rule, subj, value, before }], changes: [{ rule,
- * subj, week, was, to, now, none_from?, off_pot? }], blocked, past_weeks,
- * wage_weeks, this_week_changes }), as impactText() words a change:
- * { blocked, what, lines, head, sub, venues, notes }.
+ * subj, week, was, to, now, none_from?, off_pot? }], left: [{ source_id,
+ * text }], blocked, past_weeks, wage_weeks, this_week_changes }), as
+ * impactText() words a change: { blocked, what, lines, left, head, sub,
+ * venues, notes }. A removed row's id is null where the field has no row
+ * of its own in that week (a source a pot's Off undo puts back whose move
+ * into the pot the switch-off deleted), and the same id can come twice.
  * blocked: the API's words when the Remove would move no week (a source's
  * no-pot row while the pot it fed is still off); the rest is then empty and
  * the confirm offers no Yes.
@@ -829,7 +833,8 @@ function stretchLines(label, weeks, before, after) {
  * person's pay changes as one ("Their pay changes as one, so this removes
  * the whole pay change from w/c 21 Sep 2026: pay type, paid per, rate and
  * own rate for Lunch."), and a pot's switch-off goes with the sources it
- * took out of the pot that week, which go back in.
+ * changed, which go back as they were before it (every source.pot row
+ * removed with the Off row, whatever its value in that week).
  * lines, for a person's pay (names.person): the pay, and each own rate,
  * over the stretches of weeks from the change on, read from their changes
  * without the ones removed, so a later change left in place shows how it
@@ -843,15 +848,22 @@ function stretchLines(label, weeks, before, after) {
  * pot names the pot that is off (off_pot): "Kitchen → no pot (Floor tips is
  * off from then)", or "Kitchen → Floor tips until w/c 12 Oct 2026, then no
  * pot (Floor tips is off from then)" when that is a later week (none_from).
+ * A line can't show a later row a pot's Off undo puts back that the list
+ * no longer has (the switch-off deleted it): it shows that source's first
+ * stretch only.
+ * left: the API's words for each source a pot's Off undo leaves as it is
+ * ("App tips (Ware) was changed after the switch-off, so it stays as it
+ * is."), in its order.
  * head, sub, venues and notes as impactText().
  */
 export function removeText(reply, names, rows = []) {
-  if (reply.blocked) return { blocked: reply.blocked, what: null, lines: [], head: null, sub: null, venues: [], notes: [] }
+  if (reply.blocked) return { blocked: reply.blocked, what: null, lines: [], left: [], head: null, sub: null, venues: [], notes: [] }
   const t = impactText({ week: reply.from_week, impact: { ...reply, replaces: [] } }, names)
   const from = ymd(reply.from_week)
   const changes = reply.changes ?? []
   const removed = reply.removed ?? []
-  const gone = new Set(removed.map(r => r.id))
+  // The list's rows it takes (a removed row with no row of its own has no id).
+  const gone = new Set(removed.filter(r => r.id != null).map(r => r.id))
   const person = names?.payAt ? names.person : null
   const pay = !!person && changes.some(c => inPayGroup(c.rule))
   const lines = []
@@ -944,7 +956,8 @@ export function removeText(reply, names, rows = []) {
   // change it can see, none_from or no pot).
   const notes = noPot && !t.notes.includes(NO_POT_TEXT) ? [...t.notes, NO_POT_TEXT] : t.notes
 
-  return { ...t, blocked: null, what: whatRemoved(reply, removed, names), lines, notes }
+  const left = (reply.left ?? []).map(l => l.text)
+  return { ...t, blocked: null, what: whatRemoved(reply, removed, names), lines, left, notes }
 }
 
 // Two rule values are the same (ids, numbers, flags, null).
@@ -974,9 +987,11 @@ function whatRemoved(reply, removed, names) {
     }).sort((a, b) => a.rank - b.rank || a.word.localeCompare(b.word))
     return `Their pay changes as one, so this removes the whole pay change from ${week}: ${listText(parts.map(p => p.word))}.`
   }
-  // A pot's switch-off took its sources out of it that week: they go back in.
+  // A pot's switch-off changed its sources: each goes back as it was before
+  // it (a source left in no pot that week, or one whose move into the pot
+  // the switch-off took away, from that week or a later one).
   const off = removed.find(r => r.rule === 'pot.active' && r.value === false)
-  const back = removed.filter(r => r.rule === 'source.pot' && r.value == null)
+  const back = removed.filter(r => r.rule === 'source.pot')
   if (off && back.length && back.length === removed.length - 1) {
     const pot = names.pot(off.subj?.pot_id)
     const sources = back.map(r => names.source(r.subj?.source_id)).sort((a, b) => a.localeCompare(b))
@@ -1416,7 +1431,8 @@ function entryWords(e, names) {
 /**
  * Remove's confirm, under its entry: it asks the API first (DELETE
  * /rule-changes/:id with dry_run) and says what removing does
- * (removeText()), then Yes, remove does it. A Remove that would move no
+ * (removeText()), then Yes, remove does it: what goes back, then each
+ * source a pot's Off undo leaves as it is (left). A Remove that would move no
  * week (reply.blocked: a source's no-pot row while the pot it fed is still
  * off) shows the API's words in place of Yes, with only Close. It comes
  * into view when it opens and when the answer arrives, its buttons too.
@@ -1462,6 +1478,7 @@ function RemoveConfirm({ entry, rows, names, onDone, onCancel }) {
         <div className="space-y-1.5 text-xs text-red-900">
           {t.what && <p>{t.what}</p>}
           {t.lines.map(l => <p key={l} className="font-medium">{l}</p>)}
+          {t.left.map(l => <p key={l} data-testid="rule-remove-left">{l}</p>)}
           <p className="font-medium">{t.head}</p>
           {t.sub && <p>{t.sub}</p>}
           {t.venues.length > 0 && (
