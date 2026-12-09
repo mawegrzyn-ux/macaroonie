@@ -20,8 +20,14 @@
 //   normalise(list)      equal neighbours merged, a lone '-infinity' row dropped
 //   sameTimeline(...)    two timelines give every week the same value
 //   nextTimeline(...)    a field's timeline after a change (pure)
-//   withoutPot(potId)    a source's timeline with a pot taken out of it from
-//                        a week (a pot switched off or deleted; pure)
+//   withoutPot(potId, { on })
+//                        a source's timeline with a pot taken out of it from
+//                        a week (a pot switched off or deleted; pure), never
+//                        left feeding a pot that is off (offPotsOut(),
+//                        potOffFrom(), the pots' On from potsOn())
+//   RULE_GROUPS          rules that change together (a person's pay type,
+//                        basis and rate): setRules() fills in the ones a
+//                        change leaves out
 //   thisWeekFor(...)     this week's Monday, in the venue's (or first venue's) zone
 //   fromWeekFor(...)     the week a change starts from (default this week)
 //   setRules(...)        the one writer: dry run, impact, rows, live column
@@ -229,6 +235,18 @@ export const PAY_RULES = new Set([
   'staff.shift_rate', 'shift.start_time', 'shift.end_time', 'shift.active',
 ])
 
+/**
+ * Rules of one subject that change together. A person's pay type, what a
+ * fixed pay is paid per and the rate are one pay: a rate set from an earlier
+ * week that replaced only the later rates would keep a later switch to fixed
+ * pay, and from that switch pay the new rate as a weekly wage. So a change
+ * of any of them from a week also sets the others it leaves out to their
+ * value in force at that week (the earliest value for every week), which
+ * replaces their later changes too: every week from it pays in one unit.
+ * A filled-in change that moves no week writes nothing, as any other.
+ */
+export const RULE_GROUPS = [['staff.pay_type', 'staff.pay_basis', 'staff.default_rate']]
+
 // ── Timelines (pure) ──────────────────────────────────────────────────────
 
 /** The key of a row's subject: its five subject columns, blanks for none. */
@@ -341,6 +359,41 @@ export function nextTimeline(list, { from, value, tail }) {
 }
 
 /**
+ * The first week in [a, b) (b null: no end) in which a pot is off, else
+ * null. on: Map pot id -> { list, tail }, each pot's pot.active timeline and
+ * its live is_active (potsOn()); a pot it doesn't hold is taken as on.
+ */
+export function potOffFrom(on, potId, a, b = null) {
+  const p = on?.get(potId)
+  if (!p) return null
+  const weeks = [a, ...p.list.map(e => e.from).filter(w => w > a && (b == null || w < b))]
+  return weeks.find(w => valueIn(p.list, w, p.tail) === false) ?? null
+}
+
+/**
+ * A source.pot timeline that never feeds a pot that is off, from `from`
+ * ('' = every week) on: where a row's value (up to the next row) names a
+ * pot that offFrom(potId, a, b) finds off in some week of it, the source
+ * feeds no pot from the first such week until that next row. An off pot
+ * still shares the money of a source feeding it (buildWeek() keeps it), so
+ * a source falling back to one would pay it out. Weeks before `from` stay
+ * as they are. Pure; a row given null has no id (written new).
+ */
+export function offPotsOut(list, from, offFrom) {
+  const sorted = [...list].sort(byFrom)
+  const out = []
+  sorted.forEach((e, i) => {
+    const end = sorted[i + 1]?.from ?? null
+    const a = e.from > from ? e.from : from
+    const off = e.value != null && (end == null || end > a) ? offFrom(e.value, a, end) : null
+    if (off == null) out.push(e)
+    else if (off === e.from) out.push({ from: e.from, value: null })
+    else out.push(e, { from: off, value: null })
+  })
+  return out
+}
+
+/**
  * A pot taken out of a source's source.pot timeline from `from` ('' = every
  * week), for a pot switched off or deleted (setRules()'s `timeline`): a row
  * naming the pot that starts on or after `from` is removed, so the value
@@ -349,12 +402,19 @@ export function nextTimeline(list, { from, value, tail }) {
  * (from a row before it, or the live column with no rows), the source feeds
  * no pot from `from` until its next row. Every other row stays, so a later
  * move to another pot is kept. list is the full timeline (its '' row first).
+ * With on (potsOn(): every pot's On), a value carried on that names a pot
+ * off in some week from `from` feeds no pot from that week (offPotsOut()),
+ * so the order pots are binned in never matters; this pot counts as off
+ * from `from`.
  */
-export function withoutPot(potId) {
+export function withoutPot(potId, { on = null } = {}) {
   return (list, from) => {
     const kept = list.filter(e => e.from === '' || e.from < from || !sameValue(e.value, potId))
-    if (!sameValue(valueIn(kept, from), potId)) return kept
-    return [...kept.filter(e => e.from !== from), { from, value: null }].sort(byFrom)
+    const out = sameValue(valueIn(kept, from), potId)
+      ? [...kept.filter(e => e.from !== from), { from, value: null }].sort(byFrom)
+      : kept
+    if (!on) return out
+    return offPotsOut(out, from, (id, a, b) => (sameValue(id, potId) ? a : potOffFrom(on, id, a, b)))
   }
 }
 
@@ -544,6 +604,19 @@ async function potVenues(tx, tenantId, potId) {
      WHERE tenant_id = ${tenantId} AND pot_id = ${potId}
   `
   return rows.map(r => r.venue_id)
+}
+
+/**
+ * Every pot's On by week: Map pot id -> { list, tail }, its pot.active
+ * timeline and its live is_active, for withoutPot() / potOffFrom().
+ */
+export async function potsOn(tx, tenantId) {
+  const [pots, rows] = await Promise.all([
+    tx`SELECT id, is_active FROM tip_pots WHERE tenant_id = ${tenantId}`,
+    tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes WHERE tenant_id = ${tenantId} AND rule = 'pot.active' ORDER BY from_week, id`,
+  ])
+  const tl = timelines(rows)
+  return new Map(pots.map(p => [p.id, { list: tl.get('pot.active|' + subjectKey({ pot_id: p.id })) ?? [], tail: p.is_active }]))
 }
 
 const weekKey = (venueId, monday) => venueId + '|' + monday
@@ -768,9 +841,12 @@ function firstChange(before, tail, next, value, from) {
  *
  * A change the caller named, or a timeline, is skipped when it changes no
  * week (the field's timeline after it would be the one it has); a derived
- * change when its value is the field's value this week. Returns the impact,
+ * change when its value is the field's value this week. A change of a rule
+ * in RULE_GROUPS brings the group's other rules with it, each at its value
+ * in force at the start (filled: true in changes), so their later changes
+ * are replaced too. Returns the impact,
  * before anything is written: { from_week, every_week, this_week, changes:
- * [{ rule, subj, from, to, kept }], replaces: [{ id, rule, subj, from_week,
+ * [{ rule, subj, from, to, kept, filled? }], replaces: [{ id, rule, subj, from_week,
  * value }], past_weeks, wage_weeks, this_week_changes } (ruleImpact()). from
  * and to are the values the start week has before and after (for every week:
  * the week picked when one was, which the rota held nothing before, else
@@ -804,11 +880,32 @@ export async function setRules(tx, req, changes, { fromWeek, dryRun = false, ven
     : null
   const week = await fromWeekFor(tx, tenantId, fromWeek, { venueId, staffIds })
 
-  const rules = [...new Set([...list.map(c => c.rule), 'shift.start_time', 'shift.end_time'])]
+  // The groups a change touches (RULE_GROUPS): their rules are read too.
+  const groups = RULE_GROUPS.filter(g => list.some(c => !c.timeline && g.includes(c.rule)))
+  const rules = [...new Set([...list.map(c => c.rule), ...groups.flat(), 'shift.start_time', 'shift.end_time'])]
   const rows = list.length
     ? await tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes WHERE tenant_id = ${tenantId} AND rule = ANY(${rules}::text[]) ORDER BY from_week, id`
     : []
   const tl = timelines(rows)
+
+  // A group's rules a change leaves out, filled in with their value in force
+  // at the start (the earliest value for every week), so the later changes
+  // of all of them are replaced together. Named changes: one that moves no
+  // week is skipped below.
+  for (const g of groups) {
+    for (const c of list.filter(x => !x.timeline && g.includes(x.rule))) {
+      for (const rule of g) {
+        const key = rule + '|' + subjectKey(c.subj)
+        if (wanted.has(key)) continue
+        const tail = await RULES[rule].readTail(tx, tenantId, c.subj)
+        if (tail === undefined) throw httpError(404, NOT_FOUND[RULES[rule].subject])
+        const value = valueIn(tl.get(key), week.from === 'start' ? '' : week.from, tail)
+        const filled = { rule, subj: c.subj, value, derived: false, timeline: null, filled: true }
+        wanted.set(key, filled)
+        list.push(filled)
+      }
+    }
+  }
 
   // The week the impact's from and to are read at: the start, else (every
   // week) the week picked, else this week.
@@ -858,7 +955,7 @@ export async function setRules(tx, req, changes, { fromWeek, dryRun = false, ven
     from_week: week.from_week,
     every_week: week.every_week,
     this_week: week.this_week,
-    changes: planned.map(p => ({ rule: p.rule, subj: p.subj, from: p.was, to: p.to, kept: p.kept })),
+    changes: planned.map(p => ({ rule: p.rule, subj: p.subj, from: p.was, to: p.to, kept: p.kept, ...(p.filled ? { filled: true } : {}) })),
     replaces: planned.flatMap(p => p.replaces.map(e => ({ id: e.id, rule: p.rule, subj: p.subj, from_week: e.from, value: e.value }))),
     ...(planned.length
       ? await ruleImpact(tx, tenantId, week, { staffIds, planned })
@@ -877,8 +974,10 @@ export async function setRules(tx, req, changes, { fromWeek, dryRun = false, ven
 /**
  * Undo one change: the weeks it covered take the value before it. The
  * '-infinity' row (how it was before the first change) can't be removed.
- * Another tenant's id, or none, is 404. Returns { id, rule, subj, from_week,
- * value, now } (now = the field's value this week after it).
+ * A source's pot that would go back to a pot off in some of those weeks
+ * feeds no pot from then instead (offPotsOut()), as a pot's delete leaves
+ * it. Another tenant's id, or none, is 404. Returns { id, rule, subj,
+ * from_week, value, now } (now = the field's value this week after it).
  */
 export async function removeRuleChange(tx, req, id) {
   const tenantId = req.tenantId
@@ -899,7 +998,11 @@ export async function removeRuleChange(tx, req, id) {
      ORDER BY from_week, id
   `
   const before = timelines(field).get(row.rule + '|' + subjectKey(row)) ?? []
-  const rest = before.filter(e => e.id !== id)
+  let rest = before.filter(e => e.id !== id)
+  if (row.rule === 'source.pot') {
+    const on = await potsOn(tx, tenantId)
+    rest = offPotsOut(rest, row.from_week, (potId, a, b) => potOffFrom(on, potId, a, b))
+  }
   const def = RULES[row.rule]
   const tail = rest.length ? rest[rest.length - 1].value : await def.readTail(tx, tenantId, subj)
   const next = normalise(rest)

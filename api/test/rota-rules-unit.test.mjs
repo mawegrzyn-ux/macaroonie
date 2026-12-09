@@ -1,7 +1,8 @@
 // Rota rules by week (migration 342): the pure parts of services/rotaRules.js,
 // with no database. timelines(), valueAt(), valueBefore(), normalise(),
-// nextTimeline(), sameTimeline(), withoutPot(), zeroLengthWeek(),
-// pickFromWeek(), PAY_RULES and each rule's value schema.
+// nextTimeline(), sameTimeline(), withoutPot() with potOffFrom() and
+// offPotsOut(), zeroLengthWeek(), pickFromWeek(), PAY_RULES, RULE_GROUPS and
+// each rule's value schema.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -10,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import {
   RULES, SUBJECTS, subjectKey, subjectOf, timelines, valueIn, valueAt, valueBefore, normalise, nextTimeline,
   sameTimeline, zeroLengthWeek, pickFromWeek, sameValue, cleanSurcharges, personal, PAY_RULES, withoutPot,
+  potOffFrom, offPotsOut, RULE_GROUPS,
 } from '../src/services/rotaRules.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -203,6 +205,68 @@ test('withoutPot: a pot taken out of a source\'s timeline from a week, later mov
   // A source that never fed it in those weeks: as it was.
   const floor = [{ id: 'a', from: '', value: BAR }, { id: 'b', from: w2, value: FLOOR }]
   assert.deepEqual(out(floor, w3), floor)
+})
+
+test('withoutPot with every pot\'s On: a source never falls back to a pot that is off, whatever order pots are binned in', () => {
+  const FLOOR = POT, FRESH = '44444444-4444-4444-8444-444444444444', BAR = '55555555-5555-4555-8555-555555555555'
+  const [w2, w3, now] = ['2026-09-14', '2026-09-21', '2026-12-07']
+  // Floor tips off from this week (binned while Card tips was in Fresh).
+  const floorOffNow = { list: [{ from: '', value: true }, { from: now, value: false }], tail: false }
+  const on = new Map([[FLOOR, floorOffNow], [FRESH, { list: [], tail: true }], [BAR, { list: [], tail: true }]])
+  // potOffFrom: the first week in [a, b) a pot is off; a pot it doesn't know is on.
+  assert.equal(potOffFrom(on, FLOOR, w2, null), now)
+  assert.equal(potOffFrom(on, FLOOR, w2, w3), null, 'on in every week of [w2, w3)')
+  assert.equal(potOffFrom(on, FLOOR, now, null), now)
+  assert.equal(potOffFrom(on, FRESH, '', null), null)
+  assert.equal(potOffFrom(on, 'unknown', '', null), null)
+  assert.equal(potOffFrom(new Map([[FLOOR, { list: [], tail: false }]]), FLOOR, '', null), '', 'off in every week')
+
+  // Order 1: Card tips moved into Fresh this week, Floor binned, then Fresh
+  // deleted: it would go back to Floor, which is off, so it feeds no pot.
+  const card = [{ id: 'a', from: '', value: FLOOR }, { id: 'b', from: now, value: FRESH }]
+  assert.deepEqual(withoutPot(FRESH, { on })(card, now), [{ id: 'a', from: '', value: FLOOR }, { from: now, value: null }])
+  assert.deepEqual(withoutPot(FRESH)(card, now), [{ id: 'a', from: '', value: FLOOR }], 'without the On it went back to Floor')
+  // Order 2: Fresh deleted first (Floor on), then Floor binned: the same end.
+  const onBoth = new Map([[FLOOR, { list: [], tail: true }]])
+  assert.deepEqual(normalise(withoutPot(FRESH, { on: onBoth })(card, now)), [], 'Floor tips in every week again')
+  assert.deepEqual(withoutPot(FLOOR, { on: onBoth })([{ from: '', value: FLOOR }], now), [{ from: '', value: FLOOR }, { from: now, value: null }])
+  // Floor off from a later week than the one picked: no pot from then on.
+  const offW3 = new Map([[FLOOR, { list: [{ from: '', value: true }, { from: w3, value: false }], tail: false }]])
+  assert.deepEqual(withoutPot(BAR, { on: offW3 })([{ id: 'a', from: '', value: FLOOR }, { id: 'b', from: w2, value: BAR }], w2),
+    [{ id: 'a', from: '', value: FLOOR }, { from: w3, value: null }])
+  // A later move to a pot that is on stays; one to a pot off from then is no pot.
+  assert.deepEqual(withoutPot(BAR, { on })([{ id: 'a', from: '', value: BAR }, { id: 'b', from: w3, value: FRESH }], w2),
+    [{ id: 'a', from: '', value: BAR }, { from: w2, value: null }, { id: 'b', from: w3, value: FRESH }])
+  assert.deepEqual(withoutPot(BAR, { on })([{ id: 'a', from: '', value: BAR }, { id: 'b', from: now, value: FLOOR }], w2),
+    [{ id: 'a', from: '', value: BAR }, { from: w2, value: null }, { from: now, value: null }])
+  // Weeks before the one picked stay as they are, even where a pot is off.
+  const offEarly = new Map([[FLOOR, { list: [{ from: '', value: false }, { from: w3, value: true }], tail: true }]])
+  assert.deepEqual(withoutPot(BAR, { on: offEarly })([{ id: 'a', from: '', value: FLOOR }, { id: 'b', from: now, value: BAR }], now),
+    [{ id: 'a', from: '', value: FLOOR }])
+  // Every week, with the pot it falls back to off in every week: no pot at all.
+  const allOff = new Map([[FLOOR, { list: [], tail: false }]])
+  assert.deepEqual(withoutPot(FRESH, { on: allOff })(card, ''), [{ from: '', value: null }])
+  assert.deepEqual(normalise(withoutPot(FRESH, { on: allOff })(card, '')), [])
+
+  // offPotsOut alone (a change undone in Rule changes): from the week the
+  // change covered, a pot that is off then gives no pot.
+  const offFrom = (id, a, b) => potOffFrom(on, id, a, b)
+  assert.deepEqual(offPotsOut([{ id: 'a', from: '', value: FLOOR }], now, offFrom),
+    [{ id: 'a', from: '', value: FLOOR }, { from: now, value: null }])
+  assert.deepEqual(offPotsOut([{ id: 'a', from: '', value: FLOOR }, { id: 'c', from: now, value: FLOOR }], now, offFrom),
+    [{ id: 'a', from: '', value: FLOOR }, { from: now, value: null }], 'a row starting in an off week becomes no pot')
+  assert.deepEqual(offPotsOut([{ id: 'a', from: '', value: FRESH }], w2, offFrom), [{ id: 'a', from: '', value: FRESH }])
+})
+
+test('RULE_GROUPS: a person\'s pay type, paid per and rate change together, all of them pay rules', () => {
+  assert.deepEqual(RULE_GROUPS, [['staff.pay_type', 'staff.pay_basis', 'staff.default_rate']])
+  for (const g of RULE_GROUPS) {
+    for (const rule of g) {
+      assert.ok(RULES[rule], rule)
+      assert.ok(PAY_RULES.has(rule), rule + ' moves pay')
+    }
+    assert.equal(new Set(g.map(r => RULES[r].subject)).size, 1, 'one subject')
+  }
 })
 
 test('zeroLengthWeek finds a week a shift would have no length', () => {

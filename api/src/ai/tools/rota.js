@@ -904,6 +904,8 @@ export const rotaTools = [
     description:
       'Changes a person\'s name, role, pay (hourly or fixed, rate) or how they are paid. Only what is given changes. ' +
       'Role and pay change from a week (from_week, default this week; never a later week): weeks before it keep what they had. ' +
+      'Pay type, paid per and rate change together: a rate from an earlier week keeps that week\'s pay type in every week ' +
+      'from it, replacing a later switch to fixed or hourly pay (the card names it). ' +
       'For someone leaving use set_staff_leaving.',
     input: z.object({
       venue: VenueText,
@@ -1262,10 +1264,14 @@ async function editStaffPlan(ctx, input) {
   const methodChanged = ['pay_method', 'bank_amount'].some(k => input[k] !== undefined)
   // Each group's line(was, to) and already(to) take the values the start
   // week has before and after the change (staffImpactLines()), so a rate is
-  // worded with the pay type and basis of that week, not today's.
+  // worded with the pay type and basis of that week, not today's. Pay type,
+  // paid per and rate move together (the API fills in the ones not sent at
+  // the start week's values, replacing their later changes too), so that
+  // unit holds in every week from the start, and any of the three moving is
+  // the pay moving.
   if (payChanged) {
     groups.push({
-      fields: ['pay_type', 'pay_basis', 'default_rate'].filter(k => body[k] !== undefined),
+      fields: ['pay_type', 'pay_basis', 'default_rate'],
       line: (was, to) => 'Pay: ' + (rateText(was) || 'no rate') + ' → ' + (rateText(to) || 'no rate'),
       already: to => person.name + (rateText(to) ? ' is already on ' + rateText(to) : ' already has no rate'),
     })
@@ -1336,16 +1342,22 @@ const personIn = (person, monday, opts) =>
  * sentence for each group it doesn't move, as that group already has the
  * value in every week from the week picked (setRules() writes nothing
  * for it). Both sides take the fields the change leaves alone (a rate's pay
- * type and basis) as the start week has them.
+ * type and basis) as the start week has them; a field the API filled in
+ * (a pay type set with a rate, changes[].filled) takes its to from the
+ * impact, which is what every week from the start has.
  */
 async function staffImpactLines(ctx, p, impact) {
   const changed = new Map()
   for (const c of impact.changes || []) changed.set(c.rule.replace(/^staff\./, ''), c)
   const start = personIn(p.person, p.monday)
-  const was = { ...start }
-  for (const [field, c] of changed) if (STAFF_DATED.includes(field)) was[field] = c.from
+  const was = { ...start }, to = { ...start }
+  for (const f of STAFF_DATED) if (p.body[f] !== undefined) to[f] = p.body[f]
+  for (const [field, c] of changed) {
+    if (!STAFF_DATED.includes(field)) continue
+    was[field] = c.from
+    to[field] = c.to
+  }
   if (p.body.role_id !== undefined) was.role_name = await roleName(ctx, p, was.role_id)
-  const to = { ...start, ...Object.fromEntries(STAFF_DATED.filter(f => p.body[f] !== undefined).map(f => [f, p.body[f]])) }
   const when = impact.every_week ? ' in every week' : ' in every week from ' + wcText(p.monday)
   const moved = [], already = []
   for (const g of p.groups) {
@@ -1384,24 +1396,38 @@ async function staffWeekLine(ctx, p, impact) {
 }
 
 /**
- * A person's rule value in the card's words: 'pay: £13.00'. A rate is the
- * bare amount: the pay type in force with it may not be today's.
+ * A person's role or pay method value in the card's words: 'role: Chef'.
+ * Pay (type, paid per, rate) is worded by payWords(), with its unit.
  */
 async function staffValueText(ctx, p, rule, value) {
   const field = rule.replace(/^staff\./, '')
   if (field === 'role_id') return 'role: ' + ((await roleName(ctx, p, value)) || 'none')
-  if (field === 'default_rate') return 'pay: ' + (value == null ? 'no rate' : money(value, p.venue.currency))
-  if (field === 'pay_type') return 'pay type: ' + value
-  if (field === 'pay_basis') return 'paid per: ' + value
   if (field === 'pay_method') return 'paid by: ' + (PAY_METHOD[value] || value)
   if (field === 'bank_amount') return 'bank amount: ' + (value == null ? 'none' : money(value, p.venue.currency))
   return field + ': ' + JSON.stringify(value)
 }
 
+// The fields that make up a person's pay, which change together.
+const PAY_FIELDS = ['pay_type', 'pay_basis', 'default_rate']
+
+/**
+ * A later pay change the save replaces, in the card's words, with its unit
+ * as the weeks from it had it: 'fixed pay, £500.00 a week' when it switched
+ * the pay type, else 'pay: £13.00 an hour'. fields: which of PAY_FIELDS
+ * changed that week.
+ */
+function payWords(person, monday, fields) {
+  const s = personIn(person, monday)
+  const rate = rateText(s) || 'no rate'
+  return fields.has('pay_type') ? (s.pay_type === 'hourly' ? 'hourly' : 'fixed') + ' pay, ' + rate : 'pay: ' + rate
+}
+
 /**
  * A change by week's reach, as card warnings (rotaRules.js ruleImpact()):
- * the weeks already on the rota it changes, and each later change of the
- * same field it replaces (removed when saved).
+ * the weeks already on the rota it changes, and each later change it
+ * replaces (removed when saved), by week. A week's replaced pay type, paid
+ * per and rate are one line, as they are one pay: a rate moved back over a
+ * later switch to fixed pay removes that switch too.
  */
 async function impactWarnings(ctx, p, impact) {
   const out = []
@@ -1412,8 +1438,18 @@ async function impactWarnings(ctx, p, impact) {
     out.push('Changes ' + plural(weeks, 'week') + ' already on the rota' +
       (wages ? '; wages already filled for ' + wages + ' of those weeks stay as they are until filled again from the Rota page.' : '.'))
   }
+  const pay = new Map()   // week -> the pay fields replaced from it
+  const items = []
   for (const r of impact.replaces || []) {
-    out.push('This replaces the change from ' + wcText(r.from_week) + ' (' + await staffValueText(ctx, p, r.rule, r.value) + '), which is removed.')
+    const field = r.rule.replace(/^staff\./, '')
+    if (!PAY_FIELDS.includes(field)) { items.push({ week: r.from_week, r }); continue }
+    if (!pay.has(r.from_week)) { pay.set(r.from_week, new Set()); items.push({ week: r.from_week }) }
+    pay.get(r.from_week).add(field)
+  }
+  items.sort((a, b) => (a.week < b.week ? -1 : a.week > b.week ? 1 : 0))
+  for (const it of items) {
+    const what = it.r ? await staffValueText(ctx, p, it.r.rule, it.r.value) : payWords(p.person, it.week, pay.get(it.week))
+    out.push('This replaces the change from ' + wcText(it.week) + ' (' + what + '), which is removed.')
   }
   return out
 }

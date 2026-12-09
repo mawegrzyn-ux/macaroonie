@@ -41,7 +41,9 @@
 //          source_ids (the Cash Recon SC sources feeding the pot) are saved with it, from the week;
 //          a pot that has held money or was fed by a source before this week is switched off
 //          rather than deleted; either way its sources are taken out of it from the week
-//          (withoutPot(): one moved into it then goes back to the pot it fed before)
+//          (withoutPot(): one moved into it then goes back to the pot it fed before, unless
+//          that pot is off then); a switch-off that takes source money out of a week whose
+//          shares were typed by hand is refused (422; the dry run's typed_weeks, blocked)
 //   POST   /pots/:id/lines             { name, kind: amount | percent }  manual line (value entered weekly, may be negative)
 //   PATCH  /pot-lines/:id  DELETE /pot-lines/:id  PUT /pots/:id/lines/reorder { ids }
 //          a line's kind is fixed once it has amounts; deleting one with amounts switches it off
@@ -105,7 +107,7 @@ import {
 } from '../services/rotaWeeks.js'
 import {
   cleanSurcharges, setRules, removeRuleChange, fromWeekFor, thisWeekFor, ruleImpact, insertChange, subjectKey,
-  timelines, valueIn, withoutPot,
+  timelines, valueIn, withoutPot, potsOn,
 } from '../services/rotaRules.js'
 import { whoDid } from '../middleware/sharedDevice.js'
 import { openDatesOrNull } from '../services/openDays.js'
@@ -382,6 +384,68 @@ async function offState(tx, tenantId, rule, id, impact) {
     else since = null
   }
   return { already_off: impact.changes.length === 0, off_from: since === '-infinity' ? null : since }
+}
+
+/**
+ * The venue weeks from `start` ('' = every week) in which switching a pot
+ * off would leave it paying out more than it holds: shares of it typed by
+ * hand (an amount other than 0, the pot shared by hand that week), and
+ * service charge of a source at that venue that week which the switch-off
+ * takes out of it (the source feeds the pot that week now, and not after
+ * withoutPot()). Money lines need no such check: they are money the pot
+ * holds, so a points pot shares them and a pot shared by hand pays what is
+ * typed. [{ venue_id, venue, monday }], by venue name and week.
+ */
+async function typedShareWeeks(tx, tenantId, pot, sourceIds, start, on) {
+  if (!sourceIds.length) return []
+  const from = start || '-infinity'
+  const typed = await tx`
+    SELECT DISTINCT m.venue_id, v.name AS venue, m.week_start::text AS monday
+      FROM rota_week_pot_manual m
+      JOIN venues v ON v.id = m.venue_id AND v.tenant_id = m.tenant_id
+     WHERE m.tenant_id = ${tenantId} AND m.pot_id = ${pot.id} AND m.amount <> 0
+       AND m.week_start >= ${from}::text::date
+     ORDER BY v.name, m.venue_id, monday
+  `
+  if (!typed.length) return []
+  const [sources, rows, money, [live]] = await Promise.all([
+    tx`SELECT id, venue_id, tip_pot_id FROM cash_sc_sources WHERE tenant_id = ${tenantId} AND id = ANY(${sourceIds}::uuid[])`,
+    tx`SELECT id, rule, shift_id, role_id, staff_id, pot_id, source_id, from_week::text AS from_week, value
+         FROM rota_rule_changes
+        WHERE tenant_id = ${tenantId}
+          AND ((rule = 'source.pot' AND source_id = ANY(${sourceIds}::uuid[])) OR (rule = 'pot.distribution' AND pot_id = ${pot.id}))
+        ORDER BY from_week, id`,
+    tx`SELECT e.source_id, (r.report_date - (EXTRACT(ISODOW FROM r.report_date)::int - 1))::date::text AS monday
+         FROM cash_sc_entries e
+         JOIN cash_daily_reports r ON r.id = e.report_id AND r.tenant_id = e.tenant_id
+         JOIN cash_sc_sources s ON s.id = e.source_id AND s.tenant_id = e.tenant_id AND s.venue_id = r.venue_id
+        WHERE e.tenant_id = ${tenantId} AND e.source_id = ANY(${sourceIds}::uuid[]) AND r.report_date >= ${from}::text::date
+        GROUP BY 1, 2 HAVING SUM(e.amount) <> 0`,
+    tx`SELECT distribution FROM tip_pots WHERE id = ${pot.id} AND tenant_id = ${tenantId}`,
+  ])
+  const tl = timelines(rows)
+  const sharing = tl.get('pot.distribution|' + subjectKey({ pot_id: pot.id }))
+  const paid = new Set(money.map(m => m.source_id + '|' + m.monday))
+  const fed = sources.map(s => {
+    const list = tl.get('source.pot|' + subjectKey({ source_id: s.id })) ?? []
+    const full = list.length ? list : [{ from: '', value: s.tip_pot_id }]
+    return { ...s, full, next: withoutPot(pot.id, { on })(full, start) }
+  })
+  return typed
+    .filter(t => valueIn(sharing, t.monday, live.distribution) === 'manual' && fed.some(s =>
+      s.venue_id === t.venue_id && paid.has(s.id + '|' + t.monday)
+      && valueIn(s.full, t.monday) === pot.id && valueIn(s.next, t.monday) !== pot.id))
+    .map(t => ({ venue_id: t.venue_id, venue: t.venue, monday: t.monday }))
+}
+
+/** Why a switch-off is refused (typedShareWeeks()), in plain words. */
+function typedShareText(pot, typed) {
+  const and = list => (list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list.at(-1) : list[0])
+  const byVenue = new Map()
+  for (const t of typed) byVenue.set(t.venue, [...(byVenue.get(t.venue) ?? []), t.monday])
+  const where = [...byVenue].map(([venue, weeks]) => and(weeks.map(wcText)) + ' at ' + venue)
+  return `${pot.name} has shares typed by hand in ${where.join('; ')}. ` +
+    'Switch it off from a later week, or clear those shares on the Rota page first.'
 }
 
 /**
@@ -832,41 +896,49 @@ export default async function rotaRoutes(app) {
   // A pot that has held money (amounts on its lines, manual shares, payees)
   // or been fed by a source in a week before this one (a source.pot row
   // naming it from before this week, or a source feeding it through the
-  // live column with no rows: in every week) is switched off from the week
+  // live column with no rows, which is every week: counted only when the
+  // rota holds something before this week, as in a group with nothing on it
+  // yet every save is for every week) is switched off from the week
   // (from_week); earlier weeks keep it and their amounts. A pot off in a
   // week still collects that week's source money (buildWeek() keeps it), so
   // every source naming it is taken out of it from that week too
   // (withoutPot(): a source moved into it from then goes back to the pot it
-  // fed before, one feeding it then feeds no pot until its next change, a
-  // later move to another pot stays). Its own changes by week (On, sharing,
-  // payout), and the source.pot rows its making wrote this week, are not
-  // use. Otherwise it is deleted: its sources are given back the same way
-  // first, and its own rows go with it (ON DELETE CASCADE). ?dry_run=true
-  // says which: { action: 'delete', changes } (each source given back), or
-  // the switch-off's impact with what it found (used: 'money' or 'source'),
-  // whether there is nothing to do from the week picked (already_off) and,
-  // when its On is off from then already, since when (off_from, null when
-  // it is off in every week).
+  // fed before, unless that pot is off then too, one feeding it then feeds
+  // no pot until its next change, a later move to another pot stays). Its
+  // own changes by week (On, sharing, payout), and the source.pot rows its
+  // making wrote this week, are not use. Otherwise it is deleted: its
+  // sources are given back the same way first, and its own rows go with it
+  // (ON DELETE CASCADE). A switch-off that would take source money out of a
+  // week whose shares were typed by hand leaves that week paying out more
+  // than the pot holds, so it is refused (422; the dry run lists
+  // typed_weeks and says why in blocked). ?dry_run=true says which:
+  // { action: 'delete', changes } (each source given back), or the
+  // switch-off's impact with what it found (used: 'money' or 'source'),
+  // typed_weeks and blocked, whether there is nothing to do from the week
+  // picked (already_off) and, when its On is off from then already, since
+  // when (off_from, null when it is off in every week).
   app.delete('/pots/:id', { preHandler: requirePermission('staff', 'manage') }, async (req, reply) => {
     const q = DatedQuery.parse(req.query ?? {})
     const out = await withTenant(req.tenantId, async tx => {
       const pot = await assertPot(tx, req.tenantId, req.params.id)
-      const thisWeek = await thisWeekFor(tx, req.tenantId)
+      // This week, and whether the rota holds anything before it.
+      const now = await fromWeekFor(tx, req.tenantId, null)
       const [{ money, source }] = await tx`
         SELECT EXISTS (SELECT 1 FROM rota_week_pot_lines wl
                          JOIN tip_pot_lines l ON l.id = wl.line_id AND l.tenant_id = wl.tenant_id
                         WHERE wl.tenant_id = ${req.tenantId} AND l.pot_id = ${pot.id})
             OR EXISTS (SELECT 1 FROM rota_week_pot_manual WHERE tenant_id = ${req.tenantId} AND pot_id = ${pot.id})
             OR EXISTS (SELECT 1 FROM rota_week_pot_payees WHERE tenant_id = ${req.tenantId} AND pot_id = ${pot.id}) AS money,
-               EXISTS (SELECT 1 FROM cash_sc_sources s
+               ${now.every_week ? tx`false` : tx`EXISTS (SELECT 1 FROM cash_sc_sources s
                         WHERE s.tenant_id = ${req.tenantId} AND s.tip_pot_id = ${pot.id}
                           AND NOT EXISTS (SELECT 1 FROM rota_rule_changes h
-                                           WHERE h.tenant_id = ${req.tenantId} AND h.rule = 'source.pot' AND h.source_id = s.id))
+                                           WHERE h.tenant_id = ${req.tenantId} AND h.rule = 'source.pot' AND h.source_id = s.id))`}
             OR EXISTS (SELECT 1 FROM rota_rule_changes
                         WHERE tenant_id = ${req.tenantId} AND rule = 'source.pot' AND value #>> '{}' = ${pot.id}
-                          AND from_week < ${thisWeek}::text::date) AS source
+                          AND from_week < ${now.this_week}::text::date) AS source
       `
-      // Every source naming the pot, now or in a week's row.
+      // Every source naming the pot, now or in a week's row, taken out of
+      // it; none falls back to a pot that is off (every pot's On).
       const named = await tx`
         SELECT s.id FROM cash_sc_sources s
          WHERE s.tenant_id = ${req.tenantId}
@@ -874,17 +946,25 @@ export default async function rotaRoutes(app) {
                  WHERE h.tenant_id = ${req.tenantId} AND h.rule = 'source.pot' AND h.source_id = s.id
                    AND h.value #>> '{}' = ${pot.id}))
       `
-      const unhook = named.map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, timeline: withoutPot(pot.id) }))
+      const on = await potsOn(tx, req.tenantId)
+      const unhook = named.map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, timeline: withoutPot(pot.id, { on }) }))
       if (!money && !source) {
         const given = await setRules(tx, req, unhook, { fromWeek: q.from_week, dryRun: q.dry_run })
         if (!q.dry_run) await tx`DELETE FROM tip_pots WHERE id = ${pot.id} AND tenant_id = ${req.tenantId}`
         return { action: 'delete', changes: given.changes }
       }
+      // Shares typed by hand in a week the switch-off takes source money
+      // out of: refused before anything is written.
+      const week = await fromWeekFor(tx, req.tenantId, q.from_week)
+      const typed = await typedShareWeeks(tx, req.tenantId, pot, named.map(s => s.id), week.from === 'start' ? '' : week.from, on)
+      const blocked = typed.length ? typedShareText(pot, typed) : null
+      if (blocked && !q.dry_run) throw httpError(422, blocked)
       const impact = await setRules(tx, req, [{ rule: 'pot.active', subj: { pot_id: pot.id }, value: false }, ...unhook],
         { fromWeek: q.from_week, dryRun: q.dry_run })
       return {
         action: 'switch_off', used: money ? 'money' : 'source', ...impact,
         ...(await offState(tx, req.tenantId, 'pot.active', pot.id, impact)),
+        typed_weeks: typed, blocked,
       }
     })
     return q.dry_run ? out : reply.code(204).send()
@@ -997,7 +1077,10 @@ export default async function rotaRoutes(app) {
 
   // name, is_active and the group's own fields apply to every week. Role
   // and pay apply from a week (from_week, default this week): each field,
-  // and each shift's own rate, is one change. shift_rates is the whole
+  // and each shift's own rate, is one change; pay type, paid per and rate
+  // move together (setRules() fills in the ones not sent, RULE_GROUPS), so
+  // a rate from an earlier week also replaces a later switch to fixed pay,
+  // listed in replaces. shift_rates is the whole
   // list: a shift left out has no own rate from that week; shifts not the
   // group's are dropped. dry_run says what would change.
   app.patch('/venues/:venueId/staff/:id', { preHandler: requirePermission('staff', 'manage') }, async (req) => {

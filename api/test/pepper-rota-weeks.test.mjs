@@ -6,11 +6,14 @@
 // staff PATCH's dry run). A person with nothing on the rota before the week
 // changes for every week; a later week is refused (the API's own 422); a name
 // alone has no week. A change from a week that already has one says what the
-// weeks before it keep, and names each later change it replaces (a rate as
-// the bare amount). The same rate from an earlier week than a rise already
-// made moves the rise back; a value every week from the one picked already
-// has is said plainly and never saved or reported as saved. Weeks are
-// written 'w/c 12 Oct 2026', as the Rota page names them.
+// weeks before it keep, and names each later change it replaces (pay with
+// its unit, a week's replaced pay type, paid per and rate as one pay). The
+// same rate from an earlier week than a rise already made moves the rise
+// back; a value every week from the one picked already has is said plainly
+// and never saved or reported as saved. Pay type, paid per and rate move
+// together: a rate from a week before a later switch to a weekly wage keeps
+// that week's pay type and replaces the switch, and the card says so.
+// Weeks are written 'w/c 12 Oct 2026', as the Rota page names them.
 // The clock: "this week" comes from the API's own answer, and is only checked
 // as a Monday after the weeks on the rota here.
 import test from 'node:test'
@@ -161,8 +164,8 @@ test('a change from a week that has one already: earlier weeks keep the value be
   ])
   assert.deepEqual(card.warnings, [
     'Changes 2 weeks already on the rota; wages already filled for 1 of those weeks stay as they are until filled again from the Rota page.',
-    'This replaces the change from w/c 12 Oct 2026 (pay: £13.00), which is removed.',
-    'This replaces the change from w/c 19 Oct 2026 (pay: £15.00), which is removed.',
+    'This replaces the change from w/c 12 Oct 2026 (pay: £13.00 an hour), which is removed.',
+    'This replaces the change from w/c 19 Oct 2026 (pay: £15.00 an hour), which is removed.',
   ])
   assert.equal(await ruleRows(), before, 'the card writes nothing')
 })
@@ -180,9 +183,9 @@ test('the owner\'s case: a rise this week, then the same rate from an earlier we
   ])
   assert.deepEqual(card.warnings, [
     'Changes 2 weeks already on the rota; wages already filled for 1 of those weeks stay as they are until filled again from the Rota page.',
-    'This replaces the change from w/c 12 Oct 2026 (pay: £13.00), which is removed.',
-    'This replaces the change from w/c 19 Oct 2026 (pay: £15.00), which is removed.',
-    'This replaces the change from ' + wc(thisWeek) + ' (pay: £16.00), which is removed.',
+    'This replaces the change from w/c 12 Oct 2026 (pay: £13.00 an hour), which is removed.',
+    'This replaces the change from w/c 19 Oct 2026 (pay: £15.00 an hour), which is removed.',
+    'This replaces the change from ' + wc(thisWeek) + ' (pay: £16.00 an hour), which is removed.',
   ])
   const done = await confirm(input, card)
   assert.deepEqual(done, { name: 'Jo', changes: ['Pay: £13.00 an hour → £16.00 an hour'], from_week: 'w/c 12 Oct 2026', message: 'Saved.' })
@@ -255,15 +258,34 @@ test('the pay line starts from the week picked: a rise this week, then the same 
   const kaiNow = (await ok(owner.get(`${R}/venues/${V}/staff`))).find(s => s.id === kai.id)
   assert.deepEqual(kaiNow.changes.filter(c => c.rule === 'staff.default_rate'), [], 'every week: no history left')
 
-  // Lee: £500 a week from week 3. A rate from week 2 is worded with week
-  // 2's pay type (hourly), on both sides, and so is what the weeks before
-  // it keep.
+  // Lee: on the rota this week too, £500 a week from week 3. A rate from
+  // week 2 is worded with week 2's pay type (hourly), on both sides, and so
+  // is what the weeks before it keep. Pay type, paid per and rate move
+  // together: hourly from week 2 replaces the switch to a weekly wage, and
+  // the card names that change with its unit.
+  await ok(owner.put(`${R}/venues/${V}/weeks/${thisWeek}/entries`, {
+    entries: [{ staff_id: lee.id, work_date: addDays(thisWeek, 1), shift_id: lunch, status: 'on' }],
+  }), 'Lee this week')
   await ok(owner.patch(`${R}/venues/${V}/staff/${lee.id}`, { pay_type: 'fixed', pay_basis: 'week', default_rate: 500, from_week: x3 }))
-  const lee2 = await describe({ venue: 'Ware', person: 'Lee', rate: 12, from_week: x2 })
+  const leePay = () => Promise.all([x1, x2, x3, thisWeek].map(w => payIn('Lee', w)))
+  assert.deepEqual(await leePay(), [40, 40, 500, 500])
+  const leeInput = { venue: 'Ware', person: 'Lee', rate: 12, from_week: x2 }
+  const lee2 = await describe(leeInput)
   assert.deepEqual(lee2.lines, [
     'Lee, Ware',
     'Pay: £10.00 an hour → £12.00 an hour',
     'From ' + wc(x2) + '; earlier weeks keep pay £10.00 an hour.',
   ])
-  assert.ok(lee2.warnings.includes('This replaces the change from ' + wc(x3) + ' (pay: £500.00), which is removed.'), lee2.warnings.join(' | '))
+  assert.deepEqual(lee2.warnings, [
+    'Changes 2 weeks already on the rota.',
+    'This replaces the change from ' + wc(x3) + ' (fixed pay, £500.00 a week), which is removed.',
+  ])
+  assert.equal(wc(x3), 'w/c 21 Sept 2026')
+  const leeDone = await confirm(leeInput, lee2)
+  assert.deepEqual(leeDone.changes, ['Pay: £10.00 an hour → £12.00 an hour'])
+  assert.deepEqual(await leePay(), [40, 48, 48, 48], 'four hours at £12 from week 2, this week too')
+  const leeNow = (await ok(owner.get(`${R}/venues/${V}/staff`))).find(s => s.id === lee.id)
+  assert.deepEqual(leeNow.changes.filter(c => ['staff.pay_type', 'staff.default_rate'].includes(c.rule) && c.from_week !== '-infinity' && c.from_week > x2), [],
+    'no pay type or rate change after week 2')
+  assert.deepEqual([leeNow.pay_type, leeNow.default_rate], ['hourly', 12], 'set up now')
 })
