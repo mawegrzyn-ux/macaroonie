@@ -1,9 +1,10 @@
 // Rota rules by week (migration 342): the pure parts of services/rotaRules.js,
 // with no database. timelines(), valueAt(), valueBefore(), normalise(),
 // nextTimeline(), sameTimeline(), withoutPot() with potOffFrom() and
-// offPotsOut(), noneFrom(), changeWeek(), zeroLengthWeek(), pickFromWeek(),
-// wcText(), PAY_RULES, RULE_GROUPS (groupOf(), ownerOf(), a group's fields)
-// and each rule's value schema.
+// offPotsOut(), tookOf() / tookTimeline() / sameTook() / restoreFrom(),
+// noneFrom(), changeWeek(), zeroLengthWeek(), pickFromWeek(), wcText(),
+// PAY_RULES, RULE_GROUPS (groupOf(), ownerOf(), a group's fields) and each
+// rule's value schema.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -12,7 +13,8 @@ import { fileURLToPath } from 'node:url'
 import {
   RULES, SUBJECTS, subjectKey, subjectOf, timelines, valueIn, valueAt, valueBefore, normalise, nextTimeline,
   sameTimeline, zeroLengthWeek, pickFromWeek, sameValue, cleanSurcharges, personal, PAY_RULES, withoutPot,
-  potOffFrom, offPotsOut, RULE_GROUPS, groupOf, ownerOf, noneFrom, changeWeek, wcText,
+  potOffFrom, offPotsOut, RULE_GROUPS, groupOf, ownerOf, noneFrom, changeWeek, wcText, tookOf, tookTimeline, sameTook,
+  restoreFrom,
 } from '../src/services/rotaRules.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -257,6 +259,40 @@ test('withoutPot with every pot\'s On: a source never falls back to a pot that i
   assert.deepEqual(offPotsOut([{ id: 'a', from: '', value: FLOOR }, { id: 'c', from: now, value: FLOOR }], now, offFrom),
     [{ id: 'a', from: '', value: FLOOR }, { from: now, value: null }], 'a row starting in an off week becomes no pot')
   assert.deepEqual(offPotsOut([{ id: 'a', from: '', value: FRESH }], w2, offFrom), [{ id: 'a', from: '', value: FRESH }])
+})
+
+test('tookOf: a source\'s timeline from a week on as a switch-off records it, compared from that week only', () => {
+  const BAR = POT, FLOOR = '44444444-4444-4444-8444-444444444444'
+  const [w1, w2, w3] = ['2026-11-23', '2026-11-30', '2026-12-07']
+  // No rows: the live value in every week.
+  assert.deepEqual(tookOf([], BAR, w2), [{ from_week: null, value: BAR }])
+  // The value just before the week, then each row from it on.
+  const moved = [{ id: 'a', from: '', value: FLOOR }, { id: 'b', from: w2, value: BAR }, { id: 'c', from: w3, value: null }]
+  assert.deepEqual(tookOf(moved, null, w2), [{ from_week: null, value: FLOOR }, { from_week: w2, value: BAR }, { from_week: w3, value: null }])
+  assert.deepEqual(tookOf(moved, null, w3), [{ from_week: null, value: BAR }, { from_week: w3, value: null }])
+  assert.deepEqual(tookTimeline(tookOf(moved, null, w2)), [{ from: '', value: FLOOR }, { from: w2, value: BAR }, { from: w3, value: null }])
+  assert.deepEqual(tookTimeline(null), [])
+  // The same weeks from w2 on, however the rows are cut: the same.
+  assert.ok(sameTook([{ from_week: null, value: FLOOR }, { from_week: w2, value: BAR }], [{ from_week: null, value: BAR }], w2))
+  assert.ok(sameTook([{ from_week: null, value: BAR }], [{ from_week: null, value: BAR }, { from_week: w3, value: BAR }], w2))
+  // What the weeks before w2 have isn't compared.
+  assert.ok(sameTook(tookOf([{ id: 'a', from: '', value: BAR }, { id: 'b', from: w1, value: FLOOR }, { id: 'c', from: w2, value: null }], null, w2),
+    tookOf([{ id: 'a', from: '', value: BAR }, { id: 'c', from: w2, value: null }], null, w2)))
+  // A week from w2 on that differs: changed.
+  assert.ok(!sameTook([{ from_week: null, value: FLOOR }], [{ from_week: null, value: FLOOR }, { from_week: w3, value: null }], w2))
+  assert.ok(!sameTook([{ from_week: null, value: FLOOR }], [{ from_week: null, value: BAR }], w2))
+
+  // restoreFrom: the weeks before as they are, the took list from the week on.
+  const took = tookOf(moved, null, w2)
+  assert.deepEqual(restoreFrom([{ id: 'a', from: '', value: FLOOR }], took, w2),
+    [{ id: 'a', from: '', value: FLOOR }, { from: w2, value: BAR }, { from: w3, value: null }])
+  // A value at the week equal to the one before it merges into it (the earlier row kept).
+  assert.deepEqual(restoreFrom([{ id: 'a', from: '', value: BAR }, { id: 'b', from: w2, value: null }], [{ from_week: null, value: BAR }], w2),
+    [{ id: 'a', from: '', value: BAR }])
+  assert.deepEqual(restoreFrom([{ id: 'a', from: '', value: FLOOR }, { id: 'b', from: w1, value: null }], took, w2),
+    [{ id: 'a', from: '', value: FLOOR }, { id: 'b', from: w1, value: null }, { from: w2, value: BAR }, { from: w3, value: null }])
+  // Each value put back mapped (a pot deleted since: no pot).
+  assert.deepEqual(restoreFrom([{ from: '', value: FLOOR }], took, w2, v => (v === BAR ? null : v)), [{ from: '', value: FLOOR }, { from: w2, value: null }])
 })
 
 test('RULE_GROUPS: a person\'s pay type, paid per, rate and own shift rates are one pay, all of them pay rules', async () => {

@@ -25,6 +25,24 @@
 --                      rules belong to the group (no subject). changed_by
 --                      is who made the change (whoDid(): the person switched
 --                      in on a shared device, else the account's email).
+--                      took is set only on a pot.active row with value false
+--                      written by the bin's switch-off (DELETE /pots/:id):
+--                      what that save did to the sources it changed, so
+--                      that removing the row puts them back
+--                      (removeRuleChange()). An array of { source_id,
+--                      before, after }: the source's source.pot timeline
+--                      from the row's week on, as it was before the save
+--                      and as the save left it. Each list is [{ from_week,
+--                      value }]: first { from_week: null, value } with the
+--                      value in force just before the row's week, then each
+--                      row from that week on ('YYYY-MM-DD', a pot id or
+--                      null). [] = the switch-off took no source. Every
+--                      other row has none (null), as has an Off row written
+--                      any other way. A save that replaces the row drops
+--                      its took with it, except a switch-off's, which takes
+--                      it into its own Off row's took (a source still as the
+--                      earlier switch-off left it is recorded from before
+--                      that one), so its undo puts back both.
 --
 -- Shifts switched off today still count for hourly periods in every week
 -- (rotaCalc.js entryPieces()); from now on a switched-off shift stops
@@ -55,6 +73,8 @@ CREATE TABLE IF NOT EXISTS rota_rule_changes (
   value       jsonb       NOT NULL,
   changed_by  text,
   changed_at  timestamptz NOT NULL DEFAULT now(),
+  took        jsonb,
+  CONSTRAINT rota_rule_changes_took CHECK (took IS NULL OR (rule = 'pot.active' AND jsonb_typeof(took) = 'array')),
   CONSTRAINT rota_rule_changes_subject CHECK (CASE
     WHEN rule IN ('tip_round_to', 'tip_round_mode')
       THEN num_nonnulls(shift_id, role_id, staff_id, pot_id, source_id) = 0
