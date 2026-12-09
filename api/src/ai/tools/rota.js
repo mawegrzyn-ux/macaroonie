@@ -17,7 +17,7 @@
 //   adjust_tips           move, add or take off points or tips           rota_tips, manage
 //   set_tip_pot_amounts   this week's amounts for a pot's manual lines   rota_tips, manage
 //   add_staff_member      new person at a venue                          staff, manage
-//   update_staff_member   role, pay, pay method                          staff, manage
+//   update_staff_member   role, pay, pay method (from a week)            staff, manage
 //   set_staff_leaving     last working day (or take it away)             staff, manage
 //   add_time_off          a period off the rota (not paid)               staff, manage
 //   remove_time_off       remove such a period                           staff, manage
@@ -903,6 +903,7 @@ export const rotaTools = [
     title: 'Change a staff member',
     description:
       'Changes a person\'s name, role, pay (hourly or fixed, rate) or how they are paid. Only what is given changes. ' +
+      'Role and pay change from a week (from_week, default this week; never a later week): weeks before it keep what they had. ' +
       'For someone leaving use set_staff_leaving.',
     input: z.object({
       venue: VenueText,
@@ -914,20 +915,41 @@ export const rotaTools = [
       rate: z.number().min(0).max(100000).nullable().optional(),
       pay_method: z.enum(['cash', 'bank', 'split']).optional(),
       bank_amount: z.number().min(0).max(100000).nullable().optional(),
+      from_week: DateStr.optional().describe('A day in the week role and pay change from (weeks run Monday to Sunday); default this week'),
       custom: CustomIn,
     }),
     confirm: true,
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'staff', 'manage')
       const p = await editStaffPlan(ctx, input)
-      return { title: 'Change ' + p.person.name + '?', lines: p.lines, confirmLabel: 'Save' }
+      const lines = [...p.lines]
+      const warnings = []
+      if (p.monday) {
+        // What the change does by week, written nowhere (dry_run).
+        const impact = await callApi(ctx, 'PATCH', `/api/rota/venues/${p.venue.id}/staff/${p.person.id}`, {
+          body: { ...p.body, dry_run: true },
+        })
+        lines.push(await staffWeekLine(ctx, p, impact))
+        warnings.push(...impactWarnings(impact))
+      }
+      return {
+        title: 'Change ' + p.person.name + '?',
+        lines,
+        ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
+        confirmLabel: 'Save',
+        ...(p.monday ? { pin: { from_week: p.monday } } : {}),
+      }
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'staff', 'manage')
       return audited(ctx, 'update_staff_member', input, async () => {
         const p = await editStaffPlan(ctx, input)
         await callApi(ctx, 'PATCH', `/api/rota/venues/${p.venue.id}/staff/${p.person.id}`, { body: p.body })
-        return { name: input.name || p.person.name, changes: p.lines.slice(1), message: 'Saved.' }
+        return {
+          name: input.name || p.person.name, changes: p.lines.slice(1),
+          ...(p.monday ? { from_week: weekText(p.monday) } : {}),
+          message: 'Saved.',
+        }
       })
     },
   },
@@ -1126,14 +1148,17 @@ async function tipPlan(ctx, input) {
 async function potLinePlan(ctx, input) {
   const venue = await venueFor(ctx, input.venue)
   const monday = weekOf(venue, input.week)
-  const [setup, w] = await Promise.all([callApi(ctx, 'GET', '/api/rota/setup'), loadPay(ctx, venue, monday)])
-  const all = (setup.pots || []).filter(p => p.is_active).flatMap(p => (p.lines || []).filter(l => l.is_active).map(l => ({ ...l, pot: p.name, full: p.name + ': ' + l.name })))
-  const current = new Map()
-  for (const pot of w.pots || []) for (const l of pot.lines || []) current.set(l.id, l.amount)
+  // That week's pots and lines, as the Rota page's Tips shows them: pots on
+  // that week (or holding money in it), each with its lines on, or holding
+  // an amount that week.
+  const w = await loadPay(ctx, venue, monday)
+  const all = (w.pots || []).flatMap(p => (p.lines || []).map(l => ({ ...l, pot: p.name, full: p.name + ': ' + l.name })))
+  const current = new Map(all.map(l => [l.id, l.amount]))
+  const none = 'No tip pots have manual lines that week (Rota setup).'
   const rows = input.lines.map(x => {
     const line = /:/.test(x.line)
-      ? pickByName(all, x.line, l => l.full, 'tip pot line', 'No tip pots have manual lines (Rota setup).')
-      : pickByName(all, x.line, l => l.name, 'tip pot line', 'No tip pots have manual lines (Rota setup).')
+      ? pickByName(all, x.line, l => l.full, 'tip pot line', none)
+      : pickByName(all, x.line, l => l.name, 'tip pot line', none)
     if (x.amount != null && line.kind === 'percent' && (x.amount < -100 || x.amount > 100)) {
       throw new ToolError(line.full + ' is a percentage: give a number between -100 and 100.', 422)
     }
@@ -1221,7 +1246,64 @@ async function editStaffPlan(ctx, input) {
   const custom = await customPlan(ctx, 'staff.people', input.custom, { current: person.custom })
   if (custom.lines.length) { body.custom = custom.values; lines.push(...custom.lines) }
   if (!Object.keys(body).length) throw new ToolError('Nothing to change.', 422)
-  return { venue, person, body, lines }
+  // Role and pay change from a week; the name and the group's own fields
+  // for every week.
+  const monday = STAFF_DATED.some(k => body[k] !== undefined) ? staffFromWeek(venue, input.from_week) : null
+  if (monday) body.from_week = monday
+  return { venue, person, body, lines, monday }
+}
+
+// The fields of a person that change from a week (rota_rule_changes).
+const STAFF_DATED = ['role_id', 'pay_type', 'pay_basis', 'default_rate', 'pay_method', 'bank_amount']
+
+/** The Monday role and pay change from: the week of `date`, default this week; never a later week. */
+function staffFromWeek(venue, date) {
+  const monday = weekOf(venue, date)
+  if (monday > weekOf(venue)) throw new ToolError('Role and pay can change from this week or an earlier week, not a later one.', 422)
+  return monday
+}
+
+/**
+ * The card's line for the week a change starts: the week, and what the
+ * weeks before it keep (from the dry run's changes: each field as it was
+ * in that week before the change).
+ */
+async function staffWeekLine(ctx, p, impact) {
+  const { person, monday, venue } = p
+  const week = shortDate(monday) + (monday === weekOf(venue) ? ' (this week)' : '')
+  if (impact.every_week) return 'For every week: ' + person.name + ' has nothing on the rota before the week of ' + week + '.'
+  const was = { ...person }
+  const changed = new Set()
+  for (const c of impact.changes || []) {
+    const field = c.rule.replace(/^staff\./, '')
+    if (!STAFF_DATED.includes(field)) continue
+    was[field] = c.from
+    changed.add(field)
+  }
+  const keep = []
+  if (changed.has('role_id')) {
+    const name = was.role_id === person.role_id
+      ? person.role_name
+      : ((await callApi(ctx, 'GET', '/api/rota/setup')).roles || []).find(r => r.id === was.role_id)?.name
+    keep.push('role ' + (name || 'none'))
+  }
+  if (['pay_type', 'pay_basis', 'default_rate'].some(k => changed.has(k))) keep.push('pay ' + (rateText(was) || 'no rate'))
+  if (changed.has('pay_method') || changed.has('bank_amount')) {
+    keep.push('paid by ' + PAY_METHOD[was.pay_method] +
+      (was.pay_method === 'split' && was.bank_amount != null ? ' (' + money(was.bank_amount, venue.currency) + ' by bank)' : ''))
+  }
+  return 'From the week of ' + week + (keep.length ? '; earlier weeks keep ' + keep.join(', ') : '') + '.'
+}
+
+/** A change by week's reach into past weeks, as card warnings (rotaRules.js ruleImpact()). */
+function impactWarnings(impact) {
+  const weeks = (impact.past_weeks || []).reduce((n, w) => n + w.weeks, 0)
+  if (!weeks) return []
+  const wages = (impact.wage_weeks || []).length
+  return [
+    'Changes ' + plural(weeks, 'week') + ' already on the rota' +
+      (wages ? '; wages filled for ' + wages + ' of them stay as they are until filled again from the Rota page.' : '.'),
+  ]
 }
 
 async function leavingPlan(ctx, input) {

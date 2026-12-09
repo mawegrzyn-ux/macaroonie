@@ -8,9 +8,12 @@
 // rota. Pay belongs to a week, never a day: the Rota page works it out for
 // the whole week (a fixed weekly pay belongs to no one day).
 //
-// The rows read the Staff page and Rota setup as they are now, as the Rota
-// page does: a rate, a role's points multiplier or a shift's hours changed
-// since change past weeks too.
+// Each week's rows are worked out with the rules in force that week
+// (migration 342), as the Rota page does: a rate, a role, a role's points
+// multiplier, a shift's hours or points, tip rounding or a tip pot changed
+// from a week leaves the weeks before it as they were. The setup subjects
+// (people, roles, shifts, tip pots, and Cash Recon's service charge
+// sources) show what is set this week.
 //
 // Who sees what, as on the Rota page: hours with Rota, pay with Rota pay,
 // points and tips with Rota tips, the wage list beside the rota with Cash
@@ -457,7 +460,7 @@ export const subjects = [
     one: 'member of staff',
     area: 'staff',
     module: STAFF,
-    about: 'Each member of staff on the Staff page: their venue, role, how they are paid, and their last working day if they have left.',
+    about: 'Each member of staff on the Staff page: their venue, role, how they are paid, and their last working day if they have left. Role and pay are as set this week; the person\'s weeks on the rota use what was set for each week.',
     from: 'cash_staff',
     name: 'name',
     venue: 'venue_id',
@@ -498,7 +501,7 @@ export const subjects = [
     one: 'staff role',
     area: 'staff',
     module: STAFF,
-    about: 'The roles on the Staff roles page, shared by every venue, with the multiplier each gives a person\'s tip points.',
+    about: 'The roles on the Staff roles page, shared by every venue, with the multiplier each gives a person\'s tip points as set this week (each week on the rota uses that week\'s).',
     from: 'staff_roles',
     name: 'name',
     fields: {
@@ -551,7 +554,7 @@ export const subjects = [
     one: 'shift',
     area: 'staff',
     module: ROTA,
-    about: 'The shifts in Rota setup, shared by every venue: their times and the tip points they give.',
+    about: 'The shifts in Rota setup, shared by every venue: their times and the tip points they give as set this week (each week on the rota uses that week\'s).',
     from: 'rota_shifts',
     name: 'name',
     fields: {
@@ -578,7 +581,7 @@ export const subjects = [
     one: 'tip pot',
     area: 'staff',
     module: STAFF,
-    about: 'The tip pots in Rota setup, shared by every venue: how each is shared and how it is paid.',
+    about: 'The tip pots in Rota setup, shared by every venue: how each is shared and how it is paid as set this week (each week on the rota uses that week\'s).',
     from: 'tip_pots',
     name: 'name',
     fields: {

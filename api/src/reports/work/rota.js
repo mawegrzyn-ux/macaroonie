@@ -5,13 +5,18 @@
 // week, each tip pot's week and each person's share of it, all from
 // loadRotaWeeks() (services/rotaWeeks.js), the same loader and rules as the
 // Rota page's pay and tips; and each person's day from computeRotaDays()
-// (services/rotaCalc.js), the minutes rules the week counts by.
+// (services/rotaCalc.js), the minutes rules the week counts by. Each week
+// is worked out with the rules in force that week (migration 342: shift
+// times and points, tip rounding, pots and their sources, roles' points
+// multipliers, each person's role and pay), read once per run from the
+// rule book (loadRuleBook() on the run's memo).
 //
 // Which weeks: a venue's week (its Monday) is worked out when something is
 // stored for it: rota entries, a week's own settings for someone, pay
-// adjustments, tip moves, tip pot amounts, service charges feeding a tip
-// pot, a wage list, or the week before's part-paid wages carrying in. A
-// week is in a period when its Monday is, as the catalogue's date says.
+// adjustments, tip moves, tip pot amounts, service charges from a source
+// feeding a tip pot (now, or in any week by the rules), a wage list, or the
+// week before's part-paid wages carrying in. A week is in a period when its
+// Monday is, as the catalogue's date says.
 // Pay is never split into days: the Rota page works it out for a week (a
 // fixed weekly pay belongs to no one day).
 //
@@ -21,8 +26,9 @@
 // each share that isn't nothing. A week with nothing on the rota and no
 // tips isn't a row.
 
-import { loadRotaWeeks, loadShifts, addDays } from '../../services/rotaWeeks.js'
+import { loadRotaWeeks, loadRuleBook, addDays } from '../../services/rotaWeeks.js'
 import { computeRotaDays } from '../../services/rotaCalc.js'
+import { mondayOf } from '../../../../shared/reports/period.js'
 
 const MONEY = 'numeric'
 const HOURS = 'numeric'
@@ -35,7 +41,7 @@ export const WEEK_TABLES = [
   'cash_sc_sources', 'cash_sc_entries', 'cash_daily_reports', 'cash_wage_reports', 'cash_wage_entries',
   'rota_rule_changes',
 ]
-export const DAY_TABLES = ['rota_entries', 'rota_shifts']
+export const DAY_TABLES = ['rota_entries', 'rota_shifts', 'rota_rule_changes']
 
 const MONDAY_OF = col => '(' + col + ' - (EXTRACT(ISODOW FROM ' + col + ')::int - 1))::date'
 
@@ -56,7 +62,10 @@ async function candidateWeeks(tx, tenantId, venueIds, ranges) {
               FROM cash_sc_entries e
               JOIN cash_daily_reports r ON r.id = e.report_id AND r.tenant_id = e.tenant_id
               JOIN cash_sc_sources s ON s.id = e.source_id AND s.tenant_id = e.tenant_id
-             WHERE e.tenant_id = $1 AND s.tip_pot_id IS NOT NULL
+             WHERE e.tenant_id = $1
+               AND (s.tip_pot_id IS NOT NULL
+                    OR EXISTS (SELECT 1 FROM rota_rule_changes h
+                                WHERE h.tenant_id = $1 AND h.rule = 'source.pot' AND h.source_id = s.id))
       UNION SELECT r.venue_id, r.week_start
               FROM cash_wage_reports r
               JOIN cash_wage_entries e ON e.wage_report_id = r.id AND e.tenant_id = r.tenant_id
@@ -297,7 +306,7 @@ export const ROTA_WORKS = {
   },
 
   // Each person's day on the rota at a venue: the minutes their entries add
-  // up to by status, as the week counts them.
+  // up to by status, as the week counts them, with that week's shifts.
   rota_days: {
     columns: [
       ['tenant_id', 'uuid'], ['id', 'text'], ['venue_id', 'uuid'], ['staff_id', 'uuid'], ['date', 'date'],
@@ -305,9 +314,9 @@ export const ROTA_WORKS = {
       ['on_minutes', 'int'], ['pto_minutes', 'int'], ['sick_minutes', 'int'], ['uto_minutes', 'int'], ['abs_minutes', 'int'],
       ['worked', 'boolean'], ['paid', 'boolean'], ['kind', 'text'],
     ],
-    async fill(tx, { tenantId, venueIds, ranges }) {
-      const [shifts, entries] = await Promise.all([
-        loadShifts(tx, tenantId),
+    async fill(tx, { tenantId, venueIds, ranges, memo }) {
+      const [book, entries] = await Promise.all([
+        loadRuleBook(tx, tenantId, memo || new Map()),
         tx`
           SELECT venue_id, staff_id, work_date::text AS work_date, shift_id,
                  to_char(start_time, 'HH24:MI') AS start_time, to_char(end_time, 'HH24:MI') AS end_time, status
@@ -318,16 +327,19 @@ export const ROTA_WORKS = {
         `,
       ])
       const inRange = d => !ranges || ranges.some(r => d >= r.from && d <= r.to)
-      const byVenue = new Map()
+      // By venue and week: each week's days count by that week's shifts.
+      const groups = new Map()
       for (const e of entries) {
         if (!inRange(e.work_date)) continue
-        const list = byVenue.get(e.venue_id)
-        if (list) list.push(e)
-        else byVenue.set(e.venue_id, [e])
+        const monday = mondayOf(e.work_date)
+        const key = e.venue_id + '|' + monday
+        const g = groups.get(key)
+        if (g) g.list.push(e)
+        else groups.set(key, { venueId: e.venue_id, monday, list: [e] })
       }
       const out = []
-      for (const [venueId, list] of byVenue) {
-        for (const d of computeRotaDays({ shifts, entries: list })) {
+      for (const { venueId, monday, list } of groups.values()) {
+        for (const d of computeRotaDays({ shifts: book.at(monday).shifts, entries: list })) {
           const dow = (new Date(d.date + 'T00:00:00Z').getUTCDay() + 6) % 7
           const row = {
             tenant_id: tenantId, id: venueId + ':' + d.date + ':' + d.staff_id, venue_id: venueId, staff_id: d.staff_id,

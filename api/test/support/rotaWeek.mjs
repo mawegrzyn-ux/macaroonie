@@ -36,11 +36,13 @@ export async function fillRotaWeeks(owner, V, W) {
   const [w1, w2, w3] = [0, 7, 14].map(n => addDays(ROTA_MONDAY, n))
   const day = (week, n) => addDays(week, n)
 
-  await patch('/settings', { mode: 'day_parts', tip_round_to: 0.1, tip_round_mode: 'nearest' }, 'rota settings')
+  // Rules by week (migration 342): every rule here is set for every week ('start').
+  const START = { from_week: 'start' }
+  await patch('/settings', { mode: 'day_parts', tip_round_to: 0.1, tip_round_mode: 'nearest', ...START }, 'rota settings')
   const shift = {
-    lunch: await post('/shifts', { name: 'Lunch', start_time: '11:00', end_time: '15:00', points: 1 }),
-    dinner: await post('/shifts', { name: 'Dinner', start_time: '17:00', end_time: '23:00', points: 2 }),
-    late: await post('/shifts', { name: 'Late', start_time: '22:00', end_time: '02:00', points: 1 }),
+    lunch: await post('/shifts', { name: 'Lunch', start_time: '11:00', end_time: '15:00', points: 1, ...START }),
+    dinner: await post('/shifts', { name: 'Dinner', start_time: '17:00', end_time: '23:00', points: 2, ...START }),
+    late: await post('/shifts', { name: 'Late', start_time: '22:00', end_time: '02:00', points: 1, ...START }),
   }
   const role = {
     chef: await post('/roles', { name: 'Chef', points_multiplier: 1.5 }),
@@ -58,8 +60,8 @@ export async function fillRotaWeeks(owner, V, W) {
     hal: await person({ name: 'Hal', pay_type: 'hourly', default_rate: 9 }),
     ivy: await person({ name: 'Ivy', pay_type: 'hourly', default_rate: 10 }),
   }
-  await patch(`/venues/${V}/staff/${staff.ana.id}`, { shift_rates: [{ shift_id: shift.dinner.id, rate: 14 }] }, 'Ana\'s dinner rate')
-  await patch(`/venues/${V}/staff/${staff.dee.id}`, { shift_rates: [{ shift_id: shift.lunch.id, rate: 40 }] }, 'Dee\'s lunch amount')
+  await patch(`/venues/${V}/staff/${staff.ana.id}`, { shift_rates: [{ shift_id: shift.dinner.id, rate: 14 }], ...START }, 'Ana\'s dinner rate')
+  await patch(`/venues/${V}/staff/${staff.dee.id}`, { shift_rates: [{ shift_id: shift.lunch.id, rate: 40 }], ...START }, 'Dee\'s lunch amount')
   await post(`/venues/${V}/staff/${staff.fay.id}/off-periods`, { from_date: w1, to_date: day(w1, 6), note: 'Holiday' }, 'Fay off week 1')
 
   // Service charge sources at the venue, each feeding a pot.
@@ -71,13 +73,13 @@ export async function fillRotaWeeks(owner, V, W) {
     house: await scSource({ name: 'House share', type: 'service_charge' }),
   }
   const pot = {
-    floor: await post('/pots', { name: 'Floor tips', distribution: 'points', surcharges: [{ name: 'Card fees', pct: 2.5 }] }),
-    bar: await post('/pots', { name: 'Bar tips', distribution: 'manual', payout_method: 'bank', payout_to: 'people' }),
-    house: await post('/pots', { name: 'House', distribution: 'house' }),
+    floor: await post('/pots', { name: 'Floor tips', distribution: 'points', surcharges: [{ name: 'Card fees', pct: 2.5 }], ...START }),
+    bar: await post('/pots', { name: 'Bar tips', distribution: 'manual', payout_method: 'bank', payout_to: 'people', ...START }),
+    house: await post('/pots', { name: 'House', distribution: 'house', ...START }),
   }
-  await put(`/pots/${pot.floor.id}/sources`, { source_ids: [src.tips.id] }, 'floor sources')
-  await put(`/pots/${pot.bar.id}/sources`, { source_ids: [src.service.id] }, 'bar sources')
-  await put(`/pots/${pot.house.id}/sources`, { source_ids: [src.house.id] }, 'house sources')
+  await patch(`/pots/${pot.floor.id}`, { source_ids: [src.tips.id], ...START }, 'floor sources')
+  await patch(`/pots/${pot.bar.id}`, { source_ids: [src.service.id], ...START }, 'bar sources')
+  await patch(`/pots/${pot.house.id}`, { source_ids: [src.house.id], ...START }, 'house sources')
   const line = {
     cash: await post(`/pots/${pot.floor.id}/lines`, { name: 'Cash tips', kind: 'amount' }),
     bonus: await post(`/pots/${pot.floor.id}/lines`, { name: 'Bonus', kind: 'percent' }),
