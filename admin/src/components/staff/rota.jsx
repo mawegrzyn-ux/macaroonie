@@ -33,7 +33,7 @@ import { cn } from '@/lib/utils'
 import { fmt, getMonday } from '@/pages/CashRecon'
 import {
   Modal, TimeSelect, ErrorNote, hhmm, toMin, rangeMinutes, fmtHours, inputCls, useVenues, Segmented, ConfirmDelete,
-  fmtDay, offDayText, wcText,
+  fmtDay, offDayText, wcText, thisMonday,
 } from '@/components/staff/shared'
 import {
   buildRotaSheet, printRota, saveRotaImage, visibleRotaDates, isClosedDay, ENTRY_STATUSES, STATUS_BY_KEY, statusOf,
@@ -1991,20 +1991,29 @@ export function RotaTipsTable({ venueId, weekStart, canEdit, sections = ALL_TIP_
 
   const pots = data.pots ?? []
   if (!pots.length) {
-    // No pot on this week: none set up yet, or every pot is off this week
-    // (no_pots from the API), when this week's service charge feeds no pot.
+    // No pot on the week shown: none set up yet, or every pot is off that
+    // week (no_pots from the API), when its service charge feeds no pot. A
+    // pot switched on from this week shares this week and later ones only,
+    // so an earlier week needs one switched on from that week or before it
+    // (the pot form's week field), with its sources ticked (switching a pot
+    // off took them out). This week is the browser's: the pay reply carries
+    // none.
     const none = data.no_pots ?? null
     const sc = none?.sc_total ?? 0
+    const thisWeek = thisMonday()
+    const week = wcText(weekStart)
     return (
       <div className="py-4 text-center space-y-1" data-testid="rota-tips-no-pots">
         {none?.pots > 0 ? (
           <>
             <p className="text-sm text-muted-foreground">
-              Every tip pot is off in {wcText(weekStart)}. Switch one on from this week in Rota setup to share tips here.
+              {weekStart < thisWeek
+                ? `Every tip pot is off in ${week}. To share that week's tips, switch one on in Rota setup from ${week} or an earlier week, with its sources ticked.`
+                : `Every tip pot is off in ${week}. Switch one on from this week in Rota setup to share tips here.`}
             </p>
             {Math.round(sc * 100) !== 0 && (
               <p className="text-sm text-amber-800">
-                {fmt(sc)} of service charge and tips this week goes to no pot, so nobody shares it.
+                {fmt(sc)} of service charge and tips {weekStart === thisWeek ? 'this week' : `in ${week}`} goes to no pot, so nobody shares it.
               </p>
             )}
           </>

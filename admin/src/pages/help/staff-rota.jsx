@@ -71,7 +71,9 @@ export function Section() {
         first. A week&apos;s pay is one entry, worded with its units, for example &quot;From w/c 21 Sep
         2026 · Pay: £11.00 an hour → £70.00 a shift&quot; with &quot;Own rate for Lunch: £11.00 an hour →
         £70.00 a shift&quot; under it. <strong>Remove</strong> takes the whole entry, so a week&apos;s pay
-        is never left half there. It checks first and says what it will do: what each week goes back
+        is never left half there (&quot;Their pay changes as one, so this removes the whole pay change
+        from w/c 21 Sep 2026: pay type, paid per, rate and own rate for Lunch.&quot;). It checks first
+        and says what it will do: what each week goes back
         to, with its unit (&quot;w/c 21 Sep to w/c 5 Oct 2026: Pay: £70.00 a shift → £11.00 an
         hour.&quot;), how many weeks already on the rota change, and wages already filled into Cash
         Recon that keep their old figures; then <strong>Yes, remove</strong> does it, or{' '}
@@ -96,16 +98,25 @@ export function Section() {
         hour → £12.00 an hour&quot; with &quot;This replaces the change from w/c 21 Sept 2026 (fixed
         pay, £500.00 a week), which is removed.&quot;: they are paid £12.00 an hour from w/c 14 Sept on,
         this week too. To keep the fixed pay from w/c 21 Sept, set it again from that week afterwards.
-        Own shift rates are part of the pay with Pepper too: the card has a line for each own rate
-        whose words change (&quot;Own rate for Lunch: £11.00 an hour → £70.00 a shift&quot;), and for
-        each own rate a replaced change had that reads otherwise it says &quot;Own rate for Lunch:
-        £70.00 a shift from w/c 21 Sept 2026 is removed; it is £11.00 an hour from w/c 14 Sept
-        2026.&quot; (or, for one that had been taken off, &quot;..., taken off from w/c 21 Sept 2026: that
-        change is removed; there is none from w/c 14 Sept 2026.&quot;). When the pay it asks for is the
+        Own shift rates are part of the pay with Pepper too. Pepper doesn&apos;t set own rates (that
+        is the Staff page), so each keeps the amount it has in the start week and is read in the
+        unit of the new pay: the card has a line for each own rate whose words change, for example
+        &quot;Own rate for Lunch: £11.00 an hour → £11.00 a shift&quot; when the pay goes from hourly to
+        fixed by the shift (an hourly £11.00 becomes £11.00 a shift, so set it again on the Staff
+        page if that isn&apos;t right). When a change moves only own rates, or the weeks before it
+        keep another own rate than the start week had, its week line names it (&quot;From w/c 14 Sept
+        2026; earlier weeks keep own rate for Lunch £11.00 an hour.&quot;). For each own rate a
+        replaced change had that reads otherwise it says
+        &quot;Own rate for Lunch: £70.00 a shift from w/c 21 Sept 2026 is removed; it is £11.00 a
+        shift from w/c 14 Sept 2026.&quot; (or, for one that had been taken off, &quot;Own rate for
+        Lunch, taken off from w/c 21 Sept 2026: that change is removed; it is £11.00 an hour from
+        w/c 14 Sept 2026.&quot;). When the pay it asks for is the
         pay the week already has, so the change only moves later pay back, the card has a line for
         each later week whose pay changes, for example &quot;From w/c 21 Sept 2026: Pay: £500.00 a
         week → £10.00 an hour&quot; (&quot;From w/c 7 Dec 2026 (this week): ...&quot; when that week is this
-        week), and the same for each own rate. Its warning says how many weeks already on the rota
+        week), and the same for each own rate in each of those weeks whose pay reads it otherwise
+        (&quot;From w/c 21 Sept 2026: Own rate for Lunch: £70.00 a shift → £11.00 an hour&quot;).
+        Its warning says how many weeks already on the rota
         change, ending &quot;, and this week too&quot; when this week changes as well, or &quot;No earlier
         week on the rota changes; this week does.&quot; when only this week does.
       </P>
@@ -309,16 +320,29 @@ export function Section() {
         with their PIN, not the device&apos;s account). A change made by the update that started
         keeping rules by week shows only its date. <strong>Remove</strong> undoes one change: the
         weeks it covered go back to the rule they had before it, up to the next change of the same
-        rule if there is one. It checks first and says what it will do, for example &quot;From w/c 30
-        Nov 2026: Tip rounding: no rounding → £0.50.&quot;, with how many weeks already on the rota change
-        (and this week, when it does), wages already filled into Cash Recon, and any source left
-        feeding no pot and from when; tap <strong>Yes, remove</strong> to go ahead, or{' '}
-        <strong>Cancel</strong>. A source never goes back into a tip pot that is off: removing a
-        change of the pot a source feeds leaves it feeding no pot from the first week the pot it goes
-        back to is off, for example &quot;Card tips (Ware) tip pot: Bar → Floor tips until w/c 21 Sep
-        2026, then no pot (Floor tips is off from then).&quot; Removing the week a pot was switched on
-        again takes out of it the sources ticked into it from then, as it is off again: each goes back
-        to the pot it fed before if that pot is on, else feeds no pot, and the box names them. A person&apos;s role
+        rule if there is one. It checks first and says what it will do, a line for each thing that
+        changes from the first week it really changes, for example &quot;From w/c 30 Nov 2026: Tip
+        rounding: no rounding → £0.50, until the change from w/c 7 Dec 2026.&quot;, with how many weeks
+        already on the rota change (and this week, when it does), wages already filled into Cash
+        Recon, and any source left feeding no pot and from when; tap <strong>Yes, remove</strong> to
+        go ahead, or <strong>Cancel</strong>. A source never goes back into a tip pot that is off:
+        removing a change of the pot a source feeds leaves it feeding no pot from the first week the
+        pot it goes back to is off, and the line names that pot, for example &quot;From w/c 14 Sep
+        2026: Card tips (Ware) tip pot: Bar tips → Floor tips until w/c 21 Sep 2026, then no pot
+        (Floor tips is off from then).&quot; Removing the week a pot was switched on again does what
+        switching it off from then does: a source ticked into it in a week it is off again goes back
+        to the pot it fed before while that pot is on, and feeds no pot where that pot is off; a
+        source ticked into it in a later week when it is on again stays. The box names each one from
+        the week it moves, for example &quot;From w/c 7 Dec 2026: Online tips (Ware) tip pot: Patio →
+        Bar tips.&quot; Removing the week a pot was switched off puts it on again and, in the same
+        Remove, puts back the sources that switch-off took out of it: the box says &quot;Switching
+        House off from w/c 30 Nov 2026 also took House share (Ware) out of it, so this puts that
+        source back as well.&quot; with a line for each (&quot;From w/c 30 Nov 2026: House share (Ware)
+        tip pot: no pot → House.&quot;), up to any later week the pot is off again. A source&apos;s
+        &quot;no pot&quot; change can&apos;t be removed on its own while the pot it fed is still off,
+        as it would still feed no pot: the box says so in place of Yes, remove, for example
+        &quot;Service charge (Ware) stays in no pot while Bar tips is off from w/c 7 Dec 2026. Remove
+        Bar tips&apos; switch-off instead.&quot;, with <strong>Close</strong>. A person&apos;s role
         and pay changes are listed in their record on the Staff page, with Remove too; opening a
         person needs Manage on Staff. With View access on Staff, Rota setup shows its cards and the
         Rule changes list without Remove, and nothing in it opens; the Staff page lists the people,
@@ -327,7 +351,11 @@ export function Section() {
         changed from a week: a Rota setup rule, or the role or pay of someone on that week. When
         every tip pot is off in a week, its Tips table says so (&quot;Every tip pot is off in w/c 7 Dec
         2026.&quot;) and, when that week has service charge or tips in Cash Recon, how much of it goes
-        to no pot, so nobody shares it: switch a pot on from that week in Rota setup to share it.
+        to no pot, so nobody shares it. To share it, switch a pot on in Rota setup from that week or
+        an earlier one, with its sources ticked (switching a pot off took them out of it): for an
+        earlier week the table says so (&quot;To share that week&apos;s tips, switch one on in Rota
+        setup from w/c 30 Nov 2026 or an earlier week, with its sources ticked.&quot;), as a pot
+        switched on from this week shares this week and later ones only.
       </P>
       <P>
         <strong>Making the rule you have now start earlier.</strong> The editors save only what you

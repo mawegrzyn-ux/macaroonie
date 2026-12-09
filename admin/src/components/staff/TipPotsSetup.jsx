@@ -86,8 +86,11 @@ function potSourceWords(changes, names) {
       const source = names.source(c.subj.source_id)
       if (c.to == null) return `${source} feeds no pot`
       const pot = names.pot(c.to)
+      // The pot that is off then: off_pot where the reply names it, else the
+      // pot it goes back to.
+      const off = c.off_pot != null ? names.pot(c.off_pot) : pot
       return c.none_from
-        ? `${source} goes back to ${pot} until ${wcText(c.none_from)}, then feeds no pot (${pot} is off from then)`
+        ? `${source} goes back to ${pot} until ${wcText(c.none_from)}, then feeds no pot (${off} is off from then)`
         : `${source} goes back to ${pot}`
     })),
     none: moves.some(c => c.to == null || !!c.none_from),
