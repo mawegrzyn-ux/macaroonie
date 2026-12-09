@@ -62,9 +62,14 @@ export function Section() {
         remove</strong>): the weeks it covered go back to what they had before it (role or pay you
         were changing but hadn&apos;t saved goes back to how it is now). Opening a person needs Manage
         on Staff. Pepper&apos;s Change a staff member works the same way: it starts this week unless
-        you name an earlier one (a later week is refused), and its card says what earlier weeks keep,
-        how many weeks already on the rota change, and any change of the same thing from a later
-        week that it replaces, which is removed.
+        you name an earlier one (a later week is refused), and its card says the week (for example
+        &quot;From w/c 12 Oct 2026; earlier weeks keep pay £10.00 an hour.&quot;), how many weeks already
+        on the rota change and for how many of those wages are already filled into Cash Recon, and
+        any change of the same thing from a later week that it replaces, which is removed. Asked
+        for a role or pay the person already has in every week from that week, the card says so
+        (&quot;... is already on £16.00 an hour in every week from w/c 12 Oct 2026, so that stays as it
+        is.&quot;), and when nothing would change Pepper saves nothing. Asked for the pay they have now
+        from an earlier week than it started, Pepper moves the change back to that week.
       </P>
       <P>
         To delete someone, open them, tap the bin (<strong>Delete staff member</strong>) and then{' '}
@@ -128,15 +133,19 @@ export function Section() {
       </P>
       <P>
         To delete a shift, open it and tap the bin (<strong>Delete shift</strong>) at the foot of its
-        editor. A box opens and checks first. A shift that has never been on a rota says so: tap{' '}
-        <strong>Yes, delete</strong>. A shift already used on a rota can&apos;t be deleted (on a rota by
-        hours, every shift counts as used once anyone has hours): it is switched off instead. Pick the
-        week under <strong>Switch off from</strong> (This week, Last week or Pick a week); if that
-        reaches weeks already on the rota, the amber words under it say which. Then tap{' '}
-        <strong>Yes, switch off from</strong> that week (<strong>Yes, switch off for every
-        week</strong> when nothing is on the rota before it). A shift that is already off the rota
-        this week says so, with <strong>Close</strong>: to switch it off from an earlier week, first
-        remove the change that switched it off in Rule changes. <strong>Cancel</strong> closes the box.
+        editor. A box opens and checks first; while it is open, the editor&apos;s own week and Save
+        step aside. A shift that has never been on a rota says so: tap <strong>Yes, delete</strong>.
+        That includes a shift you have just added, whatever week it starts from. A shift already
+        ticked on a rota can&apos;t be deleted (on a rota by hours, every shift counts as used once
+        anyone has hours): it is switched off instead. Pick the week under <strong>Switch off
+        from</strong> (This week, Last week or Pick a week); if that changes weeks already on the
+        rota, the amber words under it say which. Then tap <strong>Yes, switch off from</strong>{' '}
+        that week (<strong>Yes, switch off for every week</strong> when nothing is on the rota before
+        it; the week field then says so too). A shift that is already off the rota this week says
+        since when, for example &quot;It has been off since w/c 30 Nov 2026&quot;: to switch it off from an
+        earlier week, pick that week and tap Yes, switch off from it (the later switch-off moves back
+        to it), or tap <strong>Close</strong>. One that is off in every week already says so, with
+        Close. <strong>Cancel</strong> closes the box.
       </P>
       <P>
         <strong>Tip rounding</strong> (its own card in Rota setup): leave blank to share tips to the
@@ -182,7 +191,8 @@ export function Section() {
         Dec)), <strong>Last week</strong> (for example Last week (w/c 30 Nov)), and{' '}
         <strong>Pick a week</strong>, which takes any earlier day and uses the week (Monday to Sunday)
         it falls in; a day of this week picks this week. This week is the venue&apos;s week in its own
-        time zone (for the group&apos;s rules, your first venue&apos;s). A later week can&apos;t be picked: make
+        time zone (for the group&apos;s rules, the time zone of your first active venue in name order, the
+        first on the Venues page). A later week can&apos;t be picked: make
         a change for the future in its own week. <strong>Save from 7 Dec</strong> saves it from the
         week picked: that week and every week after it take the new rule, weeks before it keep
         theirs. Only what you changed is saved from that week; everything else in the record stays as
@@ -195,16 +205,18 @@ export function Section() {
         week, with a line per change, for example &quot;From w/c 30 Nov 2026: Tip rounding: £0.50 → no
         rounding.&quot;, then how many weeks already on the rota change, at which venues and from when
         to when, with &quot;and this week too&quot; when this week already has rota data the change
-        reaches. Only the venues a change can reach count: a person&apos;s role and pay reach their own
-        weeks, a shift&apos;s points, times or On every venue, a source its own venue, tip rounding the
-        venues whose money goes into any tip pot, a pot the venues whose money goes into it, and a
-        role&apos;s multiplier the venues of the people who had the role that week. Then, as they
-        apply:
+        reaches. Only the weeks whose figures the change moves count. A week the change can&apos;t
+        reach doesn&apos;t: a person&apos;s role and pay reach their own weeks, a shift&apos;s points, times or
+        On the venue weeks where that shift is ticked or anyone has hours, a source its own venue,
+        tip rounding the venues whose money goes into any tip pot, a pot the venues whose money goes
+        into it, and a role&apos;s multiplier the venues of the people who had the role that week. Nor
+        does a week that already has the new rule, because an earlier change gave it the same.
+        Then, as they apply:
       </P>
       <DataTable
         head={['Note', 'When']}
         rows={[
-          ['Wages already filled into Cash Recon keep their old figures for those venue weeks (named, for example Ware w/c 30 Nov 2026); to bring them up to date, tap Fill Cash Recon wages on the Rota page for each week.', 'A change that can move pay: a person\'s pay type, fixed pay basis, rate, per-shift rates, Paid by or bank transfer amount, or a shift\'s times or On. Tips never go into those wages.'],
+          ['Wages already filled into Cash Recon keep their old figures for those venue weeks (named, for example Ware (w/c 30 Nov 2026), or from when to when past three weeks at a venue, for example Ware (w/c 5 Oct to w/c 23 Nov 2026, 8 weeks)); to bring them up to date, tap Fill Cash Recon wages on the Rota page for each week.', 'A change that can move pay: a person\'s pay type, fixed pay basis, rate, per-shift rates, Paid by or bank transfer amount, or a shift\'s times or On. Only weeks the change moves that are on the rota: wages typed into Cash Recon for a week with nothing on the rota aren\'t named, as Fill Cash Recon wages can\'t redo them. Tips never go into those wages.'],
           ['Tip moves and taps already made in those weeks may now be cut to 0.', 'A change to points or shares: tip rounding, shift points, times or On, a role\'s multiplier, a person\'s role, a pot\'s sharing, fees, On or sources. Not Paid in or Paid to.'],
           ['The tips those weeks carry into later weeks can change too.', 'The same, except tip rounding (the carry is worked out from the exact shares).'],
           ['It replaces the change from w/c ... (what it was).', 'A change of the same rule from a later week, which this one removes.'],
@@ -222,8 +234,9 @@ export function Section() {
         When nothing at all is on the rota before the week picked (a new group, or a new person&apos;s
         first weeks), the change applies to every week. If the box asks first it says &quot;Nothing is
         on the rota before w/c ..., so this applies to every week.&quot;, with{' '}
-        <strong>Yes, change every week</strong>. The Tip rounding card says so after saving too; the
-        other editors just close. Being on the rota before a week means anything a week&apos;s figures are
+        <strong>Yes, change every week</strong>; the week field shows no week picked and says
+        &quot;Saving for every week&quot;, and the button at the foot says for every week too. The
+        Tip rounding card says so after saving too; the other editors just close. Being on the rota before a week means anything a week&apos;s figures are
         worked out from: shifts or hours, anything saved for the week on the Rota page (a pay
         override, someone taken off the week, +/− taps, tip moves, pot amounts and shares, who a pot
         is paid to, pay adjustments), service charge entered in Cash Recon for a source that feeds
@@ -249,11 +262,16 @@ export function Section() {
         changed from a week: a Rota setup rule, or the role or pay of someone on that week.
       </P>
       <P>
-        <strong>Making the rule you have now start earlier.</strong> A save only stores what differs
-        from this week&apos;s rule (Applies from shows only once something does), so the value you
-        already have can&apos;t be saved again from an earlier week. Instead, remove the later change in Rule changes (or in the
-        person&apos;s Role and pay changes), so this week goes back to the rule before it, then make the
-        change again from the week you meant. If there is no change to remove, because the rule was
+        <strong>Making the rule you have now start earlier.</strong> The editors save only what you
+        change (Applies from shows only once something differs from this week&apos;s rule), so they
+        can&apos;t save the value you already have from an earlier week. Instead, remove the later
+        change in Rule changes (or in the person&apos;s Role and pay changes), so this week goes back to
+        the rule before it, then make the change again from the week you meant. Two places do it
+        in one step, as saving the same rule from an earlier week moves the later change back to
+        that week: the bin on a shift or tip pot already switched off (pick the earlier week under
+        Switch off from), and Pepper&apos;s Change a staff member for a person&apos;s role and pay (ask for it
+        from the earlier week; its card says which change it replaces). Saving a rule from a week
+        that already has it changes nothing. If there is no change to remove, because the rule was
         changed before rules were kept by week (9 Dec 2026), first set the old rule with Save for
         every week, then make the change again from the week you meant.
       </P>
@@ -426,13 +444,18 @@ export function Section() {
       </P>
       <P>
         To delete a pot, open it and tap the bin (<strong>Delete tip pot</strong>) at the foot of its
-        editor. The box that opens checks first. A pot that has never held money says so: tap{' '}
-        <strong>Yes, delete</strong>. A pot that has held money, or has a source, can&apos;t be deleted:
-        pick the week under <strong>Switch off from</strong> and tap <strong>Yes, switch off
-        from</strong> that week (<strong>Yes, switch off for every week</strong> when nothing is on
-        the rota before it). From then it is off and its sources stop feeding it, while earlier weeks
-        keep it and their amounts; amber words under the week say which weeks already on the rota
-        change. A pot already off this week says so, with <strong>Close</strong>.
+        editor. The box that opens checks first. A pot that has never held money and has never been
+        fed by a source says so: tap <strong>Yes, delete</strong> (a pot you have just made goes this
+        way too). A pot that has held money (amounts on its lines, shares or who it is paid to), or
+        is fed by a source, can&apos;t be deleted, and the box says which: pick the week under{' '}
+        <strong>Switch off from</strong> and tap <strong>Yes, switch off from</strong> that week
+        (<strong>Yes, switch off for every week</strong> when nothing is on the rota before it). From
+        then it is off and its sources stop feeding it, while earlier weeks keep it and their
+        amounts; amber words under the week say which weeks already on the rota change. A pot
+        already off this week whose sources still feed it says so, with <strong>Yes, stop its
+        sources from</strong> that week. A pot already off with nothing feeding it says since when,
+        and an earlier week can still be picked to switch it off from then; one off in every week
+        already says so, with <strong>Close</strong>.
       </P>
       <H3>Paying a pot out: cash or bank, shares or specific people</H3>
       <P>

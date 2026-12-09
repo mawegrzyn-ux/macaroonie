@@ -384,14 +384,14 @@ const payForm = p => ({
  * made inactive (the same reply both ways), so the confirm says so first.
  */
 function StaffDelete({ name, busy, onYes, onCancel }) {
-  const ref = useIntoView('open')
+  const [ref, buttonsRef] = useIntoView('open')
   return (
     <div ref={ref} className="w-full rounded-lg border border-red-200 bg-red-50 p-3 space-y-3" data-testid="staff-delete">
       <p className="text-xs text-red-900">
         {name} is deleted only if they have never had hours, pay or tips in any week. Otherwise they are made
         inactive instead, so the weeks they are in keep them.
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div ref={buttonsRef} className="flex flex-wrap gap-2">
         <button type="button" onClick={onYes} disabled={busy}
           className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
           {busy && <Loader2 className="w-4 h-4 animate-spin" />} Yes, delete
@@ -467,7 +467,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
   return (
     <Modal title={`Edit ${initial.name}`} onClose={onClose}
       footer={<>
-        <RuleSaveButtons rs={rs} week={week} dated={dated} disabled={!form.name.trim() || deleting} />
+        <RuleSaveButtons rs={rs} week={week} dated={dated} disabled={!form.name.trim() || deleting} quiet={deleting} />
         <DeleteButton label="Delete staff member" disabled={remove.isPending || deleting}
           onClick={() => { rs.cancel(); setDeleting(true) }} />
       </>}>
@@ -527,7 +527,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
             onChange={e => set({ bank_amount: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="0.00" />
         </Field>
       )}
-      <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated} names={names} label="Role and pay apply from"
+      <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated && !deleting} names={names} label="Role and pay apply from"
         hint={w => `Weeks before ${wcText(w)} keep the role and pay they had. Name and Active apply to every week.`} />
       <label className="flex items-center gap-3 min-h-[48px] touch-manipulation">
         <input type="checkbox" className="w-5 h-5" checked={form.is_active} onChange={e => set({ is_active: e.target.checked })} />

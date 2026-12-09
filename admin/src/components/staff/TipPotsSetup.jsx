@@ -243,7 +243,7 @@ function PotForm({ pot, pots, names, thisWeek, onClose, onCreated }) {
     <Modal title={pot ? `Edit ${pot.name}` : 'Add tip pot'} onClose={onClose}
       footer={<>
         <RuleSaveButtons rs={rs} week={week} dated={dated} label={pot ? 'Save' : 'Create'}
-          disabled={!name.trim() || !feesValid || deleting} />
+          disabled={!name.trim() || !feesValid || deleting} quiet={deleting} />
         {pot && <DeleteButton label="Delete tip pot" disabled={deleting} onClick={() => { rs.cancel(); setDeleting(true) }} />}
       </>}>
       <Field label="Name" hint={pot ? 'The name applies to every week.' : undefined}>
@@ -344,22 +344,29 @@ function PotForm({ pot, pots, names, thisWeek, onClose, onCreated }) {
           <span className="text-sm">On (shown on the Rota page)</span>
         </label>
       )}
-      <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated} names={names}
+      <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated && !deleting} names={names}
         label={pot ? 'Sharing, payout, fees, On and sources apply from' : 'Pot starts from'}
         hint={pot ? undefined : w => `Weeks before ${wcText(w)} don't have this pot.`} />
       {pot && !deleting && (
         <p className="text-[11px] text-muted-foreground">
-          A pot that has held money is switched off from the week you pick, and its sources stop feeding it then; earlier weeks keep it and their amounts.
+          A pot that has held money, or is fed by a source, is switched off from the week you pick, and its sources stop feeding it then; earlier weeks keep it and their amounts.
         </p>
       )}
       <ErrorNote error={rs.error} />
       {deleting && (
         <RuleDelete thisWeek={thisWeek} names={names} onDone={() => { invalidateAll(qc); onClose() }} onCancel={() => setDeleting(false)}
           send={d => api.delete(`/rota/pots/${pot.id}${datedQuery(d)}`)}
-          words={{
-            delete: `${pot.name} has never held money, so it is deleted.`,
-            switchOff: `${pot.name} has held money, so it can't be deleted. It is switched off from the week you pick, and its sources stop feeding it then; earlier weeks keep it and their amounts.`,
-            already: `${pot.name} is already off this week, and a pot that has held money can't be deleted.`,
+          words={r => {
+            // What the API found: money on it, or a source (feeding it now, or in an earlier week).
+            const fed = pot.source_ids?.length ? 'is fed by a source' : 'has been fed by a source'
+            return {
+              delete: `${pot.name} has never held money and no source has fed it, so it is deleted.`,
+              switchOff: r.already_off
+                ? `${pot.name} is already off this week, but its sources still feed it. They stop feeding it from the week you pick; earlier weeks keep it and their amounts.`
+                : `${pot.name} ${r.used === 'source' ? fed : 'has held money'}, so it can't be deleted. It is switched off from the week you pick, and its sources stop feeding it then; earlier weeks keep it and their amounts.`,
+              already: `${pot.name} is already off this week, and a pot that ${r.used === 'source' ? 'has been fed by a source' : 'has held money'} can't be deleted.`,
+              ...(r.already_off ? { yesFrom: 'Yes, stop its sources from', yesEvery: 'Yes, stop its sources in every week' } : {}),
+            }
           }} />
       )}
     </Modal>

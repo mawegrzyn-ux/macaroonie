@@ -207,7 +207,8 @@ function TipRoundingCard({ settings, changes, thisWeek }) {
 // A shift's points, times and On apply from a week (migration 342); a new
 // shift is on the rota from its week. The name applies to every week. Only
 // the dated fields changed are sent. The confirm and the delete panel are
-// in the scrolling body; the footer holds only the buttons.
+// in the scrolling body; the footer holds only the buttons. While the delete
+// panel is open, its week field is the only one and Save is drawn plain.
 function ShiftEditor({ initial, names, thisWeek, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
@@ -246,7 +247,7 @@ function ShiftEditor({ initial, names, thisWeek, onClose }) {
     <Modal title={editing ? `Edit ${initial.name}` : 'Add shift'} onClose={onClose}
       footer={<>
         <RuleSaveButtons rs={rs} week={week} dated={dated} label={editing ? 'Save' : 'Add'}
-          disabled={!form.name.trim() || zeroLength || deleting} />
+          disabled={!form.name.trim() || zeroLength || deleting} quiet={deleting} />
         {editing && <DeleteButton label="Delete shift" disabled={deleting} onClick={() => { rs.cancel(); setDeleting(true) }} />}
       </>}>
       <Field label="Name" hint={editing ? 'The name applies to every week.' : undefined}>
@@ -274,7 +275,7 @@ function ShiftEditor({ initial, names, thisWeek, onClose }) {
           </p>
         </div>
       )}
-      <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated} names={names}
+      <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated && !deleting} names={names}
         label={editing ? 'Points, times and On apply from' : 'On the rota from'}
         hint={editing ? undefined : w => `Weeks before ${wcText(w)} don't have this shift.`} />
       {editing && !deleting && (
@@ -284,11 +285,11 @@ function ShiftEditor({ initial, names, thisWeek, onClose }) {
       {deleting && (
         <RuleDelete thisWeek={thisWeek} names={names} onDone={done} onCancel={() => setDeleting(false)}
           send={d => api.delete(`/rota/shifts/${initial.id}${datedQuery(d)}`)}
-          words={{
+          words={() => ({
             delete: `${initial.name} has never been on a rota, so it is deleted.`,
             switchOff: `${initial.name} has been on a rota, so it can't be deleted. It goes off the rota from the week you pick; earlier weeks keep it and their pay.`,
             already: `${initial.name} is already off the rota this week, and a shift that has been on a rota can't be deleted.`,
-          }} />
+          })} />
       )}
     </Modal>
   )

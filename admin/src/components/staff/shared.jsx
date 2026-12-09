@@ -441,8 +441,21 @@ export function ruleValue(rule, value, names = ruleNames()) {
 }
 
 const weeksText = n => `${n} week${n === 1 ? '' : 's'}`
-const rangeText = (from, to) => (from === to ? wcText(from) : `${wcText(from)} to ${wcText(to)}`)
+// "w/c 5 Oct to w/c 23 Nov 2026": the year once when both weeks are in it.
+const rangeText = (from, to) => {
+  if (from === to) return wcText(from)
+  const sameYear = String(from).slice(0, 4) === String(to).slice(0, 4)
+  return `${sameYear ? `w/c ${shortWeek(from)}` : wcText(from)} to ${wcText(to)}`
+}
 const listText = items => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`)
+// A venue's wage weeks: each week, or from when to when and how many when
+// there are more than three ("w/c 5 Oct to w/c 23 Nov 2026, 8 weeks").
+const wageWeeksText = mondays => {
+  const weeks = [...mondays].sort()
+  return weeks.length > 3
+    ? `${rangeText(weeks[0], weeks[weeks.length - 1])}, ${weeksText(weeks.length)}`
+    : listText(weeks.map(wcText))
+}
 
 /**
  * What a change from a week does, in words, from a dry run's impact:
@@ -451,8 +464,9 @@ const listText = items => (items.length < 2 ? items.join('') : `${items.slice(0,
  * already has the new value isn't listed. head and sub: which weeks
  * already on the rota change, by venue (venues when more than one), and
  * this week when it changes too. notes: wages filled into Cash Recon (only
- * for pay, as the API gives wage_weeks), tip moves and taps, what the weeks
- * carry on, and the later changes it replaces.
+ * for pay, as the API gives wage_weeks: some of those past weeks, named by
+ * venue, a range per venue past three weeks), tip moves and taps, what the
+ * weeks carry on, and the later changes it replaces.
  */
 export function impactText({ week, impact }, names) {
   const changes = impact.changes ?? []
@@ -496,13 +510,18 @@ export function impactText({ week, impact }, names) {
   const notes = []
   const wages = impact.wage_weeks ?? []
   if (wages.length) {
+    // wage_weeks are weeks of past_weeks (the API names no other), so each
+    // venue's name comes from there.
     const venueName = new Map(past.map(p => [p.venue_id, p.venue_name]))
     const byVenue = new Map()
     for (const w of wages) {
       if (!byVenue.has(w.venue_id)) byVenue.set(w.venue_id, [])
-      byVenue.get(w.venue_id).push(wcText(w.week_start))
+      byVenue.get(w.venue_id).push(String(w.week_start).slice(0, 10))
     }
-    const parts = [...byVenue].map(([id, weeks]) => [venueName.get(id), listText(weeks)].filter(Boolean).join(' '))
+    const parts = [...byVenue].map(([id, weeks]) => {
+      const name = venueName.get(id)
+      return name ? `${name} (${wageWeeksText(weeks)})` : wageWeeksText(weeks)
+    })
     notes.push(`Wages already filled into Cash Recon keep their old figures for ${listText(parts)}. `
       + `To bring them up to date, tap Fill Cash Recon wages on the Rota page for ${wages.length === 1 ? 'that week' : 'each of those weeks'}.`)
   }
@@ -517,24 +536,36 @@ export function impactText({ week, impact }, names) {
   return { lines, head, sub, venues, notes }
 }
 
-/** Brings a panel that has just opened (or grown) into view in its scrolling box. */
+/**
+ * Brings a panel that has just opened (or grown) into view in its scrolling
+ * box: first its top, then its button row, so on a short screen the buttons
+ * show even when the panel is taller than the box (the words above them
+ * scroll back into view with the box). Returns [panelRef, buttonsRef].
+ */
 export function useIntoView(key) {
-  const ref = useRef(null)
+  const panel = useRef(null)
+  const buttons = useRef(null)
   useEffect(() => {
-    if (key) ref.current?.scrollIntoView?.({ block: 'nearest' })
+    if (!key) return
+    panel.current?.scrollIntoView?.({ block: 'nearest' })
+    buttons.current?.scrollIntoView?.({ block: 'nearest' })
   }, [key])
-  return ref
+  return [panel, buttons]
 }
 
 /**
  * The week a rule change applies from: this week (the default), last week,
  * or any earlier week picked (a day snaps to its Monday). value is a Monday
  * "YYYY-MM-DD", or null for this week; there are no later weeks. thisWeek
- * is the API's this week (the browser's until it arrives). every: saving
- * for every week is being asked, so no week is picked. hint may be a
- * function of the week shown.
+ * is the API's this week (the browser's until it arrives). every: the
+ * change is for every week (asked for, or the API turned the week picked
+ * into every week as nothing is on the rota before it), so no week shows as
+ * picked and the hint is everyHint. hint may be a function of the week shown.
  */
-export function FromWeekField({ value, onChange, label = 'Applies from', hint, thisWeek, every = false }) {
+export function FromWeekField({
+  value, onChange, label = 'Applies from', hint, thisWeek, every = false,
+  everyHint = 'Saving for every week, so earlier weeks change too.',
+}) {
   const now = thisWeek || thisMonday()
   const last = addYmd(now, -7)
   const week = value && value < now ? value : now
@@ -543,7 +574,7 @@ export function FromWeekField({ value, onChange, label = 'Applies from', hint, t
   const chip = pressed => cn('h-12 px-3 rounded-lg border text-sm touch-manipulation',
     pressed ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')
   const hintText = every
-    ? 'Saving for every week, so earlier weeks change too.'
+    ? everyHint
     : typeof hint === 'function' ? hint(week) : hint ?? `Weeks before ${wcText(week)} keep the rule they had.`
   return (
     <Field group label={label} hint={hintText}>
@@ -576,7 +607,8 @@ const reaches = impact => !!(impact?.past_weeks?.length || impact?.wage_weeks?.l
  * on the rota. saveEveryWeek() always asks first. The confirm saves what
  * was checked. done is { week, reply } after a save; onSaved(reply) too.
  * thisWeek: the API's this week (the browser's until it arrives), also
- * given back as rs.thisWeek.
+ * given back as rs.thisWeek. rs.asksEvery: the confirm open is for every
+ * week (Save for every week, or a week the API turned into every week).
  */
 export function useRuleSave(send, { onSaved, thisWeek } = {}) {
   const [asking, setAsking] = useState(null) // { week, impact, send }
@@ -626,16 +658,21 @@ export function useRuleSave(send, { onSaved, thisWeek } = {}) {
   }
   return {
     save, saveEveryWeek, asking, busy, error, done, thisWeek: now,
+    asksEvery: !!asking && (asking.week === 'start' || !!asking.impact?.every_week),
     confirm: () => asking && run(() => commit(asking.send, asking.week)),
     cancel:  () => setAsking(null),
   }
 }
 
-/** The words of a dry run's impact (impactText()), as the confirms show them. */
+/**
+ * The words of a dry run's impact (impactText()), as the confirms show them.
+ * No scroll box of their own: they sit in an editor's scrolling body, which
+ * a swipe over them scrolls.
+ */
 function ImpactWords({ week, impact, names }) {
   const t = impactText({ week, impact }, names)
   return (
-    <div className="max-h-[30vh] overflow-y-auto space-y-1.5 text-xs text-amber-900">
+    <div className="space-y-1.5 text-xs text-amber-900">
       {t.lines.map(l => <p key={l} className="font-medium">{l}</p>)}
       <p className="font-medium">{t.head}</p>
       {t.sub && <p>{t.sub}</p>}
@@ -650,21 +687,21 @@ function ImpactWords({ week, impact, names }) {
 /**
  * The amber "this changes weeks already on the rota" confirm of
  * useRuleSave(). It goes in the editor's scrolling body (not a modal's
- * footer, which doesn't scroll), and comes into view when it opens.
+ * footer, which doesn't scroll), and comes into view when it opens, its
+ * buttons too.
  */
 export function RuleSaveConfirm({ rs, names, yesFrom = 'Yes, change from', yesEvery = 'Yes, change every week' }) {
-  const ref = useIntoView(rs.asking)
+  const [ref, buttonsRef] = useIntoView(rs.asking)
   if (!rs.asking) return null
   const { week, impact } = rs.asking
-  const every = week === 'start' || !!impact.every_week
   return (
     <div ref={ref} className="w-full rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2" data-testid="rule-confirm">
       <ImpactWords week={week} impact={impact} names={names} />
-      <div className="flex flex-wrap gap-2">
+      <div ref={buttonsRef} className="flex flex-wrap gap-2">
         <button type="button" onClick={rs.confirm} disabled={rs.busy}
           className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
           {rs.busy && <Loader2 className="w-4 h-4 animate-spin" />}
-          {every ? yesEvery : `${yesFrom} ${shortWeek(week)}`}
+          {rs.asksEvery ? yesEvery : `${yesFrom} ${shortWeek(week)}`}
         </button>
         <button type="button" onClick={rs.cancel} disabled={rs.busy}
           className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50">Cancel</button>
@@ -676,14 +713,15 @@ export function RuleSaveConfirm({ rs, names, yesFrom = 'Yes, change from', yesEv
 /**
  * An editor's week field with its confirm under it: FromWeekField (when
  * show), which cancels an open confirm when the week changes and shows no
- * week picked while saving for every week is asked, then RuleSaveConfirm.
- * Put it in the scrolling body; the Save buttons stay in the footer.
+ * week picked while a save for every week is asked (Save for every week, or
+ * a week the API turned into every week), then RuleSaveConfirm. Put it in
+ * the scrolling body; the Save buttons stay in the footer.
  */
 export function RuleWeekField({ rs, value, onChange, show = true, names, ...field }) {
   return (
     <>
       {show && (
-        <FromWeekField {...field} value={value} thisWeek={rs.thisWeek} every={rs.asking?.week === 'start'}
+        <FromWeekField {...field} value={value} thisWeek={rs.thisWeek} every={rs.asksEvery}
           onChange={w => { onChange(w); rs.cancel() }} />
       )}
       <RuleSaveConfirm rs={rs} names={names} />
@@ -695,18 +733,24 @@ export function RuleWeekField({ rs, value, onChange, show = true, names, ...fiel
  * An editor's Save buttons for rules by week. With `dated` (a rule field
  * changed): "Save from 7 Dec" (the week picked; null = this week) and
  * "Save for every week"; else a plain Save. While useRuleSave() asks, they
- * wait for its confirm (RuleWeekField / RuleSaveConfirm in the body).
+ * wait for its confirm (RuleWeekField / RuleSaveConfirm in the body), and
+ * while it asks for every week only "Save for every week" shows. quiet:
+ * something else in the body has the main button (a delete panel), so Save
+ * is drawn plain.
  */
-export function RuleSaveButtons({ rs, week, dated, disabled, label = 'Save', grow = true }) {
+export function RuleSaveButtons({ rs, week, dated, disabled, label = 'Save', grow = true, quiet = false }) {
   const from = week || rs.thisWeek
   const off = disabled || rs.busy || !!rs.asking
+  const every = dated && rs.asksEvery
   return (
     <>
       <button type="button" onClick={() => rs.save(dated ? week : null)} disabled={off}
-        className={cn(grow && 'flex-1', 'h-12 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center justify-center gap-1.5')}>
-        {rs.busy && <Loader2 className="w-4 h-4 animate-spin" />} {dated ? `${label} from ${shortWeek(from)}` : label}
+        className={cn(grow && 'flex-1', 'h-12 px-4 rounded-lg text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center justify-center gap-1.5',
+          quiet ? 'border bg-background text-muted-foreground' : 'bg-primary text-primary-foreground')}>
+        {rs.busy && <Loader2 className="w-4 h-4 animate-spin" />}{' '}
+        {every ? `${label} for every week` : dated ? `${label} from ${shortWeek(from)}` : label}
       </button>
-      {dated && (
+      {dated && !every && (
         <button type="button" onClick={() => rs.saveEveryWeek()} disabled={off}
           className="h-12 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
           {label} for every week
@@ -743,10 +787,16 @@ export function DeleteButton({ label, onClick, disabled }) {
  * in the editor's scrolling body (DeleteButton in the footer opens it). The
  * API deletes it when nothing used it, else switches it off from the week
  * picked, so earlier weeks keep it. The panel asks the API which (a dry
- * run, again when the week changes) and says so before anything is done:
- *   words.delete     never used: it is deleted
- *   words.switchOff  used: it goes off from the week picked
- *   words.already    used, and already off this week: nothing to do here
+ * run, again when the week changes) and says so before anything is done.
+ * words(reply) gives its words for the dry run's reply ({ action, used,
+ * already_off, off_from, changes, ... }):
+ *   delete     never used: it is deleted
+ *   switchOff  used (reply.used says how: 'rota' for a shift, 'money' or
+ *              'source' for a pot): it goes off from the week picked
+ *   already    used, and already off this week; the panel adds since when
+ *              (off_from: an earlier week picked moves the switch-off back
+ *              to it), or that it is off in every week (nothing to do)
+ *   yesFrom, yesEvery  the Yes button's words, when not the switch-off's
  * send(dated) makes the DELETE with from_week / dry_run in its query;
  * onDone() after it, onCancel() to close the panel.
  */
@@ -757,7 +807,9 @@ export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const reply = check && check.week === week ? check.reply : null
-  const ref = useIntoView(reply ?? 'open')
+  // The panel, then its buttons, come into view when it opens and when an
+  // answer arrives (it may have grown past the bottom of the body).
+  const [ref, buttonsRef] = useIntoView(reply ?? 'open')
 
   // The dry run for the week shown (send is a new function each render, so
   // only the week starts one).
@@ -786,12 +838,20 @@ export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
   // The layout follows the last answer while the next week is checked; Yes
   // waits for the answer for the week shown.
   const known = reply ?? check?.reply ?? null
+  const w = known ? words(known) : {}
   const switchOff = known?.action === 'switch_off'
-  const nothing = switchOff && !known.changes?.length
-  const yes = !known || nothing ? null
+  // A switch-off that changes something from the week picked.
+  const planned = switchOff && (known.changes?.length ?? 0) > 0
+  // Already off: since a week (an earlier one can still be picked), or in
+  // every week (nothing to do).
+  const offSince = switchOff && !planned && known.already_off !== false ? known.off_from ?? null : null
+  const nothing = switchOff && !planned && !offSince
+  const every = !!reply?.every_week
+  const from = reply?.from_week ?? week ?? now
+  const yes = !known || !(known.action === 'delete' || planned) ? null
     : known.action === 'delete' ? 'Yes, delete'
-      : reply?.every_week ? 'Yes, switch off for every week'
-        : `Yes, switch off from ${shortWeek(reply?.from_week ?? week ?? now)}`
+      : every ? w.yesEvery ?? 'Yes, switch off for every week'
+        : `${w.yesFrom ?? 'Yes, switch off from'} ${shortWeek(from)}`
 
   return (
     <div ref={ref} className="w-full rounded-lg border border-red-200 bg-red-50 p-3 space-y-3" data-testid="rule-delete">
@@ -800,24 +860,25 @@ export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
           <Loader2 className="w-3.5 h-3.5 animate-spin" /> Checking what this would change.
         </p>
       )}
-      {known?.action === 'delete' && <p className="text-xs text-red-900">{words.delete}</p>}
-      {switchOff && !nothing && <p className="text-xs text-red-900">{words.switchOff}</p>}
-      {nothing && (
+      {known?.action === 'delete' && <p className="text-xs text-red-900">{w.delete}</p>}
+      {planned && <p className="text-xs text-red-900">{w.switchOff}</p>}
+      {offSince && (
         <p className="text-xs text-red-900">
-          {words.already} To switch it off from an earlier week, first remove the change that switched it off
-          (Rule changes, at the end of Rota setup), then switch it off from the week you want.
+          {w.already} It has been off since {wcText(offSince)}. To switch it off from an earlier week, pick that week.
         </p>
       )}
+      {nothing && <p className="text-xs text-red-900">{w.already} It is off in every week already.</p>}
       {switchOff && !nothing && (
-        <FromWeekField value={week} onChange={setWeek} label="Switch off from" thisWeek={now}
-          hint={w => `Weeks before ${wcText(w)} keep it.`} />
+        <FromWeekField value={week} onChange={setWeek} label="Switch off from" thisWeek={now} every={every}
+          everyHint={`Nothing is on the rota before ${wcText(from)}, so it goes off in every week.`}
+          hint={d => (offSince && d >= offSince ? `It is off from ${wcText(offSince)} already.` : `Weeks before ${wcText(d)} keep it.`)} />
       )}
-      {switchOff && !nothing && week && reply && reaches(reply) && (
+      {planned && week && reply && reaches(reply) && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
           <ImpactWords week={week} impact={reply} names={names} />
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div ref={buttonsRef} className="flex flex-wrap gap-2">
         {yes && (
           <button type="button" onClick={go} disabled={busy || !reply}
             className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
@@ -826,7 +887,7 @@ export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
         )}
         <button type="button" onClick={onCancel} disabled={busy}
           className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
-          {nothing ? 'Close' : 'Cancel'}
+          {switchOff && !planned ? 'Close' : 'Cancel'}
         </button>
       </div>
       <ErrorNote error={error} />
