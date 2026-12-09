@@ -17,8 +17,11 @@
 // writes only the fields it changes: a field given the value it already has
 // in every week from the week named writes nothing (the same value from an
 // earlier week than a later change of it moves that change back), and a
-// pot's sources and a person's shift rates are compared with how they are
-// now. Names, sort orders and the rest apply to every week. Something
+// pot's sources are compared with how they are now. A person's pay (pay
+// type, paid per, rate and own shift rates) is one: a change of any of it
+// from a week sets the rest from that week too (RULE_GROUPS), and the
+// shift_rates list is their own rates from the week. Names, sort orders and
+// the rest apply to every week. Something
 // already used on a rota is switched off from the week instead of deleted,
 // so earlier weeks keep it.
 //
@@ -48,7 +51,9 @@
 //   PATCH  /pot-lines/:id  DELETE /pot-lines/:id  PUT /pots/:id/lines/reorder { ids }
 //          a line's kind is fixed once it has amounts; deleting one with amounts switches it off
 //   GET    /sc-sources                 every venue's SC sources with their pot (this week)
-//   DELETE /rule-changes/:changeId     undo one change: its weeks take the value before it
+//   DELETE /rule-changes/:changeId     undo a change: its weeks take the value before it (a
+//                                       person's pay: that week's whole pay; a pot's On: its
+//                                       sources out of it while it is off); ?dry_run=true
 //
 // Staff (per venue; `staff` module):
 //   GET    /venues/:venueId/staff               with role, per-shift rates, changes (their role
@@ -56,7 +61,8 @@
 //                                                venue's)
 //   POST   /venues/:venueId/staff
 //   PATCH  /venues/:venueId/staff/:id           incl. shift_rates [{ shift_id, rate }]; role, pay and
-//                                                per-shift rates from a week (from_week, dry_run)
+//                                                per-shift rates from a week (from_week, dry_run);
+//                                                the pay as one (RULE_GROUPS)
 //   DELETE /venues/:venueId/staff/:id           soft (is_active=false) if used on any week, else hard
 //   PUT    /venues/:venueId/staff/reorder       { ids }
 //   Leaving and off-rota periods (migration 164); both take the person's rota
@@ -128,6 +134,8 @@ const DatedQuery = z.object({
   from_week: FromWeek,
   dry_run:   z.preprocess(v => v === true || v === 'true' || v === '1', z.boolean()),
 })
+// A change's removal: only dry_run.
+const RemoveQuery = DatedQuery.pick({ dry_run: true })
 
 const SettingsBody = z.object({
   mode:           z.enum(['day_parts', 'hourly']).optional(),
@@ -438,14 +446,22 @@ async function typedShareWeeks(tx, tenantId, pot, sourceIds, start, on) {
     .map(t => ({ venue_id: t.venue_id, venue: t.venue, monday: t.monday }))
 }
 
-/** Why a switch-off is refused (typedShareWeeks()), in plain words. */
-function typedShareText(pot, typed) {
+/**
+ * Why a switch-off is refused (typedShareWeeks()), in plain words, with the
+ * way out that can be taken. Whether a week refuses doesn't depend on the
+ * week picked (only weeks from it count), so the week after the latest one
+ * typed can be picked; when that is after this week (a share typed this
+ * week), no week can be, and only clearing the shares helps.
+ */
+function typedShareText(pot, typed, thisWeek) {
   const and = list => (list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list.at(-1) : list[0])
   const byVenue = new Map()
   for (const t of typed) byVenue.set(t.venue, [...(byVenue.get(t.venue) ?? []), t.monday])
   const where = [...byVenue].map(([venue, weeks]) => and(weeks.map(wcText)) + ' at ' + venue)
-  return `${pot.name} has shares typed by hand in ${where.join('; ')}. ` +
-    'Switch it off from a later week, or clear those shares on the Rota page first.'
+  const last = typed.map(t => t.monday).sort().at(-1)
+  return `${pot.name} has shares typed by hand in ${where.join('; ')}. ` + (last >= thisWeek
+    ? 'Clear those shares on the Rota page first, then switch it off.'
+    : `Switch it off from ${wcText(addDays(last, 7))} or later, or clear those shares on the Rota page first.`)
 }
 
 /**
@@ -594,12 +610,13 @@ async function reorder(tx, table, tenantId, ids, extraWhere) {
 }
 
 /**
- * A person's whole shift_rates list as staff.shift_rate changes against
- * their rates now: each listed shift of the group's whose rate differs from
- * the one they hold now, and each shift they hold a rate for that the list
- * leaves out at null (no own rate). A rate the list leaves as it is makes no
- * change, so a save for every week never flattens its earlier weeks. The
- * changes are derived (setRules() skips one equal to now in any case).
+ * A person's whole shift_rates list as staff.shift_rate changes: their own
+ * rates from the week, part of their pay (RULE_GROUPS), so a shift_rates
+ * body is a change to the pay. Each listed shift of the group's at its
+ * rate, and each shift they hold a rate for now or have changes of that the
+ * list leaves out at null (no own rate). setRules() writes only what moves
+ * some week (a rate the week already has and keeps is no change), and sets
+ * the rest of the pay (pay type, paid per, rate) from the week with it.
  */
 async function shiftRateChanges(tx, tenantId, staffId, rates) {
   const listed = new Map(rates.map(r => [r.shift_id, r.rate]))
@@ -607,14 +624,15 @@ async function shiftRateChanges(tx, tenantId, staffId, rates) {
     ? await tx`SELECT id FROM rota_shifts WHERE tenant_id = ${tenantId} AND id = ANY(${[...listed.keys()]}::uuid[])`
     : []
   const ok = new Set(valid.map(v => v.id))
-  const held = new Map((await tx`
-    SELECT shift_id, rate::float8 AS rate FROM staff_shift_rates WHERE tenant_id = ${tenantId} AND staff_id = ${staffId}
-  `).map(r => [r.shift_id, r.rate]))
-  const cents = v => Math.round(Number(v) * 100)
-  const change = (shiftId, value) => ({ rule: 'staff.shift_rate', subj: { staff_id: staffId, shift_id: shiftId }, value, derived: true })
+  const held = await tx`
+    SELECT shift_id FROM staff_shift_rates WHERE tenant_id = ${tenantId} AND staff_id = ${staffId}
+    UNION SELECT shift_id FROM rota_rule_changes
+     WHERE tenant_id = ${tenantId} AND rule = 'staff.shift_rate' AND staff_id = ${staffId}
+  `
+  const change = (shiftId, value) => ({ rule: 'staff.shift_rate', subj: { staff_id: staffId, shift_id: shiftId }, value })
   return [
-    ...[...ok].filter(id => !held.has(id) || cents(held.get(id)) !== cents(listed.get(id))).map(id => change(id, listed.get(id))),
-    ...[...held.keys()].filter(id => !ok.has(id)).map(id => change(id, null)),
+    ...[...ok].map(id => change(id, listed.get(id))),
+    ...[...new Set(held.map(r => r.shift_id))].filter(id => !ok.has(id)).sort().map(id => change(id, null)),
   ]
 }
 
@@ -912,7 +930,9 @@ export default async function rotaRoutes(app) {
   // week whose shares were typed by hand leaves that week paying out more
   // than the pot holds, so it is refused (422; the dry run lists
   // typed_weeks and says why in blocked). ?dry_run=true says which:
-  // { action: 'delete', changes } (each source given back), or the
+  // { action: 'delete', changes } (each source given back; one going back
+  // to a pot that is off from a later week has none_from, the week it feeds
+  // no pot from), or the
   // switch-off's impact with what it found (used: 'money' or 'source'),
   // typed_weeks and blocked, whether there is nothing to do from the week
   // picked (already_off) and, when its On is off from then already, since
@@ -957,7 +977,7 @@ export default async function rotaRoutes(app) {
       // out of: refused before anything is written.
       const week = await fromWeekFor(tx, req.tenantId, q.from_week)
       const typed = await typedShareWeeks(tx, req.tenantId, pot, named.map(s => s.id), week.from === 'start' ? '' : week.from, on)
-      const blocked = typed.length ? typedShareText(pot, typed) : null
+      const blocked = typed.length ? typedShareText(pot, typed, week.this_week) : null
       if (blocked && !q.dry_run) throw httpError(422, blocked)
       const impact = await setRules(tx, req, [{ rule: 'pot.active', subj: { pot_id: pot.id }, value: false }, ...unhook],
         { fromWeek: q.from_week, dryRun: q.dry_run })
@@ -1021,10 +1041,18 @@ export default async function rotaRoutes(app) {
     return reply.code(204).send()
   })
 
-  // Undo one change of a rule by week (migration 342): the weeks it covered
-  // take the value before it. A person's change needs the same permission.
-  app.delete('/rule-changes/:changeId', { preHandler: requirePermission('staff', 'manage') }, async (req) =>
-    withTenant(req.tenantId, tx => removeRuleChange(tx, req, req.params.changeId)))
+  // Undo a change of a rule by week (migration 342): the weeks it covered
+  // take the value before it. A change of a person's pay takes their whole
+  // pay changed that week with it (pay type, paid per, rate, own rates);
+  // a pot's On taken away takes the sources out of the pot from the weeks it
+  // is off. ?dry_run=true (or dry_run in the body) changes nothing and says
+  // what it would do (removeRuleChange()'s reply). A person's change needs
+  // the same permission.
+  app.delete('/rule-changes/:changeId', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {}
+    const q = RemoveQuery.parse({ ...(req.query ?? {}), ...('dry_run' in body ? { dry_run: body.dry_run } : {}) })
+    return withTenant(req.tenantId, tx => removeRuleChange(tx, req, req.params.changeId, { dryRun: q.dry_run }))
+  })
 
   // ── Staff ──────────────────────────────────────────────────
 
@@ -1077,12 +1105,13 @@ export default async function rotaRoutes(app) {
 
   // name, is_active and the group's own fields apply to every week. Role
   // and pay apply from a week (from_week, default this week): each field,
-  // and each shift's own rate, is one change; pay type, paid per and rate
-  // move together (setRules() fills in the ones not sent, RULE_GROUPS), so
-  // a rate from an earlier week also replaces a later switch to fixed pay,
-  // listed in replaces. shift_rates is the whole
-  // list: a shift left out has no own rate from that week; shifts not the
-  // group's are dropped. dry_run says what would change.
+  // and each shift's own rate, is one change; pay type, paid per, rate and
+  // own shift rates are one pay and move together (setRules() fills in the
+  // ones not sent at their value that week, RULE_GROUPS), so a rate or an
+  // own rate from an earlier week also replaces a later switch to fixed
+  // pay and its own rates, listed in replaces. shift_rates is the whole
+  // list of own rates from the week: a shift left out has no own rate from
+  // then; shifts not the group's are dropped. dry_run says what would change.
   app.patch('/venues/:venueId/staff/:id', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
     const { shift_rates, custom, name, is_active, from_week, dry_run, ...dated } = StaffPatch.parse(req.body)
     if (name === undefined && is_active === undefined && !shift_rates && !custom

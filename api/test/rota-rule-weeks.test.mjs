@@ -34,9 +34,18 @@
 //      just made with a source ticked is deleted at once  27 pay type, paid
 //      per and rate move together: a rate from an earlier week replaces a
 //      later switch of pay type; a rate alone writes only the rate
-// A save writes only what it changes: a whole list sent back (a pot's
-// sources, a person's shift rates) for every week leaves dated rows of the
-// items it doesn't change alone (cases 5 and 7).
+//   28 own shift rates are part of the pay: the office's whole pay body,
+//      own rates included, from an earlier week replaces the later pay; an
+//      own rate alone keeps that week's pay type; removing a week's pay
+//      change takes the whole pay of that week, with a dry run
+//   29 undoing the week a pot came back on takes the sources moved into it
+//      out of it while it is off
+// Case 23 also has a source going back to a pot that is off from a later
+// week (none_from), and case 25 the words for shares typed this week.
+// A save writes only what it changes: a pot's whole source list sent back
+// for every week leaves dated rows of the sources it doesn't change alone
+// (case 5). A person's own shift rates are part of their pay: their whole
+// list from a week sets the whole pay from it (cases 7 and 28).
 // The clock: "this week" comes from the API's own answers, and is only
 // checked (case 1) as a Monday after the seed's weeks.
 import { test, before, after } from 'node:test'
@@ -285,22 +294,43 @@ test('pay and a shift\'s own rate from a week: earlier weeks, and wages filled f
   const dated = me.changes.filter(c => c.from_week === w2).map(c => [c.rule, c.value, c.before]).sort()
   assert.deepEqual(dated, [['staff.default_rate', 15, 12], ['staff.shift_rate', 16, 14]])
 
-  // Her whole rate list saved for every week with a new Lunch rate: Dinner,
-  // left as it is, keeps its change from week 2, so week 1 pays £14 still.
+  // Her own rates are part of her pay (RULE_GROUPS): her whole rate list
+  // is her own rates from the week it is saved from. From week 3 with a new
+  // Lunch rate: Dinner holds £16 there already and her rate £15, so only
+  // Lunch is written, and week 1 pays £14 a Dinner hour still.
   const mid = await snap()
   const lunch = seed.shift.lunch.id
-  const dinnerRows = async () => (await ok(owner.get(`${R}/venues/${V}/staff`))).find(s => s.id === ana).changes
-    .filter(c => c.rule === 'staff.shift_rate' && c.shift_id === dinner).map(c => [c.from_week, c.value])
+  const rateRows = async () => (await ok(owner.get(`${R}/venues/${V}/staff`))).find(s => s.id === ana).changes
+    .filter(c => ['staff.shift_rate', 'staff.default_rate'].includes(c.rule))
+    .map(c => [c.rule === 'staff.default_rate' ? 'rate' : c.shift_id === dinner ? 'dinner' : 'lunch', c.from_week, c.value]).sort()
   const list = [{ shift_id: dinner, rate: 16 }, { shift_id: lunch, rate: 12 }]
-  const all = await ok(owner.patch(`${R}/venues/${V}/staff/${ana}`, { shift_rates: list, from_week: 'start' }))
-  assert.deepEqual(all.changes.map(c => [c.subj.shift_id, c.from, c.to]), [[lunch, null, 12]])
+  const at3 = await ok(owner.patch(`${R}/venues/${V}/staff/${ana}`, { shift_rates: list, from_week: w3 }))
+  assert.deepEqual(at3.changes.map(c => [c.subj.shift_id, c.from, c.to]), [[lunch, null, 12]])
   assert.equal(byName(await payOf(w1), 'Ana').pay, 292)
-  assert.deepEqual(await dinnerRows(), [[w2, 16], ['-infinity', 14]])
-  const same = await ok(owner.patch(`${R}/venues/${V}/staff/${ana}`, { shift_rates: list, from_week: w1, dry_run: true }))
-  assert.deepEqual(same.changes, [], 'nothing the list leaves as it is')
-  // Lunch taken off again for every week: as it was.
-  await ok(owner.patch(`${R}/venues/${V}/staff/${ana}`, { shift_rates: [{ shift_id: dinner, rate: 16 }], from_week: 'start' }))
-  assert.deepEqual(await dinnerRows(), [[w2, 16], ['-infinity', 14]])
+  assert.deepEqual(await rateRows(), [
+    ['dinner', '-infinity', 14], ['dinner', w2, 16], ['lunch', '-infinity', null], ['lunch', w3, 12], ['rate', '-infinity', 12], ['rate', w2, 15],
+  ])
+  // The same list from week 1 sets her whole pay from week 1: Dinner £16
+  // and Lunch £12 from it, and her rate as week 1 has it (£12, filled in),
+  // replacing week 2's rate and Dinner rows and week 3's Lunch row.
+  const from1 = await ok(owner.patch(`${R}/venues/${V}/staff/${ana}`, { shift_rates: list, from_week: w1, dry_run: true }))
+  const named = c => c.rule === 'staff.default_rate' ? 'rate' : c.subj.shift_id === dinner ? 'dinner' : 'lunch'
+  assert.deepEqual(from1.changes.map(c => [named(c), c.from, c.to, !!c.filled]).sort(), [
+    ['dinner', 14, 16, false], ['lunch', null, 12, false], ['rate', 12, 12, true],
+  ])
+  assert.deepEqual(from1.replaces.map(r => [named(r), r.from_week, r.value]).sort(), [
+    ['dinner', w2, 16], ['lunch', w3, 12], ['rate', w2, 15],
+  ])
+  assert.deepEqual(await rateRows(), [
+    ['dinner', '-infinity', 14], ['dinner', w2, 16], ['lunch', '-infinity', null], ['lunch', w3, 12], ['rate', '-infinity', 12], ['rate', w2, 15],
+  ], 'a dry run writes nothing')
+  // Lunch left out of the list from week 3: Lunch has no own rate from it
+  // again, as it was.
+  const off = await ok(owner.patch(`${R}/venues/${V}/staff/${ana}`, { shift_rates: [{ shift_id: dinner, rate: 16 }], from_week: w3 }))
+  assert.deepEqual(off.changes.map(c => [c.subj.shift_id, c.from, c.to]), [[lunch, 12, null]])
+  assert.deepEqual(await rateRows(), [
+    ['dinner', '-infinity', 14], ['dinner', w2, 16], ['rate', '-infinity', 12], ['rate', w2, 15],
+  ])
   assert.deepEqual(await snap(), mid)
 })
 
@@ -962,7 +992,7 @@ test('a pot switched off or deleted takes its sources out of it from the week: o
   // holds, so it is refused until her share is cleared. Week 3's share by
   // hand (Ivy) has no source money the switch-off takes out.
   assert.deepEqual(dry.typed_weeks, [{ venue_id: V, venue: 'Ware', monday: w2 }])
-  assert.equal(dry.blocked, `Bar tips has shares typed by hand in ${wc(w2)} at Ware. Switch it off from a later week, or clear those shares on the Rota page first.`)
+  assert.equal(dry.blocked, `Bar tips has shares typed by hand in ${wc(w2)} at Ware. Switch it off from ${wc(w3)} or later, or clear those shares on the Rota page first.`)
   assert.deepEqual(await snap(), was, 'a dry run changes nothing')
   const refused = await status(owner.delete(`${R}/pots/${bar.id}?from_week=${w2}`))
   assert.deepEqual([refused.code, refused.body.error], [422, dry.blocked])
@@ -998,6 +1028,28 @@ test('a pot switched off or deleted takes its sources out of it from the week: o
   // Nothing more to do from week 2.
   const more = await ok(owner.delete(`${R}/pots/${bar.id}?from_week=${w2}&dry_run=true`))
   assert.deepEqual([more.changes, more.already_off, more.off_from], [[], true, w2])
+
+  // (f) A source going back to a pot that is off from a later week feeds no
+  // pot from then, and the dry run says from which week (none_from). Jar
+  // feeds Home in every week and Mid from week 2; Home is off from week 3.
+  // Mid binned from week 2: Jar goes back to Home in week 2, and feeds no
+  // pot from week 3.
+  const jar = await source('Jar')
+  const home = await ok(owner.post(R + '/pots', { name: 'Home', source_ids: [jar.id], from_week: 'start' }))
+  const mid = await ok(owner.post(R + '/pots', { name: 'Mid', source_ids: [jar.id], from_week: w2 }))
+  assert.equal((await owner.delete(`${R}/pots/${home.id}?from_week=${w3}`)).status, 204)
+  assert.deepEqual(await srcRows(jar.id), [[w2, mid.id], ['-infinity', home.id]])
+  // Removing Jar's move into Mid (Rota setup's history) says the same.
+  const jarRow = (await setup()).changes.find(c => c.rule === 'source.pot' && c.source_id === jar.id && c.from_week === w2)
+  const unmove = await ok(owner.delete(`${R}/rule-changes/${jarRow.id}?dry_run=true`))
+  assert.deepEqual(unmove.changes.map(c => [c.rule, c.from, c.to, c.now, c.none_from ?? null]), [['source.pot', mid.id, home.id, null, w3]])
+  const dryF = await ok(owner.delete(`${R}/pots/${mid.id}?from_week=${w2}&dry_run=true`))
+  assert.deepEqual(dryF.changes.map(c => [c.rule, c.from, c.to, c.none_from ?? null]).sort(), [
+    ['pot.active', true, false, null], ['source.pot', mid.id, home.id, w3],
+  ].sort())
+  assert.deepEqual(await srcRows(jar.id), [[w2, mid.id], ['-infinity', home.id]], 'a dry run writes nothing')
+  assert.equal((await owner.delete(`${R}/pots/${mid.id}?from_week=${w2}`)).status, 204)
+  assert.deepEqual([await srcRows(jar.id), await potNow(jar.id)], [[[w3, null], ['-infinity', home.id]], null])
 })
 
 test('tip rounding reaches only the weeks some pot holds money in', async () => {
@@ -1037,7 +1089,7 @@ test('a pot shared by hand can\'t be switched off from a week whose typed shares
 
   const early = await ok(owner.delete(`${R}/pots/${bar2.id}?from_week=${b1}&dry_run=true`))
   assert.deepEqual([early.action, early.used, early.typed_weeks], ['switch_off', 'money', [{ venue_id: V, venue: 'Ware', monday: b1 }]])
-  const words = `Bar 2 has shares typed by hand in ${wc(b1)} at Ware. Switch it off from a later week, or clear those shares on the Rota page first.`
+  const words = `Bar 2 has shares typed by hand in ${wc(b1)} at Ware. Switch it off from ${wc(b2)} or later, or clear those shares on the Rota page first.`
   assert.equal(early.blocked, words)
   const refused = await status(owner.delete(`${R}/pots/${bar2.id}?from_week=${b1}`))
   assert.deepEqual([refused.code, refused.body.error], [422, words])
@@ -1051,6 +1103,22 @@ test('a pot shared by hand can\'t be switched off from a week whose typed shares
   assert.deepEqual(now[0], was[0], 'the week with typed shares as it was')
   assert.equal(potOf(now[1], 'Bar 2')?.sources_total ?? 0, 0, 'no money in it from the week it is off')
   assert.equal(await count('rota_rule_changes', sql`source_id = ${card.id} AND rule = 'source.pot' AND from_week = ${b2}::date AND value = 'null'::jsonb`), 1)
+
+  // Shares typed this week: no later week to switch it off from, so they
+  // are cleared first, from whichever week it is switched off.
+  const card3 = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Bar card 3', type: 'tips' }))
+  const bar3 = await ok(owner.post(R + '/pots', { name: 'Bar 3', distribution: 'manual', payout_method: 'bank', payout_to: 'people', source_ids: [card3.id], from_week: 'start' }))
+  const today = await ok(owner.get(`${C}/daily/${thisWeek}`))
+  const sc = (today?.sc_entries ?? []).map(e => ({ source_id: e.source_id, amount: Number(e.amount) }))
+  await ok(owner.put(`${C}/daily/${thisWeek}`, { sc: [...sc, { source_id: card3.id, amount: 40 }] }), 'Bar card 3 this week')
+  await ok(owner.put(`${R}/venues/${V}/weeks/${thisWeek}/pots/${bar3.id}/manual`, { amounts: [{ staff_id: seed.staff.ben.id, amount: 40 }] }), 'Ben by hand this week')
+  const thisWords = `Bar 3 has shares typed by hand in ${wc(thisWeek)} at Ware. Clear those shares on the Rota page first, then switch it off.`
+  for (const q of ['', `from_week=${b2}&`, 'from_week=start&']) {
+    const d = await ok(owner.delete(`${R}/pots/${bar3.id}?${q}dry_run=true`))
+    assert.deepEqual([d.typed_weeks, d.blocked], [[{ venue_id: V, venue: 'Ware', monday: thisWeek }], thisWords], q || 'this week')
+  }
+  const refused3 = await status(owner.delete(`${R}/pots/${bar3.id}`))
+  assert.deepEqual([refused3.code, refused3.body.error], [422, thisWords])
 })
 
 test('a new group: a pot just made with a source ticked is deleted at once, and the source feeds no pot', async () => {
@@ -1124,4 +1192,133 @@ test('pay type, paid per and rate move together: a rate from an earlier week rep
   assert.deepEqual(rate.replaces, [])
   assert.equal(await ruleRows(), rows + 1, 'one row: the rate')
   assert.deepEqual(await pays(), [40, 550, 600])
+})
+
+test('own shift rates are part of the pay: a pay change from a week sets the whole pay; removing it takes the week\'s whole pay', async () => {
+  // At Hertford, on Lunch (four hours) three, two and one weeks back and
+  // this week.
+  const [k1, k2, k3] = [-21, -14, -7].map(n => addDays(thisWeek, n))
+  const lunch = seed.shift.lunch.id
+  const weeks = [k1, k2, k3, thisWeek]
+  const person = async (name, body = {}) => {
+    const p = await ok(owner.post(`${R}/venues/${W}/staff`, { name, pay_type: 'hourly', default_rate: 10, ...body }), name)
+    for (const w of weeks) {
+      const cur = await ok(owner.get(`${R}/venues/${W}/weeks/${w}`))
+      await ok(owner.put(`${R}/venues/${W}/weeks/${w}/entries`, {
+        entries: [...bodies(cur.entries ?? []).map(e => ({ ...e, work_date: String(e.work_date).slice(0, 10) })),
+          { staff_id: p.id, work_date: addDays(w, 1), shift_id: lunch, status: 'on' }],
+      }), name + ' ' + w)
+    }
+    return p
+  }
+  const pays = async name => Promise.all(weeks.map(async w => byName(await payOf(w, W), name).pay))
+  const me = async id => (await ok(owner.get(`${R}/venues/${W}/staff`))).find(s => s.id === id)
+  const PAY = ['staff.pay_type', 'staff.pay_basis', 'staff.default_rate', 'staff.shift_rate']
+  const later = async (id, from) => (await me(id)).changes
+    .filter(c => PAY.includes(c.rule) && c.from_week !== '-infinity' && c.from_week > from).map(c => [c.rule, c.from_week, c.value])
+  const ownRate = [{ shift_id: lunch, rate: 11 }]
+  const perShift = from => ({ pay_type: 'fixed', pay_basis: 'shift', default_rate: 60, shift_rates: [{ shift_id: lunch, rate: 70 }], from_week: from })
+
+  // (a) The office's body: Nia is hourly with her own Lunch rate of £11,
+  // then fixed £60 a shift with Lunch £70 a shift from last week. The form
+  // sends the whole pay, own rates too, from two weeks back with £65 a
+  // shift: Lunch pays £70 a shift from then, and last week's changes,
+  // her own Lunch rate's among them, are replaced.
+  const nia = await person('Nia', { shift_rates: ownRate })
+  await ok(owner.patch(`${R}/venues/${W}/staff/${nia.id}`, perShift(k3)))
+  assert.deepEqual(await pays('Nia'), [44, 44, 70, 70])
+  const body = { pay_type: 'fixed', pay_basis: 'shift', default_rate: 65, shift_rates: [{ shift_id: lunch, rate: 70 }], from_week: k2 }
+  const dryA = await ok(owner.patch(`${R}/venues/${W}/staff/${nia.id}`, { ...body, dry_run: true }))
+  assert.deepEqual(moves(dryA).sort(), [
+    ['staff.default_rate', 10, 65], ['staff.pay_basis', 'week', 'shift'], ['staff.pay_type', 'hourly', 'fixed'], ['staff.shift_rate', 11, 70],
+  ])
+  assert.deepEqual(dryA.replaces.map(r => [r.rule, r.from_week, r.value]).sort(), [
+    ['staff.default_rate', k3, 60], ['staff.pay_basis', k3, 'shift'], ['staff.pay_type', k3, 'fixed'], ['staff.shift_rate', k3, 70],
+  ])
+  await ok(owner.patch(`${R}/venues/${W}/staff/${nia.id}`, body))
+  assert.deepEqual(await pays('Nia'), [44, 70, 70, 70], 'two weeks back pays the Lunch at £70 a shift')
+  assert.deepEqual(await later(nia.id, k2), [], 'no pay change after two weeks back')
+
+  // (b) An own rate alone, from before a later switch to fixed pay by the
+  // shift: it keeps that week's pay type, so the switch is replaced and the
+  // weeks from it stay hourly, at the new own rate.
+  const oz = await person('Oz', { shift_rates: ownRate })
+  await ok(owner.patch(`${R}/venues/${W}/staff/${oz.id}`, perShift(k3)))
+  assert.deepEqual(await pays('Oz'), [44, 44, 70, 70])
+  const own = await ok(owner.patch(`${R}/venues/${W}/staff/${oz.id}`, { shift_rates: [{ shift_id: lunch, rate: 12 }], from_week: k2 }))
+  assert.deepEqual(own.changes.map(c => [c.rule, c.from, c.to, !!c.filled]).sort(), [
+    ['staff.default_rate', 10, 10, true], ['staff.pay_basis', 'week', 'week', true],
+    ['staff.pay_type', 'hourly', 'hourly', true], ['staff.shift_rate', 11, 12, false],
+  ])
+  assert.deepEqual(await pays('Oz'), [44, 48, 48, 48], 'four hours at £12')
+  const ozNow = await me(oz.id)
+  assert.deepEqual([ozNow.pay_type, ozNow.default_rate, ozNow.shift_rates], ['hourly', 10, { [lunch]: 12 }])
+  assert.deepEqual(await later(oz.id, k2), [])
+
+  // (c) Removing a week's pay change takes the whole pay of that week: Pia
+  // switched to a weekly wage of £500 last week; removing its pay type, or
+  // its rate, takes both, and the weeks from it are hourly at £10 again.
+  // The dry run lists both and changes nothing.
+  const pia = await person('Pia')
+  for (const rule of ['staff.pay_type', 'staff.default_rate']) {
+    await ok(owner.patch(`${R}/venues/${W}/staff/${pia.id}`, { pay_type: 'fixed', pay_basis: 'week', default_rate: 500, from_week: k3 }))
+    assert.deepEqual(await pays('Pia'), [40, 40, 500, 500])
+    const row = (await me(pia.id)).changes.find(c => c.rule === rule && c.from_week === k3)
+    const dry = await ok(owner.delete(`${R}/rule-changes/${row.id}?dry_run=true`))
+    assert.deepEqual(dry.removed.map(r => [r.rule, r.from_week, r.value, r.before]).sort(), [
+      ['staff.default_rate', k3, 500, 10], ['staff.pay_type', k3, 'fixed', 'hourly'],
+    ], rule)
+    assert.deepEqual(dry.changes.map(c => [c.rule, c.from, c.to, c.now]).sort(), [
+      ['staff.default_rate', 500, 10, 10], ['staff.pay_type', 'fixed', 'hourly', 'hourly'],
+    ])
+    assert.deepEqual([reach(dry), dry.this_week_changes], [[['Hertford', k3, k3, 1]], true])
+    assert.deepEqual(await pays('Pia'), [40, 40, 500, 500], 'a dry run changes nothing')
+    const done = await ok(owner.delete(`${R}/rule-changes/${row.id}`))
+    assert.deepEqual(done.removed.map(r => r.id).sort(), dry.removed.map(r => r.id).sort())
+    assert.deepEqual(await pays('Pia'), [40, 40, 40, 40], rule + ' removed')
+    const piaNow = await me(pia.id)
+    assert.deepEqual([piaNow.pay_type, piaNow.default_rate], ['hourly', 10])
+    assert.deepEqual(await later(pia.id, k1), [])
+  }
+})
+
+test('undoing the week a pot came back on takes the sources moved into it out of it while it is off', async () => {
+  const C = `/api/venues/${V}/cash-recon`
+  const [t14, t7] = [addDays(thisWeek, -14), addDays(thisWeek, -7)]
+  const { floor } = seed.pot
+  const sources = () => ok(owner.get(R + '/sc-sources'))
+  const srcRows = async id => (await setup()).changes.filter(c => c.rule === 'source.pot' && c.source_id === id).map(c => [c.from_week, c.value])
+  const potRows = async id => (await setup()).changes.filter(c => c.rule === 'pot.active' && c.pot_id === id)
+  // Jug feeds Floor tips in every week, with £25 this week. Kitchen is off
+  // from two weeks back, on again from last week, and Jug moved into it
+  // from last week.
+  const jug = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Jug', type: 'tips' }))
+  const onFloor = (await sources()).filter(s => s.tip_pot_id === floor.id).map(s => s.id)
+  await ok(owner.patch(`${R}/pots/${floor.id}`, { source_ids: [...onFloor, jug.id], from_week: 'start' }), 'Jug to Floor tips')
+  const today = await ok(owner.get(`${C}/daily/${thisWeek}`))
+  const sc = (today?.sc_entries ?? []).map(e => ({ source_id: e.source_id, amount: Number(e.amount) }))
+  await ok(owner.put(`${C}/daily/${thisWeek}`, { sc: [...sc, { source_id: jug.id, amount: 25 }] }), 'Jug this week')
+  const kitchen = await ok(owner.post(R + '/pots', { name: 'Kitchen', distribution: 'points', from_week: 'start' }))
+  await ok(owner.patch(`${R}/pots/${kitchen.id}`, { is_active: false, from_week: t14 }), 'off from two weeks back')
+  await ok(owner.patch(`${R}/pots/${kitchen.id}`, { is_active: true, from_week: t7 }), 'on from last week')
+  await ok(owner.patch(`${R}/pots/${kitchen.id}`, { source_ids: [jug.id], from_week: t7 }), 'Jug to Kitchen from last week')
+  assert.deepEqual(await srcRows(jug.id), [[t7, kitchen.id], ['-infinity', floor.id]])
+  const held = async () => potOf(await payOf(thisWeek), 'Kitchen')?.sources_total ?? 0
+  assert.equal(await held(), 25)
+
+  // Undoing last week's On: Kitchen is off from two weeks back on, so Jug
+  // comes out of it from last week (it feeds no pot from then), and the
+  // dry run says so first.
+  const onRow = (await potRows(kitchen.id)).find(c => c.from_week === t7)
+  const dry = await ok(owner.delete(`${R}/rule-changes/${onRow.id}?dry_run=true`))
+  assert.deepEqual(dry.removed.map(r => [r.rule, r.from_week, r.value, r.before]), [['pot.active', t7, true, false]])
+  assert.deepEqual(dry.changes.map(c => [c.rule, c.from, c.to, c.now, c.none_from ?? null]).sort(), [
+    ['pot.active', true, false, false, null], ['source.pot', kitchen.id, null, null, t7],
+  ])
+  assert.equal(await held(), 25, 'a dry run changes nothing')
+  await ok(owner.delete(`${R}/rule-changes/${onRow.id}`))
+  assert.deepEqual(await srcRows(jug.id), [[t7, null], ['-infinity', floor.id]], 'Jug feeds no pot from last week')
+  assert.equal((await sources()).find(s => s.id === jug.id).tip_pot_id, null, 'set up now: no pot')
+  assert.equal(await held(), 0, 'Kitchen holds nothing this week')
+  assert.equal((await setup()).pots.find(p => p.id === kitchen.id).is_active, false)
 })

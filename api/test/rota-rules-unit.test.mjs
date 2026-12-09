@@ -1,8 +1,9 @@
 // Rota rules by week (migration 342): the pure parts of services/rotaRules.js,
 // with no database. timelines(), valueAt(), valueBefore(), normalise(),
 // nextTimeline(), sameTimeline(), withoutPot() with potOffFrom() and
-// offPotsOut(), zeroLengthWeek(), pickFromWeek(), PAY_RULES, RULE_GROUPS and
-// each rule's value schema.
+// offPotsOut(), noneFrom(), zeroLengthWeek(), pickFromWeek(), PAY_RULES,
+// RULE_GROUPS (groupOf(), ownerOf(), a group's fields) and each rule's value
+// schema.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -11,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import {
   RULES, SUBJECTS, subjectKey, subjectOf, timelines, valueIn, valueAt, valueBefore, normalise, nextTimeline,
   sameTimeline, zeroLengthWeek, pickFromWeek, sameValue, cleanSurcharges, personal, PAY_RULES, withoutPot,
-  potOffFrom, offPotsOut, RULE_GROUPS,
+  potOffFrom, offPotsOut, RULE_GROUPS, groupOf, ownerOf, noneFrom,
 } from '../src/services/rotaRules.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -258,15 +259,46 @@ test('withoutPot with every pot\'s On: a source never falls back to a pot that i
   assert.deepEqual(offPotsOut([{ id: 'a', from: '', value: FRESH }], w2, offFrom), [{ id: 'a', from: '', value: FRESH }])
 })
 
-test('RULE_GROUPS: a person\'s pay type, paid per and rate change together, all of them pay rules', () => {
-  assert.deepEqual(RULE_GROUPS, [['staff.pay_type', 'staff.pay_basis', 'staff.default_rate']])
+test('RULE_GROUPS: a person\'s pay type, paid per, rate and own shift rates are one pay, all of them pay rules', async () => {
+  assert.deepEqual(RULE_GROUPS.map(g => [g.name, g.rules, g.owner]),
+    [['pay', ['staff.pay_type', 'staff.pay_basis', 'staff.default_rate', 'staff.shift_rate'], ['staff_id']]])
   for (const g of RULE_GROUPS) {
-    for (const rule of g) {
+    for (const rule of g.rules) {
       assert.ok(RULES[rule], rule)
       assert.ok(PAY_RULES.has(rule), rule + ' moves pay')
+      assert.equal(groupOf(rule), g)
+      for (const col of g.owner) assert.ok(SUBJECTS[RULES[rule].subject].includes(col), rule + ' has the owner\'s ' + col)
     }
-    assert.equal(new Set(g.map(r => RULES[r].subject)).size, 1, 'one subject')
   }
+  assert.equal(groupOf('staff.role_id'), null)
+  assert.equal(groupOf('staff.pay_method'), null, 'how pay is paid out is not its unit')
+  assert.deepEqual(ownerOf(RULE_GROUPS[0], { staff_id: STAFF, shift_id: SHIFT }), { staff_id: STAFF })
+  // A person's fields: pay type, paid per, rate, and an own rate for each
+  // shift held now (from the database) or with changes (rows), once each.
+  const OTHER = '44444444-4444-4444-8444-444444444444'
+  const held = async () => [{ shift_id: OTHER }]
+  const rows = [row('r1', 'staff.shift_rate', '2026-09-14', 11, { staff_id: STAFF, shift_id: SHIFT }),
+    row('r2', 'staff.shift_rate', '2026-09-14', 12, { staff_id: OTHER, shift_id: SHIFT }),
+    row('r3', 'staff.shift_rate', '-infinity', 10, { staff_id: STAFF, shift_id: OTHER })]
+  assert.deepEqual(await RULE_GROUPS[0].fields(held, 'tenant', { staff_id: STAFF }, rows), [
+    { rule: 'staff.pay_type', subj: { staff_id: STAFF } },
+    { rule: 'staff.pay_basis', subj: { staff_id: STAFF } },
+    { rule: 'staff.default_rate', subj: { staff_id: STAFF } },
+    { rule: 'staff.shift_rate', subj: { staff_id: STAFF, shift_id: SHIFT } },
+    { rule: 'staff.shift_rate', subj: { staff_id: STAFF, shift_id: OTHER } },
+  ])
+})
+
+test('noneFrom: the first week a source feeds no pot after a change and fed one before', () => {
+  const FLOOR = 'floor', MID = 'mid'
+  const before = [{ from: '', value: FLOOR }, { from: '2026-09-14', value: MID }]
+  const after = [{ from: '', value: FLOOR }, { from: '2026-09-21', value: null }]
+  assert.equal(noneFrom(before, null, after, null, '2026-09-14'), '2026-09-21', 'back to Floor, then no pot')
+  assert.equal(noneFrom(before, null, after, null, '2026-09-28'), '2026-09-28', 'read from a later week')
+  assert.equal(noneFrom(before, null, before, null, ''), null, 'no change')
+  assert.equal(noneFrom([], FLOOR, [{ from: '', value: FLOOR }, { from: '2026-09-14', value: null }], null, '2026-09-07'), '2026-09-14',
+    'a field with no rows reads its live value')
+  assert.equal(noneFrom([{ from: '', value: null }], null, [], null, ''), null, 'no pot before either')
 })
 
 test('zeroLengthWeek finds a week a shift would have no length', () => {
