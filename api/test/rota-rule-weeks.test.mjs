@@ -736,7 +736,7 @@ test('migration 342\'s seed: a shift switched off before it keeps its past weeks
 
   const rows = await sql`
     SELECT shift_id, from_week::text AS from_week, value, changed_by FROM rota_rule_changes
-     WHERE shift_id = ANY(${[supper.id, night.id]}::uuid[]) ORDER BY from_week
+     WHERE shift_id = ANY(${[supper.id, night.id]}::uuid[]) ORDER BY rota_rule_changes.from_week
   `
   assert.deepEqual(rows.map(r => [r.shift_id, r.from_week, r.value, r.changed_by]),
     [[night.id, '-infinity', true, null], [night.id, thisWeek, false, null]], 'only the group with hourly periods, by nobody')

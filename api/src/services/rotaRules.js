@@ -295,7 +295,7 @@ export const RULE_GROUPS = [{
     return tx`
       SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes
        WHERE tenant_id = ${tenantId} AND rule = ANY(${this.rules}::text[]) AND staff_id = ${owner.staff_id}
-       ORDER BY from_week, id
+       ORDER BY rota_rule_changes.from_week, id
     `
   },
 }]
@@ -732,7 +732,7 @@ async function potVenues(tx, tenantId, potId) {
 export async function potsOn(tx, tenantId) {
   const [pots, rows] = await Promise.all([
     tx`SELECT id, is_active FROM tip_pots WHERE tenant_id = ${tenantId}`,
-    tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes WHERE tenant_id = ${tenantId} AND rule = 'pot.active' ORDER BY from_week, id`,
+    tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes WHERE tenant_id = ${tenantId} AND rule = 'pot.active' ORDER BY rota_rule_changes.from_week, id`,
   ])
   const tl = timelines(rows)
   return new Map(pots.map(p => [p.id, { list: tl.get('pot.active|' + subjectKey({ pot_id: p.id })) ?? [], tail: p.is_active }]))
@@ -787,7 +787,7 @@ async function reachOf(tx, tenantId, planned, { lo, hi }) {
     if (!holders) {
       const [staff, rows] = await Promise.all([
         tx`SELECT id, venue_id, role_id FROM cash_staff WHERE tenant_id = ${tenantId}`,
-        tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes WHERE tenant_id = ${tenantId} AND rule = 'staff.role_id' ORDER BY from_week, id`,
+        tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes WHERE tenant_id = ${tenantId} AND rule = 'staff.role_id' ORDER BY rota_rule_changes.from_week, id`,
       ])
       holders = { staff, tl: timelines(rows) }
     }
@@ -1029,7 +1029,7 @@ export async function setRules(tx, req, changes, { fromWeek, dryRun = false, ven
   const groupRules = [...touched.values()].flatMap(t => t.g.rules)
   const rules = [...new Set([...list.map(c => c.rule), ...groupRules, 'shift.start_time', 'shift.end_time'])]
   const rows = list.length
-    ? await tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes WHERE tenant_id = ${tenantId} AND rule = ANY(${rules}::text[]) ORDER BY from_week, id`
+    ? await tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes WHERE tenant_id = ${tenantId} AND rule = ANY(${rules}::text[]) ORDER BY rota_rule_changes.from_week, id`
     : []
   const tl = timelines(rows)
 
@@ -1137,7 +1137,7 @@ async function replacedTook(tx, tenantId, planned) {
   return tx`
     SELECT pot_id, from_week::text AS from_week, took FROM rota_rule_changes
      WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[]) AND took IS NOT NULL
-     ORDER BY changed_at DESC, from_week DESC
+     ORDER BY changed_at DESC, rota_rule_changes.from_week DESC
   `
 }
 
@@ -1168,7 +1168,7 @@ async function writeTook(tx, tenantId, planned, from, prior = []) {
         tx`SELECT id, tip_pot_id FROM cash_sc_sources WHERE tenant_id = ${tenantId} AND id = ANY(${others}::uuid[])`,
         tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes
             WHERE tenant_id = ${tenantId} AND rule = 'source.pot' AND source_id = ANY(${others}::uuid[])
-            ORDER BY from_week, id`,
+            ORDER BY rota_rule_changes.from_week, id`,
       ])
       const tl = timelines(rows)
       for (const s of live) {
@@ -1332,7 +1332,7 @@ export async function removeRuleChange(tx, req, id, { dryRun = false } = {}) {
       const fed = sources.length ? timelines(await tx`
         SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes
          WHERE tenant_id = ${tenantId} AND rule = 'source.pot' AND source_id = ANY(${sources.map(s => s.id)}::uuid[])
-         ORDER BY from_week, id
+         ORDER BY rota_rule_changes.from_week, id
       `) : new Map()
       for (const s of sources) {
         const subj = { source_id: s.id }
@@ -1355,7 +1355,7 @@ export async function removeRuleChange(tx, req, id, { dryRun = false } = {}) {
             WHERE s.tenant_id = ${tenantId} AND s.id = ANY(${ids}::uuid[])`,
         tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes
             WHERE tenant_id = ${tenantId} AND rule = 'source.pot' AND source_id = ANY(${ids}::uuid[])
-            ORDER BY from_week, id`,
+            ORDER BY rota_rule_changes.from_week, id`,
       ]) : [[], []]
       const fed = timelines(fedRows)
       // A pot deleted since (no longer the group's) is fed by nothing.
@@ -1404,7 +1404,7 @@ export async function removeRuleChange(tx, req, id, { dryRun = false } = {}) {
       const fed = ids.length ? timelines(await tx`
         SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes
          WHERE tenant_id = ${tenantId} AND rule = 'source.pot' AND source_id = ANY(${ids}::uuid[])
-         ORDER BY from_week, id
+         ORDER BY rota_rule_changes.from_week, id
       `) : new Map()
       for (const sourceId of ids) {
         if (tookIds.has(sourceId)) continue
@@ -1516,6 +1516,6 @@ function fieldRows(tx, tenantId, rule, subj) {
        AND staff_id IS NOT DISTINCT FROM ${subj.staff_id ?? null}::uuid
        AND pot_id IS NOT DISTINCT FROM ${subj.pot_id ?? null}::uuid
        AND source_id IS NOT DISTINCT FROM ${subj.source_id ?? null}::uuid
-     ORDER BY from_week, id
+     ORDER BY rota_rule_changes.from_week, id
   `
 }

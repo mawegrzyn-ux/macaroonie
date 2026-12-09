@@ -387,7 +387,7 @@ async function offState(tx, tenantId, rule, id, impact) {
   const rows = await tx`
     SELECT from_week::text AS from_week, value FROM rota_rule_changes
      WHERE tenant_id = ${tenantId} AND rule = ${rule} AND ${tx(col)} = ${id}
-     ORDER BY from_week
+     ORDER BY rota_rule_changes.from_week
   `
   let since = null
   for (const r of rows) {
@@ -426,7 +426,7 @@ async function typedShareWeeks(tx, tenantId, pot, sourceIds, start, on) {
          FROM rota_rule_changes
         WHERE tenant_id = ${tenantId}
           AND ((rule = 'source.pot' AND source_id = ANY(${sourceIds}::uuid[])) OR (rule = 'pot.distribution' AND pot_id = ${pot.id}))
-        ORDER BY from_week, id`,
+        ORDER BY rota_rule_changes.from_week, id`,
     tx`SELECT e.source_id, (r.report_date - (EXTRACT(ISODOW FROM r.report_date)::int - 1))::date::text AS monday
          FROM cash_sc_entries e
          JOIN cash_daily_reports r ON r.id = e.report_id AND r.tenant_id = e.tenant_id
@@ -485,7 +485,7 @@ async function ruleChangeRows(tx, tenantId, { staffIds = null } = {}) {
       FROM rota_rule_changes
      WHERE tenant_id = ${tenantId}
        AND ${staffIds ? tx`rule LIKE 'staff.%' AND staff_id = ANY(${staffIds}::uuid[])` : tx`rule NOT LIKE 'staff.%'`}
-     ORDER BY from_week, rule, id
+     ORDER BY rota_rule_changes.from_week, rule, id
   `
   const last = new Map()
   return rows.map(r => {
@@ -501,7 +501,7 @@ async function shiftOffText(tx, tenantId, shift, monday) {
   const rows = await tx`
     SELECT from_week::text AS from_week, value FROM rota_rule_changes
      WHERE tenant_id = ${tenantId} AND rule = 'shift.active' AND shift_id = ${shift.id}
-     ORDER BY from_week
+     ORDER BY rota_rule_changes.from_week
   `
   const later = rows.find(r => r.from_week !== '-infinity' && r.from_week > monday && r.value === true)
   if (later) return `${shift.name} is on the rota from ${wcText(later.from_week)} (Rota setup)`

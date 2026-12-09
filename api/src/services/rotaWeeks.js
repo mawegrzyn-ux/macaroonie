@@ -133,7 +133,7 @@ async function readRuleBook(tx, tenantId) {
   const [settings, shifts, pots, rows] = await Promise.all([
     loadSettings(tx, tenantId), loadShifts(tx, tenantId), loadPots(tx, tenantId),
     tx`SELECT id, rule, shift_id, role_id, staff_id, pot_id, source_id, from_week::text AS from_week, value
-         FROM rota_rule_changes WHERE tenant_id = ${tenantId} ORDER BY from_week, id`,
+         FROM rota_rule_changes WHERE tenant_id = ${tenantId} ORDER BY rota_rule_changes.from_week, id`,
   ])
   // A person's past role needs that role's name and multiplier: read only
   // when someone's role was ever changed from a week.
