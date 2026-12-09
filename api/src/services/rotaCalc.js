@@ -14,6 +14,9 @@
 //   Day-parts entry (shift_id set): counts that whole shift.
 //   Hourly entry (start/end set):   counts its own minutes; for each shift
 //     it overlaps, that shift counts in proportion (overlap / shift length).
+//     A shift switched off that week (is_active false, the week's own rule,
+//     migration 342) isn't overlapped: its minutes are outside every shift.
+//     A day-parts entry naming it still counts it.
 //
 //   Status (rota_entries.status, migration 129):
 //     on    worked: hours, pay and tip points.
@@ -150,9 +153,9 @@ export function shiftIndex(shifts) {
 /**
  * One rota entry's pieces of work: each shift it covers ({ shift, minutes,
  * fraction }) and its minutes outside every shift (loose); minutes is all of
- * them. A shift entry is that whole shift; a period counts its own minutes,
- * and each shift it overlaps in proportion. null when the entry's shift is
- * no longer there.
+ * them. A shift entry is that whole shift, even one switched off; a period
+ * counts its own minutes, and each shift on that week (is_active not false)
+ * it overlaps in proportion. null when the entry's shift is no longer there.
  */
 export function entryPieces(e, shiftById) {
   const pieces = []
@@ -166,6 +169,7 @@ export function entryPieces(e, shiftById) {
     const total = period[1] - period[0]
     let inShifts = 0
     for (const sh of shiftById.values()) {
+      if (sh.is_active === false) continue
       const len = sh.span[1] - sh.span[0]
       const ov = overlap(period, sh.span)
       if (ov > 0 && len > 0) {
@@ -227,7 +231,8 @@ export function periodsOverlap(periods) {
 
 /**
  * @param {object} p
- * @param {Array}  p.shifts     rota_shifts rows (all, incl. inactive, so old entries still price)
+ * @param {Array}  p.shifts     rota_shifts rows as they were that week (all, incl. ones
+ *                              switched off, so day-parts entries naming them still price)
  * @param {Array}  p.staff      cash_staff rows + role_multiplier + shift_rates {shift_id: rate}
  * @param {Array}  p.entries    rota_entries rows for the week
  * @param {Array}  p.weekStaff  rota_week_staff rows (pay_override, tip_unallocated, points_nudge)

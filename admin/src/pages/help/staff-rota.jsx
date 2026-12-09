@@ -20,7 +20,13 @@ export function Section() {
       <P>
         Staff, then <strong>Roles</strong>. Add each job title (Manager, Chef, Waiter, Pot wash)
         with a <strong>tip points multiplier</strong>: 1.0 is a standard share, 1.1 gets 10% more
-        points for the same shift. Drag to reorder. Deleting a role removes it from anyone who has it.
+        points for the same shift. Drag to reorder. A new multiplier applies from a week you pick
+        (<strong>The multiplier applies from</strong>; see Changing a rule from a week below), so
+        earlier weeks keep the points they had; the name and Active apply to every week. To delete a
+        role, open it, tap the bin (<strong>Delete role</strong>) and then <strong>Yes, delete</strong>.
+        Only a role nobody has ever had can be deleted: for a role someone has, or had in an earlier
+        week, the app says it can&apos;t be deleted, so untick <strong>Active</strong> instead to take it
+        out of the list offered when editing staff.
       </P>
       <H3>Staff</H3>
       <P>
@@ -44,8 +50,82 @@ export function Section() {
         show the bank and cash parts.
       </P>
       <P>
-        Someone who already has wages or rota history is made inactive rather than deleted, so
-        past weeks keep their figures.
+        <strong>Role and pay from a week.</strong> A person&apos;s role, pay type, fixed pay basis,
+        rate, per-shift rates and Paid by (with the bank transfer amount) apply from a week. When you
+        change any of them the editor shows <strong>Role and pay apply from</strong> (This week, Last
+        week or Pick a week) and the Save button names the week, for example{' '}
+        <strong>Save from 7 Dec</strong>. Weeks before it keep the role and pay they had, on the Rota
+        page, in Fill Cash Recon wages and in reports. Their name and Active apply to every week.
+        Pay type, fixed pay basis, rate and the per-shift rates (a person&apos;s own shift rates) are
+        one pay and go together, because an own rate is read in the unit of the pay type: £11.00 is
+        an hour for hourly pay and a shift for fixed pay by the shift. Change any of them and all of
+        them, as the editor shows them, apply from the week you pick, replacing any later change of
+        any of them, so every week from then is paid in the same unit and each own rate is the one
+        the editor shows (a shift left blank has no own rate from then). The amber box says so, for
+        example &quot;From w/c 14 Sep 2026: Pay: £10.00 an hour → £12.00 a week.&quot;, &quot;From w/c
+        14 Sep 2026: Own rate for Lunch: £11.00 an hour → £70.00 a shift.&quot; and &quot;It replaces the
+        switch to fixed pay, £500.00 a week, from w/c 21 Sep 2026.&quot;, with each own rate that change
+        had that reads otherwise: &quot;Own rate for Lunch: £70.00 a shift from w/c 21 Sep 2026 is
+        removed; it is £11.00 an hour from w/c 14 Sep 2026.&quot; The record&apos;s{' '}
+        <strong>Role and pay changes</strong> list shows each change made from a week, latest week
+        first. A week&apos;s pay is one entry, worded with its units, for example &quot;From w/c 21 Sep
+        2026 · Pay: £11.00 an hour → £70.00 a shift&quot; with &quot;Own rate for Lunch: £11.00 an hour →
+        £70.00 a shift&quot; under it. <strong>Remove</strong> takes the whole entry, so a week&apos;s pay
+        is never left half there (&quot;Their pay changes as one, so this removes the whole pay change
+        from w/c 21 Sep 2026: pay type, paid per, rate and own rate for Lunch.&quot;). It checks first
+        and says what it will do: what each week goes back
+        to, with its unit (&quot;w/c 21 Sep to w/c 5 Oct 2026: Pay: £70.00 a shift → £11.00 an
+        hour.&quot;), how many weeks already on the rota change, and wages already filled into Cash
+        Recon that keep their old figures; then <strong>Yes, remove</strong> does it, or{' '}
+        <strong>Cancel</strong>. The weeks it covered go back to what they had before it (role or pay
+        you were changing but hadn&apos;t saved goes back to how it is now). A later change of the rate
+        alone stays, and is read in the pay type the weeks go back to: the box shows it, for example
+        &quot;From w/c 12 Oct 2026: Pay: £80.00 a shift → £80.00 an hour.&quot;, so change it again if that
+        isn&apos;t right. Opening a person needs Manage on Staff. Pepper&apos;s Change a staff member works the same way: it starts this week unless
+        you name an earlier one (a later week is refused), and its card says the week (for example
+        &quot;From w/c 12 Oct 2026; earlier weeks keep pay £10.00 an hour.&quot;), how many weeks already
+        on the rota change and for how many of those wages are already filled into Cash Recon, and
+        any change of the same thing from a later week that it replaces, which is removed (pay with
+        its unit, as those weeks had it). Asked
+        for a role or pay the person already has in every week from that week, the card says so
+        (&quot;... is already on £16.00 an hour in every week from w/c 12 Oct 2026, so that stays as it
+        is.&quot;), and when nothing would change Pepper saves nothing. Asked for the pay they have now
+        from an earlier week than it started, Pepper moves the change back to that week. Pay type,
+        paid per and rate go together with Pepper too: a new rate from a week when the person was
+        paid by the hour keeps them paid by the hour in every week from it, so a later switch to fixed
+        pay is replaced, and the card names it. For someone paid £10.00 an hour who went on £500.00 a
+        week from w/c 21 Sept 2026, a rate of £12.00 from w/c 14 Sept 2026 reads &quot;Pay: £10.00 an
+        hour → £12.00 an hour&quot; with &quot;This replaces the change from w/c 21 Sept 2026 (fixed
+        pay, £500.00 a week), which is removed.&quot;: they are paid £12.00 an hour from w/c 14 Sept on,
+        this week too. To keep the fixed pay from w/c 21 Sept, set it again from that week afterwards.
+        Own shift rates are part of the pay with Pepper too. Pepper doesn&apos;t set own rates (that
+        is the Staff page), so each keeps the amount it has in the start week and is read in the
+        unit of the new pay: the card has a line for each own rate whose words change, for example
+        &quot;Own rate for Lunch: £11.00 an hour → £11.00 a shift&quot; when the pay goes from hourly to
+        fixed by the shift (an hourly £11.00 becomes £11.00 a shift, so set it again on the Staff
+        page if that isn&apos;t right). When a change moves only own rates, or the weeks before it
+        keep another own rate than the start week had, its week line names it (&quot;From w/c 14 Sept
+        2026; earlier weeks keep own rate for Lunch £11.00 an hour.&quot;). For each own rate a
+        replaced change had that reads otherwise it says
+        &quot;Own rate for Lunch: £70.00 a shift from w/c 21 Sept 2026 is removed; it is £11.00 a
+        shift from w/c 14 Sept 2026.&quot; (or, for one that had been taken off, &quot;Own rate for
+        Lunch, taken off from w/c 21 Sept 2026: that change is removed; it is £11.00 an hour from
+        w/c 14 Sept 2026.&quot;). When the pay it asks for is the
+        pay the week already has, so the change only moves later pay back, the card has a line for
+        each later week whose pay changes, for example &quot;From w/c 21 Sept 2026: Pay: £500.00 a
+        week → £10.00 an hour&quot; (&quot;From w/c 7 Dec 2026 (this week): ...&quot; when that week is this
+        week), and the same for each own rate in each of those weeks whose pay reads it otherwise
+        (&quot;From w/c 21 Sept 2026: Own rate for Lunch: £70.00 a shift → £11.00 an hour&quot;).
+        Its warning says how many weeks already on the rota
+        change, ending &quot;, and this week too&quot; when this week changes as well, or &quot;No earlier
+        week on the rota changes; this week does.&quot; when only this week does.
+      </P>
+      <P>
+        To delete someone, open them, tap the bin (<strong>Delete staff member</strong>) and then{' '}
+        <strong>Yes, delete</strong>. Someone who already has wages, rota history, tips (a tip move, a
+        manual share or a tip pot paid to them) or a pay adjustment in any week is made inactive
+        rather than deleted, so past weeks keep their figures, everyone else&apos;s tips included; the
+        box says so before you tap.
       </P>
       <P>
         <strong>Leaving.</strong> When someone resigns or is let go, open them and use{' '}
@@ -86,15 +166,51 @@ export function Section() {
         15:00 and Dinner 18:00 to 23:00, each with its <strong>tip points</strong> (for example
         Lunch 0.5, Dinner 1). A shift that ends at or before its start runs past midnight.
         Shifts are used in both modes: in Hours mode they decide per-shift rates and tip points
-        for the hours that fall inside them.
+        for the hours that fall inside them. Schedule by, Time precision and the closed days
+        switches are in the <strong>Rota settings</strong> card and apply to every week.
       </P>
       <P>
-        <strong>Round tip shares to</strong> (also in Rota setup): leave blank to share tips to the
+        <strong>Shifts by week.</strong> A shift&apos;s tip points, start and end times and{' '}
+        <strong>On the rota</strong> switch apply from a week (<strong>Points, times and On apply
+        from</strong> in the shift&apos;s editor); its name applies to every week. A new shift is on the
+        rota from the week you pick (<strong>On the rota from</strong>): earlier weeks don&apos;t have it,
+        so it can&apos;t be ticked there and hours there don&apos;t earn its points or rate. Switching a
+        shift off takes it off the rota from the week you pick: from then the grid doesn&apos;t offer it,
+        new ticks of it are refused, Copy from week leaves it out, and hourly periods stop earning
+        its points and per-shift rate. Earlier weeks keep it, and ticks of it already on the rota
+        keep their pay and points.
+      </P>
+      <P>
+        To delete a shift, open it and tap the bin (<strong>Delete shift</strong>) at the foot of its
+        editor. A box opens and checks first; while it is open, the editor&apos;s own week and Save
+        step aside. A shift that has never been on a rota says so: tap <strong>Yes, delete</strong>.
+        Never on a rota means nobody has been ticked on it, and no week it was on has hours on the
+        rota (on a rota by hours each period is split by the shifts on that week, so a shift on in a
+        week with hours counts as used, whether or not the hours fall in its times). That includes a
+        shift you have just added, unless a week it is on already has hours, and a shift off in every
+        week that nobody was ticked on. A shift someone was ticked on stays in the list even when it
+        is off in every week. A shift that has been on a rota can&apos;t be deleted: it is switched off
+        instead. Pick the week under <strong>Switch off
+        from</strong> (This week, Last week or Pick a week); if that changes weeks already on the
+        rota, the amber words under it say which. Then tap <strong>Yes, switch off from</strong>{' '}
+        that week (<strong>Yes, switch off for every week</strong> when nothing is on the rota before
+        it; the week field then says so too). A shift that is already off the rota this week says
+        since when, for example &quot;It has been off since w/c 30 Nov 2026&quot;: to switch it off from an
+        earlier week, pick that week and tap Yes, switch off from it (the later switch-off moves back
+        to it), or tap <strong>Close</strong>. One that is off in every week already says so, with
+        Close. <strong>Cancel</strong> closes the box.
+      </P>
+      <P>
+        <strong>Tip rounding</strong> (its own card in Rota setup): leave blank to share tips to the
         penny, or enter an amount (for example 0.50 for the nearest 50p, 1 for the nearest pound, 5
         for the nearest £5; quick buttons are provided). Choose <strong>Nearest</strong>,{' '}
         <strong>Always up</strong> or <strong>Always down</strong>. Rounding can make the shares add up
         to slightly more or less than the pot; the Tips table says by how much, and shows each
         person's exact share under the rounded one. Always down never pays out more than the pot.
+        Rounding applies from a week: after a change, pick <strong>Applies from</strong> and tap{' '}
+        <strong>Save from</strong> that week; weeks before it keep the rounding they were shared
+        with. Once it has changed from a week, the card&apos;s heading says since when and what it was
+        before, for example &quot;Since w/c 7 Dec 2026: no rounding (before: £0.50)&quot;.
       </P>
       <P>
         <strong>Closed days</strong> (also in Rota setup): two separate switches, <strong>Hide closed
@@ -104,6 +220,181 @@ export function Section() {
         as closed. A closed day with someone rostered on it is always shown, marked "Closed", so nobody
         disappears from the rota. A venue with no weekly schedule set up never hides any days.
       </P>
+      <H3>Changing a rule from a week</H3>
+      <P>
+        Tip and pay rules change from a week, so weeks already on the rota keep the rules they were
+        worked out with: turning tip rounding off this week leaves last month&apos;s tip shares exactly
+        as they were. Each week&apos;s hours and pay, tips, Fill Cash Recon wages, the Rota dashboard,
+        Pepper and reports all use the rules of that week.
+      </P>
+      <DataTable
+        head={['Where', 'Changes from a week', 'Applies to every week']}
+        rows={[
+          ['Rota setup: Tip rounding', 'The amount and the direction.', 'Nothing.'],
+          ['Rota setup: Shifts', 'Tip points, start and end times, and whether the shift is on the rota.', 'Name and order.'],
+          ['Rota setup: Rota settings', 'Nothing.', 'Schedule by, time precision and the closed days switches.'],
+          ['Rota setup: Tip pots', 'How the pot is shared, its fees, Paid in, Paid to, whether it is on, and which sources feed it.', 'Name, order and the manual lines (their amounts are entered week by week anyway).'],
+          ['Staff: Roles', 'The tip points multiplier.', 'Name, Active and order.'],
+          ['Staff: a person', 'Role, pay type, fixed pay basis, rate, per-shift rates, Paid by and the bank transfer amount.', 'Name, Active, your own fields, and leaving dates and periods off the rota (they have dates of their own).'],
+        ]}
+      />
+      <P>
+        When you change one of these, the editor shows <strong>Applies from</strong> with three
+        choices: <strong>This week</strong> (the one picked to start with, for example This week (w/c 7
+        Dec)), <strong>Last week</strong> (for example Last week (w/c 30 Nov)), and{' '}
+        <strong>Pick a week</strong>, which takes any earlier day and uses the week (Monday to Sunday)
+        it falls in; a day of this week picks this week. This week is the venue&apos;s week in its own
+        time zone (for the group&apos;s rules, the time zone of your first active venue in name order).
+        A later week can&apos;t be picked: make
+        a change for the future in its own week. <strong>Save from 7 Dec</strong> saves it from the
+        week picked: that week and every week after it take the new rule, weeks before it keep
+        theirs. Only what you changed is saved from that week; everything else in the record stays as
+        it was in every week. That goes for lists too: a pot&apos;s sources you didn&apos;t tick or untick
+        keep their own history. The one exception is a person&apos;s pay: pay type, fixed pay basis,
+        rate and per-shift rates are one pay and are saved together, all of them as the editor shows
+        them (Role and pay from a week, above).
+      </P>
+      <P>
+        Saving from an earlier week asks first when it reaches weeks already on the rota, Cash Recon
+        wages already filled, or a later change of the same rule. The amber box opens under the
+        week, with a line per change, for example &quot;From w/c 30 Nov 2026: Tip rounding: £0.50 → no
+        rounding.&quot; (a person&apos;s pay type, fixed pay basis and rate are one line, &quot;Pay&quot;, with
+        the unit: &quot;From w/c 14 Sep 2026: Pay: £10.00 an hour → £12.00 a week.&quot;, and each own shift
+        rate whose words change has its own line), then how many
+        weeks already on the rota change, at which venues and from when to when (&quot;between w/c 19
+        Oct and w/c 30 Nov 2026&quot; when some week in between has nothing the change moves), with
+        &quot;and this week too&quot; when this week already has rota data the change reaches. When
+        the week picked already has the new rule and the change only moves later ones back, there is
+        a line for each later change it replaces that had another rule, saying what the weeks from
+        it go from and to, for example &quot;From w/c 23 Nov 2026: Lunch points: 2 pts → 1 pt.&quot;
+        (&quot;This week: Lunch: off the rota → on the rota.&quot; when that later change started this
+        week), and when no week before this one changes the box says &quot;No earlier week on the
+        rota changes; this week does.&quot;. Only the weeks whose figures the change moves count. A week the change can&apos;t
+        reach doesn&apos;t: a person&apos;s role and pay reach their own weeks, a shift&apos;s points, times or
+        On the venue weeks where that shift is ticked or anyone has hours, a source its own venue,
+        tip rounding the venue weeks where some tip pot holds money (service charge going into a
+        pot, an amount on a pot&apos;s line or a share typed by hand; a week whose pots hold £0 is shared
+        out the same with or without rounding), a pot the venues whose money goes into it, and a
+        role&apos;s multiplier the venues of the people who had the role that week. Nor
+        does a week that already has the new rule, because an earlier change gave it the same.
+        Then, as they apply:
+      </P>
+      <DataTable
+        head={['Note', 'When']}
+        rows={[
+          ['Wages already filled into Cash Recon keep their old figures for those venue weeks (named week by week, for example Ware (w/c 30 Nov 2026), with three or more weeks in a row from when to when and the number of weeks, for example Ware (w/c 19 Oct to w/c 2 Nov, w/c 16 Nov and w/c 23 Nov 2026, 5 weeks): w/c 9 Nov is not one of them); to bring them up to date, tap Fill Cash Recon wages on the Rota page for each week named.', 'A change that can move pay: a person\'s pay type, fixed pay basis, rate, per-shift rates, Paid by or bank transfer amount, or a shift\'s times or On. Only weeks the change moves that are on the rota: wages typed into Cash Recon for a week with nothing on the rota aren\'t named, as Fill Cash Recon wages can\'t redo them. Tips never go into those wages.'],
+          ['Tip moves and taps already made in those weeks may now be cut to 0.', 'A change to points or shares: tip rounding, shift points, times or On, a role\'s multiplier, a person\'s role, a pot\'s sharing, fees, On or sources. Not Paid in or Paid to.'],
+          ['The tips those weeks carry into later weeks can change too.', 'The same, except tip rounding (the carry is worked out from the exact shares).'],
+          ['It replaces the change from w/c ... (what it was).', 'A change of the same rule from a later week, which this one removes. A person\'s pay is named with its unit, as those weeks had it: It replaces the switch to fixed pay, £500.00 a week, from w/c 21 Sep 2026 (when the pay type changed that week), or It replaces the change from w/c 12 Oct 2026 (Pay: £13.00 an hour).'],
+        ]}
+      />
+      <P>
+        Tap <strong>Yes, change from</strong> the week to go ahead, or <strong>Cancel</strong>;
+        changing anything in the form cancels the box too. <strong>Save for every week</strong>{' '}
+        changes every week and always asks first: the box says &quot;This changes every week,
+        including weeks already paid.&quot; and each line reads &quot;Every week: ... becomes ...&quot;
+        (the week field says &quot;Saving for every week, so earlier weeks change too.&quot;); tap{' '}
+        <strong>Yes, change every week</strong>.
+      </P>
+      <P>
+        When nothing at all is on the rota before the week picked (a new group, or a new person&apos;s
+        first weeks), the change applies to every week. If the box asks first it says &quot;Nothing is
+        on the rota before w/c ..., so this applies to every week.&quot;, with{' '}
+        <strong>Yes, change every week</strong>; the week field shows no week picked and says
+        &quot;Saving for every week, so earlier weeks change too.&quot;, and the button at the foot says
+        for every week too. The
+        Tip rounding card says so after saving too; the other editors just close. Being on the rota before a week means anything a week&apos;s figures are
+        worked out from: shifts or hours, anything saved for the week on the Rota page (a pay
+        override, someone taken off the week, +/− taps, tip moves, pot amounts and shares, who a pot
+        is paid to, pay adjustments), service charge entered in Cash Recon for a source that feeds
+        (or fed) a tip pot, and a wage left part paid in Cash Recon, which carries what is still owed
+        into the next week. For a person&apos;s role and pay only their own count (their shifts, their
+        week, tip moves and shares, and their own part-paid wages), so service charge doesn&apos;t.
+      </P>
+      <P>
+        <strong>Rule changes.</strong> The Rule changes card at the end of Rota setup lists every
+        change of tip rounding, shifts, role multipliers and tip pots made from a week, latest week
+        first (the week a change starts from, not when it was made): the week it starts from and
+        what changed (for example &quot;From w/c 7 Dec 2026 · Tip rounding: £0.50 → no
+        rounding&quot;), when it was made and who made it (on a shared device, the person switched in
+        with their PIN, not the device&apos;s account). A change made by the update that started
+        keeping rules by week shows only its date. <strong>Remove</strong> undoes one change: the
+        weeks it covered go back to the rule they had before it, up to the next change of the same
+        rule if there is one. It checks first and says what it will do, a line for each thing that
+        changes from the first week it really changes, for example &quot;From w/c 30 Nov 2026: Tip
+        rounding: no rounding → £0.50, until the change from w/c 7 Dec 2026.&quot;, with how many weeks
+        already on the rota change (and this week, when it does), wages already filled into Cash
+        Recon, and any source left feeding no pot and from when; tap <strong>Yes, remove</strong> to
+        go ahead, or <strong>Cancel</strong>. A source never goes back into a tip pot that is off:
+        removing a change of the pot a source feeds leaves it feeding no pot from the first week the
+        pot it goes back to is off, and the line names that pot, for example &quot;From w/c 14 Sep
+        2026: Card tips (Ware) tip pot: Bar tips → Floor tips until w/c 21 Sep 2026, then no pot
+        (Floor tips is off from then).&quot; Removing the week a pot was switched on again does what
+        switching it off from then does: a source ticked into it in a week it is off again goes back
+        to the pot it fed before while that pot is on, and feeds no pot where that pot is off; a
+        source ticked into it in a later week when it is on again stays. The box names each one from
+        the week it moves, for example &quot;From w/c 7 Dec 2026: Online tips (Ware) tip pot: Patio →
+        Bar tips.&quot; Removing the week a pot was switched off with its bin puts it on again and, in
+        the same Remove, puts back every source that switch-off changed, as it was before: one it
+        left feeding no pot, and one ticked into the pot that it sent back to where it was before
+        (another pot, or no pot), whatever week that move was from. The box says &quot;Switching Bar tips off from w/c 30 Nov
+        2026 also took Online tips (Ware) and Service charge (Ware) out of it, so this puts those
+        sources back as well.&quot; with a line for each from the week it moves (&quot;From w/c 30 Nov
+        2026: Online tips (Ware) tip pot: Floor tips → Bar tips.&quot;, &quot;From w/c 30 Nov 2026:
+        Service charge (Ware) tip pot: no pot → Bar tips.&quot;), up to any later week the pot is off
+        again. A source you changed after the switch-off (ticked into another pot, or out of one)
+        stays as it is, and the box names it: &quot;App tips (Ware) was changed after the switch-off,
+        so it stays as it is.&quot; A pot binned this week and then again from an earlier week has
+        one switch-off in the list, and removing it puts the pot and its sources back as they were
+        before both. A source that some other change left feeding no pot from that same week because
+        the pot was off then (another pot binned, which sent it back to this one) goes back into it
+        too. A pot switched off by unticking <strong>On</strong> in its editor keeps its
+        sources (an off pot still shares their money), so removing that change puts back only a
+        source left in no pot from that same week, such as one unticked in the same save. A
+        source&apos;s
+        &quot;no pot&quot; change can&apos;t be removed on its own while the pot it fed is still off,
+        as it would still feed no pot: the box says so in place of Yes, remove, for example
+        &quot;Service charge (Ware) stays in no pot while Bar tips is off from w/c 7 Dec 2026. Remove
+        Bar tips&apos; switch-off instead.&quot;, with <strong>Close</strong>. A person&apos;s role
+        and pay changes are listed in their record on the Staff page, with Remove too; opening a
+        person needs Manage on Staff. With View access on Staff, Rota setup shows its cards and the
+        Rule changes list without Remove, and nothing in it opens; the Staff page lists the people,
+        but a person can&apos;t be opened, so their role and pay changes aren&apos;t shown. On the Rota page,
+        a line under the Hours and pay and Tips tables says when a week was worked out with a rule
+        changed from a week: a Rota setup rule, or the role or pay of someone on that week. When
+        every tip pot is off in a week, its Tips table says so (&quot;Every tip pot is off in w/c 7 Dec
+        2026.&quot;) and, when that week has service charge or tips in Cash Recon, how much of it goes
+        to no pot, so nobody shares it. To share it, switch a pot on in Rota setup from that week or
+        an earlier one, with its sources ticked (switching a pot off took them out of it): for an
+        earlier week the table says so (&quot;To share that week&apos;s tips, switch one on in Rota
+        setup from w/c 30 Nov 2026 or an earlier week, with its sources ticked.&quot;), as a pot
+        switched on from this week shares this week and later ones only.
+      </P>
+      <P>
+        <strong>Making the rule you have now start earlier.</strong> The editors save only what you
+        change (Applies from shows only once something differs from this week&apos;s rule), so they
+        can&apos;t save the value you already have from an earlier week. Instead, remove the later
+        change in Rule changes (or in the person&apos;s Role and pay changes), so this week goes back to
+        the rule before it, then make the change again from the week you meant. Two places do it
+        in one step, as saving the same rule from an earlier week moves the later change back to
+        that week: the bin on a shift or tip pot already switched off (pick the earlier week under
+        Switch off from), and Pepper&apos;s Change a staff member for a person&apos;s role and pay (ask for it
+        from the earlier week; its card says which change it replaces). Saving a rule from a week
+        changes nothing when that week and every week after it already have it. If there is no
+        change to remove, because the rule was
+        changed before rules were kept by week (9 Dec 2026), first set the old rule with Save for
+        every week, then make the change again from the week you meant.
+      </P>
+      <InfoBox type="tip">
+        Example: tips were rounded to the nearest 50p, and turning rounding off before rules were kept
+        by week re-shared past weeks&apos; tips to the penny. To put the 50p back on the weeks before:
+        in Tip rounding tap <strong>£0.50</strong> with <strong>Nearest</strong>, tap{' '}
+        <strong>Save for every week</strong> and then <strong>Yes, change every week</strong>. Then tap{' '}
+        <strong>No rounding</strong>, under Applies from pick the week rounding was meant to stop
+        (or keep This week), and tap <strong>Save from</strong> that week (and Yes, change from it if
+        asked). Weeks before it are shared to the nearest 50p again; that week and later ones to the
+        penny.
+      </InfoBox>
       <H3>The rota</H3>
       <P>
         <strong>Rota</strong> shows names down the side and the days of the week across the top.
@@ -147,6 +438,15 @@ export function Section() {
         <strong> Copy from week</strong> replaces this week with one of the last 8 weeks (it asks
         first if this week already has entries). If you switch mode in Rota setup, entries made
         in the old mode still count for pay and are listed in a notice until you save that week.
+      </P>
+      <P>
+        <strong>Shifts by week.</strong> Each week shows the shifts on the rota that week, with their
+        times as they were then: a shift added from a later week isn&apos;t offered in earlier weeks, and
+        one switched off isn&apos;t offered from that week on (it still shows where someone was already
+        ticked on it). Saving a new tick of a shift that isn&apos;t on the rota that week is refused with
+        the week it starts or stops, for example &quot;Lunch is off the rota from w/c 7 Dec 2026 (Rota
+        setup)&quot;; ticks already saved stay and are paid. Copy from week leaves such ticks out and
+        counts them as skipped.
       </P>
       <P>
         <strong>Taking someone off a week.</strong> Everyone active on the Staff page has a row.
@@ -212,11 +512,24 @@ export function Section() {
         <strong>Bank</strong> and <strong>Cash</strong> columns: how much of each total goes by bank
         transfer and how much is cash in hand.
       </P>
+      <P>
+        Each week is worked out with the role and pay each person had that week and the shifts and
+        tip rules of that week (Changing a rule from a week, above). A pay rise from this week leaves
+        last week&apos;s pay as it was, and Fill Cash Recon wages on an earlier week writes that
+        week&apos;s pay. A change made from an earlier week changes those weeks here straight away, but
+        wages already filled into Cash Recon stay as they are until you fill them again. When a
+        Rota setup rule, or the role or pay of someone on the week, changed from a week, a line under
+        the table says from when (&quot;Worked out with the rules in force that week&quot;). Cash Recon&apos;s
+        own wage list uses each person&apos;s pay as it is set this week: starting a wage week by hand
+        fills it in that way, adding a person to a week&apos;s list does too, and typing a Total there
+        refills Bank from how the person is paid this week. So for an earlier week use Fill Cash
+        Recon wages here, and check Bank after typing a Total.
+      </P>
       <H3>Tip pots</H3>
       <P>
         Set up in Rota setup, then <strong>Tip pots</strong>. A pot has a name and collects money
         from two places: the Cash Recon <strong>service charge and tips sources</strong> you tick
-        for it (a source can only be in one pot; sources are listed by venue), and any{' '}
+        for it (a source can only be in one pot in any week; sources are listed by venue), and any{' '}
         <strong>manual lines</strong> you add (for example a cash tips jar that is not in Cash
         Recon). Each pot is shared one of three ways:
       </P>
@@ -228,6 +541,58 @@ export function Section() {
           ['Kept by house', 'Counted as tips in, but not shared with staff.'],
         ]}
       />
+      <P>
+        <strong>Pots by week.</strong> How a pot is shared, its fees, Paid in, Paid to, whether it is
+        on, and which sources feed it apply from a week: the pot&apos;s editor shows{' '}
+        <strong>Sharing, payout, fees, On and sources apply from</strong> once one of them changes.
+        Ticking a source that fed another pot moves it to this pot from the week you pick; earlier
+        weeks keep the pot each source fed then (a week&apos;s card counts that week&apos;s service charge
+        in the pot it fed that week). Only the sources you tick or untick change from that week; the
+        others keep their own history. The name applies to every week. A new pot starts from the
+        week you pick (<strong>Pot starts from</strong>). A pot shared by hand in a week can still
+        have its amounts corrected for that week after it has changed to points.
+      </P>
+      <P>
+        To delete a pot, open it and tap the bin (<strong>Delete tip pot</strong>) at the foot of its
+        editor. The box that opens checks first. A pot that has never held money and that no source
+        fed before this week says so: tap <strong>Yes, delete</strong>. A pot you have made this week
+        goes this way too, even with sources ticked, and the box names where each source goes, for
+        example &quot;Card tips (Ware) goes back to Floor tips&quot; (back to the pot it fed before) or
+        &quot;Card tips (Ware) feeds no pot&quot;. In a group with nothing on the rota yet, ticking a source into a new pot
+        moved it for every week, so there is no earlier pot to go back to: after the delete it feeds
+        no pot, so tick it in its pot again. A pot made from an earlier week (Last week or Pick a
+        week) with sources ticked was fed before this week, so it is switched off instead. A pot that
+        has held money (amounts on its lines, shares or who it is paid to), or that a source fed
+        before this week, can&apos;t be deleted, and the box says which: pick the week under{' '}
+        <strong>Switch off from</strong> and tap <strong>Yes, switch off from</strong> that week
+        (<strong>Yes, switch off for every week</strong> when nothing is on the rota before it; the
+        box then says it is switched off in every week). From then it is off, while earlier weeks
+        keep it and their amounts, and its sources come out of it: the box names each one. A source
+        ticked into it from that week on goes back to the pot it fed before, unless that pot is off
+        by then: a source never goes back into a pot that is off, so then it feeds no pot from the
+        week that pot is off, for example &quot;Card tips (Ware) goes back to Floor tips until w/c 21 Sep
+        2026, then feeds no pot (Floor tips is off from then)&quot;. One that fed it then feeds no pot; a source moved to another pot in a
+        later week stays there. A source that feeds no pot shares its money with nobody until you
+        tick it in a pot again, and the box says so. An off pot still shares the money of any source
+        feeding it that week, which is why its sources come out too. Amber words under the week say
+        which weeks already on the rota change.
+      </P>
+      <P>
+        A pot shared by hand can&apos;t be switched off from a week in which shares were typed for it
+        while a source&apos;s service charge went into it: switching off would take that money out and
+        leave the shares paying out more than the pot holds. The box then says so in place of the
+        Yes button, for example &quot;Bar tips has shares typed by hand in w/c 23 Nov 2026 at Ware.
+        Switch it off from w/c 30 Nov 2026 or later, or clear those shares on the Rota page
+        first.&quot; The week field stays, so you can pick that week or a later one, or clear the shares
+        first and try again. When the shares were typed this week, no week can be picked instead:
+        &quot;Bar tips has shares typed by hand in w/c 7 Dec 2026 at Ware. Clear those shares on the
+        Rota page first, then switch it off.&quot; A pot
+        already off from the week picked that a source still feeds in some of those weeks says so
+        and names the sources, with <strong>Yes, stop its sources from</strong> that week. A pot off
+        from the week picked with no source feeding it says since when it has been off, and an
+        earlier week can still be picked to switch it off, and take its sources out, from then; one
+        off in every week already says so, with <strong>Close</strong>.
+      </P>
       <H3>Paying a pot out: cash or bank, shares or specific people</H3>
       <P>
         In the pot's settings, <strong>Paid in</strong> says whether the pot is paid in{' '}
@@ -274,6 +639,14 @@ export function Section() {
         <strong>−</strong> button next to a line to switch between adding and deducting (a
         tablet's number keypad has no minus key). A percentage must be between −100% and 100%.
         A pot never goes below £0.
+      </P>
+      <P>
+        Manual lines save straight away and apply to every week. A line that has had an amount in
+        any week shows <strong>Switch off</strong> instead of the bin (tap it, then{' '}
+        <strong>Yes, switch off</strong>): weeks with amounts on it keep them, and new weeks don&apos;t
+        show it (<strong>Switch on</strong> brings it back). A line that never had an amount has the
+        bin, then <strong>Yes, delete</strong>. A line with amounts can&apos;t change between £ and %:
+        switch it off and add a new line instead.
       </P>
       <P>
         On the Rota page, the <strong>Tips</strong> section shows a card per pot with where its
@@ -371,7 +744,9 @@ export function Section() {
         opens. Pay and tips stay in the office.
       </P>
       <InfoBox type="tip">
-        Access is set per module in Access: Staff (staff list, roles, rota setup), Rota (view or
+        Access is set per module in Access: Staff (staff list, roles and rota setup, which need at
+        least View; opening a person, shift, role or pot, changing a rule from a week and removing
+        such a change need Manage), Rota (view or
         edit the rota), Rota pay (hours and pay, pay overrides and filling Cash Recon wages),
         Rota tips (tip pots, points, tip shares, moves and adjustments) and Rota dashboard.
         Rota pay and Rota tips are separate, so you can, for example, let operators view tips

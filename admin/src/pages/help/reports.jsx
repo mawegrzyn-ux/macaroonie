@@ -498,8 +498,10 @@ export function Section() {
         Cash variance, rota pay and tips and each venue's H&amp;S day are worked out each time a
         report runs, by the same rules as the Cash Recon page, the Rota page and the Overview's
         H&amp;S tiles, so a report always shows what those pages show. Pay belongs to the week
-        (Hours on the rota by day shows hours only), and changing a rate, a role's tip points or
-        a shift's hours changes past weeks in reports as it does on the Rota page. An order sent
+        (Hours on the rota by day shows hours only), and each week is worked out with the tip and
+        pay rules in force that week: a rate, a role's tip points or a shift's hours changed from a
+        week changes that week and later ones, never the weeks before it, in reports as on the
+        Rota page. An order sent
         late is one that went to its supplier after the order deadline for its delivery day,
         judged when it first went.
       </P>

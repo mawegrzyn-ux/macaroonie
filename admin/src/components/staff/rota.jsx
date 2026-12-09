@@ -33,7 +33,7 @@ import { cn } from '@/lib/utils'
 import { fmt, getMonday } from '@/pages/CashRecon'
 import {
   Modal, TimeSelect, ErrorNote, hhmm, toMin, rangeMinutes, fmtHours, inputCls, useVenues, Segmented, ConfirmDelete,
-  fmtDay, offDayText,
+  fmtDay, offDayText, wcText, thisMonday,
 } from '@/components/staff/shared'
 import {
   buildRotaSheet, printRota, saveRotaImage, visibleRotaDates, isClosedDay, ENTRY_STATUSES, STATUS_BY_KEY, statusOf,
@@ -1072,8 +1072,22 @@ function MoneyEdit({ value, onSave, onClear, saving, placeholder }) {
   )
 }
 
-/** Hours and pay per person, pay overrides, and "Fill wages" into Cash Recon. */
 /**
+ * Under the Pay and Tips tables: a week is worked out with the group's rules
+ * as they were that week (migration 342). `from` is the latest week on or
+ * before it from which a rule was changed; nothing shows before any change.
+ */
+function RulesInForce({ from }) {
+  if (!from) return null
+  return (
+    <p className="text-[11px] text-muted-foreground" data-testid="rules-in-force">
+      Worked out with the rules in force that week (changed from {wcText(from)}, Rota setup → Rule changes).
+    </p>
+  )
+}
+
+/**
+ * Hours and pay per person, pay overrides, and "Fill wages" into Cash Recon.
  * showSplit: true shows Bank and Cash columns (each person's total split by
  * their pay method, from the API's bank_pay / cash_pay); 'auto' shows them
  * when anyone this week has a bank part.
@@ -1252,6 +1266,7 @@ export function RotaPayTable({ venueId, weekStart, canEdit, showSplit = 'auto' }
         Wages not paid in full last week in Cash Recon are added as Owed from last week.
         Filling wages writes each person's total pay into this week's wage rows (a row already paid in full stays paid) and adds anyone missing; tips are not added to wages.
       </p>
+      <RulesInForce from={data.rules_changed_from} />
       {adjusting && data.rows.find(r => r.staff_id === adjusting) && (
         <PayAdjustModal venueId={venueId} weekStart={weekStart} canEdit={canEdit} setPay={setPay}
           row={data.rows.find(r => r.staff_id === adjusting)} onClose={() => setAdjusting(null)} />
@@ -1866,7 +1881,7 @@ function TipNum({ children, sub, subClass, className }) {
   return (
     <span className={cn('block tabular-nums whitespace-nowrap', className)}>
       {children}
-      <span className={cn('block text-[10px] leading-4 font-normal', subClass ?? 'text-muted-foreground')}>{sub || ' '}</span>
+      <span className={cn('block text-[10px] leading-4 font-normal', subClass ?? 'text-muted-foreground')}>{sub || '\u00a0'}</span>
     </span>
   )
 }
@@ -1976,7 +1991,37 @@ export function RotaTipsTable({ venueId, weekStart, canEdit, sections = ALL_TIP_
 
   const pots = data.pots ?? []
   if (!pots.length) {
-    return <p className="text-sm text-muted-foreground py-4 text-center">No tip pots set up yet. Add one in Rota setup.</p>
+    // No pot on the week shown: none set up yet, or every pot is off that
+    // week (no_pots from the API), when its service charge feeds no pot. A
+    // pot switched on from this week shares this week and later ones only,
+    // so an earlier week needs one switched on from that week or before it
+    // (the pot form's week field), with its sources ticked (switching a pot
+    // off took them out). This week is the browser's: the pay reply carries
+    // none.
+    const none = data.no_pots ?? null
+    const sc = none?.sc_total ?? 0
+    const thisWeek = thisMonday()
+    const week = wcText(weekStart)
+    return (
+      <div className="py-4 text-center space-y-1" data-testid="rota-tips-no-pots">
+        {none?.pots > 0 ? (
+          <>
+            <p className="text-sm text-muted-foreground">
+              {weekStart < thisWeek
+                ? `Every tip pot is off in ${week}. To share that week's tips, switch one on in Rota setup from ${week} or an earlier week, with its sources ticked.`
+                : `Every tip pot is off in ${week}. Switch one on from this week in Rota setup to share tips here.`}
+            </p>
+            {Math.round(sc * 100) !== 0 && (
+              <p className="text-sm text-amber-800">
+                {fmt(sc)} of service charge and tips {weekStart === thisWeek ? 'this week' : `in ${week}`} goes to no pot, so nobody shares it.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">No tip pots set up yet. Add one in Rota setup.</p>
+        )}
+      </div>
+    )
   }
   const sharedPots = pots.filter(p => p.distribution !== 'house')
   const hasPoints = pots.some(p => p.distribution === 'points')
@@ -2236,6 +2281,7 @@ export function RotaTipsTable({ venueId, weekStart, canEdit, sections = ALL_TIP_
         <TipMoveModal data={data} base={base} setPay={setPay} hasPoints={hasPoints} onClose={() => setMoveOpen(false)} />
       )}
       <ErrorNote error={reset.error} />
+      <RulesInForce from={data.rules_changed_from} />
       {manualPot && (
         <ManualShareModal pot={manualPot} data={data} base={base} setPay={setPay} onClose={() => setManualPot(null)} />
       )}

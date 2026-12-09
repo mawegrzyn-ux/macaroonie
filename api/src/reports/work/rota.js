@@ -5,13 +5,20 @@
 // week, each tip pot's week and each person's share of it, all from
 // loadRotaWeeks() (services/rotaWeeks.js), the same loader and rules as the
 // Rota page's pay and tips; and each person's day from computeRotaDays()
-// (services/rotaCalc.js), the minutes rules the week counts by.
+// (services/rotaCalc.js), the minutes rules the week counts by. Each week
+// is worked out with the rules in force that week (migration 342: shift
+// times and points, tip rounding, pots and their sources, roles' points
+// multipliers, each person's role and pay), read once per run from the
+// rule book (loadRuleBook() on the run's memo).
 //
 // Which weeks: a venue's week (its Monday) is worked out when something is
 // stored for it: rota entries, a week's own settings for someone, pay
-// adjustments, tip moves, tip pot amounts, service charges feeding a tip
-// pot, a wage list, or the week before's part-paid wages carrying in. A
-// week is in a period when its Monday is, as the catalogue's date says.
+// adjustments, tip moves, tip pot amounts, service charges from a source
+// feeding a tip pot (now, or in any week by the rules), a wage list, or the
+// week before's part-paid wages carrying in. The service charge and carry
+// weeks are potScWeeks() and carryWeeks() (services/rotaRules.js), the ones
+// a change by week counts as weeks on the rota. A week is in a period when its
+// Monday is, as the catalogue's date says.
 // Pay is never split into days: the Rota page works it out for a week (a
 // fixed weekly pay belongs to no one day).
 //
@@ -21,8 +28,10 @@
 // each share that isn't nothing. A week with nothing on the rota and no
 // tips isn't a row.
 
-import { loadRotaWeeks, loadShifts, addDays } from '../../services/rotaWeeks.js'
+import { loadRotaWeeks, loadRuleBook, addDays } from '../../services/rotaWeeks.js'
+import { potScWeeks, carryWeeks } from '../../services/rotaRules.js'
 import { computeRotaDays } from '../../services/rotaCalc.js'
+import { mondayOf } from '../../../../shared/reports/period.js'
 
 const MONEY = 'numeric'
 const HOURS = 'numeric'
@@ -33,44 +42,36 @@ export const WEEK_TABLES = [
   'rota_week_staff', 'rota_pay_adjustments', 'rota_tip_moves', 'rota_tip_move_lines',
   'tip_pots', 'tip_pot_lines', 'rota_week_pot_lines', 'rota_week_pot_manual',
   'cash_sc_sources', 'cash_sc_entries', 'cash_daily_reports', 'cash_wage_reports', 'cash_wage_entries',
+  'rota_rule_changes',
 ]
-export const DAY_TABLES = ['rota_entries', 'rota_shifts']
-
-const MONDAY_OF = col => '(' + col + ' - (EXTRACT(ISODOW FROM ' + col + ')::int - 1))::date'
+export const DAY_TABLES = ['rota_entries', 'rota_shifts', 'rota_rule_changes']
 
 /**
  * The venue weeks to work out: [{ venueId, monday }], for the run's venues
  * (null = every venue) with their Monday in one of its ranges (null = any).
  */
 async function candidateWeeks(tx, tenantId, venueIds, ranges) {
-  const rows = await tx.unsafe(`
+  const rows = await tx`
     WITH weeks AS (
-      SELECT venue_id, ${MONDAY_OF('work_date')} AS monday FROM rota_entries WHERE tenant_id = $1
-      UNION SELECT venue_id, week_start FROM rota_week_staff WHERE tenant_id = $1
-      UNION SELECT venue_id, week_start FROM rota_pay_adjustments WHERE tenant_id = $1
-      UNION SELECT venue_id, week_start FROM rota_tip_moves WHERE tenant_id = $1
-      UNION SELECT venue_id, week_start FROM rota_week_pot_lines WHERE tenant_id = $1
-      UNION SELECT venue_id, week_start FROM rota_week_pot_manual WHERE tenant_id = $1
-      UNION SELECT r.venue_id, ${MONDAY_OF('r.report_date')}
-              FROM cash_sc_entries e
-              JOIN cash_daily_reports r ON r.id = e.report_id AND r.tenant_id = e.tenant_id
-              JOIN cash_sc_sources s ON s.id = e.source_id AND s.tenant_id = e.tenant_id
-             WHERE e.tenant_id = $1 AND s.tip_pot_id IS NOT NULL
+      SELECT venue_id, (work_date - (EXTRACT(ISODOW FROM work_date)::int - 1))::date AS monday
+        FROM rota_entries WHERE tenant_id = ${tenantId}
+      UNION SELECT venue_id, week_start FROM rota_week_staff WHERE tenant_id = ${tenantId}
+      UNION SELECT venue_id, week_start FROM rota_pay_adjustments WHERE tenant_id = ${tenantId}
+      UNION SELECT venue_id, week_start FROM rota_tip_moves WHERE tenant_id = ${tenantId}
+      UNION SELECT venue_id, week_start FROM rota_week_pot_lines WHERE tenant_id = ${tenantId}
+      UNION SELECT venue_id, week_start FROM rota_week_pot_manual WHERE tenant_id = ${tenantId}
+      UNION ${potScWeeks(tx, tenantId)}
       UNION SELECT r.venue_id, r.week_start
               FROM cash_wage_reports r
               JOIN cash_wage_entries e ON e.wage_report_id = r.id AND e.tenant_id = r.tenant_id
-             WHERE r.tenant_id = $1 AND e.staff_id IS NOT NULL
-      UNION SELECT r.venue_id, r.week_start + 7
-              FROM cash_wage_reports r
-              JOIN cash_wage_entries e ON e.wage_report_id = r.id AND e.tenant_id = r.tenant_id
-             WHERE r.tenant_id = $1 AND e.staff_id IS NOT NULL AND e.cash_amount > 0
-               AND e.cash_amount + e.bank_amount < e.total
+             WHERE r.tenant_id = ${tenantId} AND e.staff_id IS NOT NULL
+      UNION ${carryWeeks(tx, tenantId)}
     )
     SELECT DISTINCT w.venue_id, w.monday::text AS monday
       FROM weeks w
-      JOIN venues v ON v.id = w.venue_id AND v.tenant_id = $1
-     WHERE ($2::uuid[] IS NULL OR w.venue_id = ANY($2::uuid[]))
-     ORDER BY w.venue_id, monday`, [tenantId, venueIds || null])
+      JOIN venues v ON v.id = w.venue_id AND v.tenant_id = ${tenantId}
+     WHERE ${venueIds ? tx`w.venue_id = ANY(${venueIds}::uuid[])` : tx`true`}
+     ORDER BY w.venue_id, monday`
   const inRange = d => !ranges || ranges.some(r => d >= r.from && d <= r.to)
   return rows.filter(r => inRange(r.monday)).map(r => ({ venueId: r.venue_id, monday: r.monday }))
 }
@@ -296,7 +297,7 @@ export const ROTA_WORKS = {
   },
 
   // Each person's day on the rota at a venue: the minutes their entries add
-  // up to by status, as the week counts them.
+  // up to by status, as the week counts them, with that week's shifts.
   rota_days: {
     columns: [
       ['tenant_id', 'uuid'], ['id', 'text'], ['venue_id', 'uuid'], ['staff_id', 'uuid'], ['date', 'date'],
@@ -304,9 +305,9 @@ export const ROTA_WORKS = {
       ['on_minutes', 'int'], ['pto_minutes', 'int'], ['sick_minutes', 'int'], ['uto_minutes', 'int'], ['abs_minutes', 'int'],
       ['worked', 'boolean'], ['paid', 'boolean'], ['kind', 'text'],
     ],
-    async fill(tx, { tenantId, venueIds, ranges }) {
-      const [shifts, entries] = await Promise.all([
-        loadShifts(tx, tenantId),
+    async fill(tx, { tenantId, venueIds, ranges, memo }) {
+      const [book, entries] = await Promise.all([
+        loadRuleBook(tx, tenantId, memo || new Map()),
         tx`
           SELECT venue_id, staff_id, work_date::text AS work_date, shift_id,
                  to_char(start_time, 'HH24:MI') AS start_time, to_char(end_time, 'HH24:MI') AS end_time, status
@@ -317,16 +318,19 @@ export const ROTA_WORKS = {
         `,
       ])
       const inRange = d => !ranges || ranges.some(r => d >= r.from && d <= r.to)
-      const byVenue = new Map()
+      // By venue and week: each week's days count by that week's shifts.
+      const groups = new Map()
       for (const e of entries) {
         if (!inRange(e.work_date)) continue
-        const list = byVenue.get(e.venue_id)
-        if (list) list.push(e)
-        else byVenue.set(e.venue_id, [e])
+        const monday = mondayOf(e.work_date)
+        const key = e.venue_id + '|' + monday
+        const g = groups.get(key)
+        if (g) g.list.push(e)
+        else groups.set(key, { venueId: e.venue_id, monday, list: [e] })
       }
       const out = []
-      for (const [venueId, list] of byVenue) {
-        for (const d of computeRotaDays({ shifts, entries: list })) {
+      for (const { venueId, monday, list } of groups.values()) {
+        for (const d of computeRotaDays({ shifts: book.at(monday).shifts, entries: list })) {
           const dow = (new Date(d.date + 'T00:00:00Z').getUTCDay() + 6) % 7
           const row = {
             tenant_id: tenantId, id: venueId + ':' + d.date + ':' + d.staff_id, venue_id: venueId, staff_id: d.staff_id,

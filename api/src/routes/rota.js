@@ -3,24 +3,71 @@
 // Staff, roles, rota setup, the weekly rota, and rota pay / tips.
 // Mounted at /api/rota (api/src/areas/rota.js). Maths lives in services/rotaCalc.js.
 //
+// Rules by week (migration 342, services/rotaRules.js): tip rounding, a
+// shift's points, times and On, a role's points multiplier, a tip pot's
+// sharing, surcharges, payout and On, which pot a service charge source
+// feeds, and a person's role and pay apply from a week: that week and the
+// weeks after it change, earlier weeks keep theirs. Every write of them
+// goes through setRules(). Their bodies (the deletes' query) take
+//   from_week  'start' (every week), a day (its week), none (this week);
+//              a later week is refused (422)
+//   dry_run    say what would change and write nothing
+// and their replies carry the impact: from_week, every_week, this_week,
+// changes, replaces, past_weeks, wage_weeks, this_week_changes. A save
+// writes only the fields it changes: a field given the value it already has
+// in every week from the week named writes nothing (the same value from an
+// earlier week than a later change of it moves that change back), and a
+// pot's sources are compared with how they are now. A person's pay (pay
+// type, paid per, rate and own shift rates) is one: a change of any of it
+// from a week sets the rest from that week too (RULE_GROUPS), and the
+// shift_rates list is their own rates from the week. Names, sort orders and
+// the rest apply to every week. Something
+// already used on a rota is switched off from the week instead of deleted,
+// so earlier weeks keep it.
+//
 // Setup (tenant-wide; `staff` module):
-//   GET    /setup                               settings + shifts + roles (any signed-in user)
-//   PATCH  /settings                             { mode, slot_minutes, tip_round_to, tip_round_mode }
-//   POST   /shifts   PATCH /shifts/:id   DELETE /shifts/:id   PUT /shifts/reorder { ids }
+//   GET    /setup                               settings, shifts, roles, pots as set up this week
+//                                                (each pot line with has_amounts), changes: the
+//                                                group-wide rules' changes by week (never a
+//                                                person's), and this_week (staff view)
+//   PATCH  /settings                             { mode, slot_minutes, hide_closed_*; tip_round_to,
+//                                                tip_round_mode from a week }
+//   POST   /shifts   PATCH /shifts/:id   DELETE /shifts/:id?from_week=   PUT /shifts/reorder { ids }
+//          a new shift is on the rota from its week; points, times and is_active are dated;
+//          a shift used on a rota (ticked, or an hourly period in a week it was on) is
+//          switched off rather than deleted
 //   POST   /roles    PATCH /roles/:id    DELETE /roles/:id    PUT /roles/reorder  { ids }
+//          points_multiplier is dated; a role someone has or had can't be deleted (422)
 //   Tip pots (migration 108):
-//   POST   /pots     PATCH /pots/:id     DELETE /pots/:id     PUT /pots/reorder   { ids }
-//          a pot carries payout_method cash | bank and payout_to shares | people (migration 143)
-//   PUT    /pots/:id/sources           { source_ids }  Cash Recon SC sources feeding the pot
+//   POST   /pots     PATCH /pots/:id     DELETE /pots/:id?from_week=   PUT /pots/reorder   { ids }
+//          a pot carries payout_method cash | bank and payout_to shares | people (migration 143);
+//          source_ids (the Cash Recon SC sources feeding the pot) are saved with it, from the week;
+//          a pot that has held money or was fed by a source before this week is switched off
+//          rather than deleted; either way its sources are taken out of it from the week
+//          (withoutPot(): one moved into it then goes back to the pot it fed before, unless
+//          that pot is off then); a switch-off that takes source money out of a week whose
+//          shares were typed by hand is refused (422; the dry run's typed_weeks, blocked)
 //   POST   /pots/:id/lines             { name, kind: amount | percent }  manual line (value entered weekly, may be negative)
 //   PATCH  /pot-lines/:id  DELETE /pot-lines/:id  PUT /pots/:id/lines/reorder { ids }
-//   GET    /sc-sources                 every venue's SC sources with their pot
+//          a line's kind is fixed once it has amounts; deleting one with amounts switches it off
+//   GET    /sc-sources                 every venue's SC sources with their pot (this week)
+//   DELETE /rule-changes/:changeId     undo a change: its weeks take the value before it (a
+//                                       person's pay: that week's whole pay; a pot's On: its
+//                                       sources out of it while it is off, as a switch-off; a
+//                                       pot's Off: every source its switch-off changed back as
+//                                       it was, from the Off row's took, those changed since
+//                                       listed in left); ?dry_run=true; one that moves no week
+//                                       is refused (422, the dry run's blocked)
 //
 // Staff (per venue; `staff` module):
-//   GET    /venues/:venueId/staff               with role + per-shift rates
+//   GET    /venues/:venueId/staff               with role, per-shift rates, changes (their role
+//                                                and pay changes by week) and this_week (the
+//                                                venue's)
 //   POST   /venues/:venueId/staff
-//   PATCH  /venues/:venueId/staff/:id           incl. shift_rates [{ shift_id, rate }]
-//   DELETE /venues/:venueId/staff/:id           soft (is_active=false) if used, else hard
+//   PATCH  /venues/:venueId/staff/:id           incl. shift_rates [{ shift_id, rate }]; role, pay and
+//                                                per-shift rates from a week (from_week, dry_run);
+//                                                the pay as one (RULE_GROUPS)
+//   DELETE /venues/:venueId/staff/:id           soft (is_active=false) if used on any week, else hard
 //   PUT    /venues/:venueId/staff/reorder       { ids }
 //   Leaving and off-rota periods (migration 164); both take the person's rota
 //   entries in those days off the rota, so dry_run first says how many:
@@ -29,17 +76,20 @@
 //   DELETE /venues/:venueId/staff/:id/off-periods/:periodId
 //
 // Rota (per venue + ISO week; `rota` module):
-//   GET    /venues/:venueId/weeks/:week         settings, shifts, staff (each with off_days), entries,
-//                                                open_dates, removed_staff, away_staff (off the rota all week)
+//   GET    /venues/:venueId/weeks/:week         settings, shifts (as they were that week), staff (each
+//                                                with off_days), entries, open_dates, removed_staff,
+//                                                away_staff (off the rota all week)
 //   PUT    /venues/:venueId/weeks/:week/entries  { entries, removed_staff_ids? } whole-week replace
 //          removed_staff_ids (migration 155): people taken off this week only; sent = the full list
+//          a tick of a shift not on the rota that week is refused, unless it is already stored
 //   POST   /venues/:venueId/weeks/:week/copy     { from_week }  skips people removed from this week
+//          and shifts not on the rota this week (both counted in skipped)
 //
 // Pay (`rota_pay` module) and tips (`rota_tips` module, migration 118); GET .../pay
 // needs either and strips the half the caller can't view (redactWeek):
 //   GET    /venues/:venueId/weeks/:week/pay
 //   PUT    /venues/:venueId/weeks/:week/pot-lines       { amounts: [{ line_id, amount }] }
-//   PUT    /venues/:venueId/weeks/:week/pots/:potId/manual  { amounts: [{ staff_id, amount }] }
+//   PUT    /venues/:venueId/weeks/:week/pots/:potId/manual  { amounts: [{ staff_id, amount }] }  a pot shared by hand that week
 //   PUT    /venues/:venueId/weeks/:week/pots/:potId/payees  { staff_ids }  who a 'people' pot is paid to (carries forward)
 //   PATCH  /venues/:venueId/weeks/:week/staff/:staffId  { pay_override }
 //   POST   /venues/:venueId/weeks/:week/pay-adjustments { staff_id, kind: extra|deduction|advance, amount, note }
@@ -52,7 +102,8 @@
 //   POST   /venues/:venueId/weeks/:week/reset-unallocated  hand the unallocated pot back (every nudge to 0)
 //   POST   /venues/:venueId/weeks/:week/points-nudge    { staff_id, direction: plus | minus }  half a point to / from the spare points (migration 151)
 //   POST   /venues/:venueId/weeks/:week/reset-points-nudges  every point tap back to 0
-//   Whatever is left unallocated (£ and what spare points are worth) carries into the next week (carriedIn() in services/rotaWeeks.js).
+//   Whatever is left unallocated (£ and what spare points are worth) carries into the next week (carriedInFor() in services/rotaWeeks.js).
+//   Every week is worked out with the rules in force that week (loadRotaWeeks(), loadRuleBook()).
 //   POST   /venues/:venueId/weeks/:week/fill-wages      writes Cash Recon wages
 
 import { z } from 'zod'
@@ -61,9 +112,14 @@ import { requireAuth, requirePermission, requireAnyPermission, permissionLevel }
 import { httpError } from '../middleware/error.js'
 import { periodsOverlap } from '../services/rotaCalc.js'
 import {
-  addDays, weekDates, loadOffDays, offAll, loadSettings, loadShifts, loadPots, loadEntries,
-  loadVenueStaff, computeWeek,
+  addDays, weekDates, loadOffDays, offAll, loadSettings, loadShifts, loadPots, loadRoles, loadEntries,
+  loadVenueStaff, computeWeek, rulesAt, loadRuleBook,
 } from '../services/rotaWeeks.js'
+import {
+  cleanSurcharges, setRules, removeRuleChange, fromWeekFor, thisWeekFor, ruleImpact, insertChange, subjectKey,
+  timelines, valueIn, withoutPot, potsOn, wcText,
+} from '../services/rotaRules.js'
+import { whoDid } from '../middleware/sharedDevice.js'
 import { openDatesOrNull } from '../services/openDays.js'
 import { CustomInput, customValues, writeCustom } from '../services/customFields.js'
 
@@ -71,6 +127,19 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$|^24:00(:00)?$/
 const UUID = z.string().uuid()
 const Money = z.coerce.number().min(0).max(1_000_000)
+const Day = z.string().regex(DATE_RE)
+
+// A rule changed from a week (migration 342): 'start' = every week, a day =
+// the week it is in, none = this week. dry_run says what would change.
+const FromWeek = z.union([z.literal('start'), Day]).optional()
+const Dated = { from_week: FromWeek, dry_run: z.boolean().default(false) }
+// The same in a delete's query string.
+const DatedQuery = z.object({
+  from_week: FromWeek,
+  dry_run:   z.preprocess(v => v === true || v === 'true' || v === '1', z.boolean()),
+})
+// A change's removal: only dry_run.
+const RemoveQuery = DatedQuery.pick({ dry_run: true })
 
 const SettingsBody = z.object({
   mode:           z.enum(['day_parts', 'hourly']).optional(),
@@ -79,6 +148,7 @@ const SettingsBody = z.object({
   tip_round_mode: z.enum(['nearest', 'up', 'down']).optional(),
   hide_closed_on_rota:  z.boolean().optional(),
   hide_closed_on_print: z.boolean().optional(),
+  ...Dated,
 })
 
 const ShiftBody = z.object({
@@ -87,13 +157,14 @@ const ShiftBody = z.object({
   end_time:   z.string().regex(TIME_RE),
   points:     z.coerce.number().min(0).max(100).default(1),
 })
-const ShiftPatch = ShiftBody.partial().extend({ is_active: z.boolean().optional() })
+const ShiftCreate = ShiftBody.extend(Dated)
+const ShiftPatch = ShiftBody.partial().extend({ is_active: z.boolean().optional(), ...Dated })
 
 const RoleBody = z.object({
   name:              z.string().trim().min(1).max(100),
   points_multiplier: z.coerce.number().min(0).max(100).default(1),
 })
-const RolePatch = RoleBody.partial().extend({ is_active: z.boolean().optional() })
+const RolePatch = RoleBody.partial().extend({ is_active: z.boolean().optional(), ...Dated })
 
 const PotBody = z.object({
   name:           z.string().trim().min(1).max(100),
@@ -108,7 +179,11 @@ const PotBody = z.object({
     pct:  z.coerce.number().min(0).max(100),
   })).max(10).optional(),
 })
-const PotPatch = PotBody.partial().extend({ is_active: z.boolean().optional() })
+// source_ids: every Cash Recon SC source feeding the pot (a source feeds at
+// most one pot, so listing it here moves it from any other).
+const SourceIds = z.array(UUID).max(500).optional()
+const PotCreate = PotBody.extend({ source_ids: SourceIds, ...Dated })
+const PotPatch = PotBody.partial().extend({ is_active: z.boolean().optional(), source_ids: SourceIds, ...Dated })
 const LineBody = z.object({
   name: z.string().trim().min(1).max(100),
   kind: z.enum(['amount', 'percent']).default('amount'),
@@ -133,9 +208,10 @@ export const StaffBody = z.object({
   // The group's own fields (migration 285), checked against their definitions.
   custom:       CustomInput.optional(),
 })
-const StaffPatch = StaffBody.partial()
+// StaffBody is the Add staff form's too (forms/rota.js): the dated fields
+// are the PATCH's alone.
+const StaffPatch = StaffBody.partial().extend(Dated)
 
-const Day = z.string().regex(DATE_RE)
 const LeavingBody = z.object({
   left_on: Day.nullable(),
   note:    z.string().trim().max(500).nullable().optional(),
@@ -182,22 +258,6 @@ async function assertVenue(tx, tenantId, venueId) {
   if (!v) throw httpError(404, 'Venue not found')
 }
 
-function loadRoles(tx, tenantId) {
-  return tx`
-    SELECT id, name, points_multiplier::float8 AS points_multiplier, sort_order, is_active
-      FROM staff_roles
-     WHERE tenant_id = ${tenantId}
-     ORDER BY sort_order, name
-  `
-}
-
-/** Surcharges as stored: blank names become null, 0% rows are dropped. */
-function cleanSurcharges(list) {
-  return (list ?? [])
-    .map(s => ({ name: s.name?.trim() || null, pct: Math.round(Number(s.pct) * 100) / 100 }))
-    .filter(s => s.pct > 0)
-}
-
 async function assertRole(tx, tenantId, roleId) {
   if (!roleId) return
   const [r] = await tx`SELECT id FROM staff_roles WHERE id = ${roleId} AND tenant_id = ${tenantId}`
@@ -205,9 +265,250 @@ async function assertRole(tx, tenantId, roleId) {
 }
 
 async function assertPot(tx, tenantId, potId) {
-  const [p] = await tx`SELECT id, distribution FROM tip_pots WHERE id = ${potId} AND tenant_id = ${tenantId}`
+  if (!UUID.safeParse(potId).success) throw httpError(404, 'Tip pot not found')
+  const [p] = await tx`SELECT id, name FROM tip_pots WHERE id = ${potId} AND tenant_id = ${tenantId}`
   if (!p) throw httpError(404, 'Tip pot not found')
   return p
+}
+
+async function ownShift(tx, tenantId, shiftId) {
+  if (!UUID.safeParse(shiftId).success) throw httpError(404, 'Shift not found')
+  const [s] = await tx`SELECT id, name FROM rota_shifts WHERE id = ${shiftId} AND tenant_id = ${tenantId}`
+  if (!s) throw httpError(404, 'Shift not found')
+  return s
+}
+
+async function ownRole(tx, tenantId, roleId) {
+  if (!UUID.safeParse(roleId).success) throw httpError(404, 'Role not found')
+  const [r] = await tx`SELECT id, name FROM staff_roles WHERE id = ${roleId} AND tenant_id = ${tenantId}`
+  if (!r) throw httpError(404, 'Role not found')
+  return r
+}
+
+/** Every one of these SC sources is the tenant's, or 400. */
+async function assertSources(tx, tenantId, ids) {
+  const unique = [...new Set(ids)]
+  if (!unique.length) return unique
+  const ok = await tx`SELECT id FROM cash_sc_sources WHERE tenant_id = ${tenantId} AND id = ANY(${unique}::uuid[])`
+  if (ok.length !== unique.length) throw httpError(400, 'Unknown service charge source')
+  return unique
+}
+
+/** A tip pot line of the tenant's, or 404. */
+async function ownLine(tx, tenantId, lineId) {
+  if (!UUID.safeParse(lineId).success) throw httpError(404, 'Line not found')
+  const [l] = await tx`SELECT id, name, kind FROM tip_pot_lines WHERE id = ${lineId} AND tenant_id = ${tenantId}`
+  if (!l) throw httpError(404, 'Line not found')
+  return l
+}
+
+/** Has any week an amount on this line? */
+async function lineHasAmounts(tx, tenantId, lineId) {
+  const [{ has }] = await tx`
+    SELECT EXISTS (SELECT 1 FROM rota_week_pot_lines WHERE tenant_id = ${tenantId} AND line_id = ${lineId}) AS has
+  `
+  return has
+}
+
+const defined = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined))
+
+// Body fields that are rules by week (migration 342), and their rule names.
+const SHIFT_RULES = [['points', 'shift.points'], ['start_time', 'shift.start_time'], ['end_time', 'shift.end_time'], ['is_active', 'shift.active']]
+const POT_RULES = [['distribution', 'pot.distribution'], ['surcharges', 'pot.surcharges'], ['payout_method', 'pot.payout_method'],
+  ['payout_to', 'pot.payout_to'], ['is_active', 'pot.active']]
+const STAFF_RULES = [['role_id', 'staff.role_id'], ['pay_type', 'staff.pay_type'], ['pay_basis', 'staff.pay_basis'],
+  ['default_rate', 'staff.default_rate'], ['pay_method', 'staff.pay_method'], ['bank_amount', 'staff.bank_amount']]
+
+/** The changes a body makes to rules by week: one per field it gives. */
+const ruleChanges = (body, list, subj) =>
+  list.filter(([k]) => body[k] !== undefined).map(([k, rule]) => ({ rule, subj, value: body[k] }))
+
+// A dry run of a write that makes rows: done in a savepoint that is then
+// rolled back, so its impact is exactly what the write would do.
+const DRY_RUN = Symbol('dry run')
+async function dryRunIn(tx, dryRun, fn) {
+  if (!dryRun) return fn(tx)
+  let out
+  try {
+    await tx.savepoint(async sp => { out = await fn(sp); throw DRY_RUN })
+  } catch (err) {
+    if (err !== DRY_RUN) throw err
+  }
+  return out
+}
+
+/** Two impacts' past_weeks as one: a venue in both spans both. */
+function mergePastWeeks(a, b) {
+  const out = new Map(a.map(p => [p.venue_id, { ...p }]))
+  for (const p of b) {
+    const q = out.get(p.venue_id)
+    if (!q) { out.set(p.venue_id, { ...p }); continue }
+    q.from = p.from < q.from ? p.from : q.from
+    q.to = p.to > q.to ? p.to : q.to
+    q.weeks = Math.max(q.weeks, p.weeks)
+  }
+  return [...out.values()].sort((x, y) => x.venue_name.localeCompare(y.venue_name) || (x.venue_id < y.venue_id ? -1 : 1))
+}
+
+/**
+ * A shift or tip pot just made, on the rota from a week (migration 342):
+ * off before it, on from it (rule shift.active / pot.active), unless the
+ * rota holds nothing before that week (then every week, and no rows). The
+ * impact, as setRules() gives it.
+ */
+async function datedCreate(tx, req, rule, subj, fromWeek) {
+  const week = await fromWeekFor(tx, req.tenantId, fromWeek)
+  if (week.from !== 'start') {
+    const by = whoDid(req)
+    await insertChange(tx, req.tenantId, rule, subj, '', false, by)
+    await insertChange(tx, req.tenantId, rule, subj, week.from, true, by)
+  }
+  return {
+    from_week: week.from_week, every_week: week.every_week, this_week: week.this_week,
+    changes: [{ rule, subj, from: week.from === 'start' ? null : false, to: true, kept: week.from === 'start' ? null : false }],
+    replaces: [],
+    ...(await ruleImpact(tx, req.tenantId, week, { planned: [{ rule, subj }] })),
+  }
+}
+
+/**
+ * A shift or pot's On (rule shift.active / pot.active) for a delete's
+ * switch-off: already_off, whether there is nothing to do from the week
+ * picked (the impact plans no change at all: it is off in every week from
+ * then to this week, and for a pot no source feeds it in any of them), and
+ * off_from, when its On has no change planned, the week it went off and has
+ * stayed off since (null when it is off in every week, or its On changes).
+ * A pot off from the week picked whose sources still feed it in some week
+ * from then plans their source.pot changes: already_off false, off_from set.
+ */
+async function offState(tx, tenantId, rule, id, impact) {
+  if (impact.changes.some(c => c.rule === rule)) return { already_off: false, off_from: null }
+  const col = rule === 'shift.active' ? 'shift_id' : 'pot_id'
+  const rows = await tx`
+    SELECT from_week::text AS from_week, value FROM rota_rule_changes
+     WHERE tenant_id = ${tenantId} AND rule = ${rule} AND ${tx(col)} = ${id}
+     ORDER BY rota_rule_changes.from_week
+  `
+  let since = null
+  for (const r of rows) {
+    if (r.from_week !== '-infinity' && r.from_week > impact.this_week) break
+    if (r.value === false) since ??= r.from_week
+    else since = null
+  }
+  return { already_off: impact.changes.length === 0, off_from: since === '-infinity' ? null : since }
+}
+
+/**
+ * The venue weeks from `start` ('' = every week) in which switching a pot
+ * off would leave it paying out more than it holds: shares of it typed by
+ * hand (an amount other than 0, the pot shared by hand that week), and
+ * service charge of a source at that venue that week which the switch-off
+ * takes out of it (the source feeds the pot that week now, and not after
+ * withoutPot()). Money lines need no such check: they are money the pot
+ * holds, so a points pot shares them and a pot shared by hand pays what is
+ * typed. [{ venue_id, venue, monday }], by venue name and week.
+ */
+async function typedShareWeeks(tx, tenantId, pot, sourceIds, start, on) {
+  if (!sourceIds.length) return []
+  const from = start || '-infinity'
+  const typed = await tx`
+    SELECT DISTINCT m.venue_id, v.name AS venue, m.week_start::text AS monday
+      FROM rota_week_pot_manual m
+      JOIN venues v ON v.id = m.venue_id AND v.tenant_id = m.tenant_id
+     WHERE m.tenant_id = ${tenantId} AND m.pot_id = ${pot.id} AND m.amount <> 0
+       AND m.week_start >= ${from}::text::date
+     ORDER BY v.name, m.venue_id, monday
+  `
+  if (!typed.length) return []
+  const [sources, rows, money, [live]] = await Promise.all([
+    tx`SELECT id, venue_id, tip_pot_id FROM cash_sc_sources WHERE tenant_id = ${tenantId} AND id = ANY(${sourceIds}::uuid[])`,
+    tx`SELECT id, rule, shift_id, role_id, staff_id, pot_id, source_id, from_week::text AS from_week, value
+         FROM rota_rule_changes
+        WHERE tenant_id = ${tenantId}
+          AND ((rule = 'source.pot' AND source_id = ANY(${sourceIds}::uuid[])) OR (rule = 'pot.distribution' AND pot_id = ${pot.id}))
+        ORDER BY rota_rule_changes.from_week, id`,
+    tx`SELECT e.source_id, (r.report_date - (EXTRACT(ISODOW FROM r.report_date)::int - 1))::date::text AS monday
+         FROM cash_sc_entries e
+         JOIN cash_daily_reports r ON r.id = e.report_id AND r.tenant_id = e.tenant_id
+         JOIN cash_sc_sources s ON s.id = e.source_id AND s.tenant_id = e.tenant_id AND s.venue_id = r.venue_id
+        WHERE e.tenant_id = ${tenantId} AND e.source_id = ANY(${sourceIds}::uuid[]) AND r.report_date >= ${from}::text::date
+        GROUP BY 1, 2 HAVING SUM(e.amount) <> 0`,
+    tx`SELECT distribution FROM tip_pots WHERE id = ${pot.id} AND tenant_id = ${tenantId}`,
+  ])
+  const tl = timelines(rows)
+  const sharing = tl.get('pot.distribution|' + subjectKey({ pot_id: pot.id }))
+  const paid = new Set(money.map(m => m.source_id + '|' + m.monday))
+  const fed = sources.map(s => {
+    const list = tl.get('source.pot|' + subjectKey({ source_id: s.id })) ?? []
+    const full = list.length ? list : [{ from: '', value: s.tip_pot_id }]
+    return { ...s, full, next: withoutPot(pot.id, { on })(full, start) }
+  })
+  return typed
+    .filter(t => valueIn(sharing, t.monday, live.distribution) === 'manual' && fed.some(s =>
+      s.venue_id === t.venue_id && paid.has(s.id + '|' + t.monday)
+      && valueIn(s.full, t.monday) === pot.id && valueIn(s.next, t.monday) !== pot.id))
+    .map(t => ({ venue_id: t.venue_id, venue: t.venue, monday: t.monday }))
+}
+
+/**
+ * Why a switch-off is refused (typedShareWeeks()), in plain words, with the
+ * way out that can be taken. Whether a week refuses doesn't depend on the
+ * week picked (only weeks from it count), so the week after the latest one
+ * typed can be picked; when that is after this week (a share typed this
+ * week), no week can be, and only clearing the shares helps.
+ */
+function typedShareText(pot, typed, thisWeek) {
+  const and = list => (list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list.at(-1) : list[0])
+  const byVenue = new Map()
+  for (const t of typed) byVenue.set(t.venue, [...(byVenue.get(t.venue) ?? []), t.monday])
+  const where = [...byVenue].map(([venue, weeks]) => and(weeks.map(wcText)) + ' at ' + venue)
+  const last = typed.map(t => t.monday).sort().at(-1)
+  return `${pot.name} has shares typed by hand in ${where.join('; ')}. ` + (last >= thisWeek
+    ? 'Clear those shares on the Rota page first, then switch it off.'
+    : `Switch it off from ${wcText(addDays(last, 7))} or later, or clear those shares on the Rota page first.`)
+}
+
+/**
+ * Changes of rules by week as the setup pages list them, oldest first per
+ * field, newest first overall: [{ id, rule, shift_id, role_id, staff_id,
+ * pot_id, source_id, from_week, value, before, changed_by, changed_at }],
+ * before = the value of the field's row before it ('-infinity' rows have
+ * none). Without staffIds the group-wide rules (never a person's: /setup
+ * needs only Staff view, and those rows hold pay); with them, those
+ * people's role and pay.
+ */
+async function ruleChangeRows(tx, tenantId, { staffIds = null } = {}) {
+  if (staffIds && !staffIds.length) return []
+  const rows = await tx`
+    SELECT id, rule, shift_id, role_id, staff_id, pot_id, source_id, from_week::text AS from_week, value,
+           changed_by, changed_at
+      FROM rota_rule_changes
+     WHERE tenant_id = ${tenantId}
+       AND ${staffIds ? tx`rule LIKE 'staff.%' AND staff_id = ANY(${staffIds}::uuid[])` : tx`rule NOT LIKE 'staff.%'`}
+     ORDER BY rota_rule_changes.from_week, rule, id
+  `
+  const last = new Map()
+  return rows.map(r => {
+    const key = r.rule + '|' + subjectKey(r)
+    const before = last.has(key) ? last.get(key) : null
+    last.set(key, r.value)
+    return { ...r, before }
+  }).reverse()
+}
+
+/** Why a shift can't be ticked in the week of `monday` (it isn't on the rota that week). */
+async function shiftOffText(tx, tenantId, shift, monday) {
+  const rows = await tx`
+    SELECT from_week::text AS from_week, value FROM rota_rule_changes
+     WHERE tenant_id = ${tenantId} AND rule = 'shift.active' AND shift_id = ${shift.id}
+     ORDER BY rota_rule_changes.from_week
+  `
+  const later = rows.find(r => r.from_week !== '-infinity' && r.from_week > monday && r.value === true)
+  if (later) return `${shift.name} is on the rota from ${wcText(later.from_week)} (Rota setup)`
+  const since = rows.filter(r => r.from_week !== '-infinity' && r.from_week <= monday && r.value === false).pop()
+  return since
+    ? `${shift.name} is off the rota from ${wcText(since.from_week)} (Rota setup)`
+    : `${shift.name} is switched off (Rota setup)`
 }
 
 /** Staff with role + per-shift rates; `alsoIds` keeps inactive staff that have rota entries.
@@ -282,13 +583,37 @@ export function redactWeek(week, { pay, tips }) {
     out.moves = []
     out.tip_rounding = null
     out.tip_settled_in = null
+    delete out.no_pots
   }
   return out
 }
 
+/**
+ * With no pot on a week's pay (buildWeek() keeps the pots on that week and
+ * any holding money, so none means every pot is off that week and holds
+ * nothing): { pots, sc_total }. pots: how many tip pots the group has (0:
+ * none set up yet); sc_total: the venue's service charge and tips entered
+ * in Cash Recon that week, which then feeds no pot. The Rota page's Tips
+ * panel says which.
+ */
+async function noPotsWeek(tx, tenantId, venueId, monday) {
+  const [row] = await tx`
+    SELECT (SELECT COUNT(*) FROM tip_pots WHERE tenant_id = ${tenantId})::int AS pots,
+           COALESCE((SELECT SUM(e.amount)
+                       FROM cash_sc_entries e
+                       JOIN cash_sc_sources s ON s.id = e.source_id AND s.tenant_id = ${tenantId} AND s.venue_id = ${venueId}
+                       JOIN cash_daily_reports r ON r.id = e.report_id AND r.tenant_id = ${tenantId}
+                      WHERE e.tenant_id = ${tenantId} AND r.venue_id = ${venueId}
+                        AND r.report_date BETWEEN ${monday}::date AND ${monday}::date + 6), 0)::float8 AS sc_total
+  `
+  return row
+}
+
 async function weekFor(req, tx, monday) {
   const [pay, tips] = await Promise.all([permissionLevel(req, 'rota_pay'), permissionLevel(req, 'rota_tips')])
-  return redactWeek(await computeWeek(tx, req.tenantId, req.params.venueId, monday), { pay, tips })
+  const week = await computeWeek(tx, req.tenantId, req.params.venueId, monday)
+  if (!week.pots.length && tips !== 'none') week.no_pots = await noPotsWeek(tx, req.tenantId, req.params.venueId, monday)
+  return redactWeek(week, { pay, tips })
 }
 
 async function ensureWeekStaff(tx, tenantId, venueId, monday, staffId) {
@@ -306,6 +631,33 @@ async function reorder(tx, table, tenantId, ids, extraWhere) {
        WHERE id = ${ids[i]} AND tenant_id = ${tenantId} ${extraWhere ?? tx``}
     `
   }
+}
+
+/**
+ * A person's whole shift_rates list as staff.shift_rate changes: their own
+ * rates from the week, part of their pay (RULE_GROUPS), so a shift_rates
+ * body is a change to the pay. Each listed shift of the group's at its
+ * rate, and each shift they hold a rate for now or have changes of that the
+ * list leaves out at null (no own rate). setRules() writes only what moves
+ * some week (a rate the week already has and keeps is no change), and sets
+ * the rest of the pay (pay type, paid per, rate) from the week with it.
+ */
+async function shiftRateChanges(tx, tenantId, staffId, rates) {
+  const listed = new Map(rates.map(r => [r.shift_id, r.rate]))
+  const valid = listed.size
+    ? await tx`SELECT id FROM rota_shifts WHERE tenant_id = ${tenantId} AND id = ANY(${[...listed.keys()]}::uuid[])`
+    : []
+  const ok = new Set(valid.map(v => v.id))
+  const held = await tx`
+    SELECT shift_id FROM staff_shift_rates WHERE tenant_id = ${tenantId} AND staff_id = ${staffId}
+    UNION SELECT shift_id FROM rota_rule_changes
+     WHERE tenant_id = ${tenantId} AND rule = 'staff.shift_rate' AND staff_id = ${staffId}
+  `
+  const change = (shiftId, value) => ({ rule: 'staff.shift_rate', subj: { staff_id: staffId, shift_id: shiftId }, value })
+  return [
+    ...[...ok].map(id => change(id, listed.get(id))),
+    ...[...new Set(held.map(r => r.shift_id))].filter(id => !ok.has(id)).sort().map(id => change(id, null)),
+  ]
 }
 
 async function replaceShiftRates(tx, tenantId, staffId, rates) {
@@ -328,50 +680,65 @@ export default async function rotaRoutes(app) {
 
   // ── Setup ──────────────────────────────────────────────────
 
-  app.get('/setup', async (req) => withTenant(req.tenantId, async tx => {
-    const [settings, shifts, roles, pots] = await Promise.all([
+  // The rules as set up this week, and the group-wide rules' changes by week.
+  // Each pot line says whether any week has an amount on it (has_amounts):
+  // such a line is switched off rather than deleted, and keeps its kind.
+  // this_week is the Monday a change with no week starts from (the first
+  // venue's time zone, as fromWeekFor() takes it for the group's rules).
+  app.get('/setup', { preHandler: requirePermission('staff', 'view') }, async (req) => withTenant(req.tenantId, async tx => {
+    const [settings, shifts, roles, pots, changes, filled, thisWeek] = await Promise.all([
       loadSettings(tx, req.tenantId), loadShifts(tx, req.tenantId), loadRoles(tx, req.tenantId),
-      loadPots(tx, req.tenantId),
+      loadPots(tx, req.tenantId), ruleChangeRows(tx, req.tenantId),
+      tx`SELECT DISTINCT line_id FROM rota_week_pot_lines WHERE tenant_id = ${req.tenantId}`,
+      thisWeekFor(tx, req.tenantId),
     ])
-    return { settings, shifts, roles, pots }
+    const hasAmounts = new Set(filled.map(r => r.line_id))
+    return {
+      settings, shifts, roles, changes, this_week: thisWeek,
+      pots: pots.map(p => ({ ...p, lines: p.lines.map(l => ({ ...l, has_amounts: hasAmounts.has(l.id) })) })),
+    }
   }))
 
+  // mode, slot_minutes and hide_closed_* apply to every week; tip rounding
+  // (tip_round_to, tip_round_mode) from a week.
   app.patch('/settings', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
-    const body = SettingsBody.parse(req.body)
+    const { from_week, dry_run, tip_round_to, tip_round_mode, ...rest } = SettingsBody.parse(req.body)
     return withTenant(req.tenantId, async tx => {
-      const current = await loadSettings(tx, req.tenantId)
-      const next = { ...current, ...Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)) }
+      const impact = await setRules(tx, req, ruleChanges({ tip_round_to, tip_round_mode }, [
+        ['tip_round_to', 'tip_round_to'], ['tip_round_mode', 'tip_round_mode'],
+      ], {}), { fromWeek: from_week, dryRun: dry_run })
+      if (dry_run) return impact
+      // After setRules, which writes the tip rounding columns itself.
+      const next = { ...(await loadSettings(tx, req.tenantId)), ...defined(rest) }
       const [row] = await tx`
-        INSERT INTO rota_settings (tenant_id, mode, slot_minutes, tip_round_to, tip_round_mode,
-                                   hide_closed_on_rota, hide_closed_on_print)
-        VALUES (${req.tenantId}, ${next.mode}, ${next.slot_minutes}, ${next.tip_round_to}, ${next.tip_round_mode},
-                ${next.hide_closed_on_rota}, ${next.hide_closed_on_print})
+        INSERT INTO rota_settings (tenant_id, mode, slot_minutes, hide_closed_on_rota, hide_closed_on_print)
+        VALUES (${req.tenantId}, ${next.mode}, ${next.slot_minutes}, ${next.hide_closed_on_rota}, ${next.hide_closed_on_print})
         ON CONFLICT (tenant_id) DO UPDATE
           SET mode = EXCLUDED.mode, slot_minutes = EXCLUDED.slot_minutes,
-              tip_round_to = EXCLUDED.tip_round_to, tip_round_mode = EXCLUDED.tip_round_mode,
               hide_closed_on_rota = EXCLUDED.hide_closed_on_rota,
               hide_closed_on_print = EXCLUDED.hide_closed_on_print,
               updated_at = now()
         RETURNING mode, slot_minutes, tip_round_to::float8 AS tip_round_to, tip_round_mode,
                   hide_closed_on_rota, hide_closed_on_print
       `
-      return row
+      return { ...row, ...impact }
     })
   })
 
-  // Shifts
+  // Shifts. A new shift is on the rota from its week (from_week).
   app.post('/shifts', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
-    const b = ShiftBody.parse(req.body)
+    const { from_week, dry_run, ...b } = ShiftCreate.parse(req.body)
     if (b.start_time.slice(0, 5) === b.end_time.slice(0, 5)) throw httpError(400, 'A shift must have a length')
-    const [row] = await withTenant(req.tenantId, async tx => {
-      const [{ n }] = await tx`SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM rota_shifts WHERE tenant_id = ${req.tenantId}`
-      return tx`
+    const out = await withTenant(req.tenantId, tx => dryRunIn(tx, dry_run, async t => {
+      const [{ n }] = await t`SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM rota_shifts WHERE tenant_id = ${req.tenantId}`
+      const [row] = await t`
         INSERT INTO rota_shifts (tenant_id, name, start_time, end_time, points, sort_order)
         VALUES (${req.tenantId}, ${b.name}, ${b.start_time}, ${b.end_time}, ${b.points}, ${n})
         RETURNING id
       `
-    })
-    return row
+      return { id: row.id, ...(await datedCreate(t, req, 'shift.active', { shift_id: row.id }, from_week)) }
+    }))
+    return dry_run ? { ...out, id: null } : out
   })
 
   app.put('/shifts/reorder', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
@@ -380,29 +747,62 @@ export default async function rotaRoutes(app) {
     return { ok: true }
   })
 
+  // name applies to every week; points, times and is_active from a week.
   app.patch('/shifts/:id', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
-    const b = ShiftPatch.parse(req.body)
-    const fields = Object.keys(b).filter(k => b[k] !== undefined)
-    if (!fields.length) throw httpError(400, 'No fields to update')
-    const [row] = await withTenant(req.tenantId, tx => tx`
-      UPDATE rota_shifts SET ${tx(Object.fromEntries(fields.map(k => [k, b[k]])), ...fields)}
-       WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
-      RETURNING id
-    `)
-    if (!row) throw httpError(404, 'Shift not found')
-    return row
+    const { name, from_week, dry_run, ...dated } = ShiftPatch.parse(req.body)
+    if (name === undefined && !Object.values(dated).some(v => v !== undefined)) throw httpError(400, 'No fields to update')
+    return withTenant(req.tenantId, async tx => {
+      const shift = await ownShift(tx, req.tenantId, req.params.id)
+      const impact = await setRules(tx, req, ruleChanges(dated, SHIFT_RULES, { shift_id: shift.id }),
+        { fromWeek: from_week, dryRun: dry_run })
+      if (!dry_run && name !== undefined) {
+        await tx`UPDATE rota_shifts SET name = ${name} WHERE id = ${shift.id} AND tenant_id = ${req.tenantId}`
+      }
+      return { id: shift.id, ...impact }
+    })
   })
 
-  // Deleting a shift that is on any rota only hides it, so past weeks keep their pay.
+  // A shift used on a rota is switched off from the week (from_week), so
+  // earlier weeks keep it and their pay: used = ticked on any week, or an
+  // hourly period in a week it was on (every period is split by the shifts
+  // on its week; a shift off that week splits none: rotaCalc's
+  // entryPieces()). Its own changes by week (On, points, times) are not use:
+  // a shift nobody worked changed no figure, and its rows go with it (ON
+  // DELETE CASCADE). So a shift made this week, or one off in every week
+  // with periods, is deleted. ?dry_run=true says which, and the impact; a
+  // switch-off says what it found (used: 'rota'), whether there is nothing
+  // to do from the week picked (already_off) and the week it went off
+  // (off_from, null when it is off in every week).
   app.delete('/shifts/:id', { preHandler: requirePermission('staff', 'manage') }, async (req, reply) => {
-    await withTenant(req.tenantId, async tx => {
-      const [used] = await tx`SELECT 1 FROM rota_entries WHERE shift_id = ${req.params.id} AND tenant_id = ${req.tenantId} LIMIT 1`
-      const [row] = used
-        ? await tx`UPDATE rota_shifts SET is_active = false WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId} RETURNING id`
-        : await tx`DELETE FROM rota_shifts WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId} RETURNING id`
-      if (!row) throw httpError(404, 'Shift not found')
+    const q = DatedQuery.parse(req.query ?? {})
+    const out = await withTenant(req.tenantId, async tx => {
+      const shift = await ownShift(tx, req.tenantId, req.params.id)
+      const [{ ticked }] = await tx`
+        SELECT EXISTS (SELECT 1 FROM rota_entries WHERE tenant_id = ${req.tenantId} AND shift_id = ${shift.id}) AS ticked
+      `
+      let used = ticked
+      if (!used) {
+        // The weeks with an hourly period, against the shift's On by week
+        // (its rows, else the live column in every week).
+        const [periods, rows, [live]] = await Promise.all([
+          tx`SELECT DISTINCT (work_date - (EXTRACT(ISODOW FROM work_date)::int - 1))::date::text AS monday
+               FROM rota_entries WHERE tenant_id = ${req.tenantId} AND shift_id IS NULL`,
+          tx`SELECT id, rule, shift_id, role_id, staff_id, pot_id, source_id, from_week::text AS from_week, value
+               FROM rota_rule_changes WHERE tenant_id = ${req.tenantId} AND rule = 'shift.active' AND shift_id = ${shift.id}`,
+          tx`SELECT is_active FROM rota_shifts WHERE id = ${shift.id} AND tenant_id = ${req.tenantId}`,
+        ])
+        const on = timelines(rows).get('shift.active|' + subjectKey({ shift_id: shift.id }))
+        used = periods.some(p => valueIn(on, p.monday, live.is_active) !== false)
+      }
+      if (!used) {
+        if (!q.dry_run) await tx`DELETE FROM rota_shifts WHERE id = ${shift.id} AND tenant_id = ${req.tenantId}`
+        return { action: 'delete' }
+      }
+      const impact = await setRules(tx, req, [{ rule: 'shift.active', subj: { shift_id: shift.id }, value: false }],
+        { fromWeek: q.from_week, dryRun: q.dry_run })
+      return { action: 'switch_off', used: 'rota', ...impact, ...(await offState(tx, req.tenantId, 'shift.active', shift.id, impact)) }
     })
-    return reply.code(204).send()
+    return q.dry_run ? out : reply.code(204).send()
   })
 
   // Roles
@@ -425,25 +825,36 @@ export default async function rotaRoutes(app) {
     return { ok: true }
   })
 
+  // name and is_active (a picker flag) apply to every week; the points
+  // multiplier from a week.
   app.patch('/roles/:id', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
-    const b = RolePatch.parse(req.body)
-    const fields = Object.keys(b).filter(k => b[k] !== undefined)
-    if (!fields.length) throw httpError(400, 'No fields to update')
-    const [row] = await withTenant(req.tenantId, tx => tx`
-      UPDATE staff_roles SET ${tx(Object.fromEntries(fields.map(k => [k, b[k]])), ...fields)}
-       WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
-      RETURNING id
-    `)
-    if (!row) throw httpError(404, 'Role not found')
-    return row
+    const { from_week, dry_run, points_multiplier, ...direct } = RolePatch.parse(req.body)
+    const fields = Object.keys(defined(direct))
+    if (!fields.length && points_multiplier === undefined) throw httpError(400, 'No fields to update')
+    return withTenant(req.tenantId, async tx => {
+      const role = await ownRole(tx, req.tenantId, req.params.id)
+      const impact = await setRules(tx, req, ruleChanges({ points_multiplier }, [['points_multiplier', 'role.points_multiplier']], { role_id: role.id }),
+        { fromWeek: from_week, dryRun: dry_run })
+      if (!dry_run && fields.length) {
+        await tx`UPDATE staff_roles SET ${tx(defined(direct), ...fields)} WHERE id = ${role.id} AND tenant_id = ${req.tenantId}`
+      }
+      return { id: role.id, ...impact }
+    })
   })
 
-  // Deleting a role clears it from staff (ON DELETE SET NULL).
+  // Only a role nobody has, or had in an earlier week, can be deleted; one
+  // in use is hidden by unticking Active (is_active), so past weeks keep it.
   app.delete('/roles/:id', { preHandler: requirePermission('staff', 'manage') }, async (req, reply) => {
-    const [row] = await withTenant(req.tenantId, tx => tx`
-      DELETE FROM staff_roles WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId} RETURNING id
-    `)
-    if (!row) throw httpError(404, 'Role not found')
+    await withTenant(req.tenantId, async tx => {
+      const role = await ownRole(tx, req.tenantId, req.params.id)
+      const [{ held }] = await tx`
+        SELECT EXISTS (SELECT 1 FROM cash_staff WHERE tenant_id = ${req.tenantId} AND role_id = ${role.id})
+            OR EXISTS (SELECT 1 FROM rota_rule_changes
+                        WHERE tenant_id = ${req.tenantId} AND rule = 'staff.role_id' AND value #>> '{}' = ${role.id}) AS held
+      `
+      if (held) throw httpError(422, "Someone has this role, or had it in an earlier week, so it can't be deleted: untick Active to hide it")
+      await tx`DELETE FROM staff_roles WHERE id = ${role.id} AND tenant_id = ${req.tenantId}`
+    })
     return reply.code(204).send()
   })
 
@@ -457,18 +868,30 @@ export default async function rotaRoutes(app) {
        ORDER BY v.name, s.sort_order, s.name
     `))
 
+  // A new pot is on from its week (from_week), and the sources listed feed
+  // it from that week, in one transaction.
   app.post('/pots', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
-    const b = PotBody.parse(req.body)
-    const [row] = await withTenant(req.tenantId, async tx => {
-      const [{ n }] = await tx`SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM tip_pots WHERE tenant_id = ${req.tenantId}`
-      return tx`
+    const { source_ids, from_week, dry_run, ...b } = PotCreate.parse(req.body)
+    const out = await withTenant(req.tenantId, tx => dryRunIn(tx, dry_run, async t => {
+      const sources = await assertSources(t, req.tenantId, source_ids ?? [])
+      const [{ n }] = await t`SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM tip_pots WHERE tenant_id = ${req.tenantId}`
+      const [row] = await t`
         INSERT INTO tip_pots (tenant_id, name, distribution, payout_method, payout_to, surcharges, sort_order)
         VALUES (${req.tenantId}, ${b.name}, ${b.distribution}, ${b.payout_method}, ${b.payout_to},
-                ${tx.json(cleanSurcharges(b.surcharges))}, ${n})
+                ${t.json(cleanSurcharges(b.surcharges))}, ${n})
         RETURNING id
       `
-    })
-    return row
+      const made = await datedCreate(t, req, 'pot.active', { pot_id: row.id }, from_week)
+      const fed = await setRules(t, req, sources.map(id => ({ rule: 'source.pot', subj: { source_id: id }, value: row.id, derived: true })),
+        { fromWeek: from_week })
+      return {
+        id: row.id, ...made,
+        changes: [...made.changes, ...fed.changes], replaces: fed.replaces,
+        past_weeks: mergePastWeeks(made.past_weeks, fed.past_weeks),
+        wage_weeks: [], this_week_changes: made.this_week_changes || fed.this_week_changes,
+      }
+    }))
+    return dry_run ? { ...out, id: null } : out
   })
 
   app.put('/pots/reorder', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
@@ -477,53 +900,124 @@ export default async function rotaRoutes(app) {
     return { ok: true }
   })
 
+  // name applies to every week; how the pot is shared and paid, is_active
+  // and its sources (source_ids, the whole list: listed sources feed this
+  // pot, its sources left out feed none) from a week.
   app.patch('/pots/:id', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
-    const b = PotPatch.parse(req.body)
-    const fields = Object.keys(b).filter(k => b[k] !== undefined)
-    if (!fields.length) throw httpError(400, 'No fields to update')
-    const [row] = await withTenant(req.tenantId, tx => tx`
-      UPDATE tip_pots SET ${tx({
-        ...Object.fromEntries(fields.map(k => [k, k === 'surcharges' ? tx.json(cleanSurcharges(b[k])) : b[k]])),
-        updated_at: new Date(),
-      }, ...fields, 'updated_at')}
-       WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
-      RETURNING id
-    `)
-    if (!row) throw httpError(404, 'Tip pot not found')
-    return row
-  })
-
-  // Deleting a pot unassigns its sources and removes its lines and weekly amounts.
-  app.delete('/pots/:id', { preHandler: requirePermission('staff', 'manage') }, async (req, reply) => {
-    const [row] = await withTenant(req.tenantId, tx => tx`
-      DELETE FROM tip_pots WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId} RETURNING id
-    `)
-    if (!row) throw httpError(404, 'Tip pot not found')
-    return reply.code(204).send()
-  })
-
-  // A source feeds at most one pot: listing it here moves it from any other pot.
-  app.put('/pots/:id/sources', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
-    const { source_ids } = z.object({ source_ids: z.array(UUID).max(500) }).parse(req.body)
+    const { name, source_ids, from_week, dry_run, ...dated } = PotPatch.parse(req.body)
+    if (name === undefined && source_ids === undefined && !Object.values(dated).some(v => v !== undefined)) {
+      throw httpError(400, 'No fields to update')
+    }
     return withTenant(req.tenantId, async tx => {
-      await assertPot(tx, req.tenantId, req.params.id)
-      if (source_ids.length) {
-        const ok = await tx`SELECT id FROM cash_sc_sources WHERE tenant_id = ${req.tenantId} AND id = ANY(${source_ids}::uuid[])`
-        if (ok.length !== source_ids.length) throw httpError(400, 'Unknown service charge source')
-      }
-      await tx`
-        UPDATE cash_sc_sources SET tip_pot_id = NULL
-         WHERE tenant_id = ${req.tenantId} AND tip_pot_id = ${req.params.id}
-           AND NOT (id = ANY(${source_ids}::uuid[]))
-      `
-      if (source_ids.length) {
-        await tx`
-          UPDATE cash_sc_sources SET tip_pot_id = ${req.params.id}
-           WHERE tenant_id = ${req.tenantId} AND id = ANY(${source_ids}::uuid[])
+      const pot = await assertPot(tx, req.tenantId, req.params.id)
+      const changes = ruleChanges(dated, POT_RULES, { pot_id: pot.id })
+      if (source_ids) {
+        // Only the sources the list moves: listed ones not feeding this pot
+        // now, and ones feeding it that the list leaves out. A source the
+        // list leaves as it is makes no change (its earlier weeks stay).
+        const listed = new Set(await assertSources(tx, req.tenantId, source_ids))
+        const live = await tx`
+          SELECT id, tip_pot_id FROM cash_sc_sources
+           WHERE tenant_id = ${req.tenantId} AND (tip_pot_id = ${pot.id} OR id = ANY(${[...listed]}::uuid[]))
         `
+        changes.push(
+          ...live.filter(s => listed.has(s.id) && s.tip_pot_id !== pot.id)
+            .map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, value: pot.id, derived: true })),
+          ...live.filter(s => !listed.has(s.id) && s.tip_pot_id === pot.id)
+            .map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, value: null, derived: true })),
+        )
       }
-      return { ok: true }
+      const impact = await setRules(tx, req, changes, { fromWeek: from_week, dryRun: dry_run })
+      if (!dry_run && name !== undefined) {
+        await tx`UPDATE tip_pots SET name = ${name}, updated_at = now() WHERE id = ${pot.id} AND tenant_id = ${req.tenantId}`
+      }
+      return { id: pot.id, ...impact }
     })
+  })
+
+  // A pot that has held money (amounts on its lines, manual shares, payees)
+  // or been fed by a source in a week before this one (a source.pot row
+  // naming it from before this week, or a source feeding it through the
+  // live column with no rows, which is every week: counted only when the
+  // rota holds something before this week, as in a group with nothing on it
+  // yet every save is for every week) is switched off from the week
+  // (from_week); earlier weeks keep it and their amounts. A pot off in a
+  // week still collects that week's source money (buildWeek() keeps it), so
+  // every source naming it is taken out of it from that week too
+  // (withoutPot(): a source moved into it from then goes back to the pot it
+  // fed before, unless that pot is off then too, one feeding it then feeds
+  // no pot until its next change, a later move to another pot stays). Its
+  // own changes by week (On, sharing, payout), and the source.pot rows its
+  // making wrote this week, are not use. The Off row the switch-off writes
+  // keeps each source's timeline from that week before and after it
+  // (rota_rule_changes.took, not on a dry run), so removing that row puts
+  // every source it changed back (removeRuleChange()). Otherwise it is
+  // deleted: its sources are given back the same way first, and its own
+  // rows go with it (ON DELETE CASCADE). A switch-off that would take
+  // source money out of a week whose shares were typed by hand leaves that
+  // week paying out more
+  // than the pot holds, so it is refused (422; the dry run lists
+  // typed_weeks and says why in blocked). ?dry_run=true says which:
+  // { action: 'delete', changes } (each source given back; one going back
+  // to a pot that is off from a later week has none_from, the week it feeds
+  // no pot from), or the
+  // switch-off's impact with what it found (used: 'money' or 'source'),
+  // typed_weeks and blocked, whether there is nothing to do from the week
+  // picked (already_off) and, when its On is off from then already, since
+  // when (off_from, null when it is off in every week).
+  app.delete('/pots/:id', { preHandler: requirePermission('staff', 'manage') }, async (req, reply) => {
+    const q = DatedQuery.parse(req.query ?? {})
+    const out = await withTenant(req.tenantId, async tx => {
+      const pot = await assertPot(tx, req.tenantId, req.params.id)
+      // This week, and whether the rota holds anything before it.
+      const now = await fromWeekFor(tx, req.tenantId, null)
+      const [{ money, source }] = await tx`
+        SELECT EXISTS (SELECT 1 FROM rota_week_pot_lines wl
+                         JOIN tip_pot_lines l ON l.id = wl.line_id AND l.tenant_id = wl.tenant_id
+                        WHERE wl.tenant_id = ${req.tenantId} AND l.pot_id = ${pot.id})
+            OR EXISTS (SELECT 1 FROM rota_week_pot_manual WHERE tenant_id = ${req.tenantId} AND pot_id = ${pot.id})
+            OR EXISTS (SELECT 1 FROM rota_week_pot_payees WHERE tenant_id = ${req.tenantId} AND pot_id = ${pot.id}) AS money,
+               ${now.every_week ? tx`false` : tx`EXISTS (SELECT 1 FROM cash_sc_sources s
+                        WHERE s.tenant_id = ${req.tenantId} AND s.tip_pot_id = ${pot.id}
+                          AND NOT EXISTS (SELECT 1 FROM rota_rule_changes h
+                                           WHERE h.tenant_id = ${req.tenantId} AND h.rule = 'source.pot' AND h.source_id = s.id))`}
+            OR EXISTS (SELECT 1 FROM rota_rule_changes
+                        WHERE tenant_id = ${req.tenantId} AND rule = 'source.pot' AND value #>> '{}' = ${pot.id}
+                          AND from_week < ${now.this_week}::text::date) AS source
+      `
+      // Every source naming the pot, now or in a week's row, taken out of
+      // it; none falls back to a pot that is off (every pot's On).
+      const named = await tx`
+        SELECT s.id FROM cash_sc_sources s
+         WHERE s.tenant_id = ${req.tenantId}
+           AND (s.tip_pot_id = ${pot.id} OR EXISTS (SELECT 1 FROM rota_rule_changes h
+                 WHERE h.tenant_id = ${req.tenantId} AND h.rule = 'source.pot' AND h.source_id = s.id
+                   AND h.value #>> '{}' = ${pot.id}))
+      `
+      const on = await potsOn(tx, req.tenantId)
+      const unhook = named.map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, timeline: withoutPot(pot.id, { on }) }))
+      if (!money && !source) {
+        const given = await setRules(tx, req, unhook, { fromWeek: q.from_week, dryRun: q.dry_run })
+        if (!q.dry_run) await tx`DELETE FROM tip_pots WHERE id = ${pot.id} AND tenant_id = ${req.tenantId}`
+        return { action: 'delete', changes: given.changes }
+      }
+      // Shares typed by hand in a week the switch-off takes source money
+      // out of: refused before anything is written.
+      const week = await fromWeekFor(tx, req.tenantId, q.from_week)
+      const typed = await typedShareWeeks(tx, req.tenantId, pot, named.map(s => s.id), week.from === 'start' ? '' : week.from, on)
+      const blocked = typed.length ? typedShareText(pot, typed, week.this_week) : null
+      if (blocked && !q.dry_run) throw httpError(422, blocked)
+      // The Off row it writes keeps what it did to the sources (took), so
+      // removing that row puts them back (removeRuleChange()).
+      const impact = await setRules(tx, req, [{ rule: 'pot.active', subj: { pot_id: pot.id }, value: false }, ...unhook],
+        { fromWeek: q.from_week, dryRun: q.dry_run, took: true })
+      return {
+        action: 'switch_off', used: money ? 'money' : 'source', ...impact,
+        ...(await offState(tx, req.tenantId, 'pot.active', pot.id, impact)),
+        typed_weeks: typed, blocked,
+      }
+    })
+    return q.dry_run ? out : reply.code(204).send()
   })
 
   app.post('/pots/:id/lines', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
@@ -547,33 +1041,69 @@ export default async function rotaRoutes(app) {
     return { ok: true }
   })
 
+  // Lines aren't rules by week: a line's kind is fixed once it has amounts
+  // (they were entered as £ or as %), so past weeks never change with it.
   app.patch('/pot-lines/:id', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
     const b = LinePatch.parse(req.body)
     const fields = Object.keys(b).filter(k => b[k] !== undefined)
     if (!fields.length) throw httpError(400, 'No fields to update')
-    const [row] = await withTenant(req.tenantId, tx => tx`
-      UPDATE tip_pot_lines SET ${tx(Object.fromEntries(fields.map(k => [k, b[k]])), ...fields)}
-       WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
-      RETURNING id
-    `)
-    if (!row) throw httpError(404, 'Line not found')
-    return row
+    return withTenant(req.tenantId, async tx => {
+      const line = await ownLine(tx, req.tenantId, req.params.id)
+      if (b.kind !== undefined && b.kind !== line.kind && await lineHasAmounts(tx, req.tenantId, line.id)) {
+        throw httpError(422, `${line.name} already has amounts entered: add a new line instead`)
+      }
+      await tx`UPDATE tip_pot_lines SET ${tx(defined(b), ...fields)} WHERE id = ${line.id} AND tenant_id = ${req.tenantId}`
+      return { id: line.id }
+    })
   })
 
+  // A line with amounts is switched off (kept for the weeks it has them);
+  // one without is deleted.
   app.delete('/pot-lines/:id', { preHandler: requirePermission('staff', 'manage') }, async (req, reply) => {
-    const [row] = await withTenant(req.tenantId, tx => tx`
-      DELETE FROM tip_pot_lines WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId} RETURNING id
-    `)
-    if (!row) throw httpError(404, 'Line not found')
+    await withTenant(req.tenantId, async tx => {
+      const line = await ownLine(tx, req.tenantId, req.params.id)
+      if (await lineHasAmounts(tx, req.tenantId, line.id)) {
+        await tx`UPDATE tip_pot_lines SET is_active = false WHERE id = ${line.id} AND tenant_id = ${req.tenantId}`
+      } else {
+        await tx`DELETE FROM tip_pot_lines WHERE id = ${line.id} AND tenant_id = ${req.tenantId}`
+      }
+    })
     return reply.code(204).send()
+  })
+
+  // Undo a change of a rule by week (migration 342): the weeks it covered
+  // take the value before it. A change of a person's pay takes their whole
+  // pay changed that week with it (pay type, paid per, rate, own rates);
+  // a pot's On taken away is a switch-off of the pot from the weeks it is
+  // off (its sources out of it, as withoutPot()), and a pot's Off taken away
+  // puts back the sources its switch-off took out (from the Off row's took;
+  // one changed since stays as it is and is listed in left). ?dry_run=true
+  // (or dry_run in the body) changes nothing and says what it would do
+  // (removeRuleChange()'s reply, each change from the week it moves); one
+  // that would move no week says why in blocked, and is refused (422). A
+  // person's change needs the same permission.
+  app.delete('/rule-changes/:changeId', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {}
+    const q = RemoveQuery.parse({ ...(req.query ?? {}), ...('dry_run' in body ? { dry_run: body.dry_run } : {}) })
+    return withTenant(req.tenantId, tx => removeRuleChange(tx, req, req.params.changeId, { dryRun: q.dry_run }))
   })
 
   // ── Staff ──────────────────────────────────────────────────
 
+  // Each person with their changes of role and pay by week (changes, as
+  // GET /setup gives the group's) and this week's Monday (this_week).
   app.get('/venues/:venueId/staff', { preHandler: requirePermission('staff', 'view') }, async (req) =>
     withTenant(req.tenantId, async tx => {
       await assertVenue(tx, req.tenantId, req.params.venueId)
-      return loadStaff(tx, req.tenantId, req.params.venueId, { withPeriods: true })
+      const staff = await loadStaff(tx, req.tenantId, req.params.venueId, { withPeriods: true })
+      const changes = {}
+      for (const c of await ruleChangeRows(tx, req.tenantId, { staffIds: staff.map(s => s.id) })) {
+        (changes[c.staff_id] ??= []).push(c)
+      }
+      // this_week: the Monday a change with no week starts from, in the
+      // venue's time zone (fromWeekFor()); on each person, as the reply is a list.
+      const thisWeek = await thisWeekFor(tx, req.tenantId, req.params.venueId)
+      return staff.map(s => ({ ...s, changes: changes[s.id] ?? [], this_week: thisWeek }))
     }))
 
   app.post('/venues/:venueId/staff', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
@@ -607,42 +1137,55 @@ export default async function rotaRoutes(app) {
     return { ok: true }
   })
 
+  // name, is_active and the group's own fields apply to every week. Role
+  // and pay apply from a week (from_week, default this week): each field,
+  // and each shift's own rate, is one change; pay type, paid per, rate and
+  // own shift rates are one pay and move together (setRules() fills in the
+  // ones not sent at their value that week, RULE_GROUPS), so a rate or an
+  // own rate from an earlier week also replaces a later switch to fixed
+  // pay and its own rates, listed in replaces. shift_rates is the whole
+  // list of own rates from the week: a shift left out has no own rate from
+  // then; shifts not the group's are dropped. dry_run says what would change.
   app.patch('/venues/:venueId/staff/:id', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
-    const b = StaffPatch.parse(req.body)
-    const { shift_rates, custom, ...rest } = b
-    const fields = Object.keys(rest).filter(k => rest[k] !== undefined)
-    if (!fields.length && !shift_rates && !custom) throw httpError(400, 'No fields to update')
+    const { shift_rates, custom, name, is_active, from_week, dry_run, ...dated } = StaffPatch.parse(req.body)
+    if (name === undefined && is_active === undefined && !shift_rates && !custom
+        && !Object.values(dated).some(v => v !== undefined)) throw httpError(400, 'No fields to update')
     return withTenant(req.tenantId, async tx => {
-      const [exists] = await tx`
-        SELECT id FROM cash_staff WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId} AND venue_id = ${req.params.venueId}
-      `
-      if (!exists) throw httpError(404, 'Staff member not found')
-      await assertRole(tx, req.tenantId, rest.role_id)
-      if (fields.length) {
-        await tx`
-          UPDATE cash_staff SET ${tx(Object.fromEntries(fields.map(k => [k, rest[k]])), ...fields)}
-           WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
-        `
+      const s = await ownStaff(tx, req.tenantId, req.params.venueId, req.params.id)
+      await assertRole(tx, req.tenantId, dated.role_id)
+      const changes = ruleChanges(dated, STAFF_RULES, { staff_id: s.id })
+      if (shift_rates) changes.push(...await shiftRateChanges(tx, req.tenantId, s.id, shift_rates))
+      const values = custom ? await customValues(tx, req.tenantId, 'staff.people', custom) : null
+      const impact = await setRules(tx, req, changes, { fromWeek: from_week, dryRun: dry_run, venueId: req.params.venueId })
+      if (!dry_run) {
+        const direct = defined({ name, is_active })
+        if (Object.keys(direct).length) {
+          await tx`UPDATE cash_staff SET ${tx(direct, ...Object.keys(direct))} WHERE id = ${s.id} AND tenant_id = ${req.tenantId}`
+        }
+        if (values) await writeCustom(tx, req.tenantId, 'staff.people', s.id, values)
       }
-      if (shift_rates) await replaceShiftRates(tx, req.tenantId, req.params.id, shift_rates)
-      if (custom) await writeCustom(tx, req.tenantId, 'staff.people', req.params.id, await customValues(tx, req.tenantId, 'staff.people', custom))
-      return { id: req.params.id }
+      return { id: s.id, ...impact }
     })
   })
 
-  // Staff with wages or rota history are deactivated rather than deleted.
+  // Staff with wages, rota history or tips in any week are switched off
+  // rather than deleted: deleting them would take their part out of past
+  // weeks (other people's tips with it).
   app.delete('/venues/:venueId/staff/:id', { preHandler: requirePermission('staff', 'manage') }, async (req, reply) => {
     await withTenant(req.tenantId, async tx => {
-      const [used] = await tx`
-        SELECT 1 FROM cash_wage_entries WHERE staff_id = ${req.params.id} AND tenant_id = ${req.tenantId}
-        UNION ALL
-        SELECT 1 FROM rota_entries WHERE staff_id = ${req.params.id} AND tenant_id = ${req.tenantId}
-        LIMIT 1
+      const s = await ownStaff(tx, req.tenantId, req.params.venueId, req.params.id)
+      const [{ used }] = await tx`
+        SELECT EXISTS (SELECT 1 FROM cash_wage_entries WHERE tenant_id = ${req.tenantId} AND staff_id = ${s.id})
+            OR EXISTS (SELECT 1 FROM rota_entries WHERE tenant_id = ${req.tenantId} AND staff_id = ${s.id})
+            OR EXISTS (SELECT 1 FROM rota_week_staff WHERE tenant_id = ${req.tenantId} AND staff_id = ${s.id})
+            OR EXISTS (SELECT 1 FROM rota_tip_moves WHERE tenant_id = ${req.tenantId} AND from_staff_id = ${s.id})
+            OR EXISTS (SELECT 1 FROM rota_tip_move_lines WHERE tenant_id = ${req.tenantId} AND to_staff_id = ${s.id})
+            OR EXISTS (SELECT 1 FROM rota_week_pot_manual WHERE tenant_id = ${req.tenantId} AND staff_id = ${s.id})
+            OR EXISTS (SELECT 1 FROM rota_week_pot_payees WHERE tenant_id = ${req.tenantId} AND ${s.id} = ANY(staff_ids))
+            OR EXISTS (SELECT 1 FROM rota_pay_adjustments WHERE tenant_id = ${req.tenantId} AND staff_id = ${s.id}) AS used
       `
-      const [row] = used
-        ? await tx`UPDATE cash_staff SET is_active = false WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId} AND venue_id = ${req.params.venueId} RETURNING id`
-        : await tx`DELETE FROM cash_staff WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId} AND venue_id = ${req.params.venueId} RETURNING id`
-      if (!row) throw httpError(404, 'Staff member not found')
+      if (used) await tx`UPDATE cash_staff SET is_active = false WHERE id = ${s.id} AND tenant_id = ${req.tenantId}`
+      else await tx`DELETE FROM cash_staff WHERE id = ${s.id} AND tenant_id = ${req.tenantId}`
     })
     return reply.code(204).send()
   })
@@ -733,16 +1276,20 @@ export default async function rotaRoutes(app) {
     const monday = mondayOf(req.params.week)
     return withTenant(req.tenantId, async tx => {
       await assertVenue(tx, req.tenantId, req.params.venueId)
-      const [settings, shifts, entries, removedIds] = await Promise.all([
-        loadSettings(tx, req.tenantId), loadShifts(tx, req.tenantId),
+      // The shifts as they were that week (times, points, on the rota or
+      // not), and each person's role as it was that week.
+      const [settings, book, entries, removedIds] = await Promise.all([
+        loadSettings(tx, req.tenantId), loadRuleBook(tx, req.tenantId, new Map()),
         loadEntries(tx, req.tenantId, req.params.venueId, monday),
         loadRemoved(tx, req.tenantId, req.params.venueId, monday),
       ])
+      const { shifts } = book.at(monday)
       const withEntries = new Set(entries.map(e => e.staff_id))
       const removed = new Set(removedIds)
       const dates = weekDates(monday)
       const offDays = await loadOffDays(tx, req.tenantId, req.params.venueId, dates)
       const all = (await loadStaff(tx, req.tenantId, req.params.venueId, { activeOnly: true, alsoIds: [...withEntries] }))
+        .map(s => book.person(s, monday))
         .map(({ id, name, role_name, is_active, sort_order, left_on }) => ({
           id, name, role_name, is_active, sort_order, left_on, off_days: offDays.get(id) ?? {},
         }))
@@ -819,6 +1366,16 @@ export default async function rotaRoutes(app) {
       if (shiftIds.length) {
         const ok = await tx`SELECT id FROM rota_shifts WHERE tenant_id = ${req.tenantId} AND id = ANY(${shiftIds}::uuid[])`
         if (ok.length !== shiftIds.length) throw httpError(400, 'Unknown shift')
+        // A shift that isn't on the rota this week (Rota setup) can't be
+        // ticked; a tick already stored is kept as it is.
+        const { shifts } = await rulesAt(tx, req.tenantId, monday)
+        const off = new Map(shifts.filter(s => !s.is_active && shiftIds.includes(s.id)).map(s => [s.id, s]))
+        if (off.size) {
+          const stored = new Set((await loadEntries(tx, req.tenantId, req.params.venueId, monday))
+            .filter(e => e.shift_id).map(e => `${e.staff_id}|${e.work_date}|${e.shift_id}`))
+          const added = entries.find(e => off.has(e.shift_id) && !stored.has(`${e.staff_id}|${e.work_date}|${e.shift_id}`))
+          if (added) throw httpError(422, await shiftOffText(tx, req.tenantId, off.get(added.shift_id), monday))
+        }
       }
 
       await tx`
@@ -877,8 +1434,13 @@ export default async function rotaRoutes(app) {
       const offDays = await loadOffDays(tx, req.tenantId, req.params.venueId, weekDates(monday))
       const worked = (await loadEntries(tx, req.tenantId, req.params.venueId, source)).filter(e => e.status === 'on')
       if (!worked.length) throw httpError(422, `Nobody working on the rota for the week of ${source}`)
-      const src = worked.filter(e => !removed.has(e.staff_id) && !offDays.get(e.staff_id)?.[addDays(e.work_date, offsetDays)])
-      if (!src.length) throw httpError(422, 'Everyone working that week is off this week\'s rota')
+      const onRota = worked.filter(e => !removed.has(e.staff_id) && !offDays.get(e.staff_id)?.[addDays(e.work_date, offsetDays)])
+      if (!onRota.length) throw httpError(422, 'Everyone working that week is off this week\'s rota')
+      // Nor on a shift that isn't on the rota this week (Rota setup).
+      const { shifts } = await rulesAt(tx, req.tenantId, monday)
+      const shiftOff = new Set(shifts.filter(s => !s.is_active).map(s => s.id))
+      const src = onRota.filter(e => !e.shift_id || !shiftOff.has(e.shift_id))
+      if (!src.length) throw httpError(422, 'None of those shifts is on the rota this week (Rota setup)')
       await tx`
         DELETE FROM rota_entries
          WHERE tenant_id = ${req.tenantId} AND venue_id = ${req.params.venueId}
@@ -954,7 +1516,9 @@ export default async function rotaRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       await assertVenue(tx, req.tenantId, req.params.venueId)
       const pot = await assertPot(tx, req.tenantId, req.params.potId)
-      if (pot.distribution !== 'manual') throw httpError(422, 'This pot is not shared manually')
+      // Shared by hand in that week (Rota setup by week).
+      const { pots } = await rulesAt(tx, req.tenantId, monday)
+      if (pots.find(p => p.id === pot.id)?.distribution !== 'manual') throw httpError(422, 'This pot is not shared manually')
       const rows = amounts.filter(a => a.amount != null && a.amount > 0)
       if (rows.length) {
         const ok = await tx`

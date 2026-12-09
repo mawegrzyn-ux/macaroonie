@@ -159,6 +159,9 @@ then add a line here.
   - Also build `pos/` when a device app changed.
 - [ ] **No typographic quotes as delimiters and no invisible characters** in the changed files
   (rule 25).
+- [ ] **No ORDER BY on a `::text AS <same name>` column.** It sorts the text by the database's
+  collation: CI's en_US puts '-infinity' after the dates, a local C database before them
+  (`general.md`, 9 Dec 2026). Sort by the table column.
 
 **Tests to run before pushing, at the least**
 - The shared tests: `node --test shared/test/*.test.mjs shared/pos/test/*.test.mjs`, then

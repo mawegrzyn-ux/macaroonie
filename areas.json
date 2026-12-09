@@ -914,6 +914,7 @@
     "api/test/pepper-registry.test.mjs",
     "api/test/pepper-requests.test.mjs",
     "api/test/pepper-review.test.mjs",
+    "api/test/pepper-rota-weeks.test.mjs",
     "api/test/pepper-rules.test.mjs",
     "api/test/pepper-today.test.mjs",
     "api/test/pepper-tools-registry.test.mjs",
@@ -1249,12 +1250,18 @@
     "api/src/routes/rota.js",
     "api/src/services/paymentGateways/payAtVenue.js",
     "api/src/services/rotaCalc.js",
+    "api/src/services/rotaRules.js",
+    "api/test/rota-rule-weeks.test.mjs",
+    "api/test/rota-rules-unit.test.mjs",
     "api/test/support/rotaWeek.mjs",
-    "shared/payMethod.js"
+    "shared/payMethod.js",
+    "shared/test/tipPots.test.mjs",
+    "shared/tipPots.js"
    ],
    "public": [
     "admin/src/components/staff/shared.jsx",
     "api/src/services/rotaCalc.js",
+    "api/src/services/rotaRules.js",
     "shared/nav/rota.js",
     "shared/payMethod.js"
    ]
