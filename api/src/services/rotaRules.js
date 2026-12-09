@@ -18,6 +18,7 @@
 //   timelines(rows)      Map 'rule|subjectKey' -> [{ id, from, value }], sorted
 //   valueAt(...)         a field's value in the week of a Monday
 //   normalise(list)      equal neighbours merged, a lone '-infinity' row dropped
+//   sameTimeline(...)    two timelines give every week the same value
 //   nextTimeline(...)    a field's timeline after a change (pure)
 //   thisWeekFor(...)     this week's Monday, in the venue's (or first venue's) zone
 //   fromWeekFor(...)     the week a change starts from (default this week)
@@ -309,6 +310,20 @@ export function normalise(list) {
 }
 
 /**
+ * Whether two timelines of a field give every week the same value: each
+ * normalised, a field with no rows its live value (tail) in every week.
+ * A change whose timeline after it is the one before it writes nothing.
+ */
+export function sameTimeline(a, aTail, b, bTail) {
+  const full = (list, tail) => {
+    const n = normalise(list)
+    return n.length ? n : [{ from: '', value: tail }]
+  }
+  const x = full(a, aTail), y = full(b, bTail)
+  return x.length === y.length && x.every((e, i) => e.from === y[i].from && sameValue(e.value, y[i].value))
+}
+
+/**
  * A field's timeline after setting `value` from `from` ('start' = every
  * week, else a Monday): { list, replaces }. Rows of the old list keep their
  * ids; a row without one is new. replaces = the changes from that week on
@@ -496,67 +511,117 @@ async function potVenues(tx, tenantId, potId = null) {
   return rows.map(r => r.venue_id)
 }
 
+const weekKey = (venueId, monday) => venueId + '|' + monday
+
 /**
- * Which venue weeks the planned changes can reach: a test (venueId, monday)
- * -> boolean, or null for every venue week. A person's rules and a shift's
- * (shifts are the group's) reach every week they are read in (ruleImpact
- * already narrows a person's to their own rows); a source reaches its own
- * venue; a pot and the group's tip rounding the venues its money is in; a
- * role's multiplier the venues of the people holding the role that week.
+ * Which venue weeks each planned change can reach, in [lo, hi): one test
+ * (venueId, monday) -> boolean per change, in the order of planned, null for
+ * every venue week. A person's rules reach every week they are read in
+ * (ruleImpact already narrows them to the person's own rows). A shift's reach
+ * the venue weeks with a tick of that shift or any hourly period (every
+ * period is split by the shifts on that week: rotaCalc's entryPieces()). A
+ * source reaches its own venue; a pot and the group's tip rounding the
+ * venues its money is in; a role's multiplier the venues of the people
+ * holding the role that week. A rule not named here reaches every venue
+ * week: safe, but loud.
  */
-async function reachOf(tx, tenantId, planned) {
-  if (!planned || planned.some(p => personal(p.rule) || p.rule.startsWith('shift.'))) return null
-  const venues = new Set()
-  const roles = new Set()
-  for (const p of planned) {
-    if (p.rule === 'tip_round_to' || p.rule === 'tip_round_mode') {
-      for (const v of await potVenues(tx, tenantId)) venues.add(v)
-    } else if (p.rule.startsWith('pot.')) {
-      for (const v of await potVenues(tx, tenantId, p.subj.pot_id)) venues.add(v)
-    } else if (p.rule === 'source.pot') {
-      const [s] = await tx`SELECT venue_id FROM cash_sc_sources WHERE id = ${p.subj.source_id} AND tenant_id = ${tenantId}`
-      if (s) venues.add(s.venue_id)
-    } else if (p.rule === 'role.points_multiplier') {
-      roles.add(p.subj.role_id)
-    } else {
-      return null
+async function reachOf(tx, tenantId, planned, { lo, hi }) {
+  const shiftIds = [...new Set(planned.filter(p => p.rule.startsWith('shift.')).map(p => p.subj.shift_id))]
+  const shiftWeeks = new Map()   // shift id ('' = hourly periods) -> Set of venue|monday
+  if (shiftIds.length) {
+    const rows = await tx`
+      SELECT DISTINCT venue_id, shift_id,
+             (work_date - (EXTRACT(ISODOW FROM work_date)::int - 1))::date::text AS monday
+        FROM rota_entries
+       WHERE tenant_id = ${tenantId} AND (shift_id = ANY(${shiftIds}::uuid[]) OR shift_id IS NULL)
+         AND work_date >= ${dayParam(lo)}::text::date AND work_date < ${hi}::text::date
+    `
+    for (const r of rows) {
+      const k = r.shift_id ?? ''
+      if (!shiftWeeks.has(k)) shiftWeeks.set(k, new Set())
+      shiftWeeks.get(k).add(weekKey(r.venue_id, r.monday))
     }
   }
-  let holds = () => false
-  if (roles.size) {
-    const [staff, rows] = await Promise.all([
-      tx`SELECT id, venue_id, role_id FROM cash_staff WHERE tenant_id = ${tenantId}`,
-      tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes WHERE tenant_id = ${tenantId} AND rule = 'staff.role_id' ORDER BY from_week, id`,
-    ])
-    const tl = timelines(rows)
-    holds = (venueId, monday) => staff.some(s =>
-      s.venue_id === venueId && roles.has(valueAt(tl, 'staff.role_id', { staff_id: s.id }, monday, s.role_id)))
+  const pots = new Map()   // pot id ('' = every pot) -> Set of venue ids
+  const venuesOfPot = async potId => {
+    if (!pots.has(potId)) pots.set(potId, new Set(await potVenues(tx, tenantId, potId || null)))
+    return pots.get(potId)
   }
-  return (venueId, monday) => venues.has(venueId) || holds(venueId, monday)
+  let holders = null
+  const holds = async roleId => {
+    if (!holders) {
+      const [staff, rows] = await Promise.all([
+        tx`SELECT id, venue_id, role_id FROM cash_staff WHERE tenant_id = ${tenantId}`,
+        tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes WHERE tenant_id = ${tenantId} AND rule = 'staff.role_id' ORDER BY from_week, id`,
+      ])
+      holders = { staff, tl: timelines(rows) }
+    }
+    const { staff, tl } = holders
+    return (venueId, monday) => staff.some(s =>
+      s.venue_id === venueId && valueAt(tl, 'staff.role_id', { staff_id: s.id }, monday, s.role_id) === roleId)
+  }
+  const tests = []
+  for (const p of planned) {
+    if (personal(p.rule)) {
+      tests.push(null)
+    } else if (p.rule.startsWith('shift.')) {
+      const own = shiftWeeks.get(p.subj.shift_id), periods = shiftWeeks.get('')
+      tests.push((venueId, monday) => !!(own?.has(weekKey(venueId, monday)) || periods?.has(weekKey(venueId, monday))))
+    } else if (p.rule === 'tip_round_to' || p.rule === 'tip_round_mode' || p.rule.startsWith('pot.')) {
+      const venues = await venuesOfPot(p.rule.startsWith('pot.') ? p.subj.pot_id : '')
+      tests.push(venueId => venues.has(venueId))
+    } else if (p.rule === 'source.pot') {
+      const [s] = await tx`SELECT venue_id FROM cash_sc_sources WHERE id = ${p.subj.source_id} AND tenant_id = ${tenantId}`
+      tests.push(venueId => !!s && venueId === s.venue_id)
+    } else if (p.rule === 'role.points_multiplier') {
+      tests.push(await holds(p.subj.role_id))
+    } else {
+      tests.push(null)
+    }
+  }
+  return tests
+}
+
+/**
+ * Whether a planned change moves the value its field has in the week of
+ * `monday`: the field's value then before the change and after it differ.
+ * A change without its timelines (a shift or pot just made) moves every
+ * week from its start.
+ */
+function movesWeek(p, monday) {
+  if (!p.next) return true
+  return !sameValue(valueIn(p.before, monday, p.tail), valueIn(p.next, monday, p.value))
 }
 
 /**
  * What a change from `week` reaches: past_weeks, the venue weeks before this
- * week already on the rota that the change can reach ([{ venue_id,
- * venue_name, from, to, weeks }]); this_week_changes, whether this week
- * also has rota data the change reaches; and wage_weeks, the Cash Recon wage
- * lists of the past weeks with people on them ([{ venue_id, week_start }]),
- * which keep their figures until filled again from the Rota page. Only a
- * change that can move pay (PAY_RULES) has wage_weeks: tips never go into
- * them. planned: the changes ([{ rule, subj }]). With staffIds, only those
- * people's.
+ * week already on the rota whose figures it changes ([{ venue_id,
+ * venue_name, from, to, weeks }]); this_week_changes, whether this week also
+ * has rota data it changes; and wage_weeks, the Cash Recon wage lists of
+ * those past weeks with people on them ([{ venue_id, week_start }]), which
+ * keep their figures until filled again from the Rota page: never a week the
+ * rota holds nothing for (a wage typed in by hand), which Fill Cash Recon
+ * wages can't redo. A week counts only when a change reaches it (reachOf())
+ * and moves its value (a change from an earlier week to the value those
+ * weeks have already changes nothing there). Only a change that can move
+ * pay (PAY_RULES) has wage_weeks: tips never go into them. planned: the
+ * changes ([{ rule, subj }], with setRules()'s before / next / tail / value
+ * where it has them). With staffIds, only those people's.
  */
 export async function ruleImpact(tx, tenantId, week, { staffIds = null, planned = null } = {}) {
   const lo = week.from === 'start' ? null : week.from
+  const hi = addDays(week.this_week, 7)
   const none = { past_weeks: [], wage_weeks: [], this_week_changes: false }
   if (lo != null && lo > week.this_week) return none
-  const reach = await reachOf(tx, tenantId, planned)
-  const reaches = (venueId, monday) => !reach || reach(venueId, monday)
+  const tests = planned ? await reachOf(tx, tenantId, planned, { lo, hi }) : null
+  // Whether a change (a pay one, with pay) reaches and moves a venue week.
+  const changes = (venueId, monday, pay = false) => !planned || planned.some((p, i) =>
+    (!pay || PAY_RULES.has(p.rule)) && (!tests[i] || tests[i](venueId, monday)) && movesWeek(p, monday))
   const wages = !planned || planned.some(p => PAY_RULES.has(p.rule))
   const [rows, wageRows] = await Promise.all([
     tx`
       SELECT DISTINCT d.venue_id, v.name AS venue_name, d.monday::text AS monday
-        FROM (${weekData(tx, tenantId, { lo, hi: addDays(week.this_week, 7), staffIds })}) d
+        FROM (${weekData(tx, tenantId, { lo, hi, staffIds })}) d
         JOIN venues v ON v.id = d.venue_id AND v.tenant_id = ${tenantId}
        ORDER BY v.name, d.venue_id, monday
     `,
@@ -573,16 +638,21 @@ export async function ruleImpact(tx, tenantId, week, { staffIds = null, planned 
       `
       : [],
   ])
-  const reached = rows.filter(r => reaches(r.venue_id, r.monday))
+  const reached = rows.filter(r => changes(r.venue_id, r.monday))
+  const before = reached.filter(r => r.monday < week.this_week)
   const past = new Map()
-  for (const r of reached.filter(r => r.monday < week.this_week)) {
+  for (const r of before) {
     const p = past.get(r.venue_id)
     if (!p) past.set(r.venue_id, { venue_id: r.venue_id, venue_name: r.venue_name, from: r.monday, to: r.monday, weeks: 1 })
     else { p.to = r.monday; p.weeks++ }
   }
+  // The wage lists of the past weeks a pay change moves: weeks the rota
+  // holds (for staffIds, those people's), so fill-wages can redo them.
+  const onRota = new Set(before.filter(r => changes(r.venue_id, r.monday, true)).map(r => weekKey(r.venue_id, r.monday)))
   return {
     past_weeks: [...past.values()],
-    wage_weeks: wageRows.filter(w => reaches(w.venue_id, w.week_start)).map(w => ({ venue_id: w.venue_id, week_start: w.week_start })),
+    wage_weeks: wageRows.filter(w => onRota.has(weekKey(w.venue_id, w.week_start)))
+      .map(w => ({ venue_id: w.venue_id, week_start: w.week_start })),
     this_week_changes: reached.some(r => r.monday === week.this_week),
   }
 }
@@ -640,9 +710,9 @@ async function checkShiftLengths(tx, tenantId, planned, tl, from) {
  * caller named). opts: fromWeek ('start', a day, or none for this week),
  * dryRun, venueId (whose time zone "this week" is in).
  *
- * A change whose value is the field's value this week is skipped (so a
- * whole-record save writes only what it changed), unless it is named for
- * every week and the field has rows. Returns the impact, before anything is
+ * A change the caller named is skipped when it changes no week (the field's
+ * timeline after it would be the one it has); a derived change when its
+ * value is the field's value this week. Returns the impact, before anything is
  * written: { from_week, every_week, this_week, changes: [{ rule, subj, from,
  * to, kept }], replaces: [{ id, rule, subj, from_week, value }], past_weeks,
  * wage_weeks, this_week_changes } (ruleImpact()). from is the value the
@@ -684,11 +754,15 @@ export async function setRules(tx, req, changes, { fromWeek, dryRun = false, ven
     const tail = await def.readTail(tx, tenantId, c.subj)
     if (tail === undefined) throw httpError(404, NOT_FOUND[def.subject])
     const before = tl.get(c.rule + '|' + subjectKey(c.subj)) ?? []
-    // Equal to this week's value: nothing to write, except a change named
-    // for every week of a field with rows (which clears its history). A
-    // change worked out from a list (derived) never does that.
-    if (sameValue(c.value, tail) && (c.derived || !(week.from === 'start' && before.length))) continue
+    // A change worked out from a list (derived) equal to this week's value
+    // is skipped, so a whole list saved for every week, or from an earlier
+    // week, never flattens the items it leaves as they are.
+    if (c.derived && sameValue(c.value, tail)) continue
     const { list: next, replaces } = nextTimeline(before, { from: week.from, value: c.value, tail })
+    // A change the caller named is skipped only when it changes no week:
+    // the field's timeline after it is the one it has. The same value from
+    // an earlier week than a later change of it moves that change back.
+    if (sameTimeline(before, tail, next, c.value)) continue
     planned.push({
       ...c, tail, before, next, replaces,
       was: week.from === 'start' ? tail : valueIn(before, week.from, tail),

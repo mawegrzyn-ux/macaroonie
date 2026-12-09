@@ -6,7 +6,11 @@
 // staff PATCH's dry run). A person with nothing on the rota before the week
 // changes for every week; a later week is refused (the API's own 422); a name
 // alone has no week. A change from a week that already has one says what the
-// weeks before it keep, and names each later change it replaces.
+// weeks before it keep, and names each later change it replaces (a rate as
+// the bare amount). The same rate from an earlier week than a rise already
+// made moves the rise back; a value every week from the one picked already
+// has is said plainly and never saved or reported as saved. Weeks are
+// written 'w/c 12 Oct 2026', as the Rota page names them.
 // The clock: "this week" comes from the API's own answer, and is only checked
 // as a Monday after the weeks on the rota here.
 import test from 'node:test'
@@ -48,6 +52,10 @@ const filledWage = async week => (await sql`
    WHERE r.tenant_id = ${ids.a} AND r.venue_id = ${V} AND r.week_start = ${week}::date AND e.staff_id = ${jo.id}
 `)[0]?.total
 const isMonday = d => new Date(d + 'T00:00:00Z').getUTCDay() === 1
+const wc = monday => 'w/c ' + new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
+  .format(new Date(monday + 'T12:00:00Z'))
+const rateRows = async () => (await ok(owner.get(`${R}/venues/${V}/staff`))).find(s => s.id === jo.id).changes
+  .filter(c => c.rule === 'staff.default_rate').map(c => [c.from_week, c.value])
 
 test.before(async () => {
   ids = await resetAndSeed()
@@ -79,11 +87,11 @@ test('from an earlier week: the card says the week, what earlier weeks keep, and
     'Jo, Ware',
     'Role: Chef → Server',
     'Pay: £10.00 an hour → £13.00 an hour',
-    'From the week of Mon 12 Oct; earlier weeks keep role Chef, pay £10.00 an hour.',
+    'From w/c 12 Oct 2026; earlier weeks keep role Chef, pay £10.00 an hour.',
   ])
   assert.equal(card.warningTitle, 'Check')
   assert.deepEqual(card.warnings, [
-    'Changes 2 weeks already on the rota; wages filled for 1 of them stay as they are until filled again from the Rota page.',
+    'Changes 2 weeks already on the rota; wages already filled for 1 of those weeks stay as they are until filled again from the Rota page.',
   ])
   assert.equal(await ruleRows(), 0, 'the card writes nothing')
   assert.deepEqual(await joIn(w2), [40, 'Chef'])
@@ -92,7 +100,7 @@ test('from an earlier week: the card says the week, what earlier weeks keep, and
   assert.deepEqual(done, {
     name: 'Jo',
     changes: ['Role: Chef → Server', 'Pay: £10.00 an hour → £13.00 an hour'],
-    from_week: 'Mon 12 Oct to Sun 18 Oct',
+    from_week: 'w/c 12 Oct 2026',
     message: 'Saved.',
   })
   assert.deepEqual(await joIn(w1), [40, 'Chef'], 'the week before keeps role and pay')
@@ -110,7 +118,7 @@ test('no week given: this week, pinned; earlier weeks keep how they were paid', 
   const input = { venue: 'Ware', person: 'Jo', pay_method: 'bank' }
   const card = await describe(input)
   assert.ok(isMonday(card.pin.from_week) && card.pin.from_week > w3, 'this week')
-  assert.match(card.lines.at(-1), /^From the week of \w{3} \d{1,2} \w{3,4} \(this week\); earlier weeks keep paid by cash\.$/)
+  assert.equal(card.lines.at(-1), 'From ' + wc(card.pin.from_week) + ' (this week); earlier weeks keep paid by cash.')
   assert.equal(card.warnings, undefined, 'nothing on the rota from this week')
 
   await confirm(input, card)
@@ -124,7 +132,7 @@ test('no week given: this week, pinned; earlier weeks keep how they were paid', 
 test('nothing on the rota before the week: the change is for every week', async () => {
   const card = await describe({ venue: 'Ware', person: 'Sam', rate: 11, from_week: w2 })
   assert.deepEqual(card.pin, { from_week: w2 })
-  assert.equal(card.lines.at(-1), 'For every week: Sam has nothing on the rota before the week of Mon 12 Oct.')
+  assert.equal(card.lines.at(-1), 'For every week: Sam has nothing on the rota before w/c 12 Oct 2026.')
   assert.equal(card.warnings, undefined)
 })
 
@@ -145,14 +153,73 @@ test('a change from a week that has one already: earlier weeks keep the value be
   await ok(owner.patch(`${R}/venues/${V}/staff/${jo.id}`, { default_rate: 15, from_week: w3 }))
   const before = await ruleRows()
   const card = await describe({ venue: 'Ware', person: 'Jo', rate: 14, from_week: w2 })
+  // The pay line starts from what the week picked had (£13 in w/c 12 Oct),
+  // not this week's £15.
   assert.deepEqual(card.lines.slice(1), [
-    'Pay: £15.00 an hour → £14.00 an hour',
-    'From the week of Mon 12 Oct; earlier weeks keep pay £10.00 an hour.',
+    'Pay: £13.00 an hour → £14.00 an hour',
+    'From w/c 12 Oct 2026; earlier weeks keep pay £10.00 an hour.',
   ])
   assert.deepEqual(card.warnings, [
-    'Changes 2 weeks already on the rota; wages filled for 1 of them stay as they are until filled again from the Rota page.',
-    'This replaces the change from w/c 12 Oct 2026 (pay: £13.00 an hour), which is removed.',
-    'This replaces the change from w/c 19 Oct 2026 (pay: £15.00 an hour), which is removed.',
+    'Changes 2 weeks already on the rota; wages already filled for 1 of those weeks stay as they are until filled again from the Rota page.',
+    'This replaces the change from w/c 12 Oct 2026 (pay: £13.00), which is removed.',
+    'This replaces the change from w/c 19 Oct 2026 (pay: £15.00), which is removed.',
   ])
   assert.equal(await ruleRows(), before, 'the card writes nothing')
+})
+
+test('the owner\'s case: a rise this week, then the same rate from an earlier week, moves the rise back', async () => {
+  // Jo: £10 before week 2, £13 from week 2, £15 from week 3; a rise to £16 this week.
+  await ok(owner.patch(`${R}/venues/${V}/staff/${jo.id}`, { default_rate: 16 }))
+  assert.deepEqual(await rateRows(), [[thisWeek, 16], [w3, 15], [w2, 13], ['-infinity', 10]])
+  const input = { venue: 'Ware', person: 'Jo', rate: 16, from_week: w2 }
+  const card = await describe(input)
+  assert.deepEqual(card.lines, [
+    'Jo, Ware',
+    'Pay: £13.00 an hour → £16.00 an hour',
+    'From w/c 12 Oct 2026; earlier weeks keep pay £10.00 an hour.',
+  ])
+  assert.deepEqual(card.warnings, [
+    'Changes 2 weeks already on the rota; wages already filled for 1 of those weeks stay as they are until filled again from the Rota page.',
+    'This replaces the change from w/c 12 Oct 2026 (pay: £13.00), which is removed.',
+    'This replaces the change from w/c 19 Oct 2026 (pay: £15.00), which is removed.',
+    'This replaces the change from ' + wc(thisWeek) + ' (pay: £16.00), which is removed.',
+  ])
+  const done = await confirm(input, card)
+  assert.deepEqual(done, { name: 'Jo', changes: ['Pay: £13.00 an hour → £16.00 an hour'], from_week: 'w/c 12 Oct 2026', message: 'Saved.' })
+  assert.deepEqual(await rateRows(), [[w2, 16], ['-infinity', 10]], 'written from week 2; the later changes replaced')
+  assert.deepEqual((await joIn(w1))[0], 40, 'the week before keeps £10')
+  assert.deepEqual((await joIn(w2))[0], 64, 'four hours at £16')
+  assert.deepEqual((await joIn(w3))[0], 64)
+})
+
+test('a value every week from the one picked already has: said plainly, nothing saved, never reported as saved', async () => {
+  const rows = await ruleRows()
+  // The same rate from the same week again: nothing to do.
+  await assert.rejects(describe({ venue: 'Ware', person: 'Jo', rate: 16, from_week: addDays(w2, 3) }), err => {
+    assert.equal(err.status, 422)
+    assert.equal(err.message, 'Jo is already on £16.00 an hour in every week from w/c 12 Oct 2026, so nothing changes.')
+    return true
+  })
+  // From a later week too: £16 holds there already.
+  await assert.rejects(describe({ venue: 'Ware', person: 'Jo', rate: 16, from_week: w3 }),
+    err => err.status === 422 && err.message === 'Jo is already on £16.00 an hour in every week from w/c 19 Oct 2026, so nothing changes.')
+  // With a change that does happen: the card says which part stays.
+  const input = { venue: 'Ware', person: 'Jo', rate: 16, role: 'Chef', from_week: w3 }
+  const card = await describe(input)
+  assert.deepEqual(card.lines, [
+    'Jo, Ware',
+    'Role: Server → Chef',
+    'From w/c 19 Oct 2026; earlier weeks keep role Server.',
+    'Jo is already on £16.00 an hour in every week from w/c 19 Oct 2026, so that stays as it is.',
+  ])
+  assert.equal(await ruleRows(), rows, 'the cards write nothing')
+  const done = await confirm(input, card)
+  assert.deepEqual(done, {
+    name: 'Jo', changes: ['Role: Server → Chef'], from_week: 'w/c 19 Oct 2026',
+    unchanged: ['Jo is already on £16.00 an hour in every week from w/c 19 Oct 2026.'],
+    message: 'Saved.',
+  })
+  assert.deepEqual(await rateRows(), [[w2, 16], ['-infinity', 10]], 'pay as it was')
+  assert.deepEqual(await joIn(w3), [64, 'Chef'])
+  assert.deepEqual(await joIn(w2), [64, 'Server'])
 })

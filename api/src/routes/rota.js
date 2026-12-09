@@ -14,10 +14,13 @@
 //   dry_run    say what would change and write nothing
 // and their replies carry the impact: from_week, every_week, this_week,
 // changes, replaces, past_weeks, wage_weeks, this_week_changes. A save
-// writes only the fields it changes: a pot's sources and a person's shift
-// rates are compared with how they are now. Names, sort orders and the
-// rest apply to every week. Something already used on a rota is switched
-// off from the week instead of deleted, so earlier weeks keep it.
+// writes only the fields it changes: a field given the value it already has
+// in every week from the week named writes nothing (the same value from an
+// earlier week than a later change of it moves that change back), and a
+// pot's sources and a person's shift rates are compared with how they are
+// now. Names, sort orders and the rest apply to every week. Something
+// already used on a rota is switched off from the week instead of deleted,
+// so earlier weeks keep it.
 //
 // Setup (tenant-wide; `staff` module):
 //   GET    /setup                               settings, shifts, roles, pots as set up this week
@@ -28,14 +31,14 @@
 //                                                tip_round_mode from a week }
 //   POST   /shifts   PATCH /shifts/:id   DELETE /shifts/:id?from_week=   PUT /shifts/reorder { ids }
 //          a new shift is on the rota from its week; points, times and is_active are dated;
-//          a shift used on a rota (or any hourly period) is switched off rather than deleted
+//          a shift used on a rota (ticked, or any hourly period) is switched off rather than deleted
 //   POST   /roles    PATCH /roles/:id    DELETE /roles/:id    PUT /roles/reorder  { ids }
 //          points_multiplier is dated; a role someone has or had can't be deleted (422)
 //   Tip pots (migration 108):
 //   POST   /pots     PATCH /pots/:id     DELETE /pots/:id?from_week=   PUT /pots/reorder   { ids }
 //          a pot carries payout_method cash | bank and payout_to shares | people (migration 143);
 //          source_ids (the Cash Recon SC sources feeding the pot) are saved with it, from the week;
-//          a pot that has held money is switched off rather than deleted
+//          a pot that has held money or is fed by a source is switched off rather than deleted
 //   POST   /pots/:id/lines             { name, kind: amount | percent }  manual line (value entered weekly, may be negative)
 //   PATCH  /pot-lines/:id  DELETE /pot-lines/:id  PUT /pots/:id/lines/reorder { ids }
 //          a line's kind is fixed once it has amounts; deleting one with amounts switches it off
@@ -351,6 +354,30 @@ async function datedCreate(tx, req, rule, subj, fromWeek) {
 }
 
 /**
+ * A shift or pot's On (rule shift.active / pot.active) for a delete's
+ * switch-off: already_off, whether it is off this week already (the impact
+ * plans no change of it), and off_from, the week it went off and has stayed
+ * off since (null when it is off in every week, or not off).
+ */
+async function offState(tx, tenantId, rule, id, impact) {
+  const already = !impact.changes.some(c => c.rule === rule)
+  if (!already) return { already_off: false, off_from: null }
+  const col = rule === 'shift.active' ? 'shift_id' : 'pot_id'
+  const rows = await tx`
+    SELECT from_week::text AS from_week, value FROM rota_rule_changes
+     WHERE tenant_id = ${tenantId} AND rule = ${rule} AND ${tx(col)} = ${id}
+     ORDER BY from_week
+  `
+  let since = null
+  for (const r of rows) {
+    if (r.from_week !== '-infinity' && r.from_week > impact.this_week) break
+    if (r.value === false) since ??= r.from_week
+    else since = null
+  }
+  return { already_off: true, off_from: since === '-infinity' ? null : since }
+}
+
+/**
  * Changes of rules by week as the setup pages list them, oldest first per
  * field, newest first overall: [{ id, rule, shift_id, role_id, staff_id,
  * pot_id, source_id, from_week, value, before, changed_by, changed_at }],
@@ -624,26 +651,28 @@ export default async function rotaRoutes(app) {
 
   // A shift used on a rota is switched off from the week (from_week), so
   // earlier weeks keep it and their pay: used = ticked on any week, or any
-  // hourly period (which may have overlapped it), or a change of it by
-  // week. Otherwise it is deleted. ?dry_run=true says which, and the impact.
+  // hourly period (every period is split by the shifts on its week). Its own
+  // changes by week (On, points, times) are not use: a shift nobody worked
+  // changed no figure, and its rows go with it (ON DELETE CASCADE).
+  // Otherwise it is deleted. ?dry_run=true says which, and the impact; a
+  // switch-off says what it found (used: 'rota'), and when the shift is off
+  // this week already (already_off), the week it went off (off_from, null
+  // when it is off in every week).
   app.delete('/shifts/:id', { preHandler: requirePermission('staff', 'manage') }, async (req, reply) => {
     const q = DatedQuery.parse(req.query ?? {})
     const out = await withTenant(req.tenantId, async tx => {
       const shift = await ownShift(tx, req.tenantId, req.params.id)
       const [{ used }] = await tx`
         SELECT EXISTS (SELECT 1 FROM rota_entries
-                        WHERE tenant_id = ${req.tenantId} AND (shift_id = ${shift.id} OR shift_id IS NULL))
-            OR EXISTS (SELECT 1 FROM rota_rule_changes WHERE tenant_id = ${req.tenantId} AND shift_id = ${shift.id}) AS used
+                        WHERE tenant_id = ${req.tenantId} AND (shift_id = ${shift.id} OR shift_id IS NULL)) AS used
       `
       if (!used) {
         if (!q.dry_run) await tx`DELETE FROM rota_shifts WHERE id = ${shift.id} AND tenant_id = ${req.tenantId}`
         return { action: 'delete' }
       }
-      return {
-        action: 'switch_off',
-        ...(await setRules(tx, req, [{ rule: 'shift.active', subj: { shift_id: shift.id }, value: false }],
-          { fromWeek: q.from_week, dryRun: q.dry_run })),
-      }
+      const impact = await setRules(tx, req, [{ rule: 'shift.active', subj: { shift_id: shift.id }, value: false }],
+        { fromWeek: q.from_week, dryRun: q.dry_run })
+      return { action: 'switch_off', used: 'rota', ...impact, ...(await offState(tx, req.tenantId, 'shift.active', shift.id, impact)) }
     })
     return q.dry_run ? out : reply.code(204).send()
   })
@@ -778,37 +807,41 @@ export default async function rotaRoutes(app) {
     })
   })
 
-  // A pot that has held money (amounts on its lines, manual shares, payees,
-  // a source feeding it now, or a change of it by week) is switched off from
-  // the week (from_week) and its sources stop feeding it then; earlier weeks
-  // keep it and their amounts. Otherwise it is deleted. ?dry_run=true says
-  // which, and the impact.
+  // A pot that has held money (amounts on its lines, manual shares, payees)
+  // or is fed by a source (a source feeding it now, or a source.pot change
+  // naming it) is switched off from the week (from_week) and its sources
+  // stop feeding it then; earlier weeks keep it and their amounts. Its own
+  // changes by week (On, sharing, payout) are not use: they go with it (ON
+  // DELETE CASCADE). Otherwise it is deleted. ?dry_run=true says which, and
+  // the impact; a switch-off says what it found (used: 'money' or 'source')
+  // and, when the pot is off this week already (already_off), the week it
+  // went off (off_from, null when it is off in every week).
   app.delete('/pots/:id', { preHandler: requirePermission('staff', 'manage') }, async (req, reply) => {
     const q = DatedQuery.parse(req.query ?? {})
     const out = await withTenant(req.tenantId, async tx => {
       const pot = await assertPot(tx, req.tenantId, req.params.id)
-      const [{ used }] = await tx`
+      const [{ money, source }] = await tx`
         SELECT EXISTS (SELECT 1 FROM rota_week_pot_lines wl
                          JOIN tip_pot_lines l ON l.id = wl.line_id AND l.tenant_id = wl.tenant_id
                         WHERE wl.tenant_id = ${req.tenantId} AND l.pot_id = ${pot.id})
             OR EXISTS (SELECT 1 FROM rota_week_pot_manual WHERE tenant_id = ${req.tenantId} AND pot_id = ${pot.id})
-            OR EXISTS (SELECT 1 FROM rota_week_pot_payees WHERE tenant_id = ${req.tenantId} AND pot_id = ${pot.id})
-            OR EXISTS (SELECT 1 FROM cash_sc_sources WHERE tenant_id = ${req.tenantId} AND tip_pot_id = ${pot.id})
+            OR EXISTS (SELECT 1 FROM rota_week_pot_payees WHERE tenant_id = ${req.tenantId} AND pot_id = ${pot.id}) AS money,
+               EXISTS (SELECT 1 FROM cash_sc_sources WHERE tenant_id = ${req.tenantId} AND tip_pot_id = ${pot.id})
             OR EXISTS (SELECT 1 FROM rota_rule_changes
-                        WHERE tenant_id = ${req.tenantId}
-                          AND (pot_id = ${pot.id} OR (rule = 'source.pot' AND value #>> '{}' = ${pot.id}))) AS used
+                        WHERE tenant_id = ${req.tenantId} AND rule = 'source.pot' AND value #>> '{}' = ${pot.id}) AS source
       `
-      if (!used) {
+      if (!money && !source) {
         if (!q.dry_run) await tx`DELETE FROM tip_pots WHERE id = ${pot.id} AND tenant_id = ${req.tenantId}`
         return { action: 'delete' }
       }
       const feeding = await tx`SELECT id FROM cash_sc_sources WHERE tenant_id = ${req.tenantId} AND tip_pot_id = ${pot.id}`
+      const impact = await setRules(tx, req, [
+        { rule: 'pot.active', subj: { pot_id: pot.id }, value: false },
+        ...feeding.map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, value: null, derived: true })),
+      ], { fromWeek: q.from_week, dryRun: q.dry_run })
       return {
-        action: 'switch_off',
-        ...(await setRules(tx, req, [
-          { rule: 'pot.active', subj: { pot_id: pot.id }, value: false },
-          ...feeding.map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, value: null, derived: true })),
-        ], { fromWeek: q.from_week, dryRun: q.dry_run })),
+        action: 'switch_off', used: money ? 'money' : 'source', ...impact,
+        ...(await offState(tx, req.tenantId, 'pot.active', pot.id, impact)),
       }
     })
     return q.dry_run ? out : reply.code(204).send()

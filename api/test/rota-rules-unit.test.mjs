@@ -1,7 +1,7 @@
 // Rota rules by week (migration 342): the pure parts of services/rotaRules.js,
 // with no database. timelines(), valueAt(), valueBefore(), normalise(),
-// nextTimeline(), zeroLengthWeek(), pickFromWeek(), PAY_RULES and each
-// rule's value schema.
+// nextTimeline(), sameTimeline(), zeroLengthWeek(), pickFromWeek(),
+// PAY_RULES and each rule's value schema.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -9,7 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   RULES, SUBJECTS, subjectKey, subjectOf, timelines, valueIn, valueAt, valueBefore, normalise, nextTimeline,
-  zeroLengthWeek, pickFromWeek, sameValue, cleanSurcharges, personal, PAY_RULES,
+  sameTimeline, zeroLengthWeek, pickFromWeek, sameValue, cleanSurcharges, personal, PAY_RULES,
 } from '../src/services/rotaRules.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -150,6 +150,35 @@ test('nextTimeline: a change from a week, again from an earlier week, back, and 
   r = nextTimeline(stored, { from: 'start', value: 0.5, tail: null })
   assert.deepEqual(r.list, [])
   assert.deepEqual(r.replaces.map(e => e.id), ['b'])
+})
+
+test('sameTimeline: a change that leaves every week as it was writes nothing; the same value from an earlier week does not', () => {
+  // A rise to 13 this week (7 Dec), over 10 before.
+  const stored = [{ id: 'a', from: '', value: 10 }, { id: 'b', from: '2026-12-07', value: 13 }]
+  let r = nextTimeline(stored, { from: '2026-12-07', value: 13, tail: 13 })
+  assert.ok(sameTimeline(stored, 13, r.list, 13), '13 from this week again: nothing to write')
+  r = nextTimeline(stored, { from: '2026-12-14', value: 13, tail: 13 })
+  assert.ok(sameTimeline(stored, 13, r.list, 13), 'from a later week that has it already')
+  // 13 from 12 Oct: the rise moves back, in place of this week's row.
+  r = nextTimeline(stored, { from: '2026-10-12', value: 13, tail: 13 })
+  assert.deepEqual(r.list, [{ id: 'a', from: '', value: 10 }, { from: '2026-10-12', value: 13 }])
+  assert.deepEqual(r.replaces.map(e => e.id), ['b'])
+  assert.ok(!sameTimeline(stored, 13, r.list, 13))
+  // No rows: the live value in every week.
+  r = nextTimeline([], { from: '2026-10-12', value: 13, tail: 13 })
+  assert.deepEqual(r.list, [])
+  assert.ok(sameTimeline([], 13, r.list, 13))
+  assert.ok(!sameTimeline([], 12, [], 13), 'a new value for every week')
+  // Every week with this week's value: a field with history loses it.
+  r = nextTimeline(stored, { from: 'start', value: 13, tail: 13 })
+  assert.ok(!sameTimeline(stored, 13, r.list, 13))
+  // Rows compare normalised, values as JSON whatever the order of their keys.
+  assert.ok(sameTimeline([{ from: '', value: 1 }, { from: '2026-09-07', value: 1 }], 1, [], 1))
+  assert.ok(sameTimeline(
+    [{ from: '', value: [{ name: 'Fees', pct: 2 }] }, { from: '2026-09-07', value: [] }], [],
+    [{ from: '', value: [{ pct: 2, name: 'Fees' }] }, { from: '2026-09-07', value: [] }], []))
+  assert.ok(!sameTimeline([{ from: '', value: 1 }, { from: '2026-09-07', value: 2 }], 2,
+    [{ from: '', value: 1 }, { from: '2026-09-14', value: 2 }], 2), 'the same values from another week')
 })
 
 test('zeroLengthWeek finds a week a shift would have no length', () => {

@@ -17,6 +17,11 @@
 //   14 who made a change on a shared device  15 this week in a dry run
 //   16 a wage carried from Cash Recon, and 17 service charge in Cash Recon,
 //      count as weeks on the rota  18 migration 342's seed
+//   19 the same value from an earlier week moves a later change back; the
+//      same value and weeks writes nothing  20 a dry run counts only weeks
+//      whose value changes  21 deletes: made this week goes at once, what was
+//      used says how, already off says since when  22 wage weeks are weeks
+//      the rota holds, never wages typed in by hand
 // A save writes only what it changes: a whole list sent back (a pot's
 // sources, a person's shift rates) for every week leaves dated rows of the
 // items it doesn't change alone (cases 5 and 7).
@@ -105,11 +110,14 @@ test('the owner\'s case: rounding turned off with no week leaves the weeks on th
 
 test('rounding off from an earlier week: that week and later ones change, the week before keeps it, the carry stays', async () => {
   const was = await snap()
-  // No rounding is already this week's rule, so asking for it from an
-  // earlier week changes nothing: the way (Help) is the rounding there was
-  // for every week, then no rounding from the week meant.
+  // No rounding is this week's rule already: asking for it from an earlier
+  // week moves that change back to the week asked for (it replaces this
+  // week's change), and the weeks from then on are reached.
   const same = await ok(owner.patch(R + '/settings', { tip_round_to: null, from_week: w2, dry_run: true }))
-  assert.deepEqual([same.changes, same.past_weeks], [[], []])
+  assert.deepEqual(moves(same), [['tip_round_to', 0.1, null]])
+  assert.deepEqual(same.replaces.map(r => [r.rule, r.from_week, r.value]), [['tip_round_to', thisWeek, null]])
+  assert.deepEqual(reach(same), [['Ware', w2, w3, 2]])
+  assert.equal(same.this_week_changes, false, 'this week has no rounding already')
   const every = await ok(owner.patch(R + '/settings', { tip_round_to: 0.1, from_week: 'start' }))
   assert.deepEqual([every.every_week, moves(every)], [true, [['tip_round_to', null, 0.1]]])
   assert.deepEqual((await setup()).changes.filter(c => c.rule === 'tip_round_to'), [], 'every week: no history left')
@@ -298,7 +306,8 @@ test('shifts by week: switched off from a week, made from a week; ticks and copi
   const dry = await ok(owner.delete(`${R}/shifts/${late.id}?from_week=${w2}&dry_run=true`))
   assert.equal(dry.action, 'switch_off')
   assert.deepEqual(moves(dry), [['shift.active', true, false]])
-  assert.deepEqual(reach(dry), [['Ware', w2, w3, 2]])
+  // Week 3 has no late tick and no hourly period, so nothing there changes.
+  assert.deepEqual(reach(dry), [['Ware', w2, w2, 1]])
   assert.equal((await owner.delete(`${R}/shifts/${late.id}?from_week=${w2}`)).status, 204)
   assert.equal(await count('rota_shifts', sql`id = ${late.id}`), 1, 'kept')
   assert.equal((await setup()).shifts.find(s => s.id === late.id).is_active, false)
@@ -467,10 +476,14 @@ test('a dry run says which weeks on the rota and which filled wages a change rea
   // the wages (tips aren't in them).
   assert.deepEqual(reach(dry), [['Ware', w1, w3, 3]])
   assert.deepEqual(dry.wage_weeks, [])
-  // A shift is the group's: every venue's weeks.
+  // A shift is the group's: the venue weeks with a tick of it or an hourly
+  // period (every period is split by the shifts on its week).
   const shift = await ok(owner.patch(`${R}/shifts/${seed.shift.lunch.id}`, { points: 2, from_week: w1, dry_run: true }))
   assert.deepEqual(reach(shift), [['Hertford', w1, w1, 1], ['Ware', w1, w3, 3]])
   assert.deepEqual(shift.wage_weeks, [], 'points are tips')
+  // Nobody at Hertford worked Dinner, and it has no hourly periods.
+  const dinner = await ok(owner.patch(`${R}/shifts/${seed.shift.dinner.id}`, { points: 5, from_week: w1, dry_run: true }))
+  assert.deepEqual(reach(dinner), [['Ware', w1, w3, 3]])
   // Pay reaches the wages filled for its weeks.
   const pay = await ok(owner.patch(`${R}/venues/${V}/staff/${seed.staff.ana.id}`, { default_rate: 13, from_week: w1, dry_run: true }))
   assert.deepEqual(pay.wage_weeks.map(x => [x.venue_id, x.week_start]), [[V, w1]], 'week 1\'s wages')
@@ -478,7 +491,8 @@ test('a dry run says which weeks on the rota and which filled wages a change rea
   // people holding it (nobody at Hertford is a server).
   const source = await ok(owner.patch(`${R}/pots/${seed.pot.bar.id}`, { source_ids: [seed.src.service.id], from_week: w1, dry_run: true }))
   assert.deepEqual(source.changes.map(c => [c.rule, c.subj.source_id]), [['source.pot', seed.src.service.id]])
-  assert.deepEqual(reach(source), [['Ware', w1, w3, 3]])
+  // It fed the bar until week 3 (case 9), so only week 3 changes.
+  assert.deepEqual(reach(source), [['Ware', w3, w3, 1]])
   const server = await ok(owner.patch(`${R}/roles/${seed.role.server.id}`, { points_multiplier: 3, from_week: w1, dry_run: true }))
   assert.deepEqual([reach(server), server.wage_weeks], [[['Ware', w1, w3, 3]], []])
   assert.deepEqual(await setup(), before)
@@ -663,4 +677,128 @@ test('migration 342\'s seed: a shift switched off before it keeps its past weeks
   const bWeek = await ok(ownerB.get(`${R}/venues/${VB}/weeks/${past}`))
   assert.equal(bWeek.shifts.find(s => s.id === supper.id).is_active, false, 'off in its past weeks, as it was')
   assert.deepEqual(bWeek.entries.map(e => e.shift_id), [supper.id], 'its tick kept')
+})
+
+test('the same value from an earlier week moves a later change back; the same value and weeks writes nothing', async () => {
+  const ben = seed.staff.ben.id
+  const path = `${R}/venues/${V}/staff/${ben}`
+  const rateRows = async () => (await ok(owner.get(`${R}/venues/${V}/staff`))).find(s => s.id === ben).changes
+    .filter(c => c.rule === 'staff.default_rate').map(c => [c.from_week, c.value])
+  const was = await snap()
+  // A rise this week (no week given): the weeks on the rota keep £300.
+  const rise = await ok(owner.patch(path, { default_rate: 330 }))
+  assert.deepEqual([rise.from_week, rise.every_week, moves(rise)], [thisWeek, false, [['staff.default_rate', 300, 330]]])
+  assert.deepEqual(await rateRows(), [[thisWeek, 330], ['-infinity', 300]])
+  assert.deepEqual(await snap(), was)
+
+  // The same rate from week 2: written from week 2, in place of this week's change.
+  const dry = await ok(owner.patch(path, { default_rate: 330, from_week: addDays(w2, 4), dry_run: true }))
+  assert.deepEqual([dry.from_week, dry.every_week], [w2, false])
+  assert.deepEqual(dry.changes.map(c => [c.rule, c.from, c.to, c.kept]), [['staff.default_rate', 300, 330, 300]])
+  assert.deepEqual(dry.replaces.map(r => [r.rule, r.from_week, r.value]), [['staff.default_rate', thisWeek, 330]])
+  assert.deepEqual(reach(dry), [['Ware', w2, w3, 2]])
+  assert.equal(dry.this_week_changes, false, 'this week is £330 already')
+  await ok(owner.patch(path, { default_rate: 330, from_week: w2 }))
+  assert.deepEqual(await rateRows(), [[w2, 330], ['-infinity', 300]])
+  const [a1, a2, a3] = await snap()
+  assert.deepEqual(a1, was[0], 'week 1 keeps £300')
+  assert.deepEqual([byName(was[1], 'Ben').base_pay, byName(a2, 'Ben').base_pay, byName(a3, 'Ben').base_pay], [300, 330, 330])
+
+  // The same rate and weeks again, or from a later week that has it already: nothing.
+  const rows = await ruleRows()
+  for (const from of [w2, w3, undefined]) {
+    const again = await ok(owner.patch(path, { default_rate: 330, from_week: from, dry_run: true }))
+    assert.deepEqual([again.changes, again.replaces, again.past_weeks, again.wage_weeks, again.this_week_changes],
+      [[], [], [], [], false], 'from ' + (from || 'this week'))
+  }
+  await ok(owner.patch(path, { default_rate: 330, from_week: w2 }))
+  assert.equal(await ruleRows(), rows, 'nothing written')
+  // Put back for every week.
+  await ok(owner.patch(path, { default_rate: 300, from_week: 'start' }))
+  assert.deepEqual(await rateRows(), [])
+  assert.deepEqual(await snap(), was)
+})
+
+test('a dry run counts only the weeks whose value it changes', async () => {
+  const lunch = seed.shift.lunch.id
+  const lastWeek = addDays(thisWeek, -7)
+  // Ben on Lunch last week; Ana is on Lunch this week (case 15).
+  await ok(putEntries(lastWeek, [{ staff_id: seed.staff.ben.id, work_date: lastWeek, shift_id: lunch, status: 'on' }]), 'Ben last week')
+  const off = await ok(owner.patch(`${R}/shifts/${lunch}`, { is_active: false }))
+  assert.deepEqual([off.from_week, moves(off)], [thisWeek, [['shift.active', true, false]]])
+  // On again from last week: last week has Lunch on already, so only this
+  // week changes.
+  const dry = await ok(owner.patch(`${R}/shifts/${lunch}`, { is_active: true, from_week: lastWeek, dry_run: true }))
+  assert.equal(dry.from_week, lastWeek)
+  assert.deepEqual(moves(dry), [['shift.active', true, true]])
+  assert.deepEqual(dry.replaces.map(r => [r.from_week, r.value]), [[thisWeek, false]])
+  assert.deepEqual([dry.past_weeks, dry.wage_weeks, dry.this_week_changes], [[], [], true])
+  // Off from last week instead would change it.
+  const earlier = await ok(owner.patch(`${R}/shifts/${lunch}`, { is_active: false, from_week: lastWeek, dry_run: true }))
+  assert.deepEqual(reach(earlier), [['Ware', lastWeek, lastWeek, 1]])
+  await ok(owner.patch(`${R}/shifts/${lunch}`, { is_active: true, from_week: lastWeek }))
+  assert.deepEqual((await setup()).changes.filter(c => c.rule === 'shift.active' && c.shift_id === lunch), [], 'on in every week, as before')
+})
+
+test('deletes: a shift or pot made this week goes at once with its rows; what was used says how; already off says since when', async () => {
+  // A group with weeks on the rota (Zoe, and service charge in Cash Recon)
+  // and no hourly periods.
+  const ownerB = as(B.owner, ids.b)
+  const brunch = await ok(ownerB.post(R + '/shifts', { name: 'Brunch 2', start_time: '10:00', end_time: '12:00' }))
+  const oops = await ok(ownerB.post(R + '/pots', { name: 'Oops' }))
+  for (const made of [brunch, oops]) assert.deepEqual([made.from_week, made.every_week], [thisWeek, false])
+  const own = () => count('rota_rule_changes', sql`shift_id = ${brunch.id} OR pot_id = ${oops.id}`)
+  assert.equal(await own(), 4, 'each: off before this week, on from it')
+  assert.deepEqual(await ok(ownerB.delete(`${R}/shifts/${brunch.id}?dry_run=true`)), { action: 'delete' })
+  assert.deepEqual(await ok(ownerB.delete(`${R}/pots/${oops.id}?dry_run=true`)), { action: 'delete' })
+  assert.equal((await ownerB.delete(`${R}/shifts/${brunch.id}`)).status, 204)
+  assert.equal((await ownerB.delete(`${R}/pots/${oops.id}`)).status, 204)
+  assert.equal(await count('rota_shifts', sql`id = ${brunch.id}`), 0)
+  assert.equal(await count('tip_pots', sql`id = ${oops.id}`), 0)
+  assert.equal(await own(), 0, 'their rows went with them')
+
+  // What was used says how: a pot fed by a source, a pot that held money, a shift on a rota.
+  const house = (await ok(ownerB.get(R + '/setup'))).pots.find(p => p.name === 'House')
+  const fed = await ok(ownerB.delete(`${R}/pots/${house.id}?dry_run=true`))
+  assert.deepEqual([fed.action, fed.used, fed.already_off, fed.off_from], ['switch_off', 'source', false, null])
+  const floor = await ok(owner.delete(`${R}/pots/${seed.pot.floor.id}?dry_run=true`))
+  assert.deepEqual([floor.action, floor.used], ['switch_off', 'money'])
+
+  // Late is off from week 2: already off this week, since week 2.
+  const late = seed.shift.late.id
+  const again = await ok(owner.delete(`${R}/shifts/${late}?dry_run=true`))
+  assert.deepEqual([again.action, again.used, again.changes, again.already_off, again.off_from], ['switch_off', 'rota', [], true, w2])
+  // From week 1 (nothing on the rota before it: every week) it moves the
+  // switch-off back, in place of week 2's; only week 1 changes.
+  const back = await ok(owner.delete(`${R}/shifts/${late}?from_week=${w1}&dry_run=true`))
+  assert.deepEqual([back.every_week, back.changes.map(c => [c.rule, c.to]), back.replaces.map(r => r.from_week), back.already_off, back.off_from],
+    [true, [['shift.active', false]], [w2], false, null])
+  assert.deepEqual(reach(back), [['Ware', w1, w1, 1]], 'Hertford never had Late or an hourly period')
+  // Off for every week: no rows, and already off with no week it went off in.
+  const early = (await setup()).shifts.find(s => s.name === 'Early')
+  assert.equal((await owner.delete(`${R}/shifts/${early.id}?from_week=start`)).status, 204)
+  assert.equal(await count('rota_rule_changes', sql`shift_id = ${early.id}`), 0)
+  const every = await ok(owner.delete(`${R}/shifts/${early.id}?dry_run=true`))
+  assert.deepEqual([every.action, every.changes, every.already_off, every.off_from], ['switch_off', [], true, null])
+})
+
+test('wage weeks are weeks the rota holds, never wages typed in by hand', async () => {
+  // Yan has never been on the rota; two of his weeks were typed into Cash Recon.
+  const yan = await ok(owner.post(`${R}/venues/${V}/staff`, { name: 'Yan', pay_type: 'hourly', default_rate: 10 }))
+  for (const w of [addDays(thisWeek, -28), addDays(thisWeek, -21)]) {
+    await ok(owner.put(`/api/venues/${V}/cash-recon/wages/${w}`, { entries: [{ staff_id: yan.id, name: 'Yan', total: 300 }] }), 'Yan typed in ' + w)
+  }
+  for (const from_week of [undefined, addDays(thisWeek, -28)]) {
+    const res = await ok(owner.patch(`${R}/venues/${V}/staff/${yan.id}`, { default_rate: 11, from_week, dry_run: true }))
+    assert.equal(res.every_week, true, 'nothing of his on the rota')
+    assert.deepEqual([res.past_weeks, res.wage_weeks, res.this_week_changes], [[], [], false], 'no weeks to confirm')
+  }
+  // Zed: on the rota at Hertford in week 1, a wage typed in for week 2.
+  const zed = seed.staff.zed.id
+  await ok(owner.put(`/api/venues/${W}/cash-recon/wages/${w2}`, { entries: [{ staff_id: zed, name: 'Zed', total: 50 }] }), 'Zed typed in')
+  const dry = () => ok(owner.patch(`${R}/venues/${W}/staff/${zed}`, { default_rate: 12, from_week: w1, dry_run: true }))
+  const first = await dry()
+  assert.deepEqual([reach(first), first.wage_weeks], [[['Hertford', w1, w1, 1]], []])
+  await ok(owner.post(`${R}/venues/${W}/weeks/${w1}/fill-wages`, {}), 'fill Hertford week 1')
+  assert.deepEqual((await dry()).wage_weeks.map(x => [x.venue_id, x.week_start]), [[W, w1]], 'the week filled from the rota')
 })
