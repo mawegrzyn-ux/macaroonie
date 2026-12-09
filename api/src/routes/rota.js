@@ -61,9 +61,10 @@ import { requireAuth, requirePermission, requireAnyPermission, permissionLevel }
 import { httpError } from '../middleware/error.js'
 import { periodsOverlap } from '../services/rotaCalc.js'
 import {
-  addDays, weekDates, loadOffDays, offAll, loadSettings, loadShifts, loadPots, loadEntries,
+  addDays, weekDates, loadOffDays, offAll, loadSettings, loadShifts, loadPots, loadRoles, loadEntries,
   loadVenueStaff, computeWeek,
 } from '../services/rotaWeeks.js'
+import { cleanSurcharges } from '../services/rotaRules.js'
 import { openDatesOrNull } from '../services/openDays.js'
 import { CustomInput, customValues, writeCustom } from '../services/customFields.js'
 
@@ -180,22 +181,6 @@ const dayLabel = d => new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 
 async function assertVenue(tx, tenantId, venueId) {
   const [v] = await tx`SELECT id FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`
   if (!v) throw httpError(404, 'Venue not found')
-}
-
-function loadRoles(tx, tenantId) {
-  return tx`
-    SELECT id, name, points_multiplier::float8 AS points_multiplier, sort_order, is_active
-      FROM staff_roles
-     WHERE tenant_id = ${tenantId}
-     ORDER BY sort_order, name
-  `
-}
-
-/** Surcharges as stored: blank names become null, 0% rows are dropped. */
-function cleanSurcharges(list) {
-  return (list ?? [])
-    .map(s => ({ name: s.name?.trim() || null, pct: Math.round(Number(s.pct) * 100) / 100 }))
-    .filter(s => s.pct > 0)
 }
 
 async function assertRole(tx, tenantId, roleId) {

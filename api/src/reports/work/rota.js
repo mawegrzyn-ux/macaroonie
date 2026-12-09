@@ -33,6 +33,7 @@ export const WEEK_TABLES = [
   'rota_week_staff', 'rota_pay_adjustments', 'rota_tip_moves', 'rota_tip_move_lines',
   'tip_pots', 'tip_pot_lines', 'rota_week_pot_lines', 'rota_week_pot_manual',
   'cash_sc_sources', 'cash_sc_entries', 'cash_daily_reports', 'cash_wage_reports', 'cash_wage_entries',
+  'rota_rule_changes',
 ]
 export const DAY_TABLES = ['rota_entries', 'rota_shifts']
 
