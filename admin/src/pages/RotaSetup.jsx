@@ -287,13 +287,15 @@ function ShiftEditor({ initial, names, thisWeek, onClose }) {
       {deleting && (
         <RuleDelete thisWeek={thisWeek} names={names} onDone={done} onCancel={() => setDeleting(false)}
           send={d => api.delete(`/rota/shifts/${initial.id}${datedQuery(d)}`)}
-          words={() => ({
+          words={r => ({
             // Used: ticked on any week, or on in a week with hours on the
             // rota (each period is split by the shifts on that week). A shift
             // just added (unless its week has hours already), or one off in
-            // every week with hours, is neither.
+            // every week with hours, is neither. For every week (nothing on
+            // the rota before the week picked) no earlier week keeps it.
             delete: `${initial.name} has never been on a rota: nobody has been ticked on it, and no week it was on has hours on the rota. So it is deleted.`,
-            switchOff: `${initial.name} has been on a rota (ticked, or on in a week with hours on the rota), so it can't be deleted. It goes off the rota from the week you pick; earlier weeks keep it and their pay.`,
+            switchOff: `${initial.name} has been on a rota (ticked, or on in a week with hours on the rota), so it can't be deleted. `
+              + (r.every_week ? 'It goes off the rota in every week.' : 'It goes off the rota from the week you pick; earlier weeks keep it and their pay.'),
             already: `${initial.name} is already off the rota this week, and a shift that has been on a rota can't be deleted.`,
           })} />
       )}

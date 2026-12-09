@@ -36,3 +36,15 @@ Logins (`users`) aren't linked to staff (`cash_staff`), so Me picks the staff me
 - With View on Staff a person's record can't be opened (the Staff list's rows are disabled without Manage), so their Role and pay changes aren't shown, although `GET .../staff` (Staff view) sends them. Opening the record read only (`ReadOnlyFieldset`, no Save or Remove) would show them.
 - The Rota page's rules line names Rota setup's Rule changes even when the latest change of the week was someone's role or pay, which is listed in their record on the Staff page.
 
+
+**151. An hourly period over overlapping shifts counts the overlap twice** *(9 Dec 2026, found in the rules by week review; before RR1)*
+- `entryPieces()` (`api/src/services/rotaCalc.js`) adds each shift's overlap with a period to the minutes, so where two shifts overlap the same minutes count once for each. Ana's 21:00-23:30 over Dinner (17:00-23:00) and Late (22:00-02:00), which overlap 22:00-23:00, counts 3.5h (2h Dinner plus 1.5h Late) instead of 2.5h, and the extra hour is paid (`loose` is floored at 0). Fix: split the period into pieces once, each minute in one shift (say the one that started first) or none. The test seed `fillRotaWeeks` has the same overlapping Dinner and Late, so its figures move when this is fixed.
+
+**152. Exact tip shares can pay out a penny more than the pot** *(9 Dec 2026, found in the rules by week review; before RR1)*
+- With no tip rounding each share is rounded to the penny on its own, so the shares can add up to a penny more (or less) than the pot: Floor tips £98.73 shared as 51.07 + 20.43 + 20.43 + 6.81 = £98.74, and the card says "Pays out £0.01 more than the pot". Rounding by largest remainder in `computeRotaWeek()` (`rotaCalc.js`) would keep the total.
+
+**153. Tip pot edits the delete's checks don't cover yet** *(9 Dec 2026, RR1 fix 4)*
+- `PATCH .../pots/:id` with `is_active: false` (the editor's Active box, from a week) neither takes the pot's sources out of it nor checks for shares typed by hand; only the bin's switch-off does both. Sending it through the same `withoutPot()` and `typedShareWeeks()` would close it.
+- `PATCH .../pots/:id` `source_ids` can still tick a source into a pot that is off in some of the weeks from the week picked; the off pot then shares that source's money (`buildWeek()`).
+- Shares typed by hand on the Rota page after a pot was switched off from that week aren't refused; and unticking a source from an earlier week in the pot editor can leave that week's typed shares with no money behind them (the typed shares check is only on the delete).
+- Edge cases: a timeline change sent with `from_week: 'start'` (API only; the delete panel has no every-week choice) reads `changes[].from` at this week in `firstChange()`, so a source whose only change is in a past week reports from equal to to; the amber line's label for a source's pot change reads at the week picked; and after "Yes, stop its sources" on a pot already off, the box shown next time is the plain off one.

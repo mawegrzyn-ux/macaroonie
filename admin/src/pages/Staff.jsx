@@ -16,8 +16,11 @@
 // Role and pay by week (migration 342): a change of role, pay type, rate,
 // paid by or a per-shift rate applies from a week (this week unless an
 // earlier one is picked); earlier weeks keep what they had. Save sends only
-// the role and pay fields changed, with from_week; the person's changes
-// are listed with Remove.
+// the role and pay fields changed, with from_week, except that pay type,
+// paid per and rate go together (the API's RULE_GROUPS): when any of them
+// changed all three are sent as the form has them, so the pay the form
+// shows is the pay from the week picked. The person's changes are listed
+// with Remove.
 
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -324,6 +327,8 @@ function rateLabel(payType, basis) {
 }
 
 const num = v => (v === '' || v == null ? null : Number(v))
+// Pay type, paid per and rate: one pay, saved together.
+const PAY_GROUP = ['pay_type', 'pay_basis', 'default_rate']
 const paysPerShift = p => p.pay_type === 'hourly' || p.pay_basis === 'shift'
 
 /** A person's role and pay as the API keeps them, from the form or a loaded row. */
@@ -417,11 +422,17 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
   const thisWeek = live?.this_week ?? initial.this_week
   const perShift = paysPerShift(form)
   const activeShifts = shifts.filter(s => s.is_active || form.shift_rates[s.id] != null)
-  const names = useMemo(() => ruleNames({ shifts, roles }), [shifts, roles])
+  // The person as loaded words their pay in the confirm with its unit.
+  const person = live ?? initial
+  const names = useMemo(() => ruleNames({ shifts, roles, person }), [shifts, roles, person])
 
   const pay = payOf(form)
   const basePay = payOf(base)
   const changedPay = Object.fromEntries(Object.entries(pay).filter(([k, v]) => v !== basePay[k]))
+  // Any of pay type, paid per and rate changed: all three as the form has
+  // them, so a rate from an earlier week can't be read in a later week's
+  // other unit (the API would fill the others in from the week picked).
+  if (PAY_GROUP.some(k => k in changedPay)) for (const k of PAY_GROUP) changedPay[k] = pay[k]
   const edits = rateEdits(form, base)
   const ratesChanged = Object.keys(edits).length > 0
   const dated = Object.keys(changedPay).length > 0 || ratesChanged

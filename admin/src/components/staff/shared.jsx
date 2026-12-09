@@ -352,10 +352,13 @@ export function ErrorNote({ error }) {
 // services/rotaRules.js) takes from_week ('start' = every week, a day = its
 // week, none = this week) and dry_run, and replies with the impact:
 // { from_week, every_week, this_week, changes: [{ rule, subj, from, to,
-// kept }], replaces, past_weeks, wage_weeks, this_week_changes }. past_weeks
-// are the weeks before this one; wage_weeks come only for a change that can
-// move pay. "This week" is the API's (GET /setup's this_week, or a staff
-// row's): the browser's date stands in only until it has arrived.
+// kept, filled? }], replaces, past_weeks, wage_weeks, this_week_changes }.
+// past_weeks are the weeks before this one; wage_weeks come only for a
+// change that can move pay. A person's pay type, paid per and rate change
+// together (the API's RULE_GROUPS: one it isn't sent comes back filled:
+// true), so the words put them as one pay with its unit. "This week" is
+// the API's (GET /setup's this_week, or a staff row's): the browser's date
+// stands in only until it has arrived.
 
 const money = v => (v == null || v === '' ? null : '£' + Number(v).toFixed(2))
 const ROUND_MODES = { nearest: 'nearest', up: 'always up', down: 'always down' }
@@ -371,11 +374,47 @@ const PAYOUT = new Set(['pot.payout_method', 'pot.payout_to'])
 // carry is worked out from the exact shares (rotaCalc.js).
 const ROUNDING = new Set(['tip_round_to', 'tip_round_mode'])
 
-/** Look-ups that name a rule's subjects, from the lists the page has. */
-export function ruleNames({ shifts = [], roles = [], pots = [], sources = [] } = {}) {
+// A person's pay: its three rules, which change together, and the field
+// each is on a staff row.
+const PAY_FIELDS = { 'staff.pay_type': 'pay_type', 'staff.pay_basis': 'pay_basis', 'staff.default_rate': 'default_rate' }
+
+/** Pay with its unit: "£12.00 an hour", "£500.00 a week", "no rate". */
+export function payText(p) {
+  const amount = money(p?.default_rate)
+  if (amount == null) return 'no rate'
+  return p.pay_type === 'hourly' ? `${amount} an hour` : `${amount} a ${p.pay_basis || 'week'}`
+}
+
+/**
+ * A person's pay type, paid per and rate in the week of `monday`, from a
+ * staff row (GET .../staff): the latest of their changes by week from on or
+ * before that Monday ('-infinity' = before every week), else the value set
+ * up now (a field with no changes has it in every week).
+ */
+export function payIn(person, monday) {
+  const out = {}
+  for (const [rule, f] of Object.entries(PAY_FIELDS)) {
+    let found = null
+    for (const c of person?.changes ?? []) {
+      if (c.rule !== rule) continue
+      const from = c.from_week === '-infinity' ? '' : String(c.from_week).slice(0, 10)
+      if (from <= monday && (!found || from > found.from)) found = { from, value: c.value }
+    }
+    out[f] = found ? found.value : person?.[f]
+  }
+  return out
+}
+
+/**
+ * Look-ups that name a rule's subjects, from the lists the page has. With
+ * person (a staff row with its changes), payAt(monday) gives their pay that
+ * week as it is before a save, so impactText() words pay with its unit.
+ */
+export function ruleNames({ shifts = [], roles = [], pots = [], sources = [], person = null } = {}) {
   const by = list => new Map(list.map(x => [x.id, x]))
   const s = by(shifts), r = by(roles), p = by(pots), src = by(sources)
   return {
+    payAt: person ? monday => payIn(person, monday) : null,
     shift:  id => s.get(id)?.name ?? 'A shift',
     role:   id => (id == null ? null : r.get(id)?.name ?? 'a role'),
     pot:    id => (id == null ? null : p.get(id)?.name ?? 'a tip pot'),
@@ -447,6 +486,18 @@ const rangeText = (from, to) => {
   const sameYear = String(from).slice(0, 4) === String(to).slice(0, 4)
   return `${sameYear ? `w/c ${shortWeek(from)}` : wcText(from)} to ${wcText(to)}`
 }
+// How many Mondays there are from one week to another, both included.
+const mondaysIn = (from, to) => Math.round(
+  (Date.parse(`${String(to).slice(0, 10)}T12:00:00Z`) - Date.parse(`${String(from).slice(0, 10)}T12:00:00Z`)) / (7 * 86400000)) + 1
+// A venue's past weeks ({ from, to, weeks }): "w/c 19 Oct to w/c 30 Nov 2026"
+// when they run on, else "between w/c 19 Oct and w/c 30 Nov 2026" (some
+// week between has nothing the change moves). gap: they don't run on.
+const spanOf = p => {
+  const gap = p.from !== p.to && p.weeks < mondaysIn(p.from, p.to)
+  if (!gap) return { gap, text: rangeText(p.from, p.to) }
+  const sameYear = String(p.from).slice(0, 4) === String(p.to).slice(0, 4)
+  return { gap, text: `between ${sameYear ? `w/c ${shortWeek(p.from)}` : wcText(p.from)} and ${wcText(p.to)}` }
+}
 /** "a, b and c". */
 export const listText = items => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`)
 // A venue's wage weeks, which need not follow on (a week typed into Cash
@@ -474,46 +525,91 @@ const wageWeeksText = mondays => {
  * What a change from a week does, in words, from a dry run's impact:
  * { lines, head, sub, venues, notes }. lines: what each rule goes from and
  * to in the week picked (every week: what it becomes). A change whose week
- * picked already has the new value isn't listed from that week; when it
- * moves a later change back and this week changes, a line says what this
- * week goes from (the latest change it replaces) and to. head and sub:
- * which weeks already on the rota change, by venue (venues when more than
- * one), and this week when it changes too. notes: wages filled into Cash
- * Recon (only for pay, as the API gives wage_weeks: some of those past
- * weeks, named by venue, with three or more weeks in a row as a range),
- * tip moves and taps, what the weeks carry on, and the later changes it
- * replaces.
+ * picked already has the new value only moves later changes back: then a
+ * line for each later change it replaces that held another value says what
+ * the weeks from it go from and to ("This week:" when that is only this
+ * week). With the person known (names.payAt, ruleNames({ person })), their
+ * pay type, paid per and rate are one line, "Pay", with its unit: they
+ * change together, so every week from the start pays in the new unit.
+ * head and sub: which weeks already on the rota change, by venue (venues
+ * when more than one), and this week when it changes too; weeks that don't
+ * run on are "between" the first and the last. notes: wages filled into
+ * Cash Recon (only for pay, as the API gives wage_weeks: some of those past
+ * weeks, named by venue, with three or more weeks in a row as a range), tip
+ * moves and taps, what the weeks carry on, and the later changes it
+ * replaces (a person's pay replaced from a week as one pay with its unit).
  */
 export function impactText({ week, impact }, names) {
   const changes = impact.changes ?? []
+  const replaces = impact.replaces ?? []
   const past = impact.past_weeks ?? []
   const every = week === 'start' || !!impact.every_week
   const from = impact.from_week ?? (week === 'start' ? null : week)
   const thisToo = impact.this_week_changes ? ', and this week too' : ''
   const field = x => x.rule + '|' + JSON.stringify(Object.entries(x.subj ?? {}).sort())
+  const byWeek = (a, b) => String(a.week).localeCompare(String(b.week))
+  // A person's pay, worded as one when the person is known.
+  const payAt = names?.payAt ?? null
+  const isPay = x => !!payAt && x.rule in PAY_FIELDS
 
-  const lines = []
-  for (const c of changes) {
-    const label = ruleLabel(c.rule, c.subj, names)
-    const was = ruleValue(c.rule, c.from, names)
-    const to = ruleValue(c.rule, c.to, names)
-    if (every) lines.push(`Every week: ${label} becomes ${to}.`)
-    else if (was !== to) lines.push(`From ${wcText(from)}: ${label}: ${was} → ${to}.`)
-    else if (impact.this_week_changes) {
-      // The week picked already has it, so the change moves a later one
-      // back: this week has the value of the latest change it replaces.
-      const latest = (impact.replaces ?? []).filter(r => field(r) === field(c))
-        .sort((a, b) => String(a.from_week).localeCompare(String(b.from_week))).pop()
-      const now = latest ? ruleValue(c.rule, latest.value, names) : null
-      if (now && now !== to) lines.push(`This week: ${label}: ${now} → ${to}.`)
-    }
+  // The week picked already has the new value, so the change moves later
+  // changes back: each of them ({ week, old }) that held another value goes
+  // to the new one from its week.
+  const movedBack = (label, later, to) => {
+    const moved = later.filter(r => r.old !== to).sort(byWeek)
+    if (moved.length === 1 && moved[0].week === impact.this_week) return [`This week: ${label}: ${moved[0].old} → ${to}.`]
+    return moved.map(r => `From ${wcText(r.week)}: ${label}: ${r.old} → ${to}.`)
+  }
+  const lineOf = (label, was, to, later) => {
+    if (every) return [`Every week: ${label} becomes ${to}.`]
+    if (was !== to) return [`From ${wcText(from)}: ${label}: ${was} → ${to}.`]
+    return movedBack(label, later(), to)
   }
 
-  const venueLine = p => `${p.venue_name}: ${weeksText(p.weeks)}, ${rangeText(p.from, p.to)}`
+  // The pay replaced from each later week ({ week, rules }), and the week
+  // the changes' from and to are read at (setRules(): the start, else the
+  // week picked, else this week).
+  const payWeeks = []
+  for (const r of replaces.filter(isPay)) {
+    let w = payWeeks.find(x => x.week === r.from_week)
+    if (!w) payWeeks.push(w = { week: r.from_week, rules: new Set() })
+    w.rules.add(r.rule)
+  }
+  payWeeks.sort(byWeek)
+  const at = (every ? impact.from_week : from) ?? impact.this_week
+
+  const lines = []
+  let paySaid = false
+  for (const c of changes) {
+    if (isPay(c)) {
+      if (paySaid) continue
+      paySaid = true
+      // Both sides start from the pay the start week has: a field with no
+      // change has its value in every week from it already.
+      const start = payAt(at)
+      const was = { ...start }, now = { ...start }
+      for (const p of changes.filter(isPay)) {
+        was[PAY_FIELDS[p.rule]] = p.from
+        now[PAY_FIELDS[p.rule]] = p.to
+      }
+      lines.push(...lineOf('Pay', payText(was), payText(now),
+        () => payWeeks.map(w => ({ week: w.week, old: payText(payAt(w.week)) }))))
+      continue
+    }
+    const label = ruleLabel(c.rule, c.subj, names)
+    const value = v => ruleValue(c.rule, v, names)
+    lines.push(...lineOf(label, value(c.from), value(c.to),
+      () => replaces.filter(r => field(r) === field(c)).map(r => ({ week: r.from_week, old: value(r.value) }))))
+  }
+
+  const venueLine = p => {
+    const span = spanOf(p)
+    return `${p.venue_name}: ${weeksText(p.weeks)}${span.gap ? ' ' : ', '}${span.text}`
+  }
   const pastText = verb => {
     if (past.length === 1) {
       const p = past[0]
-      return `${verb} ${weeksText(p.weeks)} already on the rota at ${p.venue_name} (${rangeText(p.from, p.to)})${thisToo}.`
+      return `${verb} ${weeksText(p.weeks)} already on the rota at ${p.venue_name} (${spanOf(p).text})${thisToo}.`
     }
     if (past.length > 1) return `${verb} weeks already on the rota at ${past.length} venues${thisToo}:`
     return null
@@ -555,8 +651,23 @@ export function impactText({ week, impact }, names) {
   if (past.length && shares.some(c => !ROUNDING.has(c.rule))) {
     notes.push('The tips those weeks carry into later weeks can change too.')
   }
-  for (const r of impact.replaces ?? []) {
-    notes.push(`It replaces the change from ${wcText(r.from_week)} (${ruleLabel(r.rule, r.subj, names)}: ${ruleValue(r.rule, r.value, names)}).`)
+  // The later changes it replaces, as the API lists them; a person's pay
+  // replaced from a week is one pay, with the unit those weeks had, in week
+  // order where the first of them is.
+  let payNoted = false
+  for (const r of replaces) {
+    if (!isPay(r)) {
+      notes.push(`It replaces the change from ${wcText(r.from_week)} (${ruleLabel(r.rule, r.subj, names)}: ${ruleValue(r.rule, r.value, names)}).`)
+      continue
+    }
+    if (payNoted) continue
+    payNoted = true
+    for (const w of payWeeks) {
+      const had = payAt(w.week)
+      notes.push(w.rules.has('staff.pay_type')
+        ? `It replaces the switch to ${had.pay_type === 'hourly' ? 'hourly' : 'fixed'} pay, ${payText(had)}, from ${wcText(w.week)}.`
+        : `It replaces the change from ${wcText(w.week)} (Pay: ${payText(had)}).`)
+    }
   }
   return { lines, head, sub, venues, notes }
 }
@@ -827,8 +938,12 @@ export function DeleteButton({ label, onClick, disabled }) {
  *   yesFrom, yesEvery  the Yes button's words, when not the switch-off's
  * The amber impact words show only for a week before this one, so anything
  * the words must say for this week too (a pot's sources) goes in words().
- * send(dated) makes the DELETE with from_week / dry_run in its query;
- * onDone() after it, onCancel() to close the panel.
+ * A switch-off the API refuses from the week picked (reply.blocked, a pot
+ * with shares typed by hand in a week it would take money out of) shows
+ * the API's words in place of Yes, with the week field kept so a later
+ * week can be picked; the same refusal on the write (422) shows under the
+ * buttons. send(dated) makes the DELETE with from_week / dry_run in its
+ * query; onDone() after it, onCancel() to close the panel.
  */
 export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
   const now = thisWeek || thisMonday()
@@ -878,7 +993,9 @@ export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
   const nothing = switchOff && !planned && !offSince
   const every = !!reply?.every_week
   const from = reply?.from_week ?? week ?? now
-  const yes = !known || !(known.action === 'delete' || planned) ? null
+  // Refused from the week picked: the API says why, and no Yes is offered.
+  const blocked = switchOff ? known.blocked ?? null : null
+  const yes = !known || blocked || !(known.action === 'delete' || planned) ? null
     : known.action === 'delete' ? 'Yes, delete'
       : every ? w.yesEvery ?? 'Yes, switch off for every week'
         : `${w.yesFrom ?? 'Yes, switch off from'} ${shortWeek(from)}`
@@ -903,22 +1020,26 @@ export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
           everyHint={`Nothing is on the rota before ${wcText(from)}, so it goes off in every week.`}
           hint={d => (offSince && d >= offSince ? `It is off from ${wcText(offSince)} already.` : `Weeks before ${wcText(d)} keep it.`)} />
       )}
-      {planned && week && reply && reaches(reply) && (
+      {planned && !blocked && week && reply && reaches(reply) && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
           <ImpactWords week={week} impact={reply} names={names} />
         </div>
       )}
-      <div ref={buttonsRef} className="flex flex-wrap gap-2">
-        {yes && (
-          <button type="button" onClick={go} disabled={busy || !reply}
-            className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
-            {(busy || !reply) && <Loader2 className="w-4 h-4 animate-spin" />} {yes}
+      {/* The refusal sits with the buttons, so it comes into view with them. */}
+      <div ref={buttonsRef} className="space-y-2">
+        {blocked && <p className="text-xs font-medium text-red-900" data-testid="rule-delete-blocked">{blocked}</p>}
+        <div className="flex flex-wrap gap-2">
+          {yes && (
+            <button type="button" onClick={go} disabled={busy || !reply}
+              className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
+              {(busy || !reply) && <Loader2 className="w-4 h-4 animate-spin" />} {yes}
+            </button>
+          )}
+          <button type="button" onClick={onCancel} disabled={busy}
+            className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
+            {switchOff && !planned ? 'Close' : 'Cancel'}
           </button>
-        )}
-        <button type="button" onClick={onCancel} disabled={busy}
-          className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
-          {switchOff && !planned ? 'Close' : 'Cancel'}
-        </button>
+        </div>
       </div>
       <ErrorNote error={error} />
     </div>

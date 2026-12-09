@@ -65,7 +65,7 @@ export function Section() {
         rows={[
           ['staff_roles', 'Tenant job titles: name, points_multiplier numeric(5,2) default 1, sort_order, is_active. cash_staff.role_id references it ON DELETE SET NULL, but DELETE /roles/:id refuses (422) a role someone has or had in a past week (migration 342), so the SET NULL never runs on a role in use. points_multiplier holds this week\'s value; earlier weeks by rule role.points_multiplier.'],
           ['rota_settings', 'One row per tenant: mode (day_parts | hourly), slot_minutes (15 | 30 | 60), tip_round_to (numeric, null = to the penny) and tip_round_mode (nearest | up | down), migration 107; hide_closed_on_rota and hide_closed_on_print (booleans, default false), migration 110 (hide_totals_on_print, migration 114, dropped by 194). Missing row = day_parts / 30 / no rounding / show every day. tip_round_to and tip_round_mode hold this week\'s rounding (rules tip_round_to, tip_round_mode by week, migration 342); the other columns apply to every week.'],
-          ['rota_shifts', 'Day parts: name, start_time, end_time (end <= start runs past midnight), points, sort_order, is_active. points, start_time, end_time and is_active hold this week\'s values (rules shift.* by week, migration 342). A shift used on a rota (ticked, or any hourly period in the group) is switched off from a week (shift.active false) rather than deleted; any other is deleted, its own rule rows with it.'],
+          ['rota_shifts', 'Day parts: name, start_time, end_time (end <= start runs past midnight), points, sort_order, is_active. points, start_time, end_time and is_active hold this week\'s values (rules shift.* by week, migration 342). A shift used on a rota (ticked on any week, or on in a week with an hourly period: its shift.active timeline, else the live is_active) is switched off from a week (shift.active false) rather than deleted; any other is deleted, its own rule rows with it.'],
           ['staff_shift_rates', 'Per staff per shift rate (PK staff_id, shift_id): hourly rate for hourly staff, amount per shift for fixed/shift staff. Holds this week\'s rates (rule staff.shift_rate by week, migration 342; null = no own rate, the row deleted). The staff POST writes its list (replaceShiftRates()); the staff PATCH turns its shift_rates list into staff.shift_rate changes (shiftRateChanges()).'],
           ['rota_entries', 'venue_id, staff_id, work_date, and either shift_id (day-part tick) or start_time + end_time (hourly period); CHECK enforces one or the other. Partial unique index on (staff_id, work_date, shift_id). status (text, default on, CHECK on | sick | pto | uto | abs), migration 129: working or a kind of time off.'],
           ['tip_pots', 'Migration 108. Tenant-wide pots: name, distribution (house | points | manual), sort_order, is_active; surcharges (jsonb array of { name, pct 0-100 }, in the order applied, default []), migration 116; it replaced the single surcharge_name + surcharge_pct, which 116 copied into the array and dropped. PotBody takes surcharges (max 10); blank names are stored as null and 0% rows dropped (cleanSurcharges() in shared/tipPots.js, the one rule: rotaRules.js imports and re-exports it, and the admin\'s pot editor compares the form with the pot through it), written with tx.json. cash_sc_sources.tip_pot_id (ON DELETE SET NULL) says which pot a Cash Recon source feeds this week (earlier weeks by rule source.pot, migration 342); it replaced cash_sc_sources.distribution (house/staff/split), which only ever fed the old single rota pot. Migration 143 adds payout_method (cash | bank) and payout_to (shares | people), both in PotBody. distribution, surcharges, payout_method, payout_to and is_active hold this week\'s values (rules pot.* by week, migration 342); a pot that has held money, or was fed by a source before this week, is switched off from a week rather than deleted (Deletes, below).'],
@@ -85,7 +85,7 @@ export function Section() {
         rows={[
           ['GET /setup', 'staff view', 'settings, shifts, roles and pots as set up this week (each pot line with has_amounts); changes: the group-wide rules\' changes by week, latest week first (by from_week, not by when they were made), [{ id, rule, shift_id, role_id, staff_id, pot_id, source_id, from_week, value, before, changed_by, changed_at }] (before = the value of the field\'s row before it; ruleChangeRows()); and this_week, the Monday (YYYY-MM-DD) a group rule change with no week starts from (thisWeekFor(): the time zone of the first active venue by name, else Europe/London). 403 without Staff view (it had no permission guard before migration 342). Never staff.* rows: a person\'s changes hold their pay and come with their venue\'s staff list.'],
           ['PATCH /settings; POST/PATCH/DELETE /shifts[/:id]; PUT /shifts/reorder; same for /roles', 'staff manage', 'Migration 342: the rule fields take from_week and dry_run (Rules by week) and the replies carry the impact. PATCH /settings: mode, slot_minutes and hide_closed_* apply to every week, tip_round_to and tip_round_mode go through setRules() (always called, so every reply has the impact; a dry run writes nothing at all); a real reply is the settings row plus the impact. POST /shifts { ..., from_week, dry_run }: a dated create writes shift.active (-infinity false) and (W true) unless nothing is on the rota before W; a dry run makes the row in a savepoint and rolls it back (id null). PATCH /shifts/:id: name every week; points, start_time, end_time, is_active by week; replies { id, ...impact }. DELETE /shifts/:id?from_week=&dry_run=: switch off or delete (Rules by week). POST /roles is undated. PATCH /roles/:id: name and is_active every week, points_multiplier by week. DELETE /roles/:id: 422 "Someone has this role, or had it in an earlier week, so it can\'t be deleted: untick Active to hide it" when cash_staff.role_id or any staff.role_id value names it.'],
-          ['GET/POST/PATCH/DELETE /venues/:venueId/staff[/:id]; PUT .../staff/reorder', 'staff', 'GET returns left_on, left_note and off_periods [{ id, from_date, to_date, note }] (loadStaff withPeriods), changes: the person\'s staff.* rule changes by week (same shape as /setup\'s), and this_week on every row (the Monday in that venue\'s time zone; the reply stays an array, so it is on each person). POST (StaffBody, also the Add staff form\'s schema) is undated. PATCH (StaffPatch = StaffBody.partial() plus from_week and dry_run, migration 342): name, is_active and custom apply to every week (skipped on a dry run, custom still checked); role_id, pay_type, pay_basis, default_rate, pay_method and bank_amount are one change each, and shift_rates (the whole list) one staff.shift_rate change per shift whose rate differs from the person\'s rate now, in pence (a shift they have a rate for that the list leaves out: no own rate; shifts not the tenant\'s dropped; a rate left as it is makes no change, so a save for every week never flattens its earlier weeks: shiftRateChanges() marks them derived); this week is in the venue\'s time zone; replies { id, ...impact }. DELETE deactivates anyone in cash_wage_entries, rota_entries, rota_week_staff, rota_tip_moves (giver), rota_tip_move_lines (receiver), rota_week_pot_manual, rota_week_pot_payees or rota_pay_adjustments, else deletes: a delete would take their part out of past weeks, other people\'s tips with it.'],
+          ['GET/POST/PATCH/DELETE /venues/:venueId/staff[/:id]; PUT .../staff/reorder', 'staff', 'GET returns left_on, left_note and off_periods [{ id, from_date, to_date, note }] (loadStaff withPeriods), changes: the person\'s staff.* rule changes by week (same shape as /setup\'s), and this_week on every row (the Monday in that venue\'s time zone; the reply stays an array, so it is on each person). POST (StaffBody, also the Add staff form\'s schema) is undated. PATCH (StaffPatch = StaffBody.partial() plus from_week and dry_run, migration 342): name, is_active and custom apply to every week (skipped on a dry run, custom still checked); role_id, pay_type, pay_basis, default_rate, pay_method and bank_amount are one change each, except that pay_type, pay_basis and default_rate are one pay (RULE_GROUPS in rotaRules.js): setRules() fills in the ones the body leaves out with their value at the start (the earliest value for every week; filled: true in changes, skipped when it moves no week), so a rate from an earlier week also replaces a later switch of pay type or basis (in replaces) and every week from the start pays in one unit (the admin\'s Staff editor sends all three, as the form has them, when any changed); and shift_rates (the whole list) one staff.shift_rate change per shift whose rate differs from the person\'s rate now, in pence (a shift they have a rate for that the list leaves out: no own rate; shifts not the tenant\'s dropped; a rate left as it is makes no change, so a save for every week never flattens its earlier weeks: shiftRateChanges() marks them derived); this week is in the venue\'s time zone; replies { id, ...impact }. DELETE deactivates anyone in cash_wage_entries, rota_entries, rota_week_staff, rota_tip_moves (giver), rota_tip_move_lines (receiver), rota_week_pot_manual, rota_week_pot_payees or rota_pay_adjustments, else deletes: a delete would take their part out of past weeks, other people\'s tips with it.'],
           ['PUT .../staff/:id/leaving { left_on: date | null, note?, dry_run? }', 'staff manage', 'Migration 164. dry_run returns { entries }: the person\'s rota_entries after left_on. Otherwise sets left_on / left_note, deletes those entries and returns { left_on, removed_entries }. null clears the date (deleted entries stay deleted). 404 for someone not in that venue.'],
           ['POST .../staff/:id/off-periods { from_date, to_date, note?, dry_run? }; DELETE .../off-periods/:periodId', 'staff manage', 'Migration 164. 400 when to is before from or the period is over 731 days; 422 when it overlaps one of the person\'s periods (names it). dry_run returns { entries } inside the dates; otherwise inserts, deletes those entries and returns the row + removed_entries. DELETE only removes the period.'],
           ['GET /venues/:venueId/weeks/:week', 'rota view', 'week_start, dates, open_dates, settings, shifts, staff (active plus anyone with entries, less people removed from the week who have none and people off the rota all week; each with sort_order, left_on and off_days { date: { kind: left, left_on, note } | { kind: off, from, until, note } }), entries, removed_staff (active people removed from this week with no entries: id, name, role_name, is_active, sort_order), away_staff (migration 164: active people off the rota every day of the week with no entries, other than those who left before it: id, name, sort_order plus the first day\'s off fields). :week may be any date; it snaps to Monday. open_dates is null when the venue has no venue_schedule_templates rows (nothing is hidden), otherwise the open dates from resolveOpenDaysForWeek().'],
@@ -93,7 +93,7 @@ export function Section() {
           ['POST .../weeks/:week/copy { from_week }', 'rota manage', 'Replaces the week with another week\'s worked (status on) entries, shifted by whole weeks. Time off is never copied, and nor are the shifts of people removed from this week or shifts landing on a day the person is off the rota (migration 164) (the response gives copied and skipped counts); 422 when the source week has nobody working, or only people removed from this week (nothing is replaced). Migration 342: ticks of a shift not on the rota in this week are skipped too (counted in skipped); 422 \'None of those shifts is on the rota this week (Rota setup)\' when nothing is left.'],
           ['GET .../weeks/:week', 'rota view', 'Migration 342: shifts are book.at(monday).shifts, every shift with its points, times and is_active as they were that week (the grid shows those on that week plus any the week uses), and each person\'s role_name is their role that week (book.person(staff, monday)); settings stay as set up now.'],
           ['GET .../weeks/:week/pay', 'rota_pay or rota_tips view', 'computeRotaWeek result: rows (incl. pot_shares / pot_shares_exact by pot id, tip_share total), pots (sources, lines, total, distributed, difference, kept_by_house), totals (hours, pay, points, tips_in, tips_shared, kept_by_house), tip_rounding (that week\'s), rules_changed_from (migration 342: the latest week on or before this one from which a group-wide rule, or the role or pay of someone on the week, changed, or null: book.at(monday).changedFrom(staffIds); no figure, so not redacted). computeWeek() leaves out people removed from the week (rota_week_staff.removed), and people off the rota all week (migration 164: left before it or in an off-rota period), unless they have something that week: entries, a pay override, a pay adjustment, carried_owed, a manual pot amount, a tip move, a nudge or tap, or a people pot paid to them.'],
-          ['GET /setup pots; GET /sc-sources; POST/PATCH/DELETE /pots[/:id]; PUT /pots/reorder; POST /pots/:id/lines; PATCH/DELETE /pot-lines/:id; PUT /pots/:id/lines/reorder', 'staff', 'Tip pot setup. POST and PATCH take source_ids (the whole list of Cash Recon sources feeding the pot) with from_week and dry_run, in one transaction (migration 342). Only the sources the list moves change, as derived source.pot changes: a listed source not feeding this pot now feeds it from the week (moved from any other pot), and a source feeding it now that the list leaves out feeds no pot from then; a source left as it is makes no change, so its earlier weeks stay. PUT /pots/:id/sources is gone (migration 342). POST: a dated create writes pot.active (-infinity false), (W true) unless nothing is before W; a dry run is rolled back in a savepoint (id null). Its reply joins its two parts (the pot and its sources): changes and replaces of both, past_weeks merged by venue (mergePastWeeks()), this_week_changes true when either part\'s is, and wage_weeks [] (no pay rule). PATCH: name every week; distribution, surcharges (cleanSurcharges()), payout_method, payout_to, is_active by week. DELETE /pots/:id?from_week=&dry_run=: switch off or delete, either way taking its sources out of it from the week (withoutPot(); Rules by week). POST /pots/:id/lines { name, kind } is undated. PATCH /pot-lines/:id: a kind change is 422 once any week has an amount on the line; DELETE /pot-lines/:id with amounts sets is_active false (204), else deletes. GET /sc-sources: tip_pot_id is the pot each source feeds this week.'],
+          ['GET /setup pots; GET /sc-sources; POST/PATCH/DELETE /pots[/:id]; PUT /pots/reorder; POST /pots/:id/lines; PATCH/DELETE /pot-lines/:id; PUT /pots/:id/lines/reorder', 'staff', 'Tip pot setup. POST and PATCH take source_ids (the whole list of Cash Recon sources feeding the pot) with from_week and dry_run, in one transaction (migration 342). Only the sources the list moves change, as derived source.pot changes: a listed source not feeding this pot now feeds it from the week (moved from any other pot), and a source feeding it now that the list leaves out feeds no pot from then; a source left as it is makes no change, so its earlier weeks stay. PUT /pots/:id/sources is gone (migration 342). POST: a dated create writes pot.active (-infinity false), (W true) unless nothing is before W; a dry run is rolled back in a savepoint (id null). Its reply joins its two parts (the pot and its sources): changes and replaces of both, past_weeks merged by venue (mergePastWeeks()), this_week_changes true when either part\'s is, and wage_weeks [] (no pay rule). PATCH: name every week; distribution, surcharges (cleanSurcharges()), payout_method, payout_to, is_active by week. DELETE /pots/:id?from_week=&dry_run=: switch off or delete, either way taking its sources out of it from the week (withoutPot(pot.id, { on: potsOn() }): never back into a pot that is off then; Rules by week); a switch-off that would take source money out of a week whose shares were typed by hand is 422 with the words the dry run gives in blocked (typedShareWeeks(), typed_weeks). POST /pots/:id/lines { name, kind } is undated. PATCH /pot-lines/:id: a kind change is 422 once any week has an amount on the line; DELETE /pot-lines/:id with amounts sets is_active false (204), else deletes. GET /sc-sources: tip_pot_id is the pot each source feeds this week.'],
           ['PUT .../weeks/:week/pot-lines { amounts: [{ line_id, amount }] }; PUT .../weeks/:week/pots/:potId/manual { amounts: [{ staff_id, amount }] }', 'rota_tips manage', 'Weekly manual line values (null clears; may be negative; percent lines 400 outside -100..100) and manual shares (422 unless the pot is shared manually in that week: rulesAt(monday).pots, so a pot that was manual in October can still be corrected in October). Both return the recomputed pay payload.'],
           ['DELETE /rule-changes/:changeId', 'staff manage', 'Migration 342. removeRuleChange(): undoes one change of a rule by week (a person\'s too, with the same permission). The weeks it covered take the value before it; the timeline is normalised and the live column written from its last value. 404 for another tenant\'s id, 422 \'That is how it was before the first change\' for a -infinity row. Replies { id, rule, subj, from_week, value, now }.'],
           ['PATCH .../staff/:staffId { pay_override }, POST .../tip-moves { kind, action (move | add | remove, default move), from_staff_id (move only), lines: [{ to_staff_id, amount }], note (required for add / remove) }, DELETE .../tip-moves/:id, POST .../reset-moves { kind: points | money | all }', 'rota_pay manage (pay override); rota_tips manage (moves, reset)', 'Each returns the recomputed pay payload (which includes moves: each with from_name, lines with names, total). A move whose lines add up to more than the giver has now (points, or tip_share for money) is 422, and so is a remove line bigger than that person\'s balance; moving to yourself or listing a person twice is 400. The UI (TipMoveModal in rota.jsx) turns equal / by amount / by % into final amounts with splitEvenly() / splitByPercent(), which work in hundredths so the lines add up exactly.'],
@@ -181,11 +181,24 @@ export function Section() {
         <Mono>{'{ rule, subj, timeline }'}</Mono>: timeline(list, from) gives the field&apos;s whole
         timeline after it from the full one before it (its &apos;&apos; row first; the live column when
         the field has no rows) and the start (&apos;&apos; = every week), and the live column takes that
-        timeline&apos;s value this week. <Mono>withoutPot(potId)</Mono> is the one there is: a pot taken
-        out of a source&apos;s source.pot timeline from the start (a row naming the pot from then on is
-        dropped, so the value before it carries on; when the pot is still the value in force at the
-        start, the source feeds no pot from then until its next row; every other row stays, so a
-        later move to another pot is kept). It takes an advisory lock
+        timeline&apos;s value this week. <Mono>{'withoutPot(potId, { on })'}</Mono> is the one there is: a
+        pot taken out of a source&apos;s source.pot timeline from the start (a row naming the pot from
+        then on is dropped, so the value before it carries on; when the pot is still the value in
+        force at the start, the source feeds no pot from then until its next row; every other row
+        stays, so a later move to another pot is kept). With on, every pot&apos;s On by week
+        (<Mono>potsOn()</Mono>: Map pot id to its pot.active timeline and live is_active), a value
+        carried on that names a pot off in some week from the start feeds no pot from that week
+        (<Mono>offPotsOut(list, from, offFrom)</Mono>, with <Mono>potOffFrom(on, potId, a, b)</Mono>
+        the first week in [a, b) a pot is off; the pot being taken out counts as off from the start),
+        so binning two pots gives the same result in either order and an off pot never collects a
+        source&apos;s money. <Mono>removeRuleChange()</Mono> runs offPotsOut() on a source.pot timeline
+        too, from the removed row&apos;s week. <Mono>RULE_GROUPS</Mono> lists the rules of one subject
+        that change together, today a person&apos;s staff.pay_type, staff.pay_basis and
+        staff.default_rate: a change of one fills in the others it leaves out with their value at the
+        start (the earliest value for every week), marked filled: true in changes, so their later
+        changes are replaced too and a rate dated back across a switch to fixed pay can&apos;t be paid
+        as a weekly wage from that switch; a filled change that moves no week is skipped like any
+        other. It takes an advisory lock
         per tenant, finds the week with <Mono>fromWeekFor()</Mono> (below), skips a change the caller
         named, or a timeline, only when it changes no week (<Mono>sameTimeline()</Mono>: the field&apos;s timeline after
         it, normalised, is the one before it; so the value a field has now, saved from an earlier
@@ -200,7 +213,7 @@ export function Section() {
         switched in on a shared device, else the account&apos;s email), and so are those of{' '}
         <Mono>removeRuleChange()</Mono> and the dated creates (<Mono>datedCreate()</Mono>). It returns
         the impact before anything is written:{' '}
-        <Mono>{'{ from_week, every_week, this_week, changes: [{ rule, subj, from, to, kept }], replaces, past_weeks, wage_weeks, this_week_changes }'}</Mono>.
+        <Mono>{'{ from_week, every_week, this_week, changes: [{ rule, subj, from, to, kept, filled? }], replaces, past_weeks, wage_weeks, this_week_changes }'}</Mono>.
         from and to are the values the start week has before and after it; for every week they are
         read at the week picked when one was (one before which the rota holds nothing, so
         fromWeekFor() made it every week), else at this week; a timeline change&apos;s are read at the
@@ -270,20 +283,34 @@ export function Section() {
         week (unless this week has periods) or one off in every week with periods is deleted. A pot
         with money (amounts on its lines, manual shares, payees) or a source that fed it before this
         week (a source.pot row naming it from before this week, or a source feeding it through the
-        live column with no rows, so in every week) is switched off. A pot off in a week still
-        collects that week&apos;s source money (buildWeek() keeps an off pot with sources_total above
-        0), so either way, deleted or switched off, every source naming the pot (now, or in any
-        source.pot row) is taken out of it from the week with a timeline change,{' '}
-        <Mono>withoutPot(pot.id)</Mono>: a source moved into it from then goes back to the pot it
-        fed before, one feeding it then feeds no pot until its next change, and a later move to
-        another pot stays. A subject&apos;s own rule rows (its On, points, times, sharing, payout, and
+        live column with no rows, so in every week; that one counts only when the rota holds
+        something before this week, fromWeekFor(null) not every_week, as in a group with nothing on
+        it yet every save is for every week and a pot just made with a source ticked has only the
+        live column) is switched off. A pot off in a week still collects that week&apos;s source money
+        (buildWeek() keeps an off pot with sources_total above 0), so either way, deleted or
+        switched off, every source naming the pot (now, or in any source.pot row) is taken out of it
+        from the week with a timeline change, <Mono>{'withoutPot(pot.id, { on: await potsOn() })'}</Mono>:
+        a source moved into it from then goes back to the pot it fed before unless that pot is off
+        then (it feeds no pot from the week that pot is off), one feeding it then feeds no pot until
+        its next change, and a later move to another pot stays. A source moved into a pot for every
+        week (a group with nothing on the rota) has no earlier pot to go back to, so it feeds no pot
+        after the delete. A subject&apos;s own rule rows (its On, points, times, sharing, payout, and
         the source.pot rows its making wrote this week) are not use: a shift or pot just made from a
         week is deleted at once (a pot&apos;s sources given back first) and its rows go with it (ON
-        DELETE CASCADE). DELETE ...?dry_run=true replies <Mono>{"{ action: 'delete' }"}</Mono> for
-        a shift nobody used and <Mono>{"{ action: 'delete', changes }"}</Mono> for a pot (each
-        source given back: rule source.pot, subj.source_id, from this pot, to the pot it goes back
-        to or null), else{' '}
-        <Mono>{"{ action: 'switch_off', used, ...impact, already_off, off_from }"}</Mono>: used is
+        DELETE CASCADE). A pot switch-off that would take source money out of a venue week whose
+        shares were typed by hand is refused before anything is written:{' '}
+        <Mono>typedShareWeeks()</Mono> finds the venue weeks from the start with a manual share other
+        than 0, in which the pot is shared by hand (pot.distribution that week), a source of that
+        venue had service charge, and the source feeds the pot before withoutPot() and not after;{' '}
+        <Mono>typedShareText()</Mono> words them (&apos;Bar tips has shares typed by hand in w/c 23 Nov
+        2026 at Ware. Switch it off from a later week, or clear those shares on the Rota page
+        first.&apos;), the real DELETE is 422 with them, and the dry run answers typed_weeks [{"{ venue_id, venue, monday }"}] and blocked (the words, or null). Money lines
+        need no such check: they are money the pot holds. DELETE ...?dry_run=true replies{' '}
+        <Mono>{"{ action: 'delete' }"}</Mono> for a shift nobody used and{' '}
+        <Mono>{"{ action: 'delete', changes }"}</Mono> for a pot (each source given back: rule
+        source.pot, subj.source_id, from this pot, to the pot it goes back to or null), else{' '}
+        <Mono>{"{ action: 'switch_off', used, ...impact, already_off, off_from }"}</Mono> (a pot&apos;s
+        with typed_weeks and blocked too): used is
         what was found (&apos;rota&apos; for a shift; &apos;money&apos; or &apos;source&apos; for a pot), the impact is
         setRules()&apos;s above (a pot&apos;s changes hold its pot.active change and a source.pot change per
         source that moves), already_off says there is nothing to do from the week picked (no change
@@ -339,11 +366,16 @@ export function Section() {
         week too), and the impact words when it reaches weeks on the rota, which show only for a week
         before this one; nothing planned, off since off_from, with the week field kept so an earlier
         week moves the switch-off back, else Close; off in every week already, with Close only; the
-        editors hide their own week field and pass quiet to their Save buttons while it is open).
-        The tip pot&apos;s words (<Mono>potSourceWords()</Mono> in TipPotsSetup.jsx) name each source
-        from reply.changes&apos; source.pot changes, for this week too: &apos;Card tips (Ware) goes back
-        to Floor tips&apos; (to a pot) or &apos;feeds no pot&apos; (to null; &apos;goes back to feeding no pot&apos;
-        for a delete), and say nothing of sources when none moves; a switch-off whose changes hold no
+        editors hide their own week field and pass quiet to their Save buttons while it is open; a
+        pot&apos;s switch-off whose reply has blocked, the typed shares refusal, shows blocked in red in
+        the button row in place of the Yes buttons and the amber words, with the week field kept so
+        a later week can be tried, and a 422 on the write shows under it; words for a reply with
+        every_week drop &apos;earlier weeks keep it&apos;).
+        The tip pot&apos;s words (<Mono>potSourceWords()</Mono> in TipPotsSetup.jsx, returning{' '}
+        <Mono>{'{ text, none }'}</Mono>) name each source from reply.changes&apos; source.pot changes,
+        for this week too, as the API plans them: &apos;Card tips (Ware) goes back to Floor tips&apos; (to a
+        pot) or &apos;feeds no pot&apos; (to null, for a delete too), with a sentence on what a source that
+        feeds no pot does when none is true, and say nothing of sources when none moves; a switch-off whose changes hold no
         pot.active change and some source.pot changes is a pot already off whose sources still feed
         it, with Yes, stop its sources from the week. A shift&apos;s words say what use is (ticked, or on
         in a week with hours on the rota). <Mono>useIntoView()</Mono> (returns [panelRef, buttonsRef]: confirms and
@@ -353,11 +385,18 @@ export function Section() {
         and <Mono>ruleNames()</Mono> / <Mono>ruleLabel()</Mono> / <Mono>ruleValue()</Mono> /{' '}
         <Mono>impactText()</Mono> for the words. impactText() gives a line per change (&apos;From w/c 30
         Nov 2026: label: was → now.&apos;, or &apos;Every week: label becomes now.&apos;; a change whose week
-        picked already has the new value has no From line, and when this_week_changes it gets
-        &apos;This week: label: was → now.&apos; instead, was being the value of the latest change of that
-        field in replaces), the weeks already on the rota by venue with &apos;, and this week too&apos; when
+        picked already has the new value has no From line, and gets a line for each change of that
+        field in replaces whose value differs: &apos;From w/c 23 Nov 2026: Lunch points: 2 pts → 1
+        pt.&apos;, or &apos;This week: label: was → now.&apos; when the only such change starts this week). A
+        person&apos;s pay type, paid per and rate are one &apos;Pay&apos; line worded with its unit (&apos;Pay: £10.00
+        an hour → £12.00 an hour&apos;), from <Mono>ruleNames({'{ person }'})</Mono>&apos;s payAt(monday):{' '}
+        <Mono>payIn()</Mono> takes each field&apos;s latest change up to that week, else the live
+        column, and <Mono>payText()</Mono> words it; the changes&apos; from and to override it. Then
+        the weeks already on the rota by venue with &apos;, and this week too&apos; when
         this_week_changes (&apos;No earlier week on the rota changes; this week does.&apos; when only this
-        week changes), &apos;Nothing is on the rota before w/c ..., so this applies to every week.&apos; when
+        week changes), each venue&apos;s span &apos;between w/c 19 Oct and w/c 30 Nov 2026&apos; when its weeks
+        have gaps (fewer weeks than Mondays from first to last, <Mono>spanOf()</Mono>), else &apos;from
+        ... to ...&apos;, &apos;Nothing is on the rota before w/c ..., so this applies to every week.&apos; when
         the dry run came back every_week, &apos;This changes every week, including weeks already
         paid.&apos; for Save for every week, and notes: the wage note from wage_weeks as the API gives it
         (by venue; wageWeeksText() splits the Mondays into runs of weeks in a row, a run of three or
@@ -366,11 +405,16 @@ export function Section() {
         and w/c 23 Nov 2026, 5 weeks)&apos;, as wage_weeks can skip a week such as one typed into Cash
         Recon by hand; the words sit in the editor&apos;s scrolling body with no scroll box of their own), the tip moves
         and taps note for changes outside <Mono>PAY_ONLY</Mono> and <Mono>PAYOUT</Mono>, the carried
-        tips note for those also outside <Mono>ROUNDING</Mono>, and each change it replaces. This
+        tips note for those also outside <Mono>ROUNDING</Mono>, and each change it replaces (a
+        week&apos;s replaced pay rows are one note with the unit: &apos;It replaces the switch to fixed pay,
+        £500.00 a week, from w/c 21 Sep 2026.&apos; when the pay type changed that week, else &apos;It
+        replaces the change from w/c 30 Nov 2026 (Pay: £13.00 an hour).&apos;). This
         week comes from GET /setup&apos;s this_week (Rota setup, Tip pots, Roles) or the staff row&apos;s
         this_week (Staff); the browser&apos;s date stands in only until it has arrived. Editors send only
         the fields that changed (Tip rounding only the one changed, Staff only the shift rates that
-        changed, a pot only when its sources were ticked or unticked; the API compares again). Rota
+        changed, a pot only when its sources were ticked or unticked; the API compares again), except
+        that Staff sends pay type, paid per and rate together, from the form, when any of the three
+        changed (<Mono>PAY_GROUP</Mono>), as the API&apos;s RULE_GROUPS moves them together. Rota
         setup has the Tip rounding card, the shift editor (points, times and On apply from; the
         field is On the rota), the Rota settings card (every week) and the Rule changes card; the tip
         pot editor, the role editor and the Staff editor (Role and pay apply from; the person&apos;s
@@ -395,9 +439,12 @@ export function Section() {
         is said so (&apos;Jo is already on £16.00 an hour in every week from w/c 12 Oct 2026, so that
         stays as it is.&apos;), with a 422 &apos;..., so nothing changes.&apos; when nothing moves; a warning
         &apos;Changes 3 weeks already on the rota; wages already filled for 2 of those weeks stay as they
-        are until filled again from the Rota page.&apos;; and one line per later change it replaces,
-        with the bare amount: &apos;This replaces the change from w/c 30 Nov 2026 (pay: £12.50), which
-        is removed.&apos;. run() reports from the save&apos;s reply: changes (only what it wrote), from_week
+        are until filled again from the Rota page.&apos;; and one line per later change it replaces, a
+        week&apos;s pay type, paid per and rate as one line with the unit the weeks from it had
+        (<Mono>payWords()</Mono>): &apos;This replaces the change from w/c 21 Sept 2026 (fixed pay,
+        £500.00 a week), which is removed.&apos; when it switched the pay type, else &apos;(pay: £13.00 an
+        hour)&apos;. Pay type, paid per and rate move together (the API fills in the ones not sent), so
+        the Pay line keeps the start week&apos;s unit in every week from it. run() reports from the save&apos;s reply: changes (only what it wrote), from_week
         (&apos;w/c 12 Oct 2026&apos;), unchanged (the fields already set) and &apos;Nothing changed.&apos; when
         nothing moved.
       </P>
