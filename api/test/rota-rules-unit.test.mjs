@@ -1,7 +1,7 @@
 // Rota rules by week (migration 342): the pure parts of services/rotaRules.js,
 // with no database. timelines(), valueAt(), valueBefore(), normalise(),
-// nextTimeline(), sameTimeline(), zeroLengthWeek(), pickFromWeek(),
-// PAY_RULES and each rule's value schema.
+// nextTimeline(), sameTimeline(), withoutPot(), zeroLengthWeek(),
+// pickFromWeek(), PAY_RULES and each rule's value schema.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -9,7 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   RULES, SUBJECTS, subjectKey, subjectOf, timelines, valueIn, valueAt, valueBefore, normalise, nextTimeline,
-  sameTimeline, zeroLengthWeek, pickFromWeek, sameValue, cleanSurcharges, personal, PAY_RULES,
+  sameTimeline, zeroLengthWeek, pickFromWeek, sameValue, cleanSurcharges, personal, PAY_RULES, withoutPot,
 } from '../src/services/rotaRules.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -179,6 +179,30 @@ test('sameTimeline: a change that leaves every week as it was writes nothing; th
     [{ from: '', value: [{ pct: 2, name: 'Fees' }] }, { from: '2026-09-07', value: [] }], []))
   assert.ok(!sameTimeline([{ from: '', value: 1 }, { from: '2026-09-07', value: 2 }], 2,
     [{ from: '', value: 1 }, { from: '2026-09-14', value: 2 }], 2), 'the same values from another week')
+})
+
+test('withoutPot: a pot taken out of a source\'s timeline from a week, later moves kept', () => {
+  const BAR = POT, FLOOR = '44444444-4444-4444-8444-444444444444'
+  const [w2, w3, now] = ['2026-09-14', '2026-09-21', '2026-12-07']
+  const out = (list, from) => normalise(withoutPot(BAR)(list, from))
+  // Fed it in every week (the live column, no rows): no pot from w2.
+  assert.deepEqual(out([{ from: '', value: BAR }], w2), [{ from: '', value: BAR }, { from: w2, value: null }])
+  // Already unhooked from w3: the null moves back to w2, in place of w3's.
+  assert.deepEqual(out([{ id: 'a', from: '', value: BAR }, { id: 'b', from: w3, value: null }], w2),
+    [{ id: 'a', from: '', value: BAR }, { from: w2, value: null }])
+  // Moved to Floor from w3: no pot in w2, Floor from w3 on.
+  assert.deepEqual(out([{ id: 'a', from: '', value: BAR }, { id: 'b', from: w3, value: FLOOR }], w2),
+    [{ id: 'a', from: '', value: BAR }, { from: w2, value: null }, { id: 'b', from: w3, value: FLOOR }])
+  // Moved into it this week (a pot just made): back to Floor in every week.
+  assert.deepEqual(out([{ id: 'a', from: '', value: FLOOR }, { id: 'b', from: now, value: BAR }], now), [])
+  assert.deepEqual(withoutPot(BAR)([{ id: 'a', from: '', value: FLOOR }, { id: 'b', from: now, value: BAR }], w2),
+    [{ id: 'a', from: '', value: FLOOR }])
+  // Every week: rows naming it go, and the value before the first change is no pot.
+  assert.deepEqual(out([{ id: 'a', from: '', value: BAR }, { id: 'b', from: w3, value: FLOOR }], ''),
+    [{ from: '', value: null }, { id: 'b', from: w3, value: FLOOR }])
+  // A source that never fed it in those weeks: as it was.
+  const floor = [{ id: 'a', from: '', value: BAR }, { id: 'b', from: w2, value: FLOOR }]
+  assert.deepEqual(out(floor, w3), floor)
 })
 
 test('zeroLengthWeek finds a week a shift would have no length', () => {

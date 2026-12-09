@@ -223,3 +223,47 @@ test('a value every week from the one picked already has: said plainly, nothing 
   assert.deepEqual(await joIn(w3), [64, 'Chef'])
   assert.deepEqual(await joIn(w2), [64, 'Server'])
 })
+
+test('the pay line starts from the week picked: a rise this week, then the same rate from the first week, for every week', async () => {
+  // Kai and Lee, £10 an hour, each on a Lunch in three weeks before Jo's.
+  const [x1, x2, x3] = ['2026-09-07', '2026-09-14', '2026-09-21']
+  const lunch = (await ok(owner.get(R + '/setup'))).shifts.find(s => s.name === 'Lunch').id
+  const person = name => ok(owner.post(`${R}/venues/${V}/staff`, { name, pay_type: 'hourly', default_rate: 10, pay_method: 'cash' }), name)
+  const kai = await person('Kai'), lee = await person('Lee')
+  for (const w of [x1, x2, x3]) {
+    await ok(owner.put(`${R}/venues/${V}/weeks/${w}/entries`, {
+      entries: [kai, lee].map(p => ({ staff_id: p.id, work_date: addDays(w, 1), shift_id: lunch, status: 'on' })),
+    }), 'Kai and Lee on ' + w)
+  }
+  const payIn = async (who, week) => (await payOf(week)).rows.find(x => x.name === who).pay
+
+  // A rise to £13 this week, then £13 from the first week Kai is on the
+  // rota: nothing before it, so every week. The card starts from that
+  // week's £10, not this week's £13.
+  await ok(owner.patch(`${R}/venues/${V}/staff/${kai.id}`, { default_rate: 13 }))
+  const input = { venue: 'Ware', person: 'Kai', rate: 13, from_week: x1 }
+  const card = await describe(input)
+  assert.deepEqual(card.lines, [
+    'Kai, Ware',
+    'Pay: £10.00 an hour → £13.00 an hour',
+    'For every week: Kai has nothing on the rota before ' + wc(x1) + '.',
+  ])
+  assert.equal(await payIn('Kai', x1), 40)
+  const done = await confirm(input, card)
+  assert.deepEqual(done.changes, ['Pay: £10.00 an hour → £13.00 an hour'])
+  assert.equal(await payIn('Kai', x1), 52, 'four hours at £13')
+  const kaiNow = (await ok(owner.get(`${R}/venues/${V}/staff`))).find(s => s.id === kai.id)
+  assert.deepEqual(kaiNow.changes.filter(c => c.rule === 'staff.default_rate'), [], 'every week: no history left')
+
+  // Lee: £500 a week from week 3. A rate from week 2 is worded with week
+  // 2's pay type (hourly), on both sides, and so is what the weeks before
+  // it keep.
+  await ok(owner.patch(`${R}/venues/${V}/staff/${lee.id}`, { pay_type: 'fixed', pay_basis: 'week', default_rate: 500, from_week: x3 }))
+  const lee2 = await describe({ venue: 'Ware', person: 'Lee', rate: 12, from_week: x2 })
+  assert.deepEqual(lee2.lines, [
+    'Lee, Ware',
+    'Pay: £10.00 an hour → £12.00 an hour',
+    'From ' + wc(x2) + '; earlier weeks keep pay £10.00 an hour.',
+  ])
+  assert.ok(lee2.warnings.includes('This replaces the change from ' + wc(x3) + ' (pay: £500.00), which is removed.'), lee2.warnings.join(' | '))
+})

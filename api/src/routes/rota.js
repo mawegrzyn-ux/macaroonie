@@ -31,14 +31,17 @@
 //                                                tip_round_mode from a week }
 //   POST   /shifts   PATCH /shifts/:id   DELETE /shifts/:id?from_week=   PUT /shifts/reorder { ids }
 //          a new shift is on the rota from its week; points, times and is_active are dated;
-//          a shift used on a rota (ticked, or any hourly period) is switched off rather than deleted
+//          a shift used on a rota (ticked, or an hourly period in a week it was on) is
+//          switched off rather than deleted
 //   POST   /roles    PATCH /roles/:id    DELETE /roles/:id    PUT /roles/reorder  { ids }
 //          points_multiplier is dated; a role someone has or had can't be deleted (422)
 //   Tip pots (migration 108):
 //   POST   /pots     PATCH /pots/:id     DELETE /pots/:id?from_week=   PUT /pots/reorder   { ids }
 //          a pot carries payout_method cash | bank and payout_to shares | people (migration 143);
 //          source_ids (the Cash Recon SC sources feeding the pot) are saved with it, from the week;
-//          a pot that has held money or is fed by a source is switched off rather than deleted
+//          a pot that has held money or was fed by a source before this week is switched off
+//          rather than deleted; either way its sources are taken out of it from the week
+//          (withoutPot(): one moved into it then goes back to the pot it fed before)
 //   POST   /pots/:id/lines             { name, kind: amount | percent }  manual line (value entered weekly, may be negative)
 //   PATCH  /pot-lines/:id  DELETE /pot-lines/:id  PUT /pots/:id/lines/reorder { ids }
 //          a line's kind is fixed once it has amounts; deleting one with amounts switches it off
@@ -102,6 +105,7 @@ import {
 } from '../services/rotaWeeks.js'
 import {
   cleanSurcharges, setRules, removeRuleChange, fromWeekFor, thisWeekFor, ruleImpact, insertChange, subjectKey,
+  timelines, valueIn, withoutPot,
 } from '../services/rotaRules.js'
 import { whoDid } from '../middleware/sharedDevice.js'
 import { openDatesOrNull } from '../services/openDays.js'
@@ -355,13 +359,16 @@ async function datedCreate(tx, req, rule, subj, fromWeek) {
 
 /**
  * A shift or pot's On (rule shift.active / pot.active) for a delete's
- * switch-off: already_off, whether it is off this week already (the impact
- * plans no change of it), and off_from, the week it went off and has stayed
- * off since (null when it is off in every week, or not off).
+ * switch-off: already_off, whether there is nothing to do from the week
+ * picked (the impact plans no change at all: it is off in every week from
+ * then to this week, and for a pot no source feeds it in any of them), and
+ * off_from, when its On has no change planned, the week it went off and has
+ * stayed off since (null when it is off in every week, or its On changes).
+ * A pot off from the week picked whose sources still feed it in some week
+ * from then plans their source.pot changes: already_off false, off_from set.
  */
 async function offState(tx, tenantId, rule, id, impact) {
-  const already = !impact.changes.some(c => c.rule === rule)
-  if (!already) return { already_off: false, off_from: null }
+  if (impact.changes.some(c => c.rule === rule)) return { already_off: false, off_from: null }
   const col = rule === 'shift.active' ? 'shift_id' : 'pot_id'
   const rows = await tx`
     SELECT from_week::text AS from_week, value FROM rota_rule_changes
@@ -374,7 +381,7 @@ async function offState(tx, tenantId, rule, id, impact) {
     if (r.value === false) since ??= r.from_week
     else since = null
   }
-  return { already_off: true, off_from: since === '-infinity' ? null : since }
+  return { already_off: impact.changes.length === 0, off_from: since === '-infinity' ? null : since }
 }
 
 /**
@@ -650,22 +657,37 @@ export default async function rotaRoutes(app) {
   })
 
   // A shift used on a rota is switched off from the week (from_week), so
-  // earlier weeks keep it and their pay: used = ticked on any week, or any
-  // hourly period (every period is split by the shifts on its week). Its own
-  // changes by week (On, points, times) are not use: a shift nobody worked
-  // changed no figure, and its rows go with it (ON DELETE CASCADE).
-  // Otherwise it is deleted. ?dry_run=true says which, and the impact; a
-  // switch-off says what it found (used: 'rota'), and when the shift is off
-  // this week already (already_off), the week it went off (off_from, null
-  // when it is off in every week).
+  // earlier weeks keep it and their pay: used = ticked on any week, or an
+  // hourly period in a week it was on (every period is split by the shifts
+  // on its week; a shift off that week splits none: rotaCalc's
+  // entryPieces()). Its own changes by week (On, points, times) are not use:
+  // a shift nobody worked changed no figure, and its rows go with it (ON
+  // DELETE CASCADE). So a shift made this week, or one off in every week
+  // with periods, is deleted. ?dry_run=true says which, and the impact; a
+  // switch-off says what it found (used: 'rota'), whether there is nothing
+  // to do from the week picked (already_off) and the week it went off
+  // (off_from, null when it is off in every week).
   app.delete('/shifts/:id', { preHandler: requirePermission('staff', 'manage') }, async (req, reply) => {
     const q = DatedQuery.parse(req.query ?? {})
     const out = await withTenant(req.tenantId, async tx => {
       const shift = await ownShift(tx, req.tenantId, req.params.id)
-      const [{ used }] = await tx`
-        SELECT EXISTS (SELECT 1 FROM rota_entries
-                        WHERE tenant_id = ${req.tenantId} AND (shift_id = ${shift.id} OR shift_id IS NULL)) AS used
+      const [{ ticked }] = await tx`
+        SELECT EXISTS (SELECT 1 FROM rota_entries WHERE tenant_id = ${req.tenantId} AND shift_id = ${shift.id}) AS ticked
       `
+      let used = ticked
+      if (!used) {
+        // The weeks with an hourly period, against the shift's On by week
+        // (its rows, else the live column in every week).
+        const [periods, rows, [live]] = await Promise.all([
+          tx`SELECT DISTINCT (work_date - (EXTRACT(ISODOW FROM work_date)::int - 1))::date::text AS monday
+               FROM rota_entries WHERE tenant_id = ${req.tenantId} AND shift_id IS NULL`,
+          tx`SELECT id, rule, shift_id, role_id, staff_id, pot_id, source_id, from_week::text AS from_week, value
+               FROM rota_rule_changes WHERE tenant_id = ${req.tenantId} AND rule = 'shift.active' AND shift_id = ${shift.id}`,
+          tx`SELECT is_active FROM rota_shifts WHERE id = ${shift.id} AND tenant_id = ${req.tenantId}`,
+        ])
+        const on = timelines(rows).get('shift.active|' + subjectKey({ shift_id: shift.id }))
+        used = periods.some(p => valueIn(on, p.monday, live.is_active) !== false)
+      }
       if (!used) {
         if (!q.dry_run) await tx`DELETE FROM rota_shifts WHERE id = ${shift.id} AND tenant_id = ${req.tenantId}`
         return { action: 'delete' }
@@ -808,37 +830,58 @@ export default async function rotaRoutes(app) {
   })
 
   // A pot that has held money (amounts on its lines, manual shares, payees)
-  // or is fed by a source (a source feeding it now, or a source.pot change
-  // naming it) is switched off from the week (from_week) and its sources
-  // stop feeding it then; earlier weeks keep it and their amounts. Its own
-  // changes by week (On, sharing, payout) are not use: they go with it (ON
-  // DELETE CASCADE). Otherwise it is deleted. ?dry_run=true says which, and
-  // the impact; a switch-off says what it found (used: 'money' or 'source')
-  // and, when the pot is off this week already (already_off), the week it
-  // went off (off_from, null when it is off in every week).
+  // or been fed by a source in a week before this one (a source.pot row
+  // naming it from before this week, or a source feeding it through the
+  // live column with no rows: in every week) is switched off from the week
+  // (from_week); earlier weeks keep it and their amounts. A pot off in a
+  // week still collects that week's source money (buildWeek() keeps it), so
+  // every source naming it is taken out of it from that week too
+  // (withoutPot(): a source moved into it from then goes back to the pot it
+  // fed before, one feeding it then feeds no pot until its next change, a
+  // later move to another pot stays). Its own changes by week (On, sharing,
+  // payout), and the source.pot rows its making wrote this week, are not
+  // use. Otherwise it is deleted: its sources are given back the same way
+  // first, and its own rows go with it (ON DELETE CASCADE). ?dry_run=true
+  // says which: { action: 'delete', changes } (each source given back), or
+  // the switch-off's impact with what it found (used: 'money' or 'source'),
+  // whether there is nothing to do from the week picked (already_off) and,
+  // when its On is off from then already, since when (off_from, null when
+  // it is off in every week).
   app.delete('/pots/:id', { preHandler: requirePermission('staff', 'manage') }, async (req, reply) => {
     const q = DatedQuery.parse(req.query ?? {})
     const out = await withTenant(req.tenantId, async tx => {
       const pot = await assertPot(tx, req.tenantId, req.params.id)
+      const thisWeek = await thisWeekFor(tx, req.tenantId)
       const [{ money, source }] = await tx`
         SELECT EXISTS (SELECT 1 FROM rota_week_pot_lines wl
                          JOIN tip_pot_lines l ON l.id = wl.line_id AND l.tenant_id = wl.tenant_id
                         WHERE wl.tenant_id = ${req.tenantId} AND l.pot_id = ${pot.id})
             OR EXISTS (SELECT 1 FROM rota_week_pot_manual WHERE tenant_id = ${req.tenantId} AND pot_id = ${pot.id})
             OR EXISTS (SELECT 1 FROM rota_week_pot_payees WHERE tenant_id = ${req.tenantId} AND pot_id = ${pot.id}) AS money,
-               EXISTS (SELECT 1 FROM cash_sc_sources WHERE tenant_id = ${req.tenantId} AND tip_pot_id = ${pot.id})
+               EXISTS (SELECT 1 FROM cash_sc_sources s
+                        WHERE s.tenant_id = ${req.tenantId} AND s.tip_pot_id = ${pot.id}
+                          AND NOT EXISTS (SELECT 1 FROM rota_rule_changes h
+                                           WHERE h.tenant_id = ${req.tenantId} AND h.rule = 'source.pot' AND h.source_id = s.id))
             OR EXISTS (SELECT 1 FROM rota_rule_changes
-                        WHERE tenant_id = ${req.tenantId} AND rule = 'source.pot' AND value #>> '{}' = ${pot.id}) AS source
+                        WHERE tenant_id = ${req.tenantId} AND rule = 'source.pot' AND value #>> '{}' = ${pot.id}
+                          AND from_week < ${thisWeek}::text::date) AS source
       `
+      // Every source naming the pot, now or in a week's row.
+      const named = await tx`
+        SELECT s.id FROM cash_sc_sources s
+         WHERE s.tenant_id = ${req.tenantId}
+           AND (s.tip_pot_id = ${pot.id} OR EXISTS (SELECT 1 FROM rota_rule_changes h
+                 WHERE h.tenant_id = ${req.tenantId} AND h.rule = 'source.pot' AND h.source_id = s.id
+                   AND h.value #>> '{}' = ${pot.id}))
+      `
+      const unhook = named.map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, timeline: withoutPot(pot.id) }))
       if (!money && !source) {
+        const given = await setRules(tx, req, unhook, { fromWeek: q.from_week, dryRun: q.dry_run })
         if (!q.dry_run) await tx`DELETE FROM tip_pots WHERE id = ${pot.id} AND tenant_id = ${req.tenantId}`
-        return { action: 'delete' }
+        return { action: 'delete', changes: given.changes }
       }
-      const feeding = await tx`SELECT id FROM cash_sc_sources WHERE tenant_id = ${req.tenantId} AND tip_pot_id = ${pot.id}`
-      const impact = await setRules(tx, req, [
-        { rule: 'pot.active', subj: { pot_id: pot.id }, value: false },
-        ...feeding.map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, value: null, derived: true })),
-      ], { fromWeek: q.from_week, dryRun: q.dry_run })
+      const impact = await setRules(tx, req, [{ rule: 'pot.active', subj: { pot_id: pot.id }, value: false }, ...unhook],
+        { fromWeek: q.from_week, dryRun: q.dry_run })
       return {
         action: 'switch_off', used: money ? 'money' : 'source', ...impact,
         ...(await offState(tx, req.tenantId, 'pot.active', pot.id, impact)),

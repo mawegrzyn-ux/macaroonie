@@ -1241,7 +1241,7 @@ async function editStaffPlan(ctx, input) {
     groups.push({
       fields: ['role_id'],
       line: was => 'Role: ' + (was.role_name || 'none') + ' → ' + (role?.name || 'none'),
-      already: person.name + (role ? ' already has the role ' + role.name : ' already has no role'),
+      already: () => person.name + (role ? ' already has the role ' + role.name : ' already has no role'),
     })
   }
   const next = {
@@ -1260,19 +1260,22 @@ async function editStaffPlan(ctx, input) {
   if (next.pay_method !== 'split' && input.pay_method !== undefined) body.bank_amount = null
   const payChanged = ['pay_type', 'pay_basis', 'rate'].some(k => input[k] !== undefined)
   const methodChanged = ['pay_method', 'bank_amount'].some(k => input[k] !== undefined)
+  // Each group's line(was, to) and already(to) take the values the start
+  // week has before and after the change (staffImpactLines()), so a rate is
+  // worded with the pay type and basis of that week, not today's.
   if (payChanged) {
     groups.push({
       fields: ['pay_type', 'pay_basis', 'default_rate'].filter(k => body[k] !== undefined),
-      line: was => 'Pay: ' + (rateText(was) || 'no rate') + ' → ' + (rateText(next) || 'no rate'),
-      already: person.name + (rateText(next) ? ' is already on ' + rateText(next) : ' already has no rate'),
+      line: (was, to) => 'Pay: ' + (rateText(was) || 'no rate') + ' → ' + (rateText(to) || 'no rate'),
+      already: to => person.name + (rateText(to) ? ' is already on ' + rateText(to) : ' already has no rate'),
     })
   }
   if (methodChanged) {
     const method = s => PAY_METHOD[s.pay_method] + (s.pay_method === 'split' && s.bank_amount != null ? ' (' + money(s.bank_amount, cur) + ' by bank)' : '')
     groups.push({
       fields: ['pay_method', 'bank_amount'].filter(k => body[k] !== undefined),
-      line: was => 'Paid by: ' + method(was) + ' → ' + method(next),
-      already: person.name + ' is already paid by ' + method(next),
+      line: (was, to) => 'Paid by: ' + method(was) + ' → ' + method(to),
+      already: to => person.name + ' is already paid by ' + method(to),
     })
   }
   const custom = await customPlan(ctx, 'staff.people', input.custom, { current: person.custom })
@@ -1285,7 +1288,7 @@ async function editStaffPlan(ctx, input) {
   return {
     venue, person, body, monday, head, groups, customLines: custom.lines,
     undated: body.name !== undefined || body.custom !== undefined,
-    lines: [...head, ...groups.map(g => g.line(person)), ...custom.lines],
+    lines: [...head, ...groups.map(g => g.line(person, next)), ...custom.lines],
   }
 }
 
@@ -1304,24 +1307,50 @@ async function roleName(ctx, p, id) {
 }
 
 /**
+ * A person's value of a dated field (STAFF_DATED) in the week of `monday`,
+ * from their changes by week (GET /staff's changes, '-infinity' the value
+ * before the first): the latest change from on or before that Monday
+ * (strictly before it with before: true), else the value set up now (a
+ * field with no changes has it in every week).
+ */
+function personAt(person, field, monday, { before = false } = {}) {
+  const rule = 'staff.' + field
+  let found = null
+  for (const c of person.changes || []) {
+    if (c.rule !== rule) continue
+    const from = c.from_week === '-infinity' ? '' : String(c.from_week).slice(0, 10)
+    if (before ? from >= monday : from > monday) continue
+    if (!found || from > found.from) found = { from, value: c.value }
+  }
+  return found ? found.value : person[field]
+}
+
+/** A person's role and pay as they are in the week of `monday` (personAt()). */
+const personIn = (person, monday, opts) =>
+  ({ ...person, ...Object.fromEntries(STAFF_DATED.map(f => [f, personAt(person, f, monday, opts)])) })
+
+/**
  * A role and pay change's card lines from its impact (the dry run's, or the
  * save's reply): moved, a line for each group the change moves, from the
  * value the start week had (changes[].from) to the new one; already, a
  * sentence for each group it doesn't move, as that group already has the
  * value in every week from the week picked (setRules() writes nothing
- * for it).
+ * for it). Both sides take the fields the change leaves alone (a rate's pay
+ * type and basis) as the start week has them.
  */
 async function staffImpactLines(ctx, p, impact) {
   const changed = new Map()
   for (const c of impact.changes || []) changed.set(c.rule.replace(/^staff\./, ''), c)
-  const was = { ...p.person }
+  const start = personIn(p.person, p.monday)
+  const was = { ...start }
   for (const [field, c] of changed) if (STAFF_DATED.includes(field)) was[field] = c.from
-  if (changed.has('role_id')) was.role_name = await roleName(ctx, p, was.role_id)
+  if (p.body.role_id !== undefined) was.role_name = await roleName(ctx, p, was.role_id)
+  const to = { ...start, ...Object.fromEntries(STAFF_DATED.filter(f => p.body[f] !== undefined).map(f => [f, p.body[f]])) }
   const when = impact.every_week ? ' in every week' : ' in every week from ' + wcText(p.monday)
   const moved = [], already = []
   for (const g of p.groups) {
-    if (g.fields.some(f => changed.has(f))) moved.push(g.line(was))
-    else already.push(g.already + when)
+    if (g.fields.some(f => changed.has(f))) moved.push(g.line(was, to))
+    else already.push(g.already(to) + when)
   }
   return { moved, already }
 }
@@ -1329,13 +1358,14 @@ async function staffImpactLines(ctx, p, impact) {
 /**
  * The card's line for the week a change starts: the week, and what the
  * weeks before it keep (from the dry run's changes: kept, each field's
- * value in the weeks before that week).
+ * value in the weeks before that week; the fields it leaves alone as the
+ * week before it has them).
  */
 async function staffWeekLine(ctx, p, impact) {
   const { person, monday, venue } = p
   const week = wcText(monday) + (monday === weekOf(venue) ? ' (this week)' : '')
   if (impact.every_week) return 'For every week: ' + person.name + ' has nothing on the rota before ' + week + '.'
-  const was = { ...person }
+  const was = personIn(person, monday, { before: true })
   const changed = new Set()
   for (const c of impact.changes || []) {
     const field = c.rule.replace(/^staff\./, '')
