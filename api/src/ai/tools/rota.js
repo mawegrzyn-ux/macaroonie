@@ -1426,7 +1426,10 @@ const weekName = (impact, monday) => wcText(monday) + (monday === impact.this_we
  * 2026: Pay: £500.00 a week → £10.00 an hour', never 'X → X'. The pay
  * also gives a line for each own shift rate whose words change at the
  * start (its unit, with a pay type moved), and, moved back, for each later
- * own rate it replaces.
+ * week of replaced pay where the own rate reads otherwise (its own rate
+ * replaced, or the pay type switched there: 'From w/c 19 Oct 2026: Own
+ * rate for Lunch: £11.00 a shift → £11.00 an hour'), a run of weeks
+ * reading the same once.
  */
 async function staffImpactLines(ctx, p, impact) {
   const { changed, own, was, to, rates } = startOf(p, impact)
@@ -1452,9 +1455,14 @@ async function staffImpactLines(ctx, p, impact) {
           const a = ownRateText(r.before, was), b = ownRateText(r.after, to)
           if (a !== b) { lines.push(label + ': ' + a + ' → ' + b); continue }
           if (!back) continue
-          for (const w of later(x => x.rule === 'staff.shift_rate' && x.subj?.shift_id === id)) {
+          // Each later week of replaced pay: a pay type switched there
+          // reads the own rate in another unit even with no own rate row
+          // of its own. A run of weeks reading the same is said once.
+          let prev = null
+          for (const w of later(x => PAY_FIELDS.includes(x.rule.replace(/^staff\./, '')) || x.rule === 'staff.shift_rate')) {
             const then = ownRateText(ownRateAt(p.person, id, w), personIn(p.person, w))
-            if (then !== b) lines.push('From ' + weekName(impact, w) + ': ' + label + ': ' + then + ' → ' + b)
+            if (then !== b && then !== prev) lines.push('From ' + weekName(impact, w) + ': ' + label + ': ' + then + ' → ' + b)
+            prev = then
           }
         }
       }
@@ -1469,7 +1477,11 @@ async function staffImpactLines(ctx, p, impact) {
  * The card's line for the week a change starts: the week, and what the
  * weeks before it keep (from the dry run's changes: kept, each field's
  * value in the weeks before that week; the fields it leaves alone as the
- * week before it has them).
+ * week before it has them). An own shift rate the change moves is named
+ * with its unit when the weeks before keep it otherwise than the start week
+ * has it before the change (a change of it from that week is replaced), and
+ * whenever nothing else is named (a change that moves only a later own rate
+ * back), so the line always says what moves.
  */
 async function staffWeekLine(ctx, p, impact) {
   const { person, monday, venue } = p
@@ -1477,7 +1489,9 @@ async function staffWeekLine(ctx, p, impact) {
   if (impact.every_week) return 'For every week: ' + person.name + ' has nothing on the rota before ' + week + '.'
   const was = personIn(person, monday, { before: true })
   const changed = new Set()
+  const own = []
   for (const c of impact.changes || []) {
+    if (c.rule === 'staff.shift_rate') { own.push(c); continue }
     const field = c.rule.replace(/^staff\./, '')
     if (!STAFF_DATED.includes(field)) continue
     was[field] = c.kept
@@ -1490,6 +1504,15 @@ async function staffWeekLine(ctx, p, impact) {
     keep.push('paid by ' + PAY_METHOD[was.pay_method] +
       (was.pay_method === 'split' && was.bank_amount != null ? ' (' + money(was.bank_amount, venue.currency) + ' by bank)' : ''))
   }
+  // The own rate the card's lines start from (changes[].from, read in the
+  // start week's pay before the change).
+  const start = startOf(p, impact).was
+  const rates = []
+  for (const c of own.sort((a, b) => String(a.subj?.shift_id).localeCompare(String(b.subj?.shift_id)))) {
+    const kept = ownRateText(c.kept, was)
+    if (kept !== ownRateText(c.from, start) || !keep.length) rates.push('own rate for ' + await shiftName(ctx, p, c.subj?.shift_id) + ' ' + kept)
+  }
+  keep.push(...rates)
   return 'From ' + week + (keep.length ? '; earlier weeks keep ' + keep.join(', ') : '') + '.'
 }
 

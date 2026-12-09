@@ -1,9 +1,9 @@
 // Rota rules by week (migration 342): the pure parts of services/rotaRules.js,
 // with no database. timelines(), valueAt(), valueBefore(), normalise(),
 // nextTimeline(), sameTimeline(), withoutPot() with potOffFrom() and
-// offPotsOut(), noneFrom(), zeroLengthWeek(), pickFromWeek(), PAY_RULES,
-// RULE_GROUPS (groupOf(), ownerOf(), a group's fields) and each rule's value
-// schema.
+// offPotsOut(), noneFrom(), changeWeek(), zeroLengthWeek(), pickFromWeek(),
+// wcText(), PAY_RULES, RULE_GROUPS (groupOf(), ownerOf(), a group's fields)
+// and each rule's value schema.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import {
   RULES, SUBJECTS, subjectKey, subjectOf, timelines, valueIn, valueAt, valueBefore, normalise, nextTimeline,
   sameTimeline, zeroLengthWeek, pickFromWeek, sameValue, cleanSurcharges, personal, PAY_RULES, withoutPot,
-  potOffFrom, offPotsOut, RULE_GROUPS, groupOf, ownerOf, noneFrom,
+  potOffFrom, offPotsOut, RULE_GROUPS, groupOf, ownerOf, noneFrom, changeWeek, wcText,
 } from '../src/services/rotaRules.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -299,6 +299,19 @@ test('noneFrom: the first week a source feeds no pot after a change and fed one 
   assert.equal(noneFrom([], FLOOR, [{ from: '', value: FLOOR }, { from: '2026-09-14', value: null }], null, '2026-09-07'), '2026-09-14',
     'a field with no rows reads its live value')
   assert.equal(noneFrom([{ from: '', value: null }], null, [], null, ''), null, 'no pot before either')
+})
+
+test('changeWeek: the first week from a start two timelines differ in, else null', () => {
+  const before = [{ from: '', value: 'A' }, { from: '2026-11-30', value: 'B' }, { from: '2026-12-07', value: 'C' }]
+  // Only the week of 7 Dec moves (C back to B): never the start itself.
+  const after = [{ from: '', value: 'A' }, { from: '2026-11-30', value: 'B' }]
+  assert.equal(changeWeek(before, 'C', after, 'B', '2026-11-30'), '2026-12-07')
+  assert.equal(changeWeek(before, 'C', after, 'B', ''), '2026-12-07')
+  assert.equal(changeWeek(before, 'C', before, 'C', '2026-11-30'), null, 'the same timeline moves no week')
+  // No rows: the live value in every week.
+  assert.equal(changeWeek([], 'A', [{ from: '', value: 'A' }, { from: '2026-11-23', value: null }], null, '2026-11-16'), '2026-11-23')
+  assert.equal(changeWeek([], 'A', [], 'A', '2026-11-16'), null)
+  assert.equal(wcText('2026-12-07'), 'w/c 7 Dec 2026')
 })
 
 test('zeroLengthWeek finds a week a shift would have no length', () => {

@@ -18,7 +18,10 @@
 // it replaces with its week's pay (RR1 fix 5). A change that only moves a
 // later change back (the week picked already has the value) is worded by
 // the weeks it changes, never 'X → X', and a change from an earlier week
-// that changes this week too says so.
+// that changes this week too says so. Moved back, each own rate gets a line
+// for each later week of replaced pay where it reads otherwise (a pay type
+// switched there reads it in another unit), and the week line always names
+// what moves, an own rate's kept value too (RR1 fix 6).
 // Weeks are written 'w/c 12 Oct 2026', as the Rota page names them.
 // The clock: "this week" comes from the API's own answer, and is only checked
 // as a Monday after the weeks on the rota here.
@@ -407,4 +410,68 @@ test('a change that only moves a later one back: a line for each week it changes
   const roleDone = await confirm(roleInput, role)
   assert.deepEqual(roleDone.changes, ['From w/c 21 Sept 2026: Role: Server → Chef'])
   assert.equal((await staffNow(ann.id)).role_id, chef.id)
+})
+
+test('own rates moved back: a later switch of pay type reads the own rate in another unit, and the week line always says what moves', async () => {
+  const lunch = (await ok(owner.get(R + '/setup'))).shifts.find(s => s.name === 'Lunch').id
+  const make = (name, rate) => ok(owner.post(`${R}/venues/${V}/staff`, {
+    name, pay_type: 'hourly', default_rate: 10, pay_method: 'cash', shift_rates: [{ shift_id: lunch, rate }],
+  }))
+  const wholePay = (rate, from) => ({ pay_type: 'hourly', pay_basis: 'week', default_rate: 10, shift_rates: [{ shift_id: lunch, rate }], from_week: from })
+  const pays = who => Promise.all([x1, x2, x3, thisWeek].map(w => payIn(who, w)))
+
+  // (a) Lex: hourly £10 with his own Lunch rate £11 an hour; fixed £60 a
+  // shift from w/c 21 Sept with Lunch left at 11, so that week has no own
+  // rate row of its own and Lunch pays £11 a shift. Hourly from w/c 14
+  // Sept moves the switch back: the card says the own rate reads as an
+  // hourly rate again from w/c 21 Sept, not only the pay.
+  const lex = await make('Lex', 11)
+  await onLunch([x1, x2, x3, thisWeek], [lex])
+  const sw = await ok(owner.patch(`${R}/venues/${V}/staff/${lex.id}`, {
+    pay_type: 'fixed', pay_basis: 'shift', default_rate: 60, shift_rates: [{ shift_id: lunch, rate: 11 }], from_week: x3,
+  }))
+  assert.ok(!sw.changes.some(c => c.rule === 'staff.shift_rate'), 'no own rate row from w/c 21 Sept')
+  assert.deepEqual(await pays('Lex'), [44, 44, 11, 11])
+  const lexInput = { venue: 'Ware', person: 'Lex', pay_type: 'hourly', from_week: x2 }
+  const lexCard = await describe(lexInput)
+  assert.deepEqual(lexCard.lines, [
+    'Lex, Ware',
+    'From w/c 21 Sept 2026: Pay: £60.00 a shift → £10.00 an hour',
+    'From w/c 21 Sept 2026: Own rate for Lunch: £11.00 a shift → £11.00 an hour',
+    'From w/c 14 Sept 2026; earlier weeks keep pay £10.00 an hour.',
+  ])
+  const lexDone = await confirm(lexInput, lexCard)
+  assert.deepEqual(lexDone.changes, lexCard.lines.slice(1, 3), 'the save says the same')
+  assert.deepEqual(await pays('Lex'), [44, 44, 44, 44])
+
+  // (b) Pia: Lunch £11 an hour, £13 from w/c 21 Sept. The same rate from
+  // w/c 14 Sept moves only her own rate back: the week line names it,
+  // never a bare 'From w/c 14 Sept 2026.'.
+  const pia = await make('Pia', 11)
+  await onLunch([x1, x2, x3, thisWeek], [pia])
+  await ok(owner.patch(`${R}/venues/${V}/staff/${pia.id}`, wholePay(13, x3)))
+  assert.deepEqual(await pays('Pia'), [44, 44, 52, 52])
+  const piaInput = { venue: 'Ware', person: 'Pia', rate: 10, from_week: x2 }
+  const piaCard = await describe(piaInput)
+  assert.deepEqual(piaCard.lines, [
+    'Pia, Ware',
+    'From w/c 21 Sept 2026: Own rate for Lunch: £13.00 an hour → £11.00 an hour',
+    'From w/c 14 Sept 2026; earlier weeks keep own rate for Lunch £11.00 an hour.',
+  ])
+  await confirm(piaInput, piaCard)
+  assert.deepEqual(await pays('Pia'), [44, 44, 44, 44])
+
+  // (c) Gus: Lunch £9 an hour, £11 from w/c 14 Sept and £13 from w/c 21
+  // Sept. The same from w/c 14 Sept: earlier weeks keep £9, and the week
+  // line says so.
+  const gus = await make('Gus', 9)
+  await onLunch([x1, x2, x3, thisWeek], [gus])
+  await ok(owner.patch(`${R}/venues/${V}/staff/${gus.id}`, wholePay(11, x2)))
+  await ok(owner.patch(`${R}/venues/${V}/staff/${gus.id}`, wholePay(13, x3)))
+  const gusCard = await describe({ venue: 'Ware', person: 'Gus', rate: 10, from_week: x2 })
+  assert.deepEqual(gusCard.lines, [
+    'Gus, Ware',
+    'From w/c 21 Sept 2026: Own rate for Lunch: £13.00 an hour → £11.00 an hour',
+    'From w/c 14 Sept 2026; earlier weeks keep own rate for Lunch £9.00 an hour.',
+  ])
 })

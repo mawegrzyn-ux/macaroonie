@@ -53,7 +53,10 @@
 //   GET    /sc-sources                 every venue's SC sources with their pot (this week)
 //   DELETE /rule-changes/:changeId     undo a change: its weeks take the value before it (a
 //                                       person's pay: that week's whole pay; a pot's On: its
-//                                       sources out of it while it is off); ?dry_run=true
+//                                       sources out of it while it is off, as a switch-off; a
+//                                       pot's Off: the sources it took out back in it);
+//                                       ?dry_run=true; one that moves no week is refused (422,
+//                                       the dry run's blocked)
 //
 // Staff (per venue; `staff` module):
 //   GET    /venues/:venueId/staff               with role, per-shift rates, changes (their role
@@ -113,7 +116,7 @@ import {
 } from '../services/rotaWeeks.js'
 import {
   cleanSurcharges, setRules, removeRuleChange, fromWeekFor, thisWeekFor, ruleImpact, insertChange, subjectKey,
-  timelines, valueIn, withoutPot, potsOn,
+  timelines, valueIn, withoutPot, potsOn, wcText,
 } from '../services/rotaRules.js'
 import { whoDid } from '../middleware/sharedDevice.js'
 import { openDatesOrNull } from '../services/openDays.js'
@@ -491,10 +494,6 @@ async function ruleChangeRows(tx, tenantId, { staffIds = null } = {}) {
     return { ...r, before }
   }).reverse()
 }
-
-// "w/c 7 Dec 2026", as the Rota page names a week.
-const wcText = monday => 'w/c ' + new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
-  .format(new Date(monday + 'T12:00:00Z'))
 
 /** Why a shift can't be ticked in the week of `monday` (it isn't on the rota that week). */
 async function shiftOffText(tx, tenantId, shift, monday) {
@@ -1068,10 +1067,13 @@ export default async function rotaRoutes(app) {
   // Undo a change of a rule by week (migration 342): the weeks it covered
   // take the value before it. A change of a person's pay takes their whole
   // pay changed that week with it (pay type, paid per, rate, own rates);
-  // a pot's On taken away takes the sources out of the pot from the weeks it
-  // is off. ?dry_run=true (or dry_run in the body) changes nothing and says
-  // what it would do (removeRuleChange()'s reply). A person's change needs
-  // the same permission.
+  // a pot's On taken away is a switch-off of the pot from the weeks it is
+  // off (its sources out of it, as withoutPot()), and a pot's Off taken away
+  // puts back the sources its switch-off took out. ?dry_run=true (or dry_run
+  // in the body) changes nothing and says what it would do
+  // (removeRuleChange()'s reply, each change from the week it moves); one
+  // that would move no week says why in blocked, and is refused (422). A
+  // person's change needs the same permission.
   app.delete('/rule-changes/:changeId', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {}
     const q = RemoveQuery.parse({ ...(req.query ?? {}), ...('dry_run' in body ? { dry_run: body.dry_run } : {}) })
