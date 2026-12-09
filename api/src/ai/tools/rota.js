@@ -930,7 +930,7 @@ export const rotaTools = [
           body: { ...p.body, dry_run: true },
         })
         lines.push(await staffWeekLine(ctx, p, impact))
-        warnings.push(...impactWarnings(impact))
+        warnings.push(...await impactWarnings(ctx, p, impact))
       }
       return {
         title: 'Change ' + p.person.name + '?',
@@ -1247,8 +1247,8 @@ async function editStaffPlan(ctx, input) {
   if (custom.lines.length) { body.custom = custom.values; lines.push(...custom.lines) }
   if (!Object.keys(body).length) throw new ToolError('Nothing to change.', 422)
   // Role and pay change from a week; the name and the group's own fields
-  // for every week.
-  const monday = STAFF_DATED.some(k => body[k] !== undefined) ? staffFromWeek(venue, input.from_week) : null
+  // for every week. A later week is the API's to refuse (its 422 says so).
+  const monday = STAFF_DATED.some(k => body[k] !== undefined) ? weekOf(venue, input.from_week) : null
   if (monday) body.from_week = monday
   return { venue, person, body, lines, monday }
 }
@@ -1256,17 +1256,10 @@ async function editStaffPlan(ctx, input) {
 // The fields of a person that change from a week (rota_rule_changes).
 const STAFF_DATED = ['role_id', 'pay_type', 'pay_basis', 'default_rate', 'pay_method', 'bank_amount']
 
-/** The Monday role and pay change from: the week of `date`, default this week; never a later week. */
-function staffFromWeek(venue, date) {
-  const monday = weekOf(venue, date)
-  if (monday > weekOf(venue)) throw new ToolError('Role and pay can change from this week or an earlier week, not a later one.', 422)
-  return monday
-}
-
 /**
  * The card's line for the week a change starts: the week, and what the
- * weeks before it keep (from the dry run's changes: each field as it was
- * in that week before the change).
+ * weeks before it keep (from the dry run's changes: kept, each field's
+ * value in the weeks before that week).
  */
 async function staffWeekLine(ctx, p, impact) {
   const { person, monday, venue } = p
@@ -1277,7 +1270,7 @@ async function staffWeekLine(ctx, p, impact) {
   for (const c of impact.changes || []) {
     const field = c.rule.replace(/^staff\./, '')
     if (!STAFF_DATED.includes(field)) continue
-    was[field] = c.from
+    was[field] = c.kept
     changed.add(field)
   }
   const keep = []
@@ -1295,15 +1288,44 @@ async function staffWeekLine(ctx, p, impact) {
   return 'From the week of ' + week + (keep.length ? '; earlier weeks keep ' + keep.join(', ') : '') + '.'
 }
 
-/** A change by week's reach into past weeks, as card warnings (rotaRules.js ruleImpact()). */
-function impactWarnings(impact) {
+// "w/c 12 Oct 2026", as the Rota page names a week.
+const wcText = monday => 'w/c ' + new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
+  .format(new Date(monday + 'T12:00:00Z'))
+
+/** A person's rule value in the card's words: 'pay: £13.00 an hour'. */
+async function staffValueText(ctx, p, rule, value) {
+  const field = rule.replace(/^staff\./, '')
+  if (field === 'role_id') {
+    const name = value == null ? null
+      : value === p.person.role_id ? p.person.role_name
+        : ((await callApi(ctx, 'GET', '/api/rota/setup')).roles || []).find(r => r.id === value)?.name
+    return 'role: ' + (name || 'none')
+  }
+  if (field === 'default_rate') return 'pay: ' + (rateText({ ...p.person, default_rate: value }) || 'no rate')
+  if (field === 'pay_type') return 'pay type: ' + value
+  if (field === 'pay_basis') return 'paid per: ' + value
+  if (field === 'pay_method') return 'paid by: ' + (PAY_METHOD[value] || value)
+  if (field === 'bank_amount') return 'bank amount: ' + (value == null ? 'none' : money(value, p.venue.currency))
+  return field + ': ' + JSON.stringify(value)
+}
+
+/**
+ * A change by week's reach, as card warnings (rotaRules.js ruleImpact()):
+ * the weeks already on the rota it changes, and each later change of the
+ * same field it replaces (removed when saved).
+ */
+async function impactWarnings(ctx, p, impact) {
+  const out = []
   const weeks = (impact.past_weeks || []).reduce((n, w) => n + w.weeks, 0)
-  if (!weeks) return []
-  const wages = (impact.wage_weeks || []).length
-  return [
-    'Changes ' + plural(weeks, 'week') + ' already on the rota' +
-      (wages ? '; wages filled for ' + wages + ' of them stay as they are until filled again from the Rota page.' : '.'),
-  ]
+  if (weeks) {
+    const wages = (impact.wage_weeks || []).length
+    out.push('Changes ' + plural(weeks, 'week') + ' already on the rota' +
+      (wages ? '; wages filled for ' + wages + ' of them stay as they are until filled again from the Rota page.' : '.'))
+  }
+  for (const r of impact.replaces || []) {
+    out.push('This replaces the change from ' + wcText(r.from_week) + ' (' + await staffValueText(ctx, p, r.rule, r.value) + '), which is removed.')
+  }
+  return out
 }
 
 async function leavingPlan(ctx, input) {

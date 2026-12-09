@@ -19,10 +19,16 @@
 //   valueAt(...)         a field's value in the week of a Monday
 //   normalise(list)      equal neighbours merged, a lone '-infinity' row dropped
 //   nextTimeline(...)    a field's timeline after a change (pure)
+//   thisWeekFor(...)     this week's Monday, in the venue's (or first venue's) zone
 //   fromWeekFor(...)     the week a change starts from (default this week)
 //   setRules(...)        the one writer: dry run, impact, rows, live column
 //   removeRuleChange()   undo one change
 //   ruleImpact(...)      the rota weeks and wage lists a change reaches
+//   potScWeeks(), carryWeeks(), partPaid()
+//                        what counts as a week with tips from Cash Recon, and
+//                        a wage left part paid (one definition, shared with
+//                        owedRows in rotaWeeks.js and the reports'
+//                        candidateWeeks())
 //
 // Readers resolve a week's rules through loadRuleBook() / rulesAt() and
 // loadRotaWeeks() (services/rotaWeeks.js), never from the live columns.
@@ -31,7 +37,8 @@
 
 import { z } from 'zod'
 import { httpError } from '../middleware/error.js'
-import { isYmd, mondayOf, todayIn } from '../../../shared/reports/period.js'
+import { whoDid } from '../middleware/sharedDevice.js'
+import { addDays, isYmd, mondayOf, todayIn } from '../../../shared/reports/period.js'
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$|^24:00(:00)?$/
 const UUID = z.string().uuid()
@@ -209,6 +216,18 @@ const NOT_FOUND = {
 /** A personal rule (a person's role and pay), which only their own weeks hold. */
 export const personal = rule => rule.startsWith('staff.')
 
+/**
+ * The rules that can change what the rota pays (pay, bank_pay), so a wage
+ * list filled into Cash Recon from the Rota page can go out of date: a
+ * person's pay and shift rates, and a shift's times and whether it is on
+ * (hourly periods and per-shift pay count the shifts they overlap). Tips
+ * never go into the wages fill-wages writes (pay and bank_pay only).
+ */
+export const PAY_RULES = new Set([
+  'staff.pay_type', 'staff.pay_basis', 'staff.default_rate', 'staff.pay_method', 'staff.bank_amount',
+  'staff.shift_rate', 'shift.start_time', 'shift.end_time', 'shift.active',
+])
+
 // ── Timelines (pure) ──────────────────────────────────────────────────────
 
 /** The key of a row's subject: its five subject columns, blanks for none. */
@@ -246,6 +265,19 @@ export function valueIn(list, monday, tail) {
   let value = tail
   for (const e of list ?? []) {
     if (e.from <= monday) value = e.value
+    else break
+  }
+  return value
+}
+
+/**
+ * The value the weeks before `monday` have (the last entry from before it),
+ * else tail: what a change from `monday` leaves earlier weeks with.
+ */
+export function valueBefore(list, monday, tail) {
+  let value = tail
+  for (const e of list ?? []) {
+    if (e.from < monday) value = e.value
     else break
   }
   return value
@@ -335,16 +367,71 @@ async function zoneFor(tx, tenantId, venueId) {
   return first?.timezone || 'Europe/London'
 }
 
+/** This week's Monday in the venue's time zone (else the first venue's, else London). */
+export async function thisWeekFor(tx, tenantId, venueId = null, now = new Date()) {
+  return mondayOf(todayIn(await zoneFor(tx, tenantId, venueId), now))
+}
+
+// Days go in as text: postgres.js would send a date parameter through
+// new Date(), which can't take '-infinity'.
+const dayParam = d => d ?? '-infinity'
+
+/**
+ * A Cash Recon wage row left part paid: some paid in cash, less than the
+ * total paid in all. What is left carries into the next rota week's pay
+ * (owedRows in rotaWeeks.js). A fragment of a WHERE on the entry `e`.
+ */
+export const partPaid = (tx, e = 'e') =>
+  tx`${tx(e)}.staff_id IS NOT NULL AND ${tx(e)}.cash_amount > 0 AND ${tx(e)}.cash_amount + ${tx(e)}.bank_amount < ${tx(e)}.total`
+
+/**
+ * The weeks Cash Recon service charge reaches a tip pot in: an amount of a
+ * source that feeds a pot now or fed one under a source.pot change, by the
+ * venue and Monday of its day, with the day in [lo, hi) when given (lo null
+ * = '-infinity'; both Mondays). A fragment of rows (venue_id, monday). The
+ * rota (weekData) and the reports' candidateWeeks() both read it.
+ */
+export function potScWeeks(tx, tenantId, { lo = null, hi = null } = {}) {
+  return tx`
+    SELECT r.venue_id, (r.report_date - (EXTRACT(ISODOW FROM r.report_date)::int - 1))::date AS monday
+      FROM cash_sc_entries e
+      JOIN cash_daily_reports r ON r.id = e.report_id AND r.tenant_id = e.tenant_id
+      JOIN cash_sc_sources s ON s.id = e.source_id AND s.tenant_id = e.tenant_id
+     WHERE e.tenant_id = ${tenantId} AND e.amount <> 0
+       AND (s.tip_pot_id IS NOT NULL
+            OR EXISTS (SELECT 1 FROM rota_rule_changes h
+                        WHERE h.tenant_id = ${tenantId} AND h.rule = 'source.pot' AND h.source_id = s.id))
+       ${hi ? tx`AND r.report_date >= ${dayParam(lo)}::text::date AND r.report_date < ${hi}::text::date` : tx``}
+  `
+}
+
+/**
+ * The rota weeks a part-paid Cash Recon wage row carries into (the week after
+ * its wage week), with the Monday in [lo, hi) when given; with staffIds only
+ * those people's. A fragment of rows (venue_id, monday). The rota
+ * (weekData) and the reports' candidateWeeks() both read it.
+ */
+export function carryWeeks(tx, tenantId, { lo = null, hi = null, staffIds = null } = {}) {
+  return tx`
+    SELECT r.venue_id, (r.week_start + 7)::date AS monday
+      FROM cash_wage_reports r
+      JOIN cash_wage_entries e ON e.wage_report_id = r.id AND e.tenant_id = r.tenant_id
+     WHERE r.tenant_id = ${tenantId} AND ${partPaid(tx, 'e')}
+       ${hi ? tx`AND r.week_start + 7 >= ${dayParam(lo)}::text::date AND r.week_start + 7 < ${hi}::text::date` : tx``}
+       ${staffIds ? tx`AND e.staff_id = ANY(${staffIds}::uuid[])` : tx``}
+  `
+}
+
 /**
  * Each venue week holding rota data with its Monday in [lo, hi) ('-infinity'
  * when lo is null): entries, or a week's own rows (people's week settings,
- * tip moves, pot amounts and payees, pay adjustments). With staffIds, only
- * those people's. A fragment of rows (venue_id, monday).
+ * tip moves, pot amounts and payees, pay adjustments), a wage carried in
+ * from Cash Recon, and (for the whole group) service charge that feeds a
+ * pot. With staffIds, only those people's. A fragment of rows (venue_id,
+ * monday).
  */
 function weekData(tx, tenantId, { lo, hi, staffIds }) {
-  // Days go in as text: postgres.js would send a date parameter through
-  // new Date(), which can't take '-infinity'.
-  const from = lo ?? '-infinity'
+  const from = dayParam(lo)
   const mine = col => (staffIds ? tx`AND ${tx(col)} = ANY(${staffIds}::uuid[])` : tx``)
   const inRange = col => tx`${tx(col)} >= ${from}::text::date AND ${tx(col)} < ${hi}::text::date`
   return tx`
@@ -365,6 +452,8 @@ function weekData(tx, tenantId, { lo, hi, staffIds }) {
      WHERE tenant_id = ${tenantId} AND ${inRange('week_start')} ${staffIds ? tx`AND staff_ids && ${staffIds}::uuid[]` : tx``}
     UNION SELECT venue_id, week_start FROM rota_pay_adjustments
      WHERE tenant_id = ${tenantId} AND ${inRange('week_start')} ${mine('staff_id')}
+    UNION ${carryWeeks(tx, tenantId, { lo: from, hi, staffIds })}
+    ${staffIds ? tx`` : tx`UNION ${potScWeeks(tx, tenantId, { lo: from, hi })}`}
   `
 }
 
@@ -376,7 +465,7 @@ function weekData(tx, tenantId, { lo, hi, staffIds }) {
  * people's), the change applies to every week.
  */
 export async function fromWeekFor(tx, tenantId, fromWeek, { venueId = null, staffIds = null, now = new Date() } = {}) {
-  const thisWeek = mondayOf(todayIn(await zoneFor(tx, tenantId, venueId), now))
+  const thisWeek = await thisWeekFor(tx, tenantId, venueId, now)
   const picked = pickFromWeek(fromWeek, thisWeek)
   if (picked === 'start') return { from: 'start', from_week: null, every_week: true, this_week: thisWeek }
   const [{ found }] = await tx`SELECT EXISTS (${weekData(tx, tenantId, { lo: null, hi: picked, staffIds })}) AS found`
@@ -385,37 +474,119 @@ export async function fromWeekFor(tx, tenantId, fromWeek, { venueId = null, staf
     : { from: 'start', from_week: picked, every_week: true, this_week: thisWeek }
 }
 
+// The venues a group-wide tip rule can reach: those whose service charge
+// feeds a pot (now or under a source.pot change) or that hold a pot's own
+// amounts or payees in some week. With potId, that pot's only.
+async function potVenues(tx, tenantId, potId = null) {
+  const rows = await tx`
+    SELECT s.venue_id FROM cash_sc_sources s
+     WHERE s.tenant_id = ${tenantId}
+       AND ${potId
+         ? tx`(s.tip_pot_id = ${potId} OR EXISTS (SELECT 1 FROM rota_rule_changes h
+                WHERE h.tenant_id = ${tenantId} AND h.rule = 'source.pot' AND h.source_id = s.id
+                  AND h.value #>> '{}' = ${potId}))`
+         : tx`(s.tip_pot_id IS NOT NULL OR EXISTS (SELECT 1 FROM rota_rule_changes h
+                WHERE h.tenant_id = ${tenantId} AND h.rule = 'source.pot' AND h.source_id = s.id))`}
+    UNION SELECT l.venue_id FROM rota_week_pot_lines l
+      JOIN tip_pot_lines t ON t.id = l.line_id AND t.tenant_id = l.tenant_id
+     WHERE l.tenant_id = ${tenantId} ${potId ? tx`AND t.pot_id = ${potId}` : tx``}
+    UNION SELECT venue_id FROM rota_week_pot_manual
+     WHERE tenant_id = ${tenantId} ${potId ? tx`AND pot_id = ${potId}` : tx``}
+    UNION SELECT venue_id FROM rota_week_pot_payees
+     WHERE tenant_id = ${tenantId} ${potId ? tx`AND pot_id = ${potId}` : tx``}
+  `
+  return rows.map(r => r.venue_id)
+}
+
 /**
- * What a change from `week` reaches before this week: past_weeks, the venue
- * weeks already on the rota ([{ venue_id, venue_name, from, to, weeks }]),
- * and wage_weeks, the Cash Recon wage lists of those weeks with people on
- * them ([{ venue_id, week_start }]), which keep their figures until filled
- * again from the Rota page. With staffIds, only those people's.
+ * Which venue weeks the planned changes can reach: a test (venueId, monday)
+ * -> boolean, or null for every venue week. A person's rules and a shift's
+ * (shifts are the group's) reach every week they are read in (ruleImpact
+ * already narrows a person's to their own rows); a source reaches its own
+ * venue; a pot and the group's tip rounding the venues its money is in; a
+ * role's multiplier the venues of the people holding the role that week.
  */
-export async function ruleImpact(tx, tenantId, week, { staffIds = null } = {}) {
+async function reachOf(tx, tenantId, planned) {
+  if (!planned || planned.some(p => personal(p.rule) || p.rule.startsWith('shift.'))) return null
+  const venues = new Set()
+  const roles = new Set()
+  for (const p of planned) {
+    if (p.rule === 'tip_round_to' || p.rule === 'tip_round_mode') {
+      for (const v of await potVenues(tx, tenantId)) venues.add(v)
+    } else if (p.rule.startsWith('pot.')) {
+      for (const v of await potVenues(tx, tenantId, p.subj.pot_id)) venues.add(v)
+    } else if (p.rule === 'source.pot') {
+      const [s] = await tx`SELECT venue_id FROM cash_sc_sources WHERE id = ${p.subj.source_id} AND tenant_id = ${tenantId}`
+      if (s) venues.add(s.venue_id)
+    } else if (p.rule === 'role.points_multiplier') {
+      roles.add(p.subj.role_id)
+    } else {
+      return null
+    }
+  }
+  let holds = () => false
+  if (roles.size) {
+    const [staff, rows] = await Promise.all([
+      tx`SELECT id, venue_id, role_id FROM cash_staff WHERE tenant_id = ${tenantId}`,
+      tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes WHERE tenant_id = ${tenantId} AND rule = 'staff.role_id' ORDER BY from_week, id`,
+    ])
+    const tl = timelines(rows)
+    holds = (venueId, monday) => staff.some(s =>
+      s.venue_id === venueId && roles.has(valueAt(tl, 'staff.role_id', { staff_id: s.id }, monday, s.role_id)))
+  }
+  return (venueId, monday) => venues.has(venueId) || holds(venueId, monday)
+}
+
+/**
+ * What a change from `week` reaches: past_weeks, the venue weeks before this
+ * week already on the rota that the change can reach ([{ venue_id,
+ * venue_name, from, to, weeks }]); this_week_changes, whether this week
+ * also has rota data the change reaches; and wage_weeks, the Cash Recon wage
+ * lists of the past weeks with people on them ([{ venue_id, week_start }]),
+ * which keep their figures until filled again from the Rota page. Only a
+ * change that can move pay (PAY_RULES) has wage_weeks: tips never go into
+ * them. planned: the changes ([{ rule, subj }]). With staffIds, only those
+ * people's.
+ */
+export async function ruleImpact(tx, tenantId, week, { staffIds = null, planned = null } = {}) {
   const lo = week.from === 'start' ? null : week.from
-  if (lo != null && lo >= week.this_week) return { past_weeks: [], wage_weeks: [] }
-  const [past, wages] = await Promise.all([
+  const none = { past_weeks: [], wage_weeks: [], this_week_changes: false }
+  if (lo != null && lo > week.this_week) return none
+  const reach = await reachOf(tx, tenantId, planned)
+  const reaches = (venueId, monday) => !reach || reach(venueId, monday)
+  const wages = !planned || planned.some(p => PAY_RULES.has(p.rule))
+  const [rows, wageRows] = await Promise.all([
     tx`
-      SELECT d.venue_id, v.name AS venue_name, MIN(d.monday)::text AS "from", MAX(d.monday)::text AS "to",
-             count(DISTINCT d.monday)::int AS weeks
-        FROM (${weekData(tx, tenantId, { lo, hi: week.this_week, staffIds })}) d
+      SELECT DISTINCT d.venue_id, v.name AS venue_name, d.monday::text AS monday
+        FROM (${weekData(tx, tenantId, { lo, hi: addDays(week.this_week, 7), staffIds })}) d
         JOIN venues v ON v.id = d.venue_id AND v.tenant_id = ${tenantId}
-       GROUP BY d.venue_id, v.name
-       ORDER BY v.name, d.venue_id
+       ORDER BY v.name, d.venue_id, monday
     `,
-    tx`
-      SELECT r.venue_id, r.week_start::text AS week_start
-        FROM cash_wage_reports r
-       WHERE r.tenant_id = ${tenantId}
-         AND r.week_start >= ${lo ?? '-infinity'}::text::date AND r.week_start < ${week.this_week}::text::date
-         AND EXISTS (SELECT 1 FROM cash_wage_entries e
-                      WHERE e.wage_report_id = r.id AND e.tenant_id = ${tenantId} AND e.staff_id IS NOT NULL
-                        ${staffIds ? tx`AND e.staff_id = ANY(${staffIds}::uuid[])` : tx``})
-       ORDER BY r.venue_id, r.week_start
-    `,
+    wages && (lo == null || lo < week.this_week)
+      ? tx`
+        SELECT r.venue_id, r.week_start::text AS week_start
+          FROM cash_wage_reports r
+         WHERE r.tenant_id = ${tenantId}
+           AND r.week_start >= ${dayParam(lo)}::text::date AND r.week_start < ${week.this_week}::text::date
+           AND EXISTS (SELECT 1 FROM cash_wage_entries e
+                        WHERE e.wage_report_id = r.id AND e.tenant_id = ${tenantId} AND e.staff_id IS NOT NULL
+                          ${staffIds ? tx`AND e.staff_id = ANY(${staffIds}::uuid[])` : tx``})
+         ORDER BY r.venue_id, r.week_start
+      `
+      : [],
   ])
-  return { past_weeks: past, wage_weeks: wages }
+  const reached = rows.filter(r => reaches(r.venue_id, r.monday))
+  const past = new Map()
+  for (const r of reached.filter(r => r.monday < week.this_week)) {
+    const p = past.get(r.venue_id)
+    if (!p) past.set(r.venue_id, { venue_id: r.venue_id, venue_name: r.venue_name, from: r.monday, to: r.monday, weeks: 1 })
+    else { p.to = r.monday; p.weeks++ }
+  }
+  return {
+    past_weeks: [...past.values()],
+    wage_weeks: wageRows.filter(w => reaches(w.venue_id, w.week_start)).map(w => ({ venue_id: w.venue_id, week_start: w.week_start })),
+    this_week_changes: reached.some(r => r.monday === week.this_week),
+  }
 }
 
 const RULE_COLUMNS = tx => tx`id, rule, shift_id, role_id, staff_id, pot_id, source_id, from_week::text AS from_week, value`
@@ -465,16 +636,21 @@ async function checkShiftLengths(tx, tenantId, planned, tl, from) {
 
 /**
  * The one writer of dated rules, inside the route's own withTenant()
- * transaction. changes: [{ rule, subj, value }] (subj holds the subject's
- * ids, e.g. { shift_id }). opts: fromWeek ('start', a day, or none for this
- * week), dryRun, venueId (whose time zone "this week" is in).
+ * transaction. changes: [{ rule, subj, value, derived }] (subj holds the
+ * subject's ids, e.g. { shift_id }; derived marks a change worked out from a
+ * list, such as a pot's sources or a person's shift rates, not one the
+ * caller named). opts: fromWeek ('start', a day, or none for this week),
+ * dryRun, venueId (whose time zone "this week" is in).
  *
  * A change whose value is the field's value this week is skipped (so a
- * whole-record save writes only what it changed), unless it is for every
- * week and the field has rows. Returns the impact, before anything is
+ * whole-record save writes only what it changed), unless it is named for
+ * every week and the field has rows. Returns the impact, before anything is
  * written: { from_week, every_week, this_week, changes: [{ rule, subj, from,
- * to }], replaces: [{ id, rule, subj, from_week, value }], past_weeks,
- * wage_weeks }. With dryRun nothing is written.
+ * to, kept }], replaces: [{ id, rule, subj, from_week, value }], past_weeks,
+ * wage_weeks, this_week_changes } (ruleImpact()). from is the value the
+ * start week had, kept the one the weeks before it keep (null for every
+ * week). With dryRun nothing is written. Rows are written with changed_by =
+ * whoDid(req): the person switched in on a shared device, else the account.
  */
 export async function setRules(tx, req, changes, { fromWeek, dryRun = false, venueId = null } = {}) {
   const tenantId = req.tenantId
@@ -489,7 +665,7 @@ export async function setRules(tx, req, changes, { fromWeek, dryRun = false, ven
     for (const [col, id] of Object.entries(subj)) {
       if (!UUID.safeParse(id).success) throw httpError(404, NOT_FOUND[def.subject] ?? `Unknown ${col}`)
     }
-    wanted.set(c.rule + '|' + subjectKey(subj), { rule: c.rule, subj, value: def.value.parse(c.value) })
+    wanted.set(c.rule + '|' + subjectKey(subj), { rule: c.rule, subj, value: def.value.parse(c.value), derived: !!c.derived })
   }
   const list = [...wanted.values()]
   const staffIds = list.length && list.every(c => personal(c.rule))
@@ -510,9 +686,16 @@ export async function setRules(tx, req, changes, { fromWeek, dryRun = false, ven
     const tail = await def.readTail(tx, tenantId, c.subj)
     if (tail === undefined) throw httpError(404, NOT_FOUND[def.subject])
     const before = tl.get(c.rule + '|' + subjectKey(c.subj)) ?? []
-    if (sameValue(c.value, tail) && !(week.from === 'start' && before.length)) continue
+    // Equal to this week's value: nothing to write, except a change named
+    // for every week of a field with rows (which clears its history). A
+    // change worked out from a list (derived) never does that.
+    if (sameValue(c.value, tail) && (c.derived || !(week.from === 'start' && before.length))) continue
     const { list: next, replaces } = nextTimeline(before, { from: week.from, value: c.value, tail })
-    planned.push({ ...c, tail, before, next, replaces, was: week.from === 'start' ? tail : valueIn(before, week.from, tail) })
+    planned.push({
+      ...c, tail, before, next, replaces,
+      was: week.from === 'start' ? tail : valueIn(before, week.from, tail),
+      kept: week.from === 'start' ? null : valueBefore(before, week.from, tail),
+    })
   }
   await checkShiftLengths(tx, tenantId, planned, tl, week.from)
 
@@ -520,15 +703,15 @@ export async function setRules(tx, req, changes, { fromWeek, dryRun = false, ven
     from_week: week.from_week,
     every_week: week.every_week,
     this_week: week.this_week,
-    changes: planned.map(p => ({ rule: p.rule, subj: p.subj, from: p.was, to: p.value })),
+    changes: planned.map(p => ({ rule: p.rule, subj: p.subj, from: p.was, to: p.value, kept: p.kept })),
     replaces: planned.flatMap(p => p.replaces.map(e => ({ id: e.id, rule: p.rule, subj: p.subj, from_week: e.from, value: e.value }))),
     ...(planned.length
-      ? await ruleImpact(tx, tenantId, week, { staffIds })
-      : { past_weeks: [], wage_weeks: [] }),
+      ? await ruleImpact(tx, tenantId, week, { staffIds, planned })
+      : { past_weeks: [], wage_weeks: [], this_week_changes: false }),
   }
   if (dryRun) return impact
 
-  const changedBy = req.user?.email ?? null
+  const changedBy = whoDid(req)
   for (const p of planned) {
     await writeTimeline(tx, tenantId, p.rule, p.subj, p.before, p.next, changedBy)
     await RULES[p.rule].writeTail(tx, tenantId, p.subj, p.value)
@@ -572,7 +755,7 @@ export async function removeRuleChange(tx, req, id) {
     `)
     await checkShiftLengths(tx, tenantId, [{ rule: row.rule, subj, next, value: tail }], tl, '')
   }
-  await writeTimeline(tx, tenantId, row.rule, subj, before, next, req.user?.email ?? null)
+  await writeTimeline(tx, tenantId, row.rule, subj, before, next, whoDid(req))
   await def.writeTail(tx, tenantId, subj, tail)
   return { id, rule: row.rule, subj, from_week: row.from_week, value: row.value, now: tail }
 }

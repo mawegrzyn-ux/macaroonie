@@ -15,7 +15,9 @@
 // stored for it: rota entries, a week's own settings for someone, pay
 // adjustments, tip moves, tip pot amounts, service charges from a source
 // feeding a tip pot (now, or in any week by the rules), a wage list, or the
-// week before's part-paid wages carrying in. A week is in a period when its
+// week before's part-paid wages carrying in. The service charge and carry
+// weeks are potScWeeks() and carryWeeks() (services/rotaRules.js), the ones
+// a change by week counts as weeks on the rota. A week is in a period when its
 // Monday is, as the catalogue's date says.
 // Pay is never split into days: the Rota page works it out for a week (a
 // fixed weekly pay belongs to no one day).
@@ -27,6 +29,7 @@
 // tips isn't a row.
 
 import { loadRotaWeeks, loadRuleBook, addDays } from '../../services/rotaWeeks.js'
+import { potScWeeks, carryWeeks } from '../../services/rotaRules.js'
 import { computeRotaDays } from '../../services/rotaCalc.js'
 import { mondayOf } from '../../../../shared/reports/period.js'
 
@@ -43,44 +46,32 @@ export const WEEK_TABLES = [
 ]
 export const DAY_TABLES = ['rota_entries', 'rota_shifts', 'rota_rule_changes']
 
-const MONDAY_OF = col => '(' + col + ' - (EXTRACT(ISODOW FROM ' + col + ')::int - 1))::date'
-
 /**
  * The venue weeks to work out: [{ venueId, monday }], for the run's venues
  * (null = every venue) with their Monday in one of its ranges (null = any).
  */
 async function candidateWeeks(tx, tenantId, venueIds, ranges) {
-  const rows = await tx.unsafe(`
+  const rows = await tx`
     WITH weeks AS (
-      SELECT venue_id, ${MONDAY_OF('work_date')} AS monday FROM rota_entries WHERE tenant_id = $1
-      UNION SELECT venue_id, week_start FROM rota_week_staff WHERE tenant_id = $1
-      UNION SELECT venue_id, week_start FROM rota_pay_adjustments WHERE tenant_id = $1
-      UNION SELECT venue_id, week_start FROM rota_tip_moves WHERE tenant_id = $1
-      UNION SELECT venue_id, week_start FROM rota_week_pot_lines WHERE tenant_id = $1
-      UNION SELECT venue_id, week_start FROM rota_week_pot_manual WHERE tenant_id = $1
-      UNION SELECT r.venue_id, ${MONDAY_OF('r.report_date')}
-              FROM cash_sc_entries e
-              JOIN cash_daily_reports r ON r.id = e.report_id AND r.tenant_id = e.tenant_id
-              JOIN cash_sc_sources s ON s.id = e.source_id AND s.tenant_id = e.tenant_id
-             WHERE e.tenant_id = $1
-               AND (s.tip_pot_id IS NOT NULL
-                    OR EXISTS (SELECT 1 FROM rota_rule_changes h
-                                WHERE h.tenant_id = $1 AND h.rule = 'source.pot' AND h.source_id = s.id))
+      SELECT venue_id, (work_date - (EXTRACT(ISODOW FROM work_date)::int - 1))::date AS monday
+        FROM rota_entries WHERE tenant_id = ${tenantId}
+      UNION SELECT venue_id, week_start FROM rota_week_staff WHERE tenant_id = ${tenantId}
+      UNION SELECT venue_id, week_start FROM rota_pay_adjustments WHERE tenant_id = ${tenantId}
+      UNION SELECT venue_id, week_start FROM rota_tip_moves WHERE tenant_id = ${tenantId}
+      UNION SELECT venue_id, week_start FROM rota_week_pot_lines WHERE tenant_id = ${tenantId}
+      UNION SELECT venue_id, week_start FROM rota_week_pot_manual WHERE tenant_id = ${tenantId}
+      UNION ${potScWeeks(tx, tenantId)}
       UNION SELECT r.venue_id, r.week_start
               FROM cash_wage_reports r
               JOIN cash_wage_entries e ON e.wage_report_id = r.id AND e.tenant_id = r.tenant_id
-             WHERE r.tenant_id = $1 AND e.staff_id IS NOT NULL
-      UNION SELECT r.venue_id, r.week_start + 7
-              FROM cash_wage_reports r
-              JOIN cash_wage_entries e ON e.wage_report_id = r.id AND e.tenant_id = r.tenant_id
-             WHERE r.tenant_id = $1 AND e.staff_id IS NOT NULL AND e.cash_amount > 0
-               AND e.cash_amount + e.bank_amount < e.total
+             WHERE r.tenant_id = ${tenantId} AND e.staff_id IS NOT NULL
+      UNION ${carryWeeks(tx, tenantId)}
     )
     SELECT DISTINCT w.venue_id, w.monday::text AS monday
       FROM weeks w
-      JOIN venues v ON v.id = w.venue_id AND v.tenant_id = $1
-     WHERE ($2::uuid[] IS NULL OR w.venue_id = ANY($2::uuid[]))
-     ORDER BY w.venue_id, monday`, [tenantId, venueIds || null])
+      JOIN venues v ON v.id = w.venue_id AND v.tenant_id = ${tenantId}
+     WHERE ${venueIds ? tx`w.venue_id = ANY(${venueIds}::uuid[])` : tx`true`}
+     ORDER BY w.venue_id, monday`
   const inRange = d => !ranges || ranges.some(r => d >= r.from && d <= r.to)
   return rows.filter(r => inRange(r.monday)).map(r => ({ venueId: r.venue_id, monday: r.monday }))
 }

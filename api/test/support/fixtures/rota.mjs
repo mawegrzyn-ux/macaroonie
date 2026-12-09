@@ -36,8 +36,10 @@ export async function fill(ctx) {
     await step('points tap', () => post(`${W}/points-nudge`, { staff_id: staff.id, direction: 'minus' }))
   }
   ids.staff2 = staff2?.id
-  // Tip rounding to 50p from the week after MONDAY: MONDAY keeps none.
-  await step('rule change from a week', () => patch('/api/rota/settings', { tip_round_to: 0.5, from_week: NEXT_WEEK }))
+  // The manual pot paid out by bank from the week after MONDAY: a row only
+  // this fixture owns (never the group's settings, which other tests read),
+  // and no amounts move (the pot's only amounts are in MONDAY's week).
+  if (manualPot) await step('rule change from a week', () => patch('/api/rota/pots/' + manualPot.id, { payout_method: 'bank', from_week: NEXT_WEEK }))
   const setup = await step('rule changes', () => ctx.get('/api/rota/setup'))
-  ids.changeId = setup?.changes.find(c => c.rule === 'tip_round_to' && c.from_week === NEXT_WEEK)?.id
+  ids.changeId = setup?.changes.find(c => c.rule === 'pot.payout_method' && c.pot_id === manualPot?.id && c.from_week === NEXT_WEEK)?.id
 }

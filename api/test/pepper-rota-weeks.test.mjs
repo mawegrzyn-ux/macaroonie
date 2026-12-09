@@ -4,7 +4,9 @@
 // and how many of their filled wages stay as they are, and pins the week so
 // the change saved is the one shown (describe() in ai/tools/rota.js, the
 // staff PATCH's dry run). A person with nothing on the rota before the week
-// changes for every week; a later week is refused; a name alone has no week.
+// changes for every week; a later week is refused (the API's own 422); a name
+// alone has no week. A change from a week that already has one says what the
+// weeks before it keep, and names each later change it replaces.
 // The clock: "this week" comes from the API's own answer, and is only checked
 // as a Monday after the weeks on the rota here.
 import test from 'node:test'
@@ -129,11 +131,28 @@ test('nothing on the rota before the week: the change is for every week', async 
 test('never a later week; a name alone has no week; Staff manage needed', async () => {
   await assert.rejects(describe({ venue: 'Ware', person: 'Jo', rate: 14, from_week: addDays(thisWeek, 14) }), err => {
     assert.equal(err.status, 422)
-    assert.equal(err.message, 'Role and pay can change from this week or an earlier week, not a later one.')
+    assert.match(err.message, /this week or an earlier one/, 'the API\'s own answer')
     return true
   })
   const named = await describe({ venue: 'Ware', person: 'Jo', name: 'Joanne' })
   assert.deepEqual(named.lines, ['Jo, Ware', 'Name: Jo → Joanne'])
   assert.equal(named.pin, undefined, 'a name is the same in every week')
   await assert.rejects(describe({ venue: 'Ware', person: 'Jo', rate: 14 }, A.operator), err => err.status === 403)
+})
+
+test('a change from a week that has one already: earlier weeks keep the value before it, and each change it replaces is named', async () => {
+  // Jo: £10 before week 2, £13 from week 2 (the first test), £15 from week 3.
+  await ok(owner.patch(`${R}/venues/${V}/staff/${jo.id}`, { default_rate: 15, from_week: w3 }))
+  const before = await ruleRows()
+  const card = await describe({ venue: 'Ware', person: 'Jo', rate: 14, from_week: w2 })
+  assert.deepEqual(card.lines.slice(1), [
+    'Pay: £15.00 an hour → £14.00 an hour',
+    'From the week of Mon 12 Oct; earlier weeks keep pay £10.00 an hour.',
+  ])
+  assert.deepEqual(card.warnings, [
+    'Changes 2 weeks already on the rota; wages filled for 1 of them stay as they are until filled again from the Rota page.',
+    'This replaces the change from w/c 12 Oct 2026 (pay: £13.00 an hour), which is removed.',
+    'This replaces the change from w/c 19 Oct 2026 (pay: £15.00 an hour), which is removed.',
+  ])
+  assert.equal(await ruleRows(), before, 'the card writes nothing')
 })

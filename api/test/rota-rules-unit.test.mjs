@@ -1,14 +1,15 @@
 // Rota rules by week (migration 342): the pure parts of services/rotaRules.js,
-// with no database. timelines(), valueAt(), normalise(), nextTimeline(),
-// zeroLengthWeek(), pickFromWeek() and each rule's value schema.
+// with no database. timelines(), valueAt(), valueBefore(), normalise(),
+// nextTimeline(), zeroLengthWeek(), pickFromWeek(), PAY_RULES and each
+// rule's value schema.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  RULES, SUBJECTS, subjectKey, subjectOf, timelines, valueIn, valueAt, normalise, nextTimeline,
-  zeroLengthWeek, pickFromWeek, sameValue, cleanSurcharges, personal,
+  RULES, SUBJECTS, subjectKey, subjectOf, timelines, valueIn, valueAt, valueBefore, normalise, nextTimeline,
+  zeroLengthWeek, pickFromWeek, sameValue, cleanSurcharges, personal, PAY_RULES,
 } from '../src/services/rotaRules.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -76,6 +77,33 @@ test('valueAt: the latest row on or before the Monday, else the live value', () 
   assert.equal(valueIn([{ from: '2026-09-14', value: 3 }], '2026-09-07', 2), 2)
   assert.equal(valueIn([], '2026-09-07', 'x'), 'x')
   assert.equal(valueIn(undefined, '2026-09-07', null), null)
+})
+
+test('valueBefore: what the weeks before a Monday keep, never a change from that Monday', () => {
+  const list = timelines([
+    row('a', 'staff.default_rate', '-infinity', 12, { staff_id: STAFF }),
+    row('b', 'staff.default_rate', '2026-12-07', 15, { staff_id: STAFF }),
+  ]).get('staff.default_rate|' + subjectKey({ staff_id: STAFF }))
+  // A second change from the week of the first: the weeks before keep 12,
+  // not the 15 the week has now.
+  assert.equal(valueIn(list, '2026-12-07', 16), 15)
+  assert.equal(valueBefore(list, '2026-12-07', 16), 12)
+  assert.equal(valueBefore(list, '2026-12-14', 16), 15)
+  assert.equal(valueBefore(list, '2026-09-07', 16), 12)
+  assert.equal(valueBefore([], '2026-12-07', 16), 16, 'no rows: the live value')
+  assert.equal(valueBefore(undefined, '2026-12-07', null), null)
+})
+
+test('PAY_RULES: the rules that can move what the rota pays, never a tip rule', () => {
+  assert.deepEqual([...PAY_RULES].sort(), [
+    'shift.active', 'shift.end_time', 'shift.start_time',
+    'staff.bank_amount', 'staff.default_rate', 'staff.pay_basis', 'staff.pay_method', 'staff.pay_type', 'staff.shift_rate',
+  ])
+  for (const rule of PAY_RULES) assert.ok(RULES[rule], rule + ' is a rule')
+  for (const rule of ['tip_round_to', 'tip_round_mode', 'shift.points', 'role.points_multiplier', 'staff.role_id', 'source.pot']) {
+    assert.ok(!PAY_RULES.has(rule), rule + ' is tips only')
+  }
+  assert.ok(Object.keys(RULES).filter(r => r.startsWith('pot.')).every(r => !PAY_RULES.has(r)), 'no pot rule')
 })
 
 test('normalise merges equal neighbours and drops a lone -infinity row', () => {

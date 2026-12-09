@@ -36,7 +36,7 @@
 // set up now (this week), for the setup pages and editors.
 
 import { computeRotaWeek } from './rotaCalc.js'
-import { timelines, valueAt, personal } from './rotaRules.js'
+import { timelines, valueAt, personal, partPaid } from './rotaRules.js'
 
 export function addDays(dateStr, n) {
   const d = new Date(dateStr + 'T00:00:00Z')
@@ -105,7 +105,8 @@ export function loadRoles(tx, tenantId) {
  * as the request or report run; never a module variable, as the API runs as
  * several processes). Returns:
  *   at(monday)            { settings, shifts, pots, roleMultiplier(roleId, tail),
- *                           potOfSource(sourceId, tailPotId), rules_changed_from }
+ *                           potOfSource(sourceId, tailPotId), rules_changed_from,
+ *                           changedFrom(staffIds) }
  *                         with each rule as it was that week; pots' lines
  *                         stay as they are now
  *   person(staff, monday) a loadVenueStaff() row with role_id, role_name,
@@ -113,7 +114,9 @@ export function loadRoles(tx, tenantId) {
  *                         pay_method, bank_amount and shift_rates as they
  *                         were that week
  * rules_changed_from is the latest week on or before `monday` from which a
- * group-wide rule (not a person's pay or role) was changed, or null.
+ * group-wide rule (not a person's pay or role) was changed, or null;
+ * changedFrom(staffIds) the same counting those people's own role and pay
+ * changes too (a venue week's, with the people on it).
  */
 export function loadRuleBook(tx, tenantId, memo = new Map()) {
   const key = 'rota:rules:' + tenantId
@@ -140,6 +143,11 @@ async function readRuleBook(tx, tenantId) {
   const tl = timelines(rows)
   // Weeks from which a group-wide rule changed, and each person's shifts with a dated rate.
   const changedFrom = [...new Set(rows.filter(r => !personal(r.rule) && r.from_week !== '-infinity').map(r => r.from_week))].sort()
+  const personFrom = new Map()   // staff id -> weeks their own rules changed from, oldest first
+  for (const r of rows.filter(r => personal(r.rule) && r.from_week !== '-infinity')) {
+    if (!personFrom.has(r.staff_id)) personFrom.set(r.staff_id, [])
+    personFrom.get(r.staff_id).push(r.from_week)
+  }
   const rateShifts = new Map()
   for (const r of rows.filter(r => r.rule === 'staff.shift_rate')) {
     if (!rateShifts.has(r.staff_id)) rateShifts.set(r.staff_id, new Set())
@@ -194,6 +202,14 @@ async function readRuleBook(tx, tenantId) {
         roleId ? v('role.points_multiplier', { role_id: roleId }, tail) : null,
       potOfSource,
       rules_changed_from: changedFrom.filter(w => w <= monday).pop() ?? null,
+      changedFrom: staffIds => {
+        let latest = week.rules_changed_from
+        for (const id of staffIds ?? []) {
+          const w = (personFrom.get(id) ?? []).filter(x => x <= monday).pop()
+          if (w && (!latest || w > latest)) latest = w
+        }
+        return latest
+      },
     }
     weeks.set(monday, week)
     return week
@@ -474,7 +490,7 @@ export async function loadRotaWeeks(tx, tenantId, pairs, { carry = true, memo = 
       FROM ${W()}
       JOIN cash_wage_reports r ON r.tenant_id = ${tenantId} AND r.venue_id = w.venue_id AND r.week_start = w.monday - 7
       JOIN cash_wage_entries e ON e.wage_report_id = r.id AND e.tenant_id = ${tenantId}
-     WHERE e.staff_id IS NOT NULL AND e.cash_amount > 0 AND e.cash_amount + e.bank_amount < e.total
+     WHERE ${partPaid(tx, 'e')}
      GROUP BY w.venue_id, w.monday, e.staff_id
     HAVING SUM(e.total - e.bank_amount - e.cash_amount) > 0.004
      ORDER BY w.venue_id, w.monday, e.staff_id
@@ -551,9 +567,10 @@ function buildWeek({ monday, rules, staffAll, offDays, entries, moves, scRows, l
   return {
     ...result,
     week_start: monday,
-    // The latest week from which a group-wide rule changed (null = none):
-    // this week was worked out with the rules in force that week.
-    rules_changed_from: rules.rules_changed_from,
+    // The latest week from which a group-wide rule, or the role or pay of
+    // someone on this week, changed (null = none): this week was worked out
+    // with the rules in force that week.
+    rules_changed_from: rules.changedFrom(staff.map(s => s.id)),
     moves: moves.map(m => ({
       ...m,
       from_name: m.from_staff_id ? (nameOf.get(m.from_staff_id) ?? 'Unknown') : null,

@@ -13,15 +13,17 @@
 //              a later week is refused (422)
 //   dry_run    say what would change and write nothing
 // and their replies carry the impact: from_week, every_week, this_week,
-// changes, replaces, past_weeks, wage_weeks. Names, sort orders and the
+// changes, replaces, past_weeks, wage_weeks, this_week_changes. A save
+// writes only the fields it changes: a pot's sources and a person's shift
+// rates are compared with how they are now. Names, sort orders and the
 // rest apply to every week. Something already used on a rota is switched
 // off from the week instead of deleted, so earlier weeks keep it.
 //
 // Setup (tenant-wide; `staff` module):
 //   GET    /setup                               settings, shifts, roles, pots as set up this week
-//                                                (each pot line with has_amounts), and changes:
-//                                                the group-wide rules' changes by week (never a
-//                                                person's) (any signed-in user)
+//                                                (each pot line with has_amounts), changes: the
+//                                                group-wide rules' changes by week (never a
+//                                                person's), and this_week (staff view)
 //   PATCH  /settings                             { mode, slot_minutes, hide_closed_*; tip_round_to,
 //                                                tip_round_mode from a week }
 //   POST   /shifts   PATCH /shifts/:id   DELETE /shifts/:id?from_week=   PUT /shifts/reorder { ids }
@@ -41,8 +43,9 @@
 //   DELETE /rule-changes/:changeId     undo one change: its weeks take the value before it
 //
 // Staff (per venue; `staff` module):
-//   GET    /venues/:venueId/staff               with role, per-shift rates and changes (their
-//                                                role and pay changes by week)
+//   GET    /venues/:venueId/staff               with role, per-shift rates, changes (their role
+//                                                and pay changes by week) and this_week (the
+//                                                venue's)
 //   POST   /venues/:venueId/staff
 //   PATCH  /venues/:venueId/staff/:id           incl. shift_rates [{ shift_id, rate }]; role, pay and
 //                                                per-shift rates from a week (from_week, dry_run)
@@ -92,11 +95,12 @@ import { httpError } from '../middleware/error.js'
 import { periodsOverlap } from '../services/rotaCalc.js'
 import {
   addDays, weekDates, loadOffDays, offAll, loadSettings, loadShifts, loadPots, loadRoles, loadEntries,
-  loadVenueStaff, computeWeek, rulesAt,
+  loadVenueStaff, computeWeek, rulesAt, loadRuleBook,
 } from '../services/rotaWeeks.js'
 import {
-  cleanSurcharges, setRules, removeRuleChange, fromWeekFor, ruleImpact, insertChange, subjectKey,
+  cleanSurcharges, setRules, removeRuleChange, fromWeekFor, thisWeekFor, ruleImpact, insertChange, subjectKey,
 } from '../services/rotaRules.js'
+import { whoDid } from '../middleware/sharedDevice.js'
 import { openDatesOrNull } from '../services/openDays.js'
 import { CustomInput, customValues, writeCustom } from '../services/customFields.js'
 
@@ -312,6 +316,19 @@ async function dryRunIn(tx, dryRun, fn) {
   return out
 }
 
+/** Two impacts' past_weeks as one: a venue in both spans both. */
+function mergePastWeeks(a, b) {
+  const out = new Map(a.map(p => [p.venue_id, { ...p }]))
+  for (const p of b) {
+    const q = out.get(p.venue_id)
+    if (!q) { out.set(p.venue_id, { ...p }); continue }
+    q.from = p.from < q.from ? p.from : q.from
+    q.to = p.to > q.to ? p.to : q.to
+    q.weeks = Math.max(q.weeks, p.weeks)
+  }
+  return [...out.values()].sort((x, y) => x.venue_name.localeCompare(y.venue_name) || (x.venue_id < y.venue_id ? -1 : 1))
+}
+
 /**
  * A shift or tip pot just made, on the rota from a week (migration 342):
  * off before it, on from it (rule shift.active / pot.active), unless the
@@ -321,15 +338,15 @@ async function dryRunIn(tx, dryRun, fn) {
 async function datedCreate(tx, req, rule, subj, fromWeek) {
   const week = await fromWeekFor(tx, req.tenantId, fromWeek)
   if (week.from !== 'start') {
-    const by = req.user?.email ?? null
+    const by = whoDid(req)
     await insertChange(tx, req.tenantId, rule, subj, '', false, by)
     await insertChange(tx, req.tenantId, rule, subj, week.from, true, by)
   }
   return {
     from_week: week.from_week, every_week: week.every_week, this_week: week.this_week,
-    changes: [{ rule, subj, from: week.from === 'start' ? null : false, to: true }],
+    changes: [{ rule, subj, from: week.from === 'start' ? null : false, to: true, kept: week.from === 'start' ? null : false }],
     replaces: [],
-    ...(await ruleImpact(tx, req.tenantId, week)),
+    ...(await ruleImpact(tx, req.tenantId, week, { planned: [{ rule, subj }] })),
   }
 }
 
@@ -339,7 +356,7 @@ async function datedCreate(tx, req, rule, subj, fromWeek) {
  * pot_id, source_id, from_week, value, before, changed_by, changed_at }],
  * before = the value of the field's row before it ('-infinity' rows have
  * none). Without staffIds the group-wide rules (never a person's: /setup
- * has no permission guard, and those rows hold pay); with them, those
+ * needs only Staff view, and those rows hold pay); with them, those
  * people's role and pay.
  */
 async function ruleChangeRows(tx, tenantId, { staffIds = null } = {}) {
@@ -480,9 +497,11 @@ async function reorder(tx, table, tenantId, ids, extraWhere) {
 
 /**
  * A person's whole shift_rates list as staff.shift_rate changes against
- * their rates now: each listed shift of the group's at its rate, and each
- * shift they have a rate for that the list leaves out at null (no own
- * rate). setRules() skips the ones that don't change.
+ * their rates now: each listed shift of the group's whose rate differs from
+ * the one they hold now, and each shift they hold a rate for that the list
+ * leaves out at null (no own rate). A rate the list leaves as it is makes no
+ * change, so a save for every week never flattens its earlier weeks. The
+ * changes are derived (setRules() skips one equal to now in any case).
  */
 async function shiftRateChanges(tx, tenantId, staffId, rates) {
   const listed = new Map(rates.map(r => [r.shift_id, r.rate]))
@@ -490,12 +509,15 @@ async function shiftRateChanges(tx, tenantId, staffId, rates) {
     ? await tx`SELECT id FROM rota_shifts WHERE tenant_id = ${tenantId} AND id = ANY(${[...listed.keys()]}::uuid[])`
     : []
   const ok = new Set(valid.map(v => v.id))
-  const held = await tx`SELECT shift_id FROM staff_shift_rates WHERE tenant_id = ${tenantId} AND staff_id = ${staffId}`
-  return [...new Set([...held.map(r => r.shift_id), ...ok])].map(shiftId => ({
-    rule: 'staff.shift_rate',
-    subj: { staff_id: staffId, shift_id: shiftId },
-    value: ok.has(shiftId) ? listed.get(shiftId) : null,
-  }))
+  const held = new Map((await tx`
+    SELECT shift_id, rate::float8 AS rate FROM staff_shift_rates WHERE tenant_id = ${tenantId} AND staff_id = ${staffId}
+  `).map(r => [r.shift_id, r.rate]))
+  const cents = v => Math.round(Number(v) * 100)
+  const change = (shiftId, value) => ({ rule: 'staff.shift_rate', subj: { staff_id: staffId, shift_id: shiftId }, value, derived: true })
+  return [
+    ...[...ok].filter(id => !held.has(id) || cents(held.get(id)) !== cents(listed.get(id))).map(id => change(id, listed.get(id))),
+    ...[...held.keys()].filter(id => !ok.has(id)).map(id => change(id, null)),
+  ]
 }
 
 async function replaceShiftRates(tx, tenantId, staffId, rates) {
@@ -521,15 +543,18 @@ export default async function rotaRoutes(app) {
   // The rules as set up this week, and the group-wide rules' changes by week.
   // Each pot line says whether any week has an amount on it (has_amounts):
   // such a line is switched off rather than deleted, and keeps its kind.
-  app.get('/setup', async (req) => withTenant(req.tenantId, async tx => {
-    const [settings, shifts, roles, pots, changes, filled] = await Promise.all([
+  // this_week is the Monday a change with no week starts from (the first
+  // venue's time zone, as fromWeekFor() takes it for the group's rules).
+  app.get('/setup', { preHandler: requirePermission('staff', 'view') }, async (req) => withTenant(req.tenantId, async tx => {
+    const [settings, shifts, roles, pots, changes, filled, thisWeek] = await Promise.all([
       loadSettings(tx, req.tenantId), loadShifts(tx, req.tenantId), loadRoles(tx, req.tenantId),
       loadPots(tx, req.tenantId), ruleChangeRows(tx, req.tenantId),
       tx`SELECT DISTINCT line_id FROM rota_week_pot_lines WHERE tenant_id = ${req.tenantId}`,
+      thisWeekFor(tx, req.tenantId),
     ])
     const hasAmounts = new Set(filled.map(r => r.line_id))
     return {
-      settings, shifts, roles, changes,
+      settings, shifts, roles, changes, this_week: thisWeek,
       pots: pots.map(p => ({ ...p, lines: p.lines.map(l => ({ ...l, has_amounts: hasAmounts.has(l.id) })) })),
     }
   }))
@@ -700,9 +725,14 @@ export default async function rotaRoutes(app) {
         RETURNING id
       `
       const made = await datedCreate(t, req, 'pot.active', { pot_id: row.id }, from_week)
-      const fed = await setRules(t, req, sources.map(id => ({ rule: 'source.pot', subj: { source_id: id }, value: row.id })),
+      const fed = await setRules(t, req, sources.map(id => ({ rule: 'source.pot', subj: { source_id: id }, value: row.id, derived: true })),
         { fromWeek: from_week })
-      return { id: row.id, ...made, changes: [...made.changes, ...fed.changes], replaces: fed.replaces }
+      return {
+        id: row.id, ...made,
+        changes: [...made.changes, ...fed.changes], replaces: fed.replaces,
+        past_weeks: mergePastWeeks(made.past_weeks, fed.past_weeks),
+        wage_weeks: [], this_week_changes: made.this_week_changes || fed.this_week_changes,
+      }
     }))
     return dry_run ? { ...out, id: null } : out
   })
@@ -725,11 +755,19 @@ export default async function rotaRoutes(app) {
       const pot = await assertPot(tx, req.tenantId, req.params.id)
       const changes = ruleChanges(dated, POT_RULES, { pot_id: pot.id })
       if (source_ids) {
+        // Only the sources the list moves: listed ones not feeding this pot
+        // now, and ones feeding it that the list leaves out. A source the
+        // list leaves as it is makes no change (its earlier weeks stay).
         const listed = new Set(await assertSources(tx, req.tenantId, source_ids))
-        const feeding = await tx`SELECT id FROM cash_sc_sources WHERE tenant_id = ${req.tenantId} AND tip_pot_id = ${pot.id}`
+        const live = await tx`
+          SELECT id, tip_pot_id FROM cash_sc_sources
+           WHERE tenant_id = ${req.tenantId} AND (tip_pot_id = ${pot.id} OR id = ANY(${[...listed]}::uuid[]))
+        `
         changes.push(
-          ...[...listed].map(id => ({ rule: 'source.pot', subj: { source_id: id }, value: pot.id })),
-          ...feeding.filter(s => !listed.has(s.id)).map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, value: null })),
+          ...live.filter(s => listed.has(s.id) && s.tip_pot_id !== pot.id)
+            .map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, value: pot.id, derived: true })),
+          ...live.filter(s => !listed.has(s.id) && s.tip_pot_id === pot.id)
+            .map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, value: null, derived: true })),
         )
       }
       const impact = await setRules(tx, req, changes, { fromWeek: from_week, dryRun: dry_run })
@@ -769,7 +807,7 @@ export default async function rotaRoutes(app) {
         action: 'switch_off',
         ...(await setRules(tx, req, [
           { rule: 'pot.active', subj: { pot_id: pot.id }, value: false },
-          ...feeding.map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, value: null })),
+          ...feeding.map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, value: null, derived: true })),
         ], { fromWeek: q.from_week, dryRun: q.dry_run })),
       }
     })
@@ -835,7 +873,7 @@ export default async function rotaRoutes(app) {
   // ── Staff ──────────────────────────────────────────────────
 
   // Each person with their changes of role and pay by week (changes, as
-  // GET /setup gives the group's).
+  // GET /setup gives the group's) and this week's Monday (this_week).
   app.get('/venues/:venueId/staff', { preHandler: requirePermission('staff', 'view') }, async (req) =>
     withTenant(req.tenantId, async tx => {
       await assertVenue(tx, req.tenantId, req.params.venueId)
@@ -844,7 +882,10 @@ export default async function rotaRoutes(app) {
       for (const c of await ruleChangeRows(tx, req.tenantId, { staffIds: staff.map(s => s.id) })) {
         (changes[c.staff_id] ??= []).push(c)
       }
-      return staff.map(s => ({ ...s, changes: changes[s.id] ?? [] }))
+      // this_week: the Monday a change with no week starts from, in the
+      // venue's time zone (fromWeekFor()); on each person, as the reply is a list.
+      const thisWeek = await thisWeekFor(tx, req.tenantId, req.params.venueId)
+      return staff.map(s => ({ ...s, changes: changes[s.id] ?? [], this_week: thisWeek }))
     }))
 
   app.post('/venues/:venueId/staff', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
@@ -1013,17 +1054,20 @@ export default async function rotaRoutes(app) {
     const monday = mondayOf(req.params.week)
     return withTenant(req.tenantId, async tx => {
       await assertVenue(tx, req.tenantId, req.params.venueId)
-      // The shifts as they were that week (times, points, on the rota or not).
-      const [settings, { shifts }, entries, removedIds] = await Promise.all([
-        loadSettings(tx, req.tenantId), rulesAt(tx, req.tenantId, monday),
+      // The shifts as they were that week (times, points, on the rota or
+      // not), and each person's role as it was that week.
+      const [settings, book, entries, removedIds] = await Promise.all([
+        loadSettings(tx, req.tenantId), loadRuleBook(tx, req.tenantId, new Map()),
         loadEntries(tx, req.tenantId, req.params.venueId, monday),
         loadRemoved(tx, req.tenantId, req.params.venueId, monday),
       ])
+      const { shifts } = book.at(monday)
       const withEntries = new Set(entries.map(e => e.staff_id))
       const removed = new Set(removedIds)
       const dates = weekDates(monday)
       const offDays = await loadOffDays(tx, req.tenantId, req.params.venueId, dates)
       const all = (await loadStaff(tx, req.tenantId, req.params.venueId, { activeOnly: true, alsoIds: [...withEntries] }))
+        .map(s => book.person(s, monday))
         .map(({ id, name, role_name, is_active, sort_order, left_on }) => ({
           id, name, role_name, is_active, sort_order, left_on, off_days: offDays.get(id) ?? {},
         }))

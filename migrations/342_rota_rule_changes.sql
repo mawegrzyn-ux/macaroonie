@@ -22,13 +22,18 @@
 --                      The subject is the shift, role, person, person and
 --                      shift (staff.shift_rate), tip pot or service charge
 --                      source the rule belongs to; the two tip rounding
---                      rules belong to the group (no subject).
+--                      rules belong to the group (no subject). changed_by
+--                      is who made the change (whoDid(): the person switched
+--                      in on a shared device, else the account's email).
 --
 -- Shifts switched off today still count for hourly periods in every week
 -- (rotaCalc.js entryPieces()); from now on a switched-off shift stops
 -- counting from the week it is switched off. So that past weeks don't move,
--- each shift that is off today is recorded as on before this week and off
--- from this week's Monday (Europe/London).
+-- in a group with hourly periods before this week each shift that is off
+-- today is recorded as on before this week and off from this week's Monday
+-- (Europe/London): it counted for those periods. In any other group nothing
+-- is written, so the live value (off) holds for every week, as it did
+-- before. The seed's rows have no changed_by (nobody made them).
 
 CREATE TABLE IF NOT EXISTS rota_rule_changes (
   id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -77,14 +82,18 @@ CREATE POLICY tenant_isolation ON rota_rule_changes
   USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
          OR current_setting('app.bypass_rls', true) = 'on');
 
--- Shifts off today: on before this week, off from this week's Monday.
+-- Shifts off today, in a group with hourly periods (entries without a
+-- shift) before this week: on before this week, off from this week's Monday.
 INSERT INTO rota_rule_changes (tenant_id, rule, shift_id, from_week, value, changed_by)
-SELECT s.tenant_id, 'shift.active', s.id, w.from_week, w.value, 'migration 342'
+SELECT s.tenant_id, 'shift.active', s.id, w.from_week, w.value, NULL
   FROM rota_shifts s
  CROSS JOIN LATERAL (VALUES
         ('-infinity'::date, 'true'::jsonb),
         (date_trunc('week', now() AT TIME ZONE 'Europe/London')::date, 'false'::jsonb)) AS w(from_week, value)
  WHERE NOT s.is_active
+   AND EXISTS (SELECT 1 FROM rota_entries e
+                WHERE e.tenant_id = s.tenant_id AND e.shift_id IS NULL
+                  AND e.work_date < date_trunc('week', now() AT TIME ZONE 'Europe/London')::date)
    AND NOT EXISTS (SELECT 1 FROM rota_rule_changes h
                     WHERE h.tenant_id = s.tenant_id AND h.rule = 'shift.active' AND h.shift_id = s.id)
 ON CONFLICT DO NOTHING;
