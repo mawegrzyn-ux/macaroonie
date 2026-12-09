@@ -1,0 +1,139 @@
+// Pepper changes a person's role and pay from a week (RR1, migration 342):
+// update_staff_member's card says the week the change starts and what the
+// weeks before it keep, warns how many weeks already on the rota it changes
+// and how many of their filled wages stay as they are, and pins the week so
+// the change saved is the one shown (describe() in ai/tools/rota.js, the
+// staff PATCH's dry run). A person with nothing on the rota before the week
+// changes for every week; a later week is refused; a name alone has no week.
+// The clock: "this week" comes from the API's own answer, and is only checked
+// as a Monday after the weeks on the rota here.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { as, getApp, ok, closeApp, sql } from './support/app.mjs'
+import { resetAndSeed, A } from './support/seed.mjs'
+import { addDays } from './support/rotaWeek.mjs'
+import { makeContext } from '../src/ai/context.js'
+import { audienceTools, parseInput } from '../src/ai/tools/index.js'
+
+const R = '/api/rota'
+// Three weeks on the rota, all before this week: Jo on a Lunch each week.
+const [w1, w2, w3] = ['2026-10-05', '2026-10-12', '2026-10-19']
+let ids, owner, V, thisWeek, jo, chef, server
+
+const quiet = { info() {}, warn() {}, error() {}, debug() {} }
+const tool = () => audienceTools('staff').find(x => x.name === 'update_staff_member')
+async function context(sub) {
+  return makeContext({
+    app: await getApp(), channel: 'staff_chat', tenantId: ids.a, log: quiet,
+    auth: { authorization: 'Bearer test:' + sub }, principal: { sub, email: sub + '@test.local' }, actor: sub + '@test.local',
+  })
+}
+async function describe(input, sub = A.owner) {
+  const t = tool()
+  return t.describe(await context(sub), parseInput(t, input))
+}
+// As the chat's Confirm runs it: the card's pin over the input it was shown for.
+async function confirm(input, card) {
+  const t = tool()
+  return t.run(await context(A.owner), parseInput(t, { ...input, ...card.pin }))
+}
+const payOf = week => ok(owner.get(`${R}/venues/${V}/weeks/${week}/pay`), 'pay ' + week)
+const joIn = async week => { const r = (await payOf(week)).rows.find(x => x.name === 'Jo'); return [r.pay, r.role_name] }
+const ruleRows = async () => (await sql`SELECT count(*)::int AS n FROM rota_rule_changes WHERE tenant_id = ${ids.a}`)[0].n
+const filledWage = async week => (await sql`
+  SELECT e.total::float8 AS total FROM cash_wage_entries e
+    JOIN cash_wage_reports r ON r.id = e.wage_report_id AND r.tenant_id = e.tenant_id
+   WHERE r.tenant_id = ${ids.a} AND r.venue_id = ${V} AND r.week_start = ${week}::date AND e.staff_id = ${jo.id}
+`)[0]?.total
+const isMonday = d => new Date(d + 'T00:00:00Z').getUTCDay() === 1
+
+test.before(async () => {
+  ids = await resetAndSeed()
+  owner = as(A.owner, ids.a)
+  V = (await ok(owner.post('/api/venues', { name: 'Ware', slug: 'ware', timezone: 'Europe/London' }))).id
+  const START = { from_week: 'start' }
+  thisWeek = (await ok(owner.patch(R + '/settings', { mode: 'day_parts', ...START }), 'rota settings')).this_week
+  const lunch = await ok(owner.post(R + '/shifts', { name: 'Lunch', start_time: '11:00', end_time: '15:00', points: 1, ...START }))
+  chef = await ok(owner.post(R + '/roles', { name: 'Chef', points_multiplier: 1.5 }))
+  server = await ok(owner.post(R + '/roles', { name: 'Server', points_multiplier: 1 }))
+  jo = await ok(owner.post(`${R}/venues/${V}/staff`, { name: 'Jo', role_id: chef.id, pay_type: 'hourly', default_rate: 10, pay_method: 'cash' }))
+  await ok(owner.post(`${R}/venues/${V}/staff`, { name: 'Sam', pay_type: 'hourly', default_rate: 9, pay_method: 'cash' }))
+  for (const w of [w1, w2, w3]) {
+    await ok(owner.put(`${R}/venues/${V}/weeks/${w}/entries`, {
+      entries: [{ staff_id: jo.id, work_date: addDays(w, 1), shift_id: lunch.id, status: 'on' }],
+    }), 'Jo on ' + w)
+  }
+  await ok(owner.post(`${R}/venues/${V}/weeks/${w2}/fill-wages`, {}), 'fill week 2\'s wages')
+  assert.ok(isMonday(thisWeek) && thisWeek > w3, 'this week is after the weeks on the rota')
+  assert.equal(await ruleRows(), 0)
+})
+test.after(closeApp)
+
+test('from an earlier week: the card says the week, what earlier weeks keep, and the weeks and wages it reaches', async () => {
+  const input = { venue: 'Ware', person: 'Jo', rate: 13, role: 'Server', from_week: addDays(w2, 2) }
+  const card = await describe(input)
+  assert.deepEqual(card.pin, { from_week: w2 }, 'a day names its week, and the card pins it')
+  assert.deepEqual(card.lines, [
+    'Jo, Ware',
+    'Role: Chef → Server',
+    'Pay: £10.00 an hour → £13.00 an hour',
+    'From the week of Mon 12 Oct; earlier weeks keep role Chef, pay £10.00 an hour.',
+  ])
+  assert.equal(card.warningTitle, 'Check')
+  assert.deepEqual(card.warnings, [
+    'Changes 2 weeks already on the rota; wages filled for 1 of them stay as they are until filled again from the Rota page.',
+  ])
+  assert.equal(await ruleRows(), 0, 'the card writes nothing')
+  assert.deepEqual(await joIn(w2), [40, 'Chef'])
+
+  const done = await confirm(input, card)
+  assert.deepEqual(done, {
+    name: 'Jo',
+    changes: ['Role: Chef → Server', 'Pay: £10.00 an hour → £13.00 an hour'],
+    from_week: 'Mon 12 Oct to Sun 18 Oct',
+    message: 'Saved.',
+  })
+  assert.deepEqual(await joIn(w1), [40, 'Chef'], 'the week before keeps role and pay')
+  assert.deepEqual(await joIn(w2), [52, 'Server'], 'four hours at £13')
+  assert.deepEqual(await joIn(w3), [52, 'Server'])
+  assert.equal(await filledWage(w2), 40, 'the wage filled for week 2 stays until filled again')
+  const me = (await ok(owner.get(`${R}/venues/${V}/staff`))).find(s => s.id === jo.id)
+  assert.deepEqual([me.role_id, me.default_rate], [server.id, 13], 'set up now')
+  assert.deepEqual(me.changes.filter(c => c.from_week === w2).map(c => [c.rule, c.value, c.before]).sort(), [
+    ['staff.default_rate', 13, 10], ['staff.role_id', server.id, chef.id],
+  ])
+})
+
+test('no week given: this week, pinned; earlier weeks keep how they were paid', async () => {
+  const input = { venue: 'Ware', person: 'Jo', pay_method: 'bank' }
+  const card = await describe(input)
+  assert.ok(isMonday(card.pin.from_week) && card.pin.from_week > w3, 'this week')
+  assert.match(card.lines.at(-1), /^From the week of \w{3} \d{1,2} \w{3,4} \(this week\); earlier weeks keep paid by cash\.$/)
+  assert.equal(card.warnings, undefined, 'nothing on the rota from this week')
+
+  await confirm(input, card)
+  const me = (await ok(owner.get(`${R}/venues/${V}/staff`))).find(s => s.id === jo.id)
+  assert.deepEqual(me.changes.filter(c => c.rule === 'staff.pay_method').map(c => [c.from_week, c.value, c.before]), [
+    [card.pin.from_week, 'bank', 'cash'], ['-infinity', 'cash', null],
+  ], 'saved from the week the card showed; the weeks before keep cash')
+  for (const w of [w1, w2, w3]) assert.equal((await payOf(w)).rows.find(x => x.name === 'Jo').pay_method, 'cash', w)
+})
+
+test('nothing on the rota before the week: the change is for every week', async () => {
+  const card = await describe({ venue: 'Ware', person: 'Sam', rate: 11, from_week: w2 })
+  assert.deepEqual(card.pin, { from_week: w2 })
+  assert.equal(card.lines.at(-1), 'For every week: Sam has nothing on the rota before the week of Mon 12 Oct.')
+  assert.equal(card.warnings, undefined)
+})
+
+test('never a later week; a name alone has no week; Staff manage needed', async () => {
+  await assert.rejects(describe({ venue: 'Ware', person: 'Jo', rate: 14, from_week: addDays(thisWeek, 14) }), err => {
+    assert.equal(err.status, 422)
+    assert.equal(err.message, 'Role and pay can change from this week or an earlier week, not a later one.')
+    return true
+  })
+  const named = await describe({ venue: 'Ware', person: 'Jo', name: 'Joanne' })
+  assert.deepEqual(named.lines, ['Jo, Ware', 'Name: Jo → Joanne'])
+  assert.equal(named.pin, undefined, 'a name is the same in every week')
+  await assert.rejects(describe({ venue: 'Ware', person: 'Jo', rate: 14 }, A.operator), err => err.status === 403)
+})

@@ -914,6 +914,7 @@
     "api/test/pepper-registry.test.mjs",
     "api/test/pepper-requests.test.mjs",
     "api/test/pepper-review.test.mjs",
+    "api/test/pepper-rota-weeks.test.mjs",
     "api/test/pepper-rules.test.mjs",
     "api/test/pepper-today.test.mjs",
     "api/test/pepper-tools-registry.test.mjs",
