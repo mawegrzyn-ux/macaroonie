@@ -1072,12 +1072,6 @@ function MoneyEdit({ value, onSave, onClear, saving, placeholder }) {
   )
 }
 
-/** Hours and pay per person, pay overrides, and "Fill wages" into Cash Recon. */
-/**
- * showSplit: true shows Bank and Cash columns (each person's total split by
- * their pay method, from the API's bank_pay / cash_pay); 'auto' shows them
- * when anyone this week has a bank part.
- */
 /**
  * Under the Pay and Tips tables: a week is worked out with the group's rules
  * as they were that week (migration 342). `from` is the latest week on or
@@ -1092,6 +1086,12 @@ function RulesInForce({ from }) {
   )
 }
 
+/**
+ * Hours and pay per person, pay overrides, and "Fill wages" into Cash Recon.
+ * showSplit: true shows Bank and Cash columns (each person's total split by
+ * their pay method, from the API's bank_pay / cash_pay); 'auto' shows them
+ * when anyone this week has a bank part.
+ */
 export function RotaPayTable({ venueId, weekStart, canEdit, showSplit = 'auto' }) {
   const api = useApi()
   const qc = useQueryClient()
@@ -1881,7 +1881,7 @@ function TipNum({ children, sub, subClass, className }) {
   return (
     <span className={cn('block tabular-nums whitespace-nowrap', className)}>
       {children}
-      <span className={cn('block text-[10px] leading-4 font-normal', subClass ?? 'text-muted-foreground')}>{sub || ' '}</span>
+      <span className={cn('block text-[10px] leading-4 font-normal', subClass ?? 'text-muted-foreground')}>{sub || '\u00a0'}</span>
     </span>
   )
 }

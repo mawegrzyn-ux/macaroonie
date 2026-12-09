@@ -5,8 +5,8 @@
 // multiplier (e.g. Manager x1.1, Pot wash x1.0) used by the rota's tip
 // share calculation (services/rotaCalc.js in the API). A change of the
 // multiplier applies from a week (migration 342); earlier weeks keep the
-// one they had. A role someone has, or had in a past week, can't be
-// deleted: switching it off hides it from the pickers.
+// one they had. A role someone has, or had in an earlier week, can't be
+// deleted: unticking Active hides it from the pickers.
 
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -16,19 +16,20 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import {
   useRotaSetup, PageHeader, SortableRows, Modal, Field, inputCls, ConfirmDelete, ErrorNote,
-  thisMonday, FromWeekField, useRuleSave, RuleSaveButtons, ruleNames,
+  RuleWeekField, useRuleSave, RuleSaveButtons, ruleNames,
 } from '@/components/staff/shared'
 
 // The name and Active (offered in the pickers) apply to every week; the
-// multiplier from a week, sent only when it changed.
-function RoleEditor({ initial, roles, onClose }) {
+// multiplier from a week, sent only when it changed. Any edit closes an
+// open confirm, so what is confirmed is what the form shows.
+function RoleEditor({ initial, roles, thisWeek, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const editing = !!initial?.id
   const [name, setName] = useState(initial?.name ?? '')
   const [multiplier, setMultiplier] = useState(String(initial?.points_multiplier ?? '1'))
   const [active, setActive] = useState(initial?.is_active ?? true)
-  const [week, setWeek] = useState(thisMonday)
+  const [week, setWeek] = useState(null) // null = this week
   const done = () => { qc.invalidateQueries({ queryKey: ['rota-setup'] }); qc.invalidateQueries({ queryKey: ['rota-pay'] }); onClose() }
 
   const mult = Number(multiplier) || 0
@@ -36,33 +37,32 @@ function RoleEditor({ initial, roles, onClose }) {
   const rs = useRuleSave(d => (editing
     ? api.patch(`/rota/roles/${initial.id}`, { name: name.trim(), is_active: active, ...(dated ? { points_multiplier: mult } : {}), ...d })
     : api.post('/rota/roles', { name: name.trim(), points_multiplier: mult })
-  ), { onSaved: done })
+  ), { onSaved: done, thisWeek })
   const remove = useMutation({ mutationFn: () => api.delete(`/rota/roles/${initial.id}`), onSuccess: done })
 
   return (
     <Modal title={editing ? `Edit ${initial.name}` : 'Add role'} onClose={onClose}
       footer={<>
-        <RuleSaveButtons rs={rs} week={week} dated={dated} disabled={!name.trim()} names={ruleNames({ roles })} />
+        <RuleSaveButtons rs={rs} week={week} dated={dated} disabled={!name.trim()} />
         {editing && <ConfirmDelete big onConfirm={() => remove.mutate()} disabled={remove.isPending} label="Delete role" />}
       </>}>
       <Field label="Job title / role" hint={editing ? 'The name applies to every week.' : undefined}>
-        <input className={inputCls} value={name} onChange={e => setName(e.target.value)} maxLength={100} placeholder="e.g. Manager" />
+        <input className={inputCls} value={name} onChange={e => { setName(e.target.value); rs.cancel() }} maxLength={100} placeholder="e.g. Manager" />
       </Field>
       <Field label="Tip points multiplier" hint="Shift points are multiplied by this. 1.0 = standard share, 1.1 = 10% more.">
         <input className={inputCls} inputMode="decimal" value={multiplier}
           onChange={e => { setMultiplier(e.target.value.replace(/[^0-9.]/g, '')); rs.cancel() }} />
       </Field>
-      {dated && (
-        <FromWeekField value={week} onChange={w => { setWeek(w); rs.cancel() }} label="The multiplier applies from" />
-      )}
+      <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated} names={ruleNames({ roles })}
+        label="The multiplier applies from" />
       {editing && (
         <label className="flex items-center gap-3 min-h-[48px] touch-manipulation">
-          <input type="checkbox" className="w-5 h-5" checked={active} onChange={e => setActive(e.target.checked)} />
+          <input type="checkbox" className="w-5 h-5" checked={active} onChange={e => { setActive(e.target.checked); rs.cancel() }} />
           <span className="text-sm">Active (offered when editing staff)</span>
         </label>
       )}
       {editing && (
-        <p className="text-[11px] text-muted-foreground">A role someone has, or had in a past week, can't be deleted: switch it off to hide it.</p>
+        <p className="text-[11px] text-muted-foreground">A role someone has, or had in an earlier week, can't be deleted: untick Active to hide it.</p>
       )}
       <ErrorNote error={rs.error || remove.error} />
     </Modal>
@@ -115,7 +115,7 @@ export default function StaffRoles() {
           )}
         </div>
       </div>
-      {editing && <RoleEditor initial={editing === 'new' ? null : editing} roles={roles} onClose={() => setEditing(null)} />}
+      {editing && <RoleEditor initial={editing === 'new' ? null : editing} roles={roles} thisWeek={setup?.this_week} onClose={() => setEditing(null)} />}
     </div>
   )
 }

@@ -11,9 +11,12 @@
 // or to people picked on the Rota page each week.
 // Rules by week (migration 342): how a pot is shared and paid, its fees, On
 // and which sources feed it apply from a week; earlier weeks keep theirs.
-// One PATCH (or POST) saves the pot with its sources (source_ids, the whole
-// list). A pot that has held money is switched off rather than deleted, and
-// a line with amounts too.
+// One PATCH (or POST) saves the pot with its sources. source_ids is the
+// whole list, as the API takes it: the pot's sources as they are now, with
+// only the ticks changed here added or taken out, so a save writes no change
+// for a source it didn't touch. Fees are compared as the API keeps them
+// (cleanSurcharges() in shared/tipPots.js). A pot that has held money is
+// switched off rather than deleted, and a line with amounts too.
 
 import { useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -22,8 +25,9 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
   SortableRows, Modal, Field, inputCls, ConfirmDelete, ErrorNote, Segmented, useScSources,
-  thisMonday, wcText, FromWeekField, useRuleSave, RuleSaveButtons, RuleDelete, datedQuery,
+  wcText, RuleWeekField, useRuleSave, RuleSaveButtons, DeleteButton, RuleDelete, datedQuery,
 } from '@/components/staff/shared'
+import { cleanSurcharges } from '@shared/tipPots.js'
 
 export const POT_DISTRIBUTIONS = [
   { value: 'points', label: 'By points', hint: 'Shared by each person\'s tip points (shift points x role multiplier).' },
@@ -49,10 +53,6 @@ const LINE_KINDS = [
 let feeSeq = 0
 const newFeeId = () => `fee-${++feeSeq}`
 
-// Fees as the API keeps them: blank names null, 0% rows left out.
-const cleanFees = list => list
-  .map(f => ({ name: (f.name ?? '').trim() || null, pct: f.pct === '' ? 0 : Number(f.pct) }))
-  .filter(f => f.pct > 0)
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 function invalidateAll(qc) {
@@ -132,7 +132,7 @@ function PotLines({ pot }) {
 
 // Waits for a just-created pot to appear in the refetched setup, then
 // mounts the form keyed by pot id so its state starts from that pot.
-function PotEditor({ potId, pots, names, onClose, onCreated }) {
+function PotEditor({ potId, pots, names, thisWeek, onClose, onCreated }) {
   const pot = potId ? pots.find(p => p.id === potId) : null
   if (potId && !pot) {
     return (
@@ -141,13 +141,15 @@ function PotEditor({ potId, pots, names, onClose, onCreated }) {
       </Modal>
     )
   }
-  return <PotForm key={potId ?? 'new'} pot={pot} pots={pots} names={names} onClose={onClose} onCreated={onCreated} />
+  return <PotForm key={potId ?? 'new'} pot={pot} pots={pots} names={names} thisWeek={thisWeek} onClose={onClose} onCreated={onCreated} />
 }
 
 // How the pot is shared and paid, its fees, On and its sources apply from a
-// week. Only what changed is sent (source_ids when a tick changed), with
-// from_week; the name applies to every week.
-function PotForm({ pot, pots, names, onClose, onCreated }) {
+// week. Only what changed is sent (source_ids when a tick changed: the
+// sources feeding it now, with the ticks added and taken out here), with
+// from_week; the name applies to every week. The confirm and the delete
+// panel are in the scrolling body; the footer holds only the buttons.
+function PotForm({ pot, pots, names, thisWeek, onClose, onCreated }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data: sources = [], isLoading: loadingSources } = useScSources()
@@ -172,6 +174,9 @@ function PotForm({ pot, pots, names, onClose, onCreated }) {
     return steps.length > 1 ? { steps, left } : null
   }, [fees])
   const [picked, setPicked] = useState(() => new Set(pot?.source_ids ?? []))
+  // The ticks as the form opened: what was ticked or unticked here is the
+  // difference from them.
+  const [startTicks] = useState(() => new Set(pot?.source_ids ?? []))
 
   const potName = useMemo(() => Object.fromEntries(pots.map(p => [p.id, p.name])), [pots])
   const byVenue = useMemo(() => {
@@ -183,20 +188,26 @@ function PotForm({ pot, pots, names, onClose, onCreated }) {
     return [...m.values()]
   }, [sources])
 
-  const [week, setWeek] = useState(thisMonday)
+  const [week, setWeek] = useState(null) // null = this week
+  const [deleting, setDeleting] = useState(false)
 
   const want = {
     distribution, payout_method: payoutMethod, payout_to: payoutTo,
-    surcharges: cleanFees(fees), is_active: active,
+    surcharges: cleanSurcharges(fees), is_active: active,
   }
   const was = pot && {
     distribution: pot.distribution, payout_method: pot.payout_method, payout_to: pot.payout_to,
-    surcharges: cleanFees((pot.surcharges ?? []).map(f => ({ name: f.name ?? '', pct: String(f.pct) }))),
-    is_active: pot.is_active,
+    surcharges: cleanSurcharges(pot.surcharges), is_active: pot.is_active,
   }
   const changed = pot ? Object.fromEntries(Object.entries(want).filter(([k, v]) => !sameJson(v, was[k]))) : {}
-  const sourceIds = [...picked].sort()
-  const sourcesChanged = !sameJson(sourceIds, [...(pot?.source_ids ?? [])].sort())
+  const added = [...picked].filter(id => !startTicks.has(id))
+  const taken = [...startTicks].filter(id => !picked.has(id))
+  const sourcesChanged = added.length > 0 || taken.length > 0
+  // The whole list the API takes: the pot's sources now (as last loaded),
+  // with only this form's ticks added and taken out.
+  const sourceIds = pot
+    ? [...new Set([...(pot.source_ids ?? []).filter(id => !taken.includes(id)), ...added])].sort()
+    : [...picked].sort()
   const dated = !pot || Object.keys(changed).length > 0 || sourcesChanged
   const rs = useRuleSave(d => (pot
     ? api.patch(`/rota/pots/${pot.id}`, {
@@ -207,6 +218,7 @@ function PotForm({ pot, pots, names, onClose, onCreated }) {
         surcharges: want.surcharges, source_ids: sourceIds, ...d,
       })
   ), {
+    thisWeek,
     onSaved: reply => {
       invalidateAll(qc)
       if (!pot) onCreated(reply.id)
@@ -230,16 +242,12 @@ function PotForm({ pot, pots, names, onClose, onCreated }) {
   return (
     <Modal title={pot ? `Edit ${pot.name}` : 'Add tip pot'} onClose={onClose}
       footer={<>
-        <RuleSaveButtons rs={rs} week={week} dated={dated} label={pot ? 'Save' : 'Create'} names={names}
-          disabled={!name.trim() || !feesValid} />
-        {pot && (
-          <RuleDelete label="Delete tip pot" onDone={() => { invalidateAll(qc); onClose() }}
-            note={`Delete ${pot.name}? A pot that has held money is switched off from the week you pick instead, and its sources stop feeding it then; earlier weeks keep it and their amounts.`}
-            send={d => api.delete(`/rota/pots/${pot.id}${datedQuery(d)}`)} />
-        )}
+        <RuleSaveButtons rs={rs} week={week} dated={dated} label={pot ? 'Save' : 'Create'}
+          disabled={!name.trim() || !feesValid || deleting} />
+        {pot && <DeleteButton label="Delete tip pot" disabled={deleting} onClick={() => { rs.cancel(); setDeleting(true) }} />}
       </>}>
       <Field label="Name" hint={pot ? 'The name applies to every week.' : undefined}>
-        <input className={inputCls} value={name} onChange={e => setName(e.target.value)} maxLength={100} placeholder="e.g. Front of house tips" />
+        <input className={inputCls} value={name} onChange={e => { setName(e.target.value); rs.cancel() }} maxLength={100} placeholder="e.g. Front of house tips" />
       </Field>
       <Field group label="How the pot is shared" hint={dist?.hint}>
         <Segmented value={distribution} options={POT_DISTRIBUTIONS} onChange={edit(setDistribution)} />
@@ -336,22 +344,29 @@ function PotForm({ pot, pots, names, onClose, onCreated }) {
           <span className="text-sm">On (shown on the Rota page)</span>
         </label>
       )}
-      {dated && (
-        <FromWeekField value={week} onChange={w => { setWeek(w); rs.cancel() }}
-          label={pot ? 'Sharing, payout, fees, On and sources apply from' : 'Pot starts from'}
-          hint={pot ? undefined : `Weeks before ${wcText(week)} don't have this pot.`} />
-      )}
-      {pot && (
+      <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated} names={names}
+        label={pot ? 'Sharing, payout, fees, On and sources apply from' : 'Pot starts from'}
+        hint={pot ? undefined : w => `Weeks before ${wcText(w)} don't have this pot.`} />
+      {pot && !deleting && (
         <p className="text-[11px] text-muted-foreground">
           A pot that has held money is switched off from the week you pick, and its sources stop feeding it then; earlier weeks keep it and their amounts.
         </p>
       )}
       <ErrorNote error={rs.error} />
+      {deleting && (
+        <RuleDelete thisWeek={thisWeek} names={names} onDone={() => { invalidateAll(qc); onClose() }} onCancel={() => setDeleting(false)}
+          send={d => api.delete(`/rota/pots/${pot.id}${datedQuery(d)}`)}
+          words={{
+            delete: `${pot.name} has never held money, so it is deleted.`,
+            switchOff: `${pot.name} has held money, so it can't be deleted. It is switched off from the week you pick, and its sources stop feeding it then; earlier weeks keep it and their amounts.`,
+            already: `${pot.name} is already off this week, and a pot that has held money can't be deleted.`,
+          }} />
+      )}
     </Modal>
   )
 }
 
-export function TipPotsSection({ pots, names }) {
+export function TipPotsSection({ pots, names, thisWeek }) {
   const api = useApi()
   const qc = useQueryClient()
   const [editing, setEditing] = useState(null) // null | 'new' | pot id
@@ -399,7 +414,7 @@ export function TipPotsSection({ pots, names }) {
         )} />
       )}
       {editing && (
-        <PotEditor potId={editing === 'new' ? null : editing} pots={pots} names={names}
+        <PotEditor potId={editing === 'new' ? null : editing} pots={pots} names={names} thisWeek={thisWeek}
           onClose={() => setEditing(null)} onCreated={id => setEditing(id)} />
       )}
     </section>

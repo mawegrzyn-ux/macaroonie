@@ -1254,7 +1254,9 @@
     "api/test/rota-rule-weeks.test.mjs",
     "api/test/rota-rules-unit.test.mjs",
     "api/test/support/rotaWeek.mjs",
-    "shared/payMethod.js"
+    "shared/payMethod.js",
+    "shared/test/tipPots.test.mjs",
+    "shared/tipPots.js"
    ],
    "public": [
     "admin/src/components/staff/shared.jsx",

@@ -19,7 +19,7 @@
 // the role and pay fields changed, with from_week; the person's changes
 // are listed with Remove.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { UsersRound, Plus, Loader2, LogOut, CalendarOff, ChevronDown, History } from 'lucide-react'
@@ -35,7 +35,7 @@ import {
   useVenues, useVenueChoice, useRotaSetup, PageHeader, VenuePicker, Segmented,
   SortableRows, Modal, Field, inputCls, ConfirmDelete, ErrorNote, PAY_BASES, hhmm,
   DateButton, fmtDay, addDay, staffStanding,
-  thisMonday, wcText, FromWeekField, useRuleSave, RuleSaveButtons, RuleChangeList, ruleNames,
+  wcText, RuleWeekField, useRuleSave, RuleSaveButtons, RuleChangeList, ruleNames, DeleteButton, useIntoView,
 } from '@/components/staff/shared'
 
 const todayStr = () => format(new Date(), 'yyyy-MM-dd')
@@ -339,13 +339,32 @@ function payOf(p) {
   }
 }
 
-/** Own rates per shift that count ({ shift_id: rate }): none unless paid hourly or per shift. */
-function ratesOf(p) {
-  if (!paysPerShift(p)) return {}
-  return Object.fromEntries(Object.entries(p.shift_rates ?? {})
-    .filter(([, v]) => v !== '' && v != null)
-    .map(([id, v]) => [id, Number(v)])
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+const cents = v => (v === '' || v == null ? null : Math.round(Number(v) * 100))
+
+/**
+ * The own shift rates edited in the form, against the person as loaded
+ * ({ shift_id: rate, or null for none }): only the rates that differ. The
+ * rates count only when paid hourly or per shift and are hidden otherwise:
+ * changing the pay away from that takes them all off, and hidden rates are
+ * otherwise left as they are.
+ */
+function rateEdits(form, base) {
+  const was = base.shift_rates ?? {}
+  const now = paysPerShift(form) ? (form.shift_rates ?? {}) : paysPerShift(base) ? {} : was
+  return Object.fromEntries([...new Set([...Object.keys(was), ...Object.keys(now)])]
+    .filter(id => cents(now[id]) !== cents(was[id]))
+    .map(id => [id, cents(now[id]) == null ? null : Number(now[id])]))
+}
+
+/**
+ * The whole shift_rates list the API takes: the rates the person holds now
+ * with only the form's edits applied. The API writes a change only for a
+ * rate that differs, so a rate left alone keeps its earlier weeks.
+ */
+function ratesList(held, edits) {
+  return Object.entries({ ...held, ...edits })
+    .filter(([, rate]) => rate != null && rate !== '')
+    .map(([shift_id, rate]) => ({ shift_id, rate: Number(rate) }))
 }
 
 /** The form's role and pay fields, from a loaded row. */
@@ -359,13 +378,43 @@ const payForm = p => ({
   shift_rates:  p.shift_rates ?? {},
 })
 
+/**
+ * The staff delete's confirm, in the editor's scrolling body. The API
+ * deletes someone only when no week has anything of theirs; anyone else is
+ * made inactive (the same reply both ways), so the confirm says so first.
+ */
+function StaffDelete({ name, busy, onYes, onCancel }) {
+  const ref = useIntoView('open')
+  return (
+    <div ref={ref} className="w-full rounded-lg border border-red-200 bg-red-50 p-3 space-y-3" data-testid="staff-delete">
+      <p className="text-xs text-red-900">
+        {name} is deleted only if they have never had hours, pay or tips in any week. Otherwise they are made
+        inactive instead, so the weeks they are in keep them.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={onYes} disabled={busy}
+          className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
+          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Yes, delete
+        </button>
+        <button type="button" onClick={onCancel} disabled={busy}
+          className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
+          Cancel
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const [form, setForm] = useState(() => ({ ...EMPTY, ...initial, ...payForm({ ...EMPTY, ...initial }) }))
   // What the dated fields are compared with: the person as loaded (or after a Remove).
   const [base, setBase] = useState(initial)
-  const [week, setWeek] = useState(thisMonday)
+  const [week, setWeek] = useState(null) // null = this week
+  const [deleting, setDeleting] = useState(false)
+  // This week as the API has it (the venue's zone).
+  const thisWeek = live?.this_week ?? initial.this_week
   const perShift = paysPerShift(form)
   const activeShifts = shifts.filter(s => s.is_active || form.shift_rates[s.id] != null)
   const names = useMemo(() => ruleNames({ shifts, roles }), [shifts, roles])
@@ -373,9 +422,11 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
   const pay = payOf(form)
   const basePay = payOf(base)
   const changedPay = Object.fromEntries(Object.entries(pay).filter(([k, v]) => v !== basePay[k]))
-  const rates = ratesOf(form)
-  const ratesChanged = JSON.stringify(rates) !== JSON.stringify(ratesOf(base))
+  const edits = rateEdits(form, base)
+  const ratesChanged = Object.keys(edits).length > 0
   const dated = Object.keys(changedPay).length > 0 || ratesChanged
+  // Back to this week once nothing dated is changed.
+  useEffect(() => { if (!dated) setWeek(null) }, [dated])
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['cash-recon-config', venueId] })
@@ -387,9 +438,9 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
     name: form.name.trim(),
     is_active: form.is_active,
     ...changedPay,
-    ...(ratesChanged ? { shift_rates: Object.entries(rates).map(([shift_id, rate]) => ({ shift_id, rate })) } : {}),
+    ...(ratesChanged ? { shift_rates: ratesList(live?.shift_rates ?? base.shift_rates ?? {}, edits) } : {}),
     ...d,
-  }), { onSaved: () => { refresh(); onClose() } })
+  }), { onSaved: () => { refresh(); onClose() }, thisWeek })
   const set = patch => { setForm(f => ({ ...f, ...patch })); rs.cancel() }
 
   // A change removed: its weeks went back, and so may this week's role and
@@ -416,9 +467,9 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
   return (
     <Modal title={`Edit ${initial.name}`} onClose={onClose}
       footer={<>
-        <RuleSaveButtons rs={rs} week={week} dated={dated} disabled={!form.name.trim()} names={names} />
-        <ConfirmDelete big onConfirm={() => remove.mutate()} disabled={remove.isPending}
-          label="Delete staff member" confirmLabel="Yes, delete" />
+        <RuleSaveButtons rs={rs} week={week} dated={dated} disabled={!form.name.trim() || deleting} />
+        <DeleteButton label="Delete staff member" disabled={remove.isPending || deleting}
+          onClick={() => { rs.cancel(); setDeleting(true) }} />
       </>}>
       <Field label="Name">
         <input className={inputCls} value={form.name} onChange={e => set({ name: e.target.value })} maxLength={200} />
@@ -476,17 +527,20 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
             onChange={e => set({ bank_amount: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="0.00" />
         </Field>
       )}
-      {dated && (
-        <FromWeekField value={week} onChange={w => { setWeek(w); rs.cancel() }} label="Role and pay apply from"
-          hint={`Weeks before ${wcText(week)} keep the role and pay they had. Name and Active apply to every week.`} />
-      )}
+      <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated} names={names} label="Role and pay apply from"
+        hint={w => `Weeks before ${wcText(w)} keep the role and pay they had. Name and Active apply to every week.`} />
       <label className="flex items-center gap-3 min-h-[48px] touch-manipulation">
         <input type="checkbox" className="w-5 h-5" checked={form.is_active} onChange={e => set({ is_active: e.target.checked })} />
         <span className="text-sm">Active (shown on the rota and new wage weeks)</span>
       </label>
       <p className="text-[11px] text-muted-foreground -mt-2">
-        Turning Active off hides them from every week. To keep earlier weeks, set a leaving date below instead.
+        Turning Active off hides them from every week they have no hours, pay or tips in. To keep them on
+        earlier weeks, set a leaving date below instead.
       </p>
+      {deleting && (
+        <StaffDelete name={initial.name} busy={remove.isPending} onYes={() => remove.mutate()}
+          onCancel={() => setDeleting(false)} />
+      )}
       <ErrorNote error={rs.error || remove.error} />
       {live && (
         <div className="space-y-3 pt-1">
@@ -497,7 +551,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
               <h3 className="text-sm font-semibold flex-1">Role and pay changes</h3>
             </div>
             <p className="text-xs text-muted-foreground">
-              Changes made from a week, newest first. Remove one to put its weeks back to what they had before it.
+              Changes made from a week, latest week first. Remove one to put its weeks back to what they had before it.
             </p>
             <RuleChangeList changes={live.changes} names={names} canRemove onRemoved={afterRemove}
               empty="No role or pay change from a week yet." />

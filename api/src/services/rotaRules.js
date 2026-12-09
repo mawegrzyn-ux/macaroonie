@@ -39,17 +39,15 @@ import { z } from 'zod'
 import { httpError } from '../middleware/error.js'
 import { whoDid } from '../middleware/sharedDevice.js'
 import { addDays, isYmd, mondayOf, todayIn } from '../../../shared/reports/period.js'
+import { cleanSurcharges } from '../../../shared/tipPots.js'
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$|^24:00(:00)?$/
 const UUID = z.string().uuid()
 const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100
 
-/** Surcharges as stored: blank names become null, 0% rows are dropped. */
-export function cleanSurcharges(list) {
-  return (list ?? [])
-    .map(s => ({ name: s.name?.trim() || null, pct: Math.round(Number(s.pct) * 100) / 100 }))
-    .filter(s => s.pct > 0)
-}
+// Surcharges as stored (blank names null, 0% rows dropped): the one rule is
+// shared/tipPots.js, which the admin's pot editor uses too.
+export { cleanSurcharges }
 
 // ── Value schemas (what a row's value and a live column hold) ─────────────
 

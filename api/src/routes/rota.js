@@ -378,7 +378,7 @@ async function ruleChangeRows(tx, tenantId, { staffIds = null } = {}) {
   }).reverse()
 }
 
-// "w/c 8 Dec 2026", as the Rota page names a week.
+// "w/c 7 Dec 2026", as the Rota page names a week.
 const wcText = monday => 'w/c ' + new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
   .format(new Date(monday + 'T12:00:00Z'))
 
@@ -685,8 +685,8 @@ export default async function rotaRoutes(app) {
     })
   })
 
-  // Only a role nobody has, or had in a past week, can be deleted; one in
-  // use is switched off (is_active) to hide it, so past weeks keep it.
+  // Only a role nobody has, or had in an earlier week, can be deleted; one
+  // in use is hidden by unticking Active (is_active), so past weeks keep it.
   app.delete('/roles/:id', { preHandler: requirePermission('staff', 'manage') }, async (req, reply) => {
     await withTenant(req.tenantId, async tx => {
       const role = await ownRole(tx, req.tenantId, req.params.id)
@@ -695,7 +695,7 @@ export default async function rotaRoutes(app) {
             OR EXISTS (SELECT 1 FROM rota_rule_changes
                         WHERE tenant_id = ${req.tenantId} AND rule = 'staff.role_id' AND value #>> '{}' = ${role.id}) AS held
       `
-      if (held) throw httpError(422, 'Someone has this role, or had it in a past week: switch it off to hide it')
+      if (held) throw httpError(422, "Someone has this role, or had it in an earlier week, so it can't be deleted: untick Active to hide it")
       await tx`DELETE FROM staff_roles WHERE id = ${role.id} AND tenant_id = ${req.tenantId}`
     })
     return reply.code(204).send()

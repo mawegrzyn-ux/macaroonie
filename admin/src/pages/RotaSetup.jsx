@@ -21,7 +21,7 @@ import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import {
   useRotaSetup, useScSources, PageHeader, SortableRows, Modal, Field, inputCls, ErrorNote,
   Segmented, TimeSelect, hhmm, rangeMinutes, fmtHours,
-  thisMonday, wcText, FromWeekField, useRuleSave, RuleSaveButtons, RuleSavedNote, RuleDelete, datedQuery,
+  wcText, RuleWeekField, useRuleSave, RuleSaveButtons, RuleSavedNote, DeleteButton, RuleDelete, datedQuery,
   RuleChangeList, ruleNames, ruleValue,
 } from '@/components/staff/shared'
 import { TipPotsSection } from '@/components/staff/TipPotsSetup'
@@ -118,7 +118,7 @@ function SettingsCard({ settings }) {
   )
 }
 
-/** The newest change of a group rule, as "Since w/c 8 Dec 2026: no rounding (before: £0.10)". */
+/** The newest change of a group rule, as "Since w/c 7 Dec 2026: no rounding (before: £0.10)". */
 function sinceText(changes, rule, prefix = 'Since') {
   const c = (changes ?? []).find(x => x.rule === rule && x.from_week !== '-infinity')
   if (!c) return null
@@ -126,15 +126,17 @@ function sinceText(changes, rule, prefix = 'Since') {
 }
 
 // Tip rounding applies from a week (migration 342): weeks before it keep
-// the rounding they had. Only the field changed is sent.
-function TipRoundingCard({ settings, changes }) {
+// the rounding they had. Only the field changed is sent. thisWeek is the
+// API's (GET /setup); the week picked goes back to it once nothing is
+// changed (after a save, or an edit undone).
+function TipRoundingCard({ settings, changes, thisWeek }) {
   const api = useApi()
   const qc = useQueryClient()
   const savedRound = settings.tip_round_to == null ? '' : String(settings.tip_round_to)
   const savedMode = settings.tip_round_mode ?? 'nearest'
   const [roundTo, setRoundTo] = useState(savedRound)
   const [roundMode, setRoundMode] = useState(savedMode)
-  const [week, setWeek] = useState(thisMonday)
+  const [week, setWeek] = useState(null) // null = this week
   useEffect(() => { setRoundTo(savedRound); setRoundMode(savedMode) }, [savedRound, savedMode])
   const roundNum = roundTo === '' ? null : Number(roundTo)
   const roundInvalid = roundTo !== '' && !(roundNum > 0)
@@ -143,7 +145,9 @@ function TipRoundingCard({ settings, changes }) {
     ...(roundMode !== savedMode ? { tip_round_mode: roundMode } : {}),
   }
   const dirty = Object.keys(body).length > 0
+  useEffect(() => { if (!dirty) setWeek(null) }, [dirty])
   const rs = useRuleSave(dated => api.patch('/rota/settings', { ...body, ...dated }), {
+    thisWeek,
     onSaved: () => {
       qc.invalidateQueries({ queryKey: ['rota-setup'] })
       qc.invalidateQueries({ queryKey: ['rota-week'] })
@@ -171,7 +175,7 @@ function TipRoundingCard({ settings, changes }) {
               onChange={e => editRound(e.target.value.replace(/[^0-9.]/g, ''))} />
             {ROUND_PRESETS.map(v => (
               <button key={v} type="button" onClick={() => editRound(v)} aria-pressed={roundTo !== '' && Number(roundTo) === Number(v)}
-                className={`h-12 px-3 rounded-lg border text-sm touch-manipulation ${roundTo !== '' && Number(roundTo) === Number(v) ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-muted'}`}>
+                className={`h-12 min-w-[48px] px-3 rounded-lg border text-sm touch-manipulation ${roundTo !== '' && Number(roundTo) === Number(v) ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-muted'}`}>
                 £{v}
               </button>
             ))}
@@ -189,7 +193,7 @@ function TipRoundingCard({ settings, changes }) {
           </Field>
         )}
         {roundInvalid && <p className="text-xs text-red-700">Enter an amount above 0, or leave blank for no rounding.</p>}
-        {dirty && <FromWeekField value={week} onChange={w => { setWeek(w); rs.cancel() }} />}
+        <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dirty} />
         <div className="flex flex-wrap items-center gap-2">
           <RuleSaveButtons rs={rs} week={week} dated={dirty} disabled={!dirty || roundInvalid} grow={false} />
           {!dirty && !rs.asking && <RuleSavedNote rs={rs} />}
@@ -202,8 +206,9 @@ function TipRoundingCard({ settings, changes }) {
 
 // A shift's points, times and On apply from a week (migration 342); a new
 // shift is on the rota from its week. The name applies to every week. Only
-// the dated fields changed are sent.
-function ShiftEditor({ initial, names, onClose }) {
+// the dated fields changed are sent. The confirm and the delete panel are
+// in the scrolling body; the footer holds only the buttons.
+function ShiftEditor({ initial, names, thisWeek, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const editing = !!initial?.id
@@ -214,7 +219,8 @@ function ShiftEditor({ initial, names, onClose }) {
     points:     String(initial?.points ?? '1'),
     is_active:  initial?.is_active ?? true,
   })
-  const [week, setWeek] = useState(thisMonday)
+  const [week, setWeek] = useState(null) // null = this week
+  const [deleting, setDeleting] = useState(false)
   const zeroLength = form.start_time === form.end_time
   const overnight = !zeroLength && form.end_time < form.start_time
   const done = () => {
@@ -233,19 +239,15 @@ function ShiftEditor({ initial, names, onClose }) {
   const rs = useRuleSave(d => (editing
     ? api.patch(`/rota/shifts/${initial.id}`, { name: form.name.trim(), ...changed, ...d })
     : api.post('/rota/shifts', { name: form.name.trim(), start_time: want.start_time, end_time: want.end_time, points: want.points, ...d })
-  ), { onSaved: done })
+  ), { onSaved: done, thisWeek })
   const set = patch => { setForm(f => ({ ...f, ...patch })); rs.cancel() }
 
   return (
     <Modal title={editing ? `Edit ${initial.name}` : 'Add shift'} onClose={onClose}
       footer={<>
-        <RuleSaveButtons rs={rs} week={week} dated={dated} label={editing ? 'Save' : 'Add'} names={names}
-          disabled={!form.name.trim() || zeroLength} />
-        {editing && (
-          <RuleDelete label="Delete shift" onDone={done}
-            note={`Delete ${initial.name}? A shift already used on a rota is switched off from the week you pick instead, so earlier weeks keep their pay.`}
-            send={d => api.delete(`/rota/shifts/${initial.id}${datedQuery(d)}`)} />
-        )}
+        <RuleSaveButtons rs={rs} week={week} dated={dated} label={editing ? 'Save' : 'Add'}
+          disabled={!form.name.trim() || zeroLength || deleting} />
+        {editing && <DeleteButton label="Delete shift" disabled={deleting} onClick={() => { rs.cancel(); setDeleting(true) }} />}
       </>}>
       <Field label="Name" hint={editing ? 'The name applies to every week.' : undefined}>
         <input className={inputCls} value={form.name} onChange={e => set({ name: e.target.value })} maxLength={100} placeholder="e.g. Lunch" />
@@ -262,20 +264,32 @@ function ShiftEditor({ initial, names, onClose }) {
           onChange={e => set({ points: e.target.value.replace(/[^0-9.]/g, '') })} />
       </Field>
       {editing && (
-        <label className="flex items-center gap-3 min-h-[48px] touch-manipulation">
-          <input type="checkbox" className="w-5 h-5" checked={form.is_active} onChange={e => set({ is_active: e.target.checked })} />
-          <span className="text-sm">On the rota (off: hidden, and hourly periods stop counting it)</span>
-        </label>
+        <div>
+          <label className="flex items-center gap-3 min-h-[48px] touch-manipulation">
+            <input type="checkbox" className="w-5 h-5" checked={form.is_active} onChange={e => set({ is_active: e.target.checked })} />
+            <span className="text-sm">On the rota</span>
+          </label>
+          <p className="text-[11px] text-muted-foreground">
+            When off, it isn't offered on the rota, and hours worked in its times earn none of its tip points or shift rate (they are paid at the default rate).
+          </p>
+        </div>
       )}
-      {dated && (
-        <FromWeekField value={week} onChange={w => { setWeek(w); rs.cancel() }}
-          label={editing ? 'Points, times and On apply from' : 'On the rota from'}
-          hint={editing ? undefined : `Weeks before ${wcText(week)} don't have this shift.`} />
-      )}
-      {editing && (
+      <RuleWeekField rs={rs} value={week} onChange={setWeek} show={dated} names={names}
+        label={editing ? 'Points, times and On apply from' : 'On the rota from'}
+        hint={editing ? undefined : w => `Weeks before ${wcText(w)} don't have this shift.`} />
+      {editing && !deleting && (
         <p className="text-[11px] text-muted-foreground">A shift already used on a rota is switched off from the week you pick, so earlier weeks keep their pay.</p>
       )}
       <ErrorNote error={rs.error} />
+      {deleting && (
+        <RuleDelete thisWeek={thisWeek} names={names} onDone={done} onCancel={() => setDeleting(false)}
+          send={d => api.delete(`/rota/shifts/${initial.id}${datedQuery(d)}`)}
+          words={{
+            delete: `${initial.name} has never been on a rota, so it is deleted.`,
+            switchOff: `${initial.name} has been on a rota, so it can't be deleted. It goes off the rota from the week you pick; earlier weeks keep it and their pay.`,
+            already: `${initial.name} is already off the rota this week, and a shift that has been on a rota can't be deleted.`,
+          }} />
+      )}
     </Modal>
   )
 }
@@ -297,7 +311,7 @@ function RuleChangesCard({ changes, names, canManage }) {
       </div>
       <div className="p-4 space-y-3">
         <p className="text-xs text-muted-foreground">
-          Tip rounding, shifts, role multipliers and tip pots changed from a week, newest first. Weeks before a change keep
+          Tip rounding, shifts, role multipliers and tip pots changed from a week, latest week first. Weeks before a change keep
           the rule they had. Remove a change to put its weeks back as they were before it.
           A person's role and pay changes are in their record on the Staff page.
         </p>
@@ -335,7 +349,7 @@ export default function RotaSetup() {
             <ReadOnlyFieldset disabled={!canManage} className="space-y-5">
               {!canManage && <ReadOnlyNotice what="rota setup" />}
               <SettingsCard settings={setup.settings} />
-              <TipRoundingCard settings={setup.settings} changes={setup.changes} />
+              <TipRoundingCard settings={setup.settings} changes={setup.changes} thisWeek={setup.this_week} />
               <section className="space-y-3">
                 <div className="flex items-center gap-3">
                   <h2 className="text-sm font-semibold flex-1">Day parts / shifts</h2>
@@ -364,13 +378,13 @@ export default function RotaSetup() {
                   )} />
                 )}
               </section>
-              <TipPotsSection pots={setup.pots ?? []} names={names} />
+              <TipPotsSection pots={setup.pots ?? []} names={names} thisWeek={setup.this_week} />
               <RuleChangesCard changes={setup.changes} names={names} canManage={canManage} />
             </ReadOnlyFieldset>
           )}
         </div>
       </div>
-      {editing && <ShiftEditor initial={editing === 'new' ? null : editing} names={names} onClose={() => setEditing(null)} />}
+      {editing && <ShiftEditor initial={editing === 'new' ? null : editing} names={names} thisWeek={setup?.this_week} onClose={() => setEditing(null)} />}
     </div>
   )
 }
