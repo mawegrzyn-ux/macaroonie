@@ -155,9 +155,10 @@ test('the bookings made here, as known: counts, rates, averages', async () => {
   assert.equal(list.columns.find(c => c.key === 'guest_name').pii, true, 'a guest\'s name is marked as personal')
   assert.equal(list.columns.find(c => c.key === 'party_size').labels['9_up'], '9 or more')
 
-  // A booking after midnight is on the venue's day: Friday there, though the
-  // server (and the bookings list) has it on Thursday. It was booked on the
-  // Friday too, by the venue's clock: on the day, not the day before.
+  // A booking after midnight is on the venue's day: Friday there (as on the
+  // bookings list, which is on the venue's day too), though the server has it
+  // on Thursday. It was booked on the Friday too, by the venue's clock: on the
+  // day, not the day before.
   const friday = addDays(LATE, 1)
   const late = await run({
     subject: 'bookings.bookings', kind: 'list', rows: ['date', 'starts_at', 'lead_days', 'booked_ahead'],

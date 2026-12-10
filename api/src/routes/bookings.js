@@ -515,7 +515,9 @@ export default async function bookingsRoutes(app) {
   })
 
   // ── GET /bookings ─────────────────────────────────────────
-  // Admin timeline query — filter by venue + date + status.
+  // Admin timeline query — filter by venue + date + status. The date is the
+  // venue's day: bookings that start from 00:00 to 24:00 on its own clock
+  // (venues.timezone), so a 00:30 London booking is on the next London day.
   app.get('/', { preHandler: PERM.view }, async (req) => {
     const q = ListQuery.parse(req.query)
 
@@ -553,7 +555,9 @@ export default async function bookingsRoutes(app) {
       LEFT JOIN table_combinations tc   ON tc.id = b.combination_id
      WHERE b.tenant_id = ${req.tenantId}
        AND (${q.venue_id ?? null}::uuid IS NULL OR b.venue_id = ${q.venue_id ?? null}::uuid)
-       AND (${q.date ?? null}::date    IS NULL OR b.starts_at::date = ${q.date ?? null}::date)
+       AND (${q.date ?? null}::date    IS NULL OR (
+             b.starts_at >= (${q.date ?? null}::date)::timestamp AT TIME ZONE v.timezone
+         AND b.starts_at <  (${q.date ?? null}::date + 1)::timestamp AT TIME ZONE v.timezone))
        AND (${q.status ?? null}::text  IS NULL OR b.status = ${q.status ?? null}::booking_status)
      ORDER BY b.starts_at
      LIMIT  ${q.limit}

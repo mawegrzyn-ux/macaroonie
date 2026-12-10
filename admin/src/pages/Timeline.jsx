@@ -9,6 +9,11 @@
 //
 // B1: Grey background strips on fully-unavailable slots (covers=1 overlay)
 // B2: Inline "Confirm" button on unconfirmed cards when enable_unconfirmed_flow is on
+//
+// Every booking time is placed and shown on the venue's clock (venues.timezone,
+// components/bookings/venueTime.js), whatever the browser's zone is: the bars,
+// the now line, today and the sitting figures. The hour axis is venue hours, so
+// a click on the canvas is already a venue time.
 
 import { useState, useMemo, useCallback, useEffect, useRef, createContext, useContext } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -23,6 +28,7 @@ import { cn, formatTime, STATUS_COLOURS, STATUS_LABELS, openPicker } from '@/lib
 import BookingDrawer from '@/components/bookings/BookingDrawer'
 import NewBookingModal from '@/components/bookings/NewBookingModal'
 import { tableRuns } from '@/components/bookings/tableRuns'
+import { venueHours, venueTime, venueToday } from '@/components/bookings/venueTime'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 import { useSettings, hexToRgba } from '@/contexts/SettingsContext'
 import { usePepperPage } from '@/lib/pepperPage'
@@ -46,10 +52,9 @@ const TOTAL_HOURS  = END_HOUR - START_HOUR
 const TOTAL_WIDTH  = TOTAL_HOURS * HOUR_WIDTH
 const LABEL_WIDTH  = 80    // px — must match .timeline-grid { grid-template-columns: 80px 1fr }
 
-function timeToX(iso, hw = HOUR_WIDTH, sh = START_HOUR) {
-  const d    = parseISO(iso)
-  const hours = d.getHours() + d.getMinutes() / 60
-  return (hours - sh) * hw
+// The x of a moment on the venue's clock (tz: the venue's zone).
+function timeToX(iso, hw = HOUR_WIDTH, sh = START_HOUR, tz) {
+  return (venueHours(iso, tz) - sh) * hw
 }
 
 // Convert a Postgres TIME string ('HH:MM' or 'HH:MM:SS') to canvas x position.
@@ -75,9 +80,12 @@ function durationToWidth(startIso, endIso, hw = HOUR_WIDTH) {
 // Bookings = View: the timeline can be looked at and bookings opened, but
 // tiles don't drag or resize and empty slots don't start a new booking.
 const TimelineReadOnly = createContext(false)
+// The venue's time zone, for placing the bookings on its clock.
+const TimelineZone = createContext('UTC')
 
 function BookingCard({ booking, onClick, onLongPress, isDragging, resizePreviewMs, onResizeStart, spanRows = 1, enableUnconfirmedFlow = false, onConfirm, overCapacity = false, isOverlap = false, rowHeight, tileMode = 'compact', compactFontSize = 'sm', tableById, hourWidth = HOUR_WIDTH, startHour = START_HOUR }) {
   const readOnly = useContext(TimelineReadOnly)
+  const tz = useContext(TimelineZone)
   const { attributes, listeners, setNodeRef, transform } = useDraggable({
     id:   booking.id,
     data: { booking },
@@ -117,7 +125,7 @@ function BookingCard({ booking, onClick, onLongPress, isDragging, resizePreviewM
     if (dx * dx + dy * dy > 64) cancelLongPress()  // cancel if finger drifts > 8 px
   }, [cancelLongPress])
 
-  const x         = timeToX(booking.starts_at, hourWidth, startHour)
+  const x         = timeToX(booking.starts_at, hourWidth, startHour, tz)
   const endsAtIso = resizePreviewMs ? new Date(resizePreviewMs).toISOString() : booking.ends_at
   const w         = durationToWidth(booking.starts_at, endsAtIso, hourWidth)
 
@@ -517,20 +525,6 @@ export default function Timeline() {
   const hourWidth  = wideColumns ? 120 : HOUR_WIDTH
   const totalWidth = totalHours * hourWidth
 
-  const today = format(new Date(), 'yyyy-MM-dd')
-  const nowX = useMemo(() => {
-    if (date !== today) return null
-    const now   = new Date(nowMs)
-    const hours = now.getHours() + now.getMinutes() / 60
-    const x     = (hours - startHour) * hourWidth
-    return x >= 0 && x <= totalWidth ? x : null
-  }, [date, today, nowMs, startHour, hourWidth, totalWidth])
-
-  const nowLabel = useMemo(() => {
-    const d = new Date(nowMs)
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  }, [nowMs])
-
   // ── Data fetching ────────────────────────────────────────
   const { data: venues = [], isSuccess: venuesLoaded } = useQuery({
     queryKey: ['venues'],
@@ -549,6 +543,17 @@ export default function Timeline() {
 
   // Computed venueId — AppShell venue selector writes to context; fall back to first venue
   const venueId = tlSettings.venueId ?? venues[0]?.id ?? null
+  // The venue's clock (venueTime.js): today, now and every booking time.
+  const tz = venues.find(v => v.id === venueId)?.timezone
+
+  const today = venueToday(tz)
+  const nowX = useMemo(() => {
+    if (date !== today) return null
+    const x = (venueHours(new Date(nowMs), tz) - startHour) * hourWidth
+    return x >= 0 && x <= totalWidth ? x : null
+  }, [date, today, nowMs, startHour, hourWidth, totalWidth, tz])
+
+  const nowLabel = useMemo(() => venueTime(new Date(nowMs), tz), [nowMs, tz])
   usePepperPage({ venueId, date })
 
   useRealtimeBookings(venueId)
@@ -663,13 +668,13 @@ export default function Timeline() {
       const intervalPx = (intervalMs / 3_600_000) * hourWidth
       for (const slot of slots) {
         if (slot.reason === 'unavailable') {
-          strips.push({ x: timeToX(slot.slot_time, hourWidth, startHour), width: intervalPx })
+          strips.push({ x: timeToX(slot.slot_time, hourWidth, startHour, tz), width: intervalPx })
         }
       }
     }
 
     return strips
-  }, [sittingsForDate, slotsOverlay, hourWidth, totalWidth, startHour])
+  }, [sittingsForDate, slotsOverlay, hourWidth, totalWidth, startHour, tz])
 
   // Diagonal-stripe zone: from sitting closes_at (last orders) to doors_close_time.
   // Uses doors_close_time as the solid-grey boundary in unavailableStrips so the
@@ -992,8 +997,8 @@ export default function Timeline() {
   }, [bookingsRes, sections])
 
   // Per-sitting booking stats for the top bar.
-  // Maps each active booking to a sitting by checking if booking start time (HH:MM)
-  // falls within the sitting's opens_at–closes_at window.
+  // Maps each active booking to a sitting by checking if booking start time (HH:MM,
+  // the venue's clock) falls within the sitting's opens_at–closes_at window.
   const sittingStats = useMemo(() => {
     const active = bookingsRes.filter(b =>
       !['cancelled', 'no_show', 'checked_out'].includes(b.status)
@@ -1005,8 +1010,7 @@ export default function Timeline() {
       const label = sitting.name
         ?? `${sitting.opens_at.slice(0, 5)}–${sitting.closes_at.slice(0, 5)}`
       const sittingBookings = active.filter(b => {
-        const d = new Date(b.starts_at)
-        const hhmm = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
+        const hhmm = venueTime(b.starts_at, tz)
         return hhmm >= sitting.opens_at.slice(0, 5) && hhmm < sitting.closes_at.slice(0, 5)
       })
       return {
@@ -1016,7 +1020,7 @@ export default function Timeline() {
       }
     })
     return { totalCount, totalCovers, bySitting }
-  }, [bookingsRes, sittingsForDate])
+  }, [bookingsRes, sittingsForDate, tz])
 
   // Set of booking IDs where covers exceeds the table/combination capacity
   const overCapacityIds = useMemo(() => {
@@ -1140,6 +1144,7 @@ export default function Timeline() {
           </div>
         ) : (
           <TimelineReadOnly.Provider value={!canManage}>
+          <TimelineZone.Provider value={tz}>
           <DndContext
             sensors={sensors}
             modifiers={[restrictToWindowEdges]}
@@ -1311,6 +1316,7 @@ export default function Timeline() {
               )}
             </DragOverlay>
           </DndContext>
+          </TimelineZone.Provider>
           </TimelineReadOnly.Provider>
         )}
       </div>

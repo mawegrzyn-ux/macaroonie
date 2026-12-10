@@ -12,6 +12,10 @@
 //   Delete : destructive confirmation
 //
 // Touch-friendly: 48 px touch targets, touch-manipulation on every button.
+//
+// Times are the venue's clock (booking.venue_timezone, venueTime.js), whatever
+// the browser's zone is: shown, seeded into the date and time editor, and the
+// typed day and times turned back into instants on that clock when saved.
 
 import { useState, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
@@ -24,6 +28,8 @@ import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 import { statusChoices } from '@/components/bookings/statuses'
+import { safeZone, venueClock, venueTime, venueDay, venueInstantIso } from '@/components/bookings/venueTime'
+import { addDays } from '@shared/localInfo.js'
 
 
 const STATUS_DOT = {
@@ -110,20 +116,13 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
     )
   )
 
-  // ── Start date / time ──────────────────────────────────────
-  const [rescheduleDate, setRescheduleDate] = useState(() =>
-    new Date(booking.starts_at).toISOString().slice(0, 10)
-  )
-  const [rescheduleTime, setRescheduleTime] = useState(() => {
-    const d = new Date(booking.starts_at)
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  })
+  // ── Start date / time, on the venue's clock ───────────────
+  const tz = booking.venue_timezone
+  const [rescheduleDate, setRescheduleDate] = useState(() => venueClock(booking.starts_at, tz).date)
+  const [rescheduleTime, setRescheduleTime] = useState(() => venueClock(booking.starts_at, tz).time)
 
   // ── End time ───────────────────────────────────────────────
-  const [endTimeValue, setEndTimeValue] = useState(() => {
-    const d = new Date(booking.ends_at)
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  })
+  const [endTimeValue, setEndTimeValue] = useState(() => venueTime(booking.ends_at, tz))
 
   // ── Venue rules — controls which statuses are shown ────────
   const { data: rules } = useQuery({
@@ -172,13 +171,12 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
     })
   }
 
-  // ── Display helpers ────────────────────────────────────────
+  // ── Display helpers (the venue's clock) ────────────────────
   function fmtDate(iso) {
-    return new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+    return new Date(iso).toLocaleDateString('en-GB', { timeZone: safeZone(tz), weekday: 'short', day: 'numeric', month: 'short' })
   }
   function fmtTime(iso) {
-    const d = new Date(iso)
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    return venueTime(iso, tz)
   }
 
   // ── Mutations ──────────────────────────────────────────────
@@ -252,17 +250,20 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
   }
 
   // Unified save for the datetime editor — fires move and/or duration
-  // mutations depending on which values actually changed.
+  // mutations depending on which values actually changed. The day and times
+  // typed are the venue's wall clock, turned into instants on it.
   function handleDateTimeSave() {
+    const isDay  = v => /^\d{4}-\d{2}-\d{2}$/.test(v)
+    const isTime = v => /^\d{2}:\d{2}/.test(v)
     const origStart  = new Date(booking.starts_at)
-    const newStart   = new Date(`${rescheduleDate}T${rescheduleTime}:00`)
-    const startChanged = !isNaN(newStart.getTime()) && newStart.getTime() !== origStart.getTime()
+    const newStart   = isDay(rescheduleDate) && isTime(rescheduleTime) ? new Date(venueInstantIso(rescheduleDate, rescheduleTime, tz)) : null
+    const startChanged = !!newStart && newStart.getTime() !== origStart.getTime()
 
-    // End time is always relative to the original start date (midnight crossover handled)
-    const startDate = origStart.toISOString().slice(0, 10)
-    let newEnd      = new Date(`${startDate}T${endTimeValue}:00`)
-    if (isNaN(newEnd.getTime())) return
-    if (newEnd <= origStart) newEnd = new Date(newEnd.getTime() + 24 * 60 * 60_000)
+    // End time is always relative to the original start's venue day (midnight crossover handled)
+    if (!isTime(endTimeValue)) return
+    const startDay = venueDay(booking.starts_at, tz)
+    let newEnd      = new Date(venueInstantIso(startDay, endTimeValue, tz))
+    if (newEnd <= origStart) newEnd = new Date(venueInstantIso(addDays(startDay, 1), endTimeValue, tz))
     const endChanged = newEnd.getTime() !== new Date(booking.ends_at).getTime()
 
     if (!startChanged && !endChanged) { setEditMode(null); return }
@@ -318,11 +319,10 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
     })
     setNotes(booking.operator_notes ?? '')
     setCustomerQ('')
-    const s = new Date(booking.starts_at)
-    setRescheduleDate(s.toISOString().slice(0, 10))
-    setRescheduleTime(`${String(s.getHours()).padStart(2, '0')}:${String(s.getMinutes()).padStart(2, '0')}`)
-    const e = new Date(booking.ends_at)
-    setEndTimeValue(`${String(e.getHours()).padStart(2, '0')}:${String(e.getMinutes()).padStart(2, '0')}`)
+    const s = venueClock(booking.starts_at, tz)
+    setRescheduleDate(s.date)
+    setRescheduleTime(s.time)
+    setEndTimeValue(venueTime(booking.ends_at, tz))
   }
 
   return (

@@ -4,7 +4,7 @@
 // MobileGuestList.jsx): the venue and day bar, the day's bookings, a
 // booking's sheet with its status buttons, and the new booking sheet. Every
 // read and change goes through the routes the office uses:
-//   GET   /bookings?venue_id=&date=     the day (query key ['bookings', venue, date],
+//   GET   /bookings?venue_id=&date=     the venue's day (query key ['bookings', venue, date],
 //                                       the Timeline's and Bookings page's, so the
 //                                       booking socket refreshes all of them)
 //   PATCH /bookings/:id/status          a status (statuses.js: what the venue offers)
@@ -13,29 +13,30 @@
 //                                       office's New booking does (no deposit on the
 //                                       staff path; the table is the one the time came with)
 // The phone's venue: the one picked on these pages, else the venue this device
-// is shared for, else the Today page's, else the first.
+// is shared for, else the Today page's, else the first. Every time shown or
+// typed is the venue's clock (venueTime.js), whatever the phone's zone is.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO, addDays } from 'date-fns'
 import { ChevronLeft, ChevronRight, CalendarDays, Loader2, Phone, Mail, TriangleAlert, X, Minus, Plus, StickyNote } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn, formatTime, STATUS_LABELS, STATUS_COLOURS, openPicker } from '@/lib/utils'
+import { cn, STATUS_LABELS, STATUS_COLOURS, openPicker } from '@/lib/utils'
 import { sharedDevice } from '@/lib/sharedDevice'
 import { useRealtimeBookings } from '@/hooks/useRealtimeBookings'
 import { usePermission } from '@/hooks/usePermission'
 import { statusChoices } from '@/components/bookings/statuses'
 import { tableIdsOf } from '@/components/bookings/tableRuns'
+import { venueToday, venueDay, venueTime } from '@/components/bookings/venueTime'
+
+// Today at a venue moved to venueTime.js with the rest of the venue clock;
+// kept here too for the pages and the badge that import it from this file.
+export { venueToday } from '@/components/bookings/venueTime'
 
 const VENUE_KEY = 'maca_phone_bookings_venue'
 const TODAY_VENUE_KEY = 'maca_today_venue' // the Today page's venue (pages/Home.jsx VENUE_KEY)
 const read = k => { try { return localStorage.getItem(k) || '' } catch { return '' } }
 const keep = (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }
-
-/** "YYYY-MM-DD" today at a venue (its time zone). */
-export function venueToday(tz) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-}
 
 /** [venueId, setVenueId, venues, venue] for the phone's booking pages. */
 export function usePhoneVenue() {
@@ -169,6 +170,8 @@ export function BookingSheet({ booking: initial, bookings, onClose }) {
   const [asking, setAsking] = useState(null)
   const choices = statusChoices(rules, booking.status)
   const email = booking.guest_email
+  // The venue's clock, whatever the phone's zone is (venueTime.js).
+  const tz = booking.venue_timezone
   function tap(s) {
     if (s === booking.status) return
     if (ASK_TWICE.has(s) && asking !== s) { setAsking(s); return }
@@ -182,7 +185,7 @@ export function BookingSheet({ booking: initial, bookings, onClose }) {
         <div className="flex items-center gap-2 px-4 py-3 border-b">
           <div className="flex-1 min-w-0">
             <h2 className="text-base font-semibold truncate" data-testid="mbk-sheet-name">{booking.guest_name}</h2>
-            <p className="text-xs text-muted-foreground">{format(parseISO(booking.starts_at), 'EEE d MMM')}</p>
+            <p className="text-xs text-muted-foreground" data-testid="mbk-sheet-day">{format(parseISO(venueDay(booking.starts_at, tz)), 'EEE d MMM')}</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="w-12 h-12 shrink-0 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation">
             <X className="w-5 h-5" />
@@ -190,7 +193,7 @@ export function BookingSheet({ booking: initial, bookings, onClose }) {
         </div>
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           <div className="grid grid-cols-3 gap-2 text-center">
-            <Fact label="Time" value={`${formatTime(booking.starts_at)}–${formatTime(booking.ends_at)}`} />
+            <Fact label="Time" value={`${venueTime(booking.starts_at, tz)}–${venueTime(booking.ends_at, tz)}`} />
             <Fact label="Covers" value={booking.covers} />
             <Fact label={tableIdsOf(booking).length > 1 ? 'Tables' : 'Table'} value={tableText(booking, tables) || '–'} />
           </div>
@@ -293,6 +296,8 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
     enabled: !!venueId && !!date,
   })
   const times = (slotsQ.data?.slots ?? []).filter(s => s.available && (s.table_id || s.combination_id))
+  // Times are the venue's clock (venueTime.js), whatever the phone's zone is.
+  const tz = venue?.timezone ?? slotsQ.data?.timezone
   const { data: tables = [] } = useVenueTables(venueId)
   const heldAt = hold && !hold.combination_id ? tables.find(t => t.id === hold.table_id)?.label : null
 
@@ -382,9 +387,9 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
             {times.map(s => {
               const on = slot?.slot_time === s.slot_time
               return (
-                <button key={s.slot_time} type="button" onClick={() => pick(s)} aria-pressed={on} data-time={formatTime(s.slot_time)}
+                <button key={s.slot_time} type="button" onClick={() => pick(s)} aria-pressed={on} data-time={venueTime(s.slot_time, tz)}
                   className={cn('min-h-[48px] rounded-lg border text-sm font-medium tabular-nums touch-manipulation', on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background')}>
-                  {formatTime(s.slot_time)}
+                  {venueTime(s.slot_time, tz)}
                 </button>
               )
             })}
@@ -392,7 +397,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
           {holdIt.isPending && <p className="text-xs text-muted-foreground">Holding the table…</p>}
           {hold && slot && (
             <p className="text-xs text-muted-foreground" data-testid="mbk-held">
-              {formatTime(slot.slot_time)} held for a few minutes while you add the guest: {heldAt ? 'table ' + heldAt : 'tables chosen for you'}.
+              {venueTime(slot.slot_time, tz)} held for a few minutes while you add the guest: {heldAt ? 'table ' + heldAt : 'tables chosen for you'}.
             </p>
           )}
         </section>
@@ -414,7 +419,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
       <div className="fixed bottom-0 inset-x-0 p-3 bg-background border-t" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         <button type="button" disabled={!ready} onClick={() => book.mutate()} data-testid="mbk-book"
           className="w-full min-h-[52px] rounded-lg bg-primary text-primary-foreground text-base font-semibold touch-manipulation disabled:opacity-50">
-          {book.isPending ? 'Booking…' : !slot ? 'Pick a time' : !guest.name.trim() ? 'Add the guest\'s name' : `Book ${covers} at ${formatTime(slot.slot_time)}`}
+          {book.isPending ? 'Booking…' : !slot ? 'Pick a time' : !guest.name.trim() ? 'Add the guest\'s name' : `Book ${covers} at ${venueTime(slot.slot_time, tz)}`}
         </button>
       </div>
     </div>

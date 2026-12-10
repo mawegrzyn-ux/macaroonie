@@ -8,6 +8,11 @@
 //  A3. Phone field uses type="tel" / inputMode="tel" for numeric keypad on tablets
 //  A4. Covers in guest form: +/− stepper; tapping the value shows a custom numeric
 //      keypad popup (touch devices only, inputMode="none" suppresses native keyboard)
+//
+// Every time here is the venue's clock (venues.timezone, venueTime.js), whatever
+// the browser's zone is: the slot labels, the time the office Timeline's click
+// hands in (prefillTime, an axis time), and the day and time typed in Manual
+// allocation, which go to the API as instants on that clock.
 
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
@@ -16,8 +21,10 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { X, ChevronRight, Calendar, UserSearch, TriangleAlert, Zap } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn, formatTime, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
+import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 import { useFormFill, FilledMark, PepperMark, filledClass } from '@/components/forms/fill'
+import { safeZone, venueTime, venueInstantIso } from '@/components/bookings/venueTime'
+import { zonedInstant } from '@shared/localInfo.js'
 
 // Statuses an operator can assign when creating a booking
 const NEW_BOOKING_STATUSES = ['unconfirmed', 'confirmed', 'reconfirmed', 'arrived', 'seated']
@@ -139,6 +146,12 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
     enabled:  !!venueId,
   })
 
+  // The venue's time zone (the venues list, the Timeline's and the phone's query)
+  const { data: venues = [] } = useQuery({
+    queryKey: ['venues'],
+    queryFn:  () => api.get('/venues'),
+  })
+
   // Fetch available slots
   // IMPORTANT: this must be declared BEFORE the auto-select useEffect below,
   // because the dep array [availableSlots, …] is evaluated during render and
@@ -148,6 +161,8 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
     queryFn:  () => api.get(`/venues/${venueId}/slots?date=${bookingDate}&covers=${covers}`),
     enabled:  !!venueId && step === 'slot',
   })
+  // The venue's clock: from the venues list, else the slots' own answer.
+  const tz = venues.find(v => v.id === venueId)?.timezone ?? slotsRes?.timezone
 
   const { data: rulesRes } = useQuery({
     queryKey: ['booking-rules', venueId],
@@ -176,16 +191,12 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
   const autoSelectedRef = useRef(false)
   useEffect(() => {
     if (!prefillTime || autoSelectedRef.current || !availableSlots.length || selectedSlot) return
-    const match = availableSlots.find(s => {
-      const d = new Date(s.slot_time)
-      const t = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-      return t === prefillTime
-    })
+    const match = availableSlots.find(s => venueTime(s.slot_time, tz) === prefillTime)
     if (match) {
       autoSelectedRef.current = true
       setSlot(match)
     }
-  }, [availableSlots, prefillTime, selectedSlot])
+  }, [availableSlots, prefillTime, selectedSlot, tz])
 
   // Release the active hold (fire-and-forget DELETE) — called on Close, Cancel, and Back
   function releaseHold() {
@@ -236,8 +247,8 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
   })
 
   // Admin override — bypasses slot resolver, capacity, and booking window checks.
-  // starts_at: convert local time string → UTC ISO so the server (UTC) stores the correct time
-  // regardless of what timezone the browser is in (e.g. BST = UTC+1 in summer).
+  // starts_at: the day and time are the venue's wall clock, sent as an instant on
+  // it (venueInstantIso), whatever zone the browser or the server is in.
   // walkInManualRef is read synchronously when Walk In is triggered from ManualAllocModal
   // (state not yet updated when called directly from that modal's footer).
   const confirmOverrideMutation = useMutation({
@@ -245,7 +256,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
       const alloc = walkInManualRef.current ?? manualAlloc
       return api.post('/bookings/admin-override', {
         venue_id:    venueId,
-        starts_at:   new Date(`${alloc.date}T${alloc.time}:00`).toISOString(),
+        starts_at:   venueInstantIso(alloc.date, alloc.time, tz),
         covers:      guestData.covers,
         table_ids:   alloc.tableIds,
         unallocated: alloc.unallocated ?? false,
@@ -271,7 +282,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
       const dAlloc = walkInDisplaceRef.current ?? displaceAlloc
       return api.post('/bookings/admin-override', {
         venue_id:           venueId,
-        starts_at:          new Date(`${dAlloc.date}T${dAlloc.time}:00`).toISOString(),
+        starts_at:          venueInstantIso(dAlloc.date, dAlloc.time, tz),
         covers:             guestData.covers,
         table_ids:          dAlloc.tableIds ?? [],
         displace_conflicts: true,
@@ -295,8 +306,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
     // Displacement slot — skip hold creation, go straight to guest details
     if (selectedSlot.displace_candidate && !selectedSlot.available) {
       const dc   = selectedSlot.displace_candidate
-      const d    = new Date(selectedSlot.slot_time)
-      const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+      const time = venueTime(selectedSlot.slot_time, tz)
       setDisplaceAlloc({ date: bookingDate, time, tableIds: dc.member_table_ids })
       setStep('guest')
       return
@@ -343,8 +353,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
       // Displacement slot chosen in slot step — derive alloc data and trigger directly.
       // Use ref (not setState) so mutationFn reads fresh data the same render tick.
       const dc   = selectedSlot.displace_candidate
-      const d    = new Date(selectedSlot.slot_time)
-      const time = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
+      const time = venueTime(selectedSlot.slot_time, tz)
       walkInDisplaceRef.current = { date: bookingDate, time, tableIds: dc.member_table_ids }
       confirmDisplaceMutation.mutate(walkInData)
     } else if (selectedSlot) {
@@ -422,10 +431,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                     <span className="font-mono">{prefillTime}</span>
                     {!selectedSlot && (
                       <span className="text-muted-foreground ml-auto italic">
-                        {availableSlots.some(s => {
-                          const d = new Date(s.slot_time)
-                          return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}` === prefillTime
-                        }) ? 'Auto-selected ↓' : 'No slot at this time'}
+                        {availableSlots.some(s => venueTime(s.slot_time, tz) === prefillTime) ? 'Auto-selected ↓' : 'No slot at this time'}
                       </span>
                     )}
                   </div>
@@ -477,7 +483,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                                 : 'hover:bg-accent active:bg-accent/70'
                             )}
                           >
-                            <p className="font-medium">{formatTime(slot.slot_time)}</p>
+                            <p className="font-medium">{venueTime(slot.slot_time, tz)}</p>
                             {label && <p className="text-[10px] opacity-70 leading-tight">{label}</p>}
                           </button>
                         )
@@ -508,7 +514,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                                   : 'border-amber-300 bg-amber-50/60 text-amber-900 hover:bg-amber-100 active:bg-amber-200'
                               )}
                             >
-                              <p className="font-medium">{formatTime(slot.slot_time)}</p>
+                              <p className="font-medium">{venueTime(slot.slot_time, tz)}</p>
                               {comboName && <p className="text-[10px] opacity-70 leading-tight">{comboName}</p>}
                             </button>
                           )
@@ -520,8 +526,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
 
                   {selectedSlot && (() => {
                     const slotEndMs   = new Date(selectedSlot.slot_time).getTime() + slotDuration * 60_000
-                    const slotEnd     = new Date(slotEndMs)
-                    const endHHMM     = `${String(slotEnd.getHours()).padStart(2,'0')}:${String(slotEnd.getMinutes()).padStart(2,'0')}`
+                    const endHHMM     = venueTime(new Date(slotEndMs), tz)
                     const closesAt    = selectedSlot.sitting_closes_at?.slice(0, 5)
                     const doorsClose  = selectedSlot.sitting_doors_close?.slice(0, 5)
                     const overLastOrder = closesAt   && endHHMM > closesAt
@@ -746,7 +751,8 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
         <ManualAllocModal
           venueId={venueId}
           initialDate={bookingDate}
-          initialTime={selectedSlot ? (() => { const d = new Date(selectedSlot.slot_time); return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}` })() : prefillTime ?? '12:00'}
+          initialTime={selectedSlot ? venueTime(selectedSlot.slot_time, tz) : prefillTime ?? '12:00'}
+          tz={tz}
           initialTableIds={prefillTableId ? [prefillTableId] : []}
           covers={covers}
           tables={tables}
@@ -909,7 +915,7 @@ function Field({ label, error, children }) {
 // ── Manual allocation modal ─────────────────────────────────────
 // Lets admins pick any date, time, and tables (or unallocated) without
 // being constrained by schedule, capacity, or booking-window rules.
-function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds = [], covers, tables, api, onConfirm, onWalkIn, onClose }) {
+function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds = [], covers, tables, api, tz, onConfirm, onWalkIn, onClose }) {
   const [date,        setDate]        = useState(initialDate)
   const [time,        setTime]        = useState(initialTime || '12:00')
   const [selTableIds, setSelTableIds] = useState(new Set(initialTableIds))
@@ -944,7 +950,8 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
 
   function isBooked(table) {
     if (!date || !time || !dayBookings.length) return false
-    const start = new Date(`${date}T${time}:00`)
+    // The day and time typed are the venue's clock.
+    const start = zonedInstant(date, time, safeZone(tz))
     const end   = new Date(start.getTime() + slotDuration * 60_000)
     return dayBookings.some(b => {
       const uses = b.table_id === table.id ||
