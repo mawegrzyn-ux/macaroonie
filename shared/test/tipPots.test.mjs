@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanSurcharges, potSwitchSteps, tipsLeftShort, tipsLeftText } from '../tipPots.js'
+import { cleanSurcharges, potSwitchSteps, tipsLeftText } from '../tipPots.js'
 
 test('cleanSurcharges: percentages to 2 decimal places', () => {
   assert.deepEqual(cleanSurcharges([{ name: 'Card fees', pct: 2.501 }]), [{ name: 'Card fees', pct: 2.5 }])
@@ -35,7 +35,12 @@ test('potSwitchSteps: the steps that switch a pot back from a week, with each la
   const bin = w => `open Bar in Tip pots, tap Delete tip pot and switch it off from w/c ${w}`
   const unused = 'Bar has never held money or been fed by a source before this week'
   const deleted = `. If ${unused}, Delete tip pot deletes it instead`
-  const stop = `. If the panel offers Yes, delete instead, tap Cancel and stop there: ${unused}, so switching it back changes no week's tips, and deleting it would lose the pot`
+  // The bin judges the pot by its sources as they are now. Undoing an Off,
+  // the switch-off took out the ones ticked in from its week: they go back
+  // in first, and only a pot the bin still offers to delete is left as it is.
+  const stopOff = w => `. If the panel offers Yes, delete instead, tap Cancel: Delete tip pot judges Bar by its sources as they are now, and the switch-off took out the ones ticked into it from that week. Tick those into Bar and save from w/c ${w}, then tap Delete tip pot again. If it still offers Yes, delete, tap Cancel and stop there: no week's tips used Bar, so switching it back changes nothing, and deleting it would lose the pot`
+  // Undoing an On, the rows the bin judges are the ones the switch back reaches.
+  const stopOn = `. If the panel offers Yes, delete instead, tap Cancel and stop there: no week before this one has money in Bar or a source ticked into it now, so switching it back changes no week's tips, and deleting it would lose the pot`
   // Back to off from a week: the bin; a pot never used is deleted, which is
   // the undo (said as what happens, not as a choice).
   assert.deepEqual(potSwitchSteps('Bar', tl(['', false], ['B', true]), 'B', false, wc), [bin('B') + deleted])
@@ -47,24 +52,26 @@ test('potSwitchSteps: the steps that switch a pot back from a week, with each la
     'Then, in Rule changes, remove the "no pot" change from w/c C of each source Delete tip pot sends back to another pot, where it has one',
   ])
   // Back to off with a later Off and On, so on this week after the steps: a
-  // pot never used would be deleted, losing it and the later steps, so the
+  // pot the bin would delete has no money or source in the weeks the switch
+  // back reaches, and deleting it would lose it and the later steps, so the
   // operator stops there.
   assert.deepEqual(potSwitchSteps('Bar', tl(['', false], ['B', true], ['C', false], ['D', true]), 'B', false, wc), [
-    bin('B') + stop,
+    bin('B') + stopOn,
     'Then, in Rule changes, remove the "no pot" change from w/c C of each source Delete tip pot sends back to another pot, where it has one',
     'Then switch it on again from w/c D: tick On and its sources, and save from that week',
   ])
   // Back to on, off this week: one save with its sources.
   assert.deepEqual(potSwitchSteps('Bar', tl(['', true], ['B', false]), 'B', true, wc),
     ['open Bar in Tip pots, tick On and its sources, and save from w/c B'])
-  // Back to on, on this week: the bin from the week first; a pot never used
-  // would be deleted by it, and "open it again" could not be done, so the
-  // operator stops there.
+  // Back to on, on this week: the bin from the week first. A pot the bin
+  // would delete gets the sources the switch-off took out back first; only
+  // if the bin still offers to delete it does the operator stop, as "open it
+  // again" could not be done.
   assert.deepEqual(potSwitchSteps('Bar', tl(['', true], ['B', false], ['D', true]), 'B', true, wc),
-    [bin('B') + ', as it is on this week' + stop, 'Then open it again, tick On and its sources, and save from w/c B'])
+    [bin('B') + ', as it is on this week' + stopOff('B'), 'Then open it again, tick On and its sources, and save from w/c B'])
   // Later rows after the first are made again, each from its own week.
   assert.deepEqual(potSwitchSteps('Bar', tl(['', true], ['A', false], ['B', true], ['C', false], ['D', true]), 'A', true, wc), [
-    bin('A') + ', as it is on this week' + stop, 'Then open it again, tick On and its sources, and save from w/c A',
+    bin('A') + ', as it is on this week' + stopOff('A'), 'Then open it again, tick On and its sources, and save from w/c A',
     'Then switch it off again from w/c C with Delete tip pot', 'Then switch it on again from w/c D: tick On and its sources, and save from that week',
   ])
   // The rows in any order.
@@ -180,34 +187,4 @@ test('tipsLeftText: every amount goes through the formatter, £0.00 in the floor
   const eur = n => 'EUR ' + n.toFixed(2)
   assert.equal(tipsLeftText({ totals: { tips_cash_left: 29.81, tips_taken_out: 50, tips_left_over: 0.01, tips_floored: 20.2, tips_handed_on: 1 }, pots: [] }, eur),
     'EUR 29.81 stays in the cash (once EUR 1.00 is handed on): EUR 50.00 taken out, EUR 0.01 left over from sharing, EUR 20.20 not taken off because nobody\'s tips go below EUR 0.00.')
-})
-
-test('tipsLeftShort: amber only for what the pots and the tips carried in that + gave out don\'t cover', () => {
-  const short = totals => tipsLeftShort({ totals })
-  // Nothing paid beyond the pots.
-  assert.equal(short({}), false)
-  assert.equal(tipsLeftShort(null), false)
-  assert.equal(short({ tips_cash_left: 0.51, tips_bank_left: 0.01 }), false)
-  // Rounding or an Add paid beyond the pots, in either channel.
-  assert.equal(short({ tips_cash_left: -0.21, tips_paid_over: 0.71, tips_taken_out: 0.5 }), true)
-  assert.equal(short({ tips_bank_left: -1.46, tips_added: 1.46 }), true)
-  // + gives out what earlier weeks carried in: kept back then, so not short.
-  assert.equal(short({ tips_cash_left: -0.5, tips_set_aside: -0.5, tips_carried_in: 3.93 }), false)
-  assert.equal(short({ tips_bank_left: -1, tips_set_aside: -1, tips_carried_in: 1 }), false)
-  // ... but + beyond what was carried in, or with nothing (or less than
-  // nothing) carried in, is.
-  assert.equal(short({ tips_cash_left: -1, tips_set_aside: -1, tips_carried_in: 0.6 }), true)
-  assert.equal(short({ tips_cash_left: -0.5, tips_set_aside: -0.5 }), true)
-  assert.equal(short({ tips_cash_left: -0.5, tips_set_aside: -0.5, tips_carried_in: -0.5 }), true)
-  // − taps set aside cover nothing.
-  assert.equal(short({ tips_cash_left: -0.21, tips_set_aside: 0.5, tips_carried_in: 3, tips_paid_over: 0.71 }), true)
-  // The carry covers the + only: rounding on top of it is still short, in
-  // either channel.
-  assert.equal(short({ tips_cash_left: -0.8, tips_set_aside: -0.5, tips_carried_in: 3, tips_paid_over: 0.3 }), true)
-  assert.equal(short({ tips_cash_left: -0.5, tips_bank_left: -0.3, tips_set_aside: -0.5, tips_carried_in: 3, tips_paid_over: 0.3 }), true)
-  // Money staying in one channel doesn't cover a shortfall in the other's
-  // count: only what is short is weighed against the carry.
-  assert.equal(short({ tips_cash_left: -0.5, tips_bank_left: 0.4, tips_set_aside: -0.5, tips_carried_in: 3 }), false)
-  // Pence, so float sums don't tip it.
-  assert.equal(short({ tips_cash_left: -0.3, tips_set_aside: -(0.1 + 0.2), tips_carried_in: 0.3 }), false)
 })

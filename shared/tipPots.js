@@ -46,12 +46,22 @@ export function cleanSurcharges(list) {
  * week is first switched off from the week with the bin, then switched on.
  * Undoing an On with a later Off: that Off's "no pot" rows stay on the
  * sources the bin sends back to another pot, so a step removes them.
- * The bin deletes a pot that has never held money or been fed by a source
- * before this week (DELETE /pots/:id), and the panel then offers Yes, delete.
- * Switching such a pot back changes no week's tips. Where the pot is on this
- * week and stays on after the steps, deleting it would lose it and leave the
- * later steps undoable, so the first step says to cancel and stop there;
- * otherwise its deletion is the undo, and nothing more needs doing.
+ * The bin deletes a pot that holds no money and that no source row names
+ * before this week (DELETE /pots/:id), judging the sources as they are now,
+ * and the panel then offers Yes, delete. Where the pot is on this week and
+ * stays on after the steps, deleting it would lose it and leave the later
+ * steps undoable, so the bin step says what to do instead:
+ * - Undoing an Off: the bin's switch-off took out every source ticked into
+ *   the pot from that week (withoutPot() in services/rotaRules.js), so a pot
+ *   fed only by those looks never used. The step says to tick them into the
+ *   pot and save from the week, then tap Delete tip pot again, which now
+ *   switches it off; only if it still offers Yes, delete did no week's tips
+ *   use the pot, and the operator cancels and stops there.
+ * - Undoing an On with later rows: the bin's test then holds for the weeks
+ *   the switch back reaches (no week before this one has money in the pot or
+ *   a source ticked into it now), so cancelling and stopping is the undo.
+ * Otherwise (the pot off this week after the steps) its deletion is the
+ * undo, and nothing more needs doing.
  */
 export function potSwitchSteps(name, list, from, on, wc) {
   const rows = [...(list ?? [])].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
@@ -63,12 +73,14 @@ export function potSwitchSteps(name, list, from, on, wc) {
   // On this week after the steps too: an On undone with a later On, or an
   // Off undone while on this week.
   const keep = onNow && later.length > 0
-  const stop = `If the panel offers Yes, delete instead, tap Cancel and stop there: ${unused}, so switching it back changes no week's tips, and deleting it would lose the pot`
+  // What to do when the bin offers Yes, delete where the pot must stay (above).
+  const stopOff = `If the panel offers Yes, delete instead, tap Cancel: Delete tip pot judges ${name} by its sources as they are now, and the switch-off took out the ones ticked into it from that week. Tick those into ${name} and save from ${wc(from)}, then tap Delete tip pot again. If it still offers Yes, delete, tap Cancel and stop there: no week's tips used ${name}, so switching it back changes nothing, and deleting it would lose the pot`
+  const stopOn = `If the panel offers Yes, delete instead, tap Cancel and stop there: no week before this one has money in ${name} or a source ticked into it now, so switching it back changes no week's tips, and deleting it would lose the pot`
   const steps = !on
-    ? [keep ? `${bin}. ${stop}`
+    ? [keep ? `${bin}. ${stopOn}`
         : `${bin}. If ${unused}, Delete tip pot deletes it instead${later.length ? ', and nothing more needs doing' : ''}`]
     : onNow
-      ? [`${bin}, as it is on this week. ${stop}`,
+      ? [`${bin}, as it is on this week. ${stopOff}`,
           `Then open it again, tick On and its sources, and save from ${wc(from)}`]
       : [`open ${name} in Tip pots, tick On and its sources, and save from ${wc(from)}`]
   if (!on && later[0]?.value === false) {
@@ -139,18 +151,4 @@ export function tipsLeftText(week, money = gbp) {
     head += ' (the ' + settle + ' comes out even once ' + m(handed) + ' is handed on)'
   }
   return head + (ordered.length ? ': ' + ordered.map(r => r.text).join(', ') : '') + '.'
-}
-
-/**
- * Whether tipsLeftText()'s line is a shortfall that has to come from
- * somewhere else, such as the till (RR2: the line is amber then). What is
- * paid out beyond the pots, in either channel, counts less what this week's
- * + taps gave out of the tips earlier weeks carried in: those were kept back
- * in the cash or bank in those weeks, so up to that much is already there.
- */
-export function tipsLeftShort(week) {
-  const t = week?.totals ?? {}
-  const beyond = Math.max(0, -pn(t.tips_cash_left)) + Math.max(0, -pn(t.tips_bank_left))
-  const fromCarry = Math.min(Math.max(0, -pn(t.tips_set_aside)), Math.max(0, pn(t.tips_carried_in)))
-  return beyond > fromCarry
 }

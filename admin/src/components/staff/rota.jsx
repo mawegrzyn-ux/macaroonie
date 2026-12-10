@@ -31,7 +31,7 @@ import { Loader2, Plus, Minus, Trash2, Copy, Check, AlertTriangle, ArrowRight, R
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { fmt, getMonday } from '@/pages/CashRecon'
-import { tipsLeftShort, tipsLeftText } from '@shared/tipPots.js'
+import { tipsLeftText } from '@shared/tipPots.js'
 import {
   Modal, TimeSelect, ErrorNote, hhmm, toMin, rangeMinutes, fmtHours, inputCls, useVenues, Segmented, ConfirmDelete,
   fmtDay, offDayText, wcText, thisMonday,
@@ -1381,12 +1381,15 @@ export function TipMoneyCell({ value }) {
 
 /** What stays in the cash or bank once tips are paid out, and why (RR2):
  *  the API's totals in tipsLeftText()'s words (shared/tipPots.js), the
- *  sentence Pepper gives. Amber when more is paid out than the pots and the
- *  tips carried in that + gave out (tipsLeftShort()). Nothing when nothing stays. */
+ *  sentence Pepper gives. Amber whenever the cash or the bank pots don't
+ *  hold what is paid out that way (either figure below 0, in pence): which
+ *  earlier weeks' money really stayed isn't recorded, so tips carried in
+ *  don't count. Nothing when nothing stays. */
 export function TipsLeftNote({ data, className }) {
   const text = tipsLeftText(data, fmt)
   if (!text) return null
-  const short = tipsLeftShort(data)
+  const pence = v => Math.round(Number(v || 0) * 100)
+  const short = pence(data.totals.tips_cash_left) < 0 || pence(data.totals.tips_bank_left) < 0
   return (
     <p data-testid="tips-left"
       className={cn('text-xs', short ? 'text-amber-800 font-medium' : 'text-muted-foreground', className)}>{text}</p>

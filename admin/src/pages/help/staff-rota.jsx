@@ -352,16 +352,20 @@ export function Section() {
         in the pot, untick it again from that week. If the pot is on this week (switched on again
         in a later week), the line starts with switching it off from that week with <strong>Delete
         tip pot</strong>, as the editor saves only what differs from this week. Delete tip pot
-        deletes a pot that has never held money and that no source fed before this week, so if its
-        panel offers <strong>Yes, delete</strong>, tap <strong>Cancel</strong> and leave the pot as
-        it is, as the line says: switching such a pot back changes no week&apos;s tips, and deleting
-        it would lose the pot. Each save from a
+        deletes a pot that has never held money and that no source is ticked into before this week,
+        judging the sources as they are now, and the switch-off took out the ones ticked into the
+        pot from its week. So if its panel offers <strong>Yes, delete</strong>, tap{' '}
+        <strong>Cancel</strong>, tick those sources into the pot and save from that week, then tap
+        Delete tip pot again: it now switches the pot off. Only if it still offers Yes, delete, tap
+        Cancel and leave the pot as it is, as the line says: no week&apos;s tips used it, so
+        switching it back changes nothing, and deleting it would lose the pot. Each save from a
         week, and each switch-off with Delete tip pot, also replaces the pot&apos;s later switch-ons
         and switch-offs: the line lists each one to make again, from its own week. To undo a
         switch-on, open the pot, tap <strong>Delete tip pot</strong> and switch it off from that
         week (a pot that has never held money and that no source fed before this week is deleted
         instead, which undoes it, unless the pot is on this week after the steps: then the line
-        says to tap Cancel there, as above). If the pot was switched off again later, that switch-off left a &quot;no
+        says to tap Cancel there and stop, as no week before this one has money in the pot or a
+        source ticked into it now, so switching it back changes no week&apos;s tips). If the pot was switched off again later, that switch-off left a &quot;no
         pot&quot; change on the sources it took out. The line then says to remove it in Rule changes
         for each source Delete tip pot sends back to another pot, so the source is in that pot in
         every week again. For a pot shared by hand, Delete tip pot refuses while shares are typed by
@@ -776,18 +780,18 @@ export function Section() {
       <P>
         When more goes out than came in, the line says so, for example with tips rounded to the
         nearest 50p: "£0.21 more paid in cash than the cash pots hold: rounding paid out £0.71
-        more than the pots, £0.50 taken out." The line is amber when that much has to come from
-        somewhere else, such as the till. The cash pots are those paid in cash, the bank pots
+        more than the pots, £0.50 taken out." The cash pots are those paid in cash, the bank pots
         those paid by bank transfer; a pot kept by the house isn't counted.
       </P>
       <P>
-        The commonest case isn't amber: a <strong>+</strong> handing out unallocated tips that
-        earlier weeks carried over, for example "£0.49 more paid in cash than the cash pots hold:
-        £0.50 more given out with + than taken off with −, £0.01 left over from sharing." Those
-        tips stayed in the cash or the bank in the weeks they were taken off, so up to what was
-        carried in (the Unallocated box shows how much was carried over) comes from what was kept
-        back then, and the line stays grey. Only what is paid out beyond that, a + with nothing
-        carried over or rounding on top of it, makes it amber.
+        The line is amber whenever this week&apos;s cash or bank pots don&apos;t hold what is paid
+        out that way, as in the example above, where the rounding has to come from somewhere else,
+        such as the till. When the reasons include "... more given out with + than taken off
+        with −", for example "£0.49 more paid in cash than the cash pots hold: £0.50 more given
+        out with + than taken off with −, £0.01 left over from sharing.", that <strong>+</strong> handed out
+        unallocated tips carried over from earlier weeks. Check the earlier weeks&apos; lines: what
+        they showed staying in the cash or the bank covers it, and only the rest has to come from
+        somewhere else, such as the till.
       </P>
       <P>
         Money a person hands on counts as paid back into the cash, and the line says so after the
