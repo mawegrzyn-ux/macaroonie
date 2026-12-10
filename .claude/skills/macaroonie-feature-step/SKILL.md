@@ -20,7 +20,8 @@ names the note that has the detail. Don't copy rules here: link to them.
    `docs/claude/outstanding/<area>.md` when the task is a follow-up, and the design document in
    `docs/` when there is one (`INVENTORY.md`, `REPORTS.md`, `POS.md`...).
 4. Write the estimate row in `docs/claude/estimates.md` before starting (the scale is in that
-   file) and note the start time: `date -u +%FT%TZ`.
+   file) and note the start time: `date -u +%FT%TZ`. The estimate includes writing the step's
+   rule down and attacking it (the spec rounds), not only the build.
 5. Search before writing a rule. Each figure has one implementation (rule 12): grep `shared/`
    and `docs/claude/areas` for the function, the table and the route.
 
@@ -57,6 +58,10 @@ notes in `till.md`, `kitchen.md`, `kiosk.md`, `screens.md`, `hub.md` and `shell.
 - Fill in the estimate row's actuals, with Model / effort from `get_session`
   (`session_context.model`, `effort_level`). The detail comes from `node scripts/session-timings.mjs
   --log <session.jsonl> --from <ISO> --to <ISO> --commits <a>..<b>`.
+- Fill in the row's Spec rounds when the step closes: the rounds of attack on the written rule
+  before building with the confirmed findings in each, then the review and fix rounds after. Write
+  **Spec revised after build** when a fix round changed the rule itself (`estimates.md`, How each
+  step is recorded).
 
 ## 4. Checks before the commit
 
