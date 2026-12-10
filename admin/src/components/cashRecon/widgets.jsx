@@ -39,7 +39,7 @@ import {
 import { PettyCashPanel } from '@/pages/mobile/MobileExpenses'
 import { WeekWagesEditor } from './WagesTable'
 import { usePermission } from '@/hooks/usePermission'
-import { useRotaPay, useRotaPerms, tipRows, TipMoneyCell } from '@/components/staff/rota'
+import { useRotaPay, useRotaPerms, tipRows, TipMoneyCell, TipsLeftNote } from '@/components/staff/rota'
 import { useLoyverseLink, LoyverseFillModal } from './Loyverse'
 import { useGloriaFoodLink, GloriaFoodFillModal } from './GloriaFood'
 import { useReconLinkPerms } from './reconShared'
@@ -61,7 +61,7 @@ const TIPS_PAYOUT_OPTIONS = [
   { key: 'hide_people', label: 'Hide staff list', hint: 'Show only the cash and bank transfer totals' },
   { key: 'hide_share',  label: 'Hide each person\'s total', hint: 'Staff list shows only Bank and Cash' },
   { key: 'hide_empty',  label: 'Hide people with nothing to pay', hint: 'Leave out staff with no tips this week' },
-  { key: 'hide_notes',  label: 'Hide notes', hint: 'No notes about unallocated tips, handed-on money or pots with nobody picked' },
+  { key: 'hide_notes',  label: 'Hide notes', hint: 'No notes about what stays in the cash or bank, unallocated tips, handed-on money or pots with nobody picked' },
 ]
 
 // Display options for the import widget (widget.settings).
@@ -268,6 +268,7 @@ function TipsPayoutWidget({ venueId, ctx, settings = {} }) {
         <PayoutTile label="Cash" value={t.tips_cash} />
         <PayoutTile label="Bank transfer" value={t.tips_bank} />
       </div>
+      {!settings.hide_notes && <TipsLeftNote data={data} />}
 
       {!settings.hide_notes && (t.tips_handed_on > 0 || t.tips_carry_out > 0 || nobodyPicked.length > 0) && (
         <div className="space-y-1 text-xs">

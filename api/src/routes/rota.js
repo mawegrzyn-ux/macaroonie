@@ -553,14 +553,17 @@ async function loadRemoved(tx, tenantId, venueId, monday) {
 // The pay payload covers two permissions: `rota_pay` (hours and pay) and
 // `rota_tips` (pots, points, shares, moves). Strip whichever the caller
 // can't view, so a role can be given one without the other.
-const PAY_ROW_FIELDS = ['pay_type', 'pay_basis', 'computed_pay', 'pay_override', 'pay', 'base_pay', 'adjustments',
+export const PAY_ROW_FIELDS = ['pay_type', 'pay_basis', 'computed_pay', 'pay_override', 'pay', 'base_pay', 'adjustments',
   'extra_pay', 'deductions', 'advance', 'advance_repay', 'carried_owed', 'pay_shortfall',
   'pay_method', 'bank_pay', 'cash_pay']
-const TIP_ROW_FIELDS = ['base_points', 'points_adjustment', 'points_nudge', 'tip_adjustment', 'tip_unallocated', 'points',
+export const TIP_ROW_FIELDS = ['base_points', 'points_adjustment', 'points_nudge', 'tip_adjustment', 'tip_unallocated', 'points',
   'pot_shares', 'pot_shares_exact', 'tip_share', 'tip_share_from_pots', 'tip_balance', 'tip_cash', 'tip_bank']
-const TIP_TOTAL_FIELDS = ['points', 'tips_gross', 'surcharges', 'tips_in', 'tips_shared',
+export const TIP_TOTAL_FIELDS = ['points', 'tips_gross', 'surcharges', 'tips_in', 'tips_shared',
   'kept_by_house', 'tips_added', 'tips_taken_out', 'tips_unallocated', 'tips_bank', 'tips_cash', 'tips_handed_on',
-  'tips_carried_in', 'points_unallocated', 'tips_unallocated_points', 'tips_carry_out']
+  'tips_carried_in', 'points_unallocated', 'tips_unallocated_points', 'tips_carry_out',
+  // What stays in the cash or bank after paying out, and its reasons (RR2).
+  'tips_cash_in', 'tips_bank_in', 'tips_cash_left', 'tips_bank_left', 'tips_left_over', 'tips_paid_over',
+  'tips_not_shared', 'tips_typed_over', 'tips_set_aside', 'tips_floored']
 
 export function redactWeek(week, { pay, tips }) {
   const out = { ...week, access: { pay, tips } }

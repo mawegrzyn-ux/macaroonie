@@ -86,3 +86,13 @@ Logins (`users`) aren't linked to staff (`cash_staff`), so Me picks the staff me
 - Undoing an On whose next row is an Off takes a Remove per source: that Off's "no pot" change of each source the bin sends back to another pot (the line's second step). Until then the source is in no pot from the Off's week, though the bin's confirm says "goes back to Floor tips" with no end. A `none_from` in the bin's dry run from the source's next no-pot row would say so, but changes `noneFrom()` for every editor; not done.
 - A pot switched on and off many times reads as many steps. A single "switch back" that ran them in one transaction would close it.
 - The hint in Rule changes and the API's refusal write September differently: "Sep" in the admin (date-fns), "Sept" in the API (Intl en-GB on Node 22), as `potSwitchSteps()` takes each side's own `wcText`. No screen shows both: the admin shows the hint and never asks for the refusal. One week formatter in `shared/` for both sides would close it.
+
+**160. What stays after paying tips out is shown, never moved** *(10 Dec 2026, RR2)*
+- Pennies left over and money taken out stay where they are and are not carried to next week: the owner chose to show them, not move them.
+- The reasons are week-wide, not per channel. Reports have the two figures (`rota.weeks`) but not the reasons.
+- Cash Recon doesn't record tips paid out, so the line can't be checked against the till.
+- The pot card still says "£X held by spare points (carried over)." (`PotCard`, `admin/src/components/staff/rota.jsx`), the claim the line no longer makes: with carried in below £0.00 nothing carries.
+
+**161. Service charge feeding no pot isn't in the line under the pots** *(10 Dec 2026, RR2 skeptic S4)*
+- A pot switched off from a week takes its sources out (`withoutPot()`), and a source can be unticked from every pot while other pots stay on. That source's Cash Recon money then feeds no pot: `buildWeek()` drops it (no pot matches `potOfSource()`), and the Tips panel says so only when every pot is off (`no_pots.sc_total`). The line can read "£0.51 stays in the cash" while £120.00 of tips is paid to nobody. Help says the line starts from the money in the pots and leaves such a source out.
+- Follow-up: `totals.tips_no_pot` in `buildWeek()` (the week's `scRows` whose `potOfSource()` is null) in `TIP_TOTAL_FIELDS`, and a sentence of its own after the line, outside the identity since the source's channel is unknown, in the words the Tips panel already uses when every pot is off: "£120.00 of service charge and tips this week goes to no pot, so nobody shares it." Shown even when nothing stays. Test: a fixture week with a source unticked.

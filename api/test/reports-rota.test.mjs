@@ -144,7 +144,8 @@ test('the week\'s wage list beside each person\'s week', async () => {
 test('each venue\'s week is the Rota page\'s totals', async () => {
   const HOURS = ['people', 'entry_count', 'hours', 'paid_hours', 'sick_hours', 'pto_hours', 'uto_hours', 'abs_hours', 'pay', 'pay_bank', 'pay_cash', 'pay_shortfall']
   const TIPS = ['points', 'tips_gross', 'surcharges', 'tips_in', 'tips_shared', 'kept_by_house', 'tips_added', 'tips_taken_out',
-    'tips_carried_in', 'tips_unallocated', 'points_unallocated', 'tips_unallocated_points', 'tips_carry_out', 'tips_cash', 'tips_bank', 'tips_handed_on', 'tip_settled_in']
+    'tips_carried_in', 'tips_unallocated', 'points_unallocated', 'tips_unallocated_points', 'tips_carry_out', 'tips_cash', 'tips_bank', 'tips_handed_on',
+    'tips_cash_left', 'tips_bank_left', 'tip_settled_in']
   const list = async fields => byKey(rowsOf(await run({
     kind: 'list', subject: 'rota.weeks', rows: cols(['date', ...fields]),
     filters: [inPeriod(w1, addDays(w3, 6)), atVenue(V)], sort: [{ by: 'date', dir: 'asc' }],

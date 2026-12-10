@@ -641,8 +641,9 @@ export function Section() {
         The table under the pots then shows a <strong>Bank</strong> and a <strong>Cash</strong>{' '}
         column for each person, and a <strong>Pay out</strong> line with the totals. Tip moves and
         +/− nudges are paid the same way as the adjustment. If a pot paid to someone is bigger than
-        their share of everything, their cash shows <strong>hands on £x</strong>: they pass that
-        much to the others, and the Pay out line says how much in total.
+        their share of everything, or their share of a pot paid by bank is more than their tips
+        after a move, a Take out or a −, their cash shows <strong>hands on £x</strong>: they pass
+        that much to the others, and the Pay out line says how much in total.
       </P>
       <P>
         A pot can also have <strong>fees and surcharges</strong>, for example card fees and tax:
@@ -727,6 +728,63 @@ export function Section() {
         <strong>Undo point taps</strong> (in the box, with a confirm) puts everyone's points back
         as they were before the taps; it doesn't touch the tip moves list.
       </P>
+      <H3>What stays in the cash or the bank</H3>
+      <P>
+        Under the pot cards, a line says how much of the week's tips stays in the cash or the bank
+        once everyone is paid, and why. For cash and for bank transfer, it compares what the pots
+        paid that way hold with what people are paid that way, for example "£0.51 stays in the
+        cash: £0.50 taken out, £0.01 left over from sharing." Nothing is moved: the line
+        only says where the money is. What is unallocated at the end of the week, spare points
+        included, is carried over to next week as before (the Tips in line says how much); the
+        rest simply isn't paid out. There is no line when nothing stays.
+      </P>
+      <P>
+        The line starts from the money each pot holds. Service charge and tips from a source that
+        feeds no pot that week aren't in any pot, so nobody is paid them and the line leaves them
+        out. To share them, tick the source in a tip pot in Rota setup from that week or an
+        earlier one.
+      </P>
+      <DataTable
+        head={['Reason', 'What it means']}
+        rows={[
+          ['Taken out', 'Tips taken off people with Take out (a till shortage, say). Nobody is paid that money, so it stays.'],
+          ['Left over from sharing', 'Shares by points are worked out to the penny, or rounded as Tip rounding says, and can add up to a little less than the pot. When nobody has points that week (the rota isn\'t filled in yet, say), the whole pot is left over.'],
+          ['Rounding paid out more than the pots', 'The shares add up to more than the pot, so more is paid out than came in.'],
+          ['Still to share in a pot', 'A pot shared by hand where not all of it has been typed into people\'s shares yet.'],
+          ['Shares typed come to more than the pot', 'A pot shared by hand whose typed shares add up to more than it holds.'],
+          ['Added', 'Tips given with Add (a bonus), paid on top of the money in the pots.'],
+          ['More taken off with − than given out with +', 'The − next to someone\'s total takes £0.50 off them and the + gives £0.50 to someone. This week\'s − taps came to more than its + taps, and the difference isn\'t paid to anyone this week.'],
+          ['More given out with + than taken off with −', 'This week\'s + taps came to more than its − taps, so the difference is paid on top of this week\'s pot money.'],
+          ['Held by spare points', 'What the spare points are worth. Their part of each pot shared by points isn\'t paid to anyone this week.'],
+          ['Not taken off', 'Someone\'s moves, Take outs and − taps came to more than their tips, so they get £0.00 and the rest isn\'t taken off. It happens when their tips go down after the move, Take out or tap was made, for example when the rota, the takings or the shares typed by hand change, points are moved or tapped off them, a rule is changed or removed in Rota setup, Tip rounding changes, or an earlier move or tap is undone.'],
+        ]}
+      />
+      <P>
+        When more goes out than came in, the line says so in amber, for example with tips rounded
+        to the nearest 50p: "£0.21 more paid in cash than the cash pots hold: rounding paid out
+        £0.71 more than the pots, £0.50 taken out." That much has to come from somewhere else,
+        such as the till. The cash pots are those paid in cash, the bank pots those paid by bank
+        transfer; a pot kept by the house isn't counted.
+      </P>
+      <P>
+        Money a person hands on counts as paid back into the cash, and the line says so after the
+        cash figure: "£0.51 stays in the cash (once £56.44 is handed on): ...". When the cash only
+        comes out even because of it, the line says that: "£6.82 stays in the bank (the cash comes
+        out even once £64.91 is handed on): ...".
+      </P>
+      <P>
+        A penny left over from a pot paid to specific people lands where everyone's shares are
+        evened out: in the cash, or in the bank when no shared pot is paid in cash. The people
+        picked are paid the pot's real total, while everyone's shares of it add up to a penny
+        less. The reasons are for the whole week, so with money left in both ("£0.50 stays in the
+        cash and £0.01 in the bank: £0.50 taken out, £0.01 left over from sharing.") a reason
+        isn't tied to one of them.
+      </P>
+      <P>
+        The same line is on the Tips widget of any dashboard, the phone's included, unless its
+        Hide pots is on, and on the Cash dashboard's Tips to pay out widget unless its Hide notes
+        is on. Pepper says it when asked about a week's tips.
+      </P>
       <H3>Rota dashboard</H3>
       <P>
         The <strong>Rota dashboard</strong> works like the Cash and H&amp;S dashboards: named
@@ -739,7 +797,7 @@ export function Section() {
           ['Rota grid', 'The week\'s rota, editable the same way as the Rota page. Tap a day heading to select that day.'],
           ['Who\'s on', 'Everyone working the selected day, grouped by shift, plus anyone entered by hours. Day buttons along the top pick the day.'],
           ['Hours and pay', 'The pay table from the Rota page; the title bar shows the week\'s total pay. In Edit layout, Show bank transfer and cash splits each total into Bank and Cash columns by each person\'s Paid by setting.'],
-          ['Tips', 'The tip pots and each person\'s share from the Rota page; the title bar shows the total shared with staff this week. In Edit layout, Hide pots / Hide staff shares / Hide moves pick which of its three parts show, so you can add the widget more than once and lay the parts out separately.'],
+          ['Tips', 'The tip pots and each person\'s share from the Rota page; the title bar shows the total shared with staff this week, or, with Hide staff shares on and the pot cards shown, what they have to share after fees (the Tips in figure), so it matches the figures at the top of the cards. Under the cards it also has the line saying what stays in the cash or the bank. In Edit layout, Hide pots / Hide staff shares / Hide moves pick which of its three parts show (Hide pots also hides that line), so you can add the widget more than once and lay the parts out separately.'],
         ]}
       />
       <H3>The rota on the phone</H3>

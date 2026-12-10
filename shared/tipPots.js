@@ -12,6 +12,11 @@
 // the API's refusal (potSwitchText() in services/rotaRules.js) and the line
 // under the entry in Rule changes (potSwitchHint() in
 // admin/src/components/staff/shared.jsx) both give these steps.
+//
+// tipsLeftText(week, money): what stays in the cash or bank once a week's
+// tips are paid out, and why, as one sentence (null when nothing stays).
+// The Rota page's Tips panel, the dashboard Tips and Tips to pay out
+// widgets and Pepper's rota_tips all show this sentence.
 
 const round2 = n => Math.round(Number(n) * 100) / 100
 
@@ -62,4 +67,63 @@ export function potSwitchSteps(name, list, from, on, wc) {
       : `Then switch it off again from ${wc(e.from)} with Delete tip pot`)
   }
   return steps
+}
+
+const pn = n => Math.round(Number(n || 0) * 100)
+const gbp = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format
+const MINUS = '−'   // the minus on the Tips panel's buttons
+
+/**
+ * What stays in the cash or bank once a week's tips are paid out, and why,
+ * as one sentence, or null when nothing stays either way. `week` is the rota
+ * pay payload ({ totals, pots, tip_settled_in }: computeRotaWeek()'s, after
+ * redactWeek()); `money` formats a positive amount (the admin passes fmt,
+ * Pepper n => money(n, cur)). Each reason says only what this week's figures
+ * prove: none claims a carry (the Tips in line says what carries over).
+ */
+export function tipsLeftText(week, money = gbp) {
+  const t = week?.totals ?? {}
+  const cash = pn(t.tips_cash_left), bank = pn(t.tips_bank_left)
+  if (cash === 0 && bank === 0) return null
+  const m = pence => money(Math.abs(pence) / 100)
+  const manual = sign => (week.pots ?? []).filter(p => p.distribution === 'manual' && sign * pn(p.difference) > 0)
+  const named = (list, one, many) => (list.length === 1 ? one(list[0].name) : many)
+  // [value as it adds to cash + bank, words when above 0, words when below 0]
+  const reasons = [
+    [pn(t.tips_taken_out), a => a + ' taken out'],
+    [pn(t.tips_left_over), a => a + ' left over from sharing'],
+    [pn(t.tips_not_shared), a => a + named(manual(-1), n => ' still to share in ' + n, ' still to share in pots shared by hand')],
+    [pn(t.tips_set_aside), a => a + ' more taken off with ' + MINUS + ' than given out with +',
+      a => a + ' more given out with + than taken off with ' + MINUS],
+    [pn(t.tips_unallocated_points), a => a + ' held by spare points'],
+    [-pn(t.tips_added), a => a + ' added'],
+    [-pn(t.tips_paid_over), a => 'rounding paid out ' + a + ' more than the pots'],
+    [-pn(t.tips_typed_over), a => named(manual(1), n => 'shares typed for ' + n + ' come to ' + a + ' more than the pot',
+      'shares typed by hand come to ' + a + ' more than their pots')],
+    [-pn(t.tips_floored), a => a + ' not taken off because nobody\'s tips go below ' + money(0)],
+  ].map(([v, up, down = up], i) => ({ v, i, text: v > 0 ? up(m(v)) : down(m(v)) })).filter(r => r.v !== 0)
+  const bySize = (a, b) => Math.abs(b.v) - Math.abs(a.v) || a.i - b.i
+  const net = cash + bank
+  const first = reasons.filter(r => (net < 0 ? r.v < 0 : r.v > 0)).sort(bySize)
+  const rest = reasons.filter(r => (net < 0 ? r.v > 0 : r.v < 0)).sort(bySize)
+  const ordered = net === 0 ? [...reasons].sort(bySize) : [...first, ...rest]
+
+  // Money handed on is in the channel differences are settled in (always the
+  // cash today), so the clause goes on that channel's phrase.
+  const handed = pn(t.tips_handed_on)
+  const settle = week.tip_settled_in === 'bank' ? 'bank' : 'cash'
+  const once = handed > 0 ? ' (once ' + m(handed) + ' is handed on)' : ''
+  const onCash = settle === 'cash' && cash !== 0 ? once : ''
+  const onBank = settle === 'bank' && bank !== 0 ? once : ''
+  let head
+  if (cash > 0 && bank > 0) head = m(cash) + ' stays in the cash' + onCash + ' and ' + m(bank) + ' in the bank' + onBank
+  else if (cash < 0 && bank < 0) head = m(cash) + ' more paid in cash' + onCash + ' and ' + m(bank) + ' more by bank' + onBank + ' than their pots hold'
+  else head = [
+    cash > 0 ? m(cash) + ' stays in the cash' + onCash : cash < 0 ? m(cash) + ' more paid in cash than the cash pots hold' + onCash : null,
+    bank > 0 ? m(bank) + ' stays in the bank' + onBank : bank < 0 ? m(bank) + ' more paid by bank than the bank pots hold' + onBank : null,
+  ].filter(Boolean).join(' and ')
+  if (handed > 0 && (settle === 'cash' ? cash : bank) === 0) {
+    head += ' (the ' + settle + ' comes out even once ' + m(handed) + ' is handed on)'
+  }
+  return head + (ordered.length ? ': ' + ordered.map(r => r.text).join(', ') : '') + '.'
 }

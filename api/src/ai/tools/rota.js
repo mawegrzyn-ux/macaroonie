@@ -35,6 +35,7 @@ import { z } from 'zod'
 import { withTenant } from '../../config/db.js'
 import { ToolError, callApi, requireStaffPermission, staffPermissionLevel, levelAtLeast } from '../context.js'
 import { span } from '../../services/rotaCalc.js'
+import { tipsLeftText } from '../../../../shared/tipPots.js'
 import {
   DateStr, TimeStr, VenueText, venueFor, venueToday, longDate, shortDate, mondayOf, addDays,
   money, plural, pickByName, audited, CustomIn, customPlan,
@@ -610,7 +611,8 @@ export const rotaTools = [
     title: 'Tips for a week',
     description:
       'A week\'s tips: each tip pot (what came in, surcharges, what is shared and how it is paid out), each person\'s points and ' +
-      'tip share and how much is paid in cash or by bank, tip moves, and what is unallocated or carries to next week.',
+      'tip share and how much is paid in cash or by bank, tip moves, what is unallocated or carries to next week, and what stays ' +
+      'in the cash or bank after paying out and why.',
     input: z.object({ venue: VenueText, week: WeekDate }),
     readOnly: true,
     async run(ctx, input) {
@@ -620,6 +622,7 @@ export const rotaTools = [
       const w = await loadPay(ctx, venue, monday)
       const cur = venue.currency
       const t = w.totals
+      const left = tipsLeftText(w, n => money(n, cur))
       return {
         venue: venue.name,
         week: weekText(monday),
@@ -647,6 +650,7 @@ export const rotaTools = [
           ...(t.kept_by_house ? { kept_by_house: money(t.kept_by_house, cur) } : {}),
           in_cash: money(t.tips_cash, cur),
           by_bank: money(t.tips_bank, cur),
+          ...(left ? { left_after_paying_out: left } : {}),
           ...(t.tips_carried_in ? { carried_in_from_earlier_weeks: money(t.tips_carried_in, cur) } : {}),
           ...(t.tips_carry_out ? { unallocated_carries_to_next_week: money(t.tips_carry_out, cur) } : {}),
         },
