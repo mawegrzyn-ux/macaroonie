@@ -9,7 +9,9 @@
 // Manage, the statuses the venue offers). Tap a row for the booking's sheet.
 // Same day, same routes and same cache as the phone timeline and the office
 // Bookings page (components/bookings/phone.jsx). + makes a booking. Times
-// are the venue's clock (venueTime.js), whatever the phone's zone is.
+// are the venue's clock (venueTime.js), whatever the phone's zone is. The
+// sheet's editors (bookings Manage) change the guest, time and covers, table
+// and staff notes; a time saved onto another day brings the list to that day.
 
 import { useMemo, useState } from 'react'
 import { Search, TriangleAlert, StickyNote, Loader2, X } from 'lucide-react'
@@ -141,7 +143,9 @@ export default function MobileGuestList() {
       </ul>
       {setStatus.error && <p className="text-xs text-red-700">{setStatus.error.message}</p>}
 
-      {open && <BookingSheet booking={open} bookings={bookings} onClose={() => setOpen(null)} />}
+      {/* A time saved onto another day takes the list there, as a new booking does. */}
+      {open && <BookingSheet booking={open} bookings={bookings} day={day} onClose={() => setOpen(null)}
+        onDay={d => { setDate(d); setFilter('coming'); setQ('') }} />}
       {adding && (
         <NewBookingSheet venues={venues} venueId={venueId} date={day} onClose={() => setAdding(false)}
           onCreated={(b, d, v) => { setAdding(false); if (v !== venueId) setVenueId(v); setDate(d); setFilter('coming'); setQ('') }} />

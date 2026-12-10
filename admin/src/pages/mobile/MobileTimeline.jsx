@@ -9,9 +9,10 @@
 // sitting (or first booking) to its last; today opens at the current time,
 // with a red line at now. The hours, the boxes and now are the venue's
 // clock (venueTime.js), whatever the phone's zone is. Tap a block for the
-// booking: its details and status (components/bookings/phone.jsx, the
-// office's routes). Cancelled and no-show bookings are hidden unless asked
-// for. + makes a booking.
+// booking: its details and status, and with bookings Manage its editors
+// (components/bookings/phone.jsx, the office's routes); a time saved onto
+// another day brings the timeline to that day. Cancelled and no-show
+// bookings are hidden unless asked for. + makes a booking.
 //
 // A booking on several tables (a combination) is one box over its tables'
 // rows where those rows are next to each other in the list, and one box per
@@ -213,7 +214,7 @@ export default function MobileTimeline() {
         {anySplit && <span data-testid="mtl-split-hint"> <Link2 className="inline w-3 h-3 -mt-0.5" aria-hidden="true" /> The booking is on more tables further up or down.</span>}
       </p>
 
-      {open && <BookingSheet booking={open} bookings={bookings} onClose={() => setOpen(null)} />}
+      {open && <BookingSheet booking={open} bookings={bookings} day={day} onDay={setDate} onClose={() => setOpen(null)} />}
       {adding && (
         <NewBookingSheet venues={venues} venueId={venueId} date={day} onClose={() => setAdding(false)}
           onCreated={(b, d, v) => { setAdding(false); if (v !== venueId) setVenueId(v); setDate(d) }} />
