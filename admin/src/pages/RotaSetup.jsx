@@ -322,7 +322,8 @@ function RuleChangesCard({ changes, names, canManage }) {
         <p className="text-xs text-muted-foreground">
           Tip rounding, shifts, role multipliers and tip pots changed from a week, latest week first. Weeks before a change keep
           the rule they had. Remove a change to put its weeks back as they were before it; it shows what that changes
-          first, and Yes removes it. A person's role and pay changes are in their record on the Staff page.
+          first, and Yes removes it. A tip pot switched on or off has no Remove: switch it back in Tip pots (the line
+          under it says how). A person's role and pay changes are in their record on the Staff page.
         </p>
         <RuleChangeList changes={changes} names={names} canRemove={canManage} onRemoved={refresh} />
       </div>

@@ -329,34 +329,55 @@ export function Section() {
         removing a change of the pot a source feeds leaves it feeding no pot from the first week the
         pot it goes back to is off, and the line names that pot, for example &quot;From w/c 14 Sep
         2026: Card tips (Ware) tip pot: Bar tips → Floor tips until w/c 21 Sep 2026, then no pot
-        (Floor tips is off from then).&quot; Removing the week a pot was switched on again does what
-        switching it off from then does: a source ticked into it in a week it is off again goes back
-        to the pot it fed before while that pot is on, and feeds no pot where that pot is off; a
-        source ticked into it in a later week when it is on again stays. The box names each one from
-        the week it moves, for example &quot;From w/c 7 Dec 2026: Online tips (Ware) tip pot: Patio →
-        Bar tips.&quot; Removing the week a pot was switched off with its bin puts it on again and, in
-        the same Remove, puts back every source that switch-off changed, as it was before: one it
-        left feeding no pot, and one ticked into the pot that it sent back to where it was before
-        (another pot, or no pot), whatever week that move was from. The box says &quot;Switching Bar tips off from w/c 30 Nov
-        2026 also took Online tips (Ware) and Service charge (Ware) out of it, so this puts those
-        sources back as well.&quot; with a line for each from the week it moves (&quot;From w/c 30 Nov
-        2026: Online tips (Ware) tip pot: Floor tips → Bar tips.&quot;, &quot;From w/c 30 Nov 2026:
-        Service charge (Ware) tip pot: no pot → Bar tips.&quot;), up to any later week the pot is off
-        again. A source you changed after the switch-off (ticked into another pot, or out of one)
-        stays as it is, and the box names it: &quot;App tips (Ware) was changed after the switch-off,
-        so it stays as it is.&quot; A pot binned this week and then again from an earlier week has
-        one switch-off in the list, and removing it puts the pot and its sources back as they were
-        before both. A source that some other change left feeding no pot from that same week because
-        the pot was off then (another pot binned, which sent it back to this one) goes back into it
-        too. A pot switched off by unticking <strong>On</strong> in its editor keeps its
-        sources (an off pot still shares their money), so removing that change puts back only a
-        source left in no pot from that same week, such as one unticked in the same save. A
-        source&apos;s
-        &quot;no pot&quot; change can&apos;t be removed on its own while the pot it fed is still off,
-        as it would still feed no pot: the box says so in place of Yes, remove, for example
-        &quot;Service charge (Ware) stays in no pot while Bar tips is off from w/c 7 Dec 2026. Remove
-        Bar tips&apos; switch-off instead.&quot;, with <strong>Close</strong>. A person&apos;s role
-        and pay changes are listed in their record on the Staff page, with Remove too; opening a
+        (Floor tips is off from then).&quot;
+        A tip pot switched on or off from a week has no <strong>Remove</strong>: a line under it
+        says how to switch it back, step by step. To undo a switch-off, open the pot in <strong>Tip
+        pots</strong>, tick <strong>On (shown on the Rota page)</strong> and its sources, pick the
+        week it was switched off from under <strong>Sharing, payout, fees, On and sources apply
+        from</strong>, and tap <strong>Save from</strong> that week (then <strong>Yes, change
+        from</strong> for a week before this one). Tick each source that fed the pot before that
+        week and wasn&apos;t moved to another pot after it, and each one ticked into it from that
+        week. The switch-off sent the ones ticked in back to the pot they fed before, or to no pot
+        when that pot is off then, so the editor shows them there, or in a later pot if they were
+        moved on since. A source ticked into the pot only in a later week: leave it unticked, then
+        open the pot again and save it ticked from that later week. A source ticked into the pot and
+        then moved to another pot: tick it in the pot from the week it was ticked in (the confirm
+        says that save replaces its move), then open the other pot and tick it again from the week
+        it moved. A source that fed the pot before that week and was moved to another pot after it:
+        leave it unticked, as ticking it would undo the move. Once the pot is on, remove that
+        source&apos;s &quot;no pot&quot; change from the switch-off week in Rule changes, which puts
+        it back in the pot up to its move. Make these extra saves in week order with the steps in
+        the line, each before any step from a later week. A source taken out of the pot (to no pot)
+        in a week after the switch-off lost that change to it, as both read no pot: once it is back
+        in the pot, untick it again from that week. If the pot is on this week (switched on again
+        in a later week), the line starts with switching it off from that week with <strong>Delete
+        tip pot</strong>, as the editor saves only what differs from this week. Each save from a
+        week, and each switch-off with Delete tip pot, also replaces the pot&apos;s later switch-ons
+        and switch-offs: the line lists each one to make again, from its own week. To undo a
+        switch-on, open the pot, tap <strong>Delete tip pot</strong> and switch it off from that
+        week (a pot that has never held money and that no source fed before this week is deleted
+        instead). If the pot was switched off again later, that switch-off left a &quot;no
+        pot&quot; change on the sources it took out. The line then says to remove it in Rule changes
+        for each source Delete tip pot sends back to another pot, so the source is in that pot in
+        every week again. For a pot shared by hand, Delete tip pot refuses while shares are typed by
+        hand in a week it would take source money out of (&quot;Snug tips has shares typed by hand
+        in w/c 7 Dec 2026 at Ware. Clear those shares on the Rota page first, then switch
+        it off.&quot;): clear them, follow the steps, then type them again only in the weeks the pot
+        is on after the steps. After undoing a switch-on, that is none of the weeks from it to the
+        pot&apos;s next switch-on: the pot is off then, and a share typed there is paid out of no
+        tips. Switching it off from a later week, as the message also offers, doesn&apos;t undo the
+        switch. A source&apos;s &quot;no pot&quot; change can&apos;t be removed on its own while
+        the pot it fed is still off, as it would still feed no pot: the box says how to put it back
+        in place of Yes, remove, with <strong>Close</strong>, for example &quot;Service charge
+        (Ware) stays in no pot while Bar tips is off from w/c 30 Nov 2026. To put it back, switch
+        Bar tips on again from w/c 30 Nov 2026 in Tip pots, then remove this change.&quot; When the
+        pot is on again from a later week and the source hasn&apos;t been changed since, it says to
+        tick the source in the pot from that week; otherwise it says to undo the pot&apos;s
+        switch-off first. For a pot made from a later week, which has no switch-off to undo, it says
+        to tick the source in the pot from the week the pot is on (then to make again any later
+        change of the source that save replaces), or to switch the pot on from that week when it
+        has never been on, or that there is nothing to put it back into. A person&apos;s role and
+        pay changes are listed in their record on the Staff page, with Remove too; opening a
         person needs Manage on Staff. With View access on Staff, Rota setup shows its cards and the
         Rule changes list without Remove, and nothing in it opens; the Staff page lists the people,
         but a person can&apos;t be opened, so their role and pay changes aren&apos;t shown. On the Rota page,
@@ -375,8 +396,11 @@ export function Section() {
         change (Applies from shows only once something differs from this week&apos;s rule), so they
         can&apos;t save the value you already have from an earlier week. Instead, remove the later
         change in Rule changes (or in the person&apos;s Role and pay changes), so this week goes back to
-        the rule before it, then make the change again from the week you meant. Two places do it
-        in one step, as saving the same rule from an earlier week moves the later change back to
+        the rule before it, then make the change again from the week you meant.
+        A tip pot&apos;s On or Off has no Remove: a switch-off moves to an earlier week with the bin
+        as above; any other move is the switch-on or switch-off undone as the line under it in Rule
+        changes says, then made again from the week you meant. Two places do it in one step, as
+        saving the same rule from an earlier week moves the later change back to
         that week: the bin on a shift or tip pot already switched off (pick the earlier week under
         Switch off from), and Pepper&apos;s Change a staff member for a person&apos;s role and pay (ask for it
         from the earlier week; its card says which change it replaces). Saving a rule from a week
