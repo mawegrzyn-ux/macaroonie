@@ -8,10 +8,14 @@
 //                                       the Timeline's and Bookings page's, so the
 //                                       booking socket refreshes all of them)
 //   PATCH /bookings/:id/status          a status (statuses.js: what the venue offers)
-//   GET   /venues/:id/slots             times free for the covers (get_available_slots())
+// New booking's three ways (bookings Manage):
+//   GET   /bookings/slots               Free times: the public slot list (get_available_slots())
+//                                       and, per time, moves when moving others frees it
 //   POST  /bookings/holds, POST /bookings   hold the time, then book it, as the
 //                                       office's New booking does (no deposit on the
-//                                       staff path; the table is the one the time came with)
+//                                       staff path; the table is the one the time came with);
+//                                       move_others on the hold moves the others, as the widget
+//   POST  /bookings/admin-override      Choose a table and Walk-in: Manual allocation, no limits
 // The booking sheet's four editors (bookings Manage) save through the routes
 // the office's booking drawer uses, with the drawer's results (no email, no
 // reminder change, no limits check):
@@ -478,28 +482,10 @@ function TableEditor({ booking, tz, tables = [], bookings, onSaved, onCancel }) 
   const [seed] = useState(() => tableIdsOf(booking))
   const [picked, setPicked] = useState(() => new Set(seed))
   const { pending, problem, run } = useEditorSave()
-  const groups = useMemo(() => {
-    const by = new Map()
-    for (const t of tables.filter(x => x.is_active && !x.is_unallocated)) {
-      const k = t.section_name || ''
-      if (!by.has(k)) by.set(k, [])
-      by.get(k).push(t)
-    }
-    return [...by]
-  }, [tables])
-  // Who has each table while this booking is on: overlapping bookings that
-  // take a table (not cancelled, no-show or checked out), this one left out.
-  const busy = useMemo(() => {
-    const s = new Date(booking.starts_at)
-    const e = new Date(booking.ends_at)
-    const by = new Map()
-    for (const b of bookings ?? []) {
-      if (b.id === booking.id || INACTIVE_STATUSES.has(b.status)) continue
-      if (!(new Date(b.starts_at) < e && s < new Date(b.ends_at))) continue
-      for (const id of tableIdsOf(b)) if (!by.has(id)) by.set(id, b)
-    }
-    return by
-  }, [bookings, booking.id, booking.starts_at, booking.ends_at])
+  const groups = useMemo(() => tableGroups(tables), [tables])
+  // Who has each table while this booking is on, this one left out.
+  const busy = useMemo(() => busyTables(bookings, booking.starts_at, booking.ends_at, booking.id),
+    [bookings, booking.id, booking.starts_at, booking.ends_at])
   const ids = [...picked]
   const seats = ids.reduce((n, id) => n + (tables.find(t => t.id === id)?.max_covers ?? 0), 0)
   const toUnalloc = !!unalloc && ids.length === 1 && ids[0] === unalloc.id
@@ -531,29 +517,16 @@ function TableEditor({ booking, tz, tables = [], bookings, onSaved, onCancel }) 
       }
     })
   }
-  function chip(t, label, sub) {
-    const on = picked.has(t.id)
-    return (
-      <button key={t.id} type="button" onClick={() => toggle(t.id)} aria-pressed={on} data-table={label} data-busy={sub ? '1' : undefined}
-        className={cn('min-h-[56px] rounded-lg border-2 px-2 py-1 text-left touch-manipulation flex flex-col justify-center min-w-0',
-          on ? 'border-primary bg-primary/10' : 'border-border bg-background')}>
-        <span className="text-sm font-semibold truncate">{label}</span>
-        {sub && <span className="text-[11px] leading-tight text-amber-800 truncate">{sub}</span>}
-      </button>
-    )
-  }
-  const busyText = t => { const b = busy.get(t.id); return b ? `${b.guest_name} ${venueTime(b.starts_at, tz)}` : null }
   return (
     <EditorFrame title="Table" testid="mbk-edit-table" saveLabel={ids.length > 1 ? 'Join tables' : 'Save'} canSave={ids.length > 0}
       pending={pending} problem={problem} onSave={save} onCancel={onCancel}>
       {!tables.length && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
-      {groups.map(([section, list]) => (
-        <div key={section || '-'} className="space-y-1.5">
-          {(section || groups.length > 1) && <p className="text-xs font-semibold text-muted-foreground">{section || 'Other tables'}</p>}
-          <div className="grid grid-cols-3 gap-2">{list.map(t => chip(t, t.label, busyText(t)))}</div>
+      <TableChips groups={groups} picked={picked} onTap={t => toggle(t.id)} subOf={t => busyText(busy, t, tz)} />
+      {unalloc && (
+        <div className="grid grid-cols-3 gap-2">
+          <TableChip label="Unallocated" on={picked.has(unalloc.id)} onTap={() => toggle(unalloc.id)} />
         </div>
-      ))}
-      {unalloc && <div className="grid grid-cols-3 gap-2">{chip(unalloc, 'Unallocated', null)}</div>}
+      )}
       {!toUnalloc && ids.length > 0 && Number(booking.covers) > seats && (
         <p className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="mbk-edit-capacity">
           <TriangleAlert className="w-4 h-4 mt-0.5 shrink-0" />
@@ -561,6 +534,78 @@ function TableEditor({ booking, tz, tables = [], bookings, onSaved, onCancel }) 
         </p>
       )}
     </EditorFrame>
+  )
+}
+
+// ── Table chips (the Table editor, Choose a table and Walk-in) ─────────
+
+/**
+ * Who has each table from start to end (Dates or ISO strings): the first
+ * booking of the day's list there that takes a table (not cancelled, no-show
+ * or checked out), `leaveOut` (a booking's id) left out. Holds and the day
+ * before's bookings are not in the list, so they are not marked.
+ */
+function busyTables(bookings, start, end, leaveOut = null) {
+  const by = new Map()
+  if (!start || !end) return by
+  const s = new Date(start)
+  const e = new Date(end)
+  for (const b of bookings ?? []) {
+    if (b.id === leaveOut || INACTIVE_STATUSES.has(b.status)) continue
+    if (!(new Date(b.starts_at) < e && s < new Date(b.ends_at))) continue
+    for (const id of tableIdsOf(b)) if (!by.has(id)) by.set(id, b)
+  }
+  return by
+}
+
+/** "Ann 19:00": who has a table (busyTables()) and from when, or null. */
+function busyText(busy, t, tz) {
+  const b = busy.get(t.id)
+  return b ? `${b.guest_name} ${venueTime(b.starts_at, tz)}` : null
+}
+
+/**
+ * The venue's active tables by section, [section name, tables][], in the
+ * Tables page's order; with `busy` (busyTables()), the free ones first in
+ * each section.
+ */
+function tableGroups(tables, busy = null) {
+  const by = new Map()
+  for (const t of (tables ?? []).filter(x => x.is_active && !x.is_unallocated)) {
+    const k = t.section_name || ''
+    if (!by.has(k)) by.set(k, [])
+    by.get(k).push(t)
+  }
+  const groups = [...by]
+  if (busy) for (const [, list] of groups) list.sort((a, b) => Number(busy.has(a.id)) - Number(busy.has(b.id)))
+  return groups
+}
+
+/** One table as a 56 px chip: its label, and under it who has it then. */
+function TableChip({ label, sub, on, ask, onTap }) {
+  return (
+    <button type="button" onClick={onTap} aria-pressed={on} data-table={label} data-busy={sub ? '1' : undefined}
+      className={cn('min-h-[56px] rounded-lg border-2 px-2 py-1 text-left touch-manipulation flex flex-col justify-center min-w-0',
+        on ? 'border-primary bg-primary/10' : ask ? 'border-amber-500 bg-amber-50' : 'border-border bg-background')}>
+      <span className="text-sm font-semibold truncate">{label}</span>
+      {sub && <span className="text-[11px] leading-tight text-amber-800 truncate">{sub}</span>}
+    </button>
+  )
+}
+
+/** The tables by section (tableGroups()), three chips a row. */
+function TableChips({ groups, picked, ask = null, onTap, subOf }) {
+  return (
+    <>
+      {groups.map(([section, list]) => (
+        <div key={section || '-'} className="space-y-1.5">
+          {(section || groups.length > 1) && <p className="text-xs font-semibold text-muted-foreground">{section || 'Other tables'}</p>}
+          <div className="grid grid-cols-3 gap-2">
+            {list.map(t => <TableChip key={t.id} label={t.label} sub={subOf(t)} on={picked.has(t.id)} ask={ask === t.id} onTap={() => onTap(t)} />)}
+          </div>
+        </div>
+      ))}
+    </>
   )
 }
 
@@ -606,17 +651,42 @@ function Note({ label, text, testid }) {
 
 // ── A new booking ─────────────────────────────────────────────
 
+// New booking's three ways to book.
+const NEW_MODES = [['times', 'Free times'], ['table', 'Choose a table'], ['walkin', 'Walk-in']]
+
+/** Minutes past midnight on the venue's clock now. */
+function venueMinutesNow(tz) {
+  const [h, m] = venueTime(new Date(), tz).split(':').map(Number)
+  return h * 60 + m
+}
+const hhmm = mins => String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0')
+/** The next quarter hour on the venue's clock ('' past the last one of the day). */
+function nextQuarter(tz) {
+  const q = (Math.floor(venueMinutesNow(tz) / 15) + 1) * 15
+  return q < 24 * 60 ? hhmm(q) : ''
+}
+/** Now on the venue's clock, rounded down to 5 minutes (a walk-in's time). */
+const nowFive = tz => hhmm(Math.floor(venueMinutesNow(tz) / 5) * 5)
+
 /**
- * The phone's New booking, full screen: restaurant, day, covers, then the
- * times free for them (GET /venues/:id/slots), then the guest. Picking a
- * time holds its table (POST /bookings/holds, as the office does) so it
- * can't go while the details are typed; Book confirms the hold
- * (POST /bookings); leaving lets the hold go. Times another booking would
- * have to move for are left to the office's New booking.
+ * The phone's New booking, full screen, three ways (bookings Manage):
+ * - Free times: the times free for the covers (GET /bookings/slots, the
+ *   public slot list plus `moves`). Picking one holds its table
+ *   (POST /bookings/holds, as the office does) so it can't go while the
+ *   guest is typed; Book confirms the hold (POST /bookings); leaving lets it
+ *   go. A time free only if others move (amber) asks twice, then holds with
+ *   move_others: the bookings in the way are moved to other tables at once,
+ *   as the widget's hold moves them, and stay moved if the hold is let go.
+ * - Choose a table: a day, a time and the tables (busy ones marked from the
+ *   day's list, asking twice), booked as Manual allocation
+ *   (POST /bookings/admin-override: no limits are checked).
+ * - Walk-in: now on the venue's clock and the tables, seated at once
+ *   (admin-override, status seated, no email), as the office's Walk In.
  */
 export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, onClose, onCreated }) {
   const api = useApi()
   const qc = useQueryClient()
+  const [mode, setMode] = useState('times')
   const [venueId, setVenueId] = useState(startVenue)
   const venue = venues.find(v => v.id === venueId)
   const today = venueToday(venue?.timezone)
@@ -625,47 +695,116 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
   const [slot, setSlot] = useState(null)
   const [hold, setHold] = useState(null)
   const holdRef = useRef(null)
+  const [asking, setAsking] = useState(null)        // an amber time tapped once (its slot_time)
+  const [movedFor, setMovedFor] = useState(false)   // the hold moved other bookings
+  const [time, setTime] = useState('')              // Choose a table's time
+  const [nowAt, setNowAt] = useState('')            // Walk-in's time, set when it is opened
+  const [picked, setPicked] = useState(() => new Set())
+  const [askTable, setAskTable] = useState(null)    // a busy table tapped once
   const [guest, setGuest] = useState({ name: '', phone: '', email: '', notes: '' })
   const [problem, setProblem] = useState(null)
   const { data: rules } = useBookingRules(venueId)
   const min = rules?.min_covers ?? 1
   const max = rules?.max_covers ?? 20
+  // Free times holds through the guest rules (the venue's party sizes);
+  // Choose a table and Walk-in are Manual allocation, any size.
+  const [lo, hi] = mode === 'times' ? [min, max] : [1, 99]
 
   const slotsQ = useQuery({
-    queryKey: ['slots', venueId, date, covers],
-    queryFn: () => api.get(`/venues/${venueId}/slots?date=${date}&covers=${covers}`),
-    enabled: !!venueId && !!date,
+    queryKey: ['staff-slots', venueId, date, covers],
+    queryFn: () => api.get(`/bookings/slots?venue_id=${venueId}&date=${date}&covers=${covers}`),
+    enabled: mode === 'times' && !!venueId && !!date,
   })
-  const times = (slotsQ.data?.slots ?? []).filter(s => s.available && (s.table_id || s.combination_id))
+  const slots = slotsQ.data?.slots ?? []
+  const times = slots.filter(s => s.available && (s.table_id || s.combination_id))
+  const movable = slots.filter(s => !s.available && s.moves)
+  const askSlot = asking ? movable.find(s => s.slot_time === asking) : null
   // Times are the venue's clock (venueTime.js), whatever the phone's zone is.
   const tz = venue?.timezone ?? slotsQ.data?.timezone
   const { data: tables = [] } = useVenueTables(venueId)
   const heldAt = hold && !hold.combination_id ? tables.find(t => t.id === hold.table_id)?.label : null
 
-  // Let a hold go: on a new time, a change of day or covers, and on leaving.
+  // Choose a table and Walk-in: who has each table then, from the day's list
+  // (the pages' query), for the booking's length at the venue.
+  const tableDay = mode === 'walkin' ? today : date
+  const dayQ = useQuery({
+    queryKey: ['bookings', venueId, tableDay],
+    queryFn: () => api.get(`/bookings?venue_id=${venueId}&date=${tableDay}`),
+    enabled: mode !== 'times' && !!venueId,
+  })
+  const timeOk = /^\d{2}:\d{2}/.test(time)
+  const at = mode === 'table' ? (timeOk ? time.slice(0, 5) : '') : mode === 'walkin' ? nowAt : ''
+  const startIso = at ? venueInstantIso(tableDay, at, tz) : null
+  const endIso = startIso ? new Date(Date.parse(startIso) + (rules?.slot_duration_mins ?? 90) * 60_000).toISOString() : null
+  const busy = useMemo(() => busyTables(dayQ.data, startIso, endIso), [dayQ.data, startIso, endIso])
+  const groups = useMemo(() => tableGroups(tables, mode === 'walkin' ? busy : null), [tables, mode, busy])
+  const askT = askTable ? tables.find(t => t.id === askTable) : null
+  const askB = askTable ? busy.get(askTable) : null
+
+  // Let a hold go: on a new time, a change of day, covers or way, and on leaving.
   function letGo() {
     const h = holdRef.current
     holdRef.current = null
     setHold(null)
+    setMovedFor(false)
     if (h) api.delete(`/bookings/holds/${h.id}`).catch(() => {})
   }
   useEffect(() => () => letGo(), []) // eslint-disable-line react-hooks/exhaustive-deps
-  function change(fn) { letGo(); setSlot(null); setProblem(null); fn() }
+  function change(fn) { letGo(); setSlot(null); setAsking(null); setProblem(null); fn() }
+  // A new day, time or way starts the tables again, so a table busy then is asked about.
+  function clearTables() { setPicked(new Set()); setAskTable(null) }
+  function switchMode(m) {
+    if (m === mode) return
+    change(() => {
+      setMode(m)
+      clearTables()
+      if (m === 'times') setCovers(c => Math.min(max, Math.max(min, c)))
+      if (m === 'table' && !time && date === today) setTime(nextQuarter(tz))
+      if (m === 'walkin') setNowAt(nowFive(tz))
+    })
+  }
 
   const holdIt = useMutation({
     mutationFn: s => api.post('/bookings/holds', {
       venue_id: venueId,
-      ...(s.table_id ? { table_id: s.table_id } : { combination_id: s.combination_id }),
+      ...(s.moves ? { combination_id: s.moves.combination_id, move_others: true }
+        : s.table_id ? { table_id: s.table_id } : { combination_id: s.combination_id }),
       starts_at: s.slot_time, covers, guest_name: 'TBC',
     }),
-    onSuccess: h => { holdRef.current = h; setHold(h) },
+    onSuccess: (h, s) => {
+      holdRef.current = h
+      setHold(h)
+      if (s.moves) {
+        setMovedFor(true)
+        qc.invalidateQueries({ queryKey: ['bookings', venueId] })
+      }
+    },
     onError: e => { setSlot(null); setProblem(e.message); slotsQ.refetch() },
   })
+  // A free time holds at once; a time free only if others move asks first.
   function pick(s) {
     if (slot?.slot_time === s.slot_time) return
-    letGo(); setProblem(null); setSlot(s); holdIt.mutate(s)
+    if (s.moves && asking !== s.slot_time) { setAsking(s.slot_time); setProblem(null); return }
+    setAsking(null); letGo(); setProblem(null); setSlot(s); holdIt.mutate(s)
   }
 
+  // A busy table asks first; a tap on a picked one takes it off.
+  function tapTable(t) {
+    setProblem(null)
+    if (picked.has(t.id)) {
+      setPicked(p => { const n = new Set(p); n.delete(t.id); return n })
+      return
+    }
+    if (busy.has(t.id) && askTable !== t.id) { setAskTable(t.id); return }
+    setAskTable(null)
+    setPicked(p => new Set(p).add(t.id))
+  }
+
+  function booked(b) {
+    holdRef.current = null
+    qc.invalidateQueries({ queryKey: ['bookings', b.venue_id] })
+    onCreated?.(b, venueDay(b.starts_at, tz), venueId)
+  }
   const book = useMutation({
     mutationFn: () => api.post('/bookings', {
       hold_id: holdRef.current.id,
@@ -676,15 +815,52 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
       guest_notes: guest.notes.trim() || null,
       status: 'confirmed',
     }),
-    onSuccess: b => {
-      holdRef.current = null
-      qc.invalidateQueries({ queryKey: ['bookings', b.venue_id] })
-      onCreated?.(b, date, venueId)
-    },
+    onSuccess: booked,
     onError: e => setProblem(e.message),
   })
-  const emailBad = guest.email.trim() && !EMAIL_RE.test(guest.email.trim())
-  const ready = hold && guest.name.trim() && !emailBad && !book.isPending
+  // Choose a table and Walk-in: Manual allocation, as the office's.
+  const place = useMutation({
+    mutationFn: body => api.post('/bookings/admin-override', body),
+    onSuccess: booked,
+    onError: e => setProblem(e.message),
+  })
+  const email = guest.email.trim()
+  const emailBad = email && !EMAIL_RE.test(email)
+  const name = guest.name.trim()
+
+  let ready, label, go
+  if (mode === 'times') {
+    ready = hold && name && !emailBad && !book.isPending
+    label = book.isPending ? 'Booking…' : !slot ? 'Pick a time' : !name ? 'Add the guest\'s name' : `Book ${covers} at ${venueTime(slot.slot_time, tz)}`
+    go = () => book.mutate()
+  } else if (mode === 'table') {
+    ready = at && picked.size > 0 && name && !emailBad && !place.isPending
+    label = place.isPending ? 'Booking…' : !at ? 'Pick a time' : !picked.size ? 'Pick a table' : !name ? 'Add the guest\'s name' : `Book ${covers} at ${at}`
+    go = () => place.mutate({
+      venue_id: venueId, starts_at: startIso, covers, table_ids: [...picked],
+      guest_name: name, guest_email: email || null, guest_phone: guest.phone.trim() || null, guest_notes: guest.notes.trim() || null,
+    })
+  } else {
+    ready = at && picked.size > 0 && !place.isPending
+    label = place.isPending ? 'Seating…' : !picked.size ? 'Pick a table' : 'Seat now'
+    go = () => place.mutate({
+      venue_id: venueId, starts_at: startIso, covers, table_ids: [...picked],
+      guest_name: name || 'Walk In', guest_email: null, guest_phone: guest.phone.trim() || null, status: 'seated',
+    })
+  }
+
+  const dayButton = (
+    <label className="relative flex items-center gap-2 h-12 px-3 rounded-lg border bg-background text-sm font-medium touch-manipulation min-w-0">
+      <CalendarDays className="w-4 h-4 shrink-0 text-muted-foreground" />
+      <span className="flex-1 truncate" data-testid="mbk-new-date">
+        {date === today ? 'Today, ' : ''}{format(parseISO(date), mode === 'times' ? 'EEEE d MMMM' : 'EEE d MMM')}
+      </span>
+      {mode === 'times' && <span className="text-xs text-primary">Change</span>}
+      <input type="date" value={date} min={today} onClick={openPicker} aria-label="Day"
+        onChange={e => e.target.value && change(() => { setDate(e.target.value); clearTables() })}
+        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+    </label>
+  )
 
   return (
     <div className="fixed inset-0 z-50 bg-page flex flex-col" role="dialog" aria-modal="true" aria-label="New booking" data-testid="mbk-new-sheet">
@@ -693,74 +869,148 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
         <h2 className="flex-1 text-center text-base font-semibold">New booking</h2>
         <span className="w-[72px]" />
       </div>
-      <div className="flex-1 overflow-y-auto p-3 space-y-3 pb-28">
+      <div className="flex-1 overflow-y-auto p-3 space-y-3">
+        <div className="grid grid-cols-3 gap-1 rounded-xl border bg-background p-1" data-testid="mbk-modes">
+          {NEW_MODES.map(([key, text]) => (
+            <button key={key} type="button" onClick={() => switchMode(key)} aria-pressed={mode === key} data-mode={key}
+              className={cn('min-h-[48px] rounded-lg px-1 text-sm font-medium leading-tight touch-manipulation',
+                mode === key ? 'bg-primary text-primary-foreground' : 'bg-background')}>
+              {text}
+            </button>
+          ))}
+        </div>
+
         <section className="border rounded-xl bg-background p-3 space-y-3">
           {venues.length > 1 && (
-            <select value={venueId} onChange={e => change(() => setVenueId(e.target.value))} aria-label="Restaurant" data-testid="mbk-new-venue"
+            <select value={venueId} onChange={e => change(() => { setVenueId(e.target.value); clearTables() })} aria-label="Restaurant" data-testid="mbk-new-venue"
               className="w-full border rounded-lg px-3 min-h-[48px] text-sm bg-background touch-manipulation">
               {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
             </select>
           )}
-          <label className="relative flex items-center gap-2 h-12 px-3 rounded-lg border bg-background text-sm font-medium touch-manipulation">
-            <CalendarDays className="w-4 h-4 text-muted-foreground" />
-            <span className="flex-1" data-testid="mbk-new-date">{date === today ? 'Today, ' : ''}{format(parseISO(date), 'EEEE d MMMM')}</span>
-            <span className="text-xs text-primary">Change</span>
-            <input type="date" value={date} min={today} onClick={openPicker} aria-label="Day"
-              onChange={e => e.target.value && change(() => setDate(e.target.value))}
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
-          </label>
+          {mode === 'times' && dayButton}
+          {mode === 'table' && (
+            <div className="grid grid-cols-2 gap-2">
+              {dayButton}
+              <input type="time" step={300} value={time} onChange={e => { setTime(e.target.value); clearTables() }} aria-label="Time" data-testid="mbk-new-time"
+                className="h-12 w-full min-w-0 rounded-lg border px-3 text-base bg-background touch-manipulation" />
+            </div>
+          )}
+          {mode === 'walkin' && (
+            <p className="h-12 flex items-center px-3 rounded-lg bg-muted/50 text-sm font-semibold" data-testid="mbk-now">Now {nowAt}</p>
+          )}
           <div className="flex items-center gap-3">
             <span className="text-sm font-medium flex-1">Covers</span>
-            <button type="button" aria-label="Fewer covers" disabled={covers <= min} onClick={() => change(() => setCovers(c => Math.max(min, c - 1)))}
+            <button type="button" aria-label="Fewer covers" disabled={covers <= lo} onClick={() => change(() => setCovers(c => Math.max(lo, c - 1)))}
               className="w-12 h-12 rounded-lg border flex items-center justify-center touch-manipulation disabled:opacity-40"><Minus className="w-5 h-5" /></button>
             <span className="w-10 text-center text-xl font-semibold tabular-nums" data-testid="mbk-covers">{covers}</span>
-            <button type="button" aria-label="More covers" disabled={covers >= max} onClick={() => change(() => setCovers(c => Math.min(max, c + 1)))}
+            <button type="button" aria-label="More covers" disabled={covers >= hi} onClick={() => change(() => setCovers(c => Math.min(hi, c + 1)))}
               className="w-12 h-12 rounded-lg border flex items-center justify-center touch-manipulation disabled:opacity-40"><Plus className="w-5 h-5" /></button>
           </div>
         </section>
 
-        <section className="border rounded-xl bg-background p-3 space-y-2">
-          <h3 className="text-sm font-semibold">Time</h3>
-          {slotsQ.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
-          {slotsQ.error && <p className="text-sm text-red-700">{slotsQ.error.message}</p>}
-          {slotsQ.data && !times.length && <p className="text-sm text-muted-foreground" data-testid="mbk-no-times">No times free for {covers} on this day.</p>}
-          <div className="grid grid-cols-4 gap-2" data-testid="mbk-times">
-            {times.map(s => {
-              const on = slot?.slot_time === s.slot_time
-              return (
-                <button key={s.slot_time} type="button" onClick={() => pick(s)} aria-pressed={on} data-time={venueTime(s.slot_time, tz)}
-                  className={cn('min-h-[48px] rounded-lg border text-sm font-medium tabular-nums touch-manipulation', on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background')}>
-                  {venueTime(s.slot_time, tz)}
-                </button>
-              )
-            })}
-          </div>
-          {holdIt.isPending && <p className="text-xs text-muted-foreground">Holding the table…</p>}
-          {hold && slot && (
-            <p className="text-xs text-muted-foreground" data-testid="mbk-held">
-              {venueTime(slot.slot_time, tz)} held for a few minutes while you add the guest: {heldAt ? 'table ' + heldAt : 'tables chosen for you'}.
-            </p>
-          )}
-        </section>
+        {mode === 'times' && (
+          <section className="border rounded-xl bg-background p-3 space-y-2">
+            <h3 className="text-sm font-semibold">Time</h3>
+            {slotsQ.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
+            {slotsQ.error && <p className="text-sm text-red-700">{slotsQ.error.message}</p>}
+            {slotsQ.data && !times.length && !movable.length && <p className="text-sm text-muted-foreground" data-testid="mbk-no-times">No times free for {covers} on this day.</p>}
+            <div className="grid grid-cols-4 gap-2" data-testid="mbk-times">
+              {times.map(s => {
+                const on = slot?.slot_time === s.slot_time
+                return (
+                  <button key={s.slot_time} type="button" onClick={() => pick(s)} aria-pressed={on} data-time={venueTime(s.slot_time, tz)}
+                    className={cn('min-h-[48px] rounded-lg border text-sm font-medium tabular-nums touch-manipulation', on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background')}>
+                    {venueTime(s.slot_time, tz)}
+                  </button>
+                )
+              })}
+            </div>
+            {movable.length > 0 && (
+              <>
+                <h4 className="text-xs font-semibold text-amber-800 pt-1">Free if others move</h4>
+                <div className="grid grid-cols-4 gap-2" data-testid="mbk-moves">
+                  {movable.map(s => {
+                    const on = slot?.slot_time === s.slot_time || asking === s.slot_time
+                    return (
+                      <button key={s.slot_time} type="button" onClick={() => pick(s)} aria-pressed={slot?.slot_time === s.slot_time} data-time={venueTime(s.slot_time, tz)}
+                        className={cn('min-h-[48px] rounded-lg border text-sm font-medium tabular-nums touch-manipulation',
+                          on ? 'bg-amber-500 text-white border-amber-500' : 'border-amber-300 bg-amber-50 text-amber-900')}>
+                        {venueTime(s.slot_time, tz)}
+                      </button>
+                    )
+                  })}
+                </div>
+                {askSlot && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 space-y-2" data-testid="mbk-moves-ask">
+                    <p className="text-sm text-amber-900">Other bookings will move to other tables to free {venueTime(askSlot.slot_time, tz)}.</p>
+                    <button type="button" onClick={() => pick(askSlot)} data-testid="mbk-moves-go"
+                      className="w-full min-h-[48px] rounded-lg bg-amber-500 text-white text-sm font-semibold touch-manipulation">
+                      Tap again to move them and hold it
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+            {holdIt.isPending && <p className="text-xs text-muted-foreground">Holding the table…</p>}
+            {hold && slot && (
+              <p className="text-xs text-muted-foreground" data-testid="mbk-held">
+                {venueTime(slot.slot_time, tz)} held for a few minutes while you add the guest: {heldAt ? 'table ' + heldAt : 'tables chosen for you'}.
+              </p>
+            )}
+          </section>
+        )}
+
+        {mode !== 'times' && (
+          <section className="border rounded-xl bg-background p-3 space-y-2" data-testid="mbk-tables">
+            <h3 className="text-sm font-semibold">Tables</h3>
+            {!tables.length && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
+            {mode === 'table' && !at && <p className="text-xs text-muted-foreground">Pick a time to see which tables are busy then.</p>}
+            {dayQ.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
+            {dayQ.error && <p className="text-sm text-red-700">{dayQ.error.message}</p>}
+            {!dayQ.isLoading && <TableChips groups={groups} picked={picked} ask={askTable} onTap={tapTable} subOf={t => busyText(busy, t, tz)} />}
+            {askT && askB && (
+              <p className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2" data-testid="mbk-table-ask">
+                {askT.label} is busy at {at}: {askB.guest_name} ({askB.covers}). Tap again to {mode === 'walkin' ? 'seat them there' : 'book it'} anyway.
+              </p>
+            )}
+          </section>
+        )}
 
         <section className="border rounded-xl bg-background p-3 space-y-3">
           <h3 className="text-sm font-semibold">Guest</h3>
-          <Input label="Name" value={guest.name} onChange={v => setGuest(g => ({ ...g, name: v }))} autoComplete="off" testid="mbk-name" />
-          <Input label="Phone" type="tel" inputMode="tel" value={guest.phone} onChange={v => setGuest(g => ({ ...g, phone: v }))} testid="mbk-phone" />
-          <Input label="Email (optional)" type="email" inputMode="email" value={guest.email} onChange={v => setGuest(g => ({ ...g, email: v }))} testid="mbk-email"
-            error={emailBad ? 'That email doesn\'t look right' : null} />
-          <label className="block">
-            <span className="text-xs font-medium text-muted-foreground">Notes: allergies, occasion, high chair</span>
-            <textarea value={guest.notes} onChange={e => setGuest(g => ({ ...g, notes: e.target.value }))} rows={3} maxLength={1000} data-testid="mbk-notes"
-              className="mt-1 w-full rounded-lg border px-3 py-2 text-base bg-background" />
-          </label>
+          {mode === 'times' && movedFor && hold && (
+            <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="mbk-moved-note">
+              Other bookings were moved for this time; they stay moved if you cancel.
+            </p>
+          )}
+          {mode === 'walkin' ? (
+            <Input label="Name (optional)" placeholder="Walk In" value={guest.name} onChange={v => setGuest(g => ({ ...g, name: v }))} maxLength={200} autoComplete="off" testid="mbk-name" />
+          ) : (
+            <Input label="Name" value={guest.name} onChange={v => setGuest(g => ({ ...g, name: v }))} maxLength={200} autoComplete="off" testid="mbk-name" />
+          )}
+          <Input label={mode === 'walkin' ? 'Phone (optional)' : 'Phone'} type="tel" inputMode="tel" value={guest.phone} onChange={v => setGuest(g => ({ ...g, phone: v }))}
+            maxLength={mode === 'times' ? undefined : 30} testid="mbk-phone" />
+          {mode !== 'walkin' && (
+            <>
+              <Input label="Email (optional)" type="email" inputMode="email" value={guest.email} onChange={v => setGuest(g => ({ ...g, email: v }))} maxLength={254} testid="mbk-email"
+                error={emailBad ? 'That email doesn\'t look right' : null} />
+              <label className="block">
+                <span className="text-xs font-medium text-muted-foreground">Notes: allergies, occasion, high chair</span>
+                <textarea value={guest.notes} onChange={e => setGuest(g => ({ ...g, notes: e.target.value }))} rows={3} maxLength={1000} data-testid="mbk-notes"
+                  className="mt-1 w-full rounded-lg border px-3 py-2 text-base bg-background" />
+              </label>
+            </>
+          )}
         </section>
-        {problem && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" data-testid="mbk-problem">{problem}</p>}
       </div>
-      <div className="fixed bottom-0 inset-x-0 p-3 bg-background border-t" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
-        <button type="button" disabled={!ready} onClick={() => book.mutate()} data-testid="mbk-book"
+      <div className="shrink-0 p-3 bg-background border-t space-y-2" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+        {mode === 'table' && (
+          <p className="text-xs text-amber-800" data-testid="mbk-manual">Booked as Manual allocation: no limits are checked.</p>
+        )}
+        {problem && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" data-testid="mbk-problem">{problem}</p>}
+        <button type="button" disabled={!ready} onClick={go} data-testid="mbk-book"
           className="w-full min-h-[52px] rounded-lg bg-primary text-primary-foreground text-base font-semibold touch-manipulation disabled:opacity-50">
-          {book.isPending ? 'Booking…' : !slot ? 'Pick a time' : !guest.name.trim() ? 'Add the guest\'s name' : `Book ${covers} at ${venueTime(slot.slot_time, tz)}`}
+          {label}
         </button>
       </div>
     </div>
