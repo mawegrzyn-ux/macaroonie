@@ -21,7 +21,7 @@ function holdTime() {
 }
 
 export async function fill(ctx) {
-  const { V, mark, slug, c, step, post, put } = ctx
+  const { V, mark, slug, c, step, post, put, get } = ctx
   // ── Venues, tables, schedule, rules ──
   const sec = await step('section', () => post(`/api/venues/${V}/sections`, { name: mark + ' Main room' }))
   const t1 = await step('table 1', () => post(`/api/venues/${V}/tables`, { label: 'T1', min_covers: 1, max_covers: 2, section_id: sec?.id }))
@@ -67,6 +67,9 @@ export async function fill(ctx) {
   await step('booking', () => post('/api/bookings/admin-override', { venue_id: V, starts_at: MONDAY + 'T19:00:00', covers: 2, table_ids: [t1.id], guest_name: mark + ' Bob', guest_email: 'bob@' + slug + '.test', guest_phone: '07700900222', guest_notes: mark + ' nut allergy' }))
   await step('test bookings', () => post(`/api/venues/${V}/test-data/seed`, { date_from: MONDAY, date_to: '2026-10-21', occupancy_pct: 30 }))
   await step('hold', () => post('/api/bookings/holds', { venue_id: V, table_id: t3.id, starts_at: holdTime(), covers: 2, guest_name: mark + ' Dee', guest_email: 'dee@' + slug + '.test' }))
+  // Staff free times (the phone's New booking) and a booking with no email (BK1).
+  await step('staff free times', () => get(`/api/bookings/slots?venue_id=${V}&date=${holdTime().slice(0, 10)}&covers=2`))
+  await step('booking with no email', () => post('/api/bookings/admin-override', { venue_id: V, starts_at: MONDAY + 'T20:30:00Z', covers: 2, table_ids: [t2.id], guest_name: mark + ' Cal', guest_email: null }))
 }
 
 export async function fillLate(ctx) {

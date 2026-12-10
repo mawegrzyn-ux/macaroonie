@@ -87,6 +87,7 @@
     "api/src/services/sendgridSvc.js",
     "api/test/booking-deposits.test.mjs",
     "api/test/bookings-business-names.test.mjs",
+    "api/test/bookings-staff-anywhere.test.mjs",
     "api/test/customers-delete.test.mjs"
    ],
    "public": [
