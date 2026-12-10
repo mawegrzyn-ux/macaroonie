@@ -22,11 +22,18 @@ export function PayHeader({ venueId, ctx }) {
   return <span className="text-sm font-semibold tabular-nums">{fmt(data.totals.pay)}</span>
 }
 
-export function TipsHeader({ venueId, ctx }) {
+// The figure the widget body adds up to: with staff shares hidden and the
+// pots shown, the pots' total after fees (tips_in: the figures at the top of
+// every pot card, house pots too, and the "Tips in" figure on the line under
+// them, not what came in before fees); otherwise what is shared
+// with staff (the shares table's total). No widget (the Rota page's panel) = everything shown.
+export function TipsHeader({ widget, venueId, ctx }) {
   const { canSeeTips } = useRotaPerms()
   const { data } = useRotaPay(venueId, ctx.weekStart, canSeeTips)
-  if (!data || data.totals.tips_shared == null) return null
-  return <span className="text-sm font-semibold tabular-nums">{fmt(data.totals.tips_shared)}</span>
+  const s = widget?.settings ?? {}
+  const value = s.hide_shares && !s.hide_pots ? data?.totals?.tips_in : data?.totals?.tips_shared
+  if (value == null) return null
+  return <span className="text-sm font-semibold tabular-nums">{fmt(value)}</span>
 }
 
 export const ROTA_WIDGET_TYPES = [
@@ -38,8 +45,8 @@ export const ROTA_WIDGET_TYPES = [
     ] },
   { key: 'rota_tips',     label: 'Tips',            icon: Coins,         defaultTitle: 'Tips', HeaderValue: TipsHeader,
     options: [
-      { key: 'hide_pots',   label: 'Hide pots',         hint: 'Leave out the tip pot cards and the tips summary line' },
-      { key: 'hide_shares', label: 'Hide staff shares', hint: 'Leave out the per-person table, +/- buttons and the Unallocated pot' },
+      { key: 'hide_pots',   label: 'Hide pots',         hint: 'Leave out the tip pot cards, the tips summary line and what stays in the cash or bank' },
+      { key: 'hide_shares', label: 'Hide staff shares', hint: 'Leave out the per-person table, +/- buttons and the Unallocated pot. With the pots shown, the title bar then shows the pots\' total after fees (Tips in), not the total shared with staff' },
       { key: 'hide_moves',  label: 'Hide moves',        hint: 'Leave out tip moves and adjustments' },
     ] },
 ]

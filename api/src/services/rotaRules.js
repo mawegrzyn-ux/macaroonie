@@ -30,21 +30,19 @@
 //                        ownerOf()): setRules() fills in the ones a change
 //                        leaves out, removeRuleChange() takes a week's
 //                        changes of the group away together
-//   tookOf(), tookTimeline(), sameTook(), restoreFrom()
-//                        a source's timeline from a week on as the bin's
-//                        switch-off records it on its Off row (took), so
-//                        the Off's undo can put it back
 //   noneFrom(...)        the first week a source feeds no pot after a change
 //                        and fed one before it
 //   thisWeekFor(...)     this week's Monday, in the venue's (or first venue's) zone
 //   fromWeekFor(...)     the week a change starts from (default this week)
 //   setRules(...)        the one writer: dry run, impact, rows, live column
-//   removeRuleChange()   undo a change (a person's pay: the week's whole pay;
-//                        a pot's On: its sources as switching it off leaves
-//                        them; a pot's Off: its sources as they were before
-//                        the switch-off, from what it recorded, took), with
-//                        a dry run; one that moves no week is refused
+//   removeRuleChange()   undo a change (a person's pay: the week's whole pay),
+//                        with a dry run; a pot's On or Off (potSwitchText())
+//                        and one that moves no week (stuckText()) are refused
 //                        (blocked)
+//   potSwitchText(...)   why a pot's On or Off has no Remove, and the steps
+//                        that switch it back (potSwitchSteps(), shared/tipPots.js)
+//   noPotText(...)       why a source's no-pot row can't be removed while the
+//                        pot it fed is off, and how to put it back
 //   changeWeek(...)      the first week two timelines differ in, else null
 //   wcText(monday)       "w/c 7 Dec 2026"
 //   ruleImpact(...)      the rota weeks and wage lists a change reaches
@@ -63,7 +61,7 @@ import { z } from 'zod'
 import { httpError } from '../middleware/error.js'
 import { whoDid } from '../middleware/sharedDevice.js'
 import { addDays, isYmd, mondayOf, todayIn } from '../../../shared/reports/period.js'
-import { cleanSurcharges } from '../../../shared/tipPots.js'
+import { cleanSurcharges, potSwitchSteps } from '../../../shared/tipPots.js'
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$|^24:00(:00)?$/
 const UUID = z.string().uuid()
@@ -475,50 +473,6 @@ export function withoutPot(potId, { on = null } = {}) {
     if (!on) return out
     return offPotsOut(out, from, (id, a, b) => (sameValue(id, potId) ? a : potOffFrom(on, id, a, b)))
   }
-}
-
-/**
- * A source's source.pot timeline from a week on, as a switch-off records it
- * (rota_rule_changes.took): [{ from_week: null, value }] with the value in
- * force just before `from`, then { from_week, value } for each row from
- * `from` on. list is the field's rows, oldest first ([] = its live value,
- * tail, in every week). Pure.
- */
-export function tookOf(list, tail, from) {
-  return [
-    { from_week: null, value: valueBefore(list, from, tail) ?? null },
-    ...list.filter(e => e.from !== '' && e.from >= from).map(e => ({ from_week: e.from, value: e.value ?? null })),
-  ]
-}
-
-/** A took list (tookOf()) as a timeline, '' for the value before its week. */
-export const tookTimeline = took => (took ?? []).map(e => ({ from: e.from_week ?? '', value: e.value ?? null }))
-
-/**
- * Whether two took lists (tookOf()) give every week from `from` on the
- * same value: what the weeks before it have is not compared.
- */
-export function sameTook(a, b, from) {
-  const x = tookTimeline(a), y = tookTimeline(b)
-  const weeks = [...new Set([from, ...x.map(e => e.from), ...y.map(e => e.from)])].filter(w => w >= from)
-  return weeks.every(w => sameValue(valueIn(x, w, null), valueIn(y, w, null)))
-}
-
-/**
- * A full timeline (its '' row first) with a took list (tookOf()) put back
- * from `from` on: its rows before `from` as they are, then the took list's
- * value at `from` and each of its later rows, equal neighbours merged (the
- * earlier kept; a lone '' row too). value maps each value put back. Pure;
- * a row put back has no id.
- */
-export function restoreFrom(list, took, from, value = v => v) {
-  const back = tookTimeline(took)
-  const out = [
-    ...list.filter(e => e.from < from),
-    { from, value: value(valueIn(back, from, null)) },
-    ...back.filter(e => e.from > from).map(e => ({ from: e.from, value: value(e.value) })),
-  ].sort(byFrom)
-  return out.filter((e, i) => i === 0 || !sameValue(out[i - 1].value, e.value))
 }
 
 /**
@@ -987,13 +941,9 @@ function firstChange(before, tail, next, value, from) {
  * feeds no pot from (that pot is off from then; noneFrom()).
  * replaces are the field's changes from the start on that it removes. With
  * dryRun nothing is written. Rows are written with changed_by = whoDid(req):
- * the person switched in on a shared device, else the account. With took
- * (only the bin's switch-off passes it), a pot's Off row the save writes
- * keeps what the save did to the sources it changed (writeTook()), with
- * what the pot's Off rows it replaces had kept, so that removing the row
- * puts them all back (removeRuleChange()).
+ * the person switched in on a shared device, else the account.
  */
-export async function setRules(tx, req, changes, { fromWeek, dryRun = false, venueId = null, took = false } = {}) {
+export async function setRules(tx, req, changes, { fromWeek, dryRun = false, venueId = null } = {}) {
   const tenantId = req.tenantId
   await lockRules(tx, tenantId)
 
@@ -1116,83 +1066,12 @@ export async function setRules(tx, req, changes, { fromWeek, dryRun = false, ven
   }
   if (dryRun) return impact
 
-  // A pot's Off rows this save replaces keep what their own switch-offs
-  // did (took): read before the rows go.
-  const prior = took ? await replacedTook(tx, tenantId, planned) : []
   const changedBy = whoDid(req)
   for (const p of planned) {
     await writeTimeline(tx, tenantId, p.rule, p.subj, p.before, p.next, changedBy)
     await RULES[p.rule].writeTail(tx, tenantId, p.subj, p.value)
   }
-  if (took) await writeTook(tx, tenantId, planned, week.from, prior)
   return impact
-}
-
-// The Off rows (pot.active false) a save's pot changes replace that hold a
-// took, latest first: [{ pot_id, from_week, took }].
-async function replacedTook(tx, tenantId, planned) {
-  const ids = planned.filter(p => p.rule === 'pot.active')
-    .flatMap(p => (p.replaces ?? []).filter(e => e.value === false).map(e => e.id))
-  if (!ids.length) return []
-  return tx`
-    SELECT pot_id, from_week::text AS from_week, took FROM rota_rule_changes
-     WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[]) AND took IS NOT NULL
-     ORDER BY changed_at DESC, rota_rule_changes.from_week DESC
-  `
-}
-
-/**
- * A pot's Off row a switch-off has just written (a new pot.active row at
- * the start week with value false; none for every week, or when the save
- * leaves the pot's On as it was) keeps the timeline of each source the
- * save changed, from that week on, before it and after it (took: tookOf()).
- * The pot's Off rows the save replaced (prior: replacedTook()) took sources
- * out too: a source still as such a switch-off left it is recorded with its
- * timeline from before that switch-off as well (latest first), so removing
- * the new row undoes both. A source whose before and after give every week
- * from then the same value is left out.
- */
-async function writeTook(tx, tenantId, planned, from, prior = []) {
-  if (from === 'start') return
-  const full = (list, tail) => (list.length ? list : [{ from: '', value: tail ?? null }])
-  for (const p of planned.filter(x => x.rule === 'pot.active')) {
-    if (!p.next.some(e => !e.id && e.from === from && e.value === false)) continue
-    // Each source: its timeline before this save (base) and after it.
-    const fed = new Map(planned.filter(s => s.rule === 'source.pot')
-      .map(s => [s.subj.source_id, { base: full(s.before, s.tail), after: full(s.next, s.value) }]))
-    const olds = prior.filter(r => r.pot_id === p.subj.pot_id && Array.isArray(r.took))
-    const others = [...new Set(olds.flatMap(r => r.took.map(t => t?.source_id)))]
-      .filter(id => UUID.safeParse(id).success && !fed.has(id))
-    if (others.length) {
-      const [live, rows] = await Promise.all([
-        tx`SELECT id, tip_pot_id FROM cash_sc_sources WHERE tenant_id = ${tenantId} AND id = ANY(${others}::uuid[])`,
-        tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes
-            WHERE tenant_id = ${tenantId} AND rule = 'source.pot' AND source_id = ANY(${others}::uuid[])
-            ORDER BY rota_rule_changes.from_week, id`,
-      ])
-      const tl = timelines(rows)
-      for (const s of live) {
-        const list = full(tl.get('source.pot|' + subjectKey({ source_id: s.id })) ?? [], s.tip_pot_id)
-        fed.set(s.id, { base: list, after: list })
-      }
-    }
-    for (const old of olds) {
-      for (const t of old.took) {
-        const f = fed.get(t?.source_id)
-        if (!f || !sameTook(tookOf(f.base, null, old.from_week), t.after, old.from_week)) continue
-        f.base = restoreFrom(f.base, t.before, old.from_week)
-      }
-    }
-    const took = [...fed]
-      .map(([source_id, f]) => ({ source_id, before: tookOf(f.base, null, from), after: tookOf(f.after, null, from) }))
-      .filter(t => !sameTook(t.before, t.after, from))
-      .sort((a, b) => (a.source_id < b.source_id ? -1 : a.source_id > b.source_id ? 1 : 0))
-    await tx`
-      UPDATE rota_rule_changes SET took = ${tx.json(took)}
-       WHERE tenant_id = ${tenantId} AND rule = 'pot.active' AND pot_id = ${p.subj.pot_id}
-         AND from_week = ${from}::text::date
-    `
-  }
 }
 
 /**
@@ -1200,33 +1079,16 @@ async function writeTook(tx, tenantId, planned, from, prior = []) {
  * a group (RULE_GROUPS, a person's pay) takes every change of the owner's
  * group from the same week with it, all in this transaction, so a week's
  * pay never splits into two units (an hourly rate paid as a weekly wage).
- * An undo that turns something back on undoes all of what switching it off
- * did, and one that leaves something off does exactly what switching it off
- * does:
- *   - A source's pot that would go back to a pot off in some of those weeks
- *     feeds no pot from then instead (offPotsOut()), as a pot's delete
- *     leaves it.
- *   - A pot's On taken away, so that the pot is off in weeks it was on: each
- *     source naming the pot is taken out of it as withoutPot() does for a
- *     switch-off. A row naming the pot that starts in a week the pot is off
- *     after the undo goes, so the value before it carries on; one from a
- *     week it is on again stays. Then a source never feeds a pot that is off
- *     (offPotsOut() with every pot's On after the undo): it goes back to its
- *     earlier pot while that pot is on, and feeds no pot where it is off.
- *     An off pot still shares the money of a source feeding it
- *     (buildWeek()).
- *   - A pot's Off taken away, so that the pot is on again in weeks it was
- *     off. An Off row the bin's switch-off wrote keeps what that save did
- *     to each source it changed (took: its timeline from the Off week on,
- *     before and after; writeTook()). A source whose timeline from that
- *     week is still what the switch-off left gets its timeline before it
- *     back from that week on (a move into the pot that the switch-off
- *     undid comes back too, whatever week it was from); one changed since
- *     is left as it is and listed in left. An Off row written any other way
- *     (no took): the source.pot rows from the same week with no pot and the
- *     pot just before it (withoutPot()'s) go with it. Either way each
- *     source is put back with offPotsOut() against every pot's On after
- *     the undo, so it never falls back into a pot that is off.
+ * A source's pot that would go back to a pot off in some of those weeks
+ * feeds no pot from then instead (offPotsOut() against every pot's On,
+ * potsOn()), as a pot's delete leaves it: an off pot still shares the money
+ * of a source feeding it (buildWeek()).
+ * A pot's On or Off (pot.active) can't be removed: it is switched back with
+ * saves of its own from the same week (the bin, or the pot editor's On with
+ * its sources ticked), which do to the sources what switching does. The dry
+ * run says how in blocked (potSwitchText(), from the pot's On and Off rows),
+ * and the write is refused (422) with the same words; nothing is planned
+ * for it.
  * Each field's live column is written too. A Remove that moves no week (a
  * source's no-pot row while the pot it fed is still off, which offPotsOut()
  * writes again) writes nothing: the dry run says why in blocked, and the
@@ -1240,11 +1102,7 @@ async function writeTook(tx, tenantId, planned, from, prior = []) {
  *   every_week (false), this_week
  *   removed       the rows it removes, [{ id, rule, subj, from_week, value,
  *                 before }] (before = the field's value before that row),
- *                 in RULES order. A source a pot's Off undo puts back is
- *                 listed at the Off week with its value then as the
- *                 switch-off left it (a pot, or null), and the id of its
- *                 row from that week (null when it has none: the
- *                 switch-off took away a move into the pot and wrote no row)
+ *                 in RULES order
  *   changes       each field it changes, in RULES order: [{ rule, subj,
  *                 week, was, to, from, now, kept, none_from?, off_pot? }]:
  *                 week, the first week from from_week whose value it moves;
@@ -1254,11 +1112,9 @@ async function writeTook(tx, tenantId, planned, from, prior = []) {
  *                 first week from then it feeds no pot after it and fed one
  *                 before (noneFrom()), and off_pot, the pot it would feed
  *                 then that is off. A field it doesn't move isn't listed.
- *   left          a pot's Off with took: each source its switch-off changed
- *                 that was changed again since, so stays as it is: [{
- *                 source_id, text }] ("Online tips (Ware) was changed after
- *                 the switch-off, so it stays as it is."), by text; else []
- *   blocked       why nothing would be removed, else null
+ *   blocked       why nothing would be removed (a pot's On or Off:
+ *                 potSwitchText(); a Remove that moves no week: stuckText()),
+ *                 else null
  *   replaces      [] (an undo replaces nothing)
  *   past_weeks, wage_weeks, this_week_changes    ruleImpact()
  */
@@ -1266,7 +1122,7 @@ export async function removeRuleChange(tx, req, id, { dryRun = false } = {}) {
   const tenantId = req.tenantId
   if (!UUID.safeParse(id).success) throw httpError(404, 'Change not found')
   await lockRules(tx, tenantId)
-  const [row] = await tx`SELECT ${RULE_COLUMNS(tx)}, took FROM rota_rule_changes WHERE id = ${id} AND tenant_id = ${tenantId}`
+  const [row] = await tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes WHERE id = ${id} AND tenant_id = ${tenantId}`
   if (!row) throw httpError(404, 'Change not found')
   if (row.from_week === '-infinity') throw httpError(422, 'That is how it was before the first change')
   const from = row.from_week
@@ -1277,8 +1133,26 @@ export async function removeRuleChange(tx, req, id, { dryRun = false } = {}) {
   const group = groupOf(row.rule)
   const rows = group ? await group.rows(tx, tenantId, ownerOf(group, row)) : await fieldRows(tx, tenantId, row.rule, asked)
   const tl = timelines(rows)
+
+  // A pot's On or Off has no Remove: it is switched back from the same week
+  // with saves of its own (the bin, or the pot editor's On with its sources
+  // ticked), and the refusal says how, from the pot's On and Off rows
+  // (potSwitchText()). Nothing is planned for it.
+  if (row.rule === 'pot.active') {
+    const [pot] = await tx`SELECT name, is_active FROM tip_pots WHERE id = ${row.pot_id} AND tenant_id = ${tenantId}`
+    if (!pot) throw httpError(404, NOT_FOUND.pot)
+    const blocked = potSwitchText(pot.name, row.value, tl.get('pot.active|' + subjectKey(asked)) ?? [], from)
+    if (!dryRun) throw httpError(422, blocked)
+    return {
+      id, rule: row.rule, subj: asked, from_week: from, value: row.value, now: pot.is_active,
+      every_week: false, this_week: await thisWeekFor(tx, tenantId),
+      removed: [], changes: [], blocked, replaces: [],
+      past_weeks: [], wage_weeks: [], this_week_changes: false,
+    }
+  }
+
   const gone = group ? rows.filter(r => r.from_week === from) : [row]
-  const on = gone.some(r => r.rule === 'source.pot' || r.rule === 'pot.active') ? await potsOn(tx, tenantId) : null
+  const on = row.rule === 'source.pot' ? await potsOn(tx, tenantId) : null
 
   // Each field's timeline before (its rows) and after: planned as setRules()
   // plans a change, its live value before (tail) and after (value).
@@ -1295,7 +1169,6 @@ export async function removeRuleChange(tx, req, id, { dryRun = false } = {}) {
     return p
   }
   const takes = []   // [{ r, p }]: each row it removes, with its field's plan
-  const left = []    // [{ source_id, text }]: a switch-off's sources changed since, left as they are
   for (const r of gone) {
     const subj = subjectOf(r.rule, r)
     const before = tl.get(r.rule + '|' + subjectKey(r)) ?? []
@@ -1304,119 +1177,6 @@ export async function removeRuleChange(tx, req, id, { dryRun = false } = {}) {
       ? await plan(r.rule, subj, before, offPotsOut(rest, from, (potId, a, b) => potOffFrom(on, potId, a, b)), rest)
       : await plan(r.rule, subj, before, rest)
     takes.push({ r, p })
-  }
-
-  // A pot's On or Off taken away: the pot as it is after it (every pot's On
-  // with this one's after), and its sources as switching it off or on again
-  // leaves them.
-  const potPlan = takes.find(t => t.r.rule === 'pot.active')?.p
-  if (potPlan) {
-    const potId = potPlan.subj.pot_id
-    const after = new Map(on)
-    after.set(potId, { list: potPlan.next, tail: potPlan.value })
-    const offBefore = w => valueIn(potPlan.before, w, potPlan.tail) === false
-    const offAfter = w => valueIn(potPlan.next, w, potPlan.value) === false
-    const weeks = [...new Set([from, ...potPlan.before.map(e => e.from), ...potPlan.next.map(e => e.from)])].filter(w => w >= from)
-    const outOf = (pid, a, b) => potOffFrom(after, pid, a, b)
-
-    // Off in weeks it was on: every source naming it, as a switch-off.
-    if (weeks.some(w => !offBefore(w) && offAfter(w))) {
-      const sources = await tx`
-        SELECT s.id, s.tip_pot_id FROM cash_sc_sources s
-         WHERE s.tenant_id = ${tenantId}
-           AND (s.tip_pot_id = ${potId} OR EXISTS (SELECT 1 FROM rota_rule_changes h
-                 WHERE h.tenant_id = ${tenantId} AND h.rule = 'source.pot' AND h.source_id = s.id
-                   AND h.value #>> '{}' = ${potId}))
-         ORDER BY s.id
-      `
-      const fed = sources.length ? timelines(await tx`
-        SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes
-         WHERE tenant_id = ${tenantId} AND rule = 'source.pot' AND source_id = ANY(${sources.map(s => s.id)}::uuid[])
-         ORDER BY rota_rule_changes.from_week, id
-      `) : new Map()
-      for (const s of sources) {
-        const subj = { source_id: s.id }
-        const before = fed.get('source.pot|' + subjectKey(subj)) ?? []
-        const full = before.length ? before : [{ from: '', value: s.tip_pot_id }]
-        const kept = full.filter(e => !(e.from !== '' && e.from >= from && sameValue(e.value, potId) && offAfter(e.from)))
-        await plan('source.pot', subj, before, offPotsOut(kept, from, outOf), kept)
-      }
-    }
-
-    // On again in weeks it was off, from an Off row the bin's switch-off
-    // wrote (took): each source that switch-off changed goes back to its
-    // timeline before it from that week on, unless it was changed since.
-    const tookIds = new Set(Array.isArray(row.took) ? row.took.map(t => t?.source_id).filter(s => UUID.safeParse(s).success) : [])
-    if (weeks.some(w => offBefore(w) && !offAfter(w)) && Array.isArray(row.took)) {
-      const ids = [...tookIds]
-      const [live, fedRows] = ids.length ? await Promise.all([
-        tx`SELECT s.id, s.tip_pot_id, s.name, v.name AS venue FROM cash_sc_sources s
-             LEFT JOIN venues v ON v.id = s.venue_id AND v.tenant_id = s.tenant_id
-            WHERE s.tenant_id = ${tenantId} AND s.id = ANY(${ids}::uuid[])`,
-        tx`SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes
-            WHERE tenant_id = ${tenantId} AND rule = 'source.pot' AND source_id = ANY(${ids}::uuid[])
-            ORDER BY rota_rule_changes.from_week, id`,
-      ]) : [[], []]
-      const fed = timelines(fedRows)
-      // A pot deleted since (no longer the group's) is fed by nothing.
-      const known = v => ((v != null && on.has(v)) ? v : null)
-      for (const s of [...live].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) {
-        const t = row.took.find(x => x?.source_id === s.id)
-        const subj = { source_id: s.id }
-        const before = fed.get('source.pot|' + subjectKey(subj)) ?? []
-        if (!sameTook(tookOf(before, s.tip_pot_id, from), t.after, from)) {
-          const who = s.venue ? `${s.name} (${s.venue})` : s.name
-          left.push({ source_id: s.id, text: `${who} was changed after the switch-off, so it stays as it is.` })
-          continue
-        }
-        // Its weeks before the Off as they are, then its timeline before
-        // the switch-off from that week on (a row it still has with the
-        // same week and value keeps its id). A row naming the pot from a
-        // week it is still off in after the undo (switched off again later)
-        // goes, as a switch-off from then takes it (withoutPot()).
-        const full = before.length ? before : [{ from: '', value: s.tip_pot_id }]
-        const restored = restoreFrom(full, t.before, from, known)
-          .filter(e => !(e.from !== '' && e.from > from && sameValue(e.value, potId) && offAfter(e.from)))
-          .map(e => {
-            if (e.id) return e
-            const same = before.find(x => x.from === e.from && sameValue(x.value, e.value))
-            return same ? { ...e, id: same.id } : e
-          })
-        const p = await plan('source.pot', subj, before, offPotsOut(restored, from, outOf), restored)
-        const own = before.find(e => e.from === from)
-        takes.push({ r: { id: own?.id ?? null, rule: 'source.pot', source_id: s.id, from_week: from, value: valueIn(full, from, null) }, p })
-      }
-      left.sort((a, b) => a.text.localeCompare(b.text))
-    }
-    // On again in weeks it was off, for every Off row (with or without took):
-    // the no-pot rows from the same week whose value before is this pot go
-    // with it. Other saves write them because this pot is off then (another
-    // pot's switch-off sends a source back here, or an earlier Off's undo
-    // takes it out again), and took never lists them. A source took lists
-    // is put back or left above, never here.
-    if (weeks.some(w => offBefore(w) && !offAfter(w))) {
-      const nulls = await tx`
-        SELECT DISTINCT source_id FROM rota_rule_changes
-         WHERE tenant_id = ${tenantId} AND rule = 'source.pot' AND from_week = ${from}::text::date
-           AND jsonb_typeof(value) = 'null'
-      `
-      const ids = nulls.map(n => n.source_id).sort()
-      const fed = ids.length ? timelines(await tx`
-        SELECT ${RULE_COLUMNS(tx)} FROM rota_rule_changes
-         WHERE tenant_id = ${tenantId} AND rule = 'source.pot' AND source_id = ANY(${ids}::uuid[])
-         ORDER BY rota_rule_changes.from_week, id
-      `) : new Map()
-      for (const sourceId of ids) {
-        if (tookIds.has(sourceId)) continue
-        const subj = { source_id: sourceId }
-        const before = fed.get('source.pot|' + subjectKey(subj)) ?? []
-        const own = before.find(e => e.from === from && e.value == null)
-        if (!own || !sameValue(valueBefore(before, from, null), potId)) continue
-        const rest = before.filter(e => e.id !== own.id)
-        const p = await plan('source.pot', subj, before, offPotsOut(rest, from, outOf), rest)
-        takes.push({ r: { id: own.id, rule: 'source.pot', source_id: sourceId, from_week: from, value: null }, p })
-      }
-    }
   }
 
   for (const p of planned.filter(x => x.rule === 'shift.start_time' || x.rule === 'shift.end_time')) {
@@ -1456,7 +1216,7 @@ export async function removeRuleChange(tx, req, id, { dryRun = false } = {}) {
   const reply = {
     id, rule: row.rule, subj: asked, from_week: from, value: row.value,
     now: valueIn(mine.next, thisWeek, mine.value),
-    every_week: false, this_week: thisWeek, removed, changes, left, blocked, replaces: [],
+    every_week: false, this_week: thisWeek, removed, changes, blocked, replaces: [],
     ...(moving.length
       ? await ruleImpact(tx, tenantId, week, { staffIds, planned: moving })
       : { past_weeks: [], wage_weeks: [], this_week_changes: false }),
@@ -1481,7 +1241,8 @@ function byRule(a, b) {
 
 // Why a Remove would move no week, in plain words, with what to do instead:
 // a source's no-pot row while the pot it fed before is still off (offPotsOut()
-// puts it back), else that nothing moves. p is the plan of the row's field.
+// puts it back; noPotText()), else that nothing moves. p is the plan of the
+// row's field.
 async function stuckText(tx, tenantId, row, p, on) {
   const from = row.from_week
   const potId = row.rule === 'source.pot' && p?.intended ? valueIn(p.intended, from, p.tail) : null
@@ -1495,15 +1256,117 @@ async function stuckText(tx, tenantId, row, p, on) {
     ])
     if (source && named) {
       const who = source.venue ? `${source.name} (${source.venue})` : source.name
-      const owns = named.name.endsWith('s') ? named.name + "'" : named.name + "'s"
-      // The week its Off is from: its latest row on or before the week.
-      const since = [...pot.list].reverse().find(e => e.from <= from)?.from ?? ''
-      return since
-        ? `${who} stays in no pot while ${named.name} is off from ${wcText(since)}. Remove ${owns} switch-off instead.`
-        : `${who} stays in no pot while ${named.name} is off. Switch ${named.name} on again first.`
+      return noPotText(who, named.name, pot.list, p.before, from, potId)
     }
   }
   return 'Removing this change moves no week, so there is nothing to remove.'
+}
+
+/**
+ * stuckText()'s words for a source's no-pot row from week `from` while the
+ * pot it would go back to is off then: who, the source with its venue; pot,
+ * that pot's name; potList, its pot.active timeline; srcList, the source's
+ * source.pot rows; potId, that pot's id (by default the source's value
+ * before the row). Each way out is given only where it is true:
+ *   - the pot is on in no later week (off from then to this week): switch it
+ *     on (again, where it was on before) from the row's week, then remove
+ *     this change (the Remove keeps the source's later changes);
+ *   - the pot switched off from a week, its one later row an On (on from
+ *     then to this week) and the source with no later change: tick the
+ *     source in the pot from that On's week (that save replaces nothing of
+ *     either);
+ *   - otherwise, the pot switched off from a week: undo that switch-off
+ *     first, as the line under it in Rule changes says (potSwitchSteps()),
+ *     then remove this change;
+ *   - the pot off in every week up to the row (made from a later week, so no
+ *     switch-off to undo): the stretches it is on in from the row up to the
+ *     source's next change, each from an On row to the Off after it (none:
+ *     on to this week). For each, tick the source in the pot and save from
+ *     its On week, and untick it and save from its Off week when that comes
+ *     before the source's next change (a save of the pot's sources alone
+ *     leaves the pot's own On and Off rows as they are, which the bin would
+ *     not); a source in the pot this week is unticked from the first On week
+ *     first, as the editor saves only what differs from this week; then make
+ *     again the later changes of the source the first save's confirm says it
+ *     replaces, but for a first one the saves already leave in place;
+ *   - the pot off in every week from the row up to the source's next change
+ *     (also when the pot comes on in that change's own week): that change
+ *     sets which pot it feeds from then, so there is nothing to put it back
+ *     into.
+ * Pure.
+ */
+export function noPotText(who, pot, potList, srcList, from, potId = valueBefore([...srcList].sort(byFrom), from, null)) {
+  const rows = [...potList].sort(byFrom)
+  const since = rows.filter(e => e.from <= from).at(-1)?.from ?? ''
+  const later = rows.filter(e => e.from > from)
+  const head = since
+    ? `${who} stays in no pot while ${pot} is off from ${wcText(since)}.`
+    : `${who} stays in no pot while ${pot} is off.`
+  if (!later.some(e => e.value === true)) {
+    return `${head} To put it back, switch ${pot} on ${since ? 'again ' : ''}from ${wcText(from)} in Tip pots, then remove this change.`
+  }
+  const next = srcList.filter(e => e.from > from).map(e => e.from).sort()[0]
+  const moved = next !== undefined
+  if (since) {
+    if (later.length === 1 && !moved) {
+      const back = wcText(later[0].from)
+      return `${head} ${pot} is on again from ${back}: to put it back from then, open ${pot} in Tip pots, tick ${who} and save from ${back}.`
+    }
+    return `${head} To put it back, undo that switch-off first (the line under it in Rule changes says how), then remove this change.`
+  }
+  // Off in every week up to the row: the stretches the pot is on in from
+  // then, each { on, off } (off null: on to this week), those starting
+  // before the source's next change.
+  const spans = []
+  for (const e of later) {
+    const open = spans.length > 0 && spans[spans.length - 1].off == null
+    if (e.value === true && !open) spans.push({ on: e.from, off: null })
+    else if (e.value === false && open) spans[spans.length - 1].off = e.from
+  }
+  const mine = spans.filter(s => !moved || s.on < next)
+  if (!mine.length) {
+    return `${head} ${pot} is off in every week from then up to the next change of ${who}, from ${wcText(next)}, and that change sets which pot it feeds from then, so there is nothing to put it back into.`
+  }
+  // The pot editor saves a tick only when it differs from this week: a
+  // source in the pot this week (its last change put it there) is unticked
+  // from that week first, then ticked again.
+  const srcLater = srcList.filter(e => e.from > from).sort(byFrom)
+  const live = srcLater.length ? srcLater[srcLater.length - 1].value : null
+  const untickAt = s => s.off != null && (!moved || s.off < next)
+  const saves = sameValue(live, potId)
+    ? [`open ${pot} in Tip pots, untick ${who} and save from ${wcText(mine[0].on)} (it is in ${pot} this week, and a save writes only what differs from this week)`,
+        `tick it again and save from ${wcText(mine[0].on)}`]
+    : [`open ${pot} in Tip pots, tick ${who} and save from ${wcText(mine[0].on)}`]
+  mine.forEach((s, i) => {
+    if (i) saves.push(`tick it again and save from ${wcText(s.on)}`)
+    if (untickAt(s)) saves.push(`untick it and save from ${wcText(s.off)}`)
+  })
+  // The first save replaces every later change of the source; each is made
+  // again, except a first one the saves already leave in place.
+  const left = untickAt(mine[mine.length - 1]) ? null : potId
+  const redo = srcLater.length && sameValue(srcLater[0].value, left) ? srcLater.slice(1) : srcLater
+  const one = saves.length === 1
+  if (redo.length) {
+    saves.push(`make again the later changes ${one ? 'its' : 'the first save\'s'} confirm says it replaces`
+      + (redo.length < srcLater.length ? `, from ${wcText(redo[0].from)} on` : ''))
+  }
+  const fromThen = mine.length === 1 && !untickAt(mine[0])
+  const weeks = mine.map(s => (s.off != null ? `from ${wcText(s.on)} until ${wcText(s.off)}` : `from ${wcText(s.on)}`))
+  const list = weeks.length > 1 ? `${weeks.slice(0, -1).join(', ')} and ${weeks[weeks.length - 1]}` : weeks[0]
+  return `${head} ${pot} is on ${list}: to put it back ${fromThen ? 'from then' : 'in those weeks'}, ${saves.join(', then ')}.`
+}
+
+/**
+ * Why a pot's On or Off can't be removed, and the steps that switch it back
+ * (removeRuleChange()'s blocked, and its 422): name, the pot's name; value,
+ * the row's (true: an On); list, the pot's pot.active timeline; from, the
+ * row's week. The steps are potSwitchSteps() (shared/tipPots.js), which
+ * Rule changes shows under the entry too. Pure.
+ */
+export function potSwitchText(name, value, list, from) {
+  const on = value === true
+  const steps = potSwitchSteps(name, list, from, !on, wcText)
+  return `Switching ${name} ${on ? 'on' : 'off'} from ${wcText(from)} can't be removed. To undo it, ${steps.join('. ')}.`
 }
 
 // The rows of one field (a rule of one subject), oldest first.

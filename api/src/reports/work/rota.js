@@ -212,6 +212,7 @@ export const ROTA_WORKS = {
       ['kept_by_house', MONEY], ['tips_added', MONEY], ['tips_taken_out', MONEY], ['tips_carried_in', MONEY],
       ['tips_unallocated', MONEY], ['points_unallocated', 'numeric'], ['tips_unallocated_points', MONEY],
       ['tips_carry_out', MONEY], ['tips_cash', MONEY], ['tips_bank', MONEY], ['tips_handed_on', MONEY],
+      ['tips_cash_left', MONEY], ['tips_bank_left', MONEY],
       ['tip_settled_in', 'text'],
     ],
     async fill(tx, ctx) {
@@ -235,7 +236,8 @@ export const ROTA_WORKS = {
           tips_taken_out: t.tips_taken_out, tips_carried_in: t.tips_carried_in, tips_unallocated: t.tips_unallocated,
           points_unallocated: t.points_unallocated, tips_unallocated_points: t.tips_unallocated_points,
           tips_carry_out: t.tips_carry_out, tips_cash: t.tips_cash, tips_bank: t.tips_bank,
-          tips_handed_on: t.tips_handed_on, tip_settled_in: week.tip_settled_in,
+          tips_handed_on: t.tips_handed_on, tips_cash_left: t.tips_cash_left, tips_bank_left: t.tips_bank_left,
+          tip_settled_in: week.tip_settled_in,
         })
       }
       return out

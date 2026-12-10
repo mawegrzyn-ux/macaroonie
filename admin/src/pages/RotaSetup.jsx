@@ -304,7 +304,9 @@ function ShiftEditor({ initial, names, thisWeek, onClose }) {
 }
 
 // Every group-wide rule changed from a week (GET /setup changes), with
-// Remove. A person's role and pay changes are on the Staff page.
+// Remove and the lines saying how to switch a tip pot back for Manage only
+// (RuleChangeList's canRemove), so the words above the list say only what
+// the reader can see. A person's role and pay changes are on the Staff page.
 function RuleChangesCard({ changes, names, canManage }) {
   const qc = useQueryClient()
   const refresh = () => {
@@ -319,11 +321,20 @@ function RuleChangesCard({ changes, names, canManage }) {
         <h2 className="text-sm font-semibold">Rule changes</h2>
       </div>
       <div className="p-4 space-y-3">
-        <p className="text-xs text-muted-foreground">
-          Tip rounding, shifts, role multipliers and tip pots changed from a week, latest week first. Weeks before a change keep
-          the rule they had. Remove a change to put its weeks back as they were before it; it shows what that changes
-          first, and Yes removes it. A person's role and pay changes are in their record on the Staff page.
-        </p>
+        {canManage ? (
+          <p className="text-xs text-muted-foreground">
+            Tip rounding, shifts, role multipliers and tip pots changed from a week, latest week first. Weeks before a change keep
+            the rule they had. Remove a change to put its weeks back as they were before it; it shows what that changes
+            first, and Yes removes it. A tip pot switched on or off has no Remove: switch it back in Tip pots (the line
+            under it says how). A person's role and pay changes are in their record on the Staff page.
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground" data-testid="rule-changes-view">
+            Tip rounding, shifts, role multipliers and tip pots changed from a week, latest week first. Weeks before a change keep
+            the rule they had. Someone with Manage on Staff can undo a change here, and sees a person's role and pay changes in
+            their record on the Staff page.
+          </p>
+        )}
         <RuleChangeList changes={changes} names={names} canRemove={canManage} onRemoved={refresh} />
       </div>
     </section>

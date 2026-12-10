@@ -329,36 +329,70 @@ export function Section() {
         removing a change of the pot a source feeds leaves it feeding no pot from the first week the
         pot it goes back to is off, and the line names that pot, for example &quot;From w/c 14 Sep
         2026: Card tips (Ware) tip pot: Bar tips → Floor tips until w/c 21 Sep 2026, then no pot
-        (Floor tips is off from then).&quot; Removing the week a pot was switched on again does what
-        switching it off from then does: a source ticked into it in a week it is off again goes back
-        to the pot it fed before while that pot is on, and feeds no pot where that pot is off; a
-        source ticked into it in a later week when it is on again stays. The box names each one from
-        the week it moves, for example &quot;From w/c 7 Dec 2026: Online tips (Ware) tip pot: Patio →
-        Bar tips.&quot; Removing the week a pot was switched off with its bin puts it on again and, in
-        the same Remove, puts back every source that switch-off changed, as it was before: one it
-        left feeding no pot, and one ticked into the pot that it sent back to where it was before
-        (another pot, or no pot), whatever week that move was from. The box says &quot;Switching Bar tips off from w/c 30 Nov
-        2026 also took Online tips (Ware) and Service charge (Ware) out of it, so this puts those
-        sources back as well.&quot; with a line for each from the week it moves (&quot;From w/c 30 Nov
-        2026: Online tips (Ware) tip pot: Floor tips → Bar tips.&quot;, &quot;From w/c 30 Nov 2026:
-        Service charge (Ware) tip pot: no pot → Bar tips.&quot;), up to any later week the pot is off
-        again. A source you changed after the switch-off (ticked into another pot, or out of one)
-        stays as it is, and the box names it: &quot;App tips (Ware) was changed after the switch-off,
-        so it stays as it is.&quot; A pot binned this week and then again from an earlier week has
-        one switch-off in the list, and removing it puts the pot and its sources back as they were
-        before both. A source that some other change left feeding no pot from that same week because
-        the pot was off then (another pot binned, which sent it back to this one) goes back into it
-        too. A pot switched off by unticking <strong>On</strong> in its editor keeps its
-        sources (an off pot still shares their money), so removing that change puts back only a
-        source left in no pot from that same week, such as one unticked in the same save. A
-        source&apos;s
-        &quot;no pot&quot; change can&apos;t be removed on its own while the pot it fed is still off,
-        as it would still feed no pot: the box says so in place of Yes, remove, for example
-        &quot;Service charge (Ware) stays in no pot while Bar tips is off from w/c 7 Dec 2026. Remove
-        Bar tips&apos; switch-off instead.&quot;, with <strong>Close</strong>. A person&apos;s role
-        and pay changes are listed in their record on the Staff page, with Remove too; opening a
+        (Floor tips is off from then).&quot;
+        A tip pot switched on or off from a week has no <strong>Remove</strong>: a line under it
+        says how to switch it back, step by step. To undo a switch-off, open the pot in <strong>Tip
+        pots</strong>, tick <strong>On (shown on the Rota page)</strong> and its sources, pick the
+        week it was switched off from under <strong>Sharing, payout, fees, On and sources apply
+        from</strong>, and tap <strong>Save from</strong> that week (then <strong>Yes, change
+        from</strong> for a week before this one). Tick each source that fed the pot before that
+        week and wasn&apos;t moved to another pot after it, and each one ticked into it from that
+        week. The switch-off sent the ones ticked in back to the pot they fed before, or to no pot
+        when that pot is off then, so the editor shows them there, or in a later pot if they were
+        moved on since. A source ticked into the pot only in a later week: leave it unticked, then
+        open the pot again and save it ticked from that later week. A source ticked into the pot and
+        then moved to another pot: tick it in the pot from the week it was ticked in (the confirm
+        says that save replaces its move), then open the other pot and tick it again from the week
+        it moved. A source that fed the pot before that week and was moved to another pot after it:
+        leave it unticked, as ticking it would undo the move. Once the pot is on, remove that
+        source&apos;s &quot;no pot&quot; change from the switch-off week in Rule changes, which puts
+        it back in the pot up to its move. Make these extra saves in week order with the steps in
+        the line, each before any step from a later week. A source taken out of the pot (to no pot)
+        in a week after the switch-off lost that change to it, as both read no pot: once it is back
+        in the pot, untick it again from that week. If the pot is on this week (switched on again
+        in a later week), the line starts with switching it off from that week with <strong>Delete
+        tip pot</strong>, as the editor saves only what differs from this week: pick that week in its
+        box. The bin deletes a pot only from this week, and only one that has never held money
+        and that no source fed before this week; from an earlier week it always switches the pot off
+        from that week, so the steps after it can always be followed. Each save from a week, and each
+        switch-off with the bin, also replaces the pot&apos;s later switch-ons and switch-offs:
+        the line lists each one to make again, from its own week. To undo a switch-on, open the pot,
+        tap <strong>Delete tip pot</strong> and switch it off from that week. When the switch-on is
+        the last change to the pot, the line adds that the box may offer <strong>Yes, delete</strong>{' '}
+        instead: it does so only from this week (where it starts), for a pot that has never held
+        money and that no source fed before this week, and deleting it undoes the switch-on too. If the pot was switched off again later, that switch-off left a &quot;no
+        pot&quot; change on the sources it took out. The line then says to remove it in Rule changes
+        for each source Delete tip pot sends back to another pot, so the source is in that pot in
+        every week again. For a pot shared by hand, Delete tip pot refuses while shares are typed by
+        hand in a week it would take source money out of (&quot;Snug tips has shares typed by hand
+        in w/c 7 Dec 2026 at Ware. Clear those shares on the Rota page first, then switch
+        it off.&quot;): clear them, follow the steps, then type them again only in the weeks the pot
+        is on after the steps. After undoing a switch-on, that is none of the weeks from it to the
+        pot&apos;s next switch-on: the pot is off then, and a share typed there is paid out of no
+        tips. Switching it off from a later week, as the message also offers, doesn&apos;t undo the
+        switch. A source&apos;s &quot;no pot&quot; change can&apos;t be removed on its own while
+        the pot it fed is still off, as it would still feed no pot: the box says how to put it back
+        in place of Yes, remove, with <strong>Close</strong>, for example &quot;Service charge
+        (Ware) stays in no pot while Bar tips is off from w/c 30 Nov 2026. To put it back, switch
+        Bar tips on again from w/c 30 Nov 2026 in Tip pots, then remove this change.&quot; When the
+        pot is on again from a later week and the source hasn&apos;t been changed since, it says to
+        tick the source in the pot from that week; otherwise it says to undo the pot&apos;s
+        switch-off first. For a pot made from a later week, which has no switch-off to undo, it lists the weeks the
+        pot is on up to the source&apos;s next change and says to tick the source in the pot from the
+        first week of each and untick it from the week each ends, for example &quot;Bar tips is on
+        from w/c 16 Nov 2026 until w/c 23 Nov 2026 and from w/c 7 Dec 2026: to put it back in those
+        weeks, open Bar tips in Tip pots, tick Card tips (Ware) and save from w/c 16 Nov 2026, then
+        untick it and save from w/c 23 Nov 2026, then tick it again and save from w/c 7 Dec
+        2026.&quot; (a source in the pot this week is unticked from the first of those weeks first,
+        as the editor saves only what differs from this week), then to make again any later change
+        of the source the first save replaces. When the pot has never been on, it says to switch
+        it on from that week; when the pot is off in every week up to the source&apos;s next change,
+        that there is nothing to put it back into, as that change sets which pot it feeds from
+        then. A person&apos;s role and
+        pay changes are listed in their record on the Staff page, with Remove too; opening a
         person needs Manage on Staff. With View access on Staff, Rota setup shows its cards and the
-        Rule changes list without Remove, and nothing in it opens; the Staff page lists the people,
+        Rule changes list without Remove or the lines saying how to switch a tip pot back (the
+        words above the list say someone with Manage can undo a change), and nothing in it opens; the Staff page lists the people,
         but a person can&apos;t be opened, so their role and pay changes aren&apos;t shown. On the Rota page,
         a line under the Hours and pay and Tips tables says when a week was worked out with a rule
         changed from a week: a Rota setup rule, or the role or pay of someone on that week. When
@@ -375,8 +409,11 @@ export function Section() {
         change (Applies from shows only once something differs from this week&apos;s rule), so they
         can&apos;t save the value you already have from an earlier week. Instead, remove the later
         change in Rule changes (or in the person&apos;s Role and pay changes), so this week goes back to
-        the rule before it, then make the change again from the week you meant. Two places do it
-        in one step, as saving the same rule from an earlier week moves the later change back to
+        the rule before it, then make the change again from the week you meant.
+        A tip pot&apos;s On or Off has no Remove: a switch-off moves to an earlier week with the bin
+        as above; any other move is the switch-on or switch-off undone as the line under it in Rule
+        changes says, then made again from the week you meant. Two places do it in one step, as
+        saving the same rule from an earlier week moves the later change back to
         that week: the bin on a shift or tip pot already switched off (pick the earlier week under
         Switch off from), and Pepper&apos;s Change a staff member for a person&apos;s role and pay (ask for it
         from the earlier week; its card says which change it replaces). Saving a rule from a week
@@ -554,14 +591,15 @@ export function Section() {
       </P>
       <P>
         To delete a pot, open it and tap the bin (<strong>Delete tip pot</strong>) at the foot of its
-        editor. The box that opens checks first. A pot that has never held money and that no source
-        fed before this week says so: tap <strong>Yes, delete</strong>. A pot you have made this week
-        goes this way too, even with sources ticked, and the box names where each source goes, for
-        example &quot;Card tips (Ware) goes back to Floor tips&quot; (back to the pot it fed before) or
-        &quot;Card tips (Ware) feeds no pot&quot;. In a group with nothing on the rota yet, ticking a source into a new pot
-        moved it for every week, so there is no earlier pot to go back to: after the delete it feeds
-        no pot, so tick it in its pot again. A pot made from an earlier week (Last week or Pick a
-        week) with sources ticked was fed before this week, so it is switched off instead. A pot that
+        editor. The box that opens checks first. From this week, a pot that has never held money and
+        that no source fed before this week says so: tap <strong>Yes, delete</strong>. A pot you have
+        made this week goes this way too, even with sources ticked, and the box names where each
+        source goes, for example &quot;Card tips (Ware) goes back to Floor tips&quot; (back to the pot
+        it fed before) or &quot;Card tips (Ware) feeds no pot&quot;. From an earlier week, picked in
+        the box, it is switched off instead. In a group with nothing on the rota yet, ticking a source into
+        a new pot moved it for every week, so there is no earlier pot to go back to: after the delete
+        it feeds no pot, so tick it in its pot again. A pot made from an earlier week (Last week or
+        Pick a week) with sources ticked was fed before this week, so it is switched off instead. A pot that
         has held money (amounts on its lines, shares or who it is paid to), or that a source fed
         before this week, can&apos;t be deleted, and the box says which: pick the week under{' '}
         <strong>Switch off from</strong> and tap <strong>Yes, switch off from</strong> that week
@@ -617,8 +655,9 @@ export function Section() {
         The table under the pots then shows a <strong>Bank</strong> and a <strong>Cash</strong>{' '}
         column for each person, and a <strong>Pay out</strong> line with the totals. Tip moves and
         +/− nudges are paid the same way as the adjustment. If a pot paid to someone is bigger than
-        their share of everything, their cash shows <strong>hands on £x</strong>: they pass that
-        much to the others, and the Pay out line says how much in total.
+        their share of everything, or their share of a pot paid by bank is more than their tips
+        after a move, a Take out or a −, their cash shows <strong>hands on £x</strong>: they pass
+        that much to the others, and the Pay out line says how much in total.
       </P>
       <P>
         A pot can also have <strong>fees and surcharges</strong>, for example card fees and tax:
@@ -703,6 +742,72 @@ export function Section() {
         <strong>Undo point taps</strong> (in the box, with a confirm) puts everyone's points back
         as they were before the taps; it doesn't touch the tip moves list.
       </P>
+      <H3>What stays in the cash or the bank</H3>
+      <P>
+        Under the pot cards, a line says how much of the week's tips stays in the cash or the bank
+        once everyone is paid, and why. For cash and for bank transfer, it compares what the pots
+        paid that way hold with what people are paid that way, for example "£0.51 stays in the
+        cash: £0.50 taken out, £0.01 left over from sharing." Nothing is moved: the line
+        only says where the money is. What is unallocated at the end of the week, spare points
+        included, is carried over to next week as before (the Tips in line says how much); the
+        rest simply isn't paid out. There is no line when nothing stays.
+      </P>
+      <P>
+        The line starts from the money each pot holds. Service charge and tips from a source that
+        feeds no pot that week aren't in any pot, so nobody is paid them and the line leaves them
+        out. To share them, tick the source in a tip pot in Rota setup from that week or an
+        earlier one.
+      </P>
+      <DataTable
+        head={['Reason', 'What it means']}
+        rows={[
+          ['Taken out', 'Tips taken off people with Take out (a till shortage, say). Nobody is paid that money, so it stays.'],
+          ['Left over from sharing', 'Shares by points are worked out to the penny, or rounded as Tip rounding says, and can add up to a little less than the pot. When nobody has points that week (the rota isn\'t filled in yet, say), the whole pot is left over.'],
+          ['Rounding paid out more than the pots', 'The shares add up to more than the pot, so more is paid out than came in.'],
+          ['Still to share in a pot', 'A pot shared by hand where not all of it has been typed into people\'s shares yet.'],
+          ['Shares typed come to more than the pot', 'A pot shared by hand whose typed shares add up to more than it holds.'],
+          ['Added', 'Tips given with Add (a bonus), paid on top of the money in the pots.'],
+          ['More taken off with − than given out with +', 'The − next to someone\'s total takes £0.50 off them and the + gives £0.50 to someone. This week\'s − taps came to more than its + taps, and the difference isn\'t paid to anyone this week.'],
+          ['More given out with + than taken off with −', 'This week\'s + taps came to more than its − taps, so the difference is paid on top of this week\'s pot money.'],
+          ['Held by spare points', 'What the spare points are worth. Their part of each pot shared by points isn\'t paid to anyone this week.'],
+          ['Not taken off', 'Someone\'s moves, Take outs and − taps came to more than their tips, so they get £0.00 and the rest isn\'t taken off. It happens when their tips go down after the move, Take out or tap was made, for example when the rota, the takings or the shares typed by hand change, points are moved or tapped off them, a rule is changed or removed in Rota setup, Tip rounding changes, or an earlier move or tap is undone.'],
+        ]}
+      />
+      <P>
+        When more goes out than came in, the line says so, for example with tips rounded to the
+        nearest 50p: "£0.21 more paid in cash than the cash pots hold: rounding paid out £0.71
+        more than the pots, £0.50 taken out." The cash pots are those paid in cash, the bank pots
+        those paid by bank transfer; a pot kept by the house isn't counted.
+      </P>
+      <P>
+        The line is amber whenever this week&apos;s cash or bank pots don&apos;t hold what is paid
+        out that way, as in the example above, where the rounding has to come from somewhere else,
+        such as the till. When the reasons include "... more given out with + than taken off
+        with −", for example "£0.49 more paid in cash than the cash pots hold: £0.50 more given
+        out with + than taken off with −, £0.01 left over from sharing.", that <strong>+</strong> handed out
+        unallocated tips carried over from earlier weeks. Check the earlier weeks&apos; lines: what
+        they showed staying in the cash or the bank covers it, and only the rest has to come from
+        somewhere else, such as the till.
+      </P>
+      <P>
+        Money a person hands on counts as paid back into the cash, and the line says so after the
+        cash figure: "£0.51 stays in the cash (once £56.44 is handed on): ...". When the cash only
+        comes out even because of it, the line says that: "£6.82 stays in the bank (the cash comes
+        out even once £64.91 is handed on): ...".
+      </P>
+      <P>
+        A penny left over from a pot paid to specific people lands where everyone's shares are
+        evened out: in the cash, or in the bank when no shared pot is paid in cash. The people
+        picked are paid the pot's real total, while everyone's shares of it add up to a penny
+        less. The reasons are for the whole week, so with money left in both ("£0.50 stays in the
+        cash and £0.01 in the bank: £0.50 taken out, £0.01 left over from sharing.") a reason
+        isn't tied to one of them.
+      </P>
+      <P>
+        The same line is on the Tips widget of any dashboard, the phone's included, unless its
+        Hide pots is on, and on the Cash dashboard's Tips to pay out widget unless its Hide notes
+        is on. Pepper says it when asked about a week's tips.
+      </P>
       <H3>Rota dashboard</H3>
       <P>
         The <strong>Rota dashboard</strong> works like the Cash and H&amp;S dashboards: named
@@ -715,7 +820,7 @@ export function Section() {
           ['Rota grid', 'The week\'s rota, editable the same way as the Rota page. Tap a day heading to select that day.'],
           ['Who\'s on', 'Everyone working the selected day, grouped by shift, plus anyone entered by hours. Day buttons along the top pick the day.'],
           ['Hours and pay', 'The pay table from the Rota page; the title bar shows the week\'s total pay. In Edit layout, Show bank transfer and cash splits each total into Bank and Cash columns by each person\'s Paid by setting.'],
-          ['Tips', 'The tip pots and each person\'s share from the Rota page; the title bar shows the total shared with staff this week. In Edit layout, Hide pots / Hide staff shares / Hide moves pick which of its three parts show, so you can add the widget more than once and lay the parts out separately.'],
+          ['Tips', 'The tip pots and each person\'s share from the Rota page; the title bar shows the total shared with staff this week, or, with Hide staff shares on and the pot cards shown, what they have to share after fees (the Tips in figure), so it matches the figures at the top of the cards. Under the cards it also has the line saying what stays in the cash or the bank. In Edit layout, Hide pots / Hide staff shares / Hide moves pick which of its three parts show (Hide pots also hides that line), so you can add the widget more than once and lay the parts out separately.'],
         ]}
       />
       <H3>The rota on the phone</H3>

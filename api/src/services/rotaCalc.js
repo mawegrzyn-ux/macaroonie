@@ -91,9 +91,21 @@
 //   person must still receive their tip_share overall, so the difference
 //   (tip_share - what the pots paid them) is settled in cash, or by bank
 //   when no pot is paid in cash: tip_balance. That also pays out tip moves
-//   and nudges, which belong to no pot. tip_cash (or tip_bank) can come out
-//   below 0 when a payee got more than their share: they hand that much on.
+//   and nudges, which belong to no pot.
+//   tip_cash comes out below 0 when the bank pots paid someone more than
+//   their tip_share (a pot paid to them, or a bank share they then moved
+//   on, took out or tapped away): they hand that much on. tip_bank is never
+//   below 0.
 //   Pots with no payees for the week are paid as shares (no_payees).
+//   What stays (RR2): tips_cash_left = the non-house pots paid in cash (their
+//   total) less everyone's tip_cash, signed (money handed on counts as paid
+//   back); tips_bank_left the same for bank. Below 0 means more is paid that
+//   way than those pots hold. They add up to: left over - paid over (points
+//   pots), + not shared - typed over (manual pots), + taken out - added,
+//   + set aside (this week's net £ taps) + what spare points hold, - what the
+//   £0 floor on a person's tips paid. Nothing is moved: shown only. Money is
+//   handed on only in the cash, and only when settled in cash: every pot pays
+//   a person 0 or more and the settling channel takes the balance.
 
 import { splitPay } from '../../../shared/payMethod.js'
 
@@ -480,6 +492,21 @@ export function computeRotaWeek({ shifts, staff, entries, weekStaff = [], moves 
   const unallocatedMoney = round2(num(carriedIn) - rows.reduce((s, r) => s + r.tip_unallocated, 0))
   const unallocatedPoints = round2(potSummaries.reduce((s, p) => s + p.unallocated, 0))
 
+  // What stays in the cash or bank after paying out (RR2): each channel's pots
+  // (house pots aside) against what people are paid that way, SIGNED, so money
+  // a person hands on counts as paid back. In whole pence, never float sums.
+  const pn = n => Math.round(num(n) * 100)
+  const sharedPots = potSummaries.filter(s => s.distribution !== 'house')
+  const inBy = m => sharedPots.filter(s => s.payout_method === m).reduce((t, s) => t + pn(s.total), 0)
+  const cashIn = inBy('cash'), bankIn = inBy('bank')
+  const cashOut = rows.reduce((t, r) => t + pn(r.tip_cash), 0)
+  const bankOut = rows.reduce((t, r) => t + pn(r.tip_bank), 0)
+  const off = (dist, sign) => sharedPots.filter(s => s.distribution === dist)
+    .reduce((t, s) => t + Math.max(0, sign * pn(s.difference)), 0)
+  const floored = rows.reduce((t, r) =>
+    t + Math.max(0, -(pn(r.tip_share_from_pots) + pn(r.tip_adjustment) + pn(r.tip_unallocated))), 0)
+  const setAside = 0 - rows.reduce((t, r) => t + pn(r.tip_unallocated), 0)   // 0 - x, never -x: no -0
+
   return {
     rows,
     pots: potSummaries,
@@ -505,6 +532,16 @@ export function computeRotaWeek({ shifts, staff, entries, weekStaff = [], moves 
       tips_bank:      round2(rows.reduce((s, r) => s + r.tip_bank, 0)),
       tips_cash:      round2(rows.reduce((s, r) => s + Math.max(0, r.tip_cash), 0)),
       tips_handed_on: round2(rows.reduce((s, r) => s + Math.max(0, -r.tip_cash) + Math.max(0, -r.tip_bank), 0)),
+      tips_cash_in:    cashIn / 100,
+      tips_bank_in:    bankIn / 100,
+      tips_cash_left:  (cashIn - cashOut) / 100,
+      tips_bank_left:  (bankIn - bankOut) / 100,
+      tips_left_over:  off('points', -1) / 100,
+      tips_paid_over:  off('points', 1) / 100,
+      tips_not_shared: off('manual', -1) / 100,
+      tips_typed_over: off('manual', 1) / 100,
+      tips_set_aside:  setAside / 100,
+      tips_floored:    floored / 100,
     },
     tip_settled_in: settleIn,
     tip_rounding: roundTo ? { to: roundTo, mode: roundMode } : null,

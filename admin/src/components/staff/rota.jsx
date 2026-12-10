@@ -31,6 +31,7 @@ import { Loader2, Plus, Minus, Trash2, Copy, Check, AlertTriangle, ArrowRight, R
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { fmt, getMonday } from '@/pages/CashRecon'
+import { tipsLeftText } from '@shared/tipPots.js'
 import {
   Modal, TimeSelect, ErrorNote, hhmm, toMin, rangeMinutes, fmtHours, inputCls, useVenues, Segmented, ConfirmDelete,
   fmtDay, offDayText, wcText, thisMonday,
@@ -1373,9 +1374,26 @@ function PayeesModal({ pot, data, base, setPay, onClose }) {
 /** A person's tips bank or cash figure; below 0 means they hand that much on to others. */
 export function TipMoneyCell({ value }) {
   if (value < 0) {
-    return <span className="text-red-700 font-medium" title="Paid more than their share through a pot paid to them: hands this much on">hands on {fmt(-value)}</span>
+    return <span className="text-red-700 font-medium" title="Paid more than their tips by the pots paid by bank: hands this much on">hands on {fmt(-value)}</span>
   }
   return value ? fmt(value) : '–'
+}
+
+/** What stays in the cash or bank once tips are paid out, and why (RR2):
+ *  the API's totals in tipsLeftText()'s words (shared/tipPots.js), the
+ *  sentence Pepper gives. Amber whenever the cash or the bank pots don't
+ *  hold what is paid out that way (either figure below 0, in pence): which
+ *  earlier weeks' money really stayed isn't recorded, so tips carried in
+ *  don't count. Nothing when nothing stays. */
+export function TipsLeftNote({ data, className }) {
+  const text = tipsLeftText(data, fmt)
+  if (!text) return null
+  const pence = v => Math.round(Number(v || 0) * 100)
+  const short = pence(data.totals.tips_cash_left) < 0 || pence(data.totals.tips_bank_left) < 0
+  return (
+    <p data-testid="tips-left"
+      className={cn('text-xs', short ? 'text-amber-800 font-medium' : 'text-muted-foreground', className)}>{text}</p>
+  )
 }
 
 function moneyInput(v) {
@@ -2071,10 +2089,11 @@ export function RotaTipsTable({ venueId, weekStart, canEdit, sections = ALL_TIP_
         <p className="text-xs">
           <span className="font-medium">Pay out:</span> {fmt(data.totals.tips_bank)} by bank transfer, {fmt(data.totals.tips_cash)} in cash
           {data.totals.tips_handed_on > 0 && (
-            <span className="text-red-700 font-medium"> · {fmt(data.totals.tips_handed_on)} to be handed on by people paid more than their share</span>
+            <span className="text-red-700 font-medium"> · {fmt(data.totals.tips_handed_on)} to be handed on by people the bank pots paid more than their tips</span>
           )}
         </p>
       )}
+      <TipsLeftNote data={data} />
       </>}
 
       {sections.shares && sharedPots.length > 0 && rows.length > 0 && (canEdit || hasNudges || hasPointNudges || carryOut !== 0 || carriedIn !== 0) && (

@@ -15,16 +15,19 @@
 // whole list, as the API takes it: the pot's sources as they are now, with
 // only the ticks changed here added or taken out, so a save writes no change
 // for a source it didn't touch. Fees are compared as the API keeps them
-// (cleanSurcharges() in shared/tipPots.js). A pot that has held money, or
-// was fed by a source before this week, is switched off rather than deleted,
-// and a line with amounts too. Either way its sources come out of it from
-// the week, and the delete box names each from the dry run's changes
+// (cleanSurcharges() in shared/tipPots.js). The bin deletes a pot only from
+// this week, and only one that has never held money and that no source fed
+// before this week; any other pot, and any pot from an earlier week picked,
+// is switched off from that week rather than deleted (RR2 fix 3), and a line
+// with amounts too. Either way its sources come out of it from the week, and the delete box names each from the dry run's changes
 // (potSourceWords()): a source never goes back into a pot that is off then
 // (it feeds no pot), and one that goes back to a pot switched off from a
 // later week feeds no pot from that week (none_from). A switch-off the API
 // refuses from the week picked
 // (shares typed by hand in a week it would take money out of) shows the
-// API's words in place of Yes (RuleDelete, reply.blocked).
+// API's words in place of Yes (RuleDelete, reply.blocked). The box keeps
+// its week field with a delete (RuleDelete's deleteThisWeekOnly), so an
+// earlier week can be picked to switch the pot off from then instead.
 
 import { useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -394,24 +397,26 @@ function PotForm({ pot, pots, names, thisWeek, onClose, onCreated }) {
         hint={pot ? undefined : w => `Weeks before ${wcText(w)} don't have this pot.`} />
       {pot && !deleting && (
         <p className="text-[11px] text-muted-foreground">
-          A pot that has held money, or was fed by a source before this week, is switched off from the week you pick
-          rather than deleted; earlier weeks keep it and their amounts. Either way its sources come out of it from
-          then: one ticked into it from that week on goes back to the pot it fed before if that pot is on, the
-          others feed no pot.
+          A pot is deleted only from this week, and only one that has never held money and that no source fed before
+          this week. Any other pot, and any pot from an earlier week you pick, is switched off from that week rather
+          than deleted; earlier weeks keep it and their amounts. Either way its sources come out of it from then: one
+          ticked into it from that week on goes back to the pot it fed before if that pot is on, the others feed no pot.
         </p>
       )}
       <ErrorNote error={rs.error} />
       {deleting && (
         <RuleDelete thisWeek={thisWeek} names={names} onDone={() => { invalidateAll(qc); onClose() }} onCancel={() => setDeleting(false)}
-          send={d => api.delete(`/rota/pots/${pot.id}${datedQuery(d)}`)}
+          send={d => api.delete(`/rota/pots/${pot.id}${datedQuery(d)}`)} deleteThisWeekOnly
           words={r => {
-            // What the API found (money on it, or a source that fed it
-            // before this week), and what the dry run changes: its On, and
-            // where each source naming it goes from the week picked (for
-            // every week, when nothing is on the rota before it, there are
-            // no earlier weeks to keep it).
+            // What the API found (money on it, a source that fed it before
+            // this week, or neither: 'none', from an earlier week, as the
+            // bin deletes only from this week), and what the dry run
+            // changes: its On, and where each source naming it goes from
+            // the week picked (for every week, when nothing is on the rota
+            // before it, there are no earlier weeks to keep it).
             const changes = r.changes ?? []
-            const used = r.used === 'source' ? 'has been fed by a source before this week' : 'has held money'
+            const used = r.used === 'source' ? 'has been fed by a source before this week' : r.used === 'money' ? 'has held money' : null
+            const why = used ? `${pot.name} ${used}, so it can't be deleted.` : `${pot.name} can be deleted only from this week.`
             const goes = potSourceWords(changes, names)
             const noPot = goes.none ? NO_POT : ''
             const every = !!r.every_week
@@ -420,20 +425,22 @@ function PotForm({ pot, pots, names, thisWeek, onClose, onCreated }) {
             const sourcesOnly = !changes.some(c => c.rule === 'pot.active') && changes.some(c => c.rule === 'source.pot')
             const switchOff = r.blocked
               // Refused from the week picked: RuleDelete shows why in place of Yes.
-              ? `${pot.name} ${used}, so it can't be deleted, only switched off from a week.`
+              ? (used ? `${pot.name} ${used}, so it can't be deleted, only switched off from a week.` : `${why} From an earlier week it is switched off from that week.`)
               : sourcesOnly
                 ? every
                   ? `${pot.name} is off in every week already, but a source still feeds it. ${goes.text}.${noPot}`
                   : `${pot.name} is already off from the week you pick, but a source still feeds it in some of those weeks. `
                     + `From then ${goes.text}; earlier weeks keep it and their amounts.${noPot}`
-                : `${pot.name} ${used}, so it can't be deleted. `
+                : `${why} `
                   + (every ? 'It is switched off in every week.' : 'It is switched off from the week you pick; earlier weeks keep it and their amounts.')
                   + (goes.text ? ` ${every ? '' : 'From then '}${goes.text}.${noPot}` : '')
             return {
-              delete: `${pot.name} has never held money and no source fed it before this week, so it is deleted.`
+              delete: `${pot.name} has never held money and no source fed it before this week, so `
+                + (r.every_week ? 'it is deleted.' : 'from this week it is deleted. From an earlier week it is switched off from that week instead: pick the week to do that.')
                 + (goes.text ? ` Its sources come out of it: ${goes.text}.${noPot}` : ''),
               switchOff,
-              already: `${pot.name} is already off this week, no source feeds it, and a pot that ${used} can't be deleted.`,
+              already: used ? `${pot.name} is already off this week, no source feeds it, and a pot that ${used} can't be deleted.`
+                : `${pot.name} is already off this week and no source feeds it. It can be deleted only from this week: pick This week.`,
               ...(sourcesOnly ? { yesFrom: 'Yes, stop its sources from', yesEvery: 'Yes, stop its sources in every week' } : {}),
             }
           }} />

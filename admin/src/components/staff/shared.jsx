@@ -27,6 +27,7 @@ import { useApi } from '@/lib/api'
 import { cn, openPicker } from '@/lib/utils'
 import { addDays as addYmd, mondayOf } from '@shared/reports/period.js'
 import { PAY_METHODS } from '@shared/payMethod.js'
+import { potSwitchSteps } from '@shared/tipPots.js'
 
 // ── Data ──────────────────────────────────────────────────────
 
@@ -363,9 +364,9 @@ export function ErrorNote({ error }) {
 // from (the pot it goes back to is off from then). Removing a change
 // (DELETE /rule-changes/:id) takes a dry run too, worded by removeText()
 // from the first week each field moves (week, was, to), with off_pot, the
-// pot that is off when a source is left in no pot, and left, the sources a
-// pot's Off undo leaves as they are (changed since the switch-off). "This
-// week" is the API's (GET /setup's this_week, or a staff row's): the
+// pot that is off when a source is left in no pot. A tip pot's On or Off has
+// no Remove: RuleChangeList shows how to switch it back (potSwitchHint()).
+// "This week" is the API's (GET /setup's this_week, or a staff row's): the
 // browser's date stands in only until it has arrived.
 
 const money = v => (v == null || v === '' ? null : '£' + Number(v).toFixed(2))
@@ -820,21 +821,16 @@ function stretchLines(label, weeks, before, after) {
  * What removing a change does, in words, from the dry run of DELETE
  * /rule-changes/:id (removeRuleChange(): { rule, subj, value, from_week,
  * this_week, removed: [{ id, rule, subj, value, before }], changes: [{ rule,
- * subj, week, was, to, now, none_from?, off_pot? }], left: [{ source_id,
- * text }], blocked, past_weeks, wage_weeks, this_week_changes }), as
- * impactText() words a change: { blocked, what, lines, left, head, sub,
- * venues, notes }. A removed row's id is null where the field has no row
- * of its own in that week (a source a pot's Off undo puts back whose move
- * into the pot the switch-off deleted), and the same id can come twice.
+ * subj, week, was, to, now, none_from?, off_pot? }], blocked, past_weeks,
+ * wage_weeks, this_week_changes }), as impactText() words a change:
+ * { blocked, what, lines, head, sub, venues, notes }.
  * blocked: the API's words when the Remove would move no week (a source's
  * no-pot row while the pot it fed is still off); the rest is then empty and
  * the confirm offers no Yes.
  * what: the rows it takes, when more than one, in a steady order: a
  * person's pay changes as one ("Their pay changes as one, so this removes
  * the whole pay change from w/c 21 Sep 2026: pay type, paid per, rate and
- * own rate for Lunch."), and a pot's switch-off goes with the sources it
- * changed, which go back as they were before it (every source.pot row
- * removed with the Off row, whatever its value in that week).
+ * own rate for Lunch.").
  * lines, for a person's pay (names.person): the pay, and each own rate,
  * over the stretches of weeks from the change on, read from their changes
  * without the ones removed, so a later change left in place shows how it
@@ -843,27 +839,20 @@ function stretchLines(label, weeks, before, after) {
  * other rule, one line from the first week the change moves (week), what
  * that week goes from and to (was, to), up to the next change of the same
  * rule that the Remove keeps in rows (the list's: not one removed, nor one
- * naming a pot the Remove switches off in that week, which the undo takes
- * out, nor one that would hold the same value). A source left feeding no
- * pot names the pot that is off (off_pot): "Kitchen → no pot (Floor tips is
+ * that would hold the same value). A source left feeding no pot names the
+ * pot that is off (off_pot): "Kitchen → no pot (Floor tips is
  * off from then)", or "Kitchen → Floor tips until w/c 12 Oct 2026, then no
  * pot (Floor tips is off from then)" when that is a later week (none_from).
- * A line can't show a later row a pot's Off undo puts back that the list
- * no longer has (the switch-off deleted it): it shows that source's first
- * stretch only.
- * left: the API's words for each source a pot's Off undo leaves as it is
- * ("App tips (Ware) was changed after the switch-off, so it stays as it
- * is."), in its order.
  * head, sub, venues and notes as impactText().
  */
 export function removeText(reply, names, rows = []) {
-  if (reply.blocked) return { blocked: reply.blocked, what: null, lines: [], left: [], head: null, sub: null, venues: [], notes: [] }
+  if (reply.blocked) return { blocked: reply.blocked, what: null, lines: [], head: null, sub: null, venues: [], notes: [] }
   const t = impactText({ week: reply.from_week, impact: { ...reply, replaces: [] } }, names)
   const from = ymd(reply.from_week)
   const changes = reply.changes ?? []
   const removed = reply.removed ?? []
-  // The list's rows it takes (a removed row with no row of its own has no id).
-  const gone = new Set(removed.filter(r => r.id != null).map(r => r.id))
+  // The list's rows it takes.
+  const gone = new Set(removed.map(r => r.id))
   const person = names?.payAt ? names.person : null
   const pay = !!person && changes.some(c => inPayGroup(c.rule))
   const lines = []
@@ -885,12 +874,6 @@ export function removeText(reply, names, rows = []) {
 
   // A pot's On and Off rows in the list that the Remove keeps.
   const potRows = potId => rows.filter(r => r.rule === 'pot.active' && r.pot_id === potId && !gone.has(r.id))
-  // A pot whose On this Remove takes away is off again in some weeks: a
-  // source's row naming it from such a week goes with the undo (the value
-  // before it carries on), so it is no later change a line runs up to.
-  const undonePot = reply.rule === 'pot.active' && reply.value === true ? reply.subj?.pot_id ?? null : null
-  const undoneHere = r => r.rule === 'source.pot' && undonePot != null && r.value === undonePot
-    && rowValueIn(potRows(undonePot), ymd(r.from_week)) === false
   let noPot = false
 
   // The API's order (rule by rule), each rule's lines by what they name.
@@ -907,7 +890,7 @@ export function removeText(reply, names, rows = []) {
     // The field's rows in the list that the Remove keeps, and the first of
     // them after week w whose value isn't v: the change a line runs up to.
     const field = rows.filter(r => fieldKey(r) === keyOf(c.rule, c.subj))
-    const kept = field.filter(r => !gone.has(r.id) && !undoneHere(r))
+    const kept = field.filter(r => !gone.has(r.id))
     const nextAfter = (w, v) => kept.filter(r => ymd(r.from_week) > w && !sameRef(r.value, v)).map(r => ymd(r.from_week)).sort()[0] ?? null
     const until = (w, v) => {
       const next = nextAfter(w, v)
@@ -915,9 +898,10 @@ export function removeText(reply, names, rows = []) {
     }
     // A source back in a pot until a later week, then in no pot: the week
     // (none_from), or the first week that pot is off after the Remove when
-    // no change of the source comes first (a source put back by undoing a
-    // switch-off, into a pot switched off again later), and the pot that is
-    // off then (off_pot).
+    // no change of the source comes first (a source whose own change is
+    // removed, going back to a pot switched off again from a later week, when
+    // it fed no pot there before either, so the API gives no none_from), and
+    // the pot that is off then (off_pot).
     let none = source && c.none_from && ymd(c.none_from) > week ? ymd(c.none_from) : null
     let offPot = c.off_pot ?? null
     if (source && !none && c.to != null) {
@@ -956,8 +940,7 @@ export function removeText(reply, names, rows = []) {
   // change it can see, none_from or no pot).
   const notes = noPot && !t.notes.includes(NO_POT_TEXT) ? [...t.notes, NO_POT_TEXT] : t.notes
 
-  const left = (reply.left ?? []).map(l => l.text)
-  return { ...t, blocked: null, what: whatRemoved(reply, removed, names), lines, left, notes }
+  return { ...t, blocked: null, what: whatRemoved(reply, removed, names), lines, notes }
 }
 
 // Two rule values are the same (ids, numbers, flags, null).
@@ -986,17 +969,6 @@ function whatRemoved(reply, removed, names) {
       return { rank, word }
     }).sort((a, b) => a.rank - b.rank || a.word.localeCompare(b.word))
     return `Their pay changes as one, so this removes the whole pay change from ${week}: ${listText(parts.map(p => p.word))}.`
-  }
-  // A pot's switch-off changed its sources: each goes back as it was before
-  // it (a source left in no pot that week, or one whose move into the pot
-  // the switch-off took away, from that week or a later one).
-  const off = removed.find(r => r.rule === 'pot.active' && r.value === false)
-  const back = removed.filter(r => r.rule === 'source.pot')
-  if (off && back.length && back.length === removed.length - 1) {
-    const pot = names.pot(off.subj?.pot_id)
-    const sources = back.map(r => names.source(r.subj?.source_id)).sort((a, b) => a.localeCompare(b))
-    return `Switching ${pot} off from ${week} also took ${listText(sources)} out of it, `
-      + `so this puts ${sources.length === 1 ? 'that source' : 'those sources'} back as well.`
   }
   return `This removes the changes from ${week}: ${listText(removed.map(r => ruleLabel(r.rule, r.subj, names)))}.`
 }
@@ -1252,14 +1224,21 @@ export function DeleteButton({ label, onClick, disabled }) {
  * Delete for something rules by week name (a shift, a tip pot), as a panel
  * in the editor's scrolling body (DeleteButton in the footer opens it). The
  * API deletes it when nothing used it, else switches it off from the week
- * picked, so earlier weeks keep it. The panel asks the API which (a dry
+ * picked, so earlier weeks keep it. A tip pot is deleted only from this
+ * week; from an earlier week the API switches it off whatever it held
+ * (deleteThisWeekOnly: the week field shows with a delete answer too, so an
+ * earlier week can be picked, and with an earlier week's switch-off of a pot
+ * this week's bin would delete, used 'none', so This week can be picked
+ * back; not when nothing is on the rota before this week, every_week on the
+ * delete, as any week then deletes it). The panel asks the API which (a dry
  * run, again when the week changes) and says so before anything is done.
  * words(reply) gives its words for the dry run's reply ({ action, used,
  * already_off, off_from, changes, ... }; a pot's delete has changes too,
- * the sources it gives back):
- *   delete     never used: it is deleted
+ * the sources it gives back, and every_week):
+ *   delete     never used: it is deleted (a pot: only from this week)
  *   switchOff  used (reply.used says how: 'rota' for a shift, 'money' or
- *              'source' for a pot), and the switch-off changes something
+ *              'source' for a pot, or 'none' for a pot from an earlier week
+ *              that this week's bin would delete), and the switch-off changes something
  *              from the week picked (reply.changes: its On, a pot's
  *              sources): it goes off from then
  *   already    used, and nothing to do from the week picked; the panel adds
@@ -1277,7 +1256,7 @@ export function DeleteButton({ label, onClick, disabled }) {
  * then). The same refusal on the write (422) shows under the buttons. send(dated) makes the DELETE with from_week / dry_run in its
  * query; onDone() after it, onCancel() to close the panel.
  */
-export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
+export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names, deleteThisWeekOnly = false }) {
   const now = thisWeek || thisMonday()
   const [week, setWeek] = useState(null) // null = this week
   const [check, setCheck] = useState(null) // { week, reply } of the last dry run
@@ -1323,6 +1302,10 @@ export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
   // still be picked), or in every week.
   const offSince = switchOff && !planned && known.already_off !== false ? known.off_from ?? null : null
   const nothing = switchOff && !planned && !offSince
+  const deleting = known?.action === 'delete'
+  // A delete only from this week (a tip pot): the week field stays, so an
+  // earlier week can be picked to switch it off instead, and This week again.
+  const pickable = deleteThisWeekOnly && (deleting ? !known.every_week : known?.used === 'none')
   const every = !!reply?.every_week
   const from = reply?.from_week ?? week ?? now
   // Refused from the week picked: the API says why, and no Yes is offered.
@@ -1347,10 +1330,12 @@ export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
         </p>
       )}
       {nothing && <p className="text-xs text-red-900">{w.already} It is off in every week already.</p>}
-      {switchOff && !nothing && (
-        <FromWeekField value={week} onChange={setWeek} label="Switch off from" thisWeek={now} every={every}
+      {((switchOff && !nothing) || pickable) && (
+        <FromWeekField value={week} onChange={setWeek} label={deleting ? 'Delete this week, or switch off from' : 'Switch off from'}
+          thisWeek={now} every={every && !deleting}
           everyHint={`Nothing is on the rota before ${wcText(from)}, so it goes off in every week.`}
-          hint={d => (offSince && d >= offSince ? `It is off from ${wcText(offSince)} already.` : `Weeks before ${wcText(d)} keep it.`)} />
+          hint={d => (deleting ? 'It is deleted from this week. Pick an earlier week to switch it off from then instead; weeks before it keep it.'
+            : offSince && d >= offSince ? `It is off from ${wcText(offSince)} already.` : `Weeks before ${wcText(d)} keep it.`)} />
       )}
       {planned && !blocked && week && reply && reaches(reply) && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
@@ -1431,11 +1416,11 @@ function entryWords(e, names) {
 /**
  * Remove's confirm, under its entry: it asks the API first (DELETE
  * /rule-changes/:id with dry_run) and says what removing does
- * (removeText()), then Yes, remove does it: what goes back, then each
- * source a pot's Off undo leaves as it is (left). A Remove that would move no
- * week (reply.blocked: a source's no-pot row while the pot it fed is still
- * off) shows the API's words in place of Yes, with only Close. It comes
- * into view when it opens and when the answer arrives, its buttons too.
+ * (removeText()), then Yes, remove does it: what goes back. A Remove that
+ * would move no week (reply.blocked: a source's no-pot row while the pot it
+ * fed is still off) shows the API's words in place of Yes, with only Close.
+ * It comes into view when it opens and when the answer arrives, its buttons
+ * too.
  */
 function RemoveConfirm({ entry, rows, names, onDone, onCancel }) {
   const api = useApi()
@@ -1478,7 +1463,6 @@ function RemoveConfirm({ entry, rows, names, onDone, onCancel }) {
         <div className="space-y-1.5 text-xs text-red-900">
           {t.what && <p>{t.what}</p>}
           {t.lines.map(l => <p key={l} className="font-medium">{l}</p>)}
-          {t.left.map(l => <p key={l} data-testid="rule-remove-left">{l}</p>)}
           <p className="font-medium">{t.head}</p>
           {t.sub && <p>{t.sub}</p>}
           {t.venues.length > 0 && (
@@ -1508,6 +1492,15 @@ function RemoveConfirm({ entry, rows, names, onDone, onCancel }) {
   )
 }
 
+// Under a tip pot's On or Off in Rule changes, which has no Remove: the
+// steps that switch it back, from the pot's On and Off rows in the list
+// (potSwitchSteps(), the words the API's refusal gives too).
+function potSwitchHint(c, all, names) {
+  const list = all.filter(r => r.rule === 'pot.active' && r.pot_id === c.pot_id)
+    .map(r => ({ from: ymd(r.from_week), value: r.value }))
+  return `To undo this, ${potSwitchSteps(names.pot(c.pot_id), list, ymd(c.from_week), c.value !== true, wcText).join('. ')}.`
+}
+
 /**
  * Rule changes by week, latest week first, each with Remove: the weeks it
  * covered go back to the value before it. A person's pay changed from one
@@ -1516,8 +1509,10 @@ function RemoveConfirm({ entry, rows, names, onDone, onCancel }) {
  * pay as one). Remove asks the API first and says what each week goes back
  * to, before Yes, remove (RemoveConfirm). The row for how a rule was before
  * its first change ('-infinity') isn't listed. A change with no changed_by
- * (the ones migration 342 made) shows only its date. Without canRemove
- * (View access) the list is read only.
+ * (the ones migration 342 made) shows only its date. A tip pot's On or Off
+ * has no Remove: a line under it says how to switch it back
+ * (potSwitchHint()), with canRemove only. Without canRemove (View access)
+ * the list is read only.
  */
 export function RuleChangeList({ changes, names, canRemove, onRemoved, empty = 'No rule has been changed from a week yet.' }) {
   const [asking, setAsking] = useState(null) // the entry whose Remove is open
@@ -1528,6 +1523,7 @@ export function RuleChangeList({ changes, names, canRemove, onRemoved, empty = '
     <div className="rounded-lg border divide-y" data-testid="rule-changes">
       {changeEntries(rows).map(e => {
         const c = e.rows[0]
+        const potSwitch = c.rule === 'pot.active'
         const words = entryWords(e, names)
         const last = e.rows.reduce((x, y) => (String(y.changed_at ?? '') > String(x.changed_at ?? '') ? y : x))
         return (
@@ -1540,15 +1536,18 @@ export function RuleChangeList({ changes, names, canRemove, onRemoved, empty = '
               <p className="text-[11px] text-muted-foreground truncate">
                 Changed {last.changed_at ? format(parseISO(String(last.changed_at)), 'd MMM yyyy') : ''}{last.changed_by ? `, ${last.changed_by}` : ''}
               </p>
+              {canRemove && potSwitch && (
+                <p className="text-xs text-muted-foreground" data-testid="rule-pot-undo">{potSwitchHint(c, all, names)}</p>
+              )}
             </div>
-            {canRemove && asking !== e.key && (
+            {canRemove && !potSwitch && asking !== e.key && (
               <button type="button" onClick={() => setAsking(e.key)}
                 aria-label={`Remove the ${e.pay ? 'pay ' : ''}change from ${wcText(c.from_week)}`}
                 className="h-12 px-3 shrink-0 rounded-lg border text-xs font-medium text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation">
                 Remove
               </button>
             )}
-            {canRemove && asking === e.key && (
+            {canRemove && !potSwitch && asking === e.key && (
               <RemoveConfirm entry={e} rows={all} names={names} onCancel={() => setAsking(null)}
                 onDone={r => { setAsking(null); onRemoved?.(r) }} />
             )}

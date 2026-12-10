@@ -1,8 +1,8 @@
 // Rota rules by week (migration 342): the pure parts of services/rotaRules.js,
 // with no database. timelines(), valueAt(), valueBefore(), normalise(),
 // nextTimeline(), sameTimeline(), withoutPot() with potOffFrom() and
-// offPotsOut(), tookOf() / tookTimeline() / sameTook() / restoreFrom(),
-// noneFrom(), changeWeek(), zeroLengthWeek(), pickFromWeek(), wcText(),
+// offPotsOut(), potSwitchText() and noPotText() (the words where a Remove
+// is refused), noneFrom(), changeWeek(), zeroLengthWeek(), pickFromWeek(), wcText(),
 // PAY_RULES, RULE_GROUPS (groupOf(), ownerOf(), a group's fields) and each
 // rule's value schema.
 import { test } from 'node:test'
@@ -13,8 +13,7 @@ import { fileURLToPath } from 'node:url'
 import {
   RULES, SUBJECTS, subjectKey, subjectOf, timelines, valueIn, valueAt, valueBefore, normalise, nextTimeline,
   sameTimeline, zeroLengthWeek, pickFromWeek, sameValue, cleanSurcharges, personal, PAY_RULES, withoutPot,
-  potOffFrom, offPotsOut, RULE_GROUPS, groupOf, ownerOf, noneFrom, changeWeek, wcText, tookOf, tookTimeline, sameTook,
-  restoreFrom,
+  potOffFrom, offPotsOut, RULE_GROUPS, groupOf, ownerOf, noneFrom, changeWeek, wcText, potSwitchText, noPotText,
 } from '../src/services/rotaRules.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -261,38 +260,225 @@ test('withoutPot with every pot\'s On: a source never falls back to a pot that i
   assert.deepEqual(offPotsOut([{ id: 'a', from: '', value: FRESH }], w2, offFrom), [{ id: 'a', from: '', value: FRESH }])
 })
 
-test('tookOf: a source\'s timeline from a week on as a switch-off records it, compared from that week only', () => {
-  const BAR = POT, FLOOR = '44444444-4444-4444-8444-444444444444'
-  const [w1, w2, w3] = ['2026-11-23', '2026-11-30', '2026-12-07']
-  // No rows: the live value in every week.
-  assert.deepEqual(tookOf([], BAR, w2), [{ from_week: null, value: BAR }])
-  // The value just before the week, then each row from it on.
-  const moved = [{ id: 'a', from: '', value: FLOOR }, { id: 'b', from: w2, value: BAR }, { id: 'c', from: w3, value: null }]
-  assert.deepEqual(tookOf(moved, null, w2), [{ from_week: null, value: FLOOR }, { from_week: w2, value: BAR }, { from_week: w3, value: null }])
-  assert.deepEqual(tookOf(moved, null, w3), [{ from_week: null, value: BAR }, { from_week: w3, value: null }])
-  assert.deepEqual(tookTimeline(tookOf(moved, null, w2)), [{ from: '', value: FLOOR }, { from: w2, value: BAR }, { from: w3, value: null }])
-  assert.deepEqual(tookTimeline(null), [])
-  // The same weeks from w2 on, however the rows are cut: the same.
-  assert.ok(sameTook([{ from_week: null, value: FLOOR }, { from_week: w2, value: BAR }], [{ from_week: null, value: BAR }], w2))
-  assert.ok(sameTook([{ from_week: null, value: BAR }], [{ from_week: null, value: BAR }, { from_week: w3, value: BAR }], w2))
-  // What the weeks before w2 have isn't compared.
-  assert.ok(sameTook(tookOf([{ id: 'a', from: '', value: BAR }, { id: 'b', from: w1, value: FLOOR }, { id: 'c', from: w2, value: null }], null, w2),
-    tookOf([{ id: 'a', from: '', value: BAR }, { id: 'c', from: w2, value: null }], null, w2)))
-  // A week from w2 on that differs: changed.
-  assert.ok(!sameTook([{ from_week: null, value: FLOOR }], [{ from_week: null, value: FLOOR }, { from_week: w3, value: null }], w2))
-  assert.ok(!sameTook([{ from_week: null, value: FLOOR }], [{ from_week: null, value: BAR }], w2))
+test('potSwitchText: a pot\'s On or Off has no Remove; the words give the steps, and each later On or Off to make again', () => {
+  const [w1, w2, w3, w4] = ['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07']
+  const tl = (...rows) => rows.map(([from, value]) => ({ from, value }))
+  const head = (what, w) => `Switching Bar tips ${what} from ${wcText(w)} can't be removed. To undo it, `
+  const binFrom = w => `open Bar tips in Tip pots, tap Delete tip pot and switch it off from ${wcText(w)}`
+  const onFrom = w => `open Bar tips in Tip pots, tick On and its sources, and save from ${wcText(w)}`
+  const noPotOf = w => `. Then, in Rule changes, remove the "no pot" change from ${wcText(w)} of each source Delete tip pot sends back to another pot, where it has one`
+  // The bin deletes a pot only from this week: from the row's week it
+  // switches the pot off, so no step says to cancel and stop. An On with
+  // no later rows says what a delete offered from this week does.
+  const deleted = '. If the panel offers Yes, delete instead, that deletes Bar tips, which undoes it too: it is offered only from this week, for a pot that has never held money and that no source fed before this week'
+  // An On: the bin from that week.
+  assert.equal(potSwitchText('Bar tips', true, tl(['', false], [w3, true]), w3),
+    head('on', w3) + binFrom(w3) + deleted + '.')
+  // An Off, the pot off since: one save.
+  assert.equal(potSwitchText('Bar tips', false, tl(['', true], [w3, false]), w3), head('off', w3) + onFrom(w3) + '.')
+  // An Off, the pot on again this week: the bin first, as the editor saves
+  // only what differs from this week.
+  assert.equal(potSwitchText('Bar tips', false, tl(['', true], [w2, false], [w4, true]), w2),
+    head('off', w2) + binFrom(w2) + ', as it is on this week. Then open it again, tick On and its sources, and save from ' + wcText(w2) + '.')
+  // Off, On, Off: the save from w1 replaces the later On and Off; the On is
+  // what it gives those weeks anyway, the Off is made again.
+  const offOnOff = tl(['', true], [w1, false], [w2, true], [w4, false])
+  assert.equal(potSwitchText('Bar tips', false, offOnOff, w1),
+    head('off', w1) + onFrom(w1) + `. Then switch it off again from ${wcText(w4)} with Delete tip pot.`)
+  // The On in the middle: the bin from w2 gives w4 its Off anyway, but not
+  // the sources the Off at w4 took out: their "no pot" change from w4 goes.
+  assert.equal(potSwitchText('Bar tips', true, offOnOff, w2),
+    head('on', w2) + binFrom(w2) + noPotOf(w4) + '.')
+  // Off, On, Off, On (on this week): the bin first, then each later one again.
+  assert.equal(potSwitchText('Bar tips', false, tl(['', true], [w1, false], [w2, true], [w3, false], [w4, true]), w1),
+    head('off', w1) + binFrom(w1) + ', as it is on this week. Then open it again, tick On and its sources, and save from ' + wcText(w1)
+    + `. Then switch it off again from ${wcText(w3)} with Delete tip pot. Then switch it on again from ${wcText(w4)}: tick On and its sources, and save from that week.`)
+  // On, Off, On: the bin from w1, the Off's "no pot" changes, then the last On again.
+  assert.equal(potSwitchText('Bar tips', true, tl(['', false], [w1, true], [w2, false], [w4, true]), w1),
+    head('on', w1) + binFrom(w1) + noPotOf(w2)
+    + `. Then switch it on again from ${wcText(w4)}: tick On and its sources, and save from that week.`)
+  // The rows can come in any order (Rule changes lists the latest first).
+  assert.equal(potSwitchText('Bar tips', false, [...offOnOff].reverse(), w1), potSwitchText('Bar tips', false, offOnOff, w1))
+})
 
-  // restoreFrom: the weeks before as they are, the took list from the week on.
-  const took = tookOf(moved, null, w2)
-  assert.deepEqual(restoreFrom([{ id: 'a', from: '', value: FLOOR }], took, w2),
-    [{ id: 'a', from: '', value: FLOOR }, { from: w2, value: BAR }, { from: w3, value: null }])
-  // A value at the week equal to the one before it merges into it (the earlier row kept).
-  assert.deepEqual(restoreFrom([{ id: 'a', from: '', value: BAR }, { id: 'b', from: w2, value: null }], [{ from_week: null, value: BAR }], w2),
-    [{ id: 'a', from: '', value: BAR }])
-  assert.deepEqual(restoreFrom([{ id: 'a', from: '', value: FLOOR }, { id: 'b', from: w1, value: null }], took, w2),
-    [{ id: 'a', from: '', value: FLOOR }, { id: 'b', from: w1, value: null }, { from: w2, value: BAR }, { from: w3, value: null }])
-  // Each value put back mapped (a pot deleted since: no pot).
-  assert.deepEqual(restoreFrom([{ from: '', value: FLOOR }], took, w2, v => (v === BAR ? null : v)), [{ from: '', value: FLOOR }, { from: w2, value: null }])
+test('noPotText: a source\'s no-pot row while its pot is off says how to put it back, only in a way that is true', () => {
+  const [w1, w2, w3, w4] = ['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07']
+  const tl = (...rows) => rows.map(([from, value]) => ({ from, value }))
+  const who = 'Card tips (Ware)', P = 'pot-p', Q = 'pot-q'
+  const head = w => `${who} stays in no pot while Bar tips is off from ${wcText(w)}. `
+  const undoFirst = 'To put it back, undo that switch-off first (the line under it in Rule changes says how), then remove this change.'
+  // On again later, to this week, and no later change of the source: tick it from then.
+  const onAgain = tl(['', true], [w2, false], [w4, true])
+  assert.equal(noPotText(who, 'Bar tips', onAgain, tl(['', P], [w2, null]), w2),
+    head(w2) + `Bar tips is on again from ${wcText(w4)}: to put it back from then, open Bar tips in Tip pots, tick ${who} and save from ${wcText(w4)}.`)
+  // Off from then to this week: switch it on again, then remove this change
+  // (the Remove keeps the source's later move to Q).
+  assert.equal(noPotText(who, 'Bar tips', tl(['', true], [w2, false]), tl(['', P], [w2, null], [w3, Q]), w2),
+    head(w2) + `To put it back, switch Bar tips on again from ${wcText(w2)} in Tip pots, then remove this change.`)
+  // On again later, but the source has a later change (ticking it would
+  // replace that), or the pot goes off again after (the source would feed
+  // an off pot): undo the switch-off first.
+  assert.equal(noPotText(who, 'Bar tips', onAgain, tl(['', P], [w2, null], [w3, Q]), w2), head(w2) + undoFirst)
+  assert.equal(noPotText(who, 'Bar tips', tl(['', true], [w1, false], [w2, true], [w4, false]), tl(['', P], [w1, null]), w1), head(w1) + undoFirst)
+  // A row from a week after the pot's Off names the Off's week.
+  assert.equal(noPotText(who, 'Bar tips', tl(['', true], [w1, false]), tl(['', P], [w3, null]), w3),
+    head(w1) + `To put it back, switch Bar tips on again from ${wcText(w3)} in Tip pots, then remove this change.`)
+  // Off before every week and no later row: no week to name, and never on,
+  // so not "on again".
+  const offAll = `${who} stays in no pot while Bar tips is off. `
+  assert.equal(noPotText(who, 'Bar tips', tl(['', false]), tl(['', P], [w2, null]), w2),
+    offAll + `To put it back, switch Bar tips on from ${wcText(w2)} in Tip pots, then remove this change.`)
+  // A pot made from a later week (off before it, on from w3 to this week):
+  // no switch-off to undo and never on before, so from its On, never "on
+  // again"; with a later change of the source, that save replaces it, so it
+  // is made again.
+  const made = tl(['', false], [w3, true])
+  assert.equal(noPotText(who, 'Bar tips', made, tl(['', P], [w1, null]), w1),
+    offAll + `Bar tips is on from ${wcText(w3)}: to put it back from then, open Bar tips in Tip pots, tick ${who} and save from ${wcText(w3)}.`)
+  assert.equal(noPotText(who, 'Bar tips', made, tl(['', P], [w1, null], [w4, Q]), w1),
+    offAll + `Bar tips is on from ${wcText(w3)}: to put it back from then, open Bar tips in Tip pots, tick ${who} and save from ${wcText(w3)}, then make again the later changes its confirm says it replaces.`)
+  // The source moved on at w2, before the pot's On: the pot is off in every
+  // week of the change, so nothing to put it back into.
+  const nothingUntil = w => offAll + `Bar tips is off in every week from then up to the next change of ${who}, from ${wcText(w)}, `
+    + 'and that change sets which pot it feeds from then, so there is nothing to put it back into.'
+  assert.equal(noPotText(who, 'Bar tips', made, tl(['', P], [w1, null], [w2, Q]), w1), nothingUntil(w2))
+  // The source's next change in the very week the pot comes on: from then
+  // that change decides, and before it the pot is off, so ticking it from
+  // then and making that change again would change no week.
+  assert.equal(noPotText(who, 'Bar tips', made, tl(['', P], [w1, null], [w3, Q]), w1), nothingUntil(w3))
+  // Made from w2 and off again from w4: on from w2 until w4, so ticked from
+  // w2 and unticked from w4 (a save of the sources alone, which leaves the
+  // pot's On and Off as they are).
+  assert.equal(noPotText(who, 'Bar tips', tl(['', false], [w2, true], [w4, false]), tl(['', P], [w1, null]), w1),
+    offAll + `Bar tips is on from ${wcText(w2)} until ${wcText(w4)}: to put it back in those weeks, open Bar tips in Tip pots, `
+    + `tick ${who} and save from ${wcText(w2)}, then untick it and save from ${wcText(w4)}.`)
+  // On, off and on again, on this week: never "nothing to put it back into";
+  // each week it is on, and only those.
+  assert.equal(noPotText(who, 'Bar tips', tl(['', false], [w2, true], [w3, false], [w4, true]), tl(['', P], [w1, null]), w1),
+    offAll + `Bar tips is on from ${wcText(w2)} until ${wcText(w3)} and from ${wcText(w4)}: to put it back in those weeks, `
+    + `open Bar tips in Tip pots, tick ${who} and save from ${wcText(w2)}, then untick it and save from ${wcText(w3)}, `
+    + `then tick it again and save from ${wcText(w4)}.`)
+  // The same with the source moved on at w4: the stretch from w4 is the
+  // change's own, and the change is made again after.
+  assert.equal(noPotText(who, 'Bar tips', tl(['', false], [w2, true], [w3, false], [w4, true]), tl(['', P], [w1, null], [w4, Q]), w1),
+    offAll + `Bar tips is on from ${wcText(w2)} until ${wcText(w3)}: to put it back in those weeks, `
+    + `open Bar tips in Tip pots, tick ${who} and save from ${wcText(w2)}, then untick it and save from ${wcText(w3)}, `
+    + 'then make again the later changes the first save\'s confirm says it replaces.')
+  // The source ticked into the pot again at w3, so in it this week: the
+  // editor shows it ticked, so it is unticked from w2 first; the change at
+  // w3 is the one the saves leave in place, so nothing is made again.
+  assert.equal(noPotText(who, 'Bar tips', tl(['', false], [w2, true]), tl(['', P], [w1, null], [w3, P]), w1),
+    offAll + `Bar tips is on from ${wcText(w2)}: to put it back from then, open Bar tips in Tip pots, untick ${who} and save from `
+    + `${wcText(w2)} (it is in Bar tips this week, and a save writes only what differs from this week), then tick it again and save from ${wcText(w2)}.`)
+})
+
+// Every shape of a pot's On over five weeks, every week of a source's no-pot
+// row while that pot is off, and every later change of the source (one or
+// two, to the pot, another pot or none): the words are followed with the
+// real timeline functions, as the pot editor's saves write them (a tick or
+// untick from a week replaces the source's later rows; a tick of a source
+// the pot already has, or an untick of one it hasn't, changes nothing, so
+// each is checked to be possible), and the source must then feed the pot in
+// exactly the weeks from the row to its next change that the pot is on, with
+// every other week as before. Words that say nothing can be done must be
+// true too.
+test('noPotText: following the words gives the source back in every week the pot is on, in every shape', () => {
+  const W = ['2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30']
+  const weekOf = new Map(W.map(w => [wcText(w), w]))
+  const P = 'pot-p', Q = 'pot-q'
+  const WC = '(w\\/c \\d{1,2} [A-Za-z]+ \\d{4})'
+  const tick = new RegExp(`^(?:open Bar in Tip pots, )?tick (?:Src|it again) and save from ${WC}$`)
+  const untick = new RegExp(`^(?:open Bar in Tip pots, )?untick (?:Src|it) and save from ${WC}(?: \\(it is in Bar this week, and a save writes only what differs from this week\\))?$`)
+  const redo = new RegExp(`^make again the later changes (?:its|the first save's) confirm says it replaces(?:, from ${WC} on)?$`)
+  const seen = { steps: 0, switchOn: 0, undoFirst: 0, nothing: 0 }
+  for (let mask = 0; mask < 64; mask++) {
+    let v = (mask & 1) === 1
+    const pot = [{ from: '', value: v }]
+    W.forEach((w, i) => { if (mask & (2 << i)) { v = !v; pot.push({ from: w, value: v }) } })
+    const potOn = w => valueIn(pot, w, true)
+    for (const from of W.filter(w => potOn(w) === false)) {
+      const after = W.filter(w => w > from)
+      const tails = [[]]
+      for (const a of after) {
+        for (const x of [P, Q]) {
+          tails.push([[a, x]])
+          for (const b of after.filter(w => w > a)) for (const y of [P, Q, null].filter(y => y !== x)) tails.push([[a, x], [b, y]])
+        }
+      }
+      for (const tail of tails) {
+        let id = 0
+        const src = [{ from: '', value: P }, { from, value: null }, ...tail.map(([w, value]) => ({ from: w, value }))]
+          .map(e => ({ id: 'r' + ++id, ...e }))
+        const words = noPotText('Src', 'Bar', pot, src, from)
+        const label = `${JSON.stringify(pot)} ${JSON.stringify(src)}: ${words}`
+        const next = tail[0]?.[0]
+        const inChange = w => w >= from && (next === undefined || w < next)
+        const since = pot.filter(e => e.from <= from).at(-1).from
+        if (words.includes('undo that switch-off first')) {
+          // potSwitchSteps() words that; here only that there is one.
+          assert.ok(since !== '', label)
+          seen.undoFirst++
+          continue
+        }
+        if (words.includes('nothing to put it back into')) {
+          assert.ok(W.every(w => !inChange(w) || !potOn(w)), label)
+          seen.nothing++
+          continue
+        }
+        const on = words.match(/To put it back, switch Bar on (?:again )?from (w\/c .+) in Tip pots, then remove this change\.$/)
+        if (on) {
+          // The pot editor's On from that week, then the Remove: the source
+          // back to the pot it fed while that pot is on (offPotsOut()).
+          assert.equal(weekOf.get(on[1]), from, label)
+          const potAfter = normalise(nextTimeline(pot, { from, value: true, tail: true }).list)
+          const onMap = new Map([[P, { list: potAfter, tail: true }]])
+          const rest = src.filter(e => !(e.from === from && e.value === null))
+          const out = offPotsOut(rest, from, (potId, a, b) => potOffFrom(onMap, potId, a, b))
+          for (const w of ['', ...W]) {
+            assert.equal(valueIn(out, w, P), inChange(w) ? P : valueIn(src, w, P), `${label} at ${w}`)
+            if (inChange(w)) assert.equal(valueIn(potAfter, w, true), true, `${label}: the pot on at ${w}`)
+          }
+          seen.switchOn++
+          continue
+        }
+        const m = words.match(/: to put it back (?:from then|in those weeks), (.+)\.$/)
+        assert.ok(m, label)
+        let list = src.map(e => ({ ...e }))
+        const live = () => { const n = normalise(list); return n.length ? n[n.length - 1].value : P }
+        let replaced = null
+        for (const part of m[1].split(', then ')) {
+          const t = part.match(tick), u = part.match(untick)
+          if (t || u) {
+            const week = weekOf.get((t ?? u)[1])
+            assert.ok(week, `${label}: ${part}`)
+            if (t) assert.notEqual(live(), P, `${label}: ${part} (already ticked)`)
+            else assert.equal(live(), P, `${label}: ${part} (not ticked)`)
+            const step = nextTimeline(list, { from: week, value: t ? P : null, tail: P })
+            replaced ??= step.replaces
+            list = step.list
+          } else {
+            // Each change the first save replaced made again, from the week
+            // named on; each one a change from what the source has then.
+            const r = part.match(redo)
+            assert.ok(r && next !== undefined && replaced?.length, `${label}: ${part}`)
+            const start = r[1] ? weekOf.get(r[1]) : replaced[0].from
+            assert.ok(start === replaced[0].from || start === replaced[1]?.from, `${label}: ${part}`)
+            for (const e of replaced.filter(e => e.from >= start)) {
+              assert.ok(!sameValue(live(), e.value), `${label}: making again ${e.from} changes nothing`)
+              list = nextTimeline(list, { from: e.from, value: e.value, tail: P }).list
+            }
+          }
+        }
+        for (const w of ['', ...W]) {
+          const want = inChange(w) ? (potOn(w) ? P : null) : valueIn(src, w, P)
+          assert.equal(valueIn(list, w, P), want, `${label} at ${w}`)
+        }
+        seen.steps++
+      }
+    }
+  }
+  // Each kind of words came up.
+  for (const [k, n] of Object.entries(seen)) assert.ok(n > 0, k)
 })
 
 test('RULE_GROUPS: a person\'s pay type, paid per, rate and own shift rates are one pay, all of them pay rules', async () => {

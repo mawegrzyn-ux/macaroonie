@@ -52,12 +52,9 @@
 //          a line's kind is fixed once it has amounts; deleting one with amounts switches it off
 //   GET    /sc-sources                 every venue's SC sources with their pot (this week)
 //   DELETE /rule-changes/:changeId     undo a change: its weeks take the value before it (a
-//                                       person's pay: that week's whole pay; a pot's On: its
-//                                       sources out of it while it is off, as a switch-off; a
-//                                       pot's Off: every source its switch-off changed back as
-//                                       it was, from the Off row's took, those changed since
-//                                       listed in left); ?dry_run=true; one that moves no week
-//                                       is refused (422, the dry run's blocked)
+//                                       person's pay: that week's whole pay); ?dry_run=true; a
+//                                       pot's On or Off can't be removed, nor can one that moves
+//                                       no week (422; the dry run's blocked says why and how)
 //
 // Staff (per venue; `staff` module):
 //   GET    /venues/:venueId/staff               with role, per-shift rates, changes (their role
@@ -556,14 +553,17 @@ async function loadRemoved(tx, tenantId, venueId, monday) {
 // The pay payload covers two permissions: `rota_pay` (hours and pay) and
 // `rota_tips` (pots, points, shares, moves). Strip whichever the caller
 // can't view, so a role can be given one without the other.
-const PAY_ROW_FIELDS = ['pay_type', 'pay_basis', 'computed_pay', 'pay_override', 'pay', 'base_pay', 'adjustments',
+export const PAY_ROW_FIELDS = ['pay_type', 'pay_basis', 'computed_pay', 'pay_override', 'pay', 'base_pay', 'adjustments',
   'extra_pay', 'deductions', 'advance', 'advance_repay', 'carried_owed', 'pay_shortfall',
   'pay_method', 'bank_pay', 'cash_pay']
-const TIP_ROW_FIELDS = ['base_points', 'points_adjustment', 'points_nudge', 'tip_adjustment', 'tip_unallocated', 'points',
+export const TIP_ROW_FIELDS = ['base_points', 'points_adjustment', 'points_nudge', 'tip_adjustment', 'tip_unallocated', 'points',
   'pot_shares', 'pot_shares_exact', 'tip_share', 'tip_share_from_pots', 'tip_balance', 'tip_cash', 'tip_bank']
-const TIP_TOTAL_FIELDS = ['points', 'tips_gross', 'surcharges', 'tips_in', 'tips_shared',
+export const TIP_TOTAL_FIELDS = ['points', 'tips_gross', 'surcharges', 'tips_in', 'tips_shared',
   'kept_by_house', 'tips_added', 'tips_taken_out', 'tips_unallocated', 'tips_bank', 'tips_cash', 'tips_handed_on',
-  'tips_carried_in', 'points_unallocated', 'tips_unallocated_points', 'tips_carry_out']
+  'tips_carried_in', 'points_unallocated', 'tips_unallocated_points', 'tips_carry_out',
+  // What stays in the cash or bank after paying out, and its reasons (RR2).
+  'tips_cash_in', 'tips_bank_in', 'tips_cash_left', 'tips_bank_left', 'tips_left_over', 'tips_paid_over',
+  'tips_not_shared', 'tips_typed_over', 'tips_set_aside', 'tips_floored']
 
 export function redactWeek(week, { pay, tips }) {
   const out = { ...week, access: { pay, tips } }
@@ -935,33 +935,39 @@ export default async function rotaRoutes(app) {
     })
   })
 
-  // A pot that has held money (amounts on its lines, manual shares, payees)
-  // or been fed by a source in a week before this one (a source.pot row
-  // naming it from before this week, or a source feeding it through the
-  // live column with no rows, which is every week: counted only when the
-  // rota holds something before this week, as in a group with nothing on it
-  // yet every save is for every week) is switched off from the week
-  // (from_week); earlier weeks keep it and their amounts. A pot off in a
-  // week still collects that week's source money (buildWeek() keeps it), so
+  // The bin deletes a pot only from this week (no from_week, this week's
+  // Monday, or any week in a group with nothing on the rota before this
+  // week, where every save is for every week), and only one that has never
+  // held money (amounts on its lines, manual shares, payees) and that no
+  // source fed before this week (a source.pot row naming it from before
+  // this week, or a source feeding it through the live column with no rows,
+  // which is every week: counted only when the rota holds something before
+  // this week). Its own changes by week (On, sharing, payout), and the
+  // source.pot rows its making wrote this week, are not use. From an earlier
+  // week it is always switched off from that week, whatever it held: the
+  // test reads money and source rows as they are now, and an earlier
+  // switch-off has deleted the rows that ticked sources into the pot from
+  // its week, so a pot judged never used from a past week may have shared
+  // tips then, and a delete would lose those weeks (and trap the undo steps
+  // of a switch-off, potSwitchSteps() in shared/tipPots.js: RR2 fix 3). A
+  // switch-off keeps earlier weeks and their amounts. A pot off in a week
+  // still collects that week's source money (buildWeek() keeps it), so
   // every source naming it is taken out of it from that week too
   // (withoutPot(): a source moved into it from then goes back to the pot it
   // fed before, unless that pot is off then too, one feeding it then feeds
-  // no pot until its next change, a later move to another pot stays). Its
-  // own changes by week (On, sharing, payout), and the source.pot rows its
-  // making wrote this week, are not use. The Off row the switch-off writes
-  // keeps each source's timeline from that week before and after it
-  // (rota_rule_changes.took, not on a dry run), so removing that row puts
-  // every source it changed back (removeRuleChange()). Otherwise it is
-  // deleted: its sources are given back the same way first, and its own
-  // rows go with it (ON DELETE CASCADE). A switch-off that would take
-  // source money out of a week whose shares were typed by hand leaves that
-  // week paying out more
-  // than the pot holds, so it is refused (422; the dry run lists
-  // typed_weeks and says why in blocked). ?dry_run=true says which:
-  // { action: 'delete', changes } (each source given back; one going back
-  // to a pot that is off from a later week has none_from, the week it feeds
-  // no pot from), or the
-  // switch-off's impact with what it found (used: 'money' or 'source'),
+  // no pot until its next change, a later move to another pot stays). A
+  // switch-off has no Remove: the pot is switched on again in its editor
+  // from that week, its sources ticked. A delete gives its sources back the
+  // same way first, and its own rows go with it (ON DELETE CASCADE). A
+  // switch-off that would take source money out of a week whose shares
+  // were typed by hand leaves that week paying out more than the pot holds,
+  // so it is refused (422; the dry run lists typed_weeks and says why in
+  // blocked). ?dry_run=true says which: { action: 'delete', changes,
+  // every_week } (each source given back; one going back to a pot that is
+  // off from a later week has none_from, the week it feeds no pot from;
+  // every_week: no earlier week to pick, so the bin deletes it from any),
+  // or the switch-off's impact with what it found (used: 'money', 'source',
+  // or 'none' from an earlier week for a pot this week's bin would delete),
   // typed_weeks and blocked, whether there is nothing to do from the week
   // picked (already_off) and, when its On is off from then already, since
   // when (off_from, null when it is off in every week).
@@ -996,23 +1002,23 @@ export default async function rotaRoutes(app) {
       `
       const on = await potsOn(tx, req.tenantId)
       const unhook = named.map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, timeline: withoutPot(pot.id, { on }) }))
-      if (!money && !source) {
+      // The week picked: a delete only from this week (above).
+      const week = await fromWeekFor(tx, req.tenantId, q.from_week)
+      const thisWeekBin = now.every_week || week.from_week === now.this_week
+      if (thisWeekBin && !money && !source) {
         const given = await setRules(tx, req, unhook, { fromWeek: q.from_week, dryRun: q.dry_run })
         if (!q.dry_run) await tx`DELETE FROM tip_pots WHERE id = ${pot.id} AND tenant_id = ${req.tenantId}`
-        return { action: 'delete', changes: given.changes }
+        return { action: 'delete', changes: given.changes, every_week: now.every_week }
       }
       // Shares typed by hand in a week the switch-off takes source money
       // out of: refused before anything is written.
-      const week = await fromWeekFor(tx, req.tenantId, q.from_week)
       const typed = await typedShareWeeks(tx, req.tenantId, pot, named.map(s => s.id), week.from === 'start' ? '' : week.from, on)
       const blocked = typed.length ? typedShareText(pot, typed, week.this_week) : null
       if (blocked && !q.dry_run) throw httpError(422, blocked)
-      // The Off row it writes keeps what it did to the sources (took), so
-      // removing that row puts them back (removeRuleChange()).
       const impact = await setRules(tx, req, [{ rule: 'pot.active', subj: { pot_id: pot.id }, value: false }, ...unhook],
-        { fromWeek: q.from_week, dryRun: q.dry_run, took: true })
+        { fromWeek: q.from_week, dryRun: q.dry_run })
       return {
-        action: 'switch_off', used: money ? 'money' : 'source', ...impact,
+        action: 'switch_off', used: money ? 'money' : source ? 'source' : 'none', ...impact,
         ...(await offState(tx, req.tenantId, 'pot.active', pot.id, impact)),
         typed_weeks: typed, blocked,
       }
@@ -1073,15 +1079,14 @@ export default async function rotaRoutes(app) {
 
   // Undo a change of a rule by week (migration 342): the weeks it covered
   // take the value before it. A change of a person's pay takes their whole
-  // pay changed that week with it (pay type, paid per, rate, own rates);
-  // a pot's On taken away is a switch-off of the pot from the weeks it is
-  // off (its sources out of it, as withoutPot()), and a pot's Off taken away
-  // puts back the sources its switch-off took out (from the Off row's took;
-  // one changed since stays as it is and is listed in left). ?dry_run=true
-  // (or dry_run in the body) changes nothing and says what it would do
-  // (removeRuleChange()'s reply, each change from the week it moves); one
-  // that would move no week says why in blocked, and is refused (422). A
-  // person's change needs the same permission.
+  // pay changed that week with it (pay type, paid per, rate, own rates). A
+  // pot's On or Off can't be removed: it is switched back from the same week
+  // with the bin or the pot editor, and the refusal says how
+  // (potSwitchText()). ?dry_run=true (or dry_run in the body) changes
+  // nothing and says what it would do (removeRuleChange()'s reply, each
+  // change from the week it moves); a pot's On or Off, or one that would move
+  // no week, says why in blocked and is refused (422). A person's change
+  // needs the same permission.
   app.delete('/rule-changes/:changeId', { preHandler: requirePermission('staff', 'manage') }, async (req) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {}
     const q = RemoveQuery.parse({ ...(req.query ?? {}), ...('dry_run' in body ? { dry_run: body.dry_run } : {}) })

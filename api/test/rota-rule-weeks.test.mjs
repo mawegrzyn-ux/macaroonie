@@ -39,28 +39,49 @@
 //      own rates included, from an earlier week replaces the later pay; an
 //      own rate alone keeps that week's pay type; removing a week's pay
 //      change takes the whole pay of that week, with a dry run
-//   29 undoing the week a pot came back on is its switch-off from then: a
-//      source moved into it while it is off goes back to the pot it fed
-//      before (also one moved in a week after the On, worded from the week
-//      it moves), one moved in a week it is on again stays, one feeding
-//      it from before feeds no pot (off_pot names the pot)
-//   30 undoing a pot's switch-off puts the sources it took out back in it,
-//      in one Remove; removing a source's no-pot row while its pot is
-//      still off moves no week, so the dry run says why (blocked) and the
-//      Remove is refused
-//   31 the bin's switch-off keeps what it did to the sources on its Off row
-//      (took; a dry run keeps none, nor does any other way of switching a
-//      pot off), and undoing it undoes all of it in one Remove: a source
-//      moved into the pot from the Off week comes back into it (the
-//      browser's Online tips case, with the pot's money in both weeks as
-//      before the bin), one feeding it in every week too; a source changed
-//      by hand since stays as it is and is listed in left; a pot binned this
-//      week and again from last week is put back whole by one Remove (the
-//      second Off row takes in what the first kept)
-//   32 a no-pot row another save wrote at a pot's Off week because the pot
-//      was off then (another pot binned sends a source back to it; an
-//      earlier Off of the same pot undone takes the source out again) goes
-//      with that Off's undo too, though its took doesn't list the source
+//   29 a pot's switch-off has no Remove (blocked in the dry run, 422,
+//      nothing written, the words say how): the editor's On from that week
+//      with its sources ticked puts it back in one save; a source's no-pot
+//      row while the pot is off is refused and says how (the pot on again
+//      from that week, then the Remove; or, the pot on again from a later
+//      week, the source ticked from then); a pot on again this week takes
+//      the bin from that week first
+//   30 the bin's switch-off from last week put back by the editor, every
+//      source and both weeks' pay as before the bin: a source moved in a
+//      week after the Off by a second save from that week, one that fed
+//      the pot and moved to another pot since left unticked and its no-pot
+//      row removed once the pot is on, one ticked in from the Off week and
+//      moved to another pot since ticked, then ticked in that pot again; a
+//      pot's On has no Remove either, and the bin from its week switches a
+//      pot never used off (it deletes one only from this week); took is gone
+//   31 a pot with later On and Off rows: the words make each later one
+//      again, and following them leaves the later weeks as they were; a
+//      source's no-pot row another pot's bin wrote; a pot shared by hand
+//      with a share typed in a week the bin reaches: cleared, the steps
+//      followed, typed again where the pot is on again, and not where an
+//      On was undone; an On with a later Off: the bin, then the Off's no-pot
+//      change of the source it sends back removed; a pot made from a later
+//      week, off and on again since: a source's no-pot row names each
+//      stretch it is on in, and ticking and unticking as the words say puts
+//      the source in it in exactly those weeks; a pot never used, on this
+//      week: the bin from its switch-off's week switches it off (it deletes
+//      only from this week), and following the words leaves it on in every
+//      week, its source ticked this week again by a second save
+//   32 a pot fed only by a source ticked into it from its Off's week, on
+//      again since: today's rows show it never used (the switch-off took the
+//      source out), but the bin from that earlier week switches it off, and
+//      the On with its sources from the week puts the source back in every
+//      week it was in before
+//   33 the Off's words followed as an operator would (followSteps(): the pot
+//      editor's save rule, and Help's: the sources ticked into the pot from
+//      the Off's week ticked in its save, one ticked in only in a later week
+//      by a second save from that week), for a source ticked in only in a
+//      later week, one ticked back in this week by the later On, one ticked
+//      in this week by its own save after an On without it, and a pot
+//      switched off in its editor with a source ticked in this week: every
+//      week's pot for each source, and the pot's On, as before the switch-off
+//   34 the bin deletes a pot never used only from this week; from an earlier
+//      week it switches it off (used 'none'), and the dry run says which
 // Case 23 also has a source going back to a pot that is off from a later
 // week (none_from), and case 25 the words for shares typed this week.
 // A save writes only what it changes: a pot's whole source list sent back
@@ -91,6 +112,10 @@ const isMonday = d => new Date(d + 'T00:00:00Z').getUTCDay() === 1
 // "w/c 7 Dec 2026", as the API words a week.
 const wc = monday => 'w/c ' + new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
   .format(new Date(monday + 'T12:00:00Z'))
+// The words for an On with no later rows (potSwitchSteps() in
+// shared/tipPots.js): the bin deletes a pot never used only from this week,
+// where the panel starts, and that delete undoes the On too.
+const onDelete = name => `If the panel offers Yes, delete instead, that deletes ${name}, which undoes it too: it is offered only from this week, for a pot that has never held money and that no source fed before this week.`
 const reach = impact => impact.past_weeks.map(p => [p.venue_name, p.from, p.to, p.weeks])
 const moves = impact => impact.changes.map(c => [c.rule, c.from, c.to])
 const count = async (table, where) => (await sql`SELECT count(*)::int AS n FROM ${sql(table)} WHERE ${where}`)[0].n
@@ -103,6 +128,104 @@ async function status(promise) {
 const bodies = entries => entries.map(({ staff_id, work_date, shift_id, start_time, end_time, status }) =>
   ({ staff_id, work_date, shift_id, start_time, end_time, status }))
 const putEntries = (week, entries) => owner.put(`${R}/venues/${V}/weeks/${week}/entries`, { entries })
+
+// The pot editor (PotForm), as an operator uses it: opened on the pot as it
+// is this week, a tick or untick toggles against what is ticked now (a
+// source already ticked can't be ticked again), and Save from a week sends
+// is_active only when it differs from this week and source_ids only when a
+// tick changed. Returns what it sent, or null when there was nothing to save.
+async function potEditor(potId, { on, tick = [], untick = [] }, week) {
+  const pot = (await setup()).pots.find(p => p.id === potId)
+  const now = new Set(pot.source_ids)
+  const added = tick.filter(id => !now.has(id))
+  const taken = untick.filter(id => now.has(id))
+  const body = {
+    ...(on !== undefined && on !== pot.is_active ? { is_active: on } : {}),
+    ...(added.length || taken.length ? { source_ids: [...new Set([...pot.source_ids.filter(id => !taken.includes(id)), ...added])] } : {}),
+  }
+  if (!Object.keys(body).length) return null
+  await ok(owner.patch(`${R}/pots/${potId}`, { ...body, from_week: week }), 'pot editor from ' + week)
+  return body
+}
+
+// Follows a pot's switch-back words (potSwitchSteps(), as the refusal and
+// Rule changes give them) through the routes as an operator would: each bin
+// step picks its week in the panel (the dry run must switch the pot off),
+// each save is the pot editor's (potEditor()), and "its sources" are Help's:
+// ticks[week] lists the sources to tick from that week. Those of the step's
+// own week are ticked in its save; a later week's (a source ticked into the
+// pot only in a later week) are a second save from that week, made in week
+// order before any step from a later week. Returns the steps it read.
+async function followSteps(potId, words, ticks = {}, weeks = []) {
+  const steps = words.slice(words.indexOf('To undo it, ') + 'To undo it, '.length, -1).split('. ')
+  const week = text => {
+    const w = weeks.find(x => wc(x) === text)
+    assert.ok(w, 'a week the test knows: ' + text)
+    return w
+  }
+  const WC = '(w/c \\d{1,2} \\w+ \\d{4})'
+  const extra = new Set()
+  let sentBack = []
+  const extrasBefore = async limit => {
+    for (const y of [...extra].sort()) {
+      if (limit != null && y >= limit) continue
+      extra.delete(y)
+      await potEditor(potId, { tick: ticks[y] }, y)
+    }
+  }
+  const bin = async w => {
+    await extrasBefore(w)
+    const dry = await ok(owner.delete(`${R}/pots/${potId}?from_week=${w}&dry_run=true`))
+    assert.equal(dry.action, 'switch_off', 'the bin from ' + w + ' switches it off')
+    assert.equal(dry.blocked, null)
+    sentBack = dry.changes.filter(c => c.rule === 'source.pot' && c.to).map(c => c.subj.source_id)
+    assert.equal((await owner.delete(`${R}/pots/${potId}?from_week=${w}`)).status, 204)
+  }
+  for (const step of steps) {
+    let m
+    if ((m = step.match(new RegExp(`tap Delete tip pot and switch it off from ${WC}(, as it is on this week)?$`)))) {
+      await bin(week(m[1]))
+    } else if ((m = step.match(new RegExp(`^Then switch it off again from ${WC} with Delete tip pot$`)))) {
+      await bin(week(m[1]))
+    } else if ((m = step.match(new RegExp(`^(?:open .+ in Tip pots|Then open it again), tick On and its sources, and save from ${WC}$`)))) {
+      const w = week(m[1])
+      await potEditor(potId, { on: true, tick: ticks[w] ?? [] }, w)
+      for (const y of Object.keys(ticks)) if (y > w) extra.add(y)
+    } else if ((m = step.match(new RegExp(`^Then switch it on again from ${WC}: tick On and its sources, and save from that week$`)))) {
+      const w = week(m[1])
+      await extrasBefore(w)
+      extra.delete(w)
+      await potEditor(potId, { on: true, tick: ticks[w] ?? [] }, w)
+    } else if ((m = step.match(new RegExp(`^Then, in Rule changes, remove the "no pot" change from ${WC} of each source Delete tip pot sends back to another pot, where it has one$`)))) {
+      const w = week(m[1])
+      for (const id of sentBack) {
+        const row = (await setup()).changes.find(c => c.rule === 'source.pot' && c.source_id === id && c.from_week === w && c.value === null)
+        if (row) await ok(owner.delete(`${R}/rule-changes/${row.id}`), 'no-pot row removed')
+      }
+    } else if (!step.startsWith('If the panel offers Yes, delete instead')) {
+      assert.fail('a step the operator can follow: ' + step)
+    }
+  }
+  await extrasBefore(null)
+  return steps
+}
+
+// Each week: the pot that holds each source's money (the Rota page's own
+// figures), and whether each pot is on (its pot.active rows, else its live
+// On in every week).
+async function potWeeksState(weeks, srcs, pots) {
+  const s = await setup()
+  const onIn = (potId, week) => {
+    const rows = s.changes.filter(c => c.rule === 'pot.active' && c.pot_id === potId).sort((a, b) => (a.from_week < b.from_week ? -1 : 1))
+    if (!rows.length) return s.pots.find(p => p.id === potId)?.is_active ?? null
+    return rows.filter(c => c.from_week <= week).at(-1)?.value ?? null
+  }
+  return Promise.all(weeks.map(async week => {
+    const p = await payOf(week)
+    return [week, ...srcs.map(x => p.pots.find(y => (y.sources ?? []).some(z => z.id === x.id))?.name ?? null),
+      ...pots.map(x => onIn(x.id, week))]
+  }))
+}
 
 before(async () => {
   ids = await resetAndSeed()
@@ -817,7 +940,7 @@ test('deletes: a shift or pot made this week goes at once with its rows; what wa
   const own = () => count('rota_rule_changes', sql`shift_id = ${brunch.id} OR pot_id = ${oops.id}`)
   assert.equal(await own(), 4, 'each: off before this week, on from it')
   assert.deepEqual(await ok(ownerB.delete(`${R}/shifts/${brunch.id}?dry_run=true`)), { action: 'delete' })
-  assert.deepEqual(await ok(ownerB.delete(`${R}/pots/${oops.id}?dry_run=true`)), { action: 'delete', changes: [] })
+  assert.deepEqual(await ok(ownerB.delete(`${R}/pots/${oops.id}?dry_run=true`)), { action: 'delete', changes: [], every_week: false })
   assert.equal((await ownerB.delete(`${R}/shifts/${brunch.id}`)).status, 204)
   assert.equal((await ownerB.delete(`${R}/pots/${oops.id}`)).status, 204)
   assert.equal(await count('rota_shifts', sql`id = ${brunch.id}`), 0)
@@ -1314,128 +1437,15 @@ test('own shift rates are part of the pay: a pay change from a week sets the who
   }
 })
 
-test('undoing the week a pot came back on takes the sources moved into it out of it while it is off', async () => {
-  const C = `/api/venues/${V}/cash-recon`
-  const [t21, t14, t7] = [addDays(thisWeek, -21), addDays(thisWeek, -14), addDays(thisWeek, -7)]
-  const { floor } = seed.pot
-  const sources = () => ok(owner.get(R + '/sc-sources'))
-  const srcRows = async id => (await setup()).changes.filter(c => c.rule === 'source.pot' && c.source_id === id).map(c => [c.from_week, c.value])
-  const potRows = async id => (await setup()).changes.filter(c => c.rule === 'pot.active' && c.pot_id === id)
-  const tidy = c => [c.rule, c.week, c.was, c.to, c.now, c.none_from ?? null, c.off_pot ?? null]
-  const addSc = async (day, source, amount) => {
-    const had = await ok(owner.get(`${C}/daily/${day}`))
-    const sc = (had?.sc_entries ?? []).map(e => ({ source_id: e.source_id, amount: Number(e.amount) }))
-    await ok(owner.put(`${C}/daily/${day}`, { sc: [...sc, { source_id: source.id, amount }] }), 'sc ' + day)
-  }
-  const tipJug = async name => {
-    const jug = await ok(owner.post(`${C}/config/sc-sources`, { name, type: 'tips' }))
-    const onFloor = (await sources()).filter(s => s.tip_pot_id === floor.id).map(s => s.id)
-    await ok(owner.patch(`${R}/pots/${floor.id}`, { source_ids: [...onFloor, jug.id], from_week: 'start' }), name + ' to Floor tips')
-    return jug
-  }
-  const held = async (name, week = thisWeek) => potOf(await payOf(week), name)?.sources_total ?? 0
-  const fedBy = async (name, week = thisWeek) => (potOf(await payOf(week), name)?.sources ?? []).map(s => s.name).sort()
-
-  // (a) Jug feeds Floor tips in every week, with £25 this week. Kitchen is
-  // off from two weeks back, on again from last week, and Jug moved into it
-  // from last week.
-  const jug = await tipJug('Jug')
-  await addSc(thisWeek, jug, 25)
-  const kitchen = await ok(owner.post(R + '/pots', { name: 'Kitchen', distribution: 'points', from_week: 'start' }))
-  await ok(owner.patch(`${R}/pots/${kitchen.id}`, { is_active: false, from_week: t14 }), 'off from two weeks back')
-  await ok(owner.patch(`${R}/pots/${kitchen.id}`, { is_active: true, from_week: t7 }), 'on from last week')
-  await ok(owner.patch(`${R}/pots/${kitchen.id}`, { source_ids: [jug.id], from_week: t7 }), 'Jug to Kitchen from last week')
-  assert.deepEqual(await srcRows(jug.id), [[t7, kitchen.id], ['-infinity', floor.id]])
-  assert.equal(await held('Kitchen'), 25)
-  const floorHeld = await held('Floor tips')
-
-  // Undoing last week's On is a switch-off of Kitchen from last week: Jug's
-  // move into it goes, so Jug is back on Floor tips (on in every week), as
-  // the bin's switch-off from that week leaves it, and the dry run says so
-  // first, from the week each change moves.
-  const onRow = (await potRows(kitchen.id)).find(c => c.from_week === t7)
-  const bin = await ok(owner.delete(`${R}/pots/${kitchen.id}?from_week=${t7}&dry_run=true`))
-  const dry = await ok(owner.delete(`${R}/rule-changes/${onRow.id}?dry_run=true`))
-  assert.deepEqual(dry.removed.map(r => [r.rule, r.from_week, r.value, r.before]), [['pot.active', t7, true, false]])
-  assert.deepEqual(dry.changes.map(tidy), [
-    ['pot.active', t7, true, false, false, null, null], ['source.pot', t7, kitchen.id, floor.id, floor.id, null, null],
-  ])
-  assert.deepEqual(dry.changes.map(c => [c.rule, c.from, c.to]), moves(bin), 'as the bin from that week')
-  assert.equal(dry.blocked, null)
-  assert.equal(await held('Kitchen'), 25, 'a dry run changes nothing')
-  const done = await ok(owner.delete(`${R}/rule-changes/${onRow.id}`))
-  assert.deepEqual(done.changes, dry.changes)
-  assert.deepEqual(await srcRows(jug.id), [], 'Jug feeds Floor tips in every week again')
-  assert.equal((await sources()).find(s => s.id === jug.id).tip_pot_id, floor.id, 'set up now: Floor tips')
-  assert.equal(await held('Kitchen'), 0, 'Kitchen holds nothing this week')
-  assert.equal(await held('Floor tips'), Math.round((floorHeld + 25) * 100) / 100, 'Floor tips holds Jug again')
-  assert.equal((await setup()).pots.find(p => p.id === kitchen.id).is_active, false)
-
-  // (b) A source moved into the pot a week after its On: Scullery is off
-  // from three weeks back and on again from two weeks back, and Mug moved
-  // into it from last week; Floor tips is on throughout. Undoing the On
-  // takes Mug's move out from last week, the first week it moves (never a
-  // "Floor tips to Floor tips" from two weeks back), and Mug is back on
-  // Floor tips from then.
-  const mug = await tipJug('Mug')
-  await addSc(t7, mug, 15)
-  const k2 = await ok(owner.post(R + '/pots', { name: 'Scullery', distribution: 'points', from_week: 'start' }))
-  await ok(owner.patch(`${R}/pots/${k2.id}`, { is_active: false, from_week: t21 }), 'off from three weeks back')
-  await ok(owner.patch(`${R}/pots/${k2.id}`, { is_active: true, from_week: t14 }), 'on from two weeks back')
-  await ok(owner.patch(`${R}/pots/${k2.id}`, { source_ids: [mug.id], from_week: t7 }), 'Mug to Scullery from last week')
-  assert.deepEqual(await fedBy('Scullery', t7), ['Mug'])
-  const on2 = (await potRows(k2.id)).find(c => c.from_week === t14)
-  const dry2 = await ok(owner.delete(`${R}/rule-changes/${on2.id}?dry_run=true`))
-  assert.deepEqual(dry2.changes.map(tidy), [
-    ['pot.active', t14, true, false, false, null, null], ['source.pot', t7, k2.id, floor.id, floor.id, null, null],
-  ])
-  await ok(owner.delete(`${R}/rule-changes/${on2.id}`))
-  assert.deepEqual([await srcRows(mug.id), (await sources()).find(s => s.id === mug.id).tip_pot_id], [[], floor.id])
-  assert.deepEqual(await fedBy('Scullery', t7), [])
-  assert.ok((await fedBy('Floor tips', t7)).includes('Mug'), 'Mug in Floor tips last week')
-
-  // (c) A row naming the pot from a week it is on again stays: Larder is
-  // off from three weeks back, on from two weeks back, off from last week
-  // and on again this week; Cup moved into it this week. Undoing the On of
-  // two weeks back leaves Larder on this week, so Cup stays in it.
-  const cup = await tipJug('Cup')
-  const k3 = await ok(owner.post(R + '/pots', { name: 'Larder', distribution: 'points', from_week: 'start' }))
-  await ok(owner.patch(`${R}/pots/${k3.id}`, { is_active: false, from_week: t21 }))
-  await ok(owner.patch(`${R}/pots/${k3.id}`, { is_active: true, from_week: t14 }))
-  await ok(owner.patch(`${R}/pots/${k3.id}`, { is_active: false, from_week: t7 }))
-  await ok(owner.patch(`${R}/pots/${k3.id}`, { is_active: true, from_week: thisWeek }))
-  await ok(owner.patch(`${R}/pots/${k3.id}`, { source_ids: [cup.id], from_week: thisWeek }), 'Cup to Larder this week')
-  const on3 = (await potRows(k3.id)).find(c => c.from_week === t14)
-  const dry3 = await ok(owner.delete(`${R}/rule-changes/${on3.id}?dry_run=true`))
-  assert.deepEqual(dry3.changes.map(tidy), [['pot.active', t14, true, false, true, null, null]], 'Cup is not moved')
-  await ok(owner.delete(`${R}/rule-changes/${on3.id}`))
-  assert.deepEqual(await srcRows(cup.id), [[thisWeek, k3.id], ['-infinity', floor.id]])
-
-  // (d) A source feeding the pot from before the On (the pot switched off
-  // and on again in its editor, which leaves its sources alone): the undo
-  // takes it out of the pot from the week the pot is off again, and the dry
-  // run names the pot that is off then (off_pot).
-  const bowl = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Bowl', type: 'tips' }))
-  const pantry = await ok(owner.post(R + '/pots', { name: 'Pantry', distribution: 'points', source_ids: [bowl.id], from_week: 'start' }))
-  await ok(owner.patch(`${R}/pots/${pantry.id}`, { is_active: false, from_week: t14 }))
-  await ok(owner.patch(`${R}/pots/${pantry.id}`, { is_active: true, from_week: t7 }))
-  const on4 = (await potRows(pantry.id)).find(c => c.from_week === t7)
-  const dry4 = await ok(owner.delete(`${R}/rule-changes/${on4.id}?dry_run=true`))
-  assert.deepEqual(dry4.changes.map(tidy), [
-    ['pot.active', t7, true, false, false, null, null], ['source.pot', t7, pantry.id, null, null, t7, pantry.id],
-  ])
-  await ok(owner.delete(`${R}/rule-changes/${on4.id}`))
-  assert.deepEqual([await srcRows(bowl.id), (await sources()).find(s => s.id === bowl.id).tip_pot_id], [[[t7, null], ['-infinity', pantry.id]], null])
-})
-
-test('undoing a pot\'s switch-off puts its sources back in it; a source\'s own undo while the pot is off is refused and says why', async () => {
+test('a pot\'s switch-off has no Remove: switching it on again from that week with its sources ticked puts it back; a source\'s no-pot row while the pot is off is refused and says how', async () => {
   const C = `/api/venues/${V}/cash-recon`
   const t7 = addDays(thisWeek, -7)
   const srcRows = async id => (await setup()).changes.filter(c => c.rule === 'source.pot' && c.source_id === id)
   const potRows = async id => (await setup()).changes.filter(c => c.rule === 'pot.active' && c.pot_id === id)
+  const weeksOf = list => list.map(c => [c.from_week, c.value])
   const sourceNow = async id => (await ok(owner.get(R + '/sc-sources'))).find(s => s.id === id).tip_pot_id
   const held = async (name, week) => potOf(await payOf(week), name)?.sources_total ?? 0
-  const tidy = c => [c.rule, c.week, c.was, c.to, c.now, c.none_from ?? null, c.off_pot ?? null]
+  const fromTo = c => [c.rule, c.subj.source_id ?? null, c.from, c.to]
   const addSc = async (day, source, amount) => {
     const had = await ok(owner.get(`${C}/daily/${day}`))
     const sc = (had?.sc_entries ?? []).map(e => ({ source_id: e.source_id, amount: Number(e.amount) }))
@@ -1445,60 +1455,95 @@ test('undoing a pot\'s switch-off puts its sources back in it; a source\'s own u
   // (a) The verifier's House case: Keep share feeds Keep in every week, with
   // £50 last week and this week. The bin switches Keep off from last week
   // (it was fed before this week), which takes Keep share out of it from
-  // then. Removing the Off row puts Keep on again and Keep share back in it
-  // with its money, both weeks, in one Remove.
+  // then. The Off row has no Remove: the dry run says how, the Remove is
+  // refused with the same words and writes nothing. Saving Keep On from last
+  // week with Keep share ticked, as the words say, puts both back, both
+  // weeks, in one save.
   const share = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Keep share', type: 'service_charge' }))
   const keep = await ok(owner.post(R + '/pots', { name: 'Keep', distribution: 'house', source_ids: [share.id], from_week: 'start' }))
   for (const d of [t7, thisWeek]) await addSc(d, share, 50)
   assert.deepEqual([await held('Keep', t7), await held('Keep', thisWeek)], [50, 50])
-  const binned = await ok(owner.delete(`${R}/pots/${keep.id}?from_week=${t7}&dry_run=true`))
-  assert.deepEqual([binned.action, binned.blocked], ['switch_off', null])
+  const binDry = await ok(owner.delete(`${R}/pots/${keep.id}?from_week=${t7}&dry_run=true`))
+  assert.deepEqual([binDry.action, binDry.blocked], ['switch_off', null])
   assert.equal((await owner.delete(`${R}/pots/${keep.id}?from_week=${t7}`)).status, 204)
-  assert.deepEqual((await srcRows(share.id)).map(c => [c.from_week, c.value]), [[t7, null], ['-infinity', keep.id]])
+  assert.deepEqual(weeksOf(await srcRows(share.id)), [[t7, null], ['-infinity', keep.id]])
   assert.deepEqual([await held('Keep', t7), await held('Keep', thisWeek)], [0, 0])
   const off = (await potRows(keep.id)).find(c => c.from_week === t7)
-  const nullRow = (await srcRows(share.id)).find(c => c.from_week === t7)
+  const offWords = `Switching Keep off from ${wc(t7)} can't be removed. To undo it, open Keep in Tip pots, tick On and its sources, and save from ${wc(t7)}.`
+  const binned = [await potRows(keep.id), await srcRows(share.id)]
   const dry = await ok(owner.delete(`${R}/rule-changes/${off.id}?dry_run=true`))
-  assert.deepEqual(dry.removed.map(r => [r.id, r.rule, r.from_week, r.value, r.before]), [
-    [off.id, 'pot.active', t7, false, true], [nullRow.id, 'source.pot', t7, null, keep.id],
-  ])
-  assert.deepEqual(dry.changes.map(tidy), [
-    ['pot.active', t7, false, true, true, null, null], ['source.pot', t7, null, keep.id, keep.id, null, null],
-  ])
-  assert.deepEqual([reach(dry), dry.this_week_changes, dry.blocked], [[['Ware', t7, t7, 1]], true, null])
-  assert.deepEqual([await held('Keep', t7), await held('Keep', thisWeek)], [0, 0], 'a dry run changes nothing')
-  const done = await ok(owner.delete(`${R}/rule-changes/${off.id}`))
-  assert.deepEqual(done.removed, dry.removed)
+  assert.deepEqual([dry.blocked, dry.removed, dry.changes, dry.past_weeks, dry.this_week_changes, dry.now, dry.value],
+    [offWords, [], [], [], false, false, false])
+  assert.equal('left' in dry, false, 'no left any more')
+  const offRefused = await status(owner.delete(`${R}/rule-changes/${off.id}`))
+  assert.deepEqual([offRefused.code, offRefused.body.error], [422, offWords])
+  assert.deepEqual([await potRows(keep.id), await srcRows(share.id)], binned, 'nothing written')
+  const back = { is_active: true, source_ids: [share.id], from_week: t7 }
+  const dryBack = await ok(owner.patch(`${R}/pots/${keep.id}`, { ...back, dry_run: true }))
+  assert.deepEqual(dryBack.changes.map(fromTo).sort(), [['pot.active', null, false, true], ['source.pot', share.id, null, keep.id]])
+  await ok(owner.patch(`${R}/pots/${keep.id}`, back))
   assert.deepEqual([await potRows(keep.id), await srcRows(share.id)], [[], []], 'on and fed in every week again')
   assert.equal(await sourceNow(share.id), keep.id)
   assert.equal((await setup()).pots.find(p => p.id === keep.id).is_active, true)
   assert.deepEqual([await held('Keep', t7), await held('Keep', thisWeek)], [50, 50], 'its money in both weeks')
 
   // (b) The Bar case: Lounge charge feeds Lounge tips in every week, and the
-  // bin switches Lounge tips off this week. Removing Lounge charge's
-  // no-pot row while Lounge tips is still off would write the same row
-  // again: the dry run says why and what to remove instead, the Remove is
-  // refused with the same words, and no row is rewritten.
+  // bin switches Lounge tips off this week. Removing Lounge charge's no-pot
+  // row while Lounge tips is still off would write the same row again: the
+  // dry run says why and how to put it back, the Remove is refused with the
+  // same words, and no row is rewritten. As the words say: Lounge tips on
+  // again from this week (its sources left as they are), then the Remove.
   const charge = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Lounge charge', type: 'service_charge' }))
   const lounge = await ok(owner.post(R + '/pots', { name: 'Lounge tips', distribution: 'points', source_ids: [charge.id], from_week: 'start' }))
   assert.equal((await owner.delete(`${R}/pots/${lounge.id}`)).status, 204)
   const rows = await srcRows(charge.id)
-  assert.deepEqual(rows.map(c => [c.from_week, c.value]), [[thisWeek, null], ['-infinity', lounge.id]])
+  assert.deepEqual(weeksOf(rows), [[thisWeek, null], ['-infinity', lounge.id]])
   const stuck = rows.find(c => c.from_week === thisWeek)
-  const words = `Lounge charge (Ware) stays in no pot while Lounge tips is off from ${wc(thisWeek)}. Remove Lounge tips' switch-off instead.`
+  const words = `Lounge charge (Ware) stays in no pot while Lounge tips is off from ${wc(thisWeek)}. To put it back, switch Lounge tips on again from ${wc(thisWeek)} in Tip pots, then remove this change.`
   const dryB = await ok(owner.delete(`${R}/rule-changes/${stuck.id}?dry_run=true`))
   assert.deepEqual([dryB.blocked, dryB.removed, dryB.changes, dryB.past_weeks, dryB.this_week_changes, dryB.now],
     [words, [], [], [], false, null])
   const refused = await status(owner.delete(`${R}/rule-changes/${stuck.id}`))
   assert.deepEqual([refused.code, refused.body.error], [422, words])
   assert.deepEqual(await srcRows(charge.id), rows, 'the same rows, the same ids')
-  // Removing the switch-off instead puts both back.
   const loungeOff = (await potRows(lounge.id)).find(c => c.from_week === thisWeek)
-  await ok(owner.delete(`${R}/rule-changes/${loungeOff.id}`))
+  assert.equal((await status(owner.delete(`${R}/rule-changes/${loungeOff.id}`))).code, 422, 'the switch-off has no Remove either')
+  await ok(owner.patch(`${R}/pots/${lounge.id}`, { is_active: true }), 'Lounge tips on again this week')
+  assert.deepEqual([await potRows(lounge.id), await srcRows(charge.id)], [[], rows], 'on again, Lounge charge still in no pot')
+  const doneB = await ok(owner.delete(`${R}/rule-changes/${stuck.id}`))
+  assert.deepEqual(doneB.changes.map(c => [c.rule, c.week, c.was, c.to]), [['source.pot', thisWeek, null, lounge.id]])
   assert.deepEqual([await srcRows(charge.id), await sourceNow(charge.id)], [[], lounge.id])
+
+  // (c) The pot on again from a later week: Bay charge feeds Bay tips in
+  // every week; the bin switches Bay tips off from last week and its editor
+  // switches it on again this week, nothing ticked. Bay charge's no-pot row
+  // from last week is still refused (it would go back into Bay tips while
+  // that is off), and the words say to tick it from the week Bay tips is on
+  // again. The switch-off's own words: Bay tips is on this week, so the bin
+  // from last week first, then its editor's On with its sources ticked.
+  const bayCharge = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Bay charge', type: 'service_charge' }))
+  const bay = await ok(owner.post(R + '/pots', { name: 'Bay tips', distribution: 'points', source_ids: [bayCharge.id], from_week: 'start' }))
+  assert.equal((await owner.delete(`${R}/pots/${bay.id}?from_week=${t7}`)).status, 204)
+  await ok(owner.patch(`${R}/pots/${bay.id}`, { is_active: true }), 'Bay tips on again this week')
+  const bayRows = await srcRows(bayCharge.id)
+  assert.deepEqual(weeksOf(bayRows), [[t7, null], ['-infinity', bay.id]])
+  const bayStuck = bayRows.find(c => c.from_week === t7)
+  const bayWords = `Bay charge (Ware) stays in no pot while Bay tips is off from ${wc(t7)}. Bay tips is on again from ${wc(thisWeek)}: to put it back from then, open Bay tips in Tip pots, tick Bay charge (Ware) and save from ${wc(thisWeek)}.`
+  assert.equal((await ok(owner.delete(`${R}/rule-changes/${bayStuck.id}?dry_run=true`))).blocked, bayWords)
+  const bayRefused = await status(owner.delete(`${R}/rule-changes/${bayStuck.id}`))
+  assert.deepEqual([bayRefused.code, bayRefused.body.error], [422, bayWords])
+  await ok(owner.patch(`${R}/pots/${bay.id}`, { source_ids: [bayCharge.id] }), 'Bay charge ticked this week')
+  assert.deepEqual(weeksOf(await srcRows(bayCharge.id)), [[thisWeek, bay.id], [t7, null], ['-infinity', bay.id]])
+  const bayOff = (await potRows(bay.id)).find(c => c.from_week === t7)
+  const bayOffWords = `Switching Bay tips off from ${wc(t7)} can't be removed. To undo it, open Bay tips in Tip pots, tap Delete tip pot and switch it off from ${wc(t7)}, as it is on this week. Then open it again, tick On and its sources, and save from ${wc(t7)}.`
+  assert.equal((await ok(owner.delete(`${R}/rule-changes/${bayOff.id}?dry_run=true`))).blocked, bayOffWords)
+  assert.equal((await owner.delete(`${R}/pots/${bay.id}?from_week=${t7}`)).status, 204)
+  assert.deepEqual(weeksOf(await potRows(bay.id)), [[t7, false], ['-infinity', true]], 'its On this week replaced')
+  await ok(owner.patch(`${R}/pots/${bay.id}`, { is_active: true, source_ids: [bayCharge.id], from_week: t7 }))
+  assert.deepEqual([await potRows(bay.id), await srcRows(bayCharge.id), await sourceNow(bayCharge.id)], [[], [], bay.id], 'on and fed in every week')
 })
 
-test('undoing the bin\'s switch-off undoes all of it from what it recorded: a move into the pot comes back, a source changed since stays', async () => {
+test('a pot\'s On or Off has no Remove; the bin\'s switch-off is put back by its editor from that week, a later move in by a second save, a source moved out since by its own Remove, one ticked in and moved on since by a save in each pot', async () => {
   const C = `/api/venues/${V}/cash-recon`
   const t7 = addDays(thisWeek, -7)
   const { floor } = seed.pot
@@ -1507,11 +1552,7 @@ test('undoing the bin\'s switch-off undoes all of it from what it recorded: a mo
   const potRows = async id => (await setup()).changes.filter(c => c.rule === 'pot.active' && c.pot_id === id)
   const sourceNow = async id => (await sources()).find(s => s.id === id).tip_pot_id
   const held = async (name, week) => potOf(await payOf(week), name)?.sources_total ?? 0
-  const fedBy = async (name, week) => (potOf(await payOf(week), name)?.sources ?? []).map(s => s.name).sort()
-  const tidy = c => [c.rule, c.subj.source_id ?? c.subj.pot_id, c.week, c.was, c.to, c.now, c.none_from ?? null, c.off_pot ?? null]
-  const tookOf = async id => (await sql`SELECT took FROM rota_rule_changes WHERE id = ${id}`)[0].took
-  const withTook = () => count('rota_rule_changes', sql`tenant_id = ${ids.a} AND took IS NOT NULL`)
-  const bySource = list => [...list].sort((a, b) => (a.source_id < b.source_id ? -1 : 1))
+  const fromTo = c => [c.rule, c.subj.source_id ?? null, c.from, c.to]
   const addSc = async (day, source, amount) => {
     const had = await ok(owner.get(`${C}/daily/${day}`))
     const sc = (had?.sc_entries ?? []).map(e => ({ source_id: e.source_id, amount: Number(e.amount) }))
@@ -1524,177 +1565,518 @@ test('undoing the bin\'s switch-off undoes all of it from what it recorded: a mo
     return s
   }
 
-  // (a) The browser's case. Cellar charge feeds Cellar tips in every week;
-  // Web tips fed Floor tips in every week and was moved into Cellar tips
-  // from last week, so Cellar tips holds both last week and this week.
+  // The browser's case and more. Cellar charge and Cellar jar feed Cellar
+  // tips in every week. Web tips, App tips and Deck tips fed Floor tips in
+  // every week; Web tips and Deck tips moved into Cellar tips from last week
+  // and App tips this week, Cellar jar moved to Floor tips this week, and
+  // Deck tips moved on to Yard tips this week.
   const charge = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Cellar charge', type: 'service_charge' }))
-  const cellar = await ok(owner.post(R + '/pots', { name: 'Cellar tips', distribution: 'points', source_ids: [charge.id], from_week: 'start' }))
+  const jar = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Cellar jar', type: 'tips' }))
+  const cellar = await ok(owner.post(R + '/pots', { name: 'Cellar tips', distribution: 'points', source_ids: [charge.id, jar.id], from_week: 'start' }))
+  const yard = await ok(owner.post(R + '/pots', { name: 'Yard tips', distribution: 'points', source_ids: [], from_week: 'start' }))
   const web = await toFloor('Web tips')
-  for (const [day, s, amount] of [[t7, charge, 25], [thisWeek, charge, 40], [t7, web, 15], [thisWeek, web, 12]]) await addSc(day, s, amount)
-  await ok(owner.patch(`${R}/pots/${cellar.id}`, { source_ids: [charge.id, web.id], from_week: t7 }), 'Web tips to Cellar tips from last week')
-  assert.deepEqual(await srcRows(web.id), [[t7, cellar.id], ['-infinity', floor.id]])
-  const was = { cellar: [await held('Cellar tips', t7), await held('Cellar tips', thisWeek)], floor: [await held('Floor tips', t7), await held('Floor tips', thisWeek)] }
-  assert.deepEqual(was.cellar, [40, 52])
-  assert.deepEqual(await fedBy('Cellar tips', t7), ['Cellar charge', 'Web tips'])
+  const app = await toFloor('App tips')
+  const deck = await toFloor('Deck tips')
+  for (const [day, s, amount] of [[t7, charge, 25], [thisWeek, charge, 40], [t7, jar, 5], [thisWeek, jar, 6], [t7, web, 15], [thisWeek, web, 12],
+    [thisWeek, app, 8], [t7, deck, 9], [thisWeek, deck, 4]]) {
+    await addSc(day, s, amount)
+  }
+  await ok(owner.patch(`${R}/pots/${cellar.id}`, { source_ids: [charge.id, jar.id, web.id, deck.id], from_week: t7 }), 'Web tips and Deck tips to Cellar tips from last week')
+  await ok(owner.patch(`${R}/pots/${cellar.id}`, { source_ids: [charge.id, jar.id, web.id, deck.id, app.id] }), 'App tips to Cellar tips this week')
+  const onFloor = (await sources()).filter(x => x.tip_pot_id === floor.id).map(x => x.id)
+  await ok(owner.patch(`${R}/pots/${floor.id}`, { source_ids: [...onFloor, jar.id] }), 'Cellar jar to Floor tips this week')
+  await ok(owner.patch(`${R}/pots/${yard.id}`, { source_ids: [deck.id] }), 'Deck tips to Yard tips this week')
+  const strip = ({ rules_changed_from, ...rest }) => rest
+  const pay = async () => [strip(await payOf(t7)), strip(await payOf(thisWeek))]
+  const rowsNow = () => Promise.all([charge, jar, web, app, deck].map(s => srcRows(s.id)))
+  const liveNow = () => Promise.all([charge, jar, web, app, deck].map(s => sourceNow(s.id)))
+  const before = { pay: await pay(), rows: await rowsNow(), live: await liveNow() }
+  assert.deepEqual(before.rows, [
+    [], [[thisWeek, floor.id], ['-infinity', cellar.id]], [[t7, cellar.id], ['-infinity', floor.id]], [[thisWeek, cellar.id], ['-infinity', floor.id]],
+    [[thisWeek, yard.id], [t7, cellar.id], ['-infinity', floor.id]],
+  ])
+  assert.deepEqual(before.live, [cellar.id, floor.id, cellar.id, cellar.id, yard.id])
+  assert.deepEqual([await held('Cellar tips', t7), await held('Cellar tips', thisWeek)], [54, 60])
 
   // The bin switches Cellar tips off from last week: Cellar charge feeds no
-  // pot from then and Web tips' move into it goes, so it is back in Floor
-  // tips. The dry run writes nothing, so no took; the write keeps on the
-  // Off row what it did to both sources.
-  const counted = await withTook()
-  const bin = await ok(owner.delete(`${R}/pots/${cellar.id}?from_week=${t7}&dry_run=true`))
-  assert.deepEqual([bin.action, bin.used, bin.blocked], ['switch_off', 'source', null])
-  assert.deepEqual([await withTook(), await potRows(cellar.id)], [counted, []], 'a dry run writes no took')
+  // pot from then, Cellar jar too until its move to Floor tips this week,
+  // and the moves of Web tips, Deck tips and App tips into it go, so Web
+  // tips and App tips are back in Floor tips, and Deck tips is in Floor tips
+  // last week and Yard tips this week.
   assert.equal((await owner.delete(`${R}/pots/${cellar.id}?from_week=${t7}`)).status, 204)
-  assert.deepEqual([await srcRows(charge.id), await srcRows(web.id)], [[[t7, null], ['-infinity', cellar.id]], []])
-  assert.deepEqual([await sourceNow(charge.id), await sourceNow(web.id)], [null, floor.id])
+  const binned = await rowsNow()
+  assert.deepEqual(binned, [[[t7, null], ['-infinity', cellar.id]], [[thisWeek, floor.id], [t7, null], ['-infinity', cellar.id]], [], [],
+    [[thisWeek, yard.id], ['-infinity', floor.id]]])
+  assert.deepEqual(await liveNow(), [null, floor.id, floor.id, floor.id, yard.id])
   assert.deepEqual([await held('Cellar tips', t7), await held('Cellar tips', thisWeek)], [0, 0])
+
+  // The Off row has no Remove: the dry run says how, the Remove is refused
+  // with the same words and writes nothing.
   const off = (await potRows(cellar.id)).find(c => c.from_week === t7)
-  assert.equal(off.value, false)
-  assert.equal(await withTook(), counted + 1, 'only the Off row keeps a took')
-  assert.deepEqual(bySource(await tookOf(off.id)), bySource([
-    { source_id: charge.id, before: [{ from_week: null, value: cellar.id }], after: [{ from_week: null, value: cellar.id }, { from_week: t7, value: null }] },
-    { source_id: web.id, before: [{ from_week: null, value: floor.id }, { from_week: t7, value: cellar.id }], after: [{ from_week: null, value: floor.id }] },
-  ]))
-
-  // Removing the Off row puts Cellar tips on again and both sources back as
-  // they were before the bin, in one Remove: Web tips in Cellar tips from
-  // last week (it has no row from then now: id null), Cellar charge in it
-  // in every week. The dry run says so first and changes nothing.
-  const nullRow = (await setup()).changes.find(c => c.rule === 'source.pot' && c.source_id === charge.id && c.from_week === t7)
+  const offWords = `Switching Cellar tips off from ${wc(t7)} can't be removed. To undo it, open Cellar tips in Tip pots, tick On and its sources, and save from ${wc(t7)}.`
   const dry = await ok(owner.delete(`${R}/rule-changes/${off.id}?dry_run=true`))
-  // Rule by rule, each rule's rows by what they name (the source's id).
-  const bySubject = list => [...list].sort((x, y) => (x[1] < y[1] ? -1 : 1))
-  assert.deepEqual(dry.removed.map(r => [r.id, r.subj.source_id ?? r.subj.pot_id, r.rule, r.from_week, r.value, r.before]), [
-    [off.id, cellar.id, 'pot.active', t7, false, true],
-    ...bySubject([[nullRow.id, charge.id, 'source.pot', t7, null, cellar.id], [null, web.id, 'source.pot', t7, floor.id, floor.id]]),
-  ])
-  assert.deepEqual(dry.changes.map(tidy), [
-    ['pot.active', cellar.id, t7, false, true, true, null, null],
-    ...bySubject([['source.pot', charge.id, t7, null, cellar.id, cellar.id, null, null], ['source.pot', web.id, t7, floor.id, cellar.id, cellar.id, null, null]]),
-  ])
-  assert.deepEqual([dry.left, dry.blocked, reach(dry), dry.this_week_changes], [[], null, [['Ware', t7, t7, 1]], true])
-  assert.deepEqual([await held('Cellar tips', t7), await held('Cellar tips', thisWeek)], [0, 0], 'a dry run changes nothing')
-  const done = await ok(owner.delete(`${R}/rule-changes/${off.id}`))
-  assert.deepEqual([done.removed, done.changes, done.left], [dry.removed, dry.changes, dry.left], 'the write does what the dry run said')
+  assert.deepEqual([dry.blocked, dry.removed, dry.changes, dry.past_weeks, dry.wage_weeks, dry.this_week_changes, dry.now],
+    [offWords, [], [], [], [], false, false])
+  const offRefused = await status(owner.delete(`${R}/rule-changes/${off.id}`))
+  assert.deepEqual([offRefused.code, offRefused.body.error], [422, offWords])
+  assert.deepEqual(await rowsNow(), binned, 'nothing written')
+  // Cellar jar's no-pot row while Cellar tips is off: the pot on again from
+  // that week first, then the Remove (which keeps its move to Floor tips).
+  const jarRow = (await setup()).changes.find(c => c.rule === 'source.pot' && c.source_id === jar.id && c.from_week === t7)
+  const jarWords = `Cellar jar (Ware) stays in no pot while Cellar tips is off from ${wc(t7)}. To put it back, switch Cellar tips on again from ${wc(t7)} in Tip pots, then remove this change.`
+  assert.equal((await ok(owner.delete(`${R}/rule-changes/${jarRow.id}?dry_run=true`))).blocked, jarWords)
+
+  // Save 1, from last week: On, with Cellar charge, Web tips and Deck tips
+  // ticked (Deck tips shows in Yard tips: ticked in from that week, then
+  // moved on, so this save replaces its move to Yard tips, as its confirm
+  // says). App tips is left unticked (it moved in only this week), and so
+  // is Cellar jar (it fed the pot before last week and moved on: ticking it
+  // would replace its move).
+  const one = { is_active: true, source_ids: [charge.id, web.id, deck.id], from_week: t7 }
+  const d1 = await ok(owner.patch(`${R}/pots/${cellar.id}`, { ...one, dry_run: true }))
+  assert.deepEqual(d1.changes.map(fromTo).sort(), [
+    ['pot.active', null, false, true], ['source.pot', charge.id, null, cellar.id], ['source.pot', deck.id, floor.id, cellar.id],
+    ['source.pot', web.id, floor.id, cellar.id],
+  ].sort())
+  assert.deepEqual(d1.replaces.map(r => [r.rule, r.subj.source_id ?? null, r.from_week, r.value]).sort(), [
+    ['pot.active', null, t7, false], ['source.pot', charge.id, t7, null], ['source.pot', deck.id, thisWeek, yard.id],
+  ].sort())
+  await ok(owner.patch(`${R}/pots/${cellar.id}`, one))
+  // Save 2, from this week: App tips ticked too (Deck tips still ticked, as
+  // the editor shows it); only App tips moves.
+  const two = { source_ids: [charge.id, web.id, deck.id, app.id] }
+  const d2 = await ok(owner.patch(`${R}/pots/${cellar.id}`, { ...two, dry_run: true }))
+  assert.deepEqual(d2.changes.map(fromTo), [['source.pot', app.id, floor.id, cellar.id]])
+  await ok(owner.patch(`${R}/pots/${cellar.id}`, two))
+  // Save 3, Yard tips from this week: Deck tips ticked there again.
+  await ok(owner.patch(`${R}/pots/${yard.id}`, { source_ids: [deck.id] }), 'Deck tips to Yard tips again this week')
+  // Then Cellar jar's no-pot row, now that Cellar tips is on.
+  const jarDry = await ok(owner.delete(`${R}/rule-changes/${jarRow.id}?dry_run=true`))
+  assert.deepEqual([jarDry.blocked, jarDry.changes.map(c => [c.rule, c.week, c.was, c.to])], [null, [['source.pot', t7, null, cellar.id]]])
+  await ok(owner.delete(`${R}/rule-changes/${jarRow.id}`))
+
+  // Every source and both weeks' pay and tips as before the bin.
+  assert.deepEqual(await rowsNow(), before.rows)
+  assert.deepEqual(await liveNow(), before.live)
   assert.deepEqual([await potRows(cellar.id), (await setup()).pots.find(p => p.id === cellar.id).is_active], [[], true])
-  assert.deepEqual([await srcRows(charge.id), await sourceNow(charge.id)], [[], cellar.id], 'Cellar charge in every week')
-  assert.deepEqual([await srcRows(web.id), await sourceNow(web.id)], [[[t7, cellar.id], ['-infinity', floor.id]], cellar.id], 'Web tips from last week')
-  assert.deepEqual([await held('Cellar tips', t7), await held('Cellar tips', thisWeek)], was.cellar, 'what it held before the bin')
-  assert.deepEqual([await held('Floor tips', t7), await held('Floor tips', thisWeek)], was.floor)
+  assert.deepEqual(await pay(), before.pay, 'both weeks as before the bin')
 
-  // (b) A source changed by hand after the switch-off stays as it is and is
-  // listed in left; the other source still comes back. Loft charge feeds
-  // Loft tips in every week, App tips moved into it from last week; the
-  // bin from last week sends App tips back to Floor tips, and App tips is
-  // then taken out of Floor tips from this week by hand.
-  const loftCharge = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Loft charge', type: 'service_charge' }))
-  const loft = await ok(owner.post(R + '/pots', { name: 'Loft tips', distribution: 'points', source_ids: [loftCharge.id], from_week: 'start' }))
-  const app = await toFloor('App tips')
-  await ok(owner.patch(`${R}/pots/${loft.id}`, { source_ids: [loftCharge.id, app.id], from_week: t7 }))
-  assert.equal((await owner.delete(`${R}/pots/${loft.id}?from_week=${t7}`)).status, 204)
-  assert.deepEqual(await srcRows(app.id), [])
-  const onFloor = (await sources()).filter(x => x.tip_pot_id === floor.id && x.id !== app.id).map(x => x.id)
-  await ok(owner.patch(`${R}/pots/${floor.id}`, { source_ids: onFloor }), 'App tips out of Floor tips this week')
-  const byHand = await srcRows(app.id)
-  assert.deepEqual(byHand, [[thisWeek, null], ['-infinity', floor.id]])
-  const loftOff = (await potRows(loft.id)).find(c => c.from_week === t7)
-  const dryB = await ok(owner.delete(`${R}/rule-changes/${loftOff.id}?dry_run=true`))
-  assert.deepEqual(dryB.left, [{ source_id: app.id, text: 'App tips (Ware) was changed after the switch-off, so it stays as it is.' }])
-  assert.deepEqual(dryB.changes.map(tidy), [
-    ['pot.active', loft.id, t7, false, true, true, null, null], ['source.pot', loftCharge.id, t7, null, loft.id, loft.id, null, null],
-  ])
-  assert.deepEqual(dryB.removed.map(r => [r.rule, r.subj.source_id ?? r.subj.pot_id]), [['pot.active', loft.id], ['source.pot', loftCharge.id]])
-  const doneB = await ok(owner.delete(`${R}/rule-changes/${loftOff.id}`))
-  assert.deepEqual(doneB.left, dryB.left)
-  assert.deepEqual([await srcRows(app.id), await sourceNow(app.id)], [byHand, null], 'App tips as it was changed by hand')
-  assert.deepEqual([await srcRows(loftCharge.id), await sourceNow(loftCharge.id)], [[], loft.id])
+  // A pot made from a week: its On has no Remove either, and the words name
+  // the bin from that week. The pot has never been used, but the bin deletes
+  // only from this week: from last week it switches it off, which undoes the
+  // On; from this week (where the panel starts) it deletes it, which the
+  // words say undoes it too.
+  const nook = await ok(owner.post(R + '/pots', { name: 'Nook tips', distribution: 'points', source_ids: [], from_week: t7 }))
+  const onRow = (await potRows(nook.id)).find(c => c.from_week === t7)
+  assert.equal(onRow.value, true)
+  const onWords = `Switching Nook tips on from ${wc(t7)} can't be removed. To undo it, open Nook tips in Tip pots, tap Delete tip pot and switch it off from ${wc(t7)}. ${onDelete('Nook tips')}`
+  assert.equal((await ok(owner.delete(`${R}/rule-changes/${onRow.id}?dry_run=true`))).blocked, onWords)
+  const onRefused = await status(owner.delete(`${R}/rule-changes/${onRow.id}`))
+  assert.deepEqual([onRefused.code, onRefused.body.error], [422, onWords])
+  assert.equal((await potRows(nook.id)).length, 2, 'its Off before it and its On stay')
+  const nookDry = await ok(owner.delete(`${R}/pots/${nook.id}?from_week=${t7}&dry_run=true`))
+  assert.deepEqual([nookDry.action, nookDry.used], ['switch_off', 'none'], 'from last week: switched off, never deleted')
+  assert.equal((await ok(owner.delete(`${R}/pots/${nook.id}?dry_run=true`))).action, 'delete', 'from this week the panel offers Yes, delete')
+  assert.equal((await owner.delete(`${R}/pots/${nook.id}?from_week=${t7}`)).status, 204)
+  const nookNow = (await setup()).pots.find(p => p.id === nook.id)
+  assert.equal(nookNow?.is_active, false, 'kept, off as before its On')
+  assert.deepEqual((await potRows(nook.id)).filter(c => c.value === true), [], 'on in no week')
 
-  // (c) Any other way of switching a pot off keeps no took: its editor's
-  // On from a week.
-  await ok(owner.patch(`${R}/pots/${loft.id}`, { is_active: false, from_week: t7 }))
-  const edited = (await potRows(loft.id)).find(c => c.from_week === t7)
-  assert.equal(await tookOf(edited.id), null)
-
-  // (d) Binned this week, then again from last week: the second switch-off
-  // replaces the first one's Off row and takes in what it kept, so one
-  // Remove undoes both. Den charge feeds Den tips in every week; Tab tips
-  // fed Floor tips and was moved into Den tips this week.
-  const denCharge = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Den charge', type: 'service_charge' }))
-  const den = await ok(owner.post(R + '/pots', { name: 'Den tips', distribution: 'points', source_ids: [denCharge.id], from_week: 'start' }))
-  const tab = await toFloor('Tab tips')
-  await ok(owner.patch(`${R}/pots/${den.id}`, { source_ids: [denCharge.id, tab.id] }), 'Tab tips to Den tips this week')
-  const tabRows = await srcRows(tab.id)
-  assert.deepEqual(tabRows, [[thisWeek, den.id], ['-infinity', floor.id]])
-  assert.equal((await owner.delete(`${R}/pots/${den.id}`)).status, 204, 'off this week')
-  assert.equal((await owner.delete(`${R}/pots/${den.id}?from_week=${t7}`)).status, 204, 'off from last week')
-  assert.deepEqual((await potRows(den.id)).map(c => [c.from_week, c.value]), [[t7, false], ['-infinity', true]])
-  assert.deepEqual([await srcRows(denCharge.id), await srcRows(tab.id)], [[[t7, null], ['-infinity', den.id]], []])
-  const denOff = (await potRows(den.id)).find(c => c.from_week === t7)
-  assert.deepEqual(await tookOf(denOff.id), bySource([
-    { source_id: denCharge.id, before: [{ from_week: null, value: den.id }], after: [{ from_week: null, value: den.id }, { from_week: t7, value: null }] },
-    { source_id: tab.id, before: [{ from_week: null, value: floor.id }, { from_week: thisWeek, value: den.id }], after: [{ from_week: null, value: floor.id }] },
-  ]))
-  const dryD = await ok(owner.delete(`${R}/rule-changes/${denOff.id}?dry_run=true`))
-  assert.deepEqual(dryD.changes.map(tidy), [
-    ['pot.active', den.id, t7, false, true, true, null, null],
-    ...bySubject([['source.pot', denCharge.id, t7, null, den.id, den.id, null, null], ['source.pot', tab.id, thisWeek, floor.id, den.id, den.id, null, null]]),
-  ])
-  await ok(owner.delete(`${R}/rule-changes/${denOff.id}`))
-  assert.deepEqual([await potRows(den.id), await srcRows(denCharge.id), await srcRows(tab.id)], [[], [], tabRows], 'as before either bin')
-  assert.deepEqual([await sourceNow(denCharge.id), await sourceNow(tab.id)], [den.id, den.id])
+  // Migration 343 dropped the switch-off's record of its sources.
+  assert.equal(await count('information_schema.columns', sql`table_name = 'rota_rule_changes' AND column_name = 'took'`), 0)
 })
 
-test('undoing a pot\'s switch-off also puts back a source that another save left in no pot at that week because the pot was off', async () => {
+test('a pot with later On and Off rows: the words make each later one again; a source\'s no-pot row another pot\'s bin wrote; shares typed by hand in a week the bin reaches are cleared and typed again where the pot is on again; an On undone takes a later Off\'s no-pot rows with it', async () => {
   const C = `/api/venues/${V}/cash-recon`
   const t7 = addDays(thisWeek, -7)
   const t14 = addDays(thisWeek, -14)
   const srcRows = async id => (await setup()).changes.filter(c => c.rule === 'source.pot' && c.source_id === id).map(c => [c.from_week, c.value])
   const potRows = async id => (await setup()).changes.filter(c => c.rule === 'pot.active' && c.pot_id === id)
+  const potWeeks = async id => (await potRows(id)).map(c => [c.from_week, c.value])
   const sourceNow = async id => (await ok(owner.get(R + '/sc-sources'))).find(s => s.id === id).tip_pot_id
-  const tookOf = async id => (await sql`SELECT took FROM rota_rule_changes WHERE id = ${id}`)[0].took
+  const blockedOf = async id => (await ok(owner.delete(`${R}/rule-changes/${id}?dry_run=true`))).blocked
+  const rowAt = async (rule, key, id, week) => (await setup()).changes.find(c => c.rule === rule && c[key] === id && c.from_week === week)
+  const addSc = async (day, source, amount) => {
+    const had = await ok(owner.get(`${C}/daily/${day}`))
+    const sc = (had?.sc_entries ?? []).map(e => ({ source_id: e.source_id, amount: Number(e.amount) }))
+    await ok(owner.put(`${C}/daily/${day}`, { sc: [...sc, { source_id: source.id, amount }] }), 'sc ' + day)
+  }
 
-  // Two pots: Card32 feeds Patio32, and Quay32 from last week. Patio32 is
-  // binned this week (Card32 is in Quay32 then, so its took is empty); Quay32
-  // is binned from last week, which sends Card32 back to Patio32, off this
-  // week, so no pot from this week.
+  // (a) Two pots: Card32 feeds Patio32, and Quay32 from last week. Patio32 is
+  // binned this week (Card32 is in Quay32 then); Quay32 is binned from last
+  // week, which sends Card32 back to Patio32, off this week, so no pot from
+  // this week. That no-pot row is refused while Patio32 is off; as the words
+  // say, Patio32 on again from this week, then the Remove, puts it back.
   const card = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Card32', type: 'tips' }))
   const patio = await ok(owner.post(R + '/pots', { name: 'Patio32', distribution: 'points', source_ids: [card.id], from_week: 'start' }))
   const quay = await ok(owner.post(R + '/pots', { name: 'Quay32', distribution: 'points', from_week: 'start' }))
   await ok(owner.patch(`${R}/pots/${quay.id}`, { source_ids: [card.id], from_week: t7 }))
   assert.equal((await owner.delete(`${R}/pots/${patio.id}`)).status, 204)
-  const patioOff = (await potRows(patio.id)).find(c => c.from_week === thisWeek)
-  assert.deepEqual(await tookOf(patioOff.id), [])
   assert.equal((await owner.delete(`${R}/pots/${quay.id}?from_week=${t7}`)).status, 204)
   assert.deepEqual(await srcRows(card.id), [[thisWeek, null], ['-infinity', patio.id]])
-  const stuck = (await setup()).changes.find(c => c.rule === 'source.pot' && c.source_id === card.id && c.from_week === thisWeek)
-  assert.match((await ok(owner.delete(`${R}/rule-changes/${stuck.id}?dry_run=true`))).blocked, /Remove Patio32's switch-off instead/)
-  // Removing Patio32's switch-off, as those words say, takes Card32's no-pot row with it.
-  const dry = await ok(owner.delete(`${R}/rule-changes/${patioOff.id}?dry_run=true`))
-  assert.deepEqual(dry.removed.map(r => [r.rule, r.value]), [['pot.active', false], ['source.pot', null]])
-  assert.deepEqual(dry.changes.filter(c => c.rule === 'source.pot').map(c => [c.subj.source_id, c.week, c.was, c.to]), [[card.id, thisWeek, null, patio.id]])
-  assert.deepEqual(dry.left, [])
-  await ok(owner.delete(`${R}/rule-changes/${patioOff.id}`))
+  const stuck = await rowAt('source.pot', 'source_id', card.id, thisWeek)
+  assert.equal(await blockedOf(stuck.id), `Card32 (Ware) stays in no pot while Patio32 is off from ${wc(thisWeek)}. To put it back, switch Patio32 on again from ${wc(thisWeek)} in Tip pots, then remove this change.`)
+  await ok(owner.patch(`${R}/pots/${patio.id}`, { is_active: true }))
+  await ok(owner.delete(`${R}/rule-changes/${stuck.id}`))
   assert.deepEqual([await potRows(patio.id), await srcRows(card.id), await sourceNow(card.id)], [[], [], patio.id])
 
-  // One pot: Card32b feeds Porch32 in every week. Porch32 is binned from two
-  // weeks back (took lists Card32b), on again in its editor from last week,
-  // then binned this week (took empty: Card32b feeds no pot then). Removing
-  // the earlier Off puts Card32b back in Porch32, and out again from this
-  // week, which is still off; removing this week's Off then puts it back.
+  // (b) One pot with later rows: Card32b feeds Porch32 in every week.
+  // Porch32 is binned from two weeks back, switched on again in its editor
+  // from last week (its sources left alone), and binned this week. Each
+  // row's words make every later row after the first again; Card32b's
+  // no-pot row says to undo the switch-off first.
   const card2 = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Card32b', type: 'tips' }))
   const porch = await ok(owner.post(R + '/pots', { name: 'Porch32', distribution: 'points', source_ids: [card2.id], from_week: 'start' }))
   assert.equal((await owner.delete(`${R}/pots/${porch.id}?from_week=${t14}`)).status, 204)
   await ok(owner.patch(`${R}/pots/${porch.id}`, { is_active: true, from_week: t7 }))
   assert.equal((await owner.delete(`${R}/pots/${porch.id}`)).status, 204)
-  const offs = await potRows(porch.id)
-  const off14 = offs.find(c => c.from_week === t14), off0 = offs.find(c => c.from_week === thisWeek)
-  assert.equal((await tookOf(off14.id)).length, 1)
-  assert.deepEqual(await tookOf(off0.id), [])
-  await ok(owner.delete(`${R}/rule-changes/${off14.id}`))
-  assert.deepEqual(await srcRows(card2.id), [[thisWeek, null], ['-infinity', porch.id]])
-  const dry2 = await ok(owner.delete(`${R}/rule-changes/${off0.id}?dry_run=true`))
-  assert.deepEqual(dry2.removed.map(r => [r.rule, r.value]), [['pot.active', false], ['source.pot', null]])
-  await ok(owner.delete(`${R}/rule-changes/${off0.id}`))
-  assert.deepEqual([await potRows(porch.id), await srcRows(card2.id), await sourceNow(card2.id)], [[], [], porch.id])
+  assert.deepEqual(await potWeeks(porch.id), [[thisWeek, false], [t7, true], [t14, false], ['-infinity', true]])
+  assert.deepEqual(await srcRows(card2.id), [[t14, null], ['-infinity', porch.id]])
+  const [off14, on7, off0] = await Promise.all([t14, t7, thisWeek].map(w => rowAt('pot.active', 'pot_id', porch.id, w)))
+  assert.equal(await blockedOf(off14.id), `Switching Porch32 off from ${wc(t14)} can't be removed. To undo it, open Porch32 in Tip pots, tick On and its sources, and save from ${wc(t14)}. Then switch it off again from ${wc(thisWeek)} with Delete tip pot.`)
+  assert.equal(await blockedOf(on7.id), `Switching Porch32 on from ${wc(t7)} can't be removed. To undo it, open Porch32 in Tip pots, tap Delete tip pot and switch it off from ${wc(t7)}. Then, in Rule changes, remove the "no pot" change from ${wc(thisWeek)} of each source Delete tip pot sends back to another pot, where it has one.`)
+  assert.equal(await blockedOf(off0.id), `Switching Porch32 off from ${wc(thisWeek)} can't be removed. To undo it, open Porch32 in Tip pots, tick On and its sources, and save from ${wc(thisWeek)}.`)
+  const stuck2 = await rowAt('source.pot', 'source_id', card2.id, t14)
+  assert.equal(await blockedOf(stuck2.id), `Card32b (Ware) stays in no pot while Porch32 is off from ${wc(t14)}. To put it back, undo that switch-off first (the line under it in Rule changes says how), then remove this change.`)
+  // The Off of two weeks back undone as its words say: On with Card32b
+  // ticked from then (which replaces the later On and Off), then off again
+  // this week. Porch32 is off this week as before, and on with Card32b in
+  // every week before it.
+  await ok(owner.patch(`${R}/pots/${porch.id}`, { is_active: true, source_ids: [card2.id], from_week: t14 }))
+  assert.deepEqual([await potRows(porch.id), await srcRows(card2.id)], [[], []], 'the later On and Off replaced')
+  assert.equal((await owner.delete(`${R}/pots/${porch.id}`)).status, 204)
+  assert.deepEqual([await potWeeks(porch.id), await srcRows(card2.id), await sourceNow(card2.id)],
+    [[[thisWeek, false], ['-infinity', true]], [[thisWeek, null], ['-infinity', porch.id]], null])
+
+  // (c) A pot shared by hand: Snug card feeds Snug tips in every week. The
+  // bin switches Snug tips off from two weeks back; its editor switches it on
+  // again this week with Snug card ticked, which has £30 this week, and
+  // Ben's share is typed by hand. Snug tips is on this week, so its
+  // switch-off's words start with the bin from two weeks back, and the bin
+  // refuses while a share is typed in a week it takes Snug card's money out
+  // of: the share is cleared, the steps followed, and the share typed again.
+  const snugCard = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Snug card', type: 'tips' }))
+  const snug = await ok(owner.post(R + '/pots', { name: 'Snug tips', distribution: 'manual', payout_method: 'bank', payout_to: 'people', source_ids: [snugCard.id], from_week: 'start' }))
+  assert.equal((await owner.delete(`${R}/pots/${snug.id}?from_week=${t14}`)).status, 204)
+  await ok(owner.patch(`${R}/pots/${snug.id}`, { is_active: true, source_ids: [snugCard.id] }), 'Snug tips on again this week')
+  await addSc(thisWeek, snugCard, 30)
+  const typeShare = amount => ok(owner.put(`${R}/venues/${V}/weeks/${thisWeek}/pots/${snug.id}/manual`,
+    { amounts: amount ? [{ staff_id: seed.staff.ben.id, amount }] : [] }), 'Ben by hand: ' + amount)
+  await typeShare(30)
+  const snugOff = await rowAt('pot.active', 'pot_id', snug.id, t14)
+  assert.equal(await blockedOf(snugOff.id), `Switching Snug tips off from ${wc(t14)} can't be removed. To undo it, open Snug tips in Tip pots, tap Delete tip pot and switch it off from ${wc(t14)}, as it is on this week. Then open it again, tick On and its sources, and save from ${wc(t14)}.`)
+  const typedWords = `Snug tips has shares typed by hand in ${wc(thisWeek)} at Ware. Clear those shares on the Rota page first, then switch it off.`
+  const binRefused = await status(owner.delete(`${R}/pots/${snug.id}?from_week=${t14}`))
+  assert.deepEqual([binRefused.code, binRefused.body.error], [422, typedWords])
+  await typeShare(0)
+  assert.equal((await owner.delete(`${R}/pots/${snug.id}?from_week=${t14}`)).status, 204)
+  await ok(owner.patch(`${R}/pots/${snug.id}`, { is_active: true, source_ids: [snugCard.id], from_week: t14 }))
+  await typeShare(30)
+  assert.deepEqual([await potRows(snug.id), await srcRows(snugCard.id), await sourceNow(snugCard.id)], [[], [], snug.id], 'on and fed in every week')
+  const snugWeek = await payOf(thisWeek)
+  assert.equal(potOf(snugWeek, 'Snug tips').sources_total, 30)
+  assert.equal(await count('rota_week_pot_manual', sql`pot_id = ${snug.id} AND week_start = ${thisWeek}::date AND amount = 30`), 1, 'the share typed again')
+
+  // (d) An On undone on a pot shared by hand: Den card feeds Den tips in
+  // every week; the bin switches Den tips off from two weeks back, and its
+  // editor switches it on again from last week with Den card ticked. Last
+  // week has £30 of Den card and Ben's share typed by hand. Undoing that On
+  // is the bin from last week, which refuses for the typed share; its other
+  // way out (switching off from this week) wouldn't undo the On, so the
+  // share is cleared and the bin run. Den tips is then off last week with
+  // nothing in it, so the share isn't typed again.
+  const denCard = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Den card', type: 'tips' }))
+  const den = await ok(owner.post(R + '/pots', { name: 'Den tips', distribution: 'manual', payout_method: 'bank', payout_to: 'people', source_ids: [denCard.id], from_week: 'start' }))
+  assert.equal((await owner.delete(`${R}/pots/${den.id}?from_week=${t14}`)).status, 204)
+  await ok(owner.patch(`${R}/pots/${den.id}`, { is_active: true, source_ids: [denCard.id], from_week: t7 }), 'Den tips on again from last week')
+  await addSc(t7, denCard, 30)
+  const denShare = amount => ok(owner.put(`${R}/venues/${V}/weeks/${t7}/pots/${den.id}/manual`,
+    { amounts: amount ? [{ staff_id: seed.staff.ben.id, amount }] : [] }), 'Ben by hand last week: ' + amount)
+  await denShare(30)
+  const denOn = await rowAt('pot.active', 'pot_id', den.id, t7)
+  assert.equal(await blockedOf(denOn.id), `Switching Den tips on from ${wc(t7)} can't be removed. To undo it, open Den tips in Tip pots, tap Delete tip pot and switch it off from ${wc(t7)}. ${onDelete('Den tips')}`)
+  const denRefused = await status(owner.delete(`${R}/pots/${den.id}?from_week=${t7}`))
+  assert.deepEqual([denRefused.code, denRefused.body.error],
+    [422, `Den tips has shares typed by hand in ${wc(t7)} at Ware. Switch it off from ${wc(thisWeek)} or later, or clear those shares on the Rota page first.`])
+  await denShare(0)
+  assert.equal((await owner.delete(`${R}/pots/${den.id}?from_week=${t7}`)).status, 204)
+  assert.deepEqual([await potWeeks(den.id), await srcRows(denCard.id)], [[[t14, false], ['-infinity', true]], [[t14, null], ['-infinity', den.id]]])
+  assert.equal(potOf(await payOf(t7), 'Den tips'), undefined, 'off last week with nothing in it: no share to type again')
+
+  // (e) An On with a later Off: Attic card feeds Floor tips in every week;
+  // Attic tips is made from two weeks back with Attic card ticked, and the
+  // bin switches it off from last week, which leaves Attic card in no pot
+  // from then. The On's words: the bin from two weeks back, which sends
+  // Attic card back to Floor tips but leaves the Off's "no pot" change from
+  // last week, then that change removed. Attic card is then in Floor tips in
+  // every week, as before Attic tips was made.
+  const { floor } = seed.pot
+  const atticCard = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Attic card', type: 'tips' }))
+  const onFloor = (await ok(owner.get(R + '/sc-sources'))).filter(x => x.tip_pot_id === floor.id).map(x => x.id)
+  await ok(owner.patch(`${R}/pots/${floor.id}`, { source_ids: [...onFloor, atticCard.id], from_week: 'start' }), 'Attic card to Floor tips')
+  for (const [day, amount] of [[t14, 9], [t7, 7], [thisWeek, 4]]) await addSc(day, atticCard, amount)
+  const attic = await ok(owner.post(R + '/pots', { name: 'Attic tips', distribution: 'points', source_ids: [atticCard.id], from_week: t14 }))
+  assert.equal((await owner.delete(`${R}/pots/${attic.id}?from_week=${t7}`)).status, 204)
+  assert.deepEqual([await potWeeks(attic.id), await srcRows(atticCard.id)],
+    [[[t7, false], [t14, true], ['-infinity', false]], [[t7, null], [t14, attic.id], ['-infinity', floor.id]]])
+  const atticOn = await rowAt('pot.active', 'pot_id', attic.id, t14)
+  assert.equal(await blockedOf(atticOn.id), `Switching Attic tips on from ${wc(t14)} can't be removed. To undo it, open Attic tips in Tip pots, tap Delete tip pot and switch it off from ${wc(t14)}. Then, in Rule changes, remove the "no pot" change from ${wc(t7)} of each source Delete tip pot sends back to another pot, where it has one.`)
+  const atticDry = await ok(owner.delete(`${R}/pots/${attic.id}?from_week=${t14}&dry_run=true`))
+  assert.deepEqual(atticDry.changes.filter(c => c.rule === 'source.pot').map(c => [c.subj.source_id, c.from, c.to, c.none_from ?? null]),
+    [[atticCard.id, attic.id, floor.id, null]], 'the bin says Attic card goes back to Floor tips')
+  assert.equal((await owner.delete(`${R}/pots/${attic.id}?from_week=${t14}`)).status, 204)
+  assert.deepEqual([await potWeeks(attic.id), await srcRows(atticCard.id)], [[], [[t7, null], ['-infinity', floor.id]]], 'the Off\'s no pot stays')
+  const atticLeft = await rowAt('source.pot', 'source_id', atticCard.id, t7)
+  assert.equal(await blockedOf(atticLeft.id), null)
+  await ok(owner.delete(`${R}/rule-changes/${atticLeft.id}`))
+  assert.deepEqual([await srcRows(atticCard.id), await sourceNow(atticCard.id)], [[], floor.id], 'in Floor tips in every week')
+  const inFloor = async week => (potOf(await payOf(week), 'Floor tips')?.sources ?? []).some(s => s.id === atticCard.id)
+  assert.deepEqual([await inFloor(t14), await inFloor(t7), await inFloor(thisWeek)], [true, true, true])
+
+  // (f) A pot made from a later week and switched off and on again since,
+  // on this week, with a source that fed it before it was made and was left
+  // in no pot by another pot's bin. The source's no-pot row names every
+  // stretch the pot is on in, never "nothing to put it back into", and
+  // following the words puts the source in it in exactly those weeks.
+  const t21 = addDays(thisWeek, -21)
+  const t28 = addDays(thisWeek, -28)
+  const hall = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Hall card', type: 'tips' }))
+  for (const [day, amount] of [[t28, 5], [t21, 6], [t14, 7], [t7, 8], [thisWeek, 9]]) await addSc(day, hall, amount)
+  const bar = await ok(owner.post(R + '/pots', { name: 'Bar32', distribution: 'points', from_week: t21 }))
+  await ok(owner.patch(`${R}/pots/${bar.id}`, { source_ids: [hall.id], from_week: 'start' }), 'Hall card in Bar32 in every week')
+  const gate = await ok(owner.post(R + '/pots', { name: 'Gate32', distribution: 'points', from_week: 'start' }))
+  await ok(owner.patch(`${R}/pots/${gate.id}`, { source_ids: [hall.id], from_week: t28 }), 'Hall card to Gate32')
+  assert.equal((await owner.delete(`${R}/pots/${gate.id}?from_week=${t28}`)).status, 204)
+  assert.equal((await owner.delete(`${R}/pots/${bar.id}?from_week=${t14}`)).status, 204)
+  await ok(owner.patch(`${R}/pots/${bar.id}`, { is_active: true, from_week: t7 }), 'Bar32 on again from last week')
+  assert.deepEqual([await potWeeks(bar.id), await srcRows(hall.id)], [
+    [[t7, true], [t14, false], [t21, true], ['-infinity', false]],
+    [[t28, null], ['-infinity', bar.id]],
+  ], 'Gate32\'s bin sent Hall card back to Bar32, off then, so no pot')
+  const hallStuck = await rowAt('source.pot', 'source_id', hall.id, t28)
+  assert.equal(await blockedOf(hallStuck.id), `Hall card (Ware) stays in no pot while Bar32 is off. Bar32 is on from ${wc(t21)} until ${wc(t14)} and from ${wc(t7)}: `
+    + `to put it back in those weeks, open Bar32 in Tip pots, tick Hall card (Ware) and save from ${wc(t21)}, then untick it and save from ${wc(t14)}, `
+    + `then tick it again and save from ${wc(t7)}.`)
+  for (const [ids, week] of [[[hall.id], t21], [[], t14], [[hall.id], t7]]) {
+    await ok(owner.patch(`${R}/pots/${bar.id}`, { source_ids: ids, from_week: week }), 'Bar32 sources from ' + week)
+  }
+  assert.deepEqual([await potWeeks(bar.id), await srcRows(hall.id)], [
+    [[t7, true], [t14, false], [t21, true], ['-infinity', false]],
+    [[t7, bar.id], [t14, null], [t21, bar.id], [t28, null], ['-infinity', bar.id]],
+  ], 'the pot\'s On and Off as they were')
+  const inBar = async week => (potOf(await payOf(week), 'Bar32')?.sources ?? []).some(x => x.id === hall.id)
+  assert.deepEqual([await inBar(t28), await inBar(t21), await inBar(t14), await inBar(t7), await inBar(thisWeek)],
+    [false, true, false, true, true], 'in Bar32 in exactly the weeks it is on')
+
+  // (g) A pot never used: made for every week, switched off from two weeks
+  // back and on again from last week in its editor, with a source ticked only
+  // this week. Its switch-off's words start with the bin, as it is on this
+  // week. Today's rows show it never used, but the bin deletes only from this
+  // week: from two weeks back it switches it off, and following the words
+  // (Yard card, ticked in only this week, by a second save from this week)
+  // leaves it on in every week with Yard card in it this week, as before.
+  const yard = await ok(owner.post(R + '/pots', { name: 'Yard32', distribution: 'points', from_week: 'start' }))
+  await ok(owner.patch(`${R}/pots/${yard.id}`, { is_active: false, from_week: t14 }))
+  await ok(owner.patch(`${R}/pots/${yard.id}`, { is_active: true, from_week: t7 }))
+  const yardCard = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Yard card', type: 'tips' }))
+  await ok(owner.patch(`${R}/pots/${yard.id}`, { source_ids: [yardCard.id] }), 'Yard card ticked this week')
+  assert.deepEqual(await potWeeks(yard.id), [[t7, true], [t14, false], ['-infinity', true]])
+  const yardOff = await rowAt('pot.active', 'pot_id', yard.id, t14)
+  const yardWords = await blockedOf(yardOff.id)
+  assert.equal(yardWords, `Switching Yard32 off from ${wc(t14)} can't be removed. To undo it, open Yard32 in Tip pots, tap Delete tip pot and switch it off from ${wc(t14)}, as it is on this week. `
+    + `Then open it again, tick On and its sources, and save from ${wc(t14)}.`)
+  const yardDry = await ok(owner.delete(`${R}/pots/${yard.id}?from_week=${t14}&dry_run=true`))
+  assert.deepEqual([yardDry.action, yardDry.used], ['switch_off', 'none'], 'from two weeks back: switched off, never deleted')
+  assert.equal((await ok(owner.delete(`${R}/pots/${yard.id}?dry_run=true`))).action, 'delete', 'from this week it would be deleted')
+  await followSteps(yard.id, yardWords, { [thisWeek]: [yardCard.id] }, [t28, t21, t14, t7, thisWeek])
+  assert.deepEqual([await potWeeks(yard.id), (await setup()).pots.find(p => p.id === yard.id)?.is_active], [[], true], 'on in every week, as before its switch-off')
+  assert.deepEqual([await srcRows(yardCard.id), await sourceNow(yardCard.id)], [[[thisWeek, yard.id], ['-infinity', null]], yard.id], 'Yard card in it this week only, as before')
+})
+
+test('a pot fed only by a source ticked into it from its switch-off\'s week looks never used by today\'s rows: the bin from that week still switches it off, and following the Off\'s words puts the source back in every week', async () => {
+  const C = `/api/venues/${V}/cash-recon`
+  const t7 = addDays(thisWeek, -7)
+  const t14 = addDays(thisWeek, -14)
+  const t21 = addDays(thisWeek, -21)
+  const srcRows = async id => (await setup()).changes.filter(c => c.rule === 'source.pot' && c.source_id === id).map(c => [c.from_week, c.value])
+  const potRows = async id => (await setup()).changes.filter(c => c.rule === 'pot.active' && c.pot_id === id)
+  const potWeeks = async id => (await potRows(id)).map(c => [c.from_week, c.value])
+  const bin = (id, week, dry) => owner.delete(`${R}/pots/${id}?from_week=${week}${dry ? '&dry_run=true' : ''}`)
+  const addSc = async (day, source, amount) => {
+    const had = await ok(owner.get(`${C}/daily/${day}`))
+    const sc = (had?.sc_entries ?? []).map(e => ({ source_id: e.source_id, amount: Number(e.amount) }))
+    await ok(owner.put(`${C}/daily/${day}`, { sc: [...sc, { source_id: source.id, amount }] }), 'sc ' + day)
+  }
+  // Which pot holds Loft card's money each week, and how much each holds.
+  const weeks = [t21, t14, t7, thisWeek]
+  const where = async () => Promise.all(weeks.map(async week => {
+    const p = await payOf(week)
+    const holder = p.pots.find(x => (x.sources ?? []).some(s => s.id === loft.id))
+    return [week, holder?.name ?? null, potOf(p, 'Bar33')?.sources_total ?? 0, potOf(p, 'Fold33')?.sources_total ?? 0]
+  }))
+
+  // Loft card feeds Fold33 in every week; Bar33 is made from three weeks back
+  // and Loft card is ticked into it from two weeks back.
+  const loft = await ok(owner.post(`${C}/config/sc-sources`, { name: 'Loft card', type: 'tips' }))
+  for (const [day, amount] of [[t21, 6], [t14, 7], [t7, 8], [thisWeek, 9]]) await addSc(day, loft, amount)
+  const fold = await ok(owner.post(R + '/pots', { name: 'Fold33', distribution: 'points', source_ids: [loft.id], from_week: 'start' }))
+  const bar = await ok(owner.post(R + '/pots', { name: 'Bar33', distribution: 'points', from_week: t21 }))
+  await ok(owner.patch(`${R}/pots/${bar.id}`, { source_ids: [loft.id], from_week: t14 }), 'Loft card into Bar33 from two weeks back')
+  const before = await where()
+  assert.deepEqual(before.map(([week, holder]) => [week, holder]), [[t21, 'Fold33'], [t14, 'Bar33'], [t7, 'Bar33'], [thisWeek, 'Bar33']])
+
+  // The bin switches Bar33 off from two weeks back (Loft card's row naming it
+  // goes: back to Fold33), and its editor switches it on again from last week.
+  assert.equal((await ok(bin(bar.id, t14, true))).action, 'switch_off')
+  assert.equal((await bin(bar.id, t14)).status, 204)
+  await ok(owner.patch(`${R}/pots/${bar.id}`, { is_active: true, from_week: t7 }), 'Bar33 on again from last week')
+  assert.deepEqual([await potWeeks(bar.id), await srcRows(loft.id)], [[[t7, true], [t14, false], [t21, true], ['-infinity', false]], []])
+
+  // The Off's words: Bar33 is on this week, so the bin first. Bar33 now holds
+  // no money and no source names it before this week, so from this week the
+  // bin would delete it; from two weeks back, the week the words name, it
+  // switches it off (it deletes only from this week).
+  const off = (await potRows(bar.id)).find(c => c.from_week === t14)
+  const words = `Switching Bar33 off from ${wc(t14)} can't be removed. To undo it, open Bar33 in Tip pots, tap Delete tip pot and switch it off from ${wc(t14)}, as it is on this week. `
+    + `Then open it again, tick On and its sources, and save from ${wc(t14)}.`
+  assert.equal((await ok(owner.delete(`${R}/rule-changes/${off.id}?dry_run=true`))).blocked, words)
+  const refused = await status(owner.delete(`${R}/rule-changes/${off.id}`))
+  assert.deepEqual([refused.code, refused.body.error], [422, words])
+  assert.equal((await ok(bin(bar.id, thisWeek, true))).action, 'delete', 'from this week the bin would delete it')
+  const dry = await ok(bin(bar.id, t14, true))
+  assert.deepEqual([dry.action, dry.used], ['switch_off', 'none'], 'from two weeks back it switches it off')
+
+  // Following the words: the bin from two weeks back, then Bar33 opened
+  // again, On and Loft card (ticked into it from that week) ticked, saved
+  // from two weeks back.
+  assert.equal((await bin(bar.id, t14)).status, 204)
+  await ok(owner.patch(`${R}/pots/${bar.id}`, { is_active: true, source_ids: [loft.id], from_week: t14 }), 'Bar33 on with Loft card from two weeks back')
+  assert.deepEqual([await potWeeks(bar.id), await srcRows(loft.id)], [[[t21, true], ['-infinity', false]], [[t14, bar.id], ['-infinity', fold.id]]])
+  assert.deepEqual(await where(), before, 'Loft card in Bar33 in every week it was before the switch-off, with the same money')
+  assert.equal((await setup()).pots.find(p => p.id === bar.id)?.is_active, true)
+})
+
+test('the Off\'s words followed as an operator would: a source ticked in later, one ticked back in by the later On, one ticked in this week, a pot switched off in its editor: every week as before the switch-off', async () => {
+  const C = `/api/venues/${V}/cash-recon`
+  const t7 = addDays(thisWeek, -7)
+  const t14 = addDays(thisWeek, -14)
+  const t21 = addDays(thisWeek, -21)
+  const weeks = [t21, t14, t7, thisWeek]
+  const potRows = async id => (await setup()).changes.filter(c => c.rule === 'pot.active' && c.pot_id === id)
+  const addSc = async (day, source, amount) => {
+    const had = await ok(owner.get(`${C}/daily/${day}`))
+    const sc = (had?.sc_entries ?? []).map(e => ({ source_id: e.source_id, amount: Number(e.amount) }))
+    await ok(owner.put(`${C}/daily/${day}`, { sc: [...sc, { source_id: source.id, amount }] }), 'sc ' + day)
+  }
+  // A source with money in each of the four weeks.
+  const source = async name => {
+    const s = await ok(owner.post(`${C}/config/sc-sources`, { name, type: 'tips' }))
+    for (const [day, amount] of [[t21, 6], [t14, 7], [t7, 8], [thisWeek, 9]]) await addSc(day, s, amount)
+    return s
+  }
+  // The Off's words, from its Remove's dry run.
+  const offWords = async (potId, week) => {
+    const off = (await potRows(potId)).find(c => c.from_week === week && c.value === false)
+    return (await ok(owner.delete(`${R}/rule-changes/${off.id}?dry_run=true`))).blocked
+  }
+  const head = (name, week) => `Switching ${name} off from ${wc(week)} can't be removed. To undo it, open ${name} in Tip pots, tap Delete tip pot and switch it off from ${wc(week)}, as it is on this week. `
+    + `Then open it again, tick On and its sources, and save from ${wc(week)}.`
+
+  // S4: Hall card feeds Fold in every week; Bar, made three weeks back, has
+  // Hall card ticked in from last week only. The bin switches Bar off from
+  // two weeks back (Hall card back in Fold), and its editor on again from
+  // last week. The words: the bin from two weeks back, then On from then;
+  // Hall card was ticked in only in a later week, so a second save ticks it
+  // from last week.
+  {
+    const hall = await source('S4 hall')
+    const fold = await ok(owner.post(R + '/pots', { name: 'S4 Fold', distribution: 'points', source_ids: [hall.id], from_week: 'start' }))
+    const bar = await ok(owner.post(R + '/pots', { name: 'S4 Bar', distribution: 'points', from_week: t21 }))
+    await potEditor(bar.id, { tick: [hall.id] }, t7)
+    const before = await potWeeksState(weeks, [hall], [bar, fold])
+    assert.deepEqual(before.map(r => r.slice(0, 2)), [[t21, 'S4 Fold'], [t14, 'S4 Fold'], [t7, 'S4 Bar'], [thisWeek, 'S4 Bar']])
+    assert.equal((await owner.delete(`${R}/pots/${bar.id}?from_week=${t14}`)).status, 204)
+    await potEditor(bar.id, { on: true }, t7)
+    const words = await offWords(bar.id, t14)
+    assert.equal(words, head('S4 Bar', t14))
+    await followSteps(bar.id, words, { [t7]: [hall.id] }, weeks)
+    assert.deepEqual(await potWeeksState(weeks, [hall], [bar, fold]), before, 'S4: every week as before the switch-off')
+  }
+
+  // S5: Hall card ticked into Bar from two weeks back; the bin switches Bar
+  // off from then (Hall card back in Fold), and its editor on again this week
+  // with Hall card ticked. The bin from two weeks back takes that tick out
+  // again; the save from then ticks Hall card, ticked into it from that week.
+  {
+    const hall = await source('S5 hall')
+    const fold = await ok(owner.post(R + '/pots', { name: 'S5 Fold', distribution: 'points', source_ids: [hall.id], from_week: 'start' }))
+    const bar = await ok(owner.post(R + '/pots', { name: 'S5 Bar', distribution: 'points', from_week: t21 }))
+    await potEditor(bar.id, { tick: [hall.id] }, t14)
+    const before = await potWeeksState(weeks, [hall], [bar, fold])
+    assert.deepEqual(before.map(r => r.slice(0, 2)), [[t21, 'S5 Fold'], [t14, 'S5 Bar'], [t7, 'S5 Bar'], [thisWeek, 'S5 Bar']])
+    assert.equal((await owner.delete(`${R}/pots/${bar.id}?from_week=${t14}`)).status, 204)
+    await potEditor(bar.id, { on: true, tick: [hall.id] }, thisWeek)
+    const words = await offWords(bar.id, t14)
+    assert.equal(words, head('S5 Bar', t14))
+    await followSteps(bar.id, words, { [t14]: [hall.id] }, weeks)
+    assert.deepEqual(await potWeeksState(weeks, [hall], [bar, fold]), before, 'S5: every week as before the switch-off')
+  }
+
+  // S5b: as S5, but Bar on again from last week without Hall card, which is
+  // ticked this week by a save of its own.
+  {
+    const hall = await source('S5b hall')
+    const fold = await ok(owner.post(R + '/pots', { name: 'S5b Fold', distribution: 'points', source_ids: [hall.id], from_week: 'start' }))
+    const bar = await ok(owner.post(R + '/pots', { name: 'S5b Bar', distribution: 'points', from_week: t21 }))
+    await potEditor(bar.id, { tick: [hall.id] }, t14)
+    const before = await potWeeksState(weeks, [hall], [bar, fold])
+    assert.equal((await owner.delete(`${R}/pots/${bar.id}?from_week=${t14}`)).status, 204)
+    await potEditor(bar.id, { on: true }, t7)
+    await potEditor(bar.id, { tick: [hall.id] }, thisWeek)
+    const words = await offWords(bar.id, t14)
+    assert.equal(words, head('S5b Bar', t14))
+    await followSteps(bar.id, words, { [t14]: [hall.id] }, weeks)
+    assert.deepEqual(await potWeeksState(weeks, [hall], [bar, fold]), before, 'S5b: every week as before the switch-off')
+  }
+
+  // S6: Bar is on in every week with Yard card ticked this week only, then
+  // switched off from two weeks back in its editor (which leaves its
+  // sources alone) and on again from last week. The bin from two weeks back
+  // takes Yard card out; a second save ticks it again from this week.
+  {
+    const yard = await source('S6 yard')
+    const bar = await ok(owner.post(R + '/pots', { name: 'S6 Bar', distribution: 'points', from_week: 'start' }))
+    await potEditor(bar.id, { tick: [yard.id] }, thisWeek)
+    const before = await potWeeksState(weeks, [yard], [bar])
+    assert.deepEqual(before, [[t21, null, true], [t14, null, true], [t7, null, true], [thisWeek, 'S6 Bar', true]])
+    await potEditor(bar.id, { on: false }, t14)
+    await potEditor(bar.id, { on: true }, t7)
+    const words = await offWords(bar.id, t14)
+    assert.equal(words, head('S6 Bar', t14))
+    await followSteps(bar.id, words, { [thisWeek]: [yard.id] }, weeks)
+    assert.deepEqual(await potWeeksState(weeks, [yard], [bar]), before, 'S6: every week as before the switch-off')
+  }
+})
+
+test('the bin deletes a pot never used only from this week; from an earlier week it switches it off', async () => {
+  const t7 = addDays(thisWeek, -7)
+  const t14 = addDays(thisWeek, -14)
+  const potRows = async id => (await setup()).changes.filter(c => c.rule === 'pot.active' && c.pot_id === id)
+  const spare = await ok(owner.post(R + '/pots', { name: 'Spare34', distribution: 'points', from_week: t14 }))
+  // From an earlier week: a switch-off from then, which finds neither money
+  // nor a source (used 'none'), and writes its Off.
+  const early = await ok(owner.delete(`${R}/pots/${spare.id}?from_week=${t7}&dry_run=true`))
+  assert.deepEqual([early.action, early.used, early.blocked, early.changes.map(c => [c.rule, c.from, c.to])],
+    ['switch_off', 'none', null, [['pot.active', true, false]]])
+  // From this week, named or not: a delete.
+  for (const q of ['', `from_week=${thisWeek}&`]) {
+    assert.deepEqual(await ok(owner.delete(`${R}/pots/${spare.id}?${q}dry_run=true`)), { action: 'delete', changes: [], every_week: false }, q || 'no week')
+  }
+  assert.equal((await owner.delete(`${R}/pots/${spare.id}?from_week=${t7}`)).status, 204)
+  assert.deepEqual((await potRows(spare.id)).map(c => [c.from_week, c.value]), [[t7, false], [t14, true], ['-infinity', false]], 'switched off from last week, kept')
+  // Still never used: from this week the bin deletes it, with its rows.
+  assert.equal((await ok(owner.delete(`${R}/pots/${spare.id}?dry_run=true`))).action, 'delete')
+  assert.equal((await owner.delete(`${R}/pots/${spare.id}?from_week=${thisWeek}`)).status, 204)
+  assert.equal(await count('tip_pots', sql`id = ${spare.id}`), 0)
+  assert.equal(await count('rota_rule_changes', sql`pot_id = ${spare.id}`), 0)
 })

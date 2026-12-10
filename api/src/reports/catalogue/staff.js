@@ -109,7 +109,7 @@ export const subjects = [
       tip_adjustment: pounds('tip_adjustment', { label: 'Tips moved or adjusted', needs: TIPS }),
       tip_unallocated: pounds('tip_unallocated', { label: 'Tips tapped', needs: TIPS, about: 'Tips tapped on from or off to the week\'s unallocated tips.' }),
       tip_share: pounds('tip_share', { label: 'Tips', needs: TIPS, about: 'Tips from the pots, moved or adjusted and tapped. Never below nothing.' }),
-      tip_cash: pounds('tip_cash', { label: 'Tips in cash', needs: TIPS, about: 'Tips to hand over in cash, a person paying a pot on to others included (a minus is handed on).' }),
+      tip_cash: pounds('tip_cash', { label: 'Tips in cash', needs: TIPS, about: 'Tips to hand over in cash. A minus is what the person hands on to the others: the bank pots paid them more than their tips (a pot paid to them, or a bank share more than their tips after a move, a Take out or tips tapped off).' }),
       tip_bank: pounds('tip_bank', { label: 'Tips by bank', needs: TIPS }),
       // The week's Cash Recon wage list (Cash reconciliation)
       on_wage_list: yesno('on_wage_list', { label: 'On the wage list', needs: CASH }),
@@ -199,7 +199,9 @@ export const subjects = [
       tips_carry_out: pounds('tips_carry_out', { label: 'Carried to the next week', adds: false, needs: TIPS }),
       tips_cash: pounds('tips_cash', { label: 'Tips in cash', needs: TIPS }),
       tips_bank: pounds('tips_bank', { label: 'Tips by bank', needs: TIPS }),
-      tips_handed_on: pounds('tips_handed_on', { label: 'Handed on by people', needs: TIPS, about: 'What people paid a whole pot pass on to the others.' }),
+      tips_handed_on: pounds('tips_handed_on', { label: 'Handed on by people', needs: TIPS, about: 'What people hand on to the others in cash because the bank pots paid them more than their tips (a pot paid to them, or a bank share more than their tips after a move, a Take out or tips tapped off).' }),
+      tips_cash_left: pounds('tips_cash_left', { label: 'Tips left in the cash', needs: TIPS, about: 'What the pots paid in cash held, less what people are paid in cash, counting money handed on as paid back. Below 0 when more is paid in cash than those pots held.' }),
+      tips_bank_left: pounds('tips_bank_left', { label: 'Tips left in the bank', needs: TIPS, about: 'What the pots paid by bank transfer held, less what people are paid by bank.' }),
       tip_settled_in: choice('tip_settled_in', { cash: 'Cash', bank: 'Bank transfer' }, { label: 'Differences settled in', needs: TIPS }),
     },
     measures: {
@@ -218,6 +220,8 @@ export const subjects = [
       kept_by_house_total: total('kept_by_house', { label: 'Kept by the house', needs: TIPS }),
       tips_cash_total: total('tips_cash', { label: 'Tips in cash', needs: TIPS }),
       tips_bank_total: total('tips_bank', { label: 'Tips by bank', needs: TIPS }),
+      tips_cash_left_total: total('tips_cash_left', { label: 'Tips left in the cash', needs: TIPS }),
+      tips_bank_left_total: total('tips_bank_left', { label: 'Tips left in the bank', needs: TIPS }),
     },
     list: ['date', 'venue.name', 'people', 'hours', 'pay', 'tips_in', 'tips_shared'],
     sort: [{ by: 'date', dir: 'desc' }],
