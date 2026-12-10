@@ -46,7 +46,7 @@ export const ROTA_WIDGET_TYPES = [
   { key: 'rota_tips',     label: 'Tips',            icon: Coins,         defaultTitle: 'Tips', HeaderValue: TipsHeader,
     options: [
       { key: 'hide_pots',   label: 'Hide pots',         hint: 'Leave out the tip pot cards, the tips summary line and what stays in the cash or bank' },
-      { key: 'hide_shares', label: 'Hide staff shares', hint: 'Leave out the per-person table, +/- buttons and the Unallocated pot' },
+      { key: 'hide_shares', label: 'Hide staff shares', hint: 'Leave out the per-person table, +/- buttons and the Unallocated pot. With the pots shown, the title bar then shows the pots\' total after fees (Tips in), not the total shared with staff' },
       { key: 'hide_moves',  label: 'Hide moves',        hint: 'Leave out tip moves and adjustments' },
     ] },
 ]

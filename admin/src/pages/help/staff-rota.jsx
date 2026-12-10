@@ -351,12 +351,17 @@ export function Section() {
         in a week after the switch-off lost that change to it, as both read no pot: once it is back
         in the pot, untick it again from that week. If the pot is on this week (switched on again
         in a later week), the line starts with switching it off from that week with <strong>Delete
-        tip pot</strong>, as the editor saves only what differs from this week. Each save from a
+        tip pot</strong>, as the editor saves only what differs from this week. Delete tip pot
+        deletes a pot that has never held money and that no source fed before this week, so if its
+        panel offers <strong>Yes, delete</strong>, tap <strong>Cancel</strong> and leave the pot as
+        it is, as the line says: switching such a pot back changes no week&apos;s tips, and deleting
+        it would lose the pot. Each save from a
         week, and each switch-off with Delete tip pot, also replaces the pot&apos;s later switch-ons
         and switch-offs: the line lists each one to make again, from its own week. To undo a
         switch-on, open the pot, tap <strong>Delete tip pot</strong> and switch it off from that
         week (a pot that has never held money and that no source fed before this week is deleted
-        instead). If the pot was switched off again later, that switch-off left a &quot;no
+        instead, which undoes it, unless the pot is on this week after the steps: then the line
+        says to tap Cancel there, as above). If the pot was switched off again later, that switch-off left a &quot;no
         pot&quot; change on the sources it took out. The line then says to remove it in Rule changes
         for each source Delete tip pot sends back to another pot, so the source is in that pot in
         every week again. For a pot shared by hand, Delete tip pot refuses while shares are typed by
@@ -373,13 +378,22 @@ export function Section() {
         Bar tips on again from w/c 30 Nov 2026 in Tip pots, then remove this change.&quot; When the
         pot is on again from a later week and the source hasn&apos;t been changed since, it says to
         tick the source in the pot from that week; otherwise it says to undo the pot&apos;s
-        switch-off first. For a pot made from a later week, which has no switch-off to undo, it says
-        to tick the source in the pot from the week the pot is on (then to make again any later
-        change of the source that save replaces), or to switch the pot on from that week when it
-        has never been on, or that there is nothing to put it back into. A person&apos;s role and
+        switch-off first. For a pot made from a later week, which has no switch-off to undo, it lists the weeks the
+        pot is on up to the source&apos;s next change and says to tick the source in the pot from the
+        first week of each and untick it from the week each ends, for example &quot;Bar tips is on
+        from w/c 16 Nov 2026 until w/c 23 Nov 2026 and from w/c 7 Dec 2026: to put it back in those
+        weeks, open Bar tips in Tip pots, tick Card tips (Ware) and save from w/c 16 Nov 2026, then
+        untick it and save from w/c 23 Nov 2026, then tick it again and save from w/c 7 Dec
+        2026.&quot; (a source in the pot this week is unticked from the first of those weeks first,
+        as the editor saves only what differs from this week), then to make again any later change
+        of the source the first save replaces. When the pot has never been on, it says to switch
+        it on from that week; when the pot is off in every week up to the source&apos;s next change,
+        that there is nothing to put it back into, as that change sets which pot it feeds from
+        then. A person&apos;s role and
         pay changes are listed in their record on the Staff page, with Remove too; opening a
         person needs Manage on Staff. With View access on Staff, Rota setup shows its cards and the
-        Rule changes list without Remove, and nothing in it opens; the Staff page lists the people,
+        Rule changes list without Remove or the lines saying how to switch a tip pot back (the
+        words above the list say someone with Manage can undo a change), and nothing in it opens; the Staff page lists the people,
         but a person can&apos;t be opened, so their role and pay changes aren&apos;t shown. On the Rota page,
         a line under the Hours and pay and Tips tables says when a week was worked out with a rule
         changed from a week: a Rota setup rule, or the role or pay of someone on that week. When
@@ -760,11 +774,20 @@ export function Section() {
         ]}
       />
       <P>
-        When more goes out than came in, the line says so in amber, for example with tips rounded
-        to the nearest 50p: "£0.21 more paid in cash than the cash pots hold: rounding paid out
-        £0.71 more than the pots, £0.50 taken out." That much has to come from somewhere else,
-        such as the till. The cash pots are those paid in cash, the bank pots those paid by bank
-        transfer; a pot kept by the house isn't counted.
+        When more goes out than came in, the line says so, for example with tips rounded to the
+        nearest 50p: "£0.21 more paid in cash than the cash pots hold: rounding paid out £0.71
+        more than the pots, £0.50 taken out." The line is amber when that much has to come from
+        somewhere else, such as the till. The cash pots are those paid in cash, the bank pots
+        those paid by bank transfer; a pot kept by the house isn't counted.
+      </P>
+      <P>
+        The commonest case isn't amber: a <strong>+</strong> handing out unallocated tips that
+        earlier weeks carried over, for example "£0.49 more paid in cash than the cash pots hold:
+        £0.50 more given out with + than taken off with −, £0.01 left over from sharing." Those
+        tips stayed in the cash or the bank in the weeks they were taken off, so up to what was
+        carried in (the Unallocated box shows how much was carried over) comes from what was kept
+        back then, and the line stays grey. Only what is paid out beyond that, a + with nothing
+        carried over or rounding on top of it, makes it amber.
       </P>
       <P>
         Money a person hands on counts as paid back into the cash, and the line says so after the

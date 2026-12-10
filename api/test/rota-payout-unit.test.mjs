@@ -1,15 +1,15 @@
 // What stays in the cash or bank after paying tips out (RR2, no migration):
 // computeRotaWeek()'s tips_cash_left / tips_bank_left and their reasons, and
-// tipsLeftText()'s words (shared/tipPots.js), on made-up weeks with no
-// database. Every case checks the identity in rotaCalc.js's header, in pence,
-// both ways: with this week's taps and spare points, and with carry out less
-// carried in. The last case holds every tip total to TIP_TOTAL_FIELDS, so a
-// new one can't leak past redactWeek().
+// tipsLeftText()'s words and tipsLeftShort()'s amber (shared/tipPots.js), on
+// made-up weeks with no database. Every case checks the identity in
+// rotaCalc.js's header, in pence, both ways: with this week's taps and spare
+// points, and with carry out less carried in. Case 16 holds every tip total to TIP_TOTAL_FIELDS, so a new
+// one can't leak past redactWeek().
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { computeRotaWeek } from '../src/services/rotaCalc.js'
 import { redactWeek, TIP_TOTAL_FIELDS } from '../src/routes/rota.js'
-import { tipsLeftText } from '../../shared/tipPots.js'
+import { tipsLeftShort, tipsLeftText } from '../../shared/tipPots.js'
 
 const pn = n => Math.round(Number(n || 0) * 100)
 const NAMES = ['Mod', 'Nok', 'Llorhie', 'Aya', 'Ben', 'Cat']
@@ -88,6 +88,7 @@ test('1. the owner\'s week: £0.51 stays in the cash', () => {
   assert.equal(t.tips_bank_left, 0)
   assert.equal(t.tips_left_over, 0.01)
   assert.equal(t.tips_taken_out, 0.5)
+  assert.equal(tipsLeftShort(w), false)
 })
 
 test('2. the same week rounded to the nearest 50p: more paid in cash than the pots hold', () => {
@@ -100,6 +101,7 @@ test('2. the same week rounded to the nearest 50p: more paid in cash than the po
   assert.equal(t.tips_paid_over, 0.71)
   assert.equal(t.tips_cash_left, -0.21)
   assert.equal(t.tips_bank_left, 0)
+  assert.equal(tipsLeftShort(w), true, 'the rounding has to come from somewhere else: amber')
 })
 
 test('3. a bank pot paid as shares: its penny stays in the bank', () => {
@@ -128,10 +130,12 @@ test('5. money handed on counts as paid back into the cash', () => {
 })
 
 test('6. carried in and handed out with +', () => {
-  const t = check(week(PTS, { pots: [card(), cash()], carriedIn: 5, weekStaff: [{ staff_id: 'p3', tip_unallocated: 0.5 }] }), W6)
+  const w = week(PTS, { pots: [card(), cash()], carriedIn: 5, weekStaff: [{ staff_id: 'p3', tip_unallocated: 0.5 }] })
+  const t = check(w, W6)
   assert.equal(t.tips_set_aside, -0.5)
   assert.equal(t.tips_carry_out, 4.5)
   assert.equal(t.tips_cash_left, -0.49)
+  assert.equal(tipsLeftShort(w), false, 'the + gave out tips earlier weeks kept back: not amber')
 })
 
 test('7. spare points: the card pot\'s spare part stays in the bank', () => {
@@ -218,7 +222,9 @@ test('16. every tip total is redacted without tips', () => {
 })
 
 test('17. + with nothing carried in claims no carry', () => {
-  const t = check(week(PTS, { pots: [card(), cash()], carriedIn: 0, weekStaff: [{ staff_id: 'p3', tip_unallocated: 0.5 }] }), W6)
+  const w = week(PTS, { pots: [card(), cash()], carriedIn: 0, weekStaff: [{ staff_id: 'p3', tip_unallocated: 0.5 }] })
+  const t = check(w, W6)
+  assert.equal(tipsLeftShort(w), true, 'nothing was carried in to give out: amber')
   assert.equal(t.tips_carried_in, 0)
   assert.equal(t.tips_unallocated, -0.5)
   assert.equal(t.tips_carry_out, -0.5)

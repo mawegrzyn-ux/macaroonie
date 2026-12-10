@@ -31,7 +31,7 @@ import { Loader2, Plus, Minus, Trash2, Copy, Check, AlertTriangle, ArrowRight, R
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { fmt, getMonday } from '@/pages/CashRecon'
-import { tipsLeftText } from '@shared/tipPots.js'
+import { tipsLeftShort, tipsLeftText } from '@shared/tipPots.js'
 import {
   Modal, TimeSelect, ErrorNote, hhmm, toMin, rangeMinutes, fmtHours, inputCls, useVenues, Segmented, ConfirmDelete,
   fmtDay, offDayText, wcText, thisMonday,
@@ -1381,11 +1381,12 @@ export function TipMoneyCell({ value }) {
 
 /** What stays in the cash or bank once tips are paid out, and why (RR2):
  *  the API's totals in tipsLeftText()'s words (shared/tipPots.js), the
- *  sentence Pepper gives. Amber when either is short. Nothing when nothing stays. */
+ *  sentence Pepper gives. Amber when more is paid out than the pots and the
+ *  tips carried in that + gave out (tipsLeftShort()). Nothing when nothing stays. */
 export function TipsLeftNote({ data, className }) {
   const text = tipsLeftText(data, fmt)
   if (!text) return null
-  const short = (data.totals.tips_cash_left ?? 0) < 0 || (data.totals.tips_bank_left ?? 0) < 0
+  const short = tipsLeftShort(data)
   return (
     <p data-testid="tips-left"
       className={cn('text-xs', short ? 'text-amber-800 font-medium' : 'text-muted-foreground', className)}>{text}</p>
@@ -2085,7 +2086,7 @@ export function RotaTipsTable({ venueId, weekStart, canEdit, sections = ALL_TIP_
         <p className="text-xs">
           <span className="font-medium">Pay out:</span> {fmt(data.totals.tips_bank)} by bank transfer, {fmt(data.totals.tips_cash)} in cash
           {data.totals.tips_handed_on > 0 && (
-            <span className="text-red-700 font-medium"> · {fmt(data.totals.tips_handed_on)} to be handed on by people paid more than their share</span>
+            <span className="text-red-700 font-medium"> · {fmt(data.totals.tips_handed_on)} to be handed on by people the bank pots paid more than their tips</span>
           )}
         </p>
       )}

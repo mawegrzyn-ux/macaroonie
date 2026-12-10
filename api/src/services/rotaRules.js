@@ -1256,7 +1256,7 @@ async function stuckText(tx, tenantId, row, p, on) {
     ])
     if (source && named) {
       const who = source.venue ? `${source.name} (${source.venue})` : source.name
-      return noPotText(who, named.name, pot.list, p.before, from)
+      return noPotText(who, named.name, pot.list, p.before, from, potId)
     }
   }
   return 'Removing this change moves no week, so there is nothing to remove.'
@@ -1266,46 +1266,94 @@ async function stuckText(tx, tenantId, row, p, on) {
  * stuckText()'s words for a source's no-pot row from week `from` while the
  * pot it would go back to is off then: who, the source with its venue; pot,
  * that pot's name; potList, its pot.active timeline; srcList, the source's
- * source.pot rows. Each way out is given only where it is true:
- *   - the pot has no later row (off from then to this week): switch it on
- *     (again, where it was on before) from the row's week, then remove this
- *     change (the Remove keeps the source's later changes);
- *   - the pot's one later row is an On (on from then to this week) and the
- *     source has no later change: tick the source in the pot from that On's
- *     week (that save replaces nothing of either);
- *   - the same On, the pot off in every week before the row (made from a
- *     later week, so no switch-off to undo) and the source's next change no
- *     earlier than that On: tick it from that On's week, then make again the
- *     later changes that save's confirm says it replaces;
+ * source.pot rows; potId, that pot's id (by default the source's value
+ * before the row). Each way out is given only where it is true:
+ *   - the pot is on in no later week (off from then to this week): switch it
+ *     on (again, where it was on before) from the row's week, then remove
+ *     this change (the Remove keeps the source's later changes);
+ *   - the pot switched off from a week, its one later row an On (on from
+ *     then to this week) and the source with no later change: tick the
+ *     source in the pot from that On's week (that save replaces nothing of
+ *     either);
  *   - otherwise, the pot switched off from a week: undo that switch-off
  *     first, as the line under it in Rule changes says (potSwitchSteps()),
  *     then remove this change;
- *   - otherwise (off in every week up to the row, and on again only after
- *     the source's next change, or on and off again): nothing to put it
- *     back into then.
+ *   - the pot off in every week up to the row (made from a later week, so no
+ *     switch-off to undo): the stretches it is on in from the row up to the
+ *     source's next change, each from an On row to the Off after it (none:
+ *     on to this week). For each, tick the source in the pot and save from
+ *     its On week, and untick it and save from its Off week when that comes
+ *     before the source's next change (a save of the pot's sources alone
+ *     leaves the pot's own On and Off rows as they are, which the bin would
+ *     not); a source in the pot this week is unticked from the first On week
+ *     first, as the editor saves only what differs from this week; then make
+ *     again the later changes of the source the first save's confirm says it
+ *     replaces, but for a first one the saves already leave in place;
+ *   - the pot off in every week from the row up to the source's next change
+ *     (also when the pot comes on in that change's own week): that change
+ *     sets which pot it feeds from then, so there is nothing to put it back
+ *     into.
  * Pure.
  */
-export function noPotText(who, pot, potList, srcList, from) {
+export function noPotText(who, pot, potList, srcList, from, potId = valueBefore([...srcList].sort(byFrom), from, null)) {
   const rows = [...potList].sort(byFrom)
   const since = rows.filter(e => e.from <= from).at(-1)?.from ?? ''
   const later = rows.filter(e => e.from > from)
   const head = since
     ? `${who} stays in no pot while ${pot} is off from ${wcText(since)}.`
     : `${who} stays in no pot while ${pot} is off.`
-  if (!later.length) {
+  if (!later.some(e => e.value === true)) {
     return `${head} To put it back, switch ${pot} on ${since ? 'again ' : ''}from ${wcText(from)} in Tip pots, then remove this change.`
   }
   const next = srcList.filter(e => e.from > from).map(e => e.from).sort()[0]
   const moved = next !== undefined
-  if (later.length === 1 && later[0].value === true && (!moved || (!since && next >= later[0].from))) {
-    const back = wcText(later[0].from)
-    return `${head} ${pot} is on ${since ? 'again ' : ''}from ${back}: to put it back from then, open ${pot} in Tip pots, tick ${who} and save from ${back}`
-      + (moved ? ', then make again the later changes its confirm says it replaces.' : '.')
-  }
   if (since) {
+    if (later.length === 1 && !moved) {
+      const back = wcText(later[0].from)
+      return `${head} ${pot} is on again from ${back}: to put it back from then, open ${pot} in Tip pots, tick ${who} and save from ${back}.`
+    }
     return `${head} To put it back, undo that switch-off first (the line under it in Rule changes says how), then remove this change.`
   }
-  return `${head} ${pot} was off in every week up to then, so there is nothing to put it back into.`
+  // Off in every week up to the row: the stretches the pot is on in from
+  // then, each { on, off } (off null: on to this week), those starting
+  // before the source's next change.
+  const spans = []
+  for (const e of later) {
+    const open = spans.length > 0 && spans[spans.length - 1].off == null
+    if (e.value === true && !open) spans.push({ on: e.from, off: null })
+    else if (e.value === false && open) spans[spans.length - 1].off = e.from
+  }
+  const mine = spans.filter(s => !moved || s.on < next)
+  if (!mine.length) {
+    return `${head} ${pot} is off in every week from then up to the next change of ${who}, from ${wcText(next)}, and that change sets which pot it feeds from then, so there is nothing to put it back into.`
+  }
+  // The pot editor saves a tick only when it differs from this week: a
+  // source in the pot this week (its last change put it there) is unticked
+  // from that week first, then ticked again.
+  const srcLater = srcList.filter(e => e.from > from).sort(byFrom)
+  const live = srcLater.length ? srcLater[srcLater.length - 1].value : null
+  const untickAt = s => s.off != null && (!moved || s.off < next)
+  const saves = sameValue(live, potId)
+    ? [`open ${pot} in Tip pots, untick ${who} and save from ${wcText(mine[0].on)} (it is in ${pot} this week, and a save writes only what differs from this week)`,
+        `tick it again and save from ${wcText(mine[0].on)}`]
+    : [`open ${pot} in Tip pots, tick ${who} and save from ${wcText(mine[0].on)}`]
+  mine.forEach((s, i) => {
+    if (i) saves.push(`tick it again and save from ${wcText(s.on)}`)
+    if (untickAt(s)) saves.push(`untick it and save from ${wcText(s.off)}`)
+  })
+  // The first save replaces every later change of the source; each is made
+  // again, except a first one the saves already leave in place.
+  const left = untickAt(mine[mine.length - 1]) ? null : potId
+  const redo = srcLater.length && sameValue(srcLater[0].value, left) ? srcLater.slice(1) : srcLater
+  const one = saves.length === 1
+  if (redo.length) {
+    saves.push(`make again the later changes ${one ? 'its' : 'the first save\'s'} confirm says it replaces`
+      + (redo.length < srcLater.length ? `, from ${wcText(redo[0].from)} on` : ''))
+  }
+  const fromThen = mine.length === 1 && !untickAt(mine[0])
+  const weeks = mine.map(s => (s.off != null ? `from ${wcText(s.on)} until ${wcText(s.off)}` : `from ${wcText(s.on)}`))
+  const list = weeks.length > 1 ? `${weeks.slice(0, -1).join(', ')} and ${weeks[weeks.length - 1]}` : weeks[0]
+  return `${head} ${pot} is on ${list}: to put it back ${fromThen ? 'from then' : 'in those weeks'}, ${saves.join(', then ')}.`
 }
 
 /**

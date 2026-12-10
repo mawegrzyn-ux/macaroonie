@@ -33,12 +33,12 @@ export function cleanSurcharges(list) {
 
 /**
  * How to switch a tip pot back from a week in Tip pots, where a change of
- * its On can't be removed: the steps, one sentence each, the first starting
- * in lower case for "To undo it, " in front. name: the pot's name; list: its
- * On by week (rule pot.active), [{ from, value }] in any order, from '' for
- * how it was before every week; from: the week (a Monday); on: whether the
- * pot is to be on from that week (true to undo an Off); wc: the caller's
- * "w/c 7 Dec 2026" for a Monday.
+ * its On can't be removed: the steps, a sentence or two each, the first
+ * starting in lower case for "To undo it, " in front. name: the pot's name;
+ * list: its On by week (rule pot.active), [{ from, value }] in any order,
+ * from '' for how it was before every week; from: the week (a Monday); on:
+ * whether the pot is to be on from that week (true to undo an Off); wc: the
+ * caller's "w/c 7 Dec 2026" for a Monday.
  * A save or the bin from a week replaces the pot's later On and Off rows. The
  * first of them is what the switch back gives the pot those weeks anyway;
  * each one after it is a step of its own, made again from its own week. The
@@ -46,16 +46,29 @@ export function cleanSurcharges(list) {
  * week is first switched off from the week with the bin, then switched on.
  * Undoing an On with a later Off: that Off's "no pot" rows stay on the
  * sources the bin sends back to another pot, so a step removes them.
+ * The bin deletes a pot that has never held money or been fed by a source
+ * before this week (DELETE /pots/:id), and the panel then offers Yes, delete.
+ * Switching such a pot back changes no week's tips. Where the pot is on this
+ * week and stays on after the steps, deleting it would lose it and leave the
+ * later steps undoable, so the first step says to cancel and stop there;
+ * otherwise its deletion is the undo, and nothing more needs doing.
  */
 export function potSwitchSteps(name, list, from, on, wc) {
   const rows = [...(list ?? [])].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
   const later = rows.filter(e => e.from > from)
   const onNow = rows.length ? rows[rows.length - 1].value !== false : true
   const again = later.length && later[0].value === on ? later.slice(1) : later
+  const bin = `open ${name} in Tip pots, tap Delete tip pot and switch it off from ${wc(from)}`
+  const unused = `${name} has never held money or been fed by a source before this week`
+  // On this week after the steps too: an On undone with a later On, or an
+  // Off undone while on this week.
+  const keep = onNow && later.length > 0
+  const stop = `If the panel offers Yes, delete instead, tap Cancel and stop there: ${unused}, so switching it back changes no week's tips, and deleting it would lose the pot`
   const steps = !on
-    ? [`open ${name} in Tip pots, tap Delete tip pot and switch it off from ${wc(from)}, or delete it if it has never been used`]
+    ? [keep ? `${bin}. ${stop}`
+        : `${bin}. If ${unused}, Delete tip pot deletes it instead${later.length ? ', and nothing more needs doing' : ''}`]
     : onNow
-      ? [`open ${name} in Tip pots, tap Delete tip pot and switch it off from ${wc(from)}, as it is on this week`,
+      ? [`${bin}, as it is on this week. ${stop}`,
           `Then open it again, tick On and its sources, and save from ${wc(from)}`]
       : [`open ${name} in Tip pots, tick On and its sources, and save from ${wc(from)}`]
   if (!on && later[0]?.value === false) {
@@ -126,4 +139,18 @@ export function tipsLeftText(week, money = gbp) {
     head += ' (the ' + settle + ' comes out even once ' + m(handed) + ' is handed on)'
   }
   return head + (ordered.length ? ': ' + ordered.map(r => r.text).join(', ') : '') + '.'
+}
+
+/**
+ * Whether tipsLeftText()'s line is a shortfall that has to come from
+ * somewhere else, such as the till (RR2: the line is amber then). What is
+ * paid out beyond the pots, in either channel, counts less what this week's
+ * + taps gave out of the tips earlier weeks carried in: those were kept back
+ * in the cash or bank in those weeks, so up to that much is already there.
+ */
+export function tipsLeftShort(week) {
+  const t = week?.totals ?? {}
+  const beyond = Math.max(0, -pn(t.tips_cash_left)) + Math.max(0, -pn(t.tips_bank_left))
+  const fromCarry = Math.min(Math.max(0, -pn(t.tips_set_aside)), Math.max(0, pn(t.tips_carried_in)))
+  return beyond > fromCarry
 }
