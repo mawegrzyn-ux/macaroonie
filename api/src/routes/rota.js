@@ -935,31 +935,39 @@ export default async function rotaRoutes(app) {
     })
   })
 
-  // A pot that has held money (amounts on its lines, manual shares, payees)
-  // or been fed by a source in a week before this one (a source.pot row
-  // naming it from before this week, or a source feeding it through the
-  // live column with no rows, which is every week: counted only when the
-  // rota holds something before this week, as in a group with nothing on it
-  // yet every save is for every week) is switched off from the week
-  // (from_week); earlier weeks keep it and their amounts. A pot off in a
-  // week still collects that week's source money (buildWeek() keeps it), so
+  // The bin deletes a pot only from this week (no from_week, this week's
+  // Monday, or any week in a group with nothing on the rota before this
+  // week, where every save is for every week), and only one that has never
+  // held money (amounts on its lines, manual shares, payees) and that no
+  // source fed before this week (a source.pot row naming it from before
+  // this week, or a source feeding it through the live column with no rows,
+  // which is every week: counted only when the rota holds something before
+  // this week). Its own changes by week (On, sharing, payout), and the
+  // source.pot rows its making wrote this week, are not use. From an earlier
+  // week it is always switched off from that week, whatever it held: the
+  // test reads money and source rows as they are now, and an earlier
+  // switch-off has deleted the rows that ticked sources into the pot from
+  // its week, so a pot judged never used from a past week may have shared
+  // tips then, and a delete would lose those weeks (and trap the undo steps
+  // of a switch-off, potSwitchSteps() in shared/tipPots.js: RR2 fix 3). A
+  // switch-off keeps earlier weeks and their amounts. A pot off in a week
+  // still collects that week's source money (buildWeek() keeps it), so
   // every source naming it is taken out of it from that week too
   // (withoutPot(): a source moved into it from then goes back to the pot it
   // fed before, unless that pot is off then too, one feeding it then feeds
-  // no pot until its next change, a later move to another pot stays). Its
-  // own changes by week (On, sharing, payout), and the source.pot rows its
-  // making wrote this week, are not use. A switch-off has no Remove: the
-  // pot is switched on again in its editor from that week, its sources
-  // ticked. Otherwise it is deleted: its sources are given back the same
-  // way first, and its own rows go with it (ON DELETE CASCADE). A
+  // no pot until its next change, a later move to another pot stays). A
+  // switch-off has no Remove: the pot is switched on again in its editor
+  // from that week, its sources ticked. A delete gives its sources back the
+  // same way first, and its own rows go with it (ON DELETE CASCADE). A
   // switch-off that would take source money out of a week whose shares
-  // were typed by hand leaves that week paying out more
-  // than the pot holds, so it is refused (422; the dry run lists
-  // typed_weeks and says why in blocked). ?dry_run=true says which:
-  // { action: 'delete', changes } (each source given back; one going back
-  // to a pot that is off from a later week has none_from, the week it feeds
-  // no pot from), or the
-  // switch-off's impact with what it found (used: 'money' or 'source'),
+  // were typed by hand leaves that week paying out more than the pot holds,
+  // so it is refused (422; the dry run lists typed_weeks and says why in
+  // blocked). ?dry_run=true says which: { action: 'delete', changes,
+  // every_week } (each source given back; one going back to a pot that is
+  // off from a later week has none_from, the week it feeds no pot from;
+  // every_week: no earlier week to pick, so the bin deletes it from any),
+  // or the switch-off's impact with what it found (used: 'money', 'source',
+  // or 'none' from an earlier week for a pot this week's bin would delete),
   // typed_weeks and blocked, whether there is nothing to do from the week
   // picked (already_off) and, when its On is off from then already, since
   // when (off_from, null when it is off in every week).
@@ -994,21 +1002,23 @@ export default async function rotaRoutes(app) {
       `
       const on = await potsOn(tx, req.tenantId)
       const unhook = named.map(s => ({ rule: 'source.pot', subj: { source_id: s.id }, timeline: withoutPot(pot.id, { on }) }))
-      if (!money && !source) {
+      // The week picked: a delete only from this week (above).
+      const week = await fromWeekFor(tx, req.tenantId, q.from_week)
+      const thisWeekBin = now.every_week || week.from_week === now.this_week
+      if (thisWeekBin && !money && !source) {
         const given = await setRules(tx, req, unhook, { fromWeek: q.from_week, dryRun: q.dry_run })
         if (!q.dry_run) await tx`DELETE FROM tip_pots WHERE id = ${pot.id} AND tenant_id = ${req.tenantId}`
-        return { action: 'delete', changes: given.changes }
+        return { action: 'delete', changes: given.changes, every_week: now.every_week }
       }
       // Shares typed by hand in a week the switch-off takes source money
       // out of: refused before anything is written.
-      const week = await fromWeekFor(tx, req.tenantId, q.from_week)
       const typed = await typedShareWeeks(tx, req.tenantId, pot, named.map(s => s.id), week.from === 'start' ? '' : week.from, on)
       const blocked = typed.length ? typedShareText(pot, typed, week.this_week) : null
       if (blocked && !q.dry_run) throw httpError(422, blocked)
       const impact = await setRules(tx, req, [{ rule: 'pot.active', subj: { pot_id: pot.id }, value: false }, ...unhook],
         { fromWeek: q.from_week, dryRun: q.dry_run })
       return {
-        action: 'switch_off', used: money ? 'money' : 'source', ...impact,
+        action: 'switch_off', used: money ? 'money' : source ? 'source' : 'none', ...impact,
         ...(await offState(tx, req.tenantId, 'pot.active', pot.id, impact)),
         typed_weeks: typed, blocked,
       }

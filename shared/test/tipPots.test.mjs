@@ -33,50 +33,57 @@ test('potSwitchSteps: the steps that switch a pot back from a week, with each la
   const wc = w => 'w/c ' + w
   const tl = (...rows) => rows.map(([from, value]) => ({ from, value }))
   const bin = w => `open Bar in Tip pots, tap Delete tip pot and switch it off from w/c ${w}`
-  const unused = 'Bar has never held money or been fed by a source before this week'
-  const deleted = `. If ${unused}, Delete tip pot deletes it instead`
-  // The bin judges the pot by its sources as they are now. Undoing an Off,
-  // the switch-off took out the ones ticked in from its week: they go back
-  // in first, and only a pot the bin still offers to delete is left as it is.
-  const stopOff = w => `. If the panel offers Yes, delete instead, tap Cancel: Delete tip pot judges Bar by its sources as they are now, and the switch-off took out the ones ticked into it from that week. Tick those into Bar and save from w/c ${w}, then tap Delete tip pot again. If it still offers Yes, delete, tap Cancel and stop there: no week's tips used Bar, so switching it back changes nothing, and deleting it would lose the pot`
-  // Undoing an On, the rows the bin judges are the ones the switch back reaches.
-  const stopOn = `. If the panel offers Yes, delete instead, tap Cancel and stop there: no week before this one has money in Bar or a source ticked into it now, so switching it back changes no week's tips, and deleting it would lose the pot`
-  // Back to off from a week: the bin; a pot never used is deleted, which is
-  // the undo (said as what happens, not as a choice).
-  assert.deepEqual(potSwitchSteps('Bar', tl(['', false], ['B', true]), 'B', false, wc), [bin('B') + deleted])
+  // The bin deletes a pot only from this week, so from the row's week it
+  // switches the pot off and no step needs a way out for a delete. An On
+  // with no later rows may be this week's, where the panel offers Yes,
+  // delete for a pot never used: that deletes it, which undoes the On too.
+  const deleted = 'If the panel offers Yes, delete instead, that deletes Bar, which undoes it too: it is offered only from this week, for a pot that has never held money and that no source fed before this week'
+  const stop = /stop there|tap Cancel|judges/
+  // Back to off from a week: the bin.
+  assert.deepEqual(potSwitchSteps('Bar', tl(['', false], ['B', true]), 'B', false, wc), [bin('B'), deleted])
   // Back to off with a later Off: the bin gives the pot that Off anyway, and
-  // the "no pot" changes that Off left on the sources the bin sends back go;
-  // a pot deleted instead needs nothing more.
+  // the "no pot" changes that Off left on the sources the bin sends back go.
   assert.deepEqual(potSwitchSteps('Bar', tl(['', false], ['B', true], ['C', false]), 'B', false, wc), [
-    bin('B') + deleted + ', and nothing more needs doing',
+    bin('B'),
     'Then, in Rule changes, remove the "no pot" change from w/c C of each source Delete tip pot sends back to another pot, where it has one',
   ])
-  // Back to off with a later Off and On, so on this week after the steps: a
-  // pot the bin would delete has no money or source in the weeks the switch
-  // back reaches, and deleting it would lose it and the later steps, so the
-  // operator stops there.
+  // Back to off with a later Off and On, so on this week after the steps:
+  // the bin from B is from an earlier week, so it switches the pot off.
   assert.deepEqual(potSwitchSteps('Bar', tl(['', false], ['B', true], ['C', false], ['D', true]), 'B', false, wc), [
-    bin('B') + stopOn,
+    bin('B'),
     'Then, in Rule changes, remove the "no pot" change from w/c C of each source Delete tip pot sends back to another pot, where it has one',
     'Then switch it on again from w/c D: tick On and its sources, and save from that week',
   ])
   // Back to on, off this week: one save with its sources.
   assert.deepEqual(potSwitchSteps('Bar', tl(['', true], ['B', false]), 'B', true, wc),
     ['open Bar in Tip pots, tick On and its sources, and save from w/c B'])
-  // Back to on, on this week: the bin from the week first. A pot the bin
-  // would delete gets the sources the switch-off took out back first; only
-  // if the bin still offers to delete it does the operator stop, as "open it
-  // again" could not be done.
+  // Back to on, on this week: the bin from the week first (an earlier week,
+  // so a switch-off), then the save.
   assert.deepEqual(potSwitchSteps('Bar', tl(['', true], ['B', false], ['D', true]), 'B', true, wc),
-    [bin('B') + ', as it is on this week' + stopOff('B'), 'Then open it again, tick On and its sources, and save from w/c B'])
+    [bin('B') + ', as it is on this week', 'Then open it again, tick On and its sources, and save from w/c B'])
   // Later rows after the first are made again, each from its own week.
   assert.deepEqual(potSwitchSteps('Bar', tl(['', true], ['A', false], ['B', true], ['C', false], ['D', true]), 'A', true, wc), [
-    bin('A') + ', as it is on this week' + stopOff('A'), 'Then open it again, tick On and its sources, and save from w/c A',
+    bin('A') + ', as it is on this week', 'Then open it again, tick On and its sources, and save from w/c A',
     'Then switch it off again from w/c C with Delete tip pot', 'Then switch it on again from w/c D: tick On and its sources, and save from that week',
   ])
   // The rows in any order.
   assert.deepEqual(potSwitchSteps('Bar', tl(['D', true], ['B', false], ['', true]), 'B', true, wc),
     potSwitchSteps('Bar', tl(['', true], ['B', false], ['D', true]), 'B', true, wc))
+  // No step ever says to cancel and stop: every row of every timeline over
+  // four weeks, both ways.
+  const W = ['A', 'B', 'C', 'D']
+  for (let mask = 0; mask < 3 ** W.length; mask++) {
+    let m = mask
+    const rows = [{ from: '', value: true }]
+    for (const w of W) { const v = m % 3; m = Math.floor(m / 3); if (v) rows.push({ from: w, value: v === 1 }) }
+    for (const r of rows.filter(e => e.from)) {
+      const steps = potSwitchSteps('Bar', rows, r.from, r.value !== true, wc)
+      assert.ok(steps.every(t => !stop.test(t)), JSON.stringify([rows, r]))
+      // The delete note only for an On with no later rows.
+      const later = rows.some(e => e.from > r.from)
+      assert.equal(steps.includes(deleted), r.value === true && !later, JSON.stringify([rows, r]))
+    }
+  }
 })
 
 // tipsLeftText(): the words only, from hand-made { totals, pots, tip_settled_in }

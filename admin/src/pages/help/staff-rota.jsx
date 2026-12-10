@@ -351,21 +351,16 @@ export function Section() {
         in a week after the switch-off lost that change to it, as both read no pot: once it is back
         in the pot, untick it again from that week. If the pot is on this week (switched on again
         in a later week), the line starts with switching it off from that week with <strong>Delete
-        tip pot</strong>, as the editor saves only what differs from this week. Delete tip pot
-        deletes a pot that has never held money and that no source is ticked into before this week,
-        judging the sources as they are now, and the switch-off took out the ones ticked into the
-        pot from its week. So if its panel offers <strong>Yes, delete</strong>, tap{' '}
-        <strong>Cancel</strong>, tick those sources into the pot and save from that week, then tap
-        Delete tip pot again: it now switches the pot off. Only if it still offers Yes, delete, tap
-        Cancel and leave the pot as it is, as the line says: no week&apos;s tips used it, so
-        switching it back changes nothing, and deleting it would lose the pot. Each save from a
-        week, and each switch-off with Delete tip pot, also replaces the pot&apos;s later switch-ons
-        and switch-offs: the line lists each one to make again, from its own week. To undo a
-        switch-on, open the pot, tap <strong>Delete tip pot</strong> and switch it off from that
-        week (a pot that has never held money and that no source fed before this week is deleted
-        instead, which undoes it, unless the pot is on this week after the steps: then the line
-        says to tap Cancel there and stop, as no week before this one has money in the pot or a
-        source ticked into it now, so switching it back changes no week&apos;s tips). If the pot was switched off again later, that switch-off left a &quot;no
+        tip pot</strong>, as the editor saves only what differs from this week: pick that week in its
+        box. The bin deletes a pot only from this week, and only one that has never held money
+        and that no source fed before this week; from an earlier week it always switches the pot off
+        from that week, so the steps after it can always be followed. Each save from a week, and each
+        switch-off with the bin, also replaces the pot&apos;s later switch-ons and switch-offs:
+        the line lists each one to make again, from its own week. To undo a switch-on, open the pot,
+        tap <strong>Delete tip pot</strong> and switch it off from that week. When the switch-on is
+        the last change to the pot, the line adds that the box may offer <strong>Yes, delete</strong>{' '}
+        instead: it does so only from this week (where it starts), for a pot that has never held
+        money and that no source fed before this week, and deleting it undoes the switch-on too. If the pot was switched off again later, that switch-off left a &quot;no
         pot&quot; change on the sources it took out. The line then says to remove it in Rule changes
         for each source Delete tip pot sends back to another pot, so the source is in that pot in
         every week again. For a pot shared by hand, Delete tip pot refuses while shares are typed by
@@ -596,14 +591,15 @@ export function Section() {
       </P>
       <P>
         To delete a pot, open it and tap the bin (<strong>Delete tip pot</strong>) at the foot of its
-        editor. The box that opens checks first. A pot that has never held money and that no source
-        fed before this week says so: tap <strong>Yes, delete</strong>. A pot you have made this week
-        goes this way too, even with sources ticked, and the box names where each source goes, for
-        example &quot;Card tips (Ware) goes back to Floor tips&quot; (back to the pot it fed before) or
-        &quot;Card tips (Ware) feeds no pot&quot;. In a group with nothing on the rota yet, ticking a source into a new pot
-        moved it for every week, so there is no earlier pot to go back to: after the delete it feeds
-        no pot, so tick it in its pot again. A pot made from an earlier week (Last week or Pick a
-        week) with sources ticked was fed before this week, so it is switched off instead. A pot that
+        editor. The box that opens checks first. From this week, a pot that has never held money and
+        that no source fed before this week says so: tap <strong>Yes, delete</strong>. A pot you have
+        made this week goes this way too, even with sources ticked, and the box names where each
+        source goes, for example &quot;Card tips (Ware) goes back to Floor tips&quot; (back to the pot
+        it fed before) or &quot;Card tips (Ware) feeds no pot&quot;. From an earlier week, picked in
+        the box, it is switched off instead. In a group with nothing on the rota yet, ticking a source into
+        a new pot moved it for every week, so there is no earlier pot to go back to: after the delete
+        it feeds no pot, so tick it in its pot again. A pot made from an earlier week (Last week or
+        Pick a week) with sources ticked was fed before this week, so it is switched off instead. A pot that
         has held money (amounts on its lines, shares or who it is paid to), or that a source fed
         before this week, can&apos;t be deleted, and the box says which: pick the week under{' '}
         <strong>Switch off from</strong> and tap <strong>Yes, switch off from</strong> that week

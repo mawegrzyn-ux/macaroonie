@@ -267,13 +267,11 @@ test('potSwitchText: a pot\'s On or Off has no Remove; the words give the steps,
   const binFrom = w => `open Bar tips in Tip pots, tap Delete tip pot and switch it off from ${wcText(w)}`
   const onFrom = w => `open Bar tips in Tip pots, tick On and its sources, and save from ${wcText(w)}`
   const noPotOf = w => `. Then, in Rule changes, remove the "no pot" change from ${wcText(w)} of each source Delete tip pot sends back to another pot, where it has one`
-  const unused = 'Bar tips has never held money or been fed by a source before this week'
-  const deleted = `. If ${unused}, Delete tip pot deletes it instead`
-  // The bin judges the pot by its sources as they are now: undoing an Off,
-  // the ones the switch-off took out go back in before the bin again.
-  const stopOff = w => `. If the panel offers Yes, delete instead, tap Cancel: Delete tip pot judges Bar tips by its sources as they are now, and the switch-off took out the ones ticked into it from that week. Tick those into Bar tips and save from ${wcText(w)}, then tap Delete tip pot again. If it still offers Yes, delete, tap Cancel and stop there: no week's tips used Bar tips, so switching it back changes nothing, and deleting it would lose the pot`
-  const stopOn = `. If the panel offers Yes, delete instead, tap Cancel and stop there: no week before this one has money in Bar tips or a source ticked into it now, so switching it back changes no week's tips, and deleting it would lose the pot`
-  // An On: the bin from that week; a pot never used is deleted by it.
+  // The bin deletes a pot only from this week: from the row's week it
+  // switches the pot off, so no step says to cancel and stop. An On with
+  // no later rows says what a delete offered from this week does.
+  const deleted = '. If the panel offers Yes, delete instead, that deletes Bar tips, which undoes it too: it is offered only from this week, for a pot that has never held money and that no source fed before this week'
+  // An On: the bin from that week.
   assert.equal(potSwitchText('Bar tips', true, tl(['', false], [w3, true]), w3),
     head('on', w3) + binFrom(w3) + deleted + '.')
   // An Off, the pot off since: one save.
@@ -281,7 +279,7 @@ test('potSwitchText: a pot\'s On or Off has no Remove; the words give the steps,
   // An Off, the pot on again this week: the bin first, as the editor saves
   // only what differs from this week.
   assert.equal(potSwitchText('Bar tips', false, tl(['', true], [w2, false], [w4, true]), w2),
-    head('off', w2) + binFrom(w2) + ', as it is on this week' + stopOff(w2) + '. Then open it again, tick On and its sources, and save from ' + wcText(w2) + '.')
+    head('off', w2) + binFrom(w2) + ', as it is on this week. Then open it again, tick On and its sources, and save from ' + wcText(w2) + '.')
   // Off, On, Off: the save from w1 replaces the later On and Off; the On is
   // what it gives those weeks anyway, the Off is made again.
   const offOnOff = tl(['', true], [w1, false], [w2, true], [w4, false])
@@ -290,14 +288,14 @@ test('potSwitchText: a pot\'s On or Off has no Remove; the words give the steps,
   // The On in the middle: the bin from w2 gives w4 its Off anyway, but not
   // the sources the Off at w4 took out: their "no pot" change from w4 goes.
   assert.equal(potSwitchText('Bar tips', true, offOnOff, w2),
-    head('on', w2) + binFrom(w2) + deleted + ', and nothing more needs doing' + noPotOf(w4) + '.')
+    head('on', w2) + binFrom(w2) + noPotOf(w4) + '.')
   // Off, On, Off, On (on this week): the bin first, then each later one again.
   assert.equal(potSwitchText('Bar tips', false, tl(['', true], [w1, false], [w2, true], [w3, false], [w4, true]), w1),
-    head('off', w1) + binFrom(w1) + ', as it is on this week' + stopOff(w1) + '. Then open it again, tick On and its sources, and save from ' + wcText(w1)
+    head('off', w1) + binFrom(w1) + ', as it is on this week. Then open it again, tick On and its sources, and save from ' + wcText(w1)
     + `. Then switch it off again from ${wcText(w3)} with Delete tip pot. Then switch it on again from ${wcText(w4)}: tick On and its sources, and save from that week.`)
   // On, Off, On: the bin from w1, the Off's "no pot" changes, then the last On again.
   assert.equal(potSwitchText('Bar tips', true, tl(['', false], [w1, true], [w2, false], [w4, true]), w1),
-    head('on', w1) + binFrom(w1) + stopOn + noPotOf(w2)
+    head('on', w1) + binFrom(w1) + noPotOf(w2)
     + `. Then switch it on again from ${wcText(w4)}: tick On and its sources, and save from that week.`)
   // The rows can come in any order (Rule changes lists the latest first).
   assert.equal(potSwitchText('Bar tips', false, [...offOnOff].reverse(), w1), potSwitchText('Bar tips', false, offOnOff, w1))

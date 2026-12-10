@@ -46,22 +46,21 @@ export function cleanSurcharges(list) {
  * week is first switched off from the week with the bin, then switched on.
  * Undoing an On with a later Off: that Off's "no pot" rows stay on the
  * sources the bin sends back to another pot, so a step removes them.
- * The bin deletes a pot that holds no money and that no source row names
- * before this week (DELETE /pots/:id), judging the sources as they are now,
- * and the panel then offers Yes, delete. Where the pot is on this week and
- * stays on after the steps, deleting it would lose it and leave the later
- * steps undoable, so the bin step says what to do instead:
- * - Undoing an Off: the bin's switch-off took out every source ticked into
- *   the pot from that week (withoutPot() in services/rotaRules.js), so a pot
- *   fed only by those looks never used. The step says to tick them into the
- *   pot and save from the week, then tap Delete tip pot again, which now
- *   switches it off; only if it still offers Yes, delete did no week's tips
- *   use the pot, and the operator cancels and stops there.
- * - Undoing an On with later rows: the bin's test then holds for the weeks
- *   the switch back reaches (no week before this one has money in the pot or
- *   a source ticked into it now), so cancelling and stopping is the undo.
- * Otherwise (the pot off this week after the steps) its deletion is the
- * undo, and nothing more needs doing.
+ * The bin (DELETE /pots/:id) deletes a pot only from this week, and only one
+ * that has never held money and that no source fed before this week; from an
+ * earlier week it always switches the pot off from that week. Each bin step
+ * is from a row's week. One that later steps follow is from an earlier week
+ * (a row has a later one only before this week), so it switches the pot off
+ * and the steps after it can be followed: no step needs a way out for a
+ * delete. (The bin used to delete a pot it judged never used from any week,
+ * judging the sources as they are now, after an earlier switch-off had taken
+ * out the ones ticked into it, so the words had to say to cancel and stop
+ * there, which left those sources out of the pot: RR2 fix 3.) From this week
+ * a bin step is the last one: an On made this week undone, where the panel
+ * offers Yes, delete for a pot never used and deleting it undoes the On too
+ * (the words say so whenever the On has no later rows, as the panel starts
+ * at this week), or an Off of this week made again, where a pot never used
+ * goes with nothing after it and no week's tips used it.
  */
 export function potSwitchSteps(name, list, from, on, wc) {
   const rows = [...(list ?? [])].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
@@ -69,19 +68,10 @@ export function potSwitchSteps(name, list, from, on, wc) {
   const onNow = rows.length ? rows[rows.length - 1].value !== false : true
   const again = later.length && later[0].value === on ? later.slice(1) : later
   const bin = `open ${name} in Tip pots, tap Delete tip pot and switch it off from ${wc(from)}`
-  const unused = `${name} has never held money or been fed by a source before this week`
-  // On this week after the steps too: an On undone with a later On, or an
-  // Off undone while on this week.
-  const keep = onNow && later.length > 0
-  // What to do when the bin offers Yes, delete where the pot must stay (above).
-  const stopOff = `If the panel offers Yes, delete instead, tap Cancel: Delete tip pot judges ${name} by its sources as they are now, and the switch-off took out the ones ticked into it from that week. Tick those into ${name} and save from ${wc(from)}, then tap Delete tip pot again. If it still offers Yes, delete, tap Cancel and stop there: no week's tips used ${name}, so switching it back changes nothing, and deleting it would lose the pot`
-  const stopOn = `If the panel offers Yes, delete instead, tap Cancel and stop there: no week before this one has money in ${name} or a source ticked into it now, so switching it back changes no week's tips, and deleting it would lose the pot`
   const steps = !on
-    ? [keep ? `${bin}. ${stopOn}`
-        : `${bin}. If ${unused}, Delete tip pot deletes it instead${later.length ? ', and nothing more needs doing' : ''}`]
+    ? [bin, ...(later.length ? [] : [`If the panel offers Yes, delete instead, that deletes ${name}, which undoes it too: it is offered only from this week, for a pot that has never held money and that no source fed before this week`])]
     : onNow
-      ? [`${bin}, as it is on this week. ${stopOff}`,
-          `Then open it again, tick On and its sources, and save from ${wc(from)}`]
+      ? [`${bin}, as it is on this week`, `Then open it again, tick On and its sources, and save from ${wc(from)}`]
       : [`open ${name} in Tip pots, tick On and its sources, and save from ${wc(from)}`]
   if (!on && later[0]?.value === false) {
     steps.push(`Then, in Rule changes, remove the "no pot" change from ${wc(later[0].from)} of each source Delete tip pot sends back to another pot, where it has one`)

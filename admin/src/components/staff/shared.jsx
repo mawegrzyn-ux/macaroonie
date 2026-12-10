@@ -1224,14 +1224,21 @@ export function DeleteButton({ label, onClick, disabled }) {
  * Delete for something rules by week name (a shift, a tip pot), as a panel
  * in the editor's scrolling body (DeleteButton in the footer opens it). The
  * API deletes it when nothing used it, else switches it off from the week
- * picked, so earlier weeks keep it. The panel asks the API which (a dry
+ * picked, so earlier weeks keep it. A tip pot is deleted only from this
+ * week; from an earlier week the API switches it off whatever it held
+ * (deleteThisWeekOnly: the week field shows with a delete answer too, so an
+ * earlier week can be picked, and with an earlier week's switch-off of a pot
+ * this week's bin would delete, used 'none', so This week can be picked
+ * back; not when nothing is on the rota before this week, every_week on the
+ * delete, as any week then deletes it). The panel asks the API which (a dry
  * run, again when the week changes) and says so before anything is done.
  * words(reply) gives its words for the dry run's reply ({ action, used,
  * already_off, off_from, changes, ... }; a pot's delete has changes too,
- * the sources it gives back):
- *   delete     never used: it is deleted
+ * the sources it gives back, and every_week):
+ *   delete     never used: it is deleted (a pot: only from this week)
  *   switchOff  used (reply.used says how: 'rota' for a shift, 'money' or
- *              'source' for a pot), and the switch-off changes something
+ *              'source' for a pot, or 'none' for a pot from an earlier week
+ *              that this week's bin would delete), and the switch-off changes something
  *              from the week picked (reply.changes: its On, a pot's
  *              sources): it goes off from then
  *   already    used, and nothing to do from the week picked; the panel adds
@@ -1249,7 +1256,7 @@ export function DeleteButton({ label, onClick, disabled }) {
  * then). The same refusal on the write (422) shows under the buttons. send(dated) makes the DELETE with from_week / dry_run in its
  * query; onDone() after it, onCancel() to close the panel.
  */
-export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
+export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names, deleteThisWeekOnly = false }) {
   const now = thisWeek || thisMonday()
   const [week, setWeek] = useState(null) // null = this week
   const [check, setCheck] = useState(null) // { week, reply } of the last dry run
@@ -1295,6 +1302,10 @@ export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
   // still be picked), or in every week.
   const offSince = switchOff && !planned && known.already_off !== false ? known.off_from ?? null : null
   const nothing = switchOff && !planned && !offSince
+  const deleting = known?.action === 'delete'
+  // A delete only from this week (a tip pot): the week field stays, so an
+  // earlier week can be picked to switch it off instead, and This week again.
+  const pickable = deleteThisWeekOnly && (deleting ? !known.every_week : known?.used === 'none')
   const every = !!reply?.every_week
   const from = reply?.from_week ?? week ?? now
   // Refused from the week picked: the API says why, and no Yes is offered.
@@ -1319,10 +1330,12 @@ export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names }) {
         </p>
       )}
       {nothing && <p className="text-xs text-red-900">{w.already} It is off in every week already.</p>}
-      {switchOff && !nothing && (
-        <FromWeekField value={week} onChange={setWeek} label="Switch off from" thisWeek={now} every={every}
+      {((switchOff && !nothing) || pickable) && (
+        <FromWeekField value={week} onChange={setWeek} label={deleting ? 'Delete this week, or switch off from' : 'Switch off from'}
+          thisWeek={now} every={every && !deleting}
           everyHint={`Nothing is on the rota before ${wcText(from)}, so it goes off in every week.`}
-          hint={d => (offSince && d >= offSince ? `It is off from ${wcText(offSince)} already.` : `Weeks before ${wcText(d)} keep it.`)} />
+          hint={d => (deleting ? 'It is deleted from this week. Pick an earlier week to switch it off from then instead; weeks before it keep it.'
+            : offSince && d >= offSince ? `It is off from ${wcText(offSince)} already.` : `Weeks before ${wcText(d)} keep it.`)} />
       )}
       {planned && !blocked && week && reply && reaches(reply) && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
