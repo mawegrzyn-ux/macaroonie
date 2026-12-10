@@ -211,7 +211,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
         // Walk In clicked from slot step — confirm immediately without going to guest step
         walkInModeRef.current = false
         confirmMutation.mutate({
-          guest_name: 'Walk In', guest_email: 'walkin@walkin.com',
+          guest_name: 'Walk In', guest_email: null,
           covers, guest_notes: '', guest_phone: null, status: 'seated',
         })
       } else {
@@ -313,7 +313,6 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
       starts_at:   selectedSlot.slot_time,
       covers,
       guest_name:  'TBC',
-      guest_email: 'tbc@placeholder.com',
     })
   }
 
@@ -328,7 +327,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
   // Works from both the slot step (no hold yet) and the guest step (hold / manual / displace already set).
   function handleWalkIn() {
     const walkInData = {
-      guest_name: 'Walk In', guest_email: 'walkin@walkin.com',
+      guest_name: 'Walk In', guest_email: null,
       covers, guest_notes: '', guest_phone: null, status: 'seated',
     }
     bookedRef.current = walkInData
@@ -762,7 +761,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
             walkInManualRef.current = alloc
             setShowManualAlloc(false)
             confirmOverrideMutation.mutate({
-              guest_name: 'Walk In', guest_email: 'walkin@walkin.com',
+              guest_name: 'Walk In', guest_email: null,
               covers, guest_notes: '', guest_phone: null, status: 'seated',
             })
           }}

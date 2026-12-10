@@ -71,7 +71,7 @@ before(async () => {
     const made = await ok(owner.post('/api/bookings/admin-override', {
       venue_id: V, starts_at: `${day}T${time}:00`, covers, table_ids: k === 'a' ? [table.id] : [],
       guest_name: guest ? guest[0].toUpperCase() + guest.slice(1) + ' Guest' : 'Walk In',
-      guest_email: guest ? guest + '@example.test' : 'walkin@walkin.com',
+      guest_email: guest ? guest + '@example.test' : null,
     }), 'booking ' + k)
     bk[k] = made.id
     if (status !== 'confirmed') await ok(owner.patch(`/api/bookings/${made.id}/status`, { status }), 'status ' + k)

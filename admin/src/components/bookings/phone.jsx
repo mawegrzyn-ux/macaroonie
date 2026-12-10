@@ -31,9 +31,6 @@ const VENUE_KEY = 'maca_phone_bookings_venue'
 const TODAY_VENUE_KEY = 'maca_today_venue' // the Today page's venue (pages/Home.jsx VENUE_KEY)
 const read = k => { try { return localStorage.getItem(k) || '' } catch { return '' } }
 const keep = (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }
-// Addresses the staff path puts on a booking with none (the hold's, a walk-in's).
-const STAND_IN_EMAILS = new Set(['tbc@placeholder.com', 'walkin@walkin.com'])
-export const realEmail = e => (e && !STAND_IN_EMAILS.has(e.toLowerCase()) ? e : '')
 
 /** "YYYY-MM-DD" today at a venue (its time zone). */
 export function venueToday(tz) {
@@ -171,7 +168,7 @@ export function BookingSheet({ booking: initial, bookings, onClose }) {
   const setStatus = useSetStatus()
   const [asking, setAsking] = useState(null)
   const choices = statusChoices(rules, booking.status)
-  const email = realEmail(booking.guest_email)
+  const email = booking.guest_email
   function tap(s) {
     if (s === booking.status) return
     if (ASK_TWICE.has(s) && asking !== s) { setAsking(s); return }
@@ -198,20 +195,22 @@ export function BookingSheet({ booking: initial, bookings, onClose }) {
             <Fact label={tableIdsOf(booking).length > 1 ? 'Tables' : 'Table'} value={tableText(booking, tables) || '–'} />
           </div>
           <div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">Status</span><StatusPill status={booking.status} /></div>
-          {(booking.guest_phone || email) && (
-            <div className="flex flex-wrap gap-2">
-              {booking.guest_phone && (
-                <a href={'tel:' + booking.guest_phone} className="inline-flex items-center gap-1.5 min-h-[48px] px-3 rounded-lg border text-sm touch-manipulation">
-                  <Phone className="w-4 h-4" /> {booking.guest_phone}
-                </a>
-              )}
-              {email && (
-                <a href={'mailto:' + email} className="inline-flex items-center gap-1.5 min-h-[48px] px-3 rounded-lg border text-sm touch-manipulation min-w-0">
-                  <Mail className="w-4 h-4 shrink-0" /> <span className="truncate">{email}</span>
-                </a>
-              )}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {booking.guest_phone && (
+              <a href={'tel:' + booking.guest_phone} className="inline-flex items-center gap-1.5 min-h-[48px] px-3 rounded-lg border text-sm touch-manipulation">
+                <Phone className="w-4 h-4" /> {booking.guest_phone}
+              </a>
+            )}
+            {email ? (
+              <a href={'mailto:' + email} className="inline-flex items-center gap-1.5 min-h-[48px] px-3 rounded-lg border text-sm touch-manipulation min-w-0">
+                <Mail className="w-4 h-4 shrink-0" /> <span className="truncate">{email}</span>
+              </a>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-1 text-sm text-muted-foreground" data-testid="mbk-no-email">
+                <Mail className="w-4 h-4 shrink-0" /> No email
+              </span>
+            )}
+          </div>
           {allergyIn(booking) && (
             <p className="flex items-center gap-2 rounded-lg bg-red-50 border border-red-200 text-red-800 px-3 py-2 text-sm font-medium" data-testid="mbk-allergy">
               <TriangleAlert className="w-4 h-4 shrink-0" /> Allergy or intolerance in the notes
@@ -311,7 +310,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
     mutationFn: s => api.post('/bookings/holds', {
       venue_id: venueId,
       ...(s.table_id ? { table_id: s.table_id } : { combination_id: s.combination_id }),
-      starts_at: s.slot_time, covers, guest_name: 'TBC', guest_email: 'tbc@placeholder.com',
+      starts_at: s.slot_time, covers, guest_name: 'TBC',
     }),
     onSuccess: h => { holdRef.current = h; setHold(h) },
     onError: e => { setSlot(null); setProblem(e.message); slotsQ.refetch() },

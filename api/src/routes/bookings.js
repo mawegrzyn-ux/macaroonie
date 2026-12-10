@@ -29,6 +29,14 @@ const PERM = {
 
 // ── Schemas ──────────────────────────────────────────────────
 
+// A guest's email from a staff box: blank or spaces mean no email (NULL),
+// anything else must be an email. No default: PATCH /:id/guest leaves a
+// missing key untouched.
+const GuestEmail = z.preprocess(
+  v => (typeof v === 'string' ? (v.trim() || null) : v),
+  z.string().email().max(254).nullable().optional(),
+)
+
 const HoldBody = z.object({
   venue_id:       z.string().uuid(),
   table_id:       z.string().uuid().optional(),
@@ -36,7 +44,7 @@ const HoldBody = z.object({
   starts_at:      z.string().datetime(),
   covers:         z.number().int().min(1),
   guest_name:     z.string().min(1).max(200),
-  guest_email:    z.string().email(),
+  guest_email:    GuestEmail,
   guest_phone:    z.string().max(30).nullable().optional(),
 }).refine(d => d.table_id || d.combination_id, {
   message: 'Either table_id or combination_id is required',
@@ -47,7 +55,7 @@ const BOOKING_STATUSES = z.enum(['unconfirmed', 'confirmed', 'reconfirmed', 'arr
 const BookingBody = z.object({
   hold_id:       z.string().uuid(),
   guest_name:    z.string().min(1).optional(),
-  guest_email:   z.string().email().optional(),
+  guest_email:   GuestEmail,
   guest_phone:   z.string().optional().nullable(),
   covers:        z.coerce.number().int().min(1).optional(),
   guest_notes:   z.string().max(1000).nullable().optional(),
@@ -133,7 +141,7 @@ export default async function bookingsRoutes(app) {
         VALUES
           (${body.venue_id}, ${tableId}, ${body.combination_id ?? null}, ${req.tenantId},
            ${startsAt.toISOString()}, ${endsAt.toISOString()}, ${body.covers},
-           ${body.guest_name}, ${body.guest_email}, ${body.guest_phone ?? null},
+           ${body.guest_name}, ${body.guest_email ?? null}, ${body.guest_phone ?? null},
            ${expiresAt.toISOString()})
         RETURNING *
       `
@@ -203,7 +211,7 @@ export default async function bookingsRoutes(app) {
         VALUES
           (${h.venue_id}, ${h.table_id}, ${h.combination_id ?? null}, ${req.tenantId},
            ${h.starts_at}, ${h.ends_at}, ${body.covers ?? h.covers},
-           ${body.guest_name ?? h.guest_name}, ${body.guest_email || h.guest_email || null}, ${body.guest_phone ?? h.guest_phone ?? null},
+           ${body.guest_name ?? h.guest_name}, ${body.guest_email !== undefined ? body.guest_email : h.guest_email}, ${body.guest_phone ?? h.guest_phone ?? null},
            ${body.guest_notes ?? null}, ${initialStatus}::booking_status)
         RETURNING *
       `
@@ -252,7 +260,7 @@ export default async function bookingsRoutes(app) {
       covers:      z.number().int().min(1),
       table_ids:   z.array(z.string().uuid()).default([]),      // empty → unallocated row
       guest_name:  z.string().min(1).max(200),
-      guest_email: z.string().email(),
+      guest_email: GuestEmail,
       guest_phone: z.string().max(30).nullable().optional(),
       guest_notes:        z.string().max(1000).nullable().optional(),
       status:             BOOKING_STATUSES.optional(),
@@ -474,7 +482,7 @@ export default async function bookingsRoutes(app) {
         VALUES
           (${body.venue_id}, ${tableId}, ${combinationId ?? null}, ${req.tenantId},
            ${startsAt.toISOString()}, ${endsAt.toISOString()}, ${body.covers},
-           ${body.guest_name}, ${body.guest_email},
+           ${body.guest_name}, ${body.guest_email ?? null},
            ${body.guest_phone ?? null}, ${body.guest_notes ?? null},
            ${initialStatus}::booking_status)
         RETURNING *
@@ -670,7 +678,7 @@ export default async function bookingsRoutes(app) {
   app.patch('/:id/guest', { preHandler: PERM.manage}, async (req) => {
     const body = z.object({
       guest_name:  z.string().min(1).max(200).optional(),
-      guest_email: z.string().email().optional(),
+      guest_email: GuestEmail,
       guest_phone: z.string().max(30).nullable().optional(),
       covers:      z.coerce.number().int().min(1).optional(),
     }).parse(req.body)

@@ -242,7 +242,8 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
   function handleGuestSave() {
     const payload = {}
     if (guestFields.guest_name  !== booking.guest_name)  payload.guest_name  = guestFields.guest_name
-    if (guestFields.guest_email !== booking.guest_email) payload.guest_email = guestFields.guest_email
+    // A blank box is sent blank: the API stores no email (NULL).
+    if (guestFields.guest_email !== (booking.guest_email ?? '')) payload.guest_email = guestFields.guest_email
     if (guestFields.guest_phone !== (booking.guest_phone ?? ''))
       payload.guest_phone = guestFields.guest_phone || null
     if (Number(guestFields.covers) !== booking.covers)   payload.covers      = Number(guestFields.covers)
@@ -423,7 +424,7 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
             ) : (
               <>
                 <p className="font-semibold text-base leading-tight" data-testid="drawer-guest-name">{booking.guest_name}</p>
-                <p className="text-sm text-muted-foreground mt-0.5">{booking.guest_email}</p>
+                <p className="text-sm text-muted-foreground mt-0.5" data-testid="drawer-guest-email">{booking.guest_email || 'No email'}</p>
                 {booking.guest_phone && (
                   <p className="text-sm text-muted-foreground">{booking.guest_phone}</p>
                 )}

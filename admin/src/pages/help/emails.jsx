@@ -195,7 +195,8 @@ export function Section() {
           <p className="text-sm text-muted-foreground">
             Check the <strong>Sent emails</strong> tab for failed deliveries. Common causes:
             invalid SendGrid API key, unverified sender domain, or the guest's email is
-            incorrect. Walk-in bookings (<Mono>walkin@walkin.com</Mono>) are skipped automatically.
+            incorrect. A booking with no email (a walk-in, or one booked without one) gets no
+            emails at all; its booking shows <strong>No email</strong>.
           </p>
         </div>
         <div className="space-y-1.5 border rounded-xl px-4 py-3">

@@ -100,9 +100,12 @@ export async function processEmailJob(job) {
   const { booking, venue, customer, tpl, settings, site } = data
   const baseUrl = manageBaseUrl || guestManageOrigin(site)
 
-  // Skip if no email address
-  const recipientEmail = job.data.guestEmail || customer?.email || booking.guest_email
-  if (!recipientEmail || recipientEmail === 'walkin@walkin.com') {
+  // Emails go only to the booking's own email, as it is now: a booking with
+  // none (or one staff cleared after booking) gets no email of any kind and
+  // no email_log row. The job's guestEmail and the customer's email are
+  // never used.
+  const recipientEmail = booking.guest_email
+  if (!recipientEmail) {
     job.log(`No email for booking ${bookingId} — skipping`)
     return { status: 'skipped', reason: 'no_email' }
   }
