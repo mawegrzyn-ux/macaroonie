@@ -444,9 +444,9 @@ export default function Timeline() {
   const { hideInactive, groupBySections, panelMode, refetchTrigger } = tlSettings
   const { timelineBg, greyColour, startLineColour, showStartLine, headerBgStrips } = useSettings()
 
-  // date / setDate — persisted in shared context so last-viewed date survives
-  // navigation between Timeline and Bookings pages
-  const date    = tlSettings.selectedDate
+  // date / setDate — kept in the shared context so the day picked survives
+  // navigation between Timeline and Bookings pages (never saved: a load opens
+  // on the venue's today, `date` below once the venues are in; BK2 R10)
   const setDate = tlSettings.setSelectedDate
   const [activeId,        setActiveId]      = useState(null)
   const [selected,        setSelected]      = useState(null)
@@ -547,6 +547,9 @@ export default function Timeline() {
   const tz = venues.find(v => v.id === venueId)?.timezone
 
   const today = venueToday(tz)
+  // The day shown: the one picked, else the venue's today. The day's queries
+  // wait for the venues, so nothing is fetched for the browser's day first.
+  const date = tlSettings.selectedDate ?? today
   const nowX = useMemo(() => {
     if (date !== today) return null
     const x = (venueHours(new Date(nowMs), tz) - startHour) * hourWidth
@@ -581,7 +584,7 @@ export default function Timeline() {
   const { data: bookingsRes = [], isLoading, refetch } = useQuery({
     queryKey: ['bookings', venueId, date],
     queryFn:  () => api.get(`/bookings?venue_id=${venueId}&date=${date}`),
-    enabled:  !!venueId,
+    enabled:  !!venueId && venuesLoaded,
     refetchInterval: 60_000,
   })
 
@@ -591,14 +594,16 @@ export default function Timeline() {
   const { data: sittingsForDate } = useQuery({
     queryKey: ['sittings-for-date', venueId, date],
     queryFn:  () => api.get(`/venues/${venueId}/schedule/sittings-for-date?date=${date}`),
-    enabled:  !!venueId,
+    enabled:  !!venueId && venuesLoaded,
   })
 
   // B1b: Slot overlay — used only to detect cap=0 slots (reason='unavailable').
+  // The staff grid (BK2 R5): a cap-0 time is listed even when the venue hides
+  // them from guests, and on past days and started times; no moves asked.
   const { data: slotsOverlay } = useQuery({
     queryKey: ['slots-overlay', venueId, date],
-    queryFn:  () => api.get(`/venues/${venueId}/slots?date=${date}&covers=1`),
-    enabled:  !!venueId,
+    queryFn:  () => api.get(`/bookings/slots?venue_id=${venueId}&date=${date}&covers=1&moves=false`),
+    enabled:  !!venueId && venuesLoaded,
     staleTime: 0,
   })
 

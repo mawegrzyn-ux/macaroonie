@@ -12,7 +12,14 @@
 // Every time here is the venue's clock (venues.timezone, venueTime.js), whatever
 // the browser's zone is: the slot labels, the time the office Timeline's click
 // hands in (prefillTime, an axis time), and the day and time typed in Manual
-// allocation, which go to the API as instants on that clock.
+// allocation, which go to the API as { date, time } on that clock.
+//
+// Staff go past the guest limits (BK2 R1): the amber box (LimitsBox.jsx)
+// names what the choice goes past before saving, from GET /bookings/limits:
+// on the slot step (the chosen slot, the covers picked) above Continue, on
+// the guest step (the held day and time, the guest step's covers) above
+// Book, and in Manual allocation (its day, time and covers, with the
+// picker's lines, pickerLines.js) above Walk In and Continue.
 
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
@@ -23,7 +30,9 @@ import { X, ChevronRight, Calendar, UserSearch, TriangleAlert, Zap } from 'lucid
 import { useApi } from '@/lib/api'
 import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 import { useFormFill, FilledMark, PepperMark, filledClass } from '@/components/forms/fill'
-import { safeZone, venueTime, venueInstantIso } from '@/components/bookings/venueTime'
+import { safeZone, venueTime, venueInstantIso, venueClock } from '@/components/bookings/venueTime'
+import { useLimits, LimitsBox } from '@/components/bookings/LimitsBox'
+import { pickerLines } from '@/components/bookings/pickerLines'
 import { zonedInstant } from '@shared/localInfo.js'
 
 // Statuses an operator can assign when creating a booking
@@ -246,9 +255,9 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
     onSuccess: () => { holdDataRef.current = null; setHoldData(null); created(bookingDate) },
   })
 
-  // Admin override — bypasses slot resolver, capacity, and booking window checks.
-  // starts_at: the day and time are the venue's wall clock, sent as an instant on
-  // it (venueInstantIso), whatever zone the browser or the server is in.
+  // Admin override — the tables and time picked, past any guest limit (named
+  // first in the box). The day and time are the venue's wall clock, sent as
+  // { date, time }: the server makes the start on the venue's zone.
   // walkInManualRef is read synchronously when Walk In is triggered from ManualAllocModal
   // (state not yet updated when called directly from that modal's footer).
   const confirmOverrideMutation = useMutation({
@@ -256,10 +265,10 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
       const alloc = walkInManualRef.current ?? manualAlloc
       return api.post('/bookings/admin-override', {
         venue_id:    venueId,
-        starts_at:   venueInstantIso(alloc.date, alloc.time, tz),
+        date:        alloc.date,
+        time:        String(alloc.time).slice(0, 5),
         covers:      guestData.covers,
-        table_ids:   alloc.tableIds,
-        unallocated: alloc.unallocated ?? false,
+        table_ids:   alloc.unallocated ? [] : alloc.tableIds,
         guest_name:  guestData.guest_name,
         guest_email: guestData.guest_email,
         guest_phone: guestData.guest_phone ?? null,
@@ -364,6 +373,22 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
   }
 
   const showSuggestions = step === 'guest' && customerSuggestions.length > 0
+
+  // What the choice goes past (R1): the chosen slot on the slot step; on the
+  // guest step the held (or typed) day and time with the guest step's covers,
+  // and for Manual allocation the picker's lines too (R5).
+  const slotClock = selectedSlot ? venueClock(selectedSlot.slot_time, tz) : null
+  const slotLimits = useLimits({ venueId, date: slotClock?.date, time: slotClock?.time, covers, enabled: step === 'slot' && !!slotClock })
+  const heldAt = manualAlloc ? { date: manualAlloc.date, time: manualAlloc.time }
+    : displaceAlloc ? { date: displaceAlloc.date, time: displaceAlloc.time }
+    : holdData ? venueClock(holdData.starts_at, tz) : null
+  const guestLimits = useLimits({ venueId, date: heldAt?.date, time: heldAt?.time, covers: Number(formCovers), enabled: step === 'guest' && !!heldAt })
+  const guestLines = [
+    ...guestLimits.lines,
+    ...(manualAlloc && !manualAlloc.unallocated ? pickerLines(manualAlloc.tableIds, Number(formCovers), tables, combinations) : []),
+  ]
+  const footLines = step === 'guest' ? guestLines : slotLimits.lines
+  const footLoading = step === 'guest' ? guestLimits.loading : slotLimits.loading
 
   return (
     <>
@@ -664,8 +689,12 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
             )}
           </div>
 
-          {/* Footer */}
-          <div className="flex items-center justify-end gap-3 px-5 py-4 border-t shrink-0">
+          {/* Footer: the amber box over the buttons */}
+          <div className="px-5 py-4 border-t shrink-0 space-y-3">
+          {footLines.length > 0 && (
+            <div className="max-h-40 overflow-y-auto"><LimitsBox lines={footLines} testid="nbm-limits" /></div>
+          )}
+          <div className="flex items-center justify-end gap-3 flex-wrap">
             {step === 'guest' ? (
               // Guest step: Back + Confirm
               <>
@@ -678,10 +707,12 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                 <button
                   type="submit"
                   form="guest-form"
-                  disabled={confirmMutation.isPending || confirmOverrideMutation.isPending || confirmDisplaceMutation.isPending}
+                  data-testid="nbm-confirm"
+                  disabled={confirmMutation.isPending || confirmOverrideMutation.isPending || confirmDisplaceMutation.isPending || footLoading}
                   className="text-sm px-4 py-2 bg-primary text-primary-foreground rounded-lg disabled:opacity-40 touch-manipulation"
                 >
-                  {(confirmMutation.isPending || confirmOverrideMutation.isPending || confirmDisplaceMutation.isPending) ? 'Confirming…' : 'Confirm booking'}
+                  {(confirmMutation.isPending || confirmOverrideMutation.isPending || confirmDisplaceMutation.isPending) ? 'Confirming…'
+                    : footLines.length ? 'Book past the limits' : 'Confirm booking'}
                 </button>
               </>
             ) : (
@@ -699,10 +730,11 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                 <button
                   type="button"
                   onClick={handleWalkIn}
-                  disabled={!selectedSlot || holdMutation.isPending || confirmMutation.isPending || confirmDisplaceMutation.isPending}
+                  disabled={!selectedSlot || holdMutation.isPending || confirmMutation.isPending || confirmDisplaceMutation.isPending || footLoading}
                   className="text-sm px-4 py-2 border border-green-500 text-green-700 bg-green-50 hover:bg-green-100 rounded-lg disabled:opacity-40 touch-manipulation"
                 >
-                  {(holdMutation.isPending && walkInModeRef.current) || confirmMutation.isPending || confirmDisplaceMutation.isPending ? 'Confirming…' : 'Walk In'}
+                  {(holdMutation.isPending && walkInModeRef.current) || confirmMutation.isPending || confirmDisplaceMutation.isPending ? 'Confirming…'
+                    : footLines.length ? 'Walk In past the limits' : 'Walk In'}
                 </button>
                 <button
                   onClick={handleSlotConfirm}
@@ -713,6 +745,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                 </button>
               </>
             )}
+          </div>
           </div>
         </div>
 
@@ -756,6 +789,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
           initialTableIds={prefillTableId ? [prefillTableId] : []}
           covers={covers}
           tables={tables}
+          combinations={combinations}
           api={api}
           onClose={() => { setShowManualAlloc(false); if (openManual) onClose() }}
           onConfirm={(alloc) => {
@@ -915,7 +949,7 @@ function Field({ label, error, children }) {
 // ── Manual allocation modal ─────────────────────────────────────
 // Lets admins pick any date, time, and tables (or unallocated) without
 // being constrained by schedule, capacity, or booking-window rules.
-function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds = [], covers, tables, api, tz, onConfirm, onWalkIn, onClose }) {
+function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds = [], covers, tables, combinations = [], api, tz, onConfirm, onWalkIn, onClose }) {
   const [date,        setDate]        = useState(initialDate)
   const [time,        setTime]        = useState(initialTime || '12:00')
   const [selTableIds, setSelTableIds] = useState(new Set(initialTableIds))
@@ -969,7 +1003,10 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
     })
   }
 
-  const canConfirm = date && time && (unallocated || selTableIds.size > 0)
+  // What the day, time, covers and tables go past (R1, R5), named above the buttons.
+  const limits = useLimits({ venueId, date, time, covers })
+  const lines = [...limits.lines, ...(unallocated ? [] : pickerLines([...selTableIds], covers, tables, combinations))]
+  const canConfirm = date && time && (unallocated || selTableIds.size > 0) && !limits.loading
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50">
@@ -979,7 +1016,7 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
         <div className="flex items-center justify-between px-5 py-4 border-b shrink-0">
           <div>
             <h2 className="font-semibold">Manual allocation</h2>
-            <p className="text-xs text-amber-600 mt-0.5">Bypasses schedule, capacity, and booking-window rules</p>
+            <p className="text-xs text-amber-600 mt-0.5">Books any table at any time: what it goes past is listed below.</p>
           </div>
           <button onClick={onClose} className="p-1.5 rounded hover:bg-accent">
             <X className="w-4 h-4" />
@@ -1003,6 +1040,7 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
               <label className="text-sm font-medium block mb-1.5">Time</label>
               <input
                 type="time"
+                step="60"
                 value={time}
                 onChange={e => setTime(e.target.value)}
                 className="w-full border rounded-md px-3 py-2 text-sm focus:outline-none focus:border-primary"
@@ -1086,8 +1124,12 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-2 px-5 py-4 border-t shrink-0">
+        {/* Footer: the amber box over the buttons */}
+        <div className="px-5 py-4 border-t shrink-0 space-y-3">
+        {lines.length > 0 && (
+          <div className="max-h-40 overflow-y-auto"><LimitsBox lines={lines} testid="manual-limits" /></div>
+        )}
+        <div className="flex items-center justify-end gap-2 flex-wrap">
           <button
             onClick={onClose}
             className="text-sm px-4 py-2 border rounded-lg hover:bg-accent touch-manipulation"
@@ -1099,7 +1141,7 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
             disabled={!canConfirm}
             className="text-sm px-4 py-2 border border-green-500 text-green-700 bg-green-50 hover:bg-green-100 rounded-lg disabled:opacity-40 touch-manipulation"
           >
-            Walk In
+            {lines.length ? 'Walk In past the limits' : 'Walk In'}
           </button>
           <button
             onClick={() => canConfirm && onConfirm({ date, time, tableIds: [...selTableIds], unallocated })}
@@ -1108,6 +1150,7 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
           >
             Continue to guest details
           </button>
+        </div>
         </div>
       </div>
     </div>

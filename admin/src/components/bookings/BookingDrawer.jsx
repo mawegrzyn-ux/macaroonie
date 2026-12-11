@@ -16,6 +16,16 @@
 // Times are the venue's clock (booking.venue_timezone, venueTime.js), whatever
 // the browser's zone is: shown, seeded into the date and time editor, and the
 // typed day and times turned back into instants on that clock when saved.
+//
+// Staff go past the guest limits (BK2): what an edit goes past is named in
+// the amber box (LimitsBox.jsx) before saving, and Save reads Save past the
+// limits: the date and time edit and the guest edit's covers from GET
+// /bookings/limits (with booking_id), the table edit from pickerLines.js.
+// The date, time, guest and table edits have the tick that emails the guest
+// the new details (notify; on by default for a new start, end or covers);
+// a new email the tick that sends the confirmation there (send_confirmation).
+// The date and time save runs /move, then /duration, awaited, notify on the
+// last request sent, so one email carries the whole change.
 
 import { useState, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
@@ -29,6 +39,8 @@ import { usePermission } from '@/hooks/usePermission'
 import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 import { statusChoices } from '@/components/bookings/statuses'
 import { safeZone, venueClock, venueTime, venueInstantIso } from '@/components/bookings/venueTime'
+import { useLimits, LimitsBox, EmailTick, canEmailGuest } from '@/components/bookings/LimitsBox'
+import { pickerLines } from '@/components/bookings/pickerLines'
 import { addDays } from '@shared/localInfo.js'
 
 
@@ -137,6 +149,10 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
     queryKey: ['tables', booking.venue_id],
     queryFn:  () => api.get(`/venues/${booking.venue_id}/tables`),
   })
+  const { data: combinations = [] } = useQuery({
+    queryKey: ['combinations', booking.venue_id],
+    queryFn:  () => api.get(`/venues/${booking.venue_id}/combinations`),
+  })
 
   const unallocatedTable = tables.find(t => t.is_unallocated)
   const isCurrentlyUnallocated = !!(
@@ -153,12 +169,45 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
     return sum + (t?.max_covers ?? 0)
   }, 0)
 
-  function capacityWarning() {
-    if (editMode === 'table' && pickedTableIds.size > 0 && currentCovers > combinedMaxCovers) {
-      return `Selected tables fit up to ${combinedMaxCovers} covers (booking has ${currentCovers})`
-    }
-    return null
-  }
+  // ── What an edit goes past (R1, R5), and the guest's email (R6) ──
+  const isDay  = v => /^\d{4}-\d{2}-\d{2}$/.test(v)
+  const isTime = v => /^\d{2}:\d{2}/.test(v)
+  const wasClock = venueClock(booking.starts_at, tz)
+  const startChanged = isDay(rescheduleDate) && isTime(rescheduleTime)
+    && (rescheduleDate !== wasClock.date || rescheduleTime.slice(0, 5) !== wasClock.time)
+  const endChanged = isTime(endTimeValue) && endTimeValue.slice(0, 5) !== venueTime(booking.ends_at, tz)
+  const coversChanged = Number(guestFields.covers) >= 1 && Number(guestFields.covers) !== Number(booking.covers)
+  // The date and time edit: the new start (the end change is not a limit).
+  const timeLimits = useLimits({
+    venueId: booking.venue_id, date: rescheduleDate, time: rescheduleTime, covers: booking.covers,
+    bookingId: booking.id, enabled: editMode === 'datetime' && startChanged,
+  })
+  // The guest edit's covers: the booking's own day and time, the new covers.
+  const guestLimits = useLimits({
+    venueId: booking.venue_id, date: wasClock.date, time: wasClock.time, covers: guestFields.covers,
+    bookingId: booking.id, enabled: editMode === 'guest' && coversChanged,
+  })
+  const tableLines = editMode === 'table' && !(unallocatedTable && pickedTableIds.size === 1 && pickedTableIds.has(unallocatedTable.id))
+    ? pickerLines([...pickedTableIds], booking.covers, tables, combinations)
+    : []
+  const editLines = editMode === 'datetime' ? timeLimits.lines
+    : editMode === 'guest' ? guestLimits.lines
+    : editMode === 'table' ? tableLines : []
+  const editLoading = (editMode === 'datetime' && timeLimits.loading) || (editMode === 'guest' && guestLimits.loading)
+
+  const newStartIso = startChanged ? venueInstantIso(rescheduleDate, rescheduleTime, tz) : booking.starts_at
+  const [notifyTime,  setNotifyTime]  = useState(true)
+  const [notifyGuest, setNotifyGuest] = useState(null)   // null: on when the covers change
+  const [confirmNew,  setConfirmNew]  = useState(true)
+  const [notifyTable, setNotifyTable] = useState(false)
+  const typedEmail = String(guestFields.guest_email ?? '').trim()
+  const emailOk = !typedEmail || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typedEmail)
+  const newEmail = !!typedEmail && emailOk && typedEmail.toLowerCase() !== String(booking.guest_email ?? '').trim().toLowerCase()
+  const offerConfirm = newEmail && canEmailGuest(booking, { email: typedEmail })
+  const offerGuestNotify = !offerConfirm && canEmailGuest(booking, { email: emailOk ? (typedEmail || null) : booking.guest_email })
+  const guestNotifyOn = notifyGuest ?? coversChanged
+  const offerTimeNotify = (startChanged || endChanged) && canEmailGuest(booking, { startsAt: newStartIso })
+  const offerTableNotify = canEmailGuest(booking)
 
   function toggleTable(id) {
     setPickedTableIds(prev => {
@@ -217,18 +266,23 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
     onSuccess:  () => { setRefund(null); onUpdated() },
   })
 
-  const moveMutation = useMutation({
-    mutationFn: ({ startsAt }) =>
-      api.patch(`/bookings/${booking.id}/move`, {
-        table_id:  booking.table_id,
-        starts_at: startsAt,
-      }),
+  // The date and time save: /move, then /duration, one after the other,
+  // notify on the last request sent. A move that went through before the
+  // end was refused is shown (onUpdated) with the refusal.
+  const dateTimeMutation = useMutation({
+    mutationFn: async ({ startsAt, endsAt, notify }) => {
+      const tell = notify ? { notify: true } : {}
+      if (startsAt) {
+        await api.patch(`/bookings/${booking.id}/move`, {
+          table_id:  booking.table_id,
+          starts_at: startsAt,
+          ...(endsAt ? {} : tell),
+        })
+      }
+      if (endsAt) await api.patch(`/bookings/${booking.id}/duration`, { ends_at: endsAt, ...tell })
+    },
     onSuccess: () => { setEditMode(null); onUpdated() },
-  })
-
-  const durationMutation = useMutation({
-    mutationFn: ({ endsAt }) => api.patch(`/bookings/${booking.id}/duration`, { ends_at: endsAt }),
-    onSuccess:  () => { setEditMode(null); onUpdated() },
+    onError:   () => onUpdated(),
   })
 
   const deleteMutation = useMutation({
@@ -246,6 +300,8 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
       payload.guest_phone = guestFields.guest_phone || null
     if (Number(guestFields.covers) !== booking.covers)   payload.covers      = Number(guestFields.covers)
     if (!Object.keys(payload).length) { setEditMode(null); return }
+    if (offerConfirm && confirmNew) payload.send_confirmation = true
+    else if (offerGuestNotify && guestNotifyOn) payload.notify = true
     guestMutation.mutate(payload)
   }
 
@@ -258,17 +314,11 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
   // the first of the two hours would never make its own instant again and
   // an untouched Save would move it an hour.
   function handleDateTimeSave() {
-    const isDay  = v => /^\d{4}-\d{2}-\d{2}$/.test(v)
-    const isTime = v => /^\d{2}:\d{2}/.test(v)
-    const was    = venueClock(booking.starts_at, tz)
-    const origStart  = new Date(booking.starts_at)
-    const startChanged = isDay(rescheduleDate) && isTime(rescheduleTime)
-      && (rescheduleDate !== was.date || rescheduleTime.slice(0, 5) !== was.time)
-    const newStart   = startChanged ? new Date(venueInstantIso(rescheduleDate, rescheduleTime, tz)) : null
+    const was       = wasClock
+    const origStart = new Date(booking.starts_at)
 
     // End time is always relative to the original start's venue day (midnight crossover handled)
     if (!isTime(endTimeValue)) return
-    const endChanged = endTimeValue.slice(0, 5) !== venueTime(booking.ends_at, tz)
     let newEnd = null
     if (endChanged) {
       newEnd = new Date(venueInstantIso(was.date, endTimeValue, tz))
@@ -276,20 +326,24 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
     }
 
     if (!startChanged && !endChanged) { setEditMode(null); return }
-    if (startChanged) moveMutation.mutate({ startsAt: newStart.toISOString() })
-    if (endChanged)   durationMutation.mutate({ endsAt: newEnd.toISOString() })
+    dateTimeMutation.mutate({
+      startsAt: startChanged ? new Date(newStartIso).toISOString() : null,
+      endsAt:   newEnd ? newEnd.toISOString() : null,
+      notify:   offerTimeNotify && notifyTime,
+    })
   }
 
   function handleTableSave() {
     if (pickedTableIds.size === 0) return
     const ids = [...pickedTableIds]
     // If unallocated is selected, assign directly without relocate
+    const tell = offerTableNotify && notifyTable ? { notify: true } : {}
     if (unallocatedTable && ids.length === 1 && ids[0] === unallocatedTable.id) {
-      tablesMutation.mutate({ table_ids: ids })
+      tablesMutation.mutate({ table_ids: ids, ...tell })
     } else if (ids.length === 1) {
-      tablesMutation.mutate({ target_table_id: ids[0], starts_at: booking.starts_at })
+      tablesMutation.mutate({ target_table_id: ids[0], starts_at: booking.starts_at, ...tell })
     } else {
-      tablesMutation.mutate({ table_ids: ids })
+      tablesMutation.mutate({ table_ids: ids, ...tell })
     }
   }
 
@@ -300,20 +354,21 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
       onClick:  () => notesMutation.mutate(),
       disabled: notesMutation.isPending,
     }
+    const past = editLines.length > 0
     if (editMode === 'guest') return {
-      label:    guestMutation.isPending    ? 'Saving…'  : 'Save details',
+      label:    guestMutation.isPending    ? 'Saving…'  : past ? 'Save past the limits' : 'Save details',
       onClick:  handleGuestSave,
-      disabled: guestMutation.isPending,
+      disabled: guestMutation.isPending || editLoading,
     }
     if (editMode === 'table') return {
-      label:    tablesMutation.isPending   ? 'Saving…'  : 'Assign table',
+      label:    tablesMutation.isPending   ? 'Saving…'  : past ? 'Save past the limits' : 'Assign table',
       onClick:  handleTableSave,
       disabled: tablesMutation.isPending || pickedTableIds.size === 0,
     }
     if (editMode === 'datetime') return {
-      label:    (moveMutation.isPending || durationMutation.isPending) ? 'Saving…' : 'Save',
+      label:    dateTimeMutation.isPending ? 'Saving…' : past ? 'Save past the limits' : 'Save',
       onClick:  handleDateTimeSave,
-      disabled: moveMutation.isPending || durationMutation.isPending,
+      disabled: dateTimeMutation.isPending || editLoading,
     }
     return null
   })()
@@ -328,6 +383,10 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
     })
     setNotes(booking.operator_notes ?? '')
     setCustomerQ('')
+    setNotifyTime(true)
+    setNotifyGuest(null)
+    setConfirmNew(true)
+    setNotifyTable(false)
     const s = venueClock(booking.starts_at, tz)
     setRescheduleDate(s.date)
     setRescheduleTime(s.time)
@@ -358,7 +417,7 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
             <>
               <button
                 onClick={cancelEdit}
-                className="text-sm px-3 py-1.5 rounded-lg border text-muted-foreground touch-manipulation"
+                className="text-sm px-3 min-h-[48px] rounded-lg border text-muted-foreground touch-manipulation"
               >
                 Cancel
               </button>
@@ -366,7 +425,8 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                 <button
                   onClick={headerAction.onClick}
                   disabled={headerAction.disabled}
-                  className="text-sm px-3 py-1.5 bg-primary text-primary-foreground rounded-lg disabled:opacity-40 whitespace-nowrap touch-manipulation"
+                  data-testid="drawer-save"
+                  className="text-sm px-3 min-h-[48px] bg-primary text-primary-foreground rounded-lg disabled:opacity-40 whitespace-nowrap touch-manipulation"
                 >
                   {headerAction.label}
                 </button>
@@ -424,6 +484,13 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                   }}
                   onBlur={() => setTimeout(() => setCustomerQ(''), 200)}
                 />
+                {offerConfirm && (
+                  <EmailTick on={confirmNew} onChange={setConfirmNew} label="Send the booking confirmation to the new address" testid="drawer-confirm-tick" />
+                )}
+                {offerGuestNotify && (
+                  <EmailTick on={guestNotifyOn} onChange={setNotifyGuest} email={typedEmail || booking.guest_email} testid="drawer-guest-notify" />
+                )}
+                <LimitsBox lines={guestLimits.lines} testid="drawer-guest-limits" />
                 {guestMutation.isError && (
                   <p className="text-xs text-destructive">
                     {guestMutation.error?.message ?? 'Failed to save'}
@@ -462,7 +529,7 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                     <label className="text-[11px] text-muted-foreground block mb-1">Start</label>
                     <input
                       type="time"
-                      step="900"
+                      step="60"
                       value={rescheduleTime}
                       onChange={e => setRescheduleTime(e.target.value)}
                       className="text-sm border rounded-lg px-2.5 py-2 outline-none focus:border-primary bg-background touch-manipulation"
@@ -473,7 +540,7 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                     <label className="text-[11px] text-muted-foreground block mb-1">End</label>
                     <input
                       type="time"
-                      step="900"
+                      step="60"
                       value={endTimeValue}
                       min={rescheduleTime}
                       onChange={e => setEndTimeValue(e.target.value)}
@@ -481,9 +548,13 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                     />
                   </div>
                 </div>
-                {(moveMutation.isError || durationMutation.isError) && (
+                {offerTimeNotify && (
+                  <EmailTick on={notifyTime} onChange={setNotifyTime} email={booking.guest_email} testid="drawer-time-notify" />
+                )}
+                <LimitsBox lines={timeLimits.lines} testid="drawer-time-limits" />
+                {dateTimeMutation.isError && (
                   <p className="text-xs text-destructive">
-                    {moveMutation.error?.message ?? durationMutation.error?.message ?? 'Failed to save'}
+                    {dateTimeMutation.error?.message ?? 'Failed to save'}
                   </p>
                 )}
               </div>
@@ -601,11 +672,9 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
             {/* Table picker */}
             {editMode === 'table' && (
               <div className="space-y-2">
-                {capacityWarning() && (
-                  <div className="flex items-start gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                    <TriangleAlert className="w-4 h-4 mt-0.5 shrink-0" />
-                    <span>{capacityWarning()}</span>
-                  </div>
+                <LimitsBox lines={tableLines} testid="drawer-table-limits" />
+                {offerTableNotify && (
+                  <EmailTick on={notifyTable} onChange={setNotifyTable} email={booking.guest_email} testid="drawer-table-notify" />
                 )}
                 {tables.length === 0 ? (
                   <p className="text-xs text-muted-foreground">Loading tables…</p>
@@ -666,7 +735,7 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                 {pickedTableIds.size > 1 && (
                   <p className="text-xs text-muted-foreground">
                     Combined: up to {combinedMaxCovers} covers
-                    {!capacityWarning() && <span className="text-green-700 ml-1">✓</span>}
+                    {currentCovers <= combinedMaxCovers && <span className="text-green-700 ml-1">✓</span>}
                   </p>
                 )}
                 {tablesMutation.isError && (

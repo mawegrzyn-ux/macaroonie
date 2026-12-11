@@ -8,22 +8,32 @@
 //                                       the Timeline's and Bookings page's, so the
 //                                       booking socket refreshes all of them)
 //   PATCH /bookings/:id/status          a status (statuses.js: what the venue offers)
-// New booking's three ways (bookings Manage):
-//   GET   /bookings/slots               Free times: the public slot list (get_available_slots())
-//                                       and, per time, moves when moving others frees it
+// New booking's three ways (bookings Manage). Staff go past the guest limits
+// (BK2): every limit passed is named in the amber box (LimitsBox.jsx) before
+// Book, which then reads Book past the limits:
+//   GET   /bookings/slots               Free times: the staff grid (every time of an open
+//                                       day, with its limits) and, per time, moves when
+//                                       moving others frees it
 //   POST  /bookings/holds, POST /bookings   hold the time, then book it, as the
 //                                       office's New booking does (no deposit on the
 //                                       staff path; the table is the one the time came with);
 //                                       move_others on the hold moves the others, as the widget
-//   POST  /bookings/admin-override      Choose a table and Walk-in: Manual allocation, no limits
+//   GET   /bookings/limits              Choose a table and Walk-in: the lines for the day,
+//                                       time and covers (walk_in=true for a walk-in), with
+//                                       the picker's lines (pickerLines.js)
+//   POST  /bookings/admin-override      Choose a table and Walk-in: { date, time } on the
+//                                       venue's clock, the tables picked
 // The booking sheet's four editors (bookings Manage) save through the routes
-// the office's booking drawer uses, with the drawer's results (no email, no
-// reminder change, no limits check):
+// the office's booking drawer uses. The Time editor names the limits a change
+// goes past (GET /bookings/limits with booking_id), the Table editor the
+// picker's lines; each editor but Notes has the tick that emails the guest
+// the new details (notify, on the last call), and a new email the tick that
+// sends the confirmation there (send_confirmation):
 //   PATCH /bookings/:id/guest           name, phone, email (blank is none), covers
 //   PATCH /bookings/:id/move            a new day and time, on the booking's table
 //   PATCH /bookings/:id/relocate        one table (moves who is in the way, as a drag)
 //   PATCH /bookings/:id/tables          tables joined, or Unallocated
-//   PATCH /bookings/:id/notes           staff notes
+//   PATCH /bookings/:id/notes           staff notes (no email)
 // The phone's venue: the one picked on these pages, else the venue this device
 // is shared for, else the Today page's, else the first. Every time shown or
 // typed is the venue's clock (venueTime.js), whatever the phone's zone is.
@@ -41,6 +51,8 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { statusChoices, INACTIVE_STATUSES } from '@/components/bookings/statuses'
 import { tableIdsOf } from '@/components/bookings/tableRuns'
 import { venueToday, venueDay, venueTime, venueClock, venueInstantIso } from '@/components/bookings/venueTime'
+import { useLimits, LimitsBox, EmailTick, canEmailGuest } from '@/components/bookings/LimitsBox'
+import { pickerLines } from '@/components/bookings/pickerLines'
 
 // Today at a venue moved to venueTime.js with the rest of the venue clock;
 // kept here too for the pages and the badge that import it from this file.
@@ -109,6 +121,12 @@ export function StatusPill({ status, className }) {
 export function useVenueTables(venueId) {
   const api = useApi()
   return useQuery({ queryKey: ['tables', venueId], queryFn: () => api.get(`/venues/${venueId}/tables`), enabled: !!venueId })
+}
+
+/** A venue's combinations with their members (the office New booking's query). */
+export function useVenueCombinations(venueId) {
+  const api = useApi()
+  return useQuery({ queryKey: ['combinations', venueId], queryFn: () => api.get(`/venues/${venueId}/combinations`), enabled: !!venueId })
 }
 
 /**
@@ -346,11 +364,12 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
 // A refusal shows under Save in the API's words and the fields stay as typed.
 
 /** Save and Cancel under an editor's fields, and the refusal under them. */
-function EditorFrame({ title, children, saveLabel = 'Save', canSave = true, pending, problem, onSave, onCancel, testid }) {
+function EditorFrame({ title, children, saveLabel = 'Save', canSave = true, pending, problem, onSave, onCancel, testid, above = null }) {
   return (
     <section className="space-y-3" data-testid={testid}>
       <h3 className="text-sm font-semibold">{title}</h3>
       {children}
+      {above}
       <div className="grid grid-cols-2 gap-2 pt-1">
         <button type="button" onClick={onSave} disabled={!canSave || pending} data-testid="mbk-edit-save"
           className="min-h-[48px] rounded-lg bg-primary text-primary-foreground text-sm font-semibold touch-manipulation disabled:opacity-50">
@@ -378,14 +397,24 @@ function useEditorSave() {
   return { pending, problem, run }
 }
 
-/** Name, phone and email (blank is no email), to PATCH /bookings/:id/guest. */
+/**
+ * Name, phone and email (blank is no email), to PATCH /bookings/:id/guest.
+ * A new email on a booking still ahead offers to send the confirmation there
+ * (on by default, send_confirmation); otherwise the tick that emails the
+ * guest the new details (off by default for a name or phone, notify).
+ */
 function GuestEditor({ booking, onSaved, onCancel }) {
   const api = useApi()
   const [seed] = useState(() => ({ name: booking.guest_name ?? '', phone: booking.guest_phone ?? '', email: booking.guest_email ?? '' }))
   const [f, setF] = useState(seed)
+  const [confirmNew, setConfirmNew] = useState(true)
+  const [notify, setNotify] = useState(false)
   const { pending, problem, run } = useEditorSave()
   const email = f.email.trim()
   const emailBad = email && !EMAIL_RE.test(email)
+  const newEmail = !!email && !emailBad && email.toLowerCase() !== seed.email.trim().toLowerCase()
+  const offerConfirm = newEmail && canEmailGuest(booking, { email })
+  const offerNotify = !offerConfirm && canEmailGuest(booking, { email: email && !emailBad ? email : null })
   function save() {
     const body = {}
     if (f.name.trim() !== seed.name) body.guest_name = f.name.trim()
@@ -393,6 +422,8 @@ function GuestEditor({ booking, onSaved, onCancel }) {
     // A blank box is sent blank: the API stores no email (NULL).
     if (email !== seed.email) body.guest_email = email
     if (!Object.keys(body).length) { onCancel(); return }
+    if (offerConfirm && confirmNew) body.send_confirmation = true
+    else if (offerNotify && notify) body.notify = true
     run(async () => onSaved(await api.patch(`/bookings/${booking.id}/guest`, body)))
   }
   return (
@@ -401,6 +432,10 @@ function GuestEditor({ booking, onSaved, onCancel }) {
       <Input label="Phone" type="tel" inputMode="tel" value={f.phone} onChange={v => setF(x => ({ ...x, phone: v }))} maxLength={30} testid="mbk-edit-phone" />
       <Input label="Email (leave blank for no email)" type="email" inputMode="email" value={f.email} onChange={v => setF(x => ({ ...x, email: v }))} maxLength={254} testid="mbk-edit-email"
         error={emailBad ? 'That email doesn\'t look right' : null} />
+      {offerConfirm && (
+        <EmailTick on={confirmNew} onChange={setConfirmNew} label="Send the booking confirmation to the new address" testid="mbk-edit-confirm-tick" />
+      )}
+      {offerNotify && <EmailTick on={notify} onChange={setNotify} email={email || seed.email} testid="mbk-edit-notify" />}
     </EditorFrame>
   )
 }
@@ -409,6 +444,9 @@ function GuestEditor({ booking, onSaved, onCancel }) {
  * Day, time and covers. A new day or time moves the booking on its table
  * (PATCH /move, as the drawer: any time, its length kept); then new covers
  * go to PATCH /guest. When the table is taken then, nothing is changed.
+ * The limits the change goes past are named first (GET /bookings/limits for
+ * this booking); the tick emails the guest the new details (notify, sent on
+ * the last call only, so one email carries the whole change).
  */
 function TimeEditor({ booking, tz, tables, onSaved, onCancel }) {
   const api = useApi()
@@ -416,20 +454,25 @@ function TimeEditor({ booking, tz, tables, onSaved, onCancel }) {
   const [day, setDay] = useState(seed.date)
   const [time, setTime] = useState(seed.time)
   const [covers, setCovers] = useState(seed.covers)
+  const [notify, setNotify] = useState(true)
   const { pending, problem, run } = useEditorSave()
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(day) && /^\d{2}:\d{2}/.test(time)
+  const moveIt = valid && (day !== seed.date || time.slice(0, 5) !== seed.time)
+  const coversIt = covers !== seed.covers
+  const limits = useLimits({ venueId: booking.venue_id, date: day, time, covers, bookingId: booking.id, enabled: valid && (moveIt || coversIt) })
+  const startIso = valid ? venueInstantIso(day, time, tz) : booking.starts_at
+  const offerNotify = (moveIt || coversIt) && canEmailGuest(booking, { startsAt: startIso })
   // The table's (or combination's) seats, as the drawer warns.
   const max = booking.combination_max_covers ?? booking.table_max_covers ?? null
   const several = tableIdsOf(booking).length > 1
   function save() {
-    const moveIt = day !== seed.date || time.slice(0, 5) !== seed.time
-    const coversIt = covers !== seed.covers
     if (!moveIt && !coversIt) { onCancel(); return }
+    const tell = offerNotify && notify ? { notify: true } : {}
     run(async () => {
       let row = null
       if (moveIt) {
         try {
-          row = await api.patch(`/bookings/${booking.id}/move`, { table_id: booking.table_id, starts_at: venueInstantIso(day, time, tz) })
+          row = await api.patch(`/bookings/${booking.id}/move`, { table_id: booking.table_id, starts_at: startIso, ...(coversIt ? {} : tell) })
         } catch (e) {
           if (e.status === 409) throw new Error('That table is taken then')
           throw e
@@ -437,7 +480,7 @@ function TimeEditor({ booking, tz, tables, onSaved, onCancel }) {
       }
       if (coversIt) {
         try {
-          row = await api.patch(`/bookings/${booking.id}/guest`, { covers })
+          row = await api.patch(`/bookings/${booking.id}/guest`, { covers, ...tell })
         } catch (e) {
           if (row) onSaved(row, { close: false })   // the move went through: show it
           throw e
@@ -447,7 +490,12 @@ function TimeEditor({ booking, tz, tables, onSaved, onCancel }) {
     })
   }
   return (
-    <EditorFrame title="Time and covers" testid="mbk-edit-time" canSave={valid} pending={pending} problem={problem} onSave={save} onCancel={onCancel}>
+    <EditorFrame title="Time and covers" testid="mbk-edit-time" canSave={valid && !limits.loading} pending={pending} problem={problem} onSave={save} onCancel={onCancel}
+      saveLabel={limits.lines.length ? 'Save past the limits' : 'Save'}
+      above={<>
+        {offerNotify && <EmailTick on={notify} onChange={setNotify} email={booking.guest_email} testid="mbk-edit-notify" />}
+        <LimitsBox lines={limits.lines} testid="mbk-edit-limits" />
+      </>}>
       <div className="grid grid-cols-2 gap-2">
         {/* The day as a button over an invisible date input: a tap opens the phone's own picker. */}
         <label className="relative h-12 flex items-center justify-center gap-1.5 rounded-lg border bg-background text-sm font-medium touch-manipulation">
@@ -456,7 +504,7 @@ function TimeEditor({ booking, tz, tables, onSaved, onCancel }) {
           <input type="date" value={day} onChange={e => e.target.value && setDay(e.target.value)} onClick={openPicker}
             aria-label="Day" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
         </label>
-        <input type="time" step={300} value={time} onChange={e => setTime(e.target.value)} aria-label="Time" data-testid="mbk-edit-clock"
+        <input type="time" step={60} value={time} onChange={e => setTime(e.target.value)} aria-label="Time" data-testid="mbk-edit-clock"
           className="h-12 w-full min-w-0 rounded-lg border px-3 text-base bg-background touch-manipulation" />
       </div>
       <div className="flex items-center gap-3">
@@ -486,6 +534,8 @@ function TimeEditor({ booking, tz, tables, onSaved, onCancel }) {
  */
 function TableEditor({ booking, tz, tables = [], bookings, onSaved, onCancel }) {
   const api = useApi()
+  const { data: combinations = [] } = useVenueCombinations(booking.venue_id)
+  const [notify, setNotify] = useState(false)
   const unalloc = tables.find(t => t.is_unallocated)
   const [seed] = useState(() => tableIdsOf(booking))
   const [picked, setPicked] = useState(() => new Set(seed))
@@ -495,8 +545,10 @@ function TableEditor({ booking, tz, tables = [], bookings, onSaved, onCancel }) 
   const busy = useMemo(() => busyTables(bookings, booking.starts_at, booking.ends_at, booking.id),
     [bookings, booking.id, booking.starts_at, booking.ends_at])
   const ids = [...picked]
-  const seats = ids.reduce((n, id) => n + (tables.find(t => t.id === id)?.max_covers ?? 0), 0)
   const toUnalloc = !!unalloc && ids.length === 1 && ids[0] === unalloc.id
+  // What the choice goes past (R5): a new join, the party outside the seats.
+  const lines = toUnalloc ? [] : pickerLines(ids, booking.covers, tables, combinations)
+  const offerNotify = canEmailGuest(booking)
   function toggle(id) {
     setPicked(prev => {
       if (unalloc && id === unalloc.id) return new Set([id])
@@ -509,15 +561,16 @@ function TableEditor({ booking, tz, tables = [], bookings, onSaved, onCancel }) 
   }
   function save() {
     if (ids.length === seed.length && ids.every(id => seed.includes(id))) { onCancel(); return }
+    const tell = offerNotify && notify ? { notify: true } : {}
     run(async () => {
       if (toUnalloc) {
-        onSaved(await api.patch(`/bookings/${booking.id}/tables`, { table_ids: ids }))
+        onSaved(await api.patch(`/bookings/${booking.id}/tables`, { table_ids: ids, ...tell }))
       } else if (ids.length === 1) {
-        const res = await api.patch(`/bookings/${booking.id}/relocate`, { target_table_id: ids[0], starts_at: booking.starts_at })
+        const res = await api.patch(`/bookings/${booking.id}/relocate`, { target_table_id: ids[0], starts_at: booking.starts_at, ...tell })
         onSaved(res.moved, { displaced: res.displaced ?? [] })
       } else {
         try {
-          onSaved(await api.patch(`/bookings/${booking.id}/tables`, { table_ids: ids }))
+          onSaved(await api.patch(`/bookings/${booking.id}/tables`, { table_ids: ids, ...tell }))
         } catch (e) {
           if (e.status === 409) throw new Error('Those tables aren\'t all free then')
           throw e
@@ -526,20 +579,18 @@ function TableEditor({ booking, tz, tables = [], bookings, onSaved, onCancel }) 
     })
   }
   return (
-    <EditorFrame title="Table" testid="mbk-edit-table" saveLabel={ids.length > 1 ? 'Join tables' : 'Save'} canSave={ids.length > 0}
-      pending={pending} problem={problem} onSave={save} onCancel={onCancel}>
+    <EditorFrame title="Table" testid="mbk-edit-table" saveLabel={lines.length ? 'Save past the limits' : ids.length > 1 ? 'Join tables' : 'Save'} canSave={ids.length > 0}
+      pending={pending} problem={problem} onSave={save} onCancel={onCancel}
+      above={<>
+        {offerNotify && <EmailTick on={notify} onChange={setNotify} email={booking.guest_email} testid="mbk-edit-notify" />}
+        <LimitsBox lines={lines} testid="mbk-edit-limits" />
+      </>}>
       {!tables.length && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
       <TableChips groups={groups} picked={picked} onTap={t => toggle(t.id)} subOf={t => busyText(busy, t, tz)} />
       {unalloc && (
         <div className="grid grid-cols-3 gap-2">
           <TableChip label="Unallocated" on={picked.has(unalloc.id)} onTap={() => toggle(unalloc.id)} />
         </div>
-      )}
-      {!toUnalloc && ids.length > 0 && Number(booking.covers) > seats && (
-        <p className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="mbk-edit-capacity">
-          <TriangleAlert className="w-4 h-4 mt-0.5 shrink-0" />
-          <span>{ids.length > 1 ? 'These tables seat' : 'This table seats'} up to {seats}; the booking is for {booking.covers}.</span>
-        </p>
       )}
     </EditorFrame>
   )
@@ -685,19 +736,26 @@ function walkInNow(tz) {
 }
 
 /**
- * The phone's New booking, full screen, three ways (bookings Manage):
- * - Free times: the times free for the covers (GET /bookings/slots, the
- *   public slot list plus `moves`). Picking one holds its table
- *   (POST /bookings/holds, as the office does) so it can't go while the
- *   guest is typed; Book confirms the hold (POST /bookings); leaving lets it
- *   go. A time free only if others move (amber) asks twice, then holds with
- *   move_others: the bookings in the way are moved to other tables at once,
- *   as the widget's hold moves them, and stay moved if the hold is let go.
+ * The phone's New booking, full screen, three ways (bookings Manage). Staff
+ * go past the guest limits: any party size (1 to 99), any day (no minimum),
+ * any minute; what a choice goes past is named in the amber box before Book,
+ * which then reads Book past the limits (BK2 R1).
+ * - Free times: the times with a place for the covers (GET /bookings/slots,
+ *   the staff grid), from now on today: plain chips inside every limit,
+ *   amber chips with a "!" past one (their row's limits fill the box).
+ *   Picking one holds its table (POST /bookings/holds, as the office does)
+ *   so it can't go while the guest is typed; Book confirms the hold
+ *   (POST /bookings); leaving lets it go. A time free only if others move
+ *   asks twice, then holds with move_others: the bookings in the way are
+ *   moved to other tables at once, as the widget's hold moves them, and stay
+ *   moved if the hold is let go.
  * - Choose a table: a day, a time and the tables (busy ones marked from the
- *   day's list, asking twice), booked as Manual allocation
- *   (POST /bookings/admin-override: no limits are checked).
+ *   day's list, asking twice), booked through POST /bookings/admin-override
+ *   ({ date, time }); the box holds GET /bookings/limits' lines and the
+ *   picker's (pickerLines.js).
  * - Walk-in: now on the venue's clock and the tables, seated at once
- *   (admin-override, status seated, no email), as the office's Walk In.
+ *   (admin-override, status seated, no email), as the office's Walk In; the
+ *   box holds the walk-in's limits (walk_in=true) and the picker's lines.
  */
 export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, onClose, onCreated }) {
   const api = useApi()
@@ -706,7 +764,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
   const [venueId, setVenueId] = useState(startVenue)
   const venue = venues.find(v => v.id === venueId)
   const today = venueToday(venue?.timezone)
-  const [date, setDate] = useState(startDate && startDate >= today ? startDate : today)
+  const [date, setDate] = useState(startDate || today)
   const [covers, setCovers] = useState(2)
   const [slot, setSlot] = useState(null)
   const [hold, setHold] = useState(null)
@@ -720,24 +778,25 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
   const [guest, setGuest] = useState({ name: '', phone: '', email: '', notes: '' })
   const [problem, setProblem] = useState(null)
   const { data: rules } = useBookingRules(venueId)
-  const min = rules?.min_covers ?? 1
-  const max = rules?.max_covers ?? 20
-  // Free times holds through the guest rules (the venue's party sizes);
-  // Choose a table and Walk-in are Manual allocation, any size.
-  const [lo, hi] = mode === 'times' ? [min, max] : [1, 99]
+  // Any party size every way: one outside the venue's range is named in the box.
+  const [lo, hi] = [1, 99]
 
   const slotsQ = useQuery({
     queryKey: ['staff-slots', venueId, date, covers],
     queryFn: () => api.get(`/bookings/slots?venue_id=${venueId}&date=${date}&covers=${covers}`),
     enabled: mode === 'times' && !!venueId && !!date,
   })
-  const slots = slotsQ.data?.slots ?? []
-  const times = slots.filter(s => s.available && (s.table_id || s.combination_id))
-  const movable = slots.filter(s => !s.available && s.moves)
+  // The staff grid: a place is a table or a combination free then; a row's
+  // limits are what booking it goes past. Today starts at the time running now.
+  const slots = (slotsQ.data?.slots ?? []).filter(s => date !== today || Date.parse(s.slot_time) > Date.now() - 15 * 60_000)
+  const hasPlace = s => !!(s.table_id || s.combination_id)
+  const times = slots.filter(hasPlace)
+  const movable = slots.filter(s => !hasPlace(s) && s.moves)
   const askSlot = asking ? movable.find(s => s.slot_time === asking) : null
   // Times are the venue's clock (venueTime.js), whatever the phone's zone is.
   const tz = venue?.timezone ?? slotsQ.data?.timezone
   const { data: tables = [] } = useVenueTables(venueId)
+  const { data: combinations = [] } = useVenueCombinations(venueId)
   const heldAt = hold && !hold.combination_id ? tables.find(t => t.id === hold.table_id)?.label : null
 
   // Walk-in's "Now" follows the venue's clock while the sheet is open (every
@@ -771,6 +830,13 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
   const groups = useMemo(() => tableGroups(tables, mode === 'walkin' ? busy : null), [tables, mode, busy])
   const askT = askTable ? tables.find(t => t.id === askTable) : null
   const askB = askTable ? busy.get(askTable) : null
+  // What the choice goes past (R1): a time's row's limits, else the server's
+  // lines for the day, time and covers with the picker's (R5).
+  const limitsQ = useLimits({ venueId, date: tableDay, time: at, covers, walkIn: mode === 'walkin', enabled: mode !== 'times' && !!at })
+  const chosenSlot = slot ?? askSlot
+  const lines = mode === 'times'
+    ? (chosenSlot?.limits ?? []).map(l => l.text)
+    : [...limitsQ.lines, ...pickerLines([...picked], covers, tables, combinations)]
 
   // Let a hold go: on a new time, a change of day, covers or way, and on leaving.
   function letGo() {
@@ -789,7 +855,6 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
     change(() => {
       setMode(m)
       clearTables()
-      if (m === 'times') setCovers(c => Math.min(max, Math.max(min, c)))
       if (m === 'table' && !time && date === today) setTime(nextQuarter(tz))
       if (m === 'walkin') setNowAt(walkInNow(tz))
     })
@@ -864,25 +929,27 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
   let ready, label, go
   if (mode === 'times') {
     ready = hold && name && !emailBad && !book.isPending
-    label = book.isPending ? 'Booking…' : !slot ? 'Pick a time' : !name ? 'Add the guest\'s name' : `Book ${covers} at ${venueTime(slot.slot_time, tz)}`
+    label = book.isPending ? 'Booking…' : !slot ? 'Pick a time' : !name ? 'Add the guest\'s name'
+      : lines.length ? 'Book past the limits' : `Book ${covers} at ${venueTime(slot.slot_time, tz)}`
     go = () => book.mutate()
   } else if (mode === 'table') {
-    ready = at && picked.size > 0 && name && !emailBad && !place.isPending
-    label = place.isPending ? 'Booking…' : !at ? 'Pick a time' : !picked.size ? 'Pick a table' : !name ? 'Add the guest\'s name' : `Book ${covers} at ${at}`
+    ready = at && picked.size > 0 && name && !emailBad && !place.isPending && !limitsQ.loading
+    label = place.isPending ? 'Booking…' : !at ? 'Pick a time' : !picked.size ? 'Pick a table' : !name ? 'Add the guest\'s name'
+      : lines.length ? 'Book past the limits' : `Book ${covers} at ${at}`
     go = () => place.mutate({
-      venue_id: venueId, starts_at: startIso, covers, table_ids: [...picked],
+      venue_id: venueId, date, time: at, covers, table_ids: [...picked],
       guest_name: name, guest_email: email || null, guest_phone: guest.phone.trim() || null, guest_notes: guest.notes.trim() || null,
     })
   } else {
-    ready = at && picked.size > 0 && !place.isPending
-    label = place.isPending ? 'Seating…' : !picked.size ? 'Pick a table' : 'Seat now'
+    ready = at && picked.size > 0 && !place.isPending && !limitsQ.loading
+    label = place.isPending ? 'Seating…' : !picked.size ? 'Pick a table' : lines.length ? 'Book past the limits' : 'Seat now'
     // Seat now is now: the moment is read again at the tap (day and time
     // together), and the Now line shows what was sent.
     go = () => {
       const n = walkInNow(tz)
       setNowAt(n)
       place.mutate({
-        venue_id: venueId, starts_at: venueInstantIso(n.day, n.time, tz), covers, table_ids: [...picked],
+        venue_id: venueId, date: n.day, time: n.time, covers, table_ids: [...picked],
         guest_name: name || 'Walk In', guest_email: null, guest_phone: guest.phone.trim() || null, status: 'seated',
       })
     }
@@ -895,7 +962,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
         {date === today ? 'Today, ' : ''}{format(parseISO(date), mode === 'times' ? 'EEEE d MMMM' : 'EEE d MMM')}
       </span>
       {mode === 'times' && <span className="text-xs text-primary">Change</span>}
-      <input type="date" value={date} min={today} onClick={openPicker} aria-label="Day"
+      <input type="date" value={date} onClick={openPicker} aria-label="Day"
         onChange={e => e.target.value && change(() => { setDate(e.target.value); clearTables() })}
         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
     </label>
@@ -930,7 +997,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
           {mode === 'table' && (
             <div className="grid grid-cols-2 gap-2">
               {dayButton}
-              <input type="time" step={300} value={time} onChange={e => { setTime(e.target.value); clearTables() }} aria-label="Time" data-testid="mbk-new-time"
+              <input type="time" step={60} value={time} onChange={e => { setTime(e.target.value); clearTables() }} aria-label="Time" data-testid="mbk-new-time"
                 className="h-12 w-full min-w-0 rounded-lg border px-3 text-base bg-background touch-manipulation" />
             </div>
           )}
@@ -952,14 +1019,23 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
             <h3 className="text-sm font-semibold">Time</h3>
             {slotsQ.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
             {slotsQ.error && <p className="text-sm text-red-700">{slotsQ.error.message}</p>}
-            {slotsQ.data && !times.length && !movable.length && <p className="text-sm text-muted-foreground" data-testid="mbk-no-times">No times free for {covers} on this day.</p>}
+            {slotsQ.data && !times.length && !movable.length && (
+              <p className="text-sm text-muted-foreground" data-testid="mbk-no-times">
+                {slotsQ.data.slots.length ? `No table free for ${covers} on this day.` : 'Closed on this day in the schedule: use Choose a table.'}
+              </p>
+            )}
             <div className="grid grid-cols-4 gap-2" data-testid="mbk-times">
               {times.map(s => {
                 const on = slot?.slot_time === s.slot_time
+                const past = s.limits?.length > 0
                 return (
                   <button key={s.slot_time} type="button" onClick={() => pick(s)} aria-pressed={on} data-time={venueTime(s.slot_time, tz)}
-                    className={cn('min-h-[48px] rounded-lg border text-sm font-medium tabular-nums touch-manipulation', on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background')}>
+                    data-limits={past ? '1' : undefined} aria-label={past ? venueTime(s.slot_time, tz) + ', past the usual limits' : undefined}
+                    className={cn('relative min-h-[48px] rounded-lg border text-sm font-medium tabular-nums touch-manipulation',
+                      on ? (past ? 'bg-amber-500 text-white border-amber-500' : 'bg-primary text-primary-foreground border-primary')
+                        : past ? 'border-amber-400 text-amber-800 bg-background' : 'bg-background')}>
                     {venueTime(s.slot_time, tz)}
+                    {past && <span className="absolute top-0.5 right-1 text-[10px] font-bold leading-none" aria-hidden="true">!</span>}
                   </button>
                 )
               })}
@@ -990,6 +1066,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
                 )}
               </>
             )}
+            <LimitsBox lines={lines} testid="mbk-limits" />
             {holdIt.isPending && <p className="text-xs text-muted-foreground">Holding the table…</p>}
             {hold && slot && (
               <p className="text-xs text-muted-foreground" data-testid="mbk-held">
@@ -1043,8 +1120,8 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
         </section>
       </div>
       <div className="shrink-0 p-3 bg-background border-t space-y-2" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
-        {mode === 'table' && (
-          <p className="text-xs text-amber-800" data-testid="mbk-manual">Booked as Manual allocation: no limits are checked.</p>
+        {mode !== 'times' && (
+          <div className="max-h-40 overflow-y-auto"><LimitsBox lines={lines} testid="mbk-limits" /></div>
         )}
         {problem && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" data-testid="mbk-problem">{problem}</p>}
         <button type="button" disabled={!ready} onClick={go} data-testid="mbk-book"
