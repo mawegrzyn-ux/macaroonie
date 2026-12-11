@@ -19,13 +19,69 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
   enqueued before the change will fail forever.
 - Legacy `src/services/notificationSvc.js` is dead code — safe to delete.
 
-**65. Bookings on the phone: what stays in the office** *(25 Nov 2026)*
-- New booking on the phone books only times free as they are (the slot path): no table of your choice, no time that needs another booking moved (displacement), no walk-in. All three are on the office Timeline's New booking.
-- A staff booking with no email keeps the hold's stand-in address (`tbc@placeholder.com`), and its confirmation email goes nowhere. The office New booking sends `guest_email: ''` when the field is blank, which `POST /bookings` refuses (400 Invalid email): a booking without an email can't be made there except as a walk-in. Decide what a staff booking without an email should store (null, and no confirmation), then fix both.
-- Times on the phone pages are the phone's own clock and time zone, as on the office Timeline; a venue in another time zone shows shifted.
-- Editing a booking (guest details, time, table, notes) from the phone isn't built: the sheet shows details and changes the status only.
+**65. Bookings on the phone: what stays in the office** *(25 Nov 2026; built 10 Dec 2026, BK1, migration 344)*
+- ~~New booking on the phone books only times free as they are (the slot path): no table of your choice, no time that needs another booking moved (displacement), no walk-in.~~ — done 10 Dec 2026: the phone's New booking has Free times (with "Free if others move", `move_others` on the hold), Choose a table and Walk-in (Manual allocation).
+- ~~A staff booking with no email keeps the hold's stand-in address, and its confirmation email goes nowhere. The office New booking sends `guest_email: ''` when the field is blank, which `POST /bookings` refuses.~~ — done 10 Dec 2026 (owner decision: NULL, and no emails): blank is NULL on every staff path, the stand-ins are gone from the code and the rows (migration 344), and the booking shows No email.
+- ~~Times on the phone pages are the phone's own clock and time zone, as on the office Timeline.~~ — done 10 Dec 2026: the phone pages, the office Timeline, the drawer and New booking use the venue's clock (`components/bookings/venueTime.js`), and the bookings list's day is the venue's. The Bookings list page is item 173.
+- ~~Editing a booking (guest details, time, table, notes) from the phone isn't built.~~ — done 10 Dec 2026: the sheet's Edit row (Guest, Time, Table, Notes), through the drawer's endpoints.
+- What is left, cut from the build on purpose and brought to the owner: items 162 to 174.
 
 **135. Booking pages and emails: the rest of the group's name and look** *(noted 6 Dec 2026, business names pull request 3)*
 - Booking emails (confirmation, reminder, modification, cancellation) name only the venue: `MERGE_FIELDS` in `services/emailSvc.js` has `{{venue_name}}` and no group name. A field fed by `loadBusinessNames()` (the website name for the booking's venue) would let a template say "One Thai Soho" (`docs/BUSINESS_NAMES.md` section 4, Reports and emails).
 - The manage page's logo and colour are the group's draft Brand & theme (`tenant_site.logo_url`, `primary_colour` in `bookingSelect()`), even for a location with its own look, which now gives the page its own name. Its own logo and colour (published, as the website shows them) would match.
 
+**162. The moves engine's faults** *(noted 10 Dec 2026, BK1, cut from the build)*
+- What: `occupancySvc.js` (core) can plan a combination at another venue or one switched off, land a moved booking on a seated party or a hold, carry out moves that differ from those planned, and does not leave out the booking being moved.
+- What stays: the widget, and now the phone's "Free if others move", move as the widget does today, faults included; the phone's hold adds no checks of its own (today's free check on the held combination still runs). A small separate core fix is recommended next.
+- Owner question (not blocking): fix the moves engine as a small separate core pull request next? Recommended: yes, before more venues use widget moves. It is about 60 minutes plus the core review. Until then the widget, and the phone's "Free if others move", can still move a booking onto a seated party or a held table.
+
+**163. Staff past the limits** *(noted 10 Dec 2026, BK1, cut from the build)*
+- What: booking past the cutoff, beyond book-ahead or at off-grid times under a "limits" tick; `get_available_slots` with a staff switch (`p_staff`, `p_exclude_booking_id`, migration 346); staff free times for the office and Pepper; the limit lines on a new booking; shared refusal codes and words.
+- What stays: staff holds keep the cutoff and the guest's grid. Choose a table and Walk-in (Manual allocation) already ignore limits.
+
+**164. Blocked cap-0 times and combination warnings in the staff paths** *(noted 10 Dec 2026, BK1, cut from the build)*
+- What stays: cap-0 times show as today; no combination warnings.
+
+**165. Emails on staff changes** *(noted 10 Dec 2026, BK1, cut from the build)*
+- What: a modification email when staff change time, table or guest; a confirmation when an email is added later; moving the reminder when the time moves.
+- What stays: staff edits send nothing (as the drawer). The reminder fires at the time first set, to the booking's email at that moment.
+
+**166. Customer matching and linking** *(noted 10 Dec 2026, BK1, cut from the build)*
+- What: matching by phone, relinking when staff change the email.
+- What stays: a customer is found or made by email at booking time only; edits don't relink.
+
+**167. `manage_token` in staff responses** *(noted 10 Dec 2026, BK1, cut from the build)*
+- What: the area note says never expose it: trim the staff list, detail and change responses.
+- What stays: staff routes return `b.*` with the token, as today.
+
+**168. Office New booking modal** *(noted 10 Dec 2026, BK1, cut from the build)*
+- What: error lines on failed saves, its dead "move others" path (`displace_candidate` never set), offering moves in the office; a server-side wall-time body (`{date, time}`) for admin-override.
+- What stays: the office New booking moves no one (its displace path is dead); Manual allocation and Walk-in book on a busy table as an overlap, as today. Errors are silent; `starts_at` is an instant from the browser (now venue time).
+
+**169. Walk-in markers** *(noted 10 Dec 2026, BK1, cut from the build)*
+- What: a walk-in flag or source instead of the name "Walk In".
+- What stays: walk-ins are status seated, named "Walk In" unless typed.
+
+**170. Venue zone checks and other venue-time places** *(noted 10 Dec 2026, BK1, cut from the build)*
+- What: validating `venues.timezone` (migration 345), booking emails' times in the venue zone, the timeline's remembered day starting on the venue's today.
+- What stays: zones come from the Venues page's list; emails as today; the timeline remembers the last day picked.
+
+**171. Other existing faults seen on the way** *(noted 10 Dec 2026, BK1, cut from the build)*
+- What: `POST /holds` doesn't check a plain `table_id` belongs to `venue_id`; `/notes` doesn't broadcast; `/tables` finds a combination across venues; `/move` checks only the table sent, so a time change on joined tables doesn't check the other tables (drawer and phone).
+- What stays: as today; the phone only sends its own venue's ids; a joined booking's time change checks its first table only, as the drawer.
+
+**172. Phone extras from v4** *(noted 10 Dec 2026, BK1, cut from the build)*
+- What: change the end time (Ends editor), edit the guest's own notes, a dry run before a table cascade, busy marks from the day before and after, opening the new booking's sheet after booking, the "changed since you opened" banner, the drawer's table picker refactor, an Unallocated choice in the phone's "Choose a table".
+- What stays: the duration stays as booked (the drawer can change it); guest notes are read only on the phone; the cascade's result is shown after it runs; "Choose a table" needs a table (an unallocated booking is made from the office's Manual allocation).
+
+**173. The Bookings list page on the venue clock** *(noted 10 Dec 2026, BK1, cut from the build)*
+- What: its time column, "Today" heading and Today button.
+- What stays: they follow the device's clock, as today (the list itself is the venue's day, from `GET /bookings`); for a venue and device in the same zone nothing differs.
+
+**174. Showing who moves** *(noted 10 Dec 2026, BK1, cut from the build)*
+- What: guests' names, covers and from/to tables on the phone's "Free if others move" times, and what moved after the hold.
+- What stays: like the widget, the phone moves them without listing who; the moved bookings show on their new tables once the list refreshes (broadcast).
+
+**175. A cancelled booking's reminder is still sent** *(noted 11 Dec 2026, BK1 docs)*
+- `processEmailJob()` (`jobs/emailWorker.js`) skips a reminder only when `reminder_sent_at` is set or the booking has no email; it doesn't look at the status, and nothing removes the queued `reminder-{bookingId}` job on a cancel or a no-show. So a booking cancelled before its reminder fires still gets the reminder. Help (Booking Emails, Reminders) says it is skipped. Found while writing BK1's docs; not part of the four stories, so today's behaviour is kept.
+- Owner question: skip closed bookings (cancelled, no-show, checked out) in the worker, as Help says, or correct Help? A worker skip is small (a status check beside the `reminder_sent_at` one, and a test); a booking set back to confirmed before the reminder time would still be reminded by the job it kept.

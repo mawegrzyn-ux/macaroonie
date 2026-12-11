@@ -55,6 +55,10 @@ export function Section() {
           ['Cancellation', 'When the booking is cancelled (by the guest from the manage page, or by an operator).', 'Cancelled booking details.'],
         ]}
       />
+      <InfoBox type="info">
+        Each email goes to the email on the booking, and nowhere else. A booking with no email (staff
+        left the box empty, or a walk-in) gets none of them, and shows <strong>No email</strong>.
+      </InfoBox>
 
       <H3>Merge fields</H3>
       <P>
@@ -135,6 +139,7 @@ export function Section() {
         <li><strong>Enabled / disabled</strong> — toggle per venue.</li>
         <li><strong>Hours before</strong> — slider from 1 to 72 hours (default 24h = 1 day before).</li>
         <li>Each booking gets at most one reminder (tracked by <Mono>reminder_sent_at</Mono>).</li>
+        <li>The reminder goes to the booking&apos;s email at the time it is sent: if staff change the email, the new one gets it; if they take it off, none is sent.</li>
         <li>If a booking is cancelled before the reminder fires, it's skipped automatically.</li>
       </ul>
 

@@ -58,6 +58,20 @@ export function Section() {
         ]}
       />
 
+      <H3>Who gets a booking email</H3>
+      <P>
+        <Mono>processEmailJob()</Mono> (<Mono>jobs/emailWorker.js</Mono>) sends to{' '}
+        <Mono>bookings.guest_email</Mono> only, read when the job runs: never the job&apos;s{' '}
+        <Mono>guestEmail</Mono> (the enqueuers still send it, unused) and never the linked
+        customer&apos;s email. NULL (a staff booking with no email, a walk-in, or an email staff took
+        off later; nullable since migration 344) returns <Mono>skipped / no_email</Mono> with no send and
+        no <Mono>email_log</Mono> row, for every type. So an email added later gets the reminder still
+        queued, and one taken off stops it. A reminder is otherwise skipped only when{' '}
+        <Mono>reminder_sent_at</Mono> is set: the worker doesn&apos;t look at the status, so a cancelled or
+        no-show booking&apos;s queued reminder still goes (outstanding 175). Staff changes send no
+        modification email (outstanding 165).
+      </P>
+
       <H3>Monitoring (SendGrid only)</H3>
       <P>
         <Mono>src/services/sendgridSvc.js</Mono> wraps the SendGrid Web API:

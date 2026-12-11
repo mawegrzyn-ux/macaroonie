@@ -25,6 +25,20 @@ export function Section() {
         <li>Scroll horizontally to see earlier or later times. <strong>Table labels stay pinned</strong> on the left so you always know which row you're looking at.</li>
       </ul>
 
+      <H3>Times are the restaurant's clock</H3>
+      <P>
+        The Timeline, the booking drawer and New booking show and take every time on the
+        restaurant&apos;s own clock (its time zone on the Venues page), whatever time zone this
+        computer or tablet is set to. A day runs from midnight to midnight at the restaurant, so a
+        booking at 00:30 is on the next day. <strong>Today</strong> and the red line at now are the
+        restaurant&apos;s too. The same goes for the phone&apos;s booking pages.
+      </P>
+      <InfoBox type="info">
+        The Bookings list page shows the restaurant&apos;s day too, but its times and its Today button
+        still follow this device&apos;s clock. On a device set to the restaurant&apos;s time zone they are the
+        same.
+      </InfoBox>
+
       <H3>Reading the Timeline</H3>
       <P>
         Time columns on the Timeline are colour-coded to help you see availability at a glance:
@@ -104,7 +118,7 @@ export function Section() {
         <li>Select the party size (covers).</li>
         <li>Select an available time slot. If you clicked the canvas, the matching slot is already highlighted. The slot label shows which table or combination will be assigned.</li>
         <li>Click <strong>Continue</strong> to proceed to guest details.</li>
-        <li>Enter the guest's name, email, and optionally phone number and notes.</li>
+        <li>Enter the guest's name, and optionally their email, phone number and notes. Leave the email empty for no email: the booking then gets no emails (see Bookings with no email under Managing Bookings).</li>
         <li>Click <strong>Confirm booking</strong>. The booking appears on the Timeline immediately.</li>
       </ol>
 
