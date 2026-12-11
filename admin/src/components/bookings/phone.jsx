@@ -230,9 +230,17 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
     return (now && tableText(now, tables)) || t?.label || ''
   }
   const editorProps = { booking, tz, onSaved: afterSave, onCancel: () => setEditing(null) }
+  // A tap on the dark area closes the sheet, except while an editor is open:
+  // then it only puts the keyboard away, so typed changes are never thrown
+  // away without Save or Cancel.
+  function tapOutside(e) {
+    if (e.target !== e.currentTarget) return
+    if (editing) { document.activeElement?.blur?.(); return }
+    onClose()
+  }
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" role="dialog" aria-modal="true" aria-label={booking.guest_name}
-      onClick={e => e.target === e.currentTarget && onClose()} data-testid="mbk-sheet">
+      onClick={tapOutside} data-testid="mbk-sheet">
       <div className="w-full max-w-lg bg-background rounded-t-2xl shadow-xl flex flex-col max-h-[85vh]">
         <div className="flex items-center gap-2 px-4 py-3 border-b">
           <div className="flex-1 min-w-0">
@@ -665,8 +673,16 @@ function nextQuarter(tz) {
   const q = (Math.floor(venueMinutesNow(tz) / 15) + 1) * 15
   return q < 24 * 60 ? hhmm(q) : ''
 }
-/** Now on the venue's clock, rounded down to 5 minutes (a walk-in's time). */
-const nowFive = tz => hhmm(Math.floor(venueMinutesNow(tz) / 5) * 5)
+/**
+ * A walk-in's moment: the venue's day and its clock rounded down to 5
+ * minutes, both read from the same instant (so a sheet open over midnight
+ * never pairs the new day with the old time).
+ */
+function walkInNow(tz) {
+  const c = venueClock(new Date(), tz)
+  const [h, m] = c.time.split(':').map(Number)
+  return { day: c.date, time: hhmm(Math.floor((h * 60 + m) / 5) * 5) }
+}
 
 /**
  * The phone's New booking, full screen, three ways (bookings Manage):
@@ -698,7 +714,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
   const [asking, setAsking] = useState(null)        // an amber time tapped once (its slot_time)
   const [movedFor, setMovedFor] = useState(false)   // the hold moved other bookings
   const [time, setTime] = useState('')              // Choose a table's time
-  const [nowAt, setNowAt] = useState('')            // Walk-in's time, set when it is opened
+  const [nowAt, setNowAt] = useState(null)          // Walk-in's { day, time }, kept to the venue's clock
   const [picked, setPicked] = useState(() => new Set())
   const [askTable, setAskTable] = useState(null)    // a busy table tapped once
   const [guest, setGuest] = useState({ name: '', phone: '', email: '', notes: '' })
@@ -724,16 +740,31 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
   const { data: tables = [] } = useVenueTables(venueId)
   const heldAt = hold && !hold.combination_id ? tables.find(t => t.id === hold.table_id)?.label : null
 
+  // Walk-in's "Now" follows the venue's clock while the sheet is open (every
+  // 30 seconds, as the phone timeline's now line, and when the phone wakes),
+  // and its day comes from the same moment as its time.
+  useEffect(() => {
+    if (mode !== 'walkin') return
+    const tick = () => setNowAt(n => {
+      const f = walkInNow(tz)
+      return n && n.day === f.day && n.time === f.time ? n : f
+    })
+    tick()
+    const t = setInterval(tick, 30_000)
+    document.addEventListener('visibilitychange', tick)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', tick) }
+  }, [mode, tz])
+
   // Choose a table and Walk-in: who has each table then, from the day's list
   // (the pages' query), for the booking's length at the venue.
-  const tableDay = mode === 'walkin' ? today : date
+  const tableDay = mode === 'walkin' ? (nowAt?.day ?? today) : date
   const dayQ = useQuery({
     queryKey: ['bookings', venueId, tableDay],
     queryFn: () => api.get(`/bookings?venue_id=${venueId}&date=${tableDay}`),
     enabled: mode !== 'times' && !!venueId,
   })
   const timeOk = /^\d{2}:\d{2}/.test(time)
-  const at = mode === 'table' ? (timeOk ? time.slice(0, 5) : '') : mode === 'walkin' ? nowAt : ''
+  const at = mode === 'table' ? (timeOk ? time.slice(0, 5) : '') : mode === 'walkin' ? (nowAt?.time ?? '') : ''
   const startIso = at ? venueInstantIso(tableDay, at, tz) : null
   const endIso = startIso ? new Date(Date.parse(startIso) + (rules?.slot_duration_mins ?? 90) * 60_000).toISOString() : null
   const busy = useMemo(() => busyTables(dayQ.data, startIso, endIso), [dayQ.data, startIso, endIso])
@@ -760,7 +791,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
       clearTables()
       if (m === 'times') setCovers(c => Math.min(max, Math.max(min, c)))
       if (m === 'table' && !time && date === today) setTime(nextQuarter(tz))
-      if (m === 'walkin') setNowAt(nowFive(tz))
+      if (m === 'walkin') setNowAt(walkInNow(tz))
     })
   }
 
@@ -771,10 +802,12 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
         : s.table_id ? { table_id: s.table_id } : { combination_id: s.combination_id }),
       starts_at: s.slot_time, covers, guest_name: 'TBC',
     }),
-    onSuccess: (h, s) => {
+    onSuccess: h => {
       holdRef.current = h
       setHold(h)
-      if (s.moves) {
+      // The hold says how many bookings it moved: none when the time had
+      // come free since it was listed, and then nothing is said about moves.
+      if (h.moved > 0) {
         setMovedFor(true)
         qc.invalidateQueries({ queryKey: ['bookings', venueId] })
       }
@@ -843,10 +876,16 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
   } else {
     ready = at && picked.size > 0 && !place.isPending
     label = place.isPending ? 'Seating…' : !picked.size ? 'Pick a table' : 'Seat now'
-    go = () => place.mutate({
-      venue_id: venueId, starts_at: startIso, covers, table_ids: [...picked],
-      guest_name: name || 'Walk In', guest_email: null, guest_phone: guest.phone.trim() || null, status: 'seated',
-    })
+    // Seat now is now: the moment is read again at the tap (day and time
+    // together), and the Now line shows what was sent.
+    go = () => {
+      const n = walkInNow(tz)
+      setNowAt(n)
+      place.mutate({
+        venue_id: venueId, starts_at: venueInstantIso(n.day, n.time, tz), covers, table_ids: [...picked],
+        guest_name: name || 'Walk In', guest_email: null, guest_phone: guest.phone.trim() || null, status: 'seated',
+      })
+    }
   }
 
   const dayButton = (
@@ -896,7 +935,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
             </div>
           )}
           {mode === 'walkin' && (
-            <p className="h-12 flex items-center px-3 rounded-lg bg-muted/50 text-sm font-semibold" data-testid="mbk-now">Now {nowAt}</p>
+            <p className="h-12 flex items-center px-3 rounded-lg bg-muted/50 text-sm font-semibold" data-testid="mbk-now">Now {nowAt?.time}</p>
           )}
           <div className="flex items-center gap-3">
             <span className="text-sm font-medium flex-1">Covers</span>

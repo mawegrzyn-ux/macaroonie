@@ -28,7 +28,7 @@ import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 import { statusChoices } from '@/components/bookings/statuses'
-import { safeZone, venueClock, venueTime, venueDay, venueInstantIso } from '@/components/bookings/venueTime'
+import { safeZone, venueClock, venueTime, venueInstantIso } from '@/components/bookings/venueTime'
 import { addDays } from '@shared/localInfo.js'
 
 
@@ -251,20 +251,29 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
 
   // Unified save for the datetime editor — fires move and/or duration
   // mutations depending on which values actually changed. The day and times
-  // typed are the venue's wall clock, turned into instants on it.
+  // typed are the venue's wall clock, turned into instants on it. What
+  // changed is decided on the wall-clock text, against the booking's own,
+  // before any instant is made: on the autumn clock change a wall time
+  // happens twice and zonedInstant() picks the later one, so a booking in
+  // the first of the two hours would never make its own instant again and
+  // an untouched Save would move it an hour.
   function handleDateTimeSave() {
     const isDay  = v => /^\d{4}-\d{2}-\d{2}$/.test(v)
     const isTime = v => /^\d{2}:\d{2}/.test(v)
+    const was    = venueClock(booking.starts_at, tz)
     const origStart  = new Date(booking.starts_at)
-    const newStart   = isDay(rescheduleDate) && isTime(rescheduleTime) ? new Date(venueInstantIso(rescheduleDate, rescheduleTime, tz)) : null
-    const startChanged = !!newStart && newStart.getTime() !== origStart.getTime()
+    const startChanged = isDay(rescheduleDate) && isTime(rescheduleTime)
+      && (rescheduleDate !== was.date || rescheduleTime.slice(0, 5) !== was.time)
+    const newStart   = startChanged ? new Date(venueInstantIso(rescheduleDate, rescheduleTime, tz)) : null
 
     // End time is always relative to the original start's venue day (midnight crossover handled)
     if (!isTime(endTimeValue)) return
-    const startDay = venueDay(booking.starts_at, tz)
-    let newEnd      = new Date(venueInstantIso(startDay, endTimeValue, tz))
-    if (newEnd <= origStart) newEnd = new Date(venueInstantIso(addDays(startDay, 1), endTimeValue, tz))
-    const endChanged = newEnd.getTime() !== new Date(booking.ends_at).getTime()
+    const endChanged = endTimeValue.slice(0, 5) !== venueTime(booking.ends_at, tz)
+    let newEnd = null
+    if (endChanged) {
+      newEnd = new Date(venueInstantIso(was.date, endTimeValue, tz))
+      if (newEnd <= origStart) newEnd = new Date(venueInstantIso(addDays(was.date, 1), endTimeValue, tz))
+    }
 
     if (!startChanged && !endChanged) { setEditMode(null); return }
     if (startChanged) moveMutation.mutate({ startsAt: newStart.toISOString() })

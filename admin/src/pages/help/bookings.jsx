@@ -158,7 +158,8 @@ export function Section() {
         buttons. Each opens in the same panel with its own <strong>Save</strong> and{' '}
         <strong>Cancel</strong>; Save changes the booking as the office booking drawer does, and
         every screen shows the change. If a save is refused, the reason shows under Save and what
-        you typed stays.
+        you typed stays. While one is open, tapping the dark area above the panel only puts the
+        keyboard away: use Save or Cancel to leave it.
       </P>
       <DataTable
         head={['Button', 'What you can change']}
@@ -185,7 +186,7 @@ export function Section() {
         rows={[
           ['Free times', 'Pick the restaurant, the day and the covers, then one of the times still free for that many (the same times the office and your website offer). The time and its table are held for a few minutes while you add the guest\'s name, phone, email (optional) and notes; Book confirms it and the list moves to its day. Cancel lets the time go.'],
           ['Choose a table', 'Pick the day, the time (today it starts at the next quarter hour) and the covers, then the table. A table that is busy then shows who has it; tapping it asks again (T4 is busy at 19:00: Ann (2). Tap again to book it anyway). Tick two or more tables to join them. Then the guest\'s name, phone, email (optional) and notes, and Book. It is booked as Manual allocation: opening times, party sizes and the booking cutoff are not checked.'],
-          ['Walk-in', 'For today, now (the restaurant\'s time, shown at the top). Pick the covers and the table: free tables come first, and a busy one asks again. A name and phone are optional (the name is Walk In when left empty), and there is no email. Seat now makes the booking already Seated.'],
+          ['Walk-in', 'For today, now (the restaurant\'s time, shown at the top and kept up to date while you pick; Seat now books the time you tap it). Pick the covers and the table: free tables come first, and a busy one asks again. A name and phone are optional (the name is Walk In when left empty), and there is no email. Seat now makes the booking already Seated.'],
         ]}
       />
 
@@ -199,7 +200,8 @@ export function Section() {
       <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
         <li>The first tap on an amber time says other bookings will move; tap <strong>Tap again to move them and hold it</strong> to go ahead.</li>
         <li>The other bookings are moved at once and the time is held. The phone doesn&apos;t list who moved; they show on their new tables in the lists.</li>
-        <li>They stay moved even if you then cancel the new booking.</li>
+        <li>They stay moved even if you then cancel the new booking: the guest form says so.</li>
+        <li>If the time has come free since the list was shown (someone cancelled), nobody is moved and the time is simply held.</li>
         <li>If the time has gone since the list was shown, it says No longer free, pick another time, and the times reload.</li>
       </ul>
 

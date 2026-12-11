@@ -357,6 +357,7 @@ test('S4 14: a hold with move_others moves the booking in the way, and books; wi
 
   const h = await hold({ move_others: true })
   assert.equal(h.status, 201, h.body.slice(0, 200))
+  assert.equal(h.json.moved, 1, 'the hold says one booking was moved')
   const way = await row(inWay.id)
   assert.equal(way.table_id, t3.id, 'moved to the free table')
   assert.equal(way.combination_id, null)
@@ -379,6 +380,34 @@ test('S4 14: a hold with move_others moves the booking in the way, and books; wi
   assert.equal((await row(locked.id)).table_id, t2.id, 'nothing moved')
   const [{ n }] = await sql`SELECT count(*)::int AS n FROM booking_holds WHERE venue_id = ${L} AND starts_at = ${at(next, '19:00')}`
   assert.equal(n, 0, 'no hold')
+})
+
+test('S4 14b: a "Free if others move" time that came free before the hold holds with nothing moved, and says so', async () => {
+  // Listed amber while Bob is on T1; Bob cancels before staff tap the time.
+  const day = ahead(10)
+  const bob = await book({ starts_at: at(day, '19:00'), table_ids: [t1.id], guest_name: 'Zqs Bob' })
+  const listed = await ok(owner.get(`/api/bookings/slots?venue_id=${L}&date=${day}&covers=4`))
+  const seven = listed.slots.find(s => new Date(s.slot_time).toISOString() === at(day, '19:00'))
+  assert.deepEqual(seven?.moves, { combination_id: combo.id }, 'listed as free if others move')
+  await ok(owner.patch(`/api/bookings/${bob.id}/status`, { status: 'cancelled' }))
+  const before = await sql`SELECT id, table_id, combination_id, updated_at FROM bookings WHERE venue_id = ${L} ORDER BY id`
+
+  const h = await owner.post('/api/bookings/holds', {
+    venue_id: L, combination_id: seven.moves.combination_id, starts_at: seven.slot_time, covers: 4, guest_name: 'TBC', move_others: true,
+  })
+  assert.equal(h.status, 201, h.body.slice(0, 200))
+  assert.equal(h.json.moved, 0, 'nothing was moved, and the hold says so')
+  const after = await sql`SELECT id, table_id, combination_id, updated_at FROM bookings WHERE venue_id = ${L} ORDER BY id`
+  assert.deepEqual(after, before, 'no booking changed')
+  await ok(owner.delete(`/api/bookings/holds/${h.json.id}`))
+
+  // A hold without move_others answers as before: no moved count.
+  const plain = await owner.post('/api/bookings/holds', {
+    venue_id: L, table_id: t3.id, starts_at: at(day, '13:00'), covers: 2, guest_name: 'TBC',
+  })
+  assert.equal(plain.status, 201, plain.body.slice(0, 200))
+  assert.ok(!('moved' in plain.json), 'no moved key on a plain hold')
+  await ok(owner.delete(`/api/bookings/holds/${plain.json.id}`))
 })
 
 test('S4 15: a walk-in seated on a busy table with no email is made', async () => {

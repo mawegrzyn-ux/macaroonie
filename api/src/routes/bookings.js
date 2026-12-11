@@ -207,7 +207,11 @@ export default async function bookingsRoutes(app) {
     })
 
     for (const b of moved) broadcastBooking('booking.updated', b)
-    return reply.code(201).send(hold)
+    // A move_others hold also says how many bookings it moved (0 when the
+    // combination had come free since the time was listed), so the phone
+    // says "were moved" only when some were. Who moved is not listed
+    // (outstanding 174). Any other hold answers as before.
+    return reply.code(201).send(body.move_others ? { ...hold, moved: moved.length } : hold)
   })
 
   // ── DELETE /holds/:holdId ────────────────────────────────

@@ -48,7 +48,7 @@ export function Section() {
           ['venueTime(at, tz), venueDay(at, tz)', 'HH:MM and YYYY-MM-DD at the venue.'],
           ['venueToday(tz)', 'Today at the venue (moved here from phone.jsx, which re-exports it).'],
           ['venueHours(at, tz)', 'The venue\'s hour as a number (19.5 for 19:30), for the timeline axes and the now line.'],
-          ['venueInstantIso(date, time, tz)', 'zonedInstant(date, time, zone) as an ISO string: what the drawer\'s time editor, Manual allocation, Walk In and the phone send as starts_at. A time in a clock change\'s gap or repeated hour resolves to one instant.'],
+          ['venueInstantIso(date, time, tz)', 'zonedInstant(date, time, zone) as an ISO string: what the drawer\'s time editor, Manual allocation, Walk In and the phone send as starts_at. A time in a clock change\'s gap or repeated hour resolves to one instant (the later of a repeated hour), so the drawer and the phone\'s time editor decide whether the day, time or End changed on the wall-clock text against the booking\'s own, and make an instant only for what changed: an untouched Save sends nothing, also for a booking in the first of the two 01:00 to 02:00 hours in autumn.'],
         ]}
       />
       <P>
@@ -67,7 +67,9 @@ export function Section() {
         for a cancelled booking, and <Mono>ReadOnlyNotice</Mono> with View. Each editor is seeded when it
         opens and sends only what changed (nothing changed sends nothing), through the endpoints the drawer
         uses and with the drawer&apos;s results: no email, no reminder change, no limits check. A refusal
-        shows under Save in the API&apos;s words and the fields stay. After a save the sheet invalidates{' '}
+        shows under Save in the API&apos;s words and the fields stay. While an editor is open, a tap on the
+        dark area above the sheet only blurs the focused field (puts the keyboard away) instead of closing
+        the sheet, so typed changes go only by Save or Cancel (or the sheet&apos;s X). After a save the sheet invalidates{' '}
         <Mono>[&apos;bookings&apos;, venue]</Mono> and, when the booking&apos;s venue day changed, calls{' '}
         <Mono>onDay(venueDay(starts_at, tz))</Mono>.
       </P>
@@ -90,9 +92,9 @@ export function Section() {
         head={['Way', 'Calls']}
         rows={[
           ['Free times', 'GET /api/bookings/slots?venue_id&date&covers (covers within the venue\'s min_covers / max_covers). A tap on a free time holds it: POST /bookings/holds with the slot\'s table_id or combination_id, starts_at = slot_time, covers and guest_name TBC, no email. Book confirms: POST /bookings { hold_id, guest_name, guest_email only when typed, guest_phone, covers, guest_notes, status: confirmed }. A new time, day, covers, way or venue, Cancel and leaving delete the hold (DELETE /bookings/holds/:id).'],
-          ['Free if others move', 'Slots with moves (not available, reason no_table) are listed apart in amber. The first tap asks; the second holds with { combination_id: moves.combination_id, move_others: true } and invalidates the day\'s list. The guest form then says the moved bookings stay moved if the hold is let go.'],
+          ['Free if others move', 'Slots with moves (not available, reason no_table) are listed apart in amber. The first tap asks; the second holds with { combination_id: moves.combination_id, move_others: true }. When the hold answers moved above 0, the sheet invalidates the day\'s list and the guest form says the moved bookings stay moved if the hold is let go; moved 0 (the time had come free since the list) shows only the usual held line.'],
           ['Choose a table', 'POST /bookings/admin-override { venue_id, starts_at: venueInstantIso(day, time, tz), covers (1 to 99), table_ids, guest_name, guest_email or null, guest_phone, guest_notes }: Manual allocation, no limits. Busy tables (busyTables() over the day\'s list for slot_duration_mins) ask a second tap; two or more are joined. No Unallocated choice (outstanding 172).'],
-          ['Walk-in', 'POST /bookings/admin-override { ..., starts_at: now on the venue\'s clock rounded down to 5 minutes, table_ids, guest_name: typed or Walk In, guest_email: null, guest_phone, status: seated }. Free tables first; busy ones ask a second tap.'],
+          ['Walk-in', 'POST /bookings/admin-override { ..., starts_at: now on the venue\'s clock rounded down to 5 minutes, table_ids, guest_name: typed or Walk In, guest_email: null, guest_phone, status: seated }. The day and time are read together from one moment (walkInNow()): the Now line and the day\'s busy marks follow the clock every 30 seconds and when the phone wakes, and Seat now reads the moment again at the tap and sends that. Free tables first; busy ones ask a second tap.'],
         ]}
       />
 
@@ -122,7 +124,10 @@ export function Section() {
         widget&apos;s hold does; null answers 409 No longer free, pick another time. Then the hold carries on
         as before (first member table, <Mono>assertAllocationFree()</Mono>, insert); a 409 there rolls the
         moves back with it. After the commit each moved row is broadcast (
-        <Mono>broadcastBooking(&apos;booking.updated&apos;, b)</Mono>). The moves happen at hold time and stay if
+        <Mono>broadcastBooking(&apos;booking.updated&apos;, b)</Mono>). The answer is the hold plus{' '}
+        <Mono>moved</Mono>, how many bookings were moved (0 when the combination had come free since the
+        time was listed; who moved is not listed, outstanding 174); a hold without{' '}
+        <Mono>move_others</Mono> answers the hold alone, as before. The moves happen at hold time and stay if
         the hold is then let go, as the widget&apos;s do. Without <Mono>move_others</Mono> a busy combination is
         a 409 as before. The hold adds no checks of its own on where the moved bookings land: the moves
         engine&apos;s faults (<Mono>occupancySvc.js</Mono>) are outstanding 162.
