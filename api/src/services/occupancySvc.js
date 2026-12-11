@@ -5,6 +5,25 @@
 // Physical availability is owned by the PG functions table_is_free() and
 // combination_is_free() (migration 070). Do not re-implement the 4-way
 // booking/hold × direct/combo NOT EXISTS predicates in route files.
+//
+// The moves engine (MV1, outstanding 162): moving other bookings frees one
+// whole combination for a NEW party at the same time (the widget's slots,
+// /book and hold, the staff slot list's moves marker and the phone's
+// move_others hold). Only an active combination at the venue is planned, and
+// never one where a member table has, in the window, a party that is in, a
+// locked booking, another venue's booking or a live hold (cannotMoveOn(), its
+// hold half mirroring table_is_free()'s hold predicate for the dry run). Each
+// booking in the way goes to the smallest free table, else a free combination
+// that doesn't touch the freed one; if one can't go, nothing is planned. What
+// is carried out is exactly the plan: each move is an UPDATE whose WHERE is
+// the row's own re-check (still where it was planned, the same party size,
+// movable, in the way), then the freed combination and every landing place
+// are re-checked free under their table locks with combinationIsFree() /
+// tableIsFree() (no copy of their rules here). Any failure throws 409
+// moves_changed and the caller's transaction rolls back, moves and hold. The
+// engine has no booking exclusion: no caller moves others while changing an
+// existing booking. Every query runs on the caller's withTenant tx, filtered
+// by the venue the caller checked as the tenant's.
 
 import { httpError } from '../middleware/error.js'
 
@@ -203,6 +222,52 @@ export async function canWidgetDisplace(tx, venueId, covers, startsAt, windowEnd
   return null
 }
 
+/**
+ * The one statement of "this combination can't be cleared": a SQL condition,
+ * true when the member table `m.table_id` (the calling query aliases
+ * table_combination_members as `m`) has, overlapping [startIso, endIso), a
+ * party that is in (arrived, seated), a locked booking, a booking of another
+ * venue, or a live hold (as table_is_free() counts holds), on the table or on
+ * a combination containing it. A fragment on the caller's tx, never awaited
+ * on its own.
+ */
+function cannotMoveOn(tx, venueId, startIso, endIso) {
+  return tx`(
+    EXISTS (
+      SELECT 1 FROM bookings b
+       WHERE booking_is_occupying(b.status)
+         AND (b.status IN ('arrived', 'seated') OR b.table_locked OR b.venue_id <> ${venueId})
+         AND b.starts_at < ${endIso}::timestamptz
+         AND b.ends_at   > ${startIso}::timestamptz
+         AND (
+               b.table_id = m.table_id
+               OR (b.combination_id IS NOT NULL AND EXISTS (
+                     SELECT 1 FROM table_combination_members mx
+                      WHERE mx.combination_id = b.combination_id
+                        AND mx.table_id = m.table_id
+                   ))
+             )
+    )
+    OR EXISTS (
+      SELECT 1 FROM booking_holds h
+       WHERE h.expires_at > now()
+         AND h.starts_at < ${endIso}::timestamptz
+         AND h.ends_at   > ${startIso}::timestamptz
+         AND (
+               h.table_id = m.table_id
+               OR (h.combination_id IS NOT NULL AND EXISTS (
+                     SELECT 1 FROM table_combination_members mx
+                      WHERE mx.combination_id = h.combination_id
+                        AND mx.table_id = m.table_id
+                   ))
+             )
+    )
+  )`
+}
+
+/** A new error each time: the request's withTenant rolls back on it. */
+const movesChanged = () => httpError(409, 'The other bookings can no longer be moved: pick the time again', { code: 'moves_changed' })
+
 async function displaceableCombos(tx, venueId, covers, startIso, endIso) {
   return tx`
     SELECT c.id
@@ -228,28 +293,21 @@ async function displaceableCombos(tx, venueId, covers, startIso, endIso) {
        )
        AND NOT EXISTS (
          SELECT 1 FROM table_combination_members m
-          JOIN bookings b ON (
-                b.table_id = m.table_id
-                OR (b.combination_id IS NOT NULL AND EXISTS (
-                      SELECT 1 FROM table_combination_members mx
-                       WHERE mx.combination_id = b.combination_id
-                         AND mx.table_id = m.table_id
-                    ))
-              )
-         WHERE m.combination_id = c.id
-           AND booking_is_occupying(b.status)
-           AND (b.table_locked = true OR b.status IN ('arrived', 'seated'))
-           AND b.starts_at < ${endIso}::timestamptz
-           AND b.ends_at   > ${startIso}::timestamptz
+          WHERE m.combination_id = c.id
+            AND ${cannotMoveOn(tx, venueId, startIso, endIso)}
        )
-     ORDER BY c.max_covers
+     ORDER BY c.max_covers, c.id
      LIMIT 5
   `
 }
 
 /**
- * Plan how to free `combinationId` by moving overlapping unlocked bookings.
- * Returns null if any occupant cannot be placed elsewhere. Does not write.
+ * Plan how to free `combinationId` (an active combination at `venueId`) by
+ * moving the bookings in the way. Returns null, writing nothing, when it
+ * isn't one, when cannotMoveOn() holds for any member table, when nobody is
+ * in the way, or when anyone in the way can't be placed elsewhere. Each
+ * displacement keeps where the booking was and its party size, so the moves
+ * are carried out only on what was planned.
  */
 export async function planDisplaceCombo(tx, venueId, combinationId, startsAt, windowEnd) {
   const startIso = iso(startsAt)
@@ -257,6 +315,9 @@ export async function planDisplaceCombo(tx, venueId, combinationId, startsAt, wi
 
   const members = await tx`
     SELECT m.table_id FROM table_combination_members m
+      JOIN table_combinations c ON c.id = m.combination_id
+                               AND c.venue_id = ${venueId}
+                               AND c.is_active
       JOIN tables t ON t.id = m.table_id
      WHERE m.combination_id = ${combinationId}
      ORDER BY t.sort_order, t.label
@@ -264,12 +325,22 @@ export async function planDisplaceCombo(tx, venueId, combinationId, startsAt, wi
   if (!members.length) return null
   const memberIds = members.map(m => m.table_id)
 
+  const [{ blocked }] = await tx`
+    SELECT EXISTS (
+      SELECT 1 FROM table_combination_members m
+       WHERE m.combination_id = ${combinationId}
+         AND ${cannotMoveOn(tx, venueId, startIso, endIso)}
+    ) AS blocked
+  `
+  if (blocked) return null
+
+  // The bookings in the way. Who can't move was refused above (a race is
+  // caught by the guarded UPDATE or the re-check in tryDisplaceCombo).
   const conflicts = await tx`
-    SELECT DISTINCT b.id, b.covers, b.starts_at, b.ends_at
+    SELECT DISTINCT b.id, b.covers, b.starts_at, b.ends_at, b.table_id, b.combination_id
       FROM bookings b
      WHERE booking_is_occupying(b.status)
-       AND b.status NOT IN ('arrived', 'seated')
-       AND b.table_locked = false
+       AND b.venue_id = ${venueId}
        AND b.starts_at < ${endIso}::timestamptz
        AND b.ends_at   > ${startIso}::timestamptz
        AND (
@@ -310,9 +381,17 @@ export async function planDisplaceCombo(tx, venueId, combinationId, startsAt, wi
        ORDER BY t.max_covers ASC
        LIMIT 1
     `
+    // Where it is and its size, so only this plan is carried out.
+    const from = {
+      bookingId:   conflict.id,
+      fromTableId: conflict.table_id,
+      fromComboId: conflict.combination_id,
+      covers:      conflict.covers,
+    }
+
     if (freeTable) {
       claimedTableIds.add(freeTable.id)
-      displacements.push({ bookingId: conflict.id, newTableId: freeTable.id, newComboId: null })
+      displacements.push({ ...from, newTableId: freeTable.id, newComboId: null })
       continue
     }
 
@@ -357,7 +436,7 @@ export async function planDisplaceCombo(tx, venueId, combinationId, startsAt, wi
     `
     for (const m of comboMembers) claimedTableIds.add(m.table_id)
     displacements.push({
-      bookingId: conflict.id,
+      ...from,
       newTableId: freeCombo.first_table_id,
       newComboId: freeCombo.id,
     })
@@ -370,21 +449,53 @@ export async function planDisplaceCombo(tx, venueId, combinationId, startsAt, wi
   }
 }
 
+/**
+ * Carry out exactly planDisplaceCombo()'s plan. null (nothing written) when
+ * there is no plan. Once anything is written, a booking no longer as planned
+ * or a place no longer free throws 409 moves_changed, so the caller's
+ * transaction rolls back the moves with whatever else it wrote.
+ */
 export async function tryDisplaceCombo(tx, venueId, combinationId, startsAt, windowEnd) {
   const plan = await planDisplaceCombo(tx, venueId, combinationId, startsAt, windowEnd)
   if (!plan) return null
+  const startIso = iso(startsAt)
+  const endIso   = iso(windowEnd)
 
+  // Each move applies only while the booking is still where it was planned,
+  // the same size, movable and in the way. Under READ COMMITTED a row changed
+  // and committed meanwhile is re-checked against this WHERE.
   const displaced = []
-  for (const { bookingId, newTableId, newComboId } of plan.displacements) {
+  for (const d of plan.displacements) {
     const [updated] = await tx`
       UPDATE bookings
-         SET table_id       = ${newTableId},
-             combination_id = ${newComboId ?? null},
+         SET table_id       = ${d.newTableId},
+             combination_id = ${d.newComboId ?? null},
              updated_at     = now()
-       WHERE id = ${bookingId}
+       WHERE id = ${d.bookingId}
+         AND venue_id = ${venueId}
+         AND table_id IS NOT DISTINCT FROM ${d.fromTableId}::uuid
+         AND combination_id IS NOT DISTINCT FROM ${d.fromComboId ?? null}::uuid
+         AND covers = ${d.covers}
+         AND booking_is_occupying(status)
+         AND status NOT IN ('arrived', 'seated')
+         AND table_locked = false
+         AND starts_at < ${endIso}::timestamptz
+         AND ends_at   > ${startIso}::timestamptz
       RETURNING *
     `
-    if (updated) displaced.push(updated)
+    if (!updated) throw movesChanged()
+    displaced.push(updated)
+  }
+
+  // The freed combination, then each landing place, free again under the
+  // table locks (a hold or booking that took a lock waits for this commit).
+  if (!await combinationIsFree(tx, combinationId, startsAt, windowEnd, { lock: true })) throw movesChanged()
+  for (const r of displaced) {
+    const opts = { excludeBookingId: r.id, lock: true }
+    const free = r.combination_id
+      ? await combinationIsFree(tx, r.combination_id, r.starts_at, r.ends_at, opts)
+      : await tableIsFree(tx, r.table_id, r.starts_at, r.ends_at, opts)
+    if (!free) throw movesChanged()
   }
 
   return {

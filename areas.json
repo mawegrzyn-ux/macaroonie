@@ -270,6 +270,7 @@
     "api/src/services/platformHost.js",
     "api/src/services/storageSvc.js",
     "api/src/services/vault.js",
+    "api/test/core-moves.test.mjs",
     "api/test/shared-devices.test.mjs",
     "scripts/ensure-secrets-key.sh"
    ],
