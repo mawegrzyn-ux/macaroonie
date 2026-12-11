@@ -129,8 +129,9 @@ export function Section() {
         time was listed; who moved is not listed, outstanding 174); a hold without{' '}
         <Mono>move_others</Mono> answers the hold alone, as before. The moves happen at hold time and stay if
         the hold is then let go, as the widget&apos;s do. Without <Mono>move_others</Mono> a busy combination is
-        a 409 as before. The hold adds no checks of its own on where the moved bookings land: the moves
-        engine&apos;s faults (<Mono>occupancySvc.js</Mono>) are outstanding 162.
+        a 409 as before. The engine refuses a combination with a party that is in, a locked booking, a
+        booking of another venue or a live hold, and re-checks after the moves (409{' '}
+        <Mono>moves_changed</Mono>): Services &amp; Jobs, <Mono>occupancySvc.js</Mono>.
       </P>
 
       <H3>Bookings with no email (migration 344)</H3>

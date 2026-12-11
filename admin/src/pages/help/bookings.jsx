@@ -195,7 +195,7 @@ export function Section() {
         Under Free times, a second group of times in amber, <strong>Free if others move</strong>, shows
         times that have room but no free table that fits, where moving other bookings to other tables
         would free a set of joined tables for the party. Your website&apos;s booking widget moves
-        bookings the same way.
+        bookings the same way, within the same limits.
       </P>
       <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
         <li>The first tap on an amber time says other bookings will move; tap <strong>Tap again to move them and hold it</strong> to go ahead.</li>
@@ -203,6 +203,8 @@ export function Section() {
         <li>They stay moved even if you then cancel the new booking: the guest form says so.</li>
         <li>If the time has come free since the list was shown (someone cancelled), nobody is moved and the time is simply held.</li>
         <li>If the time has gone since the list was shown, it says No longer free, pick another time, and the times reload.</li>
+        <li>A time is offered only when everyone in the way can move to another table at the same time. So never when someone there has arrived or is seated, a booking there is locked, or a time on those tables is being held for someone. You see fewer amber times than before.</li>
+        <li>If the bookings in the way change as you tap (one is seated, moved or changed), or a table they would move to is being booked at that moment, nobody moves and it says The other bookings can no longer be moved: pick the time again, and the times reload. On your website the guest is told no tables are available for that time.</li>
       </ul>
 
       <H3>Viewing all bookings</H3>
