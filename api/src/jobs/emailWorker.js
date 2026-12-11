@@ -13,13 +13,15 @@
 //   3. Resolves the email provider + credentials (venue settings → env fallback)
 //   4. Renders merge fields
 //   5. Sends via the pluggable emailSvc
-//   6. Logs to email_log
+//   6. Logs to email_log (a booking with no email, or a closed one for any
+//      type but 'cancellation', is skipped before this)
 //   7. Marks reminder_sent_at (for type='reminder')
 
 import { sql, withTenant } from '../config/db.js'
 import { env }             from '../config/env.js'
 import { sendEmail, renderTemplate, buildMergeFields, emailCredentials } from '../services/emailSvc.js'
 import { DEFAULT_TEMPLATES } from '../services/emailTemplateDefaults.js'
+import { CLOSED }          from '../services/guestBookingSvc.js'
 
 export function guestManageOrigin(site) {
   const scheme = env.PUBLIC_SITE_SCHEME
@@ -108,6 +110,15 @@ export async function processEmailJob(job) {
   if (!recipientEmail) {
     job.log(`No email for booking ${bookingId} — skipping`)
     return { status: 'skipped', reason: 'no_email' }
+  }
+
+  // A closed booking (cancelled, no-show, checked out) gets no email but its
+  // cancellation notice. A reminder queued when it was made, or any other job
+  // still waiting, is dropped here, judged by the booking as it is when the job
+  // runs: a booking set back to confirmed before then is still reminded.
+  if (type !== 'cancellation' && CLOSED.includes(booking.status)) {
+    job.log(`Booking ${bookingId} is ${booking.status} — skipping ${type}`)
+    return { status: 'skipped', reason: 'booking_closed' }
   }
 
   // Skip reminder if already sent

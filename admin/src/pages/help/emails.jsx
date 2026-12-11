@@ -140,7 +140,7 @@ export function Section() {
         <li><strong>Hours before</strong> — slider from 1 to 72 hours (default 24h = 1 day before).</li>
         <li>Each booking gets at most one reminder (tracked by <Mono>reminder_sent_at</Mono>).</li>
         <li>The reminder goes to the booking&apos;s email at the time it is sent: if staff change the email, the new one gets it; if they take it off, none is sent.</li>
-        <li>If a booking is cancelled before the reminder fires, it's skipped automatically.</li>
+        <li>If a booking is cancelled (or marked no-show) before the reminder fires, no reminder is sent. Only the cancellation email goes. If it is set back to confirmed before then, the reminder still goes.</li>
       </ul>
 
       <H3>Guest manage page</H3>
