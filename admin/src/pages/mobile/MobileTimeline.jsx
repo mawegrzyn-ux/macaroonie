@@ -7,9 +7,12 @@
 // as a list by time. The office Timeline's time slots down and tables
 // across is too wide for 390 px. The day runs from the venue's first
 // sitting (or first booking) to its last; today opens at the current time,
-// with a red line at now. Tap a block for the booking: its details and
-// status (components/bookings/phone.jsx, the office's routes). Cancelled
-// and no-show bookings are hidden unless asked for. + makes a booking.
+// with a red line at now. The hours, the boxes and now are the venue's
+// clock (venueTime.js), whatever the phone's zone is. Tap a block for the
+// booking: its details and status, and with bookings Manage its editors
+// (components/bookings/phone.jsx, the office's routes); a time saved onto
+// another day brings the timeline to that day. Cancelled and no-show
+// bookings are hidden unless asked for. + makes a booking.
 //
 // A booking on several tables (a combination) is one box over its tables'
 // rows where those rows are next to each other in the list, and one box per
@@ -23,26 +26,29 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2, TriangleAlert, Link2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn, formatTime, STATUS_COLOURS } from '@/lib/utils'
+import { cn, STATUS_COLOURS } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import {
   usePhoneVenue, useDayBookings, useVenueTables, venueToday, VenueDayBar, BookingSheet, NewBookingSheet, allergyIn, useDayFigures,
 } from '@/components/bookings/phone'
 import { tableRuns, tableIdsOf } from '@/components/bookings/tableRuns'
+import { venueHours, venueTime } from '@/components/bookings/venueTime'
 
 const HOUR_W = 120     // px per hour: a 90 minute booking is 180 px, room for a name
 const LABEL_W = 64     // the table column
 const ROW_H = 56
 const BOX_GAP = 4      // above and below a box in its rows: one row's box is 48 px high
 const BOX_MIN_W = 48   // a short booking still takes a finger
-const hourOf = iso => { const d = new Date(iso); return d.getHours() + d.getMinutes() / 60 }
 const toH = t => { const [h, m] = String(t).split(':').map(Number); return h + (m || 0) / 60 }
 
 export default function MobileTimeline() {
   const api = useApi()
   const [venueId, setVenueId, venues, venue] = usePhoneVenue()
-  const today = venueToday(venue?.timezone)
+  const tz = venue?.timezone
+  const today = venueToday(tz)
+  // A booking's hour on the venue's clock (19.5 for 19:30).
+  const hourOf = iso => venueHours(iso, tz)
   const [date, setDate] = useState(null)
   const day = date ?? today
   const [open, setOpen] = useState(null)
@@ -72,7 +78,7 @@ export default function MobileTimeline() {
     })]
     if (!starts.length) return [11, 23]
     return [Math.max(0, Math.floor(Math.min(...starts))), Math.min(24, Math.ceil(Math.max(...ends)))]
-  }, [sittingsRes, bookings])
+  }, [sittingsRes, bookings, tz])
   const hours = Array.from({ length: endH - startH }, (_, i) => startH + i)
   const width = (endH - startH) * HOUR_W
 
@@ -111,19 +117,18 @@ export default function MobileTimeline() {
     const key = venueId + day
     if (!scroller.current || placed.current === key || !sittingsRes) return
     placed.current = key
-    const now = new Date()
-    const at = day === today ? now.getHours() + now.getMinutes() / 60 : (shown[0] ? hourOf(shown[0].starts_at) : startH)
+    const at = day === today ? hourOf(new Date()) : (shown[0] ? hourOf(shown[0].starts_at) : startH)
     scroller.current.scrollLeft = Math.max(0, (at - 1 - startH) * HOUR_W)
-  }, [venueId, day, today, sittingsRes, shown, startH])
+  }, [venueId, day, today, sittingsRes, shown, startH, tz])
 
   const [nowX, setNowX] = useState(null)
   useEffect(() => {
     if (day !== today) { setNowX(null); return }
-    const tick = () => { const n = new Date(); const h = n.getHours() + n.getMinutes() / 60; setNowX(h >= startH && h <= endH ? (h - startH) * HOUR_W : null) }
+    const tick = () => { const h = venueHours(new Date(), tz); setNowX(h >= startH && h <= endH ? (h - startH) * HOUR_W : null) }
     tick()
     const t = setInterval(tick, 30_000)
     return () => clearInterval(t)
-  }, [day, today, startH, endH])
+  }, [day, today, startH, endH, tz])
 
   return (
     <div className="p-3 pb-10 space-y-3" data-testid="mtl">
@@ -178,7 +183,7 @@ export default function MobileTimeline() {
                     <button key={b.id + ':' + row} type="button" onClick={() => setOpen(b)}
                       data-testid="mtl-booking" data-id={b.id} data-name={b.guest_name} data-status={b.status}
                       data-rows={span} data-pieces={pieces} data-tables={own}
-                      aria-label={`${b.guest_name}, ${formatTime(b.starts_at)}, ${b.covers} covers${where ? ', ' + where : ''}`}
+                      aria-label={`${b.guest_name}, ${venueTime(b.starts_at, tz)}, ${b.covers} covers${where ? ', ' + where : ''}`}
                       className={cn('absolute z-[2] rounded-md px-1.5 text-left overflow-hidden touch-manipulation shadow-sm flex flex-col justify-center',
                         split ? 'border-2 border-dashed border-current' : 'border border-black/10',
                         STATUS_COLOURS[b.status], ['cancelled', 'no_show'].includes(b.status) && 'opacity-60 line-through')}
@@ -192,7 +197,7 @@ export default function MobileTimeline() {
                         {allergyIn(b) && <TriangleAlert className="w-3 h-3 shrink-0 text-red-700" aria-label="Allergy" />}
                       </span>
                       <span className="block max-w-full text-[11px] leading-tight tabular-nums truncate">
-                        {formatTime(b.starts_at)} · {b.covers} cov{span === 1 && where ? ' · ' + where : ''}
+                        {venueTime(b.starts_at, tz)} · {b.covers} cov{span === 1 && where ? ' · ' + where : ''}
                       </span>
                       {span > 1 && <span className="max-w-full text-[11px] leading-tight font-medium line-clamp-2" data-testid="mtl-tables">{where}</span>}
                     </button>
@@ -209,7 +214,7 @@ export default function MobileTimeline() {
         {anySplit && <span data-testid="mtl-split-hint"> <Link2 className="inline w-3 h-3 -mt-0.5" aria-hidden="true" /> The booking is on more tables further up or down.</span>}
       </p>
 
-      {open && <BookingSheet booking={open} bookings={bookings} onClose={() => setOpen(null)} />}
+      {open && <BookingSheet booking={open} bookings={bookings} day={day} onDay={setDate} onClose={() => setOpen(null)} />}
       {adding && (
         <NewBookingSheet venues={venues} venueId={venueId} date={day} onClose={() => setAdding(false)}
           onCreated={(b, d, v) => { setAdding(false); if (v !== venueId) setVenueId(v); setDate(d) }} />

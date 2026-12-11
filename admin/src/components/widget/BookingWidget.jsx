@@ -113,7 +113,6 @@ function WidgetInner({ venueId, date: initialDate, initialCovers = 2, theme, acc
       starts_at:   s.slot_time,
       covers,
       guest_name:  'Guest',        // placeholder — updated in details step
-      guest_email: 'tbc@example.com',
     })
   }
 

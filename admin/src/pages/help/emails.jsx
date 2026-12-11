@@ -55,6 +55,10 @@ export function Section() {
           ['Cancellation', 'When the booking is cancelled (by the guest from the manage page, or by an operator).', 'Cancelled booking details.'],
         ]}
       />
+      <InfoBox type="info">
+        Each email goes to the email on the booking, and nowhere else. A booking with no email (staff
+        left the box empty, or a walk-in) gets none of them, and shows <strong>No email</strong>.
+      </InfoBox>
 
       <H3>Merge fields</H3>
       <P>
@@ -135,7 +139,8 @@ export function Section() {
         <li><strong>Enabled / disabled</strong> — toggle per venue.</li>
         <li><strong>Hours before</strong> — slider from 1 to 72 hours (default 24h = 1 day before).</li>
         <li>Each booking gets at most one reminder (tracked by <Mono>reminder_sent_at</Mono>).</li>
-        <li>If a booking is cancelled before the reminder fires, it's skipped automatically.</li>
+        <li>The reminder goes to the booking&apos;s email at the time it is sent: if staff change the email, the new one gets it; if they take it off, none is sent.</li>
+        <li>If a booking is cancelled (or marked no-show) before the reminder fires, no reminder is sent. Only the cancellation email goes. If it is set back to confirmed before then, the reminder still goes.</li>
       </ul>
 
       <H3>Guest manage page</H3>
@@ -195,7 +200,8 @@ export function Section() {
           <p className="text-sm text-muted-foreground">
             Check the <strong>Sent emails</strong> tab for failed deliveries. Common causes:
             invalid SendGrid API key, unverified sender domain, or the guest's email is
-            incorrect. Walk-in bookings (<Mono>walkin@walkin.com</Mono>) are skipped automatically.
+            incorrect. A booking with no email (a walk-in, or one booked without one) gets no
+            emails at all; its booking shows <strong>No email</strong>.
           </p>
         </div>
         <div className="space-y-1.5 border rounded-xl px-4 py-3">

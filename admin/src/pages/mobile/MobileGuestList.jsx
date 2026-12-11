@@ -8,14 +8,18 @@
 // under All), and Arrived / Seated on the row for the host stand (bookings
 // Manage, the statuses the venue offers). Tap a row for the booking's sheet.
 // Same day, same routes and same cache as the phone timeline and the office
-// Bookings page (components/bookings/phone.jsx). + makes a booking.
+// Bookings page (components/bookings/phone.jsx). + makes a booking. Times
+// are the venue's clock (venueTime.js), whatever the phone's zone is. The
+// sheet's editors (bookings Manage) change the guest, time and covers, table
+// and staff notes; a time saved onto another day brings the list to that day.
 
 import { useMemo, useState } from 'react'
 import { Search, TriangleAlert, StickyNote, Loader2, X } from 'lucide-react'
-import { cn, formatTime, STATUS_LABELS } from '@/lib/utils'
+import { cn, STATUS_LABELS } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { statusChoices, INACTIVE_STATUSES } from '@/components/bookings/statuses'
+import { venueTime } from '@/components/bookings/venueTime'
 import {
   usePhoneVenue, useDayBookings, useBookingRules, useVenueTables, useSetStatus, venueToday, VenueDayBar, BookingSheet, NewBookingSheet,
   StatusPill, tableText, allergyIn, useDayFigures,
@@ -27,7 +31,8 @@ const BEFORE = { arrived: ['unconfirmed', 'confirmed', 'reconfirmed', 'pending_p
 
 export default function MobileGuestList() {
   const [venueId, setVenueId, venues, venue] = usePhoneVenue()
-  const today = venueToday(venue?.timezone)
+  const tz = venue?.timezone
+  const today = venueToday(tz)
   const [date, setDate] = useState(null)
   const day = date ?? today
   const [q, setQ] = useState('')
@@ -107,7 +112,7 @@ export default function MobileGuestList() {
           return (
             <li key={b.id} className="border rounded-xl bg-background overflow-hidden" data-testid="mgl-row" data-name={b.guest_name} data-status={b.status}>
               <button type="button" onClick={() => setOpen(b)} className="w-full flex items-start gap-3 p-3 text-left touch-manipulation active:bg-muted">
-                <span className="w-12 shrink-0 text-base font-semibold tabular-nums">{formatTime(b.starts_at)}</span>
+                <span className="w-12 shrink-0 text-base font-semibold tabular-nums">{venueTime(b.starts_at, tz)}</span>
                 <span className="flex-1 min-w-0">
                   <span className="flex items-center gap-1.5">
                     <span className="text-sm font-semibold truncate">{b.guest_name}</span>
@@ -138,7 +143,9 @@ export default function MobileGuestList() {
       </ul>
       {setStatus.error && <p className="text-xs text-red-700">{setStatus.error.message}</p>}
 
-      {open && <BookingSheet booking={open} bookings={bookings} onClose={() => setOpen(null)} />}
+      {/* A time saved onto another day takes the list there, as a new booking does. */}
+      {open && <BookingSheet booking={open} bookings={bookings} day={day} onClose={() => setOpen(null)}
+        onDay={d => { setDate(d); setFilter('coming'); setQ('') }} />}
       {adding && (
         <NewBookingSheet venues={venues} venueId={venueId} date={day} onClose={() => setAdding(false)}
           onCreated={(b, d, v) => { setAdding(false); if (v !== venueId) setVenueId(v); setDate(d); setFilter('coming'); setQ('') }} />

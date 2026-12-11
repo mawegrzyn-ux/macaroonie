@@ -41,12 +41,10 @@ function httpError(code, msg) {
   return e
 }
 
-// Emails that never map to a real customer
-const SKIP_EMAILS = new Set(['walkin@walkin.com', 'tbc@placeholder.com'])
-
 // ── Shared helper — call from inside an existing withTenant transaction ────────
 // Upserts a customer by email (case-insensitive).
-// Returns the customer UUID, or null if email is missing / a skip-email.
+// Returns the customer UUID, or null when there is no email (a booking with
+// no email makes no customer).
 // Public (areas.json): bookings, online orders, loyalty and gift vouchers
 // (a website buyer, docs/VOUCHERS.md D26) make their guests customers here.
 //   phone      a value or null sets it; left out (undefined) keeps the one on
@@ -55,7 +53,7 @@ const SKIP_EMAILS = new Set(['walkin@walkin.com', 'tbc@placeholder.com'])
 //              (where they gave it) unless they had opted in already. Not
 //              ticking is never an unsubscribe (ordering.md).
 export async function upsertCustomer(tx, tenantId, { name, email, phone, marketing = false, source = null }) {
-  if (!email || SKIP_EMAILS.has(email)) return null
+  if (!email) return null
 
   const [existing] = await tx`
     SELECT id FROM customers
@@ -149,7 +147,6 @@ export default async function customersRoutes(app) {
       })).min(1).max(50_000),
     }).parse(req.body)
 
-    const SKIP       = new Set(['walkin@walkin.com', 'tbc@placeholder.com'])
     const BATCH_SIZE = 500
     let created = 0, updated = 0, skipped = 0, customSet = 0
     const errors = []
@@ -164,7 +161,6 @@ export default async function customersRoutes(app) {
       await withTenant(req.tenantId, async tx => {
         for (const c of batch) {
           try {
-            if (c.email && SKIP.has(c.email.toLowerCase())) { skipped++; continue }
             const heads = Object.keys(c.custom || {})
             const own = importValues(defs, importColumns(defs, heads), heads.map(h => c.custom[h]))
             for (const p of own.problems) notes.push({ name: c.name, note: p + ' (left out)' })
@@ -475,7 +471,7 @@ export default async function customersRoutes(app) {
       // each voucher keeps theirs, and the vouchers keep working.
       const { forgetVoucherPerson, emailHash: voucherEmailHash } = await import('../services/voucherSvc.js')
       const emails = [customer.email, ...linked.map(l => l.email)]
-        .filter(e => e && !SKIP_EMAILS.has(e) && !/@deleted\.local$/i.test(e))
+        .filter(e => e && !/@deleted\.local$/i.test(e))
       for (const hash of new Set(emails.map(voucherEmailHash))) {
         for (const role of ['buyer', 'recipient']) await forgetVoucherPerson(tx, req.tenantId, { role, email_hash: hash })
       }

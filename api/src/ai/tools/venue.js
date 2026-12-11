@@ -25,7 +25,7 @@ import { withTenant } from '../../config/db.js'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import {
   DateStr, VenueText, venueFor, venueToday, longDate, shortDate, localParts, zonedInstant, addDays,
-  plural, pickByName, audited, realEmail, surnameOf, CustomIn, customPlan,
+  plural, pickByName, audited, surnameOf, CustomIn, customPlan,
 } from './util.js'
 import { loadDefinitions, customLines } from '../../services/customFields.js'
 
@@ -44,7 +44,7 @@ async function searchCustomers(ctx, q, limit = 10) {
   return res.rows
 }
 
-const customerLabel = c => c.name + (realEmail(c.email) ? ' (' + c.email + ')' : c.phone ? ' (' + c.phone + ')' : '')
+const customerLabel = c => c.name + (c.email ? ' (' + c.email + ')' : c.phone ? ' (' + c.phone + ')' : '')
 
 /** One customer for the text: an id, else the only search hit, else the only exact name. */
 async function pickCustomer(ctx, text) {
@@ -73,7 +73,7 @@ function customerView(c, tz) {
   return {
     customer_id: c.id,
     name: c.name,
-    email: realEmail(c.email),
+    email: c.email || null,
     phone: c.phone || null,
     visits: c.visit_count,
     newsletter: c.marketing_opt_in ? 'subscribed' + (c.marketing_opt_in_at ? ' since ' + shortDate(String(c.marketing_opt_in_at).slice(0, 10)) : '') : 'not subscribed',
@@ -221,7 +221,7 @@ export const venueTools = [
       }))
       return {
         customers: res.rows.map(c => ({
-          customer_id: c.id, name: c.name, email: realEmail(c.email), phone: c.phone || null,
+          customer_id: c.id, name: c.name, email: c.email || null, phone: c.phone || null,
           visits: c.visit_count, newsletter: c.marketing_opt_in ? 'subscribed' : 'no',
           next_booking: nextBy.get(c.id) || null,
         })),
@@ -543,7 +543,7 @@ async function customerEditPlan(ctx, input) {
   const lines = [customerLabel(c)]
   for (const k of ['name', 'email', 'phone', 'notes']) {
     if (input[k] === undefined) continue
-    const was = k === 'email' ? realEmail(c.email) : c[k]
+    const was = k === 'email' ? (c.email || null) : c[k]
     if ((was ?? null) === (input[k] ?? null)) continue
     body[k] = input[k]
     lines.push(k[0].toUpperCase() + k.slice(1) + ': ' + (was || '(none)') + ' → ' + (input[k] || '(none)'))

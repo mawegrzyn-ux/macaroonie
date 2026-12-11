@@ -24,11 +24,15 @@ export function Section() {
         <li>Tap the <strong>round + button</strong> at the bottom-right of the Timeline — <em>or</em> click any empty cell on the canvas (which opens the manual allocation screen directly with that time pre-filled).</li>
         <li>Select the number of covers on the slot-selection screen.</li>
         <li>Instead of picking a time slot, click the <strong>Manual allocation</strong> button (amber, next to Continue).</li>
-        <li>In the Manual allocation panel, set the <strong>date</strong> and <strong>time</strong> freely — any date or time is valid regardless of your schedule.</li>
+        <li>In the Manual allocation panel, set the <strong>date</strong> and <strong>time</strong> freely — any date or time is valid regardless of your schedule. The time is the restaurant&apos;s clock, whatever time zone this device is set to.</li>
         <li>Select the <strong>table(s)</strong> for this booking. Tables that already have a booking at the chosen time are shown with a <strong>Booked</strong> badge — but you can still select them if needed (you are overriding the system).</li>
         <li>If no specific table is needed, tick <strong>Unallocated</strong> instead. The booking will appear in the Unallocated row on the Timeline and can be dragged to a table later.</li>
-        <li>Click <strong>Continue to guest details</strong>, fill in the guest's name and email, then confirm.</li>
+        <li>Click <strong>Continue to guest details</strong>, fill in the guest's name (the email is optional: leave it empty for no email), then confirm.</li>
       </ol>
+      <P>
+        On the phone, New booking&apos;s <strong>Choose a table</strong> and <strong>Walk-in</strong> are
+        Manual allocation too (see Bookings on the phone under Managing Bookings).
+      </P>
 
       <InfoBox type="warn">
         Manual allocation bypasses schedule, capacity, and booking-window rules entirely. It will not
@@ -50,6 +54,7 @@ export function Section() {
         <strong>Walk In</strong> button instead of filling in any details. The booking is created
         immediately as "Walk In" with no guest name or email required. Walk-in bookings appear on the
         Timeline and Bookings list like any other booking and their status can be updated as normal.
+        A walk-in has no email, so it gets no emails and shows <strong>No email</strong>.
       </P>
     </section>
   )

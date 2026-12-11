@@ -1,5 +1,6 @@
 // src/routes/bookings.js
-// POST   /holds                     create hold (widget + admin)
+// GET    /slots                     staff free times: the public slot list, and moves when moving others frees one
+// POST   /holds                     create hold (widget + admin); move_others frees a combination
 // DELETE /holds/:holdId             release hold (cancel)
 // POST   /bookings                  confirm free booking
 // GET    /bookings                  list (admin timeline query)
@@ -15,7 +16,10 @@ import { httpError } from '../middleware/error.js'
 import { notificationQueue } from '../jobs/queues.js'
 import { broadcastBooking } from '../services/broadcastSvc.js'
 import { upsertCustomer } from './customers.js'
-import { assertAllocationFree, ensureUnallocatedTable } from '../services/occupancySvc.js'
+import {
+  assertAllocationFree, ensureUnallocatedTable, combinationIsFree, canWidgetDisplace, tryDisplaceCombo,
+} from '../services/occupancySvc.js'
+import { venueSlots, slotWindowMins } from './slots.js'
 import { scheduleReminder } from '../services/holdBooking.js'
 import { cancelDepositIntent } from '../services/depositSvc.js'
 
@@ -29,6 +33,14 @@ const PERM = {
 
 // ── Schemas ──────────────────────────────────────────────────
 
+// A guest's email from a staff box: blank or spaces mean no email (NULL),
+// anything else must be an email. No default: PATCH /:id/guest leaves a
+// missing key untouched.
+const GuestEmail = z.preprocess(
+  v => (typeof v === 'string' ? (v.trim() || null) : v),
+  z.string().email().max(254).nullable().optional(),
+)
+
 const HoldBody = z.object({
   venue_id:       z.string().uuid(),
   table_id:       z.string().uuid().optional(),
@@ -36,8 +48,11 @@ const HoldBody = z.object({
   starts_at:      z.string().datetime(),
   covers:         z.number().int().min(1),
   guest_name:     z.string().min(1).max(200),
-  guest_email:    z.string().email(),
+  guest_email:    GuestEmail,
   guest_phone:    z.string().max(30).nullable().optional(),
+  // Free if others move (the phone): with combination_id, the bookings in the
+  // way are moved to other tables first, as the widget's hold does.
+  move_others:    z.boolean().optional(),
 }).refine(d => d.table_id || d.combination_id, {
   message: 'Either table_id or combination_id is required',
 })
@@ -47,7 +62,7 @@ const BOOKING_STATUSES = z.enum(['unconfirmed', 'confirmed', 'reconfirmed', 'arr
 const BookingBody = z.object({
   hold_id:       z.string().uuid(),
   guest_name:    z.string().min(1).optional(),
-  guest_email:   z.string().email().optional(),
+  guest_email:   GuestEmail,
   guest_phone:   z.string().optional().nullable(),
   covers:        z.coerce.number().int().min(1).optional(),
   guest_notes:   z.string().max(1000).nullable().optional(),
@@ -56,6 +71,12 @@ const BookingBody = z.object({
 
 const StatusBody = z.object({
   status: z.enum(['unconfirmed', 'confirmed', 'reconfirmed', 'arrived', 'seated', 'checked_out', 'cancelled', 'no_show']),
+})
+
+const SlotsQuery = z.object({
+  venue_id: z.string().uuid(),
+  date:     z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
+  covers:   z.coerce.number().int().min(1).default(1),
 })
 
 const ListQuery = z.object({
@@ -69,17 +90,49 @@ const ListQuery = z.object({
 export default async function bookingsRoutes(app) {
   app.addHook('preHandler', requireAuth)
 
+  // ── GET /slots ──────────────────────────────────────────
+  // Staff free times (the phone's New booking): the public slot list
+  // (routes/slots.js venueSlots(), so the same times, cutoff and doors-close
+  // filter) and, for each time whose sitting has room but no table free
+  // (reason 'no_table'), whether moving other bookings would free a
+  // combination, from the widget's dry run (canWidgetDisplace()): moves is
+  // { combination_id } or null. Nothing is written; no guest names.
+  app.get('/slots', { preHandler: PERM.view }, async (req) => {
+    const q = SlotsQuery.parse(req.query)
+
+    return withTenant(req.tenantId, async tx => {
+      const [venue] = await tx`
+        SELECT id, tenant_id, is_active, timezone FROM venues
+         WHERE id = ${q.venue_id} AND tenant_id = ${req.tenantId}
+      `
+      if (!venue || !venue.is_active) throw httpError(404, 'Venue not found')
+
+      const windowMins = await slotWindowMins(tx, venue.id)
+      const slots = []
+      for (const s of await venueSlots(tx, venue, q.date, q.covers)) {
+        let moves = null
+        if (s.reason === 'no_table') {
+          const windowEnd = new Date(new Date(s.slot_time).getTime() + windowMins * 60_000)
+          const plan = await canWidgetDisplace(tx, venue.id, q.covers, s.slot_time, windowEnd)
+          if (plan) moves = { combination_id: plan.combinationId }
+        }
+        slots.push({ ...s, moves })
+      }
+      return { venue_id: venue.id, date: q.date, covers: q.covers, timezone: venue.timezone, slots }
+    })
+  })
+
   // ── POST /holds ─────────────────────────────────────────
   // Creates a temporary lock on a slot.
   // Available to any authenticated user (operator booking on behalf of guest).
   app.post('/holds', { preHandler: PERM.manage }, async (req, reply) => {
     const body = HoldBody.parse(req.body)
 
-    const hold = await withTenant(req.tenantId, async tx => {
+    const { hold, moved } = await withTenant(req.tenantId, async tx => {
       // Load booking rules for this venue
       const [rules] = await tx`
-        SELECT r.hold_ttl_secs, r.slot_duration_mins, r.min_covers, r.max_covers,
-               r.cutoff_before_mins
+        SELECT r.hold_ttl_secs, r.slot_duration_mins, r.buffer_after_mins,
+               r.min_covers, r.max_covers, r.cutoff_before_mins
           FROM booking_rules r
          WHERE r.venue_id = ${body.venue_id}
       `
@@ -105,7 +158,20 @@ export default async function bookingsRoutes(app) {
       // combination_id is stored for reference; the slot query blocks all
       // member tables via JOIN to table_combination_members.
       let tableId = body.table_id ?? null
+      let moved = []
       if (body.combination_id) {
+        // Free if others move: when the combination isn't free, move the
+        // bookings in the way to other tables (tryDisplaceCombo, the widget's
+        // hold), then carry on as below. They stay moved if the hold is let
+        // go; a 409 below rolls the moves back with the hold.
+        if (body.move_others) {
+          const windowEnd = new Date(startsAt.getTime() + (rules.slot_duration_mins + (rules.buffer_after_mins ?? 0)) * 60_000)
+          if (!await combinationIsFree(tx, body.combination_id, startsAt, windowEnd, { lock: true })) {
+            const disp = await tryDisplaceCombo(tx, body.venue_id, body.combination_id, startsAt, windowEnd)
+            if (!disp) throw httpError(409, 'No longer free, pick another time')
+            moved = disp.displaced
+          }
+        }
         const [firstMember] = await tx`
           SELECT m.table_id FROM table_combination_members m
             JOIN tables t ON t.id = m.table_id
@@ -133,14 +199,19 @@ export default async function bookingsRoutes(app) {
         VALUES
           (${body.venue_id}, ${tableId}, ${body.combination_id ?? null}, ${req.tenantId},
            ${startsAt.toISOString()}, ${endsAt.toISOString()}, ${body.covers},
-           ${body.guest_name}, ${body.guest_email}, ${body.guest_phone ?? null},
+           ${body.guest_name}, ${body.guest_email ?? null}, ${body.guest_phone ?? null},
            ${expiresAt.toISOString()})
         RETURNING *
       `
-      return newHold
+      return { hold: newHold, moved }
     })
 
-    return reply.code(201).send(hold)
+    for (const b of moved) broadcastBooking('booking.updated', b)
+    // A move_others hold also says how many bookings it moved (0 when the
+    // combination had come free since the time was listed), so the phone
+    // says "were moved" only when some were. Who moved is not listed
+    // (outstanding 174). Any other hold answers as before.
+    return reply.code(201).send(body.move_others ? { ...hold, moved: moved.length } : hold)
   })
 
   // ── DELETE /holds/:holdId ────────────────────────────────
@@ -203,7 +274,7 @@ export default async function bookingsRoutes(app) {
         VALUES
           (${h.venue_id}, ${h.table_id}, ${h.combination_id ?? null}, ${req.tenantId},
            ${h.starts_at}, ${h.ends_at}, ${body.covers ?? h.covers},
-           ${body.guest_name ?? h.guest_name}, ${body.guest_email || h.guest_email || null}, ${body.guest_phone ?? h.guest_phone ?? null},
+           ${body.guest_name ?? h.guest_name}, ${body.guest_email !== undefined ? body.guest_email : h.guest_email}, ${body.guest_phone ?? h.guest_phone ?? null},
            ${body.guest_notes ?? null}, ${initialStatus}::booking_status)
         RETURNING *
       `
@@ -252,7 +323,7 @@ export default async function bookingsRoutes(app) {
       covers:      z.number().int().min(1),
       table_ids:   z.array(z.string().uuid()).default([]),      // empty → unallocated row
       guest_name:  z.string().min(1).max(200),
-      guest_email: z.string().email(),
+      guest_email: GuestEmail,
       guest_phone: z.string().max(30).nullable().optional(),
       guest_notes:        z.string().max(1000).nullable().optional(),
       status:             BOOKING_STATUSES.optional(),
@@ -474,7 +545,7 @@ export default async function bookingsRoutes(app) {
         VALUES
           (${body.venue_id}, ${tableId}, ${combinationId ?? null}, ${req.tenantId},
            ${startsAt.toISOString()}, ${endsAt.toISOString()}, ${body.covers},
-           ${body.guest_name}, ${body.guest_email},
+           ${body.guest_name}, ${body.guest_email ?? null},
            ${body.guest_phone ?? null}, ${body.guest_notes ?? null},
            ${initialStatus}::booking_status)
         RETURNING *
@@ -507,7 +578,9 @@ export default async function bookingsRoutes(app) {
   })
 
   // ── GET /bookings ─────────────────────────────────────────
-  // Admin timeline query — filter by venue + date + status.
+  // Admin timeline query — filter by venue + date + status. The date is the
+  // venue's day: bookings that start from 00:00 to 24:00 on its own clock
+  // (venues.timezone), so a 00:30 London booking is on the next London day.
   app.get('/', { preHandler: PERM.view }, async (req) => {
     const q = ListQuery.parse(req.query)
 
@@ -545,7 +618,9 @@ export default async function bookingsRoutes(app) {
       LEFT JOIN table_combinations tc   ON tc.id = b.combination_id
      WHERE b.tenant_id = ${req.tenantId}
        AND (${q.venue_id ?? null}::uuid IS NULL OR b.venue_id = ${q.venue_id ?? null}::uuid)
-       AND (${q.date ?? null}::date    IS NULL OR b.starts_at::date = ${q.date ?? null}::date)
+       AND (${q.date ?? null}::date    IS NULL OR (
+             b.starts_at >= (${q.date ?? null}::date)::timestamp AT TIME ZONE v.timezone
+         AND b.starts_at <  (${q.date ?? null}::date + 1)::timestamp AT TIME ZONE v.timezone))
        AND (${q.status ?? null}::text  IS NULL OR b.status = ${q.status ?? null}::booking_status)
      ORDER BY b.starts_at
      LIMIT  ${q.limit}
@@ -670,7 +745,7 @@ export default async function bookingsRoutes(app) {
   app.patch('/:id/guest', { preHandler: PERM.manage}, async (req) => {
     const body = z.object({
       guest_name:  z.string().min(1).max(200).optional(),
-      guest_email: z.string().email().optional(),
+      guest_email: GuestEmail,
       guest_phone: z.string().max(30).nullable().optional(),
       covers:      z.coerce.number().int().min(1).optional(),
     }).parse(req.body)

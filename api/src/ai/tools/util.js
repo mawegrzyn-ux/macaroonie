@@ -13,9 +13,6 @@ export const PartySize = z.number().int().min(1).max(50)
 // their tools take bigger parties than the guest tools.
 export const StaffPartySize = z.number().int().min(1).max(300)
 
-const PLACEHOLDER_EMAILS = new Set(['walkin@walkin.com', 'tbc@placeholder.com', 'tbc@example.com'])
-export const realEmail = e => (e && !PLACEHOLDER_EMAILS.has(String(e).toLowerCase())) ? e : null
-
 /** { date: 'YYYY-MM-DD', time: 'HH:MM', weekday } of an instant in a time zone. */
 export function localParts(instant, tz) {
   const d = instant instanceof Date ? instant : new Date(instant)

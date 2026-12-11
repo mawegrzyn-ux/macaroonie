@@ -26,7 +26,7 @@ import { ToolError, callApi, audit, requireStaffPermission, isStaff } from '../c
 import { loadBookingById, rescheduleBooking, partySizeLimit, coversLimit } from '../../services/guestBookingSvc.js'
 import { allocateBestFit } from '../../services/occupancySvc.js'
 import {
-  DateStr, TimeStr, StaffPartySize, localParts, longDate, whenText, reference, realEmail,
+  DateStr, TimeStr, StaffPartySize, localParts, longDate, whenText, reference,
   venueRules, nearestTimes, asTool, surnameOf, remember,
 } from './util.js'
 
@@ -81,7 +81,7 @@ function staffView(b) {
     party_size:  b.covers,
     status:      b.status,
     guest_name:  b.guest_name,
-    guest_email: realEmail(b.guest_email),
+    guest_email: b.guest_email || null,
     guest_phone: b.guest_phone || null,
     table:       b.combination_name || (b.table_is_unallocated ? 'Unallocated' : (b.table_label || null)),
     guest_notes: b.guest_notes || null,
@@ -449,7 +449,7 @@ export const staffTools = [
               starts_at: new Date(plan.slot.slot_time).toISOString(),
               covers:    input.party_size,
               guest_name:  input.guest_name,
-              guest_email: input.guest_email || 'tbc@placeholder.com',
+              guest_email: input.guest_email ?? null,
               guest_phone: input.guest_phone ?? null,
             },
           })
@@ -470,7 +470,7 @@ export const staffTools = [
               covers:      input.party_size,
               table_ids:   plan.tableIds,
               guest_name:  input.guest_name,
-              guest_email: input.guest_email || 'tbc@placeholder.com',
+              guest_email: input.guest_email ?? null,
               guest_phone: input.guest_phone ?? null,
               guest_notes: input.notes ?? null,
               ...(input.status ? { status: input.status } : {}),
