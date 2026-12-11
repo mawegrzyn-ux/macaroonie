@@ -37,6 +37,14 @@ import {
 } from '../services/depositSvc.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
 
+// The moves engine's 409 moves_changed (others' bookings changed as they
+// were being moved) is worded for staff. A guest, and Pepper speaking to
+// one, gets the route's own refusal instead, with the same code.
+const inGuestWords = words => err => {
+  if (err?.code === 'moves_changed') throw httpError(409, words, { code: 'moves_changed' })
+  throw err
+}
+
 const HoldBody = z.object({
   starts_at:     z.string(),                // ISO 8601
   covers:        z.number().int().min(1).max(50),
@@ -634,7 +642,7 @@ export default async function widgetApiRoutes(app) {
         startsAt,
         windowEnd,
         allowDisplace: true,
-      })
+      }).catch(inGuestWords('No tables available for this time — please suggest an alternative slot to the guest'))
       if (!alloc) {
         throw httpError(409, 'No tables available for this time — please suggest an alternative slot to the guest')
       }
@@ -750,6 +758,7 @@ export default async function widgetApiRoutes(app) {
           tableId = firstMember.table_id
         } else {
           const disp = await tryDisplaceCombo(tx, venue.id, combinationId, startsAt, windowEnd)
+            .catch(inGuestWords('No tables available for this time — please choose another slot'))
           if (!disp) throw httpError(409, 'No tables available for this time — please choose another slot')
           tableId   = disp.tableId
           displaced = disp.displaced
@@ -762,7 +771,7 @@ export default async function widgetApiRoutes(app) {
           startsAt,
           windowEnd,
           allowDisplace: true,
-        })
+        }).catch(inGuestWords('No tables available for this time — please choose another slot'))
         if (!alloc) throw httpError(409, 'No tables available for this time — please choose another slot')
         tableId       = alloc.tableId
         combinationId = alloc.combinationId

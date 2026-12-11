@@ -7,12 +7,20 @@
 //   5 another venue's combination is never planned, and another venue's
 //     booking on one of its tables blocks it;
 //   6 a switched-off combination is never planned;
-//   7 a booking changed between the plan and its move (seated, resized) is
-//     not moved: 409 moves_changed, nothing written;
-//   8 a landing table taken under its lock meanwhile: 409 moves_changed.
+//   7 a booking changed between the plan and its move (seated, resized,
+//     locked, moved, put on joined tables, out of the time, to another
+//     venue) is not moved: 409 moves_changed, nothing written;
+//   8 a landing table held under its lock meanwhile: 409 moves_changed at
+//     once, in the phone's, the widget hold's or the widget booking's words;
+//   9 and 10 the freed combination and the landing table taken meanwhile
+//     without a lock: checked again after the moves, 409;
+//   11 a landing table locked for a moment: the hold waits briefly;
+//   12 to 14 requests at the same moment never deadlock (a 500): a writer
+//     on crossing joined tables, the widget's booking against the phone's
+//     hold, and a staff move of the booking in the way.
 // Each test has its own day ahead of the venue's today at 19:00 London, so
-// the holds and the widget's cutoff hold at any hour. Cases 7 and 8 hold a
-// reserved connection's transaction open while the hold waits on it.
+// the holds and the widget's cutoff hold at any hour. Cases 7 to 14 hold a
+// reserved connection's transaction open while the request waits on it.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, sql, closeApp } from './support/app.mjs'
@@ -25,6 +33,7 @@ const LONDON = 'Europe/London'
 const STAFF_REFUSED = 'No longer free, pick another time'
 const WIDGET_REFUSED = 'No tables available for this time — please choose another slot'
 const MOVES_CHANGED = 'The other bookings can no longer be moved: pick the time again'
+const BOOK_REFUSED = 'No tables available for this time — please suggest an alternative slot to the guest'
 
 let ids, owner, guest
 let L, V2                       // London (A) and a second venue of A
@@ -49,6 +58,12 @@ const phoneHold = (day, comboId) => owner.post('/api/bookings/holds', {
 const widgetHold = (day, comboId) => guest.post(`/widget-api/venues/${L}/holds`, {
   starts_at: at(day, '19:00'), covers: 4, combination_id: comboId, guest_name: 'Zqm Web', guest_email: 'web@zqm.test',
 })
+const widgetAutoHold = day => guest.post(`/widget-api/venues/${L}/holds`, {
+  starts_at: at(day, '19:00'), covers: 4, guest_name: 'Zqm Web', guest_email: 'web@zqm.test',
+})
+const widgetBook = day => guest.post(`/widget-api/venues/${L}/book`, {
+  date: day, time: '19:00', covers: 4, guest_name: 'Zqm Web', guest_email: 'web@zqm.test',
+})
 async function staffSeven(day) {
   const res = await ok(owner.get(`/api/bookings/slots?venue_id=${L}&date=${day}&covers=4`))
   const seven = res.slots.find(s => new Date(s.slot_time).toISOString() === at(day, '19:00'))
@@ -69,6 +84,13 @@ const holdsAt = async (day, comboId) => (await sql`
   SELECT count(*)::int AS n FROM booking_holds
    WHERE starts_at = ${at(day, '19:00')} AND combination_id = ${comboId}
 `)[0].n
+/** Holds and bookings on T1+T2 at 19:00. */
+const onC12 = async day => (await sql`
+  SELECT ((SELECT count(*) FROM booking_holds WHERE starts_at = ${at(day, '19:00')} AND combination_id = ${c12.id})
+       + (SELECT count(*) FROM bookings WHERE starts_at = ${at(day, '19:00')} AND combination_id = ${c12.id}
+           AND booking_is_occupying(status)))::int AS n
+`)[0].n
+const sleep = ms => new Promise(r => setTimeout(r, ms))
 async function waitFor(fn, what, ms = 5000) {
   const until = Date.now() + ms
   while (Date.now() < until) {
@@ -78,11 +100,43 @@ async function waitFor(fn, what, ms = 5000) {
   }
   throw new Error('timed out waiting for ' + what)
 }
-/** A backend of this database, other than `pid`, waiting as `where` says. */
-const waiting = (pid, where) => sql`
-  SELECT pid FROM pg_stat_activity
+/** The backends of this database, other than `pid`, waiting as `where` says. */
+const waitingCount = (pid, where) => sql`
+  SELECT count(*)::int AS n FROM pg_stat_activity
    WHERE datname = current_database() AND pid <> ${pid} AND ${where}
+`.then(([x]) => x.n)
+const waiting = (pid, where) => waitingCount(pid, where).then(n => n > 0)
+/** Another backend than `pid` holds the table's lock (table_is_free()'s key). */
+const holdsTableLock = (pid, tableId) => sql`
+  SELECT 1 FROM pg_locks l
+   WHERE l.locktype = 'advisory' AND l.granted AND l.pid <> ${pid}
+     AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+     AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended(${tableId}::text, 0)
 `.then(rows => rows.length > 0)
+/**
+ * fn({ r, pid, commit, start }) inside a transaction on a reserved
+ * connection. Rolled back unless fn commits; the requests passed to start()
+ * are settled before it returns.
+ */
+async function reserved(fn) {
+  const r = await sql.reserve()
+  const started = []
+  let open = false
+  try {
+    const [{ pid }] = await r`SELECT pg_backend_pid() AS pid`
+    await r`BEGIN`
+    open = true
+    await fn({
+      r, pid,
+      commit: async () => { await r`COMMIT`; open = false },
+      start: p => { started.push(p); return p },
+    })
+  } finally {
+    if (open) await r`ROLLBACK`.catch(() => {})
+    r.release()
+    await Promise.allSettled(started)
+  }
+}
 
 async function venue(c, name, slug) {
   const v = await ok(c.post('/api/venues', { name, slug, timezone: LONDON }), 'venue ' + name)
@@ -249,71 +303,211 @@ test('6: a switched-off combination is never planned or freed', async () => {
   assert.equal(await holdsAt(day, c34.id), 0, 'no hold')
 })
 
+// Each change to B, made and committed while the hold's move waits on B's
+// row, fails one line of the move's WHERE: the move is not carried out.
 for (const [n, what, change, check] of [
-  [10, 'seated', (r, id) => r`UPDATE bookings SET status = 'seated' WHERE id = ${id}`, b => assert.equal(b.status, 'seated')],
-  [11, 'resized', (r, id) => r`UPDATE bookings SET covers = 1 WHERE id = ${id}`, b => assert.equal(b.covers, 1)],
+  [10, 'seated', (r, id) => r`UPDATE bookings SET status = 'seated' WHERE id = ${id}`,
+    b => { assert.equal(b.status, 'seated'); assert.equal(b.table_id, t1.id, 'B stays on T1') }],
+  [11, 'resized', (r, id) => r`UPDATE bookings SET covers = 1 WHERE id = ${id}`,
+    b => { assert.equal(b.covers, 1); assert.equal(b.table_id, t1.id, 'B stays on T1') }],
+  [13, 'locked', (r, id) => r`UPDATE bookings SET table_locked = true WHERE id = ${id}`,
+    b => { assert.equal(b.table_locked, true); assert.equal(b.table_id, t1.id, 'B stays on T1') }],
+  [14, 'moved to T4', (r, id) => r`UPDATE bookings SET table_id = ${t4.id} WHERE id = ${id}`,
+    b => assert.equal(b.table_id, t4.id, 'B stays on T4')],
+  [15, 'put on T1+T2', (r, id) => r`UPDATE bookings SET combination_id = ${c12.id} WHERE id = ${id}`,
+    b => { assert.equal(b.combination_id, c12.id); assert.equal(b.table_id, t1.id, 'B stays on T1') }],
+  [16, 'moved out of the time', (r, id, day) => r`UPDATE bookings SET starts_at = ${at(day, '21:00')}, ends_at = ${at(day, '22:30')} WHERE id = ${id}`,
+    (b, day) => { assert.equal(b.starts_at.toISOString(), at(day, '21:00')); assert.equal(b.table_id, t1.id, 'B stays on T1') }],
+  [17, 'moved to another venue', (r, id) => r`UPDATE bookings SET venue_id = ${V2} WHERE id = ${id}`,
+    b => { assert.equal(b.venue_id, V2); assert.equal(b.table_id, t1.id, 'B stays on T1') }],
 ]) {
   test(`7: a booking ${what} between the plan and its move is not moved: 409 moves_changed, no hold`, async () => {
     const day = ahead(n)
     const b = await book(L, day, t1.id, { guest_name: 'Zqm B' })
-    const r = await sql.reserve()
-    let pending = null
-    let open = false
-    try {
-      const [{ pid }] = await r`SELECT pg_backend_pid() AS pid`
-      await r`BEGIN`
-      open = true
-      await change(r, b.id)
-      pending = phoneHold(day, c12.id)
+    let pending
+    await reserved(async ({ r, pid, commit, start }) => {
+      await change(r, b.id, day)
+      pending = start(phoneHold(day, c12.id))
       await waitFor(() => waiting(pid, sql`wait_event_type = 'Lock' AND query LIKE '%UPDATE bookings%'`),
         'the hold\'s move to wait on the change')
-      await r`COMMIT`
-      open = false
-    } finally {
-      if (open) await r`ROLLBACK`.catch(() => {})
-      r.release()
-      if (pending) await pending.catch(() => {})
-    }
+      await commit()
+    })
     const h = await pending
     assert.equal(h.status, 409, h.body.slice(0, 200))
     assert.equal(h.json.code, 'moves_changed')
     assert.equal(h.json.error, MOVES_CHANGED)
-    const saved = await row(b.id)
-    assert.equal(saved.table_id, t1.id, 'B stays on T1')
-    check(saved)
+    check(await row(b.id), day)
     assert.equal(await holdsAt(day, c12.id), 0, 'no hold')
   })
 }
 
-test('8: the landing table taken under its lock meanwhile: 409 moves_changed and B stays', async () => {
-  const day = ahead(12)
+// The landing table T3 is held by another writer under its lock: the hold
+// does not wait for it (no lock cycle with a writer on joined tables that
+// cross T1+T2 and T3) and says moves_changed in its own words.
+for (const [n, who, send, words] of [
+  [12, 'the phone\'s hold', day => phoneHold(day, c12.id), MOVES_CHANGED],
+  [21, 'the widget\'s hold', day => widgetHold(day, c12.id), WIDGET_REFUSED],
+  [22, 'the widget\'s booking', day => widgetBook(day), BOOK_REFUSED],
+]) {
+  test(`8: the landing table held under its lock meanwhile, ${who}: 409 moves_changed and B stays`, async () => {
+    const day = ahead(n)
+    const b = await book(L, day, t1.id, { guest_name: 'Zqm B' })
+    await book(L, day, t4.id, { guest_name: 'Zqm O' })   // T3 is the only landing place
+    let pending
+    let answered = false
+    await reserved(async ({ r, commit, start }) => {
+      await r`SELECT pg_advisory_xact_lock(hashtextextended(${t3.id}::text, 0))`
+      await r`
+        INSERT INTO booking_holds (tenant_id, venue_id, table_id, starts_at, ends_at, covers, guest_name, expires_at)
+        VALUES (${ids.a}, ${L}, ${t3.id}, ${at(day, '19:00')}, ${at(day, '20:30')}, 2, 'Zqm Lock', now() + interval '5 minutes')
+      `
+      pending = start(send(day))
+      answered = await Promise.race([pending.then(() => true), sleep(4000).then(() => false)])
+      await commit()
+    })
+    assert.equal(answered, true, 'answered while T3 was still held, without waiting for it')
+    const h = await pending
+    assert.equal(h.status, 409, h.body.slice(0, 200))
+    assert.equal(h.json.code, 'moves_changed')
+    assert.equal(h.json.error, words)
+    assert.equal((await row(b.id)).table_id, t1.id, 'B stays on T1')
+    assert.equal(await onC12(day), 0, 'nothing on T1+T2')
+  })
+}
+
+test('9: a booking put on T2 meanwhile without a lock: the freed combination is checked again, 409 in the widget\'s words', async () => {
+  const day = ahead(18)
+  const b = await book(L, day, t1.id, { guest_name: 'Zqm B' })
+  let pending
+  await reserved(async ({ r, pid, commit, start }) => {
+    await r`SELECT id FROM bookings WHERE id = ${b.id} FOR UPDATE`
+    await r`
+      INSERT INTO bookings (tenant_id, venue_id, table_id, starts_at, ends_at, covers, guest_name, status)
+      VALUES (${ids.a}, ${L}, ${t2.id}, ${at(day, '19:00')}, ${at(day, '20:30')}, 2, 'Zqm Late', 'confirmed')
+    `
+    pending = start(widgetHold(day, c12.id))
+    await waitFor(() => waiting(pid, sql`wait_event_type = 'Lock' AND query LIKE '%UPDATE bookings%'`),
+      'the hold\'s move to wait on B')
+    await commit()
+  })
+  const h = await pending
+  assert.equal(h.status, 409, h.body.slice(0, 200))
+  assert.equal(h.json.code, 'moves_changed')
+  assert.equal(h.json.error, WIDGET_REFUSED)
+  assert.equal((await row(b.id)).table_id, t1.id, 'B stays on T1')
+  assert.equal(await onC12(day), 0, 'no hold')
+})
+
+for (const [n, who, send, words] of [
+  [19, 'the phone\'s hold', day => phoneHold(day, c12.id), MOVES_CHANGED],
+  [20, 'the widget\'s hold with no table (Pepper\'s guest hold)', day => widgetAutoHold(day), WIDGET_REFUSED],
+]) {
+  test(`10: a hold put on the landing table T3 meanwhile without a lock, ${who}: the landing place is checked again, 409`, async () => {
+    const day = ahead(n)
+    const b = await book(L, day, t1.id, { guest_name: 'Zqm B' })
+    await book(L, day, t4.id, { guest_name: 'Zqm O' })   // T3 is the only landing place
+    let pending
+    await reserved(async ({ r, pid, commit, start }) => {
+      await r`SELECT id FROM bookings WHERE id = ${b.id} FOR UPDATE`
+      await r`
+        INSERT INTO booking_holds (tenant_id, venue_id, table_id, starts_at, ends_at, covers, guest_name, expires_at)
+        VALUES (${ids.a}, ${L}, ${t3.id}, ${at(day, '19:00')}, ${at(day, '20:30')}, 2, 'Zqm Late', now() + interval '5 minutes')
+      `
+      pending = start(send(day))
+      await waitFor(() => waiting(pid, sql`wait_event_type = 'Lock' AND query LIKE '%UPDATE bookings%'`),
+        'the hold\'s move to wait on B')
+      await commit()
+    })
+    const h = await pending
+    assert.equal(h.status, 409, h.body.slice(0, 200))
+    assert.equal(h.json.code, 'moves_changed')
+    assert.equal(h.json.error, words)
+    assert.equal((await row(b.id)).table_id, t1.id, 'B stays on T1')
+    assert.equal(await onC12(day), 0, 'nothing on T1+T2')
+  })
+}
+
+test('11: another writer on the landing table for a moment: the hold waits briefly and is made', async () => {
+  const day = ahead(23)
   const b = await book(L, day, t1.id, { guest_name: 'Zqm B' })
   await book(L, day, t4.id, { guest_name: 'Zqm O' })   // T3 is the only landing place
-  const r = await sql.reserve()
-  let pending = null
-  let open = false
-  try {
-    const [{ pid }] = await r`SELECT pg_backend_pid() AS pid`
-    await r`BEGIN`
-    open = true
+  let pending
+  await reserved(async ({ r, pid, commit, start }) => {
     await r`SELECT pg_advisory_xact_lock(hashtextextended(${t3.id}::text, 0))`
-    await r`
-      INSERT INTO booking_holds (tenant_id, venue_id, table_id, starts_at, ends_at, covers, guest_name, expires_at)
-      VALUES (${ids.a}, ${L}, ${t3.id}, ${at(day, '19:00')}, ${at(day, '20:30')}, 2, 'Zqm Lock', now() + interval '5 minutes')
-    `
-    pending = phoneHold(day, c12.id)
-    await waitFor(() => waiting(pid, sql`wait_event = 'advisory'`), 'the hold to wait on T3\'s lock')
-    await r`COMMIT`
-    open = false
-  } finally {
-    if (open) await r`ROLLBACK`.catch(() => {})
-    r.release()
-    // Let a hold that never waited finish before the test reports.
-    if (pending) await pending.catch(() => {})
-  }
+    pending = start(phoneHold(day, c12.id))
+    await waitFor(() => holdsTableLock(pid, t1.id), 'the hold to lock T1')
+    await sleep(150)
+    await commit()
+  })
+  const h = await pending
+  assert.equal(h.status, 201, h.body.slice(0, 200))
+  assert.equal(h.json.moved, 1)
+  assert.equal((await row(b.id)).table_id, t3.id, 'B is on T3')
+})
+
+test('12: a writer on joined tables crossing T1+T2 and T3 at once: no deadlock, the hold says moves_changed and the writer goes on', async () => {
+  const day = ahead(24)
+  const b = await book(L, day, t1.id, { guest_name: 'Zqm B' })
+  await book(L, day, t4.id, { guest_name: 'Zqm O' })   // T3 is the only landing place
+  let pending
+  let crossing = null
+  await reserved(async ({ r, pid, commit, start }) => {
+    // As a hold on T2+T3 would: T3's lock, then T2's (waiting for the hold).
+    await r`SELECT pg_advisory_xact_lock(hashtextextended(${t3.id}::text, 0))`
+    pending = start(phoneHold(day, c12.id))
+    await waitFor(() => holdsTableLock(pid, t2.id), 'the hold to lock T2')
+    crossing = await r`SELECT pg_advisory_xact_lock(hashtextextended(${t2.id}::text, 0))`.then(() => null, e => e)
+    if (!crossing) await commit()
+  })
+  assert.equal(crossing?.code ?? null, null, 'the crossing writer gets T2: ' + crossing?.message)
   const h = await pending
   assert.equal(h.status, 409, h.body.slice(0, 200))
   assert.equal(h.json.code, 'moves_changed')
   assert.equal((await row(b.id)).table_id, t1.id, 'B stays on T1')
-  assert.equal(await holdsAt(day, c12.id), 0, 'no hold on T1+T2')
+  assert.equal(await onC12(day), 0, 'no hold')
+})
+
+for (const [n, first] of [[25, 'widget'], [26, 'phone']]) {
+  test(`13: the widget's booking and the phone's hold freeing T1+T2 at once (the ${first} first): one is made, the other refused, never a 500`, async () => {
+    const day = ahead(n)
+    const b = await book(L, day, t1.id, { guest_name: 'Zqm B' })
+    await book(L, day, t4.id, { guest_name: 'Zqm O' })   // T3 is the only landing place
+    const sends = [() => widgetBook(day), () => phoneHold(day, c12.id)]
+    if (first === 'phone') sends.reverse()
+    let one, two
+    await reserved(async ({ r, pid, commit, start }) => {
+      await r`SELECT id FROM bookings WHERE id = ${b.id} FOR UPDATE`
+      one = start(sends[0]())
+      await waitFor(() => waiting(pid, sql`wait_event_type = 'Lock' AND query LIKE '%UPDATE bookings%'`),
+        'the first to wait on B')
+      two = start(sends[1]())
+      await waitFor(() => waitingCount(pid, sql`wait_event_type = 'Lock'`).then(c => c >= 2), 'the second to wait')
+      await commit()
+    })
+    const answers = [await one, await two]
+    const said = answers.map(a => a.status + ' ' + a.body.slice(0, 120)).join(' | ')
+    assert.deepEqual(answers.map(a => a.status).sort(), [201, 409], said)
+    assert.equal((await row(b.id)).table_id, t3.id, 'B moved once, to T3')
+    assert.equal(await onC12(day), 1, 'one hold or booking on T1+T2')
+  })
+}
+
+test('14: staff move the booking in the way while the phone\'s hold moves it: both answer, never a 500', async () => {
+  const day = ahead(27)
+  const b = await book(L, day, t1.id, { guest_name: 'Zqm B' })
+  await book(L, day, t4.id, { guest_name: 'Zqm O' })   // T3 is the only landing place
+  let hold, move
+  await reserved(async ({ r, pid, commit, start }) => {
+    await r`SELECT id FROM bookings WHERE id = ${b.id} FOR UPDATE`
+    hold = start(phoneHold(day, c12.id))
+    await waitFor(() => waiting(pid, sql`wait_event_type = 'Lock' AND query LIKE '%UPDATE bookings%'`),
+      'the hold\'s move to wait on B')
+    move = start(owner.patch(`/api/bookings/${b.id}/move`, { table_id: t3.id, starts_at: at(day, '19:00') }))
+    await waitFor(() => waitingCount(pid, sql`wait_event_type = 'Lock'`).then(c => c >= 2), 'the staff move to wait')
+    await commit()
+  })
+  const [h, m] = [await hold, await move]
+  assert.equal(h.status, 201, 'the hold: ' + h.body.slice(0, 200))
+  assert.equal(m.status, 200, 'the staff move: ' + m.body.slice(0, 200))
+  assert.equal((await row(b.id)).table_id, t3.id, 'B is on T3')
 })
