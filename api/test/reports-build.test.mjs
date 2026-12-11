@@ -107,8 +107,18 @@ test('everything the Data panel offers runs, for every subject: each grouping, c
     const groupings = nodes.filter(n => n.uses.group).flatMap(n => (n.uses.buckets.length ? n.uses.buckets.map(bucket => ({ field: n.path, bucket })) : [{ field: n.path }]))
     counts.groupings += groupings.length
     bad.push(...await runParts(key + ' grouping', groupings, LIMITS.rows, list => list.reduce((s, r) => addRow(s, r), counted())))
-    // Across the top: the same groupings, so the first few are enough.
-    bad.push(...await runParts(key + ' across', groupings.slice(0, 4), 1, list => addColumn(addRow(counted(), groupings.find(g => g.field !== list[0].field) || groupings[0]), list[0])))
+    // Across the top: the same groupings, so the first few are enough. A day
+    // across the top is a column for each day the subject spans, and some
+    // spans run to today (H&S days run from the first check logged, a fixed
+    // day in the fixtures): filtered to the last 30 days, the matrix stays
+    // under its column limit whatever the date the tests run on.
+    const across = list => {
+      const spec = addColumn(addRow(counted(), groupings.find(g => g.field !== list[0].field) || groupings[0]), list[0])
+      const node = nodes.find(n => n.path === list[0].field)
+      const dayRange = list[0].bucket === 'day' && node?.uses.filter === 'value' && filterOps(node.type).includes('in_period')
+      return dayRange ? addFilter(spec, { field: list[0].field, op: 'in_period', value: { relative: 'last_n_days', n: 30 } }) : spec
+    }
+    bad.push(...await runParts(key + ' across', groupings.slice(0, 4), 1, across))
 
     // Every value.
     const values = nodes.flatMap(n => n.uses.values)
