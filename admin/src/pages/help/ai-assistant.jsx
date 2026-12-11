@@ -304,19 +304,30 @@ export function Section() {
       </P>
       <H3>Booking past the usual limits</H3>
       <P>
-        Each venue has a usual party size (Rules page) and each booking time can have a covers
-        limit (Schedule page). When a booking is outside these, Pepper says which limit is in
-        the way and asks before going ahead. Say yes and it shows a card headed{' '}
+        Staff can book past any of the limits guests are held to: the usual party size (Rules
+        page), a time&apos;s covers limit, a time that isn&apos;t one of the booking times or is
+        blocked in the schedule (Schedule page), the booking cutoff, how far ahead guests can book,
+        and a time that has already started. When a booking goes past any of these, Pepper says
+        which limits are in the way, in the same words as the amber box on the timeline and the
+        phone, and asks before going ahead. Say yes and it shows a card headed{' '}
         <strong>Book past the usual limits?</strong> with the limits listed in an amber box;
         press <strong>Book anyway</strong> (or <strong>Move anyway</strong>) to go ahead. It
         puts the booking on the smallest free table that fits. If no table fits (a party bigger
         than any table, say), it goes on the <strong>Unallocated</strong> row so you can seat it
-        on the timeline. Guests and the booking widget still can't book past the limits.
+        on the timeline. A table someone is already sitting at is never taken. Guests and the
+        booking widget still can&apos;t book past the limits.
+      </P>
+      <P>
+        Asked what&apos;s free, Pepper lists the times inside the limits first, then the times with a
+        free table that go past a limit, with the limit, so you can choose one.
+      </P>
+      <P>
+        Changing a guest&apos;s email through Pepper sends the booking confirmation to the new address
+        while the booking is still ahead.
       </P>
       <InfoBox type="info">
-        The time still has to be one of the venue's booking times. A time outside the
-        sittings or blocked in the schedule, picking a specific table, or changing how long a
-        booking lasts is still done on the timeline.
+        Picking a specific table, or changing how long a booking lasts, is still done on the
+        timeline.
       </InfoBox>
       <H3>Health & safety by chat</H3>
       <P>

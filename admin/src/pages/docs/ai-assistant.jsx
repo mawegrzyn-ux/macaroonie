@@ -121,22 +121,31 @@ export function Section() {
       <P>
         <Mono>create_booking</Mono> and <Mono>change_booking</Mono> take{' '}
         <Mono>override_limits</Mono>, and staff party sizes go up to 300 (<Mono>StaffPartySize</Mono>;
-        guests stay at 50). The limits it covers are the venue's party-size range (
-        <Mono>booking_rules.min_covers</Mono>/<Mono>max_covers</Mono>) and the time slot's covers
-        limit (the sitting or slot cap, <Mono>reason = 'full'</Mono> from{' '}
-        <Mono>get_available_slots()</Mono>). Without the flag the tool refuses with a ToolError
-        that names the limit and says to call again with <Mono>override_limits: true</Mono>, so
-        the model asks first. With it, the card gets <Mono>warningTitle</Mono> +{' '}
-        <Mono>warnings</Mono> (an amber box in <Mono>ActionCard</Mono>) and the audit row's
-        result carries <Mono>overridden_limits</Mono>.
+        guests stay at 50). Since BK2 (11 Dec 2026) the limits are every guest limit, worded by{' '}
+        <Mono>bookingLimits()</Mono> and read through the staff routes, never worded in the tool: a new
+        booking asks <Mono>GET /api/bookings/limits</Mono>, the free times come from the staff grid{' '}
+        <Mono>GET /api/bookings/slots?moves=false</Mono> (a free time is a row with a free place and no{' '}
+        <Mono>limits</Mono>), and a move gets them from <Mono>rescheduleBooking()</Mono> with{' '}
+        <Mono>staff: true</Mono> (a 409 <Mono>code: 'limits'</Mono> with the lines joined). The lines
+        are party size, covers, booking times, blocked times, doors close, cutoff (a started time too),
+        the booking window and a closed day; the three old "use the timeline" refusals are lines now.
+        Without the flag the tool refuses with a ToolError that names the limits and says to call
+        again with <Mono>override_limits: true</Mono>, so the model asks first. With it, the card gets{' '}
+        <Mono>warningTitle</Mono> + <Mono>warnings</Mono> (an amber box in <Mono>ActionCard</Mono>) and
+        the audit row's result carries <Mono>overridden_limits</Mono>. A table in use is never taken.
+        <Mono> check_availability</Mono> adds <Mono>past_limits</Mono>: up to 12 times still ahead with a
+        free place and lines, each <Mono>{'{ time, limits }'}</Mono>. <Mono>update_guest_details</Mono>{' '}
+        with a new email sends <Mono>send_confirmation: true</Mono>, and its card says the confirmation
+        is emailed to the new address when the booking is still ahead.
       </P>
       <DataTable
         head={['', 'New booking (newBookingPlan() in tools/staff.js)', 'Move (rescheduleBooking(..., { staff, overrideLimits }))']}
         rows={[
-          ['Inside the limits', 'Normal hold + confirm on the free table from the slots route', 'Unchanged'],
-          ['Past a limit', 'POST /api/bookings/admin-override with table_ids from allocateBestFit({ ignoreMinCovers: true }) (a combination sends its member tables)', 'Skips the party-size and covers checks, keeps the table if it fits ignoring its minimum, else allocateBestFit({ ignoreMinCovers })'],
+          ['Inside the limits', 'The staff hold + confirm on the free place from the staff grid', 'Unchanged'],
+          ['Past a limit, a free place at the time', 'The staff hold + confirm on that place (staff holds check no guest limit)', 'No refusal for any line; keeps the table if it fits ignoring its minimum, else allocateBestFit({ ignoreMinCovers })'],
+          ['Past a limit, no free place', 'POST /api/bookings/admin-override { venue_id, date, time (the venue\'s wall clock), covers, table_ids } with table_ids from allocateBestFit({ ignoreMinCovers: true }) (a combination sends its member tables)', 'allocateBestFit({ ignoreMinCovers })'],
           ['No free table fits', 'table_ids: [] → the Unallocated row', 'ensureUnallocatedTable() → the Unallocated row'],
-          ['Still refused', 'A time that isn\'t a booking time (outside sittings, past the cutoff or booking window), a blocked time (cap 0), or within the limits with no free table', 'Same'],
+          ['Still refused', 'Within the limits with no free table (409 with the nearest free times): a table in use is never taken', '409 No tables available for the new time'],
         ]}
       />
       <P>

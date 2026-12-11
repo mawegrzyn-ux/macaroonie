@@ -24,7 +24,7 @@ export function Section() {
         <li>Tap the <strong>round + button</strong> at the bottom-right of the Timeline — <em>or</em> click any empty cell on the canvas (which opens the manual allocation screen directly with that time pre-filled).</li>
         <li>Select the number of covers on the slot-selection screen.</li>
         <li>Instead of picking a time slot, click the <strong>Manual allocation</strong> button (amber, next to Continue).</li>
-        <li>In the Manual allocation panel, set the <strong>date</strong> and <strong>time</strong> freely — any date or time is valid regardless of your schedule. The time is the restaurant&apos;s clock, whatever time zone this device is set to.</li>
+        <li>In the Manual allocation panel, set the <strong>date</strong> and <strong>time</strong> freely — any date or time (to the minute) is valid regardless of your schedule. The time is the restaurant&apos;s clock, whatever time zone this device is set to.</li>
         <li>Select the <strong>table(s)</strong> for this booking. Tables that already have a booking at the chosen time are shown with a <strong>Booked</strong> badge — but you can still select them if needed (you are overriding the system).</li>
         <li>If no specific table is needed, tick <strong>Unallocated</strong> instead. The booking will appear in the Unallocated row on the Timeline and can be dragged to a table later.</li>
         <li>Click <strong>Continue to guest details</strong>, fill in the guest's name (the email is optional: leave it empty for no email), then confirm.</li>
@@ -35,9 +35,27 @@ export function Section() {
       </P>
 
       <InfoBox type="warn">
-        Manual allocation bypasses schedule, capacity, and booking-window rules entirely. It will not
-        prevent double-booking a table — the system trusts the operator's judgement. Use with care.
+        Manual allocation goes past the schedule, party size, covers limit, cutoff and booking-window
+        rules: the amber box above Book lists the ones this booking goes past before you save. It will
+        not prevent double-booking a table — the system trusts the operator's judgement. Use with care.
       </InfoBox>
+
+      <H3>The amber box in New booking</H3>
+      <P>
+        Every step of the office&apos;s <strong>+ New booking</strong> names the usual limits the
+        booking goes past, in an amber box above its buttons (the list is under Booking past the usual
+        limits in Managing Bookings):
+      </P>
+      <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
+        <li><strong>The slot step</strong>: for the time picked and the covers, for example 8 people at a restaurant whose guests book 1 to 6.</li>
+        <li><strong>The guest step</strong>: again when you change the covers there.</li>
+        <li><strong>Manual allocation</strong>: for its date, time and covers, with the table lines (the party outside what the tables seat, tables that aren&apos;t one of your combinations).</li>
+      </ul>
+      <P>
+        While there are lines, the confirm button reads <strong>Book past the limits</strong> and{' '}
+        <strong>Walk In</strong> reads <strong>Walk In past the limits</strong>. They wait a moment while
+        the box is worked out.
+      </P>
 
       <H3>Multiple tables in a manual booking</H3>
       <P>

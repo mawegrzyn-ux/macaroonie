@@ -71,8 +71,37 @@ export function Section() {
         cancellation: any other job (the reminder queued when it was made, a late confirmation)
         returns <Mono>skipped / booking_closed</Mono>, judged by the status when the job runs, so a
         booking set back to confirmed is still reminded. A reminder is also skipped when{' '}
-        <Mono>reminder_sent_at</Mono> is set. Staff changes send no
-        modification email (outstanding 165).
+        <Mono>reminder_sent_at</Mono> is set. Staff changes send the modification email only when
+        the editor&apos;s tick is on (<Mono>notify</Mono>), and a new email can get the confirmation (
+        <Mono>send_confirmation</Mono>): Bookings on the phone, Emails on staff changes.
+      </P>
+
+      <H3>Reminders follow the start (BK2, 11 Dec 2026)</H3>
+      <P>
+        <Mono>scheduleReminder(tenantId, booking)</Mono> (<Mono>services/holdBooking.js</Mono>) queues one
+        delayed job per booking and start: its id is{' '}
+        <Mono>reminderJobId(bookingId, startsAt)</Mono>,{' '}
+        <Mono>{"'reminder-' + id + '-' + epoch seconds of the start"}</Mono>, and its data carries{' '}
+        <Mono>startsAt</Mono> (ISO). A booking whose start has already begun gets none (staff can book a
+        time that has started). Every change of <Mono>starts_at</Mono> (the staff routes, Pepper and the
+        guest manage page through <Mono>rescheduleBooking()</Mono>) sets{' '}
+        <Mono>reminder_sent_at = NULL</Mono> in its UPDATE and calls{' '}
+        <Mono>rescheduleReminder(tenantId, before, after)</Mono> after the commit: the old start&apos;s
+        job is removed (best effort, never awaited in the request) and a new one queued when the new
+        reminder moment is still ahead; a moment already passed queues none. The worker skips a reminder
+        whose <Mono>startsAt</Mono> is not the booking&apos;s start (or is missing) as{' '}
+        <Mono>skipped / moved</Mono>, so a job left behind sends nothing, and it sets{' '}
+        <Mono>reminder_sent_at</Mono> only{' '}
+        <Mono>WHERE starts_at = startsAt</Mono>, so a reminder racing a move doesn&apos;t mark the new
+        start as reminded.
+      </P>
+      <P>
+        Merge fields come from the booking row first (<Mono>guest_name</Mono>, <Mono>guest_email</Mono>,{' '}
+        <Mono>guest_phone</Mono>, then the customer&apos;s), and <Mono>buildMergeFields()</Mono>{' '}
+        (<Mono>emailSvc.js</Mono>) writes <Mono>booking_date</Mono>, <Mono>booking_time</Mono> and{' '}
+        <Mono>booking_end_time</Mono> in the venue&apos;s zone (<Mono>venue.timezone</Mono>, which the
+        worker&apos;s <Mono>venueForFields</Mono> carries; UTC when missing or unknown), whatever zone the
+        server runs in. The template preview and the test send use the sample words, not a booking.
       </P>
 
       <H3>Monitoring (SendGrid only)</H3>

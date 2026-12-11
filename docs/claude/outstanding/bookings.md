@@ -24,7 +24,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - ~~A staff booking with no email keeps the hold's stand-in address, and its confirmation email goes nowhere. The office New booking sends `guest_email: ''` when the field is blank, which `POST /bookings` refuses.~~ — done 10 Dec 2026 (owner decision: NULL, and no emails): blank is NULL on every staff path, the stand-ins are gone from the code and the rows (migration 344), and the booking shows No email.
 - ~~Times on the phone pages are the phone's own clock and time zone, as on the office Timeline.~~ — done 10 Dec 2026: the phone pages, the office Timeline, the drawer and New booking use the venue's clock (`components/bookings/venueTime.js`), and the bookings list's day is the venue's. The Bookings list page is item 173.
 - ~~Editing a booking (guest details, time, table, notes) from the phone isn't built.~~ — done 10 Dec 2026: the sheet's Edit row (Guest, Time, Table, Notes), through the drawer's endpoints.
-- What is left, cut from the build on purpose and brought to the owner: items 162 to 174.
+- What is left, cut from the build on purpose and brought to the owner: items 162 to 174. 162 done (MV1); 163 to 167, 170 and 171 done 11 Dec 2026 (BK2 A, migrations 345 and 346) with what is left noted on each; 168 (its screen), 169, 172, 173 and 174 are BK2 B.
 
 **135. Booking pages and emails: the rest of the group's name and look** *(noted 6 Dec 2026, business names pull request 3)*
 - Booking emails (confirmation, reminder, modification, cancellation) name only the venue: `MERGE_FIELDS` in `services/emailSvc.js` has `{{venue_name}}` and no group name. A field fed by `loadBusinessNames()` (the website name for the booking's venue) would let a template say "One Thai Soho" (`docs/BUSINESS_NAMES.md` section 4, Reports and emails).
@@ -35,26 +35,28 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Fault (d), not leaving out the booking being moved, did not apply: every caller that moves others makes a new booking (the widget's slots, `/book` and hold, Pepper's guest hold, the staff slots and the phone's `move_others` hold); phone and office edits and `rescheduleBooking()` never reach the engine. So the engine has no booking exclusion; a caller that moves others while changing a booking adds one first (`core.md`).
 - ~~Owner question (not blocking): fix the moves engine as a small separate core pull request next?~~ — answered: yes ("do162", 11 Dec 2026). What was found on the way and not fixed is item 176.
 
-**163. Staff past the limits** *(noted 10 Dec 2026, BK1, cut from the build)*
-- What: booking past the cutoff, beyond book-ahead or at off-grid times under a "limits" tick; `get_available_slots` with a staff switch (`p_staff`, `p_exclude_booking_id`, migration 346); staff free times for the office and Pepper; the limit lines on a new booking; shared refusal codes and words.
-- What stays: staff holds keep the cutoff and the guest's grid. Choose a table and Walk-in (Manual allocation) already ignore limits.
+**163. Staff past the limits** *(noted 10 Dec 2026, BK1, cut from the build; done 11 Dec 2026, BK2 A, migration 346, except the office New booking's staff grid, BK2 B)*
+- ~~What: booking past the cutoff, beyond book-ahead or at off-grid times under a "limits" tick; `get_available_slots` with a staff switch (`p_staff`, `p_exclude_booking_id`, migration 346); staff free times for the office and Pepper; the limit lines on a new booking; shared refusal codes and words.~~ — done 11 Dec 2026 (BK2 A; the owner: "staff should be able to book outside the limits"): no staff route checks a guest limit; every staff save names the limits it goes past in an amber box (`bookingLimits()`, `GET /api/bookings/limits`, `LimitsBox.jsx`) and its button reads Save, Book or Walk In past the limits (no tick); the staff grid (`GET /api/bookings/slots`, `p_staff`) gives every time of an open day with its lines; Pepper reads the same lines and books past any of them once the staff member agrees. A table in use is never taken. Tests: `api/test/bookings-staff-limits.test.mjs`.
+- Left: the office New booking's slot step still lists the guest grid's times (the box names the limits of a time typed or picked in Manual allocation); its staff grid is BK2 B.
 
-**164. Blocked cap-0 times and combination warnings in the staff paths** *(noted 10 Dec 2026, BK1, cut from the build)*
-- What stays: cap-0 times show as today; no combination warnings.
+**164. Blocked cap-0 times and combination warnings in the staff paths** *(noted 10 Dec 2026, BK1, cut from the build; done 11 Dec 2026, BK2 A)*
+- ~~What stays: cap-0 times show as today; no combination warnings.~~ — done 11 Dec 2026: a cap-0 time is always in the staff grid as `unavailable` (grey on the Timeline whatever `zero_cap_display` says) and bookable by staff with the line "12:30 is blocked in the schedule"; tables picked that aren't one of the venue's combinations say so ("it is added to them", `pickerLines.js`) and are joined through `comboForTables()` at the booking's venue; a party outside the place's seats is named.
+- Left: nothing in A. Auto-made combinations' one-below minimum shows in the seats line for a reused join (item 183).
 
-**165. Emails on staff changes** *(noted 10 Dec 2026, BK1, cut from the build)*
-- What: a modification email when staff change time, table or guest; a confirmation when an email is added later; moving the reminder when the time moves.
-- What stays: staff edits send nothing (as the drawer). The reminder fires at the time first set, to the booking's email at that moment.
+**165. Emails on staff changes** *(noted 10 Dec 2026, BK1, cut from the build; done 11 Dec 2026, BK2 A)*
+- ~~What: a modification email when staff change time, table or guest; a confirmation when an email is added later; moving the reminder when the time moves.~~ — done 11 Dec 2026: each staff editor (drawer, phone) has "Email the guest the new details" (on for a time change, off for guest and table), sent as `notify`; a new email has "Send the booking confirmation to the new address" (on), sent as `send_confirmation`; Pepper's `change_booking` emails as before and `update_guest_details` sends the confirmation to a new email. Every move of the start moves the reminder (`rescheduleReminder()`, job ids per start, the worker's `moved` skip); a booking made after its time began gets none. Merge fields read the booking first and the venue's zone.
+- Left: items 179, 181, 182 and 185 (choices for the owner).
 
-**166. Customer matching and linking** *(noted 10 Dec 2026, BK1, cut from the build)*
-- What: matching by phone, relinking when staff change the email.
-- What stays: a customer is found or made by email at booking time only; edits don't relink.
+**166. Customer matching and linking** *(noted 10 Dec 2026, BK1, cut from the build; done 11 Dec 2026, BK2 A)*
+- ~~What: matching by phone, relinking when staff change the email.~~ — done 11 Dec 2026: `linkCustomer()` (`routes/customers.js`) on the three staff paths: a staff booking with a phone and no email links the one customer with that phone key (none is made); a new email in `PATCH /:id/guest` relinks to that email's customer unchanged, or makes one; a booking without a phone no longer blanks the customer's phone. Guest bookings stay on `upsertCustomer()`.
+- Left: item 180 (an email typed wrong relinks to another person).
 
-**167. `manage_token` in staff responses** *(noted 10 Dec 2026, BK1, cut from the build)*
-- What: the area note says never expose it: trim the staff list, detail and change responses.
-- What stays: staff routes return `b.*` with the token, as today.
+**167. `manage_token` in staff responses** *(noted 10 Dec 2026, BK1, cut from the build; done 11 Dec 2026, BK2 A)*
+- ~~What: the area note says never expose it: trim the staff list, detail and change responses.~~ — done 11 Dec 2026: the bookings plugin's `preSerialization` hook takes it off every `/api/bookings/*` answer, one level down too (`withoutToken()`).
+- Left: item 181 (the link survives an email change).
 
-**168. Office New booking modal** *(noted 10 Dec 2026, BK1, cut from the build)*
+**168. Office New booking modal** *(noted 10 Dec 2026, BK1, cut from the build; the server body done 11 Dec 2026, BK2 A; the screen is BK2 B)*
+- Done in A: admin-override takes `{ date, time }` on the venue's clock (`starts_at` and `displace_conflicts` gone), and every caller sends it (Manual allocation, Walk In, the phone, Pepper).
 - What: error lines on failed saves, its dead "move others" path (`displace_candidate` never set), offering moves in the office; a server-side wall-time body (`{date, time}`) for admin-override.
 - What stays: the office New booking moves no one (its displace path is dead); Manual allocation and Walk-in book on a busy table as an overlap, as today. Errors are silent; `starts_at` is an instant from the browser (now venue time).
 
@@ -62,13 +64,13 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - What: a walk-in flag or source instead of the name "Walk In".
 - What stays: walk-ins are status seated, named "Walk In" unless typed.
 
-**170. Venue zone checks and other venue-time places** *(noted 10 Dec 2026, BK1, cut from the build)*
-- What: validating `venues.timezone` (migration 345), booking emails' times in the venue zone, the timeline's remembered day starting on the venue's today.
-- What stays: zones come from the Venues page's list; emails as today; the timeline remembers the last day picked.
+**170. Venue zone checks and other venue-time places** *(noted 10 Dec 2026, BK1, cut from the build; done 11 Dec 2026, BK2 A, migration 345)*
+- ~~What: validating `venues.timezone` (migration 345), booking emails' times in the venue zone, the timeline's remembered day starting on the venue's today.~~ — done 11 Dec 2026: `venueZone()` stores a zone as Postgres names it and refuses an unknown one (422 Unknown time zone) on the venue routes and Pepper's store openings; migration 345 rewrote stored zones the same way (unknown to UTC); the email merge fields are in the venue's zone; the Timeline and Bookings pages open on the venue's today (the context no longer saves the day).
+- Left: `routes/testData.js` still builds times in the server's zone (item 178).
 
-**171. Other existing faults seen on the way** *(noted 10 Dec 2026, BK1, cut from the build)*
-- What: `POST /holds` doesn't check a plain `table_id` belongs to `venue_id`; `/notes` doesn't broadcast; `/tables` finds a combination across venues; `/move` checks only the table sent, so a time change on joined tables doesn't check the other tables (drawer and phone).
-- What stays: as today; the phone only sends its own venue's ids; a joined booking's time change checks its first table only, as the drawer.
+**171. Other existing faults seen on the way** *(noted 10 Dec 2026, BK1, cut from the build; done 11 Dec 2026, BK2 A)*
+- ~~What: `POST /holds` doesn't check a plain `table_id` belongs to `venue_id`; `/notes` doesn't broadcast; `/tables` finds a combination across venues; `/move` checks only the table sent, so a time change on joined tables doesn't check the other tables (drawer and phone).~~ — done 11 Dec 2026: the staff hold refuses a table not at the venue (422); `/notes` answers the whole row and broadcasts it; `/tables` joins through `comboForTables()` at the booking's venue and checks its single-table and named-combination paths too; `/move` on a joined booking's own table checks the whole combination and keeps the join.
+- Left: the hold's combination checks (venue, switched on, size) stay in item 176's first point.
 
 **172. Phone extras from v4** *(noted 10 Dec 2026, BK1, cut from the build)*
 - What: change the end time (Ends editor), edit the guest's own notes, a dry run before a table cascade, busy marks from the day before and after, opening the new booking's sheet after booking, the "changed since you opened" banner, the drawer's table picker refactor, an Unallocated choice in the phone's "Choose a table".
@@ -87,10 +89,43 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **176. The moves engine: found while fixing it (MV1), not fixed** *(noted 11 Dec 2026, MV1)*
 - The hold routes take a named combination that is **already free** without checking it is the venue's, switched on or big enough (the widget's `POST /holds`, and the staff `POST /holds` without `move_others` or when the combination has come free); the widget's `table_id` path doesn't check the table's venue either (item 171 lists the staff one). The engine itself never plans another venue's or a switched-off combination now.
-- `admin-override`'s `displace_conflicts` and `/relocate`'s cascade are separate move engines in `routes/bookings.js`. admin-override's moves seated and arrived guests, ignores holds and bookings on a table through a combination, counts checked-out bookings as busy and falls back to Unallocated; no screen sends it today (item 168).
+- `admin-override`'s `displace_conflicts` and `/relocate`'s cascade are separate move engines in `routes/bookings.js`. admin-override's moves seated and arrived guests, ignores holds and bookings on a table through a combination, counts checked-out bookings as busy and falls back to Unallocated; no screen sends it today (item 168). (11 Dec 2026, BK2 A: admin-override's `displace_conflicts` is gone; `/relocate`'s cascade is still its own engine.)
 - A moved booking is checked free for its own times only, not its buffer after (`buffer_after_mins`), while a new booking keeps its length plus the buffer.
 - ~~New with MV1: a move could deadlock with a hold, confirm or staff move on the same tables, answering 500~~ — fixed in MV1's fix round: the engine takes its table locks before any row and never waits on a landing table (tried for a second, then 409 `moves_changed`). The cost: a landing table another writer holds for over a second refuses the moves instead of waiting. `middleware/error.js` still maps no `40P01` for any other deadlock (a shared file; mapping it is its own change).
 - The widget's back button from the details step to the times (`goto(3)` in `reservations_widget.eta`) doesn't reload them, so after a 409 on the hold the same time is still offered and a second try gets a second, different refusal. Seen in the code only; it was so before MV1 for every hold refusal.
 - The widget sends a time with no zone (`state.date + 'T' + slot_time + ':00'`) and its hold reads it with `new Date()`, so in the server's zone, not the venue's; the code comment says the server converts it. Seen in the code only, not checked against the server's zone setting.
 - Who moves is not checked against what was listed (no list of the bookings expected to move): it needs item 174 (showing who moves) first.
 - `planDisplaceCombo()` doesn't check the party fits the named combination (`min_covers` / `max_covers`). The dry run requires the fit and the phone and the widget send only a combination it chose, so only a hand-made request can free a combination too small or too big for the party; with the first point, the two hold paths would be fixed together.
+
+**177. The phone shows a deposit a hundred times too small** *(noted 11 Dec 2026, BK2 A)*
+- `phone.jsx` writes `payment_amount / 100`, but `payments.amount` is `numeric(10,2)` in pounds (the drawer reads it as pounds). A one-line fix, not in BK2.
+
+**178. The test-data page builds times in the server's zone** *(noted 11 Dec 2026, BK2 A)*
+- `routes/testData.js` makes its bookings' starts the way admin-override used to (server-local time); since BK2 A admin-override takes the venue's wall time, so this is the last place that does. Pre-prod tooling only.
+
+**179. A reminder for a booking made inside the reminder window goes right behind the confirmation** *(noted 11 Dec 2026, BK2 A)*
+- `scheduleReminder()` sends it 5 seconds after booking when the reminder moment has passed, so the guest gets two emails at once. Skipping it then is a choice for the owner.
+
+**180. A booking's email changed to another customer's address relinks it** *(noted 11 Dec 2026, BK2 A)*
+- By design (`linkCustomer()` with `relink`), but a wrong address typed by staff merges two people's histories until it is edited back. No undo beyond that.
+
+**181. The manage link survives an email change** *(noted 11 Dec 2026, BK2 A)*
+- When staff replace or clear a booking's email, `manage_token` stays, so the old address keeps a working link to change or cancel the booking. Rotating the token in `PATCH /:id/guest` on a replaced or cleared email is small (and Pepper's `update_guest_details` would then always send the new address its confirmation); it is new behaviour, so it waits for the owner.
+
+**182. A confirmation for a booking entered after it began** *(noted 11 Dec 2026, BK2 A)*
+- Staff can book a time that has started (the hold and `POST /`, as Manual allocation could); the guest's confirmation is still queued (no reminder is). Skipping it when the start has passed is a choice for the owner.
+
+**183. Auto-made combinations have `min_covers` one below their seats** *(noted 11 Dec 2026, BK2 A)*
+- `comboForTables()` (and `/tables` and admin-override before it) make them that way, so the pickers' seats line reads, for a joined pair reused later, "4 people at T4 + T6, which seats 7 to 8" for an ordinary party: noise from the stored minimum, not a limit.
+
+**184. The Bookings list keeps one drawer mounted while the selected row changes** *(noted 11 Dec 2026, BK2 A)*
+- `Bookings.jsx`'s inline panel has no `key`, and `BookingDrawer` seeds its fields once, on mount, so after tapping another row the edit fields can still hold the first booking's values and a Save sends them to the second. Seen in the code, not in a browser. A one-attribute fix (`key={selected.id}`); worth doing first.
+
+**185. Modification emails for a booking that has started or is seated** *(noted 11 Dec 2026, BK2 A)*
+- The worker stops only closed bookings' emails; the staff ticks hide once a booking has started, but Pepper's `change_booking` and a hand-made `notify` still send one.
+
+**186. Docs pages outside the bookings area still describe the old admin-override and Walk In** *(noted 11 Dec 2026, BK2 A)*
+- `admin/src/pages/docs/api.jsx` (the admin-override row: no `{ date, time }`) and `admin/src/pages/docs/admin-portal.jsx` (Walk In described by its name) belong to other areas; their owners update them.
+
+**187. The drawer's day-and-end save can half apply** *(noted 11 Dec 2026, BK2 A)*
+- The drawer's date and time editor saves `/move`, then `/duration`. When `/duration` refuses (a 422 for an end it judges wrong after the move), the move has already gone through and stays; the drawer shows it with the refusal. Seen in the code; it was so before BK2.

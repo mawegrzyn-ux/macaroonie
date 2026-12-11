@@ -33,6 +33,13 @@ export function Section() {
         generation, and cutoff calculations use this timezone. A wrong timezone will cause slots
         to appear at the wrong times in the widget.
       </InfoBox>
+      <P>
+        A time zone is a place name such as <strong>Europe/London</strong> or{' '}
+        <strong>America/New_York</strong>, never an offset such as +01:00. It is stored the way the
+        database spells it (europe/london is saved as Europe/London), and a name it doesn&apos;t
+        recognise is refused with <strong>Unknown time zone</strong>. Booking emails and
+        the Timeline&apos;s opening day use the venue&apos;s zone too.
+      </P>
 
       <H3>Activating and deactivating a venue</H3>
       <P>

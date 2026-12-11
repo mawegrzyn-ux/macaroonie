@@ -51,7 +51,7 @@ export function Section() {
         rows={[
           ['Confirmation', 'Immediately when a booking is confirmed (free or paid).', 'Booking details + a "View or manage your booking" button linking to the guest manage page.'],
           ['Reminder',     'Automatically, X hours before the booking (configurable per venue, default 24h).', 'Booking details + a reminder to contact the venue if they can\'t make it.'],
-          ['Modification', 'When the guest modifies their booking (date, time, or covers) from the manage page.', 'Updated booking details.'],
+          ['Modification', 'When the guest modifies their booking (date, time, or covers) from the manage page, or when staff save a change with Email the guest the new details ticked.', 'Updated booking details.'],
           ['Cancellation', 'When the booking is cancelled (by the guest from the manage page, or by an operator).', 'Cancelled booking details.'],
         ]}
       />
@@ -59,6 +59,16 @@ export function Section() {
         Each email goes to the email on the booking, and nowhere else. A booking with no email (staff
         left the box empty, or a walk-in) gets none of them, and shows <strong>No email</strong>.
       </InfoBox>
+      <P>
+        When staff add or change a guest&apos;s email on a booking, the box shows
+        <strong> Send the booking confirmation to the new address</strong>, ticked. Saved that way, the
+        confirmation goes to the new address while the booking is still ahead (a booking that had
+        none, or a mistyped one, gets its details after all). Untick it to change the address quietly.
+      </P>
+      <P>
+        Dates and times in every email are the restaurant&apos;s own, in its time zone, whatever the
+        time on the server or the guest&apos;s device.
+      </P>
 
       <H3>Merge fields</H3>
       <P>
@@ -138,7 +148,9 @@ export function Section() {
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
         <li><strong>Enabled / disabled</strong> — toggle per venue.</li>
         <li><strong>Hours before</strong> — slider from 1 to 72 hours (default 24h = 1 day before).</li>
-        <li>Each booking gets at most one reminder (tracked by <Mono>reminder_sent_at</Mono>).</li>
+        <li>Each booking gets at most one reminder for each start time (tracked by <Mono>reminder_sent_at</Mono>).</li>
+        <li>When the booking moves (staff change the time or day, or the guest does on the manage page), the reminder moves with it. One already sent goes again before the new time; one whose moment has already passed for the new time is not sent, since the change itself is the latest news.</li>
+        <li>A booking made after its time has begun (staff can book a time that has started) gets no reminder.</li>
         <li>The reminder goes to the booking&apos;s email at the time it is sent: if staff change the email, the new one gets it; if they take it off, none is sent.</li>
         <li>If a booking is cancelled (or marked no-show) before the reminder fires, no reminder is sent. Only the cancellation email goes. If it is set back to confirmed before then, the reminder still goes.</li>
       </ul>
