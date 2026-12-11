@@ -50,7 +50,7 @@ function addDays(day, n) {
 const ahead = n => addDays(localDateTime(new Date(), LONDON).date, n)
 const row = async id => (await sql`SELECT * FROM bookings WHERE id = ${id}`)[0]
 const book = (venueId, day, tableId, extra = {}) => ok(owner.post('/api/bookings/admin-override', {
-  venue_id: venueId, starts_at: at(day, '19:00'), covers: 2, table_ids: [tableId], guest_name: 'Zqm Guest', ...extra,
+  venue_id: venueId, date: day, time: '19:00', covers: 2, table_ids: [tableId], guest_name: 'Zqm Guest', ...extra,
 }), 'booking')
 const phoneHold = (day, comboId) => owner.post('/api/bookings/holds', {
   venue_id: L, combination_id: comboId, starts_at: at(day, '19:00'), covers: 4, guest_name: 'TBC', move_others: true,

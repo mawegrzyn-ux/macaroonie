@@ -92,6 +92,44 @@ export async function upsertCustomer(tx, tenantId, { name, email, phone, marketi
   return id
 }
 
+// ── The customer a staff booking is linked to (BK2 R8) ─────────────────────────
+// Public (areas.json): the staff booking routes (POST /bookings,
+// /admin-override, PATCH /:id/guest). Returns a customer id or null.
+//   email, no relink   upsertCustomer(): found or made by email, its name
+//                      refreshed; a booking with no phone keeps the stored one
+//   email, relink      the customer with that email linked and left unchanged
+//                      (the booking's name may be TBC or Walk In); none: made
+//   no email           a phone of 7 digits or more links the one customer with
+//                      the same phone key (its last 10 digits); never makes one
+// upsertCustomer() itself is unchanged (orders, loyalty, vouchers and the
+// widget call it; no guest booking is linked by phone).
+export async function linkCustomer(tx, tenantId, { name, email, phone }, { relink = false } = {}) {
+  if (email) {
+    if (!relink) return upsertCustomer(tx, tenantId, { name, email, phone: phone || undefined })
+    const [existing] = await tx`
+      SELECT id FROM customers
+       WHERE tenant_id = ${tenantId} AND lower(email) = lower(${email}) AND is_anonymised = false
+       ORDER BY created_at LIMIT 1
+    `
+    if (existing) return existing.id
+    const [created] = await tx`
+      INSERT INTO customers (tenant_id, name, email, phone)
+      VALUES (${tenantId}, ${name}, ${email}, ${phone || null})
+      RETURNING id
+    `
+    return created.id
+  }
+  const digits = String(phone ?? '').replace(/\D/g, '')
+  if (digits.length < 7) return null
+  const found = await tx`
+    SELECT id FROM customers
+     WHERE tenant_id = ${tenantId} AND is_anonymised = false AND phone IS NOT NULL
+       AND right(regexp_replace(phone, '\\D', '', 'g'), 10) = right(regexp_replace(${phone}, '\\D', '', 'g'), 10)
+     LIMIT 2
+  `
+  return found.length === 1 ? found[0].id : null
+}
+
 // ── Route plugin ───────────────────────────────────────────────────────────────
 export default async function customersRoutes(app) {
   // Require a valid Auth0 JWT on every route in this plugin

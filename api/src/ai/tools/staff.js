@@ -11,20 +11,22 @@
 // another date / time / party size uses services/guestBookingSvc.js (the
 // same rules as the guest manage page, without the booking cutoff).
 //
-// override_limits (create_booking, change_booking): staff can book past the
-// venue's guest limits, the party-size range in booking_rules and a time
-// slot's covers limit, the way the timeline's manual allocation can. Without
-// it the tool refuses and says which limit is in the way, so the assistant
-// asks first; with it the Confirm card lists the limits being overridden.
-// A new booking past the limits goes in through POST /bookings/admin-override
-// on the best free table that fits, or the Unallocated row if none does.
-// Times outside the booking times, or blocked in the schedule, still fail.
+// override_limits (create_booking, change_booking): staff can book past any
+// of the venue's guest limits (party size, covers, booking times, blocked
+// times, cutoff, booking window: bookingLimits(), BK2 R3), the way the
+// staff screens can. Without it the tool refuses and says which limits are
+// in the way, so the assistant asks first; with it the Confirm card lists
+// them. A time with a free table goes in through the staff hold; one with
+// none goes through POST /bookings/admin-override ({ date, time }) on the
+// best free table that fits, or the Unallocated row if none does. A table in
+// use is never taken (no free table and no limit passed: refused).
 
 import { z } from 'zod'
 import { sql, withTenant, tenantSql } from '../../config/db.js'
 import { ToolError, callApi, audit, requireStaffPermission, isStaff } from '../context.js'
-import { loadBookingById, rescheduleBooking, partySizeLimit, coversLimit } from '../../services/guestBookingSvc.js'
+import { loadBookingById, rescheduleBooking, CLOSED } from '../../services/guestBookingSvc.js'
 import { allocateBestFit } from '../../services/occupancySvc.js'
+import { zonedInstant } from '../../../../shared/localInfo.js'
 import {
   DateStr, TimeStr, StaffPartySize, localParts, longDate, whenText, reference,
   venueRules, nearestTimes, asTool, surnameOf, remember,
@@ -102,14 +104,19 @@ const bookingRows = (ctx, where, limit) => tenantSql(ctx.tenantId)`
    LIMIT ${limit}
 `
 
-/** Bookable HH:MM times from the admin slots route (a free table or
- *  combination, not only sitting capacity), with the slot rows. */
+/** The staff grid for a day and party size (GET /api/bookings/slots): every
+ *  time of the day with its free place (table_id / combination_id) and the
+ *  guest limits it goes past (`limits`), each with `local` (HH:MM). */
+async function staffSlots(ctx, venue, date, partySize) {
+  const res = await callApi(ctx, 'GET', `/api/bookings/slots?venue_id=${venue.id}&date=${date}&covers=${partySize}&moves=false`)
+  return (res?.slots || []).map(s => ({ ...s, local: localParts(s.slot_time, venue.timezone).time }))
+}
+
+const hasPlace = s => !!(s.table_id || s.combination_id)
+
+/** Free times: a free table or combination and no guest limit passed. */
 async function bookableSlots(ctx, venue, date, partySize) {
-  const res = await callApi(ctx, 'GET', `/api/venues/${venue.id}/slots?date=${date}&covers=${partySize}`)
-  const slots = (res?.slots || [])
-    .filter(s => s.available && (s.table_id || s.combination_id))
-    .map(s => ({ ...s, local: localParts(s.slot_time, venue.timezone).time }))
-  return slots
+  return (await staffSlots(ctx, venue, date, partySize)).filter(s => hasPlace(s) && !(s.limits || []).length)
 }
 
 const people = n => n + (n === 1 ? ' person' : ' people')
@@ -118,45 +125,29 @@ const OVERRIDE_HINT = ' If the staff member wants it anyway, call the tool again
   ' (they see the limits on the Confirm card).'
 
 /**
- * How a new booking would go in. Inside the venue's guest limits with a
- * free table: { slot } (the normal hold + confirm path). Past the party-size
- * range or the time's covers limit: { limits, startsAt, tableIds, table }
- * where limits are the overridden limits as text and tableIds the best free
- * fit (empty = the Unallocated row). Throws when the time can't be booked
- * here at all, or when the only problem is that no table is free.
+ * How a new booking would go in. `limits` are the guest limits it goes past
+ * (GET /api/bookings/limits, as text; [] = none). A free table or
+ * combination at the time: { slot, limits } (the staff hold, then confirm).
+ * None, and limits passed: { limits, date, time, tableIds, table }, booked
+ * through admin-override on the best free fit (empty tableIds = the
+ * Unallocated row). None and no limit passed: refused with the nearest free
+ * times (a table in use is never taken).
  */
 async function newBookingPlan(ctx, venue, rules, { date, time, party_size }) {
-  const outside = party_size < rules.min_covers || party_size > rules.max_covers
-  if (!outside) {
-    const slot = (await bookableSlots(ctx, venue, date, party_size)).find(s => s.local === time)
-    if (slot) return { slot, limits: [] }
-  }
-
-  const res = await callApi(ctx, 'GET', `/api/venues/${venue.id}/slots?date=${date}&covers=${party_size}`)
-  const rows = (res?.slots || []).map(s => ({ ...s, local: localParts(s.slot_time, venue.timezone).time }))
+  const lim = await callApi(ctx, 'GET', `/api/bookings/limits?venue_id=${venue.id}&date=${date}&time=${time}&covers=${party_size}`)
+  const limits = (lim?.limits || []).map(l => l.text)
+  const rows = await staffSlots(ctx, venue, date, party_size)
   const row = rows.find(s => s.local === time)
-  if (!row) {
-    throw new ToolError(rows.length
-      ? time + ' isn\'t one of ' + venue.name + '\'s booking times on ' + longDate(date) +
-        ' (they run ' + rows[0].local + ' to ' + rows[rows.length - 1].local + '). For other times use the timeline.'
-      : venue.name + ' isn\'t taking bookings on ' + longDate(date) +
-        ' (closed, too far ahead, or too close to the time). For that, use the timeline.', 422)
-  }
-  if (row.reason === 'unavailable') {
-    throw new ToolError(time + ' is blocked in ' + venue.name + '\'s schedule on ' + longDate(date) + '. To book it anyway, use the timeline.', 422)
-  }
+  if (row && hasPlace(row)) return { slot: row, limits }
 
-  const limits = []
-  if (outside) limits.push(partySizeLimit(party_size, rules))
-  if (row.reason === 'full') limits.push(coversLimit(time, Number(row.available_covers ?? 0)))
   if (!limits.length) {
-    const free = rows.filter(s => s.available).map(s => s.local)
+    const free = rows.filter(s => hasPlace(s) && !(s.limits || []).length).map(s => s.local)
     throw new ToolError(time + ' has no free table for ' + party_size + '. ' +
       (free.length ? 'Nearest free times: ' + nearestTimes(free, time).join(', ') + '. ' : '') +
       'To book it anyway, use the timeline.', 409)
   }
 
-  const startsAt = new Date(row.slot_time)
+  const startsAt = row ? new Date(row.slot_time) : zonedInstant(date, time, venue.timezone || 'UTC')
   const windowEnd = new Date(startsAt.getTime() + (rules.slot_duration_mins + rules.buffer_after_mins) * 60_000)
   const fit = await withTenant(ctx.tenantId, async tx => {
     const alloc = await allocateBestFit(tx, {
@@ -171,7 +162,7 @@ async function newBookingPlan(ctx, venue, rules, { date, time, party_size }) {
     `
     return { tableIds: members.map(m => m.table_id), table: alloc.label }
   })
-  return { limits, startsAt, ...fit }
+  return { limits, date, time, ...fit }
 }
 
 /** "Over the usual limits" card lines for a table plan. */
@@ -194,6 +185,11 @@ async function moveCheck(ctx, b, { date, time, party_size }) {
 
 const ACTIVE = sql`b.status NOT IN ('cancelled', 'no_show')`
 
+// A new email (set and not the booking's own), and an open booking still to come.
+const newEmail = (b, email) => !!email && String(email).trim().toLowerCase() !== String(b.guest_email || '').trim().toLowerCase()
+const stillAhead = b => !CLOSED.includes(b.status) && !['arrived', 'seated'].includes(b.status)
+  && new Date(b.starts_at).getTime() > Date.now()
+
 // What Pepper is told about this file's tools, gathered by tools/index.js:
 // the place in the list (order, then the file name), the areas the tools
 // belong to, and the file's lines in the system prompt (prompts.js).
@@ -209,11 +205,13 @@ export const promptLines = [
 ]
 // How to use them: a paragraph each, after the list.
 export const promptNotes = [
-  'Booking limits: create_booking and change_booking refuse a party outside the venue\'s usual party sizes, or a ' +
-    'time over its covers limit, and say which limit. Tell the staff member; only if they still want it, call ' +
-    'again with override_limits: true. A booking past the limits with no free table goes on the Unallocated row to ' +
-    'be seated on the timeline. Bookings outside the booking times, at a blocked time or on a specific table are ' +
-    'done on the timeline, not here.',
+  'Booking limits: staff can book past any of the venue\'s guest limits (party size, covers, booking times, ' +
+    'blocked times, cutoff, booking window), once the staff member agrees. create_booking and change_booking refuse ' +
+    'first and say which limits are in the way: tell the staff member; only if they still want it, call again with ' +
+    'override_limits: true (the Confirm card lists the limits). check_availability lists free times and, under ' +
+    'past_limits, times with a free table that go past a limit. A booking past the limits with no free table goes on ' +
+    'the Unallocated row to be seated on the timeline. A table in use is never taken. Bookings on a specific table ' +
+    'are done on the timeline, not here.',
 ]
 
 export const staffTools = [
@@ -344,8 +342,9 @@ export const staffTools = [
     activity: 'Checked availability',
     core: true,
     description:
-      'Times with a free table at a venue on a date for a party size (restaurant local times). ' +
-      'Also says when the party is outside the venue\'s usual party sizes.',
+      'Times with a free table at a venue on a date for a party size (restaurant local times), inside the venue\'s ' +
+      'guest limits; past_limits lists times with a free table that go past a limit (party size, covers, booking ' +
+      'times, blocked times, cutoff, booking window), with the limits, which can be booked with override_limits.',
     input: z.object({
       venue_id:   z.string().uuid(),
       date:       DateStr,
@@ -359,22 +358,25 @@ export const staffTools = [
       const rules = await venueRules(venue)
       const base = { venue: venue.name, date, day: longDate(date), party_size }
       if (party_size < rules.min_covers || party_size > rules.max_covers) {
-        const res = await callApi(ctx, 'GET', `/api/venues/${venue.id}/slots?date=${date}&covers=${party_size}`)
-        const times = (res?.slots || []).filter(s => s.reason !== 'unavailable').map(s => localParts(s.slot_time, venue.timezone).time)
-        return {
-          ...base,
-          usual_party_sizes: rules.min_covers + ' to ' + rules.max_covers,
-          booking_times: times,
-          message: partySizeLimit(party_size, rules) + ', so no time is free in the normal way.' +
-            (times.length ? OVERRIDE_HINT.replace('call the tool again', 'book it') : ' The venue has no booking times that day.'),
-        }
+        base.usual_party_sizes = rules.min_covers + ' to ' + rules.max_covers
       }
-      const times = (await bookableSlots(ctx, venue, date, party_size)).map(s => s.local)
+      const rows = await staffSlots(ctx, venue, date, party_size)
+      const times = rows.filter(s => hasPlace(s) && !(s.limits || []).length).map(s => s.local)
+      // Times still ahead with a free table that go past a limit (a time that
+      // has started is left out: on today they would fill the list).
+      const now = Date.now()
+      const past = rows
+        .filter(s => hasPlace(s) && (s.limits || []).length && new Date(s.slot_time).getTime() > now)
+        .slice(0, 12)
+        .map(s => ({ time: s.local, limits: s.limits.map(l => l.text) }))
+      const extra = past.length
+        ? { past_limits: past, past_limits_note: 'These have a free table but go past the venue\'s guest limits: they can be booked with override_limits once the staff member agrees.' }
+        : {}
       if (time) {
         const ok = times.includes(time)
-        return { ...base, time, available: ok, ...(ok ? {} : { nearest_free_times: nearestTimes(times, time) }) }
+        return { ...base, time, available: ok, ...(ok ? {} : { nearest_free_times: nearestTimes(times, time) }), ...extra }
       }
-      return { ...base, available_times: times, ...(times.length ? {} : { message: 'Nothing free for that party size.' }) }
+      return { ...base, available_times: times, ...(times.length ? {} : { message: 'Nothing free inside the usual limits for that party size.' }), ...extra }
     },
   },
 
@@ -385,8 +387,9 @@ export const staffTools = [
     description:
       'Books a table at a free time (check_availability first). Email and phone are optional. ' +
       'Read the details back and only call this once the staff member has agreed them. ' +
-      'If the party is outside the venue\'s usual party sizes or the time is over its covers limit, it refuses ' +
-      'and says why: tell the staff member, and only if they still want it set override_limits: true.',
+      'If the booking goes past any of the venue\'s guest limits (party size, covers, booking times, blocked times, ' +
+      'cutoff, booking window), it refuses and says which: tell the staff member, and only if they still want it ' +
+      'set override_limits: true.',
     input: z.object({
       venue_id:    z.string().uuid(),
       date:        DateStr,
@@ -398,7 +401,7 @@ export const staffTools = [
       notes:       z.string().max(1000).optional().describe('Notes from the guest (allergies, occasion)'),
       status:      z.enum(['unconfirmed', 'confirmed', 'reconfirmed']).optional(),
       override_limits: z.boolean().optional()
-        .describe('Book past the usual party sizes or the time\'s covers limit. Only when the staff member has asked for it.'),
+        .describe('Book past any of the venue\'s guest limits (party size, covers, booking times, blocked times, cutoff, booking window). Only when the staff member has asked for it.'),
     }),
     confirm: true,
     // Changed in place on the card (step 4b): checked again before it books.
@@ -466,7 +469,8 @@ export const staffTools = [
           bk = await callApi(ctx, 'POST', '/api/bookings/admin-override', {
             body: {
               venue_id:    venue.id,
-              starts_at:   plan.startsAt.toISOString(),
+              date:        plan.date,
+              time:        plan.time,
               covers:      input.party_size,
               table_ids:   plan.tableIds,
               guest_name:  input.guest_name,
@@ -483,7 +487,7 @@ export const staffTools = [
         const result = plan.limits.length ? { ...view, overridden_limits: plan.limits } : view
         await audit(ctx, { tool: 'create_booking', input: audited, ok: true, result, bookingId: bk.id })
         const message = 'Booked' + (plan.limits.length ? ' past the usual limits' : '') + '. Reference ' + view.reference + '.' +
-          (plan.limits.length && !plan.tableIds.length ? ' It is on the Unallocated row: seat it on the timeline.' : '')
+          (plan.limits.length && plan.tableIds && !plan.tableIds.length ? ' It is on the Unallocated row: seat it on the timeline.' : '')
         return { ...result, message }
       } catch (err) {
         await audit(ctx, { tool: 'create_booking', input: audited, ok: false, result: { error: err.message } })
@@ -497,17 +501,17 @@ export const staffTools = [
     class: 'consequential',
     title: 'Move a booking',
     description:
-      'Moves a booking to another date, time or party size (give only what changes). It must be one of the venue\'s ' +
-      'booking times with a free table; keeps the table when it can. The guest is emailed the new details. ' +
-      'If the new party size is outside the usual party sizes or the time is over its covers limit, it refuses and ' +
-      'says why: tell the staff member, and only if they still want it set override_limits: true.',
+      'Moves a booking to another date, time or party size (give only what changes). It needs a free table; keeps ' +
+      'the table when it can. The guest is emailed the new details. If the change goes past any of the venue\'s ' +
+      'guest limits (party size, covers, booking times, blocked times, cutoff, booking window), it refuses and says ' +
+      'which: tell the staff member, and only if they still want it set override_limits: true.',
     input: z.object({
       booking:    BookingRef,
       date:       DateStr.optional(),
       time:       TimeStr.optional(),
       party_size: StaffPartySize.optional(),
       override_limits: z.boolean().optional()
-        .describe('Move it past the usual party sizes or the time\'s covers limit. Only when the staff member has asked for it.'),
+        .describe('Move it past any of the venue\'s guest limits (party size, covers, booking times, blocked times, cutoff, booking window). Only when the staff member has asked for it.'),
     }),
     confirm: true,
     editable: { time: { label: 'Time', kind: 'time' }, party_size: { label: 'Party size', kind: 'number' } },
@@ -547,8 +551,7 @@ export const staffTools = [
         }
         const venue = { id: b.t_venue_id, tenant_id: b.t_tenant_id, name: b.venue_name, timezone: b.venue_timezone }
         const cur = localParts(b.starts_at, venue.timezone)
-        throw new ToolError(err.message + '. ' + await freeTimesNote(ctx, venue, date || cur.date, party_size ?? b.covers, time) +
-          'For anything outside the booking times, use the timeline.', err.status)
+        throw new ToolError(err.message + '. ' + await freeTimesNote(ctx, venue, date || cur.date, party_size ?? b.covers, time), err.status)
       }
       const [row] = await bookingRows(ctx, sql`b.id = ${b.id}`, 1)
       const view = staffView(row)
@@ -622,6 +625,8 @@ export const staffTools = [
       field('Email', b.guest_email, fields.guest_email)
       field('Phone', b.guest_phone, fields.guest_phone)
       if (!after.length) throw new ToolError('Nothing to change.', 422)
+      // A new email on an open booking still ahead gets the confirmation (R6).
+      if (newEmail(b, fields.guest_email) && stillAhead(b)) lines.push('The booking confirmation is emailed to ' + fields.guest_email + '.')
       // A person's details (destructive): the person types the guest's surname.
       return { title: 'Update the guest details?', lines, before, after, confirmLabel: 'Update', confirm_word: surnameOf(b.guest_name) }
     },
@@ -630,7 +635,10 @@ export const staffTools = [
       const b = await staffBooking(ctx, booking)
       const body = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined))
       if (!Object.keys(body).length) throw new ToolError('Nothing to change.', 422)
-      await callApi(ctx, 'PATCH', `/api/bookings/${b.id}/guest`, { body })
+      // A new email: the server sends the confirmation to it when the booking
+      // is open and still ahead (R6). Name and phone changes send nothing.
+      const send = newEmail(b, body.guest_email) ? { send_confirmation: true } : {}
+      await callApi(ctx, 'PATCH', `/api/bookings/${b.id}/guest`, { body: { ...body, ...send } })
       await audit(ctx, { tool: 'update_guest_details', input: { booking: reference(b.id), ...body }, ok: true, bookingId: b.id })
       const [row] = await bookingRows(ctx, sql`b.id = ${b.id}`, 1)
       return { ...staffView(row), message: 'Updated.' }

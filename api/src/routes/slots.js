@@ -1,10 +1,11 @@
 // src/routes/slots.js
 // GET /venues/:venueId/slots?date=YYYY-MM-DD&covers=N
 //
-// The public slot list (no sign-in): the reservations widget's test page, the
-// office New booking modal and the Timeline's grey strips read it. The work
-// is venueSlots(), which the staff slot list (GET /api/bookings/slots,
-// routes/bookings.js) calls too, so both list exactly the same free times.
+// The public slot list (no sign-in): the reservations widget's test page and
+// the office New booking modal read it. The work is venueSlots(), which the
+// staff slot list (GET /api/bookings/slots, routes/bookings.js) calls too
+// with { staff: true } for the staff grid (migration 346), and which
+// bookingLimits() (services/guestBookingSvc.js) reads the limits from.
 
 import { z } from 'zod'
 import { withTenant, withSystem, sql } from '../config/db.js'
@@ -32,8 +33,14 @@ export async function slotWindowMins(tx, venueId) {
  * has room but no table is free; and the slots past a sitting's doors-close
  * time left out unless the venue allows them.
  * venue: { id, tenant_id, timezone }.
+ *
+ * staff: the staff grid (migration 346): every slot of an open day, past the
+ * book-ahead window and the cutoff, blocked (cap 0) times always listed as
+ * 'unavailable', and no doors-close filter (bookingLimits() names those
+ * instead). excludeBookingId: an edit's own booking is left out of the covers
+ * count and its own tables count as free. The guest callers pass neither.
  */
-export async function venueSlots(tx, venue, date, covers) {
+export async function venueSlots(tx, venue, date, covers, { staff = false, excludeBookingId = null } = {}) {
   const windowMins = await slotWindowMins(tx, venue.id)
 
   const slots = await tx`
@@ -58,7 +65,7 @@ export async function venueSlots(tx, venue, date, covers) {
                  t.id,
                  s.slot_time,
                  s.slot_time + (${windowMins} || ' minutes')::interval,
-                 NULL::uuid, NULL::uuid, false
+                 ${excludeBookingId}::uuid, NULL::uuid, false
                )
          ORDER BY t.sort_order, t.label
          LIMIT 1
@@ -75,7 +82,7 @@ export async function venueSlots(tx, venue, date, covers) {
                  c.id,
                  s.slot_time,
                  s.slot_time + (${windowMins} || ' minutes')::interval,
-                 NULL::uuid, NULL::uuid, false
+                 ${excludeBookingId}::uuid, NULL::uuid, false
                )
          ORDER BY c.max_covers  -- prefer smallest fitting combination
          LIMIT 1
@@ -83,7 +90,9 @@ export async function venueSlots(tx, venue, date, covers) {
     FROM get_available_slots(
       ${venue.id}::uuid,
       ${date}::date,
-      ${covers}::int
+      ${covers}::int,
+      ${staff}::boolean,
+      ${excludeBookingId}::uuid
     ) s
     ORDER BY s.slot_time
   `
@@ -98,6 +107,10 @@ export async function venueSlots(tx, venue, date, covers) {
                       ? 'no_table'
                       : s.reason,
   }))
+
+  // Staff pass doors close: bookingLimits() names it from the rows'
+  // sitting_doors_close instead.
+  if (staff) return enriched
 
   // ── Doors close: hide slots past per-sitting doors_close_time ─
   // When allow_widget_bookings_after_doors_close = false, each slot is

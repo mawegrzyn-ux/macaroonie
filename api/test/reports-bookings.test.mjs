@@ -13,6 +13,7 @@ import { as, sql, ok, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { runner, rowsOf, totalsRow, p, measures, refused, LEVELS } from './support/reports.mjs'
+import { localDateTime } from '../../shared/localInfo.js'
 
 let ids, owner, V, run, bk = {}, table
 
@@ -24,6 +25,11 @@ const LATE = '2026-09-24'
 // The fixtures' days.
 const SEEDED = { from: '2026-10-19', to: '2026-10-21' }
 const DAYS = { made: [MON, TUE, WED, NEXT], seeded: ['2026-10-19', '2026-10-20', '2026-10-21'] }
+/** The plan's times are the server's (UTC); admin-override takes the venue's day and time. */
+const atVenue = (day, time) => {
+  const { date, time: t } = localDateTime(new Date(`${day}T${time}:00Z`), 'Europe/London')
+  return { date, time: t }
+}
 
 const period = r => ({ field: 'date', op: 'in_period', value: { from: r.from, to: r.to } })
 const here = () => ({ field: 'venue', op: 'in', value: [V] })
@@ -69,7 +75,7 @@ before(async () => {
   }
   for (const [k, [day, time, covers, status, source, guest, ahead]] of Object.entries(plan)) {
     const made = await ok(owner.post('/api/bookings/admin-override', {
-      venue_id: V, starts_at: `${day}T${time}:00`, covers, table_ids: k === 'a' ? [table.id] : [],
+      venue_id: V, ...atVenue(day, time), covers, table_ids: k === 'a' ? [table.id] : [],
       guest_name: guest ? guest[0].toUpperCase() + guest.slice(1) + ' Guest' : 'Walk In',
       guest_email: guest ? guest + '@example.test' : null,
     }), 'booking ' + k)
@@ -81,7 +87,7 @@ before(async () => {
   // One more, outside those days: 23:30 on Thursday for the server is 00:30 on
   // Friday at the venue. Booked twenty minutes before, which is Friday there too.
   const late = await ok(owner.post('/api/bookings/admin-override', {
-    venue_id: V, starts_at: LATE + 'T23:30:00', covers: 2, table_ids: [], guest_name: 'Zoe Guest', guest_email: 'zoe@example.test',
+    venue_id: V, ...atVenue(LATE, '23:30'), covers: 2, table_ids: [], guest_name: 'Zoe Guest', guest_email: 'zoe@example.test',
   }), 'the late booking')
   bk.z = late.id
   await sql`UPDATE bookings SET created_at = ${LATE + 'T23:10:00Z'} WHERE id = ${late.id}`

@@ -37,6 +37,7 @@ import { chatConfigured } from '../ai/apiKey.js'
 import { getAiSettings } from '../ai/settings.js'
 import { askPepper } from '../services/storeOpeningAi.js'
 import { createStore, venueSummary, tenantContext, freeSlug } from '../services/storeSetup.js'
+import { venueZone } from '../services/guestBookingSvc.js'
 import {
   OPENING_AREAS, AREA_KEYS, MODES, MAX_ROUNDS, SETTING_KEYS, normalisePlan, planProblems, previewPlan, buildFollowups,
 } from '../../../shared/storeOpening.js'
@@ -64,10 +65,13 @@ async function access(req) {
   return { areas, allowed: k => areas.includes(k), allowedModule: manages }
 }
 
-function validZone(tz) {
-  try { new Intl.DateTimeFormat('en-GB', { timeZone: tz }); return true } catch { return false }
+// A zone is checked with venueZone() (services/guestBookingSvc.js, BK2 R10):
+// the name Postgres knows, and Intl too. Today falls back to London on one
+// Intl can't read (the plan's problems say so before anything is made).
+const todayIn = tz => {
+  const day = zone => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  try { return day(tz || 'Europe/London') } catch { return day('Europe/London') }
 }
-const todayIn = tz => new Intl.DateTimeFormat('en-CA', { timeZone: validZone(tz) ? tz : 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 
 async function ownOpening(tx, tenantId, id, lock = false) {
   const [o] = lock
@@ -96,7 +100,7 @@ async function view(tx, req, o, acc = null) {
   const preview = previewPlan(plan, template)
   const notes = Object.fromEntries((o.ai?.areas || []).map(a => [a.key, a]))
   const problems = planProblems(plan)
-  if (!validZone(plan.venue.timezone)) problems.push('"' + plan.venue.timezone + '" isn\'t a time zone we know: pick one.')
+  if (!(await venueZone(tx, plan.venue.timezone))) problems.push('"' + plan.venue.timezone + '" isn\'t a time zone we know: pick one.')
   const slug = o.status === 'created' ? plan.venue.slug : await freeSlug(tx, req.tenantId, plan.venue.slug)
   const [venue] = o.venue_id ? await tx`SELECT id, name, slug FROM venues WHERE id = ${o.venue_id} AND tenant_id = ${req.tenantId}` : []
   const busy = !!o.busy_until && new Date(o.busy_until) > new Date()
@@ -353,6 +357,11 @@ export default async function storeOpeningRoutes(app) {
       if (o.status === 'created') throw httpError(422, 'This location has already been created.')
       const next = { ...(o.overrides || {}) }
       const ov = body.overrides || {}
+      if (ov.venue?.timezone) {
+        const zone = await venueZone(tx, ov.venue.timezone)
+        if (!zone) throw httpError(422, 'Unknown time zone')
+        ov.venue.timezone = zone
+      }
       if (ov.venue) next.venue = { ...(next.venue || {}), ...ov.venue }
       if (ov.location) next.location = { ...(next.location || {}), ...ov.location }
       if (ov.opening_date !== undefined) next.opening_date = ov.opening_date || null
@@ -386,8 +395,10 @@ export default async function storeOpeningRoutes(app) {
       if ((o.status === 'draft' || !o.ai?.raw_plan) && !o.overrides?.wizard) throw httpError(422, ASSISTANT_NAME + ' hasn\'t scoped this location yet.')
       const plan = await planOf(tx, req.tenantId, o)
       const problems = planProblems(plan)
-      if (!validZone(plan.venue.timezone)) problems.push('"' + plan.venue.timezone + '" isn\'t a time zone we know.')
+      const zone = await venueZone(tx, plan.venue.timezone)
+      if (!zone) problems.push('"' + plan.venue.timezone + '" isn\'t a time zone we know.')
       if (problems.length) throw httpError(422, problems.join(' '))
+      plan.venue.timezone = zone
       const today = todayIn(plan.venue.timezone)
       const { venue, results } = await createStore(tx, {
         tenantId: req.tenantId, plan, by: req.user?.email || req.user?.sub || null,

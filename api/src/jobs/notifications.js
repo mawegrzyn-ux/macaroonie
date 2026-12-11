@@ -28,12 +28,12 @@ export function start(log) {
       log.info({ orderId: job.data.orderId, type: job.data.type }, 'Processing order email')
       return processOrderEmailJob({ data: job.data, log: msg => log.info(msg) })
     }
-    const { bookingId, tenantId, venueId, type, manageBaseUrl } = job.data
+    const { bookingId, tenantId, venueId, type, manageBaseUrl, startsAt } = job.data
     log.info({ bookingId, type }, 'Processing notification')
 
     const { processEmailJob } = await import('./emailWorker.js')
     await processEmailJob({
-      data: { bookingId, tenantId, venueId, type, manageBaseUrl },
+      data: { bookingId, tenantId, venueId, type, manageBaseUrl, startsAt },
       log:  (msg) => log.info(msg),
     })
 

@@ -161,9 +161,8 @@ async function seed() {
       const start = 12 * 60 + at
       const status = start + 90 < now ? 'checked_out' : start <= now ? 'seated' : start - 20 <= now ? 'arrived' : 'confirmed'
       await post('/api/bookings/admin-override', {
-        venue_id: venue, starts_at: `${today}T${hhmm(start)}:00`, covers, table_ids: [tables[table]], status,
+        venue_id: venue, date: today, time: hhmm(start), covers, table_ids: [tables[table]], status,
         guest_name: name, guest_email: `guest${i + 1}@example.com`, guest_phone: '07700 900' + String(100 + i), guest_notes: note,
-        displace_conflicts: true,
       })
     }
   }
