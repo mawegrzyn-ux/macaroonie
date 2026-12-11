@@ -55,7 +55,8 @@ export async function loadBookingById(id) {
   return row ?? null
 }
 
-const CLOSED = ['cancelled', 'no_show', 'checked_out']
+/** A booking in one of these statuses is closed: no changes, no more emails but its cancellation. */
+export const CLOSED = ['cancelled', 'no_show', 'checked_out']
 
 export function canModify(booking) {
   if (booking.allow_guest_modify === false) return false

@@ -50,6 +50,11 @@ then add a line here.
 - [ ] **A report test gives its period as explicit dates around the trading today**
   (`{ from: addDays(today, -60), to: addDays(today, 14) }`), never `last_n_days`, which ends
   yesterday. `stock.md`.
+- [ ] **A report with no period that spans "from the first record to today" grows a day a day.**
+  H&S days run from the first check logged (a fixed October day in the hs fixture) to today, so
+  `reports-build`'s day-across-the-top check passed its 60-column limit on 11 Dec 2026 and failed
+  on every branch. A day across the top, or any day-by-day output of such a subject, gets a period
+  filter so its size doesn't depend on the date.
 - [ ] **Check a clock-dependent test against the awkward hours.** Read it for these cases:
   - "now minus a bit" landing on yesterday;
   - "yesterday" landing in last week, on a Monday;

@@ -82,9 +82,8 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - What: guests' names, covers and from/to tables on the phone's "Free if others move" times, and what moved after the hold.
 - What stays: like the widget, the phone moves them without listing who; the moved bookings show on their new tables once the list refreshes (broadcast).
 
-**175. A cancelled booking's reminder is still sent** *(noted 11 Dec 2026, BK1 docs)*
-- `processEmailJob()` (`jobs/emailWorker.js`) skips a reminder only when `reminder_sent_at` is set or the booking has no email; it doesn't look at the status, and nothing removes the queued `reminder-{bookingId}` job on a cancel or a no-show. So a booking cancelled before its reminder fires still gets the reminder. Help (Booking Emails, Reminders) says it is skipped. Found while writing BK1's docs; not part of the four stories, so today's behaviour is kept.
-- Owner question: skip closed bookings (cancelled, no-show, checked out) in the worker, as Help says, or correct Help? A worker skip is small (a status check beside the `reminder_sent_at` one, and a test); a booking set back to confirmed before the reminder time would still be reminded by the job it kept.
+**175. A cancelled booking's reminder is still sent** *(noted 11 Dec 2026, BK1 docs)* ✅ *fixed 11 Dec 2026 (BK1, owner: "we can't send notifications for cancelled bookings")*
+- `processEmailJob()` (`jobs/emailWorker.js`) now skips every type but `cancellation` for a closed booking (`CLOSED` in `guestBookingSvc.js`: cancelled, no-show, checked out), as `skipped / booking_closed`, judged at send time. The queued job is not removed, so a booking set back to confirmed before the reminder time is still reminded. Test: `bookings-staff-anywhere` S1 5b.
 
 **176. The moves engine: found while fixing it (MV1), not fixed** *(noted 11 Dec 2026, MV1)*
 - The hold routes take a named combination that is **already free** without checking it is the venue's, switched on or big enough (the widget's `POST /holds`, and the staff `POST /holds` without `move_others` or when the combination has come free); the widget's `table_id` path doesn't check the table's venue either (item 171 lists the staff one). The engine itself never plans another venue's or a switched-off combination now.

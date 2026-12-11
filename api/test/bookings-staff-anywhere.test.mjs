@@ -177,6 +177,42 @@ test('S1 5: the email worker sends a no-email booking nothing and logs nothing; 
   }
 })
 
+test('S1 5b: a closed booking gets no reminder or other email but its cancellation; one set back is reminded', async () => {
+  const send = async (b, type) => {
+    const before = sent.length
+    const r = await processEmailJob(job(b, type))
+    return { r, to: sent.slice(before).map(m => m.to) }
+  }
+  const status = (b, s) => ok(owner.patch(`/api/bookings/${b.id}/status`, { status: s }), 'status ' + s)
+
+  const cancelled = await book({ starts_at: at('2026-09-04', '19:00'), guest_email: 'gone@zqs.test' })
+  await status(cancelled, 'cancelled')
+  for (const type of ['reminder', 'confirmation', 'modification']) {
+    const { r, to } = await send(cancelled, type)
+    assert.deepEqual(r, { status: 'skipped', reason: 'booking_closed' }, 'cancelled ' + type)
+    assert.deepEqual(to, [], 'cancelled ' + type + ': nothing sent')
+  }
+  assert.equal((await row(cancelled.id)).reminder_sent_at, null, 'a skipped reminder is not marked sent')
+  const notice = await send(cancelled, 'cancellation')
+  assert.equal(notice.r.status, 'sent', 'the cancellation notice still goes')
+  assert.deepEqual(notice.to, ['gone@zqs.test'])
+
+  for (const s of ['no_show', 'checked_out']) {
+    const b = await book({ starts_at: at('2026-09-04', s === 'no_show' ? '20:00' : '21:00'), guest_email: s.replace('_', '') + '@zqs.test' })
+    await status(b, s)
+    const { r, to } = await send(b, 'reminder')
+    assert.deepEqual(r, { status: 'skipped', reason: 'booking_closed' }, s)
+    assert.deepEqual(to, [], s + ': nothing sent')
+  }
+
+  const back = await book({ starts_at: at('2026-09-04', '22:00'), guest_email: 'back@zqs.test' })
+  await status(back, 'cancelled')
+  await status(back, 'confirmed')
+  const again = await send(back, 'reminder')
+  assert.equal(again.r.status, 'sent', 'set back to confirmed: the reminder goes')
+  assert.deepEqual(again.to, ['back@zqs.test'])
+})
+
 test('S1 6: migration 344 clears the stand-ins in any case and with spaces, and leaves real emails', async () => {
   const day = '2026-08-03'
   const emails = ['tbc@placeholder.com', 'WALKIN@Walkin.com', ' tbc@example.com ', 'TBC@PLACEHOLDER.COM', '   ', '', 'real@zqs.test']

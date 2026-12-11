@@ -5,4 +5,5 @@
 - On the phone, a booking's details have an Edit row (with Bookings Manage): Guest (name, phone, email), Time (day, time and covers), Table (one table, moving anyone in the way as a drag on the Timeline does and listing who moved; several tables joined; or Unallocated) and Notes (the staff notes). Each saves as the office drawer does, with no email to the guest.
 - The phone's New booking has three ways: Free times (as before), Choose a table (any day, time and tables, busy ones asked twice, booked as Manual allocation) and Walk-in (now, seated at once, no email).
 - Under Free times, "Free if others move" (amber) lists times that are free only if other bookings move to other tables, as your website's widget does. A second tap moves them and holds the time; they stay moved if you then cancel.
+- A cancelled or no-show booking no longer gets its reminder (or any email but the cancellation). Help already said so; now it is true.
 - Migration 344 (bookings and holds may have no email; made-up addresses cleared from existing rows).
