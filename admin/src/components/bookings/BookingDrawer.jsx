@@ -27,7 +27,7 @@
 // The date and time save runs /move, then /duration, awaited, notify on the
 // last request sent, so one email carries the whole change.
 
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import {
   X, Users, Clock, CreditCard,
@@ -39,9 +39,10 @@ import { usePermission } from '@/hooks/usePermission'
 import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 import { statusChoices } from '@/components/bookings/statuses'
 import { safeZone, venueClock, venueTime, venueInstantIso } from '@/components/bookings/venueTime'
-import { useLimits, LimitsBox, EmailTick, canEmailGuest } from '@/components/bookings/LimitsBox'
+import { useLimits, LimitsBox, EmailTick } from '@/components/bookings/LimitsBox'
 import { pickerLines } from '@/components/bookings/pickerLines'
 import { addDays } from '@shared/localInfo.js'
+import { canEmailGuest, isNewEmail } from '@shared/bookingEmail.js'
 
 
 const STATUS_DOT = {
@@ -200,9 +201,18 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
   const [notifyGuest, setNotifyGuest] = useState(null)   // null: on when the covers change
   const [confirmNew,  setConfirmNew]  = useState(true)
   const [notifyTable, setNotifyTable] = useState(false)
+  // Each edit starts from R6's defaults, after a save as after a cancel: the
+  // drawer stays open across saves, and a tick left from the last edit must
+  // not carry over to the next.
+  useEffect(() => {
+    setNotifyTime(true)
+    setNotifyGuest(null)
+    setConfirmNew(true)
+    setNotifyTable(false)
+  }, [editMode])
   const typedEmail = String(guestFields.guest_email ?? '').trim()
   const emailOk = !typedEmail || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typedEmail)
-  const newEmail = !!typedEmail && emailOk && typedEmail.toLowerCase() !== String(booking.guest_email ?? '').trim().toLowerCase()
+  const newEmail = emailOk && isNewEmail(booking, typedEmail)
   const offerConfirm = newEmail && canEmailGuest(booking, { email: typedEmail })
   const offerGuestNotify = !offerConfirm && canEmailGuest(booking, { email: emailOk ? (typedEmail || null) : booking.guest_email })
   const guestNotifyOn = notifyGuest ?? coversChanged
@@ -266,23 +276,24 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
     onSuccess:  () => { setRefund(null); onUpdated() },
   })
 
-  // The date and time save: /move, then /duration, one after the other,
-  // notify on the last request sent. A move that went through before the
-  // end was refused is shown (onUpdated) with the refusal.
+  // The date and time save is one request, so one email carries the whole
+  // change (R6) and a refusal leaves the booking as it was: /move with the
+  // new start, and the new end with it when that changed too; /duration for
+  // a new end alone.
   const dateTimeMutation = useMutation({
-    mutationFn: async ({ startsAt, endsAt, notify }) => {
+    mutationFn: ({ startsAt, endsAt, notify }) => {
       const tell = notify ? { notify: true } : {}
       if (startsAt) {
-        await api.patch(`/bookings/${booking.id}/move`, {
+        return api.patch(`/bookings/${booking.id}/move`, {
           table_id:  booking.table_id,
           starts_at: startsAt,
-          ...(endsAt ? {} : tell),
+          ...(endsAt ? { ends_at: endsAt } : {}),
+          ...tell,
         })
       }
-      if (endsAt) await api.patch(`/bookings/${booking.id}/duration`, { ends_at: endsAt, ...tell })
+      return api.patch(`/bookings/${booking.id}/duration`, { ends_at: endsAt, ...tell })
     },
     onSuccess: () => { setEditMode(null); onUpdated() },
-    onError:   () => onUpdated(),
   })
 
   const deleteMutation = useMutation({
@@ -314,18 +325,20 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
   // the first of the two hours would never make its own instant again and
   // an untouched Save would move it an hour.
   function handleDateTimeSave() {
-    const was       = wasClock
-    const origStart = new Date(booking.starts_at)
-
-    // End time is always relative to the original start's venue day (midnight crossover handled)
     if (!isTime(endTimeValue)) return
+    if (!startChanged && !endChanged) { setEditMode(null); return }
+
+    // The end is on the start's venue day: the new start's when the start
+    // changes, else the booking's own. An end at or before the start is the
+    // next day (a booking past midnight).
+    const day   = startChanged ? rescheduleDate : wasClock.date
+    const start = new Date(startChanged ? newStartIso : booking.starts_at)
     let newEnd = null
     if (endChanged) {
-      newEnd = new Date(venueInstantIso(was.date, endTimeValue, tz))
-      if (newEnd <= origStart) newEnd = new Date(venueInstantIso(addDays(was.date, 1), endTimeValue, tz))
+      newEnd = new Date(venueInstantIso(day, endTimeValue, tz))
+      if (newEnd <= start) newEnd = new Date(venueInstantIso(addDays(day, 1), endTimeValue, tz))
     }
 
-    if (!startChanged && !endChanged) { setEditMode(null); return }
     dateTimeMutation.mutate({
       startsAt: startChanged ? new Date(newStartIso).toISOString() : null,
       endsAt:   newEnd ? newEnd.toISOString() : null,
@@ -383,10 +396,6 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
     })
     setNotes(booking.operator_notes ?? '')
     setCustomerQ('')
-    setNotifyTime(true)
-    setNotifyGuest(null)
-    setConfirmNew(true)
-    setNotifyTable(false)
     const s = venueClock(booking.starts_at, tz)
     setRescheduleDate(s.date)
     setRescheduleTime(s.time)
@@ -490,7 +499,7 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                 {offerGuestNotify && (
                   <EmailTick on={guestNotifyOn} onChange={setNotifyGuest} email={typedEmail || booking.guest_email} testid="drawer-guest-notify" />
                 )}
-                <LimitsBox lines={guestLimits.lines} testid="drawer-guest-limits" />
+                <LimitsBox lines={guestLimits.lines} testid="drawer-guest-limits" onRetry={guestLimits.failed ? guestLimits.retry : undefined} />
                 {guestMutation.isError && (
                   <p className="text-xs text-destructive">
                     {guestMutation.error?.message ?? 'Failed to save'}
@@ -551,7 +560,7 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                 {offerTimeNotify && (
                   <EmailTick on={notifyTime} onChange={setNotifyTime} email={booking.guest_email} testid="drawer-time-notify" />
                 )}
-                <LimitsBox lines={timeLimits.lines} testid="drawer-time-limits" />
+                <LimitsBox lines={timeLimits.lines} testid="drawer-time-limits" onRetry={timeLimits.failed ? timeLimits.retry : undefined} />
                 {dateTimeMutation.isError && (
                   <p className="text-xs text-destructive">
                     {dateTimeMutation.error?.message ?? 'Failed to save'}

@@ -376,19 +376,23 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
 
   // What the choice goes past (R1): the chosen slot on the slot step; on the
   // guest step the held (or typed) day and time with the guest step's covers,
-  // and for Manual allocation the picker's lines too (R5).
+  // and for Manual allocation the picker's lines too (R5). The guest step's
+  // own hold is left out of the covers count (hold_id): its covers are this
+  // booking's, so a party that fits is never named over the limit.
   const slotClock = selectedSlot ? venueClock(selectedSlot.slot_time, tz) : null
   const slotLimits = useLimits({ venueId, date: slotClock?.date, time: slotClock?.time, covers, enabled: step === 'slot' && !!slotClock })
   const heldAt = manualAlloc ? { date: manualAlloc.date, time: manualAlloc.time }
     : displaceAlloc ? { date: displaceAlloc.date, time: displaceAlloc.time }
     : holdData ? venueClock(holdData.starts_at, tz) : null
-  const guestLimits = useLimits({ venueId, date: heldAt?.date, time: heldAt?.time, covers: Number(formCovers), enabled: step === 'guest' && !!heldAt })
+  const heldHoldId = !manualAlloc && !displaceAlloc && holdData ? holdData.id : null
+  const guestLimits = useLimits({ venueId, date: heldAt?.date, time: heldAt?.time, covers: Number(formCovers), holdId: heldHoldId, enabled: step === 'guest' && !!heldAt })
   const guestLines = [
     ...guestLimits.lines,
     ...(manualAlloc && !manualAlloc.unallocated ? pickerLines(manualAlloc.tableIds, Number(formCovers), tables, combinations) : []),
   ]
   const footLines = step === 'guest' ? guestLines : slotLimits.lines
   const footLoading = step === 'guest' ? guestLimits.loading : slotLimits.loading
+  const footCheck = step === 'guest' ? guestLimits : slotLimits
 
   return (
     <>
@@ -692,7 +696,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
           {/* Footer: the amber box over the buttons */}
           <div className="px-5 py-4 border-t shrink-0 space-y-3">
           {footLines.length > 0 && (
-            <div className="max-h-40 overflow-y-auto"><LimitsBox lines={footLines} testid="nbm-limits" /></div>
+            <div className="max-h-40 overflow-y-auto"><LimitsBox lines={footLines} testid="nbm-limits" onRetry={footCheck.failed ? footCheck.retry : undefined} /></div>
           )}
           <div className="flex items-center justify-end gap-3 flex-wrap">
             {step === 'guest' ? (
@@ -1127,7 +1131,7 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
         {/* Footer: the amber box over the buttons */}
         <div className="px-5 py-4 border-t shrink-0 space-y-3">
         {lines.length > 0 && (
-          <div className="max-h-40 overflow-y-auto"><LimitsBox lines={lines} testid="manual-limits" /></div>
+          <div className="max-h-40 overflow-y-auto"><LimitsBox lines={lines} testid="manual-limits" onRetry={limits.failed ? limits.retry : undefined} /></div>
         )}
         <div className="flex items-center justify-end gap-2 flex-wrap">
           <button

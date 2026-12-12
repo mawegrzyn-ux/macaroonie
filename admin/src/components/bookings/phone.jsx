@@ -51,8 +51,9 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { statusChoices, INACTIVE_STATUSES } from '@/components/bookings/statuses'
 import { tableIdsOf } from '@/components/bookings/tableRuns'
 import { venueToday, venueDay, venueTime, venueClock, venueInstantIso } from '@/components/bookings/venueTime'
-import { useLimits, LimitsBox, EmailTick, canEmailGuest } from '@/components/bookings/LimitsBox'
+import { useLimits, LimitsBox, EmailTick } from '@/components/bookings/LimitsBox'
 import { pickerLines } from '@/components/bookings/pickerLines'
+import { canEmailGuest, isNewEmail } from '@shared/bookingEmail.js'
 
 // Today at a venue moved to venueTime.js with the rest of the venue clock;
 // kept here too for the pages and the badge that import it from this file.
@@ -412,7 +413,7 @@ function GuestEditor({ booking, onSaved, onCancel }) {
   const { pending, problem, run } = useEditorSave()
   const email = f.email.trim()
   const emailBad = email && !EMAIL_RE.test(email)
-  const newEmail = !!email && !emailBad && email.toLowerCase() !== seed.email.trim().toLowerCase()
+  const newEmail = !emailBad && isNewEmail(booking, email)
   const offerConfirm = newEmail && canEmailGuest(booking, { email })
   const offerNotify = !offerConfirm && canEmailGuest(booking, { email: email && !emailBad ? email : null })
   function save() {
@@ -494,7 +495,7 @@ function TimeEditor({ booking, tz, tables, onSaved, onCancel }) {
       saveLabel={limits.lines.length ? 'Save past the limits' : 'Save'}
       above={<>
         {offerNotify && <EmailTick on={notify} onChange={setNotify} email={booking.guest_email} testid="mbk-edit-notify" />}
-        <LimitsBox lines={limits.lines} testid="mbk-edit-limits" />
+        <LimitsBox lines={limits.lines} testid="mbk-edit-limits" onRetry={limits.failed ? limits.retry : undefined} />
       </>}>
       <div className="grid grid-cols-2 gap-2">
         {/* The day as a button over an invisible date input: a tap opens the phone's own picker. */}
@@ -1021,7 +1022,10 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
             {slotsQ.error && <p className="text-sm text-red-700">{slotsQ.error.message}</p>}
             {slotsQ.data && !times.length && !movable.length && (
               <p className="text-sm text-muted-foreground" data-testid="mbk-no-times">
-                {slotsQ.data.slots.length ? `No table free for ${covers} on this day.` : 'Closed on this day in the schedule: use Choose a table.'}
+                {/* Closed (no times at all), every time today already begun, or times with no table free. */}
+                {!slotsQ.data.slots.length ? 'Closed on this day in the schedule: use Choose a table.'
+                  : !slots.length ? 'The booking times today have passed: use Choose a table.'
+                  : `No table free for ${covers} on this day.`}
               </p>
             )}
             <div className="grid grid-cols-4 gap-2" data-testid="mbk-times">
@@ -1121,7 +1125,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
       </div>
       <div className="shrink-0 p-3 bg-background border-t space-y-2" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         {mode !== 'times' && (
-          <div className="max-h-40 overflow-y-auto"><LimitsBox lines={lines} testid="mbk-limits" /></div>
+          <div className="max-h-40 overflow-y-auto"><LimitsBox lines={lines} testid="mbk-limits" onRetry={limitsQ.failed ? limitsQ.retry : undefined} /></div>
         )}
         {problem && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" data-testid="mbk-problem">{problem}</p>}
         <button type="button" disabled={!ready} onClick={go} data-testid="mbk-book"
