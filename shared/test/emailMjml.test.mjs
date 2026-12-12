@@ -84,6 +84,19 @@ test('the subject and inbox line: plain text out, escaped where MJML prints them
   assert.equal(plainLine('a\tb\r\n{guest_name}', { guest_name: 'x'.repeat(300) }, { guest_name: { type: 'text' } }), ('a b ' + 'x'.repeat(300)).slice(0, 200))
 })
 
+test('a field the kind does not have prints nothing, even one every object inherits', () => {
+  const field = key => ({ type: 'field', attrs: { key } })
+  const doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hello ' }, field('constructor'), field('__proto__'), { type: 'text', text: 'end', marks: [{ type: 'link', attrs: { href: '{constructor}' } }] }] }] }
+  const out = draw({ subject: 'Hi {constructor}', preheader: '{__proto__}', design: { v: 1, blocks: [b('heading', { text: 'Hello {constructor} and {__proto__}' }), b('text', { doc })] } })
+  assert.equal(out.subject, 'Hi')
+  assert.equal(out.preheader, '')
+  for (const s of [out.mjml, out.text]) {
+    assert.ok(!/function|native code|\[object Object\]/.test(s), s.slice(0, 200))
+  }
+  assert.match(out.text, /^Hello +and\n\nHello end/, out.text)
+  assert.ok(out.problems.filter(p => p.code === 'field').length >= 3)
+})
+
 test('values: control characters out, line breaks only in a multiline field (E3)', () => {
   assert.equal(cleanValue('a\u0000b\u0007c\r\nd\te'), 'abc d e')
   assert.equal(cleanValue('a\r\nb', { type: 'multiline' }), 'a\nb')
@@ -134,7 +147,15 @@ test('a class on every swapped element; .e-text h2, h3, p, li and a covered', ()
   const css = styleOf(mjml)
   assert.match(mjml, /<mj-body[^>]*css-class="e-body"/)
   assert.match(mjml, /<mj-wrapper[^>]*css-class="e-card"/)
-  for (const sel of ['.e-text h2', '.e-text h3', '.e-text p', '.e-text li', '.e-text a', '.e-rule p', '.e-table td', '.e-body > div[role="article"]']) assert.ok(css.includes(sel), sel)
+  for (const sel of ['.e-text h2', '.e-text h3', '.e-text p', '.e-text li', '.e-text a', '.e-rule p', '.e-table td', '.e-table .e-s', '.e-body > div[role="article"]']) assert.ok(css.includes(sel), sel)
+  assert.ok(css.includes('[data-ogsc] .e-table .e-s{color:' + DARK.muted + ' !important;}'), 'an order line\'s sub-lines, Outlook.com too')
+  // Every element in a details table that carries a colour of its own has a class the dark rules reach.
+  for (const t of mjml.match(/<mj-table[\s\S]*?<\/mj-table>/g).filter(x => x.includes('e-table'))) {
+    for (const el of t.match(/<(td|span)\b[^>]*style="[^"]*color:[^>]*>/g) || []) {
+      if (/^<span/.test(el)) assert.match(el, /class="e-s"/, el)
+    }
+  }
+  assert.match(mjml, /<span class="e-s" style="font-size:13px;color:#666666">No egg<\/span>/)
   const keep = mjml.slice(mjml.indexOf('css-class="e-keep"'), mjml.indexOf('</mj-section>', mjml.indexOf('css-class="e-keep"')))
   const outside = mjml.replace(keep, '')
   for (const t of tags(outside, 'mj-text')) assert.match(t, /css-class="e-text/, t)

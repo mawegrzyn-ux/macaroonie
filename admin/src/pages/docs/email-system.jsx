@@ -51,9 +51,9 @@ export function Section() {
       <DataTable
         head={['Block (type)', 'Data', 'Where it can go']}
         rows={[
-          ['Section (columns)', 'columns: one or two, each { id, blocks }; background (a colour token or none), padding', 'Design and look; columns hold heading, text, image, button, divider, spacer, logo'],
-          ['Heading', 'text (one line with {fields}), size 26 / 20 / 16, align, colour token', 'Anywhere'],
-          ['Text', 'doc (rich text), size 15 / 13, align, colour token', 'Anywhere'],
+          ['Section (columns)', 'columns: one or two, each { id, blocks }; background (a colour token, #rrggbb or none), padding', 'Design and look; columns hold heading, text, image, button, divider, spacer, logo'],
+          ['Heading', 'text (one line with {fields}), size 26 / 20 / 16, align, colour (a token or #rrggbb)', 'Anywhere'],
+          ['Text', 'doc (rich text), size 15 / 13, align, colour (text or muted)', 'Anywhere'],
           ['Picture (image)', 'src (the tenant\'s upload or https; PNG, JPEG or GIF), alt, width (full or 40 to 600), link, align', 'Anywhere'],
           ['Button', 'label, link (a link field or a typed address), style (filled or outline), colour, align, full_width', 'Anywhere'],
           ['Divider', 'colour, thickness, space', 'Anywhere'],
@@ -90,7 +90,11 @@ export function Section() {
         (<Mono>{'{venue_name}'}</Mono>, <Mono>{'{venue_address}'}</Mono>, <Mono>{'{venue_phone}'}</Mono>,{' '}
         <Mono>{'{venue_email}'}</Mono>). A paragraph, heading, list item or block holding an empty{' '}
         <Mono>maybe_empty</Mono> field is left out of the HTML and the text (H13). Values are filled
-        after the tree is cleaned, so a value is always printed as typed (E1).
+        after the tree is cleaned, so a value is always printed as typed (E1). A key is{' '}
+        <Mono>FIELD_KEY</Mono> (<Mono>shared/emailRichText.js</Mono>, with <Mono>LINK_FIELD</Mono> and the
+        editor&apos;s <Mono>TYPED_FIELD</Mono> made from the same rule); definitions are kept in a map with
+        no prototype (<Mono>fieldMap()</Mono>) and read with <Mono>fieldOf()</Mono>, so{' '}
+        <Mono>{'{constructor}'}</Mono> or <Mono>{'{__proto__}'}</Mono> is no field of any kind.
       </P>
 
       <H3>Rich text and its sanitiser</H3>
@@ -173,7 +177,7 @@ export function Section() {
           ['DELETE', '/designs/:designId',                            'Reset: the location falls back to the group\'s design, the group to the built-in.'],
           ['PUT',    '/look',                                         'The tenant\'s look (header and footer).'],
           ['DELETE', '/look',                                         'Back to the built-in look.'],
-          ['POST',   '/test',                                         'Sends what is on screen, saved or not, with the sample fields, subject "[TEST] ...", through the location\'s sender (a group-only kind or All locations: mailVenue()). 20 an hour per tenant, counted from email_log.'],
+          ['POST',   '/test',                                         'Sends what is on screen, saved or not, with the sample fields, subject "[TEST] ...", through the location\'s sender (a group-only kind or All locations: mailVenue()). 20 an hour per tenant, counted from email_log: under pg_advisory_xact_lock(hashtext(\'email-test:\' || tenant)) the count is read and the test\'s row written queued in one transaction (its place in the count), then marked sent or failed after the send, so tests sent at once can\'t all read the same count.'],
           ['POST',   '/send-test',                                    'The Widget test page: a booking email\'s saved design with sample fields through the venue\'s sender. Body { venue_id, type, to }.'],
           ['GET',    '/log?venue_id=&limit=',                         'The Sent emails tab.'],
           ['GET',    '/settings/:venueId',                            'Read a venue\'s email settings (keys hidden).'],
@@ -195,7 +199,7 @@ export function Section() {
         <Mono>admin/src/pages/EmailTemplates.jsx</Mono> (lazy, its own chunk) has the Designs, Settings
         and Sent emails tabs; <Mono>?kind=</Mono> and <Mono>?venue=</Mono> open an email. The designer is{' '}
         <Mono>admin/src/components/emails/</Mono>: <Mono>EmailDesigner</Mono> (the picker, the Make
-        this location&apos;s own and Reset buttons, Save, the leave question), <Mono>BlockList</Mono>{' '}
+        one for this location and Reset buttons, Save, the leave question), <Mono>BlockList</Mono>{' '}
         (@dnd-kit, into and out of a section&apos;s columns), <Mono>BlockInspector</Mono>,{' '}
         <Mono>RichText</Mono> (TipTap 2, the field chip, the inline link row),{' '}
         <Mono>FieldPicker</Mono>, <Mono>LookEditor</Mono> and <Mono>EmailPreview</Mono> (the server&apos;s

@@ -148,7 +148,8 @@ export async function emailContext(tx, tenantId, venueId = null) {
   }
 }
 
-const DESIGN_COLUMNS = ['id', 'venue_id', 'kind', 'subject', 'preheader', 'design', 'updated_at', 'updated_by']
+/** A design row's columns, as designFor() reads them and the designer's routes send them. */
+export const DESIGN_COLUMNS = ['id', 'venue_id', 'kind', 'subject', 'preheader', 'design', 'updated_at', 'updated_by']
 
 /** The design a kind uses at a location (venueId) or for the group (null): its row, the group's, or the built-in. */
 export async function designFor(tx, tenantId, venueId, kindId) {

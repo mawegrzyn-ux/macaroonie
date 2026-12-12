@@ -61,14 +61,16 @@ export function MediaLibraryModal({
   const api = useApi()
   const qc  = useQueryClient()
   // Uploading and changing media needs Website, Menus, Menu screens, Till
-  // setup or Gift vouchers manage (the API's rule, routes/media.js: the card
-  // designer picks its pictures here); everyone else can browse.
+  // setup, Gift vouchers or Guest emails manage (the API's rule,
+  // routes/media.js: the card designer and the email designer pick their
+  // pictures here); everyone else can browse.
   const website = usePermission('website')
   const menus = usePermission('menus')
   const screens = usePermission('screens')
   const tills = usePermission('pos_setup')
   const vouchers = usePermission('vouchers')
-  const canEdit = website.canManage || menus.canManage || screens.canManage || tills.canManage || vouchers.canManage
+  const emails = usePermission('email_templates')
+  const canEdit = website.canManage || menus.canManage || screens.canManage || tills.canManage || vouchers.canManage || emails.canManage
 
   const [fullscreen, setFullscreen]   = useState(false)
   const [view, setView]               = useState('grid')           // 'grid' | 'list'

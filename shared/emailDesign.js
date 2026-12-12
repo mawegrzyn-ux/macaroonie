@@ -28,7 +28,7 @@
 // A kinds file (shared/emails/<area>.js) imports this file, never the
 // gathered shared/emails/index.js (rule 31).
 
-import { cleanRichText, richTextParts, emptyDoc, FIELD_KEY, LINK_FIELD, absoluteUrl, fieldText } from './emailRichText.js'
+import { cleanRichText, richTextParts, emptyDoc, FIELD_KEY, LINK_FIELD, absoluteUrl, fieldText, fieldOf } from './emailRichText.js'
 import { typedLink } from './links.js'
 
 export { emptyDoc }
@@ -101,9 +101,13 @@ export function kindFields(own, { venue = true } = {}) {
  */
 export const LOOK_FIELDS = Object.freeze([...VENUE_FIELDS.map(f => Object.freeze({ ...f, maybe_empty: true })), ...COMMON_FIELDS])
 
-/** Field definitions by key. */
+/**
+ * Field definitions by key, in a map with no prototype: {constructor} or
+ * {__proto__} is no field of any kind (read keys with fieldOf()). A later
+ * field of the same key wins.
+ */
 export function fieldMap(fields) {
-  return Object.fromEntries((fields || []).map(f => [f.key, f]))
+  return Object.assign(Object.create(null), Object.fromEntries((fields || []).map(f => [f.key, f])))
 }
 
 /**
@@ -325,12 +329,12 @@ export function lineTokens(text) {
 
 /** A one-line box with its fields filled: plain text (a field's line breaks as spaces). An unknown field is blank. */
 export function fillLine(text, values = {}, defs = {}) {
-  return lineTokens(text).parts.map(p => (p.text ?? p.bad ?? (defs[p.field] ? fieldText(p.field, { values, defs: {} }) : ''))).join('')
+  return lineTokens(text).parts.map(p => (p.text ?? p.bad ?? (fieldOf(defs, p.field) ? fieldText(p.field, { values, defs: {} }) : ''))).join('')
 }
 
 /** Whether a one-line box holds a maybe_empty field that is empty (H13: the block is left out). */
 export function lineHoldsEmpty(text, values = {}, defs = {}) {
-  return lineTokens(text).parts.some(p => p.field && defs[p.field]?.maybe_empty && !String(values[p.field] ?? '').trim())
+  return lineTokens(text).parts.some(p => p.field && fieldOf(defs, p.field)?.maybe_empty && !String(fieldOf(values, p.field) ?? '').trim())
 }
 
 // ── Rich text for the built-ins ─────────────────────────────
@@ -435,7 +439,7 @@ function lineProblems(text, defs, add, block, { subjectFields } = {}) {
   for (const p of parts) {
     if (p.bad) add('error', 'field', shorten(p.bad) + ' isn\'t a field in this email.', block)
     if (!p.field) continue
-    const def = defs[p.field]
+    const def = fieldOf(defs, p.field)
     if (!def) add('error', 'field', '{' + p.field + '} isn\'t a field in this email.', block)
     else if (def.type === 'link') add('error', 'field_type', '{' + p.field + '} is a link: put it on a button or a link, not in the words.', block)
     else if (subjectFields && !subjectFields.includes(p.field)) {
@@ -448,7 +452,7 @@ function linkProblems(href, defs, add, block) {
   const s = String(href ?? '').trim()
   const field = LINK_FIELD.exec(s)
   if (field) {
-    const def = defs[field[1]]
+    const def = fieldOf(defs, field[1])
     if (!def) add('error', 'field', '{' + field[1] + '} isn\'t a field in this email.', block)
     else if (def.type !== 'link') add('error', 'field_type', '{' + field[1] + '} is words, not a link address: pick a link field or type an address.', block)
     return
@@ -474,13 +478,13 @@ function pictureProblems(src, add, block, tenantId) {
 function richProblems(doc, defs, add, block) {
   const r = richTextParts(cleanRichText(doc))
   for (const k of new Set(r.fields)) {
-    const def = defs[k]
+    const def = fieldOf(defs, k)
     if (!def) add('error', 'field', '{' + k + '} isn\'t a field in this email.', block)
     else if (def.type === 'link') add('error', 'field_type', '{' + k + '} is a link: make it a link on some words, not the words themselves.', block)
   }
   for (const t of new Set(r.typed)) {
     const k = t.slice(1, -1)
-    add('error', 'field', defs[k] ? t + ' is typed as words: put it in with Insert field.' : t + ' isn\'t a field in this email.', block)
+    add('error', 'field', fieldOf(defs, k) ? t + ' is typed as words: put it in with Insert field.' : t + ' isn\'t a field in this email.', block)
   }
 }
 

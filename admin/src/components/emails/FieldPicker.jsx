@@ -17,6 +17,7 @@
 import { useRef, useState } from 'react'
 import { AlertCircle, AlertTriangle, Braces, Link2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { LINK_FIELD } from '@shared/emailRichText.js'
 
 export const WORD_TYPES = ['text', 'multiline']
 
@@ -135,7 +136,7 @@ export function LineInput({ label, value, onChange, fields, only, maxLength, pla
 export function LinkInput({ label = 'Link', value, onChange, fields, readOnly, testId, none = 'No link' }) {
   const links = (fields || []).filter(f => f.type === 'link')
   const v = String(value ?? '')
-  const field = /^\{([a-z_]{1,40})\}$/.exec(v.trim())?.[1] || null
+  const field = LINK_FIELD.exec(v.trim())?.[1] || null
   const typed = field ? '' : v
   return (
     <div data-testid={testId}>

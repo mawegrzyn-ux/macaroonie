@@ -104,7 +104,7 @@ function ColourChoice({ label, value, onChange, tokens, colours, allowNone = fal
         ))}
       </div>
       <ColourPicker label="Or a colour of its own" value={own} optional placeholder="Brand colour" size="touch"
-        fallback={colours?.[fallback] || null}
+        themeSwatches={false} fallback={colours?.[fallback] || null}
         onChange={hex => onChange(hex || fallback)} />
     </div>
   )

@@ -3,9 +3,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  normaliseDesign, normaliseLook, defaultLook, designProblems, lookProblems, richText, lineTokens, fillLine,
+  normaliseDesign, normaliseLook, defaultLook, designProblems, lookProblems, richText, lineTokens, fillLine, fieldMap,
   kindFields, commonValues, tokenColours, newBlock, newId, makeDesign, fieldsUsed, hasErrors, LIMITS, COMMON_FIELDS, VENUE_FIELDS,
 } from '../emailDesign.js'
+import { fieldText } from '../emailRichText.js'
 
 const TENANT = '11111111-1111-1111-1111-111111111111'
 const OTHER = '22222222-2222-2222-2222-222222222222'
@@ -109,6 +110,18 @@ test('a field that is not the kind\'s: one-line box, rich text field node, {key}
   const typed = check(design(...ok.blocks, b('text', { doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Dear {guest_name}' }] }] } })))
   assert.match(typed[0].message, /typed as words/)
   assert.deepEqual(codes(check(design(...ok.blocks, b('heading', { text: 'Hi {Guest Name}' })))), ['field'])
+  // Keys every object inherits are no field either.
+  const inherited = check(design(...ok.blocks, b('heading', { text: 'Hello {constructor} and {__proto__}' })), { subject: 'Hi {constructor}' })
+  assert.deepEqual(codes(inherited), ['field', 'field', 'field'])
+  assert.deepEqual(inherited.map(p => p.where), ['blocks', 'blocks', 'subject'])
+  for (const key of ['constructor', '__proto__']) {
+    const field = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'field', attrs: { key } }] }] }
+    assert.deepEqual(codes(check(design(...ok.blocks, b('text', { doc: field })))), ['field'], key)
+    assert.deepEqual(codes(check(design(...ok.blocks, b('button', { label: 'x', link: '{' + key + '}' })))), ['field'], key)
+  }
+  assert.equal(fillLine('Hi {constructor}{__proto__}', {}, fieldMap(KIND.fields)), 'Hi ')
+  assert.equal(fillLine('Hi {constructor}', {}), 'Hi ')
+  assert.equal(fieldText('constructor', { values: {}, defs: {} }), '')
 })
 
 test('a brace on its own is an error; {{ and }} are braces', () => {

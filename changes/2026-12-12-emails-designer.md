@@ -7,4 +7,6 @@
 - The designer points out problems as you type (a field the email doesn't have, a link that can't be sent, a missing manage link) and Save stays off until the errors are put right.
 - Every booking email now goes with a plain-text part beside the HTML, and can name the group with {brand}.
 - Old HTML templates were removed: every booking email uses its built-in design until one is made.
+- Guest emails Manage is enough to add pictures to the Media library for the Picture and Logo blocks.
+- The preview fits the email again when you switch between Desktop and Phone, and an email over 90 KB shows its warning under the size.
 - Migration 347 (email designs and the look).

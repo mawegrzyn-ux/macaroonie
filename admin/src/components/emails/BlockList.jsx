@@ -34,6 +34,7 @@ import {
   insertAt, removeBlock, patchBlockData, moveTargets, moveToTarget,
 } from '@/components/website-builder/blockTree'
 import { BLOCK_LABELS, COLUMN_TYPES, newBlock } from '@shared/emailDesign.js'
+import { LINK_FIELD } from '@shared/emailRichText.js'
 import { BlockInspector } from './BlockInspector'
 
 export const BLOCK_ICONS = {
@@ -61,7 +62,7 @@ export function blockSummary(block, fields) {
   const d = block.data || {}
   const label = key => (fields || []).find(f => f.key === key)?.label
   const linkWords = l => {
-    const m = /^\{([a-z_]{1,40})\}$/.exec(String(l || '').trim())
+    const m = LINK_FIELD.exec(String(l || '').trim())
     return m ? (label(m[1]) || l) : l
   }
   switch (block.type) {

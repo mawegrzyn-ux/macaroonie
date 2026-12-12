@@ -39,11 +39,25 @@ export const RICH_TEXT = Object.freeze({
   headingLevels: Object.freeze([2, 3]),
 })
 
-/** A field's key: lower-case letters and _, 1 to 40 of them. */
-export const FIELD_KEY = /^[a-z_]{1,40}$/
+// A field's key: lower-case letters and _, 1 to 40 of them. Every pattern
+// below is made from it, and the admin's editor imports them.
+const KEY = '[a-z_]{1,40}'
+
+/** A field's key. */
+export const FIELD_KEY = new RegExp('^' + KEY + '$')
 
 /** A link written as a field ({manage_link}). */
-export const LINK_FIELD = /^\{([a-z_]{1,40})\}$/
+export const LINK_FIELD = new RegExp('^\\{(' + KEY + ')\\}$')
+
+/** A {key} just typed at the end of the words, not after a second brace (the editor's input rule). */
+export const TYPED_FIELD = new RegExp('(?<!\\{)\\{(' + KEY + ')\\}$')
+
+/**
+ * A field's definition or value by its key, from the map's own entries only:
+ * FIELD_KEY lets 'constructor' and '__proto__' through, and a key the kind
+ * doesn't have must never read what every object inherits.
+ */
+export const fieldOf = (map, key) => (map != null && Object.hasOwn(map, key) ? map[key] : undefined)
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }
 
@@ -171,7 +185,7 @@ function cleanMarks(marks) {
 
 // ── What a tree holds ───────────────────────────────────────
 
-const TYPED_KEY = /\{([a-z_]{1,40})\}/g
+const TYPED_KEY = new RegExp('\\{(' + KEY + ')\\}', 'g')
 
 /**
  * What a tree holds, for the checks: { fields: [key], links: [href], typed:
@@ -219,9 +233,9 @@ export function resolveLink(href, { values = {}, defs = {}, origin = '' } = {}) 
   const s = String(href ?? '').trim()
   const field = LINK_FIELD.exec(s)
   if (field) {
-    const def = defs[field[1]]
+    const def = fieldOf(defs, field[1])
     if (!def || def.type !== 'link') return null
-    return absoluteUrl(values[field[1]], origin) || null
+    return absoluteUrl(fieldOf(values, field[1]), origin) || null
   }
   const typed = typedLink(s, { mail: true, paths: true })
   if (!typed) return null
@@ -230,12 +244,12 @@ export function resolveLink(href, { values = {}, defs = {}, origin = '' } = {}) 
 
 /** A field's value as text ('' for none). Only a multiline field keeps its line breaks. */
 export function fieldText(key, { values = {}, defs = {} } = {}) {
-  const v = String(values[key] ?? '')
-  return defs[key]?.type === 'multiline' ? v : v.replace(/\n/g, ' ')
+  const v = String(fieldOf(values, key) ?? '')
+  return fieldOf(defs, key)?.type === 'multiline' ? v : v.replace(/\n/g, ' ')
 }
 
 // A field that may be blank and is (H13): its line is left out.
-const emptyField = (key, ctx) => !!ctx.defs?.[key]?.maybe_empty && !String(ctx.values?.[key] ?? '').trim()
+const emptyField = (key, ctx) => !!fieldOf(ctx.defs, key)?.maybe_empty && !String(fieldOf(ctx.values, key) ?? '').trim()
 
 /** Whether inline content holds a maybe_empty field that is empty. */
 function holdsEmpty(nodes, ctx) {

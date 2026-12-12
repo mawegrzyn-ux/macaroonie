@@ -28,3 +28,8 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A test send counts toward 20 an hour per tenant from `email_log` (`%_test`), the Widget test page's too, but `/send-test` itself isn't limited.
 - Small words left elsewhere: `api/test/secrets-and-tokens.test.mjs` line 77's comment says "Booking emails"; `api/src/config/modules.js` line 121 holds a typographic apostrophe inside a string (older than PR 1). Pepper's Help keeps a "Booking emails" heading and `venues.jsx` / `ai/tools/site.js` their words on purpose (they mean the booking emails).
 
+**193. Found in the Emails PR 1 review, not built** *(noted 12 Dec 2026, Emails PR 1 review fixes)*
+- The Media library's module list lives in four places: `api/src/routes/media.js` and `mediaAltAi.js` and `admin/src/components/media/MediaLibrary.jsx` (website, Guest emails added in the review fixes) and `PICTURE_MODULES` in `shared/imageMakers.js` (pepper, not changed), so Guest emails Manage alone can upload and edit pictures but can't have Pepper make one. One list (rule 12) is not built.
+- A block's problems show at the top of its settings and as a mark on its row, not under the box they are about (a button's link, a picture's address): Help says so. Per-box problems are not built.
+- Typing in a saved text block and then undoing it leaves Save on: the editor's JSON differs from the stored one in key order and default attributes. Only opening the block no longer turns Save on.
+- In dark mode an order's "small" and "discount" total rows take the light text colour, not the muted one (readable; no booking email draws an order, PR 2's do).

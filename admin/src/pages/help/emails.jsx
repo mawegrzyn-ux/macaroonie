@@ -183,14 +183,17 @@ export function Section() {
 
       <H3>Problems the designer points out</H3>
       <P>
-        The designer checks the email as you type and shows a problem under the box it is in. The
-        same checks run when you save, preview or send a test, so what saves is what guests get.
+        The designer checks the email as you type. A problem in the subject or inbox line shows under
+        that box; a block&apos;s problems show at the top of its settings when you open it, and its row
+        in the list carries a red (problem) or amber (warning) mark. The same checks run when you
+        save, preview or send a test, so what saves is what guests get. An email over 90 KB is only
+        known once it is drawn: the warning shows under the size in the preview.
       </P>
       <DataTable
         head={['Kind', 'Examples', 'What happens']}
         rows={[
           ['Problem', 'A field the email doesn\'t have ("{gest_name} isn\'t a field in this email"); a link field where words go, or a words field as a link; a link that isn\'t an address; a picture that isn\'t https, isn\'t PNG, JPEG or GIF, or is another group\'s upload; an empty subject; the Details missing where the email needs it, or two of them; a section in a column; too many blocks.', 'Save stays off until it is put right. The preview keeps the last version without problems.'],
-          ['Warning', 'A picture with no words for it; a button with no link; a logo mail apps can\'t show; an email over 90 KB (Gmail cuts emails over 102 KB short); a field the email should have, left out (a booking email with no manage link: guests couldn\'t change or cancel).', 'Shown, but the email can be saved.'],
+          ['Warning', 'A picture with no words for it; a button with no link; a logo mail apps can\'t show; an email over 90 KB (Gmail cuts emails over 102 KB short; shown in the preview); a field the email should have, left out (a booking email with no manage link: guests couldn\'t change or cancel).', 'Shown, but the email can be saved.'],
         ]}
       />
 
@@ -247,7 +250,8 @@ export function Section() {
         through the location&apos;s email settings (for All locations, or an email that is the same at
         every location, the settings of the location that sends for the group). The subject starts
         with <strong>[TEST]</strong>, and it is listed in Sent emails. Up to 20 tests an hour for the
-        group. On the Look, the test is the look round the first email.
+        group, tests sent at the same moment included. On the Look, the test is the look round the
+        first email.
       </P>
 
       <H3>Saving and going back</H3>
@@ -257,7 +261,10 @@ export function Section() {
           <strong>Reset</strong> asks twice (<strong>Are you sure? This can&apos;t be undone.</strong>),
           then deletes the saved design: <strong>Reset to the built-in design</strong> for All
           locations, <strong>Use the group&apos;s design</strong> for a location,{' '}
-          <strong>Use the built-in look</strong> for the look.
+          <strong>Use the built-in look</strong> for the look. After{' '}
+          <strong>Make one for this location</strong>, before it is saved, Reset is{' '}
+          <strong>Discard it</strong>: nothing saved is deleted, the location goes on using the
+          group&apos;s design (or the built-in).
         </li>
       </ul>
 
@@ -266,8 +273,9 @@ export function Section() {
         The <strong>Guest emails</strong> permission (the Access page) covers every guest
         email. <strong>View</strong> opens the page, the designs, the preview and Sent emails, with a
         View only notice; nothing can be changed. <strong>Manage</strong> saves and resets designs,
-        location designs and the look, sends tests and changes Settings. Online ordering, Gift
-        vouchers or Loyalty permission gives nothing here.
+        location designs and the look, sends tests and changes Settings, and adds pictures to the
+        Media library for the Picture and Logo blocks. Online ordering, Gift vouchers or Loyalty
+        permission gives nothing here.
       </P>
 
       <H3>Email providers</H3>
@@ -353,8 +361,9 @@ export function Section() {
           <p className="text-sm font-semibold">Save is greyed out</p>
           <p className="text-sm text-muted-foreground">
             Either nothing has changed since the last save, or the email has a problem: it is shown
-            in red under the box it is in, and above the preview. A field name with a typo is the
-            usual one: pick the field from the Field picker instead of typing it.
+            in red under the subject or inbox line, or at the top of a block&apos;s settings (its row
+            is marked), and above the preview. A field name with a typo is the usual one: pick the
+            field from the Field picker instead of typing it.
           </p>
         </div>
         <div className="space-y-1.5 border rounded-xl px-4 py-3">

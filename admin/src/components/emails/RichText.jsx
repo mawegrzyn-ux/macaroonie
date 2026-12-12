@@ -29,9 +29,9 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { typedLink } from '@shared/links.js'
+import { LINK_FIELD, TYPED_FIELD, fieldOf } from '@shared/emailRichText.js'
+import { fieldMap } from '@shared/emailDesign.js'
 import { FieldPicker, WORD_TYPES } from './FieldPicker'
-
-const LINK_FIELD = /^\{([a-z_]{1,40})\}$/
 
 /** Whether an address is one of the email's link fields, written {key}. */
 export function isLinkField(url, fields) {
@@ -42,7 +42,7 @@ export function isLinkField(url, fields) {
 // The field node: an inline atom with its key. Its chip shows the field's
 // label (labels), red when the key isn't one of the email's.
 function fieldNode(fields) {
-  const byKey = Object.fromEntries((fields || []).map(f => [f.key, f]))
+  const byKey = fieldMap(fields)
   return Node.create({
     name: 'field',
     group: 'inline',
@@ -66,7 +66,7 @@ function fieldNode(fields) {
     renderText({ node }) { return '{' + node.attrs.key + '}' },
     addNodeView() {
       return ({ node }) => {
-        const def = byKey[node.attrs.key]
+        const def = fieldOf(byKey, node.attrs.key)
         const dom = document.createElement('span')
         dom.contentEditable = 'false'
         dom.dataset.field = node.attrs.key
@@ -80,9 +80,9 @@ function fieldNode(fields) {
     addInputRules() {
       return [new InputRule({
         // {key} just typed, not after a second brace.
-        find: /(?<!\{)\{([a-z_]{1,40})\}$/,
+        find: TYPED_FIELD,
         handler: ({ state, range, match }) => {
-          if (!byKey[match[1]]) return null
+          if (!fieldOf(byKey, match[1])) return null
           state.tr.replaceWith(range.from, range.to, this.type.create({ key: match[1] }))
         },
       })]
@@ -142,7 +142,10 @@ export function RichText({ doc, onChange, fields, readOnly = false, label = 'Wor
     editor.commands.setContent(doc, false)
   }, [doc, editor])
 
-  useEffect(() => { editor?.setEditable(!readOnly) }, [editor, readOnly])
+  // No update event: a saved doc read back by the editor differs from the
+  // stored JSON in key order and default attributes, and would mark the
+  // email as changed when nothing was.
+  useEffect(() => { editor?.setEditable(!readOnly, false) }, [editor, readOnly])
 
   if (!editor) return null
 

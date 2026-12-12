@@ -34,7 +34,7 @@ import {
   normaliseDesign, normaliseLook, defaultLook, designProblems, lookProblems, fillLine, lineHoldsEmpty,
   commonValues, tokenColours, fieldMap, LOOK_FIELDS, PADDING, FONT_STACK, emailPicture,
 } from './emailDesign.js'
-import { esc, richTextHtml, richTextPlain, resolveLink, absoluteUrl, LINK_FIELD } from './emailRichText.js'
+import { esc, richTextHtml, richTextPlain, resolveLink, absoluteUrl, LINK_FIELD, fieldOf } from './emailRichText.js'
 import { readableOn } from './themeKit.js'
 
 export const SCHEMES = Object.freeze(['auto', 'light', 'dark'])
@@ -66,9 +66,9 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
   const k = kind || { fields: [], venue: true }
   const defs = fieldMap(k.fields)
   const lookDefs = fieldMap(LOOK_FIELDS)
-  const allDefs = { ...lookDefs, ...defs }
+  const allDefs = fieldMap([...LOOK_FIELDS, ...(k.fields || [])])
   const raw = { ...commonValues(brand), ...fields }
-  const values = Object.fromEntries(Object.entries(raw).map(([key, v]) => [key, cleanValue(v, allDefs[key])]))
+  const values = Object.fromEntries(Object.entries(raw).map(([key, v]) => [key, cleanValue(v, fieldOf(allDefs, key))]))
   const origin = values.site_link
   const colours = tokenColours(brand?.colours)
   const mode = SCHEMES.includes(scheme) ? scheme : 'auto'
@@ -110,7 +110,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
     const s = String(link ?? '').trim()
     if (!s) return null
     const field = LINK_FIELD.exec(s)
-    if (field && ctx.defs[field[1]]?.maybe_empty && !values[field[1]]) return null
+    if (field && fieldOf(ctx.defs, field[1])?.maybe_empty && !fieldOf(values, field[1])) return null
     return resolveLink(s, { values, defs: ctx.defs, origin })
   }
   const pictureOf = src => {
@@ -266,7 +266,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
       const rows = lines.map(li => {
         const sub = arr(li.sub).map(s => cleanValue(s)).filter(s => s.trim())
         const name = (li.qty != null ? esc(cleanValue(li.qty)) + ' x ' : '') + esc(cleanValue(li.name))
-          + sub.map(s => '<br><span' + attr('style', 'font-size:13px;color:' + m) + '>' + esc(s) + '</span>').join('')
+          + sub.map(s => '<br><span class="e-s"' + attr('style', 'font-size:13px;color:' + m) + '>' + esc(s) + '</span>').join('')
         return '<tr><td' + attr('style', cell + 'padding:6px 12px 6px 0;color:' + t) + '>' + name + '</td><td align="right"' + attr('style', cell + 'padding:6px 0;color:' + t + ';text-align:right;white-space:nowrap') + '>' + esc(cleanValue(li.amount)) + '</td></tr>'
       })
       totals.forEach((tot, i) => {
@@ -372,6 +372,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
     ['.e-rule p', 'border-top-color:' + DARK.border],
     ['.e-table td', 'color:' + DARK.text + ';border-color:' + DARK.border],
     ['.e-table td.e-l', 'color:' + DARK.muted],
+    ['.e-table .e-s', 'color:' + DARK.muted],
   ]
   for (const [key, cls] of darkClasses) {
     const [kindOf, colour] = key.split('|')

@@ -31,7 +31,7 @@
 // Edit / Preview switch. View only (Guest emails View): everything can be
 // opened and previewed, nothing changed, saved or sent.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { Eye, Loader2, Pencil, RotateCcw, Save, Send } from 'lucide-react'
@@ -191,7 +191,14 @@ export default function EmailDesigner({ canManage }) {
 
   const resetRow = isLook ? null : venueId ? venueRow : groupRow
   const canReset = canManage && !!current && (isLook ? !!ctx?.look : venueId ? (!!venueRow || own) : !!groupRow)
-  const resetWords = isLook ? 'Use the built-in look' : venueId ? 'Use the group\'s design' : 'Reset to the built-in design'
+  // Make one for this location, not saved: Reset only drops the copy.
+  const unsavedOwn = !isLook && !!venueId && !venueRow && own
+  const resetWords = isLook ? 'Use the built-in look' : unsavedOwn ? 'Discard it' : venueId ? 'Use the group\'s design' : 'Reset to the built-in design'
+  const resetAsk = isLook ? 'Use the built-in look? The group\'s look is deleted.'
+    : unsavedOwn ? 'Discard this location\'s design? It isn\'t saved: the location goes on using ' + (groupRow ? 'the group\'s design.' : 'the built-in design.')
+      : venueId ? 'Use the group\'s design? This location\'s own design is deleted.'
+        : 'Reset to the built-in design? The group\'s design for this email is deleted.'
+  const resetSure = unsavedOwn ? 'Are you sure? What you made here is lost.' : 'Are you sure? This can\'t be undone.'
   const reset = useMutation({
     mutationFn: () => (isLook
       ? api.delete('/email-templates/look')
@@ -221,22 +228,24 @@ export default function EmailDesigner({ canManage }) {
   }
 
   // ── Layout ────────────────────────────────────────────────
-  const body = useRef(null)
+  // The room the two panes share, watched from when their container mounts
+  // (after Loading, and again when the layout changes at 1015 px).
   const [room, setRoom] = useState(1200)
-  useLayoutEffect(() => {
-    const el = body.current
-    if (!el) return undefined
+  const watching = useRef(null)
+  const body = useCallback(el => {
+    watching.current?.disconnect()
+    watching.current = null
+    if (!el) return
     const measure = () => setRoom(el.clientWidth || 1200)
     measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [wide])
+    watching.current = new ResizeObserver(measure)
+    watching.current.observe(el)
+  }, [])
   const listWidth = room >= 1040 ? 420 : 360
 
   const source = !kind ? null
     : groupOnly ? { words: 'The ' + kind.label.toLowerCase() + ' email is the same at every location.', row: groupRow }
-    : !venueId ? { words: groupRow ? 'The group\'s design: every location without its own design uses it.' : 'The built-in design: every location without its own design uses it. Save to make it the group\'s.', row: groupRow }
+    : !venueId ? { words: groupRow ? 'The group\'s design: every location without its own design uses it.' : 'The built-in design: every location without its own design uses it. Change it and save to make it the group\'s.', row: groupRow }
     : venueRow ? { words: 'This location\'s own design.', row: venueRow }
     : own ? { words: 'This location\'s own design, not saved yet.' }
     : { words: groupRow ? 'This location uses the group\'s design.' : 'This location uses the built-in design.', inherits: true }
@@ -369,11 +378,7 @@ export default function EmailDesigner({ canManage }) {
           )}
           {(ask === 'reset' || ask === 'reset-sure') && (
             <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 space-y-2" role="alert" data-testid="email-reset-ask">
-              <p className="text-sm">
-                {ask === 'reset'
-                  ? resetWords + '? ' + (isLook ? 'The group\'s look is deleted.' : venueId ? 'This location\'s own design is deleted.' : 'The group\'s design for this email is deleted.')
-                  : 'Are you sure? This can\'t be undone.'}
-              </p>
+              <p className="text-sm">{ask === 'reset' ? resetAsk : resetSure}</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => setAsk(null)}
                   className="min-h-[48px] px-4 rounded-md border text-sm hover:bg-accent touch-manipulation">Keep it</button>

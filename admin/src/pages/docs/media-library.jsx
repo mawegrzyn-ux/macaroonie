@@ -29,7 +29,7 @@ export function Section() {
         <Mono>routes/media.js</Mono> (<Mono>/api/media</Mono>).
       </P>
       <P>
-        Uploads and changes need Website, Menus, Menu screens, Till setup or Gift vouchers manage
+        Uploads and changes need Website, Menus, Menu screens, Till setup, Gift vouchers or Guest emails manage
         (<Mono>PERM.manage</Mono> in <Mono>routes/media.js</Mono>; the modal&apos;s <Mono>canEdit</Mono> is the
         same list). Pictures up to 12 MB; MP4 / WebM videos up
         to 150 MB (migration 167, for menu screens): <Mono>req.parts()</Mono> gets a 150 MB limit
@@ -82,7 +82,7 @@ export function Section() {
       <P>
         <Mono>POST /api/ai/media/items/:id/alt-text</Mono> (<Mono>routes/mediaAltAi.js</Mono>, registered by
         the website area at <Mono>/api/ai/media</Mono> for the 5 minute proxy timeout). Guards: media
-        manage (Website, Menus, Menu screens, Till setup or Gift vouchers, as the library&apos;s uploads) and
+        manage (Website, Menus, Menu screens, Till setup, Gift vouchers or Guest emails, as the library&apos;s uploads) and
         AI assistant view; 30 a minute. The id is checked as a UUID and read inside{' '}
         <Mono>withTenant()</Mono> with the site&apos;s <Mono>tenant_site.language</Mono>: another
         group&apos;s picture is 404, a video 422; then <Mono>pepperOn()</Mono> (403 when Pepper is off).{' '}

@@ -7,7 +7,9 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 
-const { as, ok, sql, closeApp } = await import('./support/app.mjs')
+const { as, ok, sql, closeApp, getApp } = await import('./support/app.mjs')
+const { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } = await import('../src/middleware/auth.js')
+const { default: sharp } = await import('sharp')
 const { resetAndSeed, A, B } = await import('./support/seed.mjs')
 const { processEmailJob } = await import('../src/jobs/emailWorker.js')
 const { mailVenue, mailFrom } = await import('../src/services/guestEmails.js')
@@ -107,6 +109,39 @@ test('View reads and previews; saving, the look, resets and test sends need Mana
   const viewer = as(A.viewer, ids.a)
   assert.equal((await viewer.get('/api/email-templates/context')).status, 403)
   assert.equal((await viewer.post('/api/email-templates/preview', draft())).status, 403)
+})
+
+// One PNG into the tenant's Media library as the designer's picture boxes send it.
+async function upload(sub, name) {
+  const data = await sharp({ create: { width: 60, height: 40, channels: 3, background: '#a03050' } }).png().toBuffer()
+  const boundary = '----email' + Math.random().toString(16).slice(2)
+  const payload = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: image/png\r\n\r\n`),
+    data, Buffer.from(`\r\n--${boundary}--\r\n`),
+  ])
+  const res = await (await getApp()).inject({
+    method: 'POST', url: '/api/media/items/upload?scope=emails', payload,
+    headers: { authorization: 'Bearer test:' + sub, 'x-tenant-id': ids.a, 'content-type': `multipart/form-data; boundary=${boundary}`, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET },
+  })
+  return { status: res.statusCode, json: res.json() }
+}
+
+test('the designer\'s pictures: Guest emails Manage uploads to the Media library, View can\'t', async () => {
+  const none = { website: 'none', menus: 'none', screens: 'none', pos_setup: 'none', vouchers: 'none' }
+  for (const [key, level] of [['email_maker', 'manage'], ['email_looker', 'view']]) {
+    const role = await ok(owner.post('/api/access/roles', { key, label: 'Zqe ' + key, permissions: { ...none, email_templates: level } }), key)
+    await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id)
+              VALUES (${ids.a}, ${'a-' + key + '@test.local'}, 'operator', ${'a-' + key}, ${role.id})`
+  }
+  const made = await upload('a-email_maker', 'email-logo.png')
+  assert.equal(made.status, 201, JSON.stringify(made.json))
+  const refused = await upload('a-email_looker', 'nope.png')
+  assert.equal(refused.status, 403, 'Guest emails view can\'t upload')
+  // And the picture goes on a design.
+  const saved = await ok(as('a-email_maker', ids.a).put('/api/email-templates/designs',
+    draft({ design: design(...GOOD().blocks, b('image', { src: made.json.url, alt: 'Logo' })) })))
+  assert.equal(saved.design.blocks.at(-1).data.src, made.json.url)
+  await sql`DELETE FROM email_templates WHERE tenant_id = ${ids.a}`
 })
 
 test('every refusal of 2.3 is a 422 with its problem, through PUT /designs and POST /preview; warnings save', async () => {
@@ -344,6 +379,32 @@ test('POST /test sends the draft as it is, refuses one with errors, and the 21st
   const bTest = await bOwner.post('/api/email-templates/test', { ...draft({ venue_id: bVenue }), to: 'b@zqe.test' })
   assert.notEqual(bTest.status, 429)
   await sql`DELETE FROM email_log WHERE tenant_id = ${ids.a} AND subject = 'Zqe filler'`
+})
+
+test('POST /test sent 25 at once: 20 go and 5 are 429s, each sent one logged once', async () => {
+  await sql`DELETE FROM email_log WHERE tenant_id = ${ids.a} AND template_type LIKE '%\_test'`
+  const n = sent.length
+  const res = await Promise.all(Array.from({ length: 25 }, (_, i) =>
+    owner.post('/api/email-templates/test', { ...draft(), to: `burst${i}@zqe.test` })))
+  const codes = res.map(r => r.status).sort()
+  assert.deepEqual(codes, [...Array(20).fill(200), ...Array(5).fill(429)], codes.join(','))
+  assert.equal(sent.length, n + 20, 'twenty sent')
+  const rows = await sql`SELECT status, count(*)::int AS n FROM email_log WHERE tenant_id = ${ids.a} AND recipient LIKE 'burst%' GROUP BY status`
+  assert.deepEqual(rows.map(r => ({ ...r })), [{ status: 'sent', n: 20 }], 'one row each, none left queued')
+  await sql`DELETE FROM email_log WHERE tenant_id = ${ids.a} AND template_type LIKE '%\_test'`
+
+  // A send the provider refuses: its row is marked failed, with the subject as drawn.
+  const stub = globalThis.fetch
+  globalThis.fetch = async (url, opts) => (String(url).startsWith('https://api.sendgrid.com/')
+    ? new Response('{"errors":[{"message":"Zqe refused"}]}', { status: 400 }) : stub(url, opts))
+  let failed
+  try { failed = await owner.post('/api/email-templates/test', { ...draft(), to: 'fails@zqe.test' }) } finally { globalThis.fetch = stub }
+  assert.equal(failed.status, 422, failed.body)
+  const [row] = await sql`SELECT status, subject, error FROM email_log WHERE tenant_id = ${ids.a} AND recipient = 'fails@zqe.test'`
+  assert.equal(row.status, 'failed')
+  assert.equal(row.subject, '[TEST] Booked at Soho')
+  assert.ok(row.error)
+  await sql`DELETE FROM email_log WHERE tenant_id = ${ids.a} AND template_type LIKE '%\_test'`
 })
 
 test('POST /send-test still sends the saved booking design with sample fields', async () => {

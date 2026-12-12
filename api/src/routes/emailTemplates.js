@@ -22,7 +22,7 @@ import { httpError } from '../middleware/error.js'
 import { sendEmail } from '../services/emailSvc.js'
 import { seal, unseal } from '../services/vault.js'
 import {
-  emailContext, lookFor, buildGuestEmail, renderGuestEmail, mailVenue, mailFrom,
+  emailContext, lookFor, buildGuestEmail, renderGuestEmail, mailVenue, mailFrom, DESIGN_COLUMNS,
 } from '../services/guestEmails.js'
 import { kindOf } from '../../../shared/emails/index.js'
 import {
@@ -67,8 +67,6 @@ const DesignBody  = z.object(Draft)
 const TestBody    = z.object({ ...Draft, look: Look.nullable().optional(), to: z.string().email() })
 const LookBody    = z.object({ look: Look })
 const ContextQuery = z.object({ venue_id: z.string().uuid().optional() })
-
-const DESIGN_COLUMNS = ['id', 'venue_id', 'kind', 'subject', 'preheader', 'design', 'updated_at', 'updated_by']
 
 // A check that refuses: 422 with the problems beside the words.
 class Refusal extends Error {
@@ -129,6 +127,16 @@ async function logTest(tenantId, type, to, subject, provider, providerId, status
       (${tenantId}, NULL, ${type}, ${to}, ${subject},
        ${provider}, ${providerId}, ${status}, ${error},
        ${status === 'sent' ? new Date() : null})
+  `).catch(() => {})
+}
+
+// A test send's log row, taken as its place in the hourly count, marked sent or failed.
+async function settleTest(tenantId, id, { subject, provider, providerId, status, error }) {
+  await withTenant(tenantId, tx => tx`
+    UPDATE email_log
+       SET subject = ${subject}, provider = ${provider}, provider_id = ${providerId},
+           status = ${status}, error = ${error}, sent_at = ${status === 'sent' ? new Date() : null}
+     WHERE id = ${id} AND tenant_id = ${tenantId}
   `).catch(() => {})
 }
 
@@ -282,10 +290,15 @@ export default async function emailTemplateRoutes(app) {
   // Sends what is on screen, saved or not, with the sample fields, through
   // the location's sender (a group-only kind, or All locations: mailVenue()),
   // subject "[TEST] ...", logged as <kind>_test. At most 20 an hour per
-  // tenant.
+  // tenant: the count and this send's log row (queued, its place in the
+  // count) are made under one lock per tenant in one transaction, so tests
+  // sent at once can't all read the same count. The row is then marked sent
+  // or failed.
   app.post('/test', { preHandler: PERM.manage }, guarded(async (req, reply) => {
     const body = TestBody.parse(req.body)
+    const type = body.kind + '_test'
     const data = await withTenant(req.tenantId, async tx => {
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${'email-test:' + req.tenantId}))`
       const [{ n }] = await tx`
         SELECT count(*)::int AS n FROM email_log
          WHERE tenant_id = ${req.tenantId}
@@ -302,22 +315,30 @@ export default async function emailTemplateRoutes(app) {
       } else {
         sender = await mailVenue(tx, req.tenantId, null)
       }
-      return { ...checked, look, sender }
+      const [slot] = await tx`
+        INSERT INTO email_log (tenant_id, booking_id, template_type, recipient, subject, status)
+        VALUES (${req.tenantId}, NULL, ${type}, ${body.to}, ${'[TEST] ' + body.subject}, 'queued')
+        RETURNING id`
+      return { ...checked, look, sender, slot: slot.id }
     })
     if (data.limited) return reply.code(429).send({ error: 'That is ' + TESTS_PER_HOUR + ' test emails in the last hour: try again later.' })
 
-    const out = await drawDraft({ tenantId: req.tenantId, ...data }, body, data.look, { fields: { guest_email: body.to } })
-    const subject = '[TEST] ' + out.subject
-    const type = body.kind + '_test'
     const { provider, credentials, from, replyTo } = mailFrom(data.sender.settings, data.sender.venue?.name)
+    let subject = '[TEST] ' + body.subject
     let result
     try {
-      result = await sendEmail({ provider, credentials, from, to: body.to, replyTo, subject, html: out.html, text: out.text })
+      const out = await drawDraft({ tenantId: req.tenantId, ...data }, body, data.look, { fields: { guest_email: body.to } })
+      subject = '[TEST] ' + out.subject
+      try {
+        result = await sendEmail({ provider, credentials, from, to: body.to, replyTo, subject, html: out.html, text: out.text })
+      } catch (err) {
+        throw httpError(422, `Test email failed: ${err.message}`)
+      }
     } catch (err) {
-      await logTest(req.tenantId, type, body.to, subject, provider, null, 'failed', err.message)
-      throw httpError(422, `Test email failed: ${err.message}`)
+      await settleTest(req.tenantId, data.slot, { subject, provider, providerId: null, status: 'failed', error: err.message })
+      throw err
     }
-    await logTest(req.tenantId, type, body.to, subject, result.provider, result.providerId, 'sent', null)
+    await settleTest(req.tenantId, data.slot, { subject, provider: result.provider, providerId: result.providerId, status: 'sent', error: null })
     return { ok: true, provider: result.provider, messageId: result.providerId, to: body.to, subject }
   }))
 

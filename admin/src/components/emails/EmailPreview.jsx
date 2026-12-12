@@ -87,6 +87,8 @@ export function EmailPreview({ body, blocked, problems }) {
 
   const shown = blocked ? problems : refused
   const kb = result ? Math.max(1, Math.round(result.bytes / 1024)) : null
+  // What only the drawn email can tell (over 90 KB: Gmail cuts it short).
+  const drawn = (result?.problems || []).filter(p => p.code === 'size')
 
   return (
     <div className="space-y-3" data-testid="email-preview">
@@ -103,6 +105,7 @@ export function EmailPreview({ body, blocked, problems }) {
           <p className="text-sm font-semibold truncate">{result.subject || '(no subject)'}</p>
           <p className="text-xs text-muted-foreground truncate">{result.preheader || '(no inbox line)'}</p>
           <p className="text-[11px] text-muted-foreground mt-0.5" data-testid="email-size">{kb} KB of Gmail's 102</p>
+          {drawn.length > 0 && <Problems list={drawn} className="mt-1" />}
         </div>
       )}
 
@@ -131,7 +134,10 @@ export function EmailPreview({ body, blocked, problems }) {
 }
 
 // The email at its width, scaled down to fit the space it has; its height
-// read from the document once it has loaded (and again as pictures come in).
+// read from the document once it has loaded (and again as pictures come in),
+// and again at a new width (Desktop or Phone: the same document reflows).
+// The body's own height is read, not the document's, which never shrinks
+// below the frame.
 function Frame({ html, width, dark }) {
   const box = useRef(null)
   const frame = useRef(null)
@@ -150,23 +156,24 @@ function Frame({ html, width, dark }) {
 
   const timers = useRef([])
   useEffect(() => () => timers.current.forEach(clearTimeout), [])
-  function onLoad() {
+  function measure() {
     const read = () => {
-      const doc = frame.current?.contentDocument
-      const h = doc?.documentElement?.scrollHeight
+      const body = frame.current?.contentDocument?.body
+      const h = body ? Math.max(body.scrollHeight, body.offsetHeight) : 0
       if (h) setHeight(h)
     }
     read()
     timers.current.forEach(clearTimeout)
     timers.current = [250, 1000, 2500].map(ms => setTimeout(read, ms))
   }
+  useEffect(() => { measure() }, [width]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const scale = Math.min(1, room / width)
   return (
     <div ref={box} className="w-full">
       <div className={cn('rounded-md border overflow-hidden mx-auto', dark ? 'bg-neutral-900' : 'bg-white')}
         style={{ width: width * scale, height: height * scale }}>
-        <iframe ref={frame} title="Email preview" sandbox="allow-same-origin" srcDoc={framed(html)} onLoad={onLoad}
+        <iframe ref={frame} title="Email preview" sandbox="allow-same-origin" srcDoc={framed(html)} onLoad={measure}
           data-testid="email-preview-frame"
           style={{ width, height, border: 0, transform: 'scale(' + scale + ')', transformOrigin: '0 0', colorScheme: dark ? 'dark' : 'light', display: 'block' }} />
       </div>

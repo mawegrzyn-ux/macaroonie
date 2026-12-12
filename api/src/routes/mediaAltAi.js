@@ -18,7 +18,7 @@ import { altTextFor, pictureForModel } from '../services/mediaAltAi.js'
 import { mediaBytes } from '../services/printDesignSvc.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 
-const MEDIA_MANAGE = requireAnyPermission(['website', 'menus', 'screens', 'pos_setup', 'vouchers'], 'manage')
+const MEDIA_MANAGE = requireAnyPermission(['website', 'menus', 'screens', 'pos_setup', 'vouchers', 'email_templates'], 'manage')
 
 export default async function mediaAltAiRoutes(app) {
   app.addHook('preHandler', requireAuth)
