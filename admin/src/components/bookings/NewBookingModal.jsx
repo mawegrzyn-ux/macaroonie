@@ -15,28 +15,43 @@
 // allocation, which go to the API as { date, time } on that clock.
 //
 // Staff go past the guest limits (BK2 R1): the amber box (LimitsBox.jsx)
-// names what the choice goes past before saving, from GET /bookings/limits:
-// on the slot step (the chosen slot, the covers picked) above Continue, on
-// the guest step (the held day and time, the guest step's covers) above
+// names what the choice goes past before saving: on the slot step the chosen
+// time's own limits (its staff grid row), on the guest step GET
+// /bookings/limits (the held day and time, the guest step's covers) above
 // Book, and in Manual allocation (its day, time and covers, with the
 // picker's lines, pickerLines.js) above Walk In and Continue.
+//
+// The slot step is the staff grid (GET /bookings/slots, R12, the phone's
+// New booking's too; staffGrid.js): any party size 1 to 99, and from the
+// venue's now on for today, three groups: free times, times past the usual
+// limits (amber), and Free if others move (who moves where, R14). Continue
+// holds the time (POST /bookings/holds; move_others for a moves time, which
+// moves those bookings at once, named on the guest step); Book confirms the
+// hold (POST /bookings). A refused save shows the server's words under the
+// buttons, and the times load again after a 409. Every Walk In sends
+// walk_in: true (source walk_in, R13); the server names it Walk In.
 
 import { useState, useEffect, useRef, useMemo } from 'react'
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { X, ChevronRight, Calendar, UserSearch, TriangleAlert, Zap } from 'lucide-react'
+import { X, ChevronRight, Calendar, UserSearch, TriangleAlert } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 import { useFormFill, FilledMark, PepperMark, filledClass } from '@/components/forms/fill'
-import { safeZone, venueTime, venueInstantIso, venueClock } from '@/components/bookings/venueTime'
+import { safeZone, venueTime, venueClock, venueToday } from '@/components/bookings/venueTime'
 import { useLimits, LimitsBox } from '@/components/bookings/LimitsBox'
 import { pickerLines } from '@/components/bookings/pickerLines'
+import { staffTimes, hasPlace, movesText, movedText } from '@/components/bookings/staffGrid'
 import { zonedInstant } from '@shared/localInfo.js'
 
 // Statuses an operator can assign when creating a booking
 const NEW_BOOKING_STATUSES = ['unconfirmed', 'confirmed', 'reconfirmed', 'arrived', 'seated']
+
+// A walk-in's booking: seated, no guest details, walk_in (source walk_in,
+// R13); with no name the server names it Walk In.
+const WALK_IN = covers => ({ walk_in: true, guest_email: null, covers, guest_notes: '', guest_phone: null, status: 'seated' })
 
 // Detect touch-capable device (tablet / phone) once at module load.
 // navigator.maxTouchPoints > 0 is true on every iOS/Android device.
@@ -57,6 +72,7 @@ const GuestSchema = z.object({
 // routes as here.
 export default function NewBookingModal({ venueId, date: initialDate, prefillTime = null, prefillTableId = null, openManual = false, onClose, onCreated }) {
   const api = useApi()
+  const qc = useQueryClient()
   const fill = useFormFill()
   const pv = fill?.values || {}
   const pHas = key => pv[key] !== undefined && pv[key] !== null
@@ -70,7 +86,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
   const bookedRef = useRef(null)
   const created = date => {
     const g = bookedRef.current
-    if (g) fill?.saved('Booked ' + g.guest_name + ', ' + g.covers + ' covers on ' + date, 'booking')
+    if (g) fill?.saved('Booked ' + (g.walk_in ? 'a walk-in' : g.guest_name) + ', ' + g.covers + ' covers on ' + date, 'booking')
     onCreated(date)
   }
   const touched = (key, value) => { fill?.clear(key); fill?.change(key, value) }
@@ -78,8 +94,9 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
   // Manual allocation state — set when admin bypasses the slot resolver
   const [manualAlloc,     setManualAlloc]     = useState(null)  // { date, time, tableIds, unallocated }
   const [showManualAlloc, setShowManualAlloc] = useState(openManual)
-  const [displaceAlloc,   setDisplaceAlloc]   = useState(null)   // { date, time, tableIds }
   const [bookingStatus,   setBookingStatus]   = useState('confirmed')
+  // Who the hold moved for a Free if others move time (the hold's moved list).
+  const [moved,           setMoved]           = useState([])
 
   // Customer search — debounced query driven by guest form fields
   const [customerQ,    setCustomerQ]    = useState('')
@@ -92,6 +109,13 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
   // the slot list refreshes for the new date.
   function handleDateChange(newDate) {
     setBookingDate(newDate)
+    setSlot(null)
+    autoSelectedRef.current = false
+  }
+  // A new party size: the times are those for it (the clicked time picked again).
+  function changeCovers(n) {
+    setCovers(n)
+    touched('covers', n)
     setSlot(null)
     autoSelectedRef.current = false
   }
@@ -161,17 +185,22 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
     queryFn:  () => api.get('/venues'),
   })
 
-  // Fetch available slots
+  // The staff grid: every time of an open day with its limits, and moves
+  // when moving others frees it (R12, R14).
   // IMPORTANT: this must be declared BEFORE the auto-select useEffect below,
-  // because the dep array [availableSlots, …] is evaluated during render and
+  // because the dep array [placeSlots, …] is evaluated during render and
   // referencing a const before its declaration is a TDZ error.
-  const { data: slotsRes, isLoading: loadingSlots } = useQuery({
-    queryKey: ['slots', venueId, bookingDate, covers],
-    queryFn:  () => api.get(`/venues/${venueId}/slots?date=${bookingDate}&covers=${covers}`),
+  const { data: slotsRes, isLoading: loadingSlots, refetch: refetchSlots } = useQuery({
+    queryKey: ['staff-slots', venueId, bookingDate, covers],
+    queryFn:  () => api.get(`/bookings/slots?venue_id=${venueId}&date=${bookingDate}&covers=${covers}`),
     enabled:  !!venueId && step === 'slot',
   })
   // The venue's clock: from the venues list, else the slots' own answer.
   const tz = venues.find(v => v.id === venueId)?.timezone ?? slotsRes?.timezone
+  const today = venueToday(tz)
+  // Today from the time running now on; the three groups (staffGrid.js).
+  const grid = useMemo(() => staffTimes(slotsRes?.slots, { date: bookingDate, today }), [slotsRes, bookingDate, today])
+  const placeSlots = grid.withPlace
 
   const { data: rulesRes } = useQuery({
     queryKey: ['booking-rules', venueId],
@@ -180,39 +209,40 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
   })
   const slotDuration = rulesRes?.slot_duration_mins ?? 90
 
-  const availableSlots = slotsRes?.slots?.filter(s => s.available) ?? []
-  const displaceSlots  = useMemo(
-    () => slotsRes?.slots?.filter(s => !s.available && s.displace_candidate != null) ?? [],
-    [slotsRes]
-  )
 
   // Refs for Walk-In-from-slot-step flow (avoids async state issues):
   //   walkInModeRef      — when true, holdMutation.onSuccess auto-confirms as Walk In instead of advancing to guest step
-  //   walkInDisplaceRef  — stores displacement alloc data synchronously so confirmDisplaceMutation reads it before React re-renders
   //   walkInManualRef    — stores manual alloc data synchronously so confirmOverrideMutation reads it before React re-renders
   //   holdDataRef        — sync mirror of holdData state so confirmMutation can read hold.id the same tick holdMutation.onSuccess fires
   const walkInModeRef    = useRef(false)
-  const walkInDisplaceRef = useRef(null)
   const walkInManualRef  = useRef(null)
   const holdDataRef      = useRef(null)
 
-  // Auto-select the slot matching prefillTime when slots arrive (canvas click flow)
+  // Each step opens at its top: the guest step's first line can be who moved,
+  // and the slot step is long enough to be scrolled when Continue is tapped.
+  const bodyRef = useRef(null)
+  useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0 }, [step, manualAlloc])
+
+  // Auto-select the time matching prefillTime when the times arrive (canvas
+  // click flow): a time with a free place, plain or past the limits.
   const autoSelectedRef = useRef(false)
   useEffect(() => {
-    if (!prefillTime || autoSelectedRef.current || !availableSlots.length || selectedSlot) return
-    const match = availableSlots.find(s => venueTime(s.slot_time, tz) === prefillTime)
+    if (!prefillTime || autoSelectedRef.current || !placeSlots.length || selectedSlot) return
+    const match = placeSlots.find(s => venueTime(s.slot_time, tz) === prefillTime)
     if (match) {
       autoSelectedRef.current = true
       setSlot(match)
     }
-  }, [availableSlots, prefillTime, selectedSlot, tz])
+  }, [placeSlots, prefillTime, selectedSlot, tz])
 
-  // Release the active hold (fire-and-forget DELETE) — called on Close, Cancel, and Back
+  // Release the active hold (fire-and-forget DELETE) — called on Close, Cancel, and Back.
+  // Bookings a move_others hold moved stay moved.
   function releaseHold() {
     if (holdData) {
       api.delete(`/bookings/holds/${holdData.id}`).catch(() => {})
       setHoldData(null)
     }
+    setMoved([])
   }
 
   // Wrap onClose so any active hold is always released before the modal unmounts
@@ -227,16 +257,24 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
     onSuccess: (hold) => {
       holdDataRef.current = hold
       setHoldData(hold)
+      // A move_others hold names who it moved (none when the time had come
+      // free since it was listed); they are moved already, so the lists refresh.
+      if (hold.moved?.length) {
+        setMoved(hold.moved)
+        qc.invalidateQueries({ queryKey: ['bookings', venueId] })
+      }
       if (walkInModeRef.current) {
         // Walk In clicked from slot step — confirm immediately without going to guest step
         walkInModeRef.current = false
-        confirmMutation.mutate({
-          guest_name: 'Walk In', guest_email: null,
-          covers, guest_notes: '', guest_phone: null, status: 'seated',
-        })
+        confirmMutation.mutate(WALK_IN(covers))
       } else {
         setStep('guest')
       }
+    },
+    // Taken since it was listed: the times load again.
+    onError: (e) => {
+      walkInModeRef.current = false
+      if (e.status === 409) { setSlot(null); refetchSlots() }
     },
   })
 
@@ -244,6 +282,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
   const confirmMutation = useMutation({
     mutationFn: (guestData) => api.post('/bookings', {
       hold_id:     (holdDataRef.current ?? holdData).id,
+      ...(guestData.walk_in ? { walk_in: true } : {}),
       guest_name:  guestData.guest_name,
       guest_email: guestData.guest_email,
       guest_phone: guestData.guest_phone ?? null,
@@ -269,6 +308,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
         time:        String(alloc.time).slice(0, 5),
         covers:      guestData.covers,
         table_ids:   alloc.unallocated ? [] : alloc.tableIds,
+        ...(guestData.walk_in ? { walk_in: true } : {}),
         guest_name:  guestData.guest_name,
         guest_email: guestData.guest_email,
         guest_phone: guestData.guest_phone ?? null,
@@ -283,116 +323,75 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
     },
   })
 
-  // Displacement booking — calls admin-override with displace_conflicts:true.
-  // Atomically moves blocking bookings off the target combination, then inserts this one.
-  // walkInDisplaceRef is read synchronously (state not yet updated when called from slot step).
-  const confirmDisplaceMutation = useMutation({
-    mutationFn: (guestData) => {
-      const dAlloc = walkInDisplaceRef.current ?? displaceAlloc
-      return api.post('/bookings/admin-override', {
-        venue_id:           venueId,
-        starts_at:          venueInstantIso(dAlloc.date, dAlloc.time, tz),
-        covers:             guestData.covers,
-        table_ids:          dAlloc.tableIds ?? [],
-        displace_conflicts: true,
-        guest_name:         guestData.guest_name,
-        guest_email:        guestData.guest_email,
-        guest_phone:        guestData.guest_phone ?? null,
-        guest_notes:        guestData.guest_notes ?? null,
-        status:             guestData.status ?? bookingStatus,
-      })
-    },
-    onSuccess: () => {
-      const date = (walkInDisplaceRef.current ?? displaceAlloc)?.date ?? bookingDate
-      walkInDisplaceRef.current = null
-      created(date)
-    },
-  })
+  // A time picked: the last refusal goes with the time it was about.
+  function pickSlot(slot) {
+    setSlot(slot)
+    fill?.clear('time')
+    holdMutation.reset()
+  }
 
+  // Continue: hold the time's place, or for a Free if others move time its
+  // combination with move_others (the bookings in the way move now).
   function handleSlotConfirm() {
     if (!selectedSlot) return
-
-    // Displacement slot — skip hold creation, go straight to guest details
-    if (selectedSlot.displace_candidate && !selectedSlot.available) {
-      const dc   = selectedSlot.displace_candidate
-      const time = venueTime(selectedSlot.slot_time, tz)
-      setDisplaceAlloc({ date: bookingDate, time, tableIds: dc.member_table_ids })
-      setStep('guest')
-      return
-    }
-
-    // Regular slot flow — create a hold first
-    const assignedTableId = selectedSlot.table_id ?? null
-    const assignedComboId = selectedSlot.combination_id ?? null
-    if (!assignedTableId && !assignedComboId) return
-    holdMutation.mutate({
-      venue_id:       venueId,
-      ...(assignedTableId ? { table_id: assignedTableId }       : {}),
-      ...(assignedComboId ? { combination_id: assignedComboId } : {}),
-      starts_at:   selectedSlot.slot_time,
-      covers,
-      guest_name:  'TBC',
-    })
+    const s = selectedSlot
+    const place = hasPlace(s)
+      ? (s.table_id ? { table_id: s.table_id } : { combination_id: s.combination_id })
+      : s.moves ? { combination_id: s.moves.combination_id, move_others: true } : null
+    if (!place) return
+    holdMutation.mutate({ venue_id: venueId, ...place, starts_at: s.slot_time, covers, guest_name: 'TBC' })
   }
 
   function onGuestSubmit(data) {
     bookedRef.current = data
-    if (displaceAlloc)    confirmDisplaceMutation.mutate(data)
-    else if (manualAlloc) confirmOverrideMutation.mutate(data)
-    else                  confirmMutation.mutate(data)
+    if (manualAlloc) confirmOverrideMutation.mutate(data)
+    else             confirmMutation.mutate(data)
   }
 
-  // Walk-in: skip all guest details, book immediately as Walk In (status: seated)
-  // Works from both the slot step (no hold yet) and the guest step (hold / manual / displace already set).
+  // Walk In from the slot step: hold the time, then book it at once as a
+  // walk-in (holdMutation.onSuccess), seated, no guest details.
   function handleWalkIn() {
-    const walkInData = {
-      guest_name: 'Walk In', guest_email: null,
-      covers, guest_notes: '', guest_phone: null, status: 'seated',
-    }
-    bookedRef.current = walkInData
+    if (!selectedSlot) return
+    bookedRef.current = WALK_IN(covers)
+    walkInModeRef.current = true
+    handleSlotConfirm()
+  }
 
-    if (displaceAlloc) {
-      confirmDisplaceMutation.mutate(walkInData)
-    } else if (manualAlloc) {
-      confirmOverrideMutation.mutate(walkInData)
-    } else if (holdData) {
-      // Guest step — hold already exists
-      confirmMutation.mutate(walkInData)
-    } else if (selectedSlot?.displace_candidate && !selectedSlot?.available) {
-      // Displacement slot chosen in slot step — derive alloc data and trigger directly.
-      // Use ref (not setState) so mutationFn reads fresh data the same render tick.
-      const dc   = selectedSlot.displace_candidate
-      const time = venueTime(selectedSlot.slot_time, tz)
-      walkInDisplaceRef.current = { date: bookingDate, time, tableIds: dc.member_table_ids }
-      confirmDisplaceMutation.mutate(walkInData)
-    } else if (selectedSlot) {
-      // Regular slot in slot step — create hold first, then auto-confirm in holdMutation.onSuccess
-      walkInModeRef.current = true
-      handleSlotConfirm()
-    }
+  // Back to the slot step: the hold goes, and any refusal shown with it.
+  function backToSlots() {
+    releaseHold()
+    setStep('slot')
+    setManualAlloc(null)
+    confirmMutation.reset()
+    confirmOverrideMutation.reset()
   }
 
   const showSuggestions = step === 'guest' && customerSuggestions.length > 0
 
-  // What the choice goes past (R1): the chosen slot on the slot step; on the
-  // guest step the held (or typed) day and time with the guest step's covers,
-  // and for Manual allocation the picker's lines too (R5). The guest step's
-  // own hold is left out of the covers count (hold_id): its covers are this
-  // booking's, so a party that fits is never named over the limit.
-  const slotClock = selectedSlot ? venueClock(selectedSlot.slot_time, tz) : null
-  const slotLimits = useLimits({ venueId, date: slotClock?.date, time: slotClock?.time, covers, enabled: step === 'slot' && !!slotClock })
+  // What the choice goes past (R1): the chosen time's own limits on the slot
+  // step (its staff grid row); on the guest step the held (or typed) day and
+  // time with the guest step's covers, and for Manual allocation the
+  // picker's lines too (R5). The guest step's own hold is left out of the
+  // covers count (hold_id): its covers are this booking's, so a party that
+  // fits is never named over the limit.
+  const slotLines = (selectedSlot?.limits ?? []).map(l => l.text)
   const heldAt = manualAlloc ? { date: manualAlloc.date, time: manualAlloc.time }
-    : displaceAlloc ? { date: displaceAlloc.date, time: displaceAlloc.time }
     : holdData ? venueClock(holdData.starts_at, tz) : null
-  const heldHoldId = !manualAlloc && !displaceAlloc && holdData ? holdData.id : null
+  const heldHoldId = !manualAlloc && holdData ? holdData.id : null
   const guestLimits = useLimits({ venueId, date: heldAt?.date, time: heldAt?.time, covers: Number(formCovers), holdId: heldHoldId, enabled: step === 'guest' && !!heldAt })
   const guestLines = [
     ...guestLimits.lines,
     ...(manualAlloc && !manualAlloc.unallocated ? pickerLines(manualAlloc.tableIds, Number(formCovers), tables, combinations) : []),
   ]
-  const footLines = step === 'guest' ? guestLines : slotLimits.lines
-  const footLoading = step === 'guest' ? guestLimits.loading : slotLimits.loading
-  const footCheck = step === 'guest' ? guestLimits : slotLimits
+  const footLines = step === 'guest' ? guestLines : slotLines
+  const footLoading = step === 'guest' && guestLimits.loading
+  const footCheck = step === 'guest' ? guestLimits : null
+  // A refused save, in the server's words, under the buttons (R12).
+  const saveError = (step === 'slot' ? holdMutation.error : null) ?? confirmMutation.error ?? confirmOverrideMutation.error
+  const confirming = confirmMutation.isPending || confirmOverrideMutation.isPending
+  const slotLabel = s => s.combination_id
+    ? (combinations.find(c => c.id === s.combination_id)?.name ?? 'combo')
+    : (tables.find(t => t.id === s.table_id)?.label ?? '')
 
   return (
     <>
@@ -431,7 +430,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
           {/* Step indicator */}
           <div className="flex items-center gap-1 px-5 py-3 text-xs border-b shrink-0">
             <span className={cn('font-medium', step === 'slot' ? 'text-primary' : 'text-muted-foreground')}>
-              {manualAlloc ? 'Manual allocation' : displaceAlloc ? 'Reassign & book' : 'Select slot'}
+              {manualAlloc ? 'Manual allocation' : 'Select slot'}
             </span>
             <ChevronRight className="w-3 h-3 text-muted-foreground" />
             <span className={cn('font-medium', step === 'guest' ? 'text-primary' : 'text-muted-foreground')}>
@@ -439,7 +438,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
             </span>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5">
+          <div ref={bodyRef} className="flex-1 overflow-y-auto p-5">
 
             {/* ── Step 1: Slot selection ─────────────────── */}
             {step === 'slot' && (
@@ -460,20 +459,22 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                     <span className="font-mono">{prefillTime}</span>
                     {!selectedSlot && (
                       <span className="text-muted-foreground ml-auto italic">
-                        {availableSlots.some(s => venueTime(s.slot_time, tz) === prefillTime) ? 'Auto-selected ↓' : 'No slot at this time'}
+                        {placeSlots.some(s => venueTime(s.slot_time, tz) === prefillTime) ? 'Auto-selected ↓' : 'No free table at this time'}
                       </span>
                     )}
                   </div>
                 )}
 
-                {/* A2: Covers — 48px (finger-sized) circular buttons */}
+                {/* A2: Covers — 48px (finger-sized) circular buttons for 1 to 8,
+                    and any party size 1 to 99 in the stepper under them (R12) */}
                 <div>
                   <label className="text-sm font-medium block mb-2">Covers</label>
-                  <div className="flex gap-2 flex-wrap">
+                  <div className="flex gap-2 flex-wrap" data-testid="nbm-covers">
                     {[1,2,3,4,5,6,7,8].map(n => (
                       <button
                         key={n}
-                        onClick={() => { setCovers(n); touched('covers', n) }}
+                        type="button"
+                        onClick={() => changeCovers(n)}
                         className={cn(
                           'w-12 h-12 rounded-full text-base font-medium border transition-colors touch-manipulation',
                           covers === n
@@ -485,75 +486,76 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                       </button>
                     ))}
                   </div>
+                  <div className="mt-2 flex items-center gap-3">
+                    <CoversInput value={covers} onChange={changeCovers} keypadBelow testid="nbm-covers-input" />
+                    {covers > 8 && <span className="text-xs text-muted-foreground">{covers} people</span>}
+                  </div>
                 </div>
 
-                {/* Slots — table is auto-assigned by the slot resolver */}
+                {/* The staff grid's times (R12): free, past the usual limits (amber),
+                    and free if others move (who moves where, R14) */}
                 <div>
                   <label className="text-sm font-medium block mb-1.5">Time slot</label>
                   {loadingSlots ? (
                     <p className="text-sm text-muted-foreground">Loading slots…</p>
-                  ) : availableSlots.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No available slots for {covers} covers on this date.</p>
-                  ) : (
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {availableSlots.map(slot => {
-                        const label = slot.combination_id
-                          ? (combinations.find(c => c.id === slot.combination_id)?.name ?? 'combo')
-                          : (tables.find(t => t.id === slot.table_id)?.label ?? '')
-                        return (
-                          <button
-                            key={slot.slot_time}
-                            onClick={() => { setSlot(slot); fill?.clear('time') }}
-                            title={label ? `Table: ${label}` : undefined}
-                            className={cn(
-                              'text-sm py-2 px-1 rounded-lg border text-center transition-colors touch-manipulation',
-                              selectedSlot?.slot_time === slot.slot_time
-                                ? 'bg-primary text-primary-foreground border-primary'
-                                : 'hover:bg-accent active:bg-accent/70'
-                            )}
-                          >
-                            <p className="font-medium">{venueTime(slot.slot_time, tz)}</p>
-                            {label && <p className="text-[10px] opacity-70 leading-tight">{label}</p>}
-                          </button>
-                        )
-                      })}
+                  ) : !placeSlots.length && !grid.movable.length ? (
+                    <p className="text-sm text-muted-foreground" data-testid="nbm-no-times">
+                      {!slotsRes?.slots?.length ? 'Closed on this day in the schedule: use Manual allocation.'
+                        : !grid.shown.length ? 'The booking times today have passed: use Manual allocation.'
+                        : `No table free for ${covers} on this day: use Manual allocation.`}
+                    </p>
+                  ) : null}
+                  {grid.free.length > 0 && (
+                    <div className="grid grid-cols-4 gap-1.5" data-testid="nbm-times">
+                      {grid.free.map(slot => (
+                        <SlotTile key={slot.slot_time} slot={slot} tz={tz} label={slotLabel(slot)}
+                          on={selectedSlot?.slot_time === slot.slot_time}
+                          onPick={() => pickSlot(slot)} />
+                      ))}
                     </div>
                   )}
-                  {/* Displacement slots — combination is blocked but only by unlocked bookings */}
-                  {displaceSlots.length > 0 && (
+                  {grid.past.length > 0 && (
                     <div className="mt-3">
-                      <div className="flex items-center gap-1.5 mb-1.5">
-                        <Zap className="w-3.5 h-3.5 text-amber-500" />
-                        <span className="text-xs font-medium text-amber-700">Available with table reassignment</span>
+                      <p className="text-xs font-medium text-amber-800 mb-1.5">Past the usual limits</p>
+                      <div className="grid grid-cols-4 gap-1.5" data-testid="nbm-past">
+                        {grid.past.map(slot => (
+                          <SlotTile key={slot.slot_time} slot={slot} tz={tz} label={slotLabel(slot)} past
+                            on={selectedSlot?.slot_time === slot.slot_time}
+                            onPick={() => pickSlot(slot)} />
+                        ))}
                       </div>
-                      <div className="grid grid-cols-4 gap-1.5">
-                        {displaceSlots.map(slot => {
-                          const dc = slot.displace_candidate
-                          const comboName = combinations.find(c => c.id === dc.combination_id)?.name
-                            ?? (dc.member_table_ids ?? []).map(id => tables.find(t => t.id === id)?.label ?? '').filter(Boolean).join('+')
+                    </div>
+                  )}
+                  {grid.movable.length > 0 && (
+                    <div className="mt-3">
+                      <p className="text-xs font-medium text-amber-800 mb-1.5">Free if others move</p>
+                      <div className="space-y-1.5" data-testid="nbm-moves">
+                        {grid.movable.map(slot => {
+                          const on = selectedSlot?.slot_time === slot.slot_time
                           return (
                             <button
-                              key={`d-${slot.slot_time}`}
-                              onClick={() => { setSlot(slot); fill?.clear('time') }}
-                              title={`Moves: ${(dc.conflicts ?? []).map(c => c.guest_name || `${c.covers} cov`).join(', ')}`}
+                              key={'m-' + slot.slot_time}
+                              type="button"
+                              onClick={() => pickSlot(slot)}
+                              aria-pressed={on}
+                              data-time={venueTime(slot.slot_time, tz)}
                               className={cn(
-                                'text-sm py-2 px-1 rounded-lg border text-center transition-colors touch-manipulation',
-                                selectedSlot?.slot_time === slot.slot_time && selectedSlot?.displace_candidate
-                                  ? 'bg-amber-500 text-white border-amber-500'
+                                'w-full min-h-[48px] flex items-center gap-3 px-3 py-1.5 rounded-lg border text-left text-sm transition-colors touch-manipulation',
+                                on ? 'bg-amber-500 text-white border-amber-500'
                                   : 'border-amber-300 bg-amber-50/60 text-amber-900 hover:bg-amber-100 active:bg-amber-200'
                               )}
                             >
-                              <p className="font-medium">{venueTime(slot.slot_time, tz)}</p>
-                              {comboName && <p className="text-[10px] opacity-70 leading-tight">{comboName}</p>}
+                              <span className="font-semibold tabular-nums shrink-0">{venueTime(slot.slot_time, tz)}</span>
+                              <span className="text-xs leading-snug min-w-0">Free if others move: {movesText(slot.moves)}</span>
                             </button>
                           )
                         })}
                       </div>
-                      <p className="text-[11px] text-amber-600 mt-1">Existing bookings will be reassigned to free tables.</p>
                     </div>
                   )}
 
                   {selectedSlot && (() => {
+                    const movesSlot   = !hasPlace(selectedSlot) && selectedSlot.moves
                     const slotEndMs   = new Date(selectedSlot.slot_time).getTime() + slotDuration * 60_000
                     const endHHMM     = venueTime(new Date(slotEndMs), tz)
                     const closesAt    = selectedSlot.sitting_closes_at?.slice(0, 5)
@@ -562,14 +564,16 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                     const overDoors     = doorsClose && endHHMM > doorsClose
                     return (
                       <>
-                        <p className="text-xs text-muted-foreground mt-2">
-                          Table:{' '}
-                          <span className="font-medium text-foreground">
-                            {selectedSlot.combination_id
-                              ? (combinations.find(c => c.id === selectedSlot.combination_id)?.name ?? 'combo')
-                              : (tables.find(t => t.id === selectedSlot.table_id)?.label ?? '—')}
-                          </span>
-                        </p>
+                        {movesSlot ? (
+                          <p className="text-xs text-amber-900 mt-2" data-testid="nbm-moves-note">
+                            Continue moves these bookings to other tables now: {movesText(selectedSlot.moves)}.
+                          </p>
+                        ) : (
+                          <p className="text-xs text-muted-foreground mt-2">
+                            Table:{' '}
+                            <span className="font-medium text-foreground">{slotLabel(selectedSlot) || '—'}</span>
+                          </p>
+                        )}
                         {overDoors && (
                           <div className="flex items-start gap-2 mt-2 px-3 py-2 rounded-lg bg-destructive/10 border border-destructive/30 text-xs text-destructive">
                             <TriangleAlert className="w-3.5 h-3.5 mt-0.5 shrink-0" />
@@ -592,6 +596,11 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
             {/* ── Step 2: Guest details ──────────────────── */}
             {step === 'guest' && (
               <form id="guest-form" onSubmit={handleSubmit(onGuestSubmit)} className="space-y-4">
+                {moved.length > 0 && (
+                  <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="nbm-moved-note">
+                    {movedText(moved)}
+                  </p>
+                )}
                 {/* Booking status */}
                 <div>
                   <label className="text-sm font-medium block mb-2">Booking status</label>
@@ -696,15 +705,16 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
           {/* Footer: the amber box over the buttons */}
           <div className="px-5 py-4 border-t shrink-0 space-y-3">
           {footLines.length > 0 && (
-            <div className="max-h-40 overflow-y-auto"><LimitsBox lines={footLines} testid="nbm-limits" onRetry={footCheck.failed ? footCheck.retry : undefined} /></div>
+            <div className="max-h-40 overflow-y-auto"><LimitsBox lines={footLines} testid="nbm-limits" onRetry={footCheck?.failed ? footCheck.retry : undefined} /></div>
           )}
           <div className="flex items-center justify-end gap-3 flex-wrap">
             {step === 'guest' ? (
               // Guest step: Back + Confirm
               <>
                 <button
-                  onClick={() => { releaseHold(); setStep('slot'); setManualAlloc(null); setDisplaceAlloc(null) }}
-                  className="text-sm px-4 py-2 border rounded-lg hover:bg-accent touch-manipulation"
+                  type="button"
+                  onClick={backToSlots}
+                  className="text-sm px-4 min-h-[48px] border rounded-lg hover:bg-accent touch-manipulation"
                 >
                   Back
                 </button>
@@ -712,44 +722,51 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                   type="submit"
                   form="guest-form"
                   data-testid="nbm-confirm"
-                  disabled={confirmMutation.isPending || confirmOverrideMutation.isPending || confirmDisplaceMutation.isPending || footLoading}
-                  className="text-sm px-4 py-2 bg-primary text-primary-foreground rounded-lg disabled:opacity-40 touch-manipulation"
+                  disabled={confirming || footLoading}
+                  className="text-sm px-4 min-h-[48px] bg-primary text-primary-foreground rounded-lg disabled:opacity-40 touch-manipulation"
                 >
-                  {(confirmMutation.isPending || confirmOverrideMutation.isPending || confirmDisplaceMutation.isPending) ? 'Confirming…'
+                  {confirming ? 'Confirming…'
                     : footLines.length ? 'Book past the limits' : 'Confirm booking'}
                 </button>
               </>
             ) : (
               // Slot step: Cancel + Manual allocation + Walk In + Continue
               <>
-                <button onClick={handleClose} className="text-sm px-4 py-2 border rounded-lg hover:bg-accent touch-manipulation">
+                <button type="button" onClick={handleClose} className="text-sm px-4 min-h-[48px] border rounded-lg hover:bg-accent touch-manipulation">
                   Cancel
                 </button>
                 <button
+                  type="button"
                   onClick={() => setShowManualAlloc(true)}
-                  className="text-sm px-4 py-2 border border-amber-400 text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg touch-manipulation"
+                  className="text-sm px-4 min-h-[48px] border border-amber-400 text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg touch-manipulation"
                 >
                   Manual allocation
                 </button>
                 <button
                   type="button"
                   onClick={handleWalkIn}
-                  disabled={!selectedSlot || holdMutation.isPending || confirmMutation.isPending || confirmDisplaceMutation.isPending || footLoading}
-                  className="text-sm px-4 py-2 border border-green-500 text-green-700 bg-green-50 hover:bg-green-100 rounded-lg disabled:opacity-40 touch-manipulation"
+                  data-testid="nbm-walk-in"
+                  disabled={!selectedSlot || holdMutation.isPending || confirming}
+                  className="text-sm px-4 min-h-[48px] border border-green-500 text-green-700 bg-green-50 hover:bg-green-100 rounded-lg disabled:opacity-40 touch-manipulation"
                 >
-                  {(holdMutation.isPending && walkInModeRef.current) || confirmMutation.isPending || confirmDisplaceMutation.isPending ? 'Confirming…'
+                  {(holdMutation.isPending && walkInModeRef.current) || confirming ? 'Confirming…'
                     : footLines.length ? 'Walk In past the limits' : 'Walk In'}
                 </button>
                 <button
+                  type="button"
                   onClick={handleSlotConfirm}
-                  disabled={!selectedSlot || holdMutation.isPending || (!selectedSlot?.table_id && !selectedSlot?.combination_id && !selectedSlot?.displace_candidate)}
-                  className="text-sm px-4 py-2 bg-primary text-primary-foreground rounded-lg disabled:opacity-40 touch-manipulation"
+                  data-testid="nbm-continue"
+                  disabled={!selectedSlot || holdMutation.isPending || confirming || (!hasPlace(selectedSlot) && !selectedSlot?.moves)}
+                  className="text-sm px-4 min-h-[48px] bg-primary text-primary-foreground rounded-lg disabled:opacity-40 touch-manipulation"
                 >
                   {holdMutation.isPending && !walkInModeRef.current ? 'Holding…' : 'Continue'}
                 </button>
               </>
             )}
           </div>
+          {saveError && (
+            <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="alert" data-testid="nbm-error">{saveError.message}</p>
+          )}
           </div>
         </div>
 
@@ -804,10 +821,8 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
           onWalkIn={(alloc) => {
             walkInManualRef.current = alloc
             setShowManualAlloc(false)
-            confirmOverrideMutation.mutate({
-              guest_name: 'Walk In', guest_email: null,
-              covers, guest_notes: '', guest_phone: null, status: 'seated',
-            })
+            bookedRef.current = WALK_IN(covers)
+            confirmOverrideMutation.mutate(WALK_IN(covers))
           }}
         />
       )}
@@ -816,11 +831,11 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
 }
 
 // ── Covers stepper (+/− with custom keypad on touch) ──────────
-function CoversInput({ value, onChange }) {
+function CoversInput({ value, onChange, keypadBelow = false, testid }) {
   const [showKeypad, setShowKeypad] = useState(false)
 
   return (
-    <div className="relative inline-block">
+    <div className="relative inline-block" data-testid={testid}>
       <div className="flex items-center gap-3">
         {/* Decrement */}
         <button
@@ -873,7 +888,7 @@ function CoversInput({ value, onChange }) {
         <>
           {/* Tap-outside dismisses */}
           <div className="fixed inset-0 z-[60]" onClick={() => setShowKeypad(false)} />
-          <div className="absolute left-0 bottom-full mb-2 z-[70] bg-background border rounded-2xl shadow-2xl p-4 w-56">
+          <div className={cn('absolute left-0 z-[70] bg-background border rounded-2xl shadow-2xl p-4 w-56', keypadBelow ? 'top-full mt-2' : 'bottom-full mb-2')}>
             <NumericKeypad
               initialValue={value}
               onConfirm={v => { onChange(v); setShowKeypad(false) }}
@@ -936,6 +951,31 @@ function NumericKeypad({ initialValue, onConfirm, onClose }) {
         ))}
       </div>
     </>
+  )
+}
+
+// ── A time on the slot step: its time and place; amber with "!" past a limit ──
+function SlotTile({ slot, tz, label, past = false, on, onPick }) {
+  const time = venueTime(slot.slot_time, tz)
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      aria-pressed={on}
+      data-time={time}
+      data-limits={past ? '1' : undefined}
+      aria-label={past ? time + ', past the usual limits' : undefined}
+      title={label ? `Table: ${label}` : undefined}
+      className={cn(
+        'relative min-h-[48px] text-sm py-1.5 px-1 rounded-lg border text-center transition-colors touch-manipulation',
+        on ? (past ? 'bg-amber-500 text-white border-amber-500' : 'bg-primary text-primary-foreground border-primary')
+          : past ? 'border-amber-400 text-amber-900 bg-amber-50/60 hover:bg-amber-100' : 'hover:bg-accent active:bg-accent/70'
+      )}
+    >
+      <p className="font-medium tabular-nums">{time}</p>
+      {label && <p className="text-[10px] opacity-70 leading-tight truncate">{label}</p>}
+      {past && <span className="absolute top-0.5 right-1 text-[10px] font-bold leading-none" aria-hidden="true">!</span>}
+    </button>
   )
 }
 
