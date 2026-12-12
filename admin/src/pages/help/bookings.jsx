@@ -146,6 +146,80 @@ export function Section() {
         "Save notes") to save changes.
       </InfoBox>
 
+      <H3>Booking emails</H3>
+      <P>
+        Guests get four emails about a booking. Each is designed on the <strong>Emails</strong> page,
+        under Table bookings in the Email picker (Guest emails explains the designer), for the whole
+        group or for one location. Until you save a design of your own, each uses its built-in one.
+      </P>
+      <DataTable
+        head={['Email', 'When it goes', 'The built-in design']}
+        rows={[
+          ['Booking confirmed', 'When a booking is confirmed (free or paid), and to a new email address when staff leave Send the booking confirmation to the new address ticked.', 'You\'re booked, the booking\'s details and a View or manage your booking button.'],
+          ['Booking reminder', 'Hours before the booking (Emails > Settings > Reminders; 24 by default).', 'See you soon, the details, a View your booking button and a note asking the guest to say if they can\'t make it.'],
+          ['Booking changed', 'When the guest changes the booking on the manage page, or staff save a change with Email the guest the new details ticked.', 'Booking updated, the new details and the manage button.'],
+          ['Booking cancelled', 'When the booking is cancelled, by the guest or by staff.', 'Booking cancelled, the details and a line inviting the guest to book again. No manage button: a cancelled booking can\'t be changed.'],
+        ]}
+      />
+      <P>
+        Besides the fields every guest email has (Guest emails, Text and fields), a booking email has
+        the booking&apos;s own:
+      </P>
+      <DataTable
+        head={['Field', 'Example', 'Notes']}
+        rows={[
+          ['{guest_name}', 'John Smith', 'The name on the booking, else the customer\'s.'],
+          ['{guest_email}', 'john@example.com', ''],
+          ['{guest_phone}', '+44 7700 900000', 'Often empty: a line holding it is left out when it is.'],
+          ['{booking_date}', 'Friday 15 May 2026', 'On the restaurant\'s clock, in its time zone.'],
+          ['{booking_time}', '19:30', 'The start, on the restaurant\'s clock.'],
+          ['{booking_end_time}', '21:00', 'Often empty.'],
+          ['{covers}', '4', 'The number of guests.'],
+          ['{table_label}', 'T5', 'Often empty (no table yet).'],
+          ['{status}', 'confirmed', ''],
+          ['{guest_notes}', 'Window seat please', 'The guest\'s own notes, on their lines. Often empty.'],
+          ['{booking_reference}', 'CO-A3F2', 'The location\'s first two letters and the booking\'s first four characters.'],
+          ['{manage_link}', 'A link to the guest\'s manage page', 'A link field: for a button or a link, never for words.'],
+        ]}
+      />
+      <P>
+        The <strong>Details</strong> block shows the date, the time (with the end time), the number
+        of guests and the reference; switch on <strong>Show the table</strong> and{' '}
+        <strong>Show the guest&apos;s notes</strong> to add those.
+      </P>
+      <InfoBox type="tip">
+        The manage link is how guests change or cancel without calling you. The designer warns you
+        when a confirmation, reminder or change email leaves it out.
+      </InfoBox>
+      <InfoBox type="info">
+        Each email goes to the email on the booking, and nowhere else. A booking with no email (staff
+        left the box empty, or a walk-in) gets none of them, and shows <strong>No email</strong>.
+      </InfoBox>
+
+      <H3>Guest manage page</H3>
+      <P>
+        The confirmation, reminder and change emails carry a link to the guest&apos;s own page (on
+        your website&apos;s address, /manage/ and the booking&apos;s own key), where the guest can,
+        without signing in:
+      </P>
+      <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
+        <li><strong>View</strong> their booking details (date, time, guests, table, status).</li>
+        <li><strong>Modify</strong> the date, time, or number of guests (if allowed).</li>
+        <li><strong>Cancel</strong> the booking with a double-confirmation (if allowed and before the cutoff).</li>
+      </ul>
+      <P>
+        What guests may do is set per location in Emails &gt; Settings (Guest permissions). The page
+        is themed with your brand colour and logo from <strong>Brand &amp; theme</strong>.
+      </P>
+      <P>
+        Its heading is your brand name (<strong>Brand &amp; theme</strong> &gt; Brand identity &gt;{' '}
+        <strong>Brand name</strong>; left empty, your account name), with the venue&apos;s name
+        under it, and the browser tab reads, for example, &quot;Your booking at Soho &ndash; One
+        Thai&quot;. A location with its own look and its own Site name is headed with that name
+        instead, for example &quot;One Thai Soho&quot;. A name change shows at once: it
+        doesn&apos;t wait for Publish.
+      </P>
+
       <H3>Booking statuses</H3>
       <DataTable
         head={['Status', 'Tile colour', 'When to use']}
@@ -220,7 +294,7 @@ export function Section() {
       <DataTable
         head={['Button', 'What you can change']}
         rows={[
-          ['Guest', 'The name, phone, email and the guest\'s own notes (allergies, occasion; up to 1000 characters). Leave the email empty for no email. The name can\'t be empty. A new email on a booking still to come ticks Send the booking confirmation to the new address; otherwise, after a new name, phone or email, Email the guest the new details (off) sends the change. A change to the notes alone sends no email and offers no tick; your emails show the notes only where their template uses them.'],
+          ['Guest', 'The name, phone, email and the guest\'s own notes (allergies, occasion; up to 1000 characters). Leave the email empty for no email. The name can\'t be empty. A new email on a booking still to come ticks Send the booking confirmation to the new address; otherwise, after a new name, phone or email, Email the guest the new details (off) sends the change. A change to the notes alone sends no email and offers no tick; your emails show the notes only where their design uses them.'],
           ['Time', 'The day, the time (to the minute) and the covers. The booking keeps its table and its length, and any time can be picked, as in the office. If the table is taken at the new time it says That table is taken then and nothing changes. The amber box names the limits the new time or covers go past, and Save reads Save past the limits. Email the guest the new details is ticked: untick it to send nothing. When the booking moves to another day, the list goes to that day.'],
           ['Ends', 'The end time, on the restaurant\'s clock. An end at or before the start time is the next day (a booking past midnight), and the panel says so with the booking\'s length. If the table is taken before then it says The table is taken before then. Email the guest the new details is ticked: untick it to send nothing.'],
           ['Table', 'The restaurant\'s tables by section, the booking\'s own picked. A table someone else has then shows who and when (Ann 19:00), also a booking from the day before that runs past midnight. Pick one table and a box says before you save who would be moved to another table to make room (Saving moves: Bob (2) T2 to T1), or No one else moves. When the table is too small for the party on its own, the booking goes to a set of joined tables with it that fits, and the box says so first (Goes to T1 + T2); Save then moves them, as when you drag a booking on the Timeline, and the panel lists who moved (Moved: Bob to T5). Tick two or more and Join tables puts the booking on them together, if they are all free then. Unallocated takes it off any table. A locked booking in the way stops the change, with the reason. The amber box says when the party is outside what you picked seats, or when the tables aren\'t one of the restaurant\'s combinations (they are added as one). Email the guest the new details is off unless you tick it.'],

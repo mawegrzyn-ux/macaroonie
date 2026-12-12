@@ -17,3 +17,14 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **191. Found in Emails PR 0, not built** *(noted 12 Dec 2026, Emails PR 0)*
 - Infra's notes (`docs/claude/areas/infra.md`, the `api/test/` key file and "A new area's fixture file needs an `order`") and Docs → Deployment → Testing (`admin/src/pages/docs/deployment.jsx`) still give booking emails as an example of a late fixture step ("booking emails after purchasing"; the Docs also say "three" areas have one, which was five and is now four). The email template and settings steps are now the emails fixture's own `fill` at `order` 130. Infra's files, so left as they are.
 - From the email designer's spec, section 9 (the area's edges): the email queue's worker (`jobs/notifications.js`) and Pepper's `email_log` tool (`ai/tools/site.js`) stay in bookings and pepper; `shared/nav/index.js` is claimed by ordering, a misfiling (it gathers every area's menu records).
+
+**192. The email designer after PR 1: limits and follow-ups** *(noted 12 Dec 2026, Emails PR 1)*
+- The owner's mail-app check (the spec's 7.3) is not done: a test send of each booking built-in to Gmail web and app, Outlook for Windows and on the web, Apple Mail and iOS Mail, light and dark (the outer frame dark too, headings in the email's font in Outlook for Windows). One fix round after it, estimated as 1b. The checklist is with the PR.
+- Only the booking emails are kinds. Online ordering (`jobs/orderEmailWorker.js`, still its own HTML; Docs → Web ordering still says built-in templates), vouchers, loyalty, kiosk receipts and Pepper's booking codes come in PRs 2 to 6 of the spec.
+- In dark mode the footer's Privacy policy link takes the primary colour's dark variant (`.e-text a`), not the muted colour. Dividers add nothing to the plain text.
+- The sanitiser drops a text node with a mark it doesn't allow, words and all (by design: a forged mark takes its words with it).
+- The preview's request isn't aborted when a newer draft comes: one is in flight and stale answers are dropped, because `useApi()` (core) takes no abort signal.
+- A pasted `{key}` in rich text stays as words (the designer then says to use Insert field); only a typed one becomes a field. No question on a browser reload or back with unsaved changes (the pickers and tabs ask); the tab isn't kept in the address (only `?kind=` and `?venue=`).
+- A test send counts toward 20 an hour per tenant from `email_log` (`%_test`), the Widget test page's too, but `/send-test` itself isn't limited.
+- Small words left elsewhere: `api/test/secrets-and-tokens.test.mjs` line 77's comment says "Booking emails"; `api/src/config/modules.js` line 121 holds a typographic apostrophe inside a string (older than PR 1). Pepper's Help keeps a "Booking emails" heading and `venues.jsx` / `ai/tools/site.js` their words on purpose (they mean the booking emails).
+

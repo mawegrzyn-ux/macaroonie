@@ -1,37 +1,56 @@
 // src/pages/help/emails.jsx
-// The Help page's "Booking Emails" section. Help.jsx gathers every file in this
+// The Help page's "Guest emails" section. Help.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
+//
+// It describes the designer in general terms and names no email of its own:
+// each area's Help names its emails and their fields (Managing Bookings >
+// Booking emails for the table booking emails), so this section never lags a new one.
+// Fields are written as string expressions ({'{guest_name}'}): in JSX text a
+// brace is code (CLAUDE.md rule 23).
 import { H2, H3, P, Mono, InfoBox, DataTable } from './parts.jsx'
 
 export const id = 'emails'
-export const label = 'Booking Emails'
+export const label = 'Guest emails'
 export const order = 440
 
-// ── BOOKING EMAILS ────────────────────────────────
+// ── GUEST EMAILS ──────────────────────────────────
 export function Section() {
   return (
     <section id="emails" data-help="">
-      <H2>Booking Emails</H2>
+      <H2>Guest emails</H2>
       <P>
-        Macaroonie automatically sends emails to guests when bookings are confirmed,
-        modified, cancelled, or coming up soon. You can customise the templates, choose
-        your email provider, and control what guests can do from the email link.
+        The emails guests get from you are designed on one page, <strong>Emails</strong> in the
+        sidebar. You build each email from blocks (headings, text, pictures, buttons, the
+        email&apos;s details), put one look round all of them (your logo at the top, your details at
+        the foot), and see the email exactly as it will be sent before you save. Every email is made
+        to work in Gmail, Outlook, Apple Mail and phone mail apps, in light and dark mode, and goes
+        with a plain-text copy for mail apps that don&apos;t show pictures or colours.
+      </P>
+      <P>
+        The <strong>Email</strong> picker lists the guest emails you can design, under a heading for
+        what they are about (Table bookings first). Each one&apos;s own Help section says when it goes
+        and which fields it has: for the table booking emails, Managing Bookings &gt; Booking emails.
       </P>
 
       <H3>Getting started</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Go to <strong>Emails</strong> in the sidebar (mail icon).</li>
+        <li>Go to <strong>Emails</strong> in the sidebar (mail icon). The <strong>Designs</strong> tab opens.</li>
         <li>
-          Emails work <strong>out of the box</strong> with the built-in templates and
-          your platform's SendGrid key. No setup needed for basic confirmation +
-          reminder emails.
+          Every email works <strong>out of the box</strong>: until you save a design of your own it
+          uses its built-in design, and it is sent with the platform&apos;s SendGrid key until you set
+          up a provider in <strong>Settings</strong>.
         </li>
         <li>
-          To customise, switch to the <strong>Templates</strong> tab and edit the subject
-          line or HTML body for each email type.
+          Pick an email, change its blocks, subject or inbox line, watch the preview, then
+          press <strong>Save</strong>. Nothing is saved until you do.
         </li>
         <li>
-          To change provider or configure reminders, use the <strong>Settings</strong> tab.
+          <strong>Look (every email)</strong>, at the top of the Email picker, changes the header
+          and footer round every guest email at once.
+        </li>
+        <li>
+          <strong>Send test</strong> sends what is on the screen to your own inbox, so you can see it
+          in your own mail app before guests do.
         </li>
       </ol>
 
@@ -39,80 +58,217 @@ export function Section() {
       <DataTable
         head={['Tab', 'What it does']}
         rows={[
-          ['Templates', 'Edit the subject and HTML body for each email type. Insert merge fields, preview with sample data, reset to the built-in default.'],
-          ['Settings',  'Choose email provider (SendGrid, Mailgun, SES, SMTP), configure sender identity, reminder timing, and guest self-service permissions. Keys and passwords are stored encrypted and never shown again: a saved one shows as "Saved, ends 1a2b". Leave the box empty to keep it, type a new one to replace it, or press Remove (then Save) to take it off.'],
-          ['Sent emails', 'Audit log of recent deliveries — see what was sent, when, to whom, and whether it succeeded or failed.'],
+          ['Designs', 'Design each guest email and the look round them all, per location or for the whole group. Preview it on a computer or a phone, in light or dark, as plain text, and send yourself a test.'],
+          ['Settings', 'Choose the email provider (SendGrid, Postmark, Mailgun, SES, SMTP) for each location, the sender, reminder timing and what guests can do from their booking link. Keys and passwords are stored encrypted and never shown again: a saved one shows as "Saved, ends 1a2b". Leave the box empty to keep it, type a new one to replace it, or press Remove (then Save) to take it off.'],
+          ['Sent emails', 'What was sent, when, to whom, and whether it went or failed (and why). Test emails are listed too.'],
         ]}
       />
 
-      <H3>Email types</H3>
+      <H3>Picking an email and a location</H3>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          <strong>Location</strong>: <strong>All locations</strong> edits the group&apos;s design,
+          which every location without one of its own uses. Pick a location to see the design it
+          uses and where it comes from: <strong>This location&apos;s own design</strong>,{' '}
+          <strong>This location uses the group&apos;s design</strong> or{' '}
+          <strong>This location uses the built-in design</strong>.
+        </li>
+        <li>
+          <strong>Make one for this location</strong> copies the design the location uses into the
+          editor. Change it and press Save: it becomes that location&apos;s own, and the other
+          locations keep theirs.
+        </li>
+        <li>
+          An email that is the same at every location has the Location picker switched off, and says so.
+        </li>
+        <li>
+          <strong>Email</strong>: Look (every email) first, then the emails under their headings.
+          The page keeps the email and location you picked in its address, so a link from another page
+          (or a bookmark) opens that email.
+        </li>
+        <li>
+          With changes not saved, picking another email, another location, the Look or another tab
+          asks <strong>Leave without saving?</strong>: <strong>Keep editing</strong> or{' '}
+          <strong>Leave without saving</strong>.
+        </li>
+        <li>
+          From 1015 px wide the blocks are on the left and the preview on the right. On a narrower
+          screen an <strong>Edit</strong> / <strong>Preview</strong> switch shows one at a time.
+        </li>
+      </ul>
+
+      <H3>Blocks</H3>
+      <P>
+        An email is a list of blocks, top to bottom. Tap a block to open its settings under it. Drag
+        the grip at its left (always shown) to move it, or use <strong>Move to</strong> in its
+        settings. <strong>Add block</strong> at the foot of each list offers the blocks that can go
+        there. <strong>Delete</strong> asks <strong>Are you sure?</strong> first. An email holds up
+        to 40 blocks, counting those inside sections.
+      </P>
       <DataTable
-        head={['Type', 'When it sends', 'What it contains']}
+        head={['Block', 'What you can set']}
         rows={[
-          ['Confirmation', 'Immediately when a booking is confirmed (free or paid).', 'Booking details + a "View or manage your booking" button linking to the guest manage page.'],
-          ['Reminder',     'Automatically, X hours before the booking (configurable per venue, default 24h).', 'Booking details + a reminder to contact the venue if they can\'t make it.'],
-          ['Modification', 'When the guest modifies their booking (date, time, or covers) from the manage page, or when staff save a change with Email the guest the new details ticked.', 'Updated booking details.'],
-          ['Cancellation', 'When the booking is cancelled (by the guest from the manage page, or by an operator).', 'Cancelled booking details.'],
+          ['Section', 'One or two columns side by side, each a list of blocks of its own: drag blocks into and out of them. A background (a brand colour, a colour of its own, or none) and the space round it (None, Small, Medium, Large). A column takes headings, text, pictures, buttons, dividers, space and logos, never another section, the Details or the Footer. On a phone the two columns sit one above the other.'],
+          ['Heading', 'One line, fields allowed, in Large, Medium or Small, lined up left, centre or right, in a brand colour or one of its own.'],
+          ['Text', 'Rich text (see Text and fields), Normal or Small, in the Text or Muted colour, lined up left, centre or right.'],
+          ['Picture', 'From the Media library, or an https:// address: PNG, JPEG or GIF (mail apps can\'t show SVG, and Outlook can\'t show WebP). Words for the picture (read out to people who can\'t see it, and shown where a mail app blocks pictures), full width or a width in pixels (40 to 600, never wider than its column), lined up, and a link.'],
+          ['Button', 'Its words (fields allowed) and a link: one of the email\'s link fields, or an address you type. Filled or Outline, a colour, lined up or full width. The words are black or white, whichever reads on the colour.'],
+          ['Divider', 'A line in a colour, thin or thick, with small or medium space round it.'],
+          ['Space', 'Empty space, 8 to 48 px.'],
+          ['Details', 'The email\'s own details, drawn as that email needs them (for a booking: the date, time, guests and reference), with an optional heading and the email\'s own switches (for a booking: Show the table, Show the guest\'s notes). One at most, in the email itself, never in a column. Some emails can\'t be saved without it.'],
+          ['Logo', 'Your logo from Brand & theme, 120, 160 or 200 px wide, lined up, linked to your website or not. Mail apps can\'t show an SVG or WebP logo: give the block a PNG of its own, or your brand name is written instead. Pick a logo with its own background so it shows in dark mode.'],
+          ['Footer', 'Words of your own (rich text), with the legal lines from Settings > Your business and a Privacy policy link, each on or off.'],
         ]}
       />
-      <InfoBox type="info">
-        Each email goes to the email on the booking, and nowhere else. A booking with no email (staff
-        left the box empty, or a walk-in) gets none of them, and shows <strong>No email</strong>.
-      </InfoBox>
       <P>
-        When staff add or change a guest&apos;s email on a booking, the box shows
-        <strong> Send the booking confirmation to the new address</strong>, ticked. Saved that way, the
-        confirmation goes to the new address while the booking is still ahead (a booking that had
-        none, or a mistyped one, gets its details after all). Untick it to change the address quietly.
-      </P>
-      <P>
-        Dates and times in every email are the restaurant&apos;s own, in its time zone, whatever the
-        time on the server or the guest&apos;s device.
+        A colour is one of your brand&apos;s, from <strong>Brand &amp; theme</strong> (Primary,
+        Accent, Text, Muted, Border, Card, Outer), or one of its own. Pick a brand colour and a change
+        in Brand &amp; theme changes every email with it; a location with its own look gets its own
+        colours. The font is Arial, the one every mail app has.
       </P>
 
-      <H3>Merge fields</H3>
+      <H3>Text and fields</H3>
       <P>
-        Templates use <Mono>{'{{field_name}}'}</Mono> placeholders that get replaced with
-        real booking data when the email is sent. Click any field pill in the editor to
-        insert it into the body.
+        A text or footer block has a small toolbar: <strong>Bold</strong>, <strong>Italic</strong>,{' '}
+        <strong>Underline</strong>, <strong>Large heading</strong>, <strong>Small heading</strong>,{' '}
+        <strong>Bullet list</strong>, <strong>Numbered list</strong>, <strong>Link</strong> and{' '}
+        <strong>Insert field</strong>. That is all a text can hold: colours, sizes, lining up and
+        pictures belong to the block, so the email looks the same in every mail app. Pasted text keeps
+        only what the toolbar could have made.
+      </P>
+      <P>
+        A <strong>field</strong> is a value filled in for each guest, written in braces, for
+        example <Mono>{'{guest_name}'}</Mono>. In a text, Insert field adds one as a chip showing
+        its name, and typing <Mono>{'{guest_name}'}</Mono> turns into the chip as you type the
+        closing brace, when the email has that field. In a one-line box (the subject, the inbox line,
+        a heading, a button&apos;s words) a field is written in braces; the <strong>Field</strong>{' '}
+        button beside the box puts one where the cursor is. For a brace itself, type two:{' '}
+        <Mono>{'{{'}</Mono> or <Mono>{'}}'}</Mono>.
+      </P>
+      <P>
+        The Field picker lists the email&apos;s own fields (a booking&apos;s date, time, guests and
+        manage link, for example), then the ones every email has:
       </P>
       <DataTable
-        head={['Field', 'Example value']}
+        head={['Field', 'What it is']}
         rows={[
-          ['{{guest_name}}',        'John Smith'],
-          ['{{venue_name}}',        'Wingstop Covent Garden'],
-          ['{{booking_date}}',      'Friday 15 May 2026'],
-          ['{{booking_time}}',      '19:30'],
-          ['{{booking_end_time}}',  '21:00'],
-          ['{{covers}}',            '4'],
-          ['{{table_label}}',       'T5'],
-          ['{{booking_reference}}', 'WS-A3F2'],
-          ['{{manage_link}}',       'Link to view/modify/cancel the booking'],
-          ['{{guest_notes}}',       'Window seat please'],
-          ['{{venue_address}}',     '42 Long Acre, London WC2E 9LG'],
-          ['{{venue_phone}}',       '+44 20 7946 0958'],
+          ['{brand}', 'Your brand name (Brand & theme, else the account name).'],
+          ['{legal_name}', 'Your company\'s legal name (Settings > Your business, else the brand name).'],
+          ['{year}', 'This year, for a copyright line.'],
+          ['{site_link}', 'Your website\'s address (a link field).'],
+          ['{privacy_link}', 'Your privacy policy page (a link field).'],
+          ['{venue_name}', 'The location\'s name (emails for one location).'],
+          ['{venue_address}', 'The location\'s address (emails for one location).'],
+          ['{venue_phone}', 'The location\'s phone number (emails for one location).'],
+          ['{venue_email}', 'The location\'s email address (emails for one location).'],
         ]}
       />
-      <InfoBox type="tip">
-        The most important field is <Mono>{'{{manage_link}}'}</Mono> — this is the URL
-        guests click to view, modify, or cancel their booking. Always include it in your
-        confirmation and reminder templates.
-      </InfoBox>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          <strong>Links</strong>: pick the words, then <strong>Link</strong>. A row opens under the
+          toolbar with the email&apos;s link fields first (such as the manage link), then a box to type
+          an address (https://, mailto: or tel:). Anything else is refused. Button and picture links
+          work the same way.
+        </li>
+        <li>
+          <strong>Empty fields</strong>: some fields are often empty (a guest&apos;s notes, a table not
+          given yet). A paragraph, list item, heading or button holding one of those is left out of
+          that guest&apos;s email when it is empty, so no line ends in nothing.
+        </li>
+        <li>
+          A guest&apos;s words are always printed as they typed them: a name with brackets, braces or
+          a web address in it is never turned into a link or a field.
+        </li>
+      </ul>
 
-      <H3>Editing a template</H3>
-      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Select the email type tab (Confirmation / Reminder / Modification / Cancellation).</li>
-        <li>Edit the <strong>subject line</strong> — merge fields work here too.</li>
-        <li>Edit the <strong>HTML body</strong>. Click merge field pills above the editor to insert them.</li>
-        <li>The link, image and <strong>BTN</strong> (button) tools ask under the toolbar: type the address (example.com gets https:// in front; mailto:, tel: and merge fields such as <Mono>{'{{manage_link}}'}</Mono> work too, picked from the list) and, for a button, its words, then <strong>Add</strong> (or Enter). An image needs a web address. With the words on a link, the link tool shows <strong>Change link</strong> and <strong>Remove link</strong>.</li>
-        <li>Click <strong>Preview</strong> to see the email rendered with sample data in a preview panel.</li>
-        <li>Click <strong>Save template</strong>.</li>
-        <li>To go back to the built-in default, click <strong>Reset to default</strong> or <strong>Delete custom</strong>.</li>
-      </ol>
-      <InfoBox type="info">
-        Templates are per-venue. Select the venue from the dropdown in the header bar.
-        If a venue has no custom template, it uses the built-in default automatically.
-      </InfoBox>
+      <H3>Problems the designer points out</H3>
+      <P>
+        The designer checks the email as you type and shows a problem under the box it is in. The
+        same checks run when you save, preview or send a test, so what saves is what guests get.
+      </P>
+      <DataTable
+        head={['Kind', 'Examples', 'What happens']}
+        rows={[
+          ['Problem', 'A field the email doesn\'t have ("{gest_name} isn\'t a field in this email"); a link field where words go, or a words field as a link; a link that isn\'t an address; a picture that isn\'t https, isn\'t PNG, JPEG or GIF, or is another group\'s upload; an empty subject; the Details missing where the email needs it, or two of them; a section in a column; too many blocks.', 'Save stays off until it is put right. The preview keeps the last version without problems.'],
+          ['Warning', 'A picture with no words for it; a button with no link; a logo mail apps can\'t show; an email over 90 KB (Gmail cuts emails over 102 KB short); a field the email should have, left out (a booking email with no manage link: guests couldn\'t change or cancel).', 'Shown, but the email can be saved.'],
+        ]}
+      />
+
+      <H3>Subject and inbox line</H3>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li><strong>Subject</strong>: up to 200 characters, fields allowed. It arrives as you typed it (&quot;Fish &amp; Chips&quot; stays Fish &amp; Chips).</li>
+        <li><strong>Inbox line (preheader)</strong>: up to 150 characters, shown after the subject in most inboxes. Left empty, the inbox shows the email&apos;s first words instead.</li>
+      </ul>
+
+      <H3>The look round every email</H3>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          <strong>Look (every email)</strong>, first in the Email picker, is the header and the
+          footer round every guest email: one look for the group. Each is a list of up to 12 blocks,
+          any block but the Details: a logo, a logo beside a line of text in a two-column section, a
+          footer, a divider.
+        </li>
+        <li>
+          The built-in look: your logo, centred, at the top; at the foot the location&apos;s name and
+          address (your brand name for an email that is the same at every location), with your legal
+          lines.
+        </li>
+        <li>
+          The look&apos;s colours follow each location&apos;s Brand &amp; theme. Picking a location
+          while editing the look only changes the preview: the look itself is the group&apos;s.
+        </li>
+        <li>Save saves the look; <strong>Use the built-in look</strong> goes back to the built-in one.</li>
+      </ul>
+
+      <H3>The preview</H3>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          The preview is the email as it will be sent, drawn by the same code that sends it, from what
+          is on the screen (saved or not) with example values. It follows your changes half a second
+          after you stop typing.
+        </li>
+        <li>
+          <strong>Desktop</strong> (600 px) or <strong>Phone</strong> (375 px);{' '}
+          <strong>Dark</strong> shows it in dark mode as Apple Mail draws it (Gmail and Outlook apps
+          may darken it their own way); <strong>Plain text</strong> shows the copy sent for mail apps
+          that don&apos;t show HTML.
+        </li>
+        <li>
+          Above it, the inbox line as a guest sees it (subject, inbox line) and the email&apos;s size,
+          for example &quot;15 KB of Gmail&apos;s 102&quot;.
+        </li>
+        <li>Links in the preview don&apos;t open, so it never leaves the page: send yourself a test to try them.</li>
+      </ul>
+
+      <H3>Sending a test</H3>
+      <P>
+        <strong>Send test</strong> opens a row with your own email address filled in;{' '}
+        <strong>Send</strong> sends what is on the screen, saved or not, with the example values,
+        through the location&apos;s email settings (for All locations, or an email that is the same at
+        every location, the settings of the location that sends for the group). The subject starts
+        with <strong>[TEST]</strong>, and it is listed in Sent emails. Up to 20 tests an hour for the
+        group. On the Look, the test is the look round the first email.
+      </P>
+
+      <H3>Saving and going back</H3>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li><strong>Save</strong> saves the email&apos;s blocks, subject and inbox line together. It is off while there is nothing to save or a problem to put right.</li>
+        <li>
+          <strong>Reset</strong> asks twice (<strong>Are you sure? This can&apos;t be undone.</strong>),
+          then deletes the saved design: <strong>Reset to the built-in design</strong> for All
+          locations, <strong>Use the group&apos;s design</strong> for a location,{' '}
+          <strong>Use the built-in look</strong> for the look.
+        </li>
+      </ul>
+
+      <H3>Who can design emails</H3>
+      <P>
+        The <strong>Guest emails</strong> permission (the Access page) covers every guest
+        email. <strong>View</strong> opens the page, the designs, the preview and Sent emails, with a
+        View only notice; nothing can be changed. <strong>Manage</strong> saves and resets designs,
+        location designs and the look, sends tests and changes Settings. Online ordering, Gift
+        vouchers or Loyalty permission gives nothing here.
+      </P>
 
       <H3>Email providers</H3>
       <P>
@@ -155,30 +311,6 @@ export function Section() {
         <li>If a booking is cancelled (or marked no-show) before the reminder fires, no reminder is sent. Only the cancellation email goes. If it is set back to confirmed before then, the reminder still goes.</li>
       </ul>
 
-      <H3>Guest manage page</H3>
-      <P>
-        Every confirmation and reminder email includes a <strong>"View or manage your
-        booking"</strong> button. This links to a page at{' '}
-        <Mono>macaroonie.com/manage/{'<token>'}</Mono> where the guest can:
-      </P>
-      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
-        <li><strong>View</strong> their booking details (date, time, guests, table, status).</li>
-        <li><strong>Modify</strong> the date, time, or number of guests (if allowed).</li>
-        <li><strong>Cancel</strong> the booking with a double-confirmation (if allowed + within cutoff).</li>
-      </ul>
-      <P>
-        The page is themed with your brand colour and logo from <strong>Brand &amp; theme</strong>.
-        No login is needed — the link itself authenticates the guest.
-      </P>
-      <P>
-        Its heading is your brand name (<strong>Brand &amp; theme</strong> &gt; Brand identity &gt;{' '}
-        <strong>Brand name</strong>; left empty, your account name), with the venue&apos;s name
-        under it, and the browser tab reads, for example, &quot;Your booking at Soho &ndash; One
-        Thai&quot;. A location with its own look and its own Site name is headed with that name
-        instead, for example &quot;One Thai Soho&quot;. A name change shows at once: it
-        doesn&apos;t wait for Publish.
-      </P>
-
       <H3>Guest permissions</H3>
       <P>Control what guests can do from their manage page. Set in Settings:</P>
       <DataTable
@@ -193,7 +325,8 @@ export function Section() {
       <H3>Sent emails log</H3>
       <P>
         The <strong>Sent emails</strong> tab shows the last 50 deliveries with:
-        time, type, recipient, subject, and status. Statuses:
+        time, type, recipient, subject, and status. Test emails are there too, their type ending
+        in <Mono>_test</Mono>. Statuses:
       </P>
       <DataTable
         head={['Status', 'Meaning']}
@@ -217,6 +350,23 @@ export function Section() {
           </p>
         </div>
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
+          <p className="text-sm font-semibold">Save is greyed out</p>
+          <p className="text-sm text-muted-foreground">
+            Either nothing has changed since the last save, or the email has a problem: it is shown
+            in red under the box it is in, and above the preview. A field name with a typo is the
+            usual one: pick the field from the Field picker instead of typing it.
+          </p>
+        </div>
+        <div className="space-y-1.5 border rounded-xl px-4 py-3">
+          <p className="text-sm font-semibold">The email looks different in my mail app</p>
+          <p className="text-sm text-muted-foreground">
+            Mail apps draw emails their own way, dark mode most of all: Gmail and Outlook darken
+            an email by their own rules, Apple Mail as the Dark preview shows. Send yourself a test
+            and look at it in the apps your guests use. Gmail with a non-Google account puts two
+            columns one above the other at every width.
+          </p>
+        </div>
+        <div className="space-y-1.5 border rounded-xl px-4 py-3">
           <p className="text-sm font-semibold">Reminder didn't send</p>
           <p className="text-sm text-muted-foreground">
             Check that <strong>Reminders</strong> are enabled in Settings for this venue.
@@ -229,7 +379,8 @@ export function Section() {
           <p className="text-sm text-muted-foreground">
             Check <strong>Settings → Guest self-service</strong>. If "Allow guests to modify" or
             "Allow guests to cancel" is off, those buttons won't appear on the manage page.
-            Also check the cancel cutoff — guests can't cancel within the cutoff window.
+            Also check the cancel cutoff (guests can't cancel within the cutoff window), and that
+            the email still has its manage link: a button or a link to the manage link field.
           </p>
         </div>
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
