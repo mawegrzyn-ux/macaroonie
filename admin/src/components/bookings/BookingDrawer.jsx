@@ -26,6 +26,12 @@
 // a new email the tick that sends the confirmation there (send_confirmation).
 // The date and time save runs /move, then /duration, awaited, notify on the
 // last request sent, so one email carries the whole change.
+//
+// The table edit is TablePicker.jsx (BK2 R15, the phone's too): sections,
+// each busy table marked with who has it while this booking is on (the
+// venue's lists of the day before, the day and the day after), Join tables,
+// and Unallocated. A walk-in (source walk_in, R13) has the Walk-in chip by
+// its reference.
 
 import { useState, useRef, useEffect } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
@@ -38,9 +44,11 @@ import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 import { statusChoices } from '@/components/bookings/statuses'
-import { safeZone, venueClock, venueTime, venueInstantIso } from '@/components/bookings/venueTime'
+import { safeZone, venueClock, venueTime, venueInstantIso, venueDay } from '@/components/bookings/venueTime'
 import { useLimits, LimitsBox, EmailTick } from '@/components/bookings/LimitsBox'
 import { pickerLines } from '@/components/bookings/pickerLines'
+import TablePicker, { useNearbyBookings, busyTables, togglePicked } from '@/components/bookings/TablePicker'
+import { WalkInChip } from '@/components/bookings/walkIn'
 import { addDays } from '@shared/localInfo.js'
 import { canEmailGuest, isNewEmail } from '@shared/bookingEmail.js'
 
@@ -164,11 +172,9 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
   const currentTableMax = booking.combination_max_covers ?? booking.table_max_covers ?? null
   const hasCapacityIssue = currentTableMax !== null && booking.covers > currentTableMax
 
-  const currentCovers      = Number(guestFields.covers ?? booking.covers)
-  const combinedMaxCovers  = [...pickedTableIds].reduce((sum, id) => {
-    const t = tables.find(x => x.id === id)
-    return sum + (t?.max_covers ?? 0)
-  }, 0)
+  // Who has each table while this booking is on (this one left out).
+  const near = useNearbyBookings(editMode === 'table' ? booking.venue_id : null, venueDay(booking.starts_at, tz))
+  const busy = busyTables(near.bookings, booking.starts_at, booking.ends_at, booking.id)
 
   // ── What an edit goes past (R1, R5), and the guest's email (R6) ──
   const isDay  = v => /^\d{4}-\d{2}-\d{2}$/.test(v)
@@ -219,15 +225,9 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
   const offerTimeNotify = (startChanged || endChanged) && canEmailGuest(booking, { startsAt: newStartIso })
   const offerTableNotify = canEmailGuest(booking)
 
+  // Unallocated alone; a real table on or off (Unallocated off).
   function toggleTable(id) {
-    setPickedTableIds(prev => {
-      const next = new Set(prev)
-      // Deselect unallocated when picking a real table
-      if (unallocatedTable) next.delete(unallocatedTable.id)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+    setPickedTableIds(prev => togglePicked(prev, id, unallocatedTable?.id ?? null))
   }
 
   // ── Display helpers (the venue's clock) ────────────────────
@@ -419,8 +419,9 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
 
         {/* ── Header ───────────────────────────────────────── */}
         <div className="flex items-center px-4 h-14 border-b shrink-0 gap-2">
-          <p className="text-xs font-mono text-muted-foreground shrink-0 mr-auto">
+          <p className="text-xs font-mono text-muted-foreground shrink-0 mr-auto flex items-center gap-2">
             #{booking.reference}
+            <WalkInChip booking={booking} className="font-sans" />
           </p>
           {editMode && (
             <>
@@ -688,64 +689,8 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                 {tables.length === 0 ? (
                   <p className="text-xs text-muted-foreground">Loading tables…</p>
                 ) : (
-                  <div className="space-y-1.5">
-                    {/* Unallocated option */}
-                    {unallocatedTable && (
-                      <label
-                        className={cn(
-                          'flex items-center gap-3 px-3 py-2.5 rounded-xl border-2 cursor-pointer text-sm transition-colors',
-                          pickedTableIds.has(unallocatedTable.id)
-                            ? 'border-orange-400 bg-orange-50'
-                            : 'border-transparent bg-muted/50 hover:bg-muted',
-                        )}
-                      >
-                        <input
-                          type="checkbox"
-                          className="accent-primary w-4 h-4 shrink-0"
-                          checked={pickedTableIds.has(unallocatedTable.id)}
-                          onChange={() => {
-                            setPickedTableIds(new Set([unallocatedTable.id]))
-                          }}
-                        />
-                        <span className="font-medium text-orange-700">Unallocated</span>
-                        <span className="text-xs text-muted-foreground ml-auto shrink-0">No table</span>
-                      </label>
-                    )}
-                    {tables.filter(t => t.is_active && !t.is_unallocated).map(t => {
-                      const selected = pickedTableIds.has(t.id)
-                      return (
-                        <label
-                          key={t.id}
-                          className={cn(
-                            'flex items-center gap-3 px-3 py-2.5 rounded-xl border-2 cursor-pointer text-sm transition-colors',
-                            selected
-                              ? 'border-primary bg-primary/5'
-                              : 'border-transparent bg-muted/50 hover:bg-muted',
-                          )}
-                        >
-                          <input
-                            type="checkbox"
-                            className="accent-primary w-4 h-4 shrink-0"
-                            checked={selected}
-                            onChange={() => toggleTable(t.id)}
-                          />
-                          <span className="font-medium">{t.label}</span>
-                          {t.section_name && (
-                            <span className="text-xs text-muted-foreground">{t.section_name}</span>
-                          )}
-                          <span className="text-xs text-muted-foreground ml-auto shrink-0">
-                            {t.min_covers}–{t.max_covers} cov
-                          </span>
-                        </label>
-                      )
-                    })}
-                  </div>
-                )}
-                {pickedTableIds.size > 1 && (
-                  <p className="text-xs text-muted-foreground">
-                    Combined: up to {combinedMaxCovers} covers
-                    {currentCovers <= combinedMaxCovers && <span className="text-green-700 ml-1">✓</span>}
-                  </p>
+                  <TablePicker tables={tables} picked={pickedTableIds} busy={busy} tz={tz}
+                    unallocatedId={unallocatedTable?.id ?? null} onTap={t => toggleTable(t.id)} testid="drawer-table-picker" />
                 )}
                 {tablesMutation.isError && (
                   <p className="text-xs text-destructive">

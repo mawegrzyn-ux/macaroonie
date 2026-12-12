@@ -8,19 +8,24 @@
 // On viewports < 1024px the panel becomes a sliding overlay so the list stays full-width.
 // ?booking=<id> opens that booking on its venue and day (a report's row links
 // here: lib/linked.js).
+// Every time and today are the selected venue's clock (venues.timezone,
+// venueTime.js, BK2 R16), whatever the browser's zone is: the Today heading
+// and button, the time column and its groups, the sittings summary and the
+// CSV. A walk-in (source walk_in, R13) has the Walk-in chip by its name.
 
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, addDays, subDays, parseISO } from 'date-fns'
 import { ChevronLeft, ChevronRight, Download, Search, ChevronDown, Eye, EyeOff, TriangleAlert, UserSearch, Lock, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn, formatTime, STATUS_LABELS, STATUS_COLOURS, openPicker } from '@/lib/utils'
+import { cn, STATUS_LABELS, STATUS_COLOURS, openPicker } from '@/lib/utils'
 import BookingDrawer from '@/components/bookings/BookingDrawer'
 import NewBookingModal from '@/components/bookings/NewBookingModal'
 import { SELECTABLE_STATUSES, statusChoices, INACTIVE_STATUSES } from '@/components/bookings/statuses'
 import { usePermission } from '@/hooks/usePermission'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
-import { venueToday } from '@/components/bookings/venueTime'
+import { venueToday, venueTime } from '@/components/bookings/venueTime'
+import { WalkInChip } from '@/components/bookings/walkIn'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { useLinked } from '@/lib/linked'
@@ -117,7 +122,8 @@ export default function Bookings() {
   const venueId = selectedVenueId ?? venues[0]?.id ?? null
   // The day shown: the one picked (kept with the Timeline), else the venue's
   // today, never the browser's (BK2 R10). The venue is known once the venues load.
-  const date = tlSettings.selectedDate ?? venueToday(venues.find(v => v.id === venueId)?.timezone)
+  const tz = venues.find(v => v.id === venueId)?.timezone
+  const date = tlSettings.selectedDate ?? venueToday(tz)
   usePepperPage({ venueId, date })
 
   const { data: rules } = useQuery({
@@ -175,8 +181,7 @@ export default function Bookings() {
     const bySitting = sittings.map(sitting => {
       const label = sitting.name ?? `${sitting.opens_at.slice(0,5)}–${sitting.closes_at.slice(0,5)}`
       const sittingBookings = active.filter(b => {
-        const d = new Date(b.starts_at)
-        const hhmm = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
+        const hhmm = venueTime(b.starts_at, tz)
         return hhmm >= sitting.opens_at.slice(0,5) && hhmm < sitting.closes_at.slice(0,5)
       })
       return {
@@ -186,17 +191,17 @@ export default function Bookings() {
       }
     })
     return { reservations: active.length, tables: tableSet.size, guests, bySitting }
-  }, [bookings, sittingsForDate])
+  }, [bookings, sittingsForDate, tz])
 
   const grouped = useMemo(() => {
     const map = new Map()
     for (const b of filtered) {
-      const key = formatTime(b.starts_at)
+      const key = venueTime(b.starts_at, tz)
       if (!map.has(key)) map.set(key, [])
       map.get(key).push(b)
     }
     return [...map.entries()]
-  }, [filtered])
+  }, [filtered, tz])
 
   function selectableFor(booking) {
     return statusChoices(rules, booking.status).filter(s => s !== booking.status)
@@ -206,7 +211,7 @@ export default function Bookings() {
     const headers = ['Guest', 'Phone', 'Email', 'Covers', 'Date', 'Start', 'End', 'Table', 'Section', 'Status']
     const rows = filtered.map(b => [
       b.guest_name, b.guest_phone ?? '', b.guest_email ?? '',
-      b.covers, date, formatTime(b.starts_at), b.ends_at ? formatTime(b.ends_at) : '',
+      b.covers, date, venueTime(b.starts_at, tz), b.ends_at ? venueTime(b.ends_at, tz) : '',
       b.table_label, b.section_name ?? '', b.status,
     ])
     const csv = [headers, ...rows].map(r => r.map(v => `"${v}"`).join(',')).join('\n')
@@ -217,7 +222,7 @@ export default function Bookings() {
     URL.revokeObjectURL(url)
   }
 
-  const isToday = date === format(new Date(), 'yyyy-MM-dd')
+  const isToday = date === venueToday(tz)
   function goDay(delta) {
     setDate(format(delta > 0 ? addDays(parseISO(date), 1) : subDays(parseISO(date), 1), 'yyyy-MM-dd'))
     setSelected(null)
@@ -296,7 +301,7 @@ export default function Bookings() {
           </button>
           {!isToday && (
             <button
-              onClick={() => { setDate(format(new Date(), 'yyyy-MM-dd')); setSelected(null) }}
+              onClick={() => { setDate(venueToday(tz)); setSelected(null) }}
               className="text-xs px-2.5 py-1.5 rounded-lg border hover:bg-accent touch-manipulation ml-1"
             >
               Today
@@ -430,6 +435,7 @@ export default function Bookings() {
                   <BookingRow
                     key={b.id}
                     booking={b}
+                    tz={tz}
                     isSelected={selected?.id === b.id}
                     statusDropdownOpen={statusDropdownId === b.id}
                     selectableStatuses={selectableFor(b)}
@@ -517,8 +523,8 @@ export default function Bookings() {
   )
 }
 
-function BookingRow({ booking: b, isSelected, statusDropdownOpen, selectableStatuses, onRowClick, onStatusClick, onStatusSelect, onDropdownClose }) {
-  const endTime = b.ends_at ? formatTime(b.ends_at) : null
+function BookingRow({ booking: b, tz, isSelected, statusDropdownOpen, selectableStatuses, onRowClick, onStatusClick, onStatusSelect, onDropdownClose }) {
+  const endTime = b.ends_at ? venueTime(b.ends_at, tz) : null
   const maxCovers = b.combination_max_covers ?? b.table_max_covers ?? null
   const overCapacity = maxCovers !== null && b.covers > maxCovers
 
@@ -539,7 +545,10 @@ function BookingRow({ booking: b, isSelected, statusDropdownOpen, selectableStat
       </div>
 
       <div className="flex-1 min-w-0">
-        <p className="font-medium truncate">{b.guest_name}</p>
+        <p className="font-medium flex items-center gap-2 min-w-0">
+          <span className="truncate">{b.guest_name}</span>
+          <WalkInChip booking={b} />
+        </p>
         {b.guest_phone && (
           <p className="text-xs text-muted-foreground truncate">{b.guest_phone}</p>
         )}

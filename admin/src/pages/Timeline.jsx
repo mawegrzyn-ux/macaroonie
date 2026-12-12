@@ -14,6 +14,7 @@
 // components/bookings/venueTime.js), whatever the browser's zone is: the bars,
 // the now line, today and the sitting figures. The hour axis is venue hours, so
 // a click on the canvas is already a venue time.
+// A walk-in (source walk_in, BK2 R13) has the Walk-in chip on its tile.
 
 import { useState, useMemo, useCallback, useEffect, useRef, createContext, useContext } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -28,6 +29,7 @@ import { cn, formatTime, STATUS_COLOURS, STATUS_LABELS, openPicker } from '@/lib
 import BookingDrawer from '@/components/bookings/BookingDrawer'
 import NewBookingModal from '@/components/bookings/NewBookingModal'
 import { tableRuns } from '@/components/bookings/tableRuns'
+import { WalkInChip } from '@/components/bookings/walkIn'
 import { venueHours, venueTime, venueToday } from '@/components/bookings/venueTime'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 import { useSettings, hexToRgba } from '@/contexts/SettingsContext'
@@ -199,6 +201,7 @@ function BookingCard({ booking, onClick, onLongPress, isDragging, resizePreviewM
             <span className="text-[12px] font-semibold truncate leading-none flex-1">
               {booking.guest_name}
             </span>
+            <WalkInChip booking={booking} className="px-1 py-px text-[9px]" />
             {hasNotes && (
               <Info className="w-3 h-3 shrink-0 opacity-50" />
             )}
@@ -234,6 +237,7 @@ function BookingCard({ booking, onClick, onLongPress, isDragging, resizePreviewM
           <span className={cn('font-semibold truncate leading-none', compactCfg.name)}>
             {booking.guest_name}
           </span>
+          <WalkInChip booking={booking} className="px-1 py-px text-[9px]" />
           {showConfirmBtn && (
             <button
               onClick={(e) => { e.stopPropagation(); onConfirm(booking.id) }}

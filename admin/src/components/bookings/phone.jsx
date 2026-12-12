@@ -22,18 +22,27 @@
 //                                       time and covers (walk_in=true for a walk-in), with
 //                                       the picker's lines (pickerLines.js)
 //   POST  /bookings/admin-override      Choose a table and Walk-in: { date, time } on the
-//                                       venue's clock, the tables picked
-// The booking sheet's four editors (bookings Manage) save through the routes
+//                                       venue's clock, the tables picked (none: Unallocated);
+//                                       Walk-in sends walk_in: true (source walk_in, BK2 R13)
+// Free if others move names who moves and where (moves.bookings, R14), and
+// after the hold who was moved (the hold's moved list); staffGrid.js has both.
+// The booking sheet's five editors (bookings Manage) save through the routes
 // the office's booking drawer uses. The Time editor names the limits a change
 // goes past (GET /bookings/limits with booking_id), the Table editor the
 // picker's lines; each editor but Notes has the tick that emails the guest
 // the new details (notify, on the last call), and a new email the tick that
-// sends the confirmation there (send_confirmation):
-//   PATCH /bookings/:id/guest           name, phone, email (blank is none), covers
+// sends the confirmation there (send_confirmation). Each editor keeps the
+// booking's updated_at from when it opened: a change saved elsewhere since
+// shows "Changed on another device" with Load the latest (R15).
+//   PATCH /bookings/:id/guest           name, phone, email (blank is none), covers, guest's notes
 //   PATCH /bookings/:id/move            a new day and time, on the booking's table
-//   PATCH /bookings/:id/relocate        one table (moves who is in the way, as a drag)
+//   PATCH /bookings/:id/duration        Ends: a new end (after the start; past midnight is the next day)
+//   PATCH /bookings/:id/relocate        one table (moves who is in the way, as a drag); each
+//                                       pick first runs it with dry_run, to show who would move
 //   PATCH /bookings/:id/tables          tables joined, or Unallocated
 //   PATCH /bookings/:id/notes           staff notes (no email)
+// The tables are TablePicker.jsx's, its busy marks from the day before, the
+// day and the day after (a booking past midnight marks both days).
 // The phone's venue: the one picked on these pages, else the venue this device
 // is shared for, else the Today page's, else the first. Every time shown or
 // typed is the venue's clock (venueTime.js), whatever the phone's zone is.
@@ -48,12 +57,16 @@ import { sharedDevice } from '@/lib/sharedDevice'
 import { useRealtimeBookings } from '@/hooks/useRealtimeBookings'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import { statusChoices, INACTIVE_STATUSES } from '@/components/bookings/statuses'
+import { statusChoices } from '@/components/bookings/statuses'
 import { tableIdsOf } from '@/components/bookings/tableRuns'
 import { venueToday, venueDay, venueTime, venueClock, venueInstantIso } from '@/components/bookings/venueTime'
 import { useLimits, LimitsBox, EmailTick } from '@/components/bookings/LimitsBox'
 import { pickerLines } from '@/components/bookings/pickerLines'
+import TablePicker, { UNALLOCATED, useNearbyBookings, busyTables, togglePicked } from '@/components/bookings/TablePicker'
+import { staffTimes, movesText, movedText } from '@/components/bookings/staffGrid'
+import { WalkInChip } from '@/components/bookings/walkIn'
 import { canEmailGuest, isNewEmail } from '@shared/bookingEmail.js'
+import { addDays as addDay } from '@shared/localInfo.js'
 
 // Today at a venue moved to venueTime.js with the rest of the venue clock;
 // kept here too for the pages and the badge that import it from this file.
@@ -195,29 +208,49 @@ const ASK_TWICE = new Set(['cancelled', 'no_show'])
 // What an email box must look like before it is sent (the API checks it too).
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+// When a booking row was last changed (its updated_at as a number; 0 when unknown).
+const changedAt = b => Date.parse(b?.updated_at ?? '') || 0
+
 // The sheet's editors, one open at a time (bookings Manage).
-const EDITORS = [['guest', 'Guest'], ['time', 'Time'], ['table', 'Table'], ['notes', 'Notes']]
+const EDITORS = [['guest', 'Guest'], ['time', 'Time'], ['ends', 'Ends'], ['table', 'Table'], ['notes', 'Notes']]
 
 /**
  * A booking's sheet: its details and status buttons and, with bookings
- * Manage, an Edit row whose four editors save through the drawer's routes.
+ * Manage, an Edit row whose five editors save through the drawer's routes.
  * `day` is the page's day; when a time save takes the booking to another
  * venue day, `onDay(that day)` lets the page follow it (the sheet stays open).
  */
 export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }) {
+  const api = useApi()
+  const [editing, setEditing] = useState(null)   // null | 'guest' | 'time' | 'ends' | 'table' | 'notes'
   // The open booking follows the day's list, so a change shows straight away.
-  // While the list of a day the booking was just moved to loads, the sheet
-  // shows what the editors saved over the booking it was opened with.
+  // What this phone's editors saved shows over it until the list catches up
+  // (the later updated_at wins), and over the booking the sheet was opened
+  // with while the list of a day it was just moved to loads. A booking that
+  // is not in the day's loaded list (moved to another day on another device)
+  // is read by its id, so an open editor still learns of the change (R15).
   const [saved, setSaved] = useState(null)
-  const booking = bookings?.find(b => b.id === initial.id) ?? (saved ? { ...initial, ...saved } : initial)
+  const listRow = bookings?.find(b => b.id === initial.id) ?? null
+  const gone = Array.isArray(bookings) && !listRow
+  const { data: oneRow } = useQuery({
+    queryKey: ['bookings', initial.venue_id, 'one', initial.id],
+    queryFn: () => api.get(`/bookings/${initial.id}`),
+    enabled: gone,
+  })
+  const base = listRow ?? (gone && oneRow ? oneRow : initial)
+  const booking = saved && changedAt(saved) > changedAt(base) ? { ...base, ...saved } : base
   const { canManage } = usePermission('bookings')
   const { data: rules } = useBookingRules(booking.venue_id)
   const { data: tables } = useVenueTables(booking.venue_id)
   const setStatus = useSetStatus()
   const qc = useQueryClient()
   const [asking, setAsking] = useState(null)
-  const [editing, setEditing] = useState(null)   // null | 'guest' | 'time' | 'table' | 'notes'
   const [moved, setMoved] = useState([])         // bookings the last table save moved (/relocate's displaced)
+  // The booking as the open editor was seeded (its updated_at), and a count
+  // that seeds it again from the booking as it is now (Load the latest).
+  const [openedAt, setOpenedAt] = useState(null)
+  const [seeded, setSeeded] = useState(0)
+  const stale = !!editing && !!openedAt && !!booking.updated_at && changedAt(booking) !== Date.parse(openedAt)
   const choices = statusChoices(rules, booking.status)
   const email = booking.guest_email
   // The venue's clock, whatever the phone's zone is (venueTime.js).
@@ -228,7 +261,8 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
     setAsking(null)
     setStatus.mutate({ id: booking.id, status: s })
   }
-  function open(key) { setMoved([]); setAsking(null); setEditing(key) }
+  function open(key) { setMoved([]); setAsking(null); setOpenedAt(booking.updated_at ?? null); setEditing(key) }
+  function loadLatest() { setOpenedAt(booking.updated_at ?? null); setSeeded(n => n + 1) }
   // After an editor saves: every list of the venue's days refreshes (the
   // phone's and the office's), the editor closes unless told not to, and the
   // page goes to the booking's new day when a time save moved it there.
@@ -237,6 +271,7 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
     if (row) setSaved(s => ({ ...s, ...row }))
     if (displaced) setMoved(displaced)
     if (close) setEditing(null)
+    else if (row?.updated_at) setOpenedAt(row.updated_at)   // this editor's own save is not another device's
     const to = row?.starts_at ? venueDay(row.starts_at, tz) : null
     if (to && day && to !== day) onDay?.(to)
   }
@@ -249,6 +284,7 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
     return (now && tableText(now, tables)) || t?.label || ''
   }
   const editorProps = { booking, tz, onSaved: afterSave, onCancel: () => setEditing(null) }
+  const ek = editing + ':' + seeded   // a new key seeds the editor again
   // A tap on the dark area closes the sheet, except while an editor is open:
   // then it only puts the keyboard away, so typed changes are never thrown
   // away without Save or Cancel.
@@ -263,7 +299,10 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
       <div className="w-full max-w-lg bg-background rounded-t-2xl shadow-xl flex flex-col max-h-[85vh]">
         <div className="flex items-center gap-2 px-4 py-3 border-b">
           <div className="flex-1 min-w-0">
-            <h2 className="text-base font-semibold truncate" data-testid="mbk-sheet-name">{booking.guest_name}</h2>
+            <h2 className="text-base font-semibold flex items-center gap-2 min-w-0" data-testid="mbk-sheet-name">
+              <span className="truncate">{booking.guest_name}</span>
+              <WalkInChip booking={booking} />
+            </h2>
             <p className="text-xs text-muted-foreground" data-testid="mbk-sheet-day">{format(parseISO(venueDay(booking.starts_at, tz)), 'EEE d MMM')}</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="w-12 h-12 shrink-0 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation">
@@ -277,10 +316,20 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
             <Fact label={tableIdsOf(booking).length > 1 ? 'Tables' : 'Table'} value={tableText(booking, tables) || '–'} testid="mbk-sheet-table" />
           </div>
 
-          {editing === 'guest' && <GuestEditor {...editorProps} />}
-          {editing === 'time' && <TimeEditor {...editorProps} tables={tables} />}
-          {editing === 'table' && <TableEditor {...editorProps} tables={tables} bookings={bookings} />}
-          {editing === 'notes' && <NotesEditor {...editorProps} />}
+          {stale && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2 text-sm" data-testid="mbk-changed">
+              <span className="flex-1 min-w-[10rem]">Changed on another device</span>
+              <button type="button" onClick={loadLatest} data-testid="mbk-load-latest"
+                className="min-h-[48px] px-3 rounded-lg border border-amber-400 bg-background text-sm font-medium touch-manipulation">
+                Load the latest
+              </button>
+            </div>
+          )}
+          {editing === 'guest' && <GuestEditor key={ek} {...editorProps} />}
+          {editing === 'time' && <TimeEditor key={ek} {...editorProps} tables={tables} />}
+          {editing === 'ends' && <EndsEditor key={ek} {...editorProps} />}
+          {editing === 'table' && <TableEditor key={ek} {...editorProps} tables={tables} />}
+          {editing === 'notes' && <NotesEditor key={ek} {...editorProps} />}
 
           {!editing && (
             <>
@@ -337,10 +386,10 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
                 ) : (
                   <div className="space-y-2">
                     <p className="text-xs font-semibold text-muted-foreground">Edit</p>
-                    <div className="grid grid-cols-4 gap-2" data-testid="mbk-edit">
+                    <div className="grid grid-cols-5 gap-1.5" data-testid="mbk-edit">
                       {EDITORS.map(([key, label]) => (
                         <button key={key} type="button" onClick={() => open(key)} data-edit={key}
-                          className="min-h-[48px] rounded-lg border bg-background text-sm font-medium touch-manipulation active:bg-muted">
+                          className="min-h-[48px] rounded-lg border bg-background text-sm font-medium px-0.5 touch-manipulation active:bg-muted">
                           {label}
                         </button>
                       ))}
@@ -399,14 +448,17 @@ function useEditorSave() {
 }
 
 /**
- * Name, phone and email (blank is no email), to PATCH /bookings/:id/guest.
- * A new email on a booking still ahead offers to send the confirmation there
- * (on by default, send_confirmation); otherwise the tick that emails the
- * guest the new details (off by default for a name or phone, notify).
+ * Name, phone, email (blank is no email) and the guest's own notes, to PATCH
+ * /bookings/:id/guest. A new email on a booking still ahead offers to send
+ * the confirmation there (on by default, send_confirmation); otherwise a
+ * changed name, phone or email offers the tick that emails the guest the new
+ * details (off by default, notify). The notes alone send no email (the
+ * server's modification goes only when a watched field changed), so a
+ * change to the notes alone offers no tick.
  */
 function GuestEditor({ booking, onSaved, onCancel }) {
   const api = useApi()
-  const [seed] = useState(() => ({ name: booking.guest_name ?? '', phone: booking.guest_phone ?? '', email: booking.guest_email ?? '' }))
+  const [seed] = useState(() => ({ name: booking.guest_name ?? '', phone: booking.guest_phone ?? '', email: booking.guest_email ?? '', notes: booking.guest_notes ?? '' }))
   const [f, setF] = useState(seed)
   const [confirmNew, setConfirmNew] = useState(true)
   const [notify, setNotify] = useState(false)
@@ -415,13 +467,15 @@ function GuestEditor({ booking, onSaved, onCancel }) {
   const emailBad = email && !EMAIL_RE.test(email)
   const newEmail = !emailBad && isNewEmail(booking, email)
   const offerConfirm = newEmail && canEmailGuest(booking, { email })
-  const offerNotify = !offerConfirm && canEmailGuest(booking, { email: email && !emailBad ? email : null })
+  const detailsChanged = f.name.trim() !== seed.name || f.phone.trim() !== seed.phone || email !== seed.email
+  const offerNotify = detailsChanged && !offerConfirm && canEmailGuest(booking, { email: email && !emailBad ? email : null })
   function save() {
     const body = {}
     if (f.name.trim() !== seed.name) body.guest_name = f.name.trim()
     if (f.phone.trim() !== seed.phone) body.guest_phone = f.phone.trim() || null
     // A blank box is sent blank: the API stores no email (NULL).
     if (email !== seed.email) body.guest_email = email
+    if (f.notes.trim() !== seed.notes.trim()) body.guest_notes = f.notes.trim() || null
     if (!Object.keys(body).length) { onCancel(); return }
     if (offerConfirm && confirmNew) body.send_confirmation = true
     else if (offerNotify && notify) body.notify = true
@@ -436,6 +490,11 @@ function GuestEditor({ booking, onSaved, onCancel }) {
       {offerConfirm && (
         <EmailTick on={confirmNew} onChange={setConfirmNew} label="Send the booking confirmation to the new address" testid="mbk-edit-confirm-tick" />
       )}
+      <label className="block">
+        <span className="text-xs font-medium text-muted-foreground">Guest's notes: allergies, occasion, high chair</span>
+        <textarea value={f.notes} onChange={e => setF(x => ({ ...x, notes: e.target.value }))} rows={3} maxLength={1000} data-testid="mbk-edit-guest-notes"
+          className="mt-1 w-full rounded-lg border px-3 py-2 text-base bg-background" />
+      </label>
       {offerNotify && <EmailTick on={notify} onChange={setNotify} email={email || seed.email} testid="mbk-edit-notify" />}
     </EditorFrame>
   )
@@ -527,13 +586,67 @@ function TimeEditor({ booking, tz, tables, onSaved, onCancel }) {
 }
 
 /**
- * The venue's tables by section, the booking's own ticked and each busy one
- * marked with who has it then (from the day's list). One table goes to
- * PATCH /relocate (who is in the way is moved, as a drag on the timeline,
- * and listed on the sheet after); two or more are joined with PATCH /tables;
- * Unallocated goes to PATCH /tables too.
+ * The end time on the venue's clock, to PATCH /bookings/:id/duration. An end
+ * at or before the start's time is the next day (a booking past midnight).
+ * The end is no guest limit, so no lines (edge 4); the tick emails the guest
+ * the new details (notify, on by default, R6). A table taken then is 409.
+ * Sent only when the time typed differs from the one the editor opened with
+ * (R15), so a change made on another device since is never sent back.
  */
-function TableEditor({ booking, tz, tables = [], bookings, onSaved, onCancel }) {
+function EndsEditor({ booking, tz, onSaved, onCancel }) {
+  const api = useApi()
+  const start = venueClock(booking.starts_at, tz)
+  const [seed] = useState(() => venueTime(booking.ends_at, tz))
+  const [time, setTime] = useState(seed)
+  const [notify, setNotify] = useState(true)
+  const { pending, problem, run } = useEditorSave()
+  const valid = /^\d{2}:\d{2}/.test(time)
+  const hm = valid ? time.slice(0, 5) : ''
+  const nextDay = valid && hm <= start.time
+  const endIso = valid ? venueInstantIso(nextDay ? addDay(start.date, 1) : start.date, hm, tz) : null
+  const changed = !!endIso && hm !== seed
+  const mins = endIso ? Math.round((Date.parse(endIso) - Date.parse(booking.starts_at)) / 60_000) : 0
+  const length = mins >= 60 ? `${Math.floor(mins / 60)} h${mins % 60 ? ' ' + (mins % 60) + ' min' : ''}` : `${mins} min`
+  const offerNotify = changed && canEmailGuest(booking)
+  function save() {
+    if (!changed) { onCancel(); return }
+    run(async () => {
+      try {
+        onSaved(await api.patch(`/bookings/${booking.id}/duration`, { ends_at: endIso, ...(offerNotify && notify ? { notify: true } : {}) }))
+      } catch (e) {
+        if (e.status === 409) throw new Error('The table is taken before then')
+        throw e
+      }
+    })
+  }
+  return (
+    <EditorFrame title="Ends" testid="mbk-edit-ends" canSave={valid} pending={pending} problem={problem} onSave={save} onCancel={onCancel}
+      above={offerNotify ? <EmailTick on={notify} onChange={setNotify} email={booking.guest_email} testid="mbk-edit-notify" /> : null}>
+      <div className="grid grid-cols-2 gap-2 items-center">
+        <p className="text-sm text-muted-foreground">Starts {start.time}</p>
+        <input type="time" step={60} value={time} onChange={e => setTime(e.target.value)} aria-label="Ends at" data-testid="mbk-edit-end"
+          className="h-12 w-full min-w-0 rounded-lg border px-3 text-base bg-background touch-manipulation" />
+      </div>
+      {valid && (
+        <p className="text-sm" data-testid="mbk-edit-length">
+          {length}{nextDay ? ', ending the next day' : ''}
+        </p>
+      )}
+    </EditorFrame>
+  )
+}
+
+/**
+ * The venue's tables (TablePicker.jsx), the booking's own picked and each
+ * busy one marked with who has it then (the day before, the day and the day
+ * after). One table goes to PATCH /relocate (who is in the way is moved, as
+ * a drag on the timeline, and listed on the sheet after); each pick of one
+ * table runs it first with dry_run, and the box says who would move, and
+ * where the booking goes when the table is too small for it alone, before
+ * Save. Two or more are joined with PATCH /tables; Unallocated goes to PATCH
+ * /tables too.
+ */
+function TableEditor({ booking, tz, tables = [], onSaved, onCancel }) {
   const api = useApi()
   const { data: combinations = [] } = useVenueCombinations(booking.venue_id)
   const [notify, setNotify] = useState(false)
@@ -541,27 +654,32 @@ function TableEditor({ booking, tz, tables = [], bookings, onSaved, onCancel }) 
   const [seed] = useState(() => tableIdsOf(booking))
   const [picked, setPicked] = useState(() => new Set(seed))
   const { pending, problem, run } = useEditorSave()
-  const groups = useMemo(() => tableGroups(tables), [tables])
   // Who has each table while this booking is on, this one left out.
-  const busy = useMemo(() => busyTables(bookings, booking.starts_at, booking.ends_at, booking.id),
-    [bookings, booking.id, booking.starts_at, booking.ends_at])
+  const near = useNearbyBookings(booking.venue_id, venueDay(booking.starts_at, tz))
+  const busy = useMemo(() => busyTables(near.bookings, booking.starts_at, booking.ends_at, booking.id),
+    [near.bookings, booking.id, booking.starts_at, booking.ends_at])
   const ids = [...picked]
   const toUnalloc = !!unalloc && ids.length === 1 && ids[0] === unalloc.id
-  // What the choice goes past (R5): a new join, the party outside the seats.
-  const lines = toUnalloc ? [] : pickerLines(ids, booking.covers, tables, combinations)
+  const same = ids.length === seed.length && ids.every(id => seed.includes(id))
   const offerNotify = canEmailGuest(booking)
-  function toggle(id) {
-    setPicked(prev => {
-      if (unalloc && id === unalloc.id) return new Set([id])
-      const next = new Set(prev)
-      if (unalloc) next.delete(unalloc.id)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
+  // One table: what the move would do, before Save (nothing is changed).
+  const oneTable = ids.length === 1 && !toUnalloc && !same ? ids[0] : null
+  const dry = useQuery({
+    queryKey: ['relocate-dry-run', booking.id, oneTable, booking.starts_at, booking.updated_at],
+    queryFn: () => api.patch(`/bookings/${booking.id}/relocate`, { target_table_id: oneTable, starts_at: booking.starts_at, dry_run: true }),
+    enabled: !!oneTable,
+    retry: false,
+    gcTime: 0,
+  })
+  // Where the booking itself would go: a table too small for the party grows
+  // into a combination with it that fits (/relocate), named by the dry run.
+  const pickedLabel = oneTable ? tables.find(t => t.id === oneTable)?.label ?? null : null
+  const goesTo = oneTable && dry.data?.moved?.table && dry.data.moved.table !== pickedLabel ? dry.data.moved.table : null
+  // What the choice goes past (R5): a new join, the party outside the seats;
+  // none once the dry run has found the combination that fits.
+  const lines = toUnalloc || goesTo ? [] : pickerLines(ids, booking.covers, tables, combinations)
   function save() {
-    if (ids.length === seed.length && ids.every(id => seed.includes(id))) { onCancel(); return }
+    if (same) { onCancel(); return }
     const tell = offerNotify && notify ? { notify: true } : {}
     run(async () => {
       if (toUnalloc) {
@@ -579,93 +697,35 @@ function TableEditor({ booking, tz, tables = [], bookings, onSaved, onCancel }) 
       }
     })
   }
+  const moves = dry.data?.displaced ?? []
   return (
     <EditorFrame title="Table" testid="mbk-edit-table" saveLabel={lines.length ? 'Save past the limits' : ids.length > 1 ? 'Join tables' : 'Save'} canSave={ids.length > 0}
       pending={pending} problem={problem} onSave={save} onCancel={onCancel}
       above={<>
+        {oneTable && (
+          <div className="rounded-lg border px-3 py-2 text-sm" data-testid="mbk-dry-run">
+            {dry.isLoading ? <span className="text-muted-foreground">Checking who is in the way…</span>
+              : dry.error ? <span className="text-red-700">{dry.error.message}</span>
+              : (
+                <div className="space-y-0.5">
+                  {goesTo && <p className="font-medium" data-testid="mbk-dry-goes">Goes to {goesTo}</p>}
+                  {moves.length ? (
+                    <div className="space-y-0.5 text-amber-900">
+                      <p className="font-medium">Saving moves:</p>
+                      {moves.map(d => <p key={d.id}>{d.guest_name} ({d.covers}) {d.from} to {d.to}</p>)}
+                    </div>
+                  ) : <p className="text-muted-foreground">No one else moves.</p>}
+                </div>
+              )}
+          </div>
+        )}
         {offerNotify && <EmailTick on={notify} onChange={setNotify} email={booking.guest_email} testid="mbk-edit-notify" />}
         <LimitsBox lines={lines} testid="mbk-edit-limits" />
       </>}>
       {!tables.length && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
-      <TableChips groups={groups} picked={picked} onTap={t => toggle(t.id)} subOf={t => busyText(busy, t, tz)} />
-      {unalloc && (
-        <div className="grid grid-cols-3 gap-2">
-          <TableChip label="Unallocated" on={picked.has(unalloc.id)} onTap={() => toggle(unalloc.id)} />
-        </div>
-      )}
+      <TablePicker tables={tables} picked={picked} busy={busy} tz={tz} unallocatedId={unalloc?.id ?? null}
+        onTap={t => setPicked(p => togglePicked(p, t.id, unalloc?.id ?? null))} />
     </EditorFrame>
-  )
-}
-
-// ── Table chips (the Table editor, Choose a table and Walk-in) ─────────
-
-/**
- * Who has each table from start to end (Dates or ISO strings): the first
- * booking of the day's list there that takes a table (not cancelled, no-show
- * or checked out), `leaveOut` (a booking's id) left out. Holds and the day
- * before's bookings are not in the list, so they are not marked.
- */
-function busyTables(bookings, start, end, leaveOut = null) {
-  const by = new Map()
-  if (!start || !end) return by
-  const s = new Date(start)
-  const e = new Date(end)
-  for (const b of bookings ?? []) {
-    if (b.id === leaveOut || INACTIVE_STATUSES.has(b.status)) continue
-    if (!(new Date(b.starts_at) < e && s < new Date(b.ends_at))) continue
-    for (const id of tableIdsOf(b)) if (!by.has(id)) by.set(id, b)
-  }
-  return by
-}
-
-/** "Ann 19:00": who has a table (busyTables()) and from when, or null. */
-function busyText(busy, t, tz) {
-  const b = busy.get(t.id)
-  return b ? `${b.guest_name} ${venueTime(b.starts_at, tz)}` : null
-}
-
-/**
- * The venue's active tables by section, [section name, tables][], in the
- * Tables page's order; with `busy` (busyTables()), the free ones first in
- * each section.
- */
-function tableGroups(tables, busy = null) {
-  const by = new Map()
-  for (const t of (tables ?? []).filter(x => x.is_active && !x.is_unallocated)) {
-    const k = t.section_name || ''
-    if (!by.has(k)) by.set(k, [])
-    by.get(k).push(t)
-  }
-  const groups = [...by]
-  if (busy) for (const [, list] of groups) list.sort((a, b) => Number(busy.has(a.id)) - Number(busy.has(b.id)))
-  return groups
-}
-
-/** One table as a 56 px chip: its label, and under it who has it then. */
-function TableChip({ label, sub, on, ask, onTap }) {
-  return (
-    <button type="button" onClick={onTap} aria-pressed={on} data-table={label} data-busy={sub ? '1' : undefined}
-      className={cn('min-h-[56px] rounded-lg border-2 px-2 py-1 text-left touch-manipulation flex flex-col justify-center min-w-0',
-        on ? 'border-primary bg-primary/10' : ask ? 'border-amber-500 bg-amber-50' : 'border-border bg-background')}>
-      <span className="text-sm font-semibold truncate">{label}</span>
-      {sub && <span className="text-[11px] leading-tight text-amber-800 truncate">{sub}</span>}
-    </button>
-  )
-}
-
-/** The tables by section (tableGroups()), three chips a row. */
-function TableChips({ groups, picked, ask = null, onTap, subOf }) {
-  return (
-    <>
-      {groups.map(([section, list]) => (
-        <div key={section || '-'} className="space-y-1.5">
-          {(section || groups.length > 1) && <p className="text-xs font-semibold text-muted-foreground">{section || 'Other tables'}</p>}
-          <div className="grid grid-cols-3 gap-2">
-            {list.map(t => <TableChip key={t.id} label={t.label} sub={subOf(t)} on={picked.has(t.id)} ask={ask === t.id} onTap={() => onTap(t)} />)}
-          </div>
-        </div>
-      ))}
-    </>
   )
 }
 
@@ -747,16 +807,19 @@ function walkInNow(tz) {
  *   Picking one holds its table (POST /bookings/holds, as the office does)
  *   so it can't go while the guest is typed; Book confirms the hold
  *   (POST /bookings); leaving lets it go. A time free only if others move
- *   asks twice, then holds with move_others: the bookings in the way are
- *   moved to other tables at once, as the widget's hold moves them, and stay
- *   moved if the hold is let go.
- * - Choose a table: a day, a time and the tables (busy ones marked from the
- *   day's list, asking twice), booked through POST /bookings/admin-override
- *   ({ date, time }); the box holds GET /bookings/limits' lines and the
- *   picker's (pickerLines.js).
- * - Walk-in: now on the venue's clock and the tables, seated at once
- *   (admin-override, status seated, no email), as the office's Walk In; the
- *   box holds the walk-in's limits (walk_in=true) and the picker's lines.
+ *   names who moves and where (R14), asks twice, then holds with
+ *   move_others: the bookings in the way are moved to other tables at once,
+ *   as the widget's hold moves them, and stay moved if the hold is let go;
+ *   the Guest card names who was moved (the hold's moved list).
+ * - Choose a table: a day, a time and the tables (TablePicker.jsx, busy ones
+ *   marked, asking twice; Unallocated too, which admin-override makes),
+ *   booked through POST /bookings/admin-override ({ date, time }); the box
+ *   holds GET /bookings/limits' lines and the picker's (pickerLines.js).
+ * - Walk-in: now on the venue's clock and the tables (busy as of now, free
+ *   ones first), seated at once (admin-override with walk_in: true, status
+ *   seated, no email), as the office's Walk In; the server names a walk-in
+ *   with no name Walk In. The box holds the walk-in's limits (walk_in=true)
+ *   and the picker's lines.
  */
 export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, onClose, onCreated }) {
   const api = useApi()
@@ -771,7 +834,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
   const [hold, setHold] = useState(null)
   const holdRef = useRef(null)
   const [asking, setAsking] = useState(null)        // an amber time tapped once (its slot_time)
-  const [movedFor, setMovedFor] = useState(false)   // the hold moved other bookings
+  const [moved, setMoved] = useState([])            // who the hold moved (its moved list)
   const [time, setTime] = useState('')              // Choose a table's time
   const [nowAt, setNowAt] = useState(null)          // Walk-in's { day, time }, kept to the venue's clock
   const [picked, setPicked] = useState(() => new Set())
@@ -789,10 +852,10 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
   })
   // The staff grid: a place is a table or a combination free then; a row's
   // limits are what booking it goes past. Today starts at the time running now.
-  const slots = (slotsQ.data?.slots ?? []).filter(s => date !== today || Date.parse(s.slot_time) > Date.now() - 15 * 60_000)
-  const hasPlace = s => !!(s.table_id || s.combination_id)
-  const times = slots.filter(hasPlace)
-  const movable = slots.filter(s => !hasPlace(s) && s.moves)
+  const grid = staffTimes(slotsQ.data?.slots, { date, today })
+  const slots = grid.shown
+  const times = grid.withPlace
+  const movable = grid.movable
   const askSlot = asking ? movable.find(s => s.slot_time === asking) : null
   // Times are the venue's clock (venueTime.js), whatever the phone's zone is.
   const tz = venue?.timezone ?? slotsQ.data?.timezone
@@ -815,20 +878,18 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', tick) }
   }, [mode, tz])
 
-  // Choose a table and Walk-in: who has each table then, from the day's list
-  // (the pages' query), for the booking's length at the venue.
+  // Choose a table and Walk-in: who has each table then, from the lists of
+  // the day before, the day and the day after (the pages' queries), for the
+  // booking's length at the venue.
   const tableDay = mode === 'walkin' ? (nowAt?.day ?? today) : date
-  const dayQ = useQuery({
-    queryKey: ['bookings', venueId, tableDay],
-    queryFn: () => api.get(`/bookings?venue_id=${venueId}&date=${tableDay}`),
-    enabled: mode !== 'times' && !!venueId,
-  })
+  const near = useNearbyBookings(mode !== 'times' ? venueId : null, tableDay)
   const timeOk = /^\d{2}:\d{2}/.test(time)
   const at = mode === 'table' ? (timeOk ? time.slice(0, 5) : '') : mode === 'walkin' ? (nowAt?.time ?? '') : ''
   const startIso = at ? venueInstantIso(tableDay, at, tz) : null
   const endIso = startIso ? new Date(Date.parse(startIso) + (rules?.slot_duration_mins ?? 90) * 60_000).toISOString() : null
-  const busy = useMemo(() => busyTables(dayQ.data, startIso, endIso), [dayQ.data, startIso, endIso])
-  const groups = useMemo(() => tableGroups(tables, mode === 'walkin' ? busy : null), [tables, mode, busy])
+  const busy = useMemo(() => busyTables(near.bookings, startIso, endIso), [near.bookings, startIso, endIso])
+  // Choose a table offers Unallocated (admin-override makes the table).
+  const unallocId = mode === 'table' ? UNALLOCATED : null
   const askT = askTable ? tables.find(t => t.id === askTable) : null
   const askB = askTable ? busy.get(askTable) : null
   // What the choice goes past (R1): a time's row's limits, else the server's
@@ -844,7 +905,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
     const h = holdRef.current
     holdRef.current = null
     setHold(null)
-    setMovedFor(false)
+    setMoved([])
     if (h) api.delete(`/bookings/holds/${h.id}`).catch(() => {})
   }
   useEffect(() => () => letGo(), []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -871,10 +932,10 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
     onSuccess: h => {
       holdRef.current = h
       setHold(h)
-      // The hold says how many bookings it moved: none when the time had
-      // come free since it was listed, and then nothing is said about moves.
-      if (h.moved > 0) {
-        setMovedFor(true)
+      // The hold names who it moved: no one when the time had come free
+      // since it was listed, and then nothing is said about moves.
+      if (h.moved?.length) {
+        setMoved(h.moved)
         qc.invalidateQueries({ queryKey: ['bookings', venueId] })
       }
     },
@@ -887,7 +948,8 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
     setAsking(null); letGo(); setProblem(null); setSlot(s); holdIt.mutate(s)
   }
 
-  // A busy table asks first; a tap on a picked one takes it off.
+  // A busy table asks first; a tap on a picked one takes it off; Unallocated
+  // is picked alone.
   function tapTable(t) {
     setProblem(null)
     if (picked.has(t.id)) {
@@ -896,7 +958,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
     }
     if (busy.has(t.id) && askTable !== t.id) { setAskTable(t.id); return }
     setAskTable(null)
-    setPicked(p => new Set(p).add(t.id))
+    setPicked(p => togglePicked(p, t.id, unallocId))
   }
 
   function booked(b) {
@@ -938,7 +1000,7 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
     label = place.isPending ? 'Booking…' : !at ? 'Pick a time' : !picked.size ? 'Pick a table' : !name ? 'Add the guest\'s name'
       : lines.length ? 'Book past the limits' : `Book ${covers} at ${at}`
     go = () => place.mutate({
-      venue_id: venueId, date, time: at, covers, table_ids: [...picked],
+      venue_id: venueId, date, time: at, covers, table_ids: picked.has(UNALLOCATED) ? [] : [...picked],
       guest_name: name, guest_email: email || null, guest_phone: guest.phone.trim() || null, guest_notes: guest.notes.trim() || null,
     })
   } else {
@@ -950,8 +1012,8 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
       const n = walkInNow(tz)
       setNowAt(n)
       place.mutate({
-        venue_id: venueId, date: n.day, time: n.time, covers, table_ids: [...picked],
-        guest_name: name || 'Walk In', guest_email: null, guest_phone: guest.phone.trim() || null, status: 'seated',
+        venue_id: venueId, date: n.day, time: n.time, covers, table_ids: [...picked], walk_in: true,
+        guest_name: name || undefined, guest_email: null, guest_phone: guest.phone.trim() || null, status: 'seated',
       })
     }
   }
@@ -1047,21 +1109,22 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
             {movable.length > 0 && (
               <>
                 <h4 className="text-xs font-semibold text-amber-800 pt-1">Free if others move</h4>
-                <div className="grid grid-cols-4 gap-2" data-testid="mbk-moves">
+                <div className="space-y-2" data-testid="mbk-moves">
                   {movable.map(s => {
                     const on = slot?.slot_time === s.slot_time || asking === s.slot_time
                     return (
                       <button key={s.slot_time} type="button" onClick={() => pick(s)} aria-pressed={slot?.slot_time === s.slot_time} data-time={venueTime(s.slot_time, tz)}
-                        className={cn('min-h-[48px] rounded-lg border text-sm font-medium tabular-nums touch-manipulation',
+                        className={cn('w-full min-h-[48px] rounded-lg border px-3 py-1.5 text-left text-sm touch-manipulation flex items-center gap-3',
                           on ? 'bg-amber-500 text-white border-amber-500' : 'border-amber-300 bg-amber-50 text-amber-900')}>
-                        {venueTime(s.slot_time, tz)}
+                        <span className="font-semibold tabular-nums shrink-0">{venueTime(s.slot_time, tz)}</span>
+                        <span className="text-xs leading-snug min-w-0">Free if others move: {movesText(s.moves)}</span>
                       </button>
                     )
                   })}
                 </div>
                 {askSlot && (
                   <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 space-y-2" data-testid="mbk-moves-ask">
-                    <p className="text-sm text-amber-900">Other bookings will move to other tables to free {venueTime(askSlot.slot_time, tz)}.</p>
+                    <p className="text-sm text-amber-900">To free {venueTime(askSlot.slot_time, tz)}, these bookings move to other tables now: {movesText(askSlot.moves)}.</p>
                     <button type="button" onClick={() => pick(askSlot)} data-testid="mbk-moves-go"
                       className="w-full min-h-[48px] rounded-lg bg-amber-500 text-white text-sm font-semibold touch-manipulation">
                       Tap again to move them and hold it
@@ -1085,9 +1148,12 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
             <h3 className="text-sm font-semibold">Tables</h3>
             {!tables.length && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
             {mode === 'table' && !at && <p className="text-xs text-muted-foreground">Pick a time to see which tables are busy then.</p>}
-            {dayQ.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
-            {dayQ.error && <p className="text-sm text-red-700">{dayQ.error.message}</p>}
-            {!dayQ.isLoading && <TableChips groups={groups} picked={picked} ask={askTable} onTap={tapTable} subOf={t => busyText(busy, t, tz)} />}
+            {near.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
+            {near.error && <p className="text-sm text-red-700">{near.error.message}</p>}
+            {!near.isLoading && (
+              <TablePicker tables={tables} picked={picked} busy={busy} tz={tz} ask={askTable} onTap={tapTable}
+                unallocatedId={unallocId} freeFirst={mode === 'walkin'} testid="mbk-table-picker" />
+            )}
             {askT && askB && (
               <p className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2" data-testid="mbk-table-ask">
                 {askT.label} is busy at {at}: {askB.guest_name} ({askB.covers}). Tap again to {mode === 'walkin' ? 'seat them there' : 'book it'} anyway.
@@ -1098,9 +1164,9 @@ export function NewBookingSheet({ venues, venueId: startVenue, date: startDate, 
 
         <section className="border rounded-xl bg-background p-3 space-y-3">
           <h3 className="text-sm font-semibold">Guest</h3>
-          {mode === 'times' && movedFor && hold && (
+          {mode === 'times' && moved.length > 0 && hold && (
             <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="mbk-moved-note">
-              Other bookings were moved for this time; they stay moved if you cancel.
+              {movedText(moved)}
             </p>
           )}
           {mode === 'walkin' ? (

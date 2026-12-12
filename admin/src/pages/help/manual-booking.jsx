@@ -13,10 +13,28 @@ export function Section() {
     <section id="manual-booking" data-help="">
       <H2>Manual Booking</H2>
       <P>
-        The standard <strong>+ New booking</strong> flow automatically finds the best available table for
-        the chosen date, time, and covers. Sometimes you need to place a booking that bypasses these rules —
-        for example, a walk-in after last orders, a VIP seated at a reserved table, or a booking made
-        during a closed period. Use <strong>Manual allocation</strong> for these cases.
+        The standard <strong>+ New booking</strong> flow finds a free table for the chosen date, time
+        and covers. Sometimes you need a particular table, or a day the schedule has closed — for
+        example, a VIP seated at a reserved table, or a booking made during a closed period. Use{' '}
+        <strong>Manual allocation</strong> for these cases.
+      </P>
+
+      <H3>Times in New booking</H3>
+      <P>
+        Pick the covers (the 1 to 8 buttons, or any party up to 99 with the minus and plus buttons or
+        by tapping the number), then a time. Every time of the day with a free table for that many is
+        listed, today from now on, in three groups:
+      </P>
+      <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
+        <li><strong>The times</strong>: inside every usual limit, each with the table it would get.</li>
+        <li><strong>Past the usual limits</strong>: amber, with a !. Pick one and the amber box says what it goes past (a blocked time, inside the cutoff, a party over the usual size).</li>
+        <li><strong>Free if others move</strong>: no table is free, but moving other bookings would free joined tables. Each names who would move and where (see Free if others move in Managing Bookings).</li>
+      </ul>
+      <P>
+        <strong>Continue</strong> holds the time and its table while you add the guest. If a save is
+        refused, the reason shows in red under the buttons; when the time was taken since the list was
+        shown, the times load again too. Picking another time clears it. On a closed day, or when every
+        time has passed, it says so: use Manual allocation.
       </P>
 
       <H3>How to create a manual booking</H3>
@@ -47,7 +65,7 @@ export function Section() {
         limits in Managing Bookings):
       </P>
       <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
-        <li><strong>The slot step</strong>: for the time picked and the covers, for example 8 people at a restaurant whose guests book 1 to 6.</li>
+        <li><strong>The slot step</strong>: for the time picked and the covers, for example 8 people at a restaurant whose guests book 1 to 6 (the amber times are the ones with lines).</li>
         <li><strong>The guest step</strong>: again when you change the covers there.</li>
         <li><strong>Manual allocation</strong>: for its date, time and covers, with the table lines (the party outside what the tables seat, tables that aren&apos;t one of your combinations).</li>
       </ul>
@@ -67,12 +85,16 @@ export function Section() {
 
       <H3>Walk In bookings</H3>
       <P>
-        For guests who arrive without a booking, click <strong>+ New booking</strong>, choose a slot or
-        click <strong>Manual allocation</strong>, then on the guest details step click the{' '}
-        <strong>Walk In</strong> button instead of filling in any details. The booking is created
-        immediately as "Walk In" with no guest name or email required. Walk-in bookings appear on the
-        Timeline and Bookings list like any other booking and their status can be updated as normal.
-        A walk-in has no email, so it gets no emails and shows <strong>No email</strong>.
+        For guests who arrive without a booking, click <strong>+ New booking</strong>, pick the covers
+        and a time, and click <strong>Walk In</strong> instead of Continue; or click{' '}
+        <strong>Manual allocation</strong>, pick the tables and click <strong>Walk In</strong> there.
+        The booking is made at once, already Seated, named Walk In, with no guest details needed.
+        On a Free if others move time, Walk In moves the bookings in the way too, and the window then
+        says who was moved before you tap <strong>Done</strong>.
+        It is marked as a walk-in: a green <strong>Walk-in</strong> label shows by it on the Timeline,
+        the Bookings list, the drawer and the phone, and it stays a walk-in if you then add the
+        guest&apos;s name. Its status can be updated as normal. A walk-in has no email, so it gets
+        no emails and shows <strong>No email</strong>.
       </P>
     </section>
   )

@@ -22,9 +22,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **65. Bookings on the phone: what stays in the office** *(25 Nov 2026; built 10 Dec 2026, BK1, migration 344)*
 - ~~New booking on the phone books only times free as they are (the slot path): no table of your choice, no time that needs another booking moved (displacement), no walk-in.~~ — done 10 Dec 2026: the phone's New booking has Free times (with "Free if others move", `move_others` on the hold), Choose a table and Walk-in (Manual allocation).
 - ~~A staff booking with no email keeps the hold's stand-in address, and its confirmation email goes nowhere. The office New booking sends `guest_email: ''` when the field is blank, which `POST /bookings` refuses.~~ — done 10 Dec 2026 (owner decision: NULL, and no emails): blank is NULL on every staff path, the stand-ins are gone from the code and the rows (migration 344), and the booking shows No email.
-- ~~Times on the phone pages are the phone's own clock and time zone, as on the office Timeline.~~ — done 10 Dec 2026: the phone pages, the office Timeline, the drawer and New booking use the venue's clock (`components/bookings/venueTime.js`), and the bookings list's day is the venue's. The Bookings list page is item 173.
+- ~~Times on the phone pages are the phone's own clock and time zone, as on the office Timeline.~~ — done 10 Dec 2026: the phone pages, the office Timeline, the drawer and New booking use the venue's clock (`components/bookings/venueTime.js`), and the bookings list's day is the venue's. The Bookings list page is item 173 (done 12 Dec 2026, BK2 B).
 - ~~Editing a booking (guest details, time, table, notes) from the phone isn't built.~~ — done 10 Dec 2026: the sheet's Edit row (Guest, Time, Table, Notes), through the drawer's endpoints.
-- What is left, cut from the build on purpose and brought to the owner: items 162 to 174. 162 done (MV1); 163 to 167, 170 and 171 done 11 Dec 2026 (BK2 A, migrations 345 and 346) with what is left noted on each; 168 (its screen), 169, 172, 173 and 174 are BK2 B.
+- What is left, cut from the build on purpose and brought to the owner: items 162 to 174. 162 done (MV1); 163 to 167, 170 and 171 done 11 Dec 2026 (BK2 A, migrations 345 and 346) with what is left noted on each; 168, 169, 172, 173 and 174 done 12 Dec 2026 (BK2 B, no migration), with what is left noted on each and item 190.
 
 **135. Booking pages and emails: the rest of the group's name and look** *(noted 6 Dec 2026, business names pull request 3)*
 - Booking emails (confirmation, reminder, modification, cancellation) name only the venue: `MERGE_FIELDS` in `services/emailSvc.js` has `{{venue_name}}` and no group name. A field fed by `loadBusinessNames()` (the website name for the booking's venue) would let a template say "One Thai Soho" (`docs/BUSINESS_NAMES.md` section 4, Reports and emails).
@@ -35,9 +35,10 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Fault (d), not leaving out the booking being moved, did not apply: every caller that moves others makes a new booking (the widget's slots, `/book` and hold, Pepper's guest hold, the staff slots and the phone's `move_others` hold); phone and office edits and `rescheduleBooking()` never reach the engine. So the engine has no booking exclusion; a caller that moves others while changing a booking adds one first (`core.md`).
 - ~~Owner question (not blocking): fix the moves engine as a small separate core pull request next?~~ — answered: yes ("do162", 11 Dec 2026). What was found on the way and not fixed is item 176.
 
-**163. Staff past the limits** *(noted 10 Dec 2026, BK1, cut from the build; done 11 Dec 2026, BK2 A, migration 346, except the office New booking's staff grid, BK2 B)*
+**163. Staff past the limits** *(noted 10 Dec 2026, BK1, cut from the build; done 11 Dec 2026, BK2 A, migration 346; the office New booking's staff grid done 12 Dec 2026, BK2 B)*
 - ~~What: booking past the cutoff, beyond book-ahead or at off-grid times under a "limits" tick; `get_available_slots` with a staff switch (`p_staff`, `p_exclude_booking_id`, migration 346); staff free times for the office and Pepper; the limit lines on a new booking; shared refusal codes and words.~~ — done 11 Dec 2026 (BK2 A; the owner: "staff should be able to book outside the limits"): no staff route checks a guest limit; every staff save names the limits it goes past in an amber box (`bookingLimits()`, `GET /api/bookings/limits`, `LimitsBox.jsx`) and its button reads Save, Book or Walk In past the limits (no tick); the staff grid (`GET /api/bookings/slots`, `p_staff`) gives every time of an open day with its lines; Pepper reads the same lines and books past any of them once the staff member agrees. A table in use is never taken. Tests: `api/test/bookings-staff-limits.test.mjs`.
-- Left: the office New booking's slot step still lists the guest grid's times (the box names the limits of a time typed or picked in Manual allocation); its staff grid is BK2 B.
+- ~~Left: the office New booking's slot step still lists the guest grid's times (the box names the limits of a time typed or picked in Manual allocation); its staff grid is BK2 B.~~ — done 12 Dec 2026 (BK2 B): the slot step reads the staff grid (item 168).
+- Left: nothing.
 
 **164. Blocked cap-0 times and combination warnings in the staff paths** *(noted 10 Dec 2026, BK1, cut from the build; done 11 Dec 2026, BK2 A)*
 - ~~What stays: cap-0 times show as today; no combination warnings.~~ — done 11 Dec 2026: a cap-0 time is always in the staff grid as `unavailable` (grey on the Timeline whatever `zero_cap_display` says) and bookable by staff with the line "12:30 is blocked in the schedule"; tables picked that aren't one of the venue's combinations say so ("it is added to them", `pickerLines.js`) and are joined through `comboForTables()` at the booking's venue; a party outside the place's seats is named.
@@ -57,12 +58,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **168. Office New booking modal** *(noted 10 Dec 2026, BK1, cut from the build; the server body done 11 Dec 2026, BK2 A; the screen is BK2 B)*
 - Done in A: admin-override takes `{ date, time }` on the venue's clock (`starts_at` and `displace_conflicts` gone), and every caller sends it (Manual allocation, Walk In, the phone, Pepper).
-- What: error lines on failed saves, its dead "move others" path (`displace_candidate` never set), offering moves in the office; a server-side wall-time body (`{date, time}`) for admin-override.
-- What stays: the office New booking moves no one (its displace path is dead); Manual allocation and Walk-in book on a busy table as an overlap, as today. Errors are silent; `starts_at` is an instant from the browser (now venue time).
+- ~~What: error lines on failed saves, its dead "move others" path (`displace_candidate` never set), offering moves in the office; a server-side wall-time body (`{date, time}`) for admin-override.~~ — done 12 Dec 2026 (BK2 B): the slot step reads `GET /bookings/slots` (free times, Past the usual limits in amber, Free if others move naming who moves), any party 1 to 99, the box from the time's own limits; Continue holds with `move_others` for a moves time and the guest step names who moved; a refused hold, confirm or admin-override shows in red under the buttons and a 409 reloads the times; every Walk In sends `walk_in`; `displaceAlloc`, `confirmDisplaceMutation` and the public slots read are gone.
+- Left: Manual allocation keeps its own table list and its overlap behaviour (Booked from the day's list only); the office Walk In has no name field (the drawer renames it). Item 190.
 
 **169. Walk-in markers** *(noted 10 Dec 2026, BK1, cut from the build)*
-- What: a walk-in flag or source instead of the name "Walk In".
-- What stays: walk-ins are status seated, named "Walk In" unless typed.
+- ~~What: a walk-in flag or source instead of the name "Walk In".~~ — done 12 Dec 2026 (BK2 B): `walk_in: true` on `POST /admin-override` and `POST /` stores `source = 'walk_in'` (named Walk In only when no name is sent); every walk-in button sends it; `WalkInChip` (`walkIn.jsx`) on the Timeline tile, the Bookings list, the drawer header and the phone's list, timeline and sheet; Reports' Booked through reads Walked in. No migration.
+- Left: walk-ins made before 12 Dec 2026 are not marked (pre-production); `docs/admin-portal.jsx` still describes Walk In by its name (item 186).
 
 **170. Venue zone checks and other venue-time places** *(noted 10 Dec 2026, BK1, cut from the build; done 11 Dec 2026, BK2 A, migration 345)*
 - ~~What: validating `venues.timezone` (migration 345), booking emails' times in the venue zone, the timeline's remembered day starting on the venue's today.~~ — done 11 Dec 2026: `venueZone()` stores a zone as Postgres names it and refuses an unknown one (422 Unknown time zone) on the venue routes and Pepper's store openings; migration 345 rewrote stored zones the same way (unknown to UTC); the email merge fields are in the venue's zone; the Timeline and Bookings pages open on the venue's today (the context no longer saves the day).
@@ -73,16 +74,16 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Left: the hold's combination checks (venue, switched on, size) stay in item 176's first point.
 
 **172. Phone extras from v4** *(noted 10 Dec 2026, BK1, cut from the build)*
-- What: change the end time (Ends editor), edit the guest's own notes, a dry run before a table cascade, busy marks from the day before and after, opening the new booking's sheet after booking, the "changed since you opened" banner, the drawer's table picker refactor, an Unallocated choice in the phone's "Choose a table".
-- What stays: the duration stays as booked (the drawer can change it); guest notes are read only on the phone; the cascade's result is shown after it runs; "Choose a table" needs a table (an unallocated booking is made from the office's Manual allocation).
+- ~~What: change the end time (Ends editor), edit the guest's own notes, a dry run before a table cascade, busy marks from the day before and after, opening the new booking's sheet after booking, the "changed since you opened" banner, the drawer's table picker refactor, an Unallocated choice in the phone's "Choose a table".~~ — done 12 Dec 2026 (BK2 B): `EndsEditor` (`PATCH /duration`, the next day when the end is at or before the start); `guest_notes` on `PATCH /guest` and in the Guest editor; `/relocate` `dry_run` and the Table editor's box before Save; `useNearbyBookings()` over three days; the pages open the new booking's sheet; Changed on another device with Load the latest; `TablePicker.jsx` for the phone and the drawer; Unallocated in Choose a table (`table_ids: []`).
+- Left: the drawer's table edit runs no dry run before Save; an end more than a day after the start can't be typed on the phone; holds are not busy marks. Item 190.
 
 **173. The Bookings list page on the venue clock** *(noted 10 Dec 2026, BK1, cut from the build)*
-- What: its time column, "Today" heading and Today button.
-- What stays: they follow the device's clock, as today (the list itself is the venue's day, from `GET /bookings`); for a venue and device in the same zone nothing differs.
+- ~~What: its time column, "Today" heading and Today button.~~ — done 12 Dec 2026 (BK2 B): `Bookings.jsx` takes `tz` from the selected venue: Today heading and button (`venueToday(tz)`), the time column and groups, the sittings summary and the CSV (`venueTime()`).
+- Left: nothing.
 
 **174. Showing who moves** *(noted 10 Dec 2026, BK1, cut from the build)*
-- What: guests' names, covers and from/to tables on the phone's "Free if others move" times, and what moved after the hold.
-- What stays: like the widget, the phone moves them without listing who; the moved bookings show on their new tables once the list refreshes (broadcast).
+- ~~What: guests' names, covers and from/to tables on the phone's "Free if others move" times, and what moved after the hold.~~ — done 12 Dec 2026 (BK2 B): the grid's `moves` is `{ combination_id, bookings: [{ guest_name, covers, from, to }] }` (`planDisplaceCombo()` for the combination chosen, `placeNames()`), the `move_others` hold answers `moved: [{ booking_id, guest_name, covers, to }]`; the phone and the office name them (`movesText()`, `movedText()` in `staffGrid.js`).
+- Left: nothing checks the moves made against the ones listed (item 176); the widget names no one (guests' names stay off the guest path).
 
 **175. A cancelled booking's reminder is still sent** *(noted 11 Dec 2026, BK1 docs)* ✅ *fixed 11 Dec 2026 (BK1, owner: "we can't send notifications for cancelled bookings")*
 - `processEmailJob()` (`jobs/emailWorker.js`) now skips every type but `cancellation` for a closed booking (`CLOSED` in `guestBookingSvc.js`: cancelled, no-show, checked out), as `skipped / booking_closed`, judged at send time. The queued job is not removed, so a booking set back to confirmed before the reminder time is still reminded. Test: `bookings-staff-anywhere` S1 5b.
@@ -126,6 +127,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **186. Docs pages outside the bookings area still describe the old admin-override and Walk In** *(noted 11 Dec 2026, BK2 A)*
 - `admin/src/pages/docs/api.jsx` (the admin-override row: no `{ date, time }`) and `admin/src/pages/docs/admin-portal.jsx` (Walk In described by its name) belong to other areas; their owners update them.
+- Added 12 Dec 2026 (BK2 B review): `admin/src/pages/docs/ai-assistant.jsx` (pepper) still says `bookings.source` is "Which AI channel made the booking (NULL = not AI)"; since BK2 B a walk-in stores `walk_in`, so a non-null source is not always AI (reports read `COALESCE(source, 'direct')` and are right). Pepper's staff tool answers `made_by: 'walk in'` for a walk-in (`api/src/ai/tools/staff.js`, `b.source.replace('_', ' ')`), which reads plainly but is no AI channel. Pepper's owner corrects the row and decides on `made_by`.
 
 **187. The drawer's day-and-end save can half apply** *(noted 11 Dec 2026, BK2 A; done 12 Dec 2026, BK2 A fix round)*
 - ~~The drawer's date and time editor saves `/move`, then `/duration`. When `/duration` refuses (a 422 for an end it judges wrong after the move), the move has already gone through and stays; the drawer shows it with the refusal. Seen in the code; it was so before BK2.~~ — done 12 Dec 2026 (the review found it failing every time on a change of day with a new end, the end built on the old day, and the ticked email lost): `PATCH /:id/move` takes `ends_at`, and the drawer sends the new start and end in one request, the end on the new start's day. `/duration` is for a new end alone.
@@ -134,3 +136,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - `GET /api/bookings?date=` (`ListQuery`) still takes a date that only matches the pattern (30 February), the same kind as the fix round's finding 3. Use the `Day` schema there too.
 - Several `booking_rules` reads have no `tenant_id` filter of their own: `/slots`, POST `/`, admin-override and `/relocate` in `routes/bookings.js`, `rescheduleBooking()` in `guestBookingSvc.js` and `holdBooking.js`. They run inside `withTenant()`, so RLS holds, but rule 1 asks for the filter. `venueSlots()`' combination subquery has none either (older than BK2).
 - The phone's Time editor saves with `/move` then `/guest` when the covers change too. If `/guest` fails, the move stays and its email is not sent: the same shape as 187, on the phone. `/move` could take the covers the way it now takes `ends_at`.
+
+**190. Found in BK2 B, not built** *(noted 12 Dec 2026, BK2 B)*
+- The drawer's table edit shows who would move only after Save (the phone's Table editor runs `/relocate` with `dry_run` on each pick). The same query and box would fit under the drawer's tiles.
+- Manual allocation keeps its own table list (checkboxes, Booked from the one day's list, no names) rather than `TablePicker.jsx`; a booking from the night before that runs past midnight is not marked there.
+- The office's Walk In has no name field (the phone's Walk-in has one); the drawer renames it after.
+- An end more than a day after the start can't be set from the phone's Ends editor (the end is read as the same or the next day).
+- `GET /bookings/slots` plans each moves time twice: `canWidgetDisplace()` (core) chooses the combination, then the route runs `planDisplaceCombo()` again for its names. Returning the plan from `canWidgetDisplace()` would halve it (a core change).
+- Each pick of one table in the phone's Table editor runs the real cascade with its row locks inside a rolled-back transaction; on a busy evening many quick picks take the same locks briefly. A plan-only read (no locks) would be lighter.
+- On a short Timeline tile the Walk-in chip takes room from the name (a 90-minute walk-in at 1280 px reads "2 W... Walk-in"); a smaller mark on tiles, or the chip giving way first, would keep the name.
