@@ -114,7 +114,7 @@ export function Section() {
         app to their phone&apos;s home screen.
       </P>
       <P>
-        Sign-in codes are emailed through your email settings (Booking emails, Settings), from the
+        Sign-in codes are emailed through your email settings (Guest emails, Settings), from the
         location used by your website&apos;s booking widget, or else one with email settings.
       </P>
 

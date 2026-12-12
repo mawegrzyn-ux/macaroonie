@@ -386,7 +386,7 @@ test('Who can report on Pepper and the group: each starter says what it needs', 
     pepper_changes: [false, 'Manage on Pepper (AI assistant)'],
     group_team_sign_ins: [false, 'Team'],
     group_issues: [true, null],
-    app_emails: [false, 'Booking emails'],
+    app_emails: [false, 'Guest emails'],
   }
   for (const [key, [runs, needs]] of Object.entries(expect)) {
     const s = starter(key)

@@ -55,7 +55,7 @@ export function Section() {
           ['Tables', 'Rooms, tables, combinations, pairs kept apart, floor plan places', 'The rooms and tables from the Tables step'],
           ['Booking rules', 'Booking length, party sizes, how far ahead, deposits', 'Those you gave, the rest standard'],
           ['Location page', 'The page layout, pictures, PDF menus, its own pages, with this venue\'s address (and its own look if you made one)', 'A page with the address and contact details (and its own look if you made one)'],
-          ['Booking emails', 'How they\'re sent, the sender, reminders, the venue\'s own emails', ''],
+          ['Guest emails', 'How they\'re sent, the sender, reminders, the venue\'s own emails', ''],
           ['Online ordering', 'Menus, hours, slots, tips, payment, plus the menus you ticked', 'Set up with the menus you ticked'],
           ['Deliveroo menu file', 'Price uplift, allergen codes, dish matches', ''],
           ['Tax rates', 'Rates of its own that differ from the company\'s', ''],

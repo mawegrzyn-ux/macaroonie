@@ -12,6 +12,10 @@
 // custom colour box, the code box and Reset), for a page whose panel has the
 // room (the gift voucher card designer); without it each page keeps the
 // compact picker it was laid out with.
+//
+// themeSwatches={false} leaves the theme's swatches out, for a page that
+// offers the brand's colours its own way (the email designer's colour
+// tokens, which follow Brand & theme where a fixed code wouldn't).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -91,9 +95,11 @@ export function ClearSwatch({ active, onClick, disabled, label = 'See-through', 
  * @param fallback  with `optional`: the colour in use while none is set (shown in the colour box)
  * @param clear     offer See-through (a background with nothing in it)
  * @param size      'touch': every target 48 px (design rule 1); else the compact picker
+ * @param themeSwatches  false: no theme swatches, only the custom colour (and See-through)
  */
-export function ColourPicker({ label, value, onChange, optional = false, placeholder = 'Not set', fallback = null, disabled = false, clear = false, testId, size }) {
-  const theme = useThemeColours()
+export function ColourPicker({ label, value, onChange, optional = false, placeholder = 'Not set', fallback = null, disabled = false, clear = false, testId, size, themeSwatches = true }) {
+  const themeColours = useThemeColours()
+  const theme = themeSwatches ? themeColours : []
   const touch = size === 'touch'
   const isClear = clear && value === CLEAR
   const [text, setText] = useState(value || '')

@@ -552,7 +552,7 @@ export function Section() {
           ['Promotions', 'Promotions view, manage to switch', 'What each gives, when, uses and discount given; turn one on or off.'],
           ['Reviews', 'Website view, manage to change', 'Recent reviews with the average; the newest held per review site; approve one for the website, hide it, feature it, or save a reply. With Claude in Chrome connected, record the reviews a venue\'s Google, TripAdvisor, Deliveroo or Just Eat page shows into the To check inbox.'],
           ['Menu screens', 'Menu screens view, manage to reload', 'Which screens are online and what they show; reload one that looks stuck.'],
-          ['Booking emails', 'Emails view', 'Recent confirmations, reminders, changes and cancellations: sent, failed (and why) or waiting.'],
+          ['Booking emails', 'Guest emails view', 'Recent confirmations, reminders, changes and cancellations: sent, failed (and why) or waiting.'],
           ['Report an issue or ask for a feature', 'Issue log, Feature requests', 'Logs it for the platform team: an issue with its impact and urgency, or a feature request others can vote for. Pepper can also list your logged issues.'],
         ]}
       />

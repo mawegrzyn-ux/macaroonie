@@ -1,38 +1,31 @@
-// src/pages/EmailTemplates.jsx
+// src/pages/EmailTemplates.jsx (emails)
 //
-// Admin page for customising booking email templates + venue email settings.
-// Route: /email-templates
+// The Emails page, /email-templates: every email a guest gets.
+//   Designs     the guest email designer (components/emails/EmailDesigner.jsx):
+//               each kind's design (shared/emails/), per group or per
+//               location, and the look round them all, with the preview.
+//   Settings    each location's sender: provider, keys, from name and address,
+//               reply-to, the inbox logo.
+//   Sent emails the last 50 deliveries (email_log).
+// Loaded with React.lazy (routes/emails.jsx): the designer brings TipTap,
+// @dnd-kit and the website builder's pickers.
+//
+// Guest emails = View: everything can be read and previewed (provider
+// secrets aren't sent), nothing saved, reset or sent. Leaving the Designs
+// tab with a design not saved asks first (website's leaveGuard.jsx).
 
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  Mail, Eye, Save, RotateCcw, Plus, Trash2, Loader2, Check,
-  Settings, Send, Clock, Shield, ChevronDown, Copy,
-  Bold, Italic, Underline as UnderlineIcon, List, ListOrdered,
-  AlignLeft, AlignCenter, AlignRight, Link2, Image as ImageIcon,
-  Type, Heading1, Heading2, Minus, Code, Palette,
+  Mail, Save, Loader2, Check, Settings, Send, Copy,
+  Image as ImageIcon, Palette,
 } from 'lucide-react'
-import { useEditor, EditorContent } from '@tiptap/react'
-import StarterKit from '@tiptap/starter-kit'
-import Underline from '@tiptap/extension-underline'
-import Link from '@tiptap/extension-link'
-import Image from '@tiptap/extension-image'
-import TextAlign from '@tiptap/extension-text-align'
-import TextStyle from '@tiptap/extension-text-style'
-import Color from '@tiptap/extension-color'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
-import { ColourMenuButton } from '@/components/ColourPicker'
-import { typedLink } from '@shared/links.js'
-
-const EMAIL_TYPES = [
-  { key: 'confirmation', label: 'Confirmation',  desc: 'Sent when a booking is confirmed.' },
-  { key: 'reminder',     label: 'Reminder',      desc: 'Sent before the booking (configurable hours).' },
-  { key: 'modification', label: 'Modification',  desc: 'Sent when the guest modifies their booking.' },
-  { key: 'cancellation', label: 'Cancellation',  desc: 'Sent when the booking is cancelled.' },
-]
+import { LeaveGuardProvider, useLeaveGuardRoot } from '@/components/website-builder/leaveGuard'
+import EmailDesigner from '@/components/emails/EmailDesigner'
 
 const PROVIDERS = [
   { value: 'sendgrid', label: 'SendGrid',       desc: 'Default. Uses SENDGRID_API_KEY from env if no per-venue key.' },
@@ -41,16 +34,6 @@ const PROVIDERS = [
   { value: 'ses',      label: 'AWS SES',         desc: 'Cheapest at scale. Requires production-access form on first use.' },
   { value: 'smtp',     label: 'SMTP (custom)',   desc: 'Any SMTP server (Outlook, Gmail, self-hosted).' },
 ]
-
-// Links typed into a template go through typedLink() (shared/links.js): web
-// addresses (example.com gets https://), mailto: and tel:, and merge fields
-// ({{manage_link}}); never javascript: or data:. An image is a web address.
-const LINK_RULE = { paths: false, tokens: true }
-const IMAGE_RULE = { mail: false, paths: false }
-
-function escapeAttr(str) {
-  return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-}
 
 function SectionCard({ title, description, action, children }) {
   return (
@@ -100,430 +83,6 @@ function Toggle({ value, onChange, label }) {
       )} />
     </button>
   )
-}
-
-// ── Template editor ─────────────────────────────────────────
-
-function TemplateEditor({ venueId }) {
-  const api = useApi()
-  const qc  = useQueryClient()
-  const readOnly = !usePermission('email_templates').canManage
-
-  const { data: templates = [] } = useQuery({
-    queryKey: ['email-templates', venueId],
-    queryFn:  () => api.get(`/email-templates${venueId ? `?venue_id=${venueId}` : ''}`),
-  })
-  const { data: mergeFields = [] } = useQuery({
-    queryKey: ['email-merge-fields'],
-    queryFn:  () => api.get('/email-templates/merge-fields'),
-  })
-  const { data: defaults = {} } = useQuery({
-    queryKey: ['email-defaults'],
-    queryFn:  () => api.get('/email-templates/defaults'),
-  })
-
-  const [activeType, setActiveType] = useState('confirmation')
-  const tpl = templates.find(t => t.type === activeType && (venueId ? t.venue_id === venueId : !t.venue_id))
-  const fallback = defaults[activeType]
-
-  const [subject,  setSubject]  = useState('')
-  const [bodyHtml, setBodyHtml] = useState('')
-  const [active,   setActive]   = useState(true)
-  const [preview,  setPreview]  = useState(null)
-  const [editMode, setEditMode] = useState('visual') // 'visual' | 'html'
-  // The link, image or button being added, asked for under the toolbar (no browser pop-ups).
-  const [ask, setAsk] = useState(null) // { kind: 'link' | 'image' | 'button', url, label }
-
-  const initialContent = tpl?.body_html ?? fallback?.body_html ?? ''
-
-  // Extend Link to preserve the `class` attribute so <a class="btn"> round-trips.
-  const EmailLink = Link.extend({
-    addAttributes() {
-      return {
-        ...this.parent?.(),
-        class: { default: null, parseHTML: el => el.getAttribute('class') || null },
-      }
-    },
-  })
-
-  const editor = useEditor({
-    extensions: [
-      StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
-      Underline,
-      EmailLink.configure({ openOnClick: false }),
-      Image,
-      TextAlign.configure({ types: ['heading', 'paragraph'] }),
-      TextStyle,
-      Color,
-    ],
-    content: initialContent,
-    onUpdate: ({ editor: e }) => {
-      setBodyHtml(e.getHTML())
-    },
-  })
-
-  useEffect(() => {
-    const html = tpl?.body_html ?? fallback?.body_html ?? ''
-    setSubject(tpl?.subject   ?? fallback?.subject   ?? '')
-    setBodyHtml(html)
-    setActive(tpl?.is_active  ?? true)
-    setPreview(null)
-    if (editor && editor.getHTML() !== html) {
-      editor.commands.setContent(html, false)
-    }
-  }, [activeType, tpl, fallback, editor])
-
-  const save = useMutation({
-    mutationFn: () => tpl?.id
-      ? api.patch(`/email-templates/${tpl.id}`, { subject, body_html: bodyHtml, is_active: active })
-      : api.post('/email-templates', {
-          venue_id: venueId || null,
-          type: activeType,
-          subject,
-          body_html: bodyHtml,
-          is_active: active,
-        }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['email-templates', venueId] }),
-  })
-
-  const del = useMutation({
-    mutationFn: () => api.delete(`/email-templates/${tpl.id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['email-templates', venueId] }),
-  })
-
-  const previewMut = useMutation({
-    mutationFn: () => api.post('/email-templates/preview', { subject, body_html: bodyHtml }),
-    onSuccess: (data) => setPreview(data),
-  })
-
-  const dirty = (subject !== (tpl?.subject ?? fallback?.subject ?? ''))
-             || (bodyHtml !== (tpl?.body_html ?? fallback?.body_html ?? ''))
-             || (active !== (tpl?.is_active ?? true))
-
-  function insertField(key) {
-    if (editMode === 'visual' && editor) {
-      editor.chain().focus().insertContent(`{{${key}}}`).run()
-    } else {
-      setBodyHtml(b => b + `{{${key}}}`)
-    }
-  }
-
-  function resetToDefault() {
-    if (!fallback) return
-    setSubject(fallback.subject)
-    setBodyHtml(fallback.body_html)
-    if (editor) editor.commands.setContent(fallback.body_html, false)
-  }
-
-  function handleHtmlEdit(html) {
-    setBodyHtml(html)
-    if (editor) editor.commands.setContent(html, false)
-  }
-
-  return (
-    <div className="space-y-5">
-      {/* Type tabs */}
-      <div className="flex gap-2 flex-wrap">
-        {EMAIL_TYPES.map(t => {
-          const hasCust = templates.some(tp => tp.type === t.key && (venueId ? tp.venue_id === venueId : !tp.venue_id))
-          return (
-            <button key={t.key} onClick={() => setActiveType(t.key)}
-              className={cn(
-                'px-4 py-2 rounded-lg text-sm font-medium border transition-colors touch-manipulation',
-                activeType === t.key
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'bg-background text-foreground hover:border-primary/50',
-              )}>
-              {t.label}
-              {hasCust && <span className="ml-1.5 text-[10px] opacity-70">(customised)</span>}
-            </button>
-          )
-        })}
-      </div>
-
-      <p className="text-sm text-muted-foreground">
-        {EMAIL_TYPES.find(t => t.key === activeType)?.desc}
-        {!tpl && <span className="text-amber-600 ml-1">(using built-in default — edit to customise)</span>}
-      </p>
-
-      <ReadOnlyFieldset disabled={readOnly} className="space-y-5">
-      {/* Subject */}
-      <SectionCard title="Subject line">
-        <TextInput value={subject} onChange={e => setSubject(e.target.value)}
-          placeholder="e.g. Your booking at {{venue_name}} is confirmed" />
-      </SectionCard>
-
-      {/* Merge fields */}
-      <SectionCard title="Available fields"
-        description="Click a field to insert it at the end of the email body.">
-        <div className="flex flex-wrap gap-1.5">
-          {mergeFields.map(f => (
-            <button key={f.key} onClick={() => insertField(f.key)}
-              className="text-xs px-2.5 py-1.5 rounded-full border bg-background hover:bg-primary/10 hover:border-primary/50 transition-colors touch-manipulation"
-              title={`${f.label} — e.g. ${f.example}`}>
-              {'{{' + f.key + '}}'}
-            </button>
-          ))}
-        </div>
-      </SectionCard>
-
-      {/* Body editor */}
-      <SectionCard title="Email body"
-        description="Design your email visually or switch to HTML mode. The manage_link field is the most important — it's the guest's link to view/modify/cancel."
-        action={
-          <div className="flex gap-2">
-            <div className="flex bg-muted rounded-md p-0.5 text-xs">
-              <button onClick={() => setEditMode('visual')}
-                className={cn('px-2.5 py-1 rounded transition-colors', editMode === 'visual' ? 'bg-background shadow-sm font-medium' : 'text-muted-foreground')}>
-                Visual
-              </button>
-              <button onClick={() => setEditMode('html')}
-                className={cn('px-2.5 py-1 rounded transition-colors', editMode === 'html' ? 'bg-background shadow-sm font-medium' : 'text-muted-foreground')}>
-                HTML
-              </button>
-            </div>
-            <button onClick={resetToDefault}
-              className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 px-2 py-1">
-              <RotateCcw className="w-3 h-3"/> Reset
-            </button>
-            <button onClick={() => previewMut.mutate()}
-              disabled={previewMut.isPending}
-              className="text-xs text-primary inline-flex items-center gap-1 px-2 py-1 hover:underline">
-              {previewMut.isPending ? <Loader2 className="w-3 h-3 animate-spin"/> : <Eye className="w-3 h-3"/>}
-              Preview
-            </button>
-          </div>
-        }>
-
-        {editMode === 'visual' ? (
-          <div className="border rounded-lg overflow-hidden bg-background">
-            {/* Toolbar */}
-            {editor && (
-              <div className="flex flex-wrap items-center gap-0.5 px-2 py-1.5 border-b bg-muted/40">
-                <ToolbarBtn onClick={() => editor.chain().focus().toggleBold().run()}
-                  active={editor.isActive('bold')} title="Bold">
-                  <Bold className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarBtn onClick={() => editor.chain().focus().toggleItalic().run()}
-                  active={editor.isActive('italic')} title="Italic">
-                  <Italic className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarBtn onClick={() => editor.chain().focus().toggleUnderline().run()}
-                  active={editor.isActive('underline')} title="Underline">
-                  <UnderlineIcon className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarSep />
-                <ToolbarBtn onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-                  active={editor.isActive('heading', { level: 1 })} title="Heading 1">
-                  <Heading1 className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarBtn onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-                  active={editor.isActive('heading', { level: 2 })} title="Heading 2">
-                  <Heading2 className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarBtn onClick={() => editor.chain().focus().setParagraph().run()}
-                  active={editor.isActive('paragraph')} title="Paragraph">
-                  <Type className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarSep />
-                <ToolbarBtn onClick={() => editor.chain().focus().toggleBulletList().run()}
-                  active={editor.isActive('bulletList')} title="Bullet list">
-                  <List className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarBtn onClick={() => editor.chain().focus().toggleOrderedList().run()}
-                  active={editor.isActive('orderedList')} title="Numbered list">
-                  <ListOrdered className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarSep />
-                <ToolbarBtn onClick={() => editor.chain().focus().setTextAlign('left').run()}
-                  active={editor.isActive({ textAlign: 'left' })} title="Align left">
-                  <AlignLeft className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarBtn onClick={() => editor.chain().focus().setTextAlign('center').run()}
-                  active={editor.isActive({ textAlign: 'center' })} title="Align center">
-                  <AlignCenter className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarBtn onClick={() => editor.chain().focus().setTextAlign('right').run()}
-                  active={editor.isActive({ textAlign: 'right' })} title="Align right">
-                  <AlignRight className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarSep />
-                <ToolbarBtn onClick={() => setAsk({ kind: 'link', url: editor.getAttributes('link').href || '' })} active={editor.isActive('link') || ask?.kind === 'link'} title="Insert link">
-                  <Link2 className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarBtn onClick={() => setAsk({ kind: 'image', url: '' })} active={ask?.kind === 'image'} title="Insert image">
-                  <ImageIcon className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarBtn onClick={() => editor.chain().focus().setHorizontalRule().run()} title="Divider">
-                  <Minus className="w-4 h-4" />
-                </ToolbarBtn>
-                <ToolbarBtn onClick={() => setAsk({ kind: 'button', label: 'Book a Table', url: '{{manage_link}}' })} active={ask?.kind === 'button'} title="Insert CTA button">
-                  <span className="text-[10px] font-bold px-0.5">BTN</span>
-                </ToolbarBtn>
-                <ToolbarSep />
-                <ColourMenuButton title="Text colour" align="right"
-                  onPick={hex => editor.chain().focus().setColor(hex).run()}
-                  onClear={() => editor.chain().focus().unsetColor().run()}
-                  className="p-1.5 rounded text-muted-foreground hover:bg-accent hover:text-foreground">
-                  <Palette className="w-4 h-4" />
-                </ColourMenuButton>
-              </div>
-            )}
-
-            {editor && ask && <AskBox ask={ask} setAsk={setAsk} editor={editor} mergeFields={mergeFields} />}
-
-            {/* Editor content */}
-            <EditorContent editor={editor}
-              className="prose prose-sm max-w-none px-4 py-3 min-h-[320px] focus:outline-none
-                         [&_.ProseMirror]:min-h-[300px] [&_.ProseMirror]:outline-none
-                         [&_.ProseMirror_p]:my-2 [&_.ProseMirror_h1]:text-2xl [&_.ProseMirror_h2]:text-xl
-                         [&_.ProseMirror_img]:max-w-full [&_.ProseMirror_img]:rounded
-                         [&_.ProseMirror_a]:text-primary [&_.ProseMirror_a]:underline" />
-            {/* Button styling for <a class="btn"> inside the editor */}
-            <style>{`
-              .ProseMirror a.btn {
-                display: inline-block !important;
-                padding: 12px 28px !important;
-                background: #630812 !important;
-                color: #ffffff !important;
-                text-decoration: none !important;
-                border-radius: 6px !important;
-                font-weight: 600 !important;
-                font-size: 15px !important;
-                cursor: pointer;
-              }
-              .ProseMirror a.btn:hover {
-                opacity: 0.9;
-              }
-            `}</style>
-          </div>
-        ) : (
-          <textarea value={bodyHtml}
-            onChange={e => handleHtmlEdit(e.target.value)}
-            className="w-full border rounded-md px-3 py-2 text-xs font-mono bg-background min-h-[320px] resize-y focus:outline-none focus:ring-1 focus:ring-primary"
-            spellCheck={false} />
-        )}
-      </SectionCard>
-
-      {/* Preview */}
-      {preview && (
-        <SectionCard title="Preview"
-          action={<button onClick={() => setPreview(null)} className="text-xs text-muted-foreground">Close</button>}>
-          <div className="text-sm font-medium mb-2">Subject: {preview.subject}</div>
-          <div className="border rounded-lg overflow-hidden bg-white">
-            <iframe
-              srcDoc={preview.html}
-              title="Email preview"
-              className="w-full border-0"
-              style={{ minHeight: 480 }}
-              sandbox="allow-same-origin"
-            />
-          </div>
-        </SectionCard>
-      )}
-
-      {/* Active toggle + save */}
-      <div className="flex items-center justify-between pt-2 border-t">
-        <div className="flex items-center gap-3">
-          <Toggle value={active} onChange={setActive} label="Active" />
-          <span className="text-sm text-muted-foreground">
-            {active ? 'Email will be sent' : 'Email disabled for this type'}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          {tpl?.id && (
-            <button onClick={() => { if (confirm('Delete custom template? Will fall back to built-in default.')) del.mutate() }}
-              className="text-xs text-destructive hover:underline px-2 py-1">
-              Delete custom
-            </button>
-          )}
-          <button onClick={() => save.mutate()} disabled={!dirty || save.isPending}
-            className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[40px] inline-flex items-center gap-2 disabled:opacity-50">
-            {save.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin"/>}
-            {save.isPending ? 'Saving...' : 'Save template'}
-          </button>
-        </div>
-      </div>
-      </ReadOnlyFieldset>
-    </div>
-  )
-}
-
-// ── Toolbar primitives ──────────────────────────────────────
-
-const ASK_WORDS = {
-  link: { title: 'Link', go: 'Add link', change: 'Change link' },
-  image: { title: 'Image', go: 'Add image' },
-  button: { title: 'Button', go: 'Add button' },
-}
-
-/**
- * What the link, image and button tools ask, under the toolbar: the address
- * (and a button's words), checked by typedLink(); Enter adds, Escape or
- * Cancel closes. A link box left empty takes the link off.
- */
-function AskBox({ ask, setAsk, editor, mergeFields }) {
-  const [bad, setBad] = useState(null)
-  const words = ASK_WORDS[ask.kind]
-  const had = ask.kind === 'link' && editor.isActive('link')
-  const close = () => { setAsk(null); editor.commands.focus() }
-  const go = () => {
-    if (ask.kind === 'link' && !ask.url.trim()) { editor.chain().focus().extendMarkRange('link').unsetLink().run(); setAsk(null); return }
-    const url = typedLink(ask.url, ask.kind === 'image' ? IMAGE_RULE : LINK_RULE)
-    if (!url) {
-      setBad(ask.kind === 'image' ? 'Type the image\'s web address (https://...).' : 'Type a web address (example.com), mailto:, tel: or a merge field such as {{manage_link}}.')
-      return
-    }
-    if (ask.kind === 'button' && !ask.label?.trim()) { setBad('Give the button its words.'); return }
-    if (ask.kind === 'link') editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run()
-    if (ask.kind === 'image') editor.chain().focus().setImage({ src: url }).run()
-    if (ask.kind === 'button') editor.chain().focus().insertContent(`<a href="${escapeAttr(url)}" class="btn">${escapeAttr(ask.label.trim())}</a>`).run()
-    setAsk(null)
-  }
-  const keys = e => { if (e.key === 'Enter') { e.preventDefault(); go() } else if (e.key === 'Escape') { e.preventDefault(); close() } }
-  const links = (mergeFields || []).filter(f => /link|url/i.test(f.key || f.name || ''))
-  return (
-    <div className="flex flex-wrap items-end gap-2 px-3 py-2 border-b bg-muted/20" data-testid="email-ask" data-kind={ask.kind}>
-      {ask.kind === 'button' && (
-        <label className="flex-1 min-w-[160px] text-xs font-medium">Button words
-          <TextInput value={ask.label} onChange={e => { setAsk({ ...ask, label: e.target.value }); setBad(null) }} onKeyDown={keys} maxLength={60} data-testid="email-ask-label" />
-        </label>
-      )}
-      <label className="flex-[2] min-w-[200px] text-xs font-medium">{ask.kind === 'image' ? 'Image address' : ask.kind === 'button' ? 'Goes to' : 'Link address'}
-        <TextInput autoFocus={ask.kind !== 'button'} value={ask.url} onChange={e => { setAsk({ ...ask, url: e.target.value }); setBad(null) }} onKeyDown={keys}
-          placeholder={ask.kind === 'image' ? 'https://...' : 'example.com, mailto: or {{manage_link}}'} list={ask.kind !== 'image' && links.length ? 'email-ask-fields' : undefined}
-          data-testid="email-ask-url" />
-      </label>
-      {ask.kind !== 'image' && links.length > 0 && (
-        <datalist id="email-ask-fields">{links.map(f => <option key={f.key || f.name} value={'{{' + (f.key || f.name) + '}}'} />)}</datalist>
-      )}
-      <button type="button" onClick={go} className="min-h-[44px] px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation" data-testid="email-ask-go">
-        {had ? words.change : words.go}
-      </button>
-      {had && (
-        <button type="button" onClick={() => { editor.chain().focus().extendMarkRange('link').unsetLink().run(); setAsk(null) }}
-          className="min-h-[44px] px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">Remove link</button>
-      )}
-      <button type="button" onClick={close} className="min-h-[44px] px-3 rounded-lg text-sm touch-manipulation hover:bg-muted">Cancel</button>
-      {bad && <p className="basis-full text-xs text-red-700" data-testid="email-ask-bad">{bad}</p>}
-    </div>
-  )
-}
-
-function ToolbarBtn({ onClick, active, title, children }) {
-  return (
-    <button type="button" onClick={onClick} title={title}
-      className={cn(
-        'p-1.5 rounded transition-colors touch-manipulation',
-        active ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
-      )}>
-      {children}
-    </button>
-  )
-}
-
-function ToolbarSep() {
-  return <div className="w-px h-5 bg-border mx-1" />
 }
 
 // ── Email settings ──────────────────────────────────────────
@@ -950,18 +509,20 @@ function EmailLog() {
 // ── Page shell ──────────────────────────────────────────────
 
 const TABS = [
-  { key: 'templates', label: 'Templates',  icon: Mail },
-  { key: 'settings',  label: 'Settings',   icon: Settings },
-  { key: 'log',       label: 'Sent emails', icon: Send },
+  { key: 'designs',  label: 'Designs',     icon: Palette },
+  { key: 'settings', label: 'Settings',    icon: Settings },
+  { key: 'log',      label: 'Sent emails', icon: Send },
 ]
 
 export default function EmailTemplatesPage() {
   const api = useApi()
-  // Booking emails = View: templates and settings can be read (provider
-  // secrets aren't sent), nothing saved or sent.
-  const { canManage } = usePermission('email_templates')
-  const [tab, setTab] = useState('templates')
-  const [venueId, setVenueId] = useState(null)
+  const { canView, canManage, loaded } = usePermission('email_templates')
+  // View only: the notice. No access at all (the menu hides the page): the
+  // API's answer says so where the designs would be.
+  const viewOnly = loaded && canView && !canManage
+  const [tab, setTab] = useState('designs')
+  const [venueId, setVenueId] = useState(null)   // the Settings tab's location
+  const { value: guardValue, guard, question } = useLeaveGuardRoot()
 
   const { data: venues = [] } = useQuery({
     queryKey: ['venues'],
@@ -973,43 +534,57 @@ export default function EmailTemplatesPage() {
   }, [venues, venueId])
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
-        <div className="flex items-center gap-3">
-          <h1 className="font-semibold">Email templates</h1>
-          <div className="flex gap-1 bg-muted rounded-lg p-0.5">
-            {TABS.map(t => {
-              const Icon = t.icon
-              return (
-                <button key={t.key} onClick={() => setTab(t.key)}
-                  className={cn(
-                    'px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors',
-                    tab === t.key ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground',
-                  )}>
-                  <Icon className="w-3.5 h-3.5"/>
-                  {t.label}
-                </button>
-              )
-            })}
+    <LeaveGuardProvider value={guardValue}>
+      <div className="flex flex-col h-full overflow-hidden bg-page">
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 max-lg:notouch:pl-14 py-2 border-b shrink-0 bg-background">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
+            <h1 className="font-semibold">Emails</h1>
+            <div className="flex flex-wrap gap-1 bg-muted rounded-lg p-0.5" role="tablist" aria-label="Emails">
+              {TABS.map(t => {
+                const Icon = t.icon
+                return (
+                  <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} data-testid={'email-tab-' + t.key}
+                    onClick={() => { if (t.key !== tab) guard(() => setTab(t.key)) }}
+                    className={cn(
+                      'min-h-[48px] px-3 rounded-md text-sm font-medium inline-flex items-center gap-1.5 transition-colors touch-manipulation',
+                      tab === t.key ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground',
+                    )}>
+                    <Icon className="w-4 h-4"/>
+                    {t.label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
+
+          {tab === 'settings' && (
+            <select value={venueId ?? ''} onChange={e => setVenueId(e.target.value)} aria-label="Location"
+              className="text-sm border rounded-md px-2 h-12 bg-background touch-manipulation max-w-full">
+              {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </select>
+          )}
         </div>
 
-        <select value={venueId ?? ''} onChange={e => setVenueId(e.target.value)}
-          className="text-sm border rounded px-2 py-1 min-h-[36px] bg-background">
-          {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-        </select>
+        {/* Content */}
+        {tab === 'designs' ? (
+          <div className="flex-1 min-h-0 flex flex-col">
+            {viewOnly && <ReadOnlyNotice what="the guest emails" className="m-3 mb-0 shrink-0" />}
+            <div className="flex-1 min-h-0">
+              <EmailDesigner canManage={canManage} />
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 overflow-y-auto">
+            <div className="max-w-3xl mx-auto p-4 sm:p-6">
+              {viewOnly && tab === 'settings' && <ReadOnlyNotice what="the guest emails" className="mb-4" />}
+              {tab === 'settings' && <ReadOnlyFieldset disabled={!canManage}><EmailSettings venueId={venueId} /></ReadOnlyFieldset>}
+              {tab === 'log'      && <EmailLog />}
+            </div>
+          </div>
+        )}
+        {question}
       </div>
-
-      {/* Content */}
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-3xl mx-auto p-6">
-          {!canManage && tab !== 'log' && <ReadOnlyNotice what="the booking emails" className="mb-4" />}
-          {tab === 'templates' && <TemplateEditor venueId={venueId} />}
-          {tab === 'settings'  && <ReadOnlyFieldset disabled={!canManage}><EmailSettings venueId={venueId} /></ReadOnlyFieldset>}
-          {tab === 'log'       && <EmailLog />}
-        </div>
-      </div>
-    </div>
+    </LeaveGuardProvider>
   )
 }

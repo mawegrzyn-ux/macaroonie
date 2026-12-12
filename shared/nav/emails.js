@@ -7,8 +7,8 @@ export const pages = [
   {
     path: '/email-templates', label: 'Emails', icon: 'Mail', module: 'email_templates',
     section: 'Brand & web', order: 70, catalogOrder: 790,
-    keywords: 'emails templates confirmation reminder cancellation sender provider smtp sendgrid settings booking',
-    description: 'The emails guests get about bookings: the wording and look of each one, the sender, reminders, and what was sent.',
+    keywords: 'emails guest emails designer design look templates booking bookings confirmation reminder modification cancellation orders vouchers loyalty preview test sender provider smtp sendgrid settings',
+    description: 'Every email guests get, for bookings, orders, gift vouchers and loyalty: the design of each one and the look round them all, the sender, and what was sent.',
   },
   {
     path: '/email-monitoring', label: 'Email monitor', menuLabel: 'Monitor', icon: 'Activity', module: 'email_templates',

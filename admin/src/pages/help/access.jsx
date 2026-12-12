@@ -28,7 +28,7 @@ export function Section() {
         head={['Group', 'Includes', 'When to disable']}
         rows={[
           ['Bookings', 'Timeline, Bookings, Customers, Venues, Tables, Schedule, Rules, Widget Test', 'Never (this is the core product). Available so non-restaurant deployments can repurpose the platform.'],
-          ['Booking emails', 'Email templates, sender settings, sent log', 'If you want to handle confirmation emails entirely outside Macaroonie.'],
+          ['Guest emails', 'Every email guests get: designs, the look, the sender and what was sent', 'If you want to handle confirmation emails entirely outside Macaroonie.'],
           ['Website CMS', 'Per-venue marketing sites, brand defaults', 'If your tenants don\'t need branded subsites.'],
           ['Cash reconciliation', 'Daily close-out, weekly grid, SC sources', 'If you don\'t track end-of-day cash through Macaroonie.'],
           ['Pepper (AI assistant)', 'Ask Pepper, the Pepper page, the phone app\'s Pepper, the staff connector for AI apps', 'If staff shouldn\'t use AI at all. The website chat and guests\' AI apps have their own switches on the Pepper page.'],
