@@ -195,3 +195,26 @@ Not done:
   - Light only, like the rest of the site: with a dark preference the page shows light.
 - **The screenshots show the day they were taken** (Sat 28 Nov, about 18:30) and today's app; take them again with `make-assets.mjs` after a visible change to the phone pages. Two small cuts show in them as in the app: the form sheet's title is one line ("Fridge and fre...", `FormSheet.jsx`, pepper area) and the hub tiles clamp their description to two lines.
 - Only the phone listing is made: no 7 or 10 inch tablet screenshots, no promo video, no other languages, and nothing for the App Store yet.
+
+**194. Recent pages in the search window: what is left (12 Dec 2026, no migration)**
+
+Built: Search or ask opened over any page but Home shows, while its box is empty, up to five Recent chips (this tab's pages, then the person's own record of 30 days through `GET /api/usage/recent`, named and filtered by their menu), with the arrow keys and Enter; nothing at rest, nothing on a device marked shared; the usage queue sends each group's events with its own header. The design check (map, three designs, two critics, a synthesis) is in the session's scratchpad, not the repo. Not done, as the owner chose (12 Dec 2026: pages only, not on Home's own bar in this step):
+- **Recent under Home's own bar.** On Home the shortcut and the buttons focus Home's bar, which keeps its asks for Pepper, so "back from Home" (an installed iPad app has no Back button) has no Recent. The first follow-up if the owner misses it (about 15 min; the chips need `onMouseDown` preventDefault so the box keeps the cursor).
+- **Records, not pages**: a booking, an order, a kiosk design or a saved report by its id. If wanted, each area's own "recently edited" list by its last change, never one list across the shell. Guest records in any recent list: never (names on a shared tablet, and erasure would have to clean them).
+- **A venue and tab on a Recent entry** (the record keeps neither; new columns and a Privacy check). Each opens plain; pages that remember their own venue in the browser still do, so a Recent chip and a suggestion can open the same page at different venues.
+- **Addresses with an id** (`/reports/:id`, the designers) are left out, not turned into their list page.
+- **Pinning from a Recent chip** (the star in item 52), clear recent, hiding one entry, a group setting to turn Recent off.
+- **Recent on the phone pages and in the Office app** (Android's back button already steps back there).
+- **Recent per person on a shared device**: the record would first need the switched-in person (`req.acting`), not the account. **Shared logins on devices not marked as shared still mix people's pages** (`docs/PEPPER_FIRST.md`, the shared-login note): whoever holds such a tablet sees the account's recent pages from every device it signs in on. Nothing at this level can tell them apart; marking the device shared hides Recent.
+- **Counting how often Recent is used** (needs the usage record's kind CHECK changed, a migration like 284): a chip opened is recorded only as a page opened.
+- **Discoverability**: Recent is hidden behind Search or ask. If staff don't find it after a week, the fallback is a small clock button beside Search or ask and on the rails opening the same window (no data change).
+- **The tablet keyboard**: the window puts the cursor in the box as it opens, so a tablet with no keyboard may raise its on-screen keyboard; the chips sit at the top of the window, but only a real iPad can show what is covered. Not checked on one.
+- Closing the overlay sidebar after any pick, and 48 px rows across the whole sidebar menu (about 36 px today): their own changes, each touching every link.
+
+Found while building, not built:
+- **The server doesn't refuse `GET /api/usage/recent` from a shared device** (`X-Shared-Device`): only the browser hides Recent there. A one-line guard in the route would be defence in depth.
+- **Across tabs**: the picked group is one localStorage key, so a switch in one tab makes another tab still showing the old group stamp its new events, and send every API call, with the new group until it reloads. The stamp fixes the switch's own reload, not other open tabs. Older than this change.
+- **The last batch on a reload or switch can still be lost**: the pagehide send awaits the Auth0 token before its keepalive fetch, so the page can be gone first. When it is sent it is now filed under the right group. Older than this change.
+- **On a cold open the chips can appear a moment after the window** (they wait for `['me']` and the record): one row of movement inside the window, nothing at rest.
+- **`aria-controls` names `ask-recent` while the box is empty even when no chip is drawn** (as it named `ask-results` before with an empty box).
+- **A pointer resting where a chip appears lights it** (`onMouseEnter`, as the result rows do): with the mouse left over the window's spot, Ctrl+K then Down lights the second chip, not the first. Seen in the browser check after a chip was clicked; moving the mouse first, or opening from the keyboard with the pointer elsewhere, behaves.

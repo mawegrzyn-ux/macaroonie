@@ -49,6 +49,18 @@ export function Section() {
         the magnifying glass on the narrow menu), press <strong>Ctrl+K</strong> (Cmd+K on a Mac), or press{' '}
         <strong>/</strong> when you aren&apos;t typing in a box. On Home those keys go to the bar under the hello.
       </P>
+      <P>
+        <strong>Recent.</strong> When the bar opens over a page and the box is still empty, it shows up to five{' '}
+        <strong>Recent</strong> pages: the pages you opened lately, newest first, with the names your menu gives them.
+        Tap one to go back to it. With a keyboard, <strong>Ctrl+K</strong>, the <strong>Down</strong> arrow and{' '}
+        <strong>Enter</strong> take you back to the page you were on before; Enter with no page lit does nothing.
+        The first letter you type swaps them for the search results. The page you are on, Home, the phone pages,
+        pages that open one record (a saved report, a design) and pages no longer in your menu are left out, and each
+        opens as it does from the menu, without a venue or tab. Recent shows over any page but Home: on Home the bar
+        under the hello keeps its asks for Pepper instead. It comes from your own record of pages opened (see Usage
+        record), which nobody else sees, and nothing is kept in the browser. On a device marked as shared (Settings,
+        Shared devices) Recent doesn&apos;t show at all, because everyone there uses the same sign-in.
+      </P>
       <H3>Your pins</H3>
       <P>
         Pins are your own shortcuts: the pages you open most, one tap away. Tap <strong>Pin a page</strong> (or{' '}

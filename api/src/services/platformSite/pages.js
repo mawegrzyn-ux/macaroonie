@@ -108,7 +108,7 @@ export const PAGES = [
     path: '/privacy', view: 'platform/site/privacy.eta', foot: 'Privacy policy', legal: true,
     title: 'Privacy policy | ' + BASE,
     description: 'How Macaroonie uses personal data: visitors to this site, people who register interest, our customers and their staff, and guests of restaurants that use Macaroonie. Cookies included.',
-    updated: '29 November 2026',
+    updated: '12 December 2026',
     cta: false,
   },
   {
