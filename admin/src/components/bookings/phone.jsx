@@ -208,6 +208,9 @@ const ASK_TWICE = new Set(['cancelled', 'no_show'])
 // What an email box must look like before it is sent (the API checks it too).
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+// When a booking row was last changed (its updated_at as a number; 0 when unknown).
+const changedAt = b => Date.parse(b?.updated_at ?? '') || 0
+
 // The sheet's editors, one open at a time (bookings Manage).
 const EDITORS = [['guest', 'Guest'], ['time', 'Time'], ['ends', 'Ends'], ['table', 'Table'], ['notes', 'Notes']]
 
@@ -218,24 +221,36 @@ const EDITORS = [['guest', 'Guest'], ['time', 'Time'], ['ends', 'Ends'], ['table
  * venue day, `onDay(that day)` lets the page follow it (the sheet stays open).
  */
 export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }) {
+  const api = useApi()
+  const [editing, setEditing] = useState(null)   // null | 'guest' | 'time' | 'ends' | 'table' | 'notes'
   // The open booking follows the day's list, so a change shows straight away.
-  // While the list of a day the booking was just moved to loads, the sheet
-  // shows what the editors saved over the booking it was opened with.
+  // What this phone's editors saved shows over it until the list catches up
+  // (the later updated_at wins), and over the booking the sheet was opened
+  // with while the list of a day it was just moved to loads. A booking that
+  // is not in the day's loaded list (moved to another day on another device)
+  // is read by its id, so an open editor still learns of the change (R15).
   const [saved, setSaved] = useState(null)
-  const booking = bookings?.find(b => b.id === initial.id) ?? (saved ? { ...initial, ...saved } : initial)
+  const listRow = bookings?.find(b => b.id === initial.id) ?? null
+  const gone = Array.isArray(bookings) && !listRow
+  const { data: oneRow } = useQuery({
+    queryKey: ['bookings', initial.venue_id, 'one', initial.id],
+    queryFn: () => api.get(`/bookings/${initial.id}`),
+    enabled: gone,
+  })
+  const base = listRow ?? (gone && oneRow ? oneRow : initial)
+  const booking = saved && changedAt(saved) > changedAt(base) ? { ...base, ...saved } : base
   const { canManage } = usePermission('bookings')
   const { data: rules } = useBookingRules(booking.venue_id)
   const { data: tables } = useVenueTables(booking.venue_id)
   const setStatus = useSetStatus()
   const qc = useQueryClient()
   const [asking, setAsking] = useState(null)
-  const [editing, setEditing] = useState(null)   // null | 'guest' | 'time' | 'ends' | 'table' | 'notes'
   const [moved, setMoved] = useState([])         // bookings the last table save moved (/relocate's displaced)
   // The booking as the open editor was seeded (its updated_at), and a count
   // that seeds it again from the booking as it is now (Load the latest).
   const [openedAt, setOpenedAt] = useState(null)
   const [seeded, setSeeded] = useState(0)
-  const stale = !!editing && !!openedAt && !!booking.updated_at && booking.updated_at !== openedAt
+  const stale = !!editing && !!openedAt && !!booking.updated_at && changedAt(booking) !== Date.parse(openedAt)
   const choices = statusChoices(rules, booking.status)
   const email = booking.guest_email
   // The venue's clock, whatever the phone's zone is (venueTime.js).
@@ -435,9 +450,11 @@ function useEditorSave() {
 /**
  * Name, phone, email (blank is no email) and the guest's own notes, to PATCH
  * /bookings/:id/guest. A new email on a booking still ahead offers to send
- * the confirmation there (on by default, send_confirmation); otherwise the
- * tick that emails the guest the new details (off by default for a name or
- * phone, notify). The notes are not in the guest's emails.
+ * the confirmation there (on by default, send_confirmation); otherwise a
+ * changed name, phone or email offers the tick that emails the guest the new
+ * details (off by default, notify). The notes alone send no email (the
+ * server's modification goes only when a watched field changed), so a
+ * change to the notes alone offers no tick.
  */
 function GuestEditor({ booking, onSaved, onCancel }) {
   const api = useApi()
@@ -450,7 +467,8 @@ function GuestEditor({ booking, onSaved, onCancel }) {
   const emailBad = email && !EMAIL_RE.test(email)
   const newEmail = !emailBad && isNewEmail(booking, email)
   const offerConfirm = newEmail && canEmailGuest(booking, { email })
-  const offerNotify = !offerConfirm && canEmailGuest(booking, { email: email && !emailBad ? email : null })
+  const detailsChanged = f.name.trim() !== seed.name || f.phone.trim() !== seed.phone || email !== seed.email
+  const offerNotify = detailsChanged && !offerConfirm && canEmailGuest(booking, { email: email && !emailBad ? email : null })
   function save() {
     const body = {}
     if (f.name.trim() !== seed.name) body.guest_name = f.name.trim()
@@ -572,6 +590,8 @@ function TimeEditor({ booking, tz, tables, onSaved, onCancel }) {
  * at or before the start's time is the next day (a booking past midnight).
  * The end is no guest limit, so no lines (edge 4); the tick emails the guest
  * the new details (notify, on by default, R6). A table taken then is 409.
+ * Sent only when the time typed differs from the one the editor opened with
+ * (R15), so a change made on another device since is never sent back.
  */
 function EndsEditor({ booking, tz, onSaved, onCancel }) {
   const api = useApi()
@@ -584,7 +604,7 @@ function EndsEditor({ booking, tz, onSaved, onCancel }) {
   const hm = valid ? time.slice(0, 5) : ''
   const nextDay = valid && hm <= start.time
   const endIso = valid ? venueInstantIso(nextDay ? addDay(start.date, 1) : start.date, hm, tz) : null
-  const changed = !!endIso && Date.parse(endIso) !== Date.parse(booking.ends_at)
+  const changed = !!endIso && hm !== seed
   const mins = endIso ? Math.round((Date.parse(endIso) - Date.parse(booking.starts_at)) / 60_000) : 0
   const length = mins >= 60 ? `${Math.floor(mins / 60)} h${mins % 60 ? ' ' + (mins % 60) + ' min' : ''}` : `${mins} min`
   const offerNotify = changed && canEmailGuest(booking)
@@ -621,7 +641,8 @@ function EndsEditor({ booking, tz, onSaved, onCancel }) {
  * busy one marked with who has it then (the day before, the day and the day
  * after). One table goes to PATCH /relocate (who is in the way is moved, as
  * a drag on the timeline, and listed on the sheet after); each pick of one
- * table runs it first with dry_run, and the box says who would move before
+ * table runs it first with dry_run, and the box says who would move, and
+ * where the booking goes when the table is too small for it alone, before
  * Save. Two or more are joined with PATCH /tables; Unallocated goes to PATCH
  * /tables too.
  */
@@ -640,8 +661,6 @@ function TableEditor({ booking, tz, tables = [], onSaved, onCancel }) {
   const ids = [...picked]
   const toUnalloc = !!unalloc && ids.length === 1 && ids[0] === unalloc.id
   const same = ids.length === seed.length && ids.every(id => seed.includes(id))
-  // What the choice goes past (R5): a new join, the party outside the seats.
-  const lines = toUnalloc ? [] : pickerLines(ids, booking.covers, tables, combinations)
   const offerNotify = canEmailGuest(booking)
   // One table: what the move would do, before Save (nothing is changed).
   const oneTable = ids.length === 1 && !toUnalloc && !same ? ids[0] : null
@@ -652,6 +671,13 @@ function TableEditor({ booking, tz, tables = [], onSaved, onCancel }) {
     retry: false,
     gcTime: 0,
   })
+  // Where the booking itself would go: a table too small for the party grows
+  // into a combination with it that fits (/relocate), named by the dry run.
+  const pickedLabel = oneTable ? tables.find(t => t.id === oneTable)?.label ?? null : null
+  const goesTo = oneTable && dry.data?.moved?.table && dry.data.moved.table !== pickedLabel ? dry.data.moved.table : null
+  // What the choice goes past (R5): a new join, the party outside the seats;
+  // none once the dry run has found the combination that fits.
+  const lines = toUnalloc || goesTo ? [] : pickerLines(ids, booking.covers, tables, combinations)
   function save() {
     if (same) { onCancel(); return }
     const tell = offerNotify && notify ? { notify: true } : {}
@@ -680,12 +706,17 @@ function TableEditor({ booking, tz, tables = [], onSaved, onCancel }) {
           <div className="rounded-lg border px-3 py-2 text-sm" data-testid="mbk-dry-run">
             {dry.isLoading ? <span className="text-muted-foreground">Checking who is in the way…</span>
               : dry.error ? <span className="text-red-700">{dry.error.message}</span>
-              : moves.length ? (
-                <div className="space-y-0.5 text-amber-900">
-                  <p className="font-medium">Saving moves:</p>
-                  {moves.map(d => <p key={d.id}>{d.guest_name} ({d.covers}) {d.from} to {d.to}</p>)}
+              : (
+                <div className="space-y-0.5">
+                  {goesTo && <p className="font-medium" data-testid="mbk-dry-goes">Goes to {goesTo}</p>}
+                  {moves.length ? (
+                    <div className="space-y-0.5 text-amber-900">
+                      <p className="font-medium">Saving moves:</p>
+                      {moves.map(d => <p key={d.id}>{d.guest_name} ({d.covers}) {d.from} to {d.to}</p>)}
+                    </div>
+                  ) : <p className="text-muted-foreground">No one else moves.</p>}
                 </div>
-              ) : <span className="text-muted-foreground">No one else moves.</span>}
+              )}
           </div>
         )}
         {offerNotify && <EmailTick on={notify} onChange={setNotify} email={booking.guest_email} testid="mbk-edit-notify" />}

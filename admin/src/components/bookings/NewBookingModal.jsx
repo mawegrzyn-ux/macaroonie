@@ -82,13 +82,18 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
   const [combinationId, setComboId]   = useState(null)
   const [selectedSlot,  setSlot]      = useState(null)
   const [covers,        setCovers]    = useState(pv.covers ?? 2)
-  // Who was booked, for the sheet's line of what was saved.
+  // Who was booked, for the sheet's line of what was saved (with who a
+  // walk-in's hold moved, R14).
   const bookedRef = useRef(null)
   const created = date => {
     const g = bookedRef.current
-    if (g) fill?.saved('Booked ' + (g.walk_in ? 'a walk-in' : g.guest_name) + ', ' + g.covers + ' covers on ' + date, 'booking')
+    if (g) fill?.saved('Booked ' + (g.walk_in ? 'a walk-in' : g.guest_name) + ', ' + g.covers + ' covers on ' + date
+      + (g.moved?.length ? '. ' + movedText(g.moved) : ''), 'booking')
     onCreated(date)
   }
+  // A walk-in booked on a Free if others move time: the modal stays open on
+  // who was moved (R14) until Done, as the guest step would have said it.
+  const [done, setDone] = useState(null)   // { date, covers, moved }
   const touched = (key, value) => { fill?.clear(key); fill?.change(key, value) }
   const [holdData,      setHoldData]  = useState(null)
   // Manual allocation state — set when admin bypasses the slot resolver
@@ -245,8 +250,10 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
     setMoved([])
   }
 
-  // Wrap onClose so any active hold is always released before the modal unmounts
+  // Wrap onClose so any active hold is always released before the modal unmounts.
+  // After a walk-in that moved others the booking is made: closing is Done.
   function handleClose() {
+    if (done) { created(done.date); return }
     releaseHold()
     onClose()
   }
@@ -266,6 +273,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
       if (walkInModeRef.current) {
         // Walk In clicked from slot step — confirm immediately without going to guest step
         walkInModeRef.current = false
+        bookedRef.current = { ...WALK_IN(covers), moved: hold.moved ?? [] }
         confirmMutation.mutate(WALK_IN(covers))
       } else {
         setStep('guest')
@@ -291,7 +299,25 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
       status:      guestData.status ?? bookingStatus,
     }),
     // Hold consumed by confirm_hold() — clear so handleClose doesn't try to delete it again
-    onSuccess: () => { holdDataRef.current = null; setHoldData(null); created(bookingDate) },
+    onSuccess: () => {
+      holdDataRef.current = null
+      setHoldData(null)
+      const g = bookedRef.current
+      if (g?.walk_in && g.moved?.length) { setDone({ date: bookingDate, covers: g.covers, moved: g.moved }); setStep('done'); return }
+      created(bookingDate)
+    },
+    // A walk-in from the slot step never reaches the guest step, so its hold
+    // goes (who it moved stays listed under the buttons: they stay moved).
+    // Taken since it was listed (409): the times load again (R12).
+    onError: (e, guestData) => {
+      if (guestData?.walk_in) {
+        const h = holdDataRef.current ?? holdData
+        if (h) api.delete(`/bookings/holds/${h.id}`).catch(() => {})
+        holdDataRef.current = null
+        setHoldData(null)
+      }
+      if (e.status === 409) { setSlot(null); refetchSlots() }
+    },
   })
 
   // Admin override — the tables and time picked, past any guest limit (named
@@ -323,17 +349,25 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
     },
   })
 
-  // A time picked: the last refusal goes with the time it was about.
+  // A time picked: the last refusal goes with the time it was about, and so
+  // does who a refused walk-in's hold moved.
+  function clearRefusals() {
+    holdMutation.reset()
+    confirmMutation.reset()
+    confirmOverrideMutation.reset()
+    if (!holdDataRef.current) setMoved([])
+  }
   function pickSlot(slot) {
     setSlot(slot)
     fill?.clear('time')
-    holdMutation.reset()
+    clearRefusals()
   }
 
   // Continue: hold the time's place, or for a Free if others move time its
   // combination with move_others (the bookings in the way move now).
   function handleSlotConfirm() {
     if (!selectedSlot) return
+    clearRefusals()
     const s = selectedSlot
     const place = hasPlace(s)
       ? (s.table_id ? { table_id: s.table_id } : { combination_id: s.combination_id })
@@ -383,7 +417,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
     ...guestLimits.lines,
     ...(manualAlloc && !manualAlloc.unallocated ? pickerLines(manualAlloc.tableIds, Number(formCovers), tables, combinations) : []),
   ]
-  const footLines = step === 'guest' ? guestLines : slotLines
+  const footLines = step === 'guest' ? guestLines : step === 'slot' ? slotLines : []
   const footLoading = step === 'guest' && guestLimits.loading
   const footCheck = step === 'guest' ? guestLimits : null
   // A refused save, in the server's words, under the buttons (R12).
@@ -566,7 +600,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                       <>
                         {movesSlot ? (
                           <p className="text-xs text-amber-900 mt-2" data-testid="nbm-moves-note">
-                            Continue moves these bookings to other tables now: {movesText(selectedSlot.moves)}.
+                            Continue or Walk In moves these bookings to other tables now: {movesText(selectedSlot.moves)}.
                           </p>
                         ) : (
                           <p className="text-xs text-muted-foreground mt-2">
@@ -700,6 +734,16 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
                 </Field>
               </form>
             )}
+
+            {/* ── Done: a walk-in whose hold moved others (R14) ── */}
+            {step === 'done' && done && (
+              <div className="space-y-3" data-testid="nbm-done">
+                <p className="text-sm font-medium">Booked a walk-in, {done.covers} {done.covers === 1 ? 'cover' : 'covers'}.</p>
+                <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="nbm-moved-note">
+                  {movedText(done.moved)}
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Footer: the amber box over the buttons */}
@@ -708,7 +752,16 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
             <div className="max-h-40 overflow-y-auto"><LimitsBox lines={footLines} testid="nbm-limits" onRetry={footCheck?.failed ? footCheck.retry : undefined} /></div>
           )}
           <div className="flex items-center justify-end gap-3 flex-wrap">
-            {step === 'guest' ? (
+            {step === 'done' ? (
+              <button
+                type="button"
+                onClick={handleClose}
+                data-testid="nbm-done-button"
+                className="text-sm px-6 min-h-[48px] bg-primary text-primary-foreground rounded-lg touch-manipulation"
+              >
+                Done
+              </button>
+            ) : step === 'guest' ? (
               // Guest step: Back + Confirm
               <>
                 <button
@@ -764,6 +817,9 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
               </>
             )}
           </div>
+          {step === 'slot' && moved.length > 0 && (
+            <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="nbm-moved-note">{movedText(moved)}</p>
+          )}
           {saveError && (
             <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="alert" data-testid="nbm-error">{saveError.message}</p>
           )}

@@ -19,6 +19,9 @@
 //         none is given); 174 who moves (moves.bookings from and to, the
 //         hold's moved list); 172 guest_notes on /guest and /relocate's
 //         dry_run (nothing written, queued or broadcast)
+//   25    PR B's review: admin-override links a nameless walk-in's customer;
+//         notes alone send no email; the dry run names a grown combination;
+//         GET /:id answers the day's list row
 //
 // Clock rule: every venue is made here, open every day with one sitting
 // 12:00 to 14:00 at 15 minutes (8 covers a slot), rules 1 to 6 people,
@@ -966,4 +969,48 @@ test('24: 172: /guest saves guest_notes; /relocate with dry_run answers the woul
   assert.deepEqual(real.displaced.map(d => [d.id, d.table_id]), [[inWay.id, RL.t1.id]])
   await settle()
   assert.ok(await jobs() > jobsWere, 'the real move queues its email')
+})
+
+// ── 25 PR B's review round ──
+
+test('25: review: a walk-in sent with an email and no name links its customer as Walk In; notes alone queue no email; a dry run onto a table too small names the combination it grows into', async () => {
+  const RV = await venue('Review B')
+  const d3 = RV.day(3)
+  // admin-override links the customer from the stored row (as POST / does):
+  // a walk-in sent without a name is stored, and linked, as Walk In.
+  const w = await ok(owner.post('/api/bookings/admin-override', {
+    venue_id: RV.id, date: d3, time: '12:00', covers: 2, table_ids: [RV.t1.id], walk_in: true, guest_email: 'walkin@zql.test',
+  }), 'a walk-in with an email and no name')
+  assert.deepEqual([w.source, w.guest_name], ['walk_in', 'Walk In'])
+  const cid = await waitFor(async () => (await row(w.id)).customer_id, 'the walk-in\'s customer link')
+  const [cust] = await sql`SELECT name, email FROM customers WHERE id = ${cid}`
+  assert.deepEqual([cust.name, cust.email], ['Walk In', 'walkin@zql.test'])
+
+  // /guest with the notes alone and notify saves them and sends nothing (the
+  // phone's Guest editor offers the tick only for a name, phone or email).
+  const n = await book(RV, { date: d3, time: '12:00', table_ids: [RV.t2.id], guest_email: 'notes@zql.test' })
+  await ok(owner.patch(`/api/bookings/${n.id}/guest`, { guest_notes: 'Zql high chair', notify: true }), 'notes alone')
+  await settle()
+  assert.equal((await jobsFor(n.id, 'modification')).length, 0, 'notes alone: no email')
+  await ok(owner.patch(`/api/bookings/${n.id}/guest`, { guest_name: 'Zql Renamed', notify: true }), 'a new name')
+  await settle()
+  assert.equal((await jobsFor(n.id, 'modification')).length, 1, 'a name with the tick: one email')
+
+  // 6 people onto T1 (2 to 4): /relocate grows it into T1 + T2 (5 to 8),
+  // and the dry run says where it goes (the Table editor shows it).
+  await ok(owner.post(`/api/venues/${RV.id}/combinations`, { name: 'Zql pair', table_ids: [RV.t1.id, RV.t2.id], min_covers: 5, max_covers: 8 }), 'T1 + T2')
+  const six = await book(RV, { date: d3, time: '13:00', covers: 6, table_ids: [RV.t3.id], guest_name: 'Zql Six' })
+  const dry = await ok(owner.patch(`/api/bookings/${six.id}/relocate`, { target_table_id: RV.t1.id, dry_run: true }), 'the dry run')
+  assert.deepEqual(dry, { moved: { table: 'T1 + T2' }, displaced: [] })
+  assert.equal((await row(six.id)).table_id, RV.t3.id, 'nothing changed')
+
+  // GET /:id answers the day's list row (the phone's sheet reads a booking
+  // moved off its day by id): the combination's tables and name too.
+  await ok(owner.patch(`/api/bookings/${six.id}/relocate`, { target_table_id: RV.t1.id }), 'the move')
+  const one = await ok(owner.get(`/api/bookings/${six.id}`), 'one booking')
+  const listed = (await ok(owner.get(`/api/bookings?venue_id=${RV.id}&date=${d3}`))).find(b => b.id === six.id)
+  assert.deepEqual(one.member_table_ids, [RV.t1.id, RV.t2.id])
+  assert.equal(one.combination_name, 'Zql pair')
+  assert.deepEqual(one, listed, 'the same row as the list')
+  assert.ok(!hasKey(one, 'manage_token'), 'no manage link')
 })

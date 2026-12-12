@@ -150,6 +150,45 @@ async function placeNames(tx, tenantId, venueId) {
   return (tableId, combinationId) => (combinationId && byCombo.get(combinationId)) || byTable.get(tableId) || null
 }
 
+/**
+ * A staff booking row as the screens read it (the day's list and GET /:id):
+ * the booking with its table, section, venue, payment and combination. A
+ * fragment of SELECT ... FROM; the caller adds its WHERE (tenant_id too).
+ */
+const staffRows = tx => tx`
+  SELECT
+    b.*,
+    t.label          AS table_label,
+    t.max_covers     AS table_max_covers,
+    t.section_id,
+    t.is_unallocated AS table_is_unallocated,
+    s.name           AS section_name,
+    v.name       AS venue_name,
+    v.timezone   AS venue_timezone,
+    p.id         AS payment_id,
+    p.amount     AS payment_amount,
+    p.status     AS payment_status,
+    p.currency   AS payment_currency,
+    p.refunded_amount     AS payment_refunded,
+    p.refund_hours_before AS payment_refund_hours_before,
+    -- All member table IDs for combination bookings (for timeline row expansion)
+    CASE WHEN b.combination_id IS NOT NULL THEN (
+      SELECT json_agg(m.table_id ORDER BY t2.sort_order, t2.label)
+        FROM table_combination_members m
+        JOIN tables t2 ON t2.id = m.table_id
+       WHERE m.combination_id = b.combination_id
+    ) END AS member_table_ids,
+    -- Combination name + capacity for display
+    tc.name       AS combination_name,
+    tc.max_covers AS combination_max_covers
+  FROM bookings b
+  JOIN tables t         ON t.id = b.table_id
+  JOIN venues v         ON v.id = b.venue_id
+  LEFT JOIN venue_sections s        ON s.id = t.section_id
+  LEFT JOIN payments p              ON p.booking_id = b.id
+  LEFT JOIN table_combinations tc   ON tc.id = b.combination_id
+`
+
 /** A dry run's answer, thrown to roll its transaction back (PATCH /:id/relocate). */
 class DryRun extends Error {
   constructor(answer) { super('dry run'); this.answer = answer }
@@ -538,12 +577,14 @@ export default async function bookingsRoutes(app) {
       return bk
     })
 
-    // The customer link (R8; fire-and-forget, never block the response).
+    // The customer link (R8; fire-and-forget, never block the response), from
+    // the stored row as POST / does: a walk-in sent without a name is stored
+    // as Walk In, and postgres.js refuses an undefined value.
     withTenant(req.tenantId, async tx => {
       const customerId = await linkCustomer(tx, req.tenantId, {
-        name:  body.guest_name,
-        email: body.guest_email,
-        phone: body.guest_phone,
+        name:  booking.guest_name,
+        email: booking.guest_email,
+        phone: booking.guest_phone,
       })
       if (customerId) {
         await tx`UPDATE bookings SET customer_id = ${customerId} WHERE id = ${booking.id} AND tenant_id = ${req.tenantId}`
@@ -569,37 +610,7 @@ export default async function bookingsRoutes(app) {
     const q = ListQuery.parse(req.query)
 
     return withTenant(req.tenantId, tx => tx`
-      SELECT
-        b.*,
-        t.label          AS table_label,
-        t.max_covers     AS table_max_covers,
-        t.section_id,
-        t.is_unallocated AS table_is_unallocated,
-        s.name           AS section_name,
-        v.name       AS venue_name,
-        v.timezone   AS venue_timezone,
-        p.id         AS payment_id,
-        p.amount     AS payment_amount,
-        p.status     AS payment_status,
-        p.currency   AS payment_currency,
-        p.refunded_amount     AS payment_refunded,
-        p.refund_hours_before AS payment_refund_hours_before,
-        -- All member table IDs for combination bookings (for timeline row expansion)
-        CASE WHEN b.combination_id IS NOT NULL THEN (
-          SELECT json_agg(m.table_id ORDER BY t2.sort_order, t2.label)
-            FROM table_combination_members m
-            JOIN tables t2 ON t2.id = m.table_id
-           WHERE m.combination_id = b.combination_id
-        ) END AS member_table_ids,
-        -- Combination name + capacity for display
-        tc.name       AS combination_name,
-        tc.max_covers AS combination_max_covers
-      FROM bookings b
-      JOIN tables t         ON t.id = b.table_id
-      JOIN venues v         ON v.id = b.venue_id
-      LEFT JOIN venue_sections s        ON s.id = t.section_id
-      LEFT JOIN payments p              ON p.booking_id = b.id
-      LEFT JOIN table_combinations tc   ON tc.id = b.combination_id
+      ${staffRows(tx)}
      WHERE b.tenant_id = ${req.tenantId}
        AND (${q.venue_id ?? null}::uuid IS NULL OR b.venue_id = ${q.venue_id ?? null}::uuid)
        AND (${q.date ?? null}::date    IS NULL OR (
@@ -613,13 +624,11 @@ export default async function bookingsRoutes(app) {
   })
 
   // ── GET /bookings/:id ─────────────────────────────────────
+  // The same row as the day's list (staffRows()), so the phone's sheet can
+  // follow a booking moved to another day by its id (R15).
   app.get('/:id', { preHandler: PERM.view }, async (req) => {
     const [booking] = await withTenant(req.tenantId, tx => tx`
-      SELECT b.*, t.label AS table_label, v.name AS venue_name,
-             v.timezone AS venue_timezone
-        FROM bookings b
-        JOIN tables t ON t.id = b.table_id
-        JOIN venues v ON v.id = b.venue_id
+      ${staffRows(tx)}
        WHERE b.id = ${req.params.id}
          AND b.tenant_id = ${req.tenantId}
     `)
