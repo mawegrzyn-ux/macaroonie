@@ -88,15 +88,21 @@ export function Section() {
         <Mono>updated_at</Mono> from when it opened (and from its own saves); when the live booking&apos;s
         differs (a change saved on another device, seen through the booking socket), the sheet shows
         Changed on another device with Load the latest, which seeds the editor again from the booking as it
-        is now (a new <Mono>key</Mono>). The editors still send only what changed from their seed.
+        is now (a new <Mono>key</Mono>). The editors still send only what changed from their seed. The
+        sheet&apos;s booking is the day&apos;s list row, or what this phone&apos;s editors saved when its{' '}
+        <Mono>updated_at</Mono> is later (the gap before the list refetches, so an editor opened then keeps this
+        phone&apos;s own save); a booking missing from the day&apos;s loaded list (moved to another day elsewhere)
+        is read by its id (<Mono>GET /bookings/:id</Mono>, which answers the same row as the list through{' '}
+        <Mono>staffRows()</Mono>; key <Mono>[&apos;bookings&apos;, venue, &apos;one&apos;, id]</Mono>), so the
+        banner still shows (BK2 B review).
       </P>
       <DataTable
         head={['Editor', 'Calls', 'Notes']}
         rows={[
-          ['Guest', 'PATCH /bookings/:id/guest with the changed keys of guest_name, guest_phone, guest_email, guest_notes (up to 1000 characters; blank is null, BK2 B), plus send_confirmation: true (a new email, the tick on by default) or notify: true (otherwise, the tick off by default)', 'The guest\'s notes are not in the guest\'s emails, so they alone send nothing. A blank email is sent blank and stored as NULL. A new email links the customer with that email (linkCustomer with relink, below); a phone on a booking with no customer and no email links by phone.'],
+          ['Guest', 'PATCH /bookings/:id/guest with the changed keys of guest_name, guest_phone, guest_email, guest_notes (up to 1000 characters; blank is null, BK2 B), plus send_confirmation: true (a new email, the tick on by default) or notify: true (offered when the name, phone or email changed, the tick off by default)', 'The notes are not one of the fields whose change sends the modification (WATCHED in routes/bookings.js), so the notes alone send nothing and the editor offers no tick for them. A template using the guest_notes merge field shows the notes in whatever email goes next. A blank email is sent blank and stored as NULL. A new email links the customer with that email (linkCustomer with relink, below); a phone on a booking with no customer and no email links by phone.'],
           ['Time and covers', 'PATCH /bookings/:id/move { table_id: booking.table_id, starts_at: venueInstantIso(day, time, tz) } when the day or time changed, then PATCH /bookings/:id/guest { covers } when covers changed; notify goes on the last of them (the tick on by default)', 'A 409 on the move shows That table is taken then and sends nothing else. The move checks every table of a joined booking (assertAllocationFree, BK2 171). The capacity warning uses table_max_covers / combination_max_covers.'],
-          ['Ends', 'PATCH /bookings/:id/duration { ends_at: venueInstantIso(day, time, tz), notify } (BK2 B)', 'The end time on the venue\'s clock; at or before the start\'s time it is the next day (a booking past midnight). The end is no guest limit, so no box. The tick is on by default. A 409 shows The table is taken before then. Nothing changed sends nothing.'],
-          ['Table', 'One table: PATCH /bookings/:id/relocate { target_table_id, starts_at: booking.starts_at }. Two or more: PATCH /bookings/:id/tables { table_ids }. Unallocated: PATCH /bookings/:id/tables with its id. notify on the call (the tick off by default)', 'TablePicker.jsx. Each pick of one table other than the booking\'s runs the relocate first with dry_run: true (a query, retry off): the box says who would move (Saving moves: Bob (2) T2 to T1) or No one else moves, and Save is one tap. The relocate cascade moves conflicting unlocked bookings; the sheet lists the response\'s displaced (Moved: Bob to T5). A 409 on /tables shows Those tables aren\'t all free then; a locked booking\'s 422 shows in its own words. Tables that aren\'t one of the venue\'s combinations are joined as one (comboForTables, below). Busy marks: busyTables() over useNearbyBookings() (the day before, the day and the day after), overlapping this booking, itself and INACTIVE_STATUSES left out (holds are not marked).'],
+          ['Ends', 'PATCH /bookings/:id/duration { ends_at: venueInstantIso(day, time, tz), notify } (BK2 B)', 'The end time on the venue\'s clock; at or before the start\'s time it is the next day (a booking past midnight). The end is no guest limit, so no box. The tick is on by default. A 409 shows The table is taken before then. Changed is the typed time against the time the editor opened with (its seed), never the live row: an untouched Save sends nothing, even after another device changed the end.'],
+          ['Table', 'One table: PATCH /bookings/:id/relocate { target_table_id, starts_at: booking.starts_at }. Two or more: PATCH /bookings/:id/tables { table_ids }. Unallocated: PATCH /bookings/:id/tables with its id. notify on the call (the tick off by default)', 'TablePicker.jsx. Each pick of one table other than the booking\'s runs the relocate first with dry_run: true (a query, retry off): the box says who would move (Saving moves: Bob (2) T2 to T1) or No one else moves, and, when moved.table is not the picked table (a table too small for the party grows into a combination with it that fits), Goes to T1 + T2, with the picker\'s seats line dropped; Save is one tap. The relocate cascade moves conflicting unlocked bookings; the sheet lists the response\'s displaced (Moved: Bob to T5). A 409 on /tables shows Those tables aren\'t all free then; a locked booking\'s 422 shows in its own words. Tables that aren\'t one of the venue\'s combinations are joined as one (comboForTables, below). Busy marks: busyTables() over useNearbyBookings() (the day before, the day and the day after), overlapping this booking, itself and INACTIVE_STATUSES left out (holds are not marked).'],
           ['Notes', 'PATCH /bookings/:id/notes { operator_notes }', 'The guest\'s notes are shown, and changed under Guest. The route answers the whole row and broadcasts it (booking.updated, BK2 171), so the other screens see the note. Notes never email.'],
         ]}
       />
@@ -299,8 +305,13 @@ export function Section() {
         the row&apos;s table or combination, or for a moves row its combination with{' '}
         <Mono>move_others: true</Mono>; the guest step then shows <Mono>movedText(moved)</Mono> (each step opens scrolled to its top, <Mono>bodyRef</Mono>). A refused
         hold, confirm or admin-override shows its message in red under the buttons (
-        <Mono>nbm-error</Mono>), and a 409 hold reloads the times. Walk In holds and confirms at once with{' '}
-        <Mono>walk_in: true</Mono>. The old client displace path (<Mono>displaceAlloc</Mono>,{' '}
+        <Mono>nbm-error</Mono>), and a 409 on the hold or the confirm reloads the times; picking a time or
+        holding again clears the last refusal (<Mono>clearRefusals()</Mono>). Walk In holds and confirms at
+        once with <Mono>walk_in: true</Mono>. On a moves row the walk-in&apos;s hold moves the others too: on
+        success the modal stays open on a done step (<Mono>nbm-done</Mono>: the covers and{' '}
+        <Mono>movedText()</Mono>, Done or closing calls <Mono>onCreated</Mono>), and the form sheet&apos;s saved
+        line adds who moved; when the confirm is refused, the walk-in&apos;s hold is deleted and who it moved
+        stays listed under the buttons (BK2 B review). The old client displace path (<Mono>displaceAlloc</Mono>,{' '}
         <Mono>confirmDisplaceMutation</Mono>, the public <Mono>/venues/:id/slots</Mono> read) is gone.
         Manual allocation is unchanged (its own table list with Booked marks).
       </P>

@@ -31,10 +31,10 @@ export function Section() {
         <li><strong>Free if others move</strong>: no table is free, but moving other bookings would free joined tables. Each names who would move and where (see Free if others move in Managing Bookings).</li>
       </ul>
       <P>
-        <strong>Continue</strong> holds the time and its table while you add the guest. If the time has
-        gone since the list was shown, or a save is refused, the reason shows in red under the buttons
-        and the times load again. On a closed day, or when every time has passed, it says so: use
-        Manual allocation.
+        <strong>Continue</strong> holds the time and its table while you add the guest. If a save is
+        refused, the reason shows in red under the buttons; when the time was taken since the list was
+        shown, the times load again too. Picking another time clears it. On a closed day, or when every
+        time has passed, it says so: use Manual allocation.
       </P>
 
       <H3>How to create a manual booking</H3>
@@ -89,6 +89,8 @@ export function Section() {
         and a time, and click <strong>Walk In</strong> instead of Continue; or click{' '}
         <strong>Manual allocation</strong>, pick the tables and click <strong>Walk In</strong> there.
         The booking is made at once, already Seated, named Walk In, with no guest details needed.
+        On a Free if others move time, Walk In moves the bookings in the way too, and the window then
+        says who was moved before you tap <strong>Done</strong>.
         It is marked as a walk-in: a green <strong>Walk-in</strong> label shows by it on the Timeline,
         the Bookings list, the drawer and the phone, and it stays a walk-in if you then add the
         guest&apos;s name. Its status can be updated as normal. A walk-in has no email, so it gets

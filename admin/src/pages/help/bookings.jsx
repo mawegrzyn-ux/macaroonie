@@ -220,10 +220,10 @@ export function Section() {
       <DataTable
         head={['Button', 'What you can change']}
         rows={[
-          ['Guest', 'The name, phone, email and the guest\'s own notes (allergies, occasion; up to 1000 characters). Leave the email empty for no email. The name can\'t be empty. The guest\'s notes are not in their emails. A new email on a booking still to come ticks Send the booking confirmation to the new address; otherwise Email the guest the new details (off) sends the change.'],
+          ['Guest', 'The name, phone, email and the guest\'s own notes (allergies, occasion; up to 1000 characters). Leave the email empty for no email. The name can\'t be empty. A new email on a booking still to come ticks Send the booking confirmation to the new address; otherwise, after a new name, phone or email, Email the guest the new details (off) sends the change. A change to the notes alone sends no email and offers no tick; your emails show the notes only where their template uses them.'],
           ['Time', 'The day, the time (to the minute) and the covers. The booking keeps its table and its length, and any time can be picked, as in the office. If the table is taken at the new time it says That table is taken then and nothing changes. The amber box names the limits the new time or covers go past, and Save reads Save past the limits. Email the guest the new details is ticked: untick it to send nothing. When the booking moves to another day, the list goes to that day.'],
           ['Ends', 'The end time, on the restaurant\'s clock. An end at or before the start time is the next day (a booking past midnight), and the panel says so with the booking\'s length. If the table is taken before then it says The table is taken before then. Email the guest the new details is ticked: untick it to send nothing.'],
-          ['Table', 'The restaurant\'s tables by section, the booking\'s own picked. A table someone else has then shows who and when (Ann 19:00), also a booking from the day before that runs past midnight. Pick one table and a box says before you save who would be moved to another table to make room (Saving moves: Bob (2) T2 to T1), or No one else moves; Save then moves them, as when you drag a booking on the Timeline, and the panel lists who moved (Moved: Bob to T5). Tick two or more and Join tables puts the booking on them together, if they are all free then. Unallocated takes it off any table. A locked booking in the way stops the change, with the reason. The amber box says when the party is outside what you picked seats, or when the tables aren\'t one of the restaurant\'s combinations (they are added as one). Email the guest the new details is off unless you tick it.'],
+          ['Table', 'The restaurant\'s tables by section, the booking\'s own picked. A table someone else has then shows who and when (Ann 19:00), also a booking from the day before that runs past midnight. Pick one table and a box says before you save who would be moved to another table to make room (Saving moves: Bob (2) T2 to T1), or No one else moves. When the table is too small for the party on its own, the booking goes to a set of joined tables with it that fits, and the box says so first (Goes to T1 + T2); Save then moves them, as when you drag a booking on the Timeline, and the panel lists who moved (Moved: Bob to T5). Tick two or more and Join tables puts the booking on them together, if they are all free then. Unallocated takes it off any table. A locked booking in the way stops the change, with the reason. The amber box says when the party is outside what you picked seats, or when the tables aren\'t one of the restaurant\'s combinations (they are added as one). Email the guest the new details is off unless you tick it.'],
           ['Notes', 'The staff notes. The guest\'s own notes show above them: change those under Guest.'],
         ]}
       />
@@ -236,7 +236,8 @@ export function Section() {
         If someone changes the booking on another phone or in the office while you have an editor
         open, an amber line says <strong>Changed on another device</strong>. Tap{' '}
         <strong>Load the latest</strong> to start the editor again from the booking as it is now;
-        Save without it changes only what you changed.
+        Save without it changes only what you changed (a Save with nothing changed sends nothing). This
+        also shows when the booking was moved to another day.
       </P>
 
       <H3>Making a booking from the phone</H3>
@@ -267,9 +268,10 @@ export function Section() {
         website&apos;s booking widget moves bookings the same way, within the same limits.
       </P>
       <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
-        <li>On the phone the first tap on an amber time names who will move; tap <strong>Tap again to move them and hold it</strong> to go ahead. In the office, pick the time (it names them again) and press Continue.</li>
+        <li>On the phone the first tap on an amber time names who will move; tap <strong>Tap again to move them and hold it</strong> to go ahead. In the office, pick the time (it names them again) and press Continue, or Walk In for a walk-in.</li>
         <li>The other bookings are moved at once and the time is held. The guest form then says who moved: <strong>Moved for this time: Smith (4) to T6, Lee (2) to T7. They stay moved if you cancel.</strong></li>
         <li>They stay moved even if you then cancel the new booking.</li>
+        <li>A Walk In on an amber time in the office books the walk-in at once and then shows who moved, with <strong>Done</strong> to close. If the walk-in is refused, the reason shows in red with who was moved (they stay moved), and the time is let go.</li>
         <li>If the time has come free since the list was shown (someone cancelled), nobody is moved and the time is simply held.</li>
         <li>If the time has gone since the list was shown, it says No longer free, pick another time, and the times reload.</li>
         <li>A time is offered only when everyone in the way can move to another table at the same time. So never when someone there has arrived or is seated, a booking there is locked, or a time on those tables is being held for someone. You see fewer amber times than before.</li>
