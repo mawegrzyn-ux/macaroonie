@@ -366,19 +366,24 @@ export const MERGE_FIELDS = [
 ]
 
 // Build the merge fields object from a booking + venue + customer.
+// The booking's own details come first (what the guest typed, as staff left
+// them), then the customer's. Dates and times are the venue's clock
+// (venue.timezone; UTC when missing or unknown), whatever zone the server is in.
 export function buildMergeFields({ booking, venue, customer, manageBaseUrl }) {
   const startDate = new Date(booking.starts_at)
   const endDate   = booking.ends_at ? new Date(booking.ends_at) : null
 
-  const dateOpts = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }
-  const timeOpts = { hour: '2-digit', minute: '2-digit', hour12: false }
+  let timeZone = 'UTC'
+  try { if (venue?.timezone) { new Intl.DateTimeFormat('en-GB', { timeZone: venue.timezone }); timeZone = venue.timezone } } catch { timeZone = 'UTC' }
+  const dateOpts = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone }
+  const timeOpts = { hour: '2-digit', minute: '2-digit', hour12: false, timeZone }
 
   const ref = `${(venue?.name || 'BK').slice(0, 2).toUpperCase()}-${booking.id.slice(0, 4).toUpperCase()}`
 
   return {
-    guest_name:        customer?.name || booking.guest_name || 'Guest',
-    guest_email:       customer?.email || booking.guest_email || '',
-    guest_phone:       customer?.phone || booking.guest_phone || '',
+    guest_name:        booking.guest_name || customer?.name || 'Guest',
+    guest_email:       booking.guest_email || customer?.email || '',
+    guest_phone:       booking.guest_phone || customer?.phone || '',
     venue_name:        venue?.name || '',
     venue_address:     [venue?.address_line1, venue?.city, venue?.postcode].filter(Boolean).join(', '),
     booking_date:      startDate.toLocaleDateString('en-GB', dateOpts),

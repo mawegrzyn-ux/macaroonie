@@ -3,7 +3,8 @@
 // BullMQ worker for sending booking emails.
 //
 // Job data shape:
-//   { bookingId, tenantId, venueId, type, manageBaseUrl }
+//   { bookingId, tenantId, venueId, type, manageBaseUrl, startsAt }
+//   (startsAt: a reminder's start, ISO; scheduleReminder() sets it)
 //
 // where type is 'confirmation' | 'reminder' | 'modification' | 'cancellation'.
 //
@@ -15,7 +16,11 @@
 //   5. Sends via the pluggable emailSvc
 //   6. Logs to email_log (a booking with no email, or a closed one for any
 //      type but 'cancellation', is skipped before this)
-//   7. Marks reminder_sent_at (for type='reminder')
+//   7. Marks reminder_sent_at (for type='reminder'), only while the booking
+//      still starts when the reminder was made for
+//
+// A reminder made for another start (the booking moved since; a job without
+// startsAt counts as another start) is skipped as 'moved' (BK2 R6/R7).
 
 import { sql, withTenant } from '../config/db.js'
 import { env }             from '../config/env.js'
@@ -39,7 +44,7 @@ export function guestManageOrigin(site) {
 }
 
 export async function processEmailJob(job) {
-  const { bookingId, tenantId, venueId, type, manageBaseUrl } = job.data
+  const { bookingId, tenantId, venueId, type, manageBaseUrl, startsAt } = job.data
   if (!bookingId || !tenantId || !type) {
     throw new Error('Email job missing required fields: bookingId, tenantId, type')
   }
@@ -127,6 +132,13 @@ export async function processEmailJob(job) {
     return { status: 'skipped', reason: 'already_sent' }
   }
 
+  // Skip a reminder made for another start: the booking moved since (its
+  // new start has a job of its own, rescheduleReminder()).
+  if (type === 'reminder' && !(startsAt && new Date(startsAt).getTime() === new Date(booking.starts_at).getTime())) {
+    job.log(`Booking ${bookingId} moved since its reminder was made — skipping`)
+    return { status: 'skipped', reason: 'moved' }
+  }
+
   // 4. Render
   const template = tpl
     ? { subject: tpl.subject, body_html: tpl.body_html }
@@ -140,6 +152,7 @@ export async function processEmailJob(job) {
     postcode:      venue?.postcode,
     phone:         venue?.site_phone || settings?.from_email,
     email:         venue?.site_email || settings?.reply_to,
+    timezone:      venue?.timezone,
   }
 
   const fields    = buildMergeFields({ booking, venue: venueForFields, customer, manageBaseUrl: baseUrl })
@@ -176,7 +189,8 @@ export async function processEmailJob(job) {
   // 7. Mark reminder
   if (type === 'reminder') {
     await withTenant(tenantId, tx => tx`
-      UPDATE bookings SET reminder_sent_at = now() WHERE id = ${bookingId}
+      UPDATE bookings SET reminder_sent_at = now()
+       WHERE id = ${bookingId} AND tenant_id = ${tenantId} AND starts_at = ${startsAt}
     `)
   }
 

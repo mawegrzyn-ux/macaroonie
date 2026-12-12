@@ -6,6 +6,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { httpError } from '../middleware/error.js'
 import { depositsOnline } from '../services/depositSvc.js'
+import { venueZone } from '../services/guestBookingSvc.js'
 
 // Changes need manage on the module they belong to. Reads stay open to every
 // member of the tenant: venues, tables and rules are reference data that the
@@ -77,15 +78,21 @@ export default async function venuesRoutes(app) {
   })
 
   // ── POST /venues ─────────────────────────────────────────
+  // The time zone is stored as Postgres names it (venueZone(): BK2 R10), so
+  // the database and the code read the same clock; one neither knows is 422.
   app.post('/', { preHandler: PERM.venues}, async (req, reply) => {
     const body = VenueBody.parse(req.body)
-    const [venue] = await withTenant(req.tenantId, tx => tx`
-      INSERT INTO venues (tenant_id, name, slug, timezone, currency, zero_cap_display, is_active, google_place_id)
-      VALUES (${req.tenantId}, ${body.name}, ${body.slug}, ${body.timezone},
-              ${body.currency}, ${body.zero_cap_display}, ${body.is_active},
-              ${body.google_place_id ?? null})
-      RETURNING *
-    `)
+    const [venue] = await withTenant(req.tenantId, async tx => {
+      const zone = await venueZone(tx, body.timezone)
+      if (!zone) throw httpError(422, 'Unknown time zone')
+      return tx`
+        INSERT INTO venues (tenant_id, name, slug, timezone, currency, zero_cap_display, is_active, google_place_id)
+        VALUES (${req.tenantId}, ${body.name}, ${body.slug}, ${zone},
+                ${body.currency}, ${body.zero_cap_display}, ${body.is_active},
+                ${body.google_place_id ?? null})
+        RETURNING *
+      `
+    })
     return reply.code(201).send(venue)
   })
 
@@ -95,13 +102,20 @@ export default async function venuesRoutes(app) {
     const fields = Object.keys(body)
     if (!fields.length) throw httpError(400, 'No fields to update')
 
-    const [venue] = await withTenant(req.tenantId, tx => tx`
-      UPDATE venues
-         SET ${tx(body, ...fields)}, updated_at = now()
-       WHERE id = ${req.params.id}
-         AND tenant_id = ${req.tenantId}
-      RETURNING *
-    `)
+    const [venue] = await withTenant(req.tenantId, async tx => {
+      if ('timezone' in body) {
+        const zone = await venueZone(tx, body.timezone)
+        if (!zone) throw httpError(422, 'Unknown time zone')
+        body.timezone = zone
+      }
+      return tx`
+        UPDATE venues
+           SET ${tx(body, ...fields)}, updated_at = now()
+         WHERE id = ${req.params.id}
+           AND tenant_id = ${req.tenantId}
+        RETURNING *
+      `
+    })
     if (!venue) throw httpError(404, 'Venue not found')
     return venue
   })

@@ -148,8 +148,8 @@ export default async function testDataRoutes(app) {
 
         for (const sitting of sittings) {
           // opens_at/closes_at are `time` columns → 'HH:MM:SS' strings.
-          // Same server-local-time construction as admin-override — fine
-          // here since this is synthetic data, not guest-facing input.
+          // Server-local-time construction (admin-override now uses the
+          // venue's zone) — fine here since this is synthetic data.
           const windowStart = new Date(`${dateStr}T${sitting.opens_at}`)
           const windowEnd   = new Date(`${dateStr}T${sitting.closes_at}`)
           const windowMins  = Math.round((windowEnd - windowStart) / 60_000)

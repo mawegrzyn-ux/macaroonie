@@ -17,13 +17,46 @@ export function Section() {
         a panel on the right side of the screen with full details and editing options.
       </P>
 
+      <H3>Booking past the usual limits</H3>
+      <P>
+        Staff can book, and change a booking, past the limits your guests are held to online: any
+        day, any time, any party size. Before you save, an amber box,{' '}
+        <strong>Past the usual limits</strong>, lists each limit the booking goes past, and the button
+        reads <strong>Book past the limits</strong> or <strong>Save past the limits</strong>. Nothing is
+        refused for a limit: the box is there so you know before you save. This is the same in the
+        office, on the phone and with Pepper (which asks you first). A table someone else has at that
+        time still can&apos;t be taken twice.
+      </P>
+      <DataTable
+        head={['The box says', 'Why']}
+        rows={[
+          ['Closed on Fri 25 Dec in the schedule', 'The day is closed in the schedule (a closed day or a closure).'],
+          ['Mon 21 Dec is outside the booking window (guests book 0 to 60 days ahead)', 'Guests can\'t book that far ahead, or that soon (Rules).'],
+          ['19:10 isn\'t one of the booking times, or 23:00 is outside the booking times (12:00 to 14:00, 18:00 to 21:30)', 'Not one of the times your website offers.'],
+          ['12:30 is blocked in the schedule', 'The time is set to 0 covers in the schedule.'],
+          ['After the 21:00 doors close for online bookings', 'At or after the sitting\'s doors close, when your website stops taking bookings (Rules).'],
+          ['Inside the 60-minute booking cutoff, or 19:00 has already passed', 'Too close to the time for guests to book, or the time has begun.'],
+          ['8 people is over the usual 1 to 6 per booking', 'The party is outside the sizes guests can book (Rules).'],
+          ['Over the 19:00 covers limit (2 covers left)', 'The time\'s covers limit would be passed.'],
+        ]}
+      />
+      <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
+        <li>Picking tables adds two more lines: <strong>6 people at T4, which seats 2 to 4</strong> when the party is outside what the table (or the joined tables) seats, and <strong>T4 + T6 isn&apos;t one of the venue&apos;s combinations: it is added to them</strong> when the tables picked aren&apos;t one of your combinations (they are joined, and the new combination shows on the Tables page).</li>
+        <li>A walk-in only names a closed day, a blocked time, the party size and the covers limit: the other limits are about booking ahead.</li>
+        <li>Changing a booking names only what the change goes past: a new time its time limits, new covers the party size and the covers limit. Its own covers are left out of the covers limit.</li>
+        <li>Save waits a moment while the box is being worked out, so you never save before you have seen it.</li>
+        <li>If the limits can&apos;t be checked (no connection, or the venue is switched off), the box says <strong>Couldn&apos;t check the usual limits</strong> with a <strong>Check again</strong> button, and the button reads <strong>Save past the limits</strong>: you can still save, knowing the limits weren&apos;t checked.</li>
+        <li>On New booking, the time you are holding counts as yours: its covers are not counted against the covers limit, so a party that fits is never named over it.</li>
+      </ul>
+
       <H3>Editing guest details</H3>
       <P>
         Click <strong>Edit</strong> next to the Guest details section header to change the guest's
         name, email, phone number, or the number of covers. The covers field supports both the ±
         buttons and direct typing — tap the number to type a new value directly. Changes save
         when you click the save button in the drawer header. Empty the email box to take the
-        email off (see Bookings with no email).
+        email off (see Bookings with no email). Covers past the usual party sizes, or past the
+        time&apos;s covers limit, show the amber box and Save reads <strong>Save past the limits</strong>.
       </P>
 
       <H3>Bookings with no email</H3>
@@ -34,7 +67,7 @@ export function Section() {
         the phone and in the booking drawer. A walk-in has none.
       </P>
       <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
-        <li>An email added later is kept, but no confirmation is sent for it. A reminder still to come goes to it.</li>
+        <li>An email added later is kept. On a booking still to come, a tick shows, <strong>Send the booking confirmation to the new address</strong>, on unless you take it off: the confirmation then goes to the new address. A reminder still to come goes to it too.</li>
         <li>An email taken off later stops every email still to come for that booking.</li>
         <li>Walk-ins and bookings made earlier with a made-up address in place of an email now show <strong>No email</strong> too.</li>
         <li>Guests booking on your website still give their email, as before.</li>
@@ -60,6 +93,13 @@ export function Section() {
         Use the end time field when a table is running over — update it so the Timeline reflects
         actual occupancy and staff know the table is still in use.
       </InfoBox>
+      <P>
+        A new date or start time past a limit shows the amber box (see Booking past the usual
+        limits) and the save reads <strong>Save past the limits</strong>. The new date, start and end
+        are saved together, in one go: the end is on the new start&apos;s day (an end at or before the
+        start is the next day, for a booking past midnight), the guest gets one email with the whole
+        change when the tick is on, and a refused change leaves the booking as it was and says why.
+      </P>
 
       <H3>Reassigning a table or combination</H3>
       <P>
@@ -72,12 +112,28 @@ export function Section() {
         <li>Select a <strong>single table</strong> — the booking moves to that table alone.</li>
         <li>Select <strong>multiple tables</strong> — Macaroonie finds a matching pre-configured combination or creates one automatically. The new combination will also appear in the Tables page for future use.</li>
         <li>Select <strong>Unallocated</strong> at the top of the list to move the booking out of any table assignment. It will appear in the orange Unallocated row on the Timeline and can be dragged to a real table later.</li>
-        <li>A warning appears if the selected table(s) cannot seat the booking's party size.</li>
+        <li>The amber box names a party outside what the tables picked seat (6 people at T4, which seats 2 to 4), and several tables that aren&apos;t one of the venue&apos;s combinations: they are added as one when you save, or the venue&apos;s own combination is used when it has those exact tables.</li>
       </ul>
       <P>
         The <strong>Save</strong> button for the override appears at the top of the drawer panel,
         next to the × close button — so it is always visible without scrolling.
       </P>
+
+      <H3>Telling the guest about a change</H3>
+      <P>
+        A change sends the guest an email only when you tick it. Each edit of a booking that is
+        still to come and has an email shows a tick, <strong>Email the guest the new details</strong>,
+        with the address it goes to: on for a new date or time, on for new covers, off for a new
+        name, phone or table. Ticked, the guest gets the change email when you save; unticked,
+        nothing is sent. A new email address has its own tick instead (see Bookings with no email).
+        No tick shows for a booking that has passed, arrived, is seated or is closed.
+      </P>
+      <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
+        <li>When the start changes, the reminder moves with it: a reminder already sent goes again before the new time, and one for the old time is never sent.</li>
+        <li>A booking made for a time that has already begun gets no reminder.</li>
+        <li>Dragging a booking on the Timeline sends nothing.</li>
+        <li>Each edit starts from these defaults, also when you edit the same booking again without closing it.</li>
+      </ul>
       <InfoBox type="warn">
         If the booking's cover count exceeds the capacity of the currently assigned table or
         combination, an amber warning is shown in the table section of the drawer — even when
@@ -164,16 +220,16 @@ export function Section() {
       <DataTable
         head={['Button', 'What you can change']}
         rows={[
-          ['Guest', 'The name, phone and email. Leave the email empty for no email. The name can\'t be empty.'],
-          ['Time', 'The day, the time and the covers. The booking keeps its table and its length, and any time can be picked, as in the office. If the table is taken at the new time it says That table is taken then and nothing changes. A warning shows when the covers are more than the table seats. When the booking moves to another day, the list goes to that day.'],
-          ['Table', 'The restaurant\'s tables by section, the booking\'s own ticked. A table someone else has then shows who and when (Ann 19:00). Pick one table and anyone in the way is moved to another table, as when you drag a booking on the Timeline; the panel then lists who moved (Moved: Bob to T5). Tick two or more and Join tables puts the booking on them together, if they are all free then. Unallocated takes it off any table. A locked booking in the way stops the change, with the reason.'],
+          ['Guest', 'The name, phone and email. Leave the email empty for no email. The name can\'t be empty. A new email on a booking still to come ticks Send the booking confirmation to the new address; otherwise Email the guest the new details (off) sends the change.'],
+          ['Time', 'The day, the time (to the minute) and the covers. The booking keeps its table and its length, and any time can be picked, as in the office. If the table is taken at the new time it says That table is taken then and nothing changes. The amber box names the limits the new time or covers go past, and Save reads Save past the limits. Email the guest the new details is ticked: untick it to send nothing. When the booking moves to another day, the list goes to that day.'],
+          ['Table', 'The restaurant\'s tables by section, the booking\'s own ticked. A table someone else has then shows who and when (Ann 19:00). Pick one table and anyone in the way is moved to another table, as when you drag a booking on the Timeline; the panel then lists who moved (Moved: Bob to T5). Tick two or more and Join tables puts the booking on them together, if they are all free then. Unallocated takes it off any table. A locked booking in the way stops the change, with the reason. The amber box says when the party is outside what you picked seats, or when the tables aren\'t one of the restaurant\'s combinations (they are added as one). Email the guest the new details is off unless you tick it.'],
           ['Notes', 'The staff notes. The guest\'s own notes show above them and can\'t be changed here.'],
         ]}
       />
       <P>
-        As in the office, a change from the phone sends the guest no email, and the reminder stays
-        at the time it was first set for. A cancelled booking can&apos;t be changed. People with
-        Bookings View see the details without the Edit row.
+        As in the office, a change sends the guest an email only when its tick is on (see Telling
+        the guest about a change), and the reminder moves with a new time. A cancelled booking
+        can&apos;t be changed. People with Bookings View see the details without the Edit row.
       </P>
 
       <H3>Making a booking from the phone</H3>
@@ -184,9 +240,9 @@ export function Section() {
       <DataTable
         head={['Way', 'How it works']}
         rows={[
-          ['Free times', 'Pick the restaurant, the day and the covers, then one of the times still free for that many (the same times the office and your website offer). The time and its table are held for a few minutes while you add the guest\'s name, phone, email (optional) and notes; Book confirms it and the list moves to its day. Cancel lets the time go.'],
-          ['Choose a table', 'Pick the day, the time (today it starts at the next quarter hour) and the covers, then the table. A table that is busy then shows who has it; tapping it asks again (T4 is busy at 19:00: Ann (2). Tap again to book it anyway). Tick two or more tables to join them. Then the guest\'s name, phone, email (optional) and notes, and Book. It is booked as Manual allocation: opening times, party sizes and the booking cutoff are not checked.'],
-          ['Walk-in', 'For today, now (the restaurant\'s time, shown at the top and kept up to date while you pick; Seat now books the time you tap it). Pick the covers and the table: free tables come first, and a busy one asks again. A name and phone are optional (the name is Walk In when left empty), and there is no email. Seat now makes the booking already Seated.'],
+          ['Free times', 'Pick the restaurant, the day and the covers (any party size, any day), then a time. Every time of the day with a free table for that many is listed: the times your website offers in white, times past a limit in amber with a ! (a blocked time, inside the cutoff, past the booking window, a party over the usual size). Tap an amber time and the box under the times says what it goes past; the button reads Book past the limits. Today, times that began more than 15 minutes ago are left out. On a day closed in the schedule it says so: use Choose a table. The time and its table are held for a few minutes while you add the guest\'s name, phone, email (optional) and notes; Book confirms it and the list moves to its day. Cancel lets the time go.'],
+          ['Choose a table', 'Pick the day, the time (today it starts at the next quarter hour; any minute can be typed) and the covers, then the table. A table that is busy then shows who has it; tapping it asks again (T4 is busy at 19:00: Ann (2). Tap again to book it anyway). Tick two or more tables to join them. Then the guest\'s name, phone, email (optional) and notes, and Book. The box above Book lists the limits the day, time and covers go past, with the table lines, and Book reads Book past the limits.'],
+          ['Walk-in', 'For today, now (the restaurant\'s time, shown at the top and kept up to date while you pick; Seat now books the time you tap it). Pick the covers and the table: free tables come first, and a busy one asks again. A name and phone are optional (the name is Walk In when left empty), and there is no email. Seat now makes the booking already Seated. The box names a closed day, a blocked time, the party size or the covers limit, and Seat now then reads Book past the limits.'],
         ]}
       />
 

@@ -20,6 +20,7 @@ import NewBookingModal from '@/components/bookings/NewBookingModal'
 import { SELECTABLE_STATUSES, statusChoices, INACTIVE_STATUSES } from '@/components/bookings/statuses'
 import { usePermission } from '@/hooks/usePermission'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
+import { venueToday } from '@/components/bookings/venueTime'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { useLinked } from '@/lib/linked'
@@ -55,7 +56,6 @@ export default function Bookings() {
   const qc          = useQueryClient()
   const tlSettings  = useTimelineSettings()
 
-  const date    = tlSettings.selectedDate
   const setDate = tlSettings.setSelectedDate
   const [selectedVenueId,  setVenueId]      = useState(null)
   const [selected,         setSelected]     = useState(null)
@@ -115,6 +115,9 @@ export default function Bookings() {
   })
 
   const venueId = selectedVenueId ?? venues[0]?.id ?? null
+  // The day shown: the one picked (kept with the Timeline), else the venue's
+  // today, never the browser's (BK2 R10). The venue is known once the venues load.
+  const date = tlSettings.selectedDate ?? venueToday(venues.find(v => v.id === venueId)?.timezone)
   usePepperPage({ venueId, date })
 
   const { data: rules } = useQuery({

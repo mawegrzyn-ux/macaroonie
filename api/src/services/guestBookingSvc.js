@@ -8,6 +8,11 @@
 // (get_available_slots: sittings, doors close, caps) and table allocation
 // (keep the table if it still fits and is free, else allocateBestFit with
 // no displacement).
+//
+// The staff side (BK2): bookingLimits() names every guest limit a staff
+// booking or change goes past (R3 of the BK2 spec; staff pass them all, a
+// table in use still refuses), comboForTables() turns a list of tables into
+// one of the venue's combinations, and venueZone() checks a time zone.
 
 import { sql, withTenant, systemSql }  from '../config/db.js'
 import { httpError }        from '../middleware/error.js'
@@ -15,6 +20,10 @@ import { broadcastBooking } from './broadcastSvc.js'
 import { notificationQueue } from '../jobs/queues.js'
 import { allocateBestFit, combinationIsFree, ensureUnallocatedTable, tableIsFree } from './occupancySvc.js'
 import { bookingDeposit, refundDeposit, refundRule } from './depositSvc.js'
+import { venueSlots } from '../routes/slots.js'
+import { rescheduleReminder } from './holdBooking.js'
+import { zonedInstant, localDateTime, addDays } from '../../../shared/localInfo.js'
+import { CLOSED_STATUSES } from '../../../shared/bookingEmail.js'
 
 // A fragment per query (postgres.js fragments are built inline). No group
 // name here: a page that shows one reads it through loadBusinessNames()
@@ -56,7 +65,7 @@ export async function loadBookingById(id) {
 }
 
 /** A booking in one of these statuses is closed: no changes, no more emails but its cancellation. */
-export const CLOSED = ['cancelled', 'no_show', 'checked_out']
+export const CLOSED = CLOSED_STATUSES
 
 export function canModify(booking) {
   if (booking.allow_guest_modify === false) return false
@@ -100,21 +109,24 @@ function overlaps(aStart, aEnd, bStart, bEnd) {
 /**
  * Move a booking to a new date / time / party size (each optional; the
  * rest stay as they are). `booking` comes from loadBookingByToken/ById.
- * `staff: true` skips the booking cutoff (staff can change a booking close
- * to its time); everything else applies to both.
  *
- * `overrideLimits: true` (staff only: the staff AI's override_limits) also
- * lets the booking go past the venue's guest limits: the party-size range in
- * booking_rules and the time slot's covers limit. A table that still fits
- * (ignoring its minimum) is kept, else the best free fit, else the booking
- * goes on the Unallocated row to be seated on the timeline. A time that
- * isn't a booking slot, or is blocked in the schedule (cap 0), still fails.
+ * Guests (`staff` false): the guest grid, the party-size range, the cutoff
+ * and the covers limit, each a 422.
+ *
+ * Staff (`staff: true`, the staff AI): the limits are bookingLimits() for
+ * the edit. Without `overrideLimits` any line refuses (409, the lines
+ * joined, code 'limits'). With it nothing is refused for a limit: a table
+ * that still fits (ignoring its minimum) is kept, else the best free fit,
+ * else the booking goes on the Unallocated row to be seated on the timeline
+ * when it went past a limit, else 409 (no table free: occupancy is never a
+ * limit).
  *
  * `dryRun: true` runs every check and returns { limits, unallocated, table }
  * without changing anything (the staff AI's Confirm card).
  *
  * Returns the updated row; with overrideLimits it also carries `limits`
- * (the limits it went past, as text) and `unallocated`.
+ * (the limits it went past, as text) and `unallocated`. A changed start
+ * clears reminder_sent_at and moves the reminder job (rescheduleReminder).
  * Throws httpError 4xx with a message fit for the guest.
  */
 export async function rescheduleBooking(booking, { date, time, covers: newCovers } = {}, { staff = false, overrideLimits = false, dryRun = false } = {}) {
@@ -139,43 +151,46 @@ export async function rescheduleBooking(booking, { date, time, covers: newCovers
     const endsAt = new Date(startsAt.getTime() + durationMs)
 
     const [rules] = await tx`
-      SELECT min_covers, max_covers, cutoff_before_mins
-        FROM booking_rules WHERE venue_id = ${booking.t_venue_id}
+      SELECT * FROM booking_rules WHERE venue_id = ${booking.t_venue_id}
     `
-    if (rules && (covers < rules.min_covers || covers > rules.max_covers)) {
-      if (!override) throw httpError(422, `Party size must be between ${rules.min_covers} and ${rules.max_covers}`)
-      limits.push(partySizeLimit(covers, rules))
-    }
-    if (startsAt.getTime() < Date.now()) throw httpError(422, 'That time has already passed')
-    if (!staff) {
+    if (staff) {
+      // Every guest limit is named; with override_limits none refuses.
+      const venue = { id: booking.t_venue_id, tenant_id: booking.t_tenant_id, timezone }
+      const lines = await bookingLimits(tx, { venue, rules, date: newDate, time: newTime, covers, booking })
+      if (lines.length && !overrideLimits) {
+        throw httpError(409, lines.map(l => l.text).join('. '), { code: 'limits' })
+      }
+      limits.push(...lines.map(l => l.text))
+    } else {
+      if (rules && (covers < rules.min_covers || covers > rules.max_covers)) {
+        throw httpError(422, `Party size must be between ${rules.min_covers} and ${rules.max_covers}`)
+      }
+      if (startsAt.getTime() < Date.now()) throw httpError(422, 'That time has already passed')
       const cutoffMs = (rules?.cutoff_before_mins ?? 60) * 60_000
       if (Date.now() > startsAt.getTime() - cutoffMs) {
         throw httpError(422, 'Booking cutoff has passed for this slot')
       }
-    }
 
-    // Sitting / doors-close / book-ahead grid for this party size.
-    const slots = await tx`
-      SELECT slot_time, available, available_covers, reason
-        FROM get_available_slots(${booking.t_venue_id}::uuid, ${newDate}::date, ${covers})
-    `
-    const slot = slots.find(s => new Date(s.slot_time).getTime() === startsAt.getTime())
-    if (!slot) throw httpError(422, 'That time is not a bookable slot')
+      // Sitting / doors-close / book-ahead grid for this party size.
+      const slots = await tx`
+        SELECT slot_time, available, available_covers, reason
+          FROM get_available_slots(${booking.t_venue_id}::uuid, ${newDate}::date, ${covers}::int)
+      `
+      const slot = slots.find(s => new Date(s.slot_time).getTime() === startsAt.getTime())
+      if (!slot) throw httpError(422, 'That time is not a bookable slot')
 
-    // available_covers is NULL when the slot has no covers limit.
-    if (slot.available_covers != null) {
-      const selfInSlot = overlaps(
-        new Date(booking.starts_at), new Date(booking.ends_at),
-        startsAt, endsAt,
-      )
-      const remaining = Number(slot.available_covers) + (selfInSlot ? booking.covers : 0)
-      if (remaining < covers) {
-        if (!override || slot.reason === 'unavailable') {
+      // available_covers is NULL when the slot has no covers limit.
+      if (slot.available_covers != null) {
+        const selfInSlot = overlaps(
+          new Date(booking.starts_at), new Date(booking.ends_at),
+          startsAt, endsAt,
+        )
+        const remaining = Number(slot.available_covers) + (selfInSlot ? booking.covers : 0)
+        if (remaining < covers) {
           throw httpError(422, slot.reason && slot.reason !== 'available'
             ? 'That slot is ' + String(slot.reason).replace('_', ' ')
             : 'That slot is no longer available for this party size')
         }
-        limits.push(coversLimit(newTime, remaining))
       }
     }
 
@@ -237,6 +252,8 @@ export async function rescheduleBooking(booking, { date, time, covers: newCovers
 
     if (dryRun) return { limits, unallocated, table: tableLabel }
 
+    // A new start: its reminder is still to send (R7).
+    const moved = startsAt.getTime() !== new Date(booking.starts_at).getTime()
     const [row] = await tx`
       UPDATE bookings
          SET starts_at      = ${startsAt.toISOString()},
@@ -244,6 +261,7 @@ export async function rescheduleBooking(booking, { date, time, covers: newCovers
              covers         = ${covers},
              table_id       = ${tableId},
              combination_id = ${combinationId},
+             reminder_sent_at = ${moved ? null : sql`reminder_sent_at`},
              updated_at     = now()
        WHERE id = ${booking.id} AND tenant_id = ${booking.t_tenant_id}
       RETURNING *
@@ -253,6 +271,7 @@ export async function rescheduleBooking(booking, { date, time, covers: newCovers
   if (dryRun) return out
 
   broadcastBooking('booking.updated', out)
+  rescheduleReminder(booking.t_tenant_id, booking, out).catch(() => {})
   queueBookingEmail(booking, 'modification')
   return out
 }
@@ -267,6 +286,181 @@ export function partySizeLimit(covers, rules) {
 /** "Over the 19:00 covers limit (4 covers left)", for override cards. */
 export function coversLimit(time, left) {
   return 'Over the ' + time + ' covers limit (' + (left > 0 ? left + (left === 1 ? ' cover' : ' covers') + ' left' : 'full') + ')'
+}
+
+/** "Thu 25 Dec" for a YYYY-MM-DD day, whatever zone the server is in. */
+export function shortDay(date) {
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+    .format(new Date(date + 'T12:00:00Z'))
+}
+
+const SAFE_ZONE = tz => { try { new Intl.DateTimeFormat('en-GB', { timeZone: tz }); return tz } catch { return 'UTC' } }
+
+/**
+ * The guest limits a staff booking or change goes past, as [{ code, text }]
+ * in a fixed order (R3 of the BK2 spec). Staff pass every one of them; the
+ * screens and Pepper show the lines before saving. Physical occupancy is
+ * not a limit (a table in use still refuses where the booking is made).
+ *
+ *   venue    { id, tenant_id, timezone } (the caller has checked it is the
+ *            tenant's; every query here filters venue.tenant_id too)
+ *   rules    the venue's booking_rules row (loaded when not given)
+ *   date     YYYY-MM-DD and time HH:MM, on the venue's clock
+ *   covers   the party size
+ *   booking  an edit: lines about the time only when the start changes (on
+ *            the wall-clock text), party_size only when covers change,
+ *            covers when either does; neither changed is []
+ *   walkIn   a walk-in: only closed, blocked, party_size and covers
+ *   holdId   the staff member's own hold for this booking (the office New
+ *            booking's guest step): its covers are left out of the covers
+ *            count, as an edit's own booking is
+ *   rows     the staff grid for date and covers (venueSlots with staff and
+ *            the booking and hold left out), loaded when not given
+ */
+export async function bookingLimits(tx, { venue, rules = null, date, time, covers, booking = null, walkIn = false, holdId = null, rows = null }) {
+  const tz = SAFE_ZONE(venue.timezone || 'UTC')
+  covers = Number(covers)
+  time = String(time).slice(0, 5)
+  let timeLines = true
+  let coversChanged = true
+  if (booking) {
+    // BK1's rule: judged on the wall-clock text, never on a made instant.
+    const was = localDateTime(new Date(booking.starts_at), tz)
+    timeLines = date !== was.date || time !== was.time
+    coversChanged = covers !== Number(booking.covers)
+    if (!timeLines && !coversChanged) return []
+  }
+  if (!rules) {
+    [rules] = await tx`SELECT * FROM booking_rules WHERE venue_id = ${venue.id} AND tenant_id = ${venue.tenant_id}`
+    rules ||= {}
+  }
+  if (!rows) rows = await venueSlots(tx, venue, date, covers, { staff: true, excludeBookingId: booking?.id ?? null, excludeHoldId: holdId })
+
+  // No query from here on: GET /bookings/slots calls this for every row.
+  const nowMs   = Date.now()
+  const startMs = zonedInstant(date, time, tz).getTime()
+  const today   = localDateTime(new Date(nowMs), tz).date
+  const started = startMs <= nowMs
+
+  const hhmm = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false })
+  const grid = rows.map(r => ({ ...r, hm: hhmm.format(new Date(r.slot_time)), closes: String(r.sitting_closes_at ?? '').slice(0, 5) }))
+  const atTime = grid.find(r => r.hm === time) ?? null
+  let containing = atTime
+  if (!containing) {
+    const before = grid.filter(r => r.hm < time)
+    const last = before[before.length - 1]
+    if (last && time <= last.closes) containing = last
+  }
+  const blocked = containing?.reason === 'unavailable'
+
+  const out = []
+  const add = (code, text) => out.push({ code, text })
+  const closed = grid.length === 0
+  const asTime = timeLines && !walkIn
+
+  if (closed && (timeLines || walkIn)) add('closed', 'Closed on ' + shortDay(date) + ' in the schedule')
+
+  if (asTime) {
+    const from = Number(rules.book_from_days ?? 0)
+    const until = Number(rules.book_until_days ?? 60)
+    if (!started && (date < addDays(today, from) || date > addDays(today, until))) {
+      add('book_ahead', shortDay(date) + ' is outside the booking window (guests book ' + from + ' to ' + until + ' days ahead)')
+    }
+    if (!closed && !atTime) {
+      // Sittings as spans of their rows (first row to last), by closing time.
+      const spans = []
+      for (const r of grid) {
+        const sp = spans.find(x => x.closes === r.closes)
+        if (sp) sp.last = r.hm
+        else spans.push({ closes: r.closes, first: r.hm, last: r.hm })
+      }
+      if (spans.some(sp => time >= sp.first && time <= sp.last)) add('off_grid', time + " isn't one of the booking times")
+      else add('off_grid', time + ' is outside the booking times (' + spans.map(sp => sp.first + ' to ' + sp.last).join(', ') + ')')
+    }
+  }
+
+  if (blocked && (timeLines || walkIn)) add('blocked', time + ' is blocked in the schedule')
+
+  if (asTime) {
+    const doors = containing?.sitting_doors_close ? String(containing.sitting_doors_close).slice(0, 5) : null
+    if (!rules.allow_widget_bookings_after_doors_close && doors && time >= doors) {
+      add('doors_close', 'After the ' + doors + ' doors close for online bookings')
+    }
+    const cutoffMins = Number(rules.cutoff_before_mins ?? 60)
+    if (started) add('cutoff', time + ' has already passed')
+    else if (nowMs > startMs - cutoffMins * 60_000) add('cutoff', 'Inside the ' + cutoffMins + '-minute booking cutoff')
+  }
+
+  if (coversChanged && rules.min_covers != null && (covers < rules.min_covers || covers > rules.max_covers)) {
+    add('party_size', partySizeLimit(covers, rules))
+  }
+
+  if (containing && !blocked && containing.available_covers != null && Number(containing.available_covers) < covers) {
+    add('covers', coversLimit(containing.hm, Number(containing.available_covers)))
+  }
+  return out
+}
+
+/**
+ * One of the venue's combinations for exactly these tables, made when there
+ * is none (R5): every table must be an active table at the venue (else 422).
+ * Every query filters the tenant too (the caller has checked the venue).
+ * An active combination with exactly these members first, then any; else a
+ * new one named the labels joined with ' + ' in floor order, seating the
+ * tables' seats added up (one fewer as its minimum). Returns
+ * { combinationId, tableId (the first in floor order), added }.
+ */
+export async function comboForTables(tx, tenantId, venueId, tableIds) {
+  const ids = [...new Set(tableIds)]
+  const tables = await tx`
+    SELECT id, label, max_covers
+      FROM tables
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND id = ANY(${ids}::uuid[])
+       AND is_active = true AND is_unallocated = false
+     ORDER BY sort_order, label
+  `
+  if (tables.length !== ids.length) throw httpError(422, 'That table is not at this venue')
+  const [found] = await tx`
+    SELECT c.id
+      FROM table_combinations c
+     WHERE c.tenant_id = ${tenantId} AND c.venue_id = ${venueId}
+       AND (SELECT array_agg(m.table_id ORDER BY m.table_id) FROM table_combination_members m WHERE m.combination_id = c.id)
+         = (SELECT array_agg(x ORDER BY x) FROM unnest(${ids}::uuid[]) x)
+     ORDER BY c.is_active DESC, c.created_at
+     LIMIT 1
+  `
+  if (found) return { combinationId: found.id, tableId: tables[0].id, added: false }
+  const seats = tables.reduce((n, t) => n + Number(t.max_covers || 0), 0)
+  const [made] = await tx`
+    INSERT INTO table_combinations (tenant_id, venue_id, name, min_covers, max_covers, is_active)
+    SELECT v.tenant_id, v.id, ${tables.map(t => t.label).join(' + ')}, ${Math.max(1, seats - 1)}, ${seats}, true
+      FROM venues v WHERE v.id = ${venueId} AND v.tenant_id = ${tenantId}
+    RETURNING id
+  `
+  for (const t of tables) {
+    await tx`
+      INSERT INTO table_combination_members (combination_id, table_id)
+      VALUES (${made.id}, ${t.id})
+    `
+  }
+  return { combinationId: made.id, tableId: tables[0].id, added: true }
+}
+
+/**
+ * A time zone as Postgres names it ('europe/london' is 'Europe/London'), and
+ * only when Intl reads it too; else null. '+01:00' is refused (Intl reads
+ * UTC+1, Postgres UTC-1).
+ */
+export async function venueZone(tx, tz) {
+  if (typeof tz !== 'string' || !tz.trim()) return null
+  const [row] = await tx`
+    SELECT name FROM pg_timezone_names
+     WHERE lower(name) = lower(btrim(${tz}))
+     ORDER BY name LIMIT 1
+  `
+  if (!row) return null
+  try { new Intl.DateTimeFormat('en-GB', { timeZone: row.name }) } catch { return null }
+  return row.name
 }
 
 /**

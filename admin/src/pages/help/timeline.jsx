@@ -21,6 +21,7 @@ export function Section() {
       <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
         <li>Use the <strong>← →</strong> arrows to move one day at a time, or click the date field to jump to any date.</li>
         <li>Click <strong>Today</strong> to return to the current date instantly.</li>
+        <li>The Timeline opens on the restaurant&apos;s today when the app loads (also after a reload or the next morning). A day you pick is kept while you move around the app, until the next reload.</li>
         <li>Switch venue using the <strong>venue selector</strong> in the sidebar (shown only if you have more than one venue).</li>
         <li>Scroll horizontally to see earlier or later times. <strong>Table labels stay pinned</strong> on the left so you always know which row you're looking at.</li>
       </ul>
@@ -47,7 +48,7 @@ export function Section() {
         head={['Column colour', 'Meaning']}
         rows={[
           ['White / clear', 'The venue is open at this time and there is available capacity.'],
-          ['Grey', 'The venue is closed at this time (before/after sittings, between sittings) OR a slot cap has been explicitly set to 0.'],
+          ['Grey', 'The venue is closed at this time (before/after sittings, between sittings) OR a slot cap has been explicitly set to 0. A time set to 0 is grey on every day, past days and times that have begun too, whether or not your website lists blocked times.'],
           ['Blue card', 'A confirmed booking occupies this table at this time.'],
           ['Light blue card', 'A combination booking spanning multiple table rows.'],
         ]}
@@ -55,7 +56,8 @@ export function Section() {
       <InfoBox type="info">
         A grey column means the venue is closed at that time or the slot cap is set to 0. A fully-booked
         slot stays white — it is still structurally open. If a table shows white but has no booking
-        card, capacity is available. Use Manual allocation to book outside the schedule if needed.
+        card, capacity is available. Use Manual allocation to book outside the schedule if needed:
+        a grey time can still be booked by staff, and the amber box says it is blocked.
       </InfoBox>
 
       <H3>Booking tile colours</H3>

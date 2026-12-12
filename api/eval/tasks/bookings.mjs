@@ -8,7 +8,7 @@ import { spoken, localTime, localDay } from '../harness.mjs'
 async function book(ctx, { name, day, time, covers = 2, notes }) {
   const [table] = await ctx.sql`SELECT id FROM tables WHERE tenant_id = ${ctx.tenantId} AND venue_id = ${ctx.venue.id} AND max_covers >= ${covers} ORDER BY label LIMIT 1`
   const b = await ok(ctx.owner.post('/api/bookings/admin-override', {
-    venue_id: ctx.venue.id, starts_at: day + 'T' + time + ':00', covers, table_ids: [table.id], guest_name: name,
+    venue_id: ctx.venue.id, date: day, time, covers, table_ids: [table.id], guest_name: name,
     guest_email: name.toLowerCase().replace(/[^a-z]+/g, '.') + '@guest.test', guest_phone: '07700900456', ...(notes ? { guest_notes: notes } : {}),
   }), 'book ' + name)
   return b.booking || b

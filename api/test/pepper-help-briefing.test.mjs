@@ -116,7 +116,7 @@ test('day_briefing for an owner: every part, for the venue\'s day', async () => 
 
 test('day_briefing shows a booking and a big party', async () => {
   await ok(owner.post('/api/bookings/admin-override', {
-    venue_id: venue.id, starts_at: '2026-10-19T19:00:00', covers: 9, table_ids: [],
+    venue_id: venue.id, date: '2026-10-19', time: '19:00', covers: 9, table_ids: [],
     guest_name: 'Big Table', guest_email: 'big@example.test', guest_phone: '07000000000',
   }))
   const { json } = await callTool('day_briefing', { venue: 'Ware', date: '2026-10-19' })

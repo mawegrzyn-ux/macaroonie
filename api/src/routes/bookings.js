@@ -1,5 +1,6 @@
 // src/routes/bookings.js
-// GET    /slots                     staff free times: the public slot list, and moves when moving others frees one
+// GET    /slots                     staff grid: every time of the day with its limits, and moves when moving others frees one
+// GET    /limits                    the guest limits a staff booking or change goes past (bookingLimits())
 // POST   /holds                     create hold (widget + admin); move_others frees a combination
 // DELETE /holds/:holdId             release hold (cancel)
 // POST   /bookings                  confirm free booking
@@ -14,14 +15,16 @@ import { withTenant, sql } from '../config/db.js'
 import { requireAuth, requireRole, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { notificationQueue } from '../jobs/queues.js'
-import { broadcastBooking } from '../services/broadcastSvc.js'
-import { upsertCustomer } from './customers.js'
+import { broadcastBooking, withoutToken } from '../services/broadcastSvc.js'
+import { linkCustomer } from './customers.js'
 import {
   assertAllocationFree, ensureUnallocatedTable, combinationIsFree, canWidgetDisplace, tryDisplaceCombo,
 } from '../services/occupancySvc.js'
 import { venueSlots, slotWindowMins } from './slots.js'
-import { scheduleReminder } from '../services/holdBooking.js'
+import { scheduleReminder, rescheduleReminder } from '../services/holdBooking.js'
+import { bookingLimits, comboForTables, queueBookingEmail } from '../services/guestBookingSvc.js'
 import { cancelDepositIntent } from '../services/depositSvc.js'
+import { canEmailGuest, isNewEmail } from '../../../shared/bookingEmail.js'
 
 // Bookings permission: view reads, manage changes. Deleting a booking also
 // stays owner / admin (operators have manage by default).
@@ -73,11 +76,34 @@ const StatusBody = z.object({
   status: z.enum(['unconfirmed', 'confirmed', 'reconfirmed', 'arrived', 'seated', 'checked_out', 'cancelled', 'no_show']),
 })
 
+// A query-string boolean: 'true' or 'false' (z.coerce.boolean reads 'false' as true).
+const QueryFlag = dflt => z.enum(['true', 'false']).default(dflt).transform(v => v === 'true')
+
+// A day and a time on the venue's clock, real ones: 2026-02-30, 2026-13-01
+// and 25:00 are 400, never a Postgres cast error (500) or a day rolled on.
+const realDay = d => { const t = Date.parse(d + 'T12:00:00Z'); return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d }
+const Day  = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD').refine(realDay, 'Not a real date')
+const Time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:MM')
+
 const SlotsQuery = z.object({
   venue_id: z.string().uuid(),
-  date:     z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
+  date:     Day,
   covers:   z.coerce.number().int().min(1).default(1),
+  moves:    QueryFlag('true'),
 })
+
+const LimitsQuery = z.object({
+  venue_id:   z.string().uuid(),
+  date:       Day,
+  time:       Time,
+  covers:     z.coerce.number().int().min(1).max(999),
+  booking_id: z.string().uuid().optional(),
+  hold_id:    z.string().uuid().optional(),
+  walk_in:    QueryFlag('false'),
+})
+
+// The staff editors' email tick (R6): a JSON body boolean.
+const Notify = z.boolean().optional()
 
 const ListQuery = z.object({
   venue_id: z.string().uuid().optional(),
@@ -87,15 +113,32 @@ const ListQuery = z.object({
   offset:   z.coerce.number().int().min(0).default(0),
 })
 
+// What a staff change email is about: the start, end, covers, place or the
+// guest's details moved (R6: the modification email goes only then).
+const WATCHED = ['starts_at', 'ends_at', 'covers', 'table_id', 'combination_id', 'guest_name', 'guest_email', 'guest_phone']
+function changedFrom(before, after) {
+  if (!before || !after) return false
+  return WATCHED.some(k => {
+    const a = before[k], b = after[k]
+    if (a instanceof Date || b instanceof Date) return new Date(a ?? 0).getTime() !== new Date(b ?? 0).getTime()
+    return (a ?? null) !== (b ?? null)
+  })
+}
+
 export default async function bookingsRoutes(app) {
   app.addHook('preHandler', requireAuth)
+  // No staff answer carries a guest's manage link (R9): the hook is local
+  // to this plugin, so every /api/bookings/* answer goes through it.
+  app.addHook('preSerialization', async (req, reply, payload) => withoutToken(payload))
 
   // ── GET /slots ──────────────────────────────────────────
-  // Staff free times (the phone's New booking): the public slot list
-  // (routes/slots.js venueSlots(), so the same times, cutoff and doors-close
-  // filter) and, for each time whose sitting has room but no table free
-  // (reason 'no_table'), whether moving other bookings would free a
-  // combination, from the widget's dry run (canWidgetDisplace()): moves is
+  // The staff grid (the phone's New booking, the Timeline's grey strips,
+  // Pepper): every time of an open day (venueSlots() with staff: started
+  // times, blocked times, past the booking window and doors close too).
+  // Each row adds `limits`, the guest limits a booking then goes past
+  // (bookingLimits(), worked from the same rows), and `moves`: for a time
+  // still ahead with no free place, whether moving other bookings would free
+  // a combination (the widget's dry run, canWidgetDisplace()): moves is
   // { combination_id } or null. Nothing is written; no guest names.
   app.get('/slots', { preHandler: PERM.view }, async (req) => {
     const q = SlotsQuery.parse(req.query)
@@ -107,18 +150,61 @@ export default async function bookingsRoutes(app) {
       `
       if (!venue || !venue.is_active) throw httpError(404, 'Venue not found')
 
+      const [rules] = await tx`SELECT * FROM booking_rules WHERE venue_id = ${venue.id}`
       const windowMins = await slotWindowMins(tx, venue.id)
+      const rows = await venueSlots(tx, venue, q.date, q.covers, { staff: true })
+      const hhmm = new Intl.DateTimeFormat('en-GB', { timeZone: venue.timezone || 'UTC', hour: '2-digit', minute: '2-digit', hour12: false })
       const slots = []
-      for (const s of await venueSlots(tx, venue, q.date, q.covers)) {
+      for (const s of rows) {
+        const limits = await bookingLimits(tx, {
+          venue, rules: rules ?? {}, date: q.date, time: hhmm.format(new Date(s.slot_time)), covers: q.covers, rows,
+        })
         let moves = null
-        if (s.reason === 'no_table') {
+        if (q.moves && !s.table_id && !s.combination_id && new Date(s.slot_time).getTime() > Date.now()) {
           const windowEnd = new Date(new Date(s.slot_time).getTime() + windowMins * 60_000)
           const plan = await canWidgetDisplace(tx, venue.id, q.covers, s.slot_time, windowEnd)
           if (plan) moves = { combination_id: plan.combinationId }
         }
-        slots.push({ ...s, moves })
+        slots.push({ ...s, limits, moves })
       }
       return { venue_id: venue.id, date: q.date, covers: q.covers, timezone: venue.timezone, slots }
+    })
+  })
+
+  // ── GET /limits ─────────────────────────────────────────
+  // The guest limits a staff booking or change goes past (R3), for the amber
+  // box above each staff save button: bookingLimits() for a day, time and
+  // party size; with booking_id an edit of that booking (its own covers and
+  // tables left out), with hold_id the staff member's own hold (the office
+  // New booking's guest step: its covers are the booking's, left out of the
+  // count), with walk_in=true a walk-in. Answers { limits }.
+  app.get('/limits', { preHandler: PERM.view }, async (req) => {
+    const q = LimitsQuery.parse(req.query)
+    return withTenant(req.tenantId, async tx => {
+      const [venue] = await tx`
+        SELECT id, tenant_id, is_active, timezone FROM venues
+         WHERE id = ${q.venue_id} AND tenant_id = ${req.tenantId}
+      `
+      if (!venue || !venue.is_active) throw httpError(404, 'Venue not found')
+      let booking = null
+      if (q.booking_id) {
+        [booking] = await tx`
+          SELECT id, starts_at, covers FROM bookings
+           WHERE id = ${q.booking_id} AND tenant_id = ${req.tenantId} AND venue_id = ${venue.id}
+        `
+        if (!booking) throw httpError(404, 'Booking not found')
+      }
+      if (q.hold_id) {
+        const [hold] = await tx`
+          SELECT id FROM booking_holds
+           WHERE id = ${q.hold_id} AND tenant_id = ${req.tenantId} AND venue_id = ${venue.id}
+        `
+        if (!hold) throw httpError(404, 'Hold not found')
+      }
+      const limits = await bookingLimits(tx, {
+        venue, date: q.date, time: q.time, covers: q.covers, booking, walkIn: q.walk_in, holdId: q.hold_id ?? null,
+      })
+      return { limits }
     })
   })
 
@@ -131,27 +217,26 @@ export default async function bookingsRoutes(app) {
     const { hold, moved } = await withTenant(req.tenantId, async tx => {
       // Load booking rules for this venue
       const [rules] = await tx`
-        SELECT r.hold_ttl_secs, r.slot_duration_mins, r.buffer_after_mins,
-               r.min_covers, r.max_covers, r.cutoff_before_mins
+        SELECT r.hold_ttl_secs, r.slot_duration_mins, r.buffer_after_mins
           FROM booking_rules r
          WHERE r.venue_id = ${body.venue_id}
       `
       if (!rules) throw httpError(404, 'Venue booking rules not configured')
 
-      // Covers check
-      if (body.covers < rules.min_covers || body.covers > rules.max_covers) {
-        throw httpError(422, `Covers must be between ${rules.min_covers} and ${rules.max_covers}`)
+      // Staff pass the guest limits (party size, cutoff, ...: R1); the
+      // screens name them first (GET /limits). A table must be the venue's.
+      if (body.table_id) {
+        const [own] = await tx`
+          SELECT id FROM tables
+           WHERE id = ${body.table_id} AND venue_id = ${body.venue_id} AND tenant_id = ${req.tenantId}
+             AND is_active = true AND is_unallocated = false
+        `
+        if (!own) throw httpError(422, 'That table is not at this venue')
       }
 
       const startsAt  = new Date(body.starts_at)
       const endsAt    = new Date(startsAt.getTime() + rules.slot_duration_mins * 60_000)
       const expiresAt = new Date(Date.now() + rules.hold_ttl_secs * 1_000)
-
-      // Cutoff check
-      const cutoffMs = rules.cutoff_before_mins * 60_000
-      if (Date.now() > startsAt.getTime() - cutoffMs) {
-        throw httpError(422, 'Booking cutoff has passed for this slot')
-      }
 
       // For combination holds: resolve the first member table to use as
       // canonical table_id (keeps UNIQUE (table_id, starts_at) guard intact).
@@ -284,17 +369,18 @@ export default async function bookingsRoutes(app) {
       return booking
     })
 
-    // Auto-upsert customer record (fire-and-forget — never block the response)
+    // The customer link (R8; fire-and-forget, never block the response): by
+    // email, else by a phone exactly one customer has.
     withTenant(req.tenantId, async tx => {
-      const customerId = await upsertCustomer(tx, req.tenantId, {
-        name:  body.guest_name  ?? booking.guest_name,
-        email: body.guest_email ?? booking.guest_email,
-        phone: body.guest_phone ?? booking.guest_phone,
+      const customerId = await linkCustomer(tx, req.tenantId, {
+        name:  booking.guest_name,
+        email: booking.guest_email,
+        phone: booking.guest_phone,
       })
       if (customerId) {
-        await tx`UPDATE bookings SET customer_id = ${customerId} WHERE id = ${booking.id}`
+        await tx`UPDATE bookings SET customer_id = ${customerId} WHERE id = ${booking.id} AND tenant_id = ${req.tenantId}`
       }
-    }).catch(e => req.log.warn({ err: e }, 'customer upsert failed — booking created without customer link'))
+    }).catch(e => req.log.warn({ err: e }, 'customer link failed — booking created without customer link'))
 
     // Enqueue confirmation email (fire-and-forget — never block the response)
     notificationQueue.add('booking_email', {
@@ -312,14 +398,18 @@ export default async function bookingsRoutes(app) {
   })
 
   // ── POST /bookings/admin-override ────────────────────────
-  // Admin creates a booking directly, bypassing slot availability, booking
-  // window, and capacity checks. Table assignment is explicit (one table,
-  // multi-table auto-combo, or unallocated row).
-  // Requires operator+ role.
+  // Staff book a place directly (Manual allocation, Choose a table, Walk-in,
+  // Pepper past the limits): no guest limit is checked (R1; the screens name
+  // them first through GET /limits). The day and time are the venue's wall
+  // clock (date YYYY-MM-DD, time HH:MM); the start is made on its zone.
+  // Table assignment is explicit: one table, several (one of the venue's
+  // combinations, made when there is none: comboForTables()), or none (the
+  // Unallocated row). A busy table is taken: the screens ask first.
   app.post('/admin-override', { preHandler: PERM.manage}, async (req, reply) => {
     const body = z.object({
       venue_id:    z.string().uuid(),
-      starts_at:   z.string().min(1),                          // YYYY-MM-DDTHH:MM:SS (server-local TZ)
+      date:        Day,
+      time:        Time,
       covers:      z.number().int().min(1),
       table_ids:   z.array(z.string().uuid()).default([]),      // empty → unallocated row
       guest_name:  z.string().min(1).max(200),
@@ -327,13 +417,12 @@ export default async function bookingsRoutes(app) {
       guest_phone: z.string().max(30).nullable().optional(),
       guest_notes:        z.string().max(1000).nullable().optional(),
       status:             BOOKING_STATUSES.optional(),
-      displace_conflicts: z.boolean().optional(),
     }).parse(req.body)
 
-    const { bk: booking, displaced: displacedBookings } = await withTenant(req.tenantId, async tx => {
+    const booking = await withTenant(req.tenantId, async tx => {
       // The venue and tables must be this tenant's (RLS alone doesn't stop it).
       const [venue] = await tx`
-        SELECT id FROM venues WHERE id = ${body.venue_id} AND tenant_id = ${req.tenantId}
+        SELECT id, timezone FROM venues WHERE id = ${body.venue_id} AND tenant_id = ${req.tenantId}
       `
       if (!venue) throw httpError(404, 'Venue not found')
       if (body.table_ids.length) {
@@ -352,7 +441,10 @@ export default async function bookingsRoutes(app) {
       const durationMins  = rules?.slot_duration_mins ?? 90
       const defaultStatus = rules?.enable_unconfirmed_flow ? 'unconfirmed' : 'confirmed'
       const initialStatus = body.status ?? defaultStatus
-      const startsAt = new Date(body.starts_at)
+      const [{ ts }] = await tx`
+        SELECT (${body.date + ' ' + body.time + ':00'}::timestamp AT TIME ZONE ${venue.timezone || 'UTC'}) AS ts
+      `
+      const startsAt = new Date(ts)
       const endsAt   = new Date(startsAt.getTime() + durationMins * 60_000)
 
       // ── Resolve table / combination ──────────────────────
@@ -362,179 +454,13 @@ export default async function bookingsRoutes(app) {
       if (body.table_ids.length === 0) {
         // Unallocated — the venue's Unallocated row (made if it has none yet)
         tableId = await ensureUnallocatedTable(tx, body.venue_id, req.tenantId)
-
-      } else if (body.table_ids.length === 1) {
+      } else if (new Set(body.table_ids).size === 1) {
         tableId = body.table_ids[0]
-
       } else {
-        // Multiple tables — find an existing combination or auto-create one
-        const sortedIds = [...body.table_ids].sort()
-
-        const [existing] = await tx`
-          SELECT tc.id
-            FROM table_combinations tc
-           WHERE tc.venue_id = ${body.venue_id}
-             AND (
-               SELECT array_agg(m.table_id ORDER BY m.table_id)
-                 FROM table_combination_members m
-                WHERE m.combination_id = tc.id
-             ) = ${sortedIds}::uuid[]
-           LIMIT 1
-        `
-
-        if (existing) {
-          combinationId = existing.id
-        } else {
-          const tableRows = await tx`
-            SELECT id, label, min_covers, max_covers
-              FROM tables
-             WHERE id = ANY(${body.table_ids}::uuid[])
-               AND venue_id = ${body.venue_id}
-          `
-          const maxCovers = tableRows.reduce((s, t) => s + Number(t.max_covers), 0)
-          const minCovers = Math.max(1, maxCovers - 1)
-          const comboName = tableRows.map(t => t.label).join(' + ')
-
-          const [newCombo] = await tx`
-            INSERT INTO table_combinations (venue_id, tenant_id, name, min_covers, max_covers)
-            VALUES (${body.venue_id}, ${req.tenantId}, ${comboName}, ${minCovers}, ${maxCovers})
-            RETURNING id
-          `
-          combinationId = newCombo.id
-
-          for (const tid of body.table_ids) {
-            await tx`
-              INSERT INTO table_combination_members (combination_id, table_id)
-              VALUES (${combinationId}, ${tid})
-              ON CONFLICT DO NOTHING
-            `
-          }
-        }
-
-        // Canonical table_id = first member (keeps timeline JOIN intact)
-        const [first] = await tx`
-          SELECT m.table_id FROM table_combination_members m
-            JOIN tables t ON t.id = m.table_id
-           WHERE m.combination_id = ${combinationId}
-           ORDER BY t.sort_order, t.label LIMIT 1
-        `
-        tableId = first.table_id
-      }
-
-      // ── Cascade displacement (displace_conflicts: true) ──────────────
-      // When the operator selects a slot blocked by unlocked bookings,
-      // atomically displace each conflicting booking before inserting the new one.
-      const displaced = []
-      if (body.displace_conflicts && body.table_ids.length > 0) {
-        const targetIds = body.table_ids
-        const conflicts = await tx`
-          SELECT b.id, b.table_id, b.combination_id, b.covers,
-                 b.starts_at, b.ends_at, b.guest_name, b.table_locked
-            FROM bookings b
-           WHERE b.tenant_id = ${req.tenantId}
-             AND b.status NOT IN ('cancelled', 'no_show', 'checked_out')
-             AND b.starts_at < ${endsAt.toISOString()}
-             AND b.ends_at   > ${startsAt.toISOString()}
-             AND (
-                   b.table_id = ANY(${targetIds}::uuid[])
-                   OR (b.combination_id IS NOT NULL AND EXISTS (
-                         SELECT 1 FROM table_combination_members m
-                          WHERE m.combination_id = b.combination_id
-                            AND m.table_id = ANY(${targetIds}::uuid[])
-                       ))
-                 )
-        `
-        const locked = conflicts.find(c => c.table_locked)
-        if (locked) {
-          const name = locked.guest_name ? `"${locked.guest_name}"` : 'A booking'
-          throw httpError(422, `${name} on the target table has table locking enabled — unlock it first.`)
-        }
-
-        const usedTableIds = new Set(targetIds)
-        for (const conflict of conflicts) {
-          const usedArr    = [...usedTableIds]
-          const excludeIds = [conflict.id]
-
-          // 1. Try smallest free single table
-          const [freeTable] = await tx`
-            SELECT t.id FROM tables t
-             WHERE t.venue_id       = ${body.venue_id}
-               AND t.tenant_id      = ${req.tenantId}
-               AND t.is_active      = true
-               AND t.is_unallocated = false
-               AND t.max_covers     >= ${conflict.covers}
-               AND t.id != ALL(${usedArr}::uuid[])
-               AND NOT EXISTS (
-                     SELECT 1 FROM bookings b2
-                      WHERE b2.table_id  = t.id
-                        AND b2.tenant_id = ${req.tenantId}
-                        AND b2.id != ALL(${excludeIds}::uuid[])
-                        AND b2.status NOT IN ('cancelled', 'no_show')
-                        AND b2.starts_at < ${conflict.ends_at}
-                        AND b2.ends_at   > ${conflict.starts_at}
-                   )
-             ORDER BY t.max_covers ASC LIMIT 1
-          `
-          if (freeTable) {
-            usedTableIds.add(freeTable.id)
-            const [updated] = await tx`
-              UPDATE bookings SET table_id = ${freeTable.id}, combination_id = NULL, updated_at = now()
-               WHERE id = ${conflict.id} AND tenant_id = ${req.tenantId} RETURNING *
-            `
-            displaced.push(updated)
-            continue
-          }
-
-          // 2. Try smallest free combination
-          const [freeCombo] = await tx`
-            SELECT c.id,
-                   (SELECT array_agg(m2.table_id) FROM table_combination_members m2
-                     WHERE m2.combination_id = c.id) AS member_table_ids
-              FROM table_combinations c
-             WHERE c.tenant_id  = ${req.tenantId}
-               AND c.venue_id   = ${body.venue_id}
-               AND c.is_active  = true
-               AND c.max_covers >= ${conflict.covers}
-               AND NOT EXISTS (
-                     SELECT 1 FROM table_combination_members m2
-                      WHERE m2.combination_id = c.id AND m2.table_id = ANY(${usedArr}::uuid[])
-                   )
-               AND NOT EXISTS (
-                     SELECT 1 FROM table_combination_members m3
-                      JOIN bookings b2 ON b2.table_id = m3.table_id
-                     WHERE m3.combination_id = c.id
-                       AND b2.tenant_id = ${req.tenantId}
-                       AND b2.status NOT IN ('cancelled', 'no_show')
-                       AND b2.id != ALL(${excludeIds}::uuid[])
-                       AND b2.starts_at < ${conflict.ends_at}
-                       AND b2.ends_at   > ${conflict.starts_at}
-                   )
-             ORDER BY c.max_covers ASC LIMIT 1
-          `
-          if (freeCombo) {
-            for (const tid of freeCombo.member_table_ids) usedTableIds.add(tid)
-            const [firstMember] = await tx`
-              SELECT m.table_id FROM table_combination_members m
-                JOIN tables t ON t.id = m.table_id
-               WHERE m.combination_id = ${freeCombo.id}
-               ORDER BY t.sort_order, t.label LIMIT 1
-            `
-            const [updated] = await tx`
-              UPDATE bookings SET table_id = ${firstMember.table_id}, combination_id = ${freeCombo.id}, updated_at = now()
-               WHERE id = ${conflict.id} AND tenant_id = ${req.tenantId} RETURNING *
-            `
-            displaced.push(updated)
-            continue
-          }
-
-          // 3. Fallback: unallocated row
-          const unallocId = await ensureUnallocatedTable(tx, body.venue_id, req.tenantId)
-          const [updated] = await tx`
-            UPDATE bookings SET table_id = ${unallocId}, combination_id = NULL, updated_at = now()
-             WHERE id = ${conflict.id} AND tenant_id = ${req.tenantId} RETURNING *
-          `
-          displaced.push(updated)
-        }
+        // Several tables: one of the venue's combinations (made when none fits).
+        const combo = await comboForTables(tx, req.tenantId, body.venue_id, body.table_ids)
+        combinationId = combo.combinationId
+        tableId       = combo.tableId
       }
 
       const [bk] = await tx`
@@ -550,20 +476,20 @@ export default async function bookingsRoutes(app) {
            ${initialStatus}::booking_status)
         RETURNING *
       `
-      return { bk, displaced }
+      return bk
     })
 
-    // Auto-upsert customer record (fire-and-forget — never block the response)
+    // The customer link (R8; fire-and-forget, never block the response).
     withTenant(req.tenantId, async tx => {
-      const customerId = await upsertCustomer(tx, req.tenantId, {
+      const customerId = await linkCustomer(tx, req.tenantId, {
         name:  body.guest_name,
         email: body.guest_email,
         phone: body.guest_phone,
       })
       if (customerId) {
-        await tx`UPDATE bookings SET customer_id = ${customerId} WHERE id = ${booking.id}`
+        await tx`UPDATE bookings SET customer_id = ${customerId} WHERE id = ${booking.id} AND tenant_id = ${req.tenantId}`
       }
-    }).catch(e => req.log.warn({ err: e }, 'customer upsert failed — booking created without customer link'))
+    }).catch(e => req.log.warn({ err: e }, 'customer link failed — booking created without customer link'))
 
     // Fire-and-forget — never block the response
     notificationQueue.add('booking_email', {
@@ -573,7 +499,6 @@ export default async function bookingsRoutes(app) {
     }).catch(e => req.log.warn({ err: e }, 'notification queue unavailable — booking created but confirmation email skipped'))
     scheduleReminder(req.tenantId, booking).catch(() => {})
     broadcastBooking('booking.created', booking)
-    for (const d of displacedBookings) broadcastBooking('booking.updated', d)
     return reply.code(201).send(booking)
   })
 
@@ -684,14 +609,25 @@ export default async function bookingsRoutes(app) {
   })
 
   // ── PATCH /bookings/:id/move ──────────────────────────────
-  // Admin drag-and-drop reschedule from the timeline.
+  // Drag on the timeline, or a staff editor's new start: { table_id,
+  // starts_at }, keeping the booking's length, or with `ends_at` a new end
+  // too (the drawer's date and time save: the start and the end in one
+  // change, so one email carries both and nothing is half saved). The table
+  // sent is the booking's own and the booking is joined: the whole
+  // combination is checked and the join kept. Another table: that table is
+  // checked and the join cleared. No guest limit is checked (R1). A new start
+  // clears reminder_sent_at and moves the reminder (R7); `notify` emails the
+  // guest the new details (R6).
   app.patch('/:id/move', { preHandler: PERM.manage}, async (req) => {
-    const { table_id, starts_at } = z.object({
+    const { table_id, starts_at, ends_at, notify } = z.object({
       table_id:  z.string().uuid(),
       starts_at: z.string().datetime(),
+      ends_at:   z.string().datetime().optional(),
+      notify:    Notify,
     }).parse(req.body)
+    if (ends_at && new Date(ends_at) <= new Date(starts_at)) throw httpError(422, 'ends_at must be after starts_at')
 
-    const updated = await withTenant(req.tenantId, async tx => {
+    const { before, updated } = await withTenant(req.tenantId, async tx => {
       const [booking] = await tx`
         SELECT b.*
           FROM bookings b
@@ -711,65 +647,111 @@ export default async function bookingsRoutes(app) {
       if (!table) throw httpError(404, 'Table not found in this venue')
 
       // Preserve the booking's actual duration (may differ from slot_duration_mins
-      // if the end time was manually extended via the resize handle).
+      // if the end time was manually extended via the resize handle), unless
+      // a new end is sent.
       const originalDurationMs = new Date(booking.ends_at).getTime() - new Date(booking.starts_at).getTime()
       const newStart = new Date(starts_at)
-      const newEnd   = new Date(newStart.getTime() + originalDurationMs)
+      const newEnd   = ends_at ? new Date(ends_at) : new Date(newStart.getTime() + originalDurationMs)
+      const keepJoin = !!booking.combination_id && table_id === booking.table_id
+      const comboId  = keepJoin ? booking.combination_id : null
 
       await assertAllocationFree(tx, {
         tableId: table_id,
+        combinationId: comboId,
         startsAt: newStart,
         endsAt: newEnd,
         excludeBookingId: req.params.id,
         lock: true,
       })
 
+      const moved = newStart.getTime() !== new Date(booking.starts_at).getTime()
       const [row] = await tx`
         UPDATE bookings
-           SET table_id   = ${table_id},
-               starts_at  = ${newStart.toISOString()},
-               ends_at    = ${newEnd.toISOString()},
-               updated_at = now()
+           SET table_id         = ${table_id},
+               combination_id   = ${comboId},
+               starts_at        = ${newStart.toISOString()},
+               ends_at          = ${newEnd.toISOString()},
+               reminder_sent_at = ${moved ? null : sql`reminder_sent_at`},
+               updated_at       = now()
          WHERE id        = ${req.params.id}
            AND tenant_id = ${req.tenantId}
         RETURNING *
       `
-      return row
+      return { before: booking, updated: row }
     })
     broadcastBooking('booking.updated', updated)
+    rescheduleReminder(req.tenantId, before, updated).catch(() => {})
+    if (notify && changedFrom(before, updated)) queueBookingEmail(updated, 'modification')
     return updated
   })
 
   // ── PATCH /bookings/:id/guest ────────────────────────────
-  // Edit guest name, email, phone, covers.
+  // Edit guest name, email, phone, covers (only these columns are written).
+  // A new email links the booking to that email's customer (made when there
+  // is none: R8); a cleared email keeps the link; a new phone on a booking
+  // with no customer and no email links by phone. `send_confirmation` with a
+  // new email on an open booking still ahead sends the booking confirmation
+  // to it (and no modification); `notify` emails the new details (R6).
   app.patch('/:id/guest', { preHandler: PERM.manage}, async (req) => {
     const body = z.object({
       guest_name:  z.string().min(1).max(200).optional(),
       guest_email: GuestEmail,
       guest_phone: z.string().max(30).nullable().optional(),
       covers:      z.coerce.number().int().min(1).optional(),
+      notify:            Notify,
+      send_confirmation: z.boolean().optional(),
     }).parse(req.body)
-    const fields = Object.keys(body)
+    const set = {}
+    for (const k of ['guest_name', 'guest_email', 'guest_phone', 'covers']) {
+      if (body[k] !== undefined) set[k] = body[k]
+    }
+    const fields = Object.keys(set)
     if (!fields.length) throw httpError(400, 'No fields to update')
 
-    const [booking] = await withTenant(req.tenantId, tx => tx`
-      UPDATE bookings SET ${tx(body, ...fields)}, updated_at = now()
-       WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
-      RETURNING *
-    `)
-    if (!booking) throw httpError(404, 'Booking not found')
+    const { before, booking } = await withTenant(req.tenantId, async tx => {
+      const [before] = await tx`
+        SELECT * FROM bookings
+         WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
+         FOR UPDATE
+      `
+      if (!before) throw httpError(404, 'Booking not found')
+      const lower = v => (v == null ? null : String(v).trim().toLowerCase())
+      const email = 'guest_email' in set ? set.guest_email : before.guest_email
+      const phone = 'guest_phone' in set ? set.guest_phone : before.guest_phone
+      let customerId = before.customer_id
+      if (set.guest_email && lower(set.guest_email) !== lower(before.guest_email)) {
+        customerId = await linkCustomer(tx, req.tenantId, {
+          name: set.guest_name ?? before.guest_name, email: set.guest_email, phone,
+        }, { relink: true })
+      } else if ('guest_phone' in set && set.guest_phone !== before.guest_phone && !before.customer_id && !email) {
+        customerId = await linkCustomer(tx, req.tenantId, { name: set.guest_name ?? before.guest_name, email: null, phone })
+      }
+      const [row] = await tx`
+        UPDATE bookings SET ${tx(set, ...fields)}, customer_id = ${customerId}, updated_at = now()
+         WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
+        RETURNING *
+      `
+      return { before, booking: row }
+    })
     broadcastBooking('booking.updated', booking)
+    // The confirmation to a new address (R6; the rule in shared/bookingEmail.js).
+    if (body.send_confirmation && isNewEmail(before, booking.guest_email) && canEmailGuest(booking)) {
+      queueBookingEmail(booking, 'confirmation')
+    } else if (body.notify && changedFrom(before, booking)) {
+      queueBookingEmail(booking, 'modification')
+    }
     return booking
   })
 
   // ── PATCH /bookings/:id/duration ──────────────────────────
   // Admin override: change ends_at (resize from timeline or drawer).
+  // `notify` emails the guest the new details (R6).
   app.patch('/:id/duration', { preHandler: PERM.manage}, async (req) => {
-    const { ends_at } = z.object({ ends_at: z.string().datetime() }).parse(req.body)
+    const { ends_at, notify } = z.object({ ends_at: z.string().datetime(), notify: Notify }).parse(req.body)
 
-    const booking = await withTenant(req.tenantId, async tx => {
+    const { before, booking } = await withTenant(req.tenantId, async tx => {
       const [b] = await tx`
-        SELECT starts_at, table_id, combination_id FROM bookings
+        SELECT * FROM bookings
          WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
       `
       if (!b) throw httpError(404, 'Booking not found')
@@ -787,121 +769,75 @@ export default async function bookingsRoutes(app) {
          WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
         RETURNING *
       `
-      return row
+      return { before: b, booking: row }
     })
     broadcastBooking('booking.updated', booking)
+    if (notify && changedFrom(before, booking)) queueBookingEmail(booking, 'modification')
     return booking
   })
 
   // ── PATCH /bookings/:id/tables ────────────────────────────
-  // Admin override: reassign to a different table or combination.
+  // Admin override: reassign to a different table or combination at the
+  // booking's own venue (anything else is 422 That table is not at this venue).
   // Accepts:
   //   { table_id }              — single table
-  //   { combination_id }        — pre-configured combination
-  //   { table_ids: [id, id…] }  — ad-hoc multi-table: finds matching combo or auto-creates one
+  //   { combination_id }        — one of the venue's combinations
+  //   { table_ids: [id, id…] }  — several tables: one of the venue's
+  //                               combinations, made when none has exactly
+  //                               these tables (comboForTables())
+  // `notify` emails the guest the new details (R6).
   app.patch('/:id/tables', { preHandler: PERM.manage}, async (req) => {
     const body = z.object({
       table_id:       z.string().uuid().optional(),
       combination_id: z.string().uuid().nullable().optional(),
       table_ids:      z.array(z.string().uuid()).min(1).optional(),
+      notify:         Notify,
     }).refine(
       d => d.table_id || d.combination_id || (d.table_ids && d.table_ids.length > 0),
       'Provide table_id, combination_id, or table_ids'
     ).parse(req.body)
 
-    const booking = await withTenant(req.tenantId, async tx => {
-      let tableId = body.table_id ?? null
-      let comboId = body.combination_id ?? null
-
-      // ── Multi-table ad-hoc path ───────────────────────────
-      if (body.table_ids && body.table_ids.length > 0) {
-        if (body.table_ids.length === 1) {
-          // Single item in the array — treat as a plain table assignment
-          tableId = body.table_ids[0]
-          comboId = null
-        } else {
-          // Multiple tables: find or create a matching combination
-          const sorted = [...new Set(body.table_ids)].sort()
-
-          // Verify all tables belong to this tenant
-          const owned = await tx`
-            SELECT id FROM tables
-             WHERE id = ANY(${sorted}::uuid[]) AND tenant_id = ${req.tenantId}
-          `
-          if (owned.length !== sorted.length) throw httpError(404, 'One or more tables not found')
-
-          // Look for existing combination with exactly this member set
-          const [existing] = await tx`
-            SELECT c.id FROM table_combinations c
-             WHERE c.tenant_id = ${req.tenantId}
-               AND c.is_active = true
-               AND (SELECT COUNT(*) FROM table_combination_members m
-                     WHERE m.combination_id = c.id) = ${sorted.length}
-               AND (SELECT COUNT(*) FROM table_combination_members m
-                     WHERE m.combination_id = c.id
-                       AND m.table_id = ANY(${sorted}::uuid[])) = ${sorted.length}
-             LIMIT 1
-          `
-
-          if (existing) {
-            comboId = existing.id
-          } else {
-            // Auto-create an ad-hoc combination under the booking's venue
-            const tableRows = await tx`
-              SELECT id, label, min_covers, max_covers, sort_order
-                FROM tables
-               WHERE id = ANY(${sorted}::uuid[]) AND tenant_id = ${req.tenantId}
-               ORDER BY sort_order, label
-            `
-            const [bk] = await tx`SELECT venue_id FROM bookings WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
-            if (!bk) throw httpError(404, 'Booking not found')
-
-            const name       = tableRows.map(t => t.label).join(' + ')
-            const maxCovers  = tableRows.reduce((s, t) => s + Number(t.max_covers), 0)
-            // min = total capacity minus 1: the combo is only appropriate when
-            // the party is too large for any single member table alone.
-            const minCovers  = Math.max(1, maxCovers - 1)
-
-            const [newCombo] = await tx`
-              INSERT INTO table_combinations (venue_id, tenant_id, name, min_covers, max_covers)
-              VALUES (${bk.venue_id}, ${req.tenantId}, ${name}, ${minCovers}, ${maxCovers})
-              RETURNING id
-            `
-            // Insert members in DB sort order
-            for (const t of tableRows) {
-              await tx`INSERT INTO table_combination_members (combination_id, table_id) VALUES (${newCombo.id}, ${t.id})`
-            }
-            comboId = newCombo.id
-          }
-
-          // Use first member table as canonical table_id
-          const [first] = await tx`
-            SELECT m.table_id FROM table_combination_members m
-              JOIN tables t ON t.id = m.table_id
-             WHERE m.combination_id = ${comboId}
-             ORDER BY t.sort_order, t.label LIMIT 1
-          `
-          tableId = first.table_id
-        }
-      }
-
-      // ── combination_id with no table_id ──────────────────
-      if (comboId && !tableId) {
-        const [first] = await tx`
-          SELECT m.table_id FROM table_combination_members m
-            JOIN tables t ON t.id = m.table_id
-           WHERE m.combination_id = ${comboId}
-           ORDER BY t.sort_order, t.label LIMIT 1
-        `
-        if (!first) throw httpError(404, 'Combination not found')
-        tableId = first.table_id
-      }
-
+    const { before, booking } = await withTenant(req.tenantId, async tx => {
       const [current] = await tx`
-        SELECT starts_at, ends_at FROM bookings
+        SELECT * FROM bookings
          WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
       `
       if (!current) throw httpError(404, 'Booking not found')
+
+      let tableId = null
+      let comboId = null
+      const ids = body.table_ids ? [...new Set(body.table_ids)] : null
+      if (ids && ids.length > 1) {
+        const combo = await comboForTables(tx, req.tenantId, current.venue_id, ids)
+        comboId = combo.combinationId
+        tableId = combo.tableId
+      } else if (ids || (body.table_id && !body.combination_id)) {
+        const single = ids ? ids[0] : body.table_id
+        const [own] = await tx`
+          SELECT id FROM tables
+           WHERE id = ${single} AND venue_id = ${current.venue_id}
+             AND tenant_id = ${req.tenantId} AND is_active = true
+        `
+        if (!own) throw httpError(422, 'That table is not at this venue')
+        tableId = single
+      } else {
+        const [combo] = await tx`
+          SELECT id FROM table_combinations
+           WHERE id = ${body.combination_id} AND venue_id = ${current.venue_id}
+             AND tenant_id = ${req.tenantId}
+        `
+        if (!combo) throw httpError(422, 'That table is not at this venue')
+        const [first] = await tx`
+          SELECT m.table_id FROM table_combination_members m
+            JOIN tables t ON t.id = m.table_id
+           WHERE m.combination_id = ${combo.id}
+           ORDER BY t.sort_order, t.label LIMIT 1
+        `
+        if (!first) throw httpError(404, 'Combination not found')
+        comboId = combo.id
+        tableId = first.table_id
+      }
+
       await assertAllocationFree(tx, {
         tableId,
         combinationId: comboId,
@@ -918,9 +854,10 @@ export default async function bookingsRoutes(app) {
         RETURNING *
       `
       if (!row) throw httpError(404, 'Booking not found')
-      return row
+      return { before: current, booking: row }
     })
     broadcastBooking('booking.updated', booking)
+    if (body.notify && changedFrom(before, booking)) queueBookingEmail(booking, 'modification')
     return booking
   })
 
@@ -948,7 +885,9 @@ export default async function bookingsRoutes(app) {
       target_table_id: z.string().uuid(),
       starts_at:       z.string().datetime().optional(),
       manual_mode:     z.boolean().optional(),
+      notify:          Notify,
     }).parse(req.body)
+    let before = null
 
     const result = await withTenant(req.tenantId, async tx => {
 
@@ -960,10 +899,14 @@ export default async function bookingsRoutes(app) {
            AND b.status NOT IN ('cancelled')
       `
       if (!booking) throw httpError(404, 'Booking not found')
+      before = booking
 
       const durationMs = new Date(booking.ends_at) - new Date(booking.starts_at)
       const newStart   = new Date(body.starts_at ?? booking.starts_at)
       const newEnd     = new Date(newStart.getTime() + durationMs)
+      // A new start: its reminder is still to send (R7).
+      const resetReminder = newStart.getTime() !== new Date(booking.starts_at).getTime()
+        ? null : sql`reminder_sent_at`
 
       // ── 2. Verify target table ───────────────────────────────
       const [targetTable] = await tx`
@@ -1157,6 +1100,7 @@ export default async function bookingsRoutes(app) {
                  combination_id = ${allocationComboId},
                  starts_at      = ${newStart.toISOString()},
                  ends_at        = ${newEnd.toISOString()},
+                 reminder_sent_at = ${resetReminder},
                  updated_at     = now()
            WHERE id        = ${req.params.id}
              AND tenant_id = ${req.tenantId}
@@ -1468,6 +1412,7 @@ export default async function bookingsRoutes(app) {
                combination_id = ${allocationComboId},
                starts_at      = ${newStart.toISOString()},
                ends_at        = ${newEnd.toISOString()},
+               reminder_sent_at = ${resetReminder},
                updated_at     = now()
          WHERE id        = ${req.params.id}
            AND tenant_id = ${req.tenantId}
@@ -1479,6 +1424,8 @@ export default async function bookingsRoutes(app) {
     // Broadcast all changes over WebSocket
     broadcastBooking('booking.updated', result.moved)
     for (const d of result.displaced) broadcastBooking('booking.updated', d)
+    rescheduleReminder(req.tenantId, before, result.moved).catch(() => {})
+    if (body.notify && changedFrom(before, result.moved)) queueBookingEmail(result.moved, 'modification')
 
     return result
   })
@@ -1501,6 +1448,7 @@ export default async function bookingsRoutes(app) {
   })
 
   // ── PATCH /bookings/:id/notes ─────────────────────────────
+  // Staff notes: the whole row back, and on the timeline's socket. No email.
   app.patch('/:id/notes', { preHandler: PERM.manage }, async (req) => {
     const { operator_notes } = z.object({
       operator_notes: z.string().max(2000),
@@ -1511,9 +1459,10 @@ export default async function bookingsRoutes(app) {
          SET operator_notes = ${operator_notes}, updated_at = now()
        WHERE id = ${req.params.id}
          AND tenant_id = ${req.tenantId}
-      RETURNING id, operator_notes, updated_at
+      RETURNING *
     `)
     if (!booking) throw httpError(404, 'Booking not found')
+    broadcastBooking('booking.updated', booking)
     return booking
   })
 }

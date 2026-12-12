@@ -46,7 +46,9 @@ function addDays(day, n) {
 const ahead = n => addDays(localDateTime(new Date(), LONDON).date, n)
 const row = async id => (await sql`SELECT * FROM bookings WHERE id = ${id}`)[0]
 const logRows = id => sql`SELECT * FROM email_log WHERE booking_id = ${id}`
-const job = (b, type) => ({ data: { bookingId: b.id, tenantId: ids.a, venueId: b.venue_id, type }, log: () => {} })
+// startsAt: the start a reminder was scheduled for (scheduleReminder() sets it;
+// a reminder without it, or for another start, is skipped as moved).
+const job = (b, type) => ({ data: { bookingId: b.id, tenantId: ids.a, venueId: b.venue_id, type, startsAt: b.starts_at }, log: () => {} })
 const book = (extra = {}) => ok(owner.post('/api/bookings/admin-override', {
   venue_id: L, covers: 2, table_ids: [], guest_name: 'Zqs Guest', ...extra,
 }), 'booking')
@@ -131,20 +133,20 @@ test('S1 2: a hold with an email confirmed with a blank box has no email', async
 
 test('S1 3: admin-override with the email left out, null or spaces stores NULL; a bad email is 400', async () => {
   for (const [what, extra] of [['left out', {}], ['null', { guest_email: null }], ['spaces', { guest_email: '   ' }]]) {
-    const b = await book({ starts_at: at('2026-09-01', '19:00'), ...extra })
+    const b = await book({ date: '2026-09-01', time: '19:00', ...extra })
     assert.equal(b.guest_email, null, what)
     assert.equal((await row(b.id)).guest_email, null, what + ' (stored)')
   }
-  const trimmed = await book({ starts_at: at('2026-09-01', '20:00'), guest_email: '  spaced@zqs.test ' })
+  const trimmed = await book({ date: '2026-09-01', time: '20:00', guest_email: '  spaced@zqs.test ' })
   assert.equal(trimmed.guest_email, 'spaced@zqs.test', 'an email with spaces round it is trimmed')
-  const bad = await owner.post('/api/bookings/admin-override', { venue_id: L, covers: 2, table_ids: [], guest_name: 'Zqs Bad', starts_at: at('2026-09-01', '19:00'), guest_email: 'not-an-email' })
+  const bad = await owner.post('/api/bookings/admin-override', { venue_id: L, covers: 2, table_ids: [], guest_name: 'Zqs Bad', date: '2026-09-01', time: '19:00', guest_email: 'not-an-email' })
   assert.equal(bad.status, 400, bad.body.slice(0, 200))
 })
 
 let cleared   // test 4's booking: its email cleared, its customer kept
 
 test('S1 4: clearing the email of a booking with a customer stores NULL and keeps the customer link', async () => {
-  const b = await book({ starts_at: at('2026-09-02', '19:00'), guest_name: 'Zqs Keep', guest_email: 'keep@zqs.test' })
+  const b = await book({ date: '2026-09-02', time: '19:00', guest_name: 'Zqs Keep', guest_email: 'keep@zqs.test' })
   const linked = await waitFor(async () => (await row(b.id)).customer_id, 'the customer link')
   const res = await ok(owner.patch(`/api/bookings/${b.id}/guest`, { guest_email: '' }))
   assert.equal(res.guest_email, null)
@@ -158,14 +160,14 @@ test('S1 4: clearing the email of a booking with a customer stores NULL and keep
 
 test('S1 5: the email worker sends a no-email booking nothing and logs nothing; only the booking\'s own email is used', async () => {
   // The stand-in works: a booking with an email gets its confirmation.
-  const withMail = await book({ starts_at: at('2026-09-03', '19:00'), guest_email: 'mail@zqs.test' })
+  const withMail = await book({ date: '2026-09-03', time: '19:00', guest_email: 'mail@zqs.test' })
   const from = sent.length
   const res = await processEmailJob(job(withMail, 'confirmation'))
   assert.equal(res.status, 'sent')
   assert.deepEqual(sent.slice(from).map(m => m.to), ['mail@zqs.test'])
   assert.equal((await logRows(withMail.id)).length, 1, 'its send is logged')
 
-  const none = await book({ starts_at: at('2026-09-03', '20:00') })
+  const none = await book({ date: '2026-09-03', time: '20:00' })
   for (const b of [none, cleared]) {
     for (const type of ['confirmation', 'reminder', 'cancellation']) {
       const before = sent.length
@@ -185,7 +187,7 @@ test('S1 5b: a closed booking gets no reminder or other email but its cancellati
   }
   const status = (b, s) => ok(owner.patch(`/api/bookings/${b.id}/status`, { status: s }), 'status ' + s)
 
-  const cancelled = await book({ starts_at: at('2026-09-04', '19:00'), guest_email: 'gone@zqs.test' })
+  const cancelled = await book({ date: '2026-09-04', time: '19:00', guest_email: 'gone@zqs.test' })
   await status(cancelled, 'cancelled')
   for (const type of ['reminder', 'confirmation', 'modification']) {
     const { r, to } = await send(cancelled, type)
@@ -198,14 +200,14 @@ test('S1 5b: a closed booking gets no reminder or other email but its cancellati
   assert.deepEqual(notice.to, ['gone@zqs.test'])
 
   for (const s of ['no_show', 'checked_out']) {
-    const b = await book({ starts_at: at('2026-09-04', s === 'no_show' ? '20:00' : '21:00'), guest_email: s.replace('_', '') + '@zqs.test' })
+    const b = await book({ date: '2026-09-04', time: s === 'no_show' ? '20:00' : '21:00', guest_email: s.replace('_', '') + '@zqs.test' })
     await status(b, s)
     const { r, to } = await send(b, 'reminder')
     assert.deepEqual(r, { status: 'skipped', reason: 'booking_closed' }, s)
     assert.deepEqual(to, [], s + ': nothing sent')
   }
 
-  const back = await book({ starts_at: at('2026-09-04', '22:00'), guest_email: 'back@zqs.test' })
+  const back = await book({ date: '2026-09-04', time: '22:00', guest_email: 'back@zqs.test' })
   await status(back, 'cancelled')
   await status(back, 'confirmed')
   const again = await send(back, 'reminder')
@@ -269,8 +271,8 @@ test('S1 7: no stand-in address is left in the API or the admin code', () => {
 // ── S2 venue time ───────────────────────────────────────────
 
 test('S2 8: London: a 00:30 BST booking is on the next London day, 23:30 BST on its own', async () => {
-  const late = await book({ starts_at: '2026-09-24T23:30:00Z' })    // 00:30 BST on the 25th
-  const evening = await book({ starts_at: '2026-09-24T22:30:00Z' }) // 23:30 BST on the 24th
+  const late = await book({ date: '2026-09-25', time: '00:30' })    // 23:30Z on the 24th
+  const evening = await book({ date: '2026-09-24', time: '23:30' }) // 22:30Z on the 24th
   const listed = async day => (await ok(owner.get(`/api/bookings?venue_id=${L}&date=${day}`))).map(b => b.id)
   const d24 = await listed('2026-09-24')
   const d25 = await listed('2026-09-25')
@@ -280,8 +282,9 @@ test('S2 8: London: a 00:30 BST booking is on the next London day, 23:30 BST on 
 
 test('S2 9: New York: 20:00 local (00:00 UTC the next day) is on the local day', async () => {
   const b = await ok(owner.post('/api/bookings/admin-override', {
-    venue_id: NY, starts_at: '2026-09-25T00:00:00Z', covers: 2, table_ids: [], guest_name: 'Zqs Manhattan',
+    venue_id: NY, date: '2026-09-24', time: '20:00', covers: 2, table_ids: [], guest_name: 'Zqs Manhattan',
   }))
+  assert.equal(new Date(b.starts_at).toISOString(), '2026-09-25T00:00:00.000Z', '20:00 on New York\'s clock')
   const listed = async day => (await ok(owner.get(`/api/bookings?venue_id=${NY}&date=${day}`))).map(x => x.id)
   assert.ok((await listed('2026-09-24')).includes(b.id), 'on the 24th, New York\'s day')
   assert.ok(!(await listed('2026-09-25')).includes(b.id), 'not on the 25th, the UTC day')
@@ -291,8 +294,8 @@ test('S2 9: New York: 20:00 local (00:00 UTC the next day) is on the local day',
 
 test('S3 10: /move with a venue-time instant moves start and end and keeps the length; onto a busy table 409', async () => {
   const day = '2026-09-10'
-  const m = await book({ starts_at: at(day, '19:00'), table_ids: [t1.id], guest_name: 'Zqs Mover', guest_email: 'mover@zqs.test' })
-  await book({ starts_at: at(day, '19:00'), table_ids: [t2.id], guest_name: 'Zqs Sitter' })
+  const m = await book({ date: day, time: '19:00', table_ids: [t1.id], guest_name: 'Zqs Mover', guest_email: 'mover@zqs.test' })
+  await book({ date: day, time: '19:00', table_ids: [t2.id], guest_name: 'Zqs Sitter' })
   await ok(owner.patch(`/api/bookings/${m.id}/duration`, { ends_at: at(day, '21:00') }), 'two hours long')
   const moved = await ok(owner.patch(`/api/bookings/${m.id}/move`, { table_id: t1.id, starts_at: at(day, '20:30') }))
   assert.equal(new Date(moved.starts_at).toISOString(), at(day, '20:30'), '20:30 London')
@@ -304,25 +307,25 @@ test('S3 10: /move with a venue-time instant moves start and end and keeps the l
 
 test('S3 11: /guest covers or name alone keeps the rest; /relocate lists the cascade; /tables joins or 409s; /notes saves', async () => {
   const day = '2026-09-11'
-  const g = await book({ starts_at: at(day, '19:00'), table_ids: [t1.id], guest_name: 'Zqs Edit', guest_email: 'edit@zqs.test', guest_phone: '07700900333' })
+  const g = await book({ date: day, time: '19:00', table_ids: [t1.id], guest_name: 'Zqs Edit', guest_email: 'edit@zqs.test', guest_phone: '07700900333' })
   const c = await ok(owner.patch(`/api/bookings/${g.id}/guest`, { covers: 3 }))
   assert.deepEqual([c.covers, c.guest_name, c.guest_email, c.guest_phone], [3, 'Zqs Edit', 'edit@zqs.test', '07700900333'])
   const n = await ok(owner.patch(`/api/bookings/${g.id}/guest`, { guest_name: 'Zqs Edited' }))
   assert.deepEqual([n.guest_name, n.guest_email, n.covers], ['Zqs Edited', 'edit@zqs.test', 3], 'the email is left as it was')
 
   // /relocate: Q onto T3, where P sits: P is moved and listed.
-  const p = await book({ starts_at: at(day, '13:00'), table_ids: [t3.id], guest_name: 'Zqs Bob' })
-  const q = await book({ starts_at: at(day, '13:00'), table_ids: [t1.id], guest_name: 'Zqs Ann' })
+  const p = await book({ date: day, time: '13:00', table_ids: [t3.id], guest_name: 'Zqs Bob' })
+  const q = await book({ date: day, time: '13:00', table_ids: [t1.id], guest_name: 'Zqs Ann' })
   const rel = await ok(owner.patch(`/api/bookings/${q.id}/relocate`, { target_table_id: t3.id, starts_at: q.starts_at }))
   assert.equal(rel.moved.table_id, t3.id)
   assert.deepEqual(rel.displaced.map(d => d.id), [p.id], 'the cascade is returned')
   assert.notEqual(rel.displaced[0].table_id, t3.id, 'Bob is on another table now')
 
   // /tables: two ids find the T1+T2 combination; 409 when one is busy.
-  const j = await book({ starts_at: at(day, '16:00'), table_ids: [t1.id], covers: 4, guest_name: 'Zqs Join' })
+  const j = await book({ date: day, time: '16:00', table_ids: [t1.id], covers: 4, guest_name: 'Zqs Join' })
   const joined = await ok(owner.patch(`/api/bookings/${j.id}/tables`, { table_ids: [t1.id, t2.id] }))
   assert.equal(joined.combination_id, combo.id, 'the combination with exactly those tables')
-  await book({ starts_at: at(day, '17:00'), table_ids: [t3.id], guest_name: 'Zqs Busy' })
+  await book({ date: day, time: '17:00', table_ids: [t3.id], guest_name: 'Zqs Busy' })
   const taken = await owner.patch(`/api/bookings/${j.id}/tables`, { table_ids: [t2.id, t3.id] })
   assert.equal(taken.status, 409, taken.body.slice(0, 200))
   const still = await row(j.id)
@@ -340,14 +343,14 @@ test('S3 11: /guest covers or name alone keeps the rest; /relocate lists the cas
 })
 
 test('S3 12: a View user can\'t change a booking (403 on each write)', async () => {
-  const b = await book({ starts_at: at('2026-09-12', '19:00'), table_ids: [t1.id], guest_name: 'Zqs Viewed', guest_email: 'viewed@zqs.test' })
+  const b = await book({ date: '2026-09-12', time: '19:00', table_ids: [t1.id], guest_name: 'Zqs Viewed', guest_email: 'viewed@zqs.test' })
   const writes = [
     ['patch', `/api/bookings/${b.id}/move`, { table_id: t2.id, starts_at: at('2026-09-12', '20:00') }],
     ['patch', `/api/bookings/${b.id}/guest`, { guest_email: '' }],
     ['patch', `/api/bookings/${b.id}/relocate`, { target_table_id: t2.id, starts_at: b.starts_at }],
     ['patch', `/api/bookings/${b.id}/tables`, { table_ids: [t1.id, t2.id] }],
     ['patch', `/api/bookings/${b.id}/notes`, { operator_notes: 'Zqs no' }],
-    ['post', '/api/bookings/admin-override', { venue_id: L, starts_at: at('2026-09-12', '19:00'), covers: 2, table_ids: [t3.id], guest_name: 'Zqs No' }],
+    ['post', '/api/bookings/admin-override', { venue_id: L, date: '2026-09-12', time: '19:00', covers: 2, table_ids: [t3.id], guest_name: 'Zqs No' }],
   ]
   for (const [method, url, body] of writes) {
     const r = await viewer[method](url, body)
@@ -361,9 +364,9 @@ test('S3 12: a View user can\'t change a booking (403 on each write)', async () 
 
 let freeDay, inWay   // S4's day and the booking in the way at 19:00
 
-test('S4 13: staff free times are the public list plus moves: a time freed by moving others has the combination', async () => {
+test('S4 13: staff free times on a day inside every limit are the public list plus moves and empty limits: a time freed by moving others has the combination', async () => {
   freeDay = ahead(8)
-  inWay = await book({ starts_at: at(freeDay, '19:00'), table_ids: [t1.id], guest_name: 'Zqs In The Way', guest_email: 'way@zqs.test' })
+  inWay = await book({ date: freeDay, time: '19:00', table_ids: [t1.id], guest_name: 'Zqs In The Way', guest_email: 'way@zqs.test' })
   const staff = await ok(owner.get(`/api/bookings/slots?venue_id=${L}&date=${freeDay}&covers=4`))
   assert.equal(staff.timezone, LONDON)
   const slotAt = (list, hhmm) => list.find(s => new Date(s.slot_time).toISOString() === at(freeDay, hhmm))
@@ -376,10 +379,12 @@ test('S4 13: staff free times are the public list plus moves: a time freed by mo
   assert.equal(one.combination_id, combo.id)
   assert.equal(one.moves, null, 'a free time has no moves')
 
-  // The same times as the public route, which has no moves.
+  // Inside every limit (BK2: the staff grid also lists times past them, with
+  // their limits): the same times as the public route, which has no moves.
+  assert.ok(staff.slots.every(s => Array.isArray(s.limits) && s.limits.length === 0), 'no limit on this day')
   const pub = await ok(as(null, null).get(`/api/venues/${L}/slots?date=${freeDay}&covers=4`))
-  assert.ok(pub.slots.every(s => !('moves' in s)), 'the public list has no moves')
-  const strip = list => list.map(({ moves, ...s }) => JSON.stringify(s))
+  assert.ok(pub.slots.every(s => !('moves' in s) && !('limits' in s)), 'the public list has no moves or limits')
+  const strip = list => list.map(({ moves, limits, ...s }) => JSON.stringify(s))
   assert.deepEqual(strip(staff.slots), strip(pub.slots), 'exactly the public route\'s free times')
 })
 
@@ -406,7 +411,7 @@ test('S4 14: a hold with move_others moves the booking in the way, and books; wi
 
   // The next day a locked booking is in the way: it can't move.
   const next = addDays(freeDay, 1)
-  const locked = await book({ starts_at: at(next, '19:00'), table_ids: [t2.id], guest_name: 'Zqs Locked' })
+  const locked = await book({ date: next, time: '19:00', table_ids: [t2.id], guest_name: 'Zqs Locked' })
   await ok(owner.patch(`/api/bookings/${locked.id}/lock`, { locked: true }))
   const stale = await owner.post('/api/bookings/holds', {
     venue_id: L, combination_id: combo.id, starts_at: at(next, '19:00'), covers: 4, guest_name: 'TBC', move_others: true,
@@ -421,7 +426,7 @@ test('S4 14: a hold with move_others moves the booking in the way, and books; wi
 test('S4 14b: a "Free if others move" time that came free before the hold holds with nothing moved, and says so', async () => {
   // Listed amber while Bob is on T1; Bob cancels before staff tap the time.
   const day = ahead(10)
-  const bob = await book({ starts_at: at(day, '19:00'), table_ids: [t1.id], guest_name: 'Zqs Bob' })
+  const bob = await book({ date: day, time: '19:00', table_ids: [t1.id], guest_name: 'Zqs Bob' })
   const listed = await ok(owner.get(`/api/bookings/slots?venue_id=${L}&date=${day}&covers=4`))
   const seven = listed.slots.find(s => new Date(s.slot_time).toISOString() === at(day, '19:00'))
   assert.deepEqual(seven?.moves, { combination_id: combo.id }, 'listed as free if others move')
@@ -448,9 +453,9 @@ test('S4 14b: a "Free if others move" time that came free before the hold holds 
 
 test('S4 15: a walk-in seated on a busy table with no email is made', async () => {
   const day = '2026-09-12'
-  await book({ starts_at: at(day, '13:00'), table_ids: [t3.id], guest_name: 'Zqs Lunch' })
+  await book({ date: day, time: '13:00', table_ids: [t3.id], guest_name: 'Zqs Lunch' })
   const w = await owner.post('/api/bookings/admin-override', {
-    venue_id: L, starts_at: at(day, '13:15'), covers: 2, table_ids: [t3.id], guest_name: 'Walk In', status: 'seated', guest_email: null,
+    venue_id: L, date: day, time: '13:15', covers: 2, table_ids: [t3.id], guest_name: 'Walk In', status: 'seated', guest_email: null,
   })
   assert.equal(w.status, 201, w.body.slice(0, 200))
   assert.deepEqual([w.json.status, w.json.guest_email, w.json.table_id], ['seated', null, t3.id])
