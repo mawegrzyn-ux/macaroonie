@@ -12,7 +12,8 @@
 // booking: its details and status, and with bookings Manage its editors
 // (components/bookings/phone.jsx, the office's routes); a time saved onto
 // another day brings the timeline to that day. Cancelled and no-show
-// bookings are hidden unless asked for. + makes a booking.
+// bookings are hidden unless asked for. + makes a booking, and opens its
+// sheet. A walk-in (source walk_in) has the Walk-in chip.
 //
 // A booking on several tables (a combination) is one box over its tables'
 // rows where those rows are next to each other in the list, and one box per
@@ -34,6 +35,7 @@ import {
 } from '@/components/bookings/phone'
 import { tableRuns, tableIdsOf } from '@/components/bookings/tableRuns'
 import { venueHours, venueTime } from '@/components/bookings/venueTime'
+import { WalkInChip } from '@/components/bookings/walkIn'
 
 const HOUR_W = 120     // px per hour: a 90 minute booking is 180 px, room for a name
 const LABEL_W = 64     // the table column
@@ -194,6 +196,7 @@ export default function MobileTimeline() {
                       <span className="flex items-center gap-1 max-w-full text-xs font-semibold leading-tight">
                         {split && <Link2 className="w-3 h-3 shrink-0" aria-hidden="true" data-testid="mtl-linked" />}
                         <span className="truncate">{b.guest_name}</span>
+                        <WalkInChip booking={b} className="px-1 py-0" />
                         {allergyIn(b) && <TriangleAlert className="w-3 h-3 shrink-0 text-red-700" aria-label="Allergy" />}
                       </span>
                       <span className="block max-w-full text-[11px] leading-tight tabular-nums truncate">
@@ -217,7 +220,10 @@ export default function MobileTimeline() {
       {open && <BookingSheet booking={open} bookings={bookings} day={day} onDay={setDate} onClose={() => setOpen(null)} />}
       {adding && (
         <NewBookingSheet venues={venues} venueId={venueId} date={day} onClose={() => setAdding(false)}
-          onCreated={(b, d, v) => { setAdding(false); if (v !== venueId) setVenueId(v); setDate(d) }} />
+          onCreated={(b, d, v) => {
+            setAdding(false); if (v !== venueId) setVenueId(v); setDate(d)
+            setOpen({ ...b, venue_timezone: b.venue_timezone ?? venues.find(x => x.id === v)?.timezone })   // the new booking's sheet
+          }} />
       )}
     </div>
   )

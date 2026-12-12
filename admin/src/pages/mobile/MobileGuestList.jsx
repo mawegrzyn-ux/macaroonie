@@ -12,6 +12,8 @@
 // are the venue's clock (venueTime.js), whatever the phone's zone is. The
 // sheet's editors (bookings Manage) change the guest, time and covers, table
 // and staff notes; a time saved onto another day brings the list to that day.
+// A walk-in (source walk_in) has the Walk-in chip; a booking just made opens
+// its sheet.
 
 import { useMemo, useState } from 'react'
 import { Search, TriangleAlert, StickyNote, Loader2, X } from 'lucide-react'
@@ -20,6 +22,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { statusChoices, INACTIVE_STATUSES } from '@/components/bookings/statuses'
 import { venueTime } from '@/components/bookings/venueTime'
+import { WalkInChip } from '@/components/bookings/walkIn'
 import {
   usePhoneVenue, useDayBookings, useBookingRules, useVenueTables, useSetStatus, venueToday, VenueDayBar, BookingSheet, NewBookingSheet,
   StatusPill, tableText, allergyIn, useDayFigures,
@@ -116,6 +119,7 @@ export default function MobileGuestList() {
                 <span className="flex-1 min-w-0">
                   <span className="flex items-center gap-1.5">
                     <span className="text-sm font-semibold truncate">{b.guest_name}</span>
+                    <WalkInChip booking={b} />
                     {allergyIn(b) && <TriangleAlert className="w-4 h-4 shrink-0 text-red-600" aria-label="Allergy in the notes" data-testid="mgl-allergy" />}
                   </span>
                   <span className="block text-xs text-muted-foreground" data-testid="mgl-where">{b.covers} {b.covers === 1 ? 'cover' : 'covers'}{tableText(b, tables) ? ' · ' + tableText(b, tables) : ''}</span>
@@ -148,7 +152,10 @@ export default function MobileGuestList() {
         onDay={d => { setDate(d); setFilter('coming'); setQ('') }} />}
       {adding && (
         <NewBookingSheet venues={venues} venueId={venueId} date={day} onClose={() => setAdding(false)}
-          onCreated={(b, d, v) => { setAdding(false); if (v !== venueId) setVenueId(v); setDate(d); setFilter('coming'); setQ('') }} />
+          onCreated={(b, d, v) => {
+            setAdding(false); if (v !== venueId) setVenueId(v); setDate(d); setFilter('coming'); setQ('')
+            setOpen({ ...b, venue_timezone: b.venue_timezone ?? venues.find(x => x.id === v)?.timezone })   // the new booking's sheet
+          }} />
       )}
     </div>
   )
