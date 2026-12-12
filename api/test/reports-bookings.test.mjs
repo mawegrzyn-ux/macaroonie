@@ -160,6 +160,7 @@ test('the bookings made here, as known: counts, rates, averages', async () => {
   assert.equal(first.starts_at, MON + 'T19:00:00')
   assert.equal(list.columns.find(c => c.key === 'guest_name').pii, true, 'a guest\'s name is marked as personal')
   assert.equal(list.columns.find(c => c.key === 'party_size').labels['9_up'], '9 or more')
+  assert.equal(list.columns.find(c => c.key === 'source').labels.walk_in, 'Walked in', 'a walk-in (BK2 B)')
 
   // A booking after midnight is on the venue's day: Friday there (as on the
   // bookings list, which is on the venue's day too), though the server has it
