@@ -142,7 +142,7 @@ export const subjects = [
       booked_ahead: choice({ sql: `(CASE WHEN ${LEAD} <= 0 THEN 'same_day' WHEN ${LEAD} = 1 THEN 'day_before' WHEN ${LEAD} <= 6 THEN 'week' WHEN ${LEAD} <= 13 THEN 'two_weeks' ELSE 'longer' END)` },
         { same_day: 'On the day', day_before: 'The day before', week: '2 to 6 days ahead', two_weeks: '1 to 2 weeks ahead', longer: 'More than 2 weeks ahead' }, { label: 'Booked ahead' }),
       source: choice({ sql: "COALESCE({t}.source, 'direct')" },
-        { direct: 'The website or staff', staff_chat: 'Pepper, for staff', staff_mcp: 'A staff AI app', guest_chat: 'The website chat', guest_mcp: 'A guest AI app' }, { label: 'Booked through' }),
+        { direct: 'The website or staff', walk_in: 'Walked in', staff_chat: 'Pepper, for staff', staff_mcp: 'A staff AI app', guest_chat: 'The website chat', guest_mcp: 'A guest AI app' }, { label: 'Booked through' }),
       guest_kind: choice({ sql: `(CASE WHEN {t}.customer_id IS NULL THEN 'unknown'
               WHEN EXISTS (SELECT 1 FROM bookings b2
                             WHERE b2.customer_id = {t}.customer_id AND b2.tenant_id = {t}.tenant_id

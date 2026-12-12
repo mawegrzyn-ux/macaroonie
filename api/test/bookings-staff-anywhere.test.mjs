@@ -373,7 +373,10 @@ test('S4 13: staff free times on a day inside every limit are the public list pl
   const seven = slotAt(staff.slots, '19:00')
   assert.ok(seven, '19:00 is listed')
   assert.equal(seven.reason, 'no_table', 'the sitting has room, no table is free')
-  assert.deepEqual(seven.moves, { combination_id: combo.id }, 'free if others move')
+  assert.deepEqual(seven.moves, {
+    combination_id: combo.id,
+    bookings: [{ guest_name: 'Zqs In The Way', covers: 2, from: 'T1', to: 'T3' }],
+  }, 'free if others move, and who moves where')
   const one = slotAt(staff.slots, '13:00')
   assert.equal(one.available, true)
   assert.equal(one.combination_id, combo.id)
@@ -398,7 +401,7 @@ test('S4 14: a hold with move_others moves the booking in the way, and books; wi
 
   const h = await hold({ move_others: true })
   assert.equal(h.status, 201, h.body.slice(0, 200))
-  assert.equal(h.json.moved, 1, 'the hold says one booking was moved')
+  assert.deepEqual(h.json.moved, [{ booking_id: inWay.id, guest_name: 'Zqs In The Way', covers: 2, to: 'T3' }], 'the hold says who was moved where')
   const way = await row(inWay.id)
   assert.equal(way.table_id, t3.id, 'moved to the free table')
   assert.equal(way.combination_id, null)
@@ -429,7 +432,10 @@ test('S4 14b: a "Free if others move" time that came free before the hold holds 
   const bob = await book({ date: day, time: '19:00', table_ids: [t1.id], guest_name: 'Zqs Bob' })
   const listed = await ok(owner.get(`/api/bookings/slots?venue_id=${L}&date=${day}&covers=4`))
   const seven = listed.slots.find(s => new Date(s.slot_time).toISOString() === at(day, '19:00'))
-  assert.deepEqual(seven?.moves, { combination_id: combo.id }, 'listed as free if others move')
+  assert.deepEqual(seven?.moves, {
+    combination_id: combo.id,
+    bookings: [{ guest_name: 'Zqs Bob', covers: 2, from: 'T1', to: 'T3' }],
+  }, 'listed as free if others move')
   await ok(owner.patch(`/api/bookings/${bob.id}/status`, { status: 'cancelled' }))
   const before = await sql`SELECT id, table_id, combination_id, updated_at FROM bookings WHERE venue_id = ${L} ORDER BY id`
 
@@ -437,12 +443,12 @@ test('S4 14b: a "Free if others move" time that came free before the hold holds 
     venue_id: L, combination_id: seven.moves.combination_id, starts_at: seven.slot_time, covers: 4, guest_name: 'TBC', move_others: true,
   })
   assert.equal(h.status, 201, h.body.slice(0, 200))
-  assert.equal(h.json.moved, 0, 'nothing was moved, and the hold says so')
+  assert.deepEqual(h.json.moved, [], 'nothing was moved, and the hold says so')
   const after = await sql`SELECT id, table_id, combination_id, updated_at FROM bookings WHERE venue_id = ${L} ORDER BY id`
   assert.deepEqual(after, before, 'no booking changed')
   await ok(owner.delete(`/api/bookings/holds/${h.json.id}`))
 
-  // A hold without move_others answers as before: no moved count.
+  // A hold without move_others answers as before: no moved key.
   const plain = await owner.post('/api/bookings/holds', {
     venue_id: L, table_id: t3.id, starts_at: at(day, '13:00'), covers: 2, guest_name: 'TBC',
   })

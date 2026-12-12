@@ -191,7 +191,9 @@ test('1: what is planned is carried out: the dry run, the widget and the phone f
   assert.equal(p.displacements[0].newTableId, t3.id, 'B to T3')
   assert.equal(p.displacements[0].newComboId, null)
 
-  assert.deepEqual((await staffSeven(day)).moves, { combination_id: c12.id }, 'staff: free if others move')
+  const listed = (await staffSeven(day)).moves
+  assert.equal(listed.combination_id, c12.id, 'staff: free if others move')
+  assert.deepEqual(listed.bookings, [{ guest_name: 'Zqm B', covers: 2, from: 'T1', to: 'T3' }], 'who moves where (BK2 B)')
   const web = await widgetSeven(day)
   assert.equal(web.available, true, 'the widget offers 19:00')
   assert.equal(web.combination_id, c12.id)
@@ -202,7 +204,7 @@ test('1: what is planned is carried out: the dry run, the widget and the phone f
   const before = await others()
   const h = await phoneHold(day, c12.id)
   assert.equal(h.status, 201, h.body.slice(0, 200))
-  assert.equal(h.json.moved, 1)
+  assert.deepEqual(h.json.moved.map(m => m.booking_id), [b.id], 'B was moved')
   const moved = await row(b.id)
   assert.deepEqual([moved.table_id, moved.combination_id], [t3.id, null], 'B is on T3')
   assert.deepEqual(await others(), before, 'every other booking is as it was')
@@ -441,7 +443,7 @@ test('11: another writer on the landing table for a moment: the hold waits brief
   })
   const h = await pending
   assert.equal(h.status, 201, h.body.slice(0, 200))
-  assert.equal(h.json.moved, 1)
+  assert.deepEqual(h.json.moved.map(m => m.booking_id), [b.id], 'B was moved')
   assert.equal((await row(b.id)).table_id, t3.id, 'B is on T3')
 })
 

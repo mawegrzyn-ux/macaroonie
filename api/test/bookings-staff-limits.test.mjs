@@ -1,4 +1,4 @@
-// Staff past the limits (BK2 PR A, outstanding 163 to 171; migrations 345, 346):
+// Staff past the limits (BK2 PR A and B, outstanding 163 to 174; migrations 345, 346):
 //   1-5   the staff grid (GET /bookings/slots) and GET /bookings/limits: every
 //         time of an open day with the guest limits it goes past, in a fixed
 //         order, an edit's own booking left out, a walk-in's lines
@@ -15,6 +15,10 @@
 //         of the covers count (hold_id); the drawer's date and time save is
 //         one /move with the new start and end; a date or time that is not
 //         real is 400; comboForTables() filters the tenant itself
+//   22-24 PR B: 169 walk_in (source walk_in, the name Walk In only when
+//         none is given); 174 who moves (moves.bookings from and to, the
+//         hold's moved list); 172 guest_notes on /guest and /relocate's
+//         dry_run (nothing written, queued or broadcast)
 //
 // Clock rule: every venue is made here, open every day with one sitting
 // 12:00 to 14:00 at 15 minutes (8 covers a slot), rules 1 to 6 people,
@@ -856,4 +860,110 @@ test('21: comboForTables() filters the tenant itself: in system mode another ten
   const [c] = await sql`SELECT tenant_id, name FROM table_combinations WHERE id = ${made.combinationId}`
   assert.equal(c.tenant_id, ids.a)
   assert.equal(c.name, 'T1 + T2')
+})
+
+// ── 22-24 PR B: the walk-in marker, who moves, the phone's extras ──
+
+test('22: 169: walk_in on admin-override and on the confirm marks the source walk_in, Walk In when no name is given; the name alone marks nothing', async () => {
+  const WK = await venue('Walk In')
+  const d3 = WK.day(3)
+  const seated = await ok(owner.post('/api/bookings/admin-override', {
+    venue_id: WK.id, date: d3, time: '12:00', covers: 2, table_ids: [WK.t1.id], status: 'seated', walk_in: true,
+  }), 'a walk-in with no name')
+  assert.deepEqual([seated.source, seated.guest_name, seated.status], ['walk_in', 'Walk In', 'seated'])
+  const named = await book(WK, { date: d3, time: '12:15', table_ids: [WK.t2.id], guest_name: 'Zql Named', walk_in: true })
+  assert.deepEqual([named.source, named.guest_name], ['walk_in', 'Zql Named'])
+  const byName = await book(WK, { date: d3, time: '12:30', table_ids: [WK.t3.id], guest_name: 'Walk In' })
+  assert.equal(byName.source, null, 'a booking named Walk In is not a walk-in')
+  const no = await book(WK, { date: d3, time: '13:00', table_ids: [WK.t1.id], walk_in: false })
+  assert.equal(no.source, null)
+  const noName = await owner.post('/api/bookings/admin-override', { venue_id: WK.id, date: d3, time: '13:15', covers: 2, table_ids: [] })
+  assert.equal(noName.status, 400, 'a name, or walk_in')
+
+  // The confirm of a staff hold: the walk-in's name, unless one is given.
+  const hold = (table, time) => ok(owner.post('/api/bookings/holds', { venue_id: WK.id, table_id: table.id, starts_at: at(d3, time), covers: 2, guest_name: 'TBC' }), 'hold ' + time)
+  const c = await ok(owner.post('/api/bookings', { hold_id: (await hold(WK.t3, '13:30')).id, walk_in: true }), 'confirm a walk-in')
+  assert.deepEqual([c.source, c.guest_name], ['walk_in', 'Walk In'])
+  const cn = await ok(owner.post('/api/bookings', { hold_id: (await hold(WK.t1, '14:00')).id, walk_in: true, guest_name: 'Zql Came In' }), 'confirm a named walk-in')
+  assert.deepEqual([cn.source, cn.guest_name], ['walk_in', 'Zql Came In'])
+  const plain = await holdAndBook(WK, { table: WK.t2, date: d3, time: '13:30' })
+  assert.deepEqual([plain.source, plain.guest_name], [null, 'Zql Held'], 'a confirm without it as before')
+
+  // The day's list carries the source (the screens' chip reads it).
+  const list = await ok(owner.get(`/api/bookings?venue_id=${WK.id}&date=${d3}`))
+  const sources = Object.fromEntries(list.map(b => [b.id, b.source ?? null]))
+  assert.deepEqual([sources[seated.id], sources[c.id], sources[byName.id]], ['walk_in', 'walk_in', null])
+})
+
+test('23: 174: a time free if others move names who moves, from and to; the move_others hold answers who moved; a time that came free answers moved: []', async () => {
+  const WM = await venue('Who Moves')
+  const t4 = await ok(owner.post(`/api/venues/${WM.id}/tables`, { label: 'T4', min_covers: 2, max_covers: 4 }), 'table T4')
+  const c12 = await ok(owner.post(`/api/venues/${WM.id}/combinations`, { name: 'Zql pair', table_ids: [WM.t1.id, WM.t2.id], min_covers: 5, max_covers: 8 }), 'T1 + T2')
+  const d3 = WM.day(3)
+  // A party of 6: T3 has Lee, T1 + T2 has Smith on T1, who can go to T4.
+  await book(WM, { date: d3, time: '12:00', table_ids: [WM.t3.id], guest_name: 'Zql Lee' })
+  const smith = await book(WM, { date: d3, time: '12:00', table_ids: [WM.t1.id], guest_name: 'Zql Smith' })
+  const slotAt = async time => (await staffSlots(WM, d3, 6)).slots.find(s => hm(s.slot_time) === time)
+  const noon = await slotAt('12:00')
+  assert.ok(!noon.table_id && !noon.combination_id, 'no free place')
+  assert.deepEqual(noon.moves, { combination_id: c12.id, bookings: [{ guest_name: 'Zql Smith', covers: 2, from: 'T1', to: 'T4' }] })
+  assert.equal((await staffSlots(WM, d3, 6, '&moves=false')).slots.find(s => hm(s.slot_time) === '12:00').moves, null, 'moves=false')
+
+  const h = await ok(owner.post('/api/bookings/holds', {
+    venue_id: WM.id, combination_id: c12.id, starts_at: noon.slot_time, covers: 6, guest_name: 'TBC', move_others: true,
+  }), 'the hold, moving Smith')
+  assert.deepEqual(h.moved, [{ booking_id: smith.id, guest_name: 'Zql Smith', covers: 2, to: 'T4' }])
+  assert.equal((await row(smith.id)).table_id, t4.id, 'Smith is on T4')
+  await ok(owner.delete(`/api/bookings/holds/${h.id}`))
+
+  // Listed while Jones is on T1 at 13:30; Jones cancels before the hold.
+  await book(WM, { date: d3, time: '13:30', table_ids: [WM.t3.id], guest_name: 'Zql Lee Later' })
+  const jones = await book(WM, { date: d3, time: '13:30', table_ids: [WM.t1.id], guest_name: 'Zql Jones', covers: 3 })
+  const later = await slotAt('13:30')
+  assert.deepEqual(later.moves?.bookings, [{ guest_name: 'Zql Jones', covers: 3, from: 'T1', to: 'T4' }])
+  await ok(owner.patch(`/api/bookings/${jones.id}/status`, { status: 'cancelled' }))
+  const free = await ok(owner.post('/api/bookings/holds', {
+    venue_id: WM.id, combination_id: later.moves.combination_id, starts_at: later.slot_time, covers: 6, guest_name: 'TBC', move_others: true,
+  }), 'the hold of a time that came free')
+  assert.deepEqual(free.moved, [], 'nobody moved')
+  await ok(owner.delete(`/api/bookings/holds/${free.id}`))
+})
+
+test('24: 172: /guest saves guest_notes; /relocate with dry_run answers the would-be moves and changes nothing (rows, socket, queue)', async () => {
+  const RL = await venue('Dry Run')
+  const d3 = RL.day(3)
+  const mover = await book(RL, { date: d3, time: '12:00', table_ids: [RL.t1.id], guest_name: 'Zql Mover', guest_email: 'mover@zql.test' })
+  const inWay = await book(RL, { date: d3, time: '12:00', table_ids: [RL.t2.id], guest_name: 'Zql In Way', guest_email: 'inway@zql.test' })
+
+  const noted = await ok(owner.patch(`/api/bookings/${mover.id}/guest`, { guest_notes: 'Zql window seat, birthday' }), 'guest notes')
+  assert.equal(noted.guest_notes, 'Zql window seat, birthday')
+  assert.equal((await row(mover.id)).guest_notes, 'Zql window seat, birthday')
+  const long = await owner.patch(`/api/bookings/${mover.id}/guest`, { guest_notes: 'x'.repeat(1001) })
+  assert.equal(long.status, 400, 'at most 1000')
+  assert.equal((await ok(owner.patch(`/api/bookings/${mover.id}/guest`, { guest_notes: null }))).guest_notes, null, 'cleared')
+
+  await settle()
+  const rows = () => sql`SELECT id, table_id, combination_id, starts_at, ends_at, updated_at FROM bookings WHERE venue_id = ${RL.id} ORDER BY id`
+  const jobs = async () => (await jobsFor(mover.id)).length + (await jobsFor(inWay.id)).length
+  const was = await rows()
+  const jobsWere = await jobs()
+  const ws = await socket(RL.id)
+  try {
+    const dry = await ok(owner.patch(`/api/bookings/${mover.id}/relocate`, { target_table_id: RL.t2.id, notify: true, dry_run: true }), 'the dry run')
+    assert.deepEqual(dry, { moved: { table: 'T2' }, displaced: [{ id: inWay.id, guest_name: 'Zql In Way', covers: 2, from: 'T2', to: 'T1' }] })
+    await settle()
+    assert.deepEqual(await rows(), was, 'no booking changed')
+    assert.equal(await jobs(), jobsWere, 'nothing queued')
+    // Something that does broadcast, to know the socket is listening.
+    await ok(owner.patch(`/api/bookings/${inWay.id}/notes`, { operator_notes: 'Zql after the dry run' }))
+    await waitFor(() => ws.got.find(m => m.type === 'booking.updated' && m.data?.operator_notes === 'Zql after the dry run'), 'the notes message')
+    assert.deepEqual(ws.got.filter(m => m.type?.startsWith('booking.')).map(m => m.data?.operator_notes), ['Zql after the dry run'], 'the dry run sent nothing')
+  } finally { await ws.close() }
+
+  // Done for real: what the dry run said.
+  const real = await ok(owner.patch(`/api/bookings/${mover.id}/relocate`, { target_table_id: RL.t2.id, notify: true }), 'the move')
+  assert.equal(real.moved.table_id, RL.t2.id)
+  assert.deepEqual(real.displaced.map(d => [d.id, d.table_id]), [[inWay.id, RL.t1.id]])
+  await settle()
+  assert.ok(await jobs() > jobsWere, 'the real move queues its email')
 })
