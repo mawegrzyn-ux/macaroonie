@@ -131,9 +131,9 @@ export const MODULES = [
   },
   {
     key:    'email_templates',
-    label:  'Booking emails',
+    label:  'Guest emails',
     group:  'email_templates',
-    description: 'Templates, provider settings, sent log.',
+    description: 'Every email guests get: designs, the look, the sender and what was sent',
     default: { owner: 'manage', admin: 'manage', operator: 'none', viewer: 'none' },
   },
   {
@@ -463,8 +463,8 @@ export const MODULE_GROUPS = [
   },
   {
     key:    'email_templates',
-    label:  'Booking emails',
-    description: 'Confirmation / reminder / cancellation emails to guests + manage page.',
+    label:  'Guest emails',
+    description: 'Every email guests get: designs, the look, the sender and what was sent',
     moduleKeys: ['email_templates'],
   },
   {

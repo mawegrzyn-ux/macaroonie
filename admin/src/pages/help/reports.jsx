@@ -233,7 +233,7 @@ export function Section() {
           ['Devices (tills, kitchen screens, kiosks, venue hubs), card machines, printers, print jobs, till roles, floor areas', 'Store tech', 'Store tech\'s own lists; a removed device stays, so its sales keep a name. A print job says when it printed, how long it waited, or that it failed.'],
           ['Till activity, changes refused, card machine payments, kiosk receipts by link', 'Till reports', 'Every change made on a till or kiosk, when it was made and when it reached us (later when the till or the venue was offline); the changes the cloud refused, sorted out or not; every card machine sale and refund, declines included, and any approved but never put on a bill; how often each kiosk receipt was opened and emailed (no addresses).'],
           ['Online order history, dishes sold out now, promotions', 'Online orders (Promotions for the promotions)', 'Each order\'s changes, status by status, by staff, the guest or the system; the dishes sold out at each venue right now, as the tills are told; the Promotions page\'s list.'],
-          ['Table combinations, emails sent', 'Bookings (Booking emails for emails)', 'The combinations set up for bigger parties; every email sent for bookings and online orders, sent or failed, test emails included.'],
+          ['Table combinations, emails sent', 'Bookings (Guest emails for emails)', 'The combinations set up for bigger parties; every email sent for bookings and online orders, sent or failed, test emails included.'],
         ]}
       />
       <H3>Reports on Pepper and your group</H3>
@@ -485,7 +485,7 @@ export function Section() {
         setup for prices, price changes and what is out of stock), and Food safety logs,
         Checklists or the H&amp;S Action Log for theirs (H&amp;S days need Food safety logs, and
         Checklists as well for their colour and anything that counts checklists). The newer
-        ones need Customers for newsletter sign-ups, Booking emails for emails, Menus for the
+        ones need Customers for newsletter sign-ups, Guest emails for emails, Menus for the
         menus, Website CMS for reviews, Local info, Till reports for card machine payments,
         Store tech for printed tickets, Menu screens for screens offline, Team for team
         sign-ins, Issue log for issues, and Pepper (AI assistant) for Pepper&apos;s use by month

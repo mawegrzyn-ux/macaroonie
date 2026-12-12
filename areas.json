@@ -313,7 +313,6 @@
     "api/src/routes/emailMonitoring.js",
     "api/src/routes/emailTemplates.js",
     "api/src/services/emailSvc.js",
-    "api/src/services/emailTemplateDefaults.js",
     "api/src/services/guestEmails.js",
     "api/src/services/notificationSvc.js",
     "api/src/services/sendgridSvc.js",
@@ -325,7 +324,6 @@
    ],
    "public": [
     "api/src/services/emailSvc.js",
-    "api/src/services/emailTemplateDefaults.js",
     "api/src/services/guestEmails.js",
     "shared/emailDesign.js",
     "shared/nav/emails.js"

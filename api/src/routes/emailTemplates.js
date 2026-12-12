@@ -1,36 +1,136 @@
-// src/routes/emailTemplates.js
+// src/routes/emailTemplates.js (emails)
 //
-// Admin CRUD for email templates + venue email settings.
-// Mounted at /api/email-templates (api/src/areas/emails.js).
+// Guest emails: the designs, the look, previews and test sends, and the
+// venues' email settings (the email designer's spec 5.2). Mounted at
+// /api/email-templates (api/src/areas/emails.js).
+//
+// Reads need the Guest emails module's view level (email_templates), changes
+// manage. A design is blocks (shared/emailDesign.js) for one kind
+// (shared/emails/), per venue or for the group (venue_id null); nothing in a
+// design is an id. Every draft gets the same checks before it is previewed,
+// saved or test-sent: a registered kind, no venue for a group-only kind, the
+// venue the tenant's, then designProblems() / lookProblems() (errors: 422
+// { error, problems }). The preview and the test send are drawn by
+// renderGuestEmail() (services/guestEmails.js) with the kind's sample and the
+// real brand: the same code a sent email takes.
 
 import { z }  from 'zod'
 import { withTenant } from '../config/db.js'
+import { env } from '../config/env.js'
 import { requireAuth, requirePermission, permissionLevel } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
-import { sendEmail, renderTemplate, MERGE_FIELDS, buildMergeFields, emailCredentials } from '../services/emailSvc.js'
+import { sendEmail } from '../services/emailSvc.js'
 import { seal, unseal } from '../services/vault.js'
-import { DEFAULT_TEMPLATES } from '../services/emailTemplateDefaults.js'
-import { env } from '../config/env.js'
+import {
+  emailContext, lookFor, buildGuestEmail, renderGuestEmail, mailVenue, mailFrom,
+} from '../services/guestEmails.js'
+import { kindOf } from '../../../shared/emails/index.js'
+import {
+  LIMITS, normaliseDesign, normaliseLook, designProblems, lookProblems, hasErrors,
+} from '../../../shared/emailDesign.js'
 
-// Booking emails permission: view reads (secrets hidden), manage changes.
+// Guest emails permission: view reads (secrets hidden), manage changes.
 const PERM = {
   view:   requirePermission('email_templates', 'view'),
   manage: requirePermission('email_templates', 'manage'),
 }
 
-const TemplateBody = z.object({
-  venue_id:  z.string().uuid().nullable().optional(),
-  type:      z.enum(['confirmation', 'reminder', 'modification', 'cancellation']),
-  subject:   z.string().max(500),
-  body_html: z.string(),
-  is_active: z.boolean().default(true),
-})
+// Tests sent per tenant per hour (counted from email_log, rule 16).
+const TESTS_PER_HOUR = 20
 
-const TemplatePatch = z.object({
-  subject:   z.string().max(500).optional(),
-  body_html: z.string().optional(),
-  is_active: z.boolean().optional(),
-})
+// ── Bodies ──────────────────────────────────────────────────
+// The shapes only. v, the subject's being empty and the limits inside a
+// design come back as problems (422) from designProblems(), so the designer
+// shows them where they are; a body past these bounds is a 400.
+
+const Design = z.object({
+  v:      z.number(),
+  blocks: z.array(z.unknown()).max(LIMITS.blocks),
+}).passthrough()
+
+const Look = z.object({
+  v:      z.number(),
+  header: z.array(z.unknown()).max(LIMITS.lookBlocks).optional(),
+  footer: z.array(z.unknown()).max(LIMITS.lookBlocks).optional(),
+}).passthrough()
+
+const Draft = {
+  venue_id:  z.string().uuid().nullable().default(null),
+  kind:      z.string().max(60),
+  subject:   z.string().max(LIMITS.subject),
+  preheader: z.string().max(LIMITS.preheader).default(''),
+  design:    Design,
+}
+
+const PreviewBody = z.object({ ...Draft, look: Look.nullable().optional(), scheme: z.enum(['light', 'dark']).default('light') })
+const DesignBody  = z.object(Draft)
+const TestBody    = z.object({ ...Draft, look: Look.nullable().optional(), to: z.string().email() })
+const LookBody    = z.object({ look: Look })
+const ContextQuery = z.object({ venue_id: z.string().uuid().optional() })
+
+const DESIGN_COLUMNS = ['id', 'venue_id', 'kind', 'subject', 'preheader', 'design', 'updated_at', 'updated_by']
+
+// A check that refuses: 422 with the problems beside the words.
+class Refusal extends Error {
+  constructor(message, problems) { super(message); this.problems = problems }
+}
+const refusal = (message, code, where = 'blocks') => new Refusal(message, [{ level: 'error', code, where, message }])
+
+/**
+ * A draft's checks, inside the tenant's transaction: the kind, the venue
+ * (the tenant's, and none for a group-only kind), the brand it is drawn
+ * with, then the design's (and a draft look's) problems. Throws a Refusal
+ * on an error; a missing venue is a 404.
+ */
+async function checkDraft(tx, tenantId, body, { look } = {}) {
+  const kind = kindOf(body.kind)
+  if (!kind) throw refusal('There is no guest email called ' + String(body.kind).slice(0, 60) + '.', 'kind')
+  if (kind.venue === false && body.venue_id) {
+    throw refusal('This email is the same at every location: make it for All locations.', 'venue')
+  }
+  let venue = null
+  if (body.venue_id) {
+    [venue] = await tx`SELECT id, name FROM venues WHERE id = ${body.venue_id} AND tenant_id = ${tenantId}`
+    if (!venue) throw httpError(404, 'Venue not found')
+  }
+  const brand = await emailContext(tx, tenantId, venue?.id ?? null)
+  const problems = [
+    ...designProblems(body.design, kind, { subject: body.subject, preheader: body.preheader, brand, tenantId }),
+    ...(look == null ? [] : lookProblems(look, { brand, tenantId })),
+  ]
+  if (hasErrors(problems)) throw new Refusal('This email has problems to put right first.', problems)
+  return { kind, venue, brand, problems }
+}
+
+// The kind's sample, with the picked venue's name.
+function sampleOf(kind, venue) {
+  const fields = { ...(kind.sample?.fields || {}) }
+  if (venue && kind.venue !== false) fields.venue_name = venue.name
+  return { fields, details: kind.sample?.details || [] }
+}
+
+// A draft drawn as the designer shows it: the route's problems, and the
+// render's size warning.
+async function drawDraft({ tenantId, kind, venue, brand, problems }, body, look, { scheme = 'auto', fields: extra = {} } = {}) {
+  const sample = sampleOf(kind, venue)
+  const out = await renderGuestEmail({
+    tenantId, kind, design: normaliseDesign(body.design), subject: body.subject, preheader: body.preheader,
+    look, brand, fields: { ...sample.fields, ...extra }, details: sample.details,
+  }, { scheme, strict: true })
+  return { ...out, problems: [...problems, ...out.problems.filter(p => p.code === 'size')] }
+}
+
+async function logTest(tenantId, type, to, subject, provider, providerId, status, error) {
+  await withTenant(tenantId, tx => tx`
+    INSERT INTO email_log
+      (tenant_id, booking_id, template_type, recipient, subject,
+       provider, provider_id, status, error, sent_at)
+    VALUES
+      (${tenantId}, NULL, ${type}, ${to}, ${subject},
+       ${provider}, ${providerId}, ${status}, ${error},
+       ${status === 'sent' ? new Date() : null})
+  `).catch(() => {})
+}
 
 const EmailSettingsBody = z.object({
   email_provider:        z.enum(['sendgrid', 'postmark', 'mailgun', 'ses', 'smtp']).optional(),
@@ -72,183 +172,203 @@ function settingsView(row, manage) {
 export default async function emailTemplateRoutes(app) {
   app.addHook('preHandler', requireAuth)
 
-  // ── Merge fields (for the admin editor) ─────────────────
-  app.get('/merge-fields', async () => MERGE_FIELDS)
+  // A refused draft: 422 with its problems (objects, so not through
+  // httpError(), whose problems are sentences).
+  const refused = (reply, err) => reply.code(422).send({ error: err.message, problems: err.problems })
+  const guarded = handler => async (req, reply) => {
+    try { return await handler(req, reply) } catch (err) {
+      if (err instanceof Refusal) return refused(reply, err)
+      throw err
+    }
+  }
 
-  // ── Default templates (for the admin editor preview) ─────
-  app.get('/defaults', async () => DEFAULT_TEMPLATES)
-
-  // ── GET /email-templates?venue_id=X ─────────────────────
-  app.get('/', { preHandler: PERM.view }, async (req) => {
-    const venueId = req.query.venue_id || null
-    return withTenant(req.tenantId, tx => tx`
-      SELECT * FROM email_templates
-       WHERE tenant_id = ${req.tenantId}
-         AND (${!venueId} OR venue_id = ${venueId} OR venue_id IS NULL)
-       ORDER BY venue_id NULLS LAST, type
-    `)
+  // ── GET /context?venue_id= ──────────────────────────────
+  // What the designer draws with: the brand (for the location, else the
+  // group), the look, and the group's and that location's design rows.
+  app.get('/context', { preHandler: PERM.view }, async (req) => {
+    const { venue_id: venueId = null } = ContextQuery.parse(req.query)
+    return withTenant(req.tenantId, async tx => {
+      if (venueId) {
+        const [v] = await tx`SELECT id FROM venues WHERE id = ${venueId} AND tenant_id = ${req.tenantId}`
+        if (!v) throw httpError(404, 'Venue not found')
+      }
+      const [brand, [look], designs] = await Promise.all([
+        emailContext(tx, req.tenantId, venueId),
+        tx`SELECT look, updated_at, updated_by FROM email_look WHERE tenant_id = ${req.tenantId}`,
+        tx`
+          SELECT ${tx(DESIGN_COLUMNS)} FROM email_templates
+           WHERE tenant_id = ${req.tenantId}
+             AND (venue_id IS NULL OR venue_id = ${venueId}::uuid)
+           ORDER BY kind, venue_id NULLS FIRST`,
+      ])
+      return { venue_id: venueId, brand, look: look || null, designs }
+    })
   })
 
-  // ── POST /email-templates ───────────────────────────────
-  app.post('/', { preHandler: PERM.manage}, async (req, reply) => {
-    const body = TemplateBody.parse(req.body)
-    const [row] = await withTenant(req.tenantId, tx => tx`
-      INSERT INTO email_templates
-        (tenant_id, venue_id, type, subject, body_html, is_active)
-      VALUES
-        (${req.tenantId}, ${body.venue_id ?? null}, ${body.type},
-         ${body.subject}, ${body.body_html}, ${body.is_active})
-      ON CONFLICT (tenant_id, venue_id, type) DO UPDATE
-        SET subject   = EXCLUDED.subject,
-            body_html = EXCLUDED.body_html,
-            is_active = EXCLUDED.is_active,
-            updated_at = now()
-      RETURNING *
-    `)
-    return reply.code(201).send(row)
-  })
+  // ── POST /preview ───────────────────────────────────────
+  // The draft drawn with the kind's sample and the real brand; writes
+  // nothing. The draft look, else the saved one.
+  app.post('/preview', { preHandler: PERM.view }, guarded(async (req) => {
+    const body = PreviewBody.parse(req.body)
+    const data = await withTenant(req.tenantId, async tx => {
+      const checked = await checkDraft(tx, req.tenantId, body, { look: body.look })
+      const look = body.look != null ? normaliseLook(body.look) : await lookFor(tx, req.tenantId)
+      return { ...checked, look }
+    })
+    const out = await drawDraft({ tenantId: req.tenantId, ...data }, body, data.look, { scheme: body.scheme })
+    return { subject: out.subject, preheader: out.preheader, html: out.html, text: out.text, problems: out.problems, bytes: out.bytes }
+  }))
 
-  // ── PATCH /email-templates/:id ──────────────────────────
-  app.patch('/:id', { preHandler: PERM.manage}, async (req) => {
-    const body   = TemplatePatch.parse(req.body)
-    const fields = Object.keys(body)
-    if (!fields.length) throw httpError(400, 'No fields to update')
-    const [row] = await withTenant(req.tenantId, tx => tx`
-      UPDATE email_templates
-         SET ${tx(body, ...fields)}, updated_at = now()
-       WHERE id = ${req.params.id}
-         AND tenant_id = ${req.tenantId}
-      RETURNING *
-    `)
-    if (!row) throw httpError(404, 'Template not found')
-    return row
-  })
+  // ── PUT /designs ────────────────────────────────────────
+  // A kind's design for a location (venue_id) or the group (null): the
+  // whole design, subject and inbox line in one save (rule 13).
+  app.put('/designs', { preHandler: PERM.manage }, guarded(async (req) => {
+    const body = DesignBody.parse(req.body)
+    const by = req.user?.email ?? null
+    const { row, problems } = await withTenant(req.tenantId, async tx => {
+      const { problems } = await checkDraft(tx, req.tenantId, body)
+      const design = normaliseDesign(body.design)
+      const [row] = await tx`
+        INSERT INTO email_templates (tenant_id, venue_id, kind, subject, preheader, design, updated_by)
+        VALUES (${req.tenantId}, ${body.venue_id}, ${body.kind}, ${body.subject}, ${body.preheader}, ${tx.json(design)}, ${by})
+        ON CONFLICT (tenant_id, venue_id, kind) DO UPDATE
+          SET subject = EXCLUDED.subject, preheader = EXCLUDED.preheader, design = EXCLUDED.design,
+              updated_by = EXCLUDED.updated_by, updated_at = now()
+        RETURNING ${tx(DESIGN_COLUMNS)}`
+      return { row, problems }
+    })
+    return { ...row, problems }
+  }))
 
-  // ── DELETE /email-templates/:id ─────────────────────────
-  app.delete('/:id', { preHandler: PERM.manage}, async (req) => {
+  // ── DELETE /designs/:designId ───────────────────────────
+  // Reset: the location falls back to the group's design, the group to the
+  // built-in.
+  app.delete('/designs/:designId', { preHandler: PERM.manage }, async (req) => {
     const [row] = await withTenant(req.tenantId, tx => tx`
       DELETE FROM email_templates
-       WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
-      RETURNING id
-    `)
-    if (!row) throw httpError(404, 'Template not found')
+       WHERE id = ${req.params.designId} AND tenant_id = ${req.tenantId}
+      RETURNING id`)
+    if (!row) throw httpError(404, 'Design not found')
     return { ok: true }
   })
 
-  // ── POST /email-templates/preview ───────────────────────
-  // Renders a template with sample data for the admin preview.
-  app.post('/preview', { preHandler: PERM.view}, async (req) => {
-    const { subject, body_html } = z.object({
-      subject:   z.string(),
-      body_html: z.string(),
-    }).parse(req.body)
+  // ── PUT /look, DELETE /look ─────────────────────────────
+  // The header and footer round every guest email (per tenant).
+  app.put('/look', { preHandler: PERM.manage }, guarded(async (req) => {
+    const body = LookBody.parse(req.body)
+    const by = req.user?.email ?? null
+    const out = await withTenant(req.tenantId, async tx => {
+      const brand = await emailContext(tx, req.tenantId, null)
+      const problems = lookProblems(body.look, { brand, tenantId: req.tenantId })
+      if (hasErrors(problems)) throw new Refusal('The look has problems to put right first.', problems)
+      const look = normaliseLook(body.look)
+      const [row] = await tx`
+        INSERT INTO email_look (tenant_id, look, updated_by)
+        VALUES (${req.tenantId}, ${tx.json(look)}, ${by})
+        ON CONFLICT (tenant_id) DO UPDATE
+          SET look = EXCLUDED.look, updated_by = EXCLUDED.updated_by, updated_at = now()
+        RETURNING look, updated_at, updated_by`
+      return { ...row, problems }
+    })
+    return out
+  }))
 
-    const sampleFields = {}
-    for (const f of MERGE_FIELDS) {
-      sampleFields[f.key] = f.example
-    }
-
-    return {
-      subject: renderTemplate(subject,   sampleFields),
-      html:    renderTemplate(body_html, sampleFields),
-    }
+  app.delete('/look', { preHandler: PERM.manage }, async (req) => {
+    await withTenant(req.tenantId, tx => tx`DELETE FROM email_look WHERE tenant_id = ${req.tenantId}`)
+    return { ok: true }
   })
 
-  // ── POST /email-templates/send-test ─────────────────────
-  // Send a real test email through the venue's configured provider.
-  // Resolves the active template (custom → built-in default) and renders
-  // with sample merge fields. Logs to email_log with booking_id NULL so
-  // it's distinguishable from real bookings.
+  // ── POST /test ──────────────────────────────────────────
+  // Sends what is on screen, saved or not, with the sample fields, through
+  // the location's sender (a group-only kind, or All locations: mailVenue()),
+  // subject "[TEST] ...", logged as <kind>_test. At most 20 an hour per
+  // tenant.
+  app.post('/test', { preHandler: PERM.manage }, guarded(async (req, reply) => {
+    const body = TestBody.parse(req.body)
+    const data = await withTenant(req.tenantId, async tx => {
+      const [{ n }] = await tx`
+        SELECT count(*)::int AS n FROM email_log
+         WHERE tenant_id = ${req.tenantId}
+           AND template_type LIKE '%\_test'
+           AND created_at > now() - interval '1 hour'`
+      if (n >= TESTS_PER_HOUR) return { limited: true }
+      const checked = await checkDraft(tx, req.tenantId, body, { look: body.look })
+      const look = body.look != null ? normaliseLook(body.look) : await lookFor(tx, req.tenantId)
+      let sender
+      if (checked.kind.venue !== false && checked.venue) {
+        const [settings] = await tx`
+          SELECT * FROM venue_email_settings WHERE venue_id = ${checked.venue.id} AND tenant_id = ${req.tenantId}`
+        sender = { venue: checked.venue, settings: settings || null }
+      } else {
+        sender = await mailVenue(tx, req.tenantId, null)
+      }
+      return { ...checked, look, sender }
+    })
+    if (data.limited) return reply.code(429).send({ error: 'That is ' + TESTS_PER_HOUR + ' test emails in the last hour: try again later.' })
+
+    const out = await drawDraft({ tenantId: req.tenantId, ...data }, body, data.look, { fields: { guest_email: body.to } })
+    const subject = '[TEST] ' + out.subject
+    const type = body.kind + '_test'
+    const { provider, credentials, from, replyTo } = mailFrom(data.sender.settings, data.sender.venue?.name)
+    let result
+    try {
+      result = await sendEmail({ provider, credentials, from, to: body.to, replyTo, subject, html: out.html, text: out.text })
+    } catch (err) {
+      await logTest(req.tenantId, type, body.to, subject, provider, null, 'failed', err.message)
+      throw httpError(422, `Test email failed: ${err.message}`)
+    }
+    await logTest(req.tenantId, type, body.to, subject, result.provider, result.providerId, 'sent', null)
+    return { ok: true, provider: result.provider, messageId: result.providerId, to: body.to, subject }
+  }))
+
+  // ── POST /send-test ─────────────────────────────────────
+  // The Widget test page's send: a booking email's saved design (the
+  // venue's, the group's or the built-in) with sample fields, through the
+  // venue's sender. Logged as <type>_test with booking_id NULL.
   //
   // Body: { venue_id, type: 'confirmation'|'reminder'|'modification'|'cancellation', to: string }
-  // Used by the Widget Test page and the Email Templates settings tab.
-  app.post('/send-test', { preHandler: PERM.manage}, async (req) => {
+  app.post('/send-test', { preHandler: PERM.manage }, async (req) => {
     const body = z.object({
       venue_id: z.string().uuid(),
       type:     z.enum(['confirmation', 'reminder', 'modification', 'cancellation']),
       to:       z.string().email(),
     }).parse(req.body)
+    const kindId = 'booking.' + body.type
 
     const data = await withTenant(req.tenantId, async tx => {
       const [venue] = await tx`
-        SELECT v.*, wc.phone AS site_phone, wc.email AS site_email,
-               wc.address_line1, wc.city, wc.postcode
-          FROM venues v
-          LEFT JOIN website_config wc ON wc.venue_id = v.id
-         WHERE v.id = ${body.venue_id}
-      `
+        SELECT id, name FROM venues WHERE id = ${body.venue_id} AND tenant_id = ${req.tenantId}`
       if (!venue) return null
-
-      const [tpl] = await tx`
-        SELECT * FROM email_templates
-         WHERE tenant_id = ${req.tenantId}
-           AND type = ${body.type}
-           AND is_active = true
-           AND (venue_id = ${body.venue_id} OR venue_id IS NULL)
-         ORDER BY venue_id NULLS LAST
-         LIMIT 1
-      `
       const [settings] = await tx`
         SELECT * FROM venue_email_settings
          WHERE venue_id = ${body.venue_id}
            AND tenant_id = ${req.tenantId}
       `
-      return { venue, tpl, settings }
+      const sample = kindOf(kindId).sample
+      const fields = {
+        ...sample.fields,
+        venue_name:  venue.name,
+        guest_email: body.to,
+        manage_link: `${env.PUBLIC_SITE_SCHEME}://${env.PUBLIC_ROOT_DOMAIN}/manage/00000000-0000-0000-0000-000000000000`,
+      }
+      const email = await buildGuestEmail(tx, { tenantId: req.tenantId, venueId: venue.id, kindId, fields, details: sample.details })
+      return { venue, settings, email }
     })
 
     if (!data) throw httpError(404, 'Venue not found')
-    const { venue, tpl, settings } = data
-
-    // Sample merge fields (matches the preview endpoint shape)
-    const sampleFields = Object.fromEntries(MERGE_FIELDS.map(f => [f.key, f.example]))
-    sampleFields.guest_email = body.to
-    sampleFields.venue_name  = venue.name
-    sampleFields.manage_link = `${env.PUBLIC_SITE_SCHEME}://${env.PUBLIC_ROOT_DOMAIN}/manage/00000000-0000-0000-0000-000000000000`
-
-    const template = tpl
-      ? { subject: tpl.subject, body_html: tpl.body_html }
-      : DEFAULT_TEMPLATES[body.type]
-    if (!template) throw httpError(400, `No template for type '${body.type}'`)
-
-    const subject = '[TEST] ' + renderTemplate(template.subject, sampleFields)
-    const html    = renderTemplate(template.body_html, sampleFields)
-
-    const { provider, credentials } = emailCredentials(settings, env)
-
-    const fromName  = settings?.from_name  || venue.name || 'Macaroonie'
-    const fromEmail = settings?.from_email || env.EMAIL_FROM
-    const replyTo   = settings?.reply_to   || null
+    const { venue, settings, email } = data
+    const out = await renderGuestEmail(email)
+    const subject = '[TEST] ' + out.subject
+    const { provider, credentials, from, replyTo } = mailFrom(settings, venue.name)
 
     let result
     try {
-      result = await sendEmail({
-        provider, credentials,
-        from: { name: fromName, email: fromEmail },
-        to:   body.to,
-        replyTo, subject, html,
-      })
+      result = await sendEmail({ provider, credentials, from, to: body.to, replyTo, subject, html: out.html, text: out.text })
     } catch (err) {
-      // Log the failure
-      await withTenant(req.tenantId, tx => tx`
-        INSERT INTO email_log
-          (tenant_id, booking_id, template_type, recipient, subject,
-           provider, provider_id, status, error, sent_at)
-        VALUES
-          (${req.tenantId}, NULL, ${body.type + '_test'}, ${body.to}, ${subject},
-           ${provider}, NULL, 'failed', ${err.message}, NULL)
-      `).catch(() => {})
+      await logTest(req.tenantId, body.type + '_test', body.to, subject, provider, null, 'failed', err.message)
       throw httpError(422, `Test email failed: ${err.message}`)
     }
-
-    // Log success
-    await withTenant(req.tenantId, tx => tx`
-      INSERT INTO email_log
-        (tenant_id, booking_id, template_type, recipient, subject,
-         provider, provider_id, status, error, sent_at)
-      VALUES
-        (${req.tenantId}, NULL, ${body.type + '_test'}, ${body.to}, ${subject},
-         ${result.provider}, ${result.providerId}, 'sent', NULL, now())
-    `).catch(() => {})
+    await logTest(req.tenantId, body.type + '_test', body.to, subject, result.provider, result.providerId, 'sent', null)
 
     return {
       ok:        true,

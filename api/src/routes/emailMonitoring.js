@@ -25,7 +25,7 @@ import {
 import { env } from '../config/env.js'
 import { unseal } from '../services/vault.js'
 
-// Booking emails permission: view reads. Clearing a suppression stays owner only.
+// Guest emails permission: view reads. Clearing a suppression stays owner only.
 const PERM = {
   view:        requirePermission('email_templates', 'view'),
   ownerManage: [requireRole('owner'), requirePermission('email_templates', 'manage')],

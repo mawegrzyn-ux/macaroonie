@@ -19,17 +19,24 @@
 //     replyTo: 'hello@wingstop.com',
 //     subject: 'Your booking is confirmed',
 //     html:    '<html>...</html>',
+//     text:    'Your booking is confirmed ...',   // optional: the plain-text part
 //     attachments: [{ filename: 'PO-00012.pdf', contentType: 'application/pdf', content: buffer }],  // optional
 //     cc:      ['a@b.com'],                                                                      // optional
 //   })
 //   → { provider: 'sendgrid', providerId: 'sg_abc123', status: 'sent' }
+//
+// text (guest emails send one, from the same design as the HTML: the email
+// designer's spec 3.2) goes as each provider's plain-text part: SendGrid's
+// text/plain content first, Postmark's TextBody, Mailgun's text, SES's
+// Body.Text (multipart/alternative in the raw message), nodemailer's text.
+// A call without text (reports, supplier orders) sends HTML only, as before.
 
 import { unseal } from './vault.js'
 import { env } from '../config/env.js'
 
 // ── SendGrid ────────────────────────────────────────────────
 
-async function sendViaSendGrid({ credentials, from, to, cc, replyTo, subject, html, attachments }) {
+async function sendViaSendGrid({ credentials, from, to, cc, replyTo, subject, html, text, attachments }) {
   const apiKey = credentials?.apiKey || env.SENDGRID_API_KEY
   if (!apiKey) throw new Error('SendGrid API key not configured')
 
@@ -37,8 +44,9 @@ async function sendViaSendGrid({ credentials, from, to, cc, replyTo, subject, ht
     personalizations: [{ to: [{ email: to }], ...(cc?.length ? { cc: cc.map(email => ({ email })) } : {}) }],
     from: { email: from.email, name: from.name },
     subject,
-    content: [{ type: 'text/html', value: html }],
-    // Booking emails must not wrap {{manage_link}} in a click-tracking
+    // SendGrid wants text/plain before text/html.
+    content: [...(text ? [{ type: 'text/plain', value: text }] : []), { type: 'text/html', value: html }],
+    // Guest emails must not wrap the manage link in a click-tracking
     // redirect (http://urlNNNN.brand.com/ls/click?upn=…). Those branded
     // tracking hosts are often HTTP-only and trip "not a secure domain".
     tracking_settings: {
@@ -91,7 +99,7 @@ async function sendViaSendGrid({ credentials, from, to, cc, replyTo, subject, ht
 // your DNS, Postmark provisions the cert. Unlike SendGrid this Just
 // Works — no manual cert dance.
 
-async function sendViaPostmark({ credentials, from, to, cc, replyTo, subject, html, attachments }) {
+async function sendViaPostmark({ credentials, from, to, cc, replyTo, subject, html, text, attachments }) {
   // Trim — Postmark's "Request does not contain a valid Server token" error
   // is also produced when the token has leading/trailing whitespace from paste.
   const serverToken  = credentials?.apiKey?.trim()
@@ -105,6 +113,7 @@ async function sendViaPostmark({ credentials, from, to, cc, replyTo, subject, ht
     HtmlBody:      html,
     MessageStream: messageStream,
   }
+  if (text) body.TextBody = text
   if (replyTo) body.ReplyTo = replyTo
   if (cc?.length) body.Cc = cc.join(', ')
   if (attachments?.length) {
@@ -138,7 +147,7 @@ async function sendViaPostmark({ credentials, from, to, cc, replyTo, subject, ht
 
 // ── Mailgun ─────────────────────────────────────────────────
 
-async function sendViaMailgun({ credentials, from, to, cc, replyTo, subject, html, attachments }) {
+async function sendViaMailgun({ credentials, from, to, cc, replyTo, subject, html, text, attachments }) {
   const apiKey = credentials?.apiKey
   const domain = credentials?.domain
   const region = (credentials?.region || 'us').toLowerCase()
@@ -154,6 +163,7 @@ async function sendViaMailgun({ credentials, from, to, cc, replyTo, subject, htm
   if (cc?.length) form.append('cc', cc.join(', '))
   form.append('subject', subject)
   form.append('html', html)
+  if (text) form.append('text', text)
   if (replyTo) form.append('h:Reply-To', replyTo)
   for (const a of attachments || []) {
     form.append('attachment', new Blob([a.content], { type: a.contentType }), a.filename)
@@ -182,7 +192,7 @@ async function sendViaMailgun({ credentials, from, to, cc, replyTo, subject, htm
 
 // ── AWS SES ─────────────────────────────────────────────────
 
-async function sendViaSES({ credentials, from, to, cc, replyTo, subject, html, attachments }) {
+async function sendViaSES({ credentials, from, to, cc, replyTo, subject, html, text, attachments }) {
   const { SESClient, SendEmailCommand, SendRawEmailCommand } = await import('@aws-sdk/client-ses')
   const client = new SESClient({
     region:      credentials?.region || env.S3_REGION || 'eu-west-1',
@@ -194,7 +204,7 @@ async function sendViaSES({ credentials, from, to, cc, replyTo, subject, html, a
 
   // Files need a raw MIME message; plain emails keep the simple call.
   if (attachments?.length) {
-    const raw = buildMime({ from, to, cc, replyTo, subject, html, attachments })
+    const raw = buildMime({ from, to, cc, replyTo, subject, html, text, attachments })
     const result = await client.send(new SendRawEmailCommand({ RawMessage: { Data: raw } }))
     return { provider: 'ses', providerId: result.MessageId || null, status: 'sent' }
   }
@@ -204,7 +214,7 @@ async function sendViaSES({ credentials, from, to, cc, replyTo, subject, html, a
     Destination: { ToAddresses: [to], ...(cc?.length ? { CcAddresses: cc } : {}) },
     Message: {
       Subject: { Data: subject, Charset: 'UTF-8' },
-      Body:    { Html: { Data: html, Charset: 'UTF-8' } },
+      Body:    { ...(text ? { Text: { Data: text, Charset: 'UTF-8' } } : {}), Html: { Data: html, Charset: 'UTF-8' } },
     },
   }
   if (replyTo) params.ReplyToAddresses = [replyTo]
@@ -219,7 +229,7 @@ async function sendViaSES({ credentials, from, to, cc, replyTo, subject, html, a
 
 // ── SMTP (nodemailer) ───────────────────────────────────────
 
-async function sendViaSMTP({ credentials, from, to, cc, replyTo, subject, html, attachments }) {
+async function sendViaSMTP({ credentials, from, to, cc, replyTo, subject, html, text, attachments }) {
   const nodemailer = await import('nodemailer')
   const transport  = nodemailer.default.createTransport({
     host:   credentials?.host,
@@ -239,6 +249,7 @@ async function sendViaSMTP({ credentials, from, to, cc, replyTo, subject, html, 
     replyTo: replyTo || undefined,
     subject,
     html,
+    text: text || undefined,
     attachments: (attachments || []).map(a => ({ filename: a.filename, content: a.content, contentType: a.contentType })),
   })
 
@@ -249,9 +260,11 @@ async function sendViaSMTP({ credentials, from, to, cc, replyTo, subject, html, 
   }
 }
 
-// Raw MIME (SES with attachments): HTML body + base64 files.
-function buildMime({ from, to, cc, replyTo, subject, html, attachments }) {
+// Raw MIME (SES with attachments): the body (HTML, or with text a
+// multipart/alternative of the text then the HTML) + base64 files.
+export function buildMime({ from, to, cc, replyTo, subject, html, text, attachments = [] }) {
   const boundary = 'mac' + Math.random().toString(36).slice(2)
+  const alt = 'alt' + Math.random().toString(36).slice(2)
   const b64 = buf => Buffer.from(buf).toString('base64').replace(/(.{76})/g, '$1\r\n')
   const enc = s => `=?UTF-8?B?${Buffer.from(s).toString('base64')}?=`
   const lines = [
@@ -264,10 +277,28 @@ function buildMime({ from, to, cc, replyTo, subject, html, attachments }) {
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
     '',
     `--${boundary}`,
-    'Content-Type: text/html; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
-    '',
-    b64(Buffer.from(html, 'utf8')),
+    ...(text
+      ? [
+          `Content-Type: multipart/alternative; boundary="${alt}"`,
+          '',
+          `--${alt}`,
+          'Content-Type: text/plain; charset=UTF-8',
+          'Content-Transfer-Encoding: base64',
+          '',
+          b64(Buffer.from(text, 'utf8')),
+          `--${alt}`,
+          'Content-Type: text/html; charset=UTF-8',
+          'Content-Transfer-Encoding: base64',
+          '',
+          b64(Buffer.from(html, 'utf8')),
+          `--${alt}--`,
+        ]
+      : [
+          'Content-Type: text/html; charset=UTF-8',
+          'Content-Transfer-Encoding: base64',
+          '',
+          b64(Buffer.from(html, 'utf8')),
+        ]),
   ]
   for (const a of attachments) {
     lines.push(`--${boundary}`, `Content-Type: ${a.contentType}; name="${a.filename}"`,
@@ -287,10 +318,10 @@ const PROVIDERS = {
   smtp:     sendViaSMTP,
 }
 
-export async function sendEmail({ provider = 'sendgrid', credentials, from, to, cc, replyTo, subject, html, attachments }) {
+export async function sendEmail({ provider = 'sendgrid', credentials, from, to, cc, replyTo, subject, html, text, attachments }) {
   const fn = PROVIDERS[provider]
   if (!fn) throw new Error(`Unknown email provider: ${provider}`)
-  return fn({ credentials, from, to, cc, replyTo, subject, html, attachments })
+  return fn({ credentials, from, to, cc, replyTo, subject, html, text, attachments })
 }
 
 // Provider credentials from a venue_email_settings row, falling back to
@@ -322,80 +353,4 @@ export function emailCredentials(settings, env) {
     credentials.secure = settings?.smtp_secure
   }
   return { provider, credentials }
-}
-
-// ── Template rendering ──────────────────────────────────────
-// Simple mustache-style {{field}} replacer. No logic blocks — just
-// string interpolation. Safe for user-authored templates since we
-// HTML-escape the values.
-
-function escapeHtml(str) {
-  if (!str) return ''
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
-
-export function renderTemplate(template, fields) {
-  return template.replace(/\{\{(\w+)\}\}/g, (_, key) => {
-    const val = fields[key]
-    return val !== undefined && val !== null ? escapeHtml(String(val)) : ''
-  })
-}
-
-// Available merge fields for the admin template editor.
-export const MERGE_FIELDS = [
-  { key: 'guest_name',         label: 'Guest name',         example: 'John Smith' },
-  { key: 'guest_email',        label: 'Guest email',        example: 'john@example.com' },
-  { key: 'guest_phone',        label: 'Guest phone',        example: '+44 7700 900000' },
-  { key: 'venue_name',         label: 'Venue name',         example: 'Wingstop Covent Garden' },
-  { key: 'venue_address',      label: 'Venue address',      example: '42 Long Acre, London WC2E 9LG' },
-  { key: 'booking_date',       label: 'Booking date',       example: 'Friday 15 May 2026' },
-  { key: 'booking_time',       label: 'Start time',         example: '19:30' },
-  { key: 'booking_end_time',   label: 'End time',           example: '21:00' },
-  { key: 'covers',             label: 'Number of guests',   example: '4' },
-  { key: 'table_label',        label: 'Table name',         example: 'T5' },
-  { key: 'status',             label: 'Booking status',     example: 'confirmed' },
-  { key: 'guest_notes',        label: 'Guest notes',        example: 'Window seat please' },
-  { key: 'booking_reference',  label: 'Booking reference',  example: 'WS-A3F2' },
-  { key: 'manage_link',        label: 'Manage booking URL', example: 'https://macaroonie.com/manage/abc-123' },
-  { key: 'venue_phone',        label: 'Venue phone',        example: '+44 20 7946 0958' },
-  { key: 'venue_email',        label: 'Venue email',        example: 'hello@wingstop.com' },
-]
-
-// Build the merge fields object from a booking + venue + customer.
-// The booking's own details come first (what the guest typed, as staff left
-// them), then the customer's. Dates and times are the venue's clock
-// (venue.timezone; UTC when missing or unknown), whatever zone the server is in.
-export function buildMergeFields({ booking, venue, customer, manageBaseUrl }) {
-  const startDate = new Date(booking.starts_at)
-  const endDate   = booking.ends_at ? new Date(booking.ends_at) : null
-
-  let timeZone = 'UTC'
-  try { if (venue?.timezone) { new Intl.DateTimeFormat('en-GB', { timeZone: venue.timezone }); timeZone = venue.timezone } } catch { timeZone = 'UTC' }
-  const dateOpts = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone }
-  const timeOpts = { hour: '2-digit', minute: '2-digit', hour12: false, timeZone }
-
-  const ref = `${(venue?.name || 'BK').slice(0, 2).toUpperCase()}-${booking.id.slice(0, 4).toUpperCase()}`
-
-  return {
-    guest_name:        booking.guest_name || customer?.name || 'Guest',
-    guest_email:       booking.guest_email || customer?.email || '',
-    guest_phone:       booking.guest_phone || customer?.phone || '',
-    venue_name:        venue?.name || '',
-    venue_address:     [venue?.address_line1, venue?.city, venue?.postcode].filter(Boolean).join(', '),
-    booking_date:      startDate.toLocaleDateString('en-GB', dateOpts),
-    booking_time:      startDate.toLocaleTimeString('en-GB', timeOpts),
-    booking_end_time:  endDate ? endDate.toLocaleTimeString('en-GB', timeOpts) : '',
-    covers:            String(booking.covers || ''),
-    table_label:       booking.table_label || '',
-    status:            booking.status || '',
-    guest_notes:       booking.guest_notes || '',
-    booking_reference: ref,
-    manage_link:       `${manageBaseUrl}/manage/${booking.manage_token}`,
-    venue_phone:       venue?.phone || '',
-    venue_email:       venue?.email || '',
-  }
 }

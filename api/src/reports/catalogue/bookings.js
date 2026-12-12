@@ -24,7 +24,7 @@ export const decisions = {
     'booking_rules', 'deposit_rules', 'venue_schedule_templates', 'venue_sittings', 'sitting_slot_caps',
     'schedule_date_overrides', 'override_sittings', 'override_slot_caps', 'schedule_exceptions',
     'exception_day_templates', 'exception_sittings', 'exception_sitting_slot_caps', 'disallowed_table_pairs',
-    'email_templates',
+    'email_templates', 'email_look',
   ],
   out: {
     'Secrets and keys': ['venue_email_settings'],
