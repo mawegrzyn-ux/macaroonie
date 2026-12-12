@@ -22,8 +22,9 @@ import {
 } from '../services/occupancySvc.js'
 import { venueSlots, slotWindowMins } from './slots.js'
 import { scheduleReminder, rescheduleReminder } from '../services/holdBooking.js'
-import { bookingLimits, comboForTables, queueBookingEmail, CLOSED } from '../services/guestBookingSvc.js'
+import { bookingLimits, comboForTables, queueBookingEmail } from '../services/guestBookingSvc.js'
 import { cancelDepositIntent } from '../services/depositSvc.js'
+import { canEmailGuest, isNewEmail } from '../../../shared/bookingEmail.js'
 
 // Bookings permission: view reads, manage changes. Deleting a booking also
 // stays owner / admin (operators have manage by default).
@@ -78,19 +79,26 @@ const StatusBody = z.object({
 // A query-string boolean: 'true' or 'false' (z.coerce.boolean reads 'false' as true).
 const QueryFlag = dflt => z.enum(['true', 'false']).default(dflt).transform(v => v === 'true')
 
+// A day and a time on the venue's clock, real ones: 2026-02-30, 2026-13-01
+// and 25:00 are 400, never a Postgres cast error (500) or a day rolled on.
+const realDay = d => { const t = Date.parse(d + 'T12:00:00Z'); return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d }
+const Day  = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD').refine(realDay, 'Not a real date')
+const Time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:MM')
+
 const SlotsQuery = z.object({
   venue_id: z.string().uuid(),
-  date:     z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
+  date:     Day,
   covers:   z.coerce.number().int().min(1).default(1),
   moves:    QueryFlag('true'),
 })
 
 const LimitsQuery = z.object({
   venue_id:   z.string().uuid(),
-  date:       z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
-  time:       z.string().regex(/^\d{2}:\d{2}$/, 'time must be HH:MM'),
+  date:       Day,
+  time:       Time,
   covers:     z.coerce.number().int().min(1).max(999),
   booking_id: z.string().uuid().optional(),
+  hold_id:    z.string().uuid().optional(),
   walk_in:    QueryFlag('false'),
 })
 
@@ -115,12 +123,6 @@ function changedFrom(before, after) {
     if (a instanceof Date || b instanceof Date) return new Date(a ?? 0).getTime() !== new Date(b ?? 0).getTime()
     return (a ?? null) !== (b ?? null)
   })
-}
-
-// An open booking still to come: not closed, arrived or seated, starting after now.
-function stillAhead(booking) {
-  return !CLOSED.includes(booking.status) && !['arrived', 'seated'].includes(booking.status)
-    && new Date(booking.starts_at).getTime() > Date.now()
 }
 
 export default async function bookingsRoutes(app) {
@@ -173,7 +175,9 @@ export default async function bookingsRoutes(app) {
   // The guest limits a staff booking or change goes past (R3), for the amber
   // box above each staff save button: bookingLimits() for a day, time and
   // party size; with booking_id an edit of that booking (its own covers and
-  // tables left out), with walk_in=true a walk-in. Answers { limits }.
+  // tables left out), with hold_id the staff member's own hold (the office
+  // New booking's guest step: its covers are the booking's, left out of the
+  // count), with walk_in=true a walk-in. Answers { limits }.
   app.get('/limits', { preHandler: PERM.view }, async (req) => {
     const q = LimitsQuery.parse(req.query)
     return withTenant(req.tenantId, async tx => {
@@ -190,8 +194,15 @@ export default async function bookingsRoutes(app) {
         `
         if (!booking) throw httpError(404, 'Booking not found')
       }
+      if (q.hold_id) {
+        const [hold] = await tx`
+          SELECT id FROM booking_holds
+           WHERE id = ${q.hold_id} AND tenant_id = ${req.tenantId} AND venue_id = ${venue.id}
+        `
+        if (!hold) throw httpError(404, 'Hold not found')
+      }
       const limits = await bookingLimits(tx, {
-        venue, date: q.date, time: q.time, covers: q.covers, booking, walkIn: q.walk_in,
+        venue, date: q.date, time: q.time, covers: q.covers, booking, walkIn: q.walk_in, holdId: q.hold_id ?? null,
       })
       return { limits }
     })
@@ -397,8 +408,8 @@ export default async function bookingsRoutes(app) {
   app.post('/admin-override', { preHandler: PERM.manage}, async (req, reply) => {
     const body = z.object({
       venue_id:    z.string().uuid(),
-      date:        z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD'),
-      time:        z.string().regex(/^\d{2}:\d{2}$/, 'time must be HH:MM'),
+      date:        Day,
+      time:        Time,
       covers:      z.number().int().min(1),
       table_ids:   z.array(z.string().uuid()).default([]),      // empty → unallocated row
       guest_name:  z.string().min(1).max(200),
@@ -447,7 +458,7 @@ export default async function bookingsRoutes(app) {
         tableId = body.table_ids[0]
       } else {
         // Several tables: one of the venue's combinations (made when none fits).
-        const combo = await comboForTables(tx, body.venue_id, body.table_ids)
+        const combo = await comboForTables(tx, req.tenantId, body.venue_id, body.table_ids)
         combinationId = combo.combinationId
         tableId       = combo.tableId
       }
@@ -599,18 +610,22 @@ export default async function bookingsRoutes(app) {
 
   // ── PATCH /bookings/:id/move ──────────────────────────────
   // Drag on the timeline, or a staff editor's new start: { table_id,
-  // starts_at }, keeping the booking's length. The table sent is the
-  // booking's own and the booking is joined: the whole combination is
-  // checked and the join kept. Another table: that table is checked and the
-  // join cleared. No guest limit is checked (R1). A new start clears
-  // reminder_sent_at and moves the reminder (R7); `notify` emails the guest
-  // the new details (R6).
+  // starts_at }, keeping the booking's length, or with `ends_at` a new end
+  // too (the drawer's date and time save: the start and the end in one
+  // change, so one email carries both and nothing is half saved). The table
+  // sent is the booking's own and the booking is joined: the whole
+  // combination is checked and the join kept. Another table: that table is
+  // checked and the join cleared. No guest limit is checked (R1). A new start
+  // clears reminder_sent_at and moves the reminder (R7); `notify` emails the
+  // guest the new details (R6).
   app.patch('/:id/move', { preHandler: PERM.manage}, async (req) => {
-    const { table_id, starts_at, notify } = z.object({
+    const { table_id, starts_at, ends_at, notify } = z.object({
       table_id:  z.string().uuid(),
       starts_at: z.string().datetime(),
+      ends_at:   z.string().datetime().optional(),
       notify:    Notify,
     }).parse(req.body)
+    if (ends_at && new Date(ends_at) <= new Date(starts_at)) throw httpError(422, 'ends_at must be after starts_at')
 
     const { before, updated } = await withTenant(req.tenantId, async tx => {
       const [booking] = await tx`
@@ -632,10 +647,11 @@ export default async function bookingsRoutes(app) {
       if (!table) throw httpError(404, 'Table not found in this venue')
 
       // Preserve the booking's actual duration (may differ from slot_duration_mins
-      // if the end time was manually extended via the resize handle).
+      // if the end time was manually extended via the resize handle), unless
+      // a new end is sent.
       const originalDurationMs = new Date(booking.ends_at).getTime() - new Date(booking.starts_at).getTime()
       const newStart = new Date(starts_at)
-      const newEnd   = new Date(newStart.getTime() + originalDurationMs)
+      const newEnd   = ends_at ? new Date(ends_at) : new Date(newStart.getTime() + originalDurationMs)
       const keepJoin = !!booking.combination_id && table_id === booking.table_id
       const comboId  = keepJoin ? booking.combination_id : null
 
@@ -718,10 +734,12 @@ export default async function bookingsRoutes(app) {
       return { before, booking: row }
     })
     broadcastBooking('booking.updated', booking)
-    const lower = v => (v == null ? null : String(v).trim().toLowerCase())
-    const newEmail = !!booking.guest_email && lower(booking.guest_email) !== lower(before.guest_email)
-    if (body.send_confirmation && newEmail && stillAhead(booking)) queueBookingEmail(booking, 'confirmation')
-    else if (body.notify && changedFrom(before, booking)) queueBookingEmail(booking, 'modification')
+    // The confirmation to a new address (R6; the rule in shared/bookingEmail.js).
+    if (body.send_confirmation && isNewEmail(before, booking.guest_email) && canEmailGuest(booking)) {
+      queueBookingEmail(booking, 'confirmation')
+    } else if (body.notify && changedFrom(before, booking)) {
+      queueBookingEmail(booking, 'modification')
+    }
     return booking
   })
 
@@ -790,7 +808,7 @@ export default async function bookingsRoutes(app) {
       let comboId = null
       const ids = body.table_ids ? [...new Set(body.table_ids)] : null
       if (ids && ids.length > 1) {
-        const combo = await comboForTables(tx, current.venue_id, ids)
+        const combo = await comboForTables(tx, req.tenantId, current.venue_id, ids)
         comboId = combo.combinationId
         tableId = combo.tableId
       } else if (ids || (body.table_id && !body.combination_id)) {

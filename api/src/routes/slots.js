@@ -38,9 +38,11 @@ export async function slotWindowMins(tx, venueId) {
  * book-ahead window and the cutoff, blocked (cap 0) times always listed as
  * 'unavailable', and no doors-close filter (bookingLimits() names those
  * instead). excludeBookingId: an edit's own booking is left out of the covers
- * count and its own tables count as free. The guest callers pass neither.
+ * count and its own tables count as free. excludeHoldId: the same for the
+ * staff member's own hold (the office New booking's guest step). The guest
+ * callers pass none of them.
  */
-export async function venueSlots(tx, venue, date, covers, { staff = false, excludeBookingId = null } = {}) {
+export async function venueSlots(tx, venue, date, covers, { staff = false, excludeBookingId = null, excludeHoldId = null } = {}) {
   const windowMins = await slotWindowMins(tx, venue.id)
 
   const slots = await tx`
@@ -65,7 +67,7 @@ export async function venueSlots(tx, venue, date, covers, { staff = false, exclu
                  t.id,
                  s.slot_time,
                  s.slot_time + (${windowMins} || ' minutes')::interval,
-                 ${excludeBookingId}::uuid, NULL::uuid, false
+                 ${excludeBookingId}::uuid, ${excludeHoldId}::uuid, false
                )
          ORDER BY t.sort_order, t.label
          LIMIT 1
@@ -82,7 +84,7 @@ export async function venueSlots(tx, venue, date, covers, { staff = false, exclu
                  c.id,
                  s.slot_time,
                  s.slot_time + (${windowMins} || ' minutes')::interval,
-                 ${excludeBookingId}::uuid, NULL::uuid, false
+                 ${excludeBookingId}::uuid, ${excludeHoldId}::uuid, false
                )
          ORDER BY c.max_covers  -- prefer smallest fitting combination
          LIMIT 1
@@ -92,7 +94,8 @@ export async function venueSlots(tx, venue, date, covers, { staff = false, exclu
       ${date}::date,
       ${covers}::int,
       ${staff}::boolean,
-      ${excludeBookingId}::uuid
+      ${excludeBookingId}::uuid,
+      ${excludeHoldId}::uuid
     ) s
     ORDER BY s.slot_time
   `

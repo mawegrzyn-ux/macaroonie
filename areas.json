@@ -89,7 +89,9 @@
     "api/test/bookings-business-names.test.mjs",
     "api/test/bookings-staff-anywhere.test.mjs",
     "api/test/bookings-staff-limits.test.mjs",
-    "api/test/customers-delete.test.mjs"
+    "api/test/customers-delete.test.mjs",
+    "shared/bookingEmail.js",
+    "shared/test/bookingEmail.test.mjs"
    ],
    "public": [
     "admin/src/components/bookings/BookingDrawer.jsx",
@@ -104,6 +106,7 @@
     "api/src/services/holdBooking.js",
     "api/src/services/notificationSvc.js",
     "api/src/services/sendgridSvc.js",
+    "shared/bookingEmail.js",
     "shared/nav/bookings.js"
    ]
   },

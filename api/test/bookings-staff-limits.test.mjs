@@ -11,6 +11,10 @@
 //   12    166 customer links; 13 167 no manage link in a staff answer;
 //   14    170 venue zones (345); 16 168 admin-override takes the venue's
 //         date and time; 17 the drawer's guest edit; 15 View is read-only
+//   18-21 the review fixes: the office guest step leaves its own hold out
+//         of the covers count (hold_id); the drawer's date and time save is
+//         one /move with the new start and end; a date or time that is not
+//         real is 400; comboForTables() filters the tenant itself
 //
 // Clock rule: every venue is made here, open every day with one sitting
 // 12:00 to 14:00 at 15 minutes (8 covers a slot), rules 1 to 6 people,
@@ -38,6 +42,7 @@ const { withSystem } = await import('../src/config/db.js')
 const { reminderJobId } = await import('../src/services/holdBooking.js')
 const { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } = await import('../src/middleware/auth.js')
 const { zonedInstant, localDateTime } = await import('../../shared/localInfo.js')
+const { comboForTables } = await import('../src/services/guestBookingSvc.js')
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const LONDON = 'Europe/London'
@@ -368,9 +373,24 @@ test('7: Pepper refuses past a limit and books it with override_limits; change_b
   assert.match(no.result, /12:30 is blocked in the schedule/)
   const yes = await call('create_booking', { ...blockedIn, override_limits: true })
   assert.deepEqual(yes.card.warnings, ['12:30 is blocked in the schedule'])
+  // A free table at the time: the card names the table the hold takes, never the Unallocated row.
+  const placeLine = card => card.lines.find(l => l.startsWith('Table: '))
+  const unallocLine = card => card.lines.some(l => /Unallocated/.test(l))
+  assert.ok(placeLine(yes.card) && !unallocLine(yes.card), yes.card.lines.join(' | '))
   await confirm(yes.card.id)
-  const [blocked] = await sql`SELECT * FROM bookings WHERE venue_id = ${BL.id} AND guest_name = 'Zql Pepper Blocked'`
+  const [blocked] = await sql`SELECT b.*, t.label FROM bookings b JOIN tables t ON t.id = b.table_id WHERE b.venue_id = ${BL.id} AND b.guest_name = 'Zql Pepper Blocked'`
   assert.equal(new Date(blocked.starts_at).toISOString(), at(d3, '12:30'))
+  assert.equal(placeLine(yes.card), 'Table: ' + blocked.label, 'the card\'s table is the one booked')
+
+  // Inside the cutoff with a free table: the same.
+  const cutIn = { venue_id: BL.id, date: d1, time: '12:00', party_size: 2, guest_name: 'Zql Pepper Cutoff', override_limits: true }
+  const cut = await call('create_booking', cutIn)
+  assert.deepEqual(cut.card.warnings, [CUTOFF])
+  assert.ok(placeLine(cut.card) && !unallocLine(cut.card), cut.card.lines.join(' | '))
+  await confirm(cut.card.id)
+  const [inCut] = await sql`SELECT b.*, t.label, t.is_unallocated FROM bookings b JOIN tables t ON t.id = b.table_id WHERE b.venue_id = ${BL.id} AND b.guest_name = 'Zql Pepper Cutoff'`
+  assert.equal(inCut.is_unallocated, false, 'on a real table')
+  assert.equal(placeLine(cut.card), 'Table: ' + inCut.label)
 
   // change_booking into the cutoff.
   const mover = await book(BL, { date: d3, time: '13:00', table_ids: [BL.t3.id], guest_name: 'Zql Move Me' })
@@ -750,4 +770,90 @@ test('15: View reads the grid and the limits, and changes nothing', async () => 
   const still = await row(E.id)
   assert.equal(still.guest_name, 'Zql Edit')
   assert.equal(still.status, 'confirmed')
+})
+
+// ── 18-21 the review fixes ──────────────────────────────────
+
+test('18: the office guest step: /limits leaves out the staff member\'s own hold (hold_id); another tenant\'s or venue\'s hold is 404', async () => {
+  const HL = await venue('Held')
+  const d3 = HL.day(3)
+  assert.deepEqual(await limitsOf(HL, { date: d3, time: '12:00', covers: 5 }), [], 'nothing at 12:00 yet')
+  const h = await ok(owner.post('/api/bookings/holds', { venue_id: HL.id, table_id: HL.t3.id, starts_at: at(d3, '12:00'), covers: 5, guest_name: 'TBC' }), 'hold of 5')
+  assert.deepEqual(await limitsOf(HL, { date: d3, time: '12:00', covers: 5 }), [{ code: 'covers', text: 'Over the 12:00 covers limit (3 covers left)' }], 'someone else asking: the hold counts')
+  assert.deepEqual(await limitsOf(HL, { date: d3, time: '12:00', covers: 5, hold_id: h.id }), [], 'the guest step of the hold: it fits')
+  // Another booking of 2, the guest step raised to 7: 6 covers left, not 1.
+  await book(HL, { date: d3, time: '12:00', covers: 2, table_ids: [HL.t1.id] })
+  assert.deepEqual(await limitsOf(HL, { date: d3, time: '12:00', covers: 6, hold_id: h.id }), [], '6 of 6 left')
+  assert.deepEqual(await limitsOf(HL, { date: d3, time: '12:00', covers: 7, hold_id: h.id }), [
+    { code: 'party_size', text: '7 people is over the usual 1 to 6 per booking' },
+    { code: 'covers', text: 'Over the 12:00 covers limit (6 covers left)' },
+  ])
+  const q = { date: d3, time: '12:00', covers: 2 }
+  const theirs = await ok(bOwner.post('/api/bookings/holds', { venue_id: BV.id, table_id: BV.t1.id, starts_at: at(BV.day(3), '12:00'), covers: 2, guest_name: 'TBC' }), 'B\'s hold')
+  assert.equal((await owner.get(`/api/bookings/limits?venue_id=${HL.id}&` + new URLSearchParams({ ...q, hold_id: theirs.id }))).status, 404, 'another tenant\'s hold')
+  const elsewhere = await ok(owner.post('/api/bookings/holds', { venue_id: G.id, table_id: G.t2.id, starts_at: at(G.day(3), '12:00'), covers: 2, guest_name: 'TBC' }), 'a hold at G')
+  const r = await owner.get(`/api/bookings/limits?venue_id=${HL.id}&` + new URLSearchParams({ ...q, hold_id: elsewhere.id }))
+  assert.equal(r.status, 404, 'a hold at another venue')
+  assert.match(r.body, /Hold not found/)
+  await ok(owner.delete(`/api/bookings/holds/${elsewhere.id}`))
+})
+
+test('19: the drawer\'s date and time save: one /move with the new start and end and one email; an end before the start is 422 and changes nothing', async () => {
+  const DT = await venue('Date Time')
+  await ok(owner.post(`/api/email-templates/settings/${DT.id}`, { email_provider: 'sendgrid', provider_api_key: 'SG.bk2-test', from_name: 'Zql', from_email: 'hello@zql.example' }))
+  const d3 = DT.day(3), d4 = DT.day(4)
+  const b = await book(DT, { date: d3, time: '12:00', table_ids: [DT.t1.id], guest_email: 'dt@zql.test' })
+  await settle()
+  // A later day and a longer end, as the drawer sends them: the end on the new day.
+  const moved = await ok(owner.patch(`/api/bookings/${b.id}/move`, { table_id: DT.t1.id, starts_at: at(d4, '12:00'), ends_at: at(d4, '13:30'), notify: true }), 'move with an end')
+  assert.equal(new Date(moved.starts_at).toISOString(), at(d4, '12:00'))
+  assert.equal(new Date(moved.ends_at).toISOString(), at(d4, '13:30'), 'the new end, on the new day')
+  await settle()
+  assert.equal((await jobsFor(b.id, 'modification')).length, 1, 'one email carries the whole change')
+  // An earlier day: never a day-long booking.
+  const back = await ok(owner.patch(`/api/bookings/${b.id}/move`, { table_id: DT.t1.id, starts_at: at(d3, '12:00'), ends_at: at(d3, '13:00') }), 'move back')
+  assert.equal(new Date(back.ends_at).getTime() - new Date(back.starts_at).getTime(), 60 * 60_000)
+  // An end at or before the start: 422, and the booking stays as it was.
+  const bad = await owner.patch(`/api/bookings/${b.id}/move`, { table_id: DT.t1.id, starts_at: at(d4, '12:00'), ends_at: at(d3, '13:00'), notify: true })
+  assert.equal(bad.status, 422, bad.body.slice(0, 200))
+  assert.match(bad.json.error, /ends_at must be after starts_at/)
+  const still = await row(b.id)
+  assert.equal(new Date(still.starts_at).toISOString(), at(d3, '12:00'), 'not moved')
+  assert.equal(new Date(still.ends_at).toISOString(), at(d3, '13:00'))
+  // Without ends_at a move keeps the booking's length, as before.
+  const kept = await ok(owner.patch(`/api/bookings/${b.id}/move`, { table_id: DT.t1.id, starts_at: at(d3, '13:00') }), 'move alone')
+  assert.equal(new Date(kept.ends_at).toISOString(), at(d3, '14:00'))
+})
+
+test('20: a date or time that is not real is 400 on /slots, /limits and admin-override, never a 500 or a day rolled on', async () => {
+  const d3 = G.day(3)
+  const get = q => owner.get('/api/bookings/' + q)
+  for (const [what, r] of [
+    ['/slots month 13', await get(`slots?venue_id=${G.id}&date=2026-13-01&covers=2`)],
+    ['/limits month 13', await get(`limits?venue_id=${G.id}&date=2026-13-01&time=12:00&covers=2`)],
+    ['/limits 30 February', await get(`limits?venue_id=${G.id}&date=2026-02-30&time=12:00&covers=2`)],
+    ['/limits 25:00', await get(`limits?venue_id=${G.id}&date=${d3}&time=25:00&covers=2`)],
+    ['/limits 12:60', await get(`limits?venue_id=${G.id}&date=${d3}&time=12:60&covers=2`)],
+  ]) assert.equal(r.status, 400, what + ': ' + r.status + ' ' + r.body.slice(0, 120))
+  const n0 = (await sql`SELECT count(*)::int AS n FROM bookings WHERE venue_id = ${G.id}`)[0].n
+  for (const [date, time] of [['2026-02-30', '12:00'], ['2026-13-01', '12:00'], [d3, '25:00']]) {
+    const r = await owner.post('/api/bookings/admin-override', { venue_id: G.id, date, time, covers: 2, table_ids: [], guest_name: 'Zql Not Real' })
+    assert.equal(r.status, 400, date + ' ' + time + ': ' + r.status + ' ' + r.body.slice(0, 120))
+  }
+  assert.equal((await sql`SELECT count(*)::int AS n FROM bookings WHERE venue_id = ${G.id}`)[0].n, n0, 'nothing booked')
+})
+
+test('21: comboForTables() filters the tenant itself: in system mode another tenant\'s tables are not at the venue', async () => {
+  const CB = await venue('Combos')
+  const n0 = (await sql`SELECT count(*)::int AS n FROM table_combinations WHERE venue_id = ${CB.id}`)[0].n
+  await assert.rejects(
+    withSystem(tx => comboForTables(tx, ids.b, CB.id, [CB.t1.id, CB.t2.id])),
+    e => e.statusCode === 422 && /not at this venue/.test(e.message),
+  )
+  assert.equal((await sql`SELECT count(*)::int AS n FROM table_combinations WHERE venue_id = ${CB.id}`)[0].n, n0, 'nothing added')
+  const made = await withSystem(tx => comboForTables(tx, ids.a, CB.id, [CB.t1.id, CB.t2.id]))
+  assert.equal(made.added, true)
+  const [c] = await sql`SELECT tenant_id, name FROM table_combinations WHERE id = ${made.combinationId}`
+  assert.equal(c.tenant_id, ids.a)
+  assert.equal(c.name, 'T1 + T2')
 })

@@ -1,17 +1,21 @@
 -- 346_bookings_staff_slots.sql
 --
 -- The staff grid (BK2, outstanding 163 and 164). get_available_slots() gains
--- p_staff and p_exclude_booking_id. The body is 070's with four changes:
+-- p_staff, p_exclude_booking_id and p_exclude_hold_id. The body is 070's with
+-- five changes:
 --   1. the book-ahead window RETURN runs only for guests (IF NOT p_staff);
 --   2. the cutoff CONTINUE runs only for guests (staff get started slots too);
 --   3. a cap-0 slot is skipped only for guests when zero_cap_display is
 --      'hidden': staff always get the 'unavailable' row;
---   4. the bookings SUM leaves out p_exclude_booking_id (an edit's own booking).
+--   4. the bookings SUM leaves out p_exclude_booking_id (an edit's own booking);
+--   5. the holds SUM leaves out p_exclude_hold_id (the staff member's own hold,
+--      when the office New booking's guest step names the limits of the time
+--      it holds: the hold's covers are the booking's, not someone else's).
 -- Guests (the three-argument calls) get the grid they got before.
 --
 -- When replacing get_available_slots() in a later migration, copy THIS body and
 -- keep: booking_is_occupying(), v_now := now(), v_local_today from venue TZ,
--- and the four p_staff / p_exclude_booking_id changes above.
+-- and the five p_staff / p_exclude_booking_id / p_exclude_hold_id changes above.
 --
 -- The three-argument function is dropped first: with it left in place a call
 -- with three arguments would match both and be ambiguous.
@@ -23,7 +27,8 @@ CREATE FUNCTION get_available_slots(
   p_date               date,
   p_covers             int     DEFAULT 1,
   p_staff              boolean DEFAULT false,
-  p_exclude_booking_id uuid    DEFAULT NULL
+  p_exclude_booking_id uuid    DEFAULT NULL,
+  p_exclude_hold_id    uuid    DEFAULT NULL
 )
 RETURNS SETOF slot_result
 LANGUAGE plpgsql STABLE AS $$
@@ -209,7 +214,9 @@ BEGIN
        WHERE h.venue_id = p_venue_id
          AND h.expires_at > now()
          AND h.starts_at  < v_slot_end
-         AND h.ends_at    > v_slot_ts;
+         AND h.ends_at    > v_slot_ts
+         -- (5) The staff member's own hold is left out of the count.
+         AND h.id IS DISTINCT FROM p_exclude_hold_id;
 
       v_result.slot_time           := v_slot_ts;
       v_result.sitting_closes_at   := v_sitting.closes_at;

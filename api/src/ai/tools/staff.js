@@ -24,9 +24,10 @@
 import { z } from 'zod'
 import { sql, withTenant, tenantSql } from '../../config/db.js'
 import { ToolError, callApi, audit, requireStaffPermission, isStaff } from '../context.js'
-import { loadBookingById, rescheduleBooking, CLOSED } from '../../services/guestBookingSvc.js'
+import { loadBookingById, rescheduleBooking } from '../../services/guestBookingSvc.js'
 import { allocateBestFit } from '../../services/occupancySvc.js'
 import { zonedInstant } from '../../../../shared/localInfo.js'
+import { canEmailGuest, isNewEmail } from '../../../../shared/bookingEmail.js'
 import {
   DateStr, TimeStr, StaffPartySize, localParts, longDate, whenText, reference,
   venueRules, nearestTimes, asTool, surnameOf, remember,
@@ -127,9 +128,10 @@ const OVERRIDE_HINT = ' If the staff member wants it anyway, call the tool again
 /**
  * How a new booking would go in. `limits` are the guest limits it goes past
  * (GET /api/bookings/limits, as text; [] = none). A free table or
- * combination at the time: { slot, limits } (the staff hold, then confirm).
- * None, and limits passed: { limits, date, time, tableIds, table }, booked
- * through admin-override on the best free fit (empty tableIds = the
+ * combination at the time: { slot, limits, table } (the staff hold, then
+ * confirm; table is the slot's table or combination by name). None, and
+ * limits passed: { limits, date, time, tableIds, table }, booked through
+ * admin-override on the best free fit (empty tableIds and no table = the
  * Unallocated row). None and no limit passed: refused with the nearest free
  * times (a table in use is never taken).
  */
@@ -138,7 +140,13 @@ async function newBookingPlan(ctx, venue, rules, { date, time, party_size }) {
   const limits = (lim?.limits || []).map(l => l.text)
   const rows = await staffSlots(ctx, venue, date, party_size)
   const row = rows.find(s => s.local === time)
-  if (row && hasPlace(row)) return { slot: row, limits }
+  if (row && hasPlace(row)) {
+    // The place the hold takes, by name, for the card's table line.
+    const [place] = await withTenant(ctx.tenantId, tx => row.table_id
+      ? tx`SELECT label FROM tables WHERE id = ${row.table_id} AND tenant_id = ${ctx.tenantId}`
+      : tx`SELECT name AS label FROM table_combinations WHERE id = ${row.combination_id} AND tenant_id = ${ctx.tenantId}`)
+    return { slot: row, limits, table: place?.label ?? null }
+  }
 
   if (!limits.length) {
     const free = rows.filter(s => hasPlace(s) && !(s.limits || []).length).map(s => s.local)
@@ -165,7 +173,8 @@ async function newBookingPlan(ctx, venue, rules, { date, time, party_size }) {
   return { limits, date, time, ...fit }
 }
 
-/** "Over the usual limits" card lines for a table plan. */
+/** "Over the usual limits" card lines for a plan: the slot's place (held),
+ *  admin-override's best fit, or the Unallocated row. */
 const tableLine = plan => plan.table
   ? 'Table: ' + plan.table
   : 'No free table fits: it goes on the Unallocated row to seat on the timeline'
@@ -185,10 +194,6 @@ async function moveCheck(ctx, b, { date, time, party_size }) {
 
 const ACTIVE = sql`b.status NOT IN ('cancelled', 'no_show')`
 
-// A new email (set and not the booking's own), and an open booking still to come.
-const newEmail = (b, email) => !!email && String(email).trim().toLowerCase() !== String(b.guest_email || '').trim().toLowerCase()
-const stillAhead = b => !CLOSED.includes(b.status) && !['arrived', 'seated'].includes(b.status)
-  && new Date(b.starts_at).getTime() > Date.now()
 
 // What Pepper is told about this file's tools, gathered by tools/index.js:
 // the place in the list (order, then the file name), the areas the tools
@@ -626,7 +631,7 @@ export const staffTools = [
       field('Phone', b.guest_phone, fields.guest_phone)
       if (!after.length) throw new ToolError('Nothing to change.', 422)
       // A new email on an open booking still ahead gets the confirmation (R6).
-      if (newEmail(b, fields.guest_email) && stillAhead(b)) lines.push('The booking confirmation is emailed to ' + fields.guest_email + '.')
+      if (isNewEmail(b, fields.guest_email) && canEmailGuest(b, { email: fields.guest_email })) lines.push('The booking confirmation is emailed to ' + fields.guest_email + '.')
       // A person's details (destructive): the person types the guest's surname.
       return { title: 'Update the guest details?', lines, before, after, confirmLabel: 'Update', confirm_word: surnameOf(b.guest_name) }
     },
@@ -637,7 +642,7 @@ export const staffTools = [
       if (!Object.keys(body).length) throw new ToolError('Nothing to change.', 422)
       // A new email: the server sends the confirmation to it when the booking
       // is open and still ahead (R6). Name and phone changes send nothing.
-      const send = newEmail(b, body.guest_email) ? { send_confirmation: true } : {}
+      const send = isNewEmail(b, body.guest_email) ? { send_confirmation: true } : {}
       await callApi(ctx, 'PATCH', `/api/bookings/${b.id}/guest`, { body: { ...body, ...send } })
       await audit(ctx, { tool: 'update_guest_details', input: { booking: reference(b.id), ...body }, ok: true, bookingId: b.id })
       const [row] = await bookingRows(ctx, sql`b.id = ${b.id}`, 1)

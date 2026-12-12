@@ -23,6 +23,7 @@ import { bookingDeposit, refundDeposit, refundRule } from './depositSvc.js'
 import { venueSlots } from '../routes/slots.js'
 import { rescheduleReminder } from './holdBooking.js'
 import { zonedInstant, localDateTime, addDays } from '../../../shared/localInfo.js'
+import { CLOSED_STATUSES } from '../../../shared/bookingEmail.js'
 
 // A fragment per query (postgres.js fragments are built inline). No group
 // name here: a page that shows one reads it through loadBusinessNames()
@@ -64,7 +65,7 @@ export async function loadBookingById(id) {
 }
 
 /** A booking in one of these statuses is closed: no changes, no more emails but its cancellation. */
-export const CLOSED = ['cancelled', 'no_show', 'checked_out']
+export const CLOSED = CLOSED_STATUSES
 
 export function canModify(booking) {
   if (booking.allow_guest_modify === false) return false
@@ -301,7 +302,8 @@ const SAFE_ZONE = tz => { try { new Intl.DateTimeFormat('en-GB', { timeZone: tz 
  * screens and Pepper show the lines before saving. Physical occupancy is
  * not a limit (a table in use still refuses where the booking is made).
  *
- *   venue    { id, tenant_id, timezone }
+ *   venue    { id, tenant_id, timezone } (the caller has checked it is the
+ *            tenant's; every query here filters venue.tenant_id too)
  *   rules    the venue's booking_rules row (loaded when not given)
  *   date     YYYY-MM-DD and time HH:MM, on the venue's clock
  *   covers   the party size
@@ -309,10 +311,13 @@ const SAFE_ZONE = tz => { try { new Intl.DateTimeFormat('en-GB', { timeZone: tz 
  *            the wall-clock text), party_size only when covers change,
  *            covers when either does; neither changed is []
  *   walkIn   a walk-in: only closed, blocked, party_size and covers
+ *   holdId   the staff member's own hold for this booking (the office New
+ *            booking's guest step): its covers are left out of the covers
+ *            count, as an edit's own booking is
  *   rows     the staff grid for date and covers (venueSlots with staff and
- *            the booking left out), loaded when not given
+ *            the booking and hold left out), loaded when not given
  */
-export async function bookingLimits(tx, { venue, rules = null, date, time, covers, booking = null, walkIn = false, rows = null }) {
+export async function bookingLimits(tx, { venue, rules = null, date, time, covers, booking = null, walkIn = false, holdId = null, rows = null }) {
   const tz = SAFE_ZONE(venue.timezone || 'UTC')
   covers = Number(covers)
   time = String(time).slice(0, 5)
@@ -326,10 +331,10 @@ export async function bookingLimits(tx, { venue, rules = null, date, time, cover
     if (!timeLines && !coversChanged) return []
   }
   if (!rules) {
-    [rules] = await tx`SELECT * FROM booking_rules WHERE venue_id = ${venue.id}`
+    [rules] = await tx`SELECT * FROM booking_rules WHERE venue_id = ${venue.id} AND tenant_id = ${venue.tenant_id}`
     rules ||= {}
   }
-  if (!rows) rows = await venueSlots(tx, venue, date, covers, { staff: true, excludeBookingId: booking?.id ?? null })
+  if (!rows) rows = await venueSlots(tx, venue, date, covers, { staff: true, excludeBookingId: booking?.id ?? null, excludeHoldId: holdId })
 
   // No query from here on: GET /bookings/slots calls this for every row.
   const nowMs   = Date.now()
@@ -399,17 +404,18 @@ export async function bookingLimits(tx, { venue, rules = null, date, time, cover
 /**
  * One of the venue's combinations for exactly these tables, made when there
  * is none (R5): every table must be an active table at the venue (else 422).
+ * Every query filters the tenant too (the caller has checked the venue).
  * An active combination with exactly these members first, then any; else a
  * new one named the labels joined with ' + ' in floor order, seating the
  * tables' seats added up (one fewer as its minimum). Returns
  * { combinationId, tableId (the first in floor order), added }.
  */
-export async function comboForTables(tx, venueId, tableIds) {
+export async function comboForTables(tx, tenantId, venueId, tableIds) {
   const ids = [...new Set(tableIds)]
   const tables = await tx`
     SELECT id, label, max_covers
       FROM tables
-     WHERE venue_id = ${venueId} AND id = ANY(${ids}::uuid[])
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND id = ANY(${ids}::uuid[])
        AND is_active = true AND is_unallocated = false
      ORDER BY sort_order, label
   `
@@ -417,7 +423,7 @@ export async function comboForTables(tx, venueId, tableIds) {
   const [found] = await tx`
     SELECT c.id
       FROM table_combinations c
-     WHERE c.venue_id = ${venueId}
+     WHERE c.tenant_id = ${tenantId} AND c.venue_id = ${venueId}
        AND (SELECT array_agg(m.table_id ORDER BY m.table_id) FROM table_combination_members m WHERE m.combination_id = c.id)
          = (SELECT array_agg(x ORDER BY x) FROM unnest(${ids}::uuid[]) x)
      ORDER BY c.is_active DESC, c.created_at
@@ -428,7 +434,7 @@ export async function comboForTables(tx, venueId, tableIds) {
   const [made] = await tx`
     INSERT INTO table_combinations (tenant_id, venue_id, name, min_covers, max_covers, is_active)
     SELECT v.tenant_id, v.id, ${tables.map(t => t.label).join(' + ')}, ${Math.max(1, seats - 1)}, ${seats}, true
-      FROM venues v WHERE v.id = ${venueId}
+      FROM venues v WHERE v.id = ${venueId} AND v.tenant_id = ${tenantId}
     RETURNING id
   `
   for (const t of tables) {
