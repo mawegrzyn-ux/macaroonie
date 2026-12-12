@@ -21,16 +21,27 @@
 // The usage record (migration 270): each search goes through useSearchUse()
 // (lib/usage.js): the words and how many pages matched, whether they were
 // handed to Pepper, and what was opened (a menu page or a saved report).
+//
+// Recent (12 Dec 2026): in the window over a page (never Home's own bar, and
+// never on a shared device), an empty box shows up to RECENT_SHOWN chips of
+// the pages the person opened lately: this tab's (pagesThisTab()) before their
+// own record's (GET /api/usage/recent), merged by recentPages()
+// (shared/navSearch.js) over the same menu the bar searches. The arrow keys
+// move through them and Enter opens the one lit; the first letter typed
+// replaces them; with nothing to show nothing is drawn. A chip opened is a
+// page opened, not a search.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import * as LucideIcons from 'lucide-react'
 import { Search, X, Sparkles, BarChart3, Star, CornerDownLeft } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { useSearchUse } from '@/lib/usage'
-import { searchNavTree, searchReports } from '@shared/navSearch.js'
+import { useSearchUse, pagesThisTab } from '@/lib/usage'
+import { useSharedDevice } from '@/lib/sharedDevice'
+import { menuLinks } from '@/components/home/Pins'
+import { searchNavTree, searchReports, recentPages } from '@shared/navSearch.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
@@ -78,11 +89,26 @@ function useReportMatches(query, enabled) {
   }, [q.data, query, searching])
 }
 
+// The pages to offer while the box is empty (the window only, not on a
+// shared device, where the record is the signed-in account's from every
+// device and this tab's list outlives Lock): [] otherwise.
+function useRecentPages(tree, enabled) {
+  const api = useApi()
+  const { pathname } = useLocation()
+  const q = useQuery({ queryKey: ['usage-recent'], queryFn: () => api.get('/usage/recent'), enabled, staleTime: 30_000, retry: false })
+  const links = useMemo(() => menuLinks(tree), [tree])
+  return useMemo(() => {
+    if (!enabled) return []
+    return recentPages({ tab: pagesThisTab(), server: q.data?.paths, links, current: pathname })
+  }, [enabled, q.data, links, pathname])
+}
+
 /**
  * The bar. `autoFocus` (the overlay), `onDone` (called after anything is
  * opened or handed over, and on Escape with an empty box: the overlay
  * closes), `inline` (Home: registers itself so Ctrl+K focuses it, and shows
- * `suggestions`, asks to tap, while the box is empty).
+ * `suggestions`, asks to tap, while the box is empty). Not inline, an empty
+ * box shows the Recent chips (useRecentPages()).
  */
 export default function AskBar({ autoFocus = false, onDone, inline = false, suggestions = [] }) {
   const api = useApi()
@@ -97,13 +123,16 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
   const found = useMemo(() => searchNavTree(tree, query), [tree, query])
   const reports = useReportMatches(query, (me?.permissions?.reports ?? 'none') !== 'none')
   const text = query.trim()
+  const { device } = useSharedDevice()
+  const recent = useRecentPages(tree, !inline && !device && !text)
 
   const rows = useMemo(() => {
-    if (!text) return []
+    if (!text) return recent.map(r => ({ kind: 'recent', key: 'recent:' + r.route, route: r.route, label: r.label, icon: r.icon }))
     const pages = (found || []).slice(0, PAGES_SHOWN).map(r => ({ kind: 'menu', key: r.key, route: r.route, label: r.label, icon: r.icon, description: r.description, place: r.path }))
     const reps = reports.map(r => ({ kind: 'report', key: 'report:' + r.id, route: '/reports/' + encodeURIComponent(r.id), label: r.name, description: r.description, starred: r.starred, id: r.id }))
     return [...pages, ...reps, ...(canAskAi ? [{ kind: 'pepper', key: 'pepper' }] : [])]
-  }, [text, found, reports, canAskAi])
+  }, [text, recent, found, reports, canAskAi])
+  const recentRows = rows.filter(r => r.kind === 'recent')
 
   // The usage record: one search per run of words.
   const searchUse = useSearchUse()
@@ -130,7 +159,8 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
   function openRow(row) {
     if (!row) return
     if (row.kind === 'pepper') { handToPepper(); return }
-    searchUse.picked(row.kind, row.route)
+    // A Recent chip is a page opened (usePageUse() records it), never a search.
+    if (row.kind !== 'recent') searchUse.picked(row.kind, row.route)
     navigate(row.route)
     finish()
   }
@@ -142,7 +172,11 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
       e.preventDefault()
       setCur(c => (c <= 0 ? rows.length - 1 : c - 1))
     } else if (e.key === 'Enter') {
-      if (!text) return
+      // An empty box: Enter opens the Recent chip lit, and with none lit does nothing.
+      if (!text) {
+        if (cur >= 0 && rows[cur]) { e.preventDefault(); openRow(rows[cur]) }
+        return
+      }
       e.preventDefault()
       if (cur >= 0) openRow(rows[cur])
       else if (canAskAi) handToPepper()
@@ -185,8 +219,8 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
           placeholder={canAskAi ? 'Search or ask ' + ASSISTANT_NAME : 'Search for a page'}
           aria-label={canAskAi ? 'Search or ask ' + ASSISTANT_NAME : 'Search for a page'}
           role="combobox"
-          aria-expanded={!!text}
-          aria-controls="ask-results"
+          aria-expanded={!!text || recentRows.length > 0}
+          aria-controls={text ? 'ask-results' : 'ask-recent'}
           aria-activedescendant={cur >= 0 ? 'ask-row-' + cur : undefined}
           data-testid="ask-input"
           className={cn('w-full pl-11 rounded-lg bg-background text-base touch-manipulation placeholder:text-muted-foreground/80',
@@ -219,6 +253,28 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
               <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" /> {s}
             </button>
           ))}
+        </div>
+      )}
+
+      {!text && recentRows.length > 0 && (
+        <div data-testid="ask-recent">
+          <p id="ask-recent-head" className="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Recent</p>
+          <div id="ask-recent" role="listbox" aria-labelledby="ask-recent-head" className="flex flex-wrap gap-2">
+            {recentRows.map(r => {
+              const Icon = iconOf(r.icon)
+              const i = rows.indexOf(r)
+              return (
+                <button key={r.key} type="button" id={'ask-row-' + i} role="option" aria-selected={i === cur}
+                  onMouseEnter={() => setCur(i)} onClick={() => openRow(r)}
+                  data-testid="ask-recent-page" data-route={r.route}
+                  className={cn('inline-flex items-center gap-1.5 max-w-full min-h-[48px] rounded-full border px-4 text-sm text-left touch-manipulation',
+                    i === cur ? 'bg-accent' : 'bg-background hover:bg-accent')}>
+                  <Icon className="w-3.5 h-3.5 text-primary shrink-0" />
+                  <span className="min-w-0 break-words">{r.label}</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
       )}
 

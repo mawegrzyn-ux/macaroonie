@@ -247,3 +247,47 @@ export function searchReports(list, query, max = REPORT_RESULTS_MAX) {
   out.sort((a, b) => b.score - a.score || String(a.report.name).localeCompare(String(b.report.name)))
   return out.slice(0, max).map(x => x.report)
 }
+
+/**
+ * Recent pages: the chips the search window shows while its box is empty
+ * (components/layout/AskBar.jsx, 12 Dec 2026). How many show at most.
+ */
+export const RECENT_SHOWN = 5
+
+// An address as the menu holds it: no query or hash, no slash at the end.
+function recentKey(p) {
+  if (typeof p !== 'string') return null
+  let out = p.split(/[?#]/)[0]
+  if (out.length > 1) out = out.replace(/\/+$/, '')
+  return out || null
+}
+
+/**
+ * The pages to offer as recent, newest first: this tab's pages (`tab`, newest
+ * first, kept in the browser) before the server's (`server`, GET
+ * /api/usage/recent, newest first), each page once, without the page open
+ * now (`current`) and Home ('/'), and only pages that are exactly a route of
+ * the person's menu links (`links`: { route, label, icon }, the menu the ask
+ * bar searches), so a page they can no longer open never shows. Each is
+ * named and drawn from its link: { route, label, icon }. At most `max`.
+ */
+export function recentPages({ tab = [], server = [], links = [], current = null, max = RECENT_SHOWN } = {}) {
+  const byRoute = new Map()
+  for (const l of Array.isArray(links) ? links : []) {
+    if (l?.route && !byRoute.has(l.route)) byRoute.set(l.route, l)
+  }
+  const now = recentKey(current)
+  const seen = new Set()
+  const out = []
+  const list = [...(Array.isArray(tab) ? tab : []), ...(Array.isArray(server) ? server : [])]
+  for (const p of list) {
+    if (out.length >= max) break
+    const route = recentKey(p)
+    if (!route || route === '/' || route === now || seen.has(route)) continue
+    seen.add(route)
+    const link = byRoute.get(route)
+    if (!link) continue
+    out.push({ route, label: link.label || route, icon: link.icon || null })
+  }
+  return out
+}

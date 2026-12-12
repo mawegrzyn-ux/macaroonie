@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import {
   searchTerms, searchWords, searchNavTree, scoreLink, matchLink, navDescription, exactRoutes, placeText,
   NAV_KEYWORDS, NAV_DESCRIPTIONS, NAV_SECTION_DESCRIPTIONS, DESCRIPTION_MAX, SEARCH_WEIGHTS, STOP_WORDS,
-  wordForms, FORM_PENALTY,
+  wordForms, FORM_PENALTY, recentPages, RECENT_SHOWN,
 } from '../navSearch.js'
 
 // A small tree in /api/me's nav_tree shape: sections with links, a link
@@ -326,4 +326,68 @@ test('searchReports: names before descriptions, every term, starred first among 
   assert.deepEqual(searchReports(list, 'nothing'), [])
   const many = Array.from({ length: 9 }, (_, i) => ({ id: String(i), name: 'Sales ' + i }))
   assert.equal(searchReports(many, 'sales').length, 5)
+})
+
+// Recent pages (the search window's Recent chips, 12 Dec 2026): the person's
+// menu links as AskBar passes them (Pins.jsx menuLinks(): route, label, icon).
+const LINKS = [
+  { route: '/', label: 'Home', icon: 'Home' },
+  { route: '/rota', label: 'Rota', icon: 'CalendarRange' },
+  { route: '/staff', label: 'Team members', icon: 'UsersRound' },
+  { route: '/cash-recon', label: 'Cash recon', icon: 'Banknote' },
+  { route: '/stock', label: 'Stock', icon: 'Boxes' },
+  { route: '/food-safety', label: 'Food safety', icon: 'Thermometer' },
+  { route: '/bookings', label: 'Bookings', icon: 'BookOpen' },
+  { route: '/reports', label: 'Reports', icon: 'BarChart3' },
+  { route: '/backlog', label: 'Backlog', icon: 'KanbanSquare' },
+]
+const routes = list => list.map(r => r.route)
+
+test('recentPages: this tab\'s pages first, then the server\'s, each page once', () => {
+  const got = recentPages({ tab: ['/stock', '/rota'], server: ['/rota', '/bookings', '/stock', '/cash-recon'], links: LINKS })
+  assert.deepEqual(routes(got), ['/stock', '/rota', '/bookings', '/cash-recon'])
+  // The same path twice in one list, and with a slash at the end or a query, is one page.
+  assert.deepEqual(routes(recentPages({ tab: ['/rota/', '/rota?week=2026-12-07'], server: ['/rota', '/staff', '/staff'], links: LINKS })), ['/rota', '/staff'])
+  // Nothing from this tab yet (a fresh load): the server's order stands.
+  assert.deepEqual(routes(recentPages({ server: ['/food-safety', '/rota'], links: LINKS })), ['/food-safety', '/rota'])
+})
+
+test('recentPages: the page open now and Home are left out', () => {
+  const got = recentPages({ tab: ['/rota', '/', '/stock'], server: ['/', '/rota', '/bookings'], links: LINKS, current: '/rota' })
+  assert.deepEqual(routes(got), ['/stock', '/bookings'])
+  assert.deepEqual(routes(recentPages({ tab: ['/stock/'], server: ['/stock'], links: LINKS, current: '/stock' })), [], 'the page open now, however it is written')
+})
+
+test('recentPages: only exact routes of the person\'s menu, never a page they can no longer open', () => {
+  const got = recentPages({
+    tab: ['/mobile/today', '/rota'],
+    server: ['/wages-secret', '/reports/:id', '/reports/2f6c1d1e-5b7a-4c3e-9a51-0c8e8f2b9d10', '/mobile', '/reports', '/stock/counts'],
+    links: LINKS,
+  })
+  assert.deepEqual(routes(got), ['/rota', '/reports'])
+  assert.deepEqual(recentPages({ tab: ['/rota'], server: ['/stock'], links: [] }), [], 'no menu, no pages')
+  // Odd input never throws.
+  assert.deepEqual(recentPages({ tab: null, server: 'x', links: null }), [])
+  assert.deepEqual(recentPages(), [])
+  assert.deepEqual(routes(recentPages({ tab: [null, 42, '', '/rota'], server: [undefined], links: LINKS })), ['/rota'])
+})
+
+test('recentPages: at most RECENT_SHOWN, newest first', () => {
+  assert.equal(RECENT_SHOWN, 5)
+  const got = recentPages({ tab: ['/rota', '/staff', '/cash-recon'], server: ['/stock', '/food-safety', '/bookings', '/reports'], links: LINKS })
+  assert.deepEqual(routes(got), ['/rota', '/staff', '/cash-recon', '/stock', '/food-safety'])
+  // A page left out (not in the menu, the current one) doesn't take a place.
+  const skipped = recentPages({ tab: ['/gone', '/rota', '/staff'], server: ['/x', '/cash-recon', '/stock', '/food-safety', '/bookings'], links: LINKS, current: '/staff' })
+  assert.deepEqual(routes(skipped), ['/rota', '/cash-recon', '/stock', '/food-safety', '/bookings'])
+})
+
+test('recentPages: each page is named and drawn from the person\'s own menu link', () => {
+  const got = recentPages({ tab: ['/staff'], server: ['/backlog', '/rota'], links: LINKS })
+  assert.deepEqual(got, [
+    { route: '/staff', label: 'Team members', icon: 'UsersRound' },
+    { route: '/backlog', label: 'Backlog', icon: 'KanbanSquare' },
+    { route: '/rota', label: 'Rota', icon: 'CalendarRange' },
+  ])
+  // A link with no icon: none (the bar draws its default).
+  assert.deepEqual(recentPages({ tab: ['/x'], links: [{ route: '/x', label: 'X' }] }), [{ route: '/x', label: 'X', icon: null }])
 })

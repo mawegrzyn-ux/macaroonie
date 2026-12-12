@@ -13,6 +13,8 @@
 // group-wide report subjects carry no person (decision 8 of the strategy).
 // Since step 7d (migration 284) also Home's suggestions: each one shown,
 // opened, pinned or dismissed, with the rule that found it and its page.
+// Since 12 Dec 2026 recentPaths() reads a person's own pages back to them
+// (GET /api/usage/recent, the search window's Recent chips).
 
 import { withTenant, systemSql } from '../config/db.js'
 import { RULES } from './suggestions.js'
@@ -90,6 +92,40 @@ export async function recordUsage(tenantId, userSub, events, now = Date.now()) {
       'tenant_id', 'user_sub', 'kind', 'at', 'path', 'query', 'results', 'pepper', 'picked', 'rule', 'act')}
   `)
   return rows.length
+}
+
+// Recent pages (the search window's Recent chips, components/layout/AskBar.jsx):
+// how far back, and how many paths at most.
+export const RECENT_DAYS = 30
+export const RECENT_MAX = 20
+
+/**
+ * The pages one person opened in one group lately, newest first, each path
+ * once: only their own page rows (tenant and sub), the last RECENT_DAYS days,
+ * at most RECENT_MAX. Home ('/'), the phone pages ('/mobile', '/mobile/...')
+ * and any address with an id in it (':id') are left out: Home and the phone
+ * pages aren't in the office menu, and an id can't be opened again from the
+ * record. The browser keeps only those in the person's menu now.
+ */
+export async function recentPaths(tenantId, sub) {
+  if (!tenantId || !sub) return []
+  const rows = await withTenant(tenantId, tx => tx`
+    SELECT path, max(at) AS last
+      FROM usage_events
+     WHERE tenant_id = ${tenantId}
+       AND user_sub = ${sub}
+       AND kind = 'page'
+       AND at > now() - make_interval(days => ${RECENT_DAYS})
+       AND path IS NOT NULL
+       AND path <> '/'
+       AND path <> '/mobile'
+       AND path NOT LIKE '/mobile/%'
+       AND strpos(path, ':id') = 0
+     GROUP BY path
+     ORDER BY last DESC, path
+     LIMIT ${RECENT_MAX}
+  `)
+  return rows.map(r => r.path)
 }
 
 /** The hourly clean-up (jobs/ai-cleanup.js): rows older than KEEP_DAYS go, and dismissed suggestions past their time. */
