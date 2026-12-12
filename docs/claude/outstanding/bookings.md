@@ -129,3 +129,8 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **187. The drawer's day-and-end save can half apply** *(noted 11 Dec 2026, BK2 A; done 12 Dec 2026, BK2 A fix round)*
 - ~~The drawer's date and time editor saves `/move`, then `/duration`. When `/duration` refuses (a 422 for an end it judges wrong after the move), the move has already gone through and stays; the drawer shows it with the refusal. Seen in the code; it was so before BK2.~~ — done 12 Dec 2026 (the review found it failing every time on a change of day with a new end, the end built on the old day, and the ticked email lost): `PATCH /:id/move` takes `ends_at`, and the drawer sends the new start and end in one request, the end on the new start's day. `/duration` is for a new end alone.
+
+**189. Found in BK2 A's fix round, not built** *(noted 12 Dec 2026, BK2 A)*
+- `GET /api/bookings?date=` (`ListQuery`) still takes a date that only matches the pattern (30 February), the same kind as the fix round's finding 3. Use the `Day` schema there too.
+- Several `booking_rules` reads have no `tenant_id` filter of their own: `/slots`, POST `/`, admin-override and `/relocate` in `routes/bookings.js`, `rescheduleBooking()` in `guestBookingSvc.js` and `holdBooking.js`. They run inside `withTenant()`, so RLS holds, but rule 1 asks for the filter. `venueSlots()`' combination subquery has none either (older than BK2).
+- The phone's Time editor saves with `/move` then `/guest` when the covers change too. If `/guest` fails, the move stays and its email is not sent: the same shape as 187, on the phone. `/move` could take the covers the way it now takes `ends_at`.
