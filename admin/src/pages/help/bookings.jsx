@@ -103,15 +103,15 @@ export function Section() {
 
       <H3>Reassigning a table or combination</H3>
       <P>
-        Click <strong>Override</strong> in the Table assignment section. You will see a list of
-        all active tables with checkboxes — you can select one table or multiple tables. The
-        checkboxes are pre-ticked with the booking's current table assignment so you can see
-        exactly what is already assigned and make targeted changes.
+        Tap the table button under the time. The restaurant&apos;s tables show as tiles by section,
+        the booking&apos;s own picked, the same picker as on the phone. A table someone else has while
+        this booking is on shows who and from when (Ann 19:00), including a booking from the day
+        before that runs past midnight. Tap a tile to pick it or take it off.
       </P>
       <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
         <li>Select a <strong>single table</strong> — the booking moves to that table alone.</li>
-        <li>Select <strong>multiple tables</strong> — Macaroonie finds a matching pre-configured combination or creates one automatically. The new combination will also appear in the Tables page for future use.</li>
-        <li>Select <strong>Unallocated</strong> at the top of the list to move the booking out of any table assignment. It will appear in the orange Unallocated row on the Timeline and can be dragged to a real table later.</li>
+        <li>Select <strong>multiple tables</strong> — the line under the tiles reads <strong>Join tables: T1 + T2</strong>. Macaroonie finds a matching pre-configured combination or creates one automatically. The new combination will also appear in the Tables page for future use.</li>
+        <li>Select <strong>Unallocated</strong> under the tiles to move the booking out of any table assignment. It will appear in the orange Unallocated row on the Timeline and can be dragged to a real table later.</li>
         <li>The amber box names a party outside what the tables picked seat (6 people at T4, which seats 2 to 4), and several tables that aren&apos;t one of the venue&apos;s combinations: they are added as one when you save, or the venue&apos;s own combination is used when it has those exact tables.</li>
       </ul>
       <P>
@@ -210,7 +210,7 @@ export function Section() {
 
       <H3>Changing a booking from the phone</H3>
       <P>
-        With Bookings Manage, the booking&apos;s details end with an <strong>Edit</strong> row of four
+        With Bookings Manage, the booking&apos;s details end with an <strong>Edit</strong> row of five
         buttons. Each opens in the same panel with its own <strong>Save</strong> and{' '}
         <strong>Cancel</strong>; Save changes the booking as the office booking drawer does, and
         every screen shows the change. If a save is refused, the reason shows under Save and what
@@ -220,16 +220,23 @@ export function Section() {
       <DataTable
         head={['Button', 'What you can change']}
         rows={[
-          ['Guest', 'The name, phone and email. Leave the email empty for no email. The name can\'t be empty. A new email on a booking still to come ticks Send the booking confirmation to the new address; otherwise Email the guest the new details (off) sends the change.'],
+          ['Guest', 'The name, phone, email and the guest\'s own notes (allergies, occasion; up to 1000 characters). Leave the email empty for no email. The name can\'t be empty. The guest\'s notes are not in their emails. A new email on a booking still to come ticks Send the booking confirmation to the new address; otherwise Email the guest the new details (off) sends the change.'],
           ['Time', 'The day, the time (to the minute) and the covers. The booking keeps its table and its length, and any time can be picked, as in the office. If the table is taken at the new time it says That table is taken then and nothing changes. The amber box names the limits the new time or covers go past, and Save reads Save past the limits. Email the guest the new details is ticked: untick it to send nothing. When the booking moves to another day, the list goes to that day.'],
-          ['Table', 'The restaurant\'s tables by section, the booking\'s own ticked. A table someone else has then shows who and when (Ann 19:00). Pick one table and anyone in the way is moved to another table, as when you drag a booking on the Timeline; the panel then lists who moved (Moved: Bob to T5). Tick two or more and Join tables puts the booking on them together, if they are all free then. Unallocated takes it off any table. A locked booking in the way stops the change, with the reason. The amber box says when the party is outside what you picked seats, or when the tables aren\'t one of the restaurant\'s combinations (they are added as one). Email the guest the new details is off unless you tick it.'],
-          ['Notes', 'The staff notes. The guest\'s own notes show above them and can\'t be changed here.'],
+          ['Ends', 'The end time, on the restaurant\'s clock. An end at or before the start time is the next day (a booking past midnight), and the panel says so with the booking\'s length. If the table is taken before then it says The table is taken before then. Email the guest the new details is ticked: untick it to send nothing.'],
+          ['Table', 'The restaurant\'s tables by section, the booking\'s own picked. A table someone else has then shows who and when (Ann 19:00), also a booking from the day before that runs past midnight. Pick one table and a box says before you save who would be moved to another table to make room (Saving moves: Bob (2) T2 to T1), or No one else moves; Save then moves them, as when you drag a booking on the Timeline, and the panel lists who moved (Moved: Bob to T5). Tick two or more and Join tables puts the booking on them together, if they are all free then. Unallocated takes it off any table. A locked booking in the way stops the change, with the reason. The amber box says when the party is outside what you picked seats, or when the tables aren\'t one of the restaurant\'s combinations (they are added as one). Email the guest the new details is off unless you tick it.'],
+          ['Notes', 'The staff notes. The guest\'s own notes show above them: change those under Guest.'],
         ]}
       />
       <P>
         As in the office, a change sends the guest an email only when its tick is on (see Telling
         the guest about a change), and the reminder moves with a new time. A cancelled booking
         can&apos;t be changed. People with Bookings View see the details without the Edit row.
+      </P>
+      <P>
+        If someone changes the booking on another phone or in the office while you have an editor
+        open, an amber line says <strong>Changed on another device</strong>. Tap{' '}
+        <strong>Load the latest</strong> to start the editor again from the booking as it is now;
+        Save without it changes only what you changed.
       </P>
 
       <H3>Making a booking from the phone</H3>
@@ -241,32 +248,50 @@ export function Section() {
         head={['Way', 'How it works']}
         rows={[
           ['Free times', 'Pick the restaurant, the day and the covers (any party size, any day), then a time. Every time of the day with a free table for that many is listed: the times your website offers in white, times past a limit in amber with a ! (a blocked time, inside the cutoff, past the booking window, a party over the usual size). Tap an amber time and the box under the times says what it goes past; the button reads Book past the limits. Today, times that began more than 15 minutes ago are left out. On a day closed in the schedule it says so: use Choose a table. The time and its table are held for a few minutes while you add the guest\'s name, phone, email (optional) and notes; Book confirms it and the list moves to its day. Cancel lets the time go.'],
-          ['Choose a table', 'Pick the day, the time (today it starts at the next quarter hour; any minute can be typed) and the covers, then the table. A table that is busy then shows who has it; tapping it asks again (T4 is busy at 19:00: Ann (2). Tap again to book it anyway). Tick two or more tables to join them. Then the guest\'s name, phone, email (optional) and notes, and Book. The box above Book lists the limits the day, time and covers go past, with the table lines, and Book reads Book past the limits.'],
-          ['Walk-in', 'For today, now (the restaurant\'s time, shown at the top and kept up to date while you pick; Seat now books the time you tap it). Pick the covers and the table: free tables come first, and a busy one asks again. A name and phone are optional (the name is Walk In when left empty), and there is no email. Seat now makes the booking already Seated. The box names a closed day, a blocked time, the party size or the covers limit, and Seat now then reads Book past the limits.'],
+          ['Choose a table', 'Pick the day, the time (today it starts at the next quarter hour; any minute can be typed) and the covers, then the table. A table that is busy then shows who has it; tapping it asks again (T4 is busy at 19:00: Ann (2). Tap again to book it anyway). Tick two or more tables to join them, or pick Unallocated for no table yet (it goes in the Unallocated row on the Timeline). Then the guest\'s name, phone, email (optional) and notes, and Book. The box above Book lists the limits the day, time and covers go past, with the table lines, and Book reads Book past the limits.'],
+          ['Walk-in', 'For today, now (the restaurant\'s time, shown at the top and kept up to date while you pick; Seat now books the time you tap it). Pick the covers and the table: free tables come first, and a busy one asks again. A name and phone are optional (the name is Walk In when left empty), and there is no email. The booking is marked as a walk-in (see Walk-ins below). Seat now makes the booking already Seated. The box names a closed day, a blocked time, the party size or the covers limit, and Seat now then reads Book past the limits.'],
         ]}
       />
+      <P>
+        After Book or Seat now, the page goes to the booking&apos;s restaurant and day and opens the new
+        booking, so you can check it or change it straight away.
+      </P>
 
       <H3>Free if others move</H3>
       <P>
-        Under Free times, a second group of times in amber, <strong>Free if others move</strong>, shows
-        times that have room but no free table that fits, where moving other bookings to other tables
-        would free a set of joined tables for the party. Your website&apos;s booking widget moves
-        bookings the same way, within the same limits.
+        Under Free times on the phone, and under the times in the office&apos;s New booking, a group of
+        times in amber, <strong>Free if others move</strong>, shows times that have room but no free
+        table that fits, where moving other bookings to other tables would free a set of joined
+        tables for the party. Each says who would move and where, for example{' '}
+        <strong>Free if others move: Smith (4) T4 to T6, Lee (2) T5 to T7</strong>. Your
+        website&apos;s booking widget moves bookings the same way, within the same limits.
       </P>
       <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
-        <li>The first tap on an amber time says other bookings will move; tap <strong>Tap again to move them and hold it</strong> to go ahead.</li>
-        <li>The other bookings are moved at once and the time is held. The phone doesn&apos;t list who moved; they show on their new tables in the lists.</li>
-        <li>They stay moved even if you then cancel the new booking: the guest form says so.</li>
+        <li>On the phone the first tap on an amber time names who will move; tap <strong>Tap again to move them and hold it</strong> to go ahead. In the office, pick the time (it names them again) and press Continue.</li>
+        <li>The other bookings are moved at once and the time is held. The guest form then says who moved: <strong>Moved for this time: Smith (4) to T6, Lee (2) to T7. They stay moved if you cancel.</strong></li>
+        <li>They stay moved even if you then cancel the new booking.</li>
         <li>If the time has come free since the list was shown (someone cancelled), nobody is moved and the time is simply held.</li>
         <li>If the time has gone since the list was shown, it says No longer free, pick another time, and the times reload.</li>
         <li>A time is offered only when everyone in the way can move to another table at the same time. So never when someone there has arrived or is seated, a booking there is locked, or a time on those tables is being held for someone. You see fewer amber times than before.</li>
         <li>If the bookings in the way change as you tap (one is seated, moved or changed), or a table they would move to is being booked at that moment, nobody moves and it says The other bookings can no longer be moved: pick the time again, and the times reload. On your website the guest is told no tables are available for that time.</li>
       </ul>
 
+      <H3>Walk-ins</H3>
+      <P>
+        A booking made with a Walk-in or Walk In button is marked as a walk-in: a green{' '}
+        <strong>Walk-in</strong> label shows by its name on the Timeline, the Bookings list, the
+        phone&apos;s timeline, guest list and booking panel, and next to its reference in the booking
+        drawer. The mark stays if you give the walk-in a name, and typing Walk In as a guest&apos;s
+        name does not make a booking a walk-in. Reports count walk-ins under Booked through as{' '}
+        <strong>Walked in</strong>. Walk-ins made before this mark came in are not marked.
+      </P>
+
       <H3>Viewing all bookings</H3>
       <P>
         The <strong>Bookings</strong> page in the sidebar shows a searchable, filterable list of
         all bookings across all dates — useful for looking up a specific guest or reference number.
+        Its times, its Today and the sittings summary are the selected restaurant&apos;s own clock,
+        whatever time zone this computer is set to, and so is the CSV download.
       </P>
     </section>
   )
