@@ -8,10 +8,11 @@ What is not built, known limits and follow-ups now live in one file per area, `d
 
 | Area file | Items |
 |---|---|
-| [`bookings`](outstanding/bookings.md) | 1, 4, 6 |
+| [`bookings`](outstanding/bookings.md) | 1, 4 |
 | [`cash`](outstanding/cash.md) | 2, 12, 17, 20, 47 |
 | [`core`](outstanding/core.md) | 4, 7, 57 |
 | [`dashboards`](outstanding/dashboards.md) | 38 |
+| [`emails`](outstanding/emails.md) | 6, 191 |
 | [`general`](outstanding/general.md) | 42, 44, 46 |
 | [`hs`](outstanding/hs.md) | - |
 | [`hub`](outstanding/hub.md) | 35 |

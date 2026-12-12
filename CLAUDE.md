@@ -58,7 +58,8 @@ The areas:
 | Area file | Covers |
 |---|---|
 | `docs/claude/areas/core.md` | Multitenancy and RLS, Auth0 login and tenant selection, roles and module permissions (Access), team, platform admin, migrations, sealed secrets, environment variables, the dev tools (backlog, issue log, feature requests, changelog), the full repo structure |
-| `docs/claude/areas/bookings.md` | Bookings, the timeline, schedule and slots, tables and combinations, booking rules, customers, the reservations widget, deposits, booking emails and email monitoring |
+| `docs/claude/areas/bookings.md` | Bookings, the timeline, schedule and slots, tables and combinations, booking rules, customers, the reservations widget, deposits, booking emails |
+| `docs/claude/areas/emails.md` | Guest emails: the designer, the block model, rich text and its sanitiser, the MJML renderer, the look, the kinds registry (`shared/emails/`), sending (`sendEmail()`, providers, credentials), the email log and email monitoring |
 | `docs/claude/areas/website.md` | The website builder and page builder blocks, Eta templates, publish and staging, custom domains, brand and theme, the theme maker, the media library, reviews, SEO |
 | `docs/claude/areas/menus.md` | Menus and publishing (releases), option groups, allergens and dietary tags, the print designer, tax rates, combos (meal deals), menu times, translations, the Deliveroo file |
 | `docs/claude/areas/ordering.md` | Online ordering (collection), promotions, payment gateways, Stripe Connect |
