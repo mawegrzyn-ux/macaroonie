@@ -1,10 +1,8 @@
-// Bookings: tables, the schedule, rules, customers, bookings and a hold;
-// later (fillLate), the booking emails' template and settings.
+// Bookings: tables, the schedule, rules, customers, bookings and a hold.
+// The booking emails' template and settings are the emails area's (emails.mjs).
 import { MONDAY } from './parts.mjs'
 
 export const order = 20
-// After online ordering, where the email settings have always been made.
-export const lateOrder = 130
 
 export const kinds = {
   holdId: ['booking_holds'], paymentId: ['payments'],
@@ -70,10 +68,4 @@ export async function fill(ctx) {
   // Staff free times (the phone's New booking) and a booking with no email (BK1).
   await step('staff free times', () => get(`/api/bookings/slots?venue_id=${V}&date=${holdTime().slice(0, 10)}&covers=2`))
   await step('booking with no email', () => post('/api/bookings/admin-override', { venue_id: V, date: MONDAY, time: '20:30', covers: 2, table_ids: [t2.id], guest_name: mark + ' Cal', guest_email: null }))
-}
-
-export async function fillLate(ctx) {
-  const { V, mark, step, post } = ctx
-  await step('email template', () => post('/api/email-templates', { venue_id: V, type: 'confirmation', subject: mark + ' Thanks', body_html: '<p>' + mark + ' see you</p>' }))
-  await step('email settings', () => post(`/api/email-templates/settings/${V}`, { email_provider: 'smtp', from_name: mark + ' Thai' }))
 }

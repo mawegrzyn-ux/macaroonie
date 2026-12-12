@@ -11,8 +11,6 @@ import slotsRoutes from '../routes/slots.js'
 import bookingsRoutes from '../routes/bookings.js'
 import customersRoutes from '../routes/customers.js'
 import paymentsRoutes from '../routes/payments.js'
-import emailTemplateRoutes from '../routes/emailTemplates.js'
-import emailMonitoringRoutes from '../routes/emailMonitoring.js'
 import widgetApiRoutes from '../routes/widgetApi.js'
 import testDataRoutes from '../routes/testData.js'
 import manageBookingRoutes from '../routes/manageBooking.js'
@@ -24,8 +22,6 @@ export const routes = [
   [bookingsRoutes, { prefix: '/api/bookings' }],
   [customersRoutes, { prefix: '/api/customers' }],
   [paymentsRoutes, { prefix: '/api/payments' }],
-  [emailTemplateRoutes, { prefix: '/api/email-templates' }],
-  [emailMonitoringRoutes, { prefix: '/api/email-monitoring' }],
   [widgetApiRoutes, { prefix: '/widget-api' }],
   [testDataRoutes, { prefix: '/api/venues' }],
   [manageBookingRoutes, { prefix: '/manage' }],

@@ -43,18 +43,6 @@ export const pages = [
     description: 'Booking rules for a venue: party sizes, how far ahead guests can book, holds, deposits and which statuses are used.',
   },
   {
-    path: '/email-templates', label: 'Emails', icon: 'Mail', module: 'email_templates',
-    section: 'Brand & web', order: 70, catalogOrder: 790,
-    keywords: 'emails templates confirmation reminder cancellation sender provider smtp sendgrid settings booking',
-    description: 'The emails guests get about bookings: the wording and look of each one, the sender, reminders, and what was sent.',
-  },
-  {
-    path: '/email-monitoring', label: 'Email monitor', menuLabel: 'Monitor', icon: 'Activity', module: 'email_templates',
-    section: 'Brand & web', parent: '/email-templates', order: 10, catalogOrder: 800,
-    keywords: 'email monitor sendgrid bounces blocks spam suppressions delivery log sent',
-    description: 'Whether emails arrive: sent, bounced and blocked addresses, with the log of what was sent.',
-  },
-  {
     path: '/widget-test', label: 'Widget test', icon: 'LayoutTemplate', module: 'widget_test',
     section: 'Admin', order: 50, catalogOrder: 850,
     keywords: 'widget test booking widget try reservations preview',

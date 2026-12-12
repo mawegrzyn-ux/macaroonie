@@ -7,6 +7,7 @@
   "admin/src/routes/{area}.jsx",
   "shared/nav/{area}.js",
   "shared/registry/{area}.js",
+  "shared/emails/{area}.js",
   "api/src/areas/{area}.js",
   "api/src/forms/{area}.js",
   "api/test/support/fixtures/{area}.mjs"
@@ -38,8 +39,6 @@
     "admin/src/components/widget/**",
     "admin/src/pages/Bookings.jsx",
     "admin/src/pages/Customers.jsx",
-    "admin/src/pages/EmailMonitoring.jsx",
-    "admin/src/pages/EmailTemplates.jsx",
     "admin/src/pages/Rules.jsx",
     "admin/src/pages/Schedule.jsx",
     "admin/src/pages/Tables.jsx",
@@ -47,13 +46,10 @@
     "admin/src/pages/Timeline.jsx",
     "admin/src/pages/mobile/MobileGuestList.jsx",
     "admin/src/pages/mobile/MobileTimeline.jsx",
-    "admin/src/pages/docs/email-system.jsx",
     "admin/src/pages/docs/phone-bookings.jsx",
     "admin/src/pages/help/bookings.jsx",
     "admin/src/pages/help/customers.jsx",
     "admin/src/pages/help/deposits.jsx",
-    "admin/src/pages/help/email-monitoring.jsx",
-    "admin/src/pages/help/emails.jsx",
     "admin/src/pages/help/manual-booking.jsx",
     "admin/src/pages/help/rules.jsx",
     "admin/src/pages/help/schedule-exceptions.jsx",
@@ -68,8 +64,6 @@
     "api/src/jobs/orderEmailWorker.js",
     "api/src/routes/bookings.js",
     "api/src/routes/customers.js",
-    "api/src/routes/emailMonitoring.js",
-    "api/src/routes/emailTemplates.js",
     "api/src/routes/manageBooking.js",
     "api/src/routes/payments.js",
     "api/src/routes/schedules.js",
@@ -79,12 +73,8 @@
     "api/src/routes/widgetApi.js",
     "api/src/services/broadcastSvc.js",
     "api/src/services/depositSvc.js",
-    "api/src/services/emailSvc.js",
-    "api/src/services/emailTemplateDefaults.js",
     "api/src/services/guestBookingSvc.js",
     "api/src/services/holdBooking.js",
-    "api/src/services/notificationSvc.js",
-    "api/src/services/sendgridSvc.js",
     "api/test/booking-deposits.test.mjs",
     "api/test/bookings-business-names.test.mjs",
     "api/test/bookings-staff-anywhere.test.mjs",
@@ -100,12 +90,8 @@
     "api/src/routes/customers.js",
     "api/src/services/broadcastSvc.js",
     "api/src/services/depositSvc.js",
-    "api/src/services/emailSvc.js",
-    "api/src/services/emailTemplateDefaults.js",
     "api/src/services/guestBookingSvc.js",
     "api/src/services/holdBooking.js",
-    "api/src/services/notificationSvc.js",
-    "api/src/services/sendgridSvc.js",
     "shared/bookingEmail.js",
     "shared/nav/bookings.js"
    ]
@@ -314,6 +300,35 @@
     "api/src/services/hsStatus.js",
     "api/src/services/roles.js",
     "shared/nav/dashboards.js"
+   ]
+  },
+  "emails": {
+   "paths": [
+    "admin/src/components/emails/**",
+    "admin/src/pages/EmailMonitoring.jsx",
+    "admin/src/pages/EmailTemplates.jsx",
+    "admin/src/pages/docs/email-system.jsx",
+    "admin/src/pages/help/email-monitoring.jsx",
+    "admin/src/pages/help/emails.jsx",
+    "api/src/routes/emailMonitoring.js",
+    "api/src/routes/emailTemplates.js",
+    "api/src/services/emailSvc.js",
+    "api/src/services/emailTemplateDefaults.js",
+    "api/src/services/guestEmails.js",
+    "api/src/services/notificationSvc.js",
+    "api/src/services/sendgridSvc.js",
+    "api/test/email-*.test.mjs",
+    "shared/emailDesign.js",
+    "shared/emailMjml.js",
+    "shared/emailRichText.js",
+    "shared/test/email*.test.mjs"
+   ],
+   "public": [
+    "api/src/services/emailSvc.js",
+    "api/src/services/emailTemplateDefaults.js",
+    "api/src/services/guestEmails.js",
+    "shared/emailDesign.js",
+    "shared/nav/emails.js"
    ]
   },
   "general": {
@@ -2039,7 +2054,9 @@
     "shared/publishCheck.js",
     "shared/businessNames.js",
     "api/src/services/businessNamesSvc.js",
-    "admin/src/components/website-builder/siteNames.js"
+    "admin/src/components/website-builder/siteNames.js",
+    "admin/src/components/website-builder/blockTree.js",
+    "admin/src/components/website-builder/leaveGuard.jsx"
    ]
   }
  }
