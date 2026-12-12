@@ -136,13 +136,15 @@ export function Section() {
         <Mono> check_availability</Mono> adds <Mono>past_limits</Mono>: up to 12 times still ahead with a
         free place and lines, each <Mono>{'{ time, limits }'}</Mono>. <Mono>update_guest_details</Mono>{' '}
         with a new email sends <Mono>send_confirmation: true</Mono>, and its card says the confirmation
-        is emailed to the new address when the booking is still ahead.
+        is emailed to the new address when the booking can be emailed: <Mono>isNewEmail()</Mono> and{' '}
+        <Mono>canEmailGuest()</Mono> from <Mono>shared/bookingEmail.js</Mono>, the rule the route itself
+        applies.
       </P>
       <DataTable
         head={['', 'New booking (newBookingPlan() in tools/staff.js)', 'Move (rescheduleBooking(..., { staff, overrideLimits }))']}
         rows={[
           ['Inside the limits', 'The staff hold + confirm on the free place from the staff grid', 'Unchanged'],
-          ['Past a limit, a free place at the time', 'The staff hold + confirm on that place (staff holds check no guest limit)', 'No refusal for any line; keeps the table if it fits ignoring its minimum, else allocateBestFit({ ignoreMinCovers })'],
+          ['Past a limit, a free place at the time', 'The staff hold + confirm on that place (staff holds check no guest limit); the plan carries the place\'s name (table label or combination name), so the card\'s Table line names the table the hold takes', 'No refusal for any line; keeps the table if it fits ignoring its minimum, else allocateBestFit({ ignoreMinCovers })'],
           ['Past a limit, no free place', 'POST /api/bookings/admin-override { venue_id, date, time (the venue\'s wall clock), covers, table_ids } with table_ids from allocateBestFit({ ignoreMinCovers: true }) (a combination sends its member tables)', 'allocateBestFit({ ignoreMinCovers })'],
           ['No free table fits', 'table_ids: [] → the Unallocated row', 'ensureUnallocatedTable() → the Unallocated row'],
           ['Still refused', 'Within the limits with no free table (409 with the nearest free times): a table in use is never taken', '409 No tables available for the new time'],

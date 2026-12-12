@@ -127,5 +127,5 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **186. Docs pages outside the bookings area still describe the old admin-override and Walk In** *(noted 11 Dec 2026, BK2 A)*
 - `admin/src/pages/docs/api.jsx` (the admin-override row: no `{ date, time }`) and `admin/src/pages/docs/admin-portal.jsx` (Walk In described by its name) belong to other areas; their owners update them.
 
-**187. The drawer's day-and-end save can half apply** *(noted 11 Dec 2026, BK2 A)*
-- The drawer's date and time editor saves `/move`, then `/duration`. When `/duration` refuses (a 422 for an end it judges wrong after the move), the move has already gone through and stays; the drawer shows it with the refusal. Seen in the code; it was so before BK2.
+**187. The drawer's day-and-end save can half apply** *(noted 11 Dec 2026, BK2 A; done 12 Dec 2026, BK2 A fix round)*
+- ~~The drawer's date and time editor saves `/move`, then `/duration`. When `/duration` refuses (a 422 for an end it judges wrong after the move), the move has already gone through and stays; the drawer shows it with the refusal. Seen in the code; it was so before BK2.~~ — done 12 Dec 2026 (the review found it failing every time on a change of day with a new end, the end built on the old day, and the ticked email lost): `PATCH /:id/move` takes `ends_at`, and the drawer sends the new start and end in one request, the end on the new start's day. `/duration` is for a new end alone.

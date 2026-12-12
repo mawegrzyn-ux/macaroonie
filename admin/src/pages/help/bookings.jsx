@@ -30,7 +30,7 @@ export function Section() {
       <DataTable
         head={['The box says', 'Why']}
         rows={[
-          ['Closed on Thu 25 Dec in the schedule', 'The day is closed in the schedule (a closed day or a closure).'],
+          ['Closed on Fri 25 Dec in the schedule', 'The day is closed in the schedule (a closed day or a closure).'],
           ['Mon 21 Dec is outside the booking window (guests book 0 to 60 days ahead)', 'Guests can\'t book that far ahead, or that soon (Rules).'],
           ['19:10 isn\'t one of the booking times, or 23:00 is outside the booking times (12:00 to 14:00, 18:00 to 21:30)', 'Not one of the times your website offers.'],
           ['12:30 is blocked in the schedule', 'The time is set to 0 covers in the schedule.'],
@@ -45,6 +45,8 @@ export function Section() {
         <li>A walk-in only names a closed day, a blocked time, the party size and the covers limit: the other limits are about booking ahead.</li>
         <li>Changing a booking names only what the change goes past: a new time its time limits, new covers the party size and the covers limit. Its own covers are left out of the covers limit.</li>
         <li>Save waits a moment while the box is being worked out, so you never save before you have seen it.</li>
+        <li>If the limits can&apos;t be checked (no connection, or the venue is switched off), the box says <strong>Couldn&apos;t check the usual limits</strong> with a <strong>Check again</strong> button, and the button reads <strong>Save past the limits</strong>: you can still save, knowing the limits weren&apos;t checked.</li>
+        <li>On New booking, the time you are holding counts as yours: its covers are not counted against the covers limit, so a party that fits is never named over it.</li>
       </ul>
 
       <H3>Editing guest details</H3>
@@ -93,8 +95,10 @@ export function Section() {
       </InfoBox>
       <P>
         A new date or start time past a limit shows the amber box (see Booking past the usual
-        limits) and the save reads <strong>Save past the limits</strong>. The start is saved first,
-        then the end, so a refused end leaves the new start in place and says why.
+        limits) and the save reads <strong>Save past the limits</strong>. The new date, start and end
+        are saved together, in one go: the end is on the new start&apos;s day (an end at or before the
+        start is the next day, for a booking past midnight), the guest gets one email with the whole
+        change when the tick is on, and a refused change leaves the booking as it was and says why.
       </P>
 
       <H3>Reassigning a table or combination</H3>
@@ -128,6 +132,7 @@ export function Section() {
         <li>When the start changes, the reminder moves with it: a reminder already sent goes again before the new time, and one for the old time is never sent.</li>
         <li>A booking made for a time that has already begun gets no reminder.</li>
         <li>Dragging a booking on the Timeline sends nothing.</li>
+        <li>Each edit starts from these defaults, also when you edit the same booking again without closing it.</li>
       </ul>
       <InfoBox type="warn">
         If the booking's cover count exceeds the capacity of the currently assigned table or

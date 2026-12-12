@@ -87,7 +87,7 @@ export function Section() {
           ['Guest', 'PATCH /bookings/:id/guest with the changed keys of guest_name, guest_phone, guest_email, plus send_confirmation: true (a new email, the tick on by default) or notify: true (otherwise, the tick off by default)', 'A blank email is sent blank and stored as NULL. A new email links the customer with that email (linkCustomer with relink, below); a phone on a booking with no customer and no email links by phone.'],
           ['Time and covers', 'PATCH /bookings/:id/move { table_id: booking.table_id, starts_at: venueInstantIso(day, time, tz) } when the day or time changed, then PATCH /bookings/:id/guest { covers } when covers changed; notify goes on the last of them (the tick on by default)', 'A 409 on the move shows That table is taken then and sends nothing else. The move checks every table of a joined booking (assertAllocationFree, BK2 171). The capacity warning uses table_max_covers / combination_max_covers.'],
           ['Table', 'One table: PATCH /bookings/:id/relocate { target_table_id, starts_at: booking.starts_at }. Two or more: PATCH /bookings/:id/tables { table_ids }. Unallocated: PATCH /bookings/:id/tables with its id. notify on the call (the tick off by default)', 'The relocate cascade moves conflicting unlocked bookings; the sheet lists the response\'s displaced (Moved: Bob to T5). A 409 on /tables shows Those tables aren\'t all free then; a locked booking\'s 422 shows in its own words. Tables that aren\'t one of the venue\'s combinations are joined as one (comboForTables, below). Busy marks come from busyTables(): the day\'s list, member_table_ids ?? [table_id], overlapping this booking, itself and INACTIVE_STATUSES left out (holds and the day before\'s bookings are not marked).'],
-          ['Notes', 'PATCH /bookings/:id/notes { operator_notes }', 'The guest\'s notes are shown, not changed. No broadcast, as in the drawer (outstanding 171).'],
+          ['Notes', 'PATCH /bookings/:id/notes { operator_notes }', 'The guest\'s notes are shown, not changed. The route answers the whole row and broadcasts it (booking.updated, BK2 171), so the other screens see the note. Notes never email.'],
         ]}
       />
 
@@ -99,8 +99,8 @@ export function Section() {
       <DataTable
         head={['Way', 'Calls']}
         rows={[
-          ['Free times', 'GET /api/bookings/slots?venue_id&date&covers (covers 1 to 99, any day: the staff grid). Times with a free place and no limits are plain chips; with a free place and limits, amber chips with a ! (data-limits) whose row\'s limits fill the box; today\'s list starts 15 minutes before now. A tap on a time holds it: POST /bookings/holds with the slot\'s table_id or combination_id, starts_at = slot_time, covers and guest_name TBC, no email. Book (Book past the limits with lines) confirms: POST /bookings { hold_id, guest_name, guest_email only when typed, guest_phone, covers, guest_notes, status: confirmed }. A new time, day, covers, way or venue, Cancel and leaving delete the hold (DELETE /bookings/holds/:id). A closed day says so.'],
-          ['Free if others move', 'Slots with moves (not available, reason no_table) are listed apart in amber. The first tap asks; the second holds with { combination_id: moves.combination_id, move_others: true }. When the hold answers moved above 0, the sheet invalidates the day\'s list and the guest form says the moved bookings stay moved if the hold is let go; moved 0 (the time had come free since the list) shows only the usual held line.'],
+          ['Free times', 'GET /api/bookings/slots?venue_id&date&covers (covers 1 to 99, any day: the staff grid). Times with a free place and no limits are plain chips; with a free place and limits, amber chips with a ! (data-limits) whose row\'s limits fill the box; today\'s list starts 15 minutes before now. A tap on a time holds it: POST /bookings/holds with the slot\'s table_id or combination_id, starts_at = slot_time, covers and guest_name TBC, no email. Book (Book past the limits with lines) confirms: POST /bookings { hold_id, guest_name, guest_email only when typed, guest_phone, covers, guest_notes, status: confirmed }. A new time, day, covers, way or venue, Cancel and leaving delete the hold (DELETE /bookings/holds/:id). An empty list says why, from the rows: no rows is a closed day; rows all begun (today, late) is The booking times today have passed; else no table free. Each points to Choose a table where it helps.'],
+          ['Free if others move', 'Rows still ahead with no free place (any reason: no_table, full) whose moves can free a combination (moves set) are listed apart in amber. The first tap asks; the second holds with { combination_id: moves.combination_id, move_others: true }. When the hold answers moved above 0, the sheet invalidates the day\'s list and the guest form says the moved bookings stay moved if the hold is let go; moved 0 (the time had come free since the list) shows only the usual held line.'],
           ['Choose a table', 'POST /bookings/admin-override { venue_id, date, time (the venue\'s wall clock), covers (1 to 99), table_ids, guest_name, guest_email or null, guest_phone, guest_notes }: Manual allocation. The box holds GET /bookings/limits for the day, time and covers and the picker\'s lines (pickerLines.js); Book waits while they load. Busy tables (busyTables() over the day\'s list for slot_duration_mins) ask a second tap; two or more are joined (comboForTables). No Unallocated choice (outstanding 172).'],
           ['Walk-in', 'POST /bookings/admin-override { ..., date and time: now on the venue\'s clock rounded down to 5 minutes, table_ids, guest_name: typed or Walk In, guest_email: null, guest_phone, status: seated }. The box holds GET /bookings/limits with walk_in=true (closed, blocked, party_size and covers only) and the picker\'s lines. The day and time are read together from one moment (walkInNow()): the Now line and the day\'s busy marks follow the clock every 30 seconds and when the phone wakes, and Seat now reads the moment again at the tap and sends that. Free tables first; busy ones ask a second tap.'],
         ]}
@@ -131,7 +131,7 @@ export function Section() {
 
       <H3>The limit lines: GET /api/bookings/limits and bookingLimits()</H3>
       <P>
-        <Mono>bookingLimits(tx, {'{ venue, rules, date, time, covers, booking, walkIn, rows }'})</Mono> in{' '}
+        <Mono>bookingLimits(tx, {'{ venue, rules, date, time, covers, booking, walkIn, holdId, rows }'})</Mono> in{' '}
         <Mono>services/guestBookingSvc.js</Mono> is the one place a guest limit is worded. It answers{' '}
         <Mono>[{'{ code, text }'}]</Mono> in a fixed order; staff pass every one of them, and no staff route
         checks them (the screens and Pepper show them before saving). A table in use is not a limit: the
@@ -153,14 +153,21 @@ export function Section() {
       <P>
         An edit (<Mono>booking</Mono>) gets the time lines only when the start changes on the wall-clock
         text, <Mono>party_size</Mono> only when covers change, <Mono>covers</Mono> when either does, and none
-        when neither does; its own covers are left out of the count. A walk-in gets closed, blocked,
-        party_size and covers only. <Mono>GET /api/bookings/limits</Mono> (bookings View) takes{' '}
-        <Mono>venue_id</Mono>, <Mono>date</Mono>, <Mono>time</Mono> (HH:MM), <Mono>covers</Mono> (1 to 999),
-        optional <Mono>booking_id</Mono> (404 when not the venue&apos;s) and <Mono>walk_in</Mono>, and answers{' '}
+        when neither does; its own covers are left out of the count. <Mono>holdId</Mono> leaves the staff
+        member&apos;s own hold out the same way (<Mono>get_available_slots()</Mono>&apos;s{' '}
+        <Mono>p_exclude_hold_id</Mono>, migration 346): the office New booking&apos;s guest step asks for the
+        time it holds, and its hold&apos;s covers are the booking&apos;s, not another party&apos;s. A walk-in
+        gets closed, blocked, party_size and covers only. <Mono>GET /api/bookings/limits</Mono> (bookings
+        View) takes <Mono>venue_id</Mono>, <Mono>date</Mono> (a real day) and <Mono>time</Mono> (HH:MM,
+        00:00 to 23:59; anything else is 400, as on <Mono>/slots</Mono> and admin-override),{' '}
+        <Mono>covers</Mono> (1 to 999), optional <Mono>booking_id</Mono> and <Mono>hold_id</Mono> (each 404
+        when not the tenant&apos;s at that venue) and <Mono>walk_in</Mono>, and answers{' '}
         <Mono>{'{ limits }'}</Mono>. Callers: <Mono>useLimits()</Mono> in <Mono>LimitsBox.jsx</Mono> (the
-        phone, the drawer, the office&apos;s New booking) and Pepper&apos;s booking tools. Lines about the
-        tables picked (seats, joined tables) come from <Mono>pickerLines.js</Mono> on the screen and are not
-        guest limits.
+        phone, the drawer, the office&apos;s New booking) and Pepper&apos;s booking tools. When the request
+        fails, <Mono>useLimits()</Mono> answers <Mono>failed</Mono> and one line, Couldn&apos;t check the
+        usual limits (the error), so the box shows it with a Check again button and the save reads past
+        the limits: never an empty box that reads as none. Lines about the tables picked (seats, joined
+        tables) come from <Mono>pickerLines.js</Mono> on the screen and are not guest limits.
       </P>
 
       <H3>Emails on staff changes: notify and send_confirmation</H3>
@@ -169,9 +176,16 @@ export function Section() {
         <Mono>/relocate</Mono> and <Mono>/tables</Mono> take an optional <Mono>notify</Mono> boolean: the
         modification email goes after the commit when it is true and the start, end, covers, place or the
         guest&apos;s name, email or phone changed (<Mono>changedFrom()</Mono>). Drags on the Timeline send
-        none. <Mono>/guest</Mono> also takes <Mono>send_confirmation</Mono>: with a new email (set and not
-        the booking&apos;s own) on a booking still ahead, the confirmation goes to it instead of the
-        modification. Any change of <Mono>starts_at</Mono> clears <Mono>reminder_sent_at</Mono> in the same
+        none. <Mono>/move</Mono> also takes an optional <Mono>ends_at</Mono> (after{' '}
+        <Mono>starts_at</Mono>, else 422 ends_at must be after starts_at): the drawer&apos;s date and time
+        save sends the new start and end in that one request, so one email carries both and a refusal
+        changes nothing; without it the booking keeps its length. <Mono>/guest</Mono> also takes{' '}
+        <Mono>send_confirmation</Mono>: with a new email on a booking that can be emailed, the
+        confirmation goes to it instead of the modification. Whether an address is new and whether the
+        guest can be emailed (an address, not closed, arrived or seated, still ahead) is{' '}
+        <Mono>isNewEmail()</Mono> and <Mono>canEmailGuest()</Mono> in <Mono>shared/bookingEmail.js</Mono>:
+        the route, Pepper&apos;s update_guest_details card and the screens&apos; ticks read that one rule.
+        Any change of <Mono>starts_at</Mono> clears <Mono>reminder_sent_at</Mono> in the same
         UPDATE and calls <Mono>rescheduleReminder(tenantId, before, after)</Mono> after the commit
         (Email System). Every queue call is fire and forget.
       </P>
@@ -187,7 +201,8 @@ export function Section() {
 
       <H3>Joined tables: comboForTables()</H3>
       <P>
-        <Mono>comboForTables(tx, venueId, tableIds)</Mono> (<Mono>guestBookingSvc.js</Mono>) gives one of the
+        <Mono>comboForTables(tx, tenantId, venueId, tableIds)</Mono> (<Mono>guestBookingSvc.js</Mono>; every
+        query filters the tenant too, so it is safe in system mode) gives one of the
         venue&apos;s combinations for exactly those tables: an active one with exactly those members first,
         then any; else it makes one named the labels joined with &apos; + &apos; in floor order, seating
         the tables&apos; seats added up (one fewer as its minimum), switched on. Every table must be an
