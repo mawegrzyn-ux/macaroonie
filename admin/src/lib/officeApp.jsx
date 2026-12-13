@@ -34,6 +34,12 @@ import { Auth0Context } from '@auth0/auth0-react'
 export const officeBridge = () => (typeof window !== 'undefined' ? window.MacaroonieOffice || null : null)
 export const inOfficeApp = () => !!officeBridge()?.auth?.token
 
+async function signInHere(user) {
+  const who = await officeBridge().auth.signIn?.()
+  if (who?.sub && user?.sub && who.sub !== user.sub) window.location.reload()
+  return who
+}
+
 export function OfficeAuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -53,9 +59,12 @@ export function OfficeAuthProvider({ children }) {
     getAccessTokenSilently: () => officeBridge().auth.token(),
     getAccessTokenWithPopup: () => officeBridge().auth.token(),
     getIdTokenClaims: async () => user || undefined,
-    // Signing in and out happen in the app, outside the page.
-    loginWithRedirect: async () => officeBridge().auth.signIn?.(),
-    loginWithPopup: async () => officeBridge().auth.signIn?.(),
+    // Signing in and out happen in the app, outside the page. The same person
+    // signing in again keeps the page (lib/api.js onSignedInAgain); a
+    // different person starts it afresh, so nothing of the first person's
+    // stays on screen.
+    loginWithRedirect: () => signInHere(user),
+    loginWithPopup: () => signInHere(user),
     logout: () => officeBridge().auth.signOut(),
     handleRedirectCallback: async () => ({}),
     connectAccountWithRedirect: async () => {},

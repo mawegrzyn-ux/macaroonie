@@ -218,7 +218,8 @@ export function Section() {
         Inside the Office app <Mono>loginWithRedirect</Mono> is the app&apos;s own sign-in (<Mono>auth.signIn()</Mono>,
         in the phone&apos;s browser), which never leaves the page, so the automatic trip goes whatever the page holds.
         When it resolves with the person, <Mono>renewSignIn</Mono> calls the <Mono>onSignedInAgain(fn)</Mono>{' '}
-        watchers and reloads nothing: <Mono>TenantGate</Mono> closes the box and refetches the active queries that
+        watchers and reloads nothing (unless a different person signed in: <Mono>officeApp.jsx</Mono>{' '}
+        <Mono>signInHere()</Mono> then reloads, so nothing of the first person&apos;s stays): <Mono>TenantGate</Mono> closes the box and refetches the active queries that
         failed (<Mono>{"refetchQueries({ type: 'active', predicate: q => q.state.status === 'error' })"}</Mono>), and
         the two socket hooks reconnect. A Save that met the sign-in failed with <Mono>SIGN_IN_WORDS</Mono> and is
         pressed again. The bridge carries an error&apos;s code: the app&apos;s <Mono>makeHandler()</Mono> answers{' '}

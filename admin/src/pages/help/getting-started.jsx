@@ -102,8 +102,9 @@ export function Section() {
         page builder, the gift voucher card designer and settings), Macaroonie doesn&apos;t leave by itself: it shows{' '}
         <strong>Your sign-in needs renewing</strong> over the page, which stays as it is. Those changes can&apos;t be
         saved until you sign in again, and in a browser signing in leaves the page: <strong>Sign in again</strong>{' '}
-        brings up your browser&apos;s own Leave site? question first, so you can stay and note what you need. On
-        other pages anything not saved is lost on the trip, so save as you go.
+        brings up your browser&apos;s own Leave site? question first. If you stay, the page stays as it is behind the
+        box, but it can&apos;t be used or saved until you sign in again. On other pages anything not saved is lost on
+        the trip, so save as you go.
       </P>
       <P>
         If it happens again within a couple of minutes, Macaroonie stays put and shows the same box, with Sign in
