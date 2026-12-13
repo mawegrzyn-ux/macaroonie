@@ -2,7 +2,6 @@
 import Fastify   from 'fastify'
 import cors      from '@fastify/cors'
 import helmet    from '@fastify/helmet'
-import jwt       from '@fastify/jwt'
 import rateLimit from '@fastify/rate-limit'
 import multipart from '@fastify/multipart'
 import fastifyStatic from '@fastify/static'
@@ -116,11 +115,6 @@ export async function buildApp() {
       files:    1,
       fields:   5,
     },
-  })
-
-  // ── JWT (used by auth middleware to verify Auth0 tokens) ─
-  await app.register(jwt, {
-    secret: 'placeholder-not-used-auth0-middleware-handles-verification',
   })
 
   // ── View engine for tenant SSR sites ────────────────────

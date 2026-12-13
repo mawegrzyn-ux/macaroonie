@@ -1,6 +1,6 @@
 // src/config/ws.js
 // WebSocket server attached to the Fastify HTTP server.
-// Authenticates connections via JWT query param.
+// Staff connections are checked by the API's own token check (verifyAccessToken).
 // Rooms are keyed by venue_id — each admin client subscribes to one venue.
 // Broadcasts: booking.created | booking.updated | booking.deleted
 //
@@ -16,15 +16,20 @@
 
 import { WebSocketServer } from 'ws'
 import IORedis from 'ioredis'
-import { sql, systemSql } from './db.js'
+import { sql, systemSql, withTenant } from './db.js'
 import { env } from './env.js'
-import { isMember } from '../services/membershipSvc.js'
+import { permissionAtLeast } from './modules.js'
+import { verifyAccessToken, levelsForUser } from '../middleware/auth.js'
 import { verifyDevice } from '../routes/posApi.js'
 import { verifyScreen } from '../services/screenAuth.js'
 import { readLink } from '../services/previewLinks.js'
 import { openAgent, openViewer } from '../services/remoteRelay.js'
 
-const CLAIM_NS = 'https://macaroonie.com/claims/'
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// setTimeout's longest wait is 2^31 - 1 ms (about 24.8 days). A staff socket
+// whose token lasts longer closes after 24 days instead, and the admin
+// reconnects with a token checked again.
+const MAX_SOCKET_MS = 24 * 24 * 60 * 60 * 1000
 
 // Map<venueId, Set<WebSocket>>
 const rooms = new Map()
@@ -62,7 +67,7 @@ function startRelay() {
  * Attach WS server to an existing Fastify server instance.
  * Call once from server.js after app.listen().
  */
-export function attachWss(httpServer, jwtVerify) {
+export function attachWss(httpServer) {
   startRelay()
   wss = new WebSocketServer({ server: httpServer, path: '/ws' })
 
@@ -157,6 +162,13 @@ export function attachWss(httpServer, jwtVerify) {
       return
     }
 
+    // The staff socket (the Timeline's live bookings, useRealtimeBookings):
+    // /ws?token=<sign-in token>&venue=<id>. Its room carries every booking
+    // with the guest's name, email, phone and notes, and the order events, so
+    // anything that fails closes it: the token (the API's own check), then the
+    // person by sub (never by email), then Bookings at View or above for
+    // anyone but a platform admin. It closes itself when the token expires;
+    // the admin reconnects with a fresh one and the checks run again.
     const token  = url.searchParams.get('token')
     const venueId = url.searchParams.get('venue')
 
@@ -165,38 +177,65 @@ export function attachWss(httpServer, jwtVerify) {
       return
     }
 
-    // Verify JWT + that this identity may see this venue's restaurant
+    let payload
     try {
-      const payload = await jwtVerify(token)
-      const sub     = payload.sub
-      const email   = payload[`${CLAIM_NS}email`] ?? payload.email ?? null
-
-      // System mode: the venue is what says which tenant this is.
-      const [venue] = await systemSql`
-        SELECT v.id, v.tenant_id FROM venues v WHERE v.id = ${venueId} LIMIT 1
-      `
-      if (!venue) { ws.close(4003, 'Forbidden'); return }
-
-      const [platformAdmin] = await sql`
-        SELECT id FROM platform_admins
-         WHERE auth0_user_id = ${sub} AND is_active = true
-         LIMIT 1
-      `
-      if (!platformAdmin) {
-        const member = await isMember(sub, email, venue.tenant_id)
-        if (!member) { ws.close(4003, 'Forbidden'); return }
-      }
-
+      payload = await verifyAccessToken(token)
     } catch {
       ws.close(4001, 'Invalid token')
       return
     }
+    let allowed
+    try {
+      allowed = await staffMayListen(payload.sub, venueId)
+    } catch {
+      ws.close(1011, 'Try again')
+      return
+    }
+    if (!allowed) { ws.close(4003, 'Forbidden'); return }
+    // Closed by the client while the checks ran: never join a room.
+    if (ws.readyState !== ws.OPEN) return
+    const left = Math.min(payload.exp * 1000 - Date.now(), MAX_SOCKET_MS)
+    if (!(left > 0)) { ws.close(4001, 'Token expired'); return }
 
     joinRoom(ws, venueId)
+    const expiry = setTimeout(() => ws.close(4001, 'Token expired'), left)
+    ws.on('close', () => clearTimeout(expiry))
     ws.send(JSON.stringify({ type: 'connected', venueId }))
   })
 
   return wss
+}
+
+/**
+ * May this sub hear a venue's staff room? A platform admin may; anyone else
+ * needs an active users row in the venue's group, found by sub, whose role
+ * has Bookings at View or above. An inactive group's venues are refused.
+ * Throws when the database fails (the socket then closes).
+ */
+async function staffMayListen(sub, venueId) {
+  if (typeof sub !== 'string' || !sub || !UUID_RE.test(venueId)) return false
+  // System mode: the venue is what says which group this is.
+  const [venue] = await systemSql`
+    SELECT v.id, v.tenant_id FROM venues v
+      JOIN tenants t ON t.id = v.tenant_id AND t.is_active = true
+     WHERE v.id = ${venueId}
+     LIMIT 1
+  `
+  if (!venue) return false
+  const [platformAdmin] = await sql`
+    SELECT id FROM platform_admins
+     WHERE auth0_user_id = ${sub} AND is_active = true
+     LIMIT 1
+  `
+  if (platformAdmin) return true
+  const [user] = await withTenant(venue.tenant_id, tx => tx`
+    SELECT id FROM users
+     WHERE tenant_id = ${venue.tenant_id} AND auth0_user_id = ${sub} AND is_active = true
+     LIMIT 1
+  `)
+  if (!user) return false
+  const levels = await levelsForUser(venue.tenant_id, user.id, ['bookings'])
+  return permissionAtLeast(levels.bookings, 'view')
 }
 
 function joinRoom(ws, room) {

@@ -155,9 +155,9 @@ async function pub(method, url, body) {
 async function socket(venueId) {
   const server = http.createServer()
   await new Promise(r => server.listen(0, '127.0.0.1', r))
-  const wss = attachWss(server, async () => ({ sub: A.owner }))
+  const wss = attachWss(server)
   const got = []
-  const ws = new WebSocket(`ws://127.0.0.1:${server.address().port}/ws?token=test&venue=${venueId}`)
+  const ws = new WebSocket(`ws://127.0.0.1:${server.address().port}/ws?token=test:${A.owner}&venue=${venueId}`)
   ws.on('message', m => got.push(JSON.parse(String(m))))
   ws.on('error', () => {})
   await waitFor(() => got.some(m => m.type === 'connected'), 'the socket to connect')

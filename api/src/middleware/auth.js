@@ -21,7 +21,7 @@
 
 import { createHash, randomBytes } from 'node:crypto'
 import jwksClient from 'jwks-rsa'
-import { createVerifier } from 'fast-jwt'   // fast-jwt ships with fastify/jwt, no extra dep
+import { createVerifier } from 'fast-jwt'
 import { env } from '../config/env.js'
 import { sql, systemSql, withTenant } from '../config/db.js'
 import { resolvePermission, MODULES, PERMISSION_RANK } from '../config/modules.js'
@@ -31,22 +31,58 @@ import { sharedDeviceGuard } from './sharedDevice.js'
 const CLAIM_NS = 'https://macaroonie.com/claims/'
 const UUID_RE  = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const jwks = jwksClient({
-  jwksUri: `https://${env.AUTH0_DOMAIN}/.well-known/jwks.json`,
-  cache:   true,
-  rateLimit: true,
-})
+// Auth0's signing keys, fetched from the tenant's key set and kept (jwks-rsa's
+// cache and rate limit). `fetcher` is jwks-rsa's own option for how the key
+// set is read: production never sets it; only the API tests do, through
+// useKeySetForTests() below, to sign tokens with a key of their own.
+const JWKS_URI = `https://${env.AUTH0_DOMAIN}/.well-known/jwks.json`
+const keySet = fetcher => jwksClient({ jwksUri: JWKS_URI, cache: true, rateLimit: true, ...(fetcher ? { fetcher } : {}) })
+let jwks = keySet()
 
-// Standalone RS256 verifier using JWKS — bypasses the @fastify/jwt HS256 secret
+/**
+ * The tests' seam (api/test/core-signin.test.mjs): read the key set from
+ * `fetcher` (a function returning `{ keys: [jwk] }`) instead of Auth0, with a
+ * fresh cache. Refused outside NODE_ENV=test, so production can't be pointed
+ * at another key set.
+ */
+export function useKeySetForTests(fetcher) {
+  if (env.NODE_ENV !== 'test') throw new Error('useKeySetForTests() is for the API tests only')
+  jwks = keySet(fetcher)
+}
+
+// RS256 against Auth0's key set. fast-jwt's option names are allowedAud and
+// allowedIss: until 13 Dec 2026 this passed `audience` and `issuer`, which
+// fast-jwt doesn't read, so neither was checked. An Auth0 access token's aud
+// may be an array (the API and the userinfo address): one match passes.
+// Given as arrays so an empty AUTH0_AUDIENCE refuses every token (fast-jwt
+// skips the check for a plain empty string). fast-jwt also skips a claim's
+// check when the claim is missing, so these four are required.
 const verify = createVerifier({
-  algorithms: ['RS256'],
-  audience:   env.AUTH0_AUDIENCE,
-  issuer:     `https://${env.AUTH0_DOMAIN}/`,
+  algorithms:     ['RS256'],
+  allowedAud:     [env.AUTH0_AUDIENCE],
+  allowedIss:     [`https://${env.AUTH0_DOMAIN}/`],
+  requiredClaims: ['iss', 'aud', 'sub', 'exp'],
   key: async ({ header }) => {
     const key = await jwks.getSigningKey(header.kid)
     return key.getPublicKey()
   },
 })
+
+/**
+ * A staff sign-in token checked (signature, expiry, audience, issuer): its
+ * payload, or a throw. The API (requireAuth) and the staff live-updates
+ * socket (config/ws.js) both check tokens here.
+ */
+export async function verifyAccessToken(token) {
+  const payload = await verify(token)
+  if (typeof payload.sub !== 'string' || !payload.sub) throw new Error('The token names nobody')
+  return payload
+}
+
+// A sign-in that couldn't be checked because the database didn't answer (a
+// timeout, a lost connection) or the person's row couldn't be linked or read:
+// 503, never 401 (the token may be fine) and never a guessed role.
+const CHECK_FAILED = 'We couldn\'t check your sign-in just now. Try again in a moment.'
 
 // ── Personal access tokens (staff MCP, migration 148) ──────────
 // `mcp_` + 40 hex chars, stored as a sha256 hash in ai_access_tokens. A
@@ -179,173 +215,181 @@ async function resolveEmail(sub, tokenEmail, accessToken) {
  *   req.isPlatformAdmin = true if the user is in platform_admins
  */
 export async function requireAuth(req, reply) {
+  const authHeader = req.headers.authorization
+  if (!authHeader?.startsWith('Bearer ')) {
+    return reply.code(401).send({ error: 'Missing authorization header' })
+  }
+  const token = authHeader.slice(7)
+
+  // The token itself: a bad, expired or foreign one is 401.
+  let payload = null
+  if (!token.startsWith(ACCESS_TOKEN_PREFIX) && !token.startsWith(INTERNAL_AS_PREFIX)) {
+    try {
+      payload = await verifyAccessToken(token)
+    } catch (err) {
+      req.log.warn({ err: err?.message || err }, 'Auth failed')
+      return reply.code(401).send({ error: 'Invalid or expired token' })
+    }
+  }
+
+  // Everything after is the database: a timeout or a lost connection is 503
+  // (try again), never 401 and never a role guessed from the token.
   try {
-    const authHeader = req.headers.authorization
-    if (!authHeader?.startsWith('Bearer ')) {
-      return reply.code(401).send({ error: 'Missing authorization header' })
-    }
-
-    const token = authHeader.slice(7)
-    if (token.startsWith(ACCESS_TOKEN_PREFIX)) return authenticateAccessToken(req, reply, token)
-    if (token.startsWith(INTERNAL_AS_PREFIX)) return authenticateInternalAs(req, reply, token.slice(INTERNAL_AS_PREFIX.length))
-
-    // Verify signature + expiry via JWKS (RS256)
-    const payload = await verify(token)
-
-    // Try the custom claim first (injected by Auth0 Login Action).
-    // Fall back to the standard `org_id` claim that Auth0 always includes
-    // when a user logs in within an organisation — used for invite
-    // acceptance and as a fallback when no X-Tenant-Id header is sent.
-    const auth0OrgId = payload[`${CLAIM_NS}tenant_id`] ?? payload.org_id ?? null
-    const role       = payload[`${CLAIM_NS}role`] ?? 'operator'
-    const auth0Sub   = payload.sub
-    let email        = payload[`${CLAIM_NS}email`] ?? payload.email ?? null
-
-    // Check platform admin status (global — not tenant-scoped). 3s race timeout
-    // so a stuck DB query can never produce ERR_EMPTY_RESPONSE upstream.
-    const [platformAdmin] = await Promise.race([
-      sql`
-        SELECT id FROM platform_admins
-         WHERE auth0_user_id = ${auth0Sub}
-           AND is_active = true
-         LIMIT 1
-      `,
-      new Promise((_, rej) => setTimeout(() => rej(new Error('platform_admins lookup timeout')), 3000)),
-    ])
-    const isPlatformAdmin = !!platformAdmin
-
-    if (!email && auth0Sub && !isPlatformAdmin) {
-      email = await resolveEmail(auth0Sub, email, token)
-    }
-
-    // Resolve restaurant:
-    //   1. X-Tenant-Id (or legacy X-Platform-Tenant) if the caller is a
-    //      member of that tenant — or a platform admin.
-    //   2. Else Auth0 org claim (invite links / leftover org sessions).
-    // A stale/foreign header is ignored rather than 401, so a leftover
-    // localStorage pick cannot bounce the user into a login loop.
-    let tenantId = null
-    const requestedId = requestedTenantHeader(req)
-
-    if (requestedId) {
-      const [tenant] = await Promise.race([
-        sql`
-          SELECT id FROM tenants
-           WHERE id = ${requestedId} AND is_active = true
-           LIMIT 1
-        `,
-        new Promise((_, rej) => setTimeout(() => rej(new Error('tenants lookup timeout')), 3000)),
-      ])
-      if (tenant && (isPlatformAdmin || await isMember(auth0Sub, email, tenant.id))) {
-        tenantId = tenant.id
-      } else if (tenant && !isPlatformAdmin) {
-        req.log.warn({ requestedId, sub: auth0Sub }, 'Ignoring X-Tenant-Id — not a member')
-      }
-    }
-
-    if (!tenantId && auth0OrgId) {
-      const [tenant] = await Promise.race([
-        sql`
-          SELECT id FROM tenants
-           WHERE auth0_org_id = ${auth0OrgId}
-             AND is_active = true
-          LIMIT 1
-        `,
-        new Promise((_, rej) => setTimeout(() => rej(new Error('tenants lookup timeout')), 3000)),
-      ])
-      if (tenant) tenantId = tenant.id
-      else if (!isPlatformAdmin) {
-        req.log.warn({ auth0OrgId, sub: auth0Sub }, 'Tenant lookup failed for org claim')
-      }
-    }
-
-    // Reconcile local user row with Auth0 identity.
-    //
-    // Runs for ALL authenticated users who have a tenant context —
-    // including platform admins (they may also have an invited users row
-    // in the tenant and need their auth0_user_id linked on first login).
-    //
-    // For tenant users:
-    //   1. Already linked → bump last_login_at, use local role.
-    //   2. First login after invite (auth0_user_id NULL, email matches) → link sub.
-    //   3. is_active=false locally → deny.
-    //   4. No users row found after full reconcile attempt → deny non-platform-admins
-    //      (user was never invited). Platform admins operate fine without a row.
-    //
-    // Both reads use Promise.race timeouts so a stuck DB query can never
-    // produce ERR_EMPTY_RESPONSE upstream. last_login_at is fire-and-forget.
-    let dbRole = null
-    let userNotFound = false
-    if (tenantId && auth0Sub) {
-      const withTimeout = (p, ms, label) => Promise.race([
-        p,
-        new Promise((_, rej) => setTimeout(() => rej(new Error(`${label} timeout`)), ms)),
-      ])
-      try {
-        const [localUser] = await withTimeout(
-          withTenant(tenantId, tx => tx`
-            SELECT id, role, is_active FROM users
-             WHERE auth0_user_id = ${auth0Sub} AND tenant_id = ${tenantId}
-             LIMIT 1`),
-          2000, 'user lookup',
-        )
-        let resolved = localUser
-        if (!resolved && email) {
-          const [linked] = await withTimeout(
-            withTenant(tenantId, tx => tx`
-              UPDATE users
-                 SET auth0_user_id = ${auth0Sub}, last_login_at = now()
-               WHERE tenant_id = ${tenantId}
-                 AND lower(email) = lower(${email})
-                 AND auth0_user_id IS NULL
-              RETURNING id, role, is_active`),
-            2000, 'invite link',
-          )
-          if (linked) resolved = linked
-        }
-        if (resolved) {
-          if (!resolved.is_active) {
-            return reply.code(403).send({ error: 'Your account has been deactivated' })
-          }
-          dbRole = resolved.role
-          withTenant(tenantId, tx => tx`UPDATE users SET last_login_at = now() WHERE id = ${resolved.id}`)
-            .catch(e => req.log.warn({ err: e }, 'last_login_at update failed'))
-        } else if (!isPlatformAdmin) {
-          // Reconcile completed cleanly but no matching user row exists —
-          // this user was never invited. Block them.
-          // Platform admins operate without a tenant users row — allow through.
-          userNotFound = true
-        }
-      } catch (e) {
-        // Timeout or DB error — allow through with JWT role fallback rather
-        // than blocking a legitimate user due to infra failure.
-        req.log.warn({ err: e?.message || e }, 'User reconcile failed (non-fatal)')
-      }
-    }
-
-    // Block users who logged into the org but were never invited.
-    // (userNotFound is only set when reconcile ran cleanly — DB timeouts
-    //  leave it false so we don't block legitimate users during infra issues.)
-    if (userNotFound) {
-      return reply.code(403).send({ error: 'Your account has not been set up for this organisation. Ask your administrator to invite you.' })
-    }
-
-    req.user = {
-      sub:             auth0Sub,
-      email,
-      role:            isPlatformAdmin ? 'owner' : (dbRole ?? role),
-      isPlatformAdmin,
-    }
-    req.tenantId       = tenantId
-    req.auth0OrgId     = auth0OrgId
-    req.isPlatformAdmin = isPlatformAdmin
-
+    if (token.startsWith(ACCESS_TOKEN_PREFIX)) return await authenticateAccessToken(req, reply, token)
+    if (token.startsWith(INTERNAL_AS_PREFIX)) return await authenticateInternalAs(req, reply, token.slice(INTERNAL_AS_PREFIX.length))
+    const done = await identify(req, reply, payload, token)
+    if (done) return done
   } catch (err) {
-    req.log.warn({ err: err?.message || err }, 'Auth failed')
-    return reply.code(401).send({ error: 'Invalid or expired token' })
+    req.log.warn({ err: err?.message || err }, 'Sign-in check failed')
+    return reply.code(503).send({ error: CHECK_FAILED })
   }
   // A shared device (migration 280): a change needs the person's PIN first.
   return sharedDeviceGuard(req, reply)
+}
+
+/**
+ * requireAuth's database part for a verified token: platform admin, the
+ * group (X-Tenant-Id or the org claim), and the person's row in it. Returns
+ * the reply when it refused; throws when the database failed.
+ */
+async function identify(req, reply, payload, token) {
+  // Try the custom claim first (injected by Auth0 Login Action).
+  // Fall back to the standard `org_id` claim that Auth0 always includes
+  // when a user logs in within an organisation — used for invite
+  // acceptance and as a fallback when no X-Tenant-Id header is sent.
+  const auth0OrgId = payload[`${CLAIM_NS}tenant_id`] ?? payload.org_id ?? null
+  const role       = payload[`${CLAIM_NS}role`] ?? 'operator'
+  const auth0Sub   = payload.sub
+  let email        = payload[`${CLAIM_NS}email`] ?? payload.email ?? null
+
+  // Check platform admin status (global — not tenant-scoped). 3s race timeout
+  // so a stuck DB query can never produce ERR_EMPTY_RESPONSE upstream.
+  const [platformAdmin] = await Promise.race([
+    sql`
+      SELECT id FROM platform_admins
+       WHERE auth0_user_id = ${auth0Sub}
+         AND is_active = true
+       LIMIT 1
+    `,
+    new Promise((_, rej) => setTimeout(() => rej(new Error('platform_admins lookup timeout')), 3000)),
+  ])
+  const isPlatformAdmin = !!platformAdmin
+
+  if (!email && auth0Sub && !isPlatformAdmin) {
+    email = await resolveEmail(auth0Sub, email, token)
+  }
+
+  // Resolve restaurant:
+  //   1. X-Tenant-Id (or legacy X-Platform-Tenant) if the caller is a
+  //      member of that tenant — or a platform admin.
+  //   2. Else Auth0 org claim (invite links / leftover org sessions).
+  // A stale/foreign header is ignored rather than 401, so a leftover
+  // localStorage pick cannot bounce the user into a login loop.
+  let tenantId = null
+  const requestedId = requestedTenantHeader(req)
+
+  if (requestedId) {
+    const [tenant] = await Promise.race([
+      sql`
+        SELECT id FROM tenants
+         WHERE id = ${requestedId} AND is_active = true
+         LIMIT 1
+      `,
+      new Promise((_, rej) => setTimeout(() => rej(new Error('tenants lookup timeout')), 3000)),
+    ])
+    if (tenant && (isPlatformAdmin || await isMember(auth0Sub, email, tenant.id))) {
+      tenantId = tenant.id
+    } else if (tenant && !isPlatformAdmin) {
+      req.log.warn({ requestedId, sub: auth0Sub }, 'Ignoring X-Tenant-Id — not a member')
+    }
+  }
+
+  if (!tenantId && auth0OrgId) {
+    const [tenant] = await Promise.race([
+      sql`
+        SELECT id FROM tenants
+         WHERE auth0_org_id = ${auth0OrgId}
+           AND is_active = true
+        LIMIT 1
+      `,
+      new Promise((_, rej) => setTimeout(() => rej(new Error('tenants lookup timeout')), 3000)),
+    ])
+    if (tenant) tenantId = tenant.id
+    else if (!isPlatformAdmin) {
+      req.log.warn({ auth0OrgId, sub: auth0Sub }, 'Tenant lookup failed for org claim')
+    }
+  }
+
+  // Reconcile local user row with Auth0 identity.
+  //
+  // Runs for ALL authenticated users who have a tenant context —
+  // including platform admins (they may also have an invited users row
+  // in the tenant and need their auth0_user_id linked on first login).
+  //
+  // For tenant users:
+  //   1. Already linked → bump last_login_at, use local role.
+  //   2. First login after invite (auth0_user_id NULL, email matches) → link sub.
+  //      A sub is unique per group (migration 348), so one person can be
+  //      linked in several groups, each with its own row and role.
+  //   3. is_active=false locally → deny.
+  //   4. No users row found after full reconcile attempt → deny non-platform-admins
+  //      (user was never invited). Platform admins operate fine without a row.
+  //
+  // Both reads use Promise.race timeouts so a stuck DB query can never
+  // produce ERR_EMPTY_RESPONSE upstream. A timeout or error throws, and
+  // requireAuth answers 503: the role is never guessed from the token.
+  // last_login_at is fire-and-forget.
+  let dbRole = null
+  if (tenantId && auth0Sub) {
+    const withTimeout = (p, ms, label) => Promise.race([
+      p,
+      new Promise((_, rej) => setTimeout(() => rej(new Error(`${label} timeout`)), ms)),
+    ])
+    const [localUser] = await withTimeout(
+      withTenant(tenantId, tx => tx`
+        SELECT id, role, is_active FROM users
+         WHERE auth0_user_id = ${auth0Sub} AND tenant_id = ${tenantId}
+         LIMIT 1`),
+      2000, 'user lookup',
+    )
+    let resolved = localUser
+    if (!resolved && email) {
+      const [linked] = await withTimeout(
+        withTenant(tenantId, tx => tx`
+          UPDATE users
+             SET auth0_user_id = ${auth0Sub}, last_login_at = now()
+           WHERE tenant_id = ${tenantId}
+             AND lower(email) = lower(${email})
+             AND auth0_user_id IS NULL
+          RETURNING id, role, is_active`),
+        2000, 'invite link',
+      )
+      if (linked) resolved = linked
+    }
+    if (resolved) {
+      if (!resolved.is_active) {
+        return reply.code(403).send({ error: 'Your account has been deactivated' })
+      }
+      dbRole = resolved.role
+      withTenant(tenantId, tx => tx`UPDATE users SET last_login_at = now() WHERE id = ${resolved.id}`)
+        .catch(e => req.log.warn({ err: e }, 'last_login_at update failed'))
+    } else if (!isPlatformAdmin) {
+      // Block users who logged into the org but were never invited.
+      // Platform admins operate without a tenant users row — allow through.
+      return reply.code(403).send({ error: 'Your account has not been set up for this organisation. Ask your administrator to invite you.' })
+    }
+  }
+
+  req.user = {
+    sub:             auth0Sub,
+    email,
+    role:            isPlatformAdmin ? 'owner' : (dbRole ?? role),
+    isPlatformAdmin,
+  }
+  req.tenantId       = tenantId
+  req.auth0OrgId     = auth0OrgId
+  req.isPlatformAdmin = isPlatformAdmin
+  return null
 }
 
 /**
