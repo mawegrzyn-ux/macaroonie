@@ -50,9 +50,10 @@ export function Section() {
       <H3>Changing a role</H3>
       <P>
         Owners can change any team member's role using the dropdown next to their name.
-        The change takes effect immediately for in-app permissions. The next time the user
-        signs in, their session also reflects the new role at the Auth0 level. You cannot
-        change your own role.
+        The change takes effect immediately for in-app permissions. A Timeline or Online orders
+        board they already have open keeps its live updates for up to an hour, then follows the new
+        role. The next time the user signs in, their session also reflects the new role at the Auth0
+        level. You cannot change your own role.
       </P>
 
       <H3>Resetting a password</H3>
@@ -67,7 +68,9 @@ export function Section() {
       <P>
         Click the <strong>X</strong> button next to a member to deactivate them. They are
         immediately removed from your restaurant's Auth0 organisation, so even an existing
-        login session can no longer access the admin portal. Their record is kept, and you
+        login session can no longer access the admin portal. The one thing that can last a little
+        longer: live updates on a Timeline or Online orders board they already have open stop within
+        the hour. Their record is kept, and you
         can reactivate them later from the "Deactivated" section at the bottom — they
         will need to be re-invited so they get a fresh login link.
       </P>

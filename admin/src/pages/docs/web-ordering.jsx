@@ -314,7 +314,7 @@ export function Section() {
         rows={[
           ['Guest places order', "POST /order-api/venues/:venueId/orders (OrderBody). createOrder(): settings, the privacy words against consent_words (409 words_changed), gateway, slot check and order number under the advisory lock, server pricing, min order, customer upsert, INSERT as pending_payment. Then startPayment() outside the transaction (the gateway may call a provider)."],
           ['Payment result', "none: placeOrder() at once. pending: order_payments row + client action. applyPaymentResult() is idempotent; a second success for an already-paid order (a retry and a late earlier attempt both going through) is refunded automatically, never counted twice. A failed payment leaves the order pending_payment; POST /orders/:token/pay starts a new attempt."],
-          ['Placed', "placed (or accepted when auto_accept). WS broadcast order.created to the venue room; order_confirmation email."],
+          ['Placed', "placed (or accepted when auto_accept). WS broadcast order.created to the venue's orders room (orders:<venueId>, staff with Online orders at View); order_confirmation email."],
           ['Staff', "changeStatus() with TRANSITIONS; accept can push promised_at by prep minutes. Reject/cancel of a paid order refunds through refundOrder(). markPaid() records cash / card_terminal. refundOrder() refunds online payments through their gateway and records counter refunds."],
           ['Expiry', "expireStaleOrders() runs with the hold sweep (jobs/hold-sweep.js, every 60 s): pending_payment older than 30 minutes becomes expired, pending payments are cancelled through the gateway."],
           ['Emails', "notificationQueue job order_email -> jobs/orderEmailWorker.js: order_confirmation, order_ready, order_cancelled (built-in templates, same venue email provider as bookings via emailCredentials()). Logged to email_log with order_id."],
@@ -338,7 +338,7 @@ export function Section() {
         <Mono>pages/Orders.jsx</Mono> (board, report, transactions), <Mono>pages/OrderingSettings.jsx</Mono>,{' '}
         <Mono>pages/mobile/MobileOrders.jsx</Mono>, all built on{' '}
         <Mono>components/orders/shared.jsx</Mono>: OrderBoard, OrderDetailModal,
-        AvailabilityModal, PauseButton, useRealtimeOrders (venue WebSocket), printTicket
+        AvailabilityModal, PauseButton, useRealtimeOrders (the venue&apos;s orders room, /ws?venue=&amp;topic=orders: order.*, ordering.availability and ordering.settings refetch the board; Online orders at View, not retried after 4003; Services, WebSocket server), printTicket
         (80mm browser print). Menus.jsx sends is_orderable / vat_rate_* in its save payload;
         VariantGroupsManager sends price_mode / min_select / max_select. A base option's price comes
         only from <Mono>basePrice()</Mono> in <Mono>shared/orderPricing.js</Mono>: empty or £0 = none, the

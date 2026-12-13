@@ -10,10 +10,13 @@
 //     (try again), never 401 and never a role guessed from the token;
 //   - one person (one sub) has a row, and a role, in each group (migration 348);
 //   - the socket checks the token as the API does, finds the person by sub
-//     only, needs Bookings at View (platform admins aside), and closes when
-//     the token expires.
+//     only, needs the level of the room it asks for (topic=bookings: Bookings
+//     at View; topic=orders: Online orders at View; platform admins aside),
+//     keeps the two rooms apart, and closes when the token expires or after
+//     an hour at most (fix round, 13 Dec 2026).
 // Times: every token's exp is set from the clock when it is signed (an hour
-// on, an hour back, three seconds on), so nothing depends on the day or hour.
+// on, an hour back, three seconds on), so nothing depends on the day or hour;
+// socketLife() is given its clock.
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
@@ -25,7 +28,8 @@ import { createSigner } from 'fast-jwt'
 const { as, ok, sql, closeApp } = await import('./support/app.mjs')
 const { resetAndSeed, A, B, PLATFORM } = await import('./support/seed.mjs')
 const real = await import('../src/middleware/auth.js?real')
-const { attachWss } = await import('../src/config/ws.js')
+const wsMod = await import('../src/config/ws.js')
+const { attachWss, broadcast } = wsMod
 const { env } = await import('../src/config/env.js')
 
 const KID = 'core-signin'
@@ -61,22 +65,34 @@ async function ask(tok, tenantId) {
   return { status: res.statusCode, json: res.json() }
 }
 
-/** The Timeline's socket: resolves once it is connected or closed. */
-function listen(tok, venueId = venueA) {
+/** A staff socket (topic bookings: the Timeline's; orders: the orders board's): resolves once it is connected or closed. */
+function listen(tok, venueId = venueA, topic = null) {
   return new Promise(resolve => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${encodeURIComponent(tok)}&venue=${venueId}`)
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${encodeURIComponent(tok)}&venue=${venueId}${topic ? '&topic=' + topic : ''}`)
     sockets.push(ws)
-    const out = { ws, connected: false, closed: null }
+    const out = { ws, connected: false, closed: null, msgs: [] }
     out.whenClosed = new Promise(done => ws.on('close', (code, reason) => {
       out.closed = { code, reason: String(reason) }
       done(out.closed)
       resolve(out)
     }))
     ws.on('message', raw => {
-      if (JSON.parse(String(raw)).type === 'connected') { out.connected = true; resolve(out) }
+      const msg = JSON.parse(String(raw))
+      out.msgs.push(msg)
+      if (msg.type === 'connected') { out.connected = true; resolve(out) }
     })
     ws.on('error', () => {})
   })
+}
+
+/** Resolves with the socket's messages once one of `type` has come. */
+async function heard(s, type, ms = 3000) {
+  const end = Date.now() + ms
+  while (!s.msgs.some(m => m.type === type)) {
+    if (Date.now() > end) throw new Error('Timed out waiting for ' + type + ': ' + JSON.stringify(s.msgs))
+    await new Promise(r => setTimeout(r, 20))
+  }
+  return s.msgs.map(m => m.type)
 }
 
 const within = (p, ms, what) => Promise.race([
@@ -103,6 +119,12 @@ before(async () => {
   // A person taken off the team.
   const gone = await person(ids.a, { sub: 'a-gone', email: 'a-gone@test.local' })
   await ok(owner.patch('/api/team/' + gone, { is_active: false }), 'deactivate')
+  // Online orders at View and no Bookings (the orders board's people), and
+  // the other way round.
+  const ordersOnly = await ok(owner.post('/api/access/roles', { key: 'orders_only', label: 'Orders only', permissions: { bookings: 'none', web_orders: 'view' } }), 'role')
+  await ok(owner.patch('/api/team/' + await person(ids.a, { sub: 'a-orders', email: 'a-orders@test.local' }), { role: ordersOnly.id }), 'give the role')
+  const noOrders = await ok(owner.post('/api/access/roles', { key: 'no_orders', label: 'No orders', permissions: { bookings: 'view', web_orders: 'none' } }), 'role')
+  await ok(owner.patch('/api/team/' + await person(ids.a, { sub: 'a-noorders', email: 'a-noorders@test.local' }), { role: noOrders.id }), 'give the role')
 
   who = Fastify({ logger: false })
   who.get('/who', { preHandler: real.requireAuth }, async req => ({
@@ -277,4 +299,67 @@ test('socket: it closes itself when the token expires', async () => {
   assert.equal(s.connected, true, JSON.stringify(s.closed))
   const closed = await within(s.whenClosed, 8000, 'the socket to close at the token\'s expiry')
   assert.deepEqual(closed, { code: 4001, reason: 'Token expired' })
+})
+
+// ── Two rooms: bookings and orders (fix round, 13 Dec 2026) ──
+
+test('socket: an orders-only role connects to the orders room and hears no booking', async () => {
+  const s = await within(listen(token('a-orders'), venueA, 'orders'), 5000, 'the socket')
+  assert.equal(s.connected, true, JSON.stringify(s.closed))
+  broadcast(venueA, { type: 'booking.created', data: { guest_name: 'Secret Sam', guest_phone: '0700' } })
+  broadcast(venueA, { type: 'ordering.settings', data: { is_paused: true } })
+  broadcast(venueA, { type: 'order.created', data: { id: 'o1' } })
+  const types = await heard(s, 'order.created')
+  assert.deepEqual(types, ['connected', 'ordering.settings', 'order.created'])
+  s.ws.close()
+})
+
+test('socket: the bookings room hears bookings and no order events', async () => {
+  for (const topic of [null, 'bookings']) {
+    const s = await within(listen(token(A.viewer), venueA, topic), 5000, 'the socket')
+    assert.equal(s.connected, true, JSON.stringify(s.closed))
+    broadcast(venueA, { type: 'order.created', data: { id: 'o2' } })
+    broadcast(venueA, { type: 'ordering.availability', data: { item_id: 'i1' } })
+    broadcast(venueA, { type: 'something.else' })
+    broadcast(venueA, { type: 'booking.updated', data: { id: 'b1' } })
+    assert.deepEqual(await heard(s, 'booking.updated'), ['connected', 'booking.updated'], 'topic ' + topic)
+    s.ws.close()
+  }
+})
+
+test('socket: the orders room needs Online orders at View, the bookings room Bookings', async () => {
+  const noOrders = await within(listen(token('a-noorders'), venueA, 'orders'), 5000, 'the socket')
+  assert.equal(noOrders.connected, false)
+  assert.equal(noOrders.closed.code, 4003)
+  const noBookings = await within(listen(token('a-orders'), venueA, 'bookings'), 5000, 'the socket')
+  assert.equal(noBookings.connected, false)
+  assert.equal(noBookings.closed.code, 4003)
+  const unknown = await within(listen(token(A.owner), venueA, 'everything'), 5000, 'the socket')
+  assert.equal(unknown.connected, false)
+  assert.equal(unknown.closed.code, 4003)
+})
+
+test('socket: with Bookings switched off for a group, its orders board still connects', async () => {
+  const b = as(B.owner, ids.b)
+  const venueB = (await ok(b.post('/api/venues', { name: 'Signin Bee', slug: 'signin-bee', timezone: 'Europe/London' }), 'venue')).id
+  await ok(b.patch('/api/access/module-groups/bookings', { is_enabled: false }), 'bookings off')
+  try {
+    const orders = await within(listen(token(B.owner), venueB, 'orders'), 5000, 'the socket')
+    assert.equal(orders.connected, true, JSON.stringify(orders.closed))
+    orders.ws.close()
+    const bookings = await within(listen(token(B.owner), venueB, 'bookings'), 5000, 'the socket')
+    assert.equal(bookings.connected, false)
+    assert.equal(bookings.closed.code, 4003)
+  } finally {
+    await ok(b.patch('/api/access/module-groups/bookings', { is_enabled: true }), 'bookings back on')
+  }
+})
+
+test('socketLife: an hour at most, the token\'s expiry when that is sooner', () => {
+  assert.equal(typeof wsMod.socketLife, 'function')
+  const exp = 1_900_000_000
+  assert.deepEqual(wsMod.socketLife(exp, (exp - 86400) * 1000), { ms: 3_600_000, reason: 'Check again' })
+  assert.deepEqual(wsMod.socketLife(exp, (exp - 3600) * 1000), { ms: 3_600_000, reason: 'Token expired' })
+  assert.deepEqual(wsMod.socketLife(exp, (exp - 600) * 1000), { ms: 600_000, reason: 'Token expired' })
+  assert.ok(!(wsMod.socketLife(exp, exp * 1000 + 1).ms > 0))
 })

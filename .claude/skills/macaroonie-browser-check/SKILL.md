@@ -125,7 +125,8 @@ tests on a test-env name of their own can run beside it.
 - Never edit a source file while a mutation runner is working on it.
 - Live updates (`/ws`) reach the admin in the harness (13 Dec 2026): its Vite config proxies
   `/ws` to the API, and the staff socket checks its token with `verifyAccessToken()`, which the
-  test stub answers for `test:<sub>`. The socket needs Bookings at View (platform admins aside),
-  so a person without it gets a socket closed with 4003 and the page reconnects every 3 s. To
+  test stub answers for `test:<sub>`. The Timeline's socket (`topic=bookings`) needs Bookings at
+  View and the orders board's (`topic=orders`) Online orders at View (platform admins aside); a
+  person without it gets one socket closed with 4003, which the page doesn't retry. To
   check a live change, open the page in two browser contexts and wait for the change in the
   other without a reload; Playwright's `page.on('websocket')` sees the socket and its close.
