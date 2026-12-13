@@ -23,3 +23,17 @@ Built: a device marked shared for a venue; Who is this? before any change (a nam
 - **No report subject** on `shared_device_changes` yet: the step's measure (share of changes on shared devices tied to a named person) is a count over it (`person_id IS NOT NULL` of `status < 400`).
 - **The till PIN is checked against the till's own hash** (`cash_staff.pos_pin_hash`, the venue's salt); a till PIN for staff at another venue isn't offered. A person with both a till and an office PIN shows twice in Who is this? (one each).
 - **The admin's own idle lock** follows taps and keys; a long form filled without a tap for 2 minutes asks for the PIN again on Save (the server's switch went idle too).
+
+**195. Sign-in fixes on Auth0, found and not built (13 Dec 2026, Cognito plan PR 0, migration 348)**
+- **`isMember()` has no timeout**: the X-Tenant-Id membership check in `requireAuth` can hang a request on a stuck database instead of answering 503 (the other lookups race a 2 or 3 s timeout).
+- **The key set unreachable is 401**: a JWKS fetch failure (Auth0's `/.well-known/jwks.json` down or slow) fails inside `verifyAccessToken()` and answers 401 like a bad token; it could be 503.
+- **A userinfo failure is cached as "no email" for 5 minutes** (`resolveEmail()`): a person invited by email can't be linked until it expires (the Cognito plan's PR 3).
+- **`sharedDeviceGuard`'s database failure answers 500**, not 503.
+- **A request with no group** (no X-Tenant-Id, no org claim) still takes `req.user.role` from the token's role claim or `operator`: there is no row to read. Routes that need a group refuse it, but the role is still a guess.
+- **Two pending rows with one email in one group** make the invite link's UPDATE hit migration 348's unique index, so that person gets 503 on every request. Team invites dedupe by email per group, so only hand-made rows can do it; a unique index on `(tenant_id, lower(email))` or a link that takes one row would close it.
+- **`membershipSvc.memberships()` can list a group twice** when the sub matches one row and the email another.
+- **The staff socket's token travels in the URL query** (`/ws?token=`), so it can reach proxy logs (the Cognito plan's follow-up: a first message or a short-lived ticket instead).
+- **`useRealtimeBookings` leaks a reconnect loop on a venue switch**: its cleanup closes the socket, but the `onclose` it set then schedules a new `connect()` for the old venue, which nobody clears, so each switch leaves one more socket (staff with access hold one per venue seen; the browser check saw it). It also retries a refused socket (4003) every 3 s forever, for a person without Bookings who opens the Timeline; stopping on 4003 would end that.
+- **The Timeline opens by its address for a person without Bookings** (the route isn't gated by the module, only the menu link): the day's grid stays on Loading... while its reads answer 403. Older than this change; the socket is refused as it should be.
+- **`kitchen-live.test.mjs`, `remote-access.test.mjs` and `test/support/ws-process.mjs` pass a second argument to `attachWss()`** that it no longer reads (harmless; other areas' files).
+- **The production values** of `AUTH0_DOMAIN` and `AUTH0_AUDIENCE` in the server's `api/.env` must be `obscurekitty.uk.auth0.com` and `https://api.macaroonie.com` (as `setup.sh` and the example files have them) before this merges: with another audience or a custom domain as issuer, every sign-in would be 401. The owner confirms them.
