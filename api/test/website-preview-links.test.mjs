@@ -11,6 +11,7 @@
 //   found. Ended and stopped links say so (410) and clear the cookie.
 //   A token is one of this address's site's or nothing.
 //   A version is laid over the live copy, never over staging.
+//   auth and login are kept for sign-in: never an address, never a site.
 //   A password change keeps links; an address change stops them all.
 //   History keeps a version off the 10 while a link shows it, then the
 //   tidying removes it a day after the link ends; History's routes refuse it
@@ -375,9 +376,11 @@ test('permissions and ids: View lists, Manage makes and stops; another group\'s 
 })
 
 test('addresses: preview- is reserved and an address must leave room for its preview address', async () => {
-  for (const slug of ['preview-zqp', 'x'.repeat(56)]) {
+  for (const [slug, reason] of [['preview-zqp', /kept for preview links/], ['x'.repeat(56), /55 characters at most/]]) {
     assert.equal((await owner.patch(URL_TS, { subdomain_slug: slug })).status, 400, slug)
-    assert.equal((await owner.get(URL_TS + '/slug-available?slug=' + slug)).status, 400, slug)
+    const check = await owner.get(URL_TS + '/slug-available?slug=' + slug)
+    assert.equal(check.status, 400, slug)
+    assert.match(check.json.error, reason, slug)
   }
   assert.equal((await ok(owner.get(URL_TS + '/slug-available?slug=' + 'x'.repeat(55)))).available, true)
   await assert.rejects(sql`UPDATE tenant_site SET subdomain_slug = 'preview-zqp' WHERE tenant_id = ${ids.a}`, /tenant_site_slug_not_preview_prefix/)
@@ -385,6 +388,54 @@ test('addresses: preview- is reserved and an address must leave room for its pre
   // stops migration 341 instead of losing its live address without a word.
   const [check] = await sql`SELECT convalidated FROM pg_constraint WHERE conname = 'tenant_site_slug_not_preview_prefix'`
   assert.equal(check.convalidated, true)
+})
+
+// auth. is the planned Auth0 custom domain and login. the Cognito plan's
+// sign-in domain: no group may take either as its site's address, and a
+// request to either (or its staging and preview addresses) is never drawn
+// as a group's site, even from a row that holds the name.
+const siteSlug = async () => (await sql`SELECT subdomain_slug FROM tenant_site WHERE tenant_id = ${ids.a}`)[0].subdomain_slug
+
+test('addresses: auth and login are kept for sign-in', async () => {
+  const was = await siteSlug()
+  try {
+    for (const slug of ['auth', 'login']) {
+      // The reason is what the Domain section shows: the save's field issue
+      // (the Save bar) and the check's own error (under the field as it is
+      // typed). A plain string schema's refusal used to reach the check's
+      // answer as { error: 'Validation error', issues: {} }, with no reason.
+      const save = await owner.patch(URL_TS, { subdomain_slug: slug })
+      assert.equal(save.status, 400, slug)
+      assert.deepEqual(save.json.issues.subdomain_slug, ['That subdomain is reserved'], slug)
+      const check = await owner.get(URL_TS + '/slug-available?slug=' + slug)
+      assert.equal(check.status, 400, slug)
+      assert.equal(check.json.error, 'That subdomain is reserved', slug)
+    }
+  } finally {
+    await sql`UPDATE tenant_site SET subdomain_slug = ${was} WHERE tenant_id = ${ids.a}`
+  }
+})
+
+test('auth. and login. are never a group\'s site, even from a row that holds the name', async () => {
+  for (const slug of ['auth', 'login']) {
+    for (const host of [slug, 'staging-' + slug, 'preview-' + slug]) {
+      assert.equal(resolveSiteHost(host + '.' + ROOT), null, host)
+    }
+  }
+  const was = await siteSlug()
+  try {
+    for (const slug of ['auth', 'login']) {
+      await sql`UPDATE tenant_site SET subdomain_slug = ${slug} WHERE tenant_id = ${ids.a}`
+      for (const host of [slug, 'staging-' + slug]) {
+        const res = await page('/', { host: host + '.' + ROOT })
+        assert.equal(res.status, 404, host)
+        assert.doesNotMatch(res.body, /Zqp/, host)
+      }
+    }
+  } finally {
+    await sql`UPDATE tenant_site SET subdomain_slug = ${was} WHERE tenant_id = ${ids.a}`
+  }
+  assert.match((await page('/', { host: LIVE })).body, /Zqp version two words/, 'the site is back on its own address')
 })
 
 test('a password change keeps links; an address change stops them all', async () => {
