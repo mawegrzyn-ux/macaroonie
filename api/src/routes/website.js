@@ -850,9 +850,15 @@ export default async function websiteRoutes(app) {
   })
 
   // ── GET /website/tenant-site/slug-available?slug=foo ────
-  // Global uniqueness check.
+  // Global uniqueness check. An address SlugSchema refuses answers 400 with
+  // the schema's own reason as `error` ("That subdomain is reserved"), which
+  // the Domain section shows under the field: thrown as a ZodError, a plain
+  // string schema's refusal is a form error, and the error handler sends only
+  // field errors, so the reason was lost.
   app.get('/tenant-site/slug-available', { preHandler: PERM.view }, async (req) => {
-    const slug = SlugSchema.parse(req.query.slug)
+    const parsed = SlugSchema.safeParse(req.query.slug)
+    if (!parsed.success) throw httpError(400, parsed.error.issues[0]?.message || 'Invalid address')
+    const slug = parsed.data
     const [hit] = await systemSql`
       SELECT 1 FROM tenant_site
        WHERE subdomain_slug = ${slug}
