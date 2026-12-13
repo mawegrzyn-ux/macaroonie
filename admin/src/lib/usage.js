@@ -12,9 +12,20 @@
 // location.pathname and nothing else of the address. A person's record is
 // their own: the group sees counts by page and by day, never by person.
 //
+// Each event is stamped with the group picked when it is recorded, and each
+// group's events are sent with that group's X-Tenant-Id (12 Dec 2026). A
+// switch of group sets the new group and then reloads (AppShell's
+// switchTenant, MobileMenu's), and the reload's last send used to read the
+// new group, filing the old group's last pages under the new one.
+//
 //   usePageUse()     in each shell (AppShell, MobileShell): records the page
 //                    on every change of path, and lends the queue the
 //                    person's sign-in to send with
+//   pagesThisTab()   the last TAB_PAGES paths opened in this tab, newest
+//                    first, each once, in memory only (never in browser
+//                    storage): the search window's Recent chips put them
+//                    before the server's (GET /api/usage/recent), which can
+//                    be a batch behind
 //   useSearchUse()   the menu search's record (AppShell): typed(q, n) as
 //                    the box changes, askedPepper(), picked(kind, route)
 //   recordUse({ kind: 'suggestion', rule, act, path })   Home's suggestions
@@ -30,8 +41,10 @@ const FLUSH_MS = 15_000
 const MAX_BATCH = 50
 const MAX_QUEUE = 200
 const QUERY_MAX = 200
+const TAB_PAGES = 20
 
 let queue = []
+let tabPages = []
 let getToken = null
 let timer = null
 
@@ -46,8 +59,15 @@ async function flush() {
   queue = queue.slice(MAX_BATCH)
   try {
     const token = await getToken()
-    const tenantId = getSelectedTenant()
-    await fetch('/api/usage/events', {
+    // Each group's events go with that group's header: the group the page
+    // was open in, never the one picked since.
+    const byGroup = new Map()
+    for (const { tenant, ...e } of events) {
+      const key = tenant || ''
+      if (!byGroup.has(key)) byGroup.set(key, [])
+      byGroup.get(key).push(e)
+    }
+    await Promise.allSettled([...byGroup].map(([tenantId, list]) => fetch('/api/usage/events', {
       method: 'POST',
       keepalive: true,
       headers: {
@@ -55,16 +75,16 @@ async function flush() {
         Authorization: 'Bearer ' + token,
         ...(tenantId ? { 'X-Tenant-Id': tenantId } : {}),
       },
-      body: JSON.stringify({ events }),
-    })
+      body: JSON.stringify({ events: list }),
+    })))
   } catch { /* the record never gets in the way: a failed batch is dropped */ }
   if (queue.length) schedule()
 }
 
-/** Add one event to the queue (at = now). */
+/** Add one event to the queue (at = now, and the group picked now). */
 export function recordUse(event) {
   try {
-    queue.push({ ...event, at: new Date().toISOString() })
+    queue.push({ ...event, at: new Date().toISOString(), tenant: getSelectedTenant() })
     if (queue.length > MAX_QUEUE) queue = queue.slice(-MAX_QUEUE)
     if (queue.length >= MAX_BATCH) flush()
     else schedule()
@@ -95,8 +115,14 @@ export function usePageUse() {
   useEffect(() => {
     if (!isAuthenticated || pathname === last.current) return
     last.current = pathname
+    tabPages = [pathname, ...tabPages.filter(p => p !== pathname)].slice(0, TAB_PAGES)
     recordUse({ kind: 'page', path: pathname })
   }, [pathname, isAuthenticated])
+}
+
+/** The paths opened in this tab, newest first, each once (at most TAB_PAGES). */
+export function pagesThisTab() {
+  return tabPages.slice()
 }
 
 // ── The menu search ──────────────────────────────────────────

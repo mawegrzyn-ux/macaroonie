@@ -78,6 +78,39 @@ export function Section() {
         the <Mono>nav_search</Mono> use) was removed: the chat&apos;s <Mono>open_page</Mono> finds pages with the same
         matcher.
       </P>
+      <H3>Recent pages in the search window (12 Dec 2026, no migration)</H3>
+      <P>
+        The window&apos;s empty state (<Mono>AskOverlay</Mono>, never the <Mono>inline</Mono> bar on Home, never on a shared
+        device): <Mono>useRecentPages(tree, enabled)</Mono> in <Mono>AskBar.jsx</Mono>, enabled only while the box is empty,
+        the bar is not inline and <Mono>useSharedDevice().device</Mono> is not set, so a shared device makes no request.
+        It reads <Mono>GET /api/usage/recent</Mono> (query <Mono>[&apos;usage-recent&apos;]</Mono>, staleTime 30 s, no
+        retry; see Usage record) and <Mono>pagesThisTab()</Mono> (<Mono>lib/usage.js</Mono>: the last{' '}
+        <Mono>TAB_PAGES</Mono> 20 paths opened in this tab, newest first, each once, kept in memory, so the page just
+        left shows before the server&apos;s record, which can be a batch behind), and merges them with{' '}
+        <Mono>recentPages({'{ tab, server, links, current }'})</Mono> (<Mono>shared/navSearch.js</Mono>): this
+        tab&apos;s first, each route once (query, hash and a trailing slash ignored), the page open now and{' '}
+        <Mono>/</Mono> dropped, only exact routes of <Mono>links</Mono>, at most <Mono>RECENT_SHOWN</Mono> 5, each{' '}
+        <Mono>{'{ route, label, icon }'}</Mono> from its link. <Mono>links</Mono> is <Mono>menuLinks(searchTreeOf(me))</Mono>{' '}
+        (<Mono>components/home/Pins.jsx</Mono>): the group&apos;s own names and the platform pages for platform admins,
+        filtered in the browser because the server&apos;s menu (<Mono>navTreeFor()</Mono>) never holds them.
+      </P>
+      <P>
+        The chips are rows of kind <Mono>recent</Mono> under a Recent heading (<Mono>ask-recent</Mono>, one{' '}
+        <Mono>ask-recent-page</Mono> <Mono>data-route</Mono> each; 48 px high, <Mono>touch-manipulation</Mono>, the
+        page&apos;s icon and name, wrapping). The arrow keys move through them; Enter on an empty box opens the one lit and
+        with none lit does nothing (it never falls through to the first row or to Pepper). The mouse lights a chip only
+        on a move that moved (<Mono>onMouseMove</Mono> with <Mono>movementX</Mono> or <Mono>movementY</Mono>,{' '}
+        <Mono>movedOver()</Mono>): the window opens in the same place, so a chip is often drawn under a pointer left
+        resting there, and the browser sends it <Mono>mouseenter</Mono> with no hand on the mouse, which lit it and sent
+        Ctrl K, Down, Enter to the second chip. The result rows follow the same rule (13 Dec 2026): typing redraws them
+        under a resting pointer, which lit the second row and sent Enter to that page instead of to Pepper. Chips and
+        rows have no hover shade: what looks lit is the one Enter opens, never a pointer at rest. The first letter typed
+        replaces them with the results. With nothing to show nothing is drawn. The box&apos;s{' '}
+        <Mono>aria-expanded</Mono> is true while chips show and <Mono>aria-controls</Mono> names{' '}
+        <Mono>ask-recent</Mono> while the box is empty. A chip opened is a page opened (<Mono>usePageUse()</Mono>), never
+        a search: <Mono>searchUse.picked()</Mono> is skipped. Nothing is stored anywhere new: no table, no browser
+        storage; the tab&apos;s list clears on a reload, which a group switch does.
+      </P>
       <H3>Nav cards in Pepper&apos;s chat</H3>
       <P>
         In the staff chat <Mono>open_page</Mono>&apos;s result carries <Mono>nav_card</Mono>: one entry per page offered,{' '}

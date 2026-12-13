@@ -1,13 +1,14 @@
 // The usage record (migration 270): pages opened and menu searches, sent in
 // batches to POST /api/usage/events, each person's own in the report
 // builder (usage.mine reads {me}), the group's with no person
-// (usage.pages, usage.searches), kept 90 days.
+// (usage.pages, usage.searches), kept 90 days. Each person's own recent
+// pages read back by GET /api/usage/recent (the search window's Recent chips).
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { as, sql, ok, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { runner, rowsOf, totalsRow, refused } from './support/reports.mjs'
-import { usagePath, cleanUpUsage } from '../src/services/usageRecord.js'
+import { usagePath, cleanUpUsage, recentPaths, RECENT_DAYS, RECENT_MAX } from '../src/services/usageRecord.js'
 import { CATALOGUE, catalogueView } from '../src/reports/catalogue/index.js'
 
 let ids
@@ -146,4 +147,80 @@ test('each person\'s own record can\'t be scheduled, emailed or made a data link
   assert.match(sched.json.error, /your own record/)
   const sent = await owner.post(`/api/reports/${saved.id}/send`, { recipients: [{ email: 'x@example.com' }] })
   assert.equal(sent.status, 422, sent.body)
+})
+
+// ── Recent pages: GET /api/usage/recent (12 Dec 2026) ─────────────────────
+
+// One row of the record, `mins` minutes ago (system mode: the test writes
+// times the API would date as now).
+async function used(tenantId, sub, path, mins, kind = 'page') {
+  if (kind === 'search') {
+    await sql`INSERT INTO usage_events (tenant_id, user_sub, kind, at, path, query, results, picked)
+              VALUES (${tenantId}, ${sub}, 'search', now() - make_interval(mins => ${mins}), ${path}, 'words', 1, 'menu')`
+  } else if (kind === 'suggestion') {
+    await sql`INSERT INTO usage_events (tenant_id, user_sub, kind, at, path, rule, act)
+              VALUES (${tenantId}, ${sub}, 'suggestion', now() - make_interval(mins => ${mins}), ${path}, 'habit', 'opened')`
+  } else {
+    await sql`INSERT INTO usage_events (tenant_id, user_sub, kind, at, path)
+              VALUES (${tenantId}, ${sub}, 'page', now() - make_interval(mins => ${mins}), ${path})`
+  }
+}
+const recentOf = async (sub, tenantId) => (await ok(as(sub, tenantId).get('/api/usage/recent'))).paths
+
+test('recent pages: only my own pages in this group, newest first, each path once', async () => {
+  await sql`DELETE FROM usage_events WHERE tenant_id IN (${ids.a}, ${ids.b})`
+  await used(ids.a, A.owner, '/rota', 180)
+  await used(ids.a, A.owner, '/stock', 60)
+  await used(ids.a, A.owner, '/cash-recon', 120)
+  await used(ids.a, A.owner, '/rota', 10)
+  // Not pages: a search that opened something, a suggestion opened.
+  await used(ids.a, A.owner, '/search-picked', 5, 'search')
+  await used(ids.a, A.owner, '/suggested', 5, 'suggestion')
+  // Another person in the same group, the same person in another group, another group's person.
+  await used(ids.a, A.operator, '/bookings', 1)
+  await used(ids.b, A.owner, '/food-safety', 1)
+  await used(ids.b, B.owner, '/checklists', 1)
+
+  assert.deepEqual(await recentOf(A.owner, ids.a), ['/rota', '/stock', '/cash-recon'])
+  assert.deepEqual(await recentOf(A.operator, ids.a), ['/bookings'], 'the operator sees only their own')
+  assert.deepEqual(await recentOf(B.owner, ids.b), ['/checklists'], 'the other group sees only its own')
+  assert.deepEqual(await recentPaths(ids.a, null), [], 'no person, no pages')
+})
+
+test('recent pages: Home, the phone pages and addresses with an id are left out', async () => {
+  await sql`DELETE FROM usage_events WHERE tenant_id IN (${ids.a}, ${ids.b})`
+  await used(ids.a, A.owner, '/', 1)
+  await used(ids.a, A.owner, '/mobile', 2)
+  await used(ids.a, A.owner, '/mobile/today', 3)
+  await used(ids.a, A.owner, '/reports/:id', 4)
+  await used(ids.a, A.owner, '/pos/layouts/:id/edit', 5)
+  await used(ids.a, A.owner, '/mobile-orders', 6)
+  await used(ids.a, A.owner, '/reports', 7)
+  assert.deepEqual(await recentOf(A.owner, ids.a), ['/mobile-orders', '/reports'])
+})
+
+test('recent pages: the last 30 days, at most 20', async () => {
+  assert.equal(RECENT_DAYS, 30)
+  assert.equal(RECENT_MAX, 20)
+  await sql`DELETE FROM usage_events WHERE tenant_id IN (${ids.a}, ${ids.b})`
+  await used(ids.a, A.owner, '/food-safety', 31 * 24 * 60)
+  await used(ids.a, A.owner, '/checklists', 29 * 24 * 60)
+  // Opened 31 days ago and again 29 days ago: it counts from the newer one.
+  await used(ids.a, A.owner, '/rota', 31 * 24 * 60)
+  await used(ids.a, A.owner, '/rota', 29 * 24 * 60 + 5)
+  assert.deepEqual(await recentOf(A.owner, ids.a), ['/checklists', '/rota'])
+
+  await sql`DELETE FROM usage_events WHERE tenant_id = ${ids.a}`
+  for (let i = 0; i < 25; i++) await used(ids.a, A.owner, '/page-' + i, i + 1)
+  const paths = await recentOf(A.owner, ids.a)
+  assert.equal(paths.length, 20)
+  assert.deepEqual(paths, Array.from({ length: 20 }, (_, i) => '/page-' + i), 'newest first')
+  await sql`DELETE FROM usage_events WHERE tenant_id IN (${ids.a}, ${ids.b})`
+})
+
+test('recent pages need a group and a sign-in', async () => {
+  const r = await as(A.owner, null).get('/api/usage/recent')
+  assert.equal(r.status, 400, r.body)
+  assert.match(r.json.error, /group/)
+  assert.equal((await as(null, null).get('/api/usage/recent')).status, 401)
 })

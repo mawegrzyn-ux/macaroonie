@@ -32,7 +32,8 @@ export function Section() {
       <P>
         Your own pages and searches are yours: in <strong>Reports</strong>, the subject
         <strong> My pages and searches</strong> (under Your group) shows only the person running it,
-        whoever that is. An owner can't report on anyone else's.
+        whoever that is. An owner can't report on anyone else's. The same record gives you your own
+        <strong> Recent</strong> pages when you open Search or ask over a page (see Home, The ask bar); nobody else sees them.
       </P>
       <P>
         For the group as a whole there are three subjects with no names in them:
