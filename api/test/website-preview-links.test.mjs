@@ -376,9 +376,11 @@ test('permissions and ids: View lists, Manage makes and stops; another group\'s 
 })
 
 test('addresses: preview- is reserved and an address must leave room for its preview address', async () => {
-  for (const slug of ['preview-zqp', 'x'.repeat(56)]) {
+  for (const [slug, reason] of [['preview-zqp', /kept for preview links/], ['x'.repeat(56), /55 characters at most/]]) {
     assert.equal((await owner.patch(URL_TS, { subdomain_slug: slug })).status, 400, slug)
-    assert.equal((await owner.get(URL_TS + '/slug-available?slug=' + slug)).status, 400, slug)
+    const check = await owner.get(URL_TS + '/slug-available?slug=' + slug)
+    assert.equal(check.status, 400, slug)
+    assert.match(check.json.error, reason, slug)
   }
   assert.equal((await ok(owner.get(URL_TS + '/slug-available?slug=' + 'x'.repeat(55)))).available, true)
   await assert.rejects(sql`UPDATE tenant_site SET subdomain_slug = 'preview-zqp' WHERE tenant_id = ${ids.a}`, /tenant_site_slug_not_preview_prefix/)
@@ -398,10 +400,16 @@ test('addresses: auth and login are kept for sign-in', async () => {
   const was = await siteSlug()
   try {
     for (const slug of ['auth', 'login']) {
+      // The reason is what the Domain section shows: the save's field issue
+      // (the Save bar) and the check's own error (under the field as it is
+      // typed). A plain string schema's refusal used to reach the check's
+      // answer as { error: 'Validation error', issues: {} }, with no reason.
       const save = await owner.patch(URL_TS, { subdomain_slug: slug })
       assert.equal(save.status, 400, slug)
-      assert.match(save.body, /reserved/, slug)
-      assert.equal((await owner.get(URL_TS + '/slug-available?slug=' + slug)).status, 400, slug)
+      assert.deepEqual(save.json.issues.subdomain_slug, ['That subdomain is reserved'], slug)
+      const check = await owner.get(URL_TS + '/slug-available?slug=' + slug)
+      assert.equal(check.status, 400, slug)
+      assert.equal(check.json.error, 'That subdomain is reserved', slug)
     }
   } finally {
     await sql`UPDATE tenant_site SET subdomain_slug = ${was} WHERE tenant_id = ${ids.a}`

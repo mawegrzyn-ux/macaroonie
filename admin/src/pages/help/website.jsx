@@ -873,7 +873,8 @@ export function Section() {
         they open on the old address: the section says so, with how many are running, before you save. An
         address can be at most 55 characters and can&apos;t start with <Mono>preview-</Mono> or{' '}
         <Mono>staging-</Mono>. A few names are kept for Macaroonie itself and can&apos;t be your address
-        (saving one says it is reserved): the addresses of its own apps, such as <Mono>office</Mono>,{' '}
+        (type one and the field says <em>That subdomain is reserved</em>, and Save refuses it with the same
+        words): the addresses of its own apps, such as <Mono>office</Mono>,{' '}
         <Mono>ops</Mono>, <Mono>pos</Mono>, <Mono>kiosk</Mono>, <Mono>screens</Mono> and{' '}
         <Mono>loyalty</Mono>, and the sign-in addresses <Mono>auth</Mono> and <Mono>login</Mono>.
       </InfoBox>
