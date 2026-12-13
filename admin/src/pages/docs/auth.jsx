@@ -16,7 +16,7 @@ export function Section() {
         {[
           'User logs in via Auth0 — identity only, no organisation param on the everyday login path. RequireAuth (main.jsx) calls loginWithRedirect() with no organization, except when the URL carries invitation + organization query params (an Auth0 invite-acceptance link), which are forwarded as-is.',
           "The JWT carries the user's identity (sub, email via a Login Action custom claim) but does not by itself select a restaurant — org_id on the token (when present, e.g. from an invite login) is only used as a same-browser hint, never as the source of truth.",
-          'API middleware (src/middleware/auth.js) validates the JWT via the Auth0 JWKS endpoint (signature RS256, expiry, audience AUTH0_AUDIENCE, issuer https://AUTH0_DOMAIN/; see The token check below) and checks platform_admins.',
+          'API middleware (src/middleware/auth.js) validates the JWT via the Auth0 JWKS endpoint (signature RS256, expiry, audience AUTH0_AUDIENCE, issuer https://AUTH0_DOMAIN/ or, when set, https://AUTH0_CUSTOM_DOMAIN/; see The token check below) and checks platform_admins.',
           "Middleware resolves the active tenant per REQUEST from the X-Tenant-Id header (sent by every admin-portal API call, see TenantGate below) — falling back to the JWT's org_id claim only when no header is sent. A header naming a tenant the caller isn't a member of is ignored (logged, not 401'd) rather than failing the request, so a stale localStorage pick can never cause a login loop.",
           'req.tenantId and req.user.role are attached to every request.',
           'Every route handler passes req.tenantId to withTenant().',
@@ -34,7 +34,7 @@ export function Section() {
         <Mono>verifyAccessToken(token)</Mono> in <Mono>middleware/auth.js</Mono> is the one check of a staff
         sign-in token, used by <Mono>requireAuth</Mono> and by the staff live-updates socket. It is fast-jwt&apos;s{' '}
         <Mono>createVerifier()</Mono> with <Mono>algorithms: [&apos;RS256&apos;]</Mono>,{' '}
-        <Mono>allowedAud: [AUTH0_AUDIENCE]</Mono>, <Mono>allowedIss: [&apos;https://&apos; + AUTH0_DOMAIN + &apos;/&apos;]</Mono>{' '}
+        <Mono>allowedAud: [AUTH0_AUDIENCE]</Mono>, <Mono>{'allowedIss: allowedIssuers()'}</Mono>{' '}
         and <Mono>requiredClaims: iss, aud, sub, exp</Mono>, the key from Auth0&apos;s key set (jwks-rsa, cached and rate
         limited); it returns the payload, or throws, also for a token with no <Mono>sub</Mono>. fast-jwt&apos;s option names
         are <Mono>allowedAud</Mono> and <Mono>allowedIss</Mono>: until 13 Dec 2026 the code passed <Mono>audience</Mono>{' '}
@@ -44,6 +44,24 @@ export function Section() {
         token (fast-jwt skips the check for a plain empty string), and the four claims are required because fast-jwt
         skips a claim&apos;s check when the claim is missing. <Mono>@fastify/jwt</Mono> is gone from the API
         (fast-jwt is a direct dependency).
+      </P>
+      <P>
+        The issuers (13 Dec 2026, issuers round): <Mono>allowedIssuers()</Mono> gives{' '}
+        <Mono>{"'https://' + AUTH0_DOMAIN + '/'"}</Mono>, the Auth0 tenant&apos;s own domain, and, when{' '}
+        <Mono>AUTH0_CUSTOM_DOMAIN</Mono> is set (an Auth0 custom domain such as auth.macaroonie.com),{' '}
+        <Mono>{"'https://' + AUTH0_CUSTOM_DOMAIN + '/'"}</Mono> too, each once. A token&apos;s <Mono>iss</Mono> must be
+        one of them exactly; any other is 401. Both are one Auth0 tenant with one key set, so accepting both lets
+        sessions made before a switch to the custom domain (an access token already held, a refresh token issued on the
+        tenant domain) keep working through it. <Mono>AUTH0_DOMAIN</Mono> stays the tenant domain: the key set is read
+        there and the Management API (<Mono>services/auth0MgmtSvc.js</Mono>) is called there, its token&apos;s audience
+        being the tenant domain&apos;s <Mono>/api/v2/</Mono>; a custom domain never goes in it. Both values are made
+        plain once in <Mono>config/env.js</Mono> (<Mono>authHost()</Mono>: no leading <Mono>{'https://'}</Mono> or{' '}
+        <Mono>{'http://'}</Mono>, no trailing slash, lower case; an empty <Mono>AUTH0_CUSTOM_DOMAIN</Mono> is unset),
+        so a value written with a scheme or a closing slash no longer refuses every sign-in. When a token has
+        no email claim, userinfo is asked on the token&apos;s own issuer (<Mono>{"iss + 'userinfo'"}</Mono>, one of the
+        allowed two, else the tenant domain), with the same 2 s limit and 5 minute cache per sub. The admin&apos;s{' '}
+        <Mono>VITE_AUTH0_DOMAIN</Mono> and the Office app&apos;s <Mono>MACAROONIE_AUTH0_DOMAIN</Mono> are the domain
+        people sign in through: the custom domain once it exists.
       </P>
       <DataTable
         head={['What failed', 'Answer', 'Why']}
@@ -80,7 +98,11 @@ export function Section() {
         <Mono>useKeySetForTests(fetcher)</Mono> gives jwks-rsa its own <Mono>fetcher</Mono> option (a function returning{' '}
         <Mono>{'{ keys: [jwk] }'}</Mono>) with a fresh cache, and throws unless <Mono>NODE_ENV=test</Mono>; production
         never calls it. Each test token&apos;s expiry is set from the clock when it is signed (an hour on, an hour
-        back, three seconds on), so the tests don&apos;t depend on the day or the hour.
+        back, three seconds on), so the tests don&apos;t depend on the day or the hour. It runs with no custom domain
+        (<Mono>AUTH0_CUSTOM_DOMAIN</Mono> empty); <Mono>test/core-signin-domains.test.mjs</Mono> sets both Auth0
+        domains, written untidily, before the API&apos;s settings are read (its own process) and checks both issuers,
+        the 401 for any other, and that userinfo goes to the token&apos;s issuer (a stand-in for the global{' '}
+        <Mono>fetch</Mono> inside that one test; no new seam in the API).
       </P>
       <H3>Tenant selection (client-side, not Auth0)</H3>
       <P>

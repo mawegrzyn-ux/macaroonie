@@ -1,6 +1,16 @@
 // src/config/env.js
 import { z } from 'zod'
 
+/**
+ * An Auth0 host as .env holds it, made plain once: trimmed, without a
+ * leading https:// or http://, without trailing slashes, lower case. ''
+ * when empty. "https://Auth.Example.com/" and "auth.example.com" are the
+ * same host, so neither refuses every sign-in.
+ */
+export function authHost(value) {
+  return String(value ?? '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').trim().toLowerCase()
+}
+
 const schema = z.object({
   NODE_ENV:              z.enum(['development', 'production', 'test']).default('development'),
   // Unset: info in production, debug otherwise. The tests run with silent.
@@ -17,8 +27,14 @@ const schema = z.object({
   // prefix or their own Redis database (scripts/test-env.sh sets both).
   QUEUE_PREFIX:          z.string().default('bull'),
 
-  // Auth0
-  AUTH0_DOMAIN:          z.string(),           // e.g. obscurekitty.uk.auth0.com
+  // Auth0. AUTH0_DOMAIN is the tenant's own domain (e.g.
+  // obscurekitty.uk.auth0.com): the key set and the Management API are read
+  // there, and tokens issued on it are accepted. AUTH0_CUSTOM_DOMAIN
+  // (optional, e.g. auth.macaroonie.com) is an Auth0 custom domain on the
+  // same tenant: tokens issued on it are accepted too (middleware/auth.js
+  // allowedIssuers()). Both made plain by authHost(); empty is unset.
+  AUTH0_DOMAIN:          z.string().transform(authHost),
+  AUTH0_CUSTOM_DOMAIN:   z.string().optional().transform(v => authHost(v) || undefined),
   AUTH0_AUDIENCE:        z.string(),           // API identifier in Auth0
 
   // Auth0 Management API (for team invites). All optional —

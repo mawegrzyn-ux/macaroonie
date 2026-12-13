@@ -22,7 +22,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import jwksClient from 'jwks-rsa'
 import { createVerifier } from 'fast-jwt'
-import { env } from '../config/env.js'
+import { env, authHost } from '../config/env.js'
 import { sql, systemSql, withTenant } from '../config/db.js'
 import { resolvePermission, MODULES, PERMISSION_RANK } from '../config/modules.js'
 import { isMember } from '../services/membershipSvc.js'
@@ -34,7 +34,8 @@ const UUID_RE  = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 // Auth0's signing keys, fetched from the tenant's key set and kept (jwks-rsa's
 // cache and rate limit). `fetcher` is jwks-rsa's own option for how the key
 // set is read: production never sets it; only the API tests do, through
-// useKeySetForTests() below, to sign tokens with a key of their own.
+// useKeySetForTests() below, to sign tokens with a key of their own. Read on
+// the tenant's own domain: a custom domain serves the same keys.
 const JWKS_URI = `https://${env.AUTH0_DOMAIN}/.well-known/jwks.json`
 const keySet = fetcher => jwksClient({ jwksUri: JWKS_URI, cache: true, rateLimit: true, ...(fetcher ? { fetcher } : {}) })
 let jwks = keySet()
@@ -50,17 +51,31 @@ export function useKeySetForTests(fetcher) {
   jwks = keySet(fetcher)
 }
 
+/**
+ * The issuers a staff token may carry, each 'https://<host>/': the Auth0
+ * tenant's own domain, and its custom domain when one is set. One tenant and
+ * one key set either way, so a token issued before a switch to the custom
+ * domain (a cached access token, a refresh token from the tenant domain)
+ * keeps working through it. Pure: the defaults are the API's own settings.
+ */
+export function allowedIssuers(domain = env.AUTH0_DOMAIN, customDomain = env.AUTH0_CUSTOM_DOMAIN) {
+  const custom = authHost(customDomain)
+  return [...new Set([`https://${authHost(domain)}/`, ...(custom ? [`https://${custom}/`] : [])])]
+}
+const ISSUERS = allowedIssuers()
+
 // RS256 against Auth0's key set. fast-jwt's option names are allowedAud and
 // allowedIss: until 13 Dec 2026 this passed `audience` and `issuer`, which
 // fast-jwt doesn't read, so neither was checked. An Auth0 access token's aud
 // may be an array (the API and the userinfo address): one match passes.
 // Given as arrays so an empty AUTH0_AUDIENCE refuses every token (fast-jwt
-// skips the check for a plain empty string). fast-jwt also skips a claim's
-// check when the claim is missing, so these four are required.
+// skips the check for a plain empty string). An issuer must be one of
+// ISSUERS exactly. fast-jwt also skips a claim's check when the claim is
+// missing, so these four are required.
 const verify = createVerifier({
   algorithms:     ['RS256'],
   allowedAud:     [env.AUTH0_AUDIENCE],
-  allowedIss:     [`https://${env.AUTH0_DOMAIN}/`],
+  allowedIss:     ISSUERS,
   requiredClaims: ['iss', 'aud', 'sub', 'exp'],
   key: async ({ header }) => {
     const key = await jwks.getSigningKey(header.kid)
@@ -178,11 +193,16 @@ function requestedTenantHeader(req) {
 // don't hit Auth0 on every API call after the first.
 const emailCache = new Map() // sub -> { email, exp }
 
-async function emailFromUserinfo(accessToken) {
+// userinfo is asked on the domain that issued the token (its verified iss,
+// one of ISSUERS): a token from the custom domain goes to the custom
+// domain's userinfo. Anything else falls back to the tenant's own domain,
+// so a token is never sent to a host the API doesn't accept.
+async function emailFromUserinfo(accessToken, issuer) {
+  const base = ISSUERS.includes(issuer) ? issuer : ISSUERS[0]
   const ac = new AbortController()
   const timer = setTimeout(() => ac.abort(), 2000)
   try {
-    const res = await fetch(`https://${env.AUTH0_DOMAIN}/userinfo`, {
+    const res = await fetch(`${base}userinfo`, {
       headers: { Authorization: `Bearer ${accessToken}` },
       signal: ac.signal,
     })
@@ -196,11 +216,11 @@ async function emailFromUserinfo(accessToken) {
   }
 }
 
-async function resolveEmail(sub, tokenEmail, accessToken) {
+async function resolveEmail(sub, tokenEmail, accessToken, issuer) {
   if (tokenEmail) return tokenEmail
   const hit = emailCache.get(sub)
   if (hit && hit.exp > Date.now()) return hit.email
-  const email = await emailFromUserinfo(accessToken)
+  const email = await emailFromUserinfo(accessToken, issuer)
   emailCache.set(sub, { email, exp: Date.now() + 5 * 60_000 })
   return email
 }
@@ -276,7 +296,7 @@ async function identify(req, reply, payload, token) {
   const isPlatformAdmin = !!platformAdmin
 
   if (!email && auth0Sub && !isPlatformAdmin) {
-    email = await resolveEmail(auth0Sub, email, token)
+    email = await resolveEmail(auth0Sub, email, token, payload.iss)
   }
 
   // Resolve restaurant:

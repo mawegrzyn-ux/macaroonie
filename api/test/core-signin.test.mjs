@@ -17,6 +17,10 @@
 // Times: every token's exp is set from the clock when it is signed (an hour
 // on, an hour back, three seconds on), so nothing depends on the day or hour;
 // socketLife() is given its clock.
+// Issuers (issuers round, 13 Dec 2026): this file runs with no Auth0 custom
+// domain (AUTH0_CUSTOM_DOMAIN empty, which is unset, written before the
+// API's settings are read below), so only the tenant domain issues;
+// core-signin-domains.test.mjs runs with one.
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
@@ -25,12 +29,14 @@ import Fastify from 'fastify'
 import WebSocket from 'ws'
 import { createSigner } from 'fast-jwt'
 
+process.env.AUTH0_CUSTOM_DOMAIN = ''
+
 const { as, ok, sql, closeApp } = await import('./support/app.mjs')
 const { resetAndSeed, A, B, PLATFORM } = await import('./support/seed.mjs')
 const real = await import('../src/middleware/auth.js?real')
 const wsMod = await import('../src/config/ws.js')
 const { attachWss, broadcast } = wsMod
-const { env } = await import('../src/config/env.js')
+const { env, authHost } = await import('../src/config/env.js')
 
 const KID = 'core-signin'
 const NS = 'https://macaroonie.com/claims/'
@@ -187,6 +193,35 @@ test('an Auth0-style aud array holding the API audience passes', async () => {
   assert.equal(r.json.role, 'admin')
   const wrong = await ask(token(A.admin, { aud: ['https://api.someone-else.invalid', ISS + 'userinfo'] }), ids.a)
   assert.equal(wrong.status, 401)
+})
+
+// ── Issuers: the tenant domain, and a custom domain when set ──
+
+test('with no custom domain (empty is unset) only the tenant domain issues: a custom domain\'s token is 401', async () => {
+  assert.equal(env.AUTH0_CUSTOM_DOMAIN, undefined)
+  assert.deepEqual(real.allowedIssuers(), [ISS])
+  const r = await ask(token(A.admin, { iss: 'https://auth.custom.invalid/' }), ids.a)
+  assert.equal(r.status, 401)
+  assert.equal(r.json.error, 'Invalid or expired token')
+  await assert.rejects(real.verifyAccessToken(token(A.admin, { iss: 'https://auth.custom.invalid/' })))
+  assert.equal((await ask(token(A.admin), ids.a)).status, 200)
+})
+
+test('authHost(): a scheme, trailing slashes, spaces and capitals dropped; empty stays empty', () => {
+  for (const raw of ['auth.example.com', 'https://auth.example.com', 'https://auth.example.com/', 'HTTPS://Auth.Example.COM//',
+    'http://auth.example.com/', '  auth.example.com  ', ' https://auth.example.com/ ']) {
+    assert.equal(authHost(raw), 'auth.example.com', JSON.stringify(raw))
+  }
+  for (const raw of ['', '   ', undefined, null, 'https://', '/']) assert.equal(authHost(raw), '', JSON.stringify(raw))
+})
+
+test('allowedIssuers(): the tenant domain, then the custom domain when set, each once and made plain', () => {
+  assert.deepEqual(real.allowedIssuers('tenant.example.com'), ['https://tenant.example.com/'])
+  assert.deepEqual(real.allowedIssuers('tenant.example.com', ''), ['https://tenant.example.com/'])
+  assert.deepEqual(real.allowedIssuers('tenant.example.com', '  '), ['https://tenant.example.com/'])
+  assert.deepEqual(real.allowedIssuers('tenant.example.com', 'auth.example.com'), ['https://tenant.example.com/', 'https://auth.example.com/'])
+  assert.deepEqual(real.allowedIssuers('https://Tenant.Example.com/', ' HTTPS://Auth.Example.com// '), ['https://tenant.example.com/', 'https://auth.example.com/'])
+  assert.deepEqual(real.allowedIssuers('tenant.example.com', 'https://TENANT.example.com/'), ['https://tenant.example.com/'])
 })
 
 // ── One person, two groups (migration 348) ─────────────────
